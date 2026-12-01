@@ -49,11 +49,6 @@
 ; (scripts/generate-prelude-names.js in editors/vscode; do not edit by hand)
 ((identifier) @keyword
   (#any-of? @keyword
-    "__check-bound" "__check-interval" "__check-length" "__check-pair"
-    "__combinations" "__count-step" "__dbg-after" "__dbg-render" "__dbg-val"
-    "__drop" "__fewer-than?" "__gcd" "__interval-length-text" "__lcm"
-    "__merge-from" "__merge-sorted" "__merge-step" "__picks" "__require-int"
-    "__require-int-bounds" "__split-at" "__take" "__wrong-length" "_block"
     "abs" "all" "all-true?" "alter" "alter-value" "and" "any" "any-true?"
     "any?" "append" "apply" "arr" "as-spec" "assert" "bimap" "bit" "block"
     "block?" "bool?" "butlast" "by-key" "by-key-match" "by-key-name"
@@ -156,6 +151,17 @@
 ; Operators
 (operator) @operator
 
+; A name right after a `.` is a block member, not the prelude binding of
+; that name (`b.set`, `cfg.find(1)`): it overrides the prelude names above,
+; as the TextMate grammar's lookbehind does
+((soup
+  (operator) @operator .
+  [(name (identifier) @variable.member)
+   (application (name (identifier) @function.call.member))
+   (list_application (name (identifier) @function.call.member))
+   (block_application (name (identifier) @function.call.member))])
+  (#eq? @operator "."))
+
 ; Members of prelude namespaces (`dict.to-list`, `str.split`), matched as a
 ; whole so that a member name alone (a user's `size`) is not a keyword
 ; BEGIN GENERATED prelude-namespace-members
@@ -248,18 +254,6 @@
    (application (name (identifier) @keyword.member))
    (list_application (name (identifier) @keyword.member))
    (block_application (name (identifier) @keyword.member))])
-  (#eq? @keyword "_block")
-  (#eq? @operator ".")
-  (#any-of? @keyword.member
-    "alter?" "update?"))
-
-((soup
-  (name (identifier) @keyword) .
-  (operator) @operator .
-  [(name (identifier) @keyword.member)
-   (application (name (identifier) @keyword.member))
-   (list_application (name (identifier) @keyword.member))
-   (block_application (name (identifier) @keyword.member))])
   (#eq? @keyword "cal")
   (#eq? @operator ".")
   (#any-of? @keyword.member
@@ -332,6 +326,18 @@
   (#any-of? @keyword.member
     "kruskal-edges" "topo-sort" "union-find"))
 ; END GENERATED prelude-namespace-members
+
+; A namespace name that is itself a member (`q.dict.to-list`) is not the
+; prelude namespace, so neither it nor its member is a prelude name
+((soup
+  (operator) @operator .
+  (name (identifier) @variable.member) .
+  (operator) @operator .
+  [(name (identifier) @variable.member)
+   (application (name (identifier) @function.call.member))
+   (list_application (name (identifier) @function.call.member))
+   (block_application (name (identifier) @function.call.member))])
+  (#eq? @operator "."))
 
 ; Declaration heads - property name
 (declaration

@@ -171,6 +171,13 @@ query capture after its face: the namespace and the member must keep
 separate captures for their predicates to apply to each."
   :group 'eucalypt)
 
+(defface eucalypt-member-face
+  '((t))
+  "Face for a block member after `.', such as `set' in `b.set'.
+Plain by default: it replaces the prelude keyword face a member that
+shares a prelude name (`set', `find') would otherwise get."
+  :group 'eucalypt)
+
 (defconst eucalypt-mode--capture-faces
   '(("comment"               font-lock-comment-face       comment)
     ("string"                font-lock-string-face        string)
@@ -178,7 +185,9 @@ separate captures for their predicates to apply to each."
     ("string.special"        font-lock-constant-face      string)
     ("number"                font-lock-number-face        number)
     ("keyword"               font-lock-keyword-face       keyword)
-    ("keyword.member"        eucalypt-namespace-member-face keyword)
+    ("keyword.member"        eucalypt-namespace-member-face member)
+    ("variable.member"       eucalypt-member-face         member)
+    ("function.call.member"  font-lock-function-call-face member)
     ("function.builtin"      font-lock-builtin-face       builtin)
     ("constant"              font-lock-constant-face      symbol)
     ("operator"              font-lock-operator-face      operator)
@@ -194,13 +203,14 @@ separate captures for their predicates to apply to each."
     ("attribute"             font-lock-preprocessor-face  metadata)
     ("comment.documentation" font-lock-doc-face           docstring))
   "Map from `highlights.scm' capture names to (FACE FEATURE).
-A pattern's FEATURE is that of its first capture; every capture is renamed
-to its own FACE.  The order is the order rules are applied in: the prelude
-names (`@keyword') come first so that the more specific rules for user
+A pattern's FEATURE is that of its first capture, or `member' if any of
+its captures is in `member'; every capture is renamed to its own FACE.
+The order is the order rules are applied in: the prelude names
+(`@keyword') come first so that the more specific rules for user
 bindings, keys and symbols, which override, repaint them.")
 
 (defconst eucalypt-mode--override-features
-  '(keyword builtin symbol interpolation declaration parameter anaphor
+  '(keyword member builtin symbol interpolation declaration parameter anaphor
     metadata docstring)
   "Features whose rules replace faces set by earlier rules.
 `function-call' does not, so a call of a prelude name keeps its keyword
@@ -213,7 +223,7 @@ whole-node capture must not repaint the faces of the node's contents.")
 
 (defconst eucalypt-mode--font-lock-feature-list
   '((comment string)
-    (number symbol keyword builtin)
+    (number symbol keyword member builtin)
     (declaration parameter function-call)
     (bracket operator interpolation anaphor metadata docstring))
   "The `treesit-font-lock-feature-list' of `eucalypt-mode'.")
@@ -362,24 +372,30 @@ becomes a `#match' on an anchored alternation of the quoted strings."
 
 (defun eucalypt-mode--rename-captures (pattern)
   "Return (FEATURE . PATTERN) with captures in PATTERN renamed to faces.
-FEATURE is that of the first mapped capture, or nil when there is none.
+FEATURE is `member' if any mapped capture is in that feature, else that of
+the first mapped capture, or nil when there is none.  The `member' patterns
+(`b.set', `dict.to-list') capture an operator only to test it, and must
+still be applied after, and override, the prelude names (`keyword'):
+within one query Emacs does not reliably let a later pattern of several
+nodes override an earlier pattern of one.
 Helper captures (`@_name') are left alone.  A pattern with an unmapped
 capture is skipped (FEATURE nil) and the capture recorded in
 `eucalypt-mode--unmapped-captures', so a capture added to the shared scm
 for another editor cannot take the mode down."
-  (let ((feature nil) (i 0) (out "") (ok t))
+  (let ((feature nil) (member nil) (i 0) (out "") (ok t))
     (while (string-match "@\\([A-Za-z_][A-Za-z0-9_.-]*\\)" pattern i)
       (let* ((name (match-string 1 pattern))
              (entry (assoc name eucalypt-mode--capture-faces)))
         (setq out (concat out (substring pattern i (match-beginning 0))))
         (cond ((string-prefix-p "_" name) (setq out (concat out "@" name)))
               (entry (setq feature (or feature (nth 2 entry))
+                           member (or member (eq (nth 2 entry) 'member))
                            out (concat out "@" (symbol-name (nth 1 entry)))))
               (t (setq ok nil)
                  (cl-pushnew name eucalypt-mode--unmapped-captures
                              :test #'equal)))
         (setq i (match-end 0))))
-    (cons (and ok feature) (concat out (substring pattern i)))))
+    (cons (and ok (if member 'member feature)) (concat out (substring pattern i)))))
 
 (defvar eucalypt-mode--font-lock-settings nil
   "Font-lock settings for `eucalypt-mode', derived from `highlights.scm'.")

@@ -198,7 +198,10 @@ itself, when a buffer first entered it (eu-oaz72.8)."
     ("x: xs frequencies\n" "frequencies" font-lock-keyword-face)
     ("x: d dict.to-list\n" "dict" font-lock-keyword-face)
     ("x: d dict.to-list\n" "to-list" eucalypt-namespace-member-face)
-    ("x: \"a,b\" str.split(\",\")\n" "split" eucalypt-namespace-member-face))
+    ("x: \"a,b\" str.split(\",\")\n" "split" eucalypt-namespace-member-face)
+    ;; A member that shares a prelude name is a member, not the prelude name.
+    ("x: b.set\n" "set" eucalypt-member-face)
+    ("x: cfg.find(1)\n" "find" font-lock-function-call-face))
   "Literals and the face each must carry at level 4.")
 
 ;; Each entry is (SOURCE TEXT FACE): TEXT, inside SOURCE, must not carry
@@ -214,7 +217,12 @@ itself, when a buffer first entered it (eu-oaz72.8)."
     ;; A namespace member's name after anything but its namespace is not a
     ;; prelude name.
     ("x: b.to-list\n" "to-list" eucalypt-namespace-member-face)
-    ("x: str.to-list\n" "to-list" eucalypt-namespace-member-face))
+    ("x: str.to-list\n" "to-list" eucalypt-namespace-member-face)
+    ("x: b.set\n" "set" font-lock-keyword-face)
+    ("x: cfg.find(1)\n" "find" font-lock-keyword-face)
+    ("x: q.dict\n" "dict" font-lock-keyword-face)
+    ("x: q.dict.to-list\n" "dict" font-lock-keyword-face)
+    ("x: q.dict.to-list\n" "to-list" eucalypt-namespace-member-face))
   "Text that must not carry a face at level 4.")
 
 (defun eucalypt-check--fontify-level-4 (source)

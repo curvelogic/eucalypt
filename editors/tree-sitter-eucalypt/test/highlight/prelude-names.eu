@@ -22,3 +22,11 @@ entries: dict.of([[1, 2]]) dict.get(1)
 
 later: io.return(1)
 #         ^ keyword.member
+
+# A member that shares a prelude name is a member, not the prelude name, as
+# is a namespace name after another value's '.'
+members: b.set cfg.find(1) q.dict.to-list
+#          ^ variable.member
+#                  ^ function.call.member
+#                            ^ variable.member
+#                                 ^ variable.member

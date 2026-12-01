@@ -52,11 +52,14 @@ const MEMBER_HEAD = new RegExp(`^  (${IDENT})${FOLLOW}`, "u");
 const byLength = (a, b) => b.length - a.length || a.localeCompare(b);
 
 // Split heads into functions and properties, sorted longest first (so that
-// a regex alternation tries `map-m` before `map`).
+// a regex alternation tries `map-m` before `map`). Names starting with `_`
+// (`__drop`, `_block`) are the prelude's private helpers, not its API, and
+// are left out.
 function classify(heads) {
   const functions = new Set();
   const properties = new Set();
   for (const [name, follow] of heads) {
+    if (name.startsWith("_")) continue;
     if (follow.trim() === ":") {
       if (!LANGUAGE_CONSTANTS.has(name)) properties.add(name);
     } else {
@@ -81,6 +84,8 @@ function preludeNames(source) {
 // Top-level declarations whose value is a block opened at the end of the
 // head's line (`dict: {`, `io: monad{...} {`), with the heads of their
 // two-space-indented members, up to the block's closing `}` in column 0.
+// A block that does not close that way (a top-level declaration, or the end
+// of the file, reached first) is an error rather than a silent misreading.
 function topLevelBlocks(source) {
   const blocks = [];
   let current = null;
@@ -89,6 +94,11 @@ function topLevelBlocks(source) {
       if (/^\}/.test(line)) {
         current = null;
         continue;
+      }
+      if (HEAD.test(line)) {
+        throw new Error(
+          `lib/prelude.eu: block '${current.name}' has no closing '}' in column 0 before '${line}'`
+        );
       }
       const m = MEMBER_HEAD.exec(line);
       if (m) current.heads.push([m[1], m[2]]);
@@ -100,6 +110,7 @@ function topLevelBlocks(source) {
       blocks.push(current);
     }
   }
+  if (current) throw new Error(`lib/prelude.eu: block '${current.name}' has no closing '}' in column 0`);
   return blocks;
 }
 
@@ -109,7 +120,7 @@ function namespaceMembers(source) {
   const monad = blocks.find((b) => b.isFunction && b.name === "monad");
   const namespaces = new Map();
   for (const block of blocks) {
-    if (block.isFunction) continue;
+    if (block.isFunction || block.name.startsWith("_")) continue;
     const isMonad = new RegExp(`^${block.name}\\s*:\\s*monad\\s*\\{`, "u").test(block.line);
     const heads = isMonad && monad ? [...monad.heads, ...block.heads] : block.heads;
     namespaces.set(block.name, classify(heads));
@@ -236,15 +247,23 @@ function scmNamespaceMembers(source) {
   return patterns.join("\n\n");
 }
 
+// Replace the lines between the whole marker lines `; BEGIN GENERATED
+// <name>` and `; END GENERATED <name>`; each must occur exactly once, the
+// END after the BEGIN.
 function replaceRegion(text, name, body) {
-  const begin = `; BEGIN GENERATED ${name}`;
-  const end = `; END GENERATED ${name}`;
-  const from = text.indexOf(begin);
-  const to = text.indexOf(end);
-  if (from < 0 || to < from) throw new Error(`highlights.scm has no '${begin}' ... '${end}' region`);
-  const head = text.slice(0, text.indexOf("\n", from) + 1);
-  const marker = "; (scripts/generate-prelude-names.js in editors/vscode; do not edit by hand)\n";
-  return head + marker + body + "\n" + text.slice(to);
+  const lines = text.split("\n");
+  const find = (marker) => {
+    const at = lines.flatMap((l, i) => (l === marker ? [i] : []));
+    if (at.length !== 1) {
+      throw new Error(`highlights.scm has ${at.length} '${marker}' lines; expected one`);
+    }
+    return at[0];
+  };
+  const from = find(`; BEGIN GENERATED ${name}`);
+  const to = find(`; END GENERATED ${name}`);
+  if (to < from) throw new Error(`highlights.scm: region '${name}' ends before it begins`);
+  const marker = "; (scripts/generate-prelude-names.js in editors/vscode; do not edit by hand)";
+  return [...lines.slice(0, from + 1), marker, body, ...lines.slice(to)].join("\n");
 }
 
 function updateHighlights(text, source) {
@@ -295,6 +314,7 @@ module.exports = {
   namespacePattern,
   scmPreludeNames,
   scmNamespaceMembers,
+  replaceRegion,
 };
 
 if (require.main === module) main();

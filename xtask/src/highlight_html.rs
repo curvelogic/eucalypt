@@ -32,6 +32,7 @@ const PALETTE: &[(&str, &str, &str)] = &[
     ("function", "#8250df", "#d2a8ff"),
     ("function.builtin", "#953800", "#ffa657"),
     ("function.call", "#6639ba", "#d2a8ff"),
+    ("function.call.member", "#6639ba", "#d2a8ff"),
     ("keyword", "#cf222e", "#ff7b72"),
     ("keyword.member", "#cf222e", "#ff7b72"),
     ("number", "#0550ae", "#79c0ff"),
@@ -46,6 +47,7 @@ const PALETTE: &[(&str, &str, &str)] = &[
     ("string.escape", "#0550ae", "#79c0ff"),
     ("string.special", "#1a7f37", "#56d364"),
     ("variable", "#24292f", "#c9d1d9"),
+    ("variable.member", "#24292f", "#c9d1d9"),
     ("variable.special", "#bf3989", "#ff9bce"),
 ];
 
@@ -322,6 +324,32 @@ mod tests {
         assert_eq!(html.matches(&keyword("set")).count(), 1);
         // `to-list` after `b.` or after a namespace without it is plain.
         assert_eq!(html.matches(&member("to-list")).count(), 1);
+    }
+
+    /// A member that shares a prelude name (`b.set`, `cfg.find(1)`), or a
+    /// namespace name after another value's `.` (`q.dict.to-list`), is a
+    /// member, not the prelude name.
+    #[test]
+    fn members_are_not_prelude_names() {
+        let h = EuHighlighter::new().unwrap();
+        let html = h
+            .render("a: b.set\nc: cfg.find(1)\nd: q.dict.to-list\n")
+            .unwrap();
+        assert!(
+            !html.contains("ts-keyword"),
+            "member styled as a keyword: {html}"
+        );
+        let plain =
+            |name: &str| format!("<span class=\"ts-variable ts-variable-member\">{name}</span>");
+        for name in ["set", "dict", "to-list"] {
+            assert!(
+                html.contains(&plain(name)),
+                "{name} is not a member: {html}"
+            );
+        }
+        assert!(html.contains(
+            "<span class=\"ts-function ts-function-call ts-function-call-member\">find</span>"
+        ));
     }
 
     /// A context capture (declaration, symbol, parameter, metadata key)

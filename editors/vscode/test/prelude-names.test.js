@@ -13,6 +13,7 @@ const {
   namespacePattern,
   scmPreludeNames,
   scmNamespaceMembers,
+  replaceRegion,
 } = require("../scripts/generate-prelude-names.js");
 const { tokenise } = require("./tokenise.js");
 
@@ -83,4 +84,25 @@ test("TextMate scopes prelude names and namespace members", async () => {
   const members = other.filter((t) => t.text === "to-list");
   assert.strictEqual(members.length, 2);
   for (const t of members) assert.doesNotMatch(t.scopes.join(" "), /prelude/);
+});
+
+test("private helpers are not prelude names or namespaces", () => {
+  const { functions, properties } = preludeNames(prelude);
+  assert.ok(![...functions, ...properties].some((n) => n.startsWith("_")));
+  assert.ok(![...namespaceMembers(prelude).keys()].some((n) => n.startsWith("_")));
+});
+
+test("a namespace block that does not close in column 0 is an error", () => {
+  assert.throws(() => namespaceMembers("ns: { a: 1 }\nm: {\n  b: 1 }\nn: {\n  c: 1\n}\n"), /no closing/);
+  assert.throws(() => namespaceMembers("ns: {\n  a: 1\n"), /no closing/);
+  assert.strictEqual(namespaceMembers("ns: {\n  a: 1\n}\nb: 2\n").get("ns").properties[0], "a");
+});
+
+test("generated regions are found by whole marker lines", () => {
+  // `a` is a prefix of `ab`; the regions are in either order.
+  const text = "; BEGIN GENERATED ab\nold\n; END GENERATED ab\n; BEGIN GENERATED a\nold\n; END GENERATED a\n";
+  const out = replaceRegion(text, "a", "new");
+  assert.match(out, /GENERATED ab\nold\n/);
+  assert.match(out, /BEGIN GENERATED a\n; \(scripts[^\n]*\nnew\n; END GENERATED a\n/);
+  assert.throws(() => replaceRegion("; BEGIN GENERATED a\n", "a", "x"), /0 '; END GENERATED a'/);
 });
