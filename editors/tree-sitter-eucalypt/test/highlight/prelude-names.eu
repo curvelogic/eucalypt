@@ -1,0 +1,24 @@
+# Prelude names are keywords, and members of prelude namespaces after their
+# namespace and '.' are keyword.member (eu-ioz21.17). Both lists are
+# generated from lib/prelude.eu by editors/vscode/scripts/
+# generate-prelude-names.js.
+
+counts: [1, 2, 1] frequencies
+#                 ^ keyword
+
+pairs: counts dict.to-list
+#             ^ keyword
+#                 ^ operator
+#                  ^ keyword.member
+
+parts: "a,b" str.split(",")
+#            ^ keyword
+#                ^ keyword.member
+
+entries: dict.of([[1, 2]]) dict.get(1)
+#        ^ keyword
+#             ^ keyword.member
+#                               ^ keyword.member
+
+later: io.return(1)
+#         ^ keyword.member

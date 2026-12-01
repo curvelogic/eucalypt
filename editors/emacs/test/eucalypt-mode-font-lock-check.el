@@ -192,7 +192,13 @@ itself, when a buffer first entered it (eu-oaz72.8)."
     ("x: \u27e6 \"s\" \u27e7\n" "s" font-lock-string-face)
     ("x: \u00ab f(1) \u00bb\n" "1" font-lock-number-face)
     ;; A call of a prelude name keeps its keyword face.
-    ("x: map(f, xs)\n" "map" font-lock-keyword-face))
+    ("x: map(f, xs)\n" "map" font-lock-keyword-face)
+    ;; Prelude names and namespace members are generated from the prelude
+    ;; (eu-ioz21.17).
+    ("x: xs frequencies\n" "frequencies" font-lock-keyword-face)
+    ("x: d dict.to-list\n" "dict" font-lock-keyword-face)
+    ("x: d dict.to-list\n" "to-list" eucalypt-namespace-member-face)
+    ("x: \"a,b\" str.split(\",\")\n" "split" eucalypt-namespace-member-face))
   "Literals and the face each must carry at level 4.")
 
 ;; Each entry is (SOURCE TEXT FACE): TEXT, inside SOURCE, must not carry
@@ -204,7 +210,11 @@ itself, when a buffer first entered it (eu-oaz72.8)."
     ;; An identifier merely starting with _ is not an anaphor.
     ("x: _x + 1\n" "_x" font-lock-type-face)
     ;; Nor is the name of a symbol.
-    ("x: :_\n" "_" font-lock-type-face))
+    ("x: :_\n" "_" font-lock-type-face)
+    ;; A namespace member's name after anything but its namespace is not a
+    ;; prelude name.
+    ("x: b.to-list\n" "to-list" eucalypt-namespace-member-face)
+    ("x: str.to-list\n" "to-list" eucalypt-namespace-member-face))
   "Text that must not carry a face at level 4.")
 
 (defun eucalypt-check--fontify-level-4 (source)

@@ -88,6 +88,15 @@ The Rust binding (`bindings/rust/lib.rs`) exports `language()`,
 `NODE_TYPES` and `HIGHLIGHTS_QUERY` (the contents of
 `queries/highlights.scm`), ready for `tree-sitter-highlight`.
 
+## Prelude names
+
+The prelude names in `queries/highlights.scm` (`@keyword`) and the members
+of prelude namespaces (`@keyword.member`, as `to-list` in `dict.to-list`)
+are generated from `lib/prelude.eu`, with the VS Code grammar's, by
+`editors/vscode/scripts/generate-prelude-names.js`. After changing the
+prelude, run `node scripts/generate-prelude-names.js` in `editors/vscode`;
+CI fails while either list is stale.
+
 ## Highlighted HTML
 
 To share eucalypt code as a highlighted web page, run from the repository

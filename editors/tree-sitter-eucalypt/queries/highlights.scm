@@ -43,61 +43,56 @@
 ((identifier) @function.builtin
   (#match? @function.builtin "^__[A-Z]+$"))
 
-; Prelude functions (commonly used)
+; Prelude names: every top-level declaration of lib/prelude.eu, and the
+; language constants
+; BEGIN GENERATED prelude-names
+; (scripts/generate-prelude-names.js in editors/vscode; do not edit by hand)
 ((identifier) @keyword
   (#any-of? @keyword
-    "if" "then" "when" "cond"
-    "true" "false" "null" "nil"
-    "cons" "head" "tail" "first" "second"
-    "head-or" "tail-or" "second-or"
-    "map" "filter" "foldl" "foldl-strict" "foldr" "scanl" "scanr"
-    "and" "or" "not"
-    "merge" "concat" "append" "prepend"
-    "identity" "const" "compose" "apply" "flip"
-    "take" "drop" "take-while" "drop-while"
-    "all" "any" "all-true?" "any-true?"
-    "keys" "values" "lookup" "has"
-    "range" "repeat" "iterate" "cycle"
-    "zip" "zip-with" "reverse" "remove"
-    "mapcat" "group-by" "qsort" "partition"
-    "negate" "inc" "dec" "floor" "ceiling"
-    "max" "min" "abs" "num"
-    "panic" "assert"
-    "deep-merge" "merge-all" "elements" "block"
-    "lookup-in" "lookup-or" "lookup-or-in" "lookup-alts" "lookup-across" "lookup-path"
-    "complement" "curry" "uncurry" "juxt" "fnil"
-    "with-meta" "meta" "merge-meta" "assertions"
-    "split-at" "take-until" "drop-until"
-    "split-after" "split-when" "nth" "count" "last"
-    "map2" "zip-apply"
-    "window" "over-sliding-pairs" "differences"
-    "discriminate"
-    "key" "value" "bimap" "map-first" "map-second" "map-kv" "map-as-block"
-    "pair" "zip-kv" "with-keys" "map-values" "map-keys"
-    "filter-items" "by-key" "by-key-name" "by-key-match" "by-value"
-    "match-filter-values" "filter-values"
-    "alter-value" "update-value" "alter" "update" "update-value-or"
-    "set-value" "tongue" "merge-at"
-    "nil?" "zero?" "pos?" "neg?"
-    "any?" "non-nil?" "block?" "bool?" "list?" "number?" "string?" "symbol?" "is-array?" "match?"
-    "max-of" "min-of" "max-of-by" "max-of-or" "min-of-by" "min-of-or"
-    "sym" "ch" "str"
-    "arr" "monad" "random" "vec"
-    "render" "render-as" "parse-as" "parse-args"
-    "deep-transform" "deep-fold"
-    "deep-find" "deep-find-first" "deep-find-paths"
-    "deep-query" "deep-query-first" "deep-query-fold" "deep-query-paths"
-    "deep-merge-at"
-    "sort-by" "sort-by-num" "sort-by-str" "sort-by-zdt"
-    "sort-keys" "sort-nums" "sort-strs" "sort-zdts"
-    "kv-block" "map-elements" "coalesce" "group-consecutive" "group-consecutive-by"
-    "iota" "reduce" "rotate" "tails" "update-nth" "update-first"
-    "interleave" "unzip" "butlast" "ints-from" "snoc" "cross"
-    "sum" "product" "running-sum" "running-max" "running-min"
-    "nub-by" "uniq" "partition-all" "window-all"
-    "div" "mod" "rem" "quot" "pow"
-    "dbg"
-    "eu" "io" "cal" "iosm"))
+    "__check-bound" "__check-interval" "__check-length" "__check-pair"
+    "__combinations" "__count-step" "__dbg-after" "__dbg-render" "__dbg-val"
+    "__drop" "__fewer-than?" "__gcd" "__interval-length-text" "__lcm"
+    "__merge-from" "__merge-sorted" "__merge-step" "__picks" "__require-int"
+    "__require-int-bounds" "__split-at" "__take" "__wrong-length" "_block"
+    "abs" "all" "all-true?" "alter" "alter-value" "and" "any" "any-true?"
+    "any?" "append" "apply" "arr" "as-spec" "assert" "bimap" "bit" "block"
+    "block?" "bool?" "butlast" "by-key" "by-key-match" "by-key-name"
+    "by-value" "cal" "ceiling" "ch" "coalesce" "combinations" "complement"
+    "compose" "concat" "cond" "cons" "const" "count" "cross" "crt" "curry"
+    "cycle" "datetime?" "dbg" "dec" "deep-find" "deep-find-first"
+    "deep-find-paths" "deep-fold" "deep-merge" "deep-merge-at" "deep-query"
+    "deep-query-first" "deep-query-fold" "deep-query-paths" "deep-transform"
+    "dict" "differences" "discriminate" "dissoc" "div" "drop" "drop-until"
+    "drop-while" "elements" "enumerate" "eu" "false" "filter" "filter-items"
+    "filter-values" "find" "first" "flip" "floor" "fnil" "foldl"
+    "foldl-strict" "foldr" "for" "frequencies" "gcd" "graph" "group-by"
+    "group-consecutive" "group-consecutive-by" "has" "head" "head-or"
+    "identity" "if" "inc" "index-of" "interleave" "ints-from" "io" "iota"
+    "is-array?" "iterate" "juxt" "key" "keys" "kv-block" "last" "lcm" "let"
+    "list-map" "list?" "lookup" "lookup-across" "lookup-alts" "lookup-in"
+    "lookup-or" "lookup-or-in" "lookup-path" "map" "map-as-block"
+    "map-elements" "map-first" "map-keys" "map-kv" "map-second" "map-values"
+    "map2" "mapcat" "match-filter-values" "match?" "max" "max-map" "max-of"
+    "max-of-by" "max-of-or" "merge" "merge-all" "merge-at" "merge-intervals"
+    "merge-meta" "meta" "min" "min-map" "min-of" "min-of-by" "min-of-or"
+    "mod" "modinv" "monad" "mulmod" "neg?" "negate" "nil" "nil?" "non-nil?"
+    "not" "nth" "nub-by" "null" "null?" "num" "number?" "or"
+    "over-sliding-pairs" "pair" "panic" "par-concat" "par-map" "par-max"
+    "par-min" "par-sum" "parse-args" "parse-as" "partition" "partition-all"
+    "permutations" "pos?" "pow" "powmod" "prepend" "product" "qsort" "quot"
+    "random" "random-bind" "random-ret" "random-stream" "range" "raw-meta"
+    "reduce" "rem" "remove" "render" "render-as" "repeat" "reverse" "rotate"
+    "running-max" "running-min" "running-sum" "scanl" "scanr" "second"
+    "second-or" "select" "seq" "set" "set-value" "snoc" "sort-by"
+    "sort-by-num" "sort-by-str" "sort-by-zdt" "sort-keys" "sort-nums"
+    "sort-strs" "sort-zdts" "split-after" "split-at" "split-on" "split-when"
+    "str" "stream-advance" "string?" "sum" "sym" "symbol?" "tail" "tail-or"
+    "tails" "take" "take-until" "take-while" "then" "tongue" "transpose"
+    "true" "type-data?" "uncurry" "uniq" "unzip" "update" "update-first"
+    "update-nth" "update-value" "update-value-or" "value" "values" "vec"
+    "when" "window" "window-all" "with-keys" "with-meta" "zero?" "zip"
+    "zip-apply" "zip-kv" "zip-with" "ℕ"))
+; END GENERATED prelude-names
 
 ; Comments
 (comment) @comment
@@ -161,18 +156,182 @@
 ; Operators
 (operator) @operator
 
-; Namespaced prelude functions (`ns.member`), matched as a whole so that a
-; bare `set` (e.g. `arr.set` or a user name) is not styled as a keyword.
-; Every capture here is a highlight name: an `@_` capture on a node would
-; claim it and leave it unstyled.
+; Members of prelude namespaces (`dict.to-list`, `str.split`), matched as a
+; whole so that a member name alone (a user's `size`) is not a keyword
+; BEGIN GENERATED prelude-namespace-members
+; (scripts/generate-prelude-names.js in editors/vscode; do not edit by hand)
 ((soup
   (name (identifier) @keyword) .
   (operator) @operator .
-  [(name (identifier) @keyword)
-   (application (name (identifier) @keyword))
-   (list_application (name (identifier) @keyword))])
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "eu")
   (#eq? @operator ".")
-  (#any-of? @keyword "set" "vec" "of" "from-list"))
+  (#any-of? @keyword.member
+    "arch" "build" "os" "prelude" "requires"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "io")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "RANDOM_SEED" "and-then" "args" "bind" "check" "checked" "env"
+    "epoch-time" "exec" "exec-with" "fail" "filter-m" "join" "map" "map-m"
+    "random" "return" "sequence" "shell" "shell-with" "then"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "random")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "and-then" "as-list" "bind" "choice" "eval" "exec" "filter-m" "float"
+    "int" "join" "map" "map-m" "return" "run" "sample" "sequence" "shuffle"
+    "split" "stream" "then"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "bit")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "and" "clz" "ctz" "not" "or" "popcount" "shl" "shr" "xor"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "ch")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "code-point" "dq" "n" "of-code-point" "t"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "str")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "base64-decode" "base64-encode" "code-points" "contains?" "dq-escape"
+    "ends-with?" "extract" "extract-or" "fmt" "format" "from-code-points"
+    "gt" "gte" "join" "join-on" "len" "letters" "lt" "lte" "match"
+    "match-with" "matches" "matches-of" "matches-with" "matches?" "md5" "of"
+    "prefix" "replace" "reverse" "sha256" "shell-escape" "split" "split-on"
+    "starts-with?" "suffix" "to-lower" "to-upper" "trim"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "_block")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "alter?" "update?"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "cal")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "datetime" "epoch" "fields" "format" "ifields" "now" "parse" "zdt"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "set")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "add" "contains?" "diff" "empty?" "from-list" "intersect" "of" "remove"
+    "sample" "sample-raw" "size" "to-list" "union"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "dict")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "assoc" "contains?" "dissoc" "empty" "empty?" "from-block" "from-list"
+    "get" "get-or" "keys" "max" "merge-with" "merge-with-strict" "min" "of"
+    "pop-max" "pop-min" "range" "size" "to-block" "to-list" "update"
+    "update-strict" "values"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "vec")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "from-list" "len" "nth" "of" "sample" "sample-raw" "shuffle"
+    "shuffle-raw" "slice" "to-list"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "arr")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "add" "array?" "div" "fill" "fold" "from-flat" "get" "indices" "length"
+    "map" "map-indexed" "mul" "neighbours" "rank" "reshape" "set" "shape"
+    "slice" "slice-raw" "sub" "to-list" "transpose" "unit-arrays" "zeros"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "graph")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "kruskal-edges" "topo-sort" "union-find"))
+; END GENERATED prelude-namespace-members
 
 ; Declaration heads - property name
 (declaration

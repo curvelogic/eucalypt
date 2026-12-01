@@ -163,6 +163,14 @@ then in the grammar's `queries' directory of the eucalypt repository."
   :type '(choice (const :tag "Search" nil) file)
   :group 'eucalypt)
 
+(defface eucalypt-namespace-member-face
+  '((t :inherit font-lock-keyword-face))
+  "Face for a member of a prelude namespace, such as `to-list' in `dict.to-list'.
+A face of its own, not `font-lock-keyword-face', because Emacs names a
+query capture after its face: the namespace and the member must keep
+separate captures for their predicates to apply to each."
+  :group 'eucalypt)
+
 (defconst eucalypt-mode--capture-faces
   '(("comment"               font-lock-comment-face       comment)
     ("string"                font-lock-string-face        string)
@@ -170,6 +178,7 @@ then in the grammar's `queries' directory of the eucalypt repository."
     ("string.special"        font-lock-constant-face      string)
     ("number"                font-lock-number-face        number)
     ("keyword"               font-lock-keyword-face       keyword)
+    ("keyword.member"        eucalypt-namespace-member-face keyword)
     ("function.builtin"      font-lock-builtin-face       builtin)
     ("constant"              font-lock-constant-face      symbol)
     ("operator"              font-lock-operator-face      operator)
