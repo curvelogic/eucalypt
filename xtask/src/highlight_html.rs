@@ -32,7 +32,9 @@ const PALETTE: &[(&str, &str, &str)] = &[
     ("function", "#8250df", "#d2a8ff"),
     ("function.builtin", "#953800", "#ffa657"),
     ("function.call", "#6639ba", "#d2a8ff"),
+    ("function.call.member", "#6639ba", "#d2a8ff"),
     ("keyword", "#cf222e", "#ff7b72"),
+    ("keyword.member", "#cf222e", "#ff7b72"),
     ("number", "#0550ae", "#79c0ff"),
     ("operator", "#cf222e", "#ff7b72"),
     ("parameter", "#953800", "#ffa657"),
@@ -45,6 +47,7 @@ const PALETTE: &[(&str, &str, &str)] = &[
     ("string.escape", "#0550ae", "#79c0ff"),
     ("string.special", "#1a7f37", "#56d364"),
     ("variable", "#24292f", "#c9d1d9"),
+    ("variable.member", "#24292f", "#c9d1d9"),
     ("variable.special", "#bf3989", "#ff9bce"),
 ];
 
@@ -297,23 +300,56 @@ mod tests {
         assert!(!html.contains("<b"), "unescaped source text in output");
     }
 
+    /// Prelude names and namespace members are generated from the prelude
+    /// (eu-ioz21.17): a member is styled only after its own namespace.
     #[test]
-    fn styles_namespaced_prelude_names_only() {
+    fn styles_prelude_names_and_namespace_members() {
         let h = EuHighlighter::new().unwrap();
         let html = h
-            .render("a: set.of[1]\nb: vec.from-list(xs)\nc: arr.set(m, [0], 1)\nset: 1\n")
+            .render(
+                "a: set.of[1]\nb: vec.from-list(xs)\nc: arr.set(m, [0], 1)\nset: 1\n\
+                 d: xs frequencies dict.to-list\ne: b.to-list str.to-list\n",
+            )
             .unwrap();
-        assert!(html.contains("<span class=\"ts-keyword\">set</span>"));
-        assert!(html.contains("<span class=\"ts-keyword\">of</span>"));
-        assert!(html.contains("<span class=\"ts-keyword\">vec</span>"));
-        assert!(html.contains("<span class=\"ts-keyword\">from-list</span>"));
-        assert!(html.contains("<span class=\"ts-function ts-function-call\">set</span>"));
+        let keyword = |name: &str| format!("<span class=\"ts-keyword\">{name}</span>");
+        let member =
+            |name: &str| format!("<span class=\"ts-keyword ts-keyword-member\">{name}</span>");
+        for name in ["set", "vec", "arr", "frequencies", "dict"] {
+            assert!(html.contains(&keyword(name)), "{name} is not a keyword");
+        }
+        for name in ["of", "from-list", "set", "to-list"] {
+            assert!(html.contains(&member(name)), "{name} is not a member");
+        }
         assert!(html.contains("<span class=\"ts-property\">set</span>"));
-        assert_eq!(
-            html.matches("<span class=\"ts-keyword\">set</span>")
-                .count(),
-            1
+        assert_eq!(html.matches(&keyword("set")).count(), 1);
+        // `to-list` after `b.` or after a namespace without it is plain.
+        assert_eq!(html.matches(&member("to-list")).count(), 1);
+    }
+
+    /// A member that shares a prelude name (`b.set`, `cfg.find(1)`), or a
+    /// namespace name after another value's `.` (`q.dict.to-list`), is a
+    /// member, not the prelude name.
+    #[test]
+    fn members_are_not_prelude_names() {
+        let h = EuHighlighter::new().unwrap();
+        let html = h
+            .render("a: b.set\nc: cfg.find(1)\nd: q.dict.to-list\n")
+            .unwrap();
+        assert!(
+            !html.contains("ts-keyword"),
+            "member styled as a keyword: {html}"
         );
+        let plain =
+            |name: &str| format!("<span class=\"ts-variable ts-variable-member\">{name}</span>");
+        for name in ["set", "dict", "to-list"] {
+            assert!(
+                html.contains(&plain(name)),
+                "{name} is not a member: {html}"
+            );
+        }
+        assert!(html.contains(
+            "<span class=\"ts-function ts-function-call ts-function-call-member\">find</span>"
+        ));
     }
 
     /// A context capture (declaration, symbol, parameter, metadata key)

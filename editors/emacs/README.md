@@ -10,7 +10,7 @@ files, powered by tree-sitter.
 Full tree-sitter-based font-lock with four levels of detail:
 
 - **Level 1** — comments, strings (plain, c-strings, raw strings, t- and s-strings)
-- **Level 2** — numbers, symbols, keywords and prelude functions (`if`, `then`, `map`, `filter`, … — whatever `highlights.scm` lists as `@keyword`), builtins (`__ADD` etc.)
+- **Level 2** — numbers, symbols, keywords and prelude functions (`if`, `then`, `map`, `filter`, … — every top-level prelude name, which `highlights.scm` lists as `@keyword`), members of prelude namespaces after their namespace (`to-list` in `dict.to-list`, in `eucalypt-namespace-member-face`, which inherits `font-lock-keyword-face`), and builtins (`__ADD` etc.). Any other name after `.` is a block member, not a prelude name: `set` in `b.set` and `find` in `cfg.find(1)` take the plain `eucalypt-member-face` at every level. The `.` itself is an operator (level 4).
 - **Level 3** — declarations (properties vs functions, including operator declarations), parameters (including destructuring patterns), function calls
 - **Level 4** — brackets, operators, string interpolation, anaphora, metadata annotations, docstrings
 

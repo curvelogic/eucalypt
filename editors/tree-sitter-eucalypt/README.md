@@ -88,6 +88,23 @@ The Rust binding (`bindings/rust/lib.rs`) exports `language()`,
 `NODE_TYPES` and `HIGHLIGHTS_QUERY` (the contents of
 `queries/highlights.scm`), ready for `tree-sitter-highlight`.
 
+## Prelude names
+
+The prelude names in `queries/highlights.scm` (`@keyword`) and the members
+of prelude namespaces (`@keyword.member`, as `to-list` in `dict.to-list`)
+are generated from `lib/prelude.eu`, with the VS Code grammar's, by
+`editors/vscode/scripts/generate-prelude-names.js`. After changing the
+prelude, run `node scripts/generate-prelude-names.js` in `editors/vscode`;
+CI fails while either list is stale.
+
+Any other name right after `.` is a block member, not a prelude name:
+`@variable.member` (`set` in `b.set`), or `@function.call.member` when it
+is called (`find` in `cfg.find(1)`). These captures override the
+prelude names, as `@keyword.member` overrides them after a namespace.
+An editor that adapts `highlights.scm` must map all three member
+captures, or members that share a prelude name are styled as prelude
+names.
+
 ## Highlighted HTML
 
 To share eucalypt code as a highlighted web page, run from the repository
