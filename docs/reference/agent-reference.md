@@ -888,6 +888,19 @@ d dict.dissoc(:b) dict.size      # 1
 d dict.to-list                   # [[:a, 1], [:b, 2]] — key order
 ```
 
+To map a list of keys through a dict, use the dict-first forms `get-in`
+and `get-or-in`, which take the dict before the key:
+
+```
+[:b, :a] map(dict.get-in(d))               # [2, 1] (an error if a key is absent)
+[:a, :z] map(flip(dict.get-or-in(d), 0))   # [1, 0] — 0 for absent keys
+dict.get-or-in(d, :z, 0)                   # 0
+```
+
+`map(dict.get-or-in(d, _, 0))` does not work: a lone `_` is the whole
+argument, so it passes the identity function as the key (§5.10). Fix the
+default with `flip`, as above, or name a helper.
+
 Ordered operations, updates and merges:
 
 ```
