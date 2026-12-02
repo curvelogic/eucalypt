@@ -46,14 +46,14 @@ api: {
     not(dict.empty dict.contains?(1))
   ]
 
-  ` "dict-first lookup: `get-in` and `get-or-in` map a list of keys through a dict"
+  ` "dict-first lookup: `get-in` and `get-in-or` map a list of keys through a dict"
   dict-first: [
     dict.get-in(d, 2) = "b",
     ([3, 1] map(dict.get-in(d))) = ["c", "a"],
-    dict.get-or-in(d, 1, "z") = "a",
-    dict.get-or-in(d, 9, "z") = "z",
-    ([1, 9, 3] map(flip(dict.get-or-in(d), "z"))) = ["a", "z", "c"],
-    dict.get-or-in(d, 1, panic("no")) = "a"
+    dict.get-in-or(d, "z", 1) = "a",
+    dict.get-in-or(d, "z", 9) = "z",
+    ([1, 9, 3] map(dict.get-in-or(d, "z"))) = ["a", "z", "c"],
+    dict.get-in-or(d, panic("no"), 1) = "a"
   ]
 
   ` :suppress
@@ -631,7 +631,7 @@ computed-args: {
     (d dict.get(s("a"))) = 1,
     (d dict.get-or(s("z"), n(0))) = 0,
     dict.get-in(d, s("a")) = 1,
-    dict.get-or-in(d, s("z"), n(0)) = 0,
+    dict.get-in-or(d, n(0), s("z")) = 0,
     (d dict.assoc(s("b"), n(2)) dict.size) = 2,
     (d dict.dissoc(s("a")) dict.size) = 0,
     d dict.contains?(s("a")),

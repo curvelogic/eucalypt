@@ -6,7 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ### Added
 
-- **`dict.get-in(d, k)` and `dict.get-or-in(d, k, z)`** — `dict.get` and `dict.get-or` with the dict first, so a list of keys maps through a dict: `ks map(dict.get-in(d))`, or `ks map(flip(dict.get-or-in(d), 0))` with a default.
+- **`dict.get-in(d, k)` and `dict.get-in-or(d, z, k)`** — `dict.get` and `dict.get-or` with the dict first (and, for `get-in-or`, the default next), so a list of keys maps through a dict: `ks map(dict.get-in(d))`, or `ks map(dict.get-in-or(d, 0))` with a default.
 
 ### Changed
 
