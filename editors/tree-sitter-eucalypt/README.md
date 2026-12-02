@@ -97,6 +97,14 @@ are generated from `lib/prelude.eu`, with the VS Code grammar's, by
 prelude, run `node scripts/generate-prelude-names.js` in `editors/vscode`;
 CI fails while either list is stale.
 
+Any other name right after `.` is a block member, not a prelude name:
+`@variable.member` (`set` in `b.set`), or `@function.call.member` when it
+is called (`find` in `cfg.find(1)`). These captures override the
+prelude names, as `@keyword.member` overrides them after a namespace.
+An editor that adapts `highlights.scm` must map all three member
+captures, or members that share a prelude name are styled as prelude
+names.
+
 ## Highlighted HTML
 
 To share eucalypt code as a highlighted web page, run from the repository

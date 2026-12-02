@@ -174,6 +174,7 @@ separate captures for their predicates to apply to each."
 (defface eucalypt-member-face
   '((t))
   "Face for a block member after `.', such as `set' in `b.set'.
+A member call, such as `find' in `cfg.find(1)', also takes this face.
 Plain by default: it replaces the prelude keyword face a member that
 shares a prelude name (`set', `find') would otherwise get."
   :group 'eucalypt)
@@ -187,7 +188,7 @@ shares a prelude name (`set', `find') would otherwise get."
     ("keyword"               font-lock-keyword-face       keyword)
     ("keyword.member"        eucalypt-namespace-member-face member)
     ("variable.member"       eucalypt-member-face         member)
-    ("function.call.member"  font-lock-function-call-face member)
+    ("function.call.member"  eucalypt-member-face         member)
     ("function.builtin"      font-lock-builtin-face       builtin)
     ("constant"              font-lock-constant-face      symbol)
     ("operator"              font-lock-operator-face      operator)
@@ -205,6 +206,10 @@ shares a prelude name (`set', `find') would otherwise get."
   "Map from `highlights.scm' capture names to (FACE FEATURE).
 A pattern's FEATURE is that of its first capture, or `member' if any of
 its captures is in `member'; every capture is renamed to its own FACE.
+A member call (`find' in `cfg.find(1)') is a member, plain at every
+level: it must override the prelude names at level 2, and a level-3
+call face applied after it would repaint the namespace members
+(`dict.of(x)'), which the `member' rules order by file position.
 The order is the order rules are applied in: the prelude names
 (`@keyword') come first so that the more specific rules for user
 bindings, keys and symbols, which override, repaint them.")
@@ -374,22 +379,33 @@ becomes a `#match' on an anchored alternation of the quoted strings."
   "Return (FEATURE . PATTERN) with captures in PATTERN renamed to faces.
 FEATURE is `member' if any mapped capture is in that feature, else that of
 the first mapped capture, or nil when there is none.  The `member' patterns
-(`b.set', `dict.to-list') capture an operator only to test it, and must
-still be applied after, and override, the prelude names (`keyword'):
-within one query Emacs does not reliably let a later pattern of several
-nodes override an earlier pattern of one.
+(`b.set', `dict.to-list') must be applied after, and override, the prelude
+names (`keyword'): within one query Emacs does not reliably let a later
+pattern of several nodes override an earlier pattern of one.  They capture
+the `.' operator only to test it, so in them `@operator' becomes the
+helper `@_operator', and the `.' gets its face from the `operator'
+feature, at level 4, like every other operator.
 Helper captures (`@_name') are left alone.  A pattern with an unmapped
 capture is skipped (FEATURE nil) and the capture recorded in
 `eucalypt-mode--unmapped-captures', so a capture added to the shared scm
 for another editor cannot take the mode down."
-  (let ((feature nil) (member nil) (i 0) (out "") (ok t))
-    (while (string-match "@\\([A-Za-z_][A-Za-z0-9_.-]*\\)" pattern i)
+  (let* ((capture "@\\([A-Za-z_][A-Za-z0-9_.-]*\\)")
+         (member (let ((j 0) (found nil))
+                   (while (and (not found) (string-match capture pattern j))
+                     (setq found (eq (nth 2 (assoc (match-string 1 pattern)
+                                                   eucalypt-mode--capture-faces))
+                                     'member)
+                           j (match-end 0)))
+                   found))
+         (feature nil) (i 0) (out "") (ok t))
+    (while (string-match capture pattern i)
       (let* ((name (match-string 1 pattern))
              (entry (assoc name eucalypt-mode--capture-faces)))
         (setq out (concat out (substring pattern i (match-beginning 0))))
         (cond ((string-prefix-p "_" name) (setq out (concat out "@" name)))
+              ((and member (equal name "operator"))
+               (setq out (concat out "@_operator")))
               (entry (setq feature (or feature (nth 2 entry))
-                           member (or member (eq (nth 2 entry) 'member))
                            out (concat out "@" (symbol-name (nth 1 entry)))))
               (t (setq ok nil)
                  (cl-pushnew name eucalypt-mode--unmapped-captures
