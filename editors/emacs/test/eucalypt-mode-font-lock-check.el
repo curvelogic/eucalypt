@@ -192,7 +192,16 @@ itself, when a buffer first entered it (eu-oaz72.8)."
     ("x: \u27e6 \"s\" \u27e7\n" "s" font-lock-string-face)
     ("x: \u00ab f(1) \u00bb\n" "1" font-lock-number-face)
     ;; A call of a prelude name keeps its keyword face.
-    ("x: map(f, xs)\n" "map" font-lock-keyword-face))
+    ("x: map(f, xs)\n" "map" font-lock-keyword-face)
+    ;; Prelude names and namespace members are generated from the prelude
+    ;; (eu-ioz21.17).
+    ("x: xs frequencies\n" "frequencies" font-lock-keyword-face)
+    ("x: d dict.to-list\n" "dict" font-lock-keyword-face)
+    ("x: d dict.to-list\n" "to-list" eucalypt-namespace-member-face)
+    ("x: \"a,b\" str.split(\",\")\n" "split" eucalypt-namespace-member-face)
+    ;; A member that shares a prelude name is a member, not the prelude name.
+    ("x: b.set\n" "set" eucalypt-member-face)
+    ("x: cfg.find(1)\n" "find" eucalypt-member-face))
   "Literals and the face each must carry at level 4.")
 
 ;; Each entry is (SOURCE TEXT FACE): TEXT, inside SOURCE, must not carry
@@ -204,14 +213,25 @@ itself, when a buffer first entered it (eu-oaz72.8)."
     ;; An identifier merely starting with _ is not an anaphor.
     ("x: _x + 1\n" "_x" font-lock-type-face)
     ;; Nor is the name of a symbol.
-    ("x: :_\n" "_" font-lock-type-face))
+    ("x: :_\n" "_" font-lock-type-face)
+    ;; A namespace member's name after anything but its namespace is not a
+    ;; prelude name.
+    ("x: b.to-list\n" "to-list" eucalypt-namespace-member-face)
+    ("x: str.to-list\n" "to-list" eucalypt-namespace-member-face)
+    ("x: b.set\n" "set" font-lock-keyword-face)
+    ("x: cfg.find(1)\n" "find" font-lock-keyword-face)
+    ("x: cfg.find(1)\n" "find" font-lock-function-call-face)
+    ("x: q.dict\n" "dict" font-lock-keyword-face)
+    ("x: q.dict.to-list\n" "dict" font-lock-keyword-face)
+    ("x: q.dict.to-list\n" "to-list" eucalypt-namespace-member-face))
   "Text that must not carry a face at level 4.")
 
-(defun eucalypt-check--fontify-level-4 (source)
-  "Insert SOURCE into the current buffer and fontify it at level 4."
+(defun eucalypt-check--fontify-level-4 (source &optional level)
+  "Insert SOURCE into the current buffer and fontify it at level 4.
+With LEVEL, fontify it at that level instead."
   (insert source)
   (eucalypt-mode)
-  (setq-local treesit-font-lock-level 4)
+  (setq-local treesit-font-lock-level (or level 4))
   (treesit-font-lock-recompute-features)
   (treesit-font-lock-fontify-region (point-min) (point-max))
   (eucalypt--fontify-markdown-in-docstrings (point-min) (point-max)))
@@ -251,6 +271,42 @@ itself, when a buffer first entered it (eu-oaz72.8)."
           (setq pos (1+ pos))))))
   (princ (format "checked %d absent faces\n"
                  (length eucalypt-check--absent-faces))))
+
+;; Each entry is (LEVEL SOURCE TEXT FACE PRESENT): at font-lock LEVEL,
+;; TEXT, inside SOURCE, carries FACE throughout when PRESENT is t, and
+;; nowhere when it is nil.  The member rules are level 2, but the `.'
+;; they test is an operator, which is level 4.
+(defconst eucalypt-check--level-faces
+  '((3 "x: d dict.to-list\n" "." font-lock-operator-face nil)
+    (3 "x: b.set\n" "." font-lock-operator-face nil)
+    (3 "x: q.dict.to-list\n" "." font-lock-operator-face nil)
+    (4 "x: d dict.to-list\n" "." font-lock-operator-face t)
+    (4 "x: b.set\n" "." font-lock-operator-face t)
+    (2 "x: cfg.find(1)\n" "find" eucalypt-member-face t)
+    (2 "x: cfg.find(1)\n" "find" font-lock-function-call-face nil)
+    (3 "x: cfg.find(1)\n" "find" font-lock-function-call-face nil))
+  "Faces that depend on the font-lock level.")
+
+(defun eucalypt-check--levels ()
+  "Check each entry of `eucalypt-check--level-faces'."
+  (pcase-dolist (`(,level ,source ,text ,face ,present)
+                 eucalypt-check--level-faces)
+    (with-temp-buffer
+      (eucalypt-check--fontify-level-4 source level)
+      (goto-char (point-min))
+      (search-forward text)
+      (let ((pos (match-beginning 0)))
+        (while (< pos (match-end 0))
+          (let* ((f (get-text-property pos 'face))
+                 (has (and (memq face (if (listp f) f (list f))) t)))
+            (unless (eq has present)
+              (eucalypt-check--fail "level %d: %S: %S at %d has face %S, %s %S"
+                                    level source text pos f
+                                    (if present "not" "including") face)
+              (setq pos (match-end 0))))
+          (setq pos (1+ pos))))))
+  (princ (format "checked %d level faces\n"
+                 (length eucalypt-check--level-faces))))
 
 ;; Imenu and defun names (eu-oaz72.8: every declaration was `Anonymous').
 (defconst eucalypt-check--imenu-source
@@ -433,6 +489,7 @@ ns: { inner: 1 }\n"
     (eucalypt-check--compile-queries)
     (eucalypt-check--literals)
     (eucalypt-check--absent)
+    (eucalypt-check--levels)
     (eucalypt-check--imenu)
     (eucalypt-check--indent files)
     (eucalypt-check--quail)

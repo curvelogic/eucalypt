@@ -100,7 +100,7 @@ const CASES = {
     ["numbered-block-anaphor", "•1", "variable.language.anaphor"],
     ["generalised-lookup", ".", "keyword.operator"],
     ["namespace-lookup", "str", "support.variable.prelude"],
-    ["namespace-lookup", "to-upper", "variable.other"],
+    ["namespace-lookup", "to-upper", "support.variable.prelude"],
     ["conditional", "then", "support.function.prelude"],
     ["transform", "when", "support.function.prelude"],
     ["multi-way", "cond", "support.variable.prelude"],
