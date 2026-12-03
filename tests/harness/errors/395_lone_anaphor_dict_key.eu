@@ -1,3 +1,3 @@
 ` "A lone anaphor passed as a dict key still gets its note (eu-fnhjw)"
-d: dict.of([[:a, 1]])
+d: dict.of[[:a, 1]]
 x: [:a, :z] map(dict.get-in-or(d, 0, _))
