@@ -267,12 +267,24 @@ released only by an owner decision (*Owner review filter*).
 
 ## Merging
 
-Method: merge commit, to `master` only.
+Method: merge commit, to `master` only. On a pass agents may merge,
+`rig-review` switches auto-merge on with `merge_method=merge` (never
+`squash`), then posts its `pass` verdict line; the `rig-review status`
+workflow turns that line into the `rig-review` commit status, and GitHub
+merges once it and CI pass under the `master` ruleset. Wherever this file
+says an agent merges, it means exactly this: no agent calls a merge
+endpoint.
 
-Before merging, confirm the PR's base is `master`: a PR based on another
-branch merges cleanly, reports MERGED with CI green, and never reaches
-`master`. After merging, fetch and confirm `origin/master` has moved and
-contains the reviewed head's changes.
+Every verdict comment ends in its verdict line. A PR the owner merges
+(*Owner review filter*, the owner-merges rows of *Sensitive areas*, a held
+PR) gets `wait owner` or `wait held`, a first review that needs a second
+gets `wait second-review`, and `pass after fixes` gets `fail fixes`: none
+of those statuses lets GitHub merge, and the owner merges by hand.
+
+Before switching auto-merge on, confirm the PR's base is `master`: a PR
+based on another branch merges cleanly, reports MERGED with CI green, and
+never reaches `master`. Once GitHub has merged, the dispatching session
+fetches and confirms `origin/master` contains the reviewed head's changes.
 
 ## Worth flagging, not blocking
 
