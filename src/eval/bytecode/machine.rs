@@ -6121,8 +6121,8 @@ mod tests {
 
     #[test]
     fn resolve_out_of_range_refs_report_bad_index() {
-        // The error is now built lazily (`ok_or_else`); pin the variant and
-        // payload so the miss path stays exactly as it was.
+        // Pins the variant and index payload returned on the miss path for
+        // each kind of reference.
         let heap = Heap::new();
         let view = MutatorHeapView::new(&heap);
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
