@@ -1652,7 +1652,9 @@ range(b, e): { up(n): seq(n, cons(n, up(n + 1))) }.(up(b)) __take(e - b)
 count(l): __count-from(0, l)
 
 ` { doc: "`__count-from(a, l)` - internal: `a` plus the number of items in list `l`, counted in constant stack without forcing any element."
-    type: s"number → [a] → number" }
+    type: s"number → [a] → number"
+    export: :suppress
+    blame: :transparent }
 __count-from(a, l): __IF(l nil?, a, { b: a + 1 t: l tail }.(seq(b, __count-from(b, t))))
 
 ` { doc: "`last(l)` - return last element of list `l`."
