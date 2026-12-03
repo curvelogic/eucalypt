@@ -103,3 +103,31 @@ eu-oaz72.175: not changed by this work. On master in blob mode,
 `range(0, 400000) count` is already constant (1,032 blocks); lazy
 `foldl(+, 0)` stays at about 25,300 blocks with or without this change (the
 lazy-accumulator retention split out of .175).
+
+## `filter` (second PR)
+
+`filter(p?, l): foldr({x: • xs: • }.(if(x p?, cons(x, xs), xs)), [], l)`
+built its step lambda in `filter`'s frame, because the lambda reads `p?`;
+that frame also holds `l`, so every cell of the filtered list kept its
+input's head reachable. `filter` now delegates to
+`__filter-by(p?): foldr(step, [])`, whose frame holds only the predicate.
+`remove` (defined through `filter`) is fixed with it. Depends on the engine
+change above: before it, the list argument itself pinned the caller's frame.
+
+Gate: `filter` and `comb-filter` shapes added to
+`tests/harness/341_append_retention.eu`. Fault injection (old `filter`
+restored, blob recompiled): `filter` peaked at 1,880 blocks small / 8,824
+large, FAIL; with the fix restored, PASS. Without the fix `comb-filter`
+peaks at 4,843 / 19,058 blocks; with it 1,080 / 1,127.
+
+Measured-single. Release builds from a clean target directory, each with a
+freshly compiled prelude blob: base `9c4311d` (engine change only), fix
+`906c8b1`. One machine, five interleaved base/fix pairs per case (order
+alternating), wall median and range. Results and ticks identical in every
+run (ticks differ by 11, the extra call).
+
+| case | peak blocks | GC mark (median) | wall median (range) |
+|---|---|---|---|
+| `range(0,1000) combinations(2) filter(lt?) count` (499,500) | 95,443 → 1,206 | 11.19 → 0.45 s | 26.69 (26.02–27.10) → 9.13 (8.79–9.23) s |
+| `range(0,1000000) filter(even?) count` (500,000) | 78,705 → 1,032 | 7.86 → 0.03 s | 16.33 (16.18–17.72) → 5.55 (5.30–5.71) s |
+| `cross(pair, xs, xs) filter(lt?)`, `xs: range(0,710)`, hand counter (251,695) | 30,467 → 1,148 | 1.21 → 0.06 s | 4.55 (4.25–4.62) → 2.26 (2.12–2.48) s |
