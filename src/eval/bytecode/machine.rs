@@ -116,11 +116,11 @@ pub fn resolve_ref(
         DecodedRef::Local(i) => view
             .scoped(env)
             .get(&view, i as usize)
-            .ok_or(ExecutionError::BadEnvironmentIndex(i as usize)),
+            .ok_or_else(|| ExecutionError::BadEnvironmentIndex(i as usize)),
         DecodedRef::Global(i) => view
             .scoped(globals)
             .get(&view, i as usize)
-            .ok_or(ExecutionError::BadGlobalIndex(i as usize)),
+            .ok_or_else(|| ExecutionError::BadGlobalIndex(i as usize)),
         DecodedRef::Value(k) => match constants.get(k as usize) {
             Some(Ref::V(native)) => Ok(BcValue::Native(native.clone())),
             _ => Err(ExecutionError::Panic(
@@ -1065,13 +1065,13 @@ fn env_from_data_args_copy(
             DecodedRef::Local(i) => share(
                 (*local)
                     .get(&view, *i as usize)
-                    .ok_or(ExecutionError::BadEnvironmentIndex(*i as usize))?,
+                    .ok_or_else(|| ExecutionError::BadEnvironmentIndex(*i as usize))?,
                 j,
             ),
             DecodedRef::Global(i) => share(
                 (*globals)
                     .get(&view, *i as usize)
-                    .ok_or(ExecutionError::BadGlobalIndex(*i as usize))?,
+                    .ok_or_else(|| ExecutionError::BadGlobalIndex(*i as usize))?,
                 j,
             ),
             DecodedRef::Value(k) => match state.constants.get(*k as usize) {
@@ -2307,7 +2307,7 @@ fn enter_local(
     let v = view
         .scoped(env)
         .get(&view, i)
-        .ok_or(ExecutionError::BadEnvironmentIndex(i))?;
+        .ok_or_else(|| ExecutionError::BadEnvironmentIndex(i))?;
     if let BcValue::Closure(c) = v {
         if c.update() {
             let annotation = if state.annotation.is_valid() {
@@ -2345,7 +2345,7 @@ fn enter_global(
     let v = view
         .scoped(state.globals)
         .get(&view, i)
-        .ok_or(ExecutionError::BadGlobalIndex(i))?;
+        .ok_or_else(|| ExecutionError::BadGlobalIndex(i))?;
     if let BcValue::Closure(c) = v {
         if c.update() {
             let annotation = if state.annotation.is_valid() {
@@ -2608,13 +2608,13 @@ pub fn handle_op(
                     env,
                     view.scoped(env)
                         .get(&view, i as usize)
-                        .ok_or(ExecutionError::BadEnvironmentIndex(i as usize))?,
+                        .ok_or_else(|| ExecutionError::BadEnvironmentIndex(i as usize))?,
                 ),
                 DecodedRef::Global(i) => (
                     state.globals,
                     view.scoped(state.globals)
                         .get(&view, i as usize)
-                        .ok_or(ExecutionError::BadGlobalIndex(i as usize))?,
+                        .ok_or_else(|| ExecutionError::BadGlobalIndex(i as usize))?,
                 ),
                 DecodedRef::Value(_) => {
                     return Err(ExecutionError::NotCallable(
@@ -2747,13 +2747,13 @@ pub fn handle_op(
                     (env, i as usize),
                     view.scoped(env)
                         .get(&view, i as usize)
-                        .ok_or(ExecutionError::BadEnvironmentIndex(i as usize))?,
+                        .ok_or_else(|| ExecutionError::BadEnvironmentIndex(i as usize))?,
                 ),
                 DecodedRef::Global(i) => (
                     (state.globals, i as usize),
                     view.scoped(state.globals)
                         .get(&view, i as usize)
-                        .ok_or(ExecutionError::BadGlobalIndex(i as usize))?,
+                        .ok_or_else(|| ExecutionError::BadGlobalIndex(i as usize))?,
                 ),
                 DecodedRef::Value(_) => {
                     return Err(ExecutionError::NotCallable(
@@ -3149,13 +3149,13 @@ pub fn handle_op_predecoded(
                     env,
                     view.scoped(env)
                         .get(&view, i as usize)
-                        .ok_or(ExecutionError::BadEnvironmentIndex(i as usize))?,
+                        .ok_or_else(|| ExecutionError::BadEnvironmentIndex(i as usize))?,
                 ),
                 DecodedRef::Global(i) => (
                     state.globals,
                     view.scoped(state.globals)
                         .get(&view, i as usize)
-                        .ok_or(ExecutionError::BadGlobalIndex(i as usize))?,
+                        .ok_or_else(|| ExecutionError::BadGlobalIndex(i as usize))?,
                 ),
                 DecodedRef::Value(_) => {
                     return Err(ExecutionError::NotCallable(
@@ -3251,13 +3251,13 @@ pub fn handle_op_predecoded(
                     (env, i as usize),
                     view.scoped(env)
                         .get(&view, i as usize)
-                        .ok_or(ExecutionError::BadEnvironmentIndex(i as usize))?,
+                        .ok_or_else(|| ExecutionError::BadEnvironmentIndex(i as usize))?,
                 ),
                 DecodedRef::Global(i) => (
                     (state.globals, i as usize),
                     view.scoped(state.globals)
                         .get(&view, i as usize)
-                        .ok_or(ExecutionError::BadGlobalIndex(i as usize))?,
+                        .ok_or_else(|| ExecutionError::BadGlobalIndex(i as usize))?,
                 ),
                 DecodedRef::Value(_) => {
                     return Err(ExecutionError::NotCallable(
@@ -4415,7 +4415,7 @@ impl BytecodeMachine<'_> {
         let view = MutatorHeapView::new(&self.heap);
         view.scoped(self.state.globals)
             .get(&view, index)
-            .ok_or(ExecutionError::BadGlobalIndex(index))
+            .ok_or_else(|| ExecutionError::BadGlobalIndex(index))
     }
 
     /// Build the shell result block `{stdout: Str, stderr: Str, exit-code: Num}`
@@ -4869,11 +4869,11 @@ impl BcBifContext<'_, '_> {
             Ref::L(i) => view
                 .scoped(self.bif_env())
                 .get(&view, *i)
-                .ok_or(ExecutionError::BadEnvironmentIndex(*i)),
+                .ok_or_else(|| ExecutionError::BadEnvironmentIndex(*i)),
             Ref::G(i) => view
                 .scoped(self.state.globals)
                 .get(&view, *i)
-                .ok_or(ExecutionError::BadGlobalIndex(*i)),
+                .ok_or_else(|| ExecutionError::BadGlobalIndex(*i)),
         }
     }
 
@@ -5191,11 +5191,11 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             Ref::L(i) => view
                 .scoped(self.bif_env())
                 .get(&view, *i)
-                .ok_or(ExecutionError::BadEnvironmentIndex(*i))?,
+                .ok_or_else(|| ExecutionError::BadEnvironmentIndex(*i))?,
             Ref::G(i) => view
                 .scoped(self.state.globals)
                 .get(&view, *i)
-                .ok_or(ExecutionError::BadGlobalIndex(*i))?,
+                .ok_or_else(|| ExecutionError::BadGlobalIndex(*i))?,
         };
         self.native_from_value(view, value)
     }
@@ -5249,7 +5249,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         let global = view
             .scoped(self.state.globals)
             .get(&view, global_idx)
-            .ok_or(ExecutionError::BadGlobalIndex(global_idx))?;
+            .ok_or_else(|| ExecutionError::BadGlobalIndex(global_idx))?;
         if !arg_refs.is_empty() {
             let args: Vec<BcValue> = arg_refs
                 .iter()
@@ -6100,6 +6100,26 @@ mod tests {
             .unwrap();
         let v = resolve_ref(view, &[], frame, root, DecodedRef::Local(0)).unwrap();
         assert_eq!(v.as_closure().unwrap().code(), 3);
+    }
+
+    #[test]
+    fn resolve_out_of_range_refs_report_bad_index() {
+        // The error is now built lazily (`ok_or_else`); pin the variant and
+        // payload so the miss path stays exactly as it was.
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
+
+        match resolve_ref(view, &[], root, root, DecodedRef::Local(7)) {
+            Err(ExecutionError::BadEnvironmentIndex(7)) => {}
+            Err(e) => panic!("expected BadEnvironmentIndex(7), got {e:?}"),
+            Ok(_) => panic!("expected BadEnvironmentIndex(7), got a value"),
+        }
+        match resolve_ref(view, &[], root, root, DecodedRef::Global(11)) {
+            Err(ExecutionError::BadGlobalIndex(11)) => {}
+            Err(e) => panic!("expected BadGlobalIndex(11), got {e:?}"),
+            Ok(_) => panic!("expected BadGlobalIndex(11), got a value"),
+        }
     }
 
     #[test]
