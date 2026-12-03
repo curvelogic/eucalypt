@@ -50,7 +50,7 @@ alive for as long as it holds the argument.
    changes when the update thunk in it is entered (black hole, then
    `Update`) or boxed by (1), so every other closure in a slot is final.
 
-No prelude change. Both dispatch paths. Ticks fall slightly (fewer alias
+No prelude change in this PR. Both dispatch paths. Ticks fall slightly (fewer alias
 hops).
 
 ## Gate
@@ -72,4 +72,34 @@ small/large):
 
 ## Measurements
 
-FIGURES_PLACEHOLDER
+Measured-single. Release builds from a clean target directory, each with a
+freshly compiled prelude blob: base `38c990e` (master), fix `3ab0fd8`. One
+machine, five interleaved base/fix pairs per case (order alternating), wall
+median and range. Each list is walked by a hand-written counter
+`cnt2(acc, l): (l nil?) then(acc, cnt2(acc + 1, l tail))`.
+
+| case (elements) | peak blocks | GC mark (median) | wall median (range) | ticks |
+|---|---|---|---|---|
+| `range(0,1000) tails mapcat(take(500))` (375,250) | 16,259 → 1,142 | 0.88 → 0.06 s | 3.35 (3.34–3.62) → 1.72 (1.66–1.85) s | 43.5M → 42.0M |
+| `range(0,1000) map(inner) concat` (500,000) | 39,044 → 1,056 | 2.51 → 0.03 s | 6.61 (6.44–7.11) → 2.59 (2.56–2.69) s | 69.7M → 67.2M |
+| `range(0,1000) combinations(2)` (499,500) | 107,945 → 1,289 | 11.74 → 0.54 s | 26.06 (25.37–26.85) → 8.38 (7.67–9.21) s | 191.8M → 183.8M |
+| `cross(pair, xs, xs) filter(…)` (251,695 of 504,100) | 40,942 → 30,459 | 2.23 → 1.60 s | 6.51 (6.32–6.60) → 5.77 (5.69–6.00) s | 79.6M → 79.6M |
+
+The `cross … filter` row is only partly fixed: `filter` itself pins its
+input (its fold step reads `p?`, so it is built in `filter`'s frame, which
+holds `l`). That needs a `lib/prelude.eu` change (build the fold in a helper
+whose frame holds only `p?`), which is on branch `eu-j9mbo/filter-retention`
+for a separate PR. With both changes, `range(0,1000) combinations(2)
+filter(…) count` (the AoC 2026 day 3 shape) falls from 128,084 to 3,544 peak
+blocks and its GC mark from 16.6 s to 2.6 s (measured-single, source
+prelude); the engine change alone leaves it at 147,755.
+
+Canonical benches 015–022 (same binaries, deterministic ticks and peak
+blocks, single wall): ticks fall in every file (e.g. 016 5.63M → 5.25M,
+022 49.2M → 47.2M); peak blocks are equal or lower (016 2,428 → 1,161,
+017 2,018 → 1,110); wall times are single runs and within noise.
+
+eu-oaz72.175: not changed by this work. On master in blob mode,
+`range(0, 400000) count` is already constant (1,032 blocks); lazy
+`foldl(+, 0)` stays at about 25,300 blocks with or without this change (the
+lazy-accumulator retention split out of .175).
