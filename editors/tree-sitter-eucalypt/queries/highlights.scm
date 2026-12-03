@@ -283,9 +283,9 @@
   (#eq? @operator ".")
   (#any-of? @keyword.member
     "assoc" "contains?" "dissoc" "empty" "empty?" "from-block" "from-list"
-    "get" "get-or" "keys" "max" "merge-with" "merge-with-strict" "min" "of"
-    "pop-max" "pop-min" "range" "size" "to-block" "to-list" "update"
-    "update-strict" "values"))
+    "get" "get-in" "get-in-or" "get-or" "keys" "max" "merge-with"
+    "merge-with-strict" "min" "of" "pop-max" "pop-min" "range" "size"
+    "to-block" "to-list" "update" "update-strict" "values"))
 
 ((soup
   (name (identifier) @keyword) .
