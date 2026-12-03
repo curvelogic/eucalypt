@@ -6454,3 +6454,36 @@ pub fn test_338_let_block_keeps_metadata() {
 pub fn test_339_lens_path_in_function_keeps_no_hint() {
     run_test(&opts("339_lens_path_in_function_keeps_no_hint.eu"));
 }
+
+/// `count` is a direct strict loop, not `foldl-strict` with a lambda: its
+/// values and laziness in elements (eu-2oo6x).
+#[test]
+pub fn test_340_count_direct_loop() {
+    run_test(&opts("340_count_direct_loop.eu"));
+}
+
+/// eu-2oo6x: per-element tick budgets for `ℕ take(n) count`, `range count`
+/// and `filter count` (n = 100,000). Measured before / after the direct loop:
+/// source mode 113 / 101 (take, range) and 163 / 151 (filter); blob mode
+/// 134 / 120 and 184 / 170. Each budget sits between the two.
+#[test]
+pub fn test_340_count_tick_budgets() {
+    let file = "340_count_direct_loop.eu";
+    let n = 100_000;
+    let (list_budget, filter_budget) = if cfg!(prelude_blob_ok) {
+        (126, 176)
+    } else {
+        (106, 156)
+    };
+    for (target, budget) in [
+        ("take-count", list_budget),
+        ("range-count", list_budget),
+        ("filter-count", filter_budget),
+    ] {
+        let ticks = stat(file, target, &[], "Ticks");
+        assert!(
+            ticks < budget * n,
+            "{target} took {ticks} ticks, over {budget} per element (eu-2oo6x)"
+        );
+    }
+}
