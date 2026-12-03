@@ -1,0 +1,2 @@
+` "`dict.get-in` of an absent key is an error naming the key, as for `dict.get` (eu-3wlb6)."
+result: dict.get-in(dict.of[[[1, 2], :a]], [1, 3])

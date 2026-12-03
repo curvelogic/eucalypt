@@ -3749,6 +3749,12 @@ pub fn test_error_250_dict_get_missing() {
 }
 
 #[test]
+/// eu-3wlb6: `dict.get-in` of an absent key is an error naming the key.
+pub fn test_error_250_dict_get_in_missing() {
+    run_error_test(&error_opts("250_dict_get_in_missing.eu"));
+}
+
+#[test]
 /// eu-oaz72.21: a block cannot be a dict key.
 pub fn test_error_250_dict_bad_key() {
     run_error_test(&error_opts("250_dict_bad_key.eu"));

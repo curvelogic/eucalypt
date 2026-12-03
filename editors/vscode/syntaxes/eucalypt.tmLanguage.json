@@ -796,7 +796,7 @@
           }
         },
         {
-          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(dict)(\\.)(?:(from\\-block|empty\\?)|(merge\\-with\\-strict|update\\-strict|merge\\-with|contains\\?|from\\-list|to\\-block|pop\\-max|pop\\-min|to\\-list|dissoc|get\\-or|update|values|assoc|empty|range|keys|size|get|max|min|of))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
+          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(dict)(\\.)(?:(from\\-block|get\\-in\\-or|empty\\?|get\\-in)|(merge\\-with\\-strict|update\\-strict|merge\\-with|contains\\?|from\\-list|to\\-block|pop\\-max|pop\\-min|to\\-list|dissoc|get\\-or|update|values|assoc|empty|range|keys|size|get|max|min|of))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
           "captures": {
             "1": {
               "name": "support.variable.prelude.eucalypt"

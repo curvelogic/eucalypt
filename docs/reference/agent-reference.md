@@ -888,6 +888,15 @@ d dict.dissoc(:b) dict.size      # 1
 d dict.to-list                   # [[:a, 1], [:b, 2]] — key order
 ```
 
+To map a list of keys through a dict, use the dict-first forms `get-in`
+and `get-in-or`, which take the dict (and the default) before the key:
+
+```
+[:b, :a] map(dict.get-in(d))         # [2, 1] (an error if a key is absent)
+[:a, :z] map(dict.get-in-or(d, 0))   # [1, 0] — 0 for absent keys
+dict.get-in-or(d, 0, :z)             # 0
+```
+
 Ordered operations, updates and merges:
 
 ```
