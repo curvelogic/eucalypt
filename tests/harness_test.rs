@@ -3423,6 +3423,30 @@ pub fn test_235_blob_range_does_not_retain_list() {
     );
 }
 
+/// eu-j9mbo: a list built through `append` (and `concat`, `mapcat`, `cross`,
+/// `combinations`) or `map` is walked in constant heap. Arguments
+/// used to be passed as alias closures over the caller's whole frame, so
+/// the `l2` that `append` threads unforced through every step, or a global
+/// such as `[]` or `append` itself, pinned the frame holding the evaluated
+/// head of the list being consumed. Each large list is four times its small
+/// twin; before the fix the large ones peaked at several times the small
+/// ones' heap.
+#[test]
+pub fn test_340_append_does_not_retain_list() {
+    let file = "340_append_retention.eu";
+    for shape in ["append", "map", "concat", "mapcat", "cross", "combinations"] {
+        let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
+        let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");
+        assert!(
+            large <= small + 256 && large <= 2048,
+            "{shape}: peak heap grew with the list: {small} blocks for the small \
+             list, {large} for one four times as long; the consumed prefix is \
+             retained (eu-j9mbo)"
+        );
+    }
+    run_test(&opts(file));
+}
+
 /// Reformat `source` as `eu fmt --reformat` does and check the result
 /// parses and is a fixed point. Returns the reformatted text.
 fn reformat_round_trip(label: &str, source: &str) -> String {

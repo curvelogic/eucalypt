@@ -545,6 +545,7 @@ mod tests {
         program.apply2_template = 2;
         program.producer_tail_template = 3;
         program.cell_template = 5;
+        program.arg_cell_template = 6;
 
         blob.bytecode = Some(PreludeBytecodeImage {
             program,
@@ -577,6 +578,7 @@ mod tests {
         assert_eq!(img.program.pap, vec![13, 14]);
         assert_eq!(img.program.producer_tail_template, 3);
         assert_eq!(img.program.cell_template, 5);
+        assert_eq!(img.program.arg_cell_template, 6);
         assert_eq!(img.global_forms.len(), 2);
         assert_eq!(img.global_forms[1].arity, 2);
         assert_eq!(img.global_forms[1].entry, 3);
@@ -752,6 +754,10 @@ mod tests {
         assert_eq!(
             image.program.cell_template, fresh.cell_template,
             "dict cell"
+        );
+        assert_eq!(
+            image.program.arg_cell_template, fresh.arg_cell_template,
+            "argument cell"
         );
         assert_eq!(
             image.program.global_entries,

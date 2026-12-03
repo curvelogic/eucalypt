@@ -81,6 +81,12 @@ pub struct BytecodeProgram {
     /// thunk's update flag set, so entering it memoises the value in the
     /// shared frame (eu-oaz72.21; design note §5).
     pub cell_template: CodeRef,
+    /// Fixed-shape argument-cell template: an `Atom(L0)` node distinct from
+    /// `cell_template`. An unevaluated thunk passed as a lazy argument is
+    /// moved into a one-slot frame and both the caller's slot and the callee
+    /// receive `BcClosure(arg_cell_template, frame)`, so the argument no
+    /// longer keeps the caller's frame alive (eu-j9mbo).
+    pub arg_cell_template: CodeRef,
 }
 
 /// Maximum function arity supported by the PAP trampoline table.

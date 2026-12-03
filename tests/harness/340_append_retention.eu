@@ -1,0 +1,85 @@
+{
+  title: "340 lists built by append do not retain their consumed prefix"
+  doc: "eu-j9mbo: a list built through `append` (and so `concat`, `mapcat`,
+        `cross` and `combinations`) or `map` kept its consumed prefix reachable while it
+        was walked, because an argument was passed as an alias closure over the
+        caller's whole frame: `append` threads `l2` unforced through every
+        step, and that frame also held the evaluated head of `l1`. Arguments
+        now reach only what they name. Each `*-small` / `*-large` pair is
+        peak-heap gated in `tests/harness_test.rs` (the large list is four
+        times the small one and must not need more heap); the targets here
+        check the counts, and `test-semantics` checks that `append` and its
+        relatives stay lazy and correct."
+}
+
+chunk(i): range(0, 100)
+count-is(k, context): (context.result = k) then(:PASS, :FAIL)
+
+` "counts 25,000 elements"
+small-ok: count-is(25000)
+
+` "counts 100,000 elements"
+large-ok: count-is(100000)
+
+` { target: :append-small verify: [:small-ok] }
+append-small: append(range(0, 12500), range(0, 12500)) count
+
+` { target: :append-large verify: [:large-ok] }
+append-large: append(range(0, 50000), range(0, 50000)) count
+
+` { target: :map-small verify: [:small-ok] }
+map-small: range(0, 25000) map(inc) count
+
+` { target: :map-large verify: [:large-ok] }
+map-large: range(0, 100000) map(inc) count
+
+` { target: :concat-small verify: [:small-ok] }
+concat-small: range(0, 250) map(chunk) concat count
+
+` { target: :concat-large verify: [:large-ok] }
+concat-large: range(0, 1000) map(chunk) concat count
+
+` { target: :mapcat-small verify: [:small-ok] }
+mapcat-small: range(0, 250) mapcat(chunk) count
+
+` { target: :mapcat-large verify: [:large-ok] }
+mapcat-large: range(0, 1000) mapcat(chunk) count
+
+` { target: :cross-small verify: [:small-ok] }
+cross-small: cross(pair, range(0, 100), range(0, 250)) count
+
+` { target: :cross-large verify: [:large-ok] }
+cross-large: cross(pair, range(0, 100), range(0, 1000)) count
+
+` "224 choose 2"
+comb-small-ok: count-is(24976)
+
+` "448 choose 2"
+comb-large-ok: count-is(100128)
+
+` { target: :combinations-small verify: [:comb-small-ok] }
+combinations-small: range(0, 224) combinations(2) count
+
+` { target: :combinations-large verify: [:comb-large-ok] }
+combinations-large: range(0, 448) combinations(2) count
+
+` { target: :test-semantics }
+semantics: {
+  # `append` is lazy in both arguments.
+  lazy-second: (append([1, 2], panic("second list evaluated")) take(2)) = [1, 2]
+  lazy-first: { a: append(panic("first list evaluated"), [1]), b: 2 }.b = 2
+  infinite-first: (append(ints-from(0), [0]) take(3)) = [0, 1, 2]
+  # Results are unchanged.
+  appended: append([1, 2], [3]) = [1, 2, 3]
+  empty-first: append(range(0, 0), [1]) = [1]
+  empty-second: append([1], range(0, 0)) = [1]
+  concatenated: ([[1], [2, 3]] concat) = [1, 2, 3]
+  mapcatted: ([1, 2] mapcat({x: •}.[x, x])) = [1, 1, 2, 2]
+  crossed: cross(pair, [1, 2], [:a, :b]) = [[1, :a], [1, :b], [2, :a], [2, :b]]
+  combined: ([1, 2, 3] combinations(2)) = [[1, 2], [1, 3], [2, 3]]
+  # A shared thunk passed as an argument is still evaluated once and seen
+  # the same from every reader.
+  shared: { xs: range(0, 3) map(inc), ys: append(xs, xs) }.(ys = [1, 2, 3, 1, 2, 3])
+  RESULT: [lazy-second, lazy-first, infinite-first, appended, empty-first, empty-second,
+           concatenated, mapcatted, crossed, combined, shared] all-true? then(:PASS, :FAIL)
+}

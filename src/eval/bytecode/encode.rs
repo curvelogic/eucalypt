@@ -509,6 +509,7 @@ struct Fixtures {
     apply2_template: CodeRef,
     producer_tail_template: CodeRef,
     cell_template: CodeRef,
+    arg_cell_template: CodeRef,
     global_forms: Vec<GlobalForm>,
 }
 
@@ -548,6 +549,12 @@ fn emit_fixtures_and_globals(enc: &mut Encoder, globals: &[LambdaForm]) -> Fixtu
     // it black-holes the slot and pushes `Update`, memoising the value for
     // every dict version that shares the cell.
     let cell_template = enc.encode_node(&dsl::local(0));
+    // `arg_cell_template`: also `Atom(L0)`, a distinct node so it can be told
+    // apart from a dict cell. A lazy argument whose slot holds an unevaluated
+    // thunk is boxed into a one-slot frame under it (`box_thunk_arg`,
+    // eu-j9mbo). Unlike a dict cell it is not terminal for the dict store
+    // walkers: they follow it as the `OP_ATOM` alias it replaces.
+    let arg_cell_template = enc.encode_node(&dsl::local(0));
 
     let global_forms: Vec<GlobalForm> = globals
         .iter()
@@ -583,6 +590,7 @@ fn emit_fixtures_and_globals(enc: &mut Encoder, globals: &[LambdaForm]) -> Fixtu
         apply2_template,
         producer_tail_template,
         cell_template,
+        arg_cell_template,
         global_forms,
     }
 }
@@ -602,6 +610,7 @@ fn build_program(enc: Encoder, f: &Fixtures) -> BytecodeProgram {
         apply2_template: f.apply2_template,
         producer_tail_template: f.producer_tail_template,
         cell_template: f.cell_template,
+        arg_cell_template: f.arg_cell_template,
     }
 }
 
@@ -695,6 +704,7 @@ pub fn encode_root_onto(base: &BytecodeProgram, root: &Rc<StgSyn>) -> (BytecodeP
         apply2_template: base.apply2_template,
         producer_tail_template: base.producer_tail_template,
         cell_template: base.cell_template,
+        arg_cell_template: base.arg_cell_template,
     };
     (program, root_off)
 }
@@ -749,6 +759,7 @@ pub fn encode_overrides_and_root(
         apply2_template: base.apply2_template,
         producer_tail_template: base.producer_tail_template,
         cell_template: base.cell_template,
+        arg_cell_template: base.arg_cell_template,
     };
     (program, root_off)
 }

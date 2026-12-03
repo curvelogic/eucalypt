@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations` or `map` no longer keep their consumed prefix alive while they are walked (eu-j9mbo).** An argument used to reach the callee through an alias over the caller's whole frame, so the second list that `append` carries unevaluated through every step, a constant such as `[]`, or the prelude's `append` itself kept that frame, and the head of the list being consumed, reachable; garbage-collection mark time then grew with the list. Arguments now reach only what they name (an unevaluated one is shared through a one-slot cell, still evaluated at most once), so these lists are walked in constant heap. Results, laziness and errors are unchanged. FIGURES_PLACEHOLDER
+
 ### Changed
 
 - **`dict.merge-with-strict` is native** — same name and results, and the same evaluation order (`b`, then `a`, then the combined values in `b`'s key order), now the `DICT.MERGE_WITH_STRICT` intrinsic rather than a prelude fold. One edge case changes: `a` is now evaluated even when `b` is empty, so a non-dict `a` merged with an empty `b`, returned unchanged before, is now a type error, as it is for `dict.merge-with`. It runs in constant stack however large `b` is, and on the counting benchmark takes about half the time of the fold, level with the lazy `dict.merge-with` (measured-single, `docs/superpowers/reports/2026-11-18-native-merge-with-strict.md`).
