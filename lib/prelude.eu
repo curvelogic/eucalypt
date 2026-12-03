@@ -1644,7 +1644,18 @@ range(b, e): { up(n): seq(n, cons(n, up(n + 1))) }.(up(b)) __take(e - b)
 
 ` { doc: "`count(l)` - return count of items in list `l`."
     type: s"[a] → number" }
-count(l): foldl-strict({ n: • el: •}.(n inc), 0, l)
+## A direct strict accumulator loop rather than `foldl-strict` with a lambda:
+## no closure application per element and no thunk for the unused head. The
+## spine is forced cell by cell; elements are never forced (eu-2oo6x). The
+## loop is a global, not a local closure, so no frame holding `l` stays live
+## while it runs and the consumed prefix can be collected.
+count(l): __count-from(0, l)
+
+` { doc: "`__count-from(a, l)` - internal: `a` plus the number of items in list `l`, counted in constant stack without forcing any element."
+    type: s"number → [a] → number"
+    export: :suppress
+    blame: :transparent }
+__count-from(a, l): __IF(l nil?, a, { b: a + 1 t: l tail }.(seq(b, __count-from(b, t))))
 
 ` { doc: "`last(l)` - return last element of list `l`."
     type: s"[a] → a" }
