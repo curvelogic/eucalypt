@@ -875,6 +875,10 @@ fn lone_anaphor_note(
         }
         ExecutionError::UnexpectedFunction(..) | ExecutionError::CannotReturnFunToCase(..) => true,
         ExecutionError::NotValue(_, context) => context == "a function application",
+        // A function passed as a dict key: `dict.get-in(d, _)` (eu-fnhjw).
+        ExecutionError::BadDictKey(_, what) => what
+            .strip_prefix(crate::eval::stg::dict::FUNCTION_KEY)
+            .is_some_and(|rest| rest.starts_with(' ')),
         _ => false,
     };
     if !shape {

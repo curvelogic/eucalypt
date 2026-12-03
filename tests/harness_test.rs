@@ -5747,6 +5747,13 @@ pub fn test_error_372_lone_anaphor_in_map() {
     run_error_test(&error_opts("372_lone_anaphor_in_map.eu"));
 }
 
+/// A lone anaphor passed as a dict key gets the lone-anaphor note
+/// (eu-fnhjw).
+#[test]
+pub fn test_error_395_lone_anaphor_dict_key() {
+    run_error_test(&error_opts("395_lone_anaphor_dict_key.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {

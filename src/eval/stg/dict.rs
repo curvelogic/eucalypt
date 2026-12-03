@@ -45,6 +45,10 @@ use super::{
 /// nesting, so the cap keeps that recursion bounded.
 pub const MAX_KEY_DEPTH: usize = 32;
 
+/// How `describe` names a function value. `BadDictKey`'s rendering
+/// recognises it to explain a lone anaphor passed as a key (eu-fnhjw).
+pub const FUNCTION_KEY: &str = "a function";
+
 /// Describe a WHNF value that is neither a valid key nor a valid pair.
 fn describe(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, v: &AbiClosure) -> String {
     match machine.data_tag(view, v) {
@@ -85,7 +89,7 @@ fn describe(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, v: &AbiCl
             AbiClosure::Byte(crate::eval::bytecode::BcValue::Native(n)) => {
                 format!("a {}", n.type_description())
             }
-            _ if v.arity() > 0 => "a function".to_string(),
+            _ if v.arity() > 0 => FUNCTION_KEY.to_string(),
             _ => "an unevaluated value".to_string(),
         },
     }
