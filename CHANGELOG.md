@@ -16,6 +16,8 @@ All notable changes to eucalypt are documented here.
 
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key.
 
+- **`--statistics-file` failures are errors** — when the statistics file cannot be written (for example, its directory does not exist), `eu` now reports an error naming the path and exits 2, instead of printing a warning and exiting 0. A run that has already failed keeps its own exit code.
+
 ## [0.16.0] - 2026-11-18
 
 Eucalypt 0.16, inspired by the approaching Advent of Code 2026,
