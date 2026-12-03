@@ -3444,6 +3444,17 @@ pub fn test_341_append_does_not_retain_list() {
              retained (eu-j9mbo)"
         );
     }
+    // A thunk boxed into an argument cell is written back into the caller's
+    // slot, so caller and callee share one evaluation: forcing it on both
+    // sides costs about what forcing it once does. Without the write-back
+    // each side evaluates its own copy and `sharing-both` costs twice as much.
+    let once = ticks(file, "sharing-once", &[]);
+    let both = ticks(file, "sharing-both", &[]);
+    assert!(
+        both * 2 < once * 3,
+        "a thunk forced by both callee and caller took {both} ticks against {once} \
+         for one force: the argument cell is not shared with the caller's slot (eu-j9mbo)"
+    );
     run_test(&opts(file));
 }
 

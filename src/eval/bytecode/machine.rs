@@ -1029,9 +1029,10 @@ fn env_from_data_args(
 /// constructor's own slot stayed unevaluated, so every traversal of the value
 /// would recompute it (eu-oaz72.36). Such a field is bound instead to a lazy
 /// alias closure over its `OP_ATOM` node (`atoms`, run-parallel to `args`) in
-/// the constructor's env — the same alias `make_arg_array` passes for an
-/// unsettled argument — so forcing it enters, black-holes and updates the
-/// original slot. Evaluated values are copied directly, as before.
+/// the constructor's env (the form `make_arg_array` once used for every
+/// unsettled argument; it now boxes an unevaluated thunk argument into a
+/// shared cell instead, eu-j9mbo) — so forcing it enters, black-holes and
+/// updates the original slot. Evaluated values are copied directly, as before.
 fn env_from_data_args_copy(
     state: &BcMachineState,
     view: MutatorHeapView<'_>,
