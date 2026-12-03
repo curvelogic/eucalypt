@@ -10,7 +10,14 @@ All notable changes to eucalypt are documented here.
 
 ### Changed
 
+- **`count` is cheaper per element** — it now runs as a direct strict loop instead of applying a lambda to every element through `foldl-strict`. Results, laziness in elements and errors are unchanged. `ℕ take(n) count` and `range(0, n) count` take about 10% fewer evaluation steps (120 rather than 134 ticks per element with the pre-compiled prelude) and `filter(…) count` about 8% fewer (170 rather than 184) (measured-single, n = 100,000; eu-2oo6x).
+
 - **`dict.merge-with-strict` is native** — same name and results, and the same evaluation order (`b`, then `a`, then the combined values in `b`'s key order), now the `DICT.MERGE_WITH_STRICT` intrinsic rather than a prelude fold. One edge case changes: `a` is now evaluated even when `b` is empty, so a non-dict `a` merged with an empty `b`, returned unchanged before, is now a type error, as it is for `dict.merge-with`. It runs in constant stack however large `b` is, and on the counting benchmark takes about half the time of the fold, level with the lazy `dict.merge-with` (measured-single, `docs/superpowers/reports/2026-11-18-native-merge-with-strict.md`).
+- **Variable reads no longer build a discarded error value.** The bytecode engine's variable lookups constructed an out-of-range error eagerly on every successful read; they now build it only on failure. Results and error messages are unchanged. Instruction counts on two lookup-heavy benches, including prelude compilation, fall by about 0.7–0.9 % (measured-single, callgrind, reproduced independently; wall-time change within noise; `docs/superpowers/reports/2026-12-03-resolve-ref-lazy-errors.md`).
+
+### Fixed
+
+- **`--statistics-file` failures are errors** — when the statistics file cannot be written (for example, its directory does not exist), `eu` now reports an error naming the path and exits 2, instead of printing a warning and exiting 0. A run that has already failed keeps its own exit code.
 
 ### Fixed
 
