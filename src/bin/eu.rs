@@ -248,6 +248,12 @@ fn report_failure(e: EucalyptError) -> i32 {
 }
 
 /// Optionally dump stats to stderr and/or write JSON file, then return exit code.
+///
+/// A statistics file the user asked for that cannot be written is an error:
+/// it is reported on stderr naming the path, and a run that would otherwise
+/// succeed exits 2, the driver-error code. A run that is already failing
+/// keeps its own exit code, so the original verdict is not masked
+/// (eu-oaz72.208).
 pub fn exit_code(opts: &EucalyptOptions, code: i32, stats: &Statistics) -> i32 {
     if opts.statistics() {
         eprintln!();
@@ -261,7 +267,13 @@ pub fn exit_code(opts: &EucalyptOptions, code: i32, stats: &Statistics) -> i32 {
     if let Some(path) = opts.statistics_file() {
         let json = serde_json::to_string_pretty(&stats.to_json()).unwrap_or_default();
         if let Err(e) = std::fs::write(path, json) {
-            eprintln!("Failed to write statistics file {}: {e}", path.display());
+            eprintln!(
+                "error: could not write statistics file {}: {e}",
+                path.display()
+            );
+            if code == 0 {
+                return 2;
+            }
         }
     }
 

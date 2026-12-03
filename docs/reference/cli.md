@@ -474,6 +474,10 @@ eu --statistics-file stats.json file.eu
 
 The statistics file is written regardless of whether evaluation succeeds.
 
+If the statistics file cannot be written (for example, its directory does
+not exist), `eu` reports an error naming the path and exits 2 instead of 0.
+A run that has already failed keeps its own exit code.
+
 ### Profiling
 
 `-S` gives totals; `--profile` (an `eu run` flag) shows where they go. It
