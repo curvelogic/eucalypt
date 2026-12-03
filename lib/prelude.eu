@@ -1644,7 +1644,10 @@ range(b, e): { up(n): seq(n, cons(n, up(n + 1))) }.(up(b)) __take(e - b)
 
 ` { doc: "`count(l)` - return count of items in list `l`."
     type: s"[a] → number" }
-count(l): foldl-strict({ n: • el: •}.(n inc), 0, l)
+## A direct strict accumulator loop rather than `foldl-strict` with a lambda:
+## no closure application per element and no thunk for the unused head. The
+## spine is forced cell by cell; elements are never forced (eu-2oo6x).
+count(l): { go(a, m): __IF(m nil?, a, { b: a + 1 t: m tail }.(seq(b, go(b, t)))) }.(go(0, l))
 
 ` { doc: "`last(l)` - return last element of list `l`."
     type: s"[a] → a" }

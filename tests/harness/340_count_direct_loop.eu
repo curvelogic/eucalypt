@@ -1,0 +1,44 @@
+{
+  title: "340 count runs as a direct loop"
+  doc: "eu-2oo6x: `count` is a direct strict accumulator loop rather than
+        `foldl-strict` applying a block-anaphora lambda per element.
+        `test_340_count_tick_budgets` in `tests/harness_test.rs` gates the
+        per-element ticks of the three targets below, per prelude mode; the
+        `semantics` target pins that elements are never forced, the spine
+        is, and `count` still works as a value and on empty lists."
+}
+
+n: 100000
+
+` { target: :take-count
+    verify: [:take-value] }
+take-count: ℕ take(n) count
+
+` "ℕ take(n) count is n"
+take-value(context): (context.result = n) then(:PASS, :FAIL)
+
+` { target: :range-count
+    verify: [:range-value] }
+range-count: range(0, n) count
+
+` "range count is n"
+range-value(context): (context.result = n) then(:PASS, :FAIL)
+
+` { target: :filter-count
+    verify: [:filter-value] }
+filter-count: range(0, n) filter(_ > 9) count
+
+` "filter count drops the first ten"
+filter-value(context): (context.result = n - 10) then(:PASS, :FAIL)
+
+` { target: :test-semantics }
+semantics: {
+  empty: ([] count) = 0
+  one: ([:a] count) = 1
+  lazy-elements: ([panic("element forced"), panic("element forced")] count) = 2
+  take-of-infinite: (ℕ take(5) count) = 5
+  take-short: ([1, 2] take(5) count) = 2
+  as-value: { f: count }.(f([1, 2, 3])) = 3
+  mapped: ([[1], [], [1, 2]] map(count)) = [1, 0, 2]
+  RESULT: [empty, one, lazy-elements, take-of-infinite, take-short, as-value, mapped] all-true? then(:PASS, :FAIL)
+}
