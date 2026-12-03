@@ -875,6 +875,9 @@ fn lone_anaphor_note(
         }
         ExecutionError::UnexpectedFunction(..) | ExecutionError::CannotReturnFunToCase(..) => true,
         ExecutionError::NotValue(_, context) => context == "a function application",
+        // A function passed as a dict key: `ks map(dict.get-in-or(d, 0, _))`
+        // (eu-fnhjw). Which anaphors it can be is settled below.
+        ExecutionError::BadDictKey(_, _, function) => function.is_some(),
         _ => false,
     };
     if !shape {
@@ -894,17 +897,39 @@ fn lone_anaphor_note(
         // kept even when the call spans lines, and comments are dropped.
         Some(crate::common::evidence::one_line(text))
     };
+    // A rejected dict key is one argument only: keep the anaphors written
+    // inside the rejected function, so another argument that evaluated to
+    // a function is not blamed on an anaphor (eu-fnhjw).
+    let lone: Vec<(usize, Smid)> = match inner {
+        ExecutionError::BadDictKey(_, _, Some(function)) => {
+            let info = source_map.source_info_for_smid(*function)?;
+            let (key_file, key_span) = (info.file?, info.span?);
+            call.anaphors
+                .iter()
+                .filter(|(_, smid)| {
+                    source_map
+                        .source_info_for_smid(*smid)
+                        .and_then(|a| Some((a.file?, a.span?)))
+                        .is_some_and(|(f, s)| {
+                            f == key_file
+                                && key_span.start() <= s.start()
+                                && s.end() <= key_span.end()
+                        })
+                })
+                .copied()
+                .collect()
+        }
+        _ => call.anaphors.clone(),
+    };
+    if lone.is_empty() {
+        return None;
+    }
     let whole = text(call.call)?;
-    let anaphors = call
-        .anaphors
+    let anaphors = lone
         .iter()
         .map(|(_, smid)| text(*smid).map(|t| format!("'{t}'")))
         .collect::<Option<Vec<_>>>()?;
-    let positions: Vec<String> = call
-        .anaphors
-        .iter()
-        .map(|(i, _)| (i + 1).to_string())
-        .collect();
+    let positions: Vec<String> = lone.iter().map(|(i, _)| (i + 1).to_string()).collect();
     let and = |items: &[String]| match items {
         [] => String::new(),
         [one] => one.clone(),
@@ -1414,8 +1439,10 @@ pub enum ExecutionError {
     #[error("key {1} not found in dict")]
     DictKeyNotFound(Smid, String),
     /// A value that cannot be a dict key; `.1` says what it is and why.
+    /// `.2` is, when the value is a function, the function's own
+    /// annotation: where it was written (eu-fnhjw).
     #[error("invalid dict key: {1}")]
-    BadDictKey(Smid, String),
+    BadDictKey(Smid, String, Option<Smid>),
     /// A `dict.of` element that is not a two-element `[key, value]` list;
     /// `.1` describes it.
     #[error("invalid dict entry: expected a [key, value] pair, found {1}")]
@@ -1537,7 +1564,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::IoCommandError(s, _) => *s,
             ExecutionError::ListIndexOutOfBounds(s, _) => *s,
             ExecutionError::DictKeyNotFound(s, _) => *s,
-            ExecutionError::BadDictKey(s, _) => *s,
+            ExecutionError::BadDictKey(s, _, _) => *s,
             ExecutionError::BadDictPair(s, _) => *s,
             ExecutionError::DictNotRenderable(s) => *s,
             ExecutionError::DictKeyNotRenderable(s, _) => *s,
@@ -2018,7 +2045,7 @@ impl ExecutionError {
                         .to_string(),
                 ]
             }
-            ExecutionError::BadDictKey(_, _) => {
+            ExecutionError::BadDictKey(..) => {
                 vec![
                     "dict keys are numbers, strings, symbols, or lists of those (nested at \
                      most 32 deep)"
