@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`dict.get-in(d, k)` and `dict.get-in-or(d, z, k)`** — `dict.get` and `dict.get-or` with the dict first (and, for `get-in-or`, the default next), so a list of keys maps through a dict: `ks map(dict.get-in(d))`, or `ks map(dict.get-in-or(d, 0))` with a default.
+
 ### Changed
 
 - **`count` is cheaper per element** — it now runs as a direct strict loop instead of applying a lambda to every element through `foldl-strict`. Results, laziness in elements and errors are unchanged. `ℕ take(n) count` and `range(0, n) count` take about 10% fewer evaluation steps (120 rather than 134 ticks per element with the pre-compiled prelude) and `filter(…) count` about 8% fewer (170 rather than 184) (measured-single, n = 100,000; eu-2oo6x).
