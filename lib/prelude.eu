@@ -1697,7 +1697,13 @@ cross(f, xs, ys): xs mapcat({x: •}.(ys map(f(x))))
 ` { doc: "`filter(p?, l)` - return list of elements of list `l` that satisfy predicate `p?`."
     type: s"(a → bool) → [a] → [a]"
     blame: :transparent }
-filter(p?, l): foldr({x: • xs: • }.(if(x p?, cons(x, xs), xs)), [], l)
+filter(p?, l): __filter-by(p?)(l)
+
+` { doc: "`__filter-by(p?)` - internal: the fold behind `filter`, applied to the predicate only. Its step function is built in a frame that holds `p?` but not the list, so walking the result does not keep the list's consumed prefix alive (eu-j9mbo)."
+    type: s"(a → bool) → [a] → [a]"
+    export: :suppress
+    blame: :transparent }
+__filter-by(p?): foldr({x: • xs: • }.(if(x p?, cons(x, xs), xs)), [])
 
 ` { doc: "`remove(p?, l)` - return list of elements of list `l` that do not satisfy predicate `p?`."
     type: s"(a → bool) → [a] → [a]" }
