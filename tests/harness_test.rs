@@ -6464,8 +6464,8 @@ pub fn test_340_count_direct_loop() {
 
 /// eu-2oo6x: per-element tick budgets for `ℕ take(n) count`, `range count`
 /// and `filter count` (n = 100,000). Measured before / after the direct loop:
-/// source mode 113 / 99 (take, range) and 163 / 149 (filter); blob mode
-/// 134 / 118 and 184 / 168. Each budget sits between the two.
+/// source mode 113 / 101 (take, range) and 163 / 151 (filter); blob mode
+/// 134 / 120 and 184 / 170. Each budget sits between the two.
 #[test]
 pub fn test_340_count_tick_budgets() {
     let file = "340_count_direct_loop.eu";

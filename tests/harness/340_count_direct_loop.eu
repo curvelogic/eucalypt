@@ -4,8 +4,9 @@
         `foldl-strict` applying a block-anaphora lambda per element.
         `test_340_count_tick_budgets` in `tests/harness_test.rs` gates the
         per-element ticks of the three targets below, per prelude mode; the
-        `semantics` target pins that elements are never forced, the spine
-        is, and `count` still works as a value and on empty lists."
+        `semantics` target pins that elements are never forced,
+        that `take` of an infinite list counts, and that `count` still
+        works as a value and on empty lists."
 }
 
 n: 100000
