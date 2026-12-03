@@ -3432,8 +3432,8 @@ pub fn test_235_blob_range_does_not_retain_list() {
 /// twin; before the fix the large ones peaked at several times the small
 /// ones' heap.
 #[test]
-pub fn test_340_append_does_not_retain_list() {
-    let file = "340_append_retention.eu";
+pub fn test_341_append_does_not_retain_list() {
+    let file = "341_append_retention.eu";
     for shape in ["append", "map", "concat", "mapcat", "cross", "combinations"] {
         let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
         let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");

@@ -55,8 +55,8 @@ hops).
 
 ## Gate
 
-`tests/harness/340_append_retention.eu` and
-`test_340_append_does_not_retain_list`: for `append`, `map`, `concat`,
+`tests/harness/341_append_retention.eu` and
+`test_341_append_does_not_retain_list`: for `append`, `map`, `concat`,
 `mapcat`, `cross` and `combinations`, the peak heap of a list four times as
 long must stay within 256 blocks of the short one (and under 2,048).
 Fault-injected one mechanism at a time (release, source prelude, peak blocks

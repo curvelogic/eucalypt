@@ -1,5 +1,5 @@
 {
-  title: "340 lists built by append do not retain their consumed prefix"
+  title: "341 lists built by append do not retain their consumed prefix"
   doc: "eu-j9mbo: a list built through `append` (and so `concat`, `mapcat`,
         `cross` and `combinations`) or `map` kept its consumed prefix reachable while it
         was walked, because an argument was passed as an alias closure over the
