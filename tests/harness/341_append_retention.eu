@@ -8,7 +8,8 @@
         head of `l1`. Arguments now reach only what they name. `filter` built
         its fold step in a frame that also held the list; it now builds it in
         one that holds only the predicate. Each `*-small` / `*-large` pair is
-        peak-heap gated in `tests/harness_test.rs` (the large list is four
+        peak-heap gated in `tests/harness_test.rs`, and the `sharing-*` pair
+        is tick-gated there (the large list is four
         times the small one and must not need more heap); the targets here
         check the counts, and `test-semantics` checks that `append`, `filter`
         and their relatives stay lazy and correct."
@@ -81,9 +82,12 @@ comb-filter-large: range(0, 448) combinations(2) filter(first-lt-second?) count
 
 ` { target: :test-semantics }
 semantics: {
-  # `append` is lazy in both arguments.
+  ` "`append` does not evaluate its second argument until the first is used up"
   lazy-second: (append([1, 2], panic("second list evaluated")) take(2)) = [1, 2]
-  lazy-first: { a: append(panic("first list evaluated"), [1]), b: 2 }.b = 2
+
+  ` "`append` does not evaluate the elements of its first argument"
+  lazy-elements: (append([panic("element evaluated"), 1], [2]) tail) = [1, 2]
+
   infinite-first: (append(ints-from(0), [0]) take(3)) = [0, 1, 2]
   # Results are unchanged.
   appended: append([1, 2], [3]) = [1, 2, 3]
@@ -97,18 +101,47 @@ semantics: {
   filtered-none: ([1, 2] filter(> 5)) = []
   filtered-empty: ([] filter(> 5)) = []
   removed: ([1, 2, 3, 4] remove(> 2)) = [1, 2]
-  # `filter` is lazy: an infinite list filters on demand, elements past
-  # those taken are never tested, and an unused filtered list is never
-  # evaluated.
+
+  ` "`filter` filters an infinite list on demand"
   filter-infinite: (ints-from(0) filter(non-neg?) take(2)) = [0, 1]
+
+  ` "`filter` does not test elements past those taken"
   filter-lazy-tail: ([1, 2, panic("tail element tested")] filter(non-neg?) take(2)) = [1, 2]
+
+  ` "an unused filtered list is never evaluated"
   filter-lazy-list: { a: filter(non-neg?, panic("list evaluated")), b: 2 }.b = 2
+
+  ` "`filter` partially applied to its predicate"
   filter-partial: { f: filter(non-neg?) }.(f([-1, 2])) = [2]
-  # A shared thunk passed as an argument is still evaluated once and seen
-  # the same from every reader.
+
+  ` "A thunk passed as an argument reads the same from every reader (that it is evaluated only once is tick-gated by the `sharing-*` targets)"
   shared: { xs: range(0, 3) map(inc), ys: append(xs, xs) }.(ys = [1, 2, 3, 1, 2, 3])
-  RESULT: [lazy-second, lazy-first, infinite-first, appended, empty-first, empty-second,
+  RESULT: [lazy-second, lazy-elements, infinite-first, appended, empty-first, empty-second,
            concatenated, mapcatted, crossed, combined, filtered, filtered-none,
            filtered-empty, removed, filter-infinite, filter-lazy-tail,
            filter-lazy-list, filter-partial, shared] all-true? then(:PASS, :FAIL)
 }
+
+# Sharing: an unevaluated thunk passed as a lazy argument is boxed into a cell
+# that is also written back into the caller's slot, so a value forced by both
+# the callee and the caller is still computed once. `sharing-both` forces `t`
+# in `pick` and again in the caller; `sharing-once` forces it only in the
+# caller. `test_341_append_does_not_retain_list` requires the two to cost
+# about the same ticks; without the write-back `sharing-both` costs twice as
+# much.
+heavy(i): i * i
+pick(c, t): c then(t, 0)
+` "forced by callee and caller"
+sharing(c): { t: range(0, 20000) map(heavy) foldl(+, 0) }.(pick(c, t) + (c then(t, 0)))
+
+` "the shared sum is counted twice"
+sharing-ok(context): (context.result = 5332933340000) then(:PASS, :FAIL)
+
+` "the sum is counted once"
+sharing-once-ok(context): (context.result = 2666466670000) then(:PASS, :FAIL)
+
+` { target: :sharing-both verify: [:sharing-ok] }
+sharing-both: sharing(true)
+
+` { target: :sharing-once verify: [:sharing-once-ok] }
+sharing-once: { t: range(0, 20000) map(heavy) foldl(+, 0) }.(t + 0)
