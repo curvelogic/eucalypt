@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`dict.get-in(d, k)` and `dict.get-in-or(d, z, k)`** — `dict.get` and `dict.get-or` with the dict first (and, for `get-in-or`, the default next), so a list of keys maps through a dict: `ks map(dict.get-in(d))`, or `ks map(dict.get-in-or(d, 0))` with a default.
+
 ### Fixed
 
 - **Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations` or `map` no longer keep their consumed prefix alive while they are walked (eu-j9mbo).** An argument used to reach the callee through an alias over the caller's whole frame, so the second list that `append` carries unevaluated through every step, a constant such as `[]`, or the prelude's `append` itself kept that frame, and the head of the list being consumed, reachable; garbage-collection mark time then grew with the list. Arguments now reach only what they name (an unevaluated one is shared through a one-slot cell, still evaluated at most once), so these lists are walked in constant heap. Results, laziness and errors are unchanged. FIGURES_PLACEHOLDER
