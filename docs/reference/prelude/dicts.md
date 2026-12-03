@@ -12,6 +12,8 @@
 | `dict.to-list` | Return the entries of dict `d` as `[key, value]` pairs in key order |
 | `dict.get` | Return the value at key `k` in dict `d`; an error naming the key if `d` does not hold it |
 | `dict.get-or` | Return the value at key `k` in dict `d`, or `default` if `d` does not hold it |
+| `dict.get-in(d, k)` | As `dict.get`, with the dict first: return the value at key `k` in dict `d`; an error naming the key if `d` does not hold it. `ks map(dict.get-in(d))` looks up each key of `ks` in `d` |
+| `dict.get-in-or(d, z, k)` | As `dict.get-or`, with the dict and then the default first: return the value at key `k` in dict `d`, or `z` if `d` does not hold it. `ks map(dict.get-in-or(d, 0))` looks up each key of `ks` in `d`, with 0 for absent keys |
 | `dict.assoc` | Return dict `d` with key `k` mapped to the lazy value `v`. If `d` holds an equal key, that key is kept and only its value replaced |
 | `dict.dissoc` | Return dict `d` without key `k` |
 | `dict.contains?` | True if dict `d` holds key `k` |
