@@ -6,7 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ### Changed
 
-- **`count` is cheaper per element** — it now runs as a direct strict loop instead of applying a lambda to every element through `foldl-strict`. Results, laziness in elements and errors are unchanged. `ℕ take(n) count` and `range(0, n) count` take about 12% fewer evaluation steps (118 rather than 134 ticks per element with the pre-compiled prelude) and `filter(…) count` about 9% fewer (measured-single, n = 100,000; eu-2oo6x).
+- **`count` is cheaper per element** — it now runs as a direct strict loop instead of applying a lambda to every element through `foldl-strict`. Results, laziness in elements and errors are unchanged. `ℕ take(n) count` and `range(0, n) count` take about 10% fewer evaluation steps (120 rather than 134 ticks per element with the pre-compiled prelude) and `filter(…) count` about 8% fewer (170 rather than 184) (measured-single, n = 100,000; eu-2oo6x).
 
 - **`dict.merge-with-strict` is native** — same name and results, and the same evaluation order (`b`, then `a`, then the combined values in `b`'s key order), now the `DICT.MERGE_WITH_STRICT` intrinsic rather than a prelude fold. One edge case changes: `a` is now evaluated even when `b` is empty, so a non-dict `a` merged with an empty `b`, returned unchanged before, is now a type error, as it is for `dict.merge-with`. It runs in constant stack however large `b` is, and on the counting benchmark takes about half the time of the fold, level with the lazy `dict.merge-with` (measured-single, `docs/superpowers/reports/2026-11-18-native-merge-with-strict.md`).
 
