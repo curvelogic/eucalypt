@@ -1,0 +1,27 @@
+# rig-review status: turn rig-review's verdict comment on a PR into the
+# `rig-review` commit status on the head it reviewed, which the `master`
+# ruleset requires. Agents never merge; GitHub does, once CI and
+# `rig-review` pass and auto-merge is on. See curve-rig's README,
+# "Merging: GitHub merges", and REVIEW.md, "Merging".
+#
+# The comment is read as data: nothing from the PR is checked out or run.
+# rig's script runs only at the pinned commit, which must be on rig's main.
+
+name: rig-review status
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  status:
+    uses: curvelogic/curve-rig/.github/workflows/review-status.yml@a120f1e5ae72916806f4cb63dcca19dd51aded2f
+    with:
+      rig-ref: a120f1e5ae72916806f4cb63dcca19dd51aded2f
+      reviewer: gmorpheme
+    permissions:
+      statuses: write
+      pull-requests: read
+      issues: read
