@@ -32,20 +32,9 @@ test: {
 
   # ── result-def widening ──────────────────────────────────────────
   #
-  # eu-2sa6.23: `result-def` without a `type:` annotation can only
-  # capture a return type when the checker synthesises a genuine
-  # function type for the binding. A plain lambda with no
-  # block-destructured parameter synthesises to `any`
-  # (`synthesise_lam`'s documented fast path), so unannotated
-  # `result-def` on an ordinary function has no function type to pull
-  # a return type from — the checker correctly warns and `as-spec`
-  # correctly degrades to `any?` rather than fabricating a shape.
-  # Every `result-def` unit test in check.rs, and the working
-  # `parse-nums` example in 182_typedata_alias_resolution.eu, use an
-  # explicit `type:` annotation for exactly this reason — so does
-  # this one. `result-def: "Tag"` also names the alias explicitly,
-  # since `result-def: true` would register it under the binding's
-  # own name (`make-tag`), not `Tag`.
+  # `result-def: "Tag"` names the alias explicitly, since
+  # `result-def: true` would register it under the binding's own name
+  # (`make-tag`), not `Tag`.
   ` { result-def: "Tag"
       type: s"any → { tag: symbol, value: any }" }
   make-tag(x): { tag: :default, value: x }
@@ -54,6 +43,71 @@ test: {
   t-result-match: {tag: :other, value: 42} match?(tag-spec)
   t-result-reject: ({tag: 123, value: 42} match?(tag-spec)) not
 
-  RESULT: [t-matches, t-rejects, t-original, t-result-match, t-result-reject]
+  ` { doc: "eu-7c6er: with no `type:`, `result-def` captures the type
+            inferred from the body, though no parameter is used as a block."
+      result-def: "Label" }
+  make-label(x, n): { kind: :label, text: x, size: n }
+
+  label-spec: s"Label" as-spec
+  t-inferred-match: {kind: :other, text: "a", size: 1} match?(label-spec)
+  t-inferred-reject: ({kind: 123, text: "a", size: 1} match?(label-spec)) not
+  t-inferred-missing: ({text: "a", size: 1} match?(label-spec)) not
+
+  ` { doc: "eu-7c6er: an annotated return of `_` asks `result-def` to
+            infer the alias from the body, with each parameter bound to its
+            annotated type, so fields filled from parameters take the
+            parameter types. (Fields from prelude calls are checked by
+            typecheck/166: in blob mode the alias map as-spec uses does not
+            yet see prelude types, eu-porum.)"
+      result-def: "Tally"
+      type: s"number → bool → string → _" }
+  make-tally(n, o, s): { modulus: n, ok: o, name: s, kind: :tally }
+
+  tally-spec: s"Tally" as-spec
+  tally: { modulus: 3, ok: true, name: "a", kind: :other }
+  t-tally-match: tally match?(tally-spec)
+  t-tally-param: (tally { modulus: "3" }) match?(tally-spec) not
+  t-tally-bool: (tally { ok: 1 }) match?(tally-spec) not
+  t-tally-string: (tally { name: 3 }) match?(tally-spec) not
+  t-tally-literal: (tally { kind: "tally" }) match?(tally-spec) not
+
+  ` { doc: "eu-7c6er: a concrete annotated return still wins over the
+            body: the body infers `n` as `any`, but the alias says number."
+      result-def: "Named"
+      type: s"any → { n: number }" }
+  make-named(x): { n: x }
+
+  named-spec: s"Named" as-spec
+  t-named-annotated: {n: 1} match?(named-spec)
+  t-named-not-body: ({n: "a"} match?(named-spec)) not
+
+  ` { doc: "eu-7c6er: with `→ _`, quantified type variables stand for
+            `any` in the alias, and the other parameters keep their types."
+      result-def: "Pair"
+      type: s"forall a. number → a → _" }
+  make-pair(x, y): { first: x, second: y }
+
+  pair-spec: s"Pair" as-spec
+  t-pair-match: {first: 1, second: "b"} match?(pair-spec)
+  t-pair-first: ({first: "a", second: "b"} match?(pair-spec)) not
+
+  ` { type: s"number → string → { m: number, s: string }" }
+  make-ms(n, t): { m: n, s: t }
+
+  ` { doc: "eu-7c6er: with `→ _` and fewer parameters than arrows, the
+            alias is still the final return, not a function type."
+      result-def: "MS"
+      type: s"number → string → _" }
+  partial-ms(n): make-ms(n)
+
+  ms-spec: s"MS" as-spec
+  t-ms-match: {m: 1, s: "a"} match?(ms-spec)
+  t-ms-reject: ({m: 1, s: 2} match?(ms-spec)) not
+
+  RESULT: [t-matches, t-rejects, t-original, t-result-match, t-result-reject,
+           t-inferred-match, t-inferred-reject, t-inferred-missing,
+           t-tally-match, t-tally-param, t-tally-bool, t-tally-string,
+           t-tally-literal, t-named-annotated, t-named-not-body, t-pair-match,
+           t-pair-first, t-ms-match, t-ms-reject]
     all-true? then(:PASS, :FAIL)
 }

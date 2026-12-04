@@ -934,7 +934,13 @@ impl Checker {
             (type_str, false)
         };
 
-        match parse::parse_scheme(&type_str) {
+        // `_` as the final return type is allowed only with `result-def`.
+        let parsed = if !is_hint && block_defines_result(block) {
+            parse::parse_scheme_inferring(&type_str).map(|(ty, cs, _)| (ty, cs))
+        } else {
+            parse::parse_scheme(&type_str)
+        };
+        match parsed {
             Ok((parsed, constraints)) => {
                 self.warn_deprecated_syntax(meta.smid(), &type_str);
                 Some((
@@ -1114,6 +1120,19 @@ impl Checker {
                             )
                             .at(value_smid),
                         );
+                    } else if matches!(&*value.inner, Expr::Meta(_, _, meta)
+                        if annotation_infers_return(meta))
+                        && Self::extract_type_def_name(value, name).is_some()
+                    {
+                        // `→ _` is a `result-def` request; it has no meaning
+                        // for the full function type `type-def` registers.
+                        self.warnings.push(
+                            TypeWarning::new(
+                                "`type-def` cannot use a `type:` ending in `→ _`, which only \
+                                 `result-def` infers — give a concrete return type",
+                            )
+                            .at(value_smid),
+                        );
                     } else if let Some(alias_name) = Self::extract_type_def_name(value, name) {
                         // Use the explicit `type:` annotation if given; otherwise
                         // the synthesised type (inferred from the value shape),
@@ -1139,21 +1158,49 @@ impl Checker {
                         );
                     } else if let Some(alias_name) = Self::extract_result_def_name(value, name) {
                         // Use the explicit `type:` annotation if given; otherwise
-                        // the synthesised type (inferred from the value shape),
-                        // widening literal types to their base types.
-                        let alias_ty = if let Expr::Meta(_, _, meta) = &*value.inner {
-                            self.extract_annotation(meta).map(|(ty, _, _, _)| ty)
-                        } else {
-                            None
-                        }
-                        .unwrap_or_else(|| synthesised.clone().widen_literals());
-                        match final_return_type(alias_ty) {
+                        // the type inferred from the value, widening literal
+                        // types to their base types.
+                        let (annotated, infers) = match &*value.inner {
+                            Expr::Meta(_, _, meta) => (
+                                self.extract_annotation(meta).map(|(ty, _, _, _)| ty),
+                                annotation_infers_return(meta),
+                            ),
+                            _ => (None, false),
+                        };
+                        let return_ty = match annotated {
+                            Some(ty) if infers => {
+                                self.infer_result_def_return(value, Some(&ty), &synthesised)
+                            }
+                            Some(ty) => final_return_type(ty),
+                            None => self.infer_result_def_return(value, None, &synthesised),
+                        };
+                        match return_ty {
+                            Some(Type::Any) => {
+                                self.warnings.push(
+                                    TypeWarning::new(
+                                        "`result-def` on a function annotated to return `any` \
+                                         registers nothing useful — write `→ _` as the return \
+                                         type to infer it from the body",
+                                    )
+                                    .at(value_smid),
+                                );
+                            }
                             Some(return_ty) => self.register_alias(alias_name, return_ty),
+                            None if infers => {
+                                self.warnings.push(
+                                    TypeWarning::new(
+                                        "`result-def` inferred only `any` for `_` — give a \
+                                         concrete return type in its place",
+                                    )
+                                    .at(value_smid),
+                                );
+                            }
                             None => {
                                 self.warnings.push(
                                     TypeWarning::new(
-                                        "`result-def` on a non-function binding has no return type \
-                                         to capture — use `type-def` instead",
+                                        "`result-def` found no return type to capture — give a \
+                                         function binding a `type:` annotation, or use `type-def` \
+                                         for a non-function binding",
                                     )
                                     .at(value_smid),
                                 );
@@ -1303,6 +1350,101 @@ impl Checker {
     /// A fresh type-variable name from the checker's counter.
     fn fresh_type_var_id(&mut self) -> TypeVarId {
         fresh_var_id(&mut self.var_counter)
+    }
+
+    /// The return type a `result-def:` infers, or `None` when there is
+    /// nothing informative to capture (eu-7c6er).
+    ///
+    /// For a lambda, the alias is the type of its body.  With an `annotated`
+    /// type (whose return is `_`, see `annotation_infers_return`), each
+    /// parameter is bound to its annotated
+    /// type, so a field filled from a parameter takes that parameter's type.
+    /// The annotation check has already synthesised the body under the same
+    /// bindings, so warnings from this second pass are discarded.
+    ///
+    /// With no annotation, each parameter is `any`: when B9's fast path gave
+    /// the binding plain `any` (no parameter used as a block), the body is
+    /// synthesised here, for the alias only, and the binding's own type in
+    /// scope stays `any`.  Exactly as many arrows are peeled as the lambda
+    /// has parameters, so a body that is itself a function is captured as
+    /// that function type.
+    ///
+    /// A body that synthesises to `any` registers nothing, so the alias
+    /// never silently stands for `any`.  For any other value, the return
+    /// type of its synthesised function type, if it has one, is used.
+    fn infer_result_def_return(
+        &mut self,
+        value: &RcExpr,
+        annotated: Option<&Type>,
+        synthesised: &Type,
+    ) -> Option<Type> {
+        let lam_scope = match &*value.inner {
+            Expr::Meta(_, inner, _) => match &*inner.inner {
+                Expr::Lam(_, _, scope) => Some(scope),
+                _ => None,
+            },
+            Expr::Lam(_, _, scope) => Some(scope),
+            _ => None,
+        };
+        let return_ty = match (lam_scope, annotated) {
+            (Some(scope), Some(ty)) => {
+                // Type variables (quantified or not) stand for `any` here:
+                // the alias is a concrete type.
+                let ty = match ty {
+                    Type::Forall(_, body) => body.as_ref(),
+                    other => other,
+                };
+                let to_any: Substitution = infer_scheme(ty.clone())
+                    .vars
+                    .into_iter()
+                    .map(|v| (v, Type::Any))
+                    .collect();
+                let ty = apply_subst(ty, &to_any);
+                let mut remaining = &ty;
+                let param_types: Vec<Type> = scope
+                    .pattern
+                    .iter()
+                    .map(|_| match remaining {
+                        Type::Function(p, r) => {
+                            remaining = r;
+                            (**p).clone()
+                        }
+                        _ => Type::Any,
+                    })
+                    .collect();
+                // Arrows the annotation has beyond the lambda's parameters
+                // are the body's own: peel them so the alias is the final
+                // return, as with a concrete return type.
+                let extra = count_arrows(remaining);
+                let body_ty =
+                    self.resynthesise_quietly(|c| c.synthesise_lam_body(scope, &param_types));
+                if extra == 0 {
+                    body_ty
+                } else {
+                    peel_arrows(body_ty, extra)?
+                }
+            }
+            (None, Some(ty)) => {
+                // A point-free binding (`mk: g`): the value's own type, with
+                // as many arrows peeled as the annotation has.
+                let inner = match &*value.inner {
+                    Expr::Meta(_, inner, _) => inner,
+                    _ => value,
+                };
+                let value_ty = self.resynthesise_quietly(|c| c.synthesise(inner));
+                peel_arrows(value_ty, count_arrows(ty))?
+            }
+            (Some(scope), None) => {
+                let fn_ty = match synthesised {
+                    Type::Function(_, _) => synthesised.clone(),
+                    _ => self.synthesise_lam_with(scope, true),
+                };
+                peel_arrows(fn_ty, scope.pattern.len())?
+            }
+            (None, None) => final_return_type(synthesised.clone())?,
+        }
+        .widen_literals();
+        (!matches!(return_ty, Type::Any)).then_some(return_ty)
     }
 
     /// Synthesise the type of a let-binding value, giving priority to any
@@ -2570,10 +2712,23 @@ impl Checker {
     /// If no parameter is block-shaped, falls back to `any` immediately,
     /// preserving the existing gradual boundary for non-block lambdas.
     fn synthesise_lam(&mut self, scope: &crate::core::expr::LamScope<RcExpr>) -> Type {
+        self.synthesise_lam_with(scope, false)
+    }
+
+    /// `synthesise_lam`, optionally synthesising the body even when no
+    /// parameter is block-shaped (`full`).  With `full`, such a lambda gets
+    /// `any → … → body-type` rather than `any`.  Used only for a binding
+    /// whose `result-def:` has no `type:` to take the return type from, so
+    /// that other unannotated lambdas keep the gradual fast path.
+    fn synthesise_lam_with(
+        &mut self,
+        scope: &crate::core::expr::LamScope<RcExpr>,
+        full: bool,
+    ) -> Type {
         let block_flags = self.detect_block_params(scope);
 
         // Fast path: no block-shaped params → keep `any` (unchanged behaviour).
-        if block_flags.iter().all(|&b| !b) {
+        if !full && block_flags.iter().all(|&b| !b) {
             return Type::Any;
         }
 
@@ -2596,8 +2751,35 @@ impl Checker {
             })
             .collect();
 
-        // Push a scope frame with the allocated parameter types and synthesise
-        // the body under them.
+        let body_type = self.synthesise_lam_body(scope, &param_types);
+
+        // Build a curried function type: T₀ → T₁ → … → body_type.
+        param_types.into_iter().rev().fold(body_type, |acc, param| {
+            Type::Function(Box::new(param), Box::new(acc))
+        })
+    }
+
+    /// Run `f`, a second synthesis of code the annotation check has already
+    /// visited, for its type alone: the warnings, lambda parameter types
+    /// and aliases it records are discarded, so the first pass's stand.
+    fn resynthesise_quietly(&mut self, f: impl FnOnce(&mut Self) -> Type) -> Type {
+        let reported = self.warnings.len();
+        let lambda_params = self.lambda_params.clone();
+        let aliases = self.aliases.clone();
+        let ty = f(self);
+        self.warnings.truncate(reported);
+        self.lambda_params = lambda_params;
+        self.aliases = aliases;
+        ty
+    }
+
+    /// Synthesise a lambda's body with each parameter bound to the
+    /// corresponding entry of `param_types`.
+    fn synthesise_lam_body(
+        &mut self,
+        scope: &crate::core::expr::LamScope<RcExpr>,
+        param_types: &[Type],
+    ) -> Type {
         let mut frame: HashMap<String, TypeScheme> = HashMap::new();
         for (name, ty) in scope.pattern.iter().zip(param_types.iter()) {
             frame.insert(name.clone(), TypeScheme::mono(ty.clone()));
@@ -2605,11 +2787,7 @@ impl Checker {
         self.push_scope(frame);
         let body_type = self.synthesise(&scope.body);
         self.pop_scope();
-
-        // Build a curried function type: T₀ → T₁ → … → body_type.
-        param_types.into_iter().rev().fold(body_type, |acc, param| {
-            Type::Function(Box::new(param), Box::new(acc))
-        })
+        body_type
     }
 
     // ── BranchShape recognition (§A5.3) ─────────────────────────────────────
@@ -3794,6 +3972,55 @@ fn final_return_type(ty: Type) -> Option<Type> {
             }
         }
     }
+}
+
+/// Whether a metadata block registers a `result-def` alias: its
+/// `result-def:` is a name or `true`.  Only then may the block's `type:`
+/// end in `→ _` (eu-7c6er).
+fn block_defines_result(block: &BlockMap<RcExpr>) -> bool {
+    block
+        .get("result-def")
+        .is_some_and(|v| extract_string_literal(v).is_some() || is_bool_true(v))
+}
+
+/// Whether a binding's metadata asks `result-def` to infer the alias from
+/// the body: its `type:` ends in `→ _` (eu-7c6er).
+fn annotation_infers_return(meta: &RcExpr) -> bool {
+    let Expr::Block(_, block) = &*meta.inner else {
+        return false;
+    };
+    if !block_defines_result(block) {
+        return false;
+    }
+    let Some(type_str) = block.get("type").and_then(extract_string_literal) else {
+        return false;
+    };
+    let type_str = type_str.strip_prefix('!').unwrap_or(&type_str).trim();
+    parse::parse_scheme_inferring(type_str).is_ok_and(|(_, _, infers)| infers)
+}
+
+/// The number of arrows on the spine of `ty`: `a → b → c` has two.
+fn count_arrows(ty: &Type) -> usize {
+    match ty {
+        Type::Function(_, r) => 1 + count_arrows(r),
+        _ => 0,
+    }
+}
+
+/// The type left after peeling exactly `n` arrows from `ty`, or `None` when
+/// `ty` has fewer than `n` arrows (or `n` is zero).
+fn peel_arrows(ty: Type, n: usize) -> Option<Type> {
+    if n == 0 {
+        return None;
+    }
+    let mut current = ty;
+    for _ in 0..n {
+        match current {
+            Type::Function(_, ret) => current = *ret,
+            _ => return None,
+        }
+    }
+    Some(current)
 }
 
 /// Extract the `__type_hint` string and inner value from a `Meta` node.
