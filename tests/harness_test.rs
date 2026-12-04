@@ -5955,6 +5955,13 @@ pub fn test_error_399_io_shell_function_command() {
     run_error_test(&io_error_opts("399_io_shell_function_command.eu"));
 }
 
+/// A non-scalar io.shell-with option is an error, not silently replaced by
+/// its default (eu-2f4c1).
+#[test]
+pub fn test_error_402_io_shell_with_non_scalar_option() {
+    run_error_test(&io_error_opts("402_io_shell_with_non_scalar_option.eu"));
+}
+
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
 #[test]
 pub fn test_error_336_non_integer_combinations() {

@@ -142,11 +142,10 @@ arguments:
 }.(r.stdout)
 ```
 
-Each element is rendered as a single command-line word: a string,
-number, symbol or boolean as written, `null` as an empty argument. An
-element with no such rendering (a block, a list, a function) is an
-`EU-EVAL-TYPE` error naming the argument; the same applies to the
-command of `io.shell`.
+Each element must be a string, number, symbol, boolean or `null`. An
+element of any other kind (a block, a list, a function) is an
+`EU-EVAL-TYPE` error naming the argument, at the `io.exec` call; the
+same applies to the command of `io.shell`.
 
 If the binary does not exist, `io.exec` returns a result block with
 exit-code 127 and the OS error in stderr, rather than failing outright.
@@ -172,6 +171,10 @@ Available options:
 
 The pipeline style reads naturally: the command string flows into
 `shell-with` which receives the options.
+
+Like a command argument, each option value must be a string, number,
+symbol, boolean or `null`: a block, list or function given as `stdin`
+or `timeout` is an `EU-EVAL-TYPE` error rather than being ignored.
 
 ---
 
@@ -208,7 +211,9 @@ result: "curl https://example.com/test.json" io.shell io.map((.stdout) ; parse-a
 
 ### Failing explicitly
 
-`io.fail` aborts the IO monad with an error message:
+`io.fail` aborts the IO monad with an error message, which must be a
+string, number, symbol, boolean or `null` (anything else is an
+`EU-EVAL-TYPE` error):
 
 ```eu,notest
 { :io

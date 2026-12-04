@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 1
+warnings: 0
 code: -
 primary: user tests/harness/errors/168_io_shell_missing_cmd.eu:3:7
 help-lines: 0
@@ -18,14 +18,8 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-warning: argument type does not match function parameter
-  ┌─ tests/harness/errors/168_io_shell_missing_cmd.eu:3:16
-  │
-3 │ main: io.shell({ stdin: "ignored" })
-  │                ^^^^^^^^^^^^^^^^^^^^ expected string, found {stdin: "ignored", ..}
-
 error: IO operations are not permitted; use the --allow-io (-I) flag to enable
   ┌─ tests/harness/errors/168_io_shell_missing_cmd.eu:3:7
   │
-3 │ main: io.shell({ stdin: "ignored" })
-  │       ^^       -------------------- expected string, found {stdin: "ignored", ..}
+3 │ main: __IO_ACTION({:io-shell stdin: "ignored"})
+  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

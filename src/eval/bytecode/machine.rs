@@ -4656,6 +4656,23 @@ impl BytecodeMachine<'_> {
                 let code = self.program.code.as_slice();
                 let mut pc = peek_pc(&self.decoded, c);
                 let op = Op::from_u8(read_u8(code, &mut pc));
+                if op == Some(Op::Atom) {
+                    // An indirection: describe what it refers to, as
+                    // `scalar_string_inner` follows it.
+                    let view = MutatorHeapView::new(&self.heap);
+                    if let Some(inner) = read_ref(code, &mut pc).ok().and_then(|dref| {
+                        resolve_ref(
+                            view,
+                            &self.state.constants,
+                            c.env(),
+                            self.state.globals,
+                            dref,
+                        )
+                        .ok()
+                    }) {
+                        return self.describe_non_scalar(&inner);
+                    }
+                }
                 not_value_description(op, code, &mut pc).to_string()
             }
         }

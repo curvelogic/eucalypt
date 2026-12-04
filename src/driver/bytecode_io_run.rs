@@ -28,6 +28,7 @@
 
 use std::collections::HashMap;
 
+use crate::common::sourcemap::Smid;
 use crate::driver::io_common::{run_spec, ActionSpec, IoRunError};
 use crate::eval::bytecode::{BcValue, BytecodeMachine};
 use crate::eval::error::ExecutionError;
@@ -53,6 +54,12 @@ fn evaluate_spec_block(
     // whose `Meta` is not statically visible — the shared policy then falls
     // back to field inference, matching HeapSyn's `peel_meta` behaviour.
     let tag = machine.peel_io_spec_tag(spec_block.clone());
+
+    // The io call site, taken before any field is forced: forcing a field
+    // moves the fallback register to wherever that value was defined. As
+    // for `IoNotAllowed`, the fallback register holds the most recent
+    // user-file location, which at the yield is the io call (eu-2f4c1).
+    let call_site = machine.fallback_annotation();
 
     // Statically peel the `Meta` wrapper (see `BytecodeMachine::peel_io_spec`):
     // an inline spec block is a `let`-bound `Meta` whose body ref is relative
@@ -110,7 +117,7 @@ fn evaluate_spec_block(
                             machine.stash_pop();
                         }
                         return Err(non_scalar_error(
-                            machine,
+                            call_site,
                             tag.as_deref(),
                             &raw_fields,
                             key,
@@ -134,7 +141,7 @@ fn evaluate_spec_block(
                         machine.stash_pop();
                     }
                     return Err(non_scalar_error(
-                        machine,
+                        call_site,
                         tag.as_deref(),
                         &raw_fields,
                         key,
@@ -159,7 +166,7 @@ fn evaluate_spec_block(
 /// action and the offending value as the user wrote it: `io.exec`'s list is
 /// `[cmd : args]`, so `args` element `i` is "argument i+1".
 fn non_scalar_error(
-    machine: &BytecodeMachine<'_>,
+    call_site: Smid,
     tag: Option<&str>,
     raw_fields: &[(String, BcValue)],
     field: &str,
@@ -181,10 +188,8 @@ fn non_scalar_error(
         (f, Some(i)) => format!("element {} of '{f}'", i + 1),
         (f, None) => format!("'{f}'"),
     };
-    // The fallback register holds the most recent user-file location, the
-    // io call site in both prelude modes (as for `IoNotAllowed` above).
     IoRunError::from(ExecutionError::IoSpecNotScalar(
-        machine.fallback_annotation(),
+        call_site,
         Box::new((action.to_string(), what, found)),
     ))
 }
