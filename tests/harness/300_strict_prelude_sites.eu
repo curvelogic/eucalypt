@@ -7,7 +7,10 @@
         stack in proportion to the size before the change) and is checked for both
         its value and a stack depth under 1,000. `foldl` stays lazy. The
         error cases for the documented forcing changes are in
-        `tests/harness/errors/330..332`."
+        `tests/harness/errors/330..332`.
+        eu-pwec4: `all-true?`, `all`, `any-true?` and `any` stop at the first
+        item that decides the answer, and all four run in constant stack
+        (`any-true?` grew the stack on a long all-false list before)."
 }
 
 n: 300000
@@ -53,6 +56,39 @@ all-true-values(context): {
   r: context.result
   checks: [r.long = "yes", r.broken = "no"]
 }.(checks all-true? then(:PASS, :FAIL))
+
+` { target: :all-any-walk
+    verify: [:all-any-walk-values, :constant-stack] }
+all-any-walk: {
+  all-long: repeat(true) take(n) all-true? then(:yes, :no)
+  all-p-long: (iota(0) take(n)) all(>= 0) then(:yes, :no)
+  any-long: repeat(false) take(n) any-true? then(:yes, :no)
+  any-p-long: (iota(0) take(n)) any(< 0) then(:yes, :no)
+  any-last: ((repeat(false) take(n)) ++ [true]) any-true? then(:yes, :no)
+}
+
+` "all, all-true?, any and any-true? compute their values on long lists"
+all-any-walk-values(context): {
+  r: context.result
+  checks: [r.all-long = "yes", r.all-p-long = "yes", r.any-long = "no",
+           r.any-p-long = "no", r.any-last = "yes"]
+}.(checks all-true? then(:PASS, :FAIL))
+
+` { target: :test-all-any-stop-early
+    doc: "eu-pwec4: each stops at the first item that decides its answer, so
+          the rest of the list is never forced. The rest is a panic in the
+          list's spine, so a walk past the deciding item fails at once (an
+          infinite list, as in `ℕ all(< 3)`, would hang instead)." }
+test-all-any-stop-early: {
+  all-true-stops: cons(true, cons(false, panic("all-true? walked past false"))) all-true? not
+  all-stops: cons(1, cons(5, panic("all walked past a failure"))) all(< 3) not
+  any-true-stops: cons(false, cons(true, panic("any-true? walked past true"))) any-true?
+  any-stops: cons(1, cons(5, panic("any walked past a success"))) any(> 3)
+  all-empty: [] all-true?
+  any-empty: [] any-true? not
+  RESULT: [all-true-stops, all-stops, any-true-stops, any-stops, all-empty, any-empty]
+          all-true? then(:PASS, :FAIL)
+}
 
 ` { target: :reduce-walk
     verify: [:reduce-walk-values, :constant-stack] }
