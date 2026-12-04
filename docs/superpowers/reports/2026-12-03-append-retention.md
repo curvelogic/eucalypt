@@ -92,7 +92,7 @@ median and range. Each list is walked by a hand-written counter
 The `cross … filter` row is only partly fixed: `filter` itself pins its
 input (its fold step reads `p?`, so it is built in `filter`'s frame, which
 holds `l`). That needs a `lib/prelude.eu` change (build the fold in a helper
-whose frame holds only `p?`), which is on branch `eu-j9mbo/append-retention`
+whose frame holds only `p?`), which is on branch `eu-j9mbo/filter-retention`
 for a separate PR. With both changes, `range(0,1000) combinations(2)
 filter(…) count` (the AoC 2026 day 3 shape) falls from 128,084 to 3,544 peak
 blocks and its GC mark from 16.6 s to 2.6 s (measured-single, source

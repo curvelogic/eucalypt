@@ -8,11 +8,12 @@
         head of `l1`. Arguments now reach only what they name. `filter` built
         its fold step in a frame that also held the list; it now builds it in
         one that holds only the predicate. Each `*-small` / `*-large` pair is
-        peak-heap gated in `tests/harness_test.rs`, and the `sharing-*` pair
-        is tick-gated there (the large list is four
+        peak-heap gated in `tests/harness_test.rs` (the large list is four
         times the small one and must not need more heap); the targets here
         check the counts, and `test-semantics` checks that `append`, `filter`
-        and their relatives stay lazy and correct."
+        and their relatives stay lazy and correct. The `sharing-*` pair is
+        tick-gated there too: a thunk passed as an argument is still evaluated
+        once."
 }
 
 chunk(i): range(0, 100)
@@ -128,7 +129,11 @@ semantics: {
 # in `pick` and again in the caller; `sharing-once` forces it only in the
 # caller. `test_341_append_does_not_retain_list` requires the two to cost
 # about the same ticks; without the write-back `sharing-both` costs twice as
-# much.
+# much. The gate relies on `t` reaching `pick` unevaluated, as it does today
+# (fault-injected at merge, eu-j9mbo). If a later inlining or demand-analysis
+# change made `t` strict in `sharing(true)`, the two would cost the same with
+# or without the write-back and this gate would no longer test sharing; such
+# a change should re-check it by removing the write-back in `box_thunk_arg`.
 heavy(i): i * i
 pick(c, t): c then(t, 0)
 ` "forced by callee and caller"
