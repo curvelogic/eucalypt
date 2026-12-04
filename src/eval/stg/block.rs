@@ -15,6 +15,7 @@ use crate::{
         },
         memory::{
             mutator::MutatorHeapView,
+            symbol::SymbolId,
             syntax::{Native, Ref},
         },
     },
@@ -24,7 +25,9 @@ use super::{
     eq::Eq,
     panic::Panic,
     runtime::NativeVariant,
-    support::{call, data_list_arg, machine_return_block_pair_closure_list, machine_return_bool},
+    support::{
+        call, data_list_arg, machine_return_bool, machine_return_symbol_block_pair_closure_list,
+    },
     syntax::{
         dsl::{self},
         LambdaForm, StgSyn,
@@ -972,7 +975,7 @@ fn deconstruct(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
     pair: &AbiClosure,
-) -> Result<(String, AbiClosure), ExecutionError> {
+) -> Result<(SymbolId, AbiClosure), ExecutionError> {
     if machine.data_tag(view, pair) != Some(DataConstructor::BlockPair.tag()) {
         return Err(ExecutionError::Panic(
             Smid::default(),
@@ -986,7 +989,7 @@ fn deconstruct(
         ExecutionError::Panic(Smid::default(), "block pair missing key".to_string())
     })?;
     let sym = match machine.value_native(view, &key) {
-        Some(Native::Sym(id)) => machine.symbol_pool().resolve(id).to_string(),
+        Some(Native::Sym(id)) => id,
         _ => {
             return Err(ExecutionError::Panic(
                 Smid::default(),
@@ -1137,7 +1140,7 @@ impl StgIntrinsic for Merge {
 
         // Engine-neutral: dedup pairs by key (RHS wins) and rebuild the
         // kv-list via `return_closure_list` — no runtime code synthesis.
-        let mut merge: IndexMap<String, AbiClosure> = IndexMap::new();
+        let mut merge: IndexMap<SymbolId, AbiClosure> = IndexMap::new();
         for item in l.iter().chain(r.iter()) {
             let (k, kv) = deconstruct(machine, view, item)?;
             merge.insert(k, kv);
@@ -1240,7 +1243,7 @@ impl StgIntrinsic for MergeWith {
         // The value-combining step builds a lazy `f(ov, nv)` application thunk
         // via the neutral `apply2_thunk` primitive (a fixed-shape `App(L0,[L1,
         // L2])`), so this runs byte-identically on both engines.
-        let mut merge: IndexMap<String, AbiClosure> = IndexMap::new();
+        let mut merge: IndexMap<SymbolId, AbiClosure> = IndexMap::new();
 
         for item in &l {
             let (key, value) = deconstruct(machine, view, item)?;
@@ -1257,7 +1260,7 @@ impl StgIntrinsic for MergeWith {
             }
         }
 
-        machine_return_block_pair_closure_list(machine, view, merge)
+        machine_return_symbol_block_pair_closure_list(machine, view, merge)
     }
 }
 
