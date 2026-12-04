@@ -862,7 +862,9 @@ fn unexpected_function_notes() -> Vec<String> {
 /// `nth(_)` passes `nth` the identity function.
 ///
 /// Shown only when the error says a function arrived where a value was
-/// wanted, and only when the label is exactly that call.
+/// wanted, and only when the label is exactly that call or one of its
+/// lone anaphors (the identity function blamed at its own location,
+/// eu-sylbt).
 fn lone_anaphor_note(
     inner: &ExecutionError,
     primary: Option<(usize, codespan::Span)>,
@@ -881,7 +883,9 @@ fn lone_anaphor_note(
         return None;
     }
     let (file, span) = primary?;
-    let call = source_map.lone_anaphor_call(file, span)?;
+    let call = source_map
+        .lone_anaphor_call(file, span)
+        .or_else(|| source_map.lone_anaphor_call_by_anaphor(file, span))?;
     let source: &str = codespan_reporting::files::Files::source(files, file).ok()?;
     let text = |smid: Smid| -> Option<String> {
         let info = source_map.source_info_for_smid(smid)?;

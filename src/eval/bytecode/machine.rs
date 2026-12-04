@@ -1146,6 +1146,9 @@ fn value_symbol(
     match value {
         BcValue::Native(Native::Sym(id)) => Some(id),
         BcValue::Native(_) => None,
+        // A function is never a symbol, and its `OP_ATOM` body is not an
+        // indirection: see `native_from_value` (eu-sylbt).
+        BcValue::Closure(c) if c.arity() > 0 => None,
         BcValue::Closure(c) => {
             let code = prog.code.as_slice();
             let mut pc = peek_pc(decoded, &c);
@@ -4295,6 +4298,9 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
+                // A function's `OP_ATOM` body is not an indirection
+                // (eu-sylbt): stop and hand the function back unchanged.
+                BcValue::Closure(c) if c.arity() > 0 => break,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => break,
             };
@@ -4381,6 +4387,9 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
+                // A function's `OP_ATOM` body is not an indirection
+                // (eu-sylbt): it has no statically visible tag.
+                BcValue::Closure(c) if c.arity() > 0 => return None,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => return None,
             };
@@ -4591,6 +4600,9 @@ impl BytecodeMachine<'_> {
     fn scalar_string_inner(&self, view: MutatorHeapView<'_>, value: &BcValue) -> Option<String> {
         match value {
             BcValue::Native(n) => scalar_from_native(&self.symbol_pool, view, n),
+            // A function is never a scalar, and its `OP_ATOM` body is not an
+            // indirection: see `native_from_value` (eu-sylbt).
+            BcValue::Closure(c) if c.arity() > 0 => None,
             BcValue::Closure(c) => {
                 let code = self.program.code.as_slice();
                 let mut pc = peek_pc(&self.decoded, c);
@@ -4912,6 +4924,26 @@ impl BcBifContext<'_, '_> {
         match value {
             BcValue::Native(n) => Ok(n),
             BcValue::Closure(c) => {
+                if c.arity() > 0 {
+                    // A function (an under-applied call): carry its own
+                    // location, as `num_arg` does, so the diagnostic can
+                    // blame the operand rather than the operator it was
+                    // handed to (eu-oaz72.151).
+                    //
+                    // This must be checked before following an `OP_ATOM`
+                    // body (eu-sylbt): a lambda whose body is a bare ref
+                    // (`identity` is `λ{1} L0`) is not an indirection. Its
+                    // locals are numbered against an argument frame that an
+                    // unapplied closure does not have, so reading the ref in
+                    // the closure's own env hits the wrong slot — an
+                    // out-of-range index, or the lambda itself (unbounded
+                    // recursion).
+                    return Err(ExecutionError::UnexpectedFunction(
+                        self.state.annotation,
+                        "a primitive value",
+                        c.annotation(),
+                    ));
+                }
                 let code = self.program.code.as_slice();
                 let mut pc = peek_pc(self.decoded, &c);
                 let op = Op::from_u8(read_u8(code, &mut pc));
@@ -4925,16 +4957,6 @@ impl BcBifContext<'_, '_> {
                         dref,
                     )?;
                     self.native_from_value(view, inner)
-                } else if c.arity() > 0 {
-                    // A function (an under-applied call): carry its own
-                    // location, as `num_arg` does, so the diagnostic can
-                    // blame the operand rather than the operator it was
-                    // handed to (eu-oaz72.151).
-                    Err(ExecutionError::UnexpectedFunction(
-                        self.state.annotation,
-                        "a primitive value",
-                        c.annotation(),
-                    ))
                 } else {
                     // Classify the non-native closure so the diagnostic names
                     // what was found (a boolean, a list, a block, …). Mirrors

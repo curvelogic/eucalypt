@@ -1,0 +1,31 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/386_constant_function_primitive_operand
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/386_constant_function_primitive_operand.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/386_constant_function_primitive_operand.eu:3:1
+help-lines: 0
+note-lines: 1
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
+  ┌─ tests/harness/errors/386_constant_function_primitive_operand.eu:3:1
+  │
+3 │ f(x): a
+  │ ^^^^^^^
+4 │ r: f + 1
+  │      - called from here
+  │
+  = a function value cannot be used directly here; it must first be called with all of its remaining arguments
+  = while evaluating (outermost first):
+    - r at 386_constant_function_primitive_operand.eu:4:6
