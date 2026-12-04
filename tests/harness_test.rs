@@ -3439,6 +3439,7 @@ pub fn test_341_append_does_not_retain_list() {
         "append",
         "map",
         "filter",
+        "filter-sparse",
         "concat",
         "mapcat",
         "cross",

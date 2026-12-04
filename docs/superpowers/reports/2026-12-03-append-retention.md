@@ -118,7 +118,17 @@ input's head reachable. `filter` now delegates to
 `remove` (defined through `filter`) is fixed with it. Depends on the engine
 change above: before it, the list argument itself pinned the caller's frame.
 
-Gate: `filter` and `comb-filter` shapes added to
+Scope: the fix removes retention through `filter`'s frame. A long unbroken
+run of rejected elements still needs stack (one update frame per rejected
+element, since the fold step returns the next fold thunk) and some heap in
+proportion to the run: `range(0,n) filter(_ < 0) count` goes from 1,116 to
+1,803 peak blocks and 25,013 to 100,013 max stack between n = 25k and 100k.
+That is `foldr`'s, predates this change, and is tracked as eu-aocuu. A
+predicate that keeps one element in a hundred is constant (1,032 blocks,
+max stack 114, at both sizes; 2,097 → 8,525 blocks without the fix), and is
+gated as `filter-sparse`.
+
+Gate: `filter`, `filter-sparse` and `comb-filter` shapes added to
 `tests/harness/341_append_retention.eu`. Fault injection (old `filter`
 restored, blob recompiled): `filter` peaked at 1,880 blocks small / 8,824
 large, FAIL; with the fix restored, PASS. Without the fix `comb-filter`
@@ -127,8 +137,8 @@ peaks at 4,843 / 19,058 blocks; with it 1,080 / 1,127.
 Measured-single. Release builds from a clean target directory, each with a
 freshly compiled prelude blob: base `9c4311d` (engine change only), fix
 `906c8b1`. One machine, five interleaved base/fix pairs per case (order
-alternating), wall median and range. Results and ticks identical in every
-run (ticks differ by 11, the extra call).
+alternating), wall median and range. Results identical in every run; the
+fix adds 11 ticks per run (the extra call to `__filter-by`).
 
 | case | peak blocks | GC mark (median) | wall median (range) |
 |---|---|---|---|

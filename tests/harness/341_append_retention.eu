@@ -18,6 +18,7 @@
 
 chunk(i): range(0, 100)
 non-neg?(n): n >= 0
+hundredth?(n): (n % 100) = 0
 first-lt-second?(p): (p first) < (p second)
 count-is(k, context): (context.result = k) then(:PASS, :FAIL)
 
@@ -44,6 +45,18 @@ filter-small: range(0, 25000) filter(non-neg?) count
 
 ` { target: :filter-large verify: [:large-ok] }
 filter-large: range(0, 100000) filter(non-neg?) count
+
+` "keeps 250 of 25,000 elements"
+sparse-small-ok: count-is(250)
+
+` "keeps 1,000 of 100,000 elements"
+sparse-large-ok: count-is(1000)
+
+` { target: :filter-sparse-small verify: [:sparse-small-ok] }
+filter-sparse-small: range(0, 25000) filter(hundredth?) count
+
+` { target: :filter-sparse-large verify: [:sparse-large-ok] }
+filter-sparse-large: range(0, 100000) filter(hundredth?) count
 
 ` { target: :concat-small verify: [:small-ok] }
 concat-small: range(0, 250) map(chunk) concat count
@@ -113,7 +126,7 @@ semantics: {
   filter-lazy-list: { a: filter(non-neg?, panic("list evaluated")), b: 2 }.b = 2
 
   ` "`filter` partially applied to its predicate"
-  filter-partial: { f: filter(non-neg?) }.(f([-1, 2])) = [2]
+  filter-partial: { f: filter(non-neg?) }.(f[-1, 2]) = [2]
 
   ` "A thunk passed as an argument reads the same from every reader (that it is evaluated only once is tick-gated by the `sharing-*` targets)"
   shared: { xs: range(0, 3) map(inc), ys: append(xs, xs) }.(ys = [1, 2, 3, 1, 2, 3])
