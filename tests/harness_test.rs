@@ -5941,6 +5941,20 @@ pub fn test_error_383_bracket_pair_monad_marker_content() {
     run_error_test(&error_opts("383_bracket_pair_monad_marker_content.eu"));
 }
 
+/// A non-scalar io.exec argument is an error naming the argument, not
+/// silently dropped (eu-2f4c1).
+#[test]
+pub fn test_error_398_io_exec_non_scalar_arg() {
+    run_error_test(&io_error_opts("398_io_exec_non_scalar_arg.eu"));
+}
+
+/// A function as the io.shell command is reported as a function, not as a
+/// missing 'cmd' field (eu-2f4c1).
+#[test]
+pub fn test_error_399_io_shell_function_command() {
+    run_error_test(&io_error_opts("399_io_shell_function_command.eu"));
+}
+
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
 #[test]
 pub fn test_error_336_non_integer_combinations() {

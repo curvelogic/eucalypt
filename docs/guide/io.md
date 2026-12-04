@@ -142,6 +142,12 @@ arguments:
 }.(r.stdout)
 ```
 
+Each element is rendered as a single command-line word: a string,
+number, symbol or boolean as written, `null` as an empty argument. An
+element with no such rendering (a block, a list, a function) is an
+`EU-EVAL-TYPE` error naming the argument; the same applies to the
+command of `io.shell`.
+
 If the binary does not exist, `io.exec` returns a result block with
 exit-code 127 and the OS error in stderr, rather than failing outright.
 
