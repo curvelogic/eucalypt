@@ -64,4 +64,55 @@ deep-merge: {
          both-a, both-b] all-true?
 }
 
+#
+# Retention: a block threaded through a loop of merges must not keep its
+# earlier versions alive (eu-5ehp6). Each target checks its result; the
+# peak-heap gate in `tests/harness_test.rs` runs them under a small
+# `--heap-limit-mib`.
+#
+
+` "the target computes the right value"
+passes(context): (context.result.ok) then(:PASS, :FAIL)
+
+` "the number of merges each chain takes"
+chain-n: 50000
+
+` "thread `st` through `chain-n` shallow merges; the condition forces each version"
+merge-chain(i, st): (i = chain-n ∨ (st.a) < 0) then(st, merge-chain(i + 1, st { a: 1 }))
+
+` "thread `st` through `chain-n` deep merges of an empty block; the condition forces each version. (Merging a key both sides hold would build a legitimately lazy chain of combined values.)"
+deep-merge-chain(i, st): (i = chain-n ∨ (st.a) < 0) then(st, deep-merge-chain(i + 1, st << {}))
+
+` { target: :merge-chain
+    verify: [:passes] }
+merge-chain-plain: {
+  ` :suppress
+  b: merge-chain(0, {a: 0 b: 1 c: 2 d: 3})
+  ok: b.a = 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
+` { target: :merge-chain-meta
+    verify: [:passes] }
+merge-chain-meta: {
+  ` :suppress
+  b: merge-chain(0, {a: 0 b: 1 c: 2 d: 3} // {tag: :kept})
+  ok: b.a = 1 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b meta lookup-or(:tag, :none)) = :kept
+}
+
+` { target: :deep-merge-chain
+    verify: [:passes] }
+deep-merge-chain-plain: {
+  ` :suppress
+  b: deep-merge-chain(0, {a: 0 b: 1 c: 2 d: 3})
+  ok: b.a = 0 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
+` { target: :deep-merge-chain-meta
+    verify: [:passes] }
+deep-merge-chain-meta: {
+  ` :suppress
+  b: deep-merge-chain(0, {a: 0 b: 1 c: 2 d: 3} // {tag: :kept})
+  ok: b.a = 0 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b meta lookup-or(:tag, :none)) = :kept
+}
+
 RESULT: if(shallow-merge.pass ∧ deep-merge.pass, :PASS, :FAIL)
