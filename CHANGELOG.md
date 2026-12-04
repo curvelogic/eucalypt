@@ -19,6 +19,8 @@ All notable changes to eucalypt are documented here.
 
 - **`--statistics-file` failures are errors** — when the statistics file cannot be written (for example, its directory does not exist), `eu` now reports an error naming the path and exits 2, instead of printing a warning and exiting 0. A run that has already failed keeps its own exit code.
 
+- **Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations` or `map` no longer keep their consumed prefix alive while they are walked (eu-j9mbo).** An argument used to reach the callee through an alias over the caller's whole frame, so the second list that `append` carries unevaluated through every step, a constant such as `[]`, or the prelude's `append` itself kept that frame, and the head of the list being consumed, reachable; garbage-collection mark time then grew with the list. Arguments now reach only what they name (an unevaluated one is shared through a one-slot cell, still evaluated at most once), so these lists are walked in constant heap. Results, laziness and errors are unchanged. On 500,000-element lists, peak heap falls from 16k–108k blocks to about 1,100–1,300, and wall time falls from 3.4 s to 1.7 s for `mapcat`, from 6.6 s to 2.6 s for `concat` and from 26.1 s to 8.4 s for `combinations(2)` (measured-single: release builds, prelude blob, median of 5 interleaved pairs; `docs/superpowers/reports/2026-12-03-append-retention.md`). A filtered list (`… filter(p?)`) still retains its input; that is fixed separately.
+
 ## [0.16.0] - 2026-11-18
 
 Eucalypt 0.16, inspired by the approaching Advent of Code 2026,

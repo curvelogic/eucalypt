@@ -94,7 +94,13 @@ use sha2::{Digest, Sha256};
 ///   and the constructor arities (`stg/tags.rs`) are now freshness inputs
 ///   ([`DEMAND_ANALYSIS_PATHS`], and since eu-ox7qz [`STG_SOURCE_ROOTS`] for
 ///   `tags.rs`), since they decide or encode the flag.
-pub const BYTECODE_WIRE_FORMAT_VERSION: u32 = 11;
+/// - v12: `BytecodeProgram::arg_cell_template` added (the argument-cell
+///   template, eu-j9mbo: an unevaluated thunk passed as a lazy argument is
+///   boxed into a one-slot frame under it, so the argument stops pinning
+///   the caller's frame). Postcard is positional, so a v11 image would
+///   decode as a shifted field sequence; the bump makes that staleness
+///   detected rather than a decode accident.
+pub const BYTECODE_WIRE_FORMAT_VERSION: u32 = 12;
 
 /// Path, relative to the workspace root, of the prelude source baked into the
 /// blob.

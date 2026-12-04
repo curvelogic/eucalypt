@@ -1046,9 +1046,10 @@ fn env_from_data_args(
 /// constructor's own slot stayed unevaluated, so every traversal of the value
 /// would recompute it (eu-oaz72.36). Such a field is bound instead to a lazy
 /// alias closure over its `OP_ATOM` node (`atoms`, run-parallel to `args`) in
-/// the constructor's env — the same alias `make_arg_array` passes for an
-/// unsettled argument — so forcing it enters, black-holes and updates the
-/// original slot. Evaluated values are copied directly, as before.
+/// the constructor's env (the form `make_arg_array` once used for every
+/// unsettled argument; it now boxes an unevaluated thunk argument into a
+/// shared cell instead, eu-j9mbo) — so forcing it enters, black-holes and
+/// updates the original slot. Evaluated values are copied directly, as before.
 fn env_from_data_args_copy(
     state: &BcMachineState,
     view: MutatorHeapView<'_>,
@@ -2161,12 +2162,22 @@ fn arg_ref(code: &[u8], atom_off: CodeRef) -> Result<DecodedRef, ExecutionError>
 /// passed to a callee by value instead of behind a lazy `OP_ATOM` alias
 /// closure over the caller's frame.
 ///
-/// The byte-dispatch twin of `machine::env_builder::is_settled` (eu-wpswc);
-/// the three argument-array builders must not drift. See that module's doc
-/// comment for the full argument. Settled = not an update thunk, and either a
-/// lambda/PAP (`arity > 0`) or an `OP_ATOM` node (a pure indirection). A
-/// `BcValue::Native` is deliberately *not* settled: leaving it aliased keeps
-/// its representation bit-identical to before for the structural walkers.
+/// The byte-dispatch twin of [`bc_is_settled_pd`]; the two argument-array
+/// builders must not drift. A slot is only ever overwritten when the update
+/// thunk in it is entered (black hole, then `Update`) or boxed into a cell
+/// ([`box_thunk_arg`]), so every *non-updatable* closure in a slot is final:
+/// a lambda/PAP, an `OP_ATOM` node, a data constructor, a metadata-wrapped
+/// value or a value-form (update-elided) closure. Passing it straight
+/// through is equivalent to aliasing it — entering the alias enters exactly
+/// this closure — and, unlike the alias, it does not keep the caller's
+/// frame (and every value in it, such as the head of a list being consumed)
+/// alive for as long as the callee holds the argument (eu-wpswc, eu-j9mbo).
+///
+/// A black hole is not settled: it stands for a thunk under evaluation whose
+/// `Update` will overwrite the slot, so the alias must stay to see the
+/// result. A `BcValue::Native` is deliberately *not* settled either: leaving
+/// it aliased keeps its representation bit-identical to before for the
+/// structural walkers.
 #[inline]
 fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
     let BcValue::Closure(c) = value else {
@@ -2178,7 +2189,8 @@ fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
     if c.arity() > 0 {
         return true;
     }
-    code.get(c.code() as usize).copied() == Some(Op::Atom as u8)
+    code.get(c.code() as usize)
+        .is_some_and(|op| *op != Op::BlackHole as u8)
 }
 
 /// The pre-decoded twin of [`bc_is_settled`]: identical predicate, reading the
@@ -2197,22 +2209,68 @@ fn bc_is_settled_pd(decoded: &DecodedProgram, value: &BcValue) -> bool {
     decoded
         .instrs
         .get(c.code() as usize)
-        .is_some_and(|i| i.op == Op::Atom)
+        .is_some_and(|i| i.op != Op::BlackHole)
+}
+
+/// Pass the unevaluated update thunk `thunk`, found in slot `i` of `env`, as
+/// a lazy argument without keeping `env` alive (eu-j9mbo).
+///
+/// The thunk moves into a fresh one-slot frame `F` (parent: the root env,
+/// annotated as `env`), the shared cell `arg_cell_template` (`Atom(L0)`) over
+/// `F` is written back into `env[i]`, and the cell is returned as the
+/// argument. The caller's slot and the callee's argument then name the same
+/// `F[0]`: the thunk is still evaluated at most once, on first demand from
+/// either side, and memoised for both — the same sharing an `OP_ATOM` alias
+/// over `env` gave — but the argument reaches only the thunk, not the
+/// caller's other slots. This is the argument-passing form of the dict
+/// value cell (`share_trimmed_thunk`, eu-oaz72.21), under its own template
+/// so the dict store walkers can tell the two apart: a dict cell is already
+/// trimmed and terminal, while an argument cell is followed into its slot
+/// exactly as the `OP_ATOM` alias it replaces would have been.
+///
+/// Only an update thunk that is not under evaluation qualifies: entering one
+/// black-holes its slot first, so a slot that still holds it has no pending
+/// `Update` naming it. The cell itself is settled (`OP_ATOM`), so a
+/// threaded argument is boxed once and passed through thereafter.
+#[inline]
+fn box_thunk_arg(
+    view: MutatorHeapView<'_>,
+    env: RefPtr<BcEnvFrame>,
+    i: usize,
+    thunk: BcValue,
+    root_env: RefPtr<BcEnvFrame>,
+    cell_template: CodeRef,
+) -> Result<BcValue, ExecutionError> {
+    let annotation = view.scoped(env).annotation();
+    let frame = view.from_value(thunk, root_env, annotation)?;
+    let cell = BcValue::Closure(BcClosure::new(cell_template, frame));
+    view.scoped(env).update(&view, i, cell.clone())?;
+    Ok(cell)
 }
 
 /// Build an application's argument array. A lazy arg is a closure over its
 /// pre-encoded `OP_ATOM`, *unless* it is a `Local` naming a settled slot, in
 /// which case that value is passed straight through (eu-wpswc — this is what
 /// stops per-iteration alias chains forming on lazily-threaded function
-/// parameters); an eager (`FLAG_EAGER`) `Local` arg is always resolved
-/// directly from the env (CG3 — avoids O(n) indirection chains).
+/// parameters), or a `Local` naming an unevaluated update thunk, which is
+/// boxed into a shared cell ([`box_thunk_arg`]); an eager (`FLAG_EAGER`)
+/// `Local` arg is always resolved directly from the env (CG3 — avoids O(n)
+/// indirection chains).
+///
+/// A `Global` or `Value` arg never reads the environment, so its atom closes
+/// over the root env rather than the caller's frame. Neither form keeps the
+/// caller's frame alive, which would otherwise pin everything in it — a
+/// list head above all — for as long as the callee holds the argument, e.g.
+/// the `l2` that `append` threads unforced through every step (eu-j9mbo).
 fn make_arg_array(
     view: MutatorHeapView<'_>,
-    code: &[u8],
+    prog: &BytecodeProgram,
     env: RefPtr<BcEnvFrame>,
+    root_env: RefPtr<BcEnvFrame>,
     arg_offs: &[CodeRef],
     eager: bool,
 ) -> Result<Array<BcValue>, ExecutionError> {
+    let code = prog.code.as_slice();
     let mut array = Array::with_capacity(&view, arg_offs.len());
     for off in arg_offs {
         let v = match arg_ref(code, *off)? {
@@ -2220,12 +2278,20 @@ fn make_arg_array(
                 let slot = view.scoped(env).get(&view, i as usize);
                 match slot {
                     Some(v) if eager || bc_is_settled(code, &v) => v,
+                    Some(BcValue::Closure(c)) if c.update() => box_thunk_arg(
+                        view,
+                        env,
+                        i as usize,
+                        BcValue::Closure(c),
+                        root_env,
+                        prog.arg_cell_template,
+                    )?,
                     Some(_) => BcValue::Closure(BcClosure::new(*off, env)),
                     None if eager => return Err(ExecutionError::BadEnvironmentIndex(i as usize)),
                     None => BcValue::Closure(BcClosure::new(*off, env)),
                 }
             }
-            _ => BcValue::Closure(BcClosure::new(*off, env)),
+            _ => BcValue::Closure(BcClosure::new(*off, root_env)),
         };
         array.push(&view, v);
     }
@@ -2532,7 +2598,7 @@ pub fn handle_op(
             let eager = flags & super::FLAG_EAGER != 0;
             let callable = read_ref(code, &mut pc)?;
             let arg_offs = read_arg_offsets(code, &mut pc);
-            let args = make_arg_array(view, code, env, &arg_offs, eager)?;
+            let args = make_arg_array(view, prog, env, state.root_env, &arg_offs, eager)?;
             state.stack.push(BcContinuation::ApplyTo {
                 args,
                 annotation: state.annotation,
@@ -2618,7 +2684,7 @@ pub fn handle_op(
             let arg_offs = read_arg_offsets(code, &mut pc);
             // Inline smid replaces a wrapping Ann.
             state.set_annotation(smid);
-            let args = make_arg_array(view, code, env, &arg_offs, eager)?;
+            let args = make_arg_array(view, prog, env, state.root_env, &arg_offs, eager)?;
 
             let (callee_env, callee) = match callable {
                 DecodedRef::Local(i) => (
@@ -2908,6 +2974,7 @@ fn make_arg_array_pd(
     view: MutatorHeapView<'_>,
     decoded: &DecodedProgram,
     env: RefPtr<BcEnvFrame>,
+    root_env: RefPtr<BcEnvFrame>,
     arg_ords: &[CodeRef],
     eager: bool,
 ) -> Result<Array<BcValue>, ExecutionError> {
@@ -2918,12 +2985,20 @@ fn make_arg_array_pd(
                 let slot = view.scoped(env).get(&view, i as usize);
                 match slot {
                     Some(v) if eager || bc_is_settled_pd(decoded, &v) => v,
+                    Some(BcValue::Closure(c)) if c.update() => box_thunk_arg(
+                        view,
+                        env,
+                        i as usize,
+                        BcValue::Closure(c),
+                        root_env,
+                        decoded.arg_cell_template,
+                    )?,
                     Some(_) => BcValue::Closure(BcClosure::new(*ord, env)),
                     None if eager => return Err(ExecutionError::BadEnvironmentIndex(i as usize)),
                     None => BcValue::Closure(BcClosure::new(*ord, env)),
                 }
             }
-            _ => BcValue::Closure(BcClosure::new(*ord, env)),
+            _ => BcValue::Closure(BcClosure::new(*ord, root_env)),
         };
         array.push(&view, v);
     }
@@ -3087,6 +3162,7 @@ pub fn handle_op_predecoded(
                 view,
                 decoded,
                 env,
+                state.root_env,
                 &decoded.offsets[start..start + len],
                 instr.eager(),
             )?;
@@ -3156,6 +3232,7 @@ pub fn handle_op_predecoded(
                 view,
                 decoded,
                 env,
+                state.root_env,
                 &decoded.offsets[start..start + len],
                 instr.eager(),
             )?;
@@ -3591,6 +3668,7 @@ impl<'a> BytecodeMachine<'a> {
             program.apply2_template = d.apply2_template;
             program.producer_tail_template = d.producer_tail_template;
             program.cell_template = d.cell_template;
+            program.arg_cell_template = d.arg_cell_template;
             program.pap = d.pap.clone();
             d
         } else {

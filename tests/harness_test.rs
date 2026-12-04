@@ -3423,6 +3423,41 @@ pub fn test_235_blob_range_does_not_retain_list() {
     );
 }
 
+/// eu-j9mbo: a list built through `append` (and `concat`, `mapcat`, `cross`,
+/// `combinations`) or `map` is walked in constant heap. Arguments
+/// used to be passed as alias closures over the caller's whole frame, so
+/// the `l2` that `append` threads unforced through every step, or a global
+/// such as `[]` or `append` itself, pinned the frame holding the evaluated
+/// head of the list being consumed. Each large list is four times its small
+/// twin; before the fix the large ones peaked at several times the small
+/// ones' heap.
+#[test]
+pub fn test_341_append_does_not_retain_list() {
+    let file = "341_append_retention.eu";
+    for shape in ["append", "map", "concat", "mapcat", "cross", "combinations"] {
+        let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
+        let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");
+        assert!(
+            large <= small + 256 && large <= 2048,
+            "{shape}: peak heap grew with the list: {small} blocks for the small \
+             list, {large} for one four times as long; the consumed prefix is \
+             retained (eu-j9mbo)"
+        );
+    }
+    // A thunk boxed into an argument cell is written back into the caller's
+    // slot, so caller and callee share one evaluation: forcing it on both
+    // sides costs about what forcing it once does. Without the write-back
+    // each side evaluates its own copy and `sharing-both` costs twice as much.
+    let once = ticks(file, "sharing-once", &[]);
+    let both = ticks(file, "sharing-both", &[]);
+    assert!(
+        both * 2 < once * 3,
+        "a thunk forced by both callee and caller took {both} ticks against {once} \
+         for one force: the argument cell is not shared with the caller's slot (eu-j9mbo)"
+    );
+    run_test(&opts(file));
+}
+
 /// Reformat `source` as `eu fmt --reformat` does and check the result
 /// parses and is a fixed point. Returns the reformatted text.
 fn reformat_round_trip(label: &str, source: &str) -> String {
