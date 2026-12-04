@@ -285,6 +285,28 @@ tests: {
     pass: [empty, no-match, middle, leading, trailing, all-match, lines, order] all-true?
   }
 
+  ` "nub-by keeps the first of each key, in order, with the equality of `=`"
+  nub-by-tests: {
+    halves(x): x / 2
+    empty: ([] nub-by(identity)) = []
+    single: ([7] nub-by(identity)) = [7]
+    first-kept: ([3, 1, 3, 2, 1] nub-by(identity)) = [3, 1, 2]
+    by-key: (range(0, 10) nub-by(_ % 3)) = [0, 1, 2]
+    first-of-key: ([[1, :a], [2, :b], [1, :c]] nub-by(first)) = [[1, :a], [2, :b]]
+    int-float: ([1, 1.0, 2, 2.0] nub-by(identity)) = [1, 2]
+    computed: ([2, 4, 3, 6] nub-by(halves)) = [2, 4, 6]
+    key-not-value: ([1, 1.0, 2] nub-by(str.of) count) = 3
+    str-sym: (["a", :a, "a", :a] nub-by(identity)) = ["a", :a]
+    lists: ([[1, 2], [1, 2], [2, 1], []] nub-by(identity)) = [[1, 2], [2, 1], []]
+    blocks: ([{a: 1}, {a: 1}, {a: 2}] nub-by(identity)) = [{a: 1}, {a: 2}]
+    bools: ([true, false, true, null, null] nub-by(identity)) = [true, false, null]
+    mixed: ([1, [1], "1", 1, [1], :x, {x: 1}, :x] nub-by(identity)) = [1, [1], "1", :x, {x: 1}]
+    unforced: ([[1, panic("x")], [2, panic("y")]] nub-by(identity) count) = 2
+    large: (range(0, 20000) nub-by(_ % 7)) = range(0, 7)
+    pass: [empty, single, first-kept, by-key, first-of-key, int-float, computed,
+           key-not-value, str-sym, lists, blocks, bools, mixed, unforced, large] all-true?
+  }
+
 }
 
 RESULT: tests filter-values(has(:pass)) all(_.pass) then(:PASS, :FAIL)

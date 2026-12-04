@@ -6648,3 +6648,8 @@ pub fn test_340_count_tick_budgets() {
         );
     }
 }
+
+#[test]
+pub fn test_342_list_nub_by() {
+    run_test(&opts("342_list_nub_by.eu"));
+}

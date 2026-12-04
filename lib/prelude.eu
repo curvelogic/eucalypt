@@ -1928,12 +1928,18 @@ uniq(xs): xs group-consecutive map(head)
 ` { doc: "`nub-by(key, xs)` - remove duplicates from `xs`, keeping the first occurrence of each distinct `key(x)` value. Unlike `uniq`, works on non-consecutive duplicates."
     type: s"(a → any) → [a] → [a]" }
 nub-by(key, xs): {
-  step(acc, x): {
-    seen: acc first
-    result: acc second
-    k: key(x)
-  }.(seen any(= k) then(acc, [seen ++ [k], result ++ [x]]))
-}.(foldl(step, [[], []], xs) second)
+  scalar?(k): number?(k) ∨ string?(k) ∨ symbol?(k)
+  aux(ys, seen, others, acc): (ys nil?) then(acc reverse, {
+    y: ys head
+    k: key(y)
+    keep(s, o): aux(ys tail, s, o, cons(y, acc))
+    skip: aux(ys tail, seen, others, acc)
+  }.(cond[
+    scalar?(k) => (seen set.contains?(k)) then(skip, keep(seen set.add(k), others)),
+    (others any(= k)) => skip,
+    keep(seen, others ++ [k])
+  ]))
+}.(((xs count) < 2) then(xs, aux(xs, ∅, [], [])))
 
 ` "`split-on(pred, xs)` - split list `xs` into sublists, breaking on
 elements that satisfy `pred`. Matching elements are discarded."
