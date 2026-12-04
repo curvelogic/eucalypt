@@ -6,12 +6,15 @@ All notable changes to eucalypt are documented here.
 
 ## [0.16.1] - 2026-12-04
 
-Eucalypt 0.16.1 is a performance point release for Advent of Code 2026. Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations`, `map` and `filter` are now walked in constant heap, so pipelines such as `combinations(2) filter(…) count`, which could exhaust memory under 0.16.0, now finish in a small, steady heap. `count` and variable reads are cheaper, and there are two new `dict` helpers and a native `dict.merge-with-strict`.
+Eucalypt 0.16.1 is a point release for Advent of Code 2026, mostly about performance, with the fixes merged since 0.16.0. Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations`, `map` and `filter` are now walked in constant heap, so pipelines such as `combinations(2) filter(…) count`, which could exhaust memory under 0.16.0, now finish in a small, steady heap. `count` and variable reads are cheaper, and there are two new `dict` helpers and a native `dict.merge-with-strict`. Block patterns, the type checker's monad checks, `eu test`, the release tarballs and the editor grammars get fixes.
 
 ### Upgrade-visible changes
 
 - **`dict.merge-with-strict` evaluates `a` even when `b` is empty**, so merging a non-dict `a` with an empty `b`, which returned `a` unchanged before, is now a type error (as it is for `dict.merge-with`).
 - **`--statistics-file` failures are errors**: a statistics file that cannot be written now exits 2 instead of warning and exiting 0.
+- **Stray content in a block pattern is an error**: `f{k: kk, 3}`, `f{3, k: kk}` and `f{k: kk, g(x): x}` ran under 0.16.0, ignoring the stray content, and now fail with "unexpected content in block pattern".
+- **A block pattern as a bracket-pair parameter is an error**: `⟦{x}⟧: …` ran under 0.16.0 and silently ignored `x`; it is now a located error that points to the list form `⟦ [{x}] ⟧`.
+- **Monad combinator misuse warns again**: the type checker warns on misused derived combinators such as `io.map(inc, 41)`, so a program with such a misuse now fails `--strict` and `eu check --strict`.
 
 ### Added
 
@@ -31,6 +34,14 @@ Eucalypt 0.16.1 is a performance point release for Advent of Code 2026. Lists bu
 - **Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations` or `map` no longer keep their consumed prefix alive while they are walked.** An argument used to reach the callee through an alias over the caller's whole frame, so the second list that `append` carries unevaluated through every step, a constant such as `[]`, or the prelude's `append` itself kept that frame, and the head of the list being consumed, reachable; garbage-collection mark time then grew with the list. Arguments now reach only what they name (an unevaluated one is shared through a one-slot cell, still evaluated at most once), so these lists are walked in constant heap. Results, laziness and errors are unchanged. On 500,000-element lists, peak heap falls from 16k–108k blocks to about 1,100–1,300, and wall time falls from 3.4 s to 1.7 s for `mapcat`, from 6.6 s to 2.6 s for `concat` and from 26.1 s to 8.4 s for `combinations(2)` (measured-single: release builds, prelude blob, median of 5 interleaved pairs; `docs/superpowers/reports/2026-12-03-append-retention.md`).
 
 - **A filtered list (`… filter(p?)`, and so `remove`) no longer keeps its input's consumed prefix alive.** `filter` built its fold step in a frame that also held the list, so walking the result kept everything already filtered reachable, and `combinations(2) filter(…) count` needed heap in proportion to the pairs. The step is now built in a frame that holds only the predicate, so a filtered list is walked in constant heap whenever the predicate keeps elements at least every so often (a long unbroken run of rejected elements still needs stack, and some heap, in proportion to the run, as before). Results, laziness and errors are unchanged. `range(0, 1000) combinations(2) filter(…) count` peaks at about 1,200 heap blocks rather than 85,000 and takes 9.6 s rather than 26.4 s; filtering a million-element `range` falls from 16.6 s to 6.2 s (measured-single: release builds, prelude blob, median of 3 interleaved pairs, against the `append` fix above; `docs/superpowers/reports/2026-12-03-append-retention.md`).
+
+- **Shorthand fields after a renamed or nested field bind** — in `g{k: kk, m}: m` and `g({k: kk, m}): m`, `m` was silently dropped, so every use failed as an unresolved variable; it now binds.
+- **Bracket-pair parameters** — `⟦{m}⟧: m` and similar gave a confusing "unresolved variable"; they now give a located error naming the `⟦ [{m}] ⟧` form.
+- **Type checking of monads** — a monad's type constructor is now taken from its `monad:` metadata, so misuse of derived combinators (`io.map(inc, 41)`, `random.map(inc, 41)`, `random.join("s")`) warns again, and monadic blocks such as `{ :let x: 1 }.{ a: x }.(a)` no longer give false warnings.
+- **`eu test`** — a file reached through a symlink runs once; a file named in two formats runs once per format; a relative `-o` is reported as an absolute path.
+- **Release tarballs** — the `eu` binary in the Linux and macOS tarballs now has its executable bit set; it shipped as mode 0644 in 0.16.0.
+- **Security** — `url` is updated to 2.5.9 for RUSTSEC-2026-0592.
+- **Editor grammars** — the tree-sitter grammar (used by Emacs and the playground) parses and highlights block patterns in bracket-pair heads (`⟦ [{m}] ⟧: m`) and quoted names in parameter patterns (`f('q'):`, `f({'x'}):`); its prelude names are now generated from the prelude, so none are missing; and namespace members such as `dict.to-list` are highlighted in both grammars.
 
 ### Not in this release
 
