@@ -74,10 +74,6 @@ pub struct CommonArgs {
     #[arg(short = 'd', long = "debug")]
     pub debug: bool,
 
-    /// Print metrics to stderr before exiting
-    #[arg(short = 'S', long = "statistics")]
-    pub statistics: bool,
-
     /// Run the type checker before evaluation, reporting warnings to stderr
     /// (no-op since 0.11.0 — type checking always runs; kept for backwards compatibility)
     #[arg(long = "type-check")]
@@ -232,11 +228,14 @@ pub struct RunArgs {
     #[arg(long = "suppress-demand-analysis")]
     pub suppress_demand_analysis: bool,
 
+    // `-S` and `--statistics-file` are `eu run` flags only: they report the
+    // statistics of one evaluation, and every other subcommand rejects them
+    // rather than accept them and report nothing (eu-85smg).
+    /// Print metrics to stderr before exiting
+    #[arg(short = 'S', long = "statistics")]
+    pub statistics: bool,
+
     /// Write statistics as JSON to a file
-    ///
-    /// An `eu run` flag only: `eu test`, `eu fmt`, `eu check` and `eu doc`
-    /// produce no run statistics, so they reject it rather than accept it
-    /// and write nothing (eu-85smg).
     #[arg(long = "statistics-file")]
     pub statistics_file: Option<PathBuf>,
 
@@ -516,7 +515,6 @@ fn common_args(command: &Option<Commands>) -> CommonArgs {
             lib_path: vec![],
             no_prelude: false,
             debug: false,
-            statistics: false,
             type_check: false,
             heap_limit_mib: 32768,
         },
@@ -725,10 +723,10 @@ impl From<EucalyptCli> for EucalyptOptions {
         // Heap limit from common args (0 = unbounded)
         let heap_limit_mib = common.heap_limit();
 
-        // Only `eu run` writes a statistics file (eu-85smg).
-        let statistics_file = match &cli.command {
-            Some(Commands::Run(args)) => args.statistics_file.clone(),
-            _ => None,
+        // Only `eu run` reports statistics (eu-85smg).
+        let (statistics, statistics_file) = match &cli.command {
+            Some(Commands::Run(args)) => (args.statistics, args.statistics_file.clone()),
+            _ => (false, None),
         };
 
         let no_dce = match &cli.command {
@@ -798,7 +796,7 @@ impl From<EucalyptCli> for EucalyptOptions {
             lib_path: common.lib_path,
             no_prelude: common.no_prelude,
             debug: common.debug,
-            statistics: common.statistics,
+            statistics,
             statistics_file,
             target,
             output,
@@ -1731,9 +1729,17 @@ mod tests {
     }
 
     #[test]
-    fn test_statistics_flag() {
-        let opts = parse_opts(&["test", "-S", "file.eu"]);
-        assert!(opts.statistics);
+    fn test_rejects_statistics_flags() {
+        for args in [
+            ["eu", "test", "-S", "file.eu"],
+            ["eu", "test", "--statistics", "file.eu"],
+            ["eu", "test", "--statistics-file=s.json", "file.eu"],
+        ] {
+            assert!(
+                EucalyptCli::try_parse_from(args).is_err(),
+                "{args:?} should be rejected"
+            );
+        }
     }
 
     #[test]
