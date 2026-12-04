@@ -4,9 +4,35 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-04
+
+Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges, with the fixes merged since 0.16.1. A block threaded through a loop of merges no longer keeps every earlier version alive, so a state block updated with `{ … }` merges step after step now runs in a small, steady heap, and native merges are cheaper. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in or IO operation, which could crash `eu`, now gives a type error, and the Emacs mode gets type-arrow input.
+
+### Upgrade-visible changes
+
+Each of these can change the output of, or fail, a program that ran under 0.16.1.
+
+- **`all` and `all-true?` stop at the first false item**, so items after it are no longer forced: `[true, false, <error>] all-true?`, an error under 0.16.1, is now `false`, and `ℕ all(< 3)`, which ran forever, is now `false`.
+
+### Changed
+
+- **Block merges are cheaper** — the native merge keys its deduplication on interned symbols rather than on a string built for every key, so it no longer allocates per key. Key order, override and deduplication are unchanged. A loop of 40-key merges runs about 7–10% faster (measured-single on a loaded machine, so indicative).
+
 ### Fixed
 
-- **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list (eu-pwec4).
+- **Merging blocks in a loop no longer keeps every earlier version alive.** Each merge (`st { a: 1 }`, `merge`, and deep merge with `<<`, with or without metadata) built its result in a frame that still held both operands, so a block threaded through a loop of merges kept every earlier version reachable. Results are now built without the operands' frames. Live heap for 100,000 merges falls from 565 MiB to 15 MiB, the same as building the block fresh, at a cost of 3 evaluation steps per merge (measured-single; `docs/superpowers/reports/2026-12-04-merge-retention.md`).
+- **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list.
+- **A function passed to a built-in or IO operation is reported as a function** — passing a function whose body is just a reference (`identity`, a lone `_`, `f(x): a`) to a built-in operation gave the internal error `bad index 0 into environment`, or crashed `eu` with a segmentation fault, and `io.fail(f)`, `io.shell(f)` and `io.exec([f])` crashed the same way. Each now gives the normal "found a function" type error, with the lone-anaphor note where it applies.
+- **Emacs mode** — `\->` types the type arrow `→` (also `eucalypt-insert-arrow`, `C-c C-u T`), including inside type-annotation strings, while a bare `->` stays the const operator; and a highlighting pattern that the installed tree-sitter grammar cannot compile is dropped with a warning to reinstall the grammar, instead of the mode losing all highlighting. The VS Code Unicode quick pick gains `→`, `∣` and `∤`.
+
+### Known limits
+
+- A merged block whose field is defined by a call on loop state, such as `{ a: upd(i) }`, can still keep earlier loop state alive.
+
+### Not in this release
+
+- Inferring a `result-def`'s type when it has no `type:`.
+- Errors for a non-scalar `io.exec` argument or `io.shell` command, which are still dropped or misreported.
 
 ## [0.16.1] - 2026-12-04
 
