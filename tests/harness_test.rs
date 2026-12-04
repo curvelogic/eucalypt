@@ -5823,6 +5823,27 @@ pub fn test_error_387_constant_function_operand_in_block() {
     run_error_test(&error_opts("387_constant_function_operand_in_block.eu"));
 }
 
+/// A function given to `io.fail` as its message is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_388_io_fail_function_message() {
+    run_error_test(&io_error_opts("388_io_fail_function_message.eu"));
+}
+
+/// A function given to `io.shell` as its spec is reported rather than
+/// followed into a crash (eu-sylbt: `peel_io_spec` guards).
+#[test]
+pub fn test_error_389_io_shell_function_spec() {
+    run_error_test(&io_error_opts("389_io_shell_function_spec.eu"));
+}
+
+/// A function as an `io.exec` command element is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_390_io_exec_function_arg() {
+    run_error_test(&io_error_opts("390_io_exec_function_arg.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {

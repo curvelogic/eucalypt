@@ -1146,9 +1146,6 @@ fn value_symbol(
     match value {
         BcValue::Native(Native::Sym(id)) => Some(id),
         BcValue::Native(_) => None,
-        // A function is never a symbol, and its `OP_ATOM` body is not an
-        // indirection: see `native_from_value` (eu-sylbt).
-        BcValue::Closure(c) if c.arity() > 0 => None,
         BcValue::Closure(c) => {
             let code = prog.code.as_slice();
             let mut pc = peek_pc(decoded, &c);
@@ -4298,9 +4295,6 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
-                // A function's `OP_ATOM` body is not an indirection
-                // (eu-sylbt): stop and hand the function back unchanged.
-                BcValue::Closure(c) if c.arity() > 0 => break,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => break,
             };
@@ -4387,9 +4381,6 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
-                // A function's `OP_ATOM` body is not an indirection
-                // (eu-sylbt): it has no statically visible tag.
-                BcValue::Closure(c) if c.arity() > 0 => return None,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => return None,
             };
