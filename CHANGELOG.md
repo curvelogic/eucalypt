@@ -6,6 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ### Fixed
 
+- **`eu test` rejects `--statistics-file`** instead of accepting it and writing nothing. The flag belongs to `eu run`, which writes the file; `eu test`, like `eu fmt`, `eu check` and `eu doc`, has no run statistics to write and now exits 2 naming the unexpected argument (eu-85smg).
 - **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list (eu-pwec4).
 
 ## [0.16.1] - 2026-12-04

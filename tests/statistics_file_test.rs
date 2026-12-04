@@ -1,4 +1,5 @@
-//! `--statistics-file` must not fail silently (eu-oaz72.208).
+//! `--statistics-file` must not fail silently (eu-oaz72.208), and only
+//! `eu run` accepts it (eu-85smg).
 //!
 //! A statistics file the user asked for that cannot be written used to be
 //! reported on stderr while `eu` still exited 0, so scripts that rely on the
@@ -93,6 +94,62 @@ fn writable_statistics_file_is_written_and_exits_zero() {
     let path = dir.join("stats.json");
     let mut cmd = eu();
     cmd.arg("--statistics-file")
+        .arg(&path)
+        .args(["-e", "1 + 1"]);
+    let out = run_with_deadline(cmd, Duration::from_secs(60)).expect("eu did not finish");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+
+    assert!(out.status.success(), "stderr: {stderr}");
+    let json = std::fs::read_to_string(&path).expect("statistics file was not written");
+    serde_json::from_str::<serde_json::Value>(&json).expect("statistics file is not JSON");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Only `eu run` writes a statistics file. `eu test`, `eu fmt`, `eu check`
+/// and `eu doc` have no run statistics to write, so they reject the flag
+/// when parsing arguments rather than accept it and write nothing
+/// (eu-85smg). `eu test` used to accept it, run the suite and leave no file.
+#[test]
+fn subcommands_without_statistics_reject_statistics_file() {
+    let dir = scratch_dir("subcommands");
+    let source = dir.join("ok.eu");
+    std::fs::write(&source, "x: 1\n").expect("write source");
+    for sub in ["test", "fmt", "check", "doc"] {
+        let path = dir.join(format!("{sub}-stats.json"));
+        let mut cmd = eu();
+        cmd.arg(sub)
+            .arg("--statistics-file")
+            .arg(&path)
+            .arg(&source)
+            .current_dir(&dir);
+        let out = run_with_deadline(cmd, Duration::from_secs(60)).expect("eu did not finish");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "eu {sub} must reject --statistics-file\nstderr: {stderr}"
+        );
+        assert!(
+            stderr.contains("unexpected argument '--statistics-file'"),
+            "eu {sub}: stderr must name the rejected flag\nstderr: {stderr}"
+        );
+        assert!(
+            !path.exists(),
+            "eu {sub} rejected the flag but wrote {}",
+            path.display()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The explicit `eu run` subcommand writes the file, as the bare `eu` form
+/// does (eu-85smg).
+#[test]
+fn run_subcommand_writes_statistics_file() {
+    let dir = scratch_dir("run-subcommand");
+    let path = dir.join("stats.json");
+    let mut cmd = eu();
+    cmd.args(["run", "--statistics-file"])
         .arg(&path)
         .args(["-e", "1 + 1"]);
     let out = run_with_deadline(cmd, Duration::from_secs(60)).expect("eu did not finish");
