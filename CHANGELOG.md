@@ -4,7 +4,7 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
-## [0.16.2] - 2026-12-04
+## [0.16.2] - 2026-12-05
 
 Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges, with the fixes merged since 0.16.1. A block threaded through a loop of merges no longer keeps every earlier version alive, so a state block updated with `{ … }` merges step after step now runs in a small, steady heap, and native merges are cheaper. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in or IO operation, which could crash `eu`, now gives a type error, `eu test` rejects the statistics flags it used to ignore, and the Emacs mode gets type-arrow input.
 
