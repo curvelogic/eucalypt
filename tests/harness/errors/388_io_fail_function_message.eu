@@ -1,0 +1,5 @@
+# A function given to io.fail as its message (a bare reference to a binding as its body) is reported, not followed into a crash (eu-sylbt)
+` { target: :main requires-io: true }
+main: io.fail(f)
+a: 7
+f(x): a

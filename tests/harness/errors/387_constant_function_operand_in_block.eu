@@ -1,0 +1,2 @@
+` "A block-local function whose body is a bare reference to a sibling binding, handed to a primitive operation, is a type error; it used to recurse without bound and crash (eu-sylbt)"
+r: { a: 7 f(x): a }.(f + 1)

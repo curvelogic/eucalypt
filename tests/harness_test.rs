@@ -5793,6 +5793,57 @@ pub fn test_error_372_lone_anaphor_in_map() {
     run_error_test(&error_opts("372_lone_anaphor_in_map.eu"));
 }
 
+/// A lone anaphor in one argument of a two-argument call, reaching a
+/// primitive comparison, is a type error with the lone-anaphor note, not an
+/// internal environment-index error (eu-sylbt).
+#[test]
+pub fn test_error_384_lone_anaphor_primitive_operand() {
+    run_error_test(&error_opts("384_lone_anaphor_primitive_operand.eu"));
+}
+
+/// `identity` handed to a primitive comparison is a type error, not an
+/// internal environment-index error (eu-sylbt).
+#[test]
+pub fn test_error_385_identity_primitive_operand() {
+    run_error_test(&error_opts("385_identity_primitive_operand.eu"));
+}
+
+/// A function whose body is a bare reference to an enclosing binding,
+/// handed to a primitive operation, is a type error rather than a crash
+/// (eu-sylbt).
+#[test]
+pub fn test_error_386_constant_function_primitive_operand() {
+    run_error_test(&error_opts("386_constant_function_primitive_operand.eu"));
+}
+
+/// The block-local form of 386: a function whose body is a bare reference to
+/// a sibling binding is a type error rather than a crash (eu-sylbt).
+#[test]
+pub fn test_error_387_constant_function_operand_in_block() {
+    run_error_test(&error_opts("387_constant_function_operand_in_block.eu"));
+}
+
+/// A function given to `io.fail` as its message is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_388_io_fail_function_message() {
+    run_error_test(&io_error_opts("388_io_fail_function_message.eu"));
+}
+
+/// A function given to `io.shell` as its spec is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_389_io_shell_function_spec() {
+    run_error_test(&io_error_opts("389_io_shell_function_spec.eu"));
+}
+
+/// A function as an `io.exec` command element is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_390_io_exec_function_arg() {
+    run_error_test(&io_error_opts("390_io_exec_function_arg.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {

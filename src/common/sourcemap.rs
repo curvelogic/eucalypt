@@ -686,6 +686,32 @@ impl SourceMap {
         self.lone_anaphor_calls.get(&(file, span))
     }
 
+    /// The recorded call one of whose lone-anaphor arguments is the anaphor
+    /// at `file`/`span` (eu-sylbt).
+    ///
+    /// A function handed to a primitive operation is blamed at its own
+    /// location, so when that function is the identity lambda cook wrapped
+    /// round a lone `_`, the error's label is the anaphor token rather than
+    /// the call. Only consulted on the error path, so a scan is fine.
+    pub fn lone_anaphor_call_by_anaphor(
+        &self,
+        file: usize,
+        span: Span,
+    ) -> Option<&LoneAnaphorCall> {
+        self.lone_anaphor_calls.values().find(|call| {
+            call.anaphors.iter().any(|(_, smid)| {
+                matches!(
+                    self.source_info_for_smid(*smid),
+                    Some(SourceInfo {
+                        file: Some(f),
+                        span: Some(s),
+                        ..
+                    }) if *f == file && *s == span
+                )
+            })
+        })
+    }
+
     /// Mark a file ID as belonging to a resource (e.g. the prelude, a stdlib
     /// module).  Diagnostics can use `is_user_file` to avoid showing resource
     /// locations as the primary error site.
