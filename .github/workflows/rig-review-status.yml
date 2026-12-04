@@ -17,9 +17,9 @@ permissions: {}
 
 jobs:
   status:
-    uses: curvelogic/curve-rig/.github/workflows/review-status.yml@a120f1e5ae72916806f4cb63dcca19dd51aded2f
+    uses: curvelogic/curve-rig/.github/workflows/review-status.yml@f108a5973f42d727711eb1e2aac1c06d64294a01
     with:
-      rig-ref: a120f1e5ae72916806f4cb63dcca19dd51aded2f
+      rig-ref: f108a5973f42d727711eb1e2aac1c06d64294a01
       reviewer: gmorpheme
     permissions:
       statuses: write
