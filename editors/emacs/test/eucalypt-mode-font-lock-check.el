@@ -503,6 +503,10 @@ ns: { inner: 1 }\n"
     ("x: {\n  type: # the signature\n\n    \"a " "" t)
     ("xs: [ # each is a type:\n  \"a " "" nil)
     ("xs: [ # type:\n  # type:\n  \"a " "" nil)
+    ;; A comment line ending in whitespace (round 3).
+    ("xs: [ # each is a type:  \n  \"a " "" nil)
+    ("xs: [ # each is a type:\t\n  \"a " "" nil)
+    ("x: {\n  type: # the signature  \n    \"a " "" t)
     ("x: \"a " "" nil)
     ("x: c\"a " "" nil)
     ("x: r\"a " "" nil)

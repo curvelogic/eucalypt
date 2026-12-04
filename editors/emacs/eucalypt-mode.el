@@ -1563,8 +1563,10 @@ See `eucalypt--text-at'."
   (let ((done nil))
     (while (not done)
       (skip-chars-backward " \t\n")
-      (let ((text (and (eolp) (eucalypt--line-text-state (point)))))
-        (if (eq (car text) 'comment)
+      ;; The comment, if any, of the line point is on: scanned to its end,
+      ;; as trailing whitespace after the comment has just been skipped.
+      (let ((text (eucalypt--line-text-state (line-end-position))))
+        (if (and (eq (car text) 'comment) (< (cdr text) (point)))
             (goto-char (cdr text))
           (setq done t))))))
 
