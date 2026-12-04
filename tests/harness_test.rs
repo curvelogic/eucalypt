@@ -4953,6 +4953,20 @@ pub fn test_typecheck_165_result_def_inferred_function_body() {
     run_typecheck_test("165_result_def_inferred_function_body.eu");
 }
 
+/// `result-def` with `type:` ending `→ any` infers the alias from the body
+/// with each parameter bound to its annotated type (eu-7c6er).
+#[test]
+pub fn test_typecheck_166_result_def_annotated_params_infer() {
+    run_typecheck_test("166_result_def_annotated_params_infer.eu");
+}
+
+/// `result-def` with `type:` ending `→ any` whose body infers as `any`
+/// warns and registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_167_result_def_annotated_any_body_warns() {
+    run_typecheck_test("167_result_def_annotated_any_body_warns.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]

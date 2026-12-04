@@ -127,6 +127,16 @@ found no return type to capture — give a function binding a `type:`
 annotation, or use `type-def` for a non-function binding") and skips the
 registration.
 
+With a `type:` annotation, its return type is the alias, unless that return
+type is `any`: with `result-def`, an annotated return of `any` asks for
+inference. The alias is then the type of the lambda's body, synthesised with
+each parameter bound to its annotated type (`any` for a parameter the
+annotation does not cover), with literals widened. The annotation check has
+already synthesised the body under the same bindings, so this pass reports no
+warnings of its own. A body still inferred as `any` captures nothing and
+warns, as above. The binding's own type in scope is its annotation,
+unchanged.
+
 The `true` shortcut is most useful when the binding name is already the
 desired alias name (typical for `type-def: true`); for constructor-style
 functions named with verbs (`make-thing`, `build-config`), the explicit

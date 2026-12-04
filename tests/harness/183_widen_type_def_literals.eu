@@ -53,7 +53,35 @@ test: {
   t-inferred-reject: ({kind: 123, text: "a", size: 1} match?(label-spec)) not
   t-inferred-missing: ({text: "a", size: 1} match?(label-spec)) not
 
+  ` { doc: "eu-7c6er: an annotated return of `any` asks `result-def` to
+            infer the alias from the body, with each parameter bound to its
+            annotated type: fields filled from parameters take the
+            parameter types, and prelude calls their result types."
+      result-def: "Tally"
+      type: s"number → bool → string → any" }
+  make-tally(n, o, s): { modulus: n, ok: o, label: n str.of, shout: s str.to-upper, kind: :tally }
+
+  tally-spec: s"Tally" as-spec
+  tally: { modulus: 3, ok: true, label: "3", shout: "A", kind: :other }
+  t-tally-match: tally match?(tally-spec)
+  t-tally-param: (tally { modulus: "3" }) match?(tally-spec) not
+  t-tally-bool: (tally { ok: 1 }) match?(tally-spec) not
+  t-tally-prelude: (tally { label: 3 }) match?(tally-spec) not
+  t-tally-literal: (tally { kind: "tally" }) match?(tally-spec) not
+
+  ` { doc: "eu-7c6er: a concrete annotated return still wins over the
+            body: the body infers `n` as `any`, but the alias says number."
+      result-def: "Named"
+      type: s"any → { n: number }" }
+  make-named(x): { n: x }
+
+  named-spec: s"Named" as-spec
+  t-named-annotated: {n: 1} match?(named-spec)
+  t-named-not-body: ({n: "a"} match?(named-spec)) not
+
   RESULT: [t-matches, t-rejects, t-original, t-result-match, t-result-reject,
-           t-inferred-match, t-inferred-reject, t-inferred-missing]
+           t-inferred-match, t-inferred-reject, t-inferred-missing,
+           t-tally-match, t-tally-param, t-tally-bool, t-tally-prelude,
+           t-tally-literal, t-named-annotated, t-named-not-body]
     all-true? then(:PASS, :FAIL)
 }

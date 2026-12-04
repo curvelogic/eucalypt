@@ -354,6 +354,18 @@ body is type-checked to infer it (so a mismatch inside it warns), but the
 function's own type, as its callers see it, is unchanged. `result-def`
 with nothing to capture (a non-function value, or a body inferred as
 `any`) emits a warning and registers nothing: give the binding a `type:`.
+To type the parameters but still infer the alias, end the annotation with
+`→ any`: with `result-def`, an annotated return of `any` means "infer it".
+The body is then inferred with each parameter at its annotated type, so
+
+```eu
+` { result-def: "State"
+    type: s"vec → dict → number → bool → any" }
+state(v, d, n, o): { modulus: n  env: d  barcode: v  ok: o  label: n str.of }
+```
+
+registers `State` as `{barcode: vec, env: dict(any, any), label: string,
+modulus: number, ok: bool, ..}`. A concrete annotated return still wins.
 
 **Common type forms in annotations**:
 

@@ -1,0 +1,22 @@
+{ doc: "eu-7c6er: with `type:` ending `→ any`, `result-def` infers the
+        alias from the body with each parameter bound to its annotated
+        type, so fields filled from parameters, prelude calls and literals
+        all take concrete types; using the alias as a number shows them." }
+
+` { result-def: "Tally"
+    type: s"vec → dict → number → bool → string → any" }
+make-tally(v, d, n, o, s): {
+  barcode: v
+  env: d
+  modulus: n
+  ok: o
+  label: n str.of
+  shout: s str.to-upper
+  size: v vec.len
+  kind: :tally
+}
+
+` { type: "Tally → number" }
+as-number(t): t
+
+result: as-number(make-tally([1] vec.of, [[:a, 1]] dict.of, 3, true, "a"))

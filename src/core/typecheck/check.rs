@@ -1147,8 +1147,11 @@ impl Checker {
                             None
                         };
                         let return_ty = match annotated {
+                            Some(ty) if result_def_infers_return(&ty) => {
+                                self.infer_result_def_return(value, Some(&ty), &synthesised)
+                            }
                             Some(ty) => final_return_type(ty),
-                            None => self.infer_result_def_return(value, &synthesised),
+                            None => self.infer_result_def_return(value, None, &synthesised),
                         };
                         match return_ty {
                             Some(return_ty) => self.register_alias(alias_name, return_ty),
@@ -1309,19 +1312,32 @@ impl Checker {
         fresh_var_id(&mut self.var_counter)
     }
 
-    /// The return type a `result-def:` with no `type:` captures, or `None`
-    /// when there is nothing informative to capture (eu-7c6er).
+    /// The return type a `result-def:` infers, or `None` when there is
+    /// nothing informative to capture (eu-7c6er).
     ///
-    /// For a lambda, the alias is the type of its body: exactly as many
-    /// arrows are peeled as the lambda has parameters, so a body that is
-    /// itself a function is captured as that function type.  When B9's
-    /// fast path gave the binding plain `any` (no parameter used as a
-    /// block), the body is synthesised here with `any` parameters, for the
-    /// alias only: the binding's own type in scope stays `any`.  A body
-    /// that synthesises to `any` registers nothing, so the alias never
-    /// silently stands for `any`.  For any other value, the return type of
-    /// its synthesised function type, if it has one, is used as before.
-    fn infer_result_def_return(&mut self, value: &RcExpr, synthesised: &Type) -> Option<Type> {
+    /// For a lambda, the alias is the type of its body.  With an `annotated`
+    /// type (whose return asks for inference, see
+    /// `result_def_infers_return`), each parameter is bound to its annotated
+    /// type, so a field filled from a parameter takes that parameter's type.
+    /// The annotation check has already synthesised the body under the same
+    /// bindings, so warnings from this second pass are discarded.
+    ///
+    /// With no annotation, each parameter is `any`: when B9's fast path gave
+    /// the binding plain `any` (no parameter used as a block), the body is
+    /// synthesised here, for the alias only, and the binding's own type in
+    /// scope stays `any`.  Exactly as many arrows are peeled as the lambda
+    /// has parameters, so a body that is itself a function is captured as
+    /// that function type.
+    ///
+    /// A body that synthesises to `any` registers nothing, so the alias
+    /// never silently stands for `any`.  For any other value, the return
+    /// type of its synthesised function type, if it has one, is used.
+    fn infer_result_def_return(
+        &mut self,
+        value: &RcExpr,
+        annotated: Option<&Type>,
+        synthesised: &Type,
+    ) -> Option<Type> {
         let lam_scope = match &*value.inner {
             Expr::Meta(_, inner, _) => match &*inner.inner {
                 Expr::Lam(_, _, scope) => Some(scope),
@@ -1330,15 +1346,33 @@ impl Checker {
             Expr::Lam(_, _, scope) => Some(scope),
             _ => None,
         };
-        let return_ty = match lam_scope {
-            Some(scope) => {
+        let return_ty = match (lam_scope, annotated) {
+            (Some(scope), Some(ty)) => {
+                let mut remaining = ty;
+                let param_types: Vec<Type> = scope
+                    .pattern
+                    .iter()
+                    .map(|_| match remaining {
+                        Type::Function(p, r) => {
+                            remaining = r;
+                            (**p).clone()
+                        }
+                        _ => Type::Any,
+                    })
+                    .collect();
+                let reported = self.warnings.len();
+                let body_ty = self.synthesise_lam_body(scope, &param_types);
+                self.warnings.truncate(reported);
+                body_ty
+            }
+            (Some(scope), None) => {
                 let fn_ty = match synthesised {
                     Type::Function(_, _) => synthesised.clone(),
                     _ => self.synthesise_lam_with(scope, true),
                 };
                 peel_arrows(fn_ty, scope.pattern.len())?
             }
-            None => final_return_type(synthesised.clone())?,
+            (None, _) => final_return_type(synthesised.clone())?,
         }
         .widen_literals();
         (!matches!(return_ty, Type::Any)).then_some(return_ty)
@@ -2648,8 +2682,21 @@ impl Checker {
             })
             .collect();
 
-        // Push a scope frame with the allocated parameter types and synthesise
-        // the body under them.
+        let body_type = self.synthesise_lam_body(scope, &param_types);
+
+        // Build a curried function type: T₀ → T₁ → … → body_type.
+        param_types.into_iter().rev().fold(body_type, |acc, param| {
+            Type::Function(Box::new(param), Box::new(acc))
+        })
+    }
+
+    /// Synthesise a lambda's body with each parameter bound to the
+    /// corresponding entry of `param_types`.
+    fn synthesise_lam_body(
+        &mut self,
+        scope: &crate::core::expr::LamScope<RcExpr>,
+        param_types: &[Type],
+    ) -> Type {
         let mut frame: HashMap<String, TypeScheme> = HashMap::new();
         for (name, ty) in scope.pattern.iter().zip(param_types.iter()) {
             frame.insert(name.clone(), TypeScheme::mono(ty.clone()));
@@ -2657,11 +2704,7 @@ impl Checker {
         self.push_scope(frame);
         let body_type = self.synthesise(&scope.body);
         self.pop_scope();
-
-        // Build a curried function type: T₀ → T₁ → … → body_type.
-        param_types.into_iter().rev().fold(body_type, |acc, param| {
-            Type::Function(Box::new(param), Box::new(acc))
-        })
+        body_type
     }
 
     // ── BranchShape recognition (§A5.3) ─────────────────────────────────────
@@ -3846,6 +3889,14 @@ fn final_return_type(ty: Type) -> Option<Type> {
             }
         }
     }
+}
+
+/// Whether an annotated `result-def` binding's return type asks for the
+/// alias to be inferred from the body rather than taken from the
+/// annotation: the annotation is a function type whose final return is
+/// `any` (eu-7c6er).
+fn result_def_infers_return(ty: &Type) -> bool {
+    matches!(final_return_type(ty.clone()), Some(Type::Any))
 }
 
 /// The type left after peeling exactly `n` arrows from `ty`, or `None` when
