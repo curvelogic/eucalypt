@@ -1,0 +1,6 @@
+{ doc: "eu-7c6er: `_` is only an inferred return type in a `result-def`
+        binding's `type:`, so a `types:` alias using it is rejected rather
+        than silently dropped." }
+
+` { types: { Mk: s"number → _" } }
+x: 1

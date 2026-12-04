@@ -21,3 +21,17 @@ test: {
   # Mixed: dynamic key overwritten by static key
   mixed-override: (([[:c str.of sym, 3]] block) << {c: 99}) //= {c: 99}
 }
+
+` { target: :test-merge-key-order
+    doc: "Merge keys are matched by symbol identity, whether the symbol is written or built from a string, and the result keeps the left operand's key order with right-hand values winning (eu-5ehp6, symbol-keyed native merge)." }
+test-merge-key-order: {
+  ` :suppress
+  checks: {
+    static-order: (({a: 1 b: 2 c: 3} {b: 9 d: 4}) elements) = [[:a, 1], [:b, 9], [:c, 3], [:d, 4]]
+    dynamic-override: ((([[:b str.of sym, 1], [:a str.of sym, 2]] block) {a: 5}) elements) = [[:b, 1], [:a, 5]]
+    left-duplicates: ((([[:a, 1], [:b, 2], [:a, 3]] block) {c: 4}) elements) = [[:a, 3], [:b, 2], [:c, 4]]
+    deep-order: (({a: {x: 1} b: 2} << {c: 3 a: {y: 2}}) elements) = [[:a, {x: 1 y: 2}], [:b, 2], [:c, 3]]
+    deep-dynamic: ((dyn-block << {b: 7 z: 1}) elements) = [[:b, 7], [:z, 1]]
+  }
+  RESULT: (checks values all-true?) then(:PASS, :FAIL)
+}

@@ -1120,6 +1120,19 @@ impl Checker {
                             )
                             .at(value_smid),
                         );
+                    } else if matches!(&*value.inner, Expr::Meta(_, _, meta)
+                        if annotation_infers_return(meta))
+                        && Self::extract_type_def_name(value, name).is_some()
+                    {
+                        // `→ _` is a `result-def` request; it has no meaning
+                        // for the full function type `type-def` registers.
+                        self.warnings.push(
+                            TypeWarning::new(
+                                "`type-def` cannot use a `type:` ending in `→ _`, which only \
+                                 `result-def` infers — give a concrete return type",
+                            )
+                            .at(value_smid),
+                        );
                     } else if let Some(alias_name) = Self::extract_type_def_name(value, name) {
                         // Use the explicit `type:` annotation if given; otherwise
                         // the synthesised type (inferred from the value shape),
@@ -1375,7 +1388,19 @@ impl Checker {
         };
         let return_ty = match (lam_scope, annotated) {
             (Some(scope), Some(ty)) => {
-                let mut remaining = ty;
+                // Type variables (quantified or not) stand for `any` here:
+                // the alias is a concrete type.
+                let ty = match ty {
+                    Type::Forall(_, body) => body.as_ref(),
+                    other => other,
+                };
+                let to_any: Substitution = infer_scheme(ty.clone())
+                    .vars
+                    .into_iter()
+                    .map(|v| (v, Type::Any))
+                    .collect();
+                let ty = apply_subst(ty, &to_any);
+                let mut remaining = &ty;
                 let param_types: Vec<Type> = scope
                     .pattern
                     .iter()
@@ -1387,10 +1412,27 @@ impl Checker {
                         _ => Type::Any,
                     })
                     .collect();
-                let reported = self.warnings.len();
-                let body_ty = self.synthesise_lam_body(scope, &param_types);
-                self.warnings.truncate(reported);
-                body_ty
+                // Arrows the annotation has beyond the lambda's parameters
+                // are the body's own: peel them so the alias is the final
+                // return, as with a concrete return type.
+                let extra = count_arrows(remaining);
+                let body_ty =
+                    self.resynthesise_quietly(|c| c.synthesise_lam_body(scope, &param_types));
+                if extra == 0 {
+                    body_ty
+                } else {
+                    peel_arrows(body_ty, extra)?
+                }
+            }
+            (None, Some(ty)) => {
+                // A point-free binding (`mk: g`): the value's own type, with
+                // as many arrows peeled as the annotation has.
+                let inner = match &*value.inner {
+                    Expr::Meta(_, inner, _) => inner,
+                    _ => value,
+                };
+                let value_ty = self.resynthesise_quietly(|c| c.synthesise(inner));
+                peel_arrows(value_ty, count_arrows(ty))?
             }
             (Some(scope), None) => {
                 let fn_ty = match synthesised {
@@ -1399,7 +1441,7 @@ impl Checker {
                 };
                 peel_arrows(fn_ty, scope.pattern.len())?
             }
-            (None, _) => final_return_type(synthesised.clone())?,
+            (None, None) => final_return_type(synthesised.clone())?,
         }
         .widen_literals();
         (!matches!(return_ty, Type::Any)).then_some(return_ty)
@@ -2717,6 +2759,20 @@ impl Checker {
         })
     }
 
+    /// Run `f`, a second synthesis of code the annotation check has already
+    /// visited, for its type alone: the warnings, lambda parameter types
+    /// and aliases it records are discarded, so the first pass's stand.
+    fn resynthesise_quietly(&mut self, f: impl FnOnce(&mut Self) -> Type) -> Type {
+        let reported = self.warnings.len();
+        let lambda_params = self.lambda_params.clone();
+        let aliases = self.aliases.clone();
+        let ty = f(self);
+        self.warnings.truncate(reported);
+        self.lambda_params = lambda_params;
+        self.aliases = aliases;
+        ty
+    }
+
     /// Synthesise a lambda's body with each parameter bound to the
     /// corresponding entry of `param_types`.
     fn synthesise_lam_body(
@@ -3941,6 +3997,14 @@ fn annotation_infers_return(meta: &RcExpr) -> bool {
     };
     let type_str = type_str.strip_prefix('!').unwrap_or(&type_str).trim();
     parse::parse_scheme_inferring(type_str).is_ok_and(|(_, _, infers)| infers)
+}
+
+/// The number of arrows on the spine of `ty`: `a → b → c` has two.
+fn count_arrows(ty: &Type) -> usize {
+    match ty {
+        Type::Function(_, r) => 1 + count_arrows(r),
+        _ => 0,
+    }
 }
 
 /// The type left after peeling exactly `n` arrows from `ty`, or `None` when

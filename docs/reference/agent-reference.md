@@ -367,9 +367,13 @@ state(v, d, n, o): { modulus: n  env: d  barcode: v  ok: o  label: n str.of }
 registers `State` as `{barcode: vec, env: dict(any, any), label: string,
 modulus: number, ok: bool, ..}`. Callers still see the function returning
 `any`. A concrete annotated return still wins; `result-def` on a function
-annotated `→ any` registers nothing and warns. `_` is allowed only as the
-final return type of a `result-def` binding's `type:`; anywhere else
-(another annotation, `type-def`, `as-spec`) it is an error.
+annotated `→ any` registers nothing and warns. Type variables in the
+annotation stand for `any` in the alias, and if the function takes fewer
+parameters than the annotation has arrows, the alias is still the final
+return. `_` is allowed only as the final return type of a `result-def`
+binding's `type:`; anywhere else (another annotation, a `types:` alias, an
+`s"…"` used with `as-spec`) it is an error, and `type-def` on the same
+binding warns and registers nothing.
 
 **Common type forms in annotations**:
 

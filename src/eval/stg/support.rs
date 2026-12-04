@@ -14,6 +14,7 @@ use crate::eval::{
         mutator::MutatorHeapView,
         ndarray::HeapNdArray,
         set::HeapSet,
+        symbol::SymbolId,
         syntax::StgBuilder,
         vec::HeapVec,
     },
@@ -911,12 +912,23 @@ pub fn machine_return_block_pair_closure_list(
     view: MutatorHeapView,
     block: IndexMap<String, AbiClosure>,
 ) -> Result<(), ExecutionError> {
+    let block = block
+        .into_iter()
+        .map(|(k, value)| (machine.symbol_pool_mut().intern(&k), value))
+        .collect();
+    machine_return_symbol_block_pair_closure_list(machine, view, block)
+}
+
+/// [`machine_return_block_pair_closure_list`] for keys that are already
+/// interned symbols, so no key is resolved to a string and back.
+pub fn machine_return_symbol_block_pair_closure_list(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView,
+    block: IndexMap<SymbolId, AbiClosure>,
+) -> Result<(), ExecutionError> {
     let mut pairs = Vec::with_capacity(block.len());
-    for (k, value) in block {
-        let Ref::V(sym_native) = view.sym_ref(machine.symbol_pool_mut(), &k)? else {
-            unreachable!("sym_ref yields a value ref")
-        };
-        let key = machine.native_value(view, sym_native)?;
+    for (id, value) in block {
+        let key = machine.native_value(view, Native::Sym(id))?;
         pairs.push(machine.data_value(view, DataConstructor::BlockPair.tag(), &[key, value])?);
     }
     machine.return_closure_list(view, pairs)

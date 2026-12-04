@@ -1020,15 +1020,7 @@ fn collect_annotations_from_block(block: &Block, out: &mut Vec<Annotation>) {
 
 /// Try to extract a `type:` string literal from a metadata block.
 fn extract_type_annotation(meta_block: &Block, decl_name: &str) -> Option<Annotation> {
-    let defines_result = meta_block.declarations().any(|d| {
-        let is_result_def = d.head().is_some_and(|head| {
-            matches!(head.classify_declaration(),
-                     ast::DeclarationKind::Property(prop) if prop.value() == "result-def")
-        });
-        is_result_def
-            && d.body()
-                .is_some_and(|b| b.syntax().text().to_string().trim() != "false")
-    });
+    let defines_result = crate::core::desugar::rowan_ast::block_defines_result(meta_block);
     for inner_decl in meta_block.declarations() {
         let Some(head) = inner_decl.head() else {
             continue;

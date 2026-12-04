@@ -1,0 +1,4 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*expected a primitive value, found a function"
+stderr-absent: "bad index"
+location: 2:13

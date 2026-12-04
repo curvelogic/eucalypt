@@ -130,13 +130,19 @@ registration.
 With a `type:` annotation, its return type is the alias, unless that return
 type is `_` (`vec → number → _`): "infer it". `_` is accepted only as the
 final return type of the outermost function type, and only in the `type:` of
-a binding whose `result-def:` is a name or `true`; anywhere else (another
-annotation, `type-def`, an s-string used with `as-spec`) it is a parse error.
-With `→ _`, the alias is the type of the lambda's body, synthesised with each
-parameter bound to its annotated type (`any` for a parameter the annotation
-does not cover), with literals widened. The annotation check has already
-synthesised the body under the same bindings, so this pass reports no
-warnings of its own. A body still inferred as `any` captures nothing and
+a binding whose `result-def:` is a name or `true`. An `s"…"` string may use
+it only within that binding's metadata; anywhere else (another annotation, a
+`types:` alias, an s-string used with `as-spec`) it is a parse error, reported
+when the file is read for an s-string. `type-def` on a binding whose `type:`
+ends in `→ _` warns and registers nothing. With `→ _`, the alias is the type
+of the lambda's body, synthesised with each parameter bound to its annotated
+type (`any` for a parameter the annotation does not cover; type variables,
+quantified or not, become `any`), with literals widened. Arrows the
+annotation has beyond the lambda's parameters are peeled from the body's
+type, so the alias is always the final return; a point-free binding
+(`mk: g`) peels them all from the value's type. The annotation check has
+already synthesised the body under the same bindings, so this second pass
+discards the warnings, lambda parameter types and aliases it records. A body still inferred as `any` captures nothing and
 warns. The binding's own type in scope treats `_` as `any`. A function
 annotated to return `any` captures nothing either: `result-def` warns and
 points at `→ _`.

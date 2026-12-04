@@ -1,0 +1,3 @@
+exit: 1
+stderr: "io.shell: 'cmd' field is required"
+location: 5:1

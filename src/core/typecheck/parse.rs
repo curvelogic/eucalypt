@@ -370,6 +370,8 @@ struct Parser<'a> {
     allow_infer: bool,
     /// Whether `_` was used as the final return type.
     infer_used: bool,
+    /// Where `_` was, for an error found only once the type is complete.
+    infer_pos: usize,
 }
 
 /// The error for a `_` that is not the final return type of a `result-def`
@@ -385,6 +387,7 @@ impl<'a> Parser<'a> {
             alias_refs: Vec::new(),
             allow_infer: false,
             infer_used: false,
+            infer_pos: 0,
         }
     }
 
@@ -445,7 +448,7 @@ impl<'a> Parser<'a> {
                 other => other,
             };
             if !matches!(body, Type::Function(_, _)) {
-                return Err(ParseError::new(0, INFER_MISPLACED));
+                return Err(ParseError::new(self.infer_pos, INFER_MISPLACED));
             }
         }
         Ok(ty)
@@ -579,6 +582,7 @@ impl<'a> Parser<'a> {
                     return Err(ParseError::new(infer_pos, INFER_MISPLACED));
                 }
                 self.infer_used = true;
+                self.infer_pos = infer_pos;
                 return Ok(Type::Function(Box::new(lhs), Box::new(Type::Any)));
             }
             // Right-associative: recurse via parse_arrow
@@ -1581,6 +1585,11 @@ mod tests {
                 err.message
             );
         }
+        // A misplaced `_` found only once the type is complete is still
+        // reported at the `_`.
+        let bad = "number | string → _";
+        let err = parse_scheme_inferring(bad).unwrap_err();
+        assert_eq!(err.position, bad.find('_').unwrap());
         // Not allowed at all outside `result-def`.
         let err = parse_scheme("number → _").unwrap_err();
         assert!(err.message.contains("`result-def`"));

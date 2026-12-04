@@ -901,6 +901,33 @@ pub fn test_harness_127() {
     run_test(&opts("127_merge_metadata.eu"));
 }
 
+/// A block threaded through a loop of merges must not retain its earlier
+/// versions (eu-5ehp6): the result of MERGE, MERGEWITH (through `<<`) and
+/// each metadata path (left only, right only, both) is built over a frame
+/// holding only its parts, not over the wrapper's frames, which hold the
+/// operands. Unfixed, every target outgrows the heap limit.
+#[test]
+pub fn test_harness_127_merge_retention() {
+    let file = "127_merge_metadata.eu";
+    for target in [
+        "merge-chain",
+        "merge-chain-meta",
+        "merge-chain-rmeta",
+        "merge-chain-both-meta",
+        "deep-merge-chain",
+        "deep-merge-chain-meta",
+        "deep-merge-chain-rmeta",
+        "deep-merge-chain-both-meta",
+    ] {
+        let peak = stat(file, target, &["--heap-limit-mib", "64"], "Peak Blocks");
+        assert!(
+            peak < 1500,
+            "{target} peaked at {peak} heap blocks: merged blocks are retaining \
+             their predecessors (eu-5ehp6)"
+        );
+    }
+}
+
 #[test]
 pub fn test_harness_128() {
     run_test(&opts("128_parse_args.eu"));
@@ -4981,6 +5008,13 @@ pub fn test_typecheck_169_infer_return_without_result_def_warns() {
     run_typecheck_test("169_infer_return_without_result_def_warns.eu");
 }
 
+/// `type-def` on a binding whose `type:` ends in `→ _` warns rather than
+/// registering `→ any` (eu-7c6er).
+#[test]
+pub fn test_typecheck_170_type_def_infer_return_warns() {
+    run_typecheck_test("170_type_def_infer_return_warns.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -5842,6 +5876,57 @@ pub fn test_error_372_lone_anaphor_in_map() {
     run_error_test(&error_opts("372_lone_anaphor_in_map.eu"));
 }
 
+/// A lone anaphor in one argument of a two-argument call, reaching a
+/// primitive comparison, is a type error with the lone-anaphor note, not an
+/// internal environment-index error (eu-sylbt).
+#[test]
+pub fn test_error_384_lone_anaphor_primitive_operand() {
+    run_error_test(&error_opts("384_lone_anaphor_primitive_operand.eu"));
+}
+
+/// `identity` handed to a primitive comparison is a type error, not an
+/// internal environment-index error (eu-sylbt).
+#[test]
+pub fn test_error_385_identity_primitive_operand() {
+    run_error_test(&error_opts("385_identity_primitive_operand.eu"));
+}
+
+/// A function whose body is a bare reference to an enclosing binding,
+/// handed to a primitive operation, is a type error rather than a crash
+/// (eu-sylbt).
+#[test]
+pub fn test_error_386_constant_function_primitive_operand() {
+    run_error_test(&error_opts("386_constant_function_primitive_operand.eu"));
+}
+
+/// The block-local form of 386: a function whose body is a bare reference to
+/// a sibling binding is a type error rather than a crash (eu-sylbt).
+#[test]
+pub fn test_error_387_constant_function_operand_in_block() {
+    run_error_test(&error_opts("387_constant_function_operand_in_block.eu"));
+}
+
+/// A function given to `io.fail` as its message is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_388_io_fail_function_message() {
+    run_error_test(&io_error_opts("388_io_fail_function_message.eu"));
+}
+
+/// A function given to `io.shell` as its spec is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_389_io_shell_function_spec() {
+    run_error_test(&io_error_opts("389_io_shell_function_spec.eu"));
+}
+
+/// A function as an `io.exec` command element is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_390_io_exec_function_arg() {
+    run_error_test(&io_error_opts("390_io_exec_function_arg.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {
@@ -5942,8 +6027,14 @@ pub fn test_error_383_bracket_pair_monad_marker_content() {
 /// `as-spec` rejects `_`, which is only an inferred return type in a
 /// `result-def` binding's `type:` (eu-7c6er).
 #[test]
-pub fn test_error_384_infer_return_type_as_spec() {
-    run_error_test(&error_opts("384_infer_return_type_as_spec.eu"));
+pub fn test_error_391_infer_return_type_as_spec() {
+    run_error_test(&error_opts("391_infer_return_type_as_spec.eu"));
+}
+
+/// A `types:` alias using `_` is rejected, not silently dropped (eu-7c6er).
+#[test]
+pub fn test_error_392_infer_return_type_in_types_alias() {
+    run_error_test(&error_opts("392_infer_return_type_in_types_alias.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
