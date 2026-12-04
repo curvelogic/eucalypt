@@ -4292,6 +4292,8 @@ impl BytecodeMachine<'_> {
     /// (`io.shell-with`, `io.exec-with`) no static `Meta` is visible; the spec
     /// is returned unchanged and forcing it evaluates the application to the
     /// block directly (the machine strips the `Meta` as nothing consumes it).
+    /// A function (a closure of arity > 0) is returned unchanged too: its
+    /// `OP_ATOM` body is not an indirection (eu-xr446).
     pub fn peel_io_spec(&self, spec: BcValue) -> BcValue {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
@@ -4380,7 +4382,8 @@ impl BytecodeMachine<'_> {
     ///
     /// Returns `None` for parameterised (App-thunk) spec blocks
     /// (`io.shell-with` / `io.exec-with`) whose `Meta` is not statically
-    /// visible; the caller then falls back to field-based inference.
+    /// visible, and for a function (a closure of arity > 0, eu-xr446); the
+    /// caller then falls back to field-based inference.
     pub fn peel_io_spec_tag(&self, spec: BcValue) -> Option<String> {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
@@ -8036,7 +8039,7 @@ mod tests {
             Some("io-shell".to_string())
         );
         match m.peel_io_spec(thunk) {
-            BcValue::Closure(c) => assert_ne!(c.code(), l0),
+            BcValue::Closure(c) => assert_eq!(c.code(), meta),
             BcValue::Native(_) => panic!("expected the spec body"),
         }
     }
