@@ -1,0 +1,8 @@
+{ doc: "eu-7c6er: `result-def` on a function annotated to return `any`
+        registers nothing and warns, pointing at `→ _` for inference." }
+
+` { result-def: "Out"
+    type: "number → any" }
+mk(n): { m: n }
+
+result: mk(1)

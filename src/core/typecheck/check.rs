@@ -934,7 +934,13 @@ impl Checker {
             (type_str, false)
         };
 
-        match parse::parse_scheme(&type_str) {
+        // `_` as the final return type is allowed only with `result-def`.
+        let parsed = if !is_hint && block_defines_result(block) {
+            parse::parse_scheme_inferring(&type_str).map(|(ty, cs, _)| (ty, cs))
+        } else {
+            parse::parse_scheme(&type_str)
+        };
+        match parsed {
             Ok((parsed, constraints)) => {
                 self.warn_deprecated_syntax(meta.smid(), &type_str);
                 Some((
@@ -1141,20 +1147,41 @@ impl Checker {
                         // Use the explicit `type:` annotation if given; otherwise
                         // the type inferred from the value, widening literal
                         // types to their base types.
-                        let annotated = if let Expr::Meta(_, _, meta) = &*value.inner {
-                            self.extract_annotation(meta).map(|(ty, _, _, _)| ty)
-                        } else {
-                            None
+                        let (annotated, infers) = match &*value.inner {
+                            Expr::Meta(_, _, meta) => (
+                                self.extract_annotation(meta).map(|(ty, _, _, _)| ty),
+                                annotation_infers_return(meta),
+                            ),
+                            _ => (None, false),
                         };
                         let return_ty = match annotated {
-                            Some(ty) if result_def_infers_return(&ty) => {
+                            Some(ty) if infers => {
                                 self.infer_result_def_return(value, Some(&ty), &synthesised)
                             }
                             Some(ty) => final_return_type(ty),
                             None => self.infer_result_def_return(value, None, &synthesised),
                         };
                         match return_ty {
+                            Some(Type::Any) => {
+                                self.warnings.push(
+                                    TypeWarning::new(
+                                        "`result-def` on a function annotated to return `any` \
+                                         registers nothing useful — write `→ _` as the return \
+                                         type to infer it from the body",
+                                    )
+                                    .at(value_smid),
+                                );
+                            }
                             Some(return_ty) => self.register_alias(alias_name, return_ty),
+                            None if infers => {
+                                self.warnings.push(
+                                    TypeWarning::new(
+                                        "`result-def` inferred only `any` for `_` — give a \
+                                         concrete return type in its place",
+                                    )
+                                    .at(value_smid),
+                                );
+                            }
                             None => {
                                 self.warnings.push(
                                     TypeWarning::new(
@@ -1316,8 +1343,8 @@ impl Checker {
     /// nothing informative to capture (eu-7c6er).
     ///
     /// For a lambda, the alias is the type of its body.  With an `annotated`
-    /// type (whose return asks for inference, see
-    /// `result_def_infers_return`), each parameter is bound to its annotated
+    /// type (whose return is `_`, see `annotation_infers_return`), each
+    /// parameter is bound to its annotated
     /// type, so a field filled from a parameter takes that parameter's type.
     /// The annotation check has already synthesised the body under the same
     /// bindings, so warnings from this second pass are discarded.
@@ -3891,12 +3918,29 @@ fn final_return_type(ty: Type) -> Option<Type> {
     }
 }
 
-/// Whether an annotated `result-def` binding's return type asks for the
-/// alias to be inferred from the body rather than taken from the
-/// annotation: the annotation is a function type whose final return is
-/// `any` (eu-7c6er).
-fn result_def_infers_return(ty: &Type) -> bool {
-    matches!(final_return_type(ty.clone()), Some(Type::Any))
+/// Whether a metadata block registers a `result-def` alias: its
+/// `result-def:` is a name or `true`.  Only then may the block's `type:`
+/// end in `→ _` (eu-7c6er).
+fn block_defines_result(block: &BlockMap<RcExpr>) -> bool {
+    block
+        .get("result-def")
+        .is_some_and(|v| extract_string_literal(v).is_some() || is_bool_true(v))
+}
+
+/// Whether a binding's metadata asks `result-def` to infer the alias from
+/// the body: its `type:` ends in `→ _` (eu-7c6er).
+fn annotation_infers_return(meta: &RcExpr) -> bool {
+    let Expr::Block(_, block) = &*meta.inner else {
+        return false;
+    };
+    if !block_defines_result(block) {
+        return false;
+    }
+    let Some(type_str) = block.get("type").and_then(extract_string_literal) else {
+        return false;
+    };
+    let type_str = type_str.strip_prefix('!').unwrap_or(&type_str).trim();
+    parse::parse_scheme_inferring(type_str).is_ok_and(|(_, _, infers)| infers)
 }
 
 /// The type left after peeling exactly `n` arrows from `ty`, or `None` when

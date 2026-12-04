@@ -128,14 +128,18 @@ annotation, or use `type-def` for a non-function binding") and skips the
 registration.
 
 With a `type:` annotation, its return type is the alias, unless that return
-type is `any`: with `result-def`, an annotated return of `any` asks for
-inference. The alias is then the type of the lambda's body, synthesised with
-each parameter bound to its annotated type (`any` for a parameter the
-annotation does not cover), with literals widened. The annotation check has
-already synthesised the body under the same bindings, so this pass reports no
+type is `_` (`vec → number → _`): "infer it". `_` is accepted only as the
+final return type of the outermost function type, and only in the `type:` of
+a binding whose `result-def:` is a name or `true`; anywhere else (another
+annotation, `type-def`, an s-string used with `as-spec`) it is a parse error.
+With `→ _`, the alias is the type of the lambda's body, synthesised with each
+parameter bound to its annotated type (`any` for a parameter the annotation
+does not cover), with literals widened. The annotation check has already
+synthesised the body under the same bindings, so this pass reports no
 warnings of its own. A body still inferred as `any` captures nothing and
-warns, as above. The binding's own type in scope is its annotation,
-unchanged.
+warns. The binding's own type in scope treats `_` as `any`. A function
+annotated to return `any` captures nothing either: `result-def` warns and
+points at `→ _`.
 
 The `true` shortcut is most useful when the binding name is already the
 desired alias name (typical for `type-def: true`); for constructor-style

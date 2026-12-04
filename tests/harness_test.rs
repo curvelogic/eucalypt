@@ -4953,18 +4953,32 @@ pub fn test_typecheck_165_result_def_inferred_function_body() {
     run_typecheck_test("165_result_def_inferred_function_body.eu");
 }
 
-/// `result-def` with `type:` ending `→ any` infers the alias from the body
+/// `result-def` with `type:` ending `→ _` infers the alias from the body
 /// with each parameter bound to its annotated type (eu-7c6er).
 #[test]
 pub fn test_typecheck_166_result_def_annotated_params_infer() {
     run_typecheck_test("166_result_def_annotated_params_infer.eu");
 }
 
-/// `result-def` with `type:` ending `→ any` whose body infers as `any`
+/// `result-def` with `type:` ending `→ _` whose body infers as `any`
 /// warns and registers nothing (eu-7c6er).
 #[test]
 pub fn test_typecheck_167_result_def_annotated_any_body_warns() {
     run_typecheck_test("167_result_def_annotated_any_body_warns.eu");
+}
+
+/// `result-def` on a function annotated to return `any` warns and
+/// registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_168_result_def_any_return_warns() {
+    run_typecheck_test("168_result_def_any_return_warns.eu");
+}
+
+/// `_` as a return type outside a `result-def` binding's `type:` is an
+/// invalid annotation (eu-7c6er).
+#[test]
+pub fn test_typecheck_169_infer_return_without_result_def_warns() {
+    run_typecheck_test("169_infer_return_without_result_def_warns.eu");
 }
 
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
@@ -5923,6 +5937,13 @@ pub fn test_error_382_bracket_pair_block_parameter_parens() {
 #[test]
 pub fn test_error_383_bracket_pair_monad_marker_content() {
     run_error_test(&error_opts("383_bracket_pair_monad_marker_content.eu"));
+}
+
+/// `as-spec` rejects `_`, which is only an inferred return type in a
+/// `result-def` binding's `type:` (eu-7c6er).
+#[test]
+pub fn test_error_384_infer_return_type_as_spec() {
+    run_error_test(&error_opts("384_infer_return_type_as_spec.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).

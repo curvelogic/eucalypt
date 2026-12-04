@@ -19,7 +19,7 @@ use crate::{
         expr::*,
         rt,
         transform::dynamise,
-        typecheck::parse::{deprecation_notes, parse_scheme, render_scheme},
+        typecheck::parse::{deprecation_notes, parse_scheme_inferring, render_scheme},
     },
     syntax::rowan::{
         ast::{self as rowan_ast, AstToken, Element, HasSoup},
@@ -749,7 +749,14 @@ impl Desugarable for rowan_ast::Literal {
                         // Validate at compile time; store canonical (re-rendered) form.
                         // Uses parse_scheme to handle the full type-DSL including
                         // operator constraints (e.g. `>(a, a) => a → a → a`).
-                        match parse_scheme(text) {
+                        // `_` is accepted as a final return type here, since
+                        // only its use decides whether it is allowed: the type
+                        // checker accepts it in the `type:` of a `result-def`
+                        // binding and nowhere else (eu-7c6er).
+                        match parse_scheme_inferring(text) {
+                            // A string with an inferred return keeps its source
+                            // text: the canonical form would render `_` as `any`.
+                            Ok((_, _, true)) => Primitive::TypeData(text.trim().to_string()),
                             // A string using a deprecated spelling (the block
                             // type's old `Dict(T)`) keeps its source text, so
                             // that the type checker still sees the old
@@ -758,7 +765,7 @@ impl Desugarable for rowan_ast::Literal {
                             Ok(_) if !deprecation_notes(text).is_empty() => {
                                 Primitive::TypeData(text.trim().to_string())
                             }
-                            Ok((ty, constraints)) => {
+                            Ok((ty, constraints, _)) => {
                                 Primitive::TypeData(render_scheme(&ty, &constraints))
                             }
                             Err(e) => {

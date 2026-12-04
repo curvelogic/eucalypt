@@ -1,0 +1,6 @@
+{ import: "reflect.eu"
+  doc: "eu-7c6er: `_` in a type string is only an inferred return type
+        for a `result-def` binding, so `as-spec` rejects it." }
+
+spec: s"number → _" as-spec
+result: 1 match?(spec)

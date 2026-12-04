@@ -354,18 +354,22 @@ body is type-checked to infer it (so a mismatch inside it warns), but the
 function's own type, as its callers see it, is unchanged. `result-def`
 with nothing to capture (a non-function value, or a body inferred as
 `any`) emits a warning and registers nothing: give the binding a `type:`.
-To type the parameters but still infer the alias, end the annotation with
-`→ any`: with `result-def`, an annotated return of `any` means "infer it".
-The body is then inferred with each parameter at its annotated type, so
+To type the parameters but still infer the alias, write `_` as the return
+type: `→ _` means "infer it from the body". The body is then inferred with
+each parameter at its annotated type, so
 
 ```eu
 ` { result-def: "State"
-    type: s"vec → dict → number → bool → any" }
+    type: s"vec → dict → number → bool → _" }
 state(v, d, n, o): { modulus: n  env: d  barcode: v  ok: o  label: n str.of }
 ```
 
 registers `State` as `{barcode: vec, env: dict(any, any), label: string,
-modulus: number, ok: bool, ..}`. A concrete annotated return still wins.
+modulus: number, ok: bool, ..}`. Callers still see the function returning
+`any`. A concrete annotated return still wins; `result-def` on a function
+annotated `→ any` registers nothing and warns. `_` is allowed only as the
+final return type of a `result-def` binding's `type:`; anywhere else
+(another annotation, `type-def`, `as-spec`) it is an error.
 
 **Common type forms in annotations**:
 
@@ -388,6 +392,7 @@ modulus: number, ok: bool, ..}`. A concrete annotated return still wins.
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
 | `T?`               | partial — sugar for `T \| ExecutionError` |
+| `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
 | `a`, `b`           | type variable (kind `*`)               |

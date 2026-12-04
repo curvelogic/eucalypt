@@ -1,9 +1,9 @@
-{ doc: "eu-7c6er: with `type:` ending `→ any`, a body that still infers
+{ doc: "eu-7c6er: with `type:` ending `→ _`, a body that still infers
         as `any` registers nothing and warns, rather than letting the alias
         silently stand for `any`." }
 
 ` { result-def: "Out"
-    type: "any → any" }
+    type: "any → _" }
 wrap(x): x
 
 result: wrap(1)

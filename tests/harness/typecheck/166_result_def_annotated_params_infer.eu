@@ -1,10 +1,10 @@
-{ doc: "eu-7c6er: with `type:` ending `→ any`, `result-def` infers the
+{ doc: "eu-7c6er: with `type:` ending `→ _`, `result-def` infers the
         alias from the body with each parameter bound to its annotated
         type, so fields filled from parameters, prelude calls and literals
         all take concrete types; using the alias as a number shows them." }
 
 ` { result-def: "Tally"
-    type: s"vec → dict → number → bool → string → any" }
+    type: s"vec → dict → number → bool → string → _" }
 make-tally(v, d, n, o, s): {
   barcode: v
   env: d

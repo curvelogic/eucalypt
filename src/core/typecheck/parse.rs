@@ -124,6 +124,9 @@ enum Token {
     // Literal string value (e.g. `"read"` in type position)
     StringLit(String),
     // End of input
+    /// `_`: an inferred return type, allowed only in the `type:` of a
+    /// `result-def` binding (see [`parse_scheme_inferring`]).
+    Infer,
     Eof,
 }
 
@@ -281,6 +284,14 @@ impl<'a> Lexer<'a> {
                 }
                 Ok((Token::StringLit(s), start))
             }
+            '_' if !self.input[self.pos + 1..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') =>
+            {
+                self.pos += 1;
+                Ok((Token::Infer, start))
+            }
             c if c.is_ascii_alphabetic() => {
                 // Consume identifier
                 let ident_start = self.pos;
@@ -355,7 +366,16 @@ struct Parser<'a> {
     /// Alias references collected during parsing (only populated when the
     /// caller uses [`parse_type_with_refs`]).
     alias_refs: Vec<AliasRef>,
+    /// Whether `_` is accepted as the final return type.
+    allow_infer: bool,
+    /// Whether `_` was used as the final return type.
+    infer_used: bool,
 }
+
+/// The error for a `_` that is not the final return type of a `result-def`
+/// binding's `type:`.
+const INFER_MISPLACED: &str = "`_` stands for an inferred return type and is only allowed as \
+     the final return type (after the last `→`) in the `type:` of a `result-def` binding";
 
 impl<'a> Parser<'a> {
     fn new(input: &'a str) -> Self {
@@ -363,6 +383,8 @@ impl<'a> Parser<'a> {
             lexer: Lexer::new(input),
             peeked: None,
             alias_refs: Vec::new(),
+            allow_infer: false,
+            infer_used: false,
         }
     }
 
@@ -414,6 +436,17 @@ impl<'a> Parser<'a> {
                 pos,
                 format!("unexpected trailing input: {tok:?}"),
             ));
+        }
+        // `_` must be the return of the outermost function type: not, for
+        // instance, of one alternative of a union.
+        if self.infer_used {
+            let body = match &ty {
+                Type::Forall(_, body) => body.as_ref(),
+                other => other,
+            };
+            if !matches!(body, Type::Function(_, _)) {
+                return Err(ParseError::new(0, INFER_MISPLACED));
+            }
         }
         Ok(ty)
     }
@@ -537,6 +570,17 @@ impl<'a> Parser<'a> {
         let lhs = self.parse_application()?;
         if self.peek()? == &Token::Arrow {
             self.advance()?;
+            // `→ _` is accepted only as the last thing in the input, and only
+            // when the caller allows it; it stands for `any` here and sets
+            // `infer_used`.
+            if self.peek()? == &Token::Infer {
+                let (_, infer_pos) = self.advance()?;
+                if !self.allow_infer || self.peek()? != &Token::Eof {
+                    return Err(ParseError::new(infer_pos, INFER_MISPLACED));
+                }
+                self.infer_used = true;
+                return Ok(Type::Function(Box::new(lhs), Box::new(Type::Any)));
+            }
             // Right-associative: recurse via parse_arrow
             let rhs = self.parse_arrow()?;
             Ok(Type::Function(Box::new(lhs), Box::new(rhs)))
@@ -606,6 +650,7 @@ impl<'a> Parser<'a> {
     fn parse_primary(&mut self) -> Result<Type, ParseError> {
         let (tok, tok_pos) = self.advance()?;
         match tok {
+            Token::Infer => Err(ParseError::new(tok_pos, INFER_MISPLACED)),
             Token::Number => Ok(Type::Number),
             Token::String => Ok(Type::String),
             Token::Symbol => Ok(Type::Symbol),
@@ -1288,16 +1333,45 @@ pub fn parse_type(input: &str) -> Result<Type, ParseError> {
 /// assert!(cs2.is_empty());
 /// ```
 pub fn parse_scheme(input: &str) -> Result<(Type, Vec<Constraint>), ParseError> {
-    if let Some(arrow_pos) = find_top_level_fat_arrow(input) {
-        let constraint_part = &input[..arrow_pos];
-        let body_part = input[arrow_pos + 2..].trim();
-        let constraints = parse_constraint_list(constraint_part, 0)?;
-        let body = parse_type(body_part)?;
-        Ok((body, constraints))
-    } else {
-        let ty = parse_type(input)?;
-        Ok((ty, Vec::new()))
-    }
+    parse_scheme_with(input, false).map(|(ty, constraints, _)| (ty, constraints))
+}
+
+/// [`parse_scheme`] for the `type:` of a `result-def` binding, where the
+/// final return type may be `_`: "infer it from the body" (eu-7c6er).
+///
+/// `_` is parsed as `any` and the third component of the result says
+/// whether it was used.  `_` anywhere but the final return of the
+/// outermost function type is an error, as it is everywhere in
+/// [`parse_scheme`].
+///
+/// ```
+/// use eucalypt::core::typecheck::parse::parse_scheme_inferring;
+/// use eucalypt::core::typecheck::types::Type;
+///
+/// let (ty, _, infers) = parse_scheme_inferring("number → _").unwrap();
+/// assert_eq!(ty, Type::Function(Box::new(Type::Number), Box::new(Type::Any)));
+/// assert!(infers);
+/// assert!(parse_scheme_inferring("_ → number").is_err());
+/// ```
+pub fn parse_scheme_inferring(input: &str) -> Result<(Type, Vec<Constraint>, bool), ParseError> {
+    parse_scheme_with(input, true)
+}
+
+fn parse_scheme_with(
+    input: &str,
+    allow_infer: bool,
+) -> Result<(Type, Vec<Constraint>, bool), ParseError> {
+    let (constraints, body_part) = match find_top_level_fat_arrow(input) {
+        Some(arrow_pos) => {
+            let constraints = parse_constraint_list(&input[..arrow_pos], 0)?;
+            (constraints, input[arrow_pos + 2..].trim())
+        }
+        None => (Vec::new(), input),
+    };
+    let mut parser = Parser::new(body_part);
+    parser.allow_infer = allow_infer;
+    let ty = parser.parse_type_toplevel()?;
+    Ok((ty, constraints, parser.infer_used))
 }
 
 /// Render a parsed scheme (type + constraints) back to its canonical string
@@ -1329,6 +1403,7 @@ pub fn render_scheme(ty: &Type, constraints: &[Constraint]) -> String {
 ///
 /// Lowercase identifiers (universally-quantified type variables) are **not**
 /// recorded.  A malformed type string still returns an `Err` as before.
+/// A final return type of `_` (see [`parse_scheme_inferring`]) is accepted.
 ///
 /// # Example
 /// ```
@@ -1342,6 +1417,9 @@ pub fn render_scheme(ty: &Type, constraints: &[Constraint]) -> String {
 /// ```
 pub fn parse_type_with_refs(input: &str) -> Result<(Type, Vec<AliasRef>), ParseError> {
     let mut parser = Parser::new(input);
+    // Alias references are indexed for any string that may be an
+    // annotation, including a `result-def` one ending in `→ _`.
+    parser.allow_infer = true;
     let ty = parser.parse_type_toplevel()?;
     Ok((ty, parser.alias_refs))
 }
@@ -1459,6 +1537,57 @@ mod tests {
         // resolved to concrete types by the checker's alias map.
         assert_eq!(parse_type("Person").unwrap(), var("Person"));
         assert_eq!(parse_type("Point").unwrap(), var("Point"));
+    }
+
+    #[test]
+    fn parse_infer_return_only_when_allowed() {
+        // eu-7c6er: `_` is the final return type of a `result-def` annotation.
+        let (ty, cs, infers) = parse_scheme_inferring("number → string → _").unwrap();
+        assert_eq!(
+            ty,
+            Type::Function(
+                Box::new(Type::Number),
+                Box::new(Type::Function(Box::new(Type::String), Box::new(Type::Any)))
+            )
+        );
+        assert!(cs.is_empty());
+        assert!(infers);
+        let (_, _, infers) = parse_scheme_inferring("forall a. a -> _").unwrap();
+        assert!(infers);
+        let (_, _, infers) = parse_scheme_inferring("number → any").unwrap();
+        assert!(!infers);
+        let (_, cs, infers) = parse_scheme_inferring("+(a, a) => a -> _").unwrap();
+        assert_eq!(cs.len(), 1);
+        assert!(infers);
+    }
+
+    #[test]
+    fn parse_infer_misplaced_fails() {
+        for bad in [
+            "_",
+            "_ → number",
+            "[_]",
+            "number → _ → number",
+            "number → (string → _)",
+            "number → [_]",
+            "{f: number → _}",
+            "number | string → _",
+            "number → _?",
+        ] {
+            let err = parse_scheme_inferring(bad).unwrap_err();
+            assert!(
+                err.message.contains("inferred return type"),
+                "{bad}: {}",
+                err.message
+            );
+        }
+        // Not allowed at all outside `result-def`.
+        let err = parse_scheme("number → _").unwrap_err();
+        assert!(err.message.contains("`result-def`"));
+        let err = parse_type("number → _").unwrap_err();
+        assert!(err.message.contains("`result-def`"));
+        // `_` still cannot start an identifier.
+        assert!(parse_type("_foo").is_err());
     }
 
     #[test]

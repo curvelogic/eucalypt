@@ -143,6 +143,22 @@ struct Annotation {
     value: String,
     /// Name of the declaration the annotation was attached to (for error messages).
     decl_name: String,
+    /// Whether the same metadata block registers a `result-def` alias, so
+    /// that the annotation may end in `→ _` (eu-7c6er).
+    defines_result: bool,
+}
+
+impl Annotation {
+    /// Parse the annotation (without any leading `!`), allowing `→ _` only
+    /// alongside `result-def`.
+    fn check_syntax(&self) -> Result<(), parse::ParseError> {
+        let type_str = self.value.strip_prefix('!').unwrap_or(&self.value).trim();
+        if self.defines_result {
+            parse::parse_scheme_inferring(type_str).map(|_| ())
+        } else {
+            parse::parse_scheme(type_str).map(|_| ())
+        }
+    }
 }
 
 /// Run the `eu check` command.
@@ -282,7 +298,7 @@ pub fn annotation_syntax_errors(source: &str) -> Vec<(usize, String, String)> {
     let annotations = collect_annotations_from_unit(&unit, source);
     let mut errors = vec![];
     for ann in annotations {
-        if let Err(e) = parse::parse_scheme(&ann.value).map(|_| ()) {
+        if let Err(e) = ann.check_syntax() {
             errors.push((ann.source_offset, ann.decl_name.clone(), e.to_string()));
         }
     }
@@ -931,9 +947,8 @@ fn check_annotation_syntax(filename: &str, source: &str, strict: bool) -> (usize
 
     let mut error_count = 0;
     for ann in annotations {
-        // Strip leading `!` (asserted annotation marker) before parsing
-        let type_str = ann.value.strip_prefix('!').unwrap_or(&ann.value).trim();
-        if let Err(e) = parse::parse_scheme(type_str).map(|_| ()) {
+        // `check_syntax` strips a leading `!` (asserted annotation marker).
+        if let Err(e) = ann.check_syntax() {
             let severity = if strict { "error" } else { "warning" };
             let line_col = byte_offset_to_line_col(source, ann.source_offset);
             eprintln!(
@@ -1005,6 +1020,15 @@ fn collect_annotations_from_block(block: &Block, out: &mut Vec<Annotation>) {
 
 /// Try to extract a `type:` string literal from a metadata block.
 fn extract_type_annotation(meta_block: &Block, decl_name: &str) -> Option<Annotation> {
+    let defines_result = meta_block.declarations().any(|d| {
+        let is_result_def = d.head().is_some_and(|head| {
+            matches!(head.classify_declaration(),
+                     ast::DeclarationKind::Property(prop) if prop.value() == "result-def")
+        });
+        is_result_def
+            && d.body()
+                .is_some_and(|b| b.syntax().text().to_string().trim() != "false")
+    });
     for inner_decl in meta_block.declarations() {
         let Some(head) = inner_decl.head() else {
             continue;
@@ -1029,6 +1053,7 @@ fn extract_type_annotation(meta_block: &Block, decl_name: &str) -> Option<Annota
                         source_offset: node_offset,
                         value: type_str.to_string(),
                         decl_name: decl_name.to_string(),
+                        defines_result,
                     });
                 }
             }
