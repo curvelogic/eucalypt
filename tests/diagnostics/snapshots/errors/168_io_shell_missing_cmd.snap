@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/168_io_shell_missing_cmd.eu:3:7
+primary: user tests/harness/errors/168_io_shell_missing_cmd.eu:4:7
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: IO operations are not permitted; use the --allow-io (-I) flag to enable
-  ┌─ tests/harness/errors/168_io_shell_missing_cmd.eu:3:7
+  ┌─ tests/harness/errors/168_io_shell_missing_cmd.eu:4:7
   │
-3 │ main: __IO_ACTION({:io-shell stdin: "ignored"})
-  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+4 │ main: __IO_ACTION{:io-shell stdin: "ignored"}
+  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
