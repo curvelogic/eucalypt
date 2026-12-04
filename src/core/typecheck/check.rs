@@ -1309,12 +1309,6 @@ impl Checker {
         fresh_var_id(&mut self.var_counter)
     }
 
-    /// Synthesise the type of a let-binding value, giving priority to any
-    /// type annotation present in a `Meta` wrapper.
-    ///
-    /// This is a thin wrapper around `synthesise_meta` that unwraps the outer
-    /// `Meta` layer when present, so that `synthesise_meta` can handle alias
-    /// registration, annotation checking, and synthesis in one place.
     /// The return type a `result-def:` with no `type:` captures, or `None`
     /// when there is nothing informative to capture (eu-7c6er).
     ///
@@ -1350,6 +1344,12 @@ impl Checker {
         (!matches!(return_ty, Type::Any)).then_some(return_ty)
     }
 
+    /// Synthesise the type of a let-binding value, giving priority to any
+    /// type annotation present in a `Meta` wrapper.
+    ///
+    /// This is a thin wrapper around `synthesise_meta` that unwraps the outer
+    /// `Meta` layer when present, so that `synthesise_meta` can handle alias
+    /// registration, annotation checking, and synthesis in one place.
     fn synthesise_binding_value(&mut self, value: &RcExpr) -> Type {
         if let Expr::Meta(smid, inner, meta) = &*value.inner {
             return self.synthesise_meta(*smid, inner, meta);

@@ -350,6 +350,7 @@ annotation, the alias is the type inferred for the function's body (its
 parameters are taken as `any`), so `` ` { result-def: "State" } `` on
 `state(a, b): { x: a  y: b }` registers `State` as `{x: any, y: any, ..}`.
 A body that is itself a function is captured as that function type. The
+body is type-checked to infer it (so a mismatch inside it warns), but the
 function's own type, as its callers see it, is unchanged. `result-def`
 with nothing to capture (a non-function value, or a body inferred as
 `any`) emits a warning and registers nothing: give the binding a `type:`.
