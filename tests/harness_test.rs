@@ -2823,9 +2823,9 @@ pub fn test_error_168_not_allowed_has_location() {
         "stderr was:\n{stderr}"
     );
     assert!(
-        stderr.contains("168_io_shell_missing_cmd.eu:3:7"),
+        stderr.contains("168_io_shell_missing_cmd.eu:4:7"),
         "expected the not-permitted error to carry the io.shell call site \
-         (168_io_shell_missing_cmd.eu:3:7), but stderr was:\n{stderr}"
+         (168_io_shell_missing_cmd.eu:4:7), but stderr was:\n{stderr}"
     );
 }
 
@@ -5966,6 +5966,34 @@ pub fn test_error_382_bracket_pair_block_parameter_parens() {
 #[test]
 pub fn test_error_383_bracket_pair_monad_marker_content() {
     run_error_test(&error_opts("383_bracket_pair_monad_marker_content.eu"));
+}
+
+/// A non-scalar io.exec argument is an error naming the argument, not
+/// silently dropped (eu-2f4c1).
+#[test]
+pub fn test_error_398_io_exec_non_scalar_arg() {
+    run_error_test(&io_error_opts("398_io_exec_non_scalar_arg.eu"));
+}
+
+/// A function as the io.shell command is reported as a function, not as a
+/// missing 'cmd' field (eu-2f4c1).
+#[test]
+pub fn test_error_399_io_shell_function_command() {
+    run_error_test(&io_error_opts("399_io_shell_function_command.eu"));
+}
+
+/// A non-scalar io.shell-with option is an error, not silently replaced by
+/// its default (eu-2f4c1).
+#[test]
+pub fn test_error_402_io_shell_with_non_scalar_option() {
+    run_error_test(&io_error_opts("402_io_shell_with_non_scalar_option.eu"));
+}
+
+/// A block as the io.shell command is reported as a block, not as a missing
+/// 'cmd' field (eu-2f4c1).
+#[test]
+pub fn test_error_403_io_shell_block_command() {
+    run_error_test(&io_error_opts("403_io_shell_block_command.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
