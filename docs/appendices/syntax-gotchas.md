@@ -924,8 +924,8 @@ The body of a `field: pattern` declaration should be a name, a list
 pattern or a block pattern. Any other body (`height x`, `3`, `[1, b]`)
 is currently ignored without a diagnostic, and the field is bound under
 its own name instead: `f{y: height x}` binds `y`, not `height`, so a
-use of `height` fails as an unresolved variable. Whether this should
-become an error is an open decision (eu-ioz21.16).
+use of `height` fails as an unresolved variable. This may become an
+error in a future release.
 
 ### Stray Content in a Block Pattern Is an Error
 
