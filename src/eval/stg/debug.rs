@@ -113,7 +113,8 @@ fn render_native(n: &Native, view: MutatorHeapView<'_>, machine: &dyn IntrinsicM
 /// Render a resolved value handle to a compact debug string.
 ///
 /// Scalars are rendered in literal form; structured types produce a type label
-/// (`[list]`, `{block}`). Unevaluated values render as `<unevaluated>`. With
+/// (`[list]`, `{block}`), a function `<function>`. Unevaluated values render
+/// as `<unevaluated>`. With
 /// `force`, inner scalar thunks (e.g. an interpolated `BoxedString`) are
 /// evaluated so the rendered output is accurate rather than `<string>`.
 fn render_value(
@@ -124,9 +125,11 @@ fn render_value(
 ) -> String {
     let Some(dc) = data_constructor(machine, view, clo) else {
         // Not a data constructor: a bare native atom renders as its literal,
-        // anything else is still a thunk.
+        // a closure of arity > 0 is a function, anything else is still a
+        // thunk.
         return match machine.value_native(view, clo) {
             Some(native) => render_native(&native, view, machine),
+            None if clo.arity() > 0 => "<function>".to_string(),
             None => "<unevaluated>".to_string(),
         };
     };
@@ -190,7 +193,7 @@ pub fn render_debug_repr_forced(
 /// - Native scalars are rendered as by [`render_debug_repr`].
 /// - Structured types show only their outer shape: `[...]` for non-empty lists,
 ///   `{...}` for blocks.
-/// - Anything unevaluated renders as `<thunk>`.
+/// - A function renders as `<function>`; anything unevaluated as `<thunk>`.
 fn peek_value(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
@@ -199,6 +202,7 @@ fn peek_value(
     let Some(dc) = data_constructor(machine, view, clo) else {
         return match machine.value_native(view, clo) {
             Some(native) => render_native(&native, view, machine),
+            None if clo.arity() > 0 => "<function>".to_string(),
             None => "<thunk>".to_string(),
         };
     };

@@ -1118,11 +1118,18 @@ fn env_from_data_args_copy(
 /// and are wired with the full machine loop; they error explicitly here.
 /// Decode a data-constructor closure's `OP_CONS` node into `(tag, arg
 /// offsets)`; the fields live in `c.env()`. `None` if `c` is not a `Cons`.
+///
+/// A closure of arity > 0 is a function, never data, even when its body is a
+/// constructor (`f(x): [x]`): its field refs name the parameters, which its
+/// env does not hold until it is applied, so it is `None` too (eu-cvntu).
 fn decode_cons(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     c: &BcClosure,
 ) -> Option<(Tag, ArgOffsets)> {
+    if c.arity() > 0 {
+        return None;
+    }
     let code = prog.code.as_slice();
     let mut pc = peek_pc(decoded, c);
     if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
@@ -5021,19 +5028,13 @@ impl BcBifContext<'_, '_> {
 
     /// If `value` is a data-constructor closure, return its `(tag, env, arg
     /// offsets)`; otherwise `None`. Decodes the `OP_CONS` node the closure
-    /// points at (a template or an encoded `Cons`).
+    /// points at (a template or an encoded `Cons`). A function whose body is
+    /// a constructor is not data: see [`decode_cons`].
     fn cons_of(&self, value: &AbiClosure) -> Option<(Tag, RefPtr<BcEnvFrame>, ArgOffsets)> {
         let AbiClosure::Byte(BcValue::Closure(c)) = value else {
             return None;
         };
-        let code = self.program.code.as_slice();
-        let mut pc = peek_pc(self.decoded, c);
-        if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
-            return None;
-        }
-        let tag = read_u8(code, &mut pc);
-        let offsets = read_arg_offsets(code, &mut pc);
-        Some((tag, c.env(), offsets))
+        decode_cons(self.program, self.decoded, c).map(|(tag, offsets)| (tag, c.env(), offsets))
     }
 
     /// Evaluate `value` to WHNF on a fresh continuation stack, restoring the
