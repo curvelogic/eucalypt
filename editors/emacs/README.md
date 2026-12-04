@@ -135,7 +135,8 @@ To format the buffer:
   `\->` enters the type arrow `→`; `->` alone is left as typed, since it
   is the const operator in code. `\->` also translates inside a
   type-annotation string — an `s"..."` type literal, or the value of a
-  `type:` key, on the key's line or the next — so typing
+  `type:` key, on the key's line or a later one (blank lines and
+  comments between are skipped) — so typing
   `type: s"a \-> b"` gives `type: s"a → b"`. No other sequence
   translates there (in a `c"..."` string a backslash is an escape), and
   nothing translates in any other string or comment.

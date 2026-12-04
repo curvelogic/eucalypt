@@ -1558,11 +1558,22 @@ error, the line is scanned (`eucalypt--line-text-state')."
 See `eucalypt--text-at'."
   (and (eucalypt--text-at pos) t))
 
+(defun eucalypt--skip-space-and-comments-backward ()
+  "Move point back over whitespace, newlines and `#' comments."
+  (let ((done nil))
+    (while (not done)
+      (skip-chars-backward " \t\n")
+      (let ((text (and (eolp) (eucalypt--line-text-state (point)))))
+        (if (eq (car text) 'comment)
+            (goto-char (cdr text))
+          (setq done t))))))
+
 (defun eucalypt--in-type-string-p (&optional pos)
   "Non-nil when POS (default point) is inside a type-annotation string.
 That is an s-string (`s\"a → b\"'), or a string that is the value of a
 `type:' key (`type: \"a → b\"', `type: c\"...\"'), on the key's line or a
-later one."
+later one: blank lines and comments between the key and the string are
+skipped, and a `type:' inside a comment does not count."
   (let ((text (eucalypt--text-at pos)))
     (and (eq (car text) 'string)
          (save-excursion
@@ -1570,20 +1581,24 @@ later one."
            (or (looking-back "\\_<s" (line-beginning-position))
                (progn
                  (when (memq (char-before) '(?c ?r)) (backward-char))
-                 (skip-chars-backward " \t\n")
+                 (eucalypt--skip-space-and-comments-backward)
                  (looking-back "\\_<type:" (line-beginning-position))))))))
 
 (defun eucalypt--read-type-arrow ()
   "Read the rest of a `\\=\\->' chord, after its backslash.
 Return the events to insert: the arrow → when `->' follows, otherwise the
-backslash and the keys read, as typed."
+backslash and the keys read, as typed.  A backslash after `\\=\\-' starts
+a new chord; one straight after the first is an escaped backslash
+\(`\\=\\\\=\\' in a c-string), so is inserted as typed."
   (let ((k1 (read-event "\\")))
     (if (not (eq k1 ?-))
         (list ?\\ k1)
       (let ((k2 (read-event "\\-")))
-        (if (eq k2 ?>)
-            (list ?→)
-          (list ?\\ ?- k2))))))
+        (cond ((eq k2 ?>) (list ?→))
+              ((eq k2 ?\\)
+               (push k2 unread-command-events)
+               (list ?\\ ?-))
+              (t (list ?\\ ?- k2)))))))
 
 (defun eucalypt--input-method (key)
   "Translate KEY with the `eucalypt' input method, except in text.

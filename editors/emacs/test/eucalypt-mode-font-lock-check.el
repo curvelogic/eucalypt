@@ -498,6 +498,11 @@ ns: { inner: 1 }\n"
     ("x: {\n  type:\n    \"a " "" t)
     ("x: {\n  type:\n    c\"a " "" t)
     ("` { type:\n    s\"a -> b\" }\nf(a): a\n" "-> b" t)
+    ;; Comments between: skipped, and a `type:' in one does not count
+    ;; (round 2).
+    ("x: {\n  type: # the signature\n\n    \"a " "" t)
+    ("xs: [ # each is a type:\n  \"a " "" nil)
+    ("xs: [ # type:\n  # type:\n  \"a " "" nil)
     ("x: \"a " "" nil)
     ("x: c\"a " "" nil)
     ("x: r\"a " "" nil)
@@ -542,7 +547,16 @@ Point goes before BEFORE in SOURCE, or at the end when BEFORE is empty.")
               (unless (equal got want)
                 (eucalypt-check--fail "%S at %S: \\%s gives %S, not %S"
                                       source before (concat keys) got
-                                      want)))))))))
+                                      want))))))))
+  ;; After `\\-' a backslash starts a new chord (round 2).
+  (with-temp-buffer
+    (insert "x: s\"a ")
+    (eucalypt-mode)
+    (let* ((unread-command-events (list ?- ?\\ ?- ?>))
+           (first (eucalypt--input-method ?\\))
+           (second (eucalypt--input-method (pop unread-command-events))))
+      (unless (equal (list first second) '((?\\ ?-) (?\u2192)))
+        (eucalypt-check--fail "\\-\\-> gives %S then %S" first second)))))
 
 ;; An installed grammar older than the mode lacks node types and fields
 ;; that `highlights.scm' names (eu-hdel3).  Patterns naming ones this
