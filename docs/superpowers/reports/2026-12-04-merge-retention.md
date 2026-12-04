@@ -4,9 +4,12 @@ All figures were measured once (measured-single) on clean release builds
 (`cargo clean && cargo build --release`) of master b3a49ca and of this
 change. Tick counts are deterministic. The loops are synthetic. Each loop
 threads a 4-field block `st` through `go(st, i)` for `n` steps and forces
-each new version with `seq`. "Live heap" is the smallest
-`--heap-limit-mib` with which the run completes, found by bisection to
-8 MiB resolution.
+each new version with `seq`. "Live heap" is an upper bound on the live
+set: the smallest `--heap-limit-mib` with which the run completed during
+a bisection between 8 and 2048 MiB that stopped once the bracket was
+8 MiB wide. That is why the values are odd, such as 15 or 565: they are
+the limits the bisection tried. The true minimum lies within 8 MiB
+below each one.
 
 ## Cause
 

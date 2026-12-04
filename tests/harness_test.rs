@@ -903,17 +903,21 @@ pub fn test_harness_127() {
 
 /// A block threaded through a loop of merges must not retain its earlier
 /// versions (eu-5ehp6): the result of MERGE, MERGEWITH (through `<<`) and
-/// their metadata-carrying paths is built over a frame holding only its
-/// parts, not over the wrapper's frames, which hold the operands. Unfixed,
-/// every target outgrows the heap limit.
+/// each metadata path (left only, right only, both) is built over a frame
+/// holding only its parts, not over the wrapper's frames, which hold the
+/// operands. Unfixed, every target outgrows the heap limit.
 #[test]
 pub fn test_harness_127_merge_retention() {
     let file = "127_merge_metadata.eu";
     for target in [
         "merge-chain",
         "merge-chain-meta",
+        "merge-chain-rmeta",
+        "merge-chain-both-meta",
         "deep-merge-chain",
         "deep-merge-chain-meta",
+        "deep-merge-chain-rmeta",
+        "deep-merge-chain-both-meta",
     ] {
         let peak = stat(file, target, &["--heap-limit-mib", "64"], "Peak Blocks");
         assert!(
