@@ -5968,6 +5968,20 @@ pub fn test_error_383_bracket_pair_monad_marker_content() {
     run_error_test(&error_opts("383_bracket_pair_monad_marker_content.eu"));
 }
 
+/// A function whose body is a data constructor is reported as a function,
+/// not decoded as that data (eu-cvntu).
+#[test]
+pub fn test_error_397_constructor_body_function_operand() {
+    run_error_test(&error_opts("397_constructor_body_function_operand.eu"));
+}
+
+/// `ASSERT_FAIL` reports a function as `<function>`, not as unevaluated
+/// (eu-cvntu).
+#[test]
+pub fn test_error_400_assert_function_actual() {
+    run_error_test(&error_opts("400_assert_function_actual.eu"));
+}
+
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
 #[test]
 pub fn test_error_336_non_integer_combinations() {
