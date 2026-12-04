@@ -94,8 +94,8 @@ set-a-tagged(st): merge(st, {a: 1} // {tag: :r})
 ` "deep merge of an empty block onto `st`"
 deep-empty(st): st << {}
 
-` "deep merge of `st` into a plain block"
-deep-into-plain(st): {z: 0} << st
+` "deep merge of `st` into an empty plain block. (A key on both sides would build a legitimately lazy chain of combined values.)"
+deep-into-plain(st): {} << st
 
 ` "deep merge of a tagged empty block onto `st`"
 deep-empty-tagged(st): st << ({} // {tag: :r})
@@ -159,7 +159,7 @@ deep-merge-chain-meta: {
 deep-merge-chain-rmeta: {
   ` :suppress
   b: chain(deep-into-plain, 0, start // {tag: :kept})
-  ok: b.a = 0 ∧ b.z = 0 ∧ (b keys) = [:z, :a, :b, :c, :d] ∧ (b tag) = :kept
+  ok: b.a = 0 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :kept
 }
 
 ` { target: :deep-merge-chain-both-meta
