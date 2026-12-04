@@ -1,19 +1,25 @@
 {
   title: "341 lists built by append do not retain their consumed prefix"
   doc: "eu-j9mbo: a list built through `append` (and so `concat`, `mapcat`,
-        `cross` and `combinations`) or `map` kept its consumed prefix reachable while it
-        was walked, because an argument was passed as an alias closure over the
-        caller's whole frame: `append` threads `l2` unforced through every
-        step, and that frame also held the evaluated head of `l1`. Arguments
-        now reach only what they name. Each `*-small` / `*-large` pair is
+        `cross` and `combinations`), `map` or `filter` kept its consumed prefix
+        reachable while it was walked, because an argument was passed as an
+        alias closure over the caller's whole frame: `append` threads `l2`
+        unforced through every step, and that frame also held the evaluated
+        head of `l1`. Arguments now reach only what they name. `filter` built
+        its fold step in a frame that also held the list; it now builds it in
+        one that holds only the predicate. Each `*-small` / `*-large` pair is
         peak-heap gated in `tests/harness_test.rs` (the large list is four
         times the small one and must not need more heap); the targets here
-        check the counts, and `test-semantics` checks that `append` and its
-        relatives stay lazy and correct. The `sharing-*` pair is tick-gated
-        there too: a thunk passed as an argument is still evaluated once."
+        check the counts, and `test-semantics` checks that `append`, `filter`
+        and their relatives stay lazy and correct. The `sharing-*` pair is
+        tick-gated there too: a thunk passed as an argument is still evaluated
+        once."
 }
 
 chunk(i): range(0, 100)
+non-neg?(n): n >= 0
+hundredth?(n): (n % 100) = 0
+first-lt-second?(p): (p first) < (p second)
 count-is(k, context): (context.result = k) then(:PASS, :FAIL)
 
 ` "counts 25,000 elements"
@@ -33,6 +39,24 @@ map-small: range(0, 25000) map(inc) count
 
 ` { target: :map-large verify: [:large-ok] }
 map-large: range(0, 100000) map(inc) count
+
+` { target: :filter-small verify: [:small-ok] }
+filter-small: range(0, 25000) filter(non-neg?) count
+
+` { target: :filter-large verify: [:large-ok] }
+filter-large: range(0, 100000) filter(non-neg?) count
+
+` "keeps 250 of 25,000 elements"
+sparse-small-ok: count-is(250)
+
+` "keeps 1,000 of 100,000 elements"
+sparse-large-ok: count-is(1000)
+
+` { target: :filter-sparse-small verify: [:sparse-small-ok] }
+filter-sparse-small: range(0, 25000) filter(hundredth?) count
+
+` { target: :filter-sparse-large verify: [:sparse-large-ok] }
+filter-sparse-large: range(0, 100000) filter(hundredth?) count
 
 ` { target: :concat-small verify: [:small-ok] }
 concat-small: range(0, 250) map(chunk) concat count
@@ -64,6 +88,12 @@ combinations-small: range(0, 224) combinations(2) count
 ` { target: :combinations-large verify: [:comb-large-ok] }
 combinations-large: range(0, 448) combinations(2) count
 
+` { target: :comb-filter-small verify: [:comb-small-ok] }
+comb-filter-small: range(0, 224) combinations(2) filter(first-lt-second?) count
+
+` { target: :comb-filter-large verify: [:comb-large-ok] }
+comb-filter-large: range(0, 448) combinations(2) filter(first-lt-second?) count
+
 ` { target: :test-semantics }
 semantics: {
   ` "`append` does not evaluate its second argument until the first is used up"
@@ -81,10 +111,29 @@ semantics: {
   mapcatted: ([1, 2] mapcat({x: •}.[x, x])) = [1, 1, 2, 2]
   crossed: cross(pair, [1, 2], [:a, :b]) = [[1, :a], [1, :b], [2, :a], [2, :b]]
   combined: ([1, 2, 3] combinations(2)) = [[1, 2], [1, 3], [2, 3]]
+  filtered: ([1, 2, 3, 4] filter(> 2)) = [3, 4]
+  filtered-none: ([1, 2] filter(> 5)) = []
+  filtered-empty: ([] filter(> 5)) = []
+  removed: ([1, 2, 3, 4] remove(> 2)) = [1, 2]
+
+  ` "`filter` filters an infinite list on demand"
+  filter-infinite: (ints-from(0) filter(non-neg?) take(2)) = [0, 1]
+
+  ` "`filter` does not test elements past those taken"
+  filter-lazy-tail: ([1, 2, panic("tail element tested")] filter(non-neg?) take(2)) = [1, 2]
+
+  ` "an unused filtered list is never evaluated"
+  filter-lazy-list: { a: filter(non-neg?, panic("list evaluated")), b: 2 }.b = 2
+
+  ` "`filter` partially applied to its predicate"
+  filter-partial: { f: filter(non-neg?) }.(f[-1, 2]) = [2]
+
   ` "A thunk passed as an argument reads the same from every reader (that it is evaluated only once is tick-gated by the `sharing-*` targets)"
   shared: { xs: range(0, 3) map(inc), ys: append(xs, xs) }.(ys = [1, 2, 3, 1, 2, 3])
   RESULT: [lazy-second, lazy-elements, infinite-first, appended, empty-first, empty-second,
-           concatenated, mapcatted, crossed, combined, shared] all-true? then(:PASS, :FAIL)
+           concatenated, mapcatted, crossed, combined, filtered, filtered-none,
+           filtered-empty, removed, filter-infinite, filter-lazy-tail,
+           filter-lazy-list, filter-partial, shared] all-true? then(:PASS, :FAIL)
 }
 
 # Sharing: an unevaluated thunk passed as a lazy argument is boxed into a cell

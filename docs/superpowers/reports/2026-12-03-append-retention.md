@@ -107,3 +107,50 @@ eu-oaz72.175: not changed by this work. On master in blob mode,
 `range(0, 400000) count` is already constant (1,032 blocks); lazy
 `foldl(+, 0)` stays at about 25,300 blocks with or without this change (the
 lazy-accumulator retention split out of .175).
+
+## `filter` (second PR)
+
+`filter(p?, l): foldr({x: • xs: • }.(if(x p?, cons(x, xs), xs)), [], l)`
+built its step lambda in `filter`'s frame, because the lambda reads `p?`;
+that frame also holds `l`, so every cell of the filtered list kept its
+input's head reachable. `filter` now delegates to
+`__filter-by(p?): foldr(step, [])`, whose frame holds only the predicate.
+`remove` (defined through `filter`) is fixed with it. Depends on the engine
+change above: before it, the list argument itself pinned the caller's frame.
+
+Scope: the fix removes retention through `filter`'s frame. A long unbroken
+run of rejected elements still needs stack (one update frame per rejected
+element, since the fold step returns the next fold thunk) and some heap in
+proportion to the run: `range(0,n) filter(_ < 0) count` goes from 1,116 to
+1,803 peak blocks and 25,013 to 100,013 max stack between n = 25k and 100k.
+That is `foldr`'s, predates this change, and is tracked as eu-aocuu. A
+predicate that keeps one element in a hundred is constant (1,032 blocks,
+max stack 114, at both sizes; 2,097 → 8,525 blocks without the fix), and is
+gated as `filter-sparse`.
+
+Gate: `filter`, `filter-sparse` and `comb-filter` shapes added to
+`tests/harness/341_append_retention.eu`. Fault injection (old `filter`
+restored, blob recompiled): `filter` peaked at 1,880 blocks small / 8,824
+large, FAIL; with the fix restored, PASS. Without the fix `comb-filter`
+peaks at 4,843 / 19,058 blocks; with it 1,080 / 1,127.
+
+Measured-single. Release builds from a clean target directory, each with a
+freshly compiled prelude blob: base `9c4311d` (engine change only), fix
+`906c8b1`. One machine, five interleaved base/fix pairs per case (order
+alternating), wall median and range. Results identical in every run; the
+fix adds 11 ticks per run (the extra call to `__filter-by`).
+
+| case | peak blocks | GC mark (median) | wall median (range) |
+|---|---|---|---|
+| `range(0,1000) combinations(2) filter(lt?) count` (499,500) | 95,443 → 1,206 | 11.19 → 0.45 s | 26.69 (26.02–27.10) → 9.13 (8.79–9.23) s |
+| `range(0,1000000) filter(even?) count` (500,000) | 78,705 → 1,032 | 7.86 → 0.03 s | 16.33 (16.18–17.72) → 5.55 (5.30–5.71) s |
+| `cross(pair, xs, xs) filter(lt?)`, `xs: range(0,710)`, hand counter (251,695) | 30,467 → 1,148 | 1.21 → 0.06 s | 4.55 (4.25–4.62) → 2.26 (2.12–2.48) s |
+
+Re-measured after merging the final #1349 head (which brings in the direct
+`count` loop, eu-2oo6x): base `084cc42`, fix `ec19b3f`, clean release builds,
+three interleaved pairs, same method.
+
+| case | peak blocks | GC mark (median) | wall median (range) |
+|---|---|---|---|
+| `range(0,1000) combinations(2) filter(lt?) count` | 85,171 → 1,207 | 9.08 → 0.41 s | 26.37 (26.35–26.39) → 9.58 (9.56–10.08) s |
+| `range(0,1000000) filter(even?) count` | 70,095 → 1,032 | 6.76 → 0.03 s | 16.60 (16.09–16.70) → 6.21 (6.14–6.33) s |
