@@ -4939,6 +4939,20 @@ pub fn test_typecheck_163_result_def_inferred_misuse_warns() {
     run_typecheck_test("163_result_def_inferred_misuse_warns.eu");
 }
 
+/// `result-def` with no `type:` on a function whose body infers as `any`
+/// warns and registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_164_result_def_inferred_any_warns() {
+    run_typecheck_test("164_result_def_inferred_any_warns.eu");
+}
+
+/// `result-def` with no `type:` captures a function-typed body as that
+/// function type, one arrow peeled per parameter (eu-7c6er).
+#[test]
+pub fn test_typecheck_165_result_def_inferred_function_body() {
+    run_typecheck_test("165_result_def_inferred_function_body.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]

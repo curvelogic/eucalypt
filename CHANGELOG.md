@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`result-def` without a `type:` annotation captures the function's inferred return type**, even when no parameter is used as a block, so `` ` { result-def: "State" } `` on `state(v, n): { kind: :state  size: n }` now registers `State` and annotations using it are checked. Two effects can fail `--strict` on code that passed before: the function's body is now type-checked, and an annotation through the alias now warns on a mismatch. A body inferred as `any` registers nothing and warns, as a non-function binding always did; the warning now suggests a `type:` annotation (eu-7c6er).
+
 ## [0.16.1] - 2026-12-04
 
 Eucalypt 0.16.1 is a point release for Advent of Code 2026, mostly about performance, with the fixes merged since 0.16.0. Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations`, `map` and `filter` are now walked in constant heap, so pipelines such as `combinations(2) filter(…) count`, which could exhaust memory under 0.16.0, now finish in a small, steady heap. `count` and variable reads are cheaper, and there are two new `dict` helpers and a native `dict.merge-with-strict`. Block patterns, the type checker's monad checks, `eu test`, the release tarballs and the editor grammars get fixes.

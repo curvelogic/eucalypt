@@ -115,14 +115,17 @@ result-def: "Thing"    # alias name = "Thing";      alias type = function's retu
 ```
 
 For a function binding `(arg-types) -> return-type`, register the alias
-against the `return-type` portion. With no `type:` annotation, a binding
-whose value is a lambda is synthesised in full (parameters not used as
-blocks are `any`), giving `any -> … -> body-type`, so the alias captures
-the body's type; other unannotated lambdas keep the gradual `any` fast
-path. For a binding with no function type to capture, `result-def` emits
-a warning ("`result-def` found no function type to capture a return type
-from — give a function binding a `type:` annotation, or use `type-def`
-for a non-function binding") and skips the registration.
+against the `return-type` portion. With no `type:` annotation and a lambda
+value, the alias is the type of the lambda's body: one arrow is peeled per
+parameter, so a body that is itself a function is captured as that function
+type. When no parameter is used as a block (B9's fast path), the body is
+synthesised with `any` parameters for the alias only; the binding's own type
+in scope stays `any`, as for other unannotated lambdas. A body inferred as
+`any` captures nothing. When there is nothing to capture (that case, or a
+binding with no function type), `result-def` emits a warning ("`result-def`
+found no return type to capture — give a function binding a `type:`
+annotation, or use `type-def` for a non-function binding") and skips the
+registration.
 
 The `true` shortcut is most useful when the binding name is already the
 desired alias name (typical for `type-def: true`); for constructor-style

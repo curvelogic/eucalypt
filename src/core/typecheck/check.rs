@@ -1139,22 +1139,25 @@ impl Checker {
                         );
                     } else if let Some(alias_name) = Self::extract_result_def_name(value, name) {
                         // Use the explicit `type:` annotation if given; otherwise
-                        // the synthesised type (inferred from the value shape),
-                        // widening literal types to their base types.
-                        let alias_ty = if let Expr::Meta(_, _, meta) = &*value.inner {
+                        // the type inferred from the value, widening literal
+                        // types to their base types.
+                        let annotated = if let Expr::Meta(_, _, meta) = &*value.inner {
                             self.extract_annotation(meta).map(|(ty, _, _, _)| ty)
                         } else {
                             None
-                        }
-                        .unwrap_or_else(|| synthesised.clone().widen_literals());
-                        match final_return_type(alias_ty) {
+                        };
+                        let return_ty = match annotated {
+                            Some(ty) => final_return_type(ty),
+                            None => self.infer_result_def_return(value, &synthesised),
+                        };
+                        match return_ty {
                             Some(return_ty) => self.register_alias(alias_name, return_ty),
                             None => {
                                 self.warnings.push(
                                     TypeWarning::new(
-                                        "`result-def` found no function type to capture a return \
-                                         type from — give a function binding a `type:` annotation, \
-                                         or use `type-def` for a non-function binding",
+                                        "`result-def` found no return type to capture — give a \
+                                         function binding a `type:` annotation, or use `type-def` \
+                                         for a non-function binding",
                                     )
                                     .at(value_smid),
                                 );
@@ -1312,6 +1315,41 @@ impl Checker {
     /// This is a thin wrapper around `synthesise_meta` that unwraps the outer
     /// `Meta` layer when present, so that `synthesise_meta` can handle alias
     /// registration, annotation checking, and synthesis in one place.
+    /// The return type a `result-def:` with no `type:` captures, or `None`
+    /// when there is nothing informative to capture (eu-7c6er).
+    ///
+    /// For a lambda, the alias is the type of its body: exactly as many
+    /// arrows are peeled as the lambda has parameters, so a body that is
+    /// itself a function is captured as that function type.  When B9's
+    /// fast path gave the binding plain `any` (no parameter used as a
+    /// block), the body is synthesised here with `any` parameters, for the
+    /// alias only: the binding's own type in scope stays `any`.  A body
+    /// that synthesises to `any` registers nothing, so the alias never
+    /// silently stands for `any`.  For any other value, the return type of
+    /// its synthesised function type, if it has one, is used as before.
+    fn infer_result_def_return(&mut self, value: &RcExpr, synthesised: &Type) -> Option<Type> {
+        let lam_scope = match &*value.inner {
+            Expr::Meta(_, inner, _) => match &*inner.inner {
+                Expr::Lam(_, _, scope) => Some(scope),
+                _ => None,
+            },
+            Expr::Lam(_, _, scope) => Some(scope),
+            _ => None,
+        };
+        let return_ty = match lam_scope {
+            Some(scope) => {
+                let fn_ty = match synthesised {
+                    Type::Function(_, _) => synthesised.clone(),
+                    _ => self.synthesise_lam_with(scope, true),
+                };
+                peel_arrows(fn_ty, scope.pattern.len())?
+            }
+            None => final_return_type(synthesised.clone())?,
+        }
+        .widen_literals();
+        (!matches!(return_ty, Type::Any)).then_some(return_ty)
+    }
+
     fn synthesise_binding_value(&mut self, value: &RcExpr) -> Type {
         if let Expr::Meta(smid, inner, meta) = &*value.inner {
             return self.synthesise_meta(*smid, inner, meta);
@@ -1397,13 +1435,6 @@ impl Checker {
             } else {
                 working_type
             }
-        } else if let (Expr::Lam(_, _, scope), true) =
-            (&*inner.inner, meta_block_has_key(meta, "result-def"))
-        {
-            // `result-def:` with no `type:` captures the inferred return
-            // type, so the lambda's body is synthesised even when no
-            // parameter is used as a block (eu-7c6er).
-            self.synthesise_lam_with(scope, true)
         } else {
             self.synthesise(inner)
         }
@@ -3766,11 +3797,6 @@ fn is_bool_true(expr: &RcExpr) -> bool {
     }
 }
 
-/// Return `true` when a metadata block expression has `key` set to any value.
-fn meta_block_has_key(meta: &RcExpr, key: &str) -> bool {
-    matches!(&*meta.inner, Expr::Block(_, b) if b.get(key).is_some())
-}
-
 /// Return `true` when a binding value's metadata block contains `key: true`.
 ///
 /// Used to detect the lone-keyword shorthand (`` ` :type-def ``, etc.) which
@@ -3820,6 +3846,22 @@ fn final_return_type(ty: Type) -> Option<Type> {
             }
         }
     }
+}
+
+/// The type left after peeling exactly `n` arrows from `ty`, or `None` when
+/// `ty` has fewer than `n` arrows (or `n` is zero).
+fn peel_arrows(ty: Type, n: usize) -> Option<Type> {
+    if n == 0 {
+        return None;
+    }
+    let mut current = ty;
+    for _ in 0..n {
+        match current {
+            Type::Function(_, ret) => current = *ret,
+            _ => return None,
+        }
+    }
+    Some(current)
 }
 
 /// Extract the `__type_hint` string and inner value from a `Meta` node.

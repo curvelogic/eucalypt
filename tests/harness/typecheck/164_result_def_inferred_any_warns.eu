@@ -1,0 +1,8 @@
+{ doc: "eu-7c6er: `result-def` with no `type:` on a function whose body
+        infers as `any` registers nothing and warns, rather than letting
+        the alias silently stand for `any`." }
+
+` { result-def: "Out" }
+wrap(x): x
+
+result: wrap(1)

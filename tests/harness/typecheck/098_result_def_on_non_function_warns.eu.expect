@@ -1,2 +1,2 @@
 exit: 1
-stderr: "`result-def` found no function type to capture a return type from — give a function binding a `type:` annotation"
+stderr: "`result-def` found no return type to capture — give a function binding a `type:` annotation"
