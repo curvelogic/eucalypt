@@ -484,8 +484,8 @@ ns: { inner: 1 }\n"
   (eucalypt-check--type-strings)
   (princ "checked input method\n"))
 
-;; In a type-annotation string the backslash chords translate, so that
-;; `\->' enters the type arrow there (eu-qsyov).
+;; In a type-annotation string `\->' enters the type arrow, and no other
+;; chord translates (eu-qsyov).
 (defconst eucalypt-check--type-string-cases
   '(("x: { type: s\"a " "" t)
     ("x: s\"a " "" t)
@@ -494,6 +494,10 @@ ns: { inner: 1 }\n"
     ("` { type: s\"a -> b\" }\nf(a): a\n" "-> b" t)
     ("` { type: \"a -> b\" }\nf(a): a\n" "-> b" t)
     ("` { type: c\"(\\\"a\\\") -> b\" }\nf(a): a\n" "-> b" t)
+    ;; The value on the line after its key (round 1).
+    ("x: {\n  type:\n    \"a " "" t)
+    ("x: {\n  type:\n    c\"a " "" t)
+    ("` { type:\n    s\"a -> b\" }\nf(a): a\n" "-> b" t)
     ("x: \"a " "" nil)
     ("x: c\"a " "" nil)
     ("x: r\"a " "" nil)
@@ -519,16 +523,26 @@ Point goes before BEFORE in SOURCE, or at the end when BEFORE is empty.")
       (unless (eq (and (eucalypt--in-type-string-p) t) type-p)
         (eucalypt-check--fail "%S at %S: in type string should be %S"
                               source before type-p))
-      ;; The keys after the backslash are queued for quail to read; in
-      ;; other text the backslash passes through and they stay queued.
-      (let ((got (let ((unread-command-events (list ?- ?>)))
-                   (eucalypt--input-method ?\\)))
-            (want (if (or type-p (not (eucalypt--in-string-or-comment-p)))
-                      (list ?→)
-                    (list ?\\))))
-        (unless (equal got want)
-          (eucalypt-check--fail "%S at %S: \\-> gives %S, not %S"
-                                source before got want))))))
+      ;; The keys after the backslash are queued for the input method to
+      ;; read; in other text the backslash passes through.
+      (pcase-dolist (`(,keys ,in-type ,in-code)
+                     '(((?- ?>) (?\u2192) (?\u2192))
+                       ;; In a type string other chords stay as typed: a
+                       ;; backslash may be a c-string escape (round 1).
+                       ((?- ?o) (?\\ ?- ?o) (?\u229d))
+                       ((?|) (?\\ ?|) (?\u2223))
+                       ((?\\ ?|) (?\\ ?\\) nil)
+                       ((?{ ?}) (?\\ ?{) (?\u2205))))
+        (let ((want (cond (type-p in-type)
+                          ((eucalypt--in-string-or-comment-p) (list ?\\))
+                          (t in-code))))
+          (when want
+            (let ((got (let ((unread-command-events keys))
+                         (eucalypt--input-method ?\\))))
+              (unless (equal got want)
+                (eucalypt-check--fail "%S at %S: \\%s gives %S, not %S"
+                                      source before (concat keys) got
+                                      want)))))))))
 
 ;; An installed grammar older than the mode lacks node types and fields
 ;; that `highlights.scm' names (eu-hdel3).  Patterns naming ones this

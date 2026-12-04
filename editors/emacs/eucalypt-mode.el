@@ -1369,8 +1369,8 @@ Translates ASCII operator sequences to Unicode equivalents.
 
 These translate as typed: each is either the ASCII spelling of the same
 prelude operator (`&&', `||', `<=', `>=', `!=') or not otherwise eucalypt
-code.  Nothing translates inside a string or a comment (but see the
-backslash chords below).
+code.  Nothing translates inside a string or a comment, except `\\=\\->'
+in a type annotation (below).
   && → ∧  (logical and)
   || → ∨  (logical or)
   ||| → ‖ (cons operator: a third | turns ∨ into ‖)
@@ -1394,9 +1394,9 @@ These need a leading backslash, because the bare sequence is ordinary
 code: part of an identifier, nested brackets, an empty block, `!!'
 indexing or `<<' deep merge.  (∉ is `\\=\\!in' rather than `\\=\\ni', so
 that a `\\=\\n' escape followed by `i' in a c-string is left alone.)
-They also work inside a type-annotation string (an s-string, or the
-value of a `type:' key): typing `type: s\"a \\=\\-> b\"' gives
-`type: s\"a → b\"'.
+In a type-annotation string (an s-string, or the value of a `type:'
+key) `\\=\\->' is the one chord that translates: typing
+`type: s\"a \\=\\-> b\"' gives `type: s\"a → b\"'.
   \\=\\.. → ∘   (compose)
   \\=\\** → •   (bullet / anaphor)
   \\=\\!! → ✓   (non-nil check)
@@ -1561,23 +1561,40 @@ See `eucalypt--text-at'."
 (defun eucalypt--in-type-string-p (&optional pos)
   "Non-nil when POS (default point) is inside a type-annotation string.
 That is an s-string (`s\"a → b\"'), or a string that is the value of a
-`type:' key (`type: \"a → b\"', `type: c\"...\"')."
+`type:' key (`type: \"a → b\"', `type: c\"...\"'), on the key's line or a
+later one."
   (let ((text (eucalypt--text-at pos)))
     (and (eq (car text) 'string)
          (save-excursion
            (goto-char (cdr text))
-           (looking-back "\\(?:\\_<type:[ \t]*[cr]?\\|\\_<s\\)"
-                         (line-beginning-position))))))
+           (or (looking-back "\\_<s" (line-beginning-position))
+               (progn
+                 (when (memq (char-before) '(?c ?r)) (backward-char))
+                 (skip-chars-backward " \t\n")
+                 (looking-back "\\_<type:" (line-beginning-position))))))))
+
+(defun eucalypt--read-type-arrow ()
+  "Read the rest of a `\\=\\->' chord, after its backslash.
+Return the events to insert: the arrow → when `->' follows, otherwise the
+backslash and the keys read, as typed."
+  (let ((k1 (read-event "\\")))
+    (if (not (eq k1 ?-))
+        (list ?\\ k1)
+      (let ((k2 (read-event "\\-")))
+        (if (eq k2 ?>)
+            (list ?→)
+          (list ?\\ ?- k2))))))
 
 (defun eucalypt--input-method (key)
   "Translate KEY with the `eucalypt' input method, except in text.
 In a string or a comment KEY is inserted as typed, except that in a
-type-annotation string (`eucalypt--in-type-string-p') a backslash starts
-a chord as in code, so that `\\=\\->' enters the type arrow →."
-  (if (or (not (eucalypt--in-string-or-comment-p))
-          (and (eq key ?\\) (eucalypt--in-type-string-p)))
-      (quail-input-method key)
-    (list key)))
+type-annotation string (`eucalypt--in-type-string-p') the chord `\\=\\->'
+enters the type arrow →.  No other chord translates there: in a c-string
+or an r-string a backslash is an escape or text."
+  (cond ((not (eucalypt--in-string-or-comment-p)) (quail-input-method key))
+        ((and (eq key ?\\) (eucalypt--in-type-string-p))
+         (eucalypt--read-type-arrow))
+        (t (list key))))
 
 (defun eucalypt--wrap-input-method ()
   "Use `eucalypt--input-method' while the `eucalypt' input method is active."
