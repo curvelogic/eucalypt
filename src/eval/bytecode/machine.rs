@@ -3982,6 +3982,9 @@ impl<'a> BytecodeMachine<'a> {
                 n.as_i64().and_then(|i| u8::try_from(i).ok()).unwrap_or(1)
             }
             BcValue::Native(_) => 1,
+            // A function is not the success constructor, even when its body
+            // is one (eu-cvntu).
+            BcValue::Closure(c) if c.arity() > 0 => 1,
             BcValue::Closure(c) => {
                 let mut pc = peek_pc(&self.decoded, c);
                 match Op::from_u8(read_u8(&self.program.code, &mut pc)) {
@@ -6833,6 +6836,20 @@ mod tests {
         let (prog, root, gforms) = encode(&dsl::atom(dsl::num(5)), &[]);
         let mut m = bare_machine(prog, root, &gforms);
         assert_eq!(m.run(Some(10_000)).unwrap(), Some(5));
+    }
+
+    #[test]
+    fn function_with_unit_body_is_not_a_success_exit() {
+        // A top-level result that is a function whose body is the tag-0
+        // (`Unit`) constructor is a function, not success (eu-cvntu); the
+        // same body as a value is success.
+        let syn = dsl::let_(vec![dsl::lambda(1, dsl::unit())], dsl::local(0));
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(1));
+        let (prog, root, gforms) = encode(&dsl::unit(), &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(0));
     }
 
     #[test]
