@@ -135,3 +135,12 @@ run (ticks differ by 11, the extra call).
 | `range(0,1000) combinations(2) filter(lt?) count` (499,500) | 95,443 → 1,206 | 11.19 → 0.45 s | 26.69 (26.02–27.10) → 9.13 (8.79–9.23) s |
 | `range(0,1000000) filter(even?) count` (500,000) | 78,705 → 1,032 | 7.86 → 0.03 s | 16.33 (16.18–17.72) → 5.55 (5.30–5.71) s |
 | `cross(pair, xs, xs) filter(lt?)`, `xs: range(0,710)`, hand counter (251,695) | 30,467 → 1,148 | 1.21 → 0.06 s | 4.55 (4.25–4.62) → 2.26 (2.12–2.48) s |
+
+Re-measured after merging the final #1349 head (which brings in the direct
+`count` loop, eu-2oo6x): base `084cc42`, fix `ec19b3f`, clean release builds,
+three interleaved pairs, same method.
+
+| case | peak blocks | GC mark (median) | wall median (range) |
+|---|---|---|---|
+| `range(0,1000) combinations(2) filter(lt?) count` | 85,171 → 1,207 | 9.08 → 0.41 s | 26.37 (26.35–26.39) → 9.58 (9.56–10.08) s |
+| `range(0,1000000) filter(even?) count` | 70,095 → 1,032 | 6.76 → 0.03 s | 16.60 (16.09–16.70) → 6.21 (6.14–6.33) s |
