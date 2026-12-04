@@ -1152,8 +1152,9 @@ impl Checker {
                             None => {
                                 self.warnings.push(
                                     TypeWarning::new(
-                                        "`result-def` on a non-function binding has no return type \
-                                         to capture — use `type-def` instead",
+                                        "`result-def` found no function type to capture a return \
+                                         type from — give a function binding a `type:` annotation, \
+                                         or use `type-def` for a non-function binding",
                                     )
                                     .at(value_smid),
                                 );
@@ -1396,6 +1397,13 @@ impl Checker {
             } else {
                 working_type
             }
+        } else if let (Expr::Lam(_, _, scope), true) =
+            (&*inner.inner, meta_block_has_key(meta, "result-def"))
+        {
+            // `result-def:` with no `type:` captures the inferred return
+            // type, so the lambda's body is synthesised even when no
+            // parameter is used as a block (eu-7c6er).
+            self.synthesise_lam_with(scope, true)
         } else {
             self.synthesise(inner)
         }
@@ -2570,10 +2578,23 @@ impl Checker {
     /// If no parameter is block-shaped, falls back to `any` immediately,
     /// preserving the existing gradual boundary for non-block lambdas.
     fn synthesise_lam(&mut self, scope: &crate::core::expr::LamScope<RcExpr>) -> Type {
+        self.synthesise_lam_with(scope, false)
+    }
+
+    /// `synthesise_lam`, optionally synthesising the body even when no
+    /// parameter is block-shaped (`full`).  With `full`, such a lambda gets
+    /// `any → … → body-type` rather than `any`.  Used only for a binding
+    /// whose `result-def:` has no `type:` to take the return type from, so
+    /// that other unannotated lambdas keep the gradual fast path.
+    fn synthesise_lam_with(
+        &mut self,
+        scope: &crate::core::expr::LamScope<RcExpr>,
+        full: bool,
+    ) -> Type {
         let block_flags = self.detect_block_params(scope);
 
         // Fast path: no block-shaped params → keep `any` (unchanged behaviour).
-        if block_flags.iter().all(|&b| !b) {
+        if !full && block_flags.iter().all(|&b| !b) {
             return Type::Any;
         }
 
@@ -3743,6 +3764,11 @@ fn is_bool_true(expr: &RcExpr) -> bool {
         Expr::Intrinsic(_, n) if n == "TRUE" => true,
         _ => false,
     }
+}
+
+/// Return `true` when a metadata block expression has `key` set to any value.
+fn meta_block_has_key(meta: &RcExpr, key: &str) -> bool {
+    matches!(&*meta.inner, Expr::Block(_, b) if b.get(key).is_some())
 }
 
 /// Return `true` when a binding value's metadata block contains `key: true`.

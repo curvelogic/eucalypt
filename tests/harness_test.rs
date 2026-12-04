@@ -4932,6 +4932,13 @@ pub fn test_typecheck_162_lambda_result_inferred_no_warning() {
     run_typecheck_test("162_lambda_result_inferred_no_warning.eu");
 }
 
+/// `result-def` with no `type:` captures the return type inferred from a
+/// lambda body with no block-used parameter (eu-7c6er).
+#[test]
+pub fn test_typecheck_163_result_def_inferred_misuse_warns() {
+    run_typecheck_test("163_result_def_inferred_misuse_warns.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]

@@ -345,8 +345,13 @@ char-count(s): str.length(s)
 `type-def: true` (or the bare `` ` :type-def `` shorthand) uses the binding's
 own name as the alias name; `type-def: "Name"` uses an explicit name.
 `result-def` is identical in shape but registers an alias for the function's
-*return type* rather than the full function type. `result-def` on a
-non-function binding emits a warning and is skipped.
+*return type* rather than the full function type. Without a `type:`
+annotation, the return type is inferred from the function's body (its
+parameters are taken as `any`), so `` ` { result-def: "State" } `` on
+`state(a, b): { x: a  y: b }` registers `State` as `{x: any, y: any, ..}`.
+`result-def` on a binding with no function type to capture (a non-function
+value, or a function that is not a literal lambda and has no `type:`)
+emits a warning and is skipped.
 
 **Common type forms in annotations**:
 

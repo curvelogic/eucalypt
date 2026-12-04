@@ -32,20 +32,9 @@ test: {
 
   # ── result-def widening ──────────────────────────────────────────
   #
-  # eu-2sa6.23: `result-def` without a `type:` annotation can only
-  # capture a return type when the checker synthesises a genuine
-  # function type for the binding. A plain lambda with no
-  # block-destructured parameter synthesises to `any`
-  # (`synthesise_lam`'s documented fast path), so unannotated
-  # `result-def` on an ordinary function has no function type to pull
-  # a return type from — the checker correctly warns and `as-spec`
-  # correctly degrades to `any?` rather than fabricating a shape.
-  # Every `result-def` unit test in check.rs, and the working
-  # `parse-nums` example in 182_typedata_alias_resolution.eu, use an
-  # explicit `type:` annotation for exactly this reason — so does
-  # this one. `result-def: "Tag"` also names the alias explicitly,
-  # since `result-def: true` would register it under the binding's
-  # own name (`make-tag`), not `Tag`.
+  # `result-def: "Tag"` names the alias explicitly, since
+  # `result-def: true` would register it under the binding's own name
+  # (`make-tag`), not `Tag`.
   ` { result-def: "Tag"
       type: s"any → { tag: symbol, value: any }" }
   make-tag(x): { tag: :default, value: x }
@@ -54,6 +43,17 @@ test: {
   t-result-match: {tag: :other, value: 42} match?(tag-spec)
   t-result-reject: ({tag: 123, value: 42} match?(tag-spec)) not
 
-  RESULT: [t-matches, t-rejects, t-original, t-result-match, t-result-reject]
+  ` { doc: "eu-7c6er: with no `type:`, `result-def` captures the type
+            inferred from the body, though no parameter is used as a block."
+      result-def: "Label" }
+  make-label(x, n): { kind: :label, text: x, size: n }
+
+  label-spec: s"Label" as-spec
+  t-inferred-match: {kind: :other, text: "a", size: 1} match?(label-spec)
+  t-inferred-reject: ({kind: 123, text: "a", size: 1} match?(label-spec)) not
+  t-inferred-missing: ({text: "a", size: 1} match?(label-spec)) not
+
+  RESULT: [t-matches, t-rejects, t-original, t-result-match, t-result-reject,
+           t-inferred-match, t-inferred-reject, t-inferred-missing]
     all-true? then(:PASS, :FAIL)
 }
