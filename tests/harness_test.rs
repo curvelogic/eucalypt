@@ -5831,7 +5831,7 @@ pub fn test_error_388_io_fail_function_message() {
 }
 
 /// A function given to `io.shell` as its spec is reported rather than
-/// followed into a crash (eu-sylbt: `peel_io_spec` guards).
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
 #[test]
 pub fn test_error_389_io_shell_function_spec() {
     run_error_test(&io_error_opts("389_io_shell_function_spec.eu"));

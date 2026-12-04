@@ -1,5 +1,5 @@
 # A function as an io.exec command element (a bare reference to a binding as its body) is reported, not followed into a crash (eu-sylbt)
 ` { target: :main requires-io: true }
-main: io.exec([f])
+main: io.exec[f]
 a: 7
 f(x): a
