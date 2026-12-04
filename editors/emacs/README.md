@@ -102,6 +102,7 @@ To format the buffer:
   | `b` | `•` | bullet anaphor |
   | `c` | `∘` | compose |
   | `e` | `∅` | empty |
+  | `T` | `→` | type arrow (in type annotations) |
 
 - **Quail input method** (`eucalypt`) — type ASCII sequences that
   auto-translate to Unicode, except inside strings and comments (including
@@ -129,7 +130,16 @@ To format the buffer:
   | `\in` | `∈` | | `\!in` | `∉` |
   | `\\|` | `∣` | | `\!\|` | `∤` |
   | `\{}` | `∅` | | `\!!` | `✓` |
-  | `\-o` | `⊝` | | | |
+  | `\-o` | `⊝` | | `\->` | `→` |
+
+  `\->` enters the type arrow `→`; `->` alone is left as typed, since it
+  is the const operator in code. `\->` also translates inside a
+  type-annotation string — an `s"..."` type literal, or the value of a
+  `type:` key, on the key's line or a later one (blank lines and
+  comments between are skipped) — so typing
+  `type: s"a \-> b"` gives `type: s"a → b"`. No other sequence
+  translates there (in a `c"..."` string a backslash is an escape), and
+  nothing translates in any other string or comment.
 
   `M-x describe-input-method RET eucalypt` lists them all.
 
@@ -214,6 +224,12 @@ Without `highlights.scm` the mode still loads (commands, indentation) but
 warns and does no syntax highlighting. Then install the tree-sitter grammar
 as above.
 
+The installed grammar is a compiled library that does not update with the
+mode. When it is older than the mode, the highlighting patterns that name
+nodes it lacks are left out (the rest still highlight) and the mode warns
+that the grammar is stale. Reinstall it with `M-x
+treesit-install-language-grammar RET eucalypt RET` and restart Emacs.
+
 ## Customisation
 
 All options are in the `eucalypt` customisation group (`M-x customize-group RET eucalypt`):
@@ -278,9 +294,11 @@ can only capture with the bracket expression's contents.
 When packaging the mode, copy `highlights.scm` beside it.
 
 The derived queries name tree-sitter node types, so a grammar
-change can break them: a query that no longer matches the grammar raises
-`treesit-query-error` and switches off every feature at that
-`treesit-font-lock-level`. After changing the grammar or the queries, run
+change can break them. At load each pattern is compiled against the
+installed grammar and one that does not compile is left out, with a
+warning (a stale grammar, above), so a mismatch loses only those patterns'
+highlighting rather than switching off the mode's. After changing the
+grammar or the queries, run
 
 ```sh
 scripts/check-emacs-mode.sh            # examples/aoc25/*.eu by default

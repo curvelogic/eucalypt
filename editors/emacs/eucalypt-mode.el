@@ -423,17 +423,36 @@ for another editor cannot take the mode down."
   "Query string of every `highlights.scm' pattern capturing documentation.
 Whatever feature such a pattern belongs to, the markdown fontifier uses it.")
 
+(defvar eucalypt-mode--stale-patterns 0
+  "Number of `highlights.scm' patterns the installed grammar cannot compile.
+Non-zero when the grammar predates the mode: those patterns name node
+types or fields it lacks, and are left out of the font-lock rules.")
+
+(defun eucalypt-mode--query-valid-p (query)
+  "Non-nil when QUERY compiles against the installed eucalypt grammar.
+A query naming a node type or field the grammar lacks, as one written for
+a newer grammar does, is invalid; it is counted in
+`eucalypt-mode--stale-patterns'."
+  (condition-case nil
+      (progn (treesit-query-compile 'eucalypt query t) t)
+    (treesit-query-error
+     (setq eucalypt-mode--stale-patterns (1+ eucalypt-mode--stale-patterns))
+     nil)))
+
 (defun eucalypt-mode--derive-sources ()
   "Derive the per-feature queries from `highlights.scm'.
 Set `eucalypt-mode--font-lock-sources' and `eucalypt-mode--doc-query'.
 The patterns of each feature are joined in file order; features are in the
-order of `eucalypt-mode--capture-faces'."
+order of `eucalypt-mode--capture-faces'.  A pattern the installed grammar
+cannot compile (`eucalypt-mode--query-valid-p') is left out, so a stale
+grammar loses only the highlighting of what it does not know."
   (let ((by-feature nil) (doc nil)
         (text (eucalypt-mode--strip-comments
                (with-temp-buffer
                  (insert-file-contents (eucalypt-mode--highlights-file))
                  (buffer-string)))))
-    (setq eucalypt-mode--unmapped-captures nil)
+    (setq eucalypt-mode--unmapped-captures nil
+          eucalypt-mode--stale-patterns 0)
     (dolist (pattern (eucalypt-mode--split-patterns text))
       (unless (string-match
                (concat "\\`(" (regexp-opt eucalypt-mode--replaced-nodes)
@@ -441,7 +460,8 @@ order of `eucalypt-mode--capture-faces'."
                pattern)
         (let ((renamed (eucalypt-mode--rename-captures
                         (eucalypt-mode--translate-predicates pattern))))
-          (when (car renamed)
+          (when (and (car renamed)
+                     (eucalypt-mode--query-valid-p (cdr renamed)))
             (push (cdr renamed) (alist-get (car renamed) by-feature))
             (when (string-match-p "@font-lock-doc-face" (cdr renamed))
               (push (cdr renamed) doc))))))
@@ -470,7 +490,9 @@ order of `eucalypt-mode--capture-faces'."
 (defun eucalypt-mode--ensure-font-lock ()
   "Derive the font-lock settings from `highlights.scm' once.
 When `highlights.scm' cannot be found the mode still loads, without
-highlighting, and a warning says how to fix that."
+highlighting, and a warning says how to fix that.  When the installed
+grammar is older than the mode, the patterns it cannot compile are left
+out and a warning says to reinstall the grammar."
   (unless eucalypt-mode--font-lock-settings
     (setq eucalypt-mode--font-lock-sources nil eucalypt-mode--doc-query nil)
     (condition-case err
@@ -489,8 +511,18 @@ highlighting, and a warning says how to fix that."
                                            t)
                             (cdr source)))
                          eucalypt-mode--font-lock-sources))
-                 (apply #'treesit-font-lock-rules
-                        eucalypt-mode--extra-queries))))
+                 (and (eucalypt-mode--query-valid-p
+                       (nth 4 eucalypt-mode--extra-queries))
+                      (apply #'treesit-font-lock-rules
+                             eucalypt-mode--extra-queries))))
+          (unless (zerop eucalypt-mode--stale-patterns)
+            (display-warning
+             'eucalypt
+             (format "The installed eucalypt tree-sitter grammar is older \
+than eucalypt-mode: %d highlighting pattern(s) name nodes it lacks and \
+are disabled.  Run M-x treesit-install-language-grammar RET eucalypt RET, \
+then restart Emacs."
+                     eucalypt-mode--stale-patterns))))
       (file-missing
        (unless eucalypt-mode--warned-missing
          (setq eucalypt-mode--warned-missing t)
@@ -1337,7 +1369,8 @@ Translates ASCII operator sequences to Unicode equivalents.
 
 These translate as typed: each is either the ASCII spelling of the same
 prelude operator (`&&', `||', `<=', `>=', `!=') or not otherwise eucalypt
-code.  Nothing translates inside a string or a comment.
+code.  Nothing translates inside a string or a comment, except `\\=\\->'
+in a type annotation (below).
   && → ∧  (logical and)
   || → ∨  (logical or)
   ||| → ‖ (cons operator: a third | turns ∨ into ‖)
@@ -1361,6 +1394,9 @@ These need a leading backslash, because the bare sequence is ordinary
 code: part of an identifier, nested brackets, an empty block, `!!'
 indexing or `<<' deep merge.  (∉ is `\\=\\!in' rather than `\\=\\ni', so
 that a `\\=\\n' escape followed by `i' in a c-string is left alone.)
+In a type-annotation string (an s-string, or the value of a `type:'
+key) `\\=\\->' is the one chord that translates: typing
+`type: s\"a \\=\\-> b\"' gives `type: s\"a → b\"'.
   \\=\\.. → ∘   (compose)
   \\=\\** → •   (bullet / anaphor)
   \\=\\!! → ✓   (non-nil check)
@@ -1370,6 +1406,7 @@ that a `\\=\\n' escape followed by `i' in a c-string is left alone.)
   \\=\\| → ∣    (divides)
   \\=\\!| → ∤   (does not divide)
   \\=\\-o → ⊝   (bitwise NOT)
+  \\=\\-> → →   (type arrow; `->' alone is the const operator)
   \\=\\(( → ⟨   \\=\\)) → ⟩  (mathematical angle brackets)
   \\=\\[[ → ⟦   \\=\\]] → ⟧  (double square brackets)
   \\=\\<< → «   \\=\\>> → »  (guillemets)"
@@ -1392,6 +1429,8 @@ that a `\\=\\n' escape followed by `i' in a c-string is left alone.)
  ("~<"  ?≪)
  ("~>"  ?≫)
  ("\\-o" ?⊝)
+ ;; Type arrow (`->' alone is the const operator)
+ ("\\->" ?→)
  ;; Composition
  ("\\.." ?∘)
  ;; Anaphora
@@ -1433,13 +1472,16 @@ that a `\\=\\n' escape followed by `i' in a c-string is left alone.)
 ;; function is wrapped while the `eucalypt' input method is active.
 
 (defun eucalypt--line-text-state (pos)
-  "Return `string', `comment' or nil for POS, scanning its line from the start.
-This sees a string whose closing quote is not typed yet, which the parse
-does not.  `{...}' inside a string is an interpolation, which is code; a
-backslash escapes the next character in a c-string."
+  "Return the text POS is in, scanning its line from the start.
+The result is (string . START), (comment . START) or nil, where START is
+the opening quote or `#'.  This sees a string whose closing quote is not
+typed yet, which the parse does not.  `{...}' inside a string is an
+interpolation, which is code; a backslash escapes the next character in a
+c-string."
   (save-excursion
     (goto-char pos)
-    (let ((i (line-beginning-position)) (state nil) (escapes nil) (depth 0))
+    (let ((i (line-beginning-position)) (state nil) (escapes nil) (depth 0)
+          (start nil))
       (while (and (< i pos) (not (eq state 'comment)))
         (let ((c (char-after i)))
           (cond
@@ -1457,41 +1499,51 @@ backslash escapes the next character in a c-string."
                            (goto-char (1+ i))
                            (search-forward "'" (line-end-position) t))))
               (when close (setq i (1- close)))))
-           ((eq c ?\") (setq state 'string
+           ((eq c ?\") (setq state 'string start i
                              escapes (eq (char-before i) ?c)))
-           ((eq c ?#) (setq state 'comment))))
+           ((eq c ?#) (setq state 'comment start i))))
         (setq i (1+ i)))
-      (and (memq state '(string comment)) state))))
+      (and (memq state '(string comment)) (cons state start)))))
 
 (defun eucalypt--missing-closer-p (node)
   "Non-nil when the string NODE ends in a closing quote the parser inserted."
   (let ((last (treesit-node-child node -1)))
     (and last (treesit-node-check last 'missing))))
 
-(defun eucalypt--in-string-or-comment-p (&optional pos)
-  "Non-nil when POS (default point) is inside a string literal or comment.
-An interpolation inside a string is code; its format spec is text.  A
-string still being typed, with no closing quote yet, counts as a string:
-when the parse has an error, the line is scanned (`eucalypt--line-text-state')."
+(defun eucalypt--text-at (&optional pos)
+  "Return the string literal or comment POS (default point) is inside.
+The result is (string . QUOTE), (comment . START) or (format . START),
+or nil when POS is in code.  QUOTE is the position of the string's
+opening quote, after any prefix letter.  An interpolation inside a
+string is code; its format spec is text.  A string still being typed,
+with no closing quote yet, counts as a string: when the parse has an
+error, the line is scanned (`eucalypt--line-text-state')."
   (let* ((pos (or pos (point)))
          (n (and (treesit-parser-list) (treesit-node-at pos)))
          (found nil) (done nil))
     (while (and n (not done))
-      (let ((type (treesit-node-type n)))
+      (let ((type (treesit-node-type n))
+            (start (treesit-node-start n)))
         (cond ((equal type "interpolation_content") (setq done t))
-              ((equal type "format_spec") (setq done t found t))
+              ((equal type "format_spec")
+               (setq done t found (cons 'format start)))
               ((member type eucalypt-mode--string-types)
                (setq done t
-                     found (and (< (treesit-node-start n) pos)
+                     found (and (< start pos)
                                 (or (< pos (treesit-node-end n))
                                     ;; At the end of a string the parser
                                     ;; closed with a missing quote: the
                                     ;; string is still being typed.
-                                    (eucalypt--missing-closer-p n)))))
+                                    (eucalypt--missing-closer-p n))
+                                (cons 'string
+                                      (if (eq (char-after start) ?\")
+                                          start
+                                        (1+ start))))))
               ((equal type "comment")
                (setq done t
-                     found (and (< (treesit-node-start n) pos)
-                                (<= pos (treesit-node-end n)))))))
+                     found (and (< start pos)
+                                (<= pos (treesit-node-end n))
+                                (cons 'comment start))))))
       (setq n (treesit-node-parent n)))
     (or found
         ;; Not inside a parsed string or comment: perhaps an unterminated
@@ -1499,15 +1551,67 @@ when the parse has an error, the line is scanned (`eucalypt--line-text-state')."
         (and (not done)
              (treesit-parser-list)
              (treesit-node-check (treesit-buffer-root-node) 'has-error)
-             (eucalypt--line-text-state pos)
-             t))))
+             (eucalypt--line-text-state pos)))))
+
+(defun eucalypt--in-string-or-comment-p (&optional pos)
+  "Non-nil when POS (default point) is inside a string literal or comment.
+See `eucalypt--text-at'."
+  (and (eucalypt--text-at pos) t))
+
+(defun eucalypt--skip-space-and-comments-backward ()
+  "Move point back over whitespace, newlines and `#' comments."
+  (let ((done nil))
+    (while (not done)
+      (skip-chars-backward " \t\n")
+      ;; The comment, if any, of the line point is on: scanned to its end,
+      ;; as trailing whitespace after the comment has just been skipped.
+      (let ((text (eucalypt--line-text-state (line-end-position))))
+        (if (and (eq (car text) 'comment) (< (cdr text) (point)))
+            (goto-char (cdr text))
+          (setq done t))))))
+
+(defun eucalypt--in-type-string-p (&optional pos)
+  "Non-nil when POS (default point) is inside a type-annotation string.
+That is an s-string (`s\"a → b\"'), or a string that is the value of a
+`type:' key (`type: \"a → b\"', `type: c\"...\"'), on the key's line or a
+later one: blank lines and comments between the key and the string are
+skipped, and a `type:' inside a comment does not count."
+  (let ((text (eucalypt--text-at pos)))
+    (and (eq (car text) 'string)
+         (save-excursion
+           (goto-char (cdr text))
+           (or (looking-back "\\_<s" (line-beginning-position))
+               (progn
+                 (when (memq (char-before) '(?c ?r)) (backward-char))
+                 (eucalypt--skip-space-and-comments-backward)
+                 (looking-back "\\_<type:" (line-beginning-position))))))))
+
+(defun eucalypt--read-type-arrow ()
+  "Read the rest of a `\\=\\->' chord, after its backslash.
+Return the events to insert: the arrow → when `->' follows, otherwise the
+backslash and the keys read, as typed.  A backslash after `\\=\\-' starts
+a new chord; one straight after the first is an escaped backslash
+\(`\\=\\\\=\\' in a c-string), so is inserted as typed."
+  (let ((k1 (read-event "\\")))
+    (if (not (eq k1 ?-))
+        (list ?\\ k1)
+      (let ((k2 (read-event "\\-")))
+        (cond ((eq k2 ?>) (list ?→))
+              ((eq k2 ?\\)
+               (push k2 unread-command-events)
+               (list ?\\ ?-))
+              (t (list ?\\ ?- k2)))))))
 
 (defun eucalypt--input-method (key)
   "Translate KEY with the `eucalypt' input method, except in text.
-In a string or a comment KEY is inserted as typed."
-  (if (eucalypt--in-string-or-comment-p)
-      (list key)
-    (quail-input-method key)))
+In a string or a comment KEY is inserted as typed, except that in a
+type-annotation string (`eucalypt--in-type-string-p') the chord `\\=\\->'
+enters the type arrow →.  No other chord translates there: in a c-string
+or an r-string a backslash is an escape or text."
+  (cond ((not (eucalypt--in-string-or-comment-p)) (quail-input-method key))
+        ((and (eq key ?\\) (eucalypt--in-type-string-p))
+         (eucalypt--read-type-arrow))
+        (t (list key))))
 
 (defun eucalypt--wrap-input-method ()
   "Use `eucalypt--input-method' while the `eucalypt' input method is active."
@@ -1556,6 +1660,7 @@ With CLOSE, also insert CLOSE after point, as the other half of a pair."
 (eucalypt--define-insert-command debug "▶")
 (eucalypt--define-insert-command bitnot "⊝")
 (eucalypt--define-insert-command naturals "ℕ")
+(eucalypt--define-insert-command arrow "→")
 
 (transient-define-prefix eucalypt-unicode-menu ()
   "Insert Eucalypt Unicode operators."
@@ -1596,7 +1701,8 @@ With CLOSE, also insert CLOSE after point, as the other half of a pair."
    ("c" "∘ compose" eucalypt-insert-compose)
    ("t" "▶ debug" eucalypt-insert-debug)
    ("~" "⊝ bitnot" eucalypt-insert-bitnot)
-   ("N" "ℕ naturals" eucalypt-insert-naturals)])
+   ("N" "ℕ naturals" eucalypt-insert-naturals)
+   ("T" "→ type arrow" eucalypt-insert-arrow)])
 
 ;;; Auto-unicodify
 

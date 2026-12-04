@@ -100,10 +100,10 @@ Repeated `!!` over the same list in a loop is quadratic.
 
 | Function | Description |
 |----------|-------------|
-| `all-true?(l)` | True if and only if all items in list `l` are true. Strict: each step is evaluated as it is reached, so a long list runs in constant stack |
-| `all(p?, l)` | True if and only if all items in list `l` satisfy predicate `p?` |
-| `any-true?(l)` | True if and only if any items in list `l` are true |
-| `any(p?, l)` | True if and only if any items in list `l` satisfy predicate `p?` |
+| `all-true?(l)` | True if and only if all items in list `l` are true. Stops at the first false item, so it can answer for an infinite list; tail-recursive, so a long list runs in constant stack |
+| `all(p?, l)` | True if and only if all items in list `l` satisfy predicate `p?`. Stops at the first item that fails `p?`, and runs in constant stack |
+| `any-true?(l)` | True if and only if any items in list `l` are true. Stops at the first true item, so it can answer for an infinite list; tail-recursive, so a long list runs in constant stack |
+| `any(p?, l)` | True if and only if any items in list `l` satisfy predicate `p?`. Stops at the first item that satisfies `p?`, and runs in constant stack |
 
 ## Sorting
 

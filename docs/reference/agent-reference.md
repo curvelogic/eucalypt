@@ -782,6 +782,9 @@ functions. `range` takes bounds, not a count, and accepts non-integers.
 [2, 4, 6] all(> 3)           # false
 ```
 
+Both stop at the first element that decides the answer (so `ℕ all(< 3)` is
+`false` and `ℕ any(> 3)` is `true`), and both run in constant stack.
+
 ### 3.2 Block Functions
 
 #### `keys(b)` — list of keys (as symbols)

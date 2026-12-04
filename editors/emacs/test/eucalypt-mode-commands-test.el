@@ -551,6 +551,21 @@ Fails, rather than prompting, if the location does not resolve to a file."
     (eucalypt-insert-not-divides)
     (should (equal (buffer-string) "\u2223 \u2224"))))
 
+(ert-deftest eucalypt-test-type-arrow-input ()
+  "The type arrow has an input sequence, an insert command and a menu key.
+`->' alone is the const operator, so only `\\->' translates (eu-qsyov)."
+  (with-temp-buffer
+    (activate-input-method "eucalypt")
+    (should (eq (car (quail-lookup-key "\\->")) ?→))
+    (should-not (car-safe (quail-lookup-key "->")))
+    (should (eq (car (quail-lookup-key "\\-o")) ?⊝))
+    (eucalypt-insert-arrow)
+    (should (equal (buffer-string) "→"))
+    (should (eq (plist-get (nth 2 (transient-get-suffix
+                                   'eucalypt-unicode-menu "T"))
+                           :command)
+                'eucalypt-insert-arrow))))
+
 (ert-deftest eucalypt-test-requires-file ()
   "The file commands refuse a buffer that visits no file."
   (with-temp-buffer

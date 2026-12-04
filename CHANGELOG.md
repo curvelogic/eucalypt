@@ -6,6 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ### Fixed
 
+- **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list (eu-pwec4).
 - **`result-def` without a `type:` annotation captures the function's inferred return type**, even when no parameter is used as a block, so `` ` { result-def: "State" } `` on `state(v, n): { kind: :state  size: n }` now registers `State` and annotations using it are checked. Two effects can fail `--strict` on code that passed before: the function's body is now type-checked, and an annotation through the alias now warns on a mismatch. A body inferred as `any` registers nothing and warns, as a non-function binding always did; the warning now suggests a `type:` annotation (eu-7c6er).
 
 ## [0.16.1] - 2026-12-04
