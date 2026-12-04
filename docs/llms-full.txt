@@ -13024,6 +13024,10 @@ eu --statistics-file stats.json file.eu
 
 The statistics file is written regardless of whether evaluation succeeds.
 
+If the statistics file cannot be written (for example, its directory does
+not exist), `eu` reports an error naming the path and exits 2 instead of 0.
+A run that has already failed keeps its own exit code.
+
 ### Profiling
 
 `-S` gives totals; `--profile` (an `eu run` flag) shows where they go. It
@@ -19605,8 +19609,8 @@ The body of a `field: pattern` declaration should be a name, a list
 pattern or a block pattern. Any other body (`height x`, `3`, `[1, b]`)
 is currently ignored without a diagnostic, and the field is bound under
 its own name instead: `f{y: height x}` binds `y`, not `height`, so a
-use of `height` fails as an unresolved variable. Whether this should
-become an error is an open decision (eu-ioz21.16).
+use of `height` fails as an unresolved variable. This may become an
+error in a future release.
 
 ### Stray Content in a Block Pattern Is an Error
 
