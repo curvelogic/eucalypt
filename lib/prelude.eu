@@ -1846,19 +1846,19 @@ __merge-step(lo, hi, [nlo, nhi], rest): (nlo <= (hi + 1)) then(__merge-from([lo,
     type: s"[a] → [a]" }
 reverse(l): foldl(cons flip, [], l)
 
-` { doc: "`all-true?(l)` - true if and only if all items in list `l` are true. Strict: each step is evaluated as it is reached, so a long list runs in constant stack."
+` { doc: "`all-true?(l)` - true if and only if all items in list `l` are true. Stops at the first false item, so it can answer for an infinite list; tail-recursive, so a long list runs in constant stack."
     type: s"[bool] → bool" }
-all-true?(l): foldl-strict(and, true, l)
+all-true?(l): if(l nil?, true, if(l head, all-true?(l tail), false))
 
-` { doc: "`all(p?, l)` - true if and only if all items in list `l` satisfy predicate `p?`."
+` { doc: "`all(p?, l)` - true if and only if all items in list `l` satisfy predicate `p?`. Stops at the first item that fails `p?`, and runs in constant stack."
     type: s"(a → bool) → [a] → bool" }
 all(p?, l): l map(p?) all-true?
 
-` { doc: "`any-true?(l)` - true if and only if any items in list `l` are true."
+` { doc: "`any-true?(l)` - true if and only if any items in list `l` are true. Stops at the first true item, so it can answer for an infinite list; tail-recursive, so a long list runs in constant stack."
     type: s"[bool] → bool" }
-any-true?(l): foldr(or, false, l)
+any-true?(l): if(l nil?, false, if(l head, true, any-true?(l tail)))
 
-` { doc: "`any(p?, l)` - true if and only if any items in list `l` satisfy predicate `p?`."
+` { doc: "`any(p?, l)` - true if and only if any items in list `l` satisfy predicate `p?`. Stops at the first item that satisfies `p?`, and runs in constant stack."
     type: s"(a → bool) → [a] → bool" }
 any(p?, l): l map(p?) any-true?
 

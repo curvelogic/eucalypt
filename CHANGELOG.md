@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list (eu-pwec4).
+
 ## [0.16.1] - 2026-12-04
 
 Eucalypt 0.16.1 is a point release for Advent of Code 2026, mostly about performance, with the fixes merged since 0.16.0. Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations`, `map` and `filter` are now walked in constant heap, so pipelines such as `combinations(2) filter(…) count`, which could exhaust memory under 0.16.0, now finish in a small, steady heap. `count` and variable reads are cheaper, and there are two new `dict` helpers and a native `dict.merge-with-strict`. Block patterns, the type checker's monad checks, `eu test`, the release tarballs and the editor grammars get fixes.

@@ -6265,6 +6265,43 @@ pub fn test_300_strict_prelude_sites() {
     run_test(&opts("300_strict_prelude_sites.eu"));
 }
 
+/// `all`, `all-true?`, `any` and `any-true?` give the right answers
+/// (eu-pwec4), checked outside `lib/test.eu`: its overall verdict is
+/// computed with `all`, so a prelude fault that makes `all` answer true
+/// would make every harness test pass, this one included.  This reads the
+/// target's `RESULT` straight from the evaluated output instead.
+#[test]
+pub fn test_300_all_any_values_outside_test_lib() {
+    let output = std::process::Command::new(eu_binary())
+        .args([
+            "tests/harness/300_strict_prelude_sites.eu",
+            "-t",
+            "test-all-any-stop-early",
+            "-x",
+            "json",
+        ])
+        .output()
+        .expect("failed to run eu");
+    assert!(output.status.success(), "eu failed: {output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("JSON output");
+    for (key, expected) in [
+        ("all-true-stops", true),
+        ("all-stops", true),
+        ("any-true-stops", true),
+        ("any-stops", true),
+        ("all-empty", true),
+        ("any-empty", true),
+    ] {
+        assert_eq!(
+            value[key],
+            serde_json::Value::Bool(expected),
+            "{key}: {stdout}"
+        );
+    }
+    assert_eq!(value["RESULT"], "PASS", "{stdout}");
+}
+
 /// Inlining must not capture names across a nested block (eu-oaz72.182).
 #[test]
 pub fn test_301_inline_name_capture() {
