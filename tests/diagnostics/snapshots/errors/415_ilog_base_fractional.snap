@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: ilog requires the base to be an integer of at least 2 in the 64-bit signed range, but the base is 2.5
+error: ilog requires the base to be an integer of at least 2, but the base is 2.5
   ┌─ tests/harness/errors/415_ilog_base_fractional.eu:2:4
   │
 2 │ x: ilog(2.5, 5)

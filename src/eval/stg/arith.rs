@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use num_bigint::BigUint;
 use serde_json::Number;
 
 use crate::{
@@ -1295,7 +1296,8 @@ fn return_float(
     x: &Number,
     result: f64,
 ) -> Result<(), ExecutionError> {
-    match Number::from_f64(result) {
+    // Adding positive zero turns a negative zero (`sqrt(-0.0)`) into zero.
+    match Number::from_f64(result + 0.0) {
         Some(n) => machine_return_num(machine, view, n),
         None => Err(ExecutionError::MathFunction(
             machine.annotation(),
@@ -1461,34 +1463,70 @@ impl StgIntrinsic for Sqrt {
 impl CallGlobal1 for Sqrt {}
 
 /// Exact integer floor logarithm: the largest `k` with `b^k <= n`, for
-/// `b >= 2` and `n >= 1`, by integer arithmetic only. `p <= n / b` (floor
-/// division) is equivalent to `p * b <= n`, so `p` never overflows.
-fn ilog_i64(b: i64, n: i64) -> i64 {
-    let (mut p, mut k) = (1i64, 0i64);
-    while p <= n / b {
+/// `b >= 2` and `n >= 1`, by integer arithmetic only. Returns 0 for any
+/// `b < 2`, so it terminates whatever it is given; callers reject such a
+/// base first.
+fn ilog_exact(b: &BigUint, n: &BigUint) -> u64 {
+    let (mut p, mut k) = (BigUint::from(1u8), 0u64);
+    if *b < BigUint::from(2u8) {
+        return 0;
+    }
+    loop {
         p *= b;
+        if p > *n {
+            return k;
+        }
         k += 1;
     }
-    k
 }
 
-/// Extract an `ILOG` operand: a whole number in the i64 range no smaller
-/// than `min`.
+/// The exact value of `n` as a non-negative integer, if it is a whole
+/// number no smaller than zero: an integer of any size eucalypt holds, or
+/// a whole-valued float such as `1000.0` or `2.0 ^ 100`, which is an
+/// integer exactly (a finite float's mantissa times a power of two).
+fn whole_biguint(n: &Number) -> Option<BigUint> {
+    if let Some(u) = n.as_u64() {
+        Some(BigUint::from(u))
+    } else if n.as_i64().is_some() {
+        // An integer not representable as u64 is negative.
+        None
+    } else {
+        let f = n.as_f64()?;
+        if !f.is_finite() || f.fract() != 0.0 || f < 0.0 {
+            return None;
+        }
+        if f == 0.0 {
+            return Some(BigUint::from(0u8));
+        }
+        let bits = f.to_bits();
+        let exponent = ((bits >> 52) & 0x7ff) as i64;
+        // A whole, non-zero float is normal (subnormals are below 1).
+        let mantissa = (bits & ((1u64 << 52) - 1)) | (1u64 << 52);
+        let shift = exponent - 1075;
+        Some(if shift >= 0 {
+            BigUint::from(mantissa) << (shift as u64)
+        } else {
+            // Whole, so the bits shifted out are all zero.
+            BigUint::from(mantissa >> ((-shift) as u64))
+        })
+    }
+}
+
+/// Extract an `ILOG` operand: a whole number no smaller than `min`.
 fn ilog_operand(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     arg: &Ref,
     role: &str,
-    min: i64,
-) -> Result<i64, ExecutionError> {
+    min: u8,
+) -> Result<BigUint, ExecutionError> {
     let n = num_arg(machine, view, arg)?;
-    match whole_i64(&n) {
-        Some(i) if i >= min => Ok(i),
+    match whole_biguint(&n) {
+        Some(i) if i >= BigUint::from(min) => Ok(i),
         _ => Err(ExecutionError::MathFunction(
             machine.annotation(),
             format!(
-                "ilog requires the {role} to be an integer of at least {min} in the 64-bit \
-                 signed range, but the {role} is {}",
+                "ilog requires the {role} to be an integer of at least {min}, but the {role} is {}",
                 crate::eval::error::display_number(&n)
             ),
         )),
@@ -1517,7 +1555,7 @@ impl StgIntrinsic for ILog {
     ) -> Result<(), ExecutionError> {
         let b = ilog_operand(machine, view, &args[0], "base", 2)?;
         let n = ilog_operand(machine, view, &args[1], "argument", 1)?;
-        machine_return_num(machine, view, Number::from(ilog_i64(b, n)))
+        machine_return_num(machine, view, Number::from(ilog_exact(&b, &n)))
     }
 }
 

@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: ilog requires the argument to be an integer of at least 1 in the 64-bit signed range, but the argument is 0
+error: ilog requires the argument to be an integer of at least 1, but the argument is 0
   ┌─ tests/harness/errors/416_ilog_argument_too_small.eu:2:4
   │
 2 │ x: ilog(10, 0)

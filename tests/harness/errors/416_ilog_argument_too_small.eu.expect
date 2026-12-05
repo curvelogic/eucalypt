@@ -1,3 +1,3 @@
 exit: 1
-stderr: "ilog requires the argument to be an integer of at least 1 in the 64-bit signed range, but the argument is 0"
+stderr: "ilog requires the argument to be an integer of at least 1, but the argument is 0"
 location: 2:4
