@@ -1,1 +1,1 @@
-x: set.of([1, 2, 3]) set.size dbg{}
+x: set.of[1, 2, 3] set.size dbg{}

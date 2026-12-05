@@ -24,10 +24,12 @@ test: {
   empty-list-repr: __DBG_REPR([]) //= "[]"
 
   ` "dbg rendering forces a boxed number's lazy payload (eu-skjmb)"
-  lazy-num-repr: __dbg-render(set.of([1, 2]) set.size) //= "2"
+  lazy-num-repr: __dbg-render(set.of[1, 2] set.size) //= "2"
+
+  lazy-name: "abc"
 
   ` "dbg rendering forces a boxed string's lazy payload (eu-skjmb)"
-  lazy-str-repr: __dbg-render("v-{num-repr}") //= "{ch.dq}v-true{ch.dq}"
+  lazy-str-repr: __dbg-render("v-{lazy-name}") //= "{ch.dq}v-abc{ch.dq}"
 
   ` "dbg returns value transparently"
   dbg-transparent: 42 dbg{} //= 42
