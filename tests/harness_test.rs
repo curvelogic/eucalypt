@@ -5996,6 +5996,66 @@ pub fn test_error_400_assert_function_actual() {
     run_error_test(&error_opts("400_assert_function_actual.eu"));
 }
 
+#[test]
+pub fn test_error_406_ln_non_positive() {
+    run_error_test(&error_opts("406_ln_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_407_log2_non_positive() {
+    run_error_test(&error_opts("407_log2_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_408_log10_non_positive() {
+    run_error_test(&error_opts("408_log10_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_409_log_base_one() {
+    run_error_test(&error_opts("409_log_base_one.eu"));
+}
+
+#[test]
+pub fn test_error_410_log_base_non_positive() {
+    run_error_test(&error_opts("410_log_base_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_411_log_non_positive() {
+    run_error_test(&error_opts("411_log_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_412_exp_overflow() {
+    run_error_test(&error_opts("412_exp_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_413_sqrt_negative() {
+    run_error_test(&error_opts("413_sqrt_negative.eu"));
+}
+
+#[test]
+pub fn test_error_414_ilog_base_too_small() {
+    run_error_test(&error_opts("414_ilog_base_too_small.eu"));
+}
+
+#[test]
+pub fn test_error_415_ilog_base_fractional() {
+    run_error_test(&error_opts("415_ilog_base_fractional.eu"));
+}
+
+#[test]
+pub fn test_error_416_ilog_argument_too_small() {
+    run_error_test(&error_opts("416_ilog_argument_too_small.eu"));
+}
+
+#[test]
+pub fn test_error_417_ilog_argument_fractional() {
+    run_error_test(&error_opts("417_ilog_argument_fractional.eu"));
+}
+
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
 #[test]
 pub fn test_error_336_non_integer_combinations() {

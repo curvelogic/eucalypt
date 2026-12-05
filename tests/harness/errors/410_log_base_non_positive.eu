@@ -1,0 +1,2 @@
+` "eu-v7mdj: `log` to a non-positive base is an error."
+x: log(-2, 5)

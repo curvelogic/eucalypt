@@ -1,0 +1,2 @@
+` "eu-v7mdj: `ln` of a non-positive argument is an error, not NaN or infinity."
+x: ln(0)

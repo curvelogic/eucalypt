@@ -1240,6 +1240,37 @@ lazy_static! {
             ty: function(vec![list(), any(), any()]).unwrap(),
             strict: vec![0],
     },
+    Intrinsic { // 232
+            name: "LN",
+            ty: function(vec![num(), num()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 233
+            name: "LOG2",
+            ty: function(vec![num(), num()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 234
+            name: "LOG10",
+            ty: function(vec![num(), num()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 235
+            name: "EXP",
+            ty: function(vec![num(), num()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 236
+            name: "SQRT",
+            ty: function(vec![num(), num()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 237
+            // ILOG(b, n): exact integer floor logarithm.
+            name: "ILOG",
+            ty: function(vec![num(), num(), num()]).unwrap(),
+            strict: vec![0, 1],
+    },
     ];
 }
 
