@@ -291,6 +291,73 @@ computed-arg-checks: {
   ]
 }
 
+` "Set operators ∪ ∩ ∖ ⊆ ⊇ and set.subset? (eu-qrhr2)"
+
+set-operator-checks: {
+  a: [1, 2, 3] set.of
+  b: [2, 3, 4] set.of
+  c: [3, 4, 5] set.of
+  a-again: [3, 2, 1, 2] set.of
+  d: [5] set.of
+  trues: [
+    # each operator
+    ((a ∪ b) set.to-list) = [1, 2, 3, 4],
+    ((a ∩ b) set.to-list) = [2, 3],
+    ((a ∖ b) set.to-list) = [1],
+    ((b ∖ a) set.to-list) = [4],
+    ((a ∪ ∅) set.to-list) = [1, 2, 3],
+    ((a ∩ ∅) set.to-list) = [],
+    ((a ∖ ∅) set.to-list) = [1, 2, 3],
+    ((∅ ∖ a) set.to-list) = [],
+    # ∩ (80) binds tighter than ∪ (75) and ∖ (75)
+    ((a ∪ b ∩ c) set.to-list) = [1, 2, 3, 4],
+    ((a ∪ b ∩ c) set.to-list) = ((a ∪ (b ∩ c)) set.to-list),
+    (((a ∪ b) ∩ c) set.to-list) = [3, 4],
+    ((a ∖ b ∩ c) set.to-list) = [1, 2],
+    # ∖ and ∪ share a precedence and associate to the left
+    ((a ∖ b ∖ c) set.to-list) = [1],
+    ((a ∖ b ∖ c) set.to-list) = (((a ∖ b) ∖ c) set.to-list),
+    ((a ∖ (b ∖ c)) set.to-list) = [1, 3],
+    ((a ∖ b ∪ c) set.to-list) = [1, 3, 4, 5],
+    ((b ∪ c ∖ a) set.to-list) = [4, 5],
+    # ∪, ∩ and ∖ bind tighter than ⊆ and ⊇, which bind tighter than ∈ and =
+    a ∩ b ⊆ a,
+    b ∖ c ⊆ a,
+    a ∪ b ⊇ c ∖ d,
+    5 ∈ a ∪ c,
+    1 ∉ b ∩ c,
+    a ∩ b ⊆ a = true,
+    a ⊆ b = false,
+    # subset and superset
+    a ⊆ a,
+    a ⊆ a-again,
+    a-again ⊆ a,
+    a ⊇ a-again,
+    ∅ ⊆ a,
+    ∅ ⊆ ∅,
+    ∅ ⊇ ∅,
+    a ⊇ ∅,
+    not(a ⊆ ∅),
+    not(∅ ⊇ a),
+    not(a ⊆ b),
+    not(a ⊇ b),
+    not(a ⊆ ([1, 2, 4, 5] set.of)),
+    not(([1, 2, 3, 4] set.of) ⊆ a),
+    a ⊆ ([0, 1, 2, 3, 4] set.of),
+    a ⊇ ([1, 3] set.of),
+    ([[1, 2]] set.of) ⊆ ([[1, 2], [3, 4]] set.of),
+    # pipeline form: `x set.subset?(y)` is x ⊆ y
+    (a ∩ b) set.subset?(a),
+    a set.subset?(a-again),
+    ∅ set.subset?(∅),
+    ∅ set.subset?(a),
+    not(a set.subset?(b)),
+    not(a set.subset?(∅)),
+    set.subset?(a, a ∩ b),
+    not(set.subset?(a ∩ b, a))
+  ]
+}
+
 pass: [
   construction-checks.trues all-true?,
   empty-checks.trues all-true?,
@@ -306,6 +373,7 @@ pass: [
   tree-checks.trues all-true?,
   list-checks.trues all-true?
   , computed-arg-checks.trues all-true?
+  , set-operator-checks.trues all-true?
 ] all-true?
 
 RESULT: if(pass, :PASS, :FAIL)

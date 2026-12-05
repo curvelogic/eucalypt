@@ -6,7 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ## [0.16.2] - 2026-12-05
 
-Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges, with the fixes merged since 0.16.1. A block threaded through a loop of merges no longer keeps every earlier version alive when the merged fields don't refer to loop state, so a loop such as `st { a: 1 }` step after step now runs in a small, steady heap, native merges are cheaper, and `nub-by` is linear for number, string and symbol keys. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in operation, which could crash `eu`, now gives a type error (and no longer crashes an IO operation), `eu test` rejects the statistics flags it used to ignore, and the Emacs mode gets type-arrow input.
+Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges and set operators, with the fixes merged since 0.16.1. Sets get the operators `∪`, `∩`, `∖`, `⊆` and `⊇`, and a new `set.subset?`. A block threaded through a loop of merges no longer keeps every earlier version alive when the merged fields don't refer to loop state, so a loop such as `st { a: 1 }` step after step now runs in a small, steady heap, native merges are cheaper, and `nub-by` is linear for number, string and symbol keys. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in operation, which could crash `eu`, now gives a type error (and no longer crashes an IO operation), `eu test` rejects the statistics flags it used to ignore, and the Emacs mode gets type-arrow input.
 
 ### Upgrade-visible changes
 
@@ -14,6 +14,10 @@ Each of these can change the output of, or fail, a program that ran under 0.16.1
 
 - **`eu test` rejects `-S` and `--statistics-file`**: they were accepted and did nothing; an `eu test` invocation that passes either now fails with exit 2.
 - **`all` and `all-true?` stop at the first false item**, so items after it are no longer forced: `[true, false, <error>] all-true?`, an error under 0.16.1, is now `false`, and `ℕ all(< 3)`, which ran forever, is now `false`.
+
+### Added
+
+- **Set operators `∪`, `∩`, `∖`, `⊆`, `⊇` and `set.subset?`** — `a ∪ b` is `set.union(a, b)` and `a ∖ b` is `a` minus `b` (`set.diff(b, a)`), both at precedence 75; `a ∩ b` is `set.intersect(a, b)` at 80, so `∩` binds tighter than `∪` as in mathematics; `a ⊆ b` and `a ⊇ b` test subset and superset at 50. All associate to the left. `∖` is U+2216 SET MINUS, not a backslash. The new `set.subset?(b, a)` is true when every element of `a` is in `b`, so `a set.subset?(b)` reads "`a` is a subset of `b`". The Emacs input method enters them as `\cup`, `\cap`, `\setminus`, `\subseteq` and `\supseteq`, with insert commands and menu keys, and the VS Code quick pick lists them.
 
 ### Changed
 

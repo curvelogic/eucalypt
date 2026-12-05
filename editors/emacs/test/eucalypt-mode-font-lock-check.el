@@ -419,7 +419,9 @@ ns: { inner: 1 }\n"
   '(("&&" . ?\u2227) ("|||" . ?\u2016) ("\\in" . ?\u2208) ("\\!in" . ?\u2209)
     ("\\|" . ?\u2223) ("\\!|" . ?\u2224)
     ("\\[[" . ?\u27e6) ("\\{}" . ?\u2205) ("\\!!" . ?\u2713) ("\\<<" . ?\u00ab)
-    ("\\->" . ?\u2192))
+    ("\\->" . ?\u2192)
+    ("\\cup" . ?\u222a) ("\\cap" . ?\u2229) ("\\setminus" . ?\u2216)
+    ("\\subseteq" . ?\u2286) ("\\supseteq" . ?\u2287))
   "Key sequences and the character each must translate to.")
 
 (defun eucalypt-check--quail ()

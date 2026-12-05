@@ -585,15 +585,19 @@ From highest (tightest) to lowest binding:
 | 85 | exp | right | `^` | Power |
 | 85 | exp | -- | `!!` (nth) | Indexing |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
+| 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
+| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
 | 60 | shift | -- | (shift ops) | Reserved |
 | 55 | bitwise | -- | (bitwise ops) | Reserved |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
+| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | left | `++` | List concatenation |
 | 45 | append | left | `<<` | Deep merge |
 | 42 | map | left | `<$>` | Functor map |
 | 40 | eq | left | `=`, `!=` | Equality |
 | 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
+| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
 | 35 | bool-prod | left | `&&`, `∧` | Logical AND |
 | 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
 | 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
@@ -870,6 +874,11 @@ true), ordered after scalars.
 s: [3, 1, 3, 2] set.of           # set of 1, 2, 3 (alias: set.from-list)
 s set.to-list                    # [1, 2, 3] — sorted, duplicates removed
 2 ∈ s                            # true
+t: [2, 3, 4] set.of
+s ∪ t                            # union: 1, 2, 3, 4
+s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
+s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
+s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
 v vec.nth(1)                     # 20
 ```
