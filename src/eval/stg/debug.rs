@@ -239,6 +239,13 @@ pub fn peek_debug_repr(
 ///
 /// Used as the shared foundation by both debug tracing functions and
 /// expectation failure messages. Returns a eucalypt string.
+///
+/// Renders with forcing ([`render_debug_repr_forced`]): a boxed scalar whose
+/// payload is still a thunk (e.g. the result of `set.size`, or an
+/// interpolated string) shows its value rather than `<number>`/`<string>`.
+/// The force is a pure sub-evaluation; if it fails, the placeholder is
+/// rendered and the error surfaces where the value is next demanded, exactly
+/// as it would without the debug call (eu-skjmb).
 pub struct DbgRepr;
 
 impl StgIntrinsic for DbgRepr {
@@ -253,7 +260,7 @@ impl StgIntrinsic for DbgRepr {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let repr = render_debug_repr(machine, view, &args[0]);
+        let repr = render_debug_repr_forced(machine, view, &args[0]);
         machine_return_str(machine, view, repr)
     }
 }
