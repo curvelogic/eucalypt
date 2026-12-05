@@ -1390,6 +1390,11 @@ pub enum ExecutionError {
     /// including any help line (eu-oaz72.24).
     #[error("modular arithmetic: {1}")]
     ModularArithmetic(Smid, String),
+    /// `ln`, `log2`, `log10`, `exp`, `sqrt` or `ilog` received an argument
+    /// outside its domain, or `exp` overflowed. The string is the complete
+    /// message, including any help line (eu-v7mdj).
+    #[error("{1}")]
+    MathFunction(Smid, String),
     #[error("array index out of bounds: coordinates {1:?} are outside the array bounds")]
     ArrayNdIndexOutOfBounds(Smid, Vec<usize>),
     #[error("array shape mismatch: {1}")]
@@ -1569,6 +1574,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::BadDateTimeComponents(s, _) => *s,
             ExecutionError::BitwiseIntegerRequired(s, _) => *s,
             ExecutionError::ModularArithmetic(s, _) => *s,
+            ExecutionError::MathFunction(s, _) => *s,
             ExecutionError::NotSerialisable(s, _) => *s,
             _ => Smid::default(),
         }

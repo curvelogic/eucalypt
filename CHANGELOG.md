@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Logarithms, `exp`, `sqrt` and `ilog`** — `ln(x)`, `log2(x)` and `log10(x)` (an error for `x <= 0`); `log(b, x)`, base first so `1000 log(10)` is 3 (an error for `b <= 0`, `b = 1` or `x <= 0`); `exp(x)` (a numeric-overflow error rather than infinity when the result is too large); `sqrt(x)` (an error for `x < 0`); and `ilog(b, n)`, the exact integer floor logarithm, the largest `k` with `b^k <= n`, by integer arithmetic only, for an integer `b >= 2` and an integer `n >= 1` up to the 64-bit signed maximum. All but `ilog` return floats; each takes integer arguments, and an argument outside its domain is an error, never NaN or infinity (eu-v7mdj).
+
 ### Fixed
 
 - **`nub-by` is linear for number, string and symbol keys** — it kept its seen keys and its result by appending to lists and scanned the seen keys on every element, so its cost grew with the square of the list's length (about 120,000 evaluation steps per element at 4,000 elements). Those keys now go in a set and the result is built in reverse, at a constant 311 steps per element (measured-single; `docs/superpowers/reports/2026-12-04-nub-by-linear.md`). Results, order, equality, and what is evaluated and when are unchanged. Keys other than numbers, strings and symbols (lists, blocks, booleans, `null`, datetimes, …) are still compared one by one with `=`, so that only the parts of a key that `=` needed are evaluated (eu-oaz72.197).

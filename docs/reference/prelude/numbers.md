@@ -25,6 +25,13 @@
 | `⌈⌉` | Ceiling bracket notation, round `n` upwards to nearest integer |
 | `⌊⌋` | Floor bracket notation, round `n` downwards to nearest integer |
 | `pow(b, e)` | Raise `b` to the power `e`; an integer base with a non-negative integer exponent gives an integer, or a numeric-overflow error when the result is out of range; a negative exponent gives a float, and a zero base with a negative exponent is an error |
+| `ln` | The natural logarithm of `x`, as a float; an error when `x <= 0` |
+| `log2` | The base-2 logarithm of `x`, as a float; an error when `x <= 0` |
+| `log10` | The base-10 logarithm of `x`, as a float; an error when `x <= 0` |
+| `log(b, x)` | The logarithm of `x` to base `b`, as a float, so `1000 log(10)` is 3; uses `log2` or `log10` when `b` is 2 or 10, and `ln(x) ÷ ln(b)` otherwise. An error when `b <= 0`, `b = 1` or `x <= 0` |
+| `exp` | `e` raised to the power `x`, as a float; a numeric-overflow error when the result is too large to represent |
+| `sqrt` | The square root of `x`, as a float; an error when `x < 0` |
+| `ilog(b, n)` | The exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1 (both within the 64-bit signed range); anything else is an error |
 | `div(a, b)` | Floor division; same as `a / b` |
 | `mod(a, b)` | Floor modulus; same as `a % b` |
 | `quot(a, b)` | Truncation division; rounds toward zero |
