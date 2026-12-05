@@ -6,7 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ## [0.16.2] - 2026-12-05
 
-Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges, with the fixes merged since 0.16.1. A block threaded through a loop of merges no longer keeps every earlier version alive when the merged fields are constants or already evaluated, so a loop such as `st { a: 1 }` step after step now runs in a small, steady heap, native merges are cheaper, and `nub-by` is linear for number, string and symbol keys. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in operation, which could crash `eu`, now gives a type error (and no longer crashes an IO operation), `eu test` rejects the statistics flags it used to ignore, and the Emacs mode gets type-arrow input.
+Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges, with the fixes merged since 0.16.1. A block threaded through a loop of merges no longer keeps every earlier version alive when the merged fields don't refer to loop state, so a loop such as `st { a: 1 }` step after step now runs in a small, steady heap, native merges are cheaper, and `nub-by` is linear for number, string and symbol keys. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in operation, which could crash `eu`, now gives a type error (and no longer crashes an IO operation), `eu test` rejects the statistics flags it used to ignore, and the Emacs mode gets type-arrow input.
 
 ### Upgrade-visible changes
 
@@ -21,7 +21,7 @@ Each of these can change the output of, or fail, a program that ran under 0.16.1
 
 ### Fixed
 
-- **Merging blocks in a loop no longer keeps every earlier version alive, when the merged fields are constants or already evaluated.** Each merge (`st { a: 1 }`, `merge`, and deep merge with `<<`, with or without metadata) built its result in a frame that still held both operands, so a block threaded through a loop of merges kept every earlier version reachable. Results are now built without the operands' frames. Live heap for 100,000 merges falls from 565 MiB to 15 MiB, the same as building the block fresh, at a cost of 3 evaluation steps per merge (measured-single; `docs/superpowers/reports/2026-12-04-merge-retention.md`).
+- **Merging blocks in a loop no longer keeps every earlier version alive, when the merged fields don't refer to loop state.** Each merge (`st { a: 1 }`, `merge`, and deep merge with `<<`, with or without metadata) built its result in a frame that still held both operands, so a block threaded through a loop of merges kept every earlier version reachable. Results are now built without the operands' frames. Live heap for 100,000 merges falls from 565 MiB to 15 MiB, the same as building the block fresh, at a cost of 3 evaluation steps per merge (measured-single; `docs/superpowers/reports/2026-12-04-merge-retention.md`).
 - **`nub-by` is linear for number, string and symbol keys** — it kept its seen keys and its result by appending to lists and scanned the seen keys on every element, so its cost grew with the square of the list's length (about 120,000 evaluation steps per element at 4,000 elements). Those keys now go in a set and the result is built in reverse, at a constant 311 steps per element (measured-single; `docs/superpowers/reports/2026-12-04-nub-by-linear.md`). Results, order, equality, and what is evaluated and when are unchanged. Keys other than numbers, strings and symbols (lists, blocks, booleans, `null`, datetimes, …) are still compared one by one with `=`, so that only the parts of a key that `=` needed are evaluated.
 - **`eu test` rejects `-S` and `--statistics-file`** instead of accepting them and reporting nothing: no statistics were printed and no file was written. Both are `eu run` flags, and every other subcommand already rejected them. An existing `eu test -S …` or `eu test --statistics-file …` invocation now fails with exit 2, naming the unexpected argument.
 - **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list.
@@ -31,7 +31,7 @@ Each of these can change the output of, or fail, a program that ran under 0.16.1
 
 ### Known limits
 
-- A merged field that is computed lazily, in particular one that refers to loop state, whether written inline (`st { a: i }`, `st { a: st.a + 1 }`) or computed by a call (`st { a: upd(i) }`), can still keep earlier versions of the block alive until it is evaluated, so such a loop's heap can still grow with its length.
+- A merged field that refers to loop state, whether written inline (`st { a: i }`, `st { a: st.a + 1 }`) or computed by a call (`st { a: upd(i) }`), can still keep earlier versions of the block alive, so such a loop's heap still grows with its length.
 
 ### Not in this release
 
