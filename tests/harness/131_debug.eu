@@ -23,6 +23,14 @@ test: {
   ` "DBG_REPR renders empty list"
   empty-list-repr: __DBG_REPR([]) //= "[]"
 
+  ` "dbg rendering forces a boxed number's lazy payload (eu-skjmb)"
+  lazy-num-repr: __dbg-render(set.of[1, 2] set.size) //= "2"
+
+  lazy-name: "abc"
+
+  ` "dbg rendering forces a boxed string's lazy payload (eu-skjmb)"
+  lazy-str-repr: __dbg-render("v-{lazy-name}") //= "{ch.dq}v-abc{ch.dq}"
+
   ` "dbg returns value transparently"
   dbg-transparent: 42 dbg{} //= 42
 
@@ -32,5 +40,5 @@ test: {
   ` "▶ returns value transparently"
   tri-transparent: (▶ 42) //= 42
 
-  RESULT: [num-repr, str-repr, sym-repr, bool-true-repr, bool-false-repr, null-repr, empty-list-repr, dbg-transparent, dbg-labelled, tri-transparent] all-true? then(:PASS, :FAIL)
+  RESULT: [num-repr, str-repr, sym-repr, bool-true-repr, bool-false-repr, null-repr, empty-list-repr, lazy-num-repr, lazy-str-repr, dbg-transparent, dbg-labelled, tri-transparent] all-true? then(:PASS, :FAIL)
 }

@@ -1,0 +1,4 @@
+exit: 0
+stderr: "▶ 3"
+stderr-absent: "<number>"
+no-location: not an error (exit 0) - asserts dbg trace of a boxed number with a lazy payload (eu-skjmb)

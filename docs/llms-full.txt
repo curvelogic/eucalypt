@@ -10441,6 +10441,48 @@ result:
 - 1
 ```
 
+**Operators:** `∪`, `∩` and `∖` are operator forms of union,
+intersection and difference. `a ∖ b` is `a` minus `b`, and `∖` is
+U+2216 SET MINUS, not a backslash. `∩` binds tighter than `∪` and `∖`,
+as in mathematics, and all three bind tighter than the comparisons:
+
+```eu
+a: [1, 2, 3] set.from-list
+b: [2, 3, 4] set.from-list
+c: [3, 4, 5] set.from-list
+union: (a ∪ b ∩ c) set.to-list
+difference: (a ∖ b) set.to-list
+```
+
+```yaml
+union:
+- 1
+- 2
+- 3
+- 4
+difference:
+- 1
+```
+
+**Subset and superset:** `a ⊆ b` is true when every element of `a` is
+in `b`, and `a ⊇ b` when every element of `b` is in `a`. The function
+form is `set.subset?`, which takes its subject last, so
+`a set.subset?(b)` reads "`a` is a subset of `b`":
+
+```eu
+a: [1, 2] set.from-list
+b: [1, 2, 3] set.from-list
+sub: a ⊆ b
+super: a ⊇ b
+piped: a set.subset?(b)
+```
+
+```yaml
+sub: true
+super: false
+piped: true
+```
+
 ## Deep Find
 
 `deep-find` recursively searches a nested block structure for all
@@ -11506,15 +11548,19 @@ table is verified against `named_precedence` in
 | 85 | exp | right | `^` | Power |
 | 85 | exp | -- | `!!` (nth) | Indexing |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
+| 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
+| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
 | 60 | shift | -- | (shift ops) | Reserved |
 | 55 | bitwise | -- | (bitwise ops) | Reserved — `‖` (cons) also uses this numeric level, `precedence: 55` in `lib/prelude.eu` |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
+| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | left | `++` | List concatenation |
 | 45 | append | left | `<<` | Deep merge |
 | 42 | map | left | `<$>` | Functor map |
 | 40 | eq | left | `=`, `!=` | Equality |
 | 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
+| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
 | 35 | bool-prod | left | `&&`, `∧` | Logical AND |
 | 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
 | 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
@@ -11548,7 +11594,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Booleans and Comparison](booleans.md) -- boolean logic and comparison operators (13 entries)
 - [Combinators](combinators.md) -- function composition, application, utilities (14 entries)
 - [Calendar](calendar.md) -- date and time functions (8 entries)
-- [Sets](sets.md) -- set operations (15 entries)
+- [Sets](sets.md) -- set operations (21 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
 - [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (32 entries)
@@ -11558,7 +11604,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
 - [IO](io.md) -- environment, time, argument access, and monad utility (37 entries)
 
-*428 documented entries in total.*
+*434 documented entries in total.*
 
 ## Standard Libraries
 
@@ -12136,10 +12182,16 @@ character.
 | `set.union` | Return union of sets `a` and `b` |
 | `set.intersect` | Return intersection of sets `a` and `b` |
 | `set.diff` | Return elements in set `a` that are not in set `b`. Pipeline form: `a set.diff(b)` is `a` minus `b` |
+| `set.subset?(b, a)` | True if every element of set `a` is in set `b`. Pipeline form: `a set.subset?(b)` is true when `a` is a subset of `b` |
 | `set.sample(k, s, stream)` | Random monad action: pick `n` random elements from set `s`. Returns value/rest block; a negative `n` samples nothing; a non-integer `n` is an error |
 | `∅` | The empty set |
 | `(l ∈ r)` | True if element `v` is a member of set `s` |
 | `(l ∉ r)` | True if element `v` is not a member of set `s` |
+| `(l ∪ r)` | Union of sets `a` and `b`, as `set.union(a, b)` |
+| `(l ∩ r)` | Intersection of sets `a` and `b`, as `set.intersect(a, b)`. Binds tighter than `∪` |
+| `(l ∖ r)` | Elements of set `a` that are not in set `b`, as `set.diff(b, a)`. `∖` is U+2216 SET MINUS, not a backslash |
+| `(l ⊆ r)` | True if set `a` is a subset of set `b`, as `a set.subset?(b)` |
+| `(l ⊇ r)` | True if set `a` is a superset of set `b`, as `b set.subset?(a)` |
 
 ```eu
 s: set.of([1, 2, 3, 2, 1])
@@ -14874,15 +14926,19 @@ From highest (tightest) to lowest binding:
 | 85 | exp | right | `^` | Power |
 | 85 | exp | -- | `!!` (nth) | Indexing |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
+| 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
+| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
 | 60 | shift | -- | (shift ops) | Reserved |
 | 55 | bitwise | -- | (bitwise ops) | Reserved |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
+| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | left | `++` | List concatenation |
 | 45 | append | left | `<<` | Deep merge |
 | 42 | map | left | `<$>` | Functor map |
 | 40 | eq | left | `=`, `!=` | Equality |
 | 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
+| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
 | 35 | bool-prod | left | `&&`, `∧` | Logical AND |
 | 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
 | 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
@@ -15159,6 +15215,11 @@ true), ordered after scalars.
 s: [3, 1, 3, 2] set.of           # set of 1, 2, 3 (alias: set.from-list)
 s set.to-list                    # [1, 2, 3] — sorted, duplicates removed
 2 ∈ s                            # true
+t: [2, 3, 4] set.of
+s ∪ t                            # union: 1, 2, 3, 4
+s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
+s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
+s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
 v vec.nth(1)                     # 20
 ```
@@ -18261,13 +18322,17 @@ From highest to lowest binding:
 | 85 | exp | right | `^` | Power |
 | 85 | exp | right | `!!` | Indexing (`xs !! 0`, arrays use list: `a !! [r,c]`) |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
+| 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
+| 75 | sum | left | `∪`, `∖` | Set union, set difference (`∖` is U+2216, not `\`) |
 | 55 | -- | right | `‖` | List cons (prepend element) |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
+| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | right | `++`, `<<` | List append, deep merge |
 | 42 | map | left | `<$>` | Functor map |
 | 40 | eq | left | `=`, `!=` | Equality |
 | 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
+| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
 | 35 | bool-prod | left | `&&`, `∧` | Logical AND |
 | 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
 | 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
@@ -18546,6 +18611,8 @@ either operand is an array. Scalar broadcasting is supported.
 | `xs set.of` / `xs set.from-list` | Set of primitives (and lists of them) from a list (one pass; the names are aliases) |
 | `s set.to-list` | Sorted list of a set's elements |
 | `v ∈ s` / `v ∉ s` | Membership |
+| `a ∪ b` / `a ∩ b` / `a ∖ b` | Union / intersection / difference (`a` minus `b`; `∖` is U+2216) |
+| `a ⊆ b` / `a ⊇ b` | Subset / superset; `a set.subset?(b)` is `a ⊆ b` |
 | `∅` | The empty set |
 | `xs vec.of` / `xs vec.from-list` | Vec of primitives with O(1) indexed access (aliases) |
 | `v vec.nth(n)` / `vec.len(v)` | Element at index `n` (0-based; a negative or non-integer `n` is an error) / length |
@@ -18705,23 +18772,23 @@ catenation, which can produce surprising parses.
 
 The precedence hierarchy (highest to lowest):
 
-| Precedence | Name         | Operators                    |
-|------------|--------------|------------------------------|
-| 95         |              | `↑` (head prefix)            |
-| 90         | lookup/call  | `.` (lookup), `f(x, y)`      |
-| 88         | bool-unary   | `!` (not)                    |
-| 85         | exp          | `^` (power)                  |
-| 80         | prod         | `*`, `/`, `÷`, `%`           |
-| 75         | sum          | `+`, `-`                     |
-| 50         | cmp          | `<`, `>`, `<=`, `>=`         |
-| 45         | append       | `++`                         |
-| 40         | eq           | `=`, `!=`                    |
-| 35         | bool-prod    | `∧` (and)                    |
-| 30         | bool-sum     | `∨` (or)                     |
-| 20         | cat          | catenation (juxtaposition)   |
-| 15         | clause       | `=>`, `⇒` (cond clause)      |
-| 10         | apply        |                              |
-| 5          | meta         | `` ` `` (metadata)           |
+| Precedence | Name        | Operators                      |
+|------------|-------------|--------------------------------|
+| 95         |             | `↑` (head prefix)              |
+| 90         | lookup/call | `.` (lookup), `f(x, y)`        |
+| 88         | bool-unary  | `!` (not)                      |
+| 85         | exp         | `^` (power)                    |
+| 80         | prod        | `*`, `/`, `÷`, `%`, `∩`        |
+| 75         | sum         | `+`, `-`, `∪`, `∖`             |
+| 50         | cmp         | `<`, `>`, `<=`, `>=`, `⊆`, `⊇` |
+| 45         | append      | `++`                           |
+| 40         | eq          | `=`, `!=`, `∈`, `∉`            |
+| 35         | bool-prod   | `∧` (and)                      |
+| 30         | bool-sum    | `∨` (or)                       |
+| 20         | cat         | catenation (juxtaposition)     |
+| 15         | clause      | `=>`, `⇒` (cond clause)        |
+| 10         | apply       |                                |
+| 5          | meta        | `` ` `` (metadata)             |
 
 ### Field Access vs Catenation
 

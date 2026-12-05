@@ -2306,6 +2306,10 @@ set: {
       type: s"any → any → any" }
   diff: '__SET.DIFF'
 
+  ` { doc: "`set.subset?(b, a)` - true if every element of set `a` is in set `b`. Pipeline form: `a set.subset?(b)` is true when `a` is a subset of `b`."
+      type: s"any → any → bool" }
+  subset?(b, a): ((a size) > (b size)) then(false, (diff(b, a) size) = 0)
+
   ` :suppress
   sample-raw: '__SET.SAMPLE'
 
@@ -2330,6 +2334,36 @@ set: {
     fixity: "infix-left"
     precedence: 40 }
 (v ∉ s): not(v ∈ s)
+
+` { doc: "`a ∪ b` - union of sets `a` and `b`, as `set.union(a, b)`."
+    type: s"any → any → any"
+    fixity: "infix-left"
+    precedence: 75 }
+(a ∪ b): set.union(a, b)
+
+` { doc: "`a ∩ b` - intersection of sets `a` and `b`, as `set.intersect(a, b)`. Binds tighter than `∪`."
+    type: s"any → any → any"
+    fixity: "infix-left"
+    precedence: 80 }
+(a ∩ b): set.intersect(a, b)
+
+` { doc: "`a ∖ b` - elements of set `a` that are not in set `b`, as `set.diff(b, a)`. `∖` is U+2216 SET MINUS, not a backslash."
+    type: s"any → any → any"
+    fixity: "infix-left"
+    precedence: 75 }
+(a ∖ b): set.diff(b, a)
+
+` { doc: "`a ⊆ b` - true if set `a` is a subset of set `b`, as `a set.subset?(b)`."
+    type: s"any → any → bool"
+    fixity: "infix-left"
+    precedence: 50 }
+(a ⊆ b): a set.subset?(b)
+
+` { doc: "`a ⊇ b` - true if set `a` is a superset of set `b`, as `b set.subset?(a)`."
+    type: s"any → any → bool"
+    fixity: "infix-left"
+    precedence: 50 }
+(a ⊇ b): b set.subset?(a)
 
 
 
