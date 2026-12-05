@@ -1,0 +1,2 @@
+` "eu-v7mdj: `ilog` requires an integer base."
+x: ilog(2.5, 5)

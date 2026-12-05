@@ -465,6 +465,9 @@ Formats for `parse-as`: `:json`, `:yaml`, `:toml`, `:csv`, `:xml`, `:edn`, `:jso
 | `max(a, b)` / `min(a, b)` | Maximum / minimum |
 | `zero?` / `pos?` / `neg?` | Sign predicates |
 | `floor` / `ceiling` / `⌊n⌋` / `⌈n⌉` | Rounding (no `round`) |
+| `ln(x)` / `log2(x)` / `log10(x)` / `log(b, x)` | Logarithms as floats; `log` takes the base first, so `1000 log(10)` is 3; an error for `x <= 0` (and for `log`, `b <= 0` or `b = 1`) |
+| `exp(x)` / `sqrt(x)` | `e^x` and square root as floats; an error rather than infinity or NaN |
+| `ilog(b, n)` | Exact integer floor log: largest `k` with `b^k <= n`, for integers `b >= 2`, `n >= 1` |
 | `mulmod(a, b, m)` / `powmod(b, e, m)` / `modinv(a, m)` | Exact modular arithmetic for 64-bit signed integers; result in `[0, m)` |
 | `crt[[r, m], ...]` | Chinese remainder theorem: least `x ≥ 0` with `x ≡ r (mod m)` for each pair (moduli pairwise coprime) |
 | `even?` / `odd?` | Do **not** exist — use `2 ∣ x` / `2 ∤ x` (U+2223 divides, not `\|`) or `x % 2 = 0` |

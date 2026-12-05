@@ -11590,7 +11590,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Lists](lists.md) -- list construction, transformation, folding, sorting (99 entries)
 - [Blocks](blocks.md) -- block construction, access, merging, transformation (66 entries)
 - [Strings](strings.md) -- string manipulation, regex, formatting (44 entries)
-- [Numbers and Arithmetic](numbers.md) -- numeric operations and predicates (38 entries)
+- [Numbers and Arithmetic](numbers.md) -- numeric operations and predicates (45 entries)
 - [Booleans and Comparison](booleans.md) -- boolean logic and comparison operators (13 entries)
 - [Combinators](combinators.md) -- function composition, application, utilities (14 entries)
 - [Calendar](calendar.md) -- date and time functions (8 entries)
@@ -11604,7 +11604,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
 - [IO](io.md) -- environment, time, argument access, and monad utility (37 entries)
 
-*434 documented entries in total.*
+*441 documented entries in total.*
 
 ## Standard Libraries
 
@@ -12061,6 +12061,13 @@ character.
 | `⌈⌉` | Ceiling bracket notation, round `n` upwards to nearest integer |
 | `⌊⌋` | Floor bracket notation, round `n` downwards to nearest integer |
 | `pow(b, e)` | Raise `b` to the power `e`; an integer base with a non-negative integer exponent gives an integer, or a numeric-overflow error when the result is out of range; a negative exponent gives a float, and a zero base with a negative exponent is an error |
+| `ln(x)` | The natural logarithm of `x`, as a float; an error when `x <= 0` |
+| `log2(x)` | The base-2 logarithm of `x`, as a float; an error when `x <= 0` |
+| `log10(x)` | The base-10 logarithm of `x`, as a float; an error when `x <= 0` |
+| `log(b, x)` | The logarithm of `x` to base `b`, as a float, so `1000 log(10)` is 3; uses `log2` or `log10` when `b` is 2 or 10, and `ln(x) ÷ ln(b)` otherwise; `log(b, 1)` is 0. An error when `b <= 0`, `b = 1` or `x <= 0` |
+| `exp(x)` | `e` raised to the power `x`, as a float; a numeric-overflow error when the result is too large to represent |
+| `sqrt(x)` | The square root of `x`, as a float; an error when `x < 0` |
+| `ilog(b, n)` | The exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error. A whole-valued float such as `1000.0` is accepted and taken at its stored value: a literal too large for an integer, such as `99999999999999999999`, is stored as the float `1e20`, so its `ilog` is that of `1e20` |
 | `div(a, b)` | Floor division; same as `a / b` |
 | `mod(a, b)` | Floor modulus; same as `a % b` |
 | `quot(a, b)` | Truncation division; rounds toward zero |
@@ -15765,6 +15772,8 @@ These **do exist** and are commonly available:
 - `str.ends-with?(re, s)` — true if `s` ends with regex match
 - `abs(n)` — absolute value
 - `mulmod(a, b, m)`, `powmod(b, e, m)`, `modinv(a, m)` — exact modular arithmetic for 64-bit signed integers (no overflow from `a * b % m`); result in `[0, m)`
+- `ln(x)`, `log2(x)`, `log10(x)`, `log(b, x)` (base first: `1000 log(10)` is 3), `exp(x)`, `sqrt(x)` — float results; an argument outside the domain (`x <= 0` for logs, `x < 0` for `sqrt`, base `<= 0` or 1) or an `exp` overflow is an error, never NaN or infinity
+- `ilog(b, n)` — exact integer floor log: the largest `k` with `b^k <= n`, integer arithmetic only; `b` an integer `>= 2`, `n` an integer `>= 1`
 - `crt[[r, m], ...]` — Chinese remainder theorem: least `x ≥ 0` with `x ≡ r (mod m)` for every pair; moduli must be pairwise coprime (else a `modinv` error); `[] crt` is 0
 - `gcd(a, b)`, `lcm(a, b)` — integer greatest common divisor / least common multiple, non-negative; `gcd(0, b)` is `|b|`, `lcm(0, _)` is 0; a non-integer is an error
 - `enumerate(xs)` — `[[0, x0], [1, x1], ...]`; `find(p?, xs)` — first match or `null`; `index-of(x, xs)` — 0-based index or `null`
@@ -18493,6 +18502,9 @@ Formats for `parse-as`: `:json`, `:yaml`, `:toml`, `:csv`, `:xml`, `:edn`, `:jso
 | `max(a, b)` / `min(a, b)` | Maximum / minimum |
 | `zero?` / `pos?` / `neg?` | Sign predicates |
 | `floor` / `ceiling` / `⌊n⌋` / `⌈n⌉` | Rounding (no `round`) |
+| `ln(x)` / `log2(x)` / `log10(x)` / `log(b, x)` | Logarithms as floats; `log` takes the base first, so `1000 log(10)` is 3; an error for `x <= 0` (and for `log`, `b <= 0` or `b = 1`) |
+| `exp(x)` / `sqrt(x)` | `e^x` and square root as floats; an error rather than infinity or NaN |
+| `ilog(b, n)` | Exact integer floor log: largest `k` with `b^k <= n`, for integers `b >= 2`, `n >= 1` |
 | `mulmod(a, b, m)` / `powmod(b, e, m)` / `modinv(a, m)` | Exact modular arithmetic for 64-bit signed integers; result in `[0, m)` |
 | `crt[[r, m], ...]` | Chinese remainder theorem: least `x ≥ 0` with `x ≡ r (mod m)` for each pair (moduli pairwise coprime) |
 | `even?` / `odd?` | Do **not** exist — use `2 ∣ x` / `2 ∤ x` (U+2223 divides, not `\|`) or `x % 2 = 0` |
