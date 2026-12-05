@@ -27,7 +27,9 @@ is only a pointer, plus the minimum an agent needs if it reads nothing else.
   what only the owner merges. Never merge your own PR.
 - **Work tracking:** beads (`bd ready`, `bd show <id>`, `bd update <id>
   --claim`). See `CLAUDE.md` "Beads Issue Tracker" for syncing, including
-  from cloud sessions.
+  from cloud sessions. The beads store lives on the branch `beads-data`
+  (see `.rig/beads-ref` and `CLAUDE.md`, *Beads store location*); where the
+  generated block below says `refs/dolt/data`, read `beads-data`.
 - **Areas:** `.claude/skills/eucalypt-*/SKILL.md` hold the read-first lists
   and rules for the backend, frontend, diagnostics, tooling, docs and
   performance work. Read the one for the area you touch.
