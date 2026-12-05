@@ -76,8 +76,8 @@ bd.db
 # since no pattern above ignores them.
 
 # JSONL exports (issues, interactions, auto-import cache).
-# The authoritative store is Dolt (refs/dolt/data on the remote), rebuilt by
-# `bd bootstrap`. A tracked JSONL snapshot is a liability: it goes stale and
+# The authoritative store is Dolt, on the `beads-data` branch of the remote
+# (.rig/beads-ref). A tracked JSONL snapshot is a liability: it goes stale and
 # can auto-import over the live Dolt data. Keep it out of git.
 issues.jsonl
 interactions.jsonl
