@@ -15,10 +15,16 @@
 | `set.union` | Return union of sets `a` and `b` |
 | `set.intersect` | Return intersection of sets `a` and `b` |
 | `set.diff` | Return elements in set `a` that are not in set `b`. Pipeline form: `a set.diff(b)` is `a` minus `b` |
+| `set.subset?(b, a)` | True if every element of set `a` is in set `b`. Pipeline form: `a set.subset?(b)` is true when `a` is a subset of `b` |
 | `set.sample(k, s, stream)` | Random monad action: pick `n` random elements from set `s`. Returns value/rest block; a negative `n` samples nothing; a non-integer `n` is an error |
 | `∅` | The empty set |
 | `(l ∈ r)` | True if element `v` is a member of set `s` |
 | `(l ∉ r)` | True if element `v` is not a member of set `s` |
+| `(l ∪ r)` | Union of sets `a` and `b`, as `set.union(a, b)` |
+| `(l ∩ r)` | Intersection of sets `a` and `b`, as `set.intersect(a, b)`. Binds tighter than `∪` |
+| `(l ∖ r)` | Elements of set `a` that are not in set `b`, as `set.diff(b, a)`. `∖` is U+2216 SET MINUS, not a backslash |
+| `(l ⊆ r)` | True if set `a` is a subset of set `b`, as `a set.subset?(b)` |
+| `(l ⊇ r)` | True if set `a` is a superset of set `b`, as `b set.subset?(a)` |
 
 ```eu
 s: set.of([1, 2, 3, 2, 1])

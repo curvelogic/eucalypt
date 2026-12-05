@@ -12,23 +12,23 @@ catenation, which can produce surprising parses.
 
 The precedence hierarchy (highest to lowest):
 
-| Precedence | Name         | Operators                    |
-|------------|--------------|------------------------------|
-| 95         |              | `↑` (head prefix)            |
-| 90         | lookup/call  | `.` (lookup), `f(x, y)`      |
-| 88         | bool-unary   | `!` (not)                    |
-| 85         | exp          | `^` (power)                  |
-| 80         | prod         | `*`, `/`, `÷`, `%`           |
-| 75         | sum          | `+`, `-`                     |
-| 50         | cmp          | `<`, `>`, `<=`, `>=`         |
-| 45         | append       | `++`                         |
-| 40         | eq           | `=`, `!=`                    |
-| 35         | bool-prod    | `∧` (and)                    |
-| 30         | bool-sum     | `∨` (or)                     |
-| 20         | cat          | catenation (juxtaposition)   |
-| 15         | clause       | `=>`, `⇒` (cond clause)      |
-| 10         | apply        |                              |
-| 5          | meta         | `` ` `` (metadata)           |
+| Precedence | Name        | Operators                      |
+|------------|-------------|--------------------------------|
+| 95         |             | `↑` (head prefix)              |
+| 90         | lookup/call | `.` (lookup), `f(x, y)`        |
+| 88         | bool-unary  | `!` (not)                      |
+| 85         | exp         | `^` (power)                    |
+| 80         | prod        | `*`, `/`, `÷`, `%`, `∩`        |
+| 75         | sum         | `+`, `-`, `∪`, `∖`             |
+| 50         | cmp         | `<`, `>`, `<=`, `>=`, `⊆`, `⊇` |
+| 45         | append      | `++`                           |
+| 40         | eq          | `=`, `!=`, `∈`, `∉`            |
+| 35         | bool-prod   | `∧` (and)                      |
+| 30         | bool-sum    | `∨` (or)                       |
+| 20         | cat         | catenation (juxtaposition)     |
+| 15         | clause      | `=>`, `⇒` (cond clause)        |
+| 10         | apply       |                                |
+| 5          | meta        | `` ` `` (metadata)             |
 
 ### Field Access vs Catenation
 

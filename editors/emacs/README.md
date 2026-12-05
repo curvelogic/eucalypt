@@ -131,6 +131,9 @@ To format the buffer:
   | `\\|` | `∣` | | `\!\|` | `∤` |
   | `\{}` | `∅` | | `\!!` | `✓` |
   | `\-o` | `⊝` | | `\->` | `→` |
+  | `\cup` | `∪` | | `\cap` | `∩` |
+  | `\setminus` | `∖` | | `\subseteq` | `⊆` |
+  | `\supseteq` | `⊇` | | | |
 
   `\->` enters the type arrow `→`; `->` alone is left as typed, since it
   is the const operator in code. `\->` also translates inside a
