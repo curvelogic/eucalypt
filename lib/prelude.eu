@@ -848,7 +848,7 @@ exp(x): __EXP(x)
     type: s"number → number" }
 sqrt(x): __SQRT(x)
 
-` { doc: "`ilog(b, n)` - the exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error."
+` { doc: "`ilog(b, n)` - the exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error. A whole-valued float such as `1000.0` is accepted and taken at its stored value: a literal too large for an integer, such as `99999999999999999999`, is stored as the float `1e20`, so its `ilog` is that of `1e20`."
     type: s"number → number → number" }
 ilog(b, n): __ILOG(b, n)
 
