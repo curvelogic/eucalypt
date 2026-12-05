@@ -5874,15 +5874,15 @@ pub fn test_error_390_io_exec_function_arg() {
 /// `dbg` on a boxed number whose payload is still a thunk (`set.size`)
 /// prints the value, not `<number>` (eu-skjmb).
 #[test]
-pub fn test_error_391_dbg_lazy_number() {
-    run_error_test(&error_opts("391_dbg_lazy_number.eu"));
+pub fn test_error_404_dbg_lazy_number() {
+    run_error_test(&error_opts("404_dbg_lazy_number.eu"));
 }
 
 /// `▶` on an interpolated string (a boxed string with a lazy payload)
 /// prints the value, not `<string>` (eu-skjmb).
 #[test]
-pub fn test_error_392_dbg_lazy_string() {
-    run_error_test(&error_opts("392_dbg_lazy_string.eu"));
+pub fn test_error_405_dbg_lazy_string() {
+    run_error_test(&error_opts("405_dbg_lazy_string.eu"));
 }
 
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
