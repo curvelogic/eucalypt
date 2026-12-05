@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Set operators `∪`, `∩`, `∖`, `⊆`, `⊇` and `set.subset?`** — `a ∪ b` is `set.union(a, b)` and `a ∖ b` is `a` minus `b` (`set.diff(b, a)`), both at precedence 75; `a ∩ b` is `set.intersect(a, b)` at 80, so `∩` binds tighter than `∪` as in mathematics; `a ⊆ b` and `a ⊇ b` test subset and superset at 50. All associate to the left. `∖` is U+2216 SET MINUS, not a backslash. The new `set.subset?(b, a)` is true when every element of `a` is in `b`, so `a set.subset?(b)` reads "`a` is a subset of `b`". The Emacs input method enters them as `\cup`, `\cap`, `\setminus`, `\subseteq` and `\supseteq`, with insert commands and menu keys, and the VS Code quick pick lists them (eu-qrhr2).
+
 ### Fixed
 
 - **`nub-by` is linear for number, string and symbol keys** — it kept its seen keys and its result by appending to lists and scanned the seen keys on every element, so its cost grew with the square of the list's length (about 120,000 evaluation steps per element at 4,000 elements). Those keys now go in a set and the result is built in reverse, at a constant 311 steps per element (measured-single; `docs/superpowers/reports/2026-12-04-nub-by-linear.md`). Results, order, equality, and what is evaluated and when are unchanged. Keys other than numbers, strings and symbols (lists, blocks, booleans, `null`, datetimes, …) are still compared one by one with `=`, so that only the parts of a key that `=` needed are evaluated (eu-oaz72.197).
