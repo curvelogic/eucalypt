@@ -72,6 +72,8 @@ tests: {
     e: log(3, 81) close?(4)
     f: ln(exp(5)) close?(5)
     g: log(0.5, 8) close?(-3)
+    h: log(3, 10) close?(2.095903274289385)
+    i: log(7, 100) close?(2.366589324909877)
   }
 
   ` "ilog: exact integer floor logarithm, an integer result."

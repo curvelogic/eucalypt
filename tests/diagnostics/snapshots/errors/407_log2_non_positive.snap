@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/402_log2_non_positive
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/402_log2_non_positive.eu
+fixture: errors/407_log2_non_positive
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/407_log2_non_positive.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/402_log2_non_positive.eu:2:4
+primary: user tests/harness/errors/407_log2_non_positive.eu:2:4
 help-lines: 1
 note-lines: 0
 secondary-labels: 0
@@ -20,7 +20,7 @@ rust-panic: no
 --- stderr ---
 error: log2 requires a positive argument, but the argument is -1
   help: the logarithm is defined only for numbers greater than zero
-  ┌─ tests/harness/errors/402_log2_non_positive.eu:2:4
+  ┌─ tests/harness/errors/407_log2_non_positive.eu:2:4
   │
 2 │ x: log2(-1)
   │    ^^^^^^^^

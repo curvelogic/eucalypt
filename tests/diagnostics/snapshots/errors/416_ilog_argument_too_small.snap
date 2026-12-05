@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/411_ilog_argument_too_small
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/411_ilog_argument_too_small.eu
+fixture: errors/416_ilog_argument_too_small
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/416_ilog_argument_too_small.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/411_ilog_argument_too_small.eu:2:4
+primary: user tests/harness/errors/416_ilog_argument_too_small.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: ilog requires the argument to be an integer of at least 1 in the 64-bit signed range, but the argument is 0
-  ┌─ tests/harness/errors/411_ilog_argument_too_small.eu:2:4
+  ┌─ tests/harness/errors/416_ilog_argument_too_small.eu:2:4
   │
 2 │ x: ilog(10, 0)
   │    ^^^^^^^^^^^

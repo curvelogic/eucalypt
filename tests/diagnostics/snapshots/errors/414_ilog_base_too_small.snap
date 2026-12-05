@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/409_ilog_base_too_small
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/409_ilog_base_too_small.eu
+fixture: errors/414_ilog_base_too_small
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/414_ilog_base_too_small.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/409_ilog_base_too_small.eu:2:4
+primary: user tests/harness/errors/414_ilog_base_too_small.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: ilog requires the base to be an integer of at least 2 in the 64-bit signed range, but the base is 1
-  ┌─ tests/harness/errors/409_ilog_base_too_small.eu:2:4
+  ┌─ tests/harness/errors/414_ilog_base_too_small.eu:2:4
   │
 2 │ x: ilog(1, 5)
   │    ^^^^^^^^^^

@@ -5983,63 +5983,63 @@ pub fn test_error_400_assert_function_actual() {
 }
 
 #[test]
-pub fn test_error_401_ln_non_positive() {
-    run_error_test(&error_opts("401_ln_non_positive.eu"));
+pub fn test_error_406_ln_non_positive() {
+    run_error_test(&error_opts("406_ln_non_positive.eu"));
 }
 
 #[test]
-pub fn test_error_402_log2_non_positive() {
-    run_error_test(&error_opts("402_log2_non_positive.eu"));
+pub fn test_error_407_log2_non_positive() {
+    run_error_test(&error_opts("407_log2_non_positive.eu"));
 }
 
 #[test]
-pub fn test_error_403_log10_non_positive() {
-    run_error_test(&error_opts("403_log10_non_positive.eu"));
+pub fn test_error_408_log10_non_positive() {
+    run_error_test(&error_opts("408_log10_non_positive.eu"));
 }
 
 #[test]
-pub fn test_error_404_log_base_one() {
-    run_error_test(&error_opts("404_log_base_one.eu"));
+pub fn test_error_409_log_base_one() {
+    run_error_test(&error_opts("409_log_base_one.eu"));
 }
 
 #[test]
-pub fn test_error_405_log_base_non_positive() {
-    run_error_test(&error_opts("405_log_base_non_positive.eu"));
+pub fn test_error_410_log_base_non_positive() {
+    run_error_test(&error_opts("410_log_base_non_positive.eu"));
 }
 
 #[test]
-pub fn test_error_406_log_non_positive() {
-    run_error_test(&error_opts("406_log_non_positive.eu"));
+pub fn test_error_411_log_non_positive() {
+    run_error_test(&error_opts("411_log_non_positive.eu"));
 }
 
 #[test]
-pub fn test_error_407_exp_overflow() {
-    run_error_test(&error_opts("407_exp_overflow.eu"));
+pub fn test_error_412_exp_overflow() {
+    run_error_test(&error_opts("412_exp_overflow.eu"));
 }
 
 #[test]
-pub fn test_error_408_sqrt_negative() {
-    run_error_test(&error_opts("408_sqrt_negative.eu"));
+pub fn test_error_413_sqrt_negative() {
+    run_error_test(&error_opts("413_sqrt_negative.eu"));
 }
 
 #[test]
-pub fn test_error_409_ilog_base_too_small() {
-    run_error_test(&error_opts("409_ilog_base_too_small.eu"));
+pub fn test_error_414_ilog_base_too_small() {
+    run_error_test(&error_opts("414_ilog_base_too_small.eu"));
 }
 
 #[test]
-pub fn test_error_410_ilog_base_fractional() {
-    run_error_test(&error_opts("410_ilog_base_fractional.eu"));
+pub fn test_error_415_ilog_base_fractional() {
+    run_error_test(&error_opts("415_ilog_base_fractional.eu"));
 }
 
 #[test]
-pub fn test_error_411_ilog_argument_too_small() {
-    run_error_test(&error_opts("411_ilog_argument_too_small.eu"));
+pub fn test_error_416_ilog_argument_too_small() {
+    run_error_test(&error_opts("416_ilog_argument_too_small.eu"));
 }
 
 #[test]
-pub fn test_error_412_ilog_argument_fractional() {
-    run_error_test(&error_opts("412_ilog_argument_fractional.eu"));
+pub fn test_error_417_ilog_argument_fractional() {
+    run_error_test(&error_opts("417_ilog_argument_fractional.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
