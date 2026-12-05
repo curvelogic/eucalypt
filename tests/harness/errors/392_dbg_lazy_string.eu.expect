@@ -1,0 +1,4 @@
+exit: 0
+stderr: "▶ \"v-abc\""
+stderr-absent: "<string>"
+no-location: not an error (exit 0) - asserts dbg trace of a boxed string with a lazy payload (eu-skjmb)
