@@ -302,6 +302,12 @@ pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::Standar
     rt.add(Box::new(arith::ModInv));
     rt.add(Box::new(dict::DictMergeWithStrict));
     rt.add(Box::new(force::SeqListThen));
+    rt.add(Box::new(arith::Ln));
+    rt.add(Box::new(arith::Log2));
+    rt.add(Box::new(arith::Log10));
+    rt.add(Box::new(arith::Exp));
+    rt.add(Box::new(arith::Sqrt));
+    rt.add(Box::new(arith::ILog));
     rt.prepare(source_map);
     Box::new(rt)
 }

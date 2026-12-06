@@ -2,7 +2,7 @@
 # DEPRECATED: superseded by curve-rig provisioning. A cloud environment that
 # installs curve-rig provisions this repository through `.rig/setup.sh` (the
 # toolchain) and rig's SessionStart hook (bd, dolt and the beads store). This
-# script is kept, unchanged below, only because an existing environment still
+# script is kept only because an existing environment still
 # fetches it from master; do not extend it, and do not point new
 # environments at it.
 #
@@ -19,8 +19,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/curvelogic/eucalypt/master/scripts/setup-claude-web-env.sh | bash
 #
-# It is also safe to run as a file from anywhere: the repo (for the beads sync
-# step) is located independently of the caller's working directory.
+# It is also safe to run as a file from anywhere.
 #
 # Installs:
 #   - eucalypt (eu)   the project binary          -> ~/.local/bin/eu
@@ -31,7 +30,6 @@
 #   EUCALYPT_VERSION   Pin the eu release        (default: 0.11.1)
 #   DOLT_VERSION       Pin the dolt release, e.g. v1.58.6, or "latest"
 #                                                (default: latest)
-#   BEADS_SYNC         Set to 0 to skip `bd bootstrap` (default: 1)
 #
 # Note on GitHub access: dolt is fetched from github.com/dolthub/dolt releases.
 # In Claude Code on the web, github.com traffic is gated by the session's
@@ -43,31 +41,11 @@ set -euo pipefail
 
 EUCALYPT_VERSION="${EUCALYPT_VERSION:-0.11.1}"
 DOLT_VERSION="${DOLT_VERSION:-latest}"
-BEADS_SYNC="${BEADS_SYNC:-1}"
 
 LOCAL_BIN="$HOME/.local/bin"
 mkdir -p "$LOCAL_BIN"
 
 log() { printf '\n=== %s ===\n' "$*"; }
-
-# Locate the eucalypt checkout (the dir containing .beads) for the sync step.
-# Works whether this script is run as a file or piped via `curl ... | bash`
-# (in which case BASH_SOURCE is unset, hence the ${..:-} guard under `set -u`).
-find_repo_root() {
-    local src="${BASH_SOURCE[0]:-}"
-    if [ -n "$src" ] && [ -f "$src" ]; then
-        local d; d="$(cd "$(dirname "$src")/.." && pwd)"
-        [ -d "$d/.beads" ] && { printf '%s\n' "$d"; return 0; }
-    fi
-    local cand
-    for cand in /home/user/eucalypt "$HOME/eucalypt" "$PWD"; do
-        [ -d "$cand/.beads" ] && { printf '%s\n' "$cand"; return 0; }
-    done
-    local hit
-    hit="$(find /home /root /workspace -maxdepth 4 -type d -name .beads 2>/dev/null | head -1)"
-    [ -n "$hit" ] && { dirname "$hit"; return 0; }
-    return 1
-}
 
 # Ensure ~/.local/bin is on PATH for this process and for later shells.
 ensure_path() {
@@ -164,66 +142,13 @@ install_eucalypt() {
 }
 
 # ---------------------------------------------------------------------------
-# beads database: materialise the dolt-native store so `bd list` works
+# beads store: not materialised here
 # ---------------------------------------------------------------------------
-# The authoritative issue store is Dolt (refs/dolt/data on the remote); the
-# dolt/ runtime store is gitignored, so a fresh checkout has no usable database
-# until it is rebuilt. `bd bootstrap` is beads' purpose-built command for this.
-#
-# The bootstrap itself lives in scripts/beads-bootstrap-if-needed.sh (idempotent,
-# read-only, safe to re-run). See that file's header for the full rationale; in
-# short: the pinned ssh `sync.remote` is unusable in the no-ssh container, and
-# the git-origin http URL carries a per-session proxy port that is not up during
-# this setup phase, so it bootstraps over the stable git+https remote instead.
-
-# True when the beads store is materialised (`bd list` exits 0 only then).
-_beads_store_ok() { ( cd "$1" && bd list >/dev/null 2>&1 ); }
-
-bootstrap_beads() {
-    [ "$BEADS_SYNC" = "1" ] || return 0
-    command -v bd >/dev/null 2>&1 || return 0
-    command -v dolt >/dev/null 2>&1 || return 0
-
-    local repo
-    if ! repo="$(find_repo_root)"; then
-        echo "Skipping beads bootstrap: could not locate a .beads checkout."
-        return 0
-    fi
-
-    log "Bootstrapping beads store ($repo)"
-    bash "$repo/scripts/beads-bootstrap-if-needed.sh" || true
-}
-
-# ---------------------------------------------------------------------------
-# beads push path for web sessions
-# ---------------------------------------------------------------------------
-# Local dev pushes over the ssh `sync.remote` in config.yaml. A Claude-web
-# container has no ssh binary, so that remote is a dead end for writes as well
-# as reads. Point beads' Dolt remote at the proxy-brokered https endpoint
-# instead — a stable URL (unlike the ephemeral git-origin http URL, whose port
-# is per-session) that the agent proxy authenticates with the session's write
-# token. Dolt-native sync reads/writes refs/dolt/data + refs/heads/
-# __dolt_remote_info__ over this remote. The tracked ssh config.yaml is left
-# untouched, so local dev is unaffected.
-#
-# Detection: absence of `ssh` marks the no-ssh container. On a dev machine ssh
-# is present and this is a no-op, so the ssh remote stays authoritative.
-configure_web_beads_remote() {
-    [ "$BEADS_SYNC" = "1" ] || return 0
-    command -v bd >/dev/null 2>&1 || return 0
-    command -v ssh >/dev/null 2>&1 && return 0   # dev machine: keep ssh remote
-
-    local repo
-    repo="$(find_repo_root)" || return 0
-    _beads_store_ok "$repo" || return 0          # only if the store came up
-
-    local https="git+https://github.com/curvelogic/eucalypt.git"
-    ( cd "$repo"
-      bd dolt remote remove origin >/dev/null 2>&1 || true
-      bd dolt remote add origin "$https" >/dev/null 2>&1 || true )
-    echo "beads Dolt remote set to https for this container: $https"
-    echo "  Persist web-session issues with: bd dolt commit -am '…' && bd dolt push"
-}
+# The beads store lives on the `beads-data` branch (.rig/beads-ref) and only
+# rig provisions it: its SessionStart hook clones it with `dolt clone --ref`
+# and wires it as the store's origin. This script used to bootstrap the store
+# from refs/dolt/data and point its remote there; it no longer touches the
+# store, so it cannot leave a session reading or writing the retired ref.
 
 main() {
     ensure_path
@@ -232,8 +157,6 @@ main() {
     # dolt fetch can fail where github.com release access is not granted; keep
     # going so eu/bd are still usable and the failure is reported, not fatal.
     install_dolt || echo "WARNING: dolt install failed; beads' dolt backend will be unavailable."
-    bootstrap_beads
-    configure_web_beads_remote
     log "Setup complete"
 }
 

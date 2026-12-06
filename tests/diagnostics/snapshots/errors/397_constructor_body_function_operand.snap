@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/397_constructor_body_function_operand
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/397_constructor_body_function_operand.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/397_constructor_body_function_operand.eu:5:6
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: head requires a list, found <function>
+  ┌─ tests/harness/errors/397_constructor_body_function_operand.eu:5:6
+  │
+5 │ r: f head
+  │      ^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 397_constructor_body_function_operand.eu:5:6

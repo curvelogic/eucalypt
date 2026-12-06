@@ -1185,6 +1185,12 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
         "MULMOD" => Some("mulmod"),
         "POWMOD" => Some("powmod"),
         "MODINV" => Some("modinv"),
+        "LN" => Some("ln"),
+        "LOG2" => Some("log2"),
+        "LOG10" => Some("log10"),
+        "EXP" => Some("exp"),
+        "SQRT" => Some("sqrt"),
+        "ILOG" => Some("ilog"),
 
         // Comparison operators
         "EQ" => Some("=="),

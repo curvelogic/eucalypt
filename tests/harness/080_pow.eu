@@ -1,4 +1,7 @@
-"pow(base, exp) — exponentiation."
+"pow(base, exp) — exponentiation — and its inverses ln, log2, log10, log, exp, sqrt and ilog (eu-v7mdj)."
+
+` "Whether `a` is within 10^-12 of `b`."
+close?(b, a): abs(a - b) < 0.000000000001
 
 tests: {
   int-base-cases: {
@@ -44,6 +47,64 @@ tests: {
   float-operand: {
     a: (2.0 ^ 62) str.of //= "4.611686018427388e+18"
     b: (2 ^ 62.0) str.of //= "4.611686018427388e+18"
+  }
+
+  ` "Exact values: each float function of an integer argument gives a float."
+  log-exact: {
+    a: log10(1000) str.of //= "3.0"
+    b: log2(1024) str.of //= "10.0"
+    c: ln(1) str.of //= "0.0"
+    d: exp(0) str.of //= "1.0"
+    e: sqrt(16) str.of //= "4.0"
+    f: 1000 log(10) str.of //= "3.0"
+    g: log(2, 1024) str.of //= "10.0"
+    h: sqrt(0) //= 0
+    i: exp(-1000) //= 0
+    j: log(0.5, 1) str.of //= "0.0"
+    k: sqrt(0.0 * -1) str.of //= "0.0"
+    l: log(7, 1.0) str.of //= "0.0"
+  }
+
+  ` "Approximate values, compared with a tolerance."
+  log-approx: {
+    a: ln(0.001) close?(-6.907755278982137)
+    b: log(10, 12345) close?(4.091491094267951)
+    c: exp(1) close?(2.718281828459045)
+    d: sqrt(2) close?(1.4142135623730951)
+    e: log(3, 81) close?(4)
+    f: ln(exp(5)) close?(5)
+    g: log(0.5, 8) close?(-3)
+    h: log(3, 10) close?(2.095903274289385)
+    i: log(7, 100) close?(2.366589324909877)
+    j: log10(0.001) close?(-3)
+  }
+
+  ` "ilog: exact integer floor logarithm, an integer result."
+  ilog-exact: {
+    a: ilog(10, 999) str.of //= "2"
+    b: ilog(10, 1000) str.of //= "3"
+    c: ilog(10, 1001) //= 3
+    d: ilog(2, 1) //= 0
+    e: ilog(10, 1) //= 0
+    f: ilog(2, 1024) //= 10
+    g: ilog(2, 1023) //= 9
+    h: ilog(3, 3 ^ 39) //= 39
+    i: ilog(3, (3 ^ 39) - 1) //= 38
+    j: ilog(2, 9223372036854775807) //= 62
+    k: ilog(10, 9223372036854775807) //= 18
+    l: ilog(9223372036854775807, 9223372036854775807) //= 1
+    m: ilog(9223372036854775807, 9223372036854775806) //= 0
+    n: ilog(10, 1000000000000000000) //= 18
+    o: ilog(10, 999999999999999999) //= 17
+    p: ilog(10.0, 1000.0) //= 3
+    q: ilog(2, 9223372036854775808) //= 63
+    r: ilog(10, 18446744073709551615) //= 19
+    s: ilog(18446744073709551615, 18446744073709551615) //= 1
+    t: ilog(18446744073709551615, 18446744073709551614) //= 0
+    u: ilog(2, 2.0 ^ 63) //= 63
+    v: ilog(2, 2.0 ^ 100) //= 100
+    w: ilog(2.0 ^ 64, 2.0 ^ 200) //= 3
+    x: ilog(3, 2.0 ^ 100) //= 63
   }
 }
 

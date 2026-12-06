@@ -1118,11 +1118,18 @@ fn env_from_data_args_copy(
 /// and are wired with the full machine loop; they error explicitly here.
 /// Decode a data-constructor closure's `OP_CONS` node into `(tag, arg
 /// offsets)`; the fields live in `c.env()`. `None` if `c` is not a `Cons`.
+///
+/// A closure of arity > 0 is a function, never data, even when its body is a
+/// constructor (`f(x): [x]`): its field refs name the parameters, which its
+/// env does not hold until it is applied, so it is `None` too (eu-cvntu).
 fn decode_cons(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     c: &BcClosure,
 ) -> Option<(Tag, ArgOffsets)> {
+    if c.arity() > 0 {
+        return None;
+    }
     let code = prog.code.as_slice();
     let mut pc = peek_pc(decoded, c);
     if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
@@ -3979,6 +3986,9 @@ impl<'a> BytecodeMachine<'a> {
                 n.as_i64().and_then(|i| u8::try_from(i).ok()).unwrap_or(1)
             }
             BcValue::Native(_) => 1,
+            // A function is not the success constructor, even when its body
+            // is one (eu-cvntu).
+            BcValue::Closure(c) if c.arity() > 0 => 1,
             BcValue::Closure(c) => {
                 let mut pc = peek_pc(&self.decoded, c);
                 match Op::from_u8(read_u8(&self.program.code, &mut pc)) {
@@ -5033,19 +5043,13 @@ impl BcBifContext<'_, '_> {
 
     /// If `value` is a data-constructor closure, return its `(tag, env, arg
     /// offsets)`; otherwise `None`. Decodes the `OP_CONS` node the closure
-    /// points at (a template or an encoded `Cons`).
+    /// points at (a template or an encoded `Cons`). A function whose body is
+    /// a constructor is not data: see [`decode_cons`].
     fn cons_of(&self, value: &AbiClosure) -> Option<(Tag, RefPtr<BcEnvFrame>, ArgOffsets)> {
         let AbiClosure::Byte(BcValue::Closure(c)) = value else {
             return None;
         };
-        let code = self.program.code.as_slice();
-        let mut pc = peek_pc(self.decoded, c);
-        if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
-            return None;
-        }
-        let tag = read_u8(code, &mut pc);
-        let offsets = read_arg_offsets(code, &mut pc);
-        Some((tag, c.env(), offsets))
+        decode_cons(self.program, self.decoded, c).map(|(tag, offsets)| (tag, c.env(), offsets))
     }
 
     /// Evaluate `value` to WHNF on a fresh continuation stack, restoring the
@@ -6844,6 +6848,20 @@ mod tests {
         let (prog, root, gforms) = encode(&dsl::atom(dsl::num(5)), &[]);
         let mut m = bare_machine(prog, root, &gforms);
         assert_eq!(m.run(Some(10_000)).unwrap(), Some(5));
+    }
+
+    #[test]
+    fn function_with_unit_body_is_not_a_success_exit() {
+        // A top-level result that is a function whose body is the tag-0
+        // (`Unit`) constructor is a function, not success (eu-cvntu); the
+        // same body as a value is success.
+        let syn = dsl::let_(vec![dsl::lambda(1, dsl::unit())], dsl::local(0));
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(1));
+        let (prog, root, gforms) = encode(&dsl::unit(), &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(0));
     }
 
     #[test]

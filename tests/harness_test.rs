@@ -5927,6 +5927,20 @@ pub fn test_error_390_io_exec_function_arg() {
     run_error_test(&io_error_opts("390_io_exec_function_arg.eu"));
 }
 
+/// `dbg` on a boxed number whose payload is still a thunk (`set.size`)
+/// prints the value, not `<number>` (eu-skjmb).
+#[test]
+pub fn test_error_404_dbg_lazy_number() {
+    run_error_test(&error_opts("404_dbg_lazy_number.eu"));
+}
+
+/// `▶` on an interpolated string (a boxed string with a lazy payload)
+/// prints the value, not `<string>` (eu-skjmb).
+#[test]
+pub fn test_error_405_dbg_lazy_string() {
+    run_error_test(&error_opts("405_dbg_lazy_string.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {
@@ -6035,6 +6049,80 @@ pub fn test_error_391_infer_return_type_as_spec() {
 #[test]
 pub fn test_error_392_infer_return_type_in_types_alias() {
     run_error_test(&error_opts("392_infer_return_type_in_types_alias.eu"));
+}
+
+/// A function whose body is a data constructor is reported as a function,
+/// not decoded as that data (eu-cvntu).
+#[test]
+pub fn test_error_397_constructor_body_function_operand() {
+    run_error_test(&error_opts("397_constructor_body_function_operand.eu"));
+}
+
+/// `ASSERT_FAIL` reports a function as `<function>`, not as unevaluated
+/// (eu-cvntu).
+#[test]
+pub fn test_error_400_assert_function_actual() {
+    run_error_test(&error_opts("400_assert_function_actual.eu"));
+}
+
+#[test]
+pub fn test_error_406_ln_non_positive() {
+    run_error_test(&error_opts("406_ln_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_407_log2_non_positive() {
+    run_error_test(&error_opts("407_log2_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_408_log10_non_positive() {
+    run_error_test(&error_opts("408_log10_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_409_log_base_one() {
+    run_error_test(&error_opts("409_log_base_one.eu"));
+}
+
+#[test]
+pub fn test_error_410_log_base_non_positive() {
+    run_error_test(&error_opts("410_log_base_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_411_log_non_positive() {
+    run_error_test(&error_opts("411_log_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_412_exp_overflow() {
+    run_error_test(&error_opts("412_exp_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_413_sqrt_negative() {
+    run_error_test(&error_opts("413_sqrt_negative.eu"));
+}
+
+#[test]
+pub fn test_error_414_ilog_base_too_small() {
+    run_error_test(&error_opts("414_ilog_base_too_small.eu"));
+}
+
+#[test]
+pub fn test_error_415_ilog_base_fractional() {
+    run_error_test(&error_opts("415_ilog_base_fractional.eu"));
+}
+
+#[test]
+pub fn test_error_416_ilog_argument_too_small() {
+    run_error_test(&error_opts("416_ilog_argument_too_small.eu"));
+}
+
+#[test]
+pub fn test_error_417_ilog_argument_fractional() {
+    run_error_test(&error_opts("417_ilog_argument_fractional.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
@@ -6716,4 +6804,9 @@ pub fn test_340_count_tick_budgets() {
             "{target} took {ticks} ticks, over {budget} per element (eu-2oo6x)"
         );
     }
+}
+
+#[test]
+pub fn test_342_list_nub_by() {
+    run_test(&opts("342_list_nub_by.eu"));
 }
