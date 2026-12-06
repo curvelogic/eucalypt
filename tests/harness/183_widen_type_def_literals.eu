@@ -104,10 +104,25 @@ test: {
   t-ms-match: {m: 1, s: "a"} match?(ms-spec)
   t-ms-reject: ({m: 1, s: 2} match?(ms-spec)) not
 
+  ` { type: s"forall a. a → { item: a, tag: symbol }" }
+  make-item(x): { item: x, tag: :item }
+
+  ` { doc: "eu-k03gs: a point-free binding with a quantified `→ _`
+            annotation infers the alias from the value's own type, its
+            type variables standing for `any`."
+      result-def: "Item"
+      type: s"forall a. a → _" }
+  item-of: make-item
+
+  item-spec: s"Item" as-spec
+  t-item-match: {item: 1, tag: :other} match?(item-spec)
+  t-item-reject: ({item: 1, tag: "item"} match?(item-spec)) not
+
   RESULT: [t-matches, t-rejects, t-original, t-result-match, t-result-reject,
            t-inferred-match, t-inferred-reject, t-inferred-missing,
            t-tally-match, t-tally-param, t-tally-bool, t-tally-string,
            t-tally-literal, t-named-annotated, t-named-not-body, t-pair-match,
-           t-pair-first, t-ms-match, t-ms-reject]
+           t-pair-first, t-ms-match, t-ms-reject, t-item-match,
+           t-item-reject]
     all-true? then(:PASS, :FAIL)
 }

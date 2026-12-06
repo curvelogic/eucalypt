@@ -1432,6 +1432,25 @@ impl Checker {
                     _ => value,
                 };
                 let value_ty = self.resynthesise_quietly(|c| c.synthesise(inner));
+                // Look under the quantifiers, as the lambda arm does: the
+                // annotation `forall a. a → _` has one arrow, and a value
+                // typed `forall a. a → { v: a }` peels to `{ v: any }`, its
+                // type variables standing for `any` (eu-k03gs).
+                let ty = match ty {
+                    Type::Forall(_, body) => body.as_ref(),
+                    other => other,
+                };
+                let value_ty = match value_ty {
+                    Type::Forall(_, body) => {
+                        let to_any: Substitution = infer_scheme((*body).clone())
+                            .vars
+                            .into_iter()
+                            .map(|v| (v, Type::Any))
+                            .collect();
+                        apply_subst(&body, &to_any)
+                    }
+                    other => other,
+                };
                 peel_arrows(value_ty, count_arrows(ty))?
             }
             (Some(scope), None) => {

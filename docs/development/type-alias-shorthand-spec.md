@@ -140,7 +140,9 @@ type (`any` for a parameter the annotation does not cover; type variables,
 quantified or not, become `any`), with literals widened. Arrows the
 annotation has beyond the lambda's parameters are peeled from the body's
 type, so the alias is always the final return; a point-free binding
-(`mk: g`) peels them all from the value's type. The annotation check has
+(`mk: g`) peels them all from the value's type, counting the annotation's
+arrows under any `forall`, with the value's own type variables, quantified
+or not, standing for `any`. The annotation check has
 already synthesised the body under the same bindings, so this second pass
 discards the warnings, lambda parameter types and aliases it records. A body still inferred as `any` captures nothing and
 warns. The binding's own type in scope treats `_` as `any`. A function
