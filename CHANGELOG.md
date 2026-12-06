@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
+
 ## [0.16.2] - 2026-12-05
 
 Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges, set operators and logarithms, with the fixes merged since 0.16.1. Sets get the operators `∪`, `∩`, `∖`, `⊆` and `⊇` and a new `set.subset?`, and there are new `ln`, `log2`, `log10`, `log`, `exp`, `sqrt` and exact integer `ilog` functions. A block threaded through a loop of merges no longer keeps every earlier version alive when the merged fields don't refer to loop state, so a loop such as `st { a: 1 }` step after step now runs in a small, steady heap, native merges are cheaper, and `nub-by` is linear for number, string and symbol keys. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in operation, which could crash `eu`, now gives a type error (and no longer crashes an IO operation), `eu test` rejects the statistics flags it used to ignore, and the Emacs mode gets type-arrow input.
@@ -70,8 +74,6 @@ Each of these can change the output of, or fail, a program that ran under 0.16.0
 - **Variable reads no longer build a discarded error value.** The bytecode engine's variable lookups constructed an out-of-range error eagerly on every successful read; they now build it only on failure. Results and error messages are unchanged. Instruction counts on two lookup-heavy benches, including prelude compilation, fall by about 0.7–0.9 % (measured-single, callgrind, reproduced independently; wall-time change within noise; `docs/superpowers/reports/2026-12-03-resolve-ref-lazy-errors.md`).
 
 ### Fixed
-
-- **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key.
 
 - **`--statistics-file` failures are errors** — when the statistics file cannot be written (for example, its directory does not exist), `eu` now reports an error naming the path and exits 2, instead of printing a warning and exiting 0. A run that has already failed keeps its own exit code.
 
