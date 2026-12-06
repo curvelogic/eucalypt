@@ -901,28 +901,18 @@ fn lone_anaphor_note(
         // kept even when the call spans lines, and comments are dropped.
         Some(crate::common::evidence::one_line(text))
     };
-    // A rejected dict key is one argument only: keep the anaphors written
-    // inside the rejected function, so another argument that evaluated to
-    // a function is not blamed on an anaphor (eu-fnhjw).
+    // A rejected dict key is one argument only: keep the anaphor whose
+    // identity function is the rejected key, so another argument that
+    // evaluated to a function is not blamed on an anaphor (eu-fnhjw). Each
+    // such identity function carries an annotation of its own, a copy of
+    // the call's location that no other value has.
     let lone: Vec<(usize, Smid)> = match inner {
-        ExecutionError::BadDictKey(_, _, Some(function)) => {
-            let info = source_map.source_info_for_smid(*function)?;
-            let (key_file, key_span) = (info.file?, info.span?);
-            call.anaphors
-                .iter()
-                .filter(|(_, smid)| {
-                    source_map
-                        .source_info_for_smid(*smid)
-                        .and_then(|a| Some((a.file?, a.span?)))
-                        .is_some_and(|(f, s)| {
-                            f == key_file
-                                && key_span.start() <= s.start()
-                                && s.end() <= key_span.end()
-                        })
-                })
-                .copied()
-                .collect()
-        }
+        ExecutionError::BadDictKey(_, _, Some(function)) => call
+            .anaphors
+            .iter()
+            .filter(|(_, anaphor)| source_map.lone_anaphor_annotation(*anaphor) == Some(*function))
+            .copied()
+            .collect(),
         _ => call.anaphors.clone(),
     };
     if lone.is_empty() {

@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/421_lone_anaphor_operator_section_dict_key
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/421_lone_anaphor_operator_section_dict_key.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/421_lone_anaphor_operator_section_dict_key.eu:3:4
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: invalid dict key: a function cannot be a key
+  ┌─ tests/harness/errors/421_lone_anaphor_operator_section_dict_key.eu:3:4
+  │
+3 │ x: dict.get-in-or(d, _, (+ 1))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = dict keys are numbers, strings, symbols, or lists of those (nested at most 32 deep)
+  = while evaluating (outermost first):
+    - x at 421_lone_anaphor_operator_section_dict_key.eu:3:4
