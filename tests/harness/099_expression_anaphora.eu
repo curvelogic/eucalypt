@@ -51,8 +51,20 @@ is-quux: (_ = :quux) ∘ (.t)
 comp-true: is-quux({t: :quux}) //= true
 comp-false: is-quux({t: :foo}) //= false
 
+# An anaphor in either argument of a two-argument call, subsumed by an
+# outer anaphor, and partial application of a two-argument function
+# inside map (eu-sylbt).
+max-sub: [1, 5] map(_0 + max(_0, 3)) //= [4, 10]
+min-sub: [1, 5] map(_0 * 0 + min(3, _0)) //= [1, 3]
+max-partial: [1, 5] map(max(3)) //= [3, 5]
+max-pipe: [1, 5] map(_ max(3)) //= [3, 5]
+max-nested: [[1, 2], [5, 0]] map(map(max(1))) //= [[1, 2], [5, 1]]
+max-of-calls: max(identity(4), const(2)(9)) //= 4
+
 RESULT: [id-map, plus-one, times-two, filter-gt, anon-plus,
          two-param, numbered-add, same-param, num-soup,
-         pipe-section, pipe-times, sub, comp-true, comp-false]
+         pipe-section, pipe-times, sub, comp-true, comp-false,
+         max-sub, min-sub, max-partial, max-pipe, max-nested,
+         max-of-calls]
           all-true?
           then(:PASS, :FAIL)

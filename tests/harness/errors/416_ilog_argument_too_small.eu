@@ -1,0 +1,2 @@
+` "eu-v7mdj: `ilog` requires an argument of at least 1."
+x: ilog(10, 0)

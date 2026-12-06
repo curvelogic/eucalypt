@@ -4,13 +4,67 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-05
+
+Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges, set operators and logarithms, with the fixes merged since 0.16.1. Sets get the operators `∪`, `∩`, `∖`, `⊆` and `⊇` and a new `set.subset?`, and there are new `ln`, `log2`, `log10`, `log`, `exp`, `sqrt` and exact integer `ilog` functions. A block threaded through a loop of merges no longer keeps every earlier version alive when the merged fields don't refer to loop state, so a loop such as `st { a: 1 }` step after step now runs in a small, steady heap, native merges are cheaper, and `nub-by` is linear for number, string and symbol keys. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in operation, which could crash `eu`, now gives a type error (and no longer crashes an IO operation), `eu test` rejects the statistics flags it used to ignore, and the Emacs mode gets type-arrow input.
+
+### Upgrade-visible changes
+
+Each of these can change the output of, or fail, a program that ran under 0.16.1.
+
+- **`eu test` rejects `-S` and `--statistics-file`**: they were accepted and did nothing; an `eu test` invocation that passes either now fails with exit 2.
+- **`all` and `all-true?` stop at the first false item**, so items after it are no longer forced: `[true, false, <error>] all-true?`, an error under 0.16.1, is now `false`, and `ℕ all(< 3)`, which ran forever, is now `false`.
+
+### Added
+
+- **Set operators `∪`, `∩`, `∖`, `⊆`, `⊇` and `set.subset?`** — `a ∪ b` is `set.union(a, b)` and `a ∖ b` is `a` minus `b` (`set.diff(b, a)`), both at precedence 75; `a ∩ b` is `set.intersect(a, b)` at 80, so `∩` binds tighter than `∪` as in mathematics; `a ⊆ b` and `a ⊇ b` test subset and superset at 50. All associate to the left. `∖` is U+2216 SET MINUS, not a backslash. The new `set.subset?(b, a)` is true when every element of `a` is in `b`, so `a set.subset?(b)` reads "`a` is a subset of `b`". The Emacs input method enters them as `\cup`, `\cap`, `\setminus`, `\subseteq` and `\supseteq`, with insert commands and menu keys, and the VS Code quick pick lists them.
+- **Logarithms, `exp`, `sqrt` and `ilog`** — `ln(x)`, `log2(x)` and `log10(x)` (an error for `x <= 0`); `log(b, x)`, base first so `1000 log(10)` is 3 (an error for `b <= 0`, `b = 1` or `x <= 0`); `exp(x)` (a numeric-overflow error rather than infinity when the result is too large); `sqrt(x)` (an error for `x < 0`); and `ilog(b, n)`, the exact integer floor logarithm, the largest `k` with `b^k <= n`, by integer arithmetic only, for an integer `b >= 2` and an integer `n >= 1`. All but `ilog` return floats; each takes integer arguments, and an argument outside its domain is an error, never NaN or infinity. `ilog` uses exact big-integer arithmetic, so it accepts integers of any size and large whole floats. A zero result is `0.0`, never `-0.0` (`log(b, 1)`, `sqrt(-0.0)`).
+
+### Changed
+
+- **Block merges are cheaper** — the native merge keys its deduplication on interned symbols rather than on a string built for every key, so it no longer allocates per key. Key order, override and deduplication are unchanged, as are evaluation steps.
+
+### Fixed
+
+- **Merging blocks in a loop no longer keeps every earlier version alive, when the merged fields don't refer to loop state.** Each merge (`st { a: 1 }`, `merge`, and deep merge with `<<`, with or without metadata) built its result in a frame that still held both operands, so a block threaded through a loop of merges kept every earlier version reachable. Results are now built without the operands' frames. Live heap for 100,000 merges falls from 565 MiB to 15 MiB, the same as building the block fresh, at a cost of 3 evaluation steps per merge (measured-single; `docs/superpowers/reports/2026-12-04-merge-retention.md`).
+- **`nub-by` is linear for number, string and symbol keys** — it kept its seen keys and its result by appending to lists and scanned the seen keys on every element, so its cost grew with the square of the list's length (about 120,000 evaluation steps per element at 4,000 elements). Those keys now go in a set and the result is built in reverse, at a constant 311 steps per element (measured-single; `docs/superpowers/reports/2026-12-04-nub-by-linear.md`). Results, order, equality, and what is evaluated and when are unchanged. Keys other than numbers, strings and symbols (lists, blocks, booleans, `null`, datetimes, …) are still compared one by one with `=`, so that only the parts of a key that `=` needed are evaluated.
+- **`eu test` rejects `-S` and `--statistics-file`** instead of accepting them and reporting nothing: no statistics were printed and no file was written. Both are `eu run` flags, and every other subcommand already rejected them. An existing `eu test -S …` or `eu test --statistics-file …` invocation now fails with exit 2, naming the unexpected argument.
+- **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list.
+- **A function passed to a built-in operation is reported as a function** — passing a function whose body is just a reference (`identity`, a lone `_`, `f(x): a`) to a built-in operation gave the internal error `bad index 0 into environment`, or crashed `eu` with a segmentation fault; it now gives the normal "found a function" type error, with the lone-anaphor note where it applies. `io.fail(f)`, `io.shell(f)` and `io.exec([f])` crashed the same way; they no longer crash, but still misreport the function (`io.fail: io.fail`, or `'cmd' field is required`) — see *Not in this release*.
+- **A function whose body is a list or block is reported as a function** — passing `f(x): [x]` to `head` said `head requires a list, found [list]`, because the function was read as its body; it now says `found <function>`. Errors and test-expectation messages that show a function (`inc head`, a failed assertion on a function) now render it as `<function>` rather than `<unevaluated>`.
+- **`dbg` and `▶` show boxed numbers and strings** — `s set.size dbg{}` printed `▶ <number>` (and a lazily built string `▶ <string>`) because the debug renderer did not force the value inside its box; `dbg`, `▶` and the `//=` / `//=>` failure messages now show the value.
+- **Emacs mode** — `\->` types the type arrow `→` (also `eucalypt-insert-arrow`, `C-c C-u T`), including inside type-annotation strings, while a bare `->` stays the const operator; and a highlighting pattern that the installed tree-sitter grammar cannot compile is dropped with a warning to reinstall the grammar, instead of the mode losing all highlighting. The VS Code Unicode quick pick gains `→`, `∣` and `∤`.
+
+### Known limits
+
+- A merged field that refers to loop state, whether written inline (`st { a: i }`, `st { a: st.a + 1 }`) or computed by a call (`st { a: upd(i) }`), can still keep earlier versions of the block alive, so such a loop's heap still grows with its length.
+
+### Not in this release
+
+- Inferring a `result-def`'s type when it has no `type:`.
+- Errors for a function or other non-scalar `io.exec` argument, `io.shell` command or `io.fail` message, which are still dropped or misreported.
+
+## [0.16.1] - 2026-12-04
+
+Eucalypt 0.16.1 is a point release for Advent of Code 2026, mostly about performance, with the fixes merged since 0.16.0. Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations`, `map` and `filter` are now walked in constant heap, so pipelines such as `combinations(2) filter(…) count`, which could exhaust memory under 0.16.0, now finish in a small, steady heap. `count` and variable reads are cheaper, and there are two new `dict` helpers and a native `dict.merge-with-strict`. Block patterns, the type checker's monad checks, `eu test`, the release tarballs and the editor grammars get fixes.
+
+### Upgrade-visible changes
+
+Each of these can change the output of, or fail, a program that ran under 0.16.0.
+
+- **`dict.merge-with-strict` evaluates `a` even when `b` is empty**, so merging a non-dict `a` with an empty `b`, which returned `a` unchanged before, is now a type error (as it is for `dict.merge-with`).
+- **`--statistics-file` failures are errors**: a statistics file that cannot be written now exits 2 instead of warning and exiting 0.
+- **Stray content in a block pattern is an error**: `f{k: kk, 3}`, `f{3, k: kk}` and `f{k: kk, g(x): x}` ran under 0.16.0, ignoring the stray content, and now fail with "unexpected content in block pattern".
+- **A block pattern as a bracket-pair parameter is an error**: `⟦{x}⟧: …` ran under 0.16.0 and silently ignored `x`; it is now a located error that points to the list form `⟦ [{x}] ⟧`.
+- **Monad combinator misuse warns again**: the type checker warns on misused derived combinators such as `io.map(inc, 41)`, so a program with such a misuse now fails `--strict` and `eu check --strict`.
+
 ### Added
 
 - **`dict.get-in(d, k)` and `dict.get-in-or(d, z, k)`** — `dict.get` and `dict.get-or` with the dict first (and, for `get-in-or`, the default next), so a list of keys maps through a dict: `ks map(dict.get-in(d))`, or `ks map(dict.get-in-or(d, 0))` with a default.
 
 ### Changed
 
-- **`count` is cheaper per element** — it now runs as a direct strict loop instead of applying a lambda to every element through `foldl-strict`. Results, laziness in elements and errors are unchanged. `ℕ take(n) count` and `range(0, n) count` take about 10% fewer evaluation steps (120 rather than 134 ticks per element with the pre-compiled prelude) and `filter(…) count` about 8% fewer (170 rather than 184) (measured-single, n = 100,000; eu-2oo6x).
+- **`count` is cheaper per element** — it now runs as a direct strict loop instead of applying a lambda to every element through `foldl-strict`. Results, laziness in elements and errors are unchanged. `ℕ take(n) count` and `range(0, n) count` take about 10% fewer evaluation steps (120 rather than 134 ticks per element with the pre-compiled prelude) and `filter(…) count` about 8% fewer (170 rather than 184) (measured-single, n = 100,000).
 
 - **`dict.merge-with-strict` is native** — same name and results, and the same evaluation order (`b`, then `a`, then the combined values in `b`'s key order), now the `DICT.MERGE_WITH_STRICT` intrinsic rather than a prelude fold. One edge case changes: `a` is now evaluated even when `b` is empty, so a non-dict `a` merged with an empty `b`, returned unchanged before, is now a type error, as it is for `dict.merge-with`. It runs in constant stack however large `b` is, and on the counting benchmark takes about half the time of the fold, level with the lazy `dict.merge-with` (measured-single, `docs/superpowers/reports/2026-11-18-native-merge-with-strict.md`).
 - **Variable reads no longer build a discarded error value.** The bytecode engine's variable lookups constructed an out-of-range error eagerly on every successful read; they now build it only on failure. Results and error messages are unchanged. Instruction counts on two lookup-heavy benches, including prelude compilation, fall by about 0.7–0.9 % (measured-single, callgrind, reproduced independently; wall-time change within noise; `docs/superpowers/reports/2026-12-03-resolve-ref-lazy-errors.md`).
@@ -20,6 +74,26 @@ All notable changes to eucalypt are documented here.
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key.
 
 - **`--statistics-file` failures are errors** — when the statistics file cannot be written (for example, its directory does not exist), `eu` now reports an error naming the path and exits 2, instead of printing a warning and exiting 0. A run that has already failed keeps its own exit code.
+
+- **Lists built with `append`, `concat`, `mapcat`, `cross`, `combinations` or `map` no longer keep their consumed prefix alive while they are walked**, so they are walked in constant heap. Results, laziness and errors are unchanged. On 500,000-element lists, peak heap falls from 16k–108k blocks to about 1,100–1,300, and `combinations(2)` takes 8.4 s rather than 26.1 s (measured-single; `docs/superpowers/reports/2026-12-03-append-retention.md`).
+
+- **A filtered list (`… filter(p?)`, and so `remove`) no longer keeps its input's consumed prefix alive**, so it is walked in constant heap as long as the predicate keeps an element every so often (a long unbroken run of rejected elements still needs stack in proportion to the run). Results, laziness and errors are unchanged. `range(0, 1000) combinations(2) filter(…) count` peaks at about 1,200 heap blocks rather than 85,000 and takes 9.6 s rather than 26.4 s (measured-single, against the `append` fix above; `docs/superpowers/reports/2026-12-03-append-retention.md`).
+
+- **Shorthand fields after a renamed or nested field bind** — in `g{k: kk, m}: m` and `g({k: kk, m}): m`, `m` was silently dropped, so every use failed as an unresolved variable; it now binds.
+- **Bracket-pair parameters** — `⟦{m}⟧: m` and similar gave a confusing "unresolved variable"; they now give a located error naming the `⟦ [{m}] ⟧` form.
+- **Type checking of monads** — a monad's type constructor is now taken from its `monad:` metadata, so misuse of derived combinators (`io.map(inc, 41)`, `random.map(inc, 41)`, `random.join("s")`) warns again, and monadic blocks such as `{ :let x: 1 }.{ a: x }.(a)` no longer give false warnings.
+- **`eu test`** — a file reached through a symlink runs once; a file named in two formats runs once per format; a relative `-o` is reported as an absolute path.
+- **Release tarballs** — the `eu` binary in the Linux and macOS tarballs now has its executable bit set; it shipped as mode 0644 in 0.16.0.
+- **Editor grammars** — the tree-sitter grammar (used by Emacs and the playground) parses and highlights block patterns in bracket-pair heads (`⟦ [{m}] ⟧: m`) and quoted names in parameter patterns (`f('q'):`, `f({'x'}):`); its prelude names are now generated from the prelude, so none are missing; and namespace members such as `dict.to-list` are highlighted in both grammars.
+
+### Security
+
+- **`url` bumped to 2.5.9 for RUSTSEC-2026-0592**: fixes a stack overflow in `Url::origin()` on nested `blob:` URLs.
+
+### Known limits
+
+- A long unbroken run of elements rejected by `filter` still grows the stack in proportion to the run.
+- `--heap-limit-mib` does not bound every allocation, so a run can exceed it and be killed by the operating system rather than stopping with a heap-exhausted error.
 
 ## [0.16.0] - 2026-11-18
 

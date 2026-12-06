@@ -154,15 +154,19 @@ table is verified against `named_precedence` in
 | 85 | exp | right | `^` | Power |
 | 85 | exp | -- | `!!` (nth) | Indexing |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
+| 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
+| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
 | 60 | shift | -- | (shift ops) | Reserved |
 | 55 | bitwise | -- | (bitwise ops) | Reserved — `‖` (cons) also uses this numeric level, `precedence: 55` in `lib/prelude.eu` |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
+| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | left | `++` | List concatenation |
 | 45 | append | left | `<<` | Deep merge |
 | 42 | map | left | `<$>` | Functor map |
 | 40 | eq | left | `=`, `!=` | Equality |
 | 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
+| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
 | 35 | bool-prod | left | `&&`, `∧` | Logical AND |
 | 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
 | 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |

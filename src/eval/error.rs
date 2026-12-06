@@ -862,7 +862,9 @@ fn unexpected_function_notes() -> Vec<String> {
 /// `nth(_)` passes `nth` the identity function.
 ///
 /// Shown only when the error says a function arrived where a value was
-/// wanted, and only when the label is exactly that call.
+/// wanted, and only when the label is exactly that call or one of its
+/// lone anaphors (the identity function blamed at its own location,
+/// eu-sylbt).
 fn lone_anaphor_note(
     inner: &ExecutionError,
     primary: Option<(usize, codespan::Span)>,
@@ -884,7 +886,9 @@ fn lone_anaphor_note(
         return None;
     }
     let (file, span) = primary?;
-    let call = source_map.lone_anaphor_call(file, span)?;
+    let call = source_map
+        .lone_anaphor_call(file, span)
+        .or_else(|| source_map.lone_anaphor_call_by_anaphor(file, span))?;
     let source: &str = codespan_reporting::files::Files::source(files, file).ok()?;
     let text = |smid: Smid| -> Option<String> {
         let info = source_map.source_info_for_smid(smid)?;
@@ -1411,6 +1415,11 @@ pub enum ExecutionError {
     /// including any help line (eu-oaz72.24).
     #[error("modular arithmetic: {1}")]
     ModularArithmetic(Smid, String),
+    /// `ln`, `log2`, `log10`, `exp`, `sqrt` or `ilog` received an argument
+    /// outside its domain, or `exp` overflowed. The string is the complete
+    /// message, including any help line (eu-v7mdj).
+    #[error("{1}")]
+    MathFunction(Smid, String),
     #[error("array index out of bounds: coordinates {1:?} are outside the array bounds")]
     ArrayNdIndexOutOfBounds(Smid, Vec<usize>),
     #[error("array shape mismatch: {1}")]
@@ -1592,6 +1601,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::BadDateTimeComponents(s, _) => *s,
             ExecutionError::BitwiseIntegerRequired(s, _) => *s,
             ExecutionError::ModularArithmetic(s, _) => *s,
+            ExecutionError::MathFunction(s, _) => *s,
             ExecutionError::NotSerialisable(s, _) => *s,
             _ => Smid::default(),
         }

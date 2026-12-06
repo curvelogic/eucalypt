@@ -287,6 +287,48 @@ result:
 - 1
 ```
 
+**Operators:** `∪`, `∩` and `∖` are operator forms of union,
+intersection and difference. `a ∖ b` is `a` minus `b`, and `∖` is
+U+2216 SET MINUS, not a backslash. `∩` binds tighter than `∪` and `∖`,
+as in mathematics, and all three bind tighter than the comparisons:
+
+```eu
+a: [1, 2, 3] set.from-list
+b: [2, 3, 4] set.from-list
+c: [3, 4, 5] set.from-list
+union: (a ∪ b ∩ c) set.to-list
+difference: (a ∖ b) set.to-list
+```
+
+```yaml
+union:
+- 1
+- 2
+- 3
+- 4
+difference:
+- 1
+```
+
+**Subset and superset:** `a ⊆ b` is true when every element of `a` is
+in `b`, and `a ⊇ b` when every element of `b` is in `a`. The function
+form is `set.subset?`, which takes its subject last, so
+`a set.subset?(b)` reads "`a` is a subset of `b`":
+
+```eu
+a: [1, 2] set.from-list
+b: [1, 2, 3] set.from-list
+sub: a ⊆ b
+super: a ⊇ b
+piped: a set.subset?(b)
+```
+
+```yaml
+sub: true
+super: false
+piped: true
+```
+
 ## Deep Find
 
 `deep-find` recursively searches a nested block structure for all

@@ -1,0 +1,2 @@
+` "A lone anaphor in one argument of a two-argument call, handed on to a primitive comparison, is reported as a function where a value was wanted, with the lone-anaphor note, not as an internal environment-index error (eu-sylbt)"
+r: [1, 5] map(max(_, 3))

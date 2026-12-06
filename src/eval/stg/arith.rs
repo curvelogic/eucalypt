@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use num_bigint::BigUint;
 use serde_json::Number;
 
 use crate::{
@@ -1282,6 +1283,283 @@ impl StgIntrinsic for ModInv {
 }
 
 impl CallGlobal2 for ModInv {}
+
+/// Return a float result of a unary maths function.
+///
+/// `f64` results here are finite by construction (each caller rejects
+/// arguments outside its domain first, and `EXP` checks for overflow), so
+/// the `from_f64` failure path is defensive only.
+fn return_float(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    function: &str,
+    x: &Number,
+    result: f64,
+) -> Result<(), ExecutionError> {
+    // Adding positive zero turns a negative zero (`sqrt(-0.0)`) into zero.
+    match Number::from_f64(result + 0.0) {
+        Some(n) => machine_return_num(machine, view, n),
+        None => Err(ExecutionError::MathFunction(
+            machine.annotation(),
+            format!(
+                "result of {function}({}) is not a finite number",
+                crate::eval::error::display_number(x)
+            ),
+        )),
+    }
+}
+
+/// Extract the argument of a logarithm, which must be positive.
+fn log_argument(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    arg: &Ref,
+    function: &str,
+) -> Result<(Number, f64), ExecutionError> {
+    let x = num_arg(machine, view, arg)?;
+    match x.as_f64() {
+        Some(f) if f > 0.0 => Ok((x, f)),
+        _ => Err(ExecutionError::MathFunction(
+            machine.annotation(),
+            format!(
+                "{function} requires a positive argument, but the argument is {}\n  \
+                 help: the logarithm is defined only for numbers greater than zero",
+                crate::eval::error::display_number(&x)
+            ),
+        )),
+    }
+}
+
+/// LN(x) - natural logarithm; `x <= 0` is an error
+pub struct Ln;
+
+impl StgIntrinsic for Ln {
+    fn name(&self) -> &str {
+        "LN"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let (x, f) = log_argument(machine, view, &args[0], "ln")?;
+        return_float(machine, view, "ln", &x, f.ln())
+    }
+}
+
+impl CallGlobal1 for Ln {}
+
+/// LOG2(x) - base-2 logarithm by `f64::log2`; `x <= 0` is an error
+pub struct Log2;
+
+impl StgIntrinsic for Log2 {
+    fn name(&self) -> &str {
+        "LOG2"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let (x, f) = log_argument(machine, view, &args[0], "log2")?;
+        return_float(machine, view, "log2", &x, f.log2())
+    }
+}
+
+impl CallGlobal1 for Log2 {}
+
+/// LOG10(x) - base-10 logarithm by `f64::log10`; `x <= 0` is an error
+pub struct Log10;
+
+impl StgIntrinsic for Log10 {
+    fn name(&self) -> &str {
+        "LOG10"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let (x, f) = log_argument(machine, view, &args[0], "log10")?;
+        return_float(machine, view, "log10", &x, f.log10())
+    }
+}
+
+impl CallGlobal1 for Log10 {}
+
+/// EXP(x) - `e` raised to the power `x`; a result too large to represent
+/// is a numeric-overflow error, never infinity
+pub struct Exp;
+
+impl StgIntrinsic for Exp {
+    fn name(&self) -> &str {
+        "EXP"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let x = num_arg(machine, view, &args[0])?;
+        let result = x.as_f64().map(f64::exp).filter(|r| r.is_finite());
+        match result {
+            Some(r) => return_float(machine, view, "exp", &x, r),
+            None => Err(ExecutionError::MathFunction(
+                machine.annotation(),
+                format!(
+                    "numeric overflow: result of exp({}) is out of range\n  \
+                     help: the result exceeds the largest representable floating-point number",
+                    crate::eval::error::display_number(&x)
+                ),
+            )),
+        }
+    }
+}
+
+impl CallGlobal1 for Exp {}
+
+/// SQRT(x) - square root by `f64::sqrt`; `x < 0` is an error
+pub struct Sqrt;
+
+impl StgIntrinsic for Sqrt {
+    fn name(&self) -> &str {
+        "SQRT"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let x = num_arg(machine, view, &args[0])?;
+        match x.as_f64() {
+            Some(f) if f >= 0.0 => return_float(machine, view, "sqrt", &x, f.sqrt()),
+            _ => Err(ExecutionError::MathFunction(
+                machine.annotation(),
+                format!(
+                    "result of sqrt({}) is not a real number\n  \
+                     help: the square root of a negative number is complex; use a non-negative argument",
+                    crate::eval::error::display_number(&x)
+                ),
+            )),
+        }
+    }
+}
+
+impl CallGlobal1 for Sqrt {}
+
+/// Exact integer floor logarithm: the largest `k` with `b^k <= n`, for
+/// `b >= 2` and `n >= 1`, by integer arithmetic only. Returns 0 for any
+/// `b < 2`, so it terminates whatever it is given; callers reject such a
+/// base first.
+fn ilog_exact(b: &BigUint, n: &BigUint) -> u64 {
+    let (mut p, mut k) = (BigUint::from(1u8), 0u64);
+    if *b < BigUint::from(2u8) {
+        return 0;
+    }
+    loop {
+        p *= b;
+        if p > *n {
+            return k;
+        }
+        k += 1;
+    }
+}
+
+/// The exact value of `n` as a non-negative integer, if it is a whole
+/// number no smaller than zero: an integer of any size eucalypt holds, or
+/// a whole-valued float such as `1000.0` or `2.0 ^ 100`, which is an
+/// integer exactly (a finite float's mantissa times a power of two).
+fn whole_biguint(n: &Number) -> Option<BigUint> {
+    if let Some(u) = n.as_u64() {
+        Some(BigUint::from(u))
+    } else if n.as_i64().is_some() {
+        // An integer not representable as u64 is negative.
+        None
+    } else {
+        let f = n.as_f64()?;
+        if !f.is_finite() || f.fract() != 0.0 || f < 0.0 {
+            return None;
+        }
+        if f == 0.0 {
+            return Some(BigUint::from(0u8));
+        }
+        let bits = f.to_bits();
+        let exponent = ((bits >> 52) & 0x7ff) as i64;
+        // A whole, non-zero float is normal (subnormals are below 1).
+        let mantissa = (bits & ((1u64 << 52) - 1)) | (1u64 << 52);
+        let shift = exponent - 1075;
+        Some(if shift >= 0 {
+            BigUint::from(mantissa) << (shift as u64)
+        } else {
+            // Whole, so the bits shifted out are all zero.
+            BigUint::from(mantissa >> ((-shift) as u64))
+        })
+    }
+}
+
+/// Extract an `ILOG` operand: a whole number no smaller than `min`.
+fn ilog_operand(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    arg: &Ref,
+    role: &str,
+    min: u8,
+) -> Result<BigUint, ExecutionError> {
+    let n = num_arg(machine, view, arg)?;
+    match whole_biguint(&n) {
+        Some(i) if i >= BigUint::from(min) => Ok(i),
+        _ => Err(ExecutionError::MathFunction(
+            machine.annotation(),
+            format!(
+                "ilog requires the {role} to be an integer of at least {min}, but the {role} is {}",
+                crate::eval::error::display_number(&n)
+            ),
+        )),
+    }
+}
+
+/// ILOG(b, n) - exact integer floor logarithm of `n` to base `b`
+///
+/// An intrinsic rather than prelude code so that the computation is
+/// integer arithmetic on the operands' integer values whatever their
+/// representation: prelude arithmetic follows the representation of its
+/// operands, so a whole-valued float argument would run in floating point.
+pub struct ILog;
+
+impl StgIntrinsic for ILog {
+    fn name(&self) -> &str {
+        "ILOG"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let b = ilog_operand(machine, view, &args[0], "base", 2)?;
+        let n = ilog_operand(machine, view, &args[1], "argument", 1)?;
+        machine_return_num(machine, view, Number::from(ilog_exact(&b, &n)))
+    }
+}
+
+impl CallGlobal2 for ILog {}
 
 /// Extract an i64 from a Number, accepting integer-valued floats
 /// (which arise from intrinsics like `sort-nums` that convert via f64).

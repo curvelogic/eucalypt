@@ -1046,9 +1046,10 @@ fn env_from_data_args(
 /// constructor's own slot stayed unevaluated, so every traversal of the value
 /// would recompute it (eu-oaz72.36). Such a field is bound instead to a lazy
 /// alias closure over its `OP_ATOM` node (`atoms`, run-parallel to `args`) in
-/// the constructor's env — the same alias `make_arg_array` passes for an
-/// unsettled argument — so forcing it enters, black-holes and updates the
-/// original slot. Evaluated values are copied directly, as before.
+/// the constructor's env (the form `make_arg_array` once used for every
+/// unsettled argument; it now boxes an unevaluated thunk argument into a
+/// shared cell instead, eu-j9mbo) — so forcing it enters, black-holes and
+/// updates the original slot. Evaluated values are copied directly, as before.
 fn env_from_data_args_copy(
     state: &BcMachineState,
     view: MutatorHeapView<'_>,
@@ -1117,11 +1118,18 @@ fn env_from_data_args_copy(
 /// and are wired with the full machine loop; they error explicitly here.
 /// Decode a data-constructor closure's `OP_CONS` node into `(tag, arg
 /// offsets)`; the fields live in `c.env()`. `None` if `c` is not a `Cons`.
+///
+/// A closure of arity > 0 is a function, never data, even when its body is a
+/// constructor (`f(x): [x]`): its field refs name the parameters, which its
+/// env does not hold until it is applied, so it is `None` too (eu-cvntu).
 fn decode_cons(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     c: &BcClosure,
 ) -> Option<(Tag, ArgOffsets)> {
+    if c.arity() > 0 {
+        return None;
+    }
     let code = prog.code.as_slice();
     let mut pc = peek_pc(decoded, c);
     if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
@@ -1145,6 +1153,10 @@ fn value_symbol(
     match value {
         BcValue::Native(Native::Sym(id)) => Some(id),
         BcValue::Native(_) => None,
+        // A function is never a symbol, and its `OP_ATOM` body is not an
+        // indirection: its refs name parameters that an unapplied closure's
+        // env does not hold (eu-sylbt, eu-xr446).
+        BcValue::Closure(c) if c.arity() > 0 => None,
         BcValue::Closure(c) => {
             let code = prog.code.as_slice();
             let mut pc = peek_pc(decoded, &c);
@@ -2161,12 +2173,22 @@ fn arg_ref(code: &[u8], atom_off: CodeRef) -> Result<DecodedRef, ExecutionError>
 /// passed to a callee by value instead of behind a lazy `OP_ATOM` alias
 /// closure over the caller's frame.
 ///
-/// The byte-dispatch twin of `machine::env_builder::is_settled` (eu-wpswc);
-/// the three argument-array builders must not drift. See that module's doc
-/// comment for the full argument. Settled = not an update thunk, and either a
-/// lambda/PAP (`arity > 0`) or an `OP_ATOM` node (a pure indirection). A
-/// `BcValue::Native` is deliberately *not* settled: leaving it aliased keeps
-/// its representation bit-identical to before for the structural walkers.
+/// The byte-dispatch twin of [`bc_is_settled_pd`]; the two argument-array
+/// builders must not drift. A slot is only ever overwritten when the update
+/// thunk in it is entered (black hole, then `Update`) or boxed into a cell
+/// ([`box_thunk_arg`]), so every *non-updatable* closure in a slot is final:
+/// a lambda/PAP, an `OP_ATOM` node, a data constructor, a metadata-wrapped
+/// value or a value-form (update-elided) closure. Passing it straight
+/// through is equivalent to aliasing it — entering the alias enters exactly
+/// this closure — and, unlike the alias, it does not keep the caller's
+/// frame (and every value in it, such as the head of a list being consumed)
+/// alive for as long as the callee holds the argument (eu-wpswc, eu-j9mbo).
+///
+/// A black hole is not settled: it stands for a thunk under evaluation whose
+/// `Update` will overwrite the slot, so the alias must stay to see the
+/// result. A `BcValue::Native` is deliberately *not* settled either: leaving
+/// it aliased keeps its representation bit-identical to before for the
+/// structural walkers.
 #[inline]
 fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
     let BcValue::Closure(c) = value else {
@@ -2178,7 +2200,8 @@ fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
     if c.arity() > 0 {
         return true;
     }
-    code.get(c.code() as usize).copied() == Some(Op::Atom as u8)
+    code.get(c.code() as usize)
+        .is_some_and(|op| *op != Op::BlackHole as u8)
 }
 
 /// The pre-decoded twin of [`bc_is_settled`]: identical predicate, reading the
@@ -2197,22 +2220,68 @@ fn bc_is_settled_pd(decoded: &DecodedProgram, value: &BcValue) -> bool {
     decoded
         .instrs
         .get(c.code() as usize)
-        .is_some_and(|i| i.op == Op::Atom)
+        .is_some_and(|i| i.op != Op::BlackHole)
+}
+
+/// Pass the unevaluated update thunk `thunk`, found in slot `i` of `env`, as
+/// a lazy argument without keeping `env` alive (eu-j9mbo).
+///
+/// The thunk moves into a fresh one-slot frame `F` (parent: the root env,
+/// annotated as `env`), the shared cell `arg_cell_template` (`Atom(L0)`) over
+/// `F` is written back into `env[i]`, and the cell is returned as the
+/// argument. The caller's slot and the callee's argument then name the same
+/// `F[0]`: the thunk is still evaluated at most once, on first demand from
+/// either side, and memoised for both — the same sharing an `OP_ATOM` alias
+/// over `env` gave — but the argument reaches only the thunk, not the
+/// caller's other slots. This is the argument-passing form of the dict
+/// value cell (`share_trimmed_thunk`, eu-oaz72.21), under its own template
+/// so the dict store walkers can tell the two apart: a dict cell is already
+/// trimmed and terminal, while an argument cell is followed into its slot
+/// exactly as the `OP_ATOM` alias it replaces would have been.
+///
+/// Only an update thunk that is not under evaluation qualifies: entering one
+/// black-holes its slot first, so a slot that still holds it has no pending
+/// `Update` naming it. The cell itself is settled (`OP_ATOM`), so a
+/// threaded argument is boxed once and passed through thereafter.
+#[inline]
+fn box_thunk_arg(
+    view: MutatorHeapView<'_>,
+    env: RefPtr<BcEnvFrame>,
+    i: usize,
+    thunk: BcValue,
+    root_env: RefPtr<BcEnvFrame>,
+    cell_template: CodeRef,
+) -> Result<BcValue, ExecutionError> {
+    let annotation = view.scoped(env).annotation();
+    let frame = view.from_value(thunk, root_env, annotation)?;
+    let cell = BcValue::Closure(BcClosure::new(cell_template, frame));
+    view.scoped(env).update(&view, i, cell.clone())?;
+    Ok(cell)
 }
 
 /// Build an application's argument array. A lazy arg is a closure over its
 /// pre-encoded `OP_ATOM`, *unless* it is a `Local` naming a settled slot, in
 /// which case that value is passed straight through (eu-wpswc — this is what
 /// stops per-iteration alias chains forming on lazily-threaded function
-/// parameters); an eager (`FLAG_EAGER`) `Local` arg is always resolved
-/// directly from the env (CG3 — avoids O(n) indirection chains).
+/// parameters), or a `Local` naming an unevaluated update thunk, which is
+/// boxed into a shared cell ([`box_thunk_arg`]); an eager (`FLAG_EAGER`)
+/// `Local` arg is always resolved directly from the env (CG3 — avoids O(n)
+/// indirection chains).
+///
+/// A `Global` or `Value` arg never reads the environment, so its atom closes
+/// over the root env rather than the caller's frame. Neither form keeps the
+/// caller's frame alive, which would otherwise pin everything in it — a
+/// list head above all — for as long as the callee holds the argument, e.g.
+/// the `l2` that `append` threads unforced through every step (eu-j9mbo).
 fn make_arg_array(
     view: MutatorHeapView<'_>,
-    code: &[u8],
+    prog: &BytecodeProgram,
     env: RefPtr<BcEnvFrame>,
+    root_env: RefPtr<BcEnvFrame>,
     arg_offs: &[CodeRef],
     eager: bool,
 ) -> Result<Array<BcValue>, ExecutionError> {
+    let code = prog.code.as_slice();
     let mut array = Array::with_capacity(&view, arg_offs.len());
     for off in arg_offs {
         let v = match arg_ref(code, *off)? {
@@ -2220,12 +2289,20 @@ fn make_arg_array(
                 let slot = view.scoped(env).get(&view, i as usize);
                 match slot {
                     Some(v) if eager || bc_is_settled(code, &v) => v,
+                    Some(BcValue::Closure(c)) if c.update() => box_thunk_arg(
+                        view,
+                        env,
+                        i as usize,
+                        BcValue::Closure(c),
+                        root_env,
+                        prog.arg_cell_template,
+                    )?,
                     Some(_) => BcValue::Closure(BcClosure::new(*off, env)),
                     None if eager => return Err(ExecutionError::BadEnvironmentIndex(i as usize)),
                     None => BcValue::Closure(BcClosure::new(*off, env)),
                 }
             }
-            _ => BcValue::Closure(BcClosure::new(*off, env)),
+            _ => BcValue::Closure(BcClosure::new(*off, root_env)),
         };
         array.push(&view, v);
     }
@@ -2532,7 +2609,7 @@ pub fn handle_op(
             let eager = flags & super::FLAG_EAGER != 0;
             let callable = read_ref(code, &mut pc)?;
             let arg_offs = read_arg_offsets(code, &mut pc);
-            let args = make_arg_array(view, code, env, &arg_offs, eager)?;
+            let args = make_arg_array(view, prog, env, state.root_env, &arg_offs, eager)?;
             state.stack.push(BcContinuation::ApplyTo {
                 args,
                 annotation: state.annotation,
@@ -2618,7 +2695,7 @@ pub fn handle_op(
             let arg_offs = read_arg_offsets(code, &mut pc);
             // Inline smid replaces a wrapping Ann.
             state.set_annotation(smid);
-            let args = make_arg_array(view, code, env, &arg_offs, eager)?;
+            let args = make_arg_array(view, prog, env, state.root_env, &arg_offs, eager)?;
 
             let (callee_env, callee) = match callable {
                 DecodedRef::Local(i) => (
@@ -2908,6 +2985,7 @@ fn make_arg_array_pd(
     view: MutatorHeapView<'_>,
     decoded: &DecodedProgram,
     env: RefPtr<BcEnvFrame>,
+    root_env: RefPtr<BcEnvFrame>,
     arg_ords: &[CodeRef],
     eager: bool,
 ) -> Result<Array<BcValue>, ExecutionError> {
@@ -2918,12 +2996,20 @@ fn make_arg_array_pd(
                 let slot = view.scoped(env).get(&view, i as usize);
                 match slot {
                     Some(v) if eager || bc_is_settled_pd(decoded, &v) => v,
+                    Some(BcValue::Closure(c)) if c.update() => box_thunk_arg(
+                        view,
+                        env,
+                        i as usize,
+                        BcValue::Closure(c),
+                        root_env,
+                        decoded.arg_cell_template,
+                    )?,
                     Some(_) => BcValue::Closure(BcClosure::new(*ord, env)),
                     None if eager => return Err(ExecutionError::BadEnvironmentIndex(i as usize)),
                     None => BcValue::Closure(BcClosure::new(*ord, env)),
                 }
             }
-            _ => BcValue::Closure(BcClosure::new(*ord, env)),
+            _ => BcValue::Closure(BcClosure::new(*ord, root_env)),
         };
         array.push(&view, v);
     }
@@ -3087,6 +3173,7 @@ pub fn handle_op_predecoded(
                 view,
                 decoded,
                 env,
+                state.root_env,
                 &decoded.offsets[start..start + len],
                 instr.eager(),
             )?;
@@ -3156,6 +3243,7 @@ pub fn handle_op_predecoded(
                 view,
                 decoded,
                 env,
+                state.root_env,
                 &decoded.offsets[start..start + len],
                 instr.eager(),
             )?;
@@ -3591,6 +3679,7 @@ impl<'a> BytecodeMachine<'a> {
             program.apply2_template = d.apply2_template;
             program.producer_tail_template = d.producer_tail_template;
             program.cell_template = d.cell_template;
+            program.arg_cell_template = d.arg_cell_template;
             program.pap = d.pap.clone();
             d
         } else {
@@ -3897,6 +3986,9 @@ impl<'a> BytecodeMachine<'a> {
                 n.as_i64().and_then(|i| u8::try_from(i).ok()).unwrap_or(1)
             }
             BcValue::Native(_) => 1,
+            // A function is not the success constructor, even when its body
+            // is one (eu-cvntu).
+            BcValue::Closure(c) if c.arity() > 0 => 1,
             BcValue::Closure(c) => {
                 let mut pc = peek_pc(&self.decoded, c);
                 match Op::from_u8(read_u8(&self.program.code, &mut pc)) {
@@ -4210,6 +4302,8 @@ impl BytecodeMachine<'_> {
     /// (`io.shell-with`, `io.exec-with`) no static `Meta` is visible; the spec
     /// is returned unchanged and forcing it evaluates the application to the
     /// block directly (the machine strips the `Meta` as nothing consumes it).
+    /// A function (a closure of arity > 0) is returned unchanged too: its
+    /// `OP_ATOM` body is not an indirection (eu-xr446).
     pub fn peel_io_spec(&self, spec: BcValue) -> BcValue {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
@@ -4217,6 +4311,9 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
+                // A function is not a spec indirection (see `value_symbol`):
+                // hand it back unchanged (eu-xr446).
+                BcValue::Closure(c) if c.arity() > 0 => break,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => break,
             };
@@ -4295,7 +4392,8 @@ impl BytecodeMachine<'_> {
     ///
     /// Returns `None` for parameterised (App-thunk) spec blocks
     /// (`io.shell-with` / `io.exec-with`) whose `Meta` is not statically
-    /// visible; the caller then falls back to field-based inference.
+    /// visible, and for a function (a closure of arity > 0, eu-xr446); the
+    /// caller then falls back to field-based inference.
     pub fn peel_io_spec_tag(&self, spec: BcValue) -> Option<String> {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
@@ -4303,6 +4401,8 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
+                // A function is not a spec indirection (see `value_symbol`).
+                BcValue::Closure(c) if c.arity() > 0 => return None,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => return None,
             };
@@ -4513,6 +4613,9 @@ impl BytecodeMachine<'_> {
     fn scalar_string_inner(&self, view: MutatorHeapView<'_>, value: &BcValue) -> Option<String> {
         match value {
             BcValue::Native(n) => scalar_from_native(&self.symbol_pool, view, n),
+            // A function is never a scalar, and its `OP_ATOM` body is not an
+            // indirection: see `native_from_value` (eu-sylbt).
+            BcValue::Closure(c) if c.arity() > 0 => None,
             BcValue::Closure(c) => {
                 let code = self.program.code.as_slice();
                 let mut pc = peek_pc(&self.decoded, c);
@@ -4834,6 +4937,26 @@ impl BcBifContext<'_, '_> {
         match value {
             BcValue::Native(n) => Ok(n),
             BcValue::Closure(c) => {
+                if c.arity() > 0 {
+                    // A function (an under-applied call): carry its own
+                    // location, as `num_arg` does, so the diagnostic can
+                    // blame the operand rather than the operator it was
+                    // handed to (eu-oaz72.151).
+                    //
+                    // This must be checked before following an `OP_ATOM`
+                    // body (eu-sylbt): a lambda whose body is a bare ref
+                    // (`identity` is `λ{1} L0`) is not an indirection. Its
+                    // locals are numbered against an argument frame that an
+                    // unapplied closure does not have, so reading the ref in
+                    // the closure's own env hits the wrong slot — an
+                    // out-of-range index, or the lambda itself (unbounded
+                    // recursion).
+                    return Err(ExecutionError::UnexpectedFunction(
+                        self.state.annotation,
+                        "a primitive value",
+                        c.annotation(),
+                    ));
+                }
                 let code = self.program.code.as_slice();
                 let mut pc = peek_pc(self.decoded, &c);
                 let op = Op::from_u8(read_u8(code, &mut pc));
@@ -4847,16 +4970,6 @@ impl BcBifContext<'_, '_> {
                         dref,
                     )?;
                     self.native_from_value(view, inner)
-                } else if c.arity() > 0 {
-                    // A function (an under-applied call): carry its own
-                    // location, as `num_arg` does, so the diagnostic can
-                    // blame the operand rather than the operator it was
-                    // handed to (eu-oaz72.151).
-                    Err(ExecutionError::UnexpectedFunction(
-                        self.state.annotation,
-                        "a primitive value",
-                        c.annotation(),
-                    ))
                 } else {
                     // Classify the non-native closure so the diagnostic names
                     // what was found (a boolean, a list, a block, …). Mirrors
@@ -4930,19 +5043,13 @@ impl BcBifContext<'_, '_> {
 
     /// If `value` is a data-constructor closure, return its `(tag, env, arg
     /// offsets)`; otherwise `None`. Decodes the `OP_CONS` node the closure
-    /// points at (a template or an encoded `Cons`).
+    /// points at (a template or an encoded `Cons`). A function whose body is
+    /// a constructor is not data: see [`decode_cons`].
     fn cons_of(&self, value: &AbiClosure) -> Option<(Tag, RefPtr<BcEnvFrame>, ArgOffsets)> {
         let AbiClosure::Byte(BcValue::Closure(c)) = value else {
             return None;
         };
-        let code = self.program.code.as_slice();
-        let mut pc = peek_pc(self.decoded, c);
-        if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
-            return None;
-        }
-        let tag = read_u8(code, &mut pc);
-        let offsets = read_arg_offsets(code, &mut pc);
-        Some((tag, c.env(), offsets))
+        decode_cons(self.program, self.decoded, c).map(|(tag, offsets)| (tag, c.env(), offsets))
     }
 
     /// Evaluate `value` to WHNF on a fresh continuation stack, restoring the
@@ -6744,6 +6851,20 @@ mod tests {
     }
 
     #[test]
+    fn function_with_unit_body_is_not_a_success_exit() {
+        // A top-level result that is a function whose body is the tag-0
+        // (`Unit`) constructor is a function, not success (eu-cvntu); the
+        // same body as a value is success.
+        let syn = dsl::let_(vec![dsl::lambda(1, dsl::unit())], dsl::local(0));
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(1));
+        let (prog, root, gforms) = encode(&dsl::unit(), &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(0));
+    }
+
+    #[test]
     fn machine_survives_forced_gc() {
         // let x = 5 in x, forcing a collection after the Let allocates its
         // env frame: the machine's root set must keep the frame live.
@@ -7844,5 +7965,100 @@ mod tests {
             dispatched,
             "every dispatch of the sub-run is profiled, the failing one too"
         );
+    }
+
+    /// A machine over a program holding the bodies the eu-xr446 tests need,
+    /// with the code ref of each: `OP_ATOM L0` (the body of `λ{1} L0`) and a
+    /// `Meta(L1, L0)` node.
+    fn xr446_fixture() -> (BytecodeMachine<'static>, CodeRef, CodeRef) {
+        let syn = dsl::let_(
+            vec![
+                dsl::lambda(1, dsl::local(0)),
+                dsl::thunk(dsl::with_meta(dsl::lref(1), dsl::lref(0))),
+            ],
+            dsl::local(0),
+        );
+        let (prog, root, globals) = encode(&syn, &[]);
+        let mut pc = root as usize + 1; // skip Op::Let
+        let count = read_u32(&prog.code, &mut pc);
+        assert_eq!(count, 2);
+        let l0 = read_form_header(&prog.code, &mut pc).body;
+        let meta = read_form_header(&prog.code, &mut pc).body;
+        let m = bare_machine(prog, root, &globals);
+        // A closure's code is a predecode ordinal, not a byte offset.
+        let [l0, meta] = [l0, meta].map(|off| peek_code_ref(&m.decoded, off));
+        (m, l0, meta)
+    }
+
+    /// `value_symbol` does not follow a function's `OP_ATOM` body as an
+    /// indirection (eu-xr446): `λ{1} L0` over an env whose slot 0 holds a
+    /// symbol is a function, not that symbol.
+    #[test]
+    fn value_symbol_does_not_follow_a_function_body() {
+        let (mut m, l0, _) = xr446_fixture();
+        let sym = m.intern_symbol("not-the-argument");
+        let view = MutatorHeapView::new(&m.heap);
+        let env = view
+            .from_values(
+                [BcValue::Native(Native::Sym(sym))].into_iter(),
+                1,
+                m.state.root_env,
+                Smid::default(),
+            )
+            .unwrap();
+        let f = BcValue::Closure(BcClosure::new_annotated_lambda(l0, 1, env, Smid::default()));
+        assert_eq!(
+            value_symbol(&m.program, &m.decoded, &m.state, view, f),
+            None
+        );
+        // The same body as a thunk is an indirection, and is followed.
+        let thunk = BcValue::Closure(BcClosure::new(l0, env));
+        assert_eq!(
+            value_symbol(&m.program, &m.decoded, &m.state, view, thunk),
+            Some(sym)
+        );
+    }
+
+    /// `peel_io_spec` and `peel_io_spec_tag` do not follow a function's
+    /// `OP_ATOM` body (eu-xr446). The function `λ{1} L0` sits over an env
+    /// whose slot 0 holds a `Meta(L1, L0)` spec and slot 1 an `io-shell`
+    /// symbol, so following the body would find a tagged spec.
+    #[test]
+    fn peel_io_spec_does_not_follow_a_function_body() {
+        let (mut m, l0, meta) = xr446_fixture();
+        let tag = m.intern_symbol("io-shell");
+        let (f, thunk) = {
+            let view = MutatorHeapView::new(&m.heap);
+            let spec = BcValue::Closure(BcClosure::new(meta, m.state.root_env));
+            let env = view
+                .from_values(
+                    [spec, BcValue::Native(Native::Sym(tag))].into_iter(),
+                    2,
+                    m.state.root_env,
+                    Smid::default(),
+                )
+                .unwrap();
+            (
+                BcValue::Closure(BcClosure::new_annotated_lambda(l0, 1, env, Smid::default())),
+                BcValue::Closure(BcClosure::new(l0, env)),
+            )
+        };
+        assert_eq!(m.peel_io_spec_tag(f.clone()), None);
+        match m.peel_io_spec(f) {
+            BcValue::Closure(c) => {
+                assert_eq!(c.code(), l0);
+                assert_eq!(c.arity(), 1);
+            }
+            BcValue::Native(_) => panic!("expected the function back"),
+        }
+        // The same body as a thunk is an indirection to the tagged spec.
+        assert_eq!(
+            m.peel_io_spec_tag(thunk.clone()),
+            Some("io-shell".to_string())
+        );
+        match m.peel_io_spec(thunk) {
+            BcValue::Closure(c) => assert_eq!(c.code(), meta),
+            BcValue::Native(_) => panic!("expected the spec body"),
+        }
     }
 }

@@ -59,6 +59,11 @@
     (eucalypt-check--fail "no font-lock rules derived from highlights.scm"))
   (dolist (c eucalypt-mode--unmapped-captures)
     (eucalypt-check--fail "highlights.scm capture @%s has no face" c))
+  ;; The mode leaves out a pattern the grammar cannot compile (for a stale
+  ;; installed grammar); against the current grammar none may be left out.
+  (unless (zerop eucalypt-mode--stale-patterns)
+    (eucalypt-check--fail "%d highlights.scm pattern(s) do not compile"
+                          eucalypt-mode--stale-patterns))
   (let ((listed (apply #'append eucalypt-mode--font-lock-feature-list))
         (used (delete-dups (mapcar (lambda (s) (nth 2 s))
                                    eucalypt-mode--font-lock-settings))))
@@ -407,13 +412,16 @@ ns: { inner: 1 }\n"
 
 ;; The input method must not translate ordinary code (eu-oaz72.8).
 (defconst eucalypt-check--quail-untranslated
-  '("in" "ni" "-o" "[[" "]]" "((" "))" "{}" "!!" "<<" ">>" ".." "**" "\\ni")
+  '("in" "ni" "-o" "[[" "]]" "((" "))" "{}" "!!" "<<" ">>" ".." "**" "\\ni" "->")
   "Key sequences that are eucalypt code and must not translate.")
 
 (defconst eucalypt-check--quail-translated
   '(("&&" . ?\u2227) ("|||" . ?\u2016) ("\\in" . ?\u2208) ("\\!in" . ?\u2209)
     ("\\|" . ?\u2223) ("\\!|" . ?\u2224)
-    ("\\[[" . ?\u27e6) ("\\{}" . ?\u2205) ("\\!!" . ?\u2713) ("\\<<" . ?\u00ab))
+    ("\\[[" . ?\u27e6) ("\\{}" . ?\u2205) ("\\!!" . ?\u2713) ("\\<<" . ?\u00ab)
+    ("\\->" . ?\u2192)
+    ("\\cup" . ?\u222a) ("\\cap" . ?\u2229) ("\\setminus" . ?\u2216)
+    ("\\subseteq" . ?\u2286) ("\\supseteq" . ?\u2287))
   "Key sequences and the character each must translate to.")
 
 (defun eucalypt-check--quail ()
@@ -475,7 +483,147 @@ ns: { inner: 1 }\n"
         (unless (equal (eucalypt--input-method ?\\) '(?\\))
           (eucalypt-check--fail "%S: input method translates in text"
                                 source)))))
+  (eucalypt-check--type-strings)
   (princ "checked input method\n"))
+
+;; In a type-annotation string `\->' enters the type arrow, and no other
+;; chord translates (eu-qsyov).
+(defconst eucalypt-check--type-string-cases
+  '(("x: { type: s\"a " "" t)
+    ("x: s\"a " "" t)
+    ("x: { type: \"a " "" t)
+    ("x: { type: c\"a " "" t)
+    ("` { type: s\"a -> b\" }\nf(a): a\n" "-> b" t)
+    ("` { type: \"a -> b\" }\nf(a): a\n" "-> b" t)
+    ("` { type: c\"(\\\"a\\\") -> b\" }\nf(a): a\n" "-> b" t)
+    ;; The value on the line after its key (round 1).
+    ("x: {\n  type:\n    \"a " "" t)
+    ("x: {\n  type:\n    c\"a " "" t)
+    ("` { type:\n    s\"a -> b\" }\nf(a): a\n" "-> b" t)
+    ;; Comments between: skipped, and a `type:' in one does not count
+    ;; (round 2).
+    ("x: {\n  type: # the signature\n\n    \"a " "" t)
+    ("xs: [ # each is a type:\n  \"a " "" nil)
+    ("xs: [ # type:\n  # type:\n  \"a " "" nil)
+    ;; A comment line ending in whitespace (round 3).
+    ("xs: [ # each is a type:  \n  \"a " "" nil)
+    ("xs: [ # each is a type:\t\n  \"a " "" nil)
+    ("x: {\n  type: # the signature  \n    \"a " "" t)
+    ("x: \"a " "" nil)
+    ("x: c\"a " "" nil)
+    ("x: r\"a " "" nil)
+    ("x: \"type: a " "" nil)
+    ("` { doc: \"a -> b\" }\nf(a): a\n" "-> b" nil)
+    ("x: { type: s\"a\" } # a " "" nil)
+    ("x: { type: s\"a\" } y: a " "" nil))
+  "Cases (SOURCE BEFORE TYPE-P) for `eucalypt--in-type-string-p'.
+Point goes before BEFORE in SOURCE, or at the end when BEFORE is empty.")
+
+(defun eucalypt-check--type-strings ()
+  "Check the input method's backslash chords in type-annotation strings."
+  (pcase-dolist (`(,source ,before ,type-p) eucalypt-check--type-string-cases)
+    (with-temp-buffer
+      (insert source)
+      (eucalypt-mode)
+      (activate-input-method "eucalypt")
+      (if (string-empty-p before)
+          (goto-char (point-max))
+        (goto-char (point-min))
+        (search-forward before)
+        (goto-char (match-beginning 0)))
+      (unless (eq (and (eucalypt--in-type-string-p) t) type-p)
+        (eucalypt-check--fail "%S at %S: in type string should be %S"
+                              source before type-p))
+      ;; The keys after the backslash are queued for the input method to
+      ;; read; in other text the backslash passes through.
+      (pcase-dolist (`(,keys ,in-type ,in-code)
+                     '(((?- ?>) (?\u2192) (?\u2192))
+                       ;; In a type string other chords stay as typed: a
+                       ;; backslash may be a c-string escape (round 1).
+                       ((?- ?o) (?\\ ?- ?o) (?\u229d))
+                       ((?|) (?\\ ?|) (?\u2223))
+                       ((?\\ ?|) (?\\ ?\\) nil)
+                       ((?{ ?}) (?\\ ?{) (?\u2205))))
+        (let ((want (cond (type-p in-type)
+                          ((eucalypt--in-string-or-comment-p) (list ?\\))
+                          (t in-code))))
+          (when want
+            (let ((got (let ((unread-command-events keys))
+                         (eucalypt--input-method ?\\))))
+              (unless (equal got want)
+                (eucalypt-check--fail "%S at %S: \\%s gives %S, not %S"
+                                      source before (concat keys) got
+                                      want))))))))
+  ;; After `\\-' a backslash starts a new chord (round 2).
+  (with-temp-buffer
+    (insert "x: s\"a ")
+    (eucalypt-mode)
+    (let* ((unread-command-events (list ?- ?\\ ?- ?>))
+           (first (eucalypt--input-method ?\\))
+           (second (eucalypt--input-method (pop unread-command-events))))
+      (unless (equal (list first second) '((?\\ ?-) (?\u2192)))
+        (eucalypt-check--fail "\\-\\-> gives %S then %S" first second)))))
+
+;; An installed grammar older than the mode lacks node types and fields
+;; that `highlights.scm' names (eu-hdel3).  Patterns naming ones this
+;; grammar lacks stand in for that: the mode must still load, highlight
+;; what the grammar knows, and say how to update the grammar.
+(defconst eucalypt-check--stale-patterns
+  "\n(node_from_a_newer_grammar) @keyword
+(declaration field_from_a_newer_grammar: (_) @keyword)
+(node_from_a_newer_grammar) @comment.documentation\n"
+  "Patterns appended to `highlights.scm' that the grammar cannot compile.")
+
+(defun eucalypt-check--stale-grammar ()
+  "Check the mode degrades gracefully when the grammar is stale."
+  (let ((scm (make-temp-file "eucalypt-highlights" nil ".scm"))
+        (saved (list eucalypt-mode--font-lock-settings
+                     eucalypt-mode--font-lock-sources
+                     eucalypt-mode--doc-query))
+        (warnings nil))
+    (unwind-protect
+        (progn
+          (with-temp-file scm
+            (insert-file-contents (eucalypt-mode--highlights-file))
+            (goto-char (point-max))
+            (insert eucalypt-check--stale-patterns))
+          (setq eucalypt-mode--font-lock-settings nil)
+          (cl-letf (((symbol-function 'display-warning)
+                     (lambda (_type message &rest _)
+                       (push message warnings))))
+            (let ((eucalypt-highlights-file scm))
+              (with-temp-buffer
+                (insert "` \"Doc.\"\nx: \"s\" # c\n")
+                (condition-case err
+                    (progn
+                      (eucalypt-mode)
+                      (font-lock-ensure)
+                      (eucalypt--fontify-markdown-in-docstrings
+                       (point-min) (point-max))
+                      (goto-char (point-min))
+                      (search-forward "\"s")
+                      (unless (eq (get-text-property (1- (point)) 'face)
+                                  'font-lock-string-face)
+                        (eucalypt-check--fail
+                         "stale grammar: string not highlighted (%S)"
+                         (get-text-property (1- (point)) 'face))))
+                  (error (eucalypt-check--fail
+                          "stale grammar: mode failed: %S" err))))))
+          (unless (= eucalypt-mode--stale-patterns 3)
+            (eucalypt-check--fail "stale grammar: %d patterns left out, not 3"
+                                  eucalypt-mode--stale-patterns))
+          (unless (cl-some (lambda (w)
+                             (string-match-p
+                              "treesit-install-language-grammar RET eucalypt" w))
+                           warnings)
+            (eucalypt-check--fail "stale grammar: no warning to reinstall: %S"
+                                  warnings)))
+      (delete-file scm)
+      (setq eucalypt-mode--font-lock-settings (nth 0 saved)
+            eucalypt-mode--font-lock-sources (nth 1 saved)
+            eucalypt-mode--doc-query (nth 2 saved)
+            eucalypt-mode--stale-patterns 0)))
+  (princ "checked stale grammar\n"))
 
 (defun eucalypt-check-run ()
   "Entry point: check queries, then fontify `command-line-args-left'."
@@ -493,6 +641,7 @@ ns: { inner: 1 }\n"
     (eucalypt-check--imenu)
     (eucalypt-check--indent files)
     (eucalypt-check--quail)
+    (eucalypt-check--stale-grammar)
     (when files (eucalypt-check--fontify files))
     (if (zerop eucalypt-check--failures)
         (progn (princ "PASS\n") (kill-emacs 0))

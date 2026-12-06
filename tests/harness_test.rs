@@ -901,6 +901,33 @@ pub fn test_harness_127() {
     run_test(&opts("127_merge_metadata.eu"));
 }
 
+/// A block threaded through a loop of merges must not retain its earlier
+/// versions (eu-5ehp6): the result of MERGE, MERGEWITH (through `<<`) and
+/// each metadata path (left only, right only, both) is built over a frame
+/// holding only its parts, not over the wrapper's frames, which hold the
+/// operands. Unfixed, every target outgrows the heap limit.
+#[test]
+pub fn test_harness_127_merge_retention() {
+    let file = "127_merge_metadata.eu";
+    for target in [
+        "merge-chain",
+        "merge-chain-meta",
+        "merge-chain-rmeta",
+        "merge-chain-both-meta",
+        "deep-merge-chain",
+        "deep-merge-chain-meta",
+        "deep-merge-chain-rmeta",
+        "deep-merge-chain-both-meta",
+    ] {
+        let peak = stat(file, target, &["--heap-limit-mib", "64"], "Peak Blocks");
+        assert!(
+            peak < 1500,
+            "{target} peaked at {peak} heap blocks: merged blocks are retaining \
+             their predecessors (eu-5ehp6)"
+        );
+    }
+}
+
 #[test]
 pub fn test_harness_128() {
     run_test(&opts("128_parse_args.eu"));
@@ -3423,6 +3450,52 @@ pub fn test_235_blob_range_does_not_retain_list() {
     );
 }
 
+/// eu-j9mbo: a list built through `append` (and `concat`, `mapcat`, `cross`,
+/// `combinations`), `map` or `filter` is walked in constant heap. Arguments
+/// used to be passed as alias closures over the caller's whole frame, so
+/// the `l2` that `append` threads unforced through every step, or a global
+/// such as `[]` or `append` itself, pinned the frame holding the evaluated
+/// head of the list being consumed; `filter` built its fold step in a frame
+/// that held the list. Each large list is four times its small
+/// twin; before the fix the large ones peaked at several times the small
+/// ones' heap.
+#[test]
+pub fn test_341_append_does_not_retain_list() {
+    let file = "341_append_retention.eu";
+    for shape in [
+        "append",
+        "map",
+        "filter",
+        "filter-sparse",
+        "concat",
+        "mapcat",
+        "cross",
+        "combinations",
+        "comb-filter",
+    ] {
+        let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
+        let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");
+        assert!(
+            large <= small + 256 && large <= 2048,
+            "{shape}: peak heap grew with the list: {small} blocks for the small \
+             list, {large} for one four times as long; the consumed prefix is \
+             retained (eu-j9mbo)"
+        );
+    }
+    // A thunk boxed into an argument cell is written back into the caller's
+    // slot, so caller and callee share one evaluation: forcing it on both
+    // sides costs about what forcing it once does. Without the write-back
+    // each side evaluates its own copy and `sharing-both` costs twice as much.
+    let once = ticks(file, "sharing-once", &[]);
+    let both = ticks(file, "sharing-both", &[]);
+    assert!(
+        both * 2 < once * 3,
+        "a thunk forced by both callee and caller took {both} ticks against {once} \
+         for one force: the argument cell is not shared with the caller's slot (eu-j9mbo)"
+    );
+    run_test(&opts(file));
+}
+
 /// Reformat `source` as `eu fmt --reformat` does and check the result
 /// parses and is a fixed point. Returns the reformatted text.
 fn reformat_round_trip(label: &str, source: &str) -> String {
@@ -5747,6 +5820,71 @@ pub fn test_error_372_lone_anaphor_in_map() {
     run_error_test(&error_opts("372_lone_anaphor_in_map.eu"));
 }
 
+/// A lone anaphor in one argument of a two-argument call, reaching a
+/// primitive comparison, is a type error with the lone-anaphor note, not an
+/// internal environment-index error (eu-sylbt).
+#[test]
+pub fn test_error_384_lone_anaphor_primitive_operand() {
+    run_error_test(&error_opts("384_lone_anaphor_primitive_operand.eu"));
+}
+
+/// `identity` handed to a primitive comparison is a type error, not an
+/// internal environment-index error (eu-sylbt).
+#[test]
+pub fn test_error_385_identity_primitive_operand() {
+    run_error_test(&error_opts("385_identity_primitive_operand.eu"));
+}
+
+/// A function whose body is a bare reference to an enclosing binding,
+/// handed to a primitive operation, is a type error rather than a crash
+/// (eu-sylbt).
+#[test]
+pub fn test_error_386_constant_function_primitive_operand() {
+    run_error_test(&error_opts("386_constant_function_primitive_operand.eu"));
+}
+
+/// The block-local form of 386: a function whose body is a bare reference to
+/// a sibling binding is a type error rather than a crash (eu-sylbt).
+#[test]
+pub fn test_error_387_constant_function_operand_in_block() {
+    run_error_test(&error_opts("387_constant_function_operand_in_block.eu"));
+}
+
+/// A function given to `io.fail` as its message is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_388_io_fail_function_message() {
+    run_error_test(&io_error_opts("388_io_fail_function_message.eu"));
+}
+
+/// A function given to `io.shell` as its spec is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_389_io_shell_function_spec() {
+    run_error_test(&io_error_opts("389_io_shell_function_spec.eu"));
+}
+
+/// A function as an `io.exec` command element is reported rather than
+/// followed into a crash (eu-sylbt: `scalar_string_inner` guard).
+#[test]
+pub fn test_error_390_io_exec_function_arg() {
+    run_error_test(&io_error_opts("390_io_exec_function_arg.eu"));
+}
+
+/// `dbg` on a boxed number whose payload is still a thunk (`set.size`)
+/// prints the value, not `<number>` (eu-skjmb).
+#[test]
+pub fn test_error_404_dbg_lazy_number() {
+    run_error_test(&error_opts("404_dbg_lazy_number.eu"));
+}
+
+/// `▶` on an interpolated string (a boxed string with a lazy payload)
+/// prints the value, not `<string>` (eu-skjmb).
+#[test]
+pub fn test_error_405_dbg_lazy_string() {
+    run_error_test(&error_opts("405_dbg_lazy_string.eu"));
+}
+
 /// A lone anaphor passed as a dict key gets the lone-anaphor note
 /// (eu-fnhjw).
 #[test]
@@ -5856,6 +5994,80 @@ pub fn test_error_382_bracket_pair_block_parameter_parens() {
 #[test]
 pub fn test_error_383_bracket_pair_monad_marker_content() {
     run_error_test(&error_opts("383_bracket_pair_monad_marker_content.eu"));
+}
+
+/// A function whose body is a data constructor is reported as a function,
+/// not decoded as that data (eu-cvntu).
+#[test]
+pub fn test_error_397_constructor_body_function_operand() {
+    run_error_test(&error_opts("397_constructor_body_function_operand.eu"));
+}
+
+/// `ASSERT_FAIL` reports a function as `<function>`, not as unevaluated
+/// (eu-cvntu).
+#[test]
+pub fn test_error_400_assert_function_actual() {
+    run_error_test(&error_opts("400_assert_function_actual.eu"));
+}
+
+#[test]
+pub fn test_error_406_ln_non_positive() {
+    run_error_test(&error_opts("406_ln_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_407_log2_non_positive() {
+    run_error_test(&error_opts("407_log2_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_408_log10_non_positive() {
+    run_error_test(&error_opts("408_log10_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_409_log_base_one() {
+    run_error_test(&error_opts("409_log_base_one.eu"));
+}
+
+#[test]
+pub fn test_error_410_log_base_non_positive() {
+    run_error_test(&error_opts("410_log_base_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_411_log_non_positive() {
+    run_error_test(&error_opts("411_log_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_412_exp_overflow() {
+    run_error_test(&error_opts("412_exp_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_413_sqrt_negative() {
+    run_error_test(&error_opts("413_sqrt_negative.eu"));
+}
+
+#[test]
+pub fn test_error_414_ilog_base_too_small() {
+    run_error_test(&error_opts("414_ilog_base_too_small.eu"));
+}
+
+#[test]
+pub fn test_error_415_ilog_base_fractional() {
+    run_error_test(&error_opts("415_ilog_base_fractional.eu"));
+}
+
+#[test]
+pub fn test_error_416_ilog_argument_too_small() {
+    run_error_test(&error_opts("416_ilog_argument_too_small.eu"));
+}
+
+#[test]
+pub fn test_error_417_ilog_argument_fractional() {
+    run_error_test(&error_opts("417_ilog_argument_fractional.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
@@ -6233,6 +6445,43 @@ pub fn test_300_strict_prelude_sites() {
     run_test(&opts("300_strict_prelude_sites.eu"));
 }
 
+/// `all`, `all-true?`, `any` and `any-true?` give the right answers
+/// (eu-pwec4), checked outside `lib/test.eu`: its overall verdict is
+/// computed with `all`, so a prelude fault that makes `all` answer true
+/// would make every harness test pass, this one included.  This reads the
+/// target's `RESULT` straight from the evaluated output instead.
+#[test]
+pub fn test_300_all_any_values_outside_test_lib() {
+    let output = std::process::Command::new(eu_binary())
+        .args([
+            "tests/harness/300_strict_prelude_sites.eu",
+            "-t",
+            "test-all-any-stop-early",
+            "-x",
+            "json",
+        ])
+        .output()
+        .expect("failed to run eu");
+    assert!(output.status.success(), "eu failed: {output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let value: serde_json::Value = serde_json::from_str(&stdout).expect("JSON output");
+    for (key, expected) in [
+        ("all-true-stops", true),
+        ("all-stops", true),
+        ("any-true-stops", true),
+        ("any-stops", true),
+        ("all-empty", true),
+        ("any-empty", true),
+    ] {
+        assert_eq!(
+            value[key],
+            serde_json::Value::Bool(expected),
+            "{key}: {stdout}"
+        );
+    }
+    assert_eq!(value["RESULT"], "PASS", "{stdout}");
+}
+
 /// Inlining must not capture names across a nested block (eu-oaz72.182).
 #[test]
 pub fn test_301_inline_name_capture() {
@@ -6500,4 +6749,9 @@ pub fn test_340_count_tick_budgets() {
             "{target} took {ticks} ticks, over {budget} per element (eu-2oo6x)"
         );
     }
+}
+
+#[test]
+pub fn test_342_list_nub_by() {
+    run_test(&opts("342_list_nub_by.eu"));
 }

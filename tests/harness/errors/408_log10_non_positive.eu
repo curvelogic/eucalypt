@@ -1,0 +1,2 @@
+` "eu-v7mdj: `log10` of zero is an error."
+x: log10(0)

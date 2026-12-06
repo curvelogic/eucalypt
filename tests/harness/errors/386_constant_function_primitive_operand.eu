@@ -1,0 +1,4 @@
+` "A function whose body is a bare reference to an enclosing binding, handed to a primitive operation, is a type error; it used to recurse without bound and crash (eu-sylbt)"
+a: 7
+f(x): a
+r: f + 1

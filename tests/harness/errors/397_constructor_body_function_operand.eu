@@ -1,0 +1,5 @@
+"A function whose body is a list is a function, not a list (eu-cvntu)."
+
+f(x): [x]
+
+r: f head
