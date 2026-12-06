@@ -118,11 +118,24 @@ test: {
   t-item-match: {item: 1, tag: :other} match?(item-spec)
   t-item-reject: ({item: 1, tag: "item"} match?(item-spec)) not
 
+  ` { type: s"a → { entry: a, tag: symbol }" }
+  make-entry(x): { entry: x, tag: :entry }
+
+  ` { doc: "eu-k03gs: the same, over a function whose annotation leaves
+            its type variable implicit; the variable stands for `any`."
+      result-def: "Entry"
+      type: s"a → _" }
+  entry-of: make-entry
+
+  entry-spec: s"Entry" as-spec
+  t-entry-match: {entry: 1, tag: :other} match?(entry-spec)
+  t-entry-reject: ({entry: 1, tag: "entry"} match?(entry-spec)) not
+
   RESULT: [t-matches, t-rejects, t-original, t-result-match, t-result-reject,
            t-inferred-match, t-inferred-reject, t-inferred-missing,
            t-tally-match, t-tally-param, t-tally-bool, t-tally-string,
            t-tally-literal, t-named-annotated, t-named-not-body, t-pair-match,
            t-pair-first, t-ms-match, t-ms-reject, t-item-match,
-           t-item-reject]
+           t-item-reject, t-entry-match, t-entry-reject]
     all-true? then(:PASS, :FAIL)
 }

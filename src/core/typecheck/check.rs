@@ -1433,24 +1433,24 @@ impl Checker {
                 };
                 let value_ty = self.resynthesise_quietly(|c| c.synthesise(inner));
                 // Look under the quantifiers, as the lambda arm does: the
-                // annotation `forall a. a → _` has one arrow, and a value
-                // typed `forall a. a → { v: a }` peels to `{ v: any }`, its
-                // type variables standing for `any` (eu-k03gs).
+                // annotation `forall a. a → _` has one arrow. The value's
+                // type variables, quantified or implicit, stand for `any`:
+                // `forall a. a → { v: a }` and `a → { v: a }` both peel to
+                // `{ v: any }` (eu-k03gs).
                 let ty = match ty {
                     Type::Forall(_, body) => body.as_ref(),
                     other => other,
                 };
                 let value_ty = match value_ty {
-                    Type::Forall(_, body) => {
-                        let to_any: Substitution = infer_scheme((*body).clone())
-                            .vars
-                            .into_iter()
-                            .map(|v| (v, Type::Any))
-                            .collect();
-                        apply_subst(&body, &to_any)
-                    }
+                    Type::Forall(_, body) => *body,
                     other => other,
                 };
+                let to_any: Substitution = infer_scheme(value_ty.clone())
+                    .vars
+                    .into_iter()
+                    .map(|v| (v, Type::Any))
+                    .collect();
+                let value_ty = apply_subst(&value_ty, &to_any);
                 peel_arrows(value_ty, count_arrows(ty))?
             }
             (Some(scope), None) => {
