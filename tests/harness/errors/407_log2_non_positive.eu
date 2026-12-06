@@ -1,0 +1,2 @@
+` "eu-v7mdj: `log2` of a negative argument is an error."
+x: log2(-1)

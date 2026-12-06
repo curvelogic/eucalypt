@@ -585,15 +585,19 @@ From highest (tightest) to lowest binding:
 | 85 | exp | right | `^` | Power |
 | 85 | exp | -- | `!!` (nth) | Indexing |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
+| 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
+| 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
 | 60 | shift | -- | (shift ops) | Reserved |
 | 55 | bitwise | -- | (bitwise ops) | Reserved |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
+| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | left | `++` | List concatenation |
 | 45 | append | left | `<<` | Deep merge |
 | 42 | map | left | `<$>` | Functor map |
 | 40 | eq | left | `=`, `!=` | Equality |
 | 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
+| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
 | 35 | bool-prod | left | `&&`, `∧` | Logical AND |
 | 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
 | 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
@@ -776,6 +780,9 @@ functions. `range` takes bounds, not a count, and accepts non-integers.
 [2, 4, 6] all(> 3)           # false
 ```
 
+Both stop at the first element that decides the answer (so `ℕ all(< 3)` is
+`false` and `ℕ any(> 3)` is `true`), and both run in constant stack.
+
 ### 3.2 Block Functions
 
 #### `keys(b)` — list of keys (as symbols)
@@ -867,6 +874,11 @@ true), ordered after scalars.
 s: [3, 1, 3, 2] set.of           # set of 1, 2, 3 (alias: set.from-list)
 s set.to-list                    # [1, 2, 3] — sorted, duplicates removed
 2 ∈ s                            # true
+t: [2, 3, 4] set.of
+s ∪ t                            # union: 1, 2, 3, 4
+s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
+s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
+s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
 v vec.nth(1)                     # 20
 ```
@@ -1412,6 +1424,8 @@ These **do exist** and are commonly available:
 - `str.ends-with?(re, s)` — true if `s` ends with regex match
 - `abs(n)` — absolute value
 - `mulmod(a, b, m)`, `powmod(b, e, m)`, `modinv(a, m)` — exact modular arithmetic for 64-bit signed integers (no overflow from `a * b % m`); result in `[0, m)`
+- `ln(x)`, `log2(x)`, `log10(x)`, `log(b, x)` (base first: `1000 log(10)` is 3), `exp(x)`, `sqrt(x)` — float results; an argument outside the domain (`x <= 0` for logs, `x < 0` for `sqrt`, base `<= 0` or 1) or an `exp` overflow is an error, never NaN or infinity
+- `ilog(b, n)` — exact integer floor log: the largest `k` with `b^k <= n`, integer arithmetic only; `b` an integer `>= 2`, `n` an integer `>= 1`
 - `crt[[r, m], ...]` — Chinese remainder theorem: least `x ≥ 0` with `x ≡ r (mod m)` for every pair; moduli must be pairwise coprime (else a `modinv` error); `[] crt` is 0
 - `gcd(a, b)`, `lcm(a, b)` — integer greatest common divisor / least common multiple, non-negative; `gcd(0, b)` is `|b|`, `lcm(0, _)` is 0; a non-integer is an error
 - `enumerate(xs)` — `[[0, x0], [1, x1], ...]`; `find(p?, xs)` — first match or `null`; `index-of(x, xs)` — 0-based index or `null`

@@ -75,9 +75,11 @@ fn format_ref(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, r: &Ref
         }
         None => {
             // Not a data constructor: a bare native atom renders as its
-            // literal; anything else is still unevaluated.
+            // literal, a closure of arity > 0 is a function, anything else
+            // is still unevaluated.
             match machine.value_native(view, &closure) {
                 Some(n) => format_native(&n, view, machine),
+                None if closure.arity() > 0 => "<function>".to_string(),
                 None => "<unevaluated>".to_string(),
             }
         }

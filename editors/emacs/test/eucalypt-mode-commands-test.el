@@ -551,6 +551,50 @@ Fails, rather than prompting, if the location does not resolve to a file."
     (eucalypt-insert-not-divides)
     (should (equal (buffer-string) "\u2223 \u2224"))))
 
+(ert-deftest eucalypt-test-set-operator-input ()
+  "The set operators have input sequences, insert commands and menu keys
+(eu-qrhr2).  `∖' is U+2216 SET MINUS, not a backslash."
+  (with-temp-buffer
+    (activate-input-method "eucalypt")
+    (should (eq (car (quail-lookup-key "\\cup")) ?\u222a))
+    (should (eq (car (quail-lookup-key "\\cap")) ?\u2229))
+    (should (eq (car (quail-lookup-key "\\setminus")) ?\u2216))
+    (should (eq (car (quail-lookup-key "\\subseteq")) ?\u2286))
+    (should (eq (car (quail-lookup-key "\\supseteq")) ?\u2287))
+    ;; `\\in' is unchanged.
+    (should (eq (car (quail-lookup-key "\\in")) ?\u2208))
+    (eucalypt-insert-union)
+    (eucalypt-insert-intersect)
+    (eucalypt-insert-set-minus)
+    (eucalypt-insert-subset)
+    (eucalypt-insert-superset)
+    (should (equal (buffer-string) "\u222a\u2229\u2216\u2286\u2287"))
+    (pcase-dolist (`(,key . ,command)
+                   '(("u" . eucalypt-insert-union)
+                     ("&" . eucalypt-insert-intersect)
+                     ("\\" . eucalypt-insert-set-minus)
+                     ("s" . eucalypt-insert-subset)
+                     ("S" . eucalypt-insert-superset)))
+      (should (eq (plist-get (nth 2 (transient-get-suffix
+                                     'eucalypt-unicode-menu key))
+                             :command)
+                  command)))))
+
+(ert-deftest eucalypt-test-type-arrow-input ()
+  "The type arrow has an input sequence, an insert command and a menu key.
+`->' alone is the const operator, so only `\\->' translates (eu-qsyov)."
+  (with-temp-buffer
+    (activate-input-method "eucalypt")
+    (should (eq (car (quail-lookup-key "\\->")) ?→))
+    (should-not (car-safe (quail-lookup-key "->")))
+    (should (eq (car (quail-lookup-key "\\-o")) ?⊝))
+    (eucalypt-insert-arrow)
+    (should (equal (buffer-string) "→"))
+    (should (eq (plist-get (nth 2 (transient-get-suffix
+                                   'eucalypt-unicode-menu "T"))
+                           :command)
+                'eucalypt-insert-arrow))))
+
 (ert-deftest eucalypt-test-requires-file ()
   "The file commands refuse a buffer that visits no file."
   (with-temp-buffer

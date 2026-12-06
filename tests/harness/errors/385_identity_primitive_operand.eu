@@ -1,0 +1,2 @@
+` "A function whose body is a bare parameter reference (identity), handed to a primitive comparison, is a type error, not an internal environment-index error (eu-sylbt)"
+r: identity > 3

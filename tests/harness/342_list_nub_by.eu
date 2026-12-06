@@ -1,0 +1,26 @@
+{
+  title: "342 list nub-by stays linear for scalar keys"
+  doc: "eu-oaz72.197: `nub-by(key, xs)` appended to its seen keys and its
+        result on every element and scanned the seen keys with `any`, so its
+        cost was quadratic in the length of `xs` (about 120,000 ticks per
+        element at 4,000 elements). Number, string and symbol keys now go in
+        a set and the result is consed onto a reversed accumulator. The
+        `scaling` target is held to a tick budget per element that the
+        quadratic version exceeds about 100-fold; it needs a target of its
+        own for its stats, so it is not in 010_prelude.eu, where the results
+        are pinned (`nub-by-tests`)."
+}
+
+n: 4000
+
+half: n / 2
+
+` "nub-by stays within its tick budget per element"
+budget(context): (context.stats.ticks < 1000 * n) then(:PASS, :FAIL)
+
+` "nub-by of n numbers with n/2 distinct keys keeps n/2 of them"
+kept(context): (context.result = half) then(:PASS, :FAIL)
+
+` { target: :scaling
+    verify: [:kept, :budget] }
+scaling: range(0, n) nub-by(_ % half) count

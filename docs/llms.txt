@@ -57,7 +57,7 @@ evaluation and purely functional semantics.
 - [Booleans and Comparison](https://eucalypt.curvelogic.info/docs/reference/prelude/booleans/): 13 entries including true/false/null, if/then/when, panic/assert, and boolean logic operators
 - [Combinators](https://eucalypt.curvelogic.info/docs/reference/prelude/combinators/): 14 combinators including identity, const, compose, flip, apply, curry, uncurry, and cond
 - [Calendar](https://eucalypt.curvelogic.info/docs/reference/prelude/calendar/): 8 date-time functions for creating, parsing, formatting, and decomposing ZDT values
-- [Sets](https://eucalypt.curvelogic.info/docs/reference/prelude/sets/): 14 set operations including from-list, to-list, add, remove, contains, union, intersect, and diff
+- [Sets](https://eucalypt.curvelogic.info/docs/reference/prelude/sets/): 21 set operations including from-list, to-list, add, remove, contains, union, intersect, diff and subset?, with the operators ∪, ∩, ∖, ⊆ and ⊇
 - [Random Numbers](https://eucalypt.curvelogic.info/docs/reference/prelude/random/): 15 entries in the monadic random namespace — stream, int, float, choice, shuffle, sample, and derived combinators
 - [Metadata](https://eucalypt.curvelogic.info/docs/reference/prelude/metadata/): 4 metadata functions — with-meta, meta, raw-meta, and merge-meta
 - [IO](https://eucalypt.curvelogic.info/docs/reference/prelude/io/): 80 IO bindings including io.env, io.args, io.random, eu.build, and eu.requires

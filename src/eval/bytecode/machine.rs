@@ -1118,11 +1118,18 @@ fn env_from_data_args_copy(
 /// and are wired with the full machine loop; they error explicitly here.
 /// Decode a data-constructor closure's `OP_CONS` node into `(tag, arg
 /// offsets)`; the fields live in `c.env()`. `None` if `c` is not a `Cons`.
+///
+/// A closure of arity > 0 is a function, never data, even when its body is a
+/// constructor (`f(x): [x]`): its field refs name the parameters, which its
+/// env does not hold until it is applied, so it is `None` too (eu-cvntu).
 fn decode_cons(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     c: &BcClosure,
 ) -> Option<(Tag, ArgOffsets)> {
+    if c.arity() > 0 {
+        return None;
+    }
     let code = prog.code.as_slice();
     let mut pc = peek_pc(decoded, c);
     if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
@@ -1146,6 +1153,10 @@ fn value_symbol(
     match value {
         BcValue::Native(Native::Sym(id)) => Some(id),
         BcValue::Native(_) => None,
+        // A function is never a symbol, and its `OP_ATOM` body is not an
+        // indirection: its refs name parameters that an unapplied closure's
+        // env does not hold (eu-sylbt, eu-xr446).
+        BcValue::Closure(c) if c.arity() > 0 => None,
         BcValue::Closure(c) => {
             let code = prog.code.as_slice();
             let mut pc = peek_pc(decoded, &c);
@@ -3975,6 +3986,9 @@ impl<'a> BytecodeMachine<'a> {
                 n.as_i64().and_then(|i| u8::try_from(i).ok()).unwrap_or(1)
             }
             BcValue::Native(_) => 1,
+            // A function is not the success constructor, even when its body
+            // is one (eu-cvntu).
+            BcValue::Closure(c) if c.arity() > 0 => 1,
             BcValue::Closure(c) => {
                 let mut pc = peek_pc(&self.decoded, c);
                 match Op::from_u8(read_u8(&self.program.code, &mut pc)) {
@@ -4288,6 +4302,8 @@ impl BytecodeMachine<'_> {
     /// (`io.shell-with`, `io.exec-with`) no static `Meta` is visible; the spec
     /// is returned unchanged and forcing it evaluates the application to the
     /// block directly (the machine strips the `Meta` as nothing consumes it).
+    /// A function (a closure of arity > 0) is returned unchanged too: its
+    /// `OP_ATOM` body is not an indirection (eu-xr446).
     pub fn peel_io_spec(&self, spec: BcValue) -> BcValue {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
@@ -4295,6 +4311,9 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
+                // A function is not a spec indirection (see `value_symbol`):
+                // hand it back unchanged (eu-xr446).
+                BcValue::Closure(c) if c.arity() > 0 => break,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => break,
             };
@@ -4373,7 +4392,8 @@ impl BytecodeMachine<'_> {
     ///
     /// Returns `None` for parameterised (App-thunk) spec blocks
     /// (`io.shell-with` / `io.exec-with`) whose `Meta` is not statically
-    /// visible; the caller then falls back to field-based inference.
+    /// visible, and for a function (a closure of arity > 0, eu-xr446); the
+    /// caller then falls back to field-based inference.
     pub fn peel_io_spec_tag(&self, spec: BcValue) -> Option<String> {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
@@ -4381,6 +4401,8 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
+                // A function is not a spec indirection (see `value_symbol`).
+                BcValue::Closure(c) if c.arity() > 0 => return None,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => return None,
             };
@@ -4591,6 +4613,9 @@ impl BytecodeMachine<'_> {
     fn scalar_string_inner(&self, view: MutatorHeapView<'_>, value: &BcValue) -> Option<String> {
         match value {
             BcValue::Native(n) => scalar_from_native(&self.symbol_pool, view, n),
+            // A function is never a scalar, and its `OP_ATOM` body is not an
+            // indirection: see `native_from_value` (eu-sylbt).
+            BcValue::Closure(c) if c.arity() > 0 => None,
             BcValue::Closure(c) => {
                 let code = self.program.code.as_slice();
                 let mut pc = peek_pc(&self.decoded, c);
@@ -4912,6 +4937,26 @@ impl BcBifContext<'_, '_> {
         match value {
             BcValue::Native(n) => Ok(n),
             BcValue::Closure(c) => {
+                if c.arity() > 0 {
+                    // A function (an under-applied call): carry its own
+                    // location, as `num_arg` does, so the diagnostic can
+                    // blame the operand rather than the operator it was
+                    // handed to (eu-oaz72.151).
+                    //
+                    // This must be checked before following an `OP_ATOM`
+                    // body (eu-sylbt): a lambda whose body is a bare ref
+                    // (`identity` is `λ{1} L0`) is not an indirection. Its
+                    // locals are numbered against an argument frame that an
+                    // unapplied closure does not have, so reading the ref in
+                    // the closure's own env hits the wrong slot — an
+                    // out-of-range index, or the lambda itself (unbounded
+                    // recursion).
+                    return Err(ExecutionError::UnexpectedFunction(
+                        self.state.annotation,
+                        "a primitive value",
+                        c.annotation(),
+                    ));
+                }
                 let code = self.program.code.as_slice();
                 let mut pc = peek_pc(self.decoded, &c);
                 let op = Op::from_u8(read_u8(code, &mut pc));
@@ -4925,16 +4970,6 @@ impl BcBifContext<'_, '_> {
                         dref,
                     )?;
                     self.native_from_value(view, inner)
-                } else if c.arity() > 0 {
-                    // A function (an under-applied call): carry its own
-                    // location, as `num_arg` does, so the diagnostic can
-                    // blame the operand rather than the operator it was
-                    // handed to (eu-oaz72.151).
-                    Err(ExecutionError::UnexpectedFunction(
-                        self.state.annotation,
-                        "a primitive value",
-                        c.annotation(),
-                    ))
                 } else {
                     // Classify the non-native closure so the diagnostic names
                     // what was found (a boolean, a list, a block, …). Mirrors
@@ -5008,19 +5043,13 @@ impl BcBifContext<'_, '_> {
 
     /// If `value` is a data-constructor closure, return its `(tag, env, arg
     /// offsets)`; otherwise `None`. Decodes the `OP_CONS` node the closure
-    /// points at (a template or an encoded `Cons`).
+    /// points at (a template or an encoded `Cons`). A function whose body is
+    /// a constructor is not data: see [`decode_cons`].
     fn cons_of(&self, value: &AbiClosure) -> Option<(Tag, RefPtr<BcEnvFrame>, ArgOffsets)> {
         let AbiClosure::Byte(BcValue::Closure(c)) = value else {
             return None;
         };
-        let code = self.program.code.as_slice();
-        let mut pc = peek_pc(self.decoded, c);
-        if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
-            return None;
-        }
-        let tag = read_u8(code, &mut pc);
-        let offsets = read_arg_offsets(code, &mut pc);
-        Some((tag, c.env(), offsets))
+        decode_cons(self.program, self.decoded, c).map(|(tag, offsets)| (tag, c.env(), offsets))
     }
 
     /// Evaluate `value` to WHNF on a fresh continuation stack, restoring the
@@ -6822,6 +6851,20 @@ mod tests {
     }
 
     #[test]
+    fn function_with_unit_body_is_not_a_success_exit() {
+        // A top-level result that is a function whose body is the tag-0
+        // (`Unit`) constructor is a function, not success (eu-cvntu); the
+        // same body as a value is success.
+        let syn = dsl::let_(vec![dsl::lambda(1, dsl::unit())], dsl::local(0));
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(1));
+        let (prog, root, gforms) = encode(&dsl::unit(), &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(0));
+    }
+
+    #[test]
     fn machine_survives_forced_gc() {
         // let x = 5 in x, forcing a collection after the Let allocates its
         // env frame: the machine's root set must keep the frame live.
@@ -7922,5 +7965,100 @@ mod tests {
             dispatched,
             "every dispatch of the sub-run is profiled, the failing one too"
         );
+    }
+
+    /// A machine over a program holding the bodies the eu-xr446 tests need,
+    /// with the code ref of each: `OP_ATOM L0` (the body of `λ{1} L0`) and a
+    /// `Meta(L1, L0)` node.
+    fn xr446_fixture() -> (BytecodeMachine<'static>, CodeRef, CodeRef) {
+        let syn = dsl::let_(
+            vec![
+                dsl::lambda(1, dsl::local(0)),
+                dsl::thunk(dsl::with_meta(dsl::lref(1), dsl::lref(0))),
+            ],
+            dsl::local(0),
+        );
+        let (prog, root, globals) = encode(&syn, &[]);
+        let mut pc = root as usize + 1; // skip Op::Let
+        let count = read_u32(&prog.code, &mut pc);
+        assert_eq!(count, 2);
+        let l0 = read_form_header(&prog.code, &mut pc).body;
+        let meta = read_form_header(&prog.code, &mut pc).body;
+        let m = bare_machine(prog, root, &globals);
+        // A closure's code is a predecode ordinal, not a byte offset.
+        let [l0, meta] = [l0, meta].map(|off| peek_code_ref(&m.decoded, off));
+        (m, l0, meta)
+    }
+
+    /// `value_symbol` does not follow a function's `OP_ATOM` body as an
+    /// indirection (eu-xr446): `λ{1} L0` over an env whose slot 0 holds a
+    /// symbol is a function, not that symbol.
+    #[test]
+    fn value_symbol_does_not_follow_a_function_body() {
+        let (mut m, l0, _) = xr446_fixture();
+        let sym = m.intern_symbol("not-the-argument");
+        let view = MutatorHeapView::new(&m.heap);
+        let env = view
+            .from_values(
+                [BcValue::Native(Native::Sym(sym))].into_iter(),
+                1,
+                m.state.root_env,
+                Smid::default(),
+            )
+            .unwrap();
+        let f = BcValue::Closure(BcClosure::new_annotated_lambda(l0, 1, env, Smid::default()));
+        assert_eq!(
+            value_symbol(&m.program, &m.decoded, &m.state, view, f),
+            None
+        );
+        // The same body as a thunk is an indirection, and is followed.
+        let thunk = BcValue::Closure(BcClosure::new(l0, env));
+        assert_eq!(
+            value_symbol(&m.program, &m.decoded, &m.state, view, thunk),
+            Some(sym)
+        );
+    }
+
+    /// `peel_io_spec` and `peel_io_spec_tag` do not follow a function's
+    /// `OP_ATOM` body (eu-xr446). The function `λ{1} L0` sits over an env
+    /// whose slot 0 holds a `Meta(L1, L0)` spec and slot 1 an `io-shell`
+    /// symbol, so following the body would find a tagged spec.
+    #[test]
+    fn peel_io_spec_does_not_follow_a_function_body() {
+        let (mut m, l0, meta) = xr446_fixture();
+        let tag = m.intern_symbol("io-shell");
+        let (f, thunk) = {
+            let view = MutatorHeapView::new(&m.heap);
+            let spec = BcValue::Closure(BcClosure::new(meta, m.state.root_env));
+            let env = view
+                .from_values(
+                    [spec, BcValue::Native(Native::Sym(tag))].into_iter(),
+                    2,
+                    m.state.root_env,
+                    Smid::default(),
+                )
+                .unwrap();
+            (
+                BcValue::Closure(BcClosure::new_annotated_lambda(l0, 1, env, Smid::default())),
+                BcValue::Closure(BcClosure::new(l0, env)),
+            )
+        };
+        assert_eq!(m.peel_io_spec_tag(f.clone()), None);
+        match m.peel_io_spec(f) {
+            BcValue::Closure(c) => {
+                assert_eq!(c.code(), l0);
+                assert_eq!(c.arity(), 1);
+            }
+            BcValue::Native(_) => panic!("expected the function back"),
+        }
+        // The same body as a thunk is an indirection to the tagged spec.
+        assert_eq!(
+            m.peel_io_spec_tag(thunk.clone()),
+            Some("io-shell".to_string())
+        );
+        match m.peel_io_spec(thunk) {
+            BcValue::Closure(c) => assert_eq!(c.code(), meta),
+            BcValue::Native(_) => panic!("expected the spec body"),
+        }
     }
 }

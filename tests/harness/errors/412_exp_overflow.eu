@@ -1,0 +1,2 @@
+` "eu-v7mdj: `exp` with a result too large to represent is a numeric-overflow error, never infinity."
+x: exp(1000)

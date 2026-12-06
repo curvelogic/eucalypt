@@ -1,0 +1,2 @@
+` "eu-v7mdj: `log` of a non-positive argument is an error, by the general path as well as by `log2`/`log10`."
+x: log(3, 0)

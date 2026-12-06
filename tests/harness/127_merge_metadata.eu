@@ -64,4 +64,110 @@ deep-merge: {
          both-a, both-b] all-true?
 }
 
+#
+# Retention: a block threaded through a loop of merges must not keep its
+# earlier versions alive (eu-5ehp6). Each step function below sends every
+# step down one path of MERGE or DEEPMERGE: neither operand, only the left,
+# only the right, or both carrying metadata. Each target checks its result;
+# the peak-heap gate in `tests/harness_test.rs` runs them under a small
+# `--heap-limit-mib`.
+#
+
+` "the target computes the right value"
+passes(context): (context.result.ok) then(:PASS, :FAIL)
+
+` "the number of merges each chain takes"
+chain-n: 20000
+
+` "thread `st` through `chain-n` applications of `step`; the condition forces each version"
+chain(step, i, st): (i = chain-n ∨ (st.a) < 0) then(st, chain(step, i + 1, step(st)))
+
+` "shallow merge onto `st`: the left operand's metadata path"
+set-a(st): st { a: 1 }
+
+` "shallow merge of `st` into a plain block: the right operand's metadata path"
+into-plain(st): merge({z: 0}, st)
+
+` "shallow merge onto `st` of a tagged block: both operands' metadata path"
+set-a-tagged(st): merge(st, {a: 1} // {tag: :r})
+
+` "deep merge of an empty block onto `st`"
+deep-empty(st): st << {}
+
+` "deep merge of `st` into an empty plain block. (A key on both sides would build a legitimately lazy chain of combined values.)"
+deep-into-plain(st): {} << st
+
+` "deep merge of a tagged empty block onto `st`"
+deep-empty-tagged(st): st << ({} // {tag: :r})
+
+` "the block every chain starts from"
+start: {a: 0 b: 1 c: 2 d: 3}
+
+` "the tag of `b`'s metadata, or `:none`"
+tag(b): b meta lookup-or(:tag, :none)
+
+` { target: :merge-chain
+    verify: [:passes] }
+merge-chain-plain: {
+  ` :suppress
+  b: chain(set-a, 0, start)
+  ok: b.a = 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :none
+}
+
+` { target: :merge-chain-meta
+    verify: [:passes] }
+merge-chain-meta: {
+  ` :suppress
+  b: chain(set-a, 0, start // {tag: :kept})
+  ok: b.a = 1 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :kept
+}
+
+` { target: :merge-chain-rmeta
+    verify: [:passes] }
+merge-chain-rmeta: {
+  ` :suppress
+  b: chain(into-plain, 0, start // {tag: :kept})
+  ok: b.a = 0 ∧ b.z = 0 ∧ (b keys) = [:z, :a, :b, :c, :d] ∧ (b tag) = :kept
+}
+
+` { target: :merge-chain-both-meta
+    verify: [:passes] }
+merge-chain-both-meta: {
+  ` :suppress
+  b: chain(set-a-tagged, 0, start // {tag: :l})
+  ok: b.a = 1 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :r
+}
+
+` { target: :deep-merge-chain
+    verify: [:passes] }
+deep-merge-chain-plain: {
+  ` :suppress
+  b: chain(deep-empty, 0, start)
+  ok: b.a = 0 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :none
+}
+
+` { target: :deep-merge-chain-meta
+    verify: [:passes] }
+deep-merge-chain-meta: {
+  ` :suppress
+  b: chain(deep-empty, 0, start // {tag: :kept})
+  ok: b.a = 0 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :kept
+}
+
+` { target: :deep-merge-chain-rmeta
+    verify: [:passes] }
+deep-merge-chain-rmeta: {
+  ` :suppress
+  b: chain(deep-into-plain, 0, start // {tag: :kept})
+  ok: b.a = 0 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :kept
+}
+
+` { target: :deep-merge-chain-both-meta
+    verify: [:passes] }
+deep-merge-chain-both-meta: {
+  ` :suppress
+  b: chain(deep-empty-tagged, 0, start // {tag: :l})
+  ok: b.a = 0 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :r
+}
+
 RESULT: if(shallow-merge.pass ∧ deep-merge.pass, :PASS, :FAIL)
