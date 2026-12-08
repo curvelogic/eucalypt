@@ -1,0 +1,5 @@
+exit: 1
+stderr: "(?s)invalid dict key: a function cannot be a key.*errors[/\\]422_lone_anaphor_two_anaphors_dict_key\.eu:3:4.*note: in .dict\.get-in-or\(d, _, _\)., ._. is the whole of argument 3, so that argument is the identity function"
+# argument 2 is the default and never became a key: the note names argument 3 alone (eu-fnhjw)
+stderr-absent: "arguments 2 and 3"
+location: 3:4
