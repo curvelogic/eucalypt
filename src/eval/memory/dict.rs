@@ -860,8 +860,9 @@ impl<'a> Dict<'a> {
     }
 
     /// The intersection of `a` and `b`: the entries of `a` whose keys `b`
-    /// also holds (`a`'s key and value kept). Join-based, as
-    /// [`Dict::union_with`]; the recursion depth is bounded by `b`'s height.
+    /// also holds (`a`'s key and value kept). Join-based: split `a` at
+    /// `b`'s root, recurse, then link (or merge where `a` lacks the key);
+    /// the recursion depth is bounded by `b`'s height.
     pub fn intersect(&self, a: Tree, b: Tree) -> Result<Tree, ExecutionError> {
         let (Some(_), Some(bp)) = (a, b) else {
             return Ok(None);
@@ -880,7 +881,8 @@ impl<'a> Dict<'a> {
     }
 
     /// The difference `a - b`: the entries of `a` whose keys `b` does not
-    /// hold. Join-based; the recursion depth is bounded by `b`'s height.
+    /// hold. Join-based: split `a` at `b`'s root, recurse, then merge the
+    /// two sides; the recursion depth is bounded by `b`'s height.
     pub fn difference(&self, a: Tree, b: Tree) -> Result<Tree, ExecutionError> {
         let Some(bp) = b else {
             return Ok(a);

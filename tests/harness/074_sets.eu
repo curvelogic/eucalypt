@@ -358,6 +358,29 @@ set-operator-checks: {
   ]
 }
 
+` "Unions keep the stored key of the operand they always kept on a
+collision (`1` or `1.0`), whichever operand is the larger (eu-kco8y).
+Equal keys compare equal, so the checks compare the rendered elements."
+
+union-key-checks: {
+  shown(n): "{n}"
+  rendered(s): s set.to-list map(shown)
+  ints: [1, 2] set.of
+  floats: [1.0, 2.0, 3.0, 4.0, 5.0] set.of
+  fewer-floats: [1.0, 2.0] set.of
+  more-ints: [1, 2, 3, 4, 5] set.of
+  trues: [
+    rendered(ints set.union(floats)) = ["1", "2", "3.0", "4.0", "5.0"],
+    rendered(ints ∪ floats) = ["1.0", "2.0", "3.0", "4.0", "5.0"],
+    rendered(floats set.union(ints)) = ["1.0", "2.0", "3.0", "4.0", "5.0"],
+    rendered(floats ∪ ints) = ["1", "2", "3.0", "4.0", "5.0"],
+    rendered(fewer-floats set.union(more-ints)) = ["1.0", "2.0", "3", "4", "5"],
+    rendered(fewer-floats ∪ more-ints) = ["1", "2", "3", "4", "5"],
+    rendered(more-ints set.union(fewer-floats)) = ["1", "2", "3", "4", "5"],
+    rendered(more-ints ∪ fewer-floats) = ["1.0", "2.0", "3", "4", "5"]
+  ]
+}
+
 ` { doc: "Unions of a small set into a large one (eu-kco8y). Each round
     unions nine elements into a 4,000-element set, or adds them one by one;
     `members` draws all nine from the set, `mixed` draws eight from it plus
@@ -366,7 +389,8 @@ set-operator-checks: {
     small)` (`call`). The parts of the large set that gain nothing are
     shared rather than rebuilt, so a loop of unions collects no more often
     than the same loop of `set.add` (`tests/harness_test.rs` compares the
-    targets' collections under a heap limit)."
+    targets' collections under a heap limit and checks each
+    target's `ok`)."
     export: :suppress }
 union-loop: {
   size: 4000
@@ -385,47 +409,36 @@ union-loop: {
 }
 
 ` { target: :union-pipe-members
-    verify: [:passes]
     export: :suppress }
 union-pipe-members: { ok: union-loop.(run(by-pipe, members) members-ok) }
 
 ` { target: :union-op-members
-    verify: [:passes]
     export: :suppress }
 union-op-members: { ok: union-loop.(run(by-op, members) members-ok) }
 
 ` { target: :union-call-members
-    verify: [:passes]
     export: :suppress }
 union-call-members: { ok: union-loop.(run(by-call, members) members-ok) }
 
 ` { target: :add-members
-    verify: [:passes]
     export: :suppress }
 add-members: { ok: union-loop.(run(by-add, members) members-ok) }
 
 ` { target: :union-pipe-mixed
-    verify: [:passes]
     export: :suppress }
 union-pipe-mixed: { ok: union-loop.(run(by-pipe, mixed) mixed-ok) }
 
 ` { target: :union-op-mixed
-    verify: [:passes]
     export: :suppress }
 union-op-mixed: { ok: union-loop.(run(by-op, mixed) mixed-ok) }
 
 ` { target: :union-call-mixed
-    verify: [:passes]
     export: :suppress }
 union-call-mixed: { ok: union-loop.(run(by-call, mixed) mixed-ok) }
 
 ` { target: :add-mixed
-    verify: [:passes]
     export: :suppress }
 add-mixed: { ok: union-loop.(run(by-add, mixed) mixed-ok) }
-
-` "Verdict of a `verify: [:passes]` target: its `ok`."
-passes(context): (context.result.ok) then(:PASS, :FAIL)
 
 pass: [
   construction-checks.trues all-true?,
@@ -443,6 +456,7 @@ pass: [
   list-checks.trues all-true?
   , computed-arg-checks.trues all-true?
   , set-operator-checks.trues all-true?
+  , union-key-checks.trues all-true?
 ] all-true?
 
 RESULT: pass then(:PASS, :FAIL)
