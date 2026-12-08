@@ -2186,13 +2186,17 @@ fn arg_ref(code: &[u8], atom_off: CodeRef) -> Result<DecodedRef, ExecutionError>
 ///
 /// A black hole is not settled: it stands for a thunk under evaluation whose
 /// `Update` will overwrite the slot, so the alias must stay to see the
-/// result. A `BcValue::Native` is deliberately *not* settled either: leaving
-/// it aliased keeps its representation bit-identical to before for the
-/// structural walkers.
+/// result. A `BcValue::Native` is settled: no code path overwrites a slot
+/// that holds one (only update thunks are written back, by `Update` or
+/// [`box_thunk_arg`]), and an eager (`FLAG_EAGER`) argument already reaches
+/// callees as a bare native, so every structural walker over env slots
+/// (`value_symbol`, `follow_aliases`, `detach`, the IO spec peelers) handles
+/// it. Aliasing it instead pinned the caller's whole frame for as long as
+/// the callee held a number or string argument (eu-mjbfu).
 #[inline]
 fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
     let BcValue::Closure(c) = value else {
-        return false;
+        return true;
     };
     if c.update() {
         return false;
@@ -2209,7 +2213,7 @@ fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
 #[inline]
 fn bc_is_settled_pd(decoded: &DecodedProgram, value: &BcValue) -> bool {
     let BcValue::Closure(c) = value else {
-        return false;
+        return true;
     };
     if c.update() {
         return false;

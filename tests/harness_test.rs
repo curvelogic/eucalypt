@@ -906,6 +906,11 @@ pub fn test_harness_127() {
 /// each metadata path (left only, right only, both) is built over a frame
 /// holding only its parts, not over the wrapper's frames, which hold the
 /// operands. Unfixed, every target outgrows the heap limit.
+///
+/// `merge-chain-arg` merges a block built by `block-of(i)` from the loop
+/// counter: `i` is an evaluated number in the caller's frame, and it must
+/// reach `block-of` by value, not behind an alias over that frame, which
+/// would pin the frame and its `st` in every merged block (eu-mjbfu).
 #[test]
 pub fn test_harness_127_merge_retention() {
     let file = "127_merge_metadata.eu";
@@ -918,6 +923,7 @@ pub fn test_harness_127_merge_retention() {
         "deep-merge-chain-meta",
         "deep-merge-chain-rmeta",
         "deep-merge-chain-both-meta",
+        "merge-chain-arg",
     ] {
         let peak = stat(file, target, &["--heap-limit-mib", "64"], "Peak Blocks");
         assert!(

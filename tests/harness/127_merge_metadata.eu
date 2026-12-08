@@ -170,4 +170,18 @@ deep-merge-chain-both-meta: {
   ok: b.a = 0 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :r
 }
 
+` "a block built by a function from its argument"
+block-of(x): { a: x }
+
+` "thread `st` through `chain-n` merges of a block built from the loop counter `i`, an evaluated number in `chain-arg`'s frame"
+chain-arg(i, st): (i = chain-n ∨ (st.a) < 0) then(st, chain-arg(i + 1, st block-of(i)))
+
+` { target: :merge-chain-arg
+    verify: [:passes] }
+merge-chain-arg: {
+  ` :suppress
+  b: chain-arg(0, start)
+  ok: b.a = chain-n - 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
 RESULT: if(shallow-merge.pass ∧ deep-merge.pass, :PASS, :FAIL)
