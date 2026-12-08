@@ -947,7 +947,16 @@ pub fn test_harness_127() {
 /// versions (eu-5ehp6): the result of MERGE, MERGEWITH (through `<<`) and
 /// each metadata path (left only, right only, both) is built over a frame
 /// holding only its parts, not over the wrapper's frames, which hold the
-/// operands. Unfixed, every target outgrows the heap limit.
+/// operands. Unfixed, each of those targets outgrows the heap limit.
+///
+/// `merge-chain-arg` merges a block built by `block-of(j)`, where `j` is an
+/// evaluated number in the caller's frame. It must reach `block-of` by
+/// value, not behind an alias over that frame, which would pin the frame
+/// and its `st` in every merged block (eu-mjbfu). Unfixed, it still
+/// completes under the heap limit (about 2,000 blocks), so the peak-blocks
+/// bound is what gates it. It runs under both dispatch paths, because the
+/// pre-decoded and byte-dispatch argument builders each have their own
+/// settledness predicate (`bc_is_settled_pd`, `bc_is_settled`).
 #[test]
 pub fn test_harness_127_merge_retention() {
     let file = "127_merge_metadata.eu";
@@ -966,6 +975,21 @@ pub fn test_harness_127_merge_retention() {
             peak < 1500,
             "{target} peaked at {peak} heap blocks: merged blocks are retaining \
              their predecessors (eu-5ehp6)"
+        );
+    }
+    for predecode in ["1", "0"] {
+        let peak = stat_with_env(
+            file,
+            "merge-chain-arg",
+            &["--heap-limit-mib", "64"],
+            &[("EU_PREDECODE", predecode)],
+            "Peak Blocks",
+        );
+        assert!(
+            peak < 1500,
+            "merge-chain-arg (EU_PREDECODE={predecode}) peaked at {peak} heap \
+             blocks: an evaluated native argument is passed as an alias over the \
+             caller's frame, pinning every earlier version (eu-mjbfu)"
         );
     }
 }
@@ -3420,17 +3444,40 @@ fn ticks(file: &str, target: &str, flags: &[&str]) -> u64 {
 /// One numeric `-S` statistic (e.g. `Ticks`, `Peak Blocks`) for one target
 /// of a harness file.
 fn stat(file: &str, target: &str, flags: &[&str], name: &str) -> u64 {
-    stat_and_stdout(file, target, flags, name).0
+    stat_with_env(file, target, flags, &[], name)
+}
+
+/// [`stat`], with extra environment variables set for the `eu` process.
+fn stat_with_env(
+    file: &str,
+    target: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    name: &str,
+) -> u64 {
+    stat_env_stdout(file, target, flags, env, name).0
 }
 
 /// [`stat`], with the target's rendered output.
 fn stat_and_stdout(file: &str, target: &str, flags: &[&str], name: &str) -> (u64, String) {
+    stat_env_stdout(file, target, flags, &[], name)
+}
+
+/// [`stat_with_env`], with the target's rendered output.
+fn stat_env_stdout(
+    file: &str,
+    target: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    name: &str,
+) -> (u64, String) {
     let path = format!("tests/harness/{file}");
     let mut args = vec!["run"];
     args.extend_from_slice(flags);
     args.extend_from_slice(&["-S", "-t", target, &path]);
     let output = std::process::Command::new(eu_binary())
         .args(&args)
+        .envs(env.iter().copied())
         .output()
         .expect("eu runs");
     let stderr = String::from_utf8_lossy(&output.stderr);

@@ -278,7 +278,44 @@ computed-checks: {
   ]
 }
 
+` { doc: "Literal scalar operands to the array arithmetic intrinsics, in both
+         operand orders (eu-z6kvh). A literal number arrives boxed, where a
+         computed one arrives native: each operation is checked with a
+         literal int and a literal float. The prelude's `arr.add` etc. take
+         the array first, so the scalar-first order calls the intrinsics
+         directly. The last checks pass numbers that arrive boxed around an
+         unevaluated result." }
+literal-scalar-checks: {
+  add-raw: '__ARRAY.ADD'
+  sub-raw: '__ARRAY.SUB'
+  mul-raw: '__ARRAY.MUL'
+  div-raw: '__ARRAY.DIV'
+  a: arr.from-flat([3], [1, 2, 4])
+  trues: [
+    (arr.add(a, 2) arr.to-list) = [3, 4, 6],
+    (arr.add(a, 0.5) arr.to-list) = [1.5, 2.5, 4.5],
+    (add-raw(2, a) arr.to-list) = [3, 4, 6],
+    (add-raw(0.5, a) arr.to-list) = [1.5, 2.5, 4.5],
+    (arr.sub(a, 2) arr.to-list) = [-1, 0, 2],
+    (arr.sub(a, 0.5) arr.to-list) = [0.5, 1.5, 3.5],
+    (sub-raw(2, a) arr.to-list) = [1, 0, -2],
+    (sub-raw(0.5, a) arr.to-list) = [-0.5, -1.5, -3.5],
+    (arr.mul(a, 2) arr.to-list) = [2, 4, 8],
+    (arr.mul(a, 0.5) arr.to-list) = [0.5, 1, 2],
+    (mul-raw(2, a) arr.to-list) = [2, 4, 8],
+    (mul-raw(0.5, a) arr.to-list) = [0.5, 1, 2],
+    (arr.div(a, 2) arr.to-list) = [0.5, 1, 2],
+    (arr.div(a, 0.5) arr.to-list) = [2, 4, 8],
+    (div-raw(2, a) arr.to-list) = [2, 1, 0.5],
+    (div-raw(0.5, a) arr.to-list) = [0.5, 0.25, 0.125],
+    (arr.mul(a, a arr.rank) arr.to-list) = [1, 2, 4],
+    (arr.add(a, [7, 8] head) arr.to-list) = [8, 9, 11],
+    (mul-raw({n: 3}.n, a) arr.to-list) = [3, 6, 12]
+  ]
+}
+
 pass: [
+  literal-scalar-checks.trues all-true?,
   computed-checks.trues all-true?,
   construction-checks.trues all-true?,
   type-checks.trues all-true?,
@@ -299,4 +336,4 @@ pass: [
   reshape-share-checks.trues all-true?
 ] all-true?
 
-RESULT: if(pass, :PASS, :FAIL)
+RESULT: pass then(:PASS, :FAIL)
