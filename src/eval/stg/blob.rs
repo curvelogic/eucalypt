@@ -449,9 +449,18 @@ pub(crate) mod tests {
         );
     }
 
-    /// The recorded `foreign_smid_ceiling` covers every `Smid` the blob
-    /// carries, so reserving it neutralises all of them (eu-cq9ne). Catches a
-    /// future carrier minted into a map the ceiling does not account for.
+    /// The recorded `foreign_smid_ceiling` covers the source-map `Smid`s in
+    /// each of the blob's carriers that a loading process can see
+    /// (eu-cq9ne): the injected `inlinable_bindings`, the
+    /// `desugared_unit_cores`, the STG arena (`nodes` and the `forms_pool`
+    /// lambda annotations) and the pre-encoded bytecode's `global_forms`.
+    /// Catches a future change that mints any of these into a map the
+    /// ceiling does not account for. `Smid::global_slot` identities are a
+    /// disjoint tagged space, never a source-map index, and are skipped.
+    ///
+    /// Not covered: annotation operands written inline into the bytecode
+    /// `code` stream. They are encoded from the same arena forms and
+    /// intrinsic wrappers this test bounds, not minted anywhere else.
     #[test]
     #[cfg(prelude_blob_ok)]
     fn embedded_blob_ceiling_covers_every_baked_smid() {
@@ -492,6 +501,33 @@ pub(crate) mod tests {
                 );
             }
         }
+
+        use crate::eval::stg::arena::{ArenaLambdaForm, ArenaStgSyn};
+        let mut arena_smids = 0usize;
+        for node in &blob.nodes {
+            let smid = match node {
+                ArenaStgSyn::Ann { smid, .. }
+                | ArenaStgSyn::DirectApp { smid, .. }
+                | ArenaStgSyn::LookupLit { smid, .. } => *smid,
+                _ => continue,
+            };
+            if smid.as_global_slot().is_none() {
+                arena_smids += usize::from(smid.is_valid());
+                assert!(smid <= ceiling, "arena node {smid} > ceiling {ceiling}");
+            }
+        }
+        for form in &blob.forms_pool {
+            if let ArenaLambdaForm::Lambda { annotation, .. } = form {
+                if annotation.as_global_slot().is_none() {
+                    arena_smids += usize::from(annotation.is_valid());
+                    assert!(
+                        *annotation <= ceiling,
+                        "arena form {annotation} > ceiling {ceiling}"
+                    );
+                }
+            }
+        }
+        assert!(arena_smids > 0, "the arena carries baked Smids to bound");
     }
 
     #[test]

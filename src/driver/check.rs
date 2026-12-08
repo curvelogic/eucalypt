@@ -1265,6 +1265,16 @@ x: "hello" : "string"
         synthetic_prelude: RcExpr,
         filler_decls: usize,
     ) -> PipelineCheckResult {
+        check_synthetic_prelude_with_ceiling(synthetic_prelude, filler_decls, 0)
+    }
+
+    /// As [`check_synthetic_prelude_against_filler_file`], passing
+    /// `foreign_smid_ceiling` through as the blob's recorded ceiling.
+    fn check_synthetic_prelude_with_ceiling(
+        synthetic_prelude: RcExpr,
+        filler_decls: usize,
+        foreign_smid_ceiling: u32,
+    ) -> PipelineCheckResult {
         use clap::Parser as _;
 
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1293,9 +1303,25 @@ x: "hello" : "string"
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
-            0,
+            foreign_smid_ceiling,
         )
         .expect("run_type_checker_from_blob_core")
+    }
+
+    /// The blob's recorded `foreign_smid_ceiling` is reserved even when it
+    /// lies above every `Smid` in the injected units (eu-cq9ne): it covers
+    /// maps the units say nothing about, so the check path's own Smids must
+    /// start above it.
+    #[test]
+    fn blob_core_check_reserves_the_recorded_ceiling() {
+        use crate::common::sourcemap::Smid;
+        const CEILING: u32 = 3 * BAKED_SMID_HIGH_WATER;
+        let prelude =
+            synthetic_prelude_with_internal_mismatch_at(Smid::fake(BAKED_SMID_HIGH_WATER as usize));
+        assert!(u32::from(prelude.max_smid()) < CEILING);
+        let result = check_synthetic_prelude_with_ceiling(prelude, 10, CEILING);
+        assert_eq!(result.source_map.foreign_floor(), CEILING as usize);
+        assert!(u32::from(result.source_map.highest_smid()) > CEILING);
     }
 
     /// How many `Smid`s this `SourceMap` minted itself, derived from the

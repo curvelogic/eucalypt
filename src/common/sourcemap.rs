@@ -477,8 +477,10 @@ impl SourceMap {
     /// `foreign_floor + 1 ..= highest_smid()` ([`SourceMap::foreign_floor`],
     /// [`SourceMap::highest_smid`]): once a prelude blob is loaded the floor
     /// is in the thousands (eu-cq9ne), so a real user Smid is usually far
-    /// larger than `len()`. The `EU_ERROR_TRACE_DUMP` dump prints all three,
-    /// which is what tells "this Smid is meaningless" (outside that range)
+    /// larger than `len()`. The `EU_ERROR_TRACE_DUMP` dump prints the range
+    /// as zero-based indices (`Smid::get()`, like each of its `smid=`
+    /// entries): `foreign_floor() ..= foreign_floor() + len() - 1`. That
+    /// is what tells "this Smid is meaningless" (outside that range)
     /// from "this Smid is meaningful but belongs to something else" — the
     /// distinction that pinned eu-7x0r.
     pub fn len(&self) -> usize {
