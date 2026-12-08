@@ -641,6 +641,28 @@ pub fn test_harness_074() {
     run_test(&opts("074_sets.eu"));
 }
 
+/// eu-kco8y: unioning a small set into a large one shares the parts of the
+/// large set that gain nothing, so a loop of such unions does no more GC
+/// work than the same loop of `set.add`. Unfixed, every union rebuilt the
+/// paths through the large set to each of the small set's elements (and
+/// split rebuilt the small set at each step), and under the heap limit
+/// the union loops collected about a fifth more often than the `set.add`
+/// loops (129 and 131 collections against 107).
+#[test]
+pub fn test_harness_074_union_shares_large_set() {
+    let file = "074_sets.eu";
+    let limit = ["--heap-limit-mib", "8"];
+    for shape in ["members", "mixed"] {
+        let by_union = stat(file, &format!("union-{shape}"), &limit, "Collections");
+        let by_add = stat(file, &format!("add-{shape}"), &limit, "Collections");
+        assert!(
+            by_union <= by_add,
+            "union-{shape} collected {by_union} times against {by_add} for the \
+             set.add loop: set.union is rebuilding the large set (eu-kco8y)"
+        );
+    }
+}
+
 #[test]
 pub fn test_harness_075() {
     run_test(&opts("075_deep_query.eu"));

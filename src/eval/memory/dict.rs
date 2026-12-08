@@ -716,7 +716,9 @@ impl<'a> Dict<'a> {
     }
 
     /// Split around `key`: the entries below it, the node holding it (if
-    /// any) and the entries above it. O(log n).
+    /// any) and the entries above it. O(log n). A key beyond either end of
+    /// `t` splits nothing off, and `t` itself is returned as the side that
+    /// holds every entry, with nothing allocated.
     pub fn split(&self, t: Tree, key: &DictKey) -> Result<Split, ExecutionError> {
         let Some(p) = t else {
             return Ok((None, None, None));
@@ -725,11 +727,17 @@ impl<'a> Dict<'a> {
         match self.cmp_keys(key, &n.key) {
             Ordering::Less => {
                 let (ll, found, lr) = self.split(n.left, key)?;
+                if ll.is_none() && found.is_none() && lr == n.left {
+                    return Ok((None, None, t));
+                }
                 let r = self.link(lr, n.key, n.value.clone(), n.right)?;
                 Ok((ll, found, r))
             }
             Ordering::Greater => {
                 let (rl, found, rr) = self.split(n.right, key)?;
+                if rr.is_none() && found.is_none() && rl == n.right {
+                    return Ok((t, None, None));
+                }
                 let l = self.link(n.left, n.key, n.value.clone(), rl)?;
                 Ok((l, found, rr))
             }
@@ -1342,6 +1350,36 @@ mod tests {
                         "key {n} should be a's"
                     );
                 }
+            }
+        }
+    }
+
+    /// A split at a key beyond either end of the tree splits nothing off:
+    /// the tree itself comes back on the side holding every entry, with no
+    /// node allocated (eu-kco8y). A key inside the range still splits.
+    #[test]
+    fn split_beyond_either_end_returns_the_tree() {
+        let heap = Heap::new();
+        let pool = SymbolPool::new();
+        let d = Dict::new(MutatorHeapView::new(&heap), &pool);
+        for n in [1, 2, 9, 100] {
+            let mut t: Tree = None;
+            for i in shuffled(n) {
+                t = d.insert(t, int(i * 2 + 10), val(i)).unwrap();
+            }
+            let (l, found, r) = d.split(t, &int(0)).unwrap();
+            assert!(l.is_none() && found.is_none(), "below every key, size {n}");
+            assert_eq!(r, t, "below every key, size {n}: the tree itself");
+            let (l, found, r) = d.split(t, &int(n * 2 + 10)).unwrap();
+            assert!(r.is_none() && found.is_none(), "above every key, size {n}");
+            assert_eq!(l, t, "above every key, size {n}: the tree itself");
+            if n > 1 {
+                let (l, found, r) = d.split(t, &int(13)).unwrap();
+                assert!(found.is_none());
+                assert_eq!(d.entries(l).len(), 2);
+                assert_eq!(d.entries(r).len() as i64, n - 2);
+                d.check_invariants(l).unwrap();
+                d.check_invariants(r).unwrap();
             }
         }
     }
