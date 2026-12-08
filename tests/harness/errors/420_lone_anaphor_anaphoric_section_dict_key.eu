@@ -1,0 +1,3 @@
+` "An anaphoric section as a dict key is not blamed on a lone anaphor in another argument (eu-fnhjw)"
+d: dict.of[[:a, 1]]
+x: dict.get-in-or(d, _, (_ + 1))

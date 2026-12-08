@@ -108,6 +108,7 @@ fn key_of(
             return Err(ExecutionError::BadDictKey(
                 smid,
                 format!("list keys may be nested at most {MAX_KEY_DEPTH} deep"),
+                None,
             ));
         }
         let mut elements = Vec::new();
@@ -135,9 +136,13 @@ fn key_of(
             _ => {}
         }
     }
+    // A function's own annotation says where it was written, so the
+    // diagnostic can tell which argument it came from (eu-fnhjw).
+    let function = (tag.is_none() && v.arity() > 0).then(|| v.annotation());
     Err(ExecutionError::BadDictKey(
         smid,
         format!("{} cannot be a key", describe(machine, view, v)),
+        function,
     ))
 }
 
