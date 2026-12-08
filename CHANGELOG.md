@@ -6,7 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ### Changed
 
-- **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so `big set.union(small set.of)` in a loop did several times the garbage collection of the same loop of `set.add`. The parts of the large set that gain nothing are now shared, so it costs no more than the `set.add` loop; `dict.merge-with` shares the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).
+- **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so a loop of `big set.union(small)`, `big ∪ small` or `set.union(big, small)` did several times the garbage collection of the same loop of `set.add`. The parts of the larger set that gain nothing are now shared, whichever operand it is, so such a loop costs no more than the `set.add` loop. `dict.merge-with` shares the parts of the larger dict that the other does not touch in the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).
 
 ### Fixed
 

@@ -642,24 +642,29 @@ pub fn test_harness_074() {
 }
 
 /// eu-kco8y: unioning a small set into a large one shares the parts of the
-/// large set that gain nothing, so a loop of such unions does no more GC
-/// work than the same loop of `set.add`. Unfixed, every union rebuilt the
-/// paths through the large set to each of the small set's elements (and
-/// split rebuilt the small set at each step), and under the heap limit
-/// the union loops collected about a fifth more often than the `set.add`
-/// loops (129 and 131 collections against 107).
+/// large set that gain nothing, whichever operand the large set is, so a
+/// loop of such unions does no more GC work than the same loop of
+/// `set.add`. Unfixed, every union rebuilt the paths through the large set
+/// to each of the small set's elements (and split rebuilt the small set at
+/// each step), and under the heap limit the union loops collected about a
+/// fifth more often than the `set.add` loops (124 to 131 collections
+/// against 106 and 107); the first fix covered only `big set.union(small)`,
+/// leaving `big ∪ small` and `set.union(big, small)` at 124 to 126.
 #[test]
 pub fn test_harness_074_union_shares_large_set() {
     let file = "074_sets.eu";
     let limit = ["--heap-limit-mib", "8"];
     for shape in ["members", "mixed"] {
-        let by_union = stat(file, &format!("union-{shape}"), &limit, "Collections");
         let by_add = stat(file, &format!("add-{shape}"), &limit, "Collections");
-        assert!(
-            by_union <= by_add,
-            "union-{shape} collected {by_union} times against {by_add} for the \
-             set.add loop: set.union is rebuilding the large set (eu-kco8y)"
-        );
+        for form in ["pipe", "op", "call"] {
+            let target = format!("union-{form}-{shape}");
+            let by_union = stat(file, &target, &limit, "Collections");
+            assert!(
+                by_union <= by_add,
+                "{target} collected {by_union} times against {by_add} for the set.add \
+                 loop: set.union is rebuilding the large set (eu-kco8y)"
+            );
+        }
     }
 }
 

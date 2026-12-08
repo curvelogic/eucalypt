@@ -21,38 +21,55 @@ bottom-up build; callgrind put `SET.OF` plus `SET.UNION` at 146M Ir against
 
 ## Change
 
-- `union_with` recurses over `a` and splits `b` at `a`'s keys (as
-  Haskell's `Data.Set`/`Data.Map` do). A sub-tree of `a` whose share of `b`
-  is empty, or whose rebuilt children are its own and whose value is kept,
-  is returned as it is. `combine` returns `Option<BcValue>`; `None` keeps
-  `a`'s value and node (`SET.UNION`), `Some` replaces it (`DICT.MERGE_WITH`).
-  Same O(m log(n/m + 1)) bound; recursion depth bounded by `a`'s height.
+- `union_with` recurses over the larger operand and splits the smaller
+  at its keys (as Haskell's `Data.Set`/`Data.Map` do). A sub-tree of the
+  larger whose share of the smaller is empty, or whose rebuilt children are
+  its own and whose entry is kept, is returned as it is. `combine` returns
+  `Option<BcValue>`: `None` says the two values are interchangeable
+  (`SET.UNION`'s units), `Some` gives the combined value
+  (`DICT.MERGE_WITH`). On a collision the left operand's key is kept, as
+  before: when the recursion follows the right operand, its node is reused
+  only where the two keys are stored alike (`1` and `1.0` are equal keys
+  stored differently), and otherwise a node with the left key is built.
+  So the sharing holds in either argument order: `big set.union(small)`,
+  `big ∪ small` and `set.union(big, small)`. Same O(m log(n/m + 1))
+  bound; recursion depth bounded by the larger operand's height.
 - `split` returns the tree itself, allocating nothing, when the key lies
   beyond either end of it.
+- `dict.merge-with` gains the same sharing for the parts of the larger dict
+  that the smaller does not touch; each shared key still gets a new node
+  for its combined value.
 
 ## Measurements
 
 Interleaved rounds (N = 7, every configuration once per round in rotating
 order), master `d2a07e9` against this branch, one binary each, same
-prelude. Wall: median [min–max]. Ticks, collections and peak blocks are
-deterministic.
+prelude. Wall and mark: median [min–max]. Ticks, collections and peak
+blocks are deterministic. `pipe` is `big set.union(small)`, `∪` is
+`big ∪ small` (the same as `set.union(big, small)`).
 
 | workload | build | wall | mark | ticks | GCs | peak blocks |
 |---|---|---|---|---|---|---|
-| BFS, union | master | 1.10 s [1.02–1.14] | 0.160 s [0.124–0.181] | 15,273,973 | 24 | 1,601 |
-| BFS, union | fixed | 0.87 s [0.86–1.03] | 0.091 s [0.083–0.099] | 15,273,973 | 20 | 1,341 |
-| BFS, set.add fold | fixed | 0.99 s [0.94–1.18] | 0.110 s [0.099–0.183] | 17,567,717 | 22 | 1,338 |
-| members, union | master | 2.59 s [2.35–3.47] | 0.341 s [0.286–0.514] | 36,440,177 | 59 | 3,425 |
-| members, union | fixed | 1.67 s [1.60–2.13] | 0.099 s [0.091–0.143] | 36,440,177 | 48 | 3,425 |
-| members, set.add fold | fixed | 2.00 s [1.66–2.53] | 0.132 s [0.089–0.193] | 41,860,177 | 53 | 3,436 |
-| mixed, union | master | 2.67 s [2.42–2.81] | 0.455 s [0.357–0.496] | 33,600,177 | 57 | 3,426 |
-| mixed, union | fixed | 1.85 s [1.57–2.14] | 0.122 s [0.102–0.156] | 33,600,177 | 46 | 3,556 |
-| mixed, set.add fold | fixed | 1.89 s [1.74–2.16] | 0.130 s [0.107–0.146] | 39,020,177 | 50 | 3,570 |
+| BFS, pipe | master | 1.06 s [1.03–1.17] | 0.151 s [0.130–0.181] | 15,273,973 | 24 | 1,601 |
+| BFS, pipe | fixed | 0.96 s [0.88–1.11] | 0.096 s [0.088–0.140] | 15,273,973 | 20 | 1,340 |
+| BFS, set.add fold | fixed | 0.98 s [0.91–1.07] | 0.094 s [0.087–0.129] | 17,567,717 | 22 | 1,338 |
+| members, pipe | master | 2.47 s [2.38–2.86] | 0.281 s [0.269–0.365] | 36,440,177 | 59 | 3,425 |
+| members, pipe | fixed | 1.72 s [1.60–1.76] | 0.094 s [0.080–0.101] | 36,440,177 | 48 | 3,425 |
+| members, ∪ | master | 2.39 s [2.30–2.76] | 0.310 s [0.275–0.393] | 36,360,177 | 59 | 4,332 |
+| members, ∪ | fixed | 1.73 s [1.57–1.85] | 0.099 s [0.087–0.108] | 36,360,177 | 48 | 3,436 |
+| members, set.add fold | fixed | 1.85 s [1.81–2.01] | 0.111 s [0.097–0.131] | 41,860,177 | 53 | 3,436 |
+| mixed, pipe | master | 2.57 s [2.41–3.62] | 0.391 s [0.330–0.638] | 33,600,177 | 57 | 3,426 |
+| mixed, pipe | fixed | 1.68 s [1.60–2.18] | 0.111 s [0.104–0.133] | 33,600,177 | 46 | 3,556 |
+| mixed, ∪ | master | 2.43 s [2.29–2.70] | 0.360 s [0.315–0.462] | 33,520,177 | 58 | 3,437 |
+| mixed, ∪ | fixed | 1.76 s [1.56–1.81] | 0.110 s [0.107–0.111] | 33,520,177 | 45 | 3,564 |
+| mixed, set.add fold | fixed | 1.69 s [1.62–2.10] | 0.109 s [0.103–0.166] | 39,020,177 | 50 | 3,570 |
 
-The set.add folds are unchanged by the fix (master medians within the
-spread of the fixed build's). With the fix, `big set.union(small set.of)`
-costs no more wall or mark time than the equivalent `foldl` of `set.add`
-on all three workloads.
+The set.add folds are unchanged by the fix (master's medians, 0.98 s,
+1.70 s and 1.69 s, are within the fixed build's spreads). With the fix,
+every union form costs no more than the equivalent `foldl` of `set.add`:
+lower or equal medians on BFS and members, and on mixed medians within
+each other's spread (wall 1.68 s and 1.76 s against 1.69 s, mark 0.110 s
+and 0.111 s against 0.109 s), with fewer collections in every case.
 
 Workloads:
 
@@ -66,10 +83,10 @@ Workloads:
 
 ## Gate
 
-`test_harness_074_union_shares_large_set` runs the four `074_sets.eu`
-targets under `--heap-limit-mib 8` and requires each union loop to collect
-no more often than its `set.add` loop. Master: 129 (members) and 131
-(mixed) against 107; fixed: 100 and 100. Unit tests
+`test_harness_074_union_shares_large_set` runs the eight `074_sets.eu`
+targets under `--heap-limit-mib 8` and requires each union loop (pipe, `∪`
+and direct call, for members and mixed) to collect no more often than its
+`set.add` loop. Master: 124 to 131 against 106 and 107; fixed: 97 to 100. Unit tests
 `union_with_shares_unchanged_parts` and
 `split_beyond_either_end_returns_the_tree` pin the sharing directly.
 
