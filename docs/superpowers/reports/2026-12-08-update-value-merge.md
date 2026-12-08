@@ -56,4 +56,31 @@ blob from `cargo xtask prelude-compile`. Incremental release builds; one
 machine (4 vCPU cloud container, not otherwise quiet). Confidence:
 measured-single.
 
-RESULTS
+Ticks (deterministic), n = 200,000; per step includes about 100 ticks of
+loop (`foldl`, `range`) common to both:
+
+| call | before | after | per step before | per step after |
+|---|---|---|---|---|
+| `update-value` | 109,200,805 | 94,400,812 | 546 | 472 |
+| `set-value` | 151,800,823 | 61,000,826 | 759 | 305 |
+| `alter-value` | 98,000,839 | 95,600,814 | 490 | 478 |
+| `update-value-or` | 158,200,802 | 94,400,812 | 791 | 472 |
+
+For reference, a literal merge step `s { c: i }` is 238 per step.
+
+Wall, n = 50,000, 7 interleaved before/after pairs, median [min-max]:
+
+| call | before (s) | after (s) | ratio |
+|---|---|---|---|
+| `update-value` | 4.34 [4.06-5.15] | 3.40 [2.71-4.00] | 0.78 |
+| `set-value` | 5.07 [4.72-5.58] | 2.19 [1.96-2.36] | 0.43 |
+| `alter-value` | 4.47 [3.90-5.19] | 3.16 [2.76-3.59] | 0.71 |
+| `update-value-or` | 5.04 [4.61-5.64] | 3.48 [3.13-3.72] | 0.69 |
+
+Where the remaining `update-value` ticks go (probes, per step above the
+loop): literal merge 135; `merge` with `kv-block` 174 (`kv-block` builds a
+list and calls `block`); presence test about 105, nearly all the dynamic
+`lookup-or` (a static `s.c` lookup and compare costs about 29). The
+`k symbol?` dispatch adds about 22. Further gains would need a cheaper
+dynamic lookup or a single-key merge in the engine, both outside this bead
+(no new intrinsic; the native merge fast path awaits an owner decision).

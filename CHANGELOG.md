@@ -10,7 +10,7 @@ All notable changes to eucalypt are documented here.
 
 ### Changed
 
-- **`update-value`, `alter-value`, `set-value` and `update-value-or` are cheaper** — each rebuilt every field of the block, through `map-kv` or a fold, to change one; for a symbol key each now merges a single-key block into it, as `b { k: v }` does. On a 4-field block, evaluation steps per call fall from 759 to 283 for `set-value`, from 791 to 447 for `update-value-or`, from 546 to 447 for `update-value` and from 490 to 456 for `alter-value` (measured-single; `docs/superpowers/reports/2026-12-08-update-value-merge.md`). Most of what remains for `update-value` is the `lookup-or` that tests for the key. `alter`, `update`, `merge-at` and `deep-merge-at` are built on them and gain the same. A key that is not a symbol, and `group-by`, whose keys can be anything, keep the old whole-block pass.
+- **`update-value`, `alter-value`, `set-value` and `update-value-or` are cheaper** — each rebuilt every field of the block, through `map-kv` or a fold, to change one; for a symbol key each now merges a single-key block into it, as `b { k: v }` does. On a 4-field block, evaluation steps per loop step fall from 759 to 305 for `set-value`, from 791 to 472 for `update-value-or`, from 546 to 472 for `update-value` and from 490 to 478 for `alter-value` (measured-single; `docs/superpowers/reports/2026-12-08-update-value-merge.md`). Most of what remains for `update-value` is the `lookup-or` that tests for the key. `alter`, `update`, `merge-at` and `deep-merge-at` are built on them and gain the same. A key that is not a symbol, and `group-by`, whose keys can be anything, keep the old whole-block pass.
 
 ### Fixed
 
