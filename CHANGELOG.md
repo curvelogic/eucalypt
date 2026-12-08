@@ -10,6 +10,8 @@ All notable changes to eucalypt are documented here.
 
 ### Fixed
 
+- **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
+
 - **`result-def` without a `type:` annotation captures the function's inferred return type**, even when no parameter is used as a block, so `` ` { result-def: "State" } `` on `state(v, n): { kind: :state  size: n }` now registers `State` and annotations using it are checked. Two effects can fail `--strict` on code that passed before: the function's body is now type-checked, and an annotation through the alias now warns on a mismatch. A body inferred as `any` registers nothing and warns, as a non-function binding always did; the warning now suggests a `type:` annotation (eu-7c6er).
 
 ## [0.16.2] - 2026-12-05

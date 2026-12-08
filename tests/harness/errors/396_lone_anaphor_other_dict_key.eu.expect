@@ -1,0 +1,5 @@
+exit: 1
+stderr: "(?s)invalid dict key: a function cannot be a key.*errors[/\\]396_lone_anaphor_other_dict_key\.eu:4:4"
+# the rejected key is 'f(1)', argument 3; the lone '_' is the default: no note (eu-fnhjw)
+stderr-absent: "identity function"
+location: 4:4
