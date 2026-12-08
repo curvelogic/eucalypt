@@ -1,4 +1,4 @@
-{ doc: "Generated padding for 418_when_label_large_program.eu: 1000 trivial declarations, enough that the program's own source locations reach past any index baked into the pre-compiled prelude (eu-cq9ne)." }
+{ doc: "Generated padding for 424_when_label_large_program.eu: 1000 trivial declarations, enough that the program's own source locations reach past any index baked into the pre-compiled prelude (eu-cq9ne)." }
 
 g1(x): x + 1
 g2(x): x + 2

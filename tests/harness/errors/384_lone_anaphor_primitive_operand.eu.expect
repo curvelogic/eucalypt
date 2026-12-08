@@ -1,4 +1,4 @@
 exit: 1
 stderr: "(?s)EU-EVAL-TYPE.*expected a primitive value, found a function.*note: in .max\(_, 3\)., ._. is the whole of argument 1, so that argument is the identity function"
 stderr-absent: "bad index"
-no-location: the primary label is the lone anaphor in source-prelude mode but the call in blob mode, a pre-existing mode split in operand blame (eu-oaz72.151) tracked by eu-rt4lm
+location: 2:15

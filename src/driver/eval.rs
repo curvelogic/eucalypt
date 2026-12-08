@@ -506,6 +506,9 @@ impl<'a> Executor<'a> {
             //   one machine, no GC hazard.
             let mut stg_settings = StgSettings {
                 render_type: RenderType::Headless,
+                lambda_annotations: std::sync::Arc::new(
+                    self.source_map.lone_anaphor_annotations().clone(),
+                ),
                 ..opt.stg_settings().clone()
             };
 

@@ -453,6 +453,7 @@ fn run_pipeline(
         generate_annotations: true,
         render_type: RenderType::RenderDoc,
         heap_limit_mib: Some(256),
+        lambda_annotations: std::sync::Arc::new(source_map.lone_anaphor_annotations().clone()),
         ..Default::default()
     };
 

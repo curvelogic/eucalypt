@@ -1,4 +1,4 @@
-{ import: "testdata/418_padding.eu" }
+{ import: "testdata/424_padding.eu" }
 
 ` "An error raised inside an inlined prelude combinator is labelled at the user's call site, not at an unrelated declaration, however many declarations the program has (eu-cq9ne)"
 f(s?, xs): xs when(s?, reverse)
