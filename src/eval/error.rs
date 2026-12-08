@@ -1883,6 +1883,12 @@ impl ExecutionError {
             let mut dump = vec![
                 "--- ERROR TRACE DUMP ---".to_string(),
                 format!("sourcemap entries: {}", source_map.len()),
+                format!(
+                    "real smids: {}..={} (reserved foreign floor {})",
+                    source_map.foreign_floor() + 1,
+                    u32::from(source_map.highest_smid()),
+                    source_map.foreign_floor()
+                ),
             ];
 
             // Error's own Smid

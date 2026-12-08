@@ -590,18 +590,26 @@ pub fn eval_path_type_check(
         // the override as `eu check` does.
         .filter(|_| loader.prelude_override().is_none())
         .and_then(|b| {
-            b.decode_desugared_unit_cores()
-                .map(|units| (units, &b.monad_specs, &b.monad_type_hints, &b.deprecations))
+            b.decode_desugared_unit_cores().map(|units| {
+                (
+                    units,
+                    &b.monad_specs,
+                    &b.monad_type_hints,
+                    &b.deprecations,
+                    b.foreign_smid_ceiling,
+                )
+            })
         });
 
     let check_result = match &blob_check_seed {
-        Some((prelude_units, monad_specs, monad_type_hints, deprecations)) => {
+        Some((prelude_units, monad_specs, monad_type_hints, deprecations, ceiling)) => {
             run_type_checker_from_blob_core(
                 opt,
                 prelude_units,
                 monad_specs,
                 monad_type_hints,
                 deprecations,
+                *ceiling,
             )
         }
         None => run_type_checker(opt),
@@ -784,7 +792,9 @@ fn tag_for_prelude_side_input(input: &Input) -> Option<&'static str> {
 /// So before loading anything of our own, this function reserves the whole
 /// foreign index range in the loader's `SourceMap`
 /// ([`crate::common::sourcemap::SourceMap::reserve_foreign_range`], sized
-/// by [`RcExpr::max_smid`] over the injected units). Foreign indices then
+/// by the higher of `foreign_smid_ceiling` — the blob's
+/// `PreludeBlob::foreign_smid_ceiling`, eu-cq9ne — and [`RcExpr::max_smid`]
+/// over the injected units). Foreign indices then
 /// resolve to `None` — a diagnostic keeps its message and simply has no
 /// location label, which is the only truthful answer since the
 /// pre-compiled prelude's source is not registered in this map at all —
@@ -806,6 +816,7 @@ pub fn run_type_checker_from_blob_core(
     monad_specs: &HashMap<String, crate::core::desugar::desugarer::MonadSpec>,
     monad_type_hints: &HashMap<String, String>,
     deprecations: &HashMap<String, crate::core::metadata::DeprecationSpec>,
+    foreign_smid_ceiling: u32,
 ) -> Result<PipelineCheckResult, EucalyptError> {
     let mut loader = SourceLoader::new(opt.lib_path().to_vec());
     // eu-rqwh: seed the monad registries the injected prelude_units' skipped
@@ -820,11 +831,17 @@ pub fn run_type_checker_from_blob_core(
     // supplied units, not just the ones the injection loop below ends up
     // using, so the reservation cannot depend on which inputs happen to
     // match — under-reserving is what reintroduces the aliasing.
+    //
+    // The blob's recorded `foreign_smid_ceiling` (eu-cq9ne) covers every
+    // map the blob build minted into; `max_smid` over the units is kept
+    // alongside it so a caller that supplies cores without a ceiling (a
+    // test, or a ceiling of 0) is still covered.
     let highest_foreign = prelude_units
         .iter()
         .map(|(_, expr)| expr.max_smid())
         .max()
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .max(crate::common::sourcemap::Smid::from(foreign_smid_ceiling));
     loader.reserve_foreign_smid_range(highest_foreign);
 
     // Inject the prelude-side units the blob supplied a baked core for, and
@@ -1276,6 +1293,7 @@ x: "hello" : "string"
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
+            0,
         )
         .expect("run_type_checker_from_blob_core")
     }

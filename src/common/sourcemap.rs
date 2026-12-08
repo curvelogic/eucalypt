@@ -403,6 +403,13 @@ impl SourceMap {
         Smid::from((self.foreign_floor + self.source.len()) as u32)
     }
 
+    /// The top of the reserved foreign range: Smids at or below this index
+    /// never resolve here (see [`SourceMap::reserve_foreign_range`]). Zero
+    /// when nothing is reserved.
+    pub fn foreign_floor(&self) -> usize {
+        self.foreign_floor
+    }
+
     /// Add a new source info and get a SMID referencing it
     pub fn add(&mut self, file: usize, span: Span) -> Smid {
         let smid = self.next_smid();
@@ -458,14 +465,17 @@ impl SourceMap {
         }
     }
 
-    /// Number of source entries minted so far.
+    /// Number of source entries minted so far — not counting a reserved
+    /// foreign range.
     ///
-    /// Reported by the `EU_ERROR_TRACE_DUMP` dump, where it is the difference
-    /// between "this Smid is meaningless" and "this Smid is meaningful but
-    /// belongs to something else": a trace Smid at or beyond this length
-    /// cannot be a real entry, whereas one below it resolves — and a Smid
-    /// baked at build time silently aliases whatever entry happens to sit at
-    /// that index. Distinguishing the two was what pinned eu-7x0r.
+    /// This is not the range of valid indices. Real entries are the Smids
+    /// `foreign_floor + 1 ..= highest_smid()` ([`SourceMap::foreign_floor`],
+    /// [`SourceMap::highest_smid`]): once a prelude blob is loaded the floor
+    /// is in the thousands (eu-cq9ne), so a real user Smid is usually far
+    /// larger than `len()`. The `EU_ERROR_TRACE_DUMP` dump prints all three,
+    /// which is what tells "this Smid is meaningless" (outside that range)
+    /// from "this Smid is meaningful but belongs to something else" — the
+    /// distinction that pinned eu-7x0r.
     pub fn len(&self) -> usize {
         self.source.len()
     }

@@ -43,7 +43,7 @@
 //! | `inlinable_bindings` | Pre-expanded, `Ref::G`-linked, `Lam(_, true, _)`-tagged combinator bodies | binding | derived from desugared | `inject_prelude_inlinable_bindings` (pre-inline injection into user code) | **derived** (pre-expanded/re-tagged — not a stage snapshot, hence no "core" in the name) |
 //! | `desugared_unit_cores` | Each of the 4 prelude-side units' (`__build`/`__io`/`__args`/prelude) `expr`, exactly as `SourceLoader::translate` produced it | **unit** | **desugared**, pre-merge | `run_type_checker_from_blob_core` (eval-path merged type check, eu-rb5n) | **canonical snapshot** |
 //! | `bytecode` | Pre-encoded `BytecodeProgram` + global forms (BV5) | binding (compiled) | bytecode (post-`stg`) | Bytecode engine loader | derived (compiled, further downstream than `nodes`/`forms_pool`) |
-//! | `foreign_smid_ceiling` | Highest `Smid` any `SourceMap` in the blob build minted | — | — | `SourceLoader::set_prelude_blob` and the blob-core type check reserve this range so no baked `Smid` resolves against user source (eu-cq9ne) | — |
+//! | `foreign_smid_ceiling` | Highest `Smid` any `SourceMap` in the blob build minted | — | — | `SourceLoader::set_prelude_blob` and `run_type_checker_from_blob_core` reserve this range so no baked `Smid` resolves against user source (eu-cq9ne) | — |
 //!
 //! ## Global slot numbering
 //!
@@ -447,6 +447,51 @@ pub(crate) mod tests {
             blob.monad_specs.contains_key("for"),
             "prelude blob must contain the :for list monad spec"
         );
+    }
+
+    /// The recorded `foreign_smid_ceiling` covers every `Smid` the blob
+    /// carries, so reserving it neutralises all of them (eu-cq9ne). Catches a
+    /// future carrier minted into a map the ceiling does not account for.
+    #[test]
+    #[cfg(prelude_blob_ok)]
+    fn embedded_blob_ceiling_covers_every_baked_smid() {
+        use crate::common::sourcemap::Smid;
+        let bytes = crate::driver::resources::PRELUDE_BLOB_BYTES;
+        let blob = PreludeBlob::from_bytes(bytes).expect("embedded blob should deserialise");
+        let ceiling = Smid::from(blob.foreign_smid_ceiling);
+        assert!(ceiling.is_valid(), "the blob must record a ceiling");
+
+        let inlinable = blob
+            .inlinable_bindings
+            .iter()
+            .map(|(_, e)| e.max_smid())
+            .max()
+            .unwrap_or_default();
+        assert!(inlinable.is_valid(), "inlinable bindings carry Smids");
+        assert!(
+            inlinable <= ceiling,
+            "inlinable {inlinable} > ceiling {ceiling}"
+        );
+
+        let units = blob
+            .decode_desugared_unit_cores()
+            .expect("unit cores decode")
+            .iter()
+            .map(|(_, e)| e.max_smid())
+            .max()
+            .unwrap_or_default();
+        assert!(units <= ceiling, "unit cores {units} > ceiling {ceiling}");
+
+        let image = blob.bytecode.as_ref().expect("bytecode image present");
+        for g in &image.global_forms {
+            if g.smid.as_global_slot().is_none() {
+                assert!(
+                    g.smid <= ceiling,
+                    "global form {} > ceiling {ceiling}",
+                    g.smid
+                );
+            }
+        }
     }
 
     #[test]
