@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.dim axis -1 must be non-negative"
+location: 2:19

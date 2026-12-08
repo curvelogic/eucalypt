@@ -237,6 +237,18 @@ centre: heights arr.get([1, 1]) //=> 5
 next-to-corner: heights arr.neighbours([0, 0], [[0, 1], [1, 0], [-1, 0], [0, -1]]) //=> [2, 4]
 ```
 
+`arr.of` builds a grid from a list of rows and `arr.to-nested` gives the
+rows back; `arr.swap` and `arr.put` exchange or replace whole rows, and
+`arr.stack` and `arr.concat` join grids (see the
+[arrays reference](../reference/prelude/arrays.md)):
+
+```eu
+` :suppress
+grid: arr.of([[1, 2], [3, 4]])
+
+flipped: grid arr.swap(0, 0, 1) arr.to-nested //=> [[3, 4], [1, 2]]
+```
+
 An `arr` holds its numbers as 64-bit floats (`5` comes back as `5.0`), so
 it is exact only up to 2⁵³. Keep large counts in lists or dicts.
 

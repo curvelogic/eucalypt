@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.unstack axis 1 is out of bounds for an array of rank 1"
+location: 2:19

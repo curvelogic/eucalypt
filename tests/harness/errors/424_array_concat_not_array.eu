@@ -1,0 +1,2 @@
+` "An arr.concat element that is not an array is an error naming its index (eu-sgrc7)"
+r: [arr.of([1, 2]), 3] arr.concat(0)

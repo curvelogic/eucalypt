@@ -1,0 +1,2 @@
+` "An arr.of element that is not a number is an error naming its index (eu-y290u)"
+r: arr.of([[1, "x"]])

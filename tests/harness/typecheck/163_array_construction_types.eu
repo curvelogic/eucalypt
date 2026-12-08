@@ -1,0 +1,14 @@
+` "The arr construction and shape functions check clean where their results are used as declared: arr.dim is a number, so it can bound a range without a warning (eu-hfe9g), and arr.of, arr.stack, arr.concat, arr.unstack, arr.put, arr.swap and arr.eye give arrays (eu-y290u, eu-u9eex, eu-l6s80, eu-sgrc7)."
+m: arr.of([[1, 2, 3], [4, 5, 6]])
+
+` { type: "number → [number]"
+    doc: "Indices below `n`." }
+upto(n): range(0, n)
+
+rows: upto(m arr.dim(0))
+cols: range(0, m arr.dim(1))
+total: (m arr.dim(0)) * (m arr.dim(1))
+stacked: [m, m] arr.stack(0) arr.rank
+joined: [m, arr.eye(3)] arr.concat(0) arr.shape
+split: m arr.unstack(0) map(arr.to-list)
+put: m arr.put(0, 1, arr.of([0, 0, 0])) arr.swap(1, 0, 2) arr.to-list

@@ -308,6 +308,14 @@ pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::Standar
     rt.add(Box::new(arith::Exp));
     rt.add(Box::new(arith::Sqrt));
     rt.add(Box::new(arith::ILog));
+    rt.add(Box::new(array::ArrayOf));
+    rt.add(Box::new(array::ArrayPut));
+    rt.add(Box::new(array::ArraySwap));
+    rt.add(Box::new(array::ArrayDim));
+    rt.add(Box::new(array::ArrayUnstack));
+    rt.add(Box::new(array::ArrayStack));
+    rt.add(Box::new(array::ArrayConcat));
+    rt.add(Box::new(array::ArrayEye));
     rt.prepare(source_map);
     Box::new(rt)
 }

@@ -57,7 +57,7 @@ fn describe_native(
 }
 
 /// Map a resolved native value to its intrinsic type for error reporting
-fn native_type(native: &Native) -> IntrinsicType {
+pub(crate) fn native_type(native: &Native) -> IntrinsicType {
     match native {
         Native::Num(_) => IntrinsicType::Number,
         Native::Str(_) => IntrinsicType::String,

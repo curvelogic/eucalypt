@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.swap index 2 is out of bounds for axis 0 of length 2"
+location: 2:29

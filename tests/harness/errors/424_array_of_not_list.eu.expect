@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.of expects a number or nested lists of numbers, but was given a block"
+location: 2:4

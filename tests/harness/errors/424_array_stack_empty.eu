@@ -1,0 +1,2 @@
+` "arr.stack of an empty list is an error (eu-sgrc7)"
+r: [] arr.stack(0)

@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Array construction and shape functions** — `arr.of(xss)` builds an array from nested lists of numbers, taking the shape from the nesting (a ragged input is an error naming the first list that differs), and `arr.to-nested(a)` gives the nested lists back. `arr.put(axis, idx, sub, a)` replaces a slice, the inverse of `arr.slice`, and `arr.swap(axis, i, j, a)` exchanges two slices; both build the result in one pass. `arr.dim(axis, a)` is the length along one axis, typed `number`, so it bounds a `range` without a type warning. `arr.eye(n)` is the identity matrix. `arr.stack(axis, arrays)` joins arrays of one shape along a new axis, `arr.concat(axis, arrays)` joins them along an existing one, and `arr.unstack(axis, a)` splits an array into its slices. A shape mismatch is an error naming the element's index and both shapes, and an empty list is an error.
+
 ### Fixed
 
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.

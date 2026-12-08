@@ -1,0 +1,2 @@
+` "Raggedness below the top level names the full index path (eu-y290u)"
+r: arr.of([[[1], [2]], [[3], [4, 5]]])

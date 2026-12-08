@@ -1,0 +1,2 @@
+` "An arr.eye too large for any array is an error before anything is allocated (eu-l6s80)"
+r: arr.eye(100000)

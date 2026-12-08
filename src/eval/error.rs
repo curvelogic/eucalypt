@@ -1414,6 +1414,11 @@ pub enum ExecutionError {
     ArrayNdIndexOutOfBounds(Smid, Vec<usize>),
     #[error("array shape mismatch: {1}")]
     ArrayShapeMismatch(Smid, String),
+    /// A value of the wrong kind where an array function needs a number
+    /// element or an array: the string is the complete message, naming
+    /// the function and the element's index.
+    #[error("{1}")]
+    ArrayElement(Smid, String),
     /// A negative array coordinate, axis, index or dimension:
     /// `(function and what, value)`, e.g. `("arr.slice index", -1)`.
     #[error("{} {} must be non-negative", .1, display_f64(*.2))]
@@ -1553,6 +1558,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::Compile(compile_error) => compile_error.smid(),
             ExecutionError::ArrayNdIndexOutOfBounds(s, _) => *s,
             ExecutionError::ArrayShapeMismatch(s, _) => *s,
+            ExecutionError::ArrayElement(s, _) => *s,
             ExecutionError::ArrayNegativeIndex(s, _, _) => *s,
             ExecutionError::ArrayNonIntegerIndex(s, _, _) => *s,
             ExecutionError::ArrayTooLarge(s, _, _, _) => *s,
@@ -2302,6 +2308,8 @@ impl ExecutionError {
             ExecutionError::NoBranchForDataTag(..) => Some("EU-EVAL-TYPE"),
             // A value of the wrong type given as a set or vec element.
             ExecutionError::InvalidElement(..) => Some("EU-EVAL-TYPE"),
+            // A value of the wrong type given as an array element.
+            ExecutionError::ArrayElement(..) => Some("EU-EVAL-TYPE"),
             ExecutionError::ContractViolation(..) => Some("EU-EVAL-CONTRACT"),
             ExecutionError::UnrepresentableValue(..) => Some("EU-RENDER-UNREPRESENTABLE"),
             ExecutionError::UnrenderableShape(..) => Some("EU-RENDER-SHAPE"),

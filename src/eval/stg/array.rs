@@ -13,22 +13,25 @@ use crate::{
         emit::Emitter,
         error::{display_f64, ExecutionError},
         machine::intrinsic::{
-            CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, StgIntrinsic,
+            AbiClosure, CallGlobal1, CallGlobal2, CallGlobal3, CallGlobal4, IntrinsicMachine,
+            StgIntrinsic,
         },
         memory::{
+            alloc::{ScopedAllocator, ScopedPtr},
             bump::MAX_ALLOC_SIZE,
             mutator::MutatorHeapView,
             ndarray::HeapNdArray,
             syntax::{Native, Ref},
         },
+        types::IntrinsicType,
     },
 };
 
 use super::{
-    force::SeqNumList,
+    force::{SeqKey, SeqList, SeqNumList},
     support::{
         machine_return_bool, machine_return_heap_ndarray, machine_return_num,
-        machine_return_num_list_of_lists, ndarray_arg, num_arg,
+        machine_return_num_list_of_lists, native_type, ndarray_arg, num_arg,
     },
     syntax::{
         dsl::{app_bif, data, force, lambda, let_, local, lref, unbox_num, value},
@@ -730,6 +733,646 @@ impl StgIntrinsic for ArrayNeighbours {
 
         let values = arr.neighbours_values(&coords, &offsets);
         f64_vec_to_list(machine, view, &values)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Construction from and conversion to nested lists; shape and structure
+// ---------------------------------------------------------------------------
+
+/// ARRAY.OF(xss) — build an array from nested lists of numbers, taking the
+/// shape from the nesting.
+///
+/// The wrapper deep-forces the argument with [`SeqKey`], which unboxes
+/// every number and rebuilds every list at any depth, so `execute` reads
+/// the whole structure without forcing. The extent of each axis is the
+/// length of the first list at that depth; any list of another length, or
+/// any element at the wrong depth, is a ragged input and an error naming
+/// its index path.
+pub struct ArrayOf;
+
+impl StgIntrinsic for ArrayOf {
+    fn name(&self) -> &str {
+        "ARRAY.OF"
+    }
+
+    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+        // lambda:                lref(0)=xss
+        // force(SeqKey(xss)):    lref(0)=forced, lref(1)=xss
+        let bif_index: u8 = self.index().try_into().unwrap();
+        lambda(
+            1, // [xss]
+            force(SeqKey.global(lref(0)), app_bif(bif_index, vec![lref(0)])),
+        )
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        // A bare number is a rank-0 array, so that `arr.of` inverts
+        // `arr.to-nested` for every array.
+        if let Ok(native) = machine.resolve_native(view, &args[0]) {
+            return match native {
+                Native::Num(n) => machine_return_heap_ndarray(
+                    machine,
+                    view,
+                    HeapNdArray::filled(&view, &[], n.as_f64().unwrap_or(0.0))?,
+                ),
+                other => Err(ExecutionError::ArrayElement(
+                    smid,
+                    format!(
+                        "arr.of expects a number or nested lists of numbers, but was given {}",
+                        with_article(&native_type(&other))
+                    ),
+                )),
+            };
+        }
+        let root = machine.resolve_closure(view, &args[0])?;
+        if list_items(machine, view, &root, smid)?.is_none() {
+            return Err(ExecutionError::ArrayElement(
+                smid,
+                format!(
+                    "arr.of expects a number or nested lists of numbers, but was given {}",
+                    describe_value(machine, view, &root)
+                ),
+            ));
+        }
+
+        // The shape: the length of the first list at each depth.
+        let mut dims = Vec::new();
+        let mut first = root.clone();
+        while let Some(items) = list_items(machine, view, &first, smid)? {
+            dims.push(items.len() as f64);
+            match items.into_iter().next() {
+                Some(head) => first = head,
+                None => break,
+            }
+        }
+        let shape = validate_shape(smid, "arr.of", &dims)?;
+
+        let mut values = Vec::with_capacity(shape.iter().product());
+        let mut path = Vec::with_capacity(shape.len());
+        collect_nested(machine, view, &root, &shape, &mut path, &mut values, smid)?;
+        match HeapNdArray::from_flat(&view, &shape, &values)? {
+            Some(arr) => machine_return_heap_ndarray(machine, view, arr),
+            // Every element was checked against the shape as it was read.
+            None => Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!("arr.of read {} elements for shape {shape:?}", values.len()),
+            )),
+        }
+    }
+}
+
+impl CallGlobal1 for ArrayOf {}
+
+/// The items of `value` if it is a (forced) list, or `None` if it is not
+/// a list at all.
+fn list_items(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    value: &AbiClosure,
+    smid: Smid,
+) -> Result<Option<Vec<AbiClosure>>, ExecutionError> {
+    let mut items = Vec::new();
+    let mut current = value.clone();
+    loop {
+        match machine.data_tag(view, &current) {
+            Some(tag) if tag == DataConstructor::ListCons.tag() => {
+                let malformed = || ExecutionError::Panic(smid, "malformed cons cell".to_string());
+                items.push(
+                    machine
+                        .data_field(view, &current, 0)
+                        .ok_or_else(malformed)?,
+                );
+                current = machine
+                    .data_field(view, &current, 1)
+                    .ok_or_else(malformed)?;
+            }
+            Some(tag) if tag == DataConstructor::ListNil.tag() => return Ok(Some(items)),
+            _ if items.is_empty() => return Ok(None),
+            _ => {
+                return Err(ExecutionError::NotValue(
+                    smid,
+                    "expected list data".to_string(),
+                ))
+            }
+        }
+    }
+}
+
+/// Read the elements of the nested list `value`, at the index `path`, into
+/// `out` in row-major order, checking each level against `shape`.
+fn collect_nested(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    value: &AbiClosure,
+    shape: &[usize],
+    path: &mut Vec<usize>,
+    out: &mut Vec<f64>,
+    smid: Smid,
+) -> Result<(), ExecutionError> {
+    let depth = path.len();
+    // The element every other at this depth is measured against: the one
+    // reached by following first elements, whose index is all zeros.
+    let reference = format_path(&vec![0; depth]);
+    match (shape.get(depth), list_items(machine, view, value, smid)?) {
+        (Some(&extent), Some(items)) => {
+            if items.len() != extent {
+                return Err(ExecutionError::ArrayShapeMismatch(
+                    smid,
+                    format!(
+                        "arr.of element {} has length {}, but element {reference} has length {extent}",
+                        format_path(path),
+                        items.len(),
+                    ),
+                ));
+            }
+            for (k, item) in items.iter().enumerate() {
+                path.push(k);
+                collect_nested(machine, view, item, shape, path, out, smid)?;
+                path.pop();
+            }
+            Ok(())
+        }
+        (Some(&extent), None) => Err(ExecutionError::ArrayShapeMismatch(
+            smid,
+            format!(
+                "arr.of element {} is {}, but element {reference} is a list of length {extent}",
+                format_path(path),
+                describe_value(machine, view, value),
+            ),
+        )),
+        (None, Some(_)) => Err(ExecutionError::ArrayShapeMismatch(
+            smid,
+            format!(
+                "arr.of element {} is a list, but element {reference} is a number",
+                format_path(path),
+            ),
+        )),
+        (None, None) => match machine.value_native(view, value) {
+            Some(Native::Num(n)) if !is_type_data(machine, view, value) => {
+                out.push(n.as_f64().unwrap_or(0.0));
+                Ok(())
+            }
+            _ => Err(ExecutionError::ArrayElement(
+                smid,
+                format!(
+                    "arr.of element {} is {}; array elements must be numbers",
+                    format_path(path),
+                    describe_value(machine, view, value),
+                ),
+            )),
+        },
+    }
+}
+
+/// An index path as a coordinate list, e.g. `[1, 0]`.
+fn format_path(path: &[usize]) -> String {
+    let parts: Vec<String> = path.iter().map(|k| k.to_string()).collect();
+    format!("[{}]", parts.join(", "))
+}
+
+/// Whether `value` is type data (`s"..."`), which boxes a string but is
+/// not a string value.
+fn is_type_data(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    value: &AbiClosure,
+) -> bool {
+    machine.data_tag(view, value) == Some(DataConstructor::BoxedTypeData.tag())
+}
+
+/// Describe a forced value with its article, for an error: "a number",
+/// "an array", "a list", "a block", and so on.
+fn describe_value(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    value: &AbiClosure,
+) -> String {
+    let dc: Option<DataConstructor> = machine
+        .data_tag(view, value)
+        .and_then(|tag| tag.try_into().ok());
+    match dc {
+        Some(DataConstructor::BoxedTypeData) => "type data".to_string(),
+        Some(DataConstructor::ListNil | DataConstructor::ListCons) => "a list".to_string(),
+        Some(DataConstructor::Block) => "a block".to_string(),
+        Some(DataConstructor::BoolTrue | DataConstructor::BoolFalse) => "a boolean".to_string(),
+        Some(DataConstructor::Unit) => "null".to_string(),
+        _ => match machine.value_native(view, value) {
+            Some(native) => with_article(&native_type(&native)),
+            None if dc.is_some() => "a structured value".to_string(),
+            // No data tag and no native: an unsaturated lambda or partial
+            // application.
+            None => "a function".to_string(),
+        },
+    }
+}
+
+/// The article-prefixed name of an intrinsic type ("a number", "an array").
+fn with_article(ty: &IntrinsicType) -> String {
+    let name = ty.to_string();
+    match name.chars().next() {
+        Some('a' | 'e' | 'i' | 'o' | 'u') => format!("an {name}"),
+        _ => format!("a {name}"),
+    }
+}
+
+/// ARRAY.EYE(n) — the `n` × `n` identity matrix.
+pub struct ArrayEye;
+
+impl StgIntrinsic for ArrayEye {
+    fn name(&self) -> &str {
+        "ARRAY.EYE"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let n = index_arg("arr.eye", "size", machine, view, &args[0])?;
+        validate_shape(smid, "arr.eye", &[n as f64, n as f64])?;
+        machine_return_heap_ndarray(machine, view, HeapNdArray::identity(&view, n)?)
+    }
+}
+
+impl CallGlobal1 for ArrayEye {}
+
+/// ARRAY.PUT(axis, idx, sub, array) — replace the slice at `idx` along
+/// `axis` with `sub`: the inverse of ARRAY.SLICE.
+pub struct ArrayPut;
+
+impl StgIntrinsic for ArrayPut {
+    fn name(&self) -> &str {
+        "ARRAY.PUT"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let axis = index_arg("arr.put", "axis", machine, view, &args[0])?;
+        let index = index_arg("arr.put", "index", machine, view, &args[1])?;
+        let sub = ndarray_arg(machine, view, &args[2])?;
+        let arr = ndarray_arg(machine, view, &args[3])?;
+        check_axis("arr.put", axis, arr.rank(), smid)?;
+        check_index("arr.put", "index", index, axis, arr.shape(), smid)?;
+        let slice_shape = arr.shape_without(axis);
+        if sub.shape() != slice_shape.as_slice() {
+            return Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!(
+                    "arr.put sub-array has shape {:?}, but a slice along axis {axis} of an array of shape {:?} has shape {slice_shape:?}",
+                    sub.shape(),
+                    arr.shape(),
+                ),
+            ));
+        }
+        match arr.with_put(&view, axis, index, &sub)? {
+            Some(result) => machine_return_heap_ndarray(machine, view, result),
+            None => Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!("arr.put could not place the sub-array at index {index} along axis {axis}"),
+            )),
+        }
+    }
+}
+
+impl CallGlobal4 for ArrayPut {}
+
+/// ARRAY.SWAP(axis, i, j, array) — exchange the slices at `i` and `j`
+/// along `axis`.
+pub struct ArraySwap;
+
+impl StgIntrinsic for ArraySwap {
+    fn name(&self) -> &str {
+        "ARRAY.SWAP"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let axis = index_arg("arr.swap", "axis", machine, view, &args[0])?;
+        let i = index_arg("arr.swap", "index", machine, view, &args[1])?;
+        let j = index_arg("arr.swap", "index", machine, view, &args[2])?;
+        let arr = ndarray_arg(machine, view, &args[3])?;
+        check_axis("arr.swap", axis, arr.rank(), smid)?;
+        check_index("arr.swap", "index", i, axis, arr.shape(), smid)?;
+        check_index("arr.swap", "index", j, axis, arr.shape(), smid)?;
+        match arr.with_swap(&view, axis, i, j)? {
+            Some(result) => machine_return_heap_ndarray(machine, view, result),
+            None => Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!("arr.swap could not swap indices {i} and {j} along axis {axis}"),
+            )),
+        }
+    }
+}
+
+impl CallGlobal4 for ArraySwap {}
+
+/// ARRAY.DIM(axis, array) — the extent of `array` along `axis`.
+pub struct ArrayDim;
+
+impl StgIntrinsic for ArrayDim {
+    fn name(&self) -> &str {
+        "ARRAY.DIM"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let axis = index_arg("arr.dim", "axis", machine, view, &args[0])?;
+        let arr = ndarray_arg(machine, view, &args[1])?;
+        check_axis("arr.dim", axis, arr.rank(), smid)?;
+        let extent = arr.shape()[axis];
+        machine_return_num(machine, view, Number::from(extent as u64))
+    }
+}
+
+impl CallGlobal2 for ArrayDim {}
+
+/// ARRAY.UNSTACK(axis, array) — the list of slices along `axis`, in order.
+pub struct ArrayUnstack;
+
+impl StgIntrinsic for ArrayUnstack {
+    fn name(&self) -> &str {
+        "ARRAY.UNSTACK"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let axis = index_arg("arr.unstack", "axis", machine, view, &args[0])?;
+        let arr = ndarray_arg(machine, view, &args[1])?;
+        check_axis("arr.unstack", axis, arr.rank(), smid)?;
+        let mut items = Vec::with_capacity(arr.shape()[axis]);
+        for index in 0..arr.shape()[axis] {
+            let slice = arr.slice_along(&view, axis, index)?.ok_or_else(|| {
+                ExecutionError::ArrayShapeMismatch(
+                    smid,
+                    format!("arr.unstack could not take slice {index} along axis {axis}"),
+                )
+            })?;
+            let ptr = view.alloc(slice)?.as_ptr();
+            items.push(machine.native_value(view, Native::NdArray(ptr))?);
+        }
+        machine.return_closure_list(view, items)
+    }
+}
+
+impl CallGlobal2 for ArrayUnstack {}
+
+/// ARRAY.STACK(axis, arrays) — join equal-shape arrays along a new axis.
+pub struct ArrayStack;
+
+impl StgIntrinsic for ArrayStack {
+    fn name(&self) -> &str {
+        "ARRAY.STACK"
+    }
+
+    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+        join_wrapper(self.index())
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let axis = index_arg("arr.stack", "axis", machine, view, &args[0])?;
+        let parts = array_list_arg("arr.stack", machine, view, &args[1])?;
+        let parts: Vec<&HeapNdArray> = parts.iter().map(|p| &**p).collect();
+        let rank = parts[0].rank();
+        if axis > rank {
+            return Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!(
+                    "arr.stack axis {axis} is out of bounds: arrays of rank {rank} stack along a new axis 0 to {rank}"
+                ),
+            ));
+        }
+        for (k, part) in parts.iter().enumerate().skip(1) {
+            if part.shape() != parts[0].shape() {
+                return Err(ExecutionError::ArrayShapeMismatch(
+                    smid,
+                    format!(
+                        "arr.stack element {k} has shape {:?}, but element 0 has shape {:?}; stacked arrays must have equal shapes",
+                        part.shape(),
+                        parts[0].shape(),
+                    ),
+                ));
+            }
+        }
+        let mut dims: Vec<f64> = parts[0].shape().iter().map(|&d| d as f64).collect();
+        dims.insert(axis, parts.len() as f64);
+        validate_shape(smid, "arr.stack", &dims)?;
+        machine_return_heap_ndarray(machine, view, HeapNdArray::stack(&view, axis, &parts)?)
+    }
+}
+
+impl CallGlobal2 for ArrayStack {}
+
+/// ARRAY.CONCAT(axis, arrays) — join arrays along an existing axis.
+pub struct ArrayConcat;
+
+impl StgIntrinsic for ArrayConcat {
+    fn name(&self) -> &str {
+        "ARRAY.CONCAT"
+    }
+
+    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+        join_wrapper(self.index())
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let axis = index_arg("arr.concat", "axis", machine, view, &args[0])?;
+        let parts = array_list_arg("arr.concat", machine, view, &args[1])?;
+        let parts: Vec<&HeapNdArray> = parts.iter().map(|p| &**p).collect();
+        check_axis("arr.concat", axis, parts[0].rank(), smid)?;
+        let first = parts[0].shape();
+        for (k, part) in parts.iter().enumerate().skip(1) {
+            let shape = part.shape();
+            let compatible = shape.len() == first.len()
+                && shape
+                    .iter()
+                    .zip(first)
+                    .enumerate()
+                    .all(|(d, (a, b))| d == axis || a == b);
+            if !compatible {
+                return Err(ExecutionError::ArrayShapeMismatch(
+                    smid,
+                    format!(
+                        "arr.concat element {k} has shape {shape:?}, but element 0 has shape {first:?}; joined arrays must have equal shapes except along axis {axis}"
+                    ),
+                ));
+            }
+        }
+        let mut dims: Vec<f64> = first.iter().map(|&d| d as f64).collect();
+        dims[axis] = parts.iter().map(|p| p.shape()[axis] as f64).sum();
+        validate_shape(smid, "arr.concat", &dims)?;
+        machine_return_heap_ndarray(machine, view, HeapNdArray::concat(&view, axis, &parts)?)
+    }
+}
+
+impl CallGlobal2 for ArrayConcat {}
+
+/// The wrapper for ARRAY.STACK and ARRAY.CONCAT: force the list of arrays
+/// and each element with [`SeqList`], then unbox and force the axis.
+fn join_wrapper(index: usize) -> LambdaForm {
+    // lambda:                    lref(0)=axis, lref(1)=arrays
+    // force(SeqList(arrays)):    lref(0)=forced_list, lref(1)=axis, lref(2)=arrays
+    // unbox_num(axis=local(1)):  lref(0)=inner, lref(1)=forced_list, lref(2)=axis, ...
+    // force(inner=local(0)):     lref(0)=raw_axis, lref(1)=inner, lref(2)=forced_list, ...
+    //
+    // execute args: (axis=lref(0), arrays=lref(2))
+    let bif_index: u8 = index.try_into().unwrap();
+    lambda(
+        2, // [axis, arrays]
+        force(
+            SeqList.global(lref(1)),
+            unbox_num(
+                local(1),
+                force(local(0), app_bif(bif_index, vec![lref(0), lref(2)])),
+            ),
+        ),
+    )
+}
+
+/// Read a forced list of arrays for `func`, rejecting an empty list or an
+/// element that is not an array, naming its index.
+fn array_list_arg<'guard>(
+    func: &str,
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'guard>,
+    arg: &Ref,
+) -> Result<Vec<ScopedPtr<'guard, HeapNdArray>>, ExecutionError> {
+    let smid = machine.annotation();
+    let root = machine.resolve_closure(view, arg)?;
+    let Some(items) = list_items(machine, view, &root, smid)? else {
+        return Err(ExecutionError::ArrayElement(
+            smid,
+            format!(
+                "{func} expects a list of arrays, but was given {}",
+                describe_value(machine, view, &root)
+            ),
+        ));
+    };
+    if items.is_empty() {
+        return Err(ExecutionError::ArrayShapeMismatch(
+            smid,
+            format!("{func} needs at least one array, but the list is empty"),
+        ));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(k, item)| match machine.value_native(view, item) {
+            Some(Native::NdArray(ptr)) if !is_type_data(machine, view, item) => {
+                Ok(view.scoped(ptr))
+            }
+            _ => Err(ExecutionError::ArrayElement(
+                smid,
+                format!(
+                    "{func} element {k} is {}, not an array",
+                    describe_value(machine, view, item)
+                ),
+            )),
+        })
+        .collect()
+}
+
+/// Read an axis or index argument for `func` as a `usize`, rejecting a
+/// negative or non-integer value.
+fn index_arg(
+    func: &str,
+    what: &str,
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    arg: &Ref,
+) -> Result<usize, ExecutionError> {
+    let smid = machine.annotation();
+    let n = num_arg(machine, view, arg)?.as_f64();
+    array_index(func, what, n, smid)
+}
+
+/// Reject an `axis` that an array of `rank` does not have.
+fn check_axis(func: &str, axis: usize, rank: usize, smid: Smid) -> Result<(), ExecutionError> {
+    if axis < rank {
+        Ok(())
+    } else {
+        Err(ExecutionError::ArrayShapeMismatch(
+            smid,
+            format!(
+                "{func} axis {axis} is out of bounds for an array of rank {rank}{}",
+                if rank == 0 {
+                    String::new()
+                } else {
+                    format!(" (axes are 0 to {})", rank - 1)
+                }
+            ),
+        ))
+    }
+}
+
+/// Reject an `index` beyond the extent of `shape` along `axis` (which is
+/// in bounds).
+fn check_index(
+    func: &str,
+    what: &str,
+    index: usize,
+    axis: usize,
+    shape: &[usize],
+    smid: Smid,
+) -> Result<(), ExecutionError> {
+    let extent = shape[axis];
+    if index < extent {
+        Ok(())
+    } else {
+        Err(ExecutionError::ArrayShapeMismatch(
+            smid,
+            format!(
+                "{func} {what} {index} is out of bounds for axis {axis} of length {extent} (array shape {shape:?})"
+            ),
+        ))
     }
 }
 

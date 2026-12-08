@@ -1,0 +1,2 @@
+` "arr.put along an axis the array does not have is an error (eu-u9eex)"
+r: arr.of([[1, 2], [3, 4]]) arr.put(2, 0, arr.of([7, 8]))

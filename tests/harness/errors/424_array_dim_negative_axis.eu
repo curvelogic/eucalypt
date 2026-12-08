@@ -1,0 +1,2 @@
+` "A negative arr.dim axis is an error (eu-hfe9g)"
+r: arr.of([1, 2]) arr.dim(-1)

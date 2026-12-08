@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.stack element 1 is a list, not an array"
+location: 2:29
