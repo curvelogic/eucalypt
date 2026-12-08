@@ -210,4 +210,31 @@ pub mod tests {
 
         assert_eq!(wrapper, syntax);
     }
+
+    #[test]
+    pub fn test_wrapper_unboxes_unk_strict_args() {
+        // ARRAY.MUL's operands are typed `unk` (an array or a scalar). Each
+        // is unboxed as a number before it is forced, so a literal scalar,
+        // which arrives boxed, reaches the intrinsic native (eu-z6kvh). The
+        // result is `unk`, so it is not reboxed.
+        let index = intrinsics::index("ARRAY.MUL").expect("ARRAY.MUL must be registered");
+        let info = intrinsics::intrinsic(index);
+        let wrapper = wrap(index, info, Smid::fake(0));
+        let idx: u8 = index.try_into().unwrap();
+        let syntax = lambda(
+            2,
+            unbox_num(
+                local(0),
+                force(
+                    local(0),
+                    unbox_num(
+                        local(3),
+                        force(local(0), app_bif(idx, vec![lref(2), lref(0)])),
+                    ),
+                ),
+            ),
+        );
+
+        assert_eq!(wrapper, syntax);
+    }
 }
