@@ -5921,6 +5921,64 @@ pub fn test_error_405_dbg_lazy_string() {
     run_error_test(&error_opts("405_dbg_lazy_string.eu"));
 }
 
+/// A lone anaphor passed as a dict key gets the lone-anaphor note
+/// (eu-fnhjw).
+#[test]
+pub fn test_error_395_lone_anaphor_dict_key() {
+    run_error_test(&error_opts("395_lone_anaphor_dict_key.eu"));
+}
+
+/// A function rejected as a dict key that came from another argument is
+/// not blamed on a lone anaphor in the call (eu-fnhjw).
+#[test]
+pub fn test_error_396_lone_anaphor_other_dict_key() {
+    run_error_test(&error_opts("396_lone_anaphor_other_dict_key.eu"));
+}
+
+/// A named function rejected as a dict key is not blamed on a lone anaphor
+/// in another argument (eu-fnhjw).
+#[test]
+pub fn test_error_418_lone_anaphor_named_function_dict_key() {
+    run_error_test(&error_opts("418_lone_anaphor_named_function_dict_key.eu"));
+}
+
+/// A prelude function rejected as a dict key is not blamed on a lone
+/// anaphor in another argument (eu-fnhjw).
+#[test]
+pub fn test_error_419_lone_anaphor_prelude_function_dict_key() {
+    run_error_test(&error_opts("419_lone_anaphor_prelude_function_dict_key.eu"));
+}
+
+/// An anaphoric section rejected as a dict key is not blamed on a lone
+/// anaphor in another argument (eu-fnhjw).
+#[test]
+pub fn test_error_420_lone_anaphor_anaphoric_section_dict_key() {
+    run_error_test(&error_opts(
+        "420_lone_anaphor_anaphoric_section_dict_key.eu",
+    ));
+}
+
+/// An operator section rejected as a dict key is not blamed on a lone
+/// anaphor in another argument (eu-fnhjw).
+#[test]
+pub fn test_error_421_lone_anaphor_operator_section_dict_key() {
+    run_error_test(&error_opts("421_lone_anaphor_operator_section_dict_key.eu"));
+}
+
+/// With a lone anaphor in two arguments, the note names only the one
+/// rejected as a dict key (eu-fnhjw).
+#[test]
+pub fn test_error_422_lone_anaphor_two_anaphors_dict_key() {
+    run_error_test(&error_opts("422_lone_anaphor_two_anaphors_dict_key.eu"));
+}
+
+/// A list key holding a function is not blamed on a lone anaphor in
+/// another argument (eu-fnhjw).
+#[test]
+pub fn test_error_423_lone_anaphor_list_function_dict_key() {
+    run_error_test(&error_opts("423_lone_anaphor_list_function_dict_key.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {

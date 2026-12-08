@@ -259,6 +259,11 @@ pub struct SourceMap {
     /// Juxtaposed calls with an argument that is a lone anaphor, keyed by
     /// the call's own span (eu-oaz72.132).
     lone_anaphor_calls: HashMap<(usize, Span), LoneAnaphorCall>,
+    /// For each lone anaphor recorded in a call, the annotation the
+    /// identity function cook made of it carries at run time: a copy of
+    /// the call's own location, so diagnostics place it exactly where they
+    /// placed the call, but a `Smid` no other value carries (eu-fnhjw).
+    lone_anaphor_annotations: HashMap<Smid, Smid>,
 }
 
 /// A juxtaposed call `f(...)` with at least one argument that is a lone
@@ -669,15 +674,37 @@ impl SourceMap {
     /// location (eu-oaz72.132). Nothing is recorded when the call has no
     /// source location.
     pub fn record_lone_anaphor_call(&mut self, call: LoneAnaphorCall) {
-        if let Some(SourceInfo {
-            file: Some(file),
-            span: Some(span),
-            ..
-        }) = self.source_info_for_smid(call.call)
+        if let Some(
+            info @ SourceInfo {
+                file: Some(file),
+                span: Some(span),
+                ..
+            },
+        ) = self.source_info_for_smid(call.call)
         {
             let key = (*file, *span);
+            let info = info.clone();
+            for (_, anaphor) in &call.anaphors {
+                let annotation = self.next_smid();
+                self.source.push(info.clone());
+                self.lone_anaphor_annotations.insert(*anaphor, annotation);
+            }
             self.lone_anaphor_calls.insert(key, call);
         }
+    }
+
+    /// The run-time annotation of the identity function cook made of the
+    /// lone anaphor `anaphor` (eu-fnhjw): a copy of its call's location
+    /// that no other value carries, so a diagnostic can tell this function
+    /// from any other value annotated with the call.
+    pub fn lone_anaphor_annotation(&self, anaphor: Smid) -> Option<Smid> {
+        self.lone_anaphor_annotations.get(&anaphor).copied()
+    }
+
+    /// Every lone anaphor's run-time annotation, by the anaphor's `Smid`,
+    /// for the STG compiler to stamp on the identity functions (eu-fnhjw).
+    pub fn lone_anaphor_annotations(&self) -> &HashMap<Smid, Smid> {
+        &self.lone_anaphor_annotations
     }
 
     /// The call with a lone-anaphor argument at `file`/`span`, if cook

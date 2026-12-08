@@ -1,0 +1,4 @@
+` "A function inside a list key is not blamed on a lone anaphor in another argument (eu-fnhjw)"
+d: dict.of[[:a, 1]]
+f(a, b): a
+x: dict.get-in-or(d, _, [:a, f])
