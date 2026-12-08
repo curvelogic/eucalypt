@@ -49,8 +49,6 @@
 | `__dbg-val(v)` | Debug-trace a value: print it to stderr and return it unchanged. Helper for `▶` |
 | `__dbg-after(f, x)` | Helper for `▶`: apply `f` to `x` and debug-trace the result |
 | `(▶ x)` | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg` |
-| `alter?(k?, v!, k, v)` | If `k` satisfies `k?` then `v!` else `v` |
-| `update?(k?, f, k, v)` | If `k` satisfies `k?` then `v!` else `v` |
 | `let` | Identity monad for sequential let-bindings. Use :let blocks for sequential evaluation without the self-reference gotcha |
 | `for` | List monad for list comprehensions. Each binding draws from a list; subsequent bindings can depend on earlier ones. Use [x] filter(pred?) for guards |
 | `as-spec(t)` | Convert type-data to a match?-compatible pattern. Primitive types become predicates, records become block patterns, lists become list predicates, unions become disjunctive predicates, partials accept null or the inner type, and literal types match exactly their one string or symbol |

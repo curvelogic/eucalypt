@@ -72,12 +72,12 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 
 | Function | Description |
 |----------|-------------|
-| `alter-value(k, v, b)` | Alter `b.k` to value `v` |
-| `update-value(k, f, b)` | Update `b.k` to `f(b.k)` |
+| `alter-value(k, v, b)` | Alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`. Merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. The current value of `b.k` is evaluated to test for the key |
+| `update-value(k, f, b)` | Update `b.k` to `f(b.k)`, leaving `b` unchanged if it has no key `k`. Merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. `f` receives the value `b lookup(k)` returns, which is evaluated to test for the key |
 | `alter(ks, v, b)` | In nested block `b` alter value to value `v` at path-of-keys `ks` |
 | `update(ks, f, b)` | In nested block `b` apply `f` to value at path-of-keys `ks` |
-| `update-value-or(k, f, d, b)` | Set `b.k` to `f(v)` where v is current value, otherwise add with default value `d` |
-| `set-value(k, v)` | Set `b.k` to `v`, adding if absent |
+| `update-value-or(k, f, d, b)` | Set `b.k` to `f(v)` where `v` is its current value (the one `b lookup(k)` returns), otherwise add `k` at the end with default value `d`. Merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position |
+| `set-value(k, v, b)` | Set `b.k` to `v`, adding `k` at the end if absent. Merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position |
 | `tongue(ks, v)` | Construct block with a single nested path-of-keys `ks` down to value `v` |
 | `merge-at(ks, v, b)` | Shallow merge block `v` into block value at path-of-keys `ks` |
 | `deep-merge-at(ks, v, b)` | Deep merge block `v` into block value at path-of-keys `ks` |

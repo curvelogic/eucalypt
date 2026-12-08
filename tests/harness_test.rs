@@ -6021,6 +6021,12 @@ pub fn test_error_342_list_bound_merge_intervals() {
     run_error_test(&error_opts("342_list_bound_merge_intervals.eu"));
 }
 
+/// `update-value` on a non-block is a type error at the call (eu-1jfqn).
+#[test]
+pub fn test_error_424_update_value_non_block() {
+    run_error_test(&error_opts("424_update_value_non_block.eu"));
+}
+
 /// A three-element `merge-intervals` interval is an error naming it (eu-oaz72.190, decision 67).
 #[test]
 pub fn test_error_373_three_element_interval_merge_intervals() {
@@ -6834,4 +6840,12 @@ pub fn test_340_count_tick_budgets() {
 #[test]
 pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
+}
+
+/// update-value, set-value, update-value-or and alter-value merge a
+/// single-key block: order, missing keys, metadata, duplicate keys,
+/// sentinel values and laziness (eu-1jfqn).
+#[test]
+pub fn test_343_update_value_merge() {
+    run_test(&opts("343_update_value_merge.eu"));
 }

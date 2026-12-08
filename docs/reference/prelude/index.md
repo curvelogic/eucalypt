@@ -19,9 +19,9 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
-- [IO](io.md) -- environment, time, argument access, and monad utility (37 entries)
+- [IO](io.md) -- environment, time, argument access, and monad utility (35 entries)
 
-*441 documented entries in total.*
+*439 documented entries in total.*
 
 ## Standard Libraries
 

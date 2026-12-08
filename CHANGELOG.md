@@ -4,6 +4,14 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Upgrade-visible changes
+
+- **`update-value`, `alter-value`, `set-value` and `update-value-or` merge a single-key block** (see *Changed*), which can change their result in three cases. On a block that holds a key more than once, the result holds it once, at its first position, and `update-value` and `update-value-or` apply the function to the first value (the one `lookup` returns); before, every copy was kept and updated. The block's metadata is now kept, where before it was dropped. And `update-value` and `alter-value` now evaluate the key's current value to test whether the key is there, so `{ a: panic("x"), b: 1 } update-value(:a, const(0))` is now an error when used. A symbol key given to one of them for a block that already holds a key that is not a symbol (a number, say) is now a type error, `expected symbol, found number`; a key that is not a symbol still works as before. A non-block argument now reports `type mismatch: expected block, found number`, at the same location, instead of `elements called on non-block`.
+
+### Changed
+
+- **`update-value`, `alter-value`, `set-value` and `update-value-or` are cheaper** — each rebuilt every field of the block, through `map-kv` or a fold, to change one; for a symbol key each now merges a single-key block into it, as `b { k: v }` does. On a 4-field block, evaluation steps per call fall from 759 to 283 for `set-value`, from 791 to 447 for `update-value-or`, from 546 to 447 for `update-value` and from 490 to 456 for `alter-value` (measured-single; `docs/superpowers/reports/2026-12-08-update-value-merge.md`). Most of what remains for `update-value` is the `lookup-or` that tests for the key. `alter`, `update`, `merge-at` and `deep-merge-at` are built on them and gain the same. A key that is not a symbol, and `group-by`, whose keys can be anything, keep the old whole-block pass.
+
 ### Fixed
 
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
