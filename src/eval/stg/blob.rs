@@ -509,7 +509,20 @@ pub(crate) mod tests {
                 ArenaStgSyn::Ann { smid, .. }
                 | ArenaStgSyn::DirectApp { smid, .. }
                 | ArenaStgSyn::LookupLit { smid, .. } => *smid,
-                _ => continue,
+                // Listed in full, with no wildcard, so a variant that later
+                // gains a `Smid` fails to compile here until it is bounded.
+                ArenaStgSyn::Atom { .. }
+                | ArenaStgSyn::Case { .. }
+                | ArenaStgSyn::Cons { .. }
+                | ArenaStgSyn::App { .. }
+                | ArenaStgSyn::Bif { .. }
+                | ArenaStgSyn::Let { .. }
+                | ArenaStgSyn::LetRec { .. }
+                | ArenaStgSyn::Meta { .. }
+                | ArenaStgSyn::DeMeta { .. }
+                | ArenaStgSyn::Seq { .. }
+                | ArenaStgSyn::FusedPrimop { .. }
+                | ArenaStgSyn::BlackHole => continue,
             };
             if smid.as_global_slot().is_none() {
                 arena_smids += usize::from(smid.is_valid());
@@ -517,14 +530,17 @@ pub(crate) mod tests {
             }
         }
         for form in &blob.forms_pool {
-            if let ArenaLambdaForm::Lambda { annotation, .. } = form {
-                if annotation.as_global_slot().is_none() {
-                    arena_smids += usize::from(annotation.is_valid());
-                    assert!(
-                        *annotation <= ceiling,
-                        "arena form {annotation} > ceiling {ceiling}"
-                    );
-                }
+            let annotation = match form {
+                ArenaLambdaForm::Lambda { annotation, .. } => *annotation,
+                // No wildcard, as above.
+                ArenaLambdaForm::Thunk { .. } | ArenaLambdaForm::Value { .. } => continue,
+            };
+            if annotation.as_global_slot().is_none() {
+                arena_smids += usize::from(annotation.is_valid());
+                assert!(
+                    annotation <= ceiling,
+                    "arena form {annotation} > ceiling {ceiling}"
+                );
             }
         }
         assert!(arena_smids > 0, "the arena carries baked Smids to bound");
