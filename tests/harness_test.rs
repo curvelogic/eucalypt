@@ -6056,6 +6056,15 @@ pub fn test_error_417_ilog_argument_fractional() {
     run_error_test(&error_opts("417_ilog_argument_fractional.eu"));
 }
 
+/// An error inside an inlined prelude combinator keeps the user's call site
+/// as its primary label in a program of 1000+ declarations, whose own
+/// source locations would otherwise reach the indices baked into the
+/// pre-compiled prelude (eu-cq9ne).
+#[test]
+pub fn test_error_418_when_label_large_program() {
+    run_error_test(&error_opts("418_when_label_large_program.eu"));
+}
+
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
 #[test]
 pub fn test_error_336_non_integer_combinations() {

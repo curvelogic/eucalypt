@@ -369,18 +369,38 @@ impl SourceMap {
     /// If this map has already minted a `Smid`. Raising the floor after
     /// the fact would silently change what every existing `Smid` means.
     pub fn reserve_foreign_range(&mut self, highest: Smid) {
+        assert!(
+            self.try_reserve_foreign_range(highest),
+            "SourceMap::reserve_foreign_range must be called before any Smid is minted"
+        );
+    }
+
+    /// [`SourceMap::reserve_foreign_range`], returning `false` instead of
+    /// panicking when the floor would have to rise after this map has
+    /// already minted a `Smid` (eu-cq9ne). Nothing changes in that case.
+    pub fn try_reserve_foreign_range(&mut self, highest: Smid) -> bool {
         if highest.as_global_slot().is_some() {
-            return;
+            return true;
         }
         let needed = u32::from(highest) as usize;
         if needed <= self.foreign_floor {
-            return;
+            return true;
         }
-        assert!(
-            self.source.is_empty(),
-            "SourceMap::reserve_foreign_range must be called before any Smid is minted"
-        );
+        if !self.source.is_empty() {
+            return false;
+        }
         self.foreign_floor = needed;
+        true
+    }
+
+    /// The highest `Smid` this map has minted (or reserved), or the
+    /// invalid `Smid` when it holds nothing at all.
+    ///
+    /// `cargo xtask prelude-compile` records this for each of its maps as
+    /// `PreludeBlob::foreign_smid_ceiling`, the range a loading process
+    /// reserves with [`SourceMap::reserve_foreign_range`] (eu-cq9ne).
+    pub fn highest_smid(&self) -> Smid {
+        Smid::from((self.foreign_floor + self.source.len()) as u32)
     }
 
     /// Add a new source info and get a SMID referencing it
@@ -1789,6 +1809,40 @@ mod tests {
         let mut source_map = SourceMap::new();
         source_map.add(0, Span::new(0u32, 1u32));
         source_map.reserve_foreign_range(Smid::from(100));
+    }
+
+    /// `try_reserve_foreign_range` reports a too-late reservation instead of
+    /// panicking, and leaves the map unchanged (eu-cq9ne).
+    #[test]
+    fn try_reserve_foreign_range_refuses_after_minting_without_change() {
+        let mut source_map = SourceMap::new();
+        let minted = source_map.add(0, Span::new(0u32, 1u32));
+        assert!(!source_map.try_reserve_foreign_range(Smid::from(100)));
+        assert_eq!(source_map.highest_smid(), minted);
+        assert!(source_map.source_info_for_smid(minted).is_some());
+        // A range already covered needs no raise, so it is not refused.
+        assert!(source_map.try_reserve_foreign_range(Smid::default()));
+    }
+
+    /// `highest_smid` is the last index minted or reserved, so reserving it
+    /// in another map covers every `Smid` this one handed out (eu-cq9ne).
+    #[test]
+    fn highest_smid_covers_everything_minted_and_reserved() {
+        let mut source_map = SourceMap::new();
+        assert_eq!(source_map.highest_smid(), Smid::default());
+        source_map.reserve_foreign_range(Smid::from(40));
+        assert_eq!(source_map.highest_smid(), Smid::from(40));
+        let a = source_map.add(0, Span::new(0u32, 1u32));
+        let b = source_map.add_synthetic("x");
+        assert_eq!(source_map.highest_smid(), b);
+        assert!(a < b);
+
+        let mut other = SourceMap::new();
+        other.reserve_foreign_range(source_map.highest_smid());
+        for smid in [Smid::from(1), a, b] {
+            assert!(other.source_info_for_smid(smid).is_none());
+        }
+        assert!(other.add(0, Span::new(0u32, 1u32)) > b);
     }
 
     /// The invariant every downstream blame decision rests on:

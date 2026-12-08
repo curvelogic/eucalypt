@@ -974,12 +974,31 @@ impl SourceLoader {
     /// `take_prelude_blob()` (for runtime loading).  Calling this is equivalent
     /// to calling both `set_prelude_operators` and passing the blob to the
     /// `Executor`, but in a single load.
+    ///
+    /// Reserves the blob's `foreign_smid_ceiling` in this loader's
+    /// `SourceMap` first (eu-cq9ne): the blob's `inlinable_bindings` are
+    /// spliced into user code, and every `Smid` in them — like every other
+    /// `Smid` the blob carries — indexes the blob build's own maps, so left
+    /// unreserved it would resolve to whichever user declaration occupies
+    /// the same index here. That is only possible before this map mints
+    /// anything, so a loader that already has is refused rather than
+    /// silently left open to aliasing.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn set_prelude_blob(&mut self, blob: crate::eval::stg::blob::PreludeBlob) {
+    pub fn set_prelude_blob(
+        &mut self,
+        blob: crate::eval::stg::blob::PreludeBlob,
+    ) -> Result<(), EucalyptError> {
+        if !self
+            .source_map
+            .try_reserve_foreign_range(Smid::from(blob.foreign_smid_ceiling))
+        {
+            return Err(EucalyptError::PreludeBlobLoadedLate);
+        }
         // Seed monad specs from the blob so that :for/:random blocks are
         // recognised during desugaring even when the prelude source is skipped.
         self.seed_monad_registries(&blob.monad_specs, &blob.monad_type_hints);
         self.prelude_blob = Some(blob);
+        Ok(())
     }
 
     /// Seed `unit_interface`'s monad registries directly, without taking
@@ -1524,6 +1543,41 @@ pub mod tests {
         }
 
         paths
+    }
+
+    /// Taking a prelude blob reserves the blob build's `Smid` range, so an
+    /// index baked into the blob resolves to no location here rather than
+    /// to whatever this loader's own source occupies at that index
+    /// (eu-cq9ne).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn set_prelude_blob_reserves_the_blob_smid_range() {
+        let mut blob = crate::eval::stg::blob::tests::minimal_blob();
+        blob.foreign_smid_ceiling = 500;
+        let mut loader = SourceLoader::new(vec![]);
+        loader.set_prelude_blob(blob).unwrap();
+        let first = loader.source_map.add(0, codespan::Span::new(0u32, 1u32));
+        assert!(u32::from(first) > 500);
+        assert!(loader
+            .source_map()
+            .source_info_for_smid(Smid::from(500))
+            .is_none());
+    }
+
+    /// A blob handed to a loader that has already recorded locations is
+    /// refused with an error, not a panic, and is not activated (eu-cq9ne).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn set_prelude_blob_after_minting_is_refused() {
+        let mut blob = crate::eval::stg::blob::tests::minimal_blob();
+        blob.foreign_smid_ceiling = 500;
+        let mut loader = SourceLoader::new(vec![]);
+        loader.source_map.add_synthetic("early");
+        assert!(matches!(
+            loader.set_prelude_blob(blob),
+            Err(EucalyptError::PreludeBlobLoadedLate)
+        ));
+        assert!(!loader.has_prelude_blob());
     }
 
     #[test]
