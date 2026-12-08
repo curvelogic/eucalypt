@@ -964,7 +964,7 @@ impl StgIntrinsic for DictMergeWith {
                     AbiClosure::Byte(vb.clone()),
                 )?;
                 let AbiClosure::Byte(value) = m.memo_cell(view, applied)?;
-                Ok(value)
+                Ok(Some(value))
             })?
         };
         return_dict(machine, view, tree)
