@@ -37,7 +37,7 @@ exit: 1
 errors: 1
 warnings: 1
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:19
+primary: user tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:15
 help-lines: 0
 note-lines: 1
 secondary-labels: 1
@@ -54,10 +54,10 @@ warning: type mismatch calling 'map'
   │               ^^^^^^^^^ expected a → b, found number
 
 error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function
-  ┌─ tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:19
+  ┌─ tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:15
   │
 2 │ r: [1, 5] map(max(_, 3))
-  │           --------^-----
+  │           ----^^^^^^^^^-
   │           │
   │           called from here
   │

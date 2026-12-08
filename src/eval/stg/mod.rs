@@ -380,6 +380,10 @@ pub struct StgSettings {
     /// `PreludeBlob::demand_signatures` (eu-oaz72.77). Used with
     /// `prelude_globals` for calls whose callee resolves to a prelude global.
     pub prelude_demand_sigs: compiler::PreludeDemandSignatures,
+    /// Run-time annotations for the identity functions cook made of lone
+    /// anaphors, by the lambda's own `Smid`
+    /// (`SourceMap::lone_anaphor_annotations`, eu-fnhjw).
+    pub lambda_annotations: compiler::LambdaAnnotations,
 }
 
 /// Compile core syntax to STG ready for execution
@@ -399,7 +403,8 @@ pub fn compile(
         runtime.intrinsics(),
         settings.prelude_globals.clone(),
     )
-    .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone());
+    .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone())
+    .with_lambda_annotations(settings.lambda_annotations.clone());
     compiler.compile(expr)
 }
 
@@ -429,6 +434,7 @@ pub fn compile_named(
         runtime.intrinsics(),
         settings.prelude_globals.clone(),
     )
-    .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone());
+    .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone())
+    .with_lambda_annotations(settings.lambda_annotations.clone());
     compiler.compile_with_self_recurse(expr, self_recurse)
 }

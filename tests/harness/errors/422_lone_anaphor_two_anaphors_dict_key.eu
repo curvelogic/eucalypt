@@ -1,0 +1,3 @@
+` "With two lone anaphors, the note names only the one that became the dict key (eu-fnhjw)"
+d: dict.of[[:a, 1]]
+x: dict.get-in-or(d, _, _)
