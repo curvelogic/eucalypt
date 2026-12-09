@@ -1,7 +1,5 @@
 //! Running aggregate intrinsics: running-max, running-min, running-sum
 
-use std::convert::TryInto;
-
 use crate::{
     common::sourcemap::Smid,
     eval::{
@@ -24,7 +22,7 @@ use super::{
 /// Shared wrapper for single-list intrinsics: force via SeqNumList
 /// then call the intrinsic.
 fn num_list_wrapper(intrinsic: &dyn StgIntrinsic) -> LambdaForm {
-    let bif_index: u8 = intrinsic.index().try_into().unwrap();
+    let bif_index = intrinsic.bif_index();
     lambda(
         1, // [nums]
         force(

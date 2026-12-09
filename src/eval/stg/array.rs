@@ -3,8 +3,6 @@
 //! Provides construction, access, query, and transformation operations
 //! on n-dimensional arrays backed by ndarray.
 
-use std::convert::TryInto;
-
 use serde_json::Number;
 
 use crate::{
@@ -51,7 +49,7 @@ impl StgIntrinsic for ArrayZeros {
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         // Force SeqNumList on the shape arg before calling execute
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             1, // [shape]
             force(
@@ -94,7 +92,7 @@ impl StgIntrinsic for ArrayFill {
         // force(inner_num):         lref(0)=raw_num, lref(1)=inner_num, lref(2)=concrete_shape, ...
         //
         // execute args: (shape=lref(2), val=lref(0))
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             2, // [shape, val]
             force(
@@ -134,7 +132,7 @@ impl StgIntrinsic for ArrayFromFlat {
         // Force SeqNumList on both shape and values args.
         // After first force: lref(0)=concrete_shape, lref(1)=shape, lref(2)=vals
         // After second force: lref(0)=concrete_vals, lref(1)=concrete_shape, lref(2)=shape, lref(3)=vals
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             2, // [shape, vals]
             force(
@@ -197,7 +195,7 @@ impl StgIntrinsic for ArrayGet {
         //
         // execute args: (coords=lref(1), array=lref(0))
         // Result is boxed as BoxedNumber to match the default wrapper convention.
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             2, // [coords, array]
             force(
@@ -256,7 +254,7 @@ impl StgIntrinsic for ArraySet {
         // force(array=lref(5)):      lref(0)=forced_array, lref(1)=raw_num, lref(2)=inner_num, lref(3)=concrete_coords, ...
         //
         // execute args: (coords=lref(3), val=lref(1), array=lref(0))
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             3, // [coords, val, array]
             force(
@@ -456,7 +454,7 @@ impl StgIntrinsic for ArrayReshape {
         // force(array=lref(2)):         lref(0)=forced_array, lref(1)=concrete_shape, lref(2)=new_shape, lref(3)=array
         //
         // execute args: (new_shape=lref(1), array=lref(0))
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             2, // [new_shape, array]
             force(
@@ -687,7 +685,7 @@ impl StgIntrinsic for ArrayNeighbours {
         // force(array=local(7)):        lref(0)=forced_array, lref(1)=forced_rank, lref(2)=inner_rank, lref(3)=c_offsets, lref(4)=c_coords, ...
         //
         // execute args: (coords=lref(4), offsets=lref(3), rank=lref(1), array=lref(0))
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             4, // [coords, offsets_flat, rank, array]
             force(

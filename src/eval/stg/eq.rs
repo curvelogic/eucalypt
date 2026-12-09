@@ -53,7 +53,7 @@ fn unary_branch(tag: Tag) -> (Tag, Rc<StgSyn>) {
             force(
                 local(1), // x-content
                 // env: [x_native] [y_native] [x-content] [x] [y]
-                app_bif(Eq.index() as u8, vec![lref(0), lref(1)]),
+                app_bif(Eq.bif_index(), vec![lref(0), lref(1)]),
             ),
         ),
     )
@@ -206,7 +206,7 @@ impl StgIntrinsic for Eq {
                             force(
                                 local(0), // num_field
                                 // [y-native] [num_field] [x-eval] [x] [y]
-                                app_bif(self.index() as u8, vec![lref(2), lref(0)]),
+                                app_bif(self.bif_index(), vec![lref(2), lref(0)]),
                             ),
                         ),
                         (
@@ -215,7 +215,7 @@ impl StgIntrinsic for Eq {
                             force(
                                 local(0), // str_field
                                 // [y-native] [str_field] [x-eval] [x] [y]
-                                app_bif(self.index() as u8, vec![lref(2), lref(0)]),
+                                app_bif(self.bif_index(), vec![lref(2), lref(0)]),
                             ),
                         ),
                         (
@@ -224,7 +224,7 @@ impl StgIntrinsic for Eq {
                             force(
                                 local(0), // sym_field
                                 // [y-native] [sym_field] [x-eval] [x] [y]
-                                app_bif(self.index() as u8, vec![lref(2), lref(0)]),
+                                app_bif(self.bif_index(), vec![lref(2), lref(0)]),
                             ),
                         ),
                         (
@@ -233,7 +233,7 @@ impl StgIntrinsic for Eq {
                             force(
                                 local(0), // zdt_field
                                 // [y-native] [zdt_field] [x-eval] [x] [y]
-                                app_bif(self.index() as u8, vec![lref(2), lref(0)]),
+                                app_bif(self.bif_index(), vec![lref(2), lref(0)]),
                             ),
                         ),
                         (
@@ -242,13 +242,13 @@ impl StgIntrinsic for Eq {
                             force(
                                 local(0), // str_field
                                 // [y-native] [str_field] [x-eval] [x] [y]
-                                app_bif(self.index() as u8, vec![lref(2), lref(0)]),
+                                app_bif(self.bif_index(), vec![lref(2), lref(0)]),
                             ),
                         ),
                     ],
                     // native y fallback: case puts y-native at local(0)
                     // [y-native] [x-eval] [x] [y]
-                    app_bif(self.index() as u8, vec![lref(1), lref(0)]),
+                    app_bif(self.bif_index(), vec![lref(1), lref(0)]),
                 ),
             ),
         )

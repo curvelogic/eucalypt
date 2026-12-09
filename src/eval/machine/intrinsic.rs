@@ -259,7 +259,7 @@ pub trait IntrinsicMachine {
     fn bif_tail_thunk(
         &self,
         view: MutatorHeapView<'_>,
-        bif_index: u8,
+        bif_index: intrinsics::IntrinsicIndex,
         handle: u64,
     ) -> Result<AbiClosure, ExecutionError>;
 
@@ -386,6 +386,12 @@ pub trait StgIntrinsic: Sync {
     /// Index of the intrinsic
     fn index(&self) -> usize {
         intrinsics::index(self.name()).unwrap()
+    }
+
+    /// The catalogue index as stored in STG and bytecode (`Bif` and
+    /// `FusedPrimop` operands).
+    fn bif_index(&self) -> intrinsics::IntrinsicIndex {
+        intrinsics::bif_index(self.index())
     }
 
     /// Type and arity information for the intrinsic

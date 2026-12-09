@@ -1305,6 +1305,11 @@ pub enum ExecutionError {
     NotSerialisable(Smid, Box<(String, String)>),
     #[error("{}", format_unknown_format(.0))]
     UnknownFormat(String),
+    /// The intrinsic catalogue has more entries than an intrinsic index can
+    /// address: `(count, limit)`. Raised when a runtime is built, before any
+    /// wrapper is compiled (eu-4verz).
+    #[error("the intrinsic catalogue has {0} entries but an intrinsic index can address only {1}\n  help: widen `IntrinsicIndex` in src/eval/intrinsics.rs")]
+    IntrinsicCatalogueTooLarge(usize, usize),
     #[error("cannot combine numbers ({}, {}) into same numeric domain\n  help: this can happen when mixing integer and floating-point arithmetic in ways that lose precision", display_number(.1), display_number(.2))]
     NumericDomainError(Smid, Number, Number),
     #[error("result of ({})^({}) is not a real number\n  help: raising a negative base to a fractional exponent yields a complex result; use a non-negative base or an integer exponent", display_number(.1), display_number(.2))]

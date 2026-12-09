@@ -96,7 +96,7 @@ fn assert_engines_agree(syntax: Rc<StgSyn>, bifs: Vec<Box<dyn StgIntrinsic>>) ->
 fn assert_engines_render_agree(syntax: Rc<StgSyn>) -> String {
     use crate::eval::stg::make_standard_runtime;
     let mut source_map = SourceMap::default();
-    let mut rt = make_standard_runtime(&mut source_map);
+    let mut rt = make_standard_runtime(&mut source_map).expect("standard runtime");
     rt.prepare(&mut source_map);
 
     let (prog, root, gforms) = encode(&syntax, &rt.globals());
@@ -323,7 +323,7 @@ mod tests {
 
     /// `case __ISLIST(value) { BoolTrue -> 1 ; BoolFalse -> 0 }`.
     fn islist_case(value: crate::eval::stg::syntax::LambdaForm) -> Rc<StgSyn> {
-        let islist = crate::eval::intrinsics::index_u8("ISLIST");
+        let islist = crate::eval::intrinsics::bif_index_of("ISLIST");
         dsl::let_(
             vec![value],
             dsl::case(
@@ -345,7 +345,7 @@ mod tests {
         // engines must raise the same `LookupFailure`, with `bar` suggested
         // (edit distance 1). This exercises `collect_block_keys` on the
         // bytecode engine, which pre-fix panicked in `nav` (eu-ter9).
-        let lookup_fail = crate::eval::intrinsics::index_u8("LOOKUP_FAIL");
+        let lookup_fail = crate::eval::intrinsics::bif_index_of("LOOKUP_FAIL");
         let syn = dsl::letrec_(
             vec![
                 dsl::value(dsl::pair("foo", dsl::num(1))),
@@ -367,7 +367,7 @@ mod tests {
     fn agree_on_arithmetic() {
         // __ADD(2, 3) -> 5
         let syn = dsl::app_bif(
-            crate::eval::intrinsics::index_u8("ADD"),
+            crate::eval::intrinsics::bif_index_of("ADD"),
             vec![dsl::num(2), dsl::num(3)],
         );
         assert_eq!(assert_engines_agree(syn, vec![Box::new(Add)]), Some(5));
@@ -389,7 +389,7 @@ mod tests {
         // NotValue. Regresses eu-v6c4 RC2 (resolve_native classification).
         use crate::common::sourcemap::Smid;
         use crate::eval::stg::string::Str;
-        let str_idx = crate::eval::intrinsics::index_u8("STR");
+        let str_idx = crate::eval::intrinsics::bif_index_of("STR");
         let smid = Smid::from(4242);
         let syn = dsl::letrec_(
             vec![dsl::value(dsl::data(
@@ -407,7 +407,7 @@ mod tests {
         // engines classify it as "a block" and agree on the annotation `S`.
         use crate::common::sourcemap::Smid;
         use crate::eval::stg::string::Str;
-        let str_idx = crate::eval::intrinsics::index_u8("STR");
+        let str_idx = crate::eval::intrinsics::bif_index_of("STR");
         let smid = Smid::from(99);
         let syn = dsl::letrec_(
             vec![
@@ -461,7 +461,7 @@ mod tests {
         // case __LT(2, 3) { BoolTrue -> 42 ; BoolFalse -> 7 } else 0 -> 42.
         // Exercises return_bool (a constructor-template return) + case
         // dispatch on the resulting boolean data value.
-        let lt = crate::eval::intrinsics::index_u8("LT");
+        let lt = crate::eval::intrinsics::bif_index_of("LT");
         let syn = dsl::case(
             dsl::app_bif(lt, vec![dsl::num(2), dsl::num(3)]),
             vec![
@@ -672,7 +672,7 @@ mod tests {
                 vec![dsl::num(n)],
             ))
         };
-        let nth = crate::eval::intrinsics::index_u8("LIST.NTH");
+        let nth = crate::eval::intrinsics::bif_index_of("LIST.NTH");
         let syn = dsl::letrec_(
             vec![
                 boxed(10),                                         // 0
@@ -696,7 +696,7 @@ mod tests {
         // RENDER_DOC(__SPLIT("hi", "")) -> renders ["hi"]. Exercises the
         // migrated list builder (machine_return_str_list -> return_closure_list
         // + data_value + native_value over templates) end-to-end on bytecode.
-        let split = crate::eval::intrinsics::index_u8("SPLIT");
+        let split = crate::eval::intrinsics::bif_index_of("SPLIT");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");
         let syn = dsl::let_(
             vec![dsl::value(dsl::app_bif(
@@ -753,8 +753,8 @@ mod tests {
     #[test]
     fn agree_on_force_whnf() {
         // let t = __ADD(1, 2) in __FORCE_WHNF(t) -> 3
-        let add = crate::eval::intrinsics::index_u8("ADD");
-        let force = crate::eval::intrinsics::index_u8("__FORCE_WHNF");
+        let add = crate::eval::intrinsics::bif_index_of("ADD");
+        let force = crate::eval::intrinsics::bif_index_of("__FORCE_WHNF");
         let syn = dsl::let_(
             vec![dsl::thunk(dsl::app_bif(
                 add,
@@ -845,7 +845,7 @@ mod tests {
         };
 
         let mut source_map = SourceMap::default();
-        let mut rt = make_standard_runtime(&mut source_map);
+        let mut rt = make_standard_runtime(&mut source_map).expect("standard runtime");
         rt.prepare(&mut source_map);
 
         // Mode 1: byte-path bytecode on a fresh producer handle.
