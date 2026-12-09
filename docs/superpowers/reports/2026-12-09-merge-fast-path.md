@@ -75,11 +75,32 @@ allocates a new cell for every entry of the result. GC is not a factor
 
 ## Fallback cost
 
-When MERGE_FAST declines, the merge pays for the call and the Unit it
-returns: 3 ticks per merge. A loop merging onto a freshly built kv-list
-block (`merge([[:a, i], [:b, 1], [:c, 2], [:d, 3]] block, {a: i})`,
-whose spine is lazy, 200k steps) takes 54,800,323 ticks against
-54,200,323 on master (+1.1%).
+When MERGE_FAST declines, the merge pays for that work on top of the
+ordinary path. MERGE_FAST therefore declines as early as it can: it first
+checks that both entry lists' first cells can be read in place (a lazy
+list is almost always lazy from its first cell), then reads the right
+list, usually the small override, then the left, and only then builds its
+map.
+
+The first review found that an earlier version hashed the whole left
+block before reading the right one, so merging a large evaluated block
+with a lazy one cost about 25% more wall time than master. Measured after
+the fix (measured-single, release builds with their own blobs, master
+9f3150c, 20k steps, interleaved, load about 1.0):
+
+| loop | ticks master → branch | wall median master → branch |
+|---|---|---|
+| `merge(big, [[:k1, i]] block)`, `big` 500 evaluated keys, 7 runs | 194,097,754 → 194,157,754 | 19,714 → 19,638 ms |
+| same, 5 runs, after the first-cell check | (as above) | 19,790 → 19,484 ms |
+| `merge([[:k1, i]] block, big)`, 5 runs, without the first-cell check | 192,617,758 → 192,677,758 | 8,896 → 11,076 ms |
+| same, with the first-cell check | (as above) | 9,248 → 9,221 ms |
+
+A declined merge costs 3 ticks more (the call and the Unit it returns): on
+a loop merging onto a freshly built kv-list block
+(`merge([[:a, i], [:b, 1], [:c, 2], [:d, 3]] block, {a: i})`, 200k steps)
+54,200,323 ticks against 54,800,323 (+1.1%). A list evaluated at its first
+cell but lazy further on is still walked up to the lazy cell before
+MERGE_FAST declines.
 
 ## Gates
 
@@ -90,8 +111,11 @@ whose spine is lazy, 200k steps) takes 54,800,323 ticks against
   always declining, `override-cost` takes 3.35x and the test fails; with
   only its `BlockKvList` branch disabled, `override-kv-cost` takes 3.55x
   and the test fails. Restored, it passes.
-- `merge-fast` target: override, extension, mixed, empty, lazy and forced
-  kv-list, and unforced-value cases, each the same on either path.
+- `merge-fast` target: override, extension, mixed and empty merges, kv-list
+  blocks on either side, lazy (`kv-built`) and evaluated (`kv-merged`, a
+  merge result), and an unforced value, each the same on either path. With
+  the `BlockKvList` branch disabled the target costs 5,461 ticks rather
+  than 5,195, so its kv-list checks do read entries through the fast path.
 - The `tests/harness/errors/` corpus: stdout, stderr and exit code
   identical between master and this change for all 396 fixtures, in source
   and in blob prelude mode.

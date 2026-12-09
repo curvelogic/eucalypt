@@ -189,9 +189,10 @@ merge-chain-arg: {
 # without the interpreted walk when both entry lists can be read without
 # forcing anything, and otherwise falls back to the ordinary path. Each
 # check below gives the same result on either path. Literal blocks and
-# `kv-merged` take the fast path; `kv-built`, whose entry list is behind an
-# unevaluated field, takes the ordinary one. The tick gate in `tests/harness_test.rs` runs the
-# cost loops that follow.
+# `kv-merged` take the fast path; `kv-built`, whose entry list is behind
+# an unevaluated field, takes the ordinary one, on either side of the
+# merge. The tick gate in `tests/harness_test.rs` runs the cost loops that
+# follow.
 #
 
 ` "a block built from a list of key-value lists: its entries are `BlockKvList`s behind an unevaluated spine"
@@ -215,6 +216,8 @@ merge-fast: {
   ` :suppress
   kv-lazy: merge(kv-built, {b: 9 d: 4})
   ` :suppress
+  kv-lazy-right: merge({a: 0 z: 0}, kv-built)
+  ` :suppress
   kv-fast: merge(kv-merged, {b: 9 d: 4})
   ` :suppress
   kv-right: merge({a: 0 z: 0}, kv-merged)
@@ -224,6 +227,7 @@ merge-fast: {
     (mixed keys) = [:a, :b, :c] ∧ mixed.a = 4 ∧ mixed.c = 3,
     ({} {a: 1} keys) = [:a] ∧ ({a: 1} {} keys) = [:a] ∧ ({} {} keys) = [],
     (kv-lazy keys) = [:a, :b, :c, :d] ∧ kv-lazy.b = 9 ∧ kv-lazy.a = 1,
+    (kv-lazy-right keys) = [:a, :z, :b, :c] ∧ kv-lazy-right.a = 1 ∧ kv-lazy-right.z = 0,
     (kv-fast keys) = [:a, :b, :c, :d] ∧ kv-fast.b = 9 ∧ kv-fast.c = 3,
     (kv-right keys) = [:a, :z, :b, :c] ∧ kv-right.a = 1 ∧ kv-right.z = 0,
     (lazy-value {b: 2}).b = 2 ∧ (lazy-value {b: 2} keys) = [:a, :b]

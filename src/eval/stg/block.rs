@@ -1230,29 +1230,60 @@ impl StgIntrinsic for MergeFast {
         let l = machine.resolve_closure(view, &args[0])?;
         let r = machine.resolve_closure(view, &args[1])?;
 
-        // Nothing here allocates or forces until `return_closure_list`, so
-        // the handles collected stay valid, as in `Merge::execute`.
-        let mut merge: IndexMap<SymbolId, AbiClosure> = IndexMap::new();
-        for list in [l, r] {
-            if !collect_evaluated_entries(machine, view, list, &mut merge) {
-                return machine.return_unit(view);
-            }
+        // Decline as cheaply as possible, since a declined merge pays this
+        // work on top of the ordinary path. A lazy entry list is almost
+        // always lazy from its first cell, so check both first cells before
+        // walking either list. Then read both lists before merging
+        // anything, the right one first: it is usually the small override.
+        // Nothing here allocates on the heap or forces until
+        // `return_closure_list`, so the handles collected stay valid, as in
+        // `Merge::execute`.
+        if !starts_evaluated(machine, view, &l) || !starts_evaluated(machine, view, &r) {
+            return machine.return_unit(view);
+        }
+        let mut right = Vec::new();
+        if !collect_evaluated_entries(machine, view, r, &mut right) {
+            return machine.return_unit(view);
+        }
+        let mut left = Vec::new();
+        if !collect_evaluated_entries(machine, view, l, &mut left) {
+            return machine.return_unit(view);
         }
 
+        let merge: IndexMap<SymbolId, AbiClosure> = left.into_iter().chain(right).collect();
         machine.return_closure_list(view, merge.into_values().collect())
     }
 }
 
-/// Add the entries of an entry list to `merge`, keyed by symbol, when the
-/// whole list can be read without forcing anything. Returns `false`, with
-/// `merge` in an unspecified state, as soon as anything would need forcing
+/// Whether an entry list's first cell can be read without forcing: an
+/// evaluated `ListNil`, or an evaluated `ListCons` whose entry has a key
+/// readable in place. A cheap first test before [`collect_evaluated_entries`]
+/// walks the whole list.
+fn starts_evaluated(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    list: &AbiClosure,
+) -> bool {
+    match machine.data_tag(view, list) {
+        Some(tag) if tag == DataConstructor::ListNil.tag() => true,
+        Some(tag) if tag == DataConstructor::ListCons.tag() => machine
+            .data_field(view, list, 0)
+            .and_then(|entry| evaluated_entry_key(machine, view, &entry))
+            .is_some(),
+        _ => false,
+    }
+}
+
+/// Append the entries of an entry list to `entries` with their symbol
+/// keys, when the whole list can be read without forcing anything. Returns
+/// `false`, with `entries` in an unspecified state, as soon as anything would need forcing
 /// or is not a well-formed entry, so the caller falls back to the
 /// ordinary path (which reports any malformed entry itself).
 fn collect_evaluated_entries(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     list: AbiClosure,
-    merge: &mut IndexMap<SymbolId, AbiClosure>,
+    entries: &mut Vec<(SymbolId, AbiClosure)>,
 ) -> bool {
     let mut current = list;
     loop {
@@ -1264,7 +1295,7 @@ fn collect_evaluated_entries(
                 let Some(key) = evaluated_entry_key(machine, view, &entry) else {
                     return false;
                 };
-                merge.insert(key, entry);
+                entries.push((key, entry));
                 let Some(tail) = machine.data_field(view, &current, 1) else {
                     return false;
                 };
