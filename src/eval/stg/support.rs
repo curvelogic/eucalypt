@@ -1036,6 +1036,10 @@ pub mod call {
             call_bif("MERGE", &[list, sep])
         }
 
+        pub fn merge_fast(l: Ref, r: Ref) -> Rc<StgSyn> {
+            call_bif("MERGE_FAST", &[l, r])
+        }
+
         pub fn merge_with(list: Ref, sep: Ref, f: Ref) -> Rc<StgSyn> {
             call_bif("MERGEWITH", &[list, sep, f])
         }

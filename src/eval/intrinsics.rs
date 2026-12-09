@@ -1271,6 +1271,16 @@ lazy_static! {
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
+    Intrinsic { // 238
+            // MERGE_FAST(lcons, rcons): internal fast path tried first by
+            // MERGE's wrapper (eu-5ehp6). Returns the merged entry list
+            // when both entry lists can be read without forcing anything,
+            // or Unit to send MERGE down its ordinary path. Never forces
+            // its arguments.
+            name: "MERGE_FAST",
+            ty: function(vec![list(), list(), unk()]).unwrap(),
+            strict: vec![],
+    },
     ];
 }
 
