@@ -19,11 +19,10 @@ use crate::{
             AbiClosure, CallGlobal0, CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic,
         },
         memory::{
-            alloc::ScopedAllocator,
             dict::{Dict, DictKey, DictKeyList, Tree},
             mutator::MutatorHeapView,
             set::{set_unit, HeapSet},
-            syntax::{Native, Ref},
+            syntax::Ref,
         },
         stg::tags::DataConstructor,
         types::IntrinsicType,
@@ -31,11 +30,11 @@ use crate::{
 };
 
 use super::{
-    dict::{key_value, MAX_KEY_DEPTH},
+    dict::{key_value, take_end, End, MAX_KEY_DEPTH},
     force::SeqKey,
     support::{
         closure_to_element, data_list_arg, machine_return_bool, machine_return_num,
-        machine_return_set, native_to_element, set_arg,
+        machine_return_set, native_to_element, set_arg, set_value,
     },
     syntax::{
         dsl::{app_bif, force, lambda, local, lref},
@@ -551,13 +550,6 @@ impl StgIntrinsic for SetSample {
 
 impl CallGlobal2 for SetSample {}
 
-/// Which end of the set an extremum intrinsic reads.
-#[derive(Clone, Copy)]
-enum End {
-    Min,
-    Max,
-}
-
 /// The shared body of `SET.MIN`, `SET.MAX`, `SET.POP_MIN` and
 /// `SET.POP_MAX`: the element, or `[elem, rest]` when `pop`. Each walks one
 /// path of the tree, so is O(log n); `rest` shares every untouched subtree
@@ -576,26 +568,13 @@ fn extremum(
         let m: &dyn IntrinsicMachine = machine;
         let d = Dict::new(view, m.symbol_pool());
         let empty = || ExecutionError::EmptySet(m.annotation(), what.to_string());
-        if pop {
-            let popped = match end {
-                End::Min => d.delete_min(root)?,
-                End::Max => d.delete_max(root)?,
-            };
-            let (node, rest) = popped.ok_or_else(empty)?;
-            (d.node(node).key(), Some(rest))
-        } else {
-            let node = match end {
-                End::Min => d.min(root),
-                End::Max => d.max(root),
-            };
-            (d.node(node.ok_or_else(empty)?).key(), None)
-        }
+        let (node, rest) = take_end(&d, root, end, pop)?.ok_or_else(empty)?;
+        (d.node(node).key(), rest)
     };
     let elem = key_value(machine, view, &key)?;
     match rest {
         Some(rest) => {
-            let rest_ptr = view.alloc(HeapSet::new(rest))?.as_ptr();
-            let rest = machine.native_value(view, Native::Set(rest_ptr))?;
+            let rest = set_value(machine, view, rest)?;
             machine.return_closure_list(view, vec![elem, rest])
         }
         None => machine.set_result(elem),

@@ -23,9 +23,9 @@ use crate::{
             StgIntrinsic,
         },
         memory::{
-            dict::{Dict, DictKey, DictKeyList, Entry, Tree},
+            dict::{Dict, DictKey, DictKeyList, DictNode, Entry, Tree},
             mutator::MutatorHeapView,
-            syntax::{Native, Ref},
+            syntax::{Native, Ref, RefPtr},
         },
         stg::tags::DataConstructor,
     },
@@ -628,11 +628,38 @@ impl StgIntrinsic for DictValues {
 
 impl CallGlobal1 for DictValues {}
 
-/// Which end of the dict an extremum intrinsic reads.
+/// Which end of a dict's (or set's) tree an extremum intrinsic reads.
 #[derive(Clone, Copy)]
-enum End {
+pub(crate) enum End {
     Min,
     Max,
+}
+
+/// An end node and, for a pop, the tree without it.
+pub(crate) type EndNode = (RefPtr<DictNode>, Option<Tree>);
+
+/// The node at `end` of `tree` and, when `pop`, the tree without it;
+/// `None` when the tree is empty. Walks one path of the tree, so O(log n).
+/// Shared by the dict and set extremum intrinsics.
+pub(crate) fn take_end(
+    d: &Dict<'_>,
+    tree: Tree,
+    end: End,
+    pop: bool,
+) -> Result<Option<EndNode>, ExecutionError> {
+    if pop {
+        let popped = match end {
+            End::Min => d.delete_min(tree)?,
+            End::Max => d.delete_max(tree)?,
+        };
+        Ok(popped.map(|(node, rest)| (node, Some(rest))))
+    } else {
+        let node = match end {
+            End::Min => d.min(tree),
+            End::Max => d.max(tree),
+        };
+        Ok(node.map(|node| (node, None)))
+    }
 }
 
 /// The shared body of `DICT.MIN`, `DICT.MAX`, `DICT.POP_MIN` and
@@ -650,20 +677,7 @@ fn extremum(
         let tree = dict_arg(m, view, &args[0])?;
         let d = Dict::new(view, m.symbol_pool());
         let empty = || ExecutionError::EmptyDict(m.annotation(), what.to_string());
-        let (node, rest) = if pop {
-            let popped = match end {
-                End::Min => d.delete_min(tree)?,
-                End::Max => d.delete_max(tree)?,
-            };
-            let (node, rest) = popped.ok_or_else(empty)?;
-            (node, Some(rest))
-        } else {
-            let node = match end {
-                End::Min => d.min(tree),
-                End::Max => d.max(tree),
-            };
-            (node.ok_or_else(empty)?, None)
-        };
+        let (node, rest) = take_end(&d, tree, end, pop)?.ok_or_else(empty)?;
         let n = d.node(node);
         let mut items = vec![
             key_value(m, view, &n.key())?,
