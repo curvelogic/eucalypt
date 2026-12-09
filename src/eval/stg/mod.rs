@@ -322,7 +322,6 @@ pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::Standar
     rt.add(Box::new(array::ArrayArgMax));
     rt.add(Box::new(array::ArrayArgMin));
     rt.add(Box::new(array::ArrayAbs));
-    rt.add(Box::new(array::ArrayNeg));
     rt.add(Box::new(array::ArrayDot));
     rt.add(Box::new(array::ArrayMatmul));
     rt.add(Box::new(array::ArrayClose));

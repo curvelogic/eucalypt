@@ -2701,12 +2701,6 @@ arr: {
   ` :suppress
   abs-raw: '__ARRAY.ABS'
 
-  ` { doc: "`arr.neg(a)` - element-wise negation of array `a`."
-      type: s"array → array" }
-  neg(a): neg-raw(a)
-
-  ` :suppress
-  neg-raw: '__ARRAY.NEG'
 
   ` { doc: "`arr.dot(a, b)` - dot product of vectors `a` and `b`, a number (one that is not finite, from an infinity, NaN or overflow, reads as 0, as through `arr.get`). The vectors must have equal lengths; anything else is an error naming both shapes."
       type: s"array → array → number" }

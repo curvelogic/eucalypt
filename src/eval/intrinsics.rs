@@ -1341,11 +1341,6 @@ lazy_static! {
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 252
-            name: "ARRAY.NEG",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
     Intrinsic { // 253
             name: "ARRAY.DOT",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
