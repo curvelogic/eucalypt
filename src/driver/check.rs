@@ -590,18 +590,26 @@ pub fn eval_path_type_check(
         // the override as `eu check` does.
         .filter(|_| loader.prelude_override().is_none())
         .and_then(|b| {
-            b.decode_desugared_unit_cores()
-                .map(|units| (units, &b.monad_specs, &b.monad_type_hints, &b.deprecations))
+            b.decode_desugared_unit_cores().map(|units| {
+                (
+                    units,
+                    &b.monad_specs,
+                    &b.monad_type_hints,
+                    &b.deprecations,
+                    b.foreign_smid_ceiling,
+                )
+            })
         });
 
     let check_result = match &blob_check_seed {
-        Some((prelude_units, monad_specs, monad_type_hints, deprecations)) => {
+        Some((prelude_units, monad_specs, monad_type_hints, deprecations, ceiling)) => {
             run_type_checker_from_blob_core(
                 opt,
                 prelude_units,
                 monad_specs,
                 monad_type_hints,
                 deprecations,
+                *ceiling,
             )
         }
         None => run_type_checker(opt),
@@ -784,7 +792,9 @@ fn tag_for_prelude_side_input(input: &Input) -> Option<&'static str> {
 /// So before loading anything of our own, this function reserves the whole
 /// foreign index range in the loader's `SourceMap`
 /// ([`crate::common::sourcemap::SourceMap::reserve_foreign_range`], sized
-/// by [`RcExpr::max_smid`] over the injected units). Foreign indices then
+/// by the higher of `foreign_smid_ceiling` — the blob's
+/// `PreludeBlob::foreign_smid_ceiling`, eu-cq9ne — and [`RcExpr::max_smid`]
+/// over the injected units). Foreign indices then
 /// resolve to `None` — a diagnostic keeps its message and simply has no
 /// location label, which is the only truthful answer since the
 /// pre-compiled prelude's source is not registered in this map at all —
@@ -806,6 +816,7 @@ pub fn run_type_checker_from_blob_core(
     monad_specs: &HashMap<String, crate::core::desugar::desugarer::MonadSpec>,
     monad_type_hints: &HashMap<String, String>,
     deprecations: &HashMap<String, crate::core::metadata::DeprecationSpec>,
+    foreign_smid_ceiling: u32,
 ) -> Result<PipelineCheckResult, EucalyptError> {
     let mut loader = SourceLoader::new(opt.lib_path().to_vec());
     // eu-rqwh: seed the monad registries the injected prelude_units' skipped
@@ -820,11 +831,17 @@ pub fn run_type_checker_from_blob_core(
     // supplied units, not just the ones the injection loop below ends up
     // using, so the reservation cannot depend on which inputs happen to
     // match — under-reserving is what reintroduces the aliasing.
+    //
+    // The blob's recorded `foreign_smid_ceiling` (eu-cq9ne) covers every
+    // map the blob build minted into; `max_smid` over the units is kept
+    // alongside it so a caller that supplies cores without a ceiling (a
+    // test, or a ceiling of 0) is still covered.
     let highest_foreign = prelude_units
         .iter()
         .map(|(_, expr)| expr.max_smid())
         .max()
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .max(crate::common::sourcemap::Smid::from(foreign_smid_ceiling));
     loader.reserve_foreign_smid_range(highest_foreign);
 
     // Inject the prelude-side units the blob supplied a baked core for, and
@@ -1248,6 +1265,16 @@ x: "hello" : "string"
         synthetic_prelude: RcExpr,
         filler_decls: usize,
     ) -> PipelineCheckResult {
+        check_synthetic_prelude_with_ceiling(synthetic_prelude, filler_decls, 0)
+    }
+
+    /// As [`check_synthetic_prelude_against_filler_file`], passing
+    /// `foreign_smid_ceiling` through as the blob's recorded ceiling.
+    fn check_synthetic_prelude_with_ceiling(
+        synthetic_prelude: RcExpr,
+        filler_decls: usize,
+        foreign_smid_ceiling: u32,
+    ) -> PipelineCheckResult {
         use clap::Parser as _;
 
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1276,8 +1303,25 @@ x: "hello" : "string"
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
+            foreign_smid_ceiling,
         )
         .expect("run_type_checker_from_blob_core")
+    }
+
+    /// The blob's recorded `foreign_smid_ceiling` is reserved even when it
+    /// lies above every `Smid` in the injected units (eu-cq9ne): it covers
+    /// maps the units say nothing about, so the check path's own Smids must
+    /// start above it.
+    #[test]
+    fn blob_core_check_reserves_the_recorded_ceiling() {
+        use crate::common::sourcemap::Smid;
+        const CEILING: u32 = 3 * BAKED_SMID_HIGH_WATER;
+        let prelude =
+            synthetic_prelude_with_internal_mismatch_at(Smid::fake(BAKED_SMID_HIGH_WATER as usize));
+        assert!(u32::from(prelude.max_smid()) < CEILING);
+        let result = check_synthetic_prelude_with_ceiling(prelude, 10, CEILING);
+        assert_eq!(result.source_map.foreign_floor(), CEILING as usize);
+        assert!(u32::from(result.source_map.highest_smid()) > CEILING);
     }
 
     /// How many `Smid`s this `SourceMap` minted itself, derived from the

@@ -100,7 +100,12 @@ use sha2::{Digest, Sha256};
 ///   the caller's frame). Postcard is positional, so a v11 image would
 ///   decode as a shifted field sequence; the bump makes that staleness
 ///   detected rather than a decode accident.
-pub const BYTECODE_WIRE_FORMAT_VERSION: u32 = 12;
+/// - v13: `PreludeBlob::foreign_smid_ceiling` added (the highest `Smid` the
+///   blob build minted, eu-cq9ne). A loader reserves that range so a baked
+///   `Smid` — such as one inside an injected `inlinable_bindings` body —
+///   cannot alias a user declaration. Postcard is positional, so a v12 blob
+///   would fail to decode; the bump makes that staleness detected.
+pub const BYTECODE_WIRE_FORMAT_VERSION: u32 = 13;
 
 /// Path, relative to the workspace root, of the prelude source baked into the
 /// blob.

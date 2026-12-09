@@ -634,6 +634,19 @@ fn compile_prelude_in(workspace_root: &Path) -> Result<()> {
         .collect();
     println!("  blame classifications retained in blob: {}", blame.len());
 
+    // ── 9c. Record the Smid range this build minted (eu-cq9ne) ───────────────
+    //
+    // Every Smid baked above is an index into the loader's map or the
+    // runtime's map. A loading process reserves everything up to the higher
+    // of the two, so none of them can resolve against its own user source.
+    let foreign_smid_ceiling = u32::from(
+        loader
+            .source_map()
+            .highest_smid()
+            .max(source_map.highest_smid()),
+    );
+    println!("  foreign smid ceiling: {foreign_smid_ceiling}");
+
     // ── 10. Serialise and write ───────────────────────────────────────────────
     let blob = PreludeBlob {
         source_hash,
@@ -651,6 +664,7 @@ fn compile_prelude_in(workspace_root: &Path) -> Result<()> {
         desugared_unit_cores: desugared_unit_cores_bytes,
         bytecode,
         demand_signatures,
+        foreign_smid_ceiling,
     };
 
     let bytes = blob.to_bytes().context("serialise PreludeBlob")?;

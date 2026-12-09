@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/424_when_label_large_program
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_when_label_large_program.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/424_when_label_large_program.eu:4:15
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 2
+trace-user-frames: 2
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: tried to call a false as a function
+  help: only functions and blocks can be called with arguments
+  ┌─ tests/harness/errors/424_when_label_large_program.eu:4:15
+  │
+4 │ f(s?, xs): xs when(s?, reverse)
+  │               ^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 424_when_label_large_program.eu:6:4
+    - f at 424_when_label_large_program.eu:4:15
