@@ -952,6 +952,28 @@ pub fn test_harness_127_merge_retention() {
     }
 }
 
+/// A one-field override costs within twice a fresh construction (eu-5ehp6).
+/// MERGE tries the native MERGE_FAST before its interpreted walk over both
+/// entry lists; when both lists can be read without forcing, it merges in
+/// one step. Without it, overriding one field of a four-field block costs
+/// about 3.4 times building the block afresh. `override-cost` merges blocks
+/// of literal `BlockPair` entries; `override-kv-cost` merges onto a block
+/// built from key-value lists, whose `BlockKvList` entries are read in
+/// place once `keys` has forced them.
+#[test]
+pub fn test_harness_127_merge_fast_cost() {
+    let file = "127_merge_metadata.eu";
+    let construct = ticks(file, "construct-cost", &[]);
+    for target in ["override-cost", "override-kv-cost"] {
+        let merged = ticks(file, target, &[]);
+        assert!(
+            merged <= 2 * construct,
+            "{target} took {merged} ticks against {construct} for fresh construction: \
+             a one-field override should cost within twice a fresh block (eu-5ehp6)"
+        );
+    }
+}
+
 #[test]
 pub fn test_harness_128() {
     run_test(&opts("128_parse_args.eu"));
