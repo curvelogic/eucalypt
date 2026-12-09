@@ -11618,14 +11618,14 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Sets](sets.md) -- set operations (21 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
-- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (32 entries)
+- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (42 entries)
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
 - [IO](io.md) -- environment, time, argument access, and monad utility (37 entries)
 
-*441 documented entries in total.*
+*451 documented entries in total.*
 
 ## Standard Libraries
 
@@ -12417,6 +12417,16 @@ x: random.int(100, stream)
 | `arr.sub` | Element-wise subtraction; `b` may be a scalar |
 | `arr.mul` | Element-wise multiplication; `b` may be a scalar |
 | `arr.div` | Element-wise division; `b` may be a scalar |
+| `arr.sum(axis, a)` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. Pipeline: `a arr.sum(axis)` |
+| `arr.max(axis, a)` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis is an error. Pipeline: `a arr.max(axis)` |
+| `arr.min(axis, a)` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis is an error. Pipeline: `a arr.min(axis)` |
+| `arr.argmax(axis, a)` | Index along `axis` of the largest element of `a`, dropping that axis; on a tie, the first such index. A matrix gives a vector and a vector gives a number. An empty axis is an error. Pipeline: `a arr.argmax(axis)` |
+| `arr.argmin(axis, a)` | Index along `axis` of the smallest element of `a`, dropping that axis; on a tie, the first such index. A matrix gives a vector and a vector gives a number. An empty axis is an error. Pipeline: `a arr.argmin(axis)` |
+| `arr.abs(a)` | Element-wise absolute value of array `a` |
+| `arr.neg(a)` | Element-wise negation of array `a` |
+| `arr.dot(a, b)` | Dot product of vectors `a` and `b`, a number. The vectors must have equal lengths; anything else is an error naming both shapes |
+| `arr.matmul(a, b)` | Matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes |
+| `arr.close?(tol, a, b)` | True when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close |
 | `arr.indices` | Return list of coordinate lists for all elements in row-major order |
 | `arr.map(f, a)` | Apply `f` to each element, return new array of same shape |
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element, return new array of same shape |
@@ -12424,6 +12434,71 @@ x: random.int(100, stream)
 | `arr.neighbours(coords, offsets, a)` | Return list of values at valid neighbouring coordinates. Pipeline: `a arr.neighbours(coords, offsets)`. `offsets` is a list of offset lists (one per neighbour direction). Out-of-bounds neighbours are omitted |
 | `arr.unit-arrays(shape)` | List of arrays with a single 1 at each coordinate position |
 | `is-array?(x)` | True if `x` is an n-dimensional array |
+
+### Reductions along an axis
+
+`arr.sum(axis, a)`, `arr.max(axis, a)` and `arr.min(axis, a)` reduce an
+array along one axis, and `arr.argmax(axis, a)` and `arr.argmin(axis, a)`
+give the index along that axis of the largest or smallest element. Each
+drops the axis it reduces, so a matrix gives a vector, and a vector gives a
+number that can be used as one, as an index or in arithmetic. On a tie,
+`arr.argmax` and `arr.argmin` give the first index. There are no
+whole-array forms: reduce each axis in turn.
+
+```eu
+m: arr.from-flat([2, 3], [1, -5, 3, 4, 5, -6])
+col-sums: m arr.sum(0) arr.to-list     //=> [5, 0, -3]
+row-sums: m arr.sum(1) arr.to-list     //=> [-1, 3]
+row-max: m arr.max(1) arr.to-list      //=> [3, 5]
+col-min: m arr.min(0) arr.to-list      //=> [1, -5, -6]
+pivots: m arr.argmax(0) arr.to-list    //=> [1, 1, 0]
+total: m arr.sum(0) arr.sum(0)         //=> 2
+first: arr.from-flat([4], [2, 7, 7, 1]) arr.argmax(0)  //=> 1
+```
+
+An empty axis sums to 0. Its maximum, minimum and their indices do not
+exist, so `arr.max`, `arr.min`, `arr.argmax` and `arr.argmin` of an empty
+axis are errors, unless the result is itself empty.
+
+### Element-wise maths and products
+
+`arr.abs(a)` and `arr.neg(a)` apply `abs` and negation to every element,
+keeping the shape. `arr.dot(a, b)` is the dot product of two vectors of the
+same length, a number. `arr.matmul(a, b)` multiplies a matrix by a matrix
+(shapes `[m, k]` and `[k, n]` give `[m, n]`) or by a vector (`[m, k]` and
+`[k]` give `[m]`):
+
+```eu
+m: arr.from-flat([2, 2], [1, -2, 3, -4])
+mags: m arr.abs arr.to-list                  //=> [1, 2, 3, 4]
+negs: m arr.neg arr.to-list                  //=> [-1, 2, -3, 4]
+x: arr.from-flat([2], [1, 1])
+d: arr.dot(x, x)                             //=> 2
+mv: arr.matmul(m, x) arr.to-list             //=> [-1, -1]
+mm: arr.matmul(m, m) arr.to-list             //=> [-5, 6, -9, 10]
+```
+
+Inner dimensions that do not match are an error naming both shapes:
+`arr.matmul inner dimensions differ: the shapes are [2, 3] and [2, 2]`.
+`arr.dot` of anything but two vectors of one length, or `arr.matmul` of a
+first argument that is not a matrix, or a second that is neither a matrix
+nor a vector, is an error naming both shapes too.
+
+### Comparing arrays approximately
+
+Floating-point results are seldom exactly equal to the numbers expected,
+so test them with `arr.close?(tol, a, b)`: true when `a` and `b` have the
+same shape and every pair of elements differs by at most `tol`. Arrays of
+different shapes are not close, and a NaN element is never close to
+anything.
+
+```eu
+expected: arr.from-flat([2], [1, 0.3])
+got: arr.from-flat([2], [1.0000000000000002, 0.1 + 0.2])
+exact: (got arr.to-list) = (expected arr.to-list)  //=> false
+near: arr.close?(0.000001, expected, got)        //=> true
+shapes: arr.close?(1, expected, arr.zeros([1, 2]))  //=> false
+```
 
 ---
 
@@ -15303,6 +15378,30 @@ text, string keys as their text, symbol keys as their name); a list key, or
 two keys with the same text (`1` and `"1"`), is an error, so render
 `dict.to-list` for those. Type: `dict(k, v)`, bare `dict` = `dict(any, any)`;
 not the block type `block(T)`.
+
+### 3.2d Array maths
+
+Reductions take the axis first and the array last, and drop the axis they
+reduce: a matrix gives a vector, a **vector gives a number** (not a rank-0
+array), so `v arr.argmax(0)` can index a list. There are no whole-array
+forms (`arr.sum(a)` with no axis does not exist): reduce each axis in turn.
+
+```
+m: arr.from-flat([2, 3], [1, -5, 3, 4, 5, -6])
+m arr.sum(0)               # column sums, shape [3]
+m arr.max(1)               # row maxima, shape [2]
+m arr.sum(0) arr.sum(0)    # 2, a number
+v arr.argmax(0)            # index of the first largest element of vector v
+m arr.abs                  # element-wise; likewise m arr.neg
+                           # (no arr.sqrt etc.: use arr.map(sqrt))
+arr.dot(x, y)              # two vectors of equal length -> number
+arr.matmul(m, b)           # [m,k] x [k,n] -> [m,n]; [m,k] x [k] -> [m]
+arr.close?(0.000001, a, b) # test floats: same shape, |a_i - b_i| <= tol
+                           # (write it out: 1e-6 is not a number literal)
+```
+
+Inside the prelude's `arr` block, `sum`, `max`, `min` and `abs` name these
+array functions, not the top-level ones.
 
 ### 3.3 String Functions (str namespace)
 
@@ -18633,6 +18732,12 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element; same shape |
 | `arr.fold(f, init, a)` | Left-fold over all elements in row-major order |
 | `a arr.neighbours(coords, offsets)` | Values at valid in-bounds neighbours given offset vectors |
+| `a arr.sum(axis)` / `arr.max` / `arr.min` | Reduce along `axis`, dropping it; a vector gives a number |
+| `a arr.argmax(axis)` / `arr.argmin` | Index along `axis` of the largest / smallest element; first index on a tie |
+| `arr.abs(a)` / `arr.neg(a)` | Element-wise absolute value / negation |
+| `arr.dot(a, b)` | Dot product of two equal-length vectors (a number) |
+| `arr.matmul(a, b)` | Matrix × matrix (`[m, k]`, `[k, n]` → `[m, n]`) or matrix × vector (`[k]` → `[m]`) |
+| `arr.close?(tol, a, b)` | Equal shapes and every element within absolute `tol` |
 
 The standard `+`, `-`, `*`, `/` operators are polymorphic and apply element-wise when
 either operand is an array. Scalar broadcasting is supported.

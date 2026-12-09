@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_argmin_empty_axis
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_argmin_empty_axis.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_argmin_empty_axis.eu:2:22
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array shape mismatch: arr.argmin axis 0 is empty in an array of shape [0, 3], so it has no element to choose
+  ┌─ tests/harness/errors/426_array_argmin_empty_axis.eu:2:22
+  │
+2 │ r: arr.zeros([0, 3]) arr.argmin(0)
+  │                      ^^^^^^^^^^^^^
+  │                      │
+  │                      called from here
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_argmin_empty_axis.eu:2:22

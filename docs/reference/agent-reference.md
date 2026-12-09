@@ -946,7 +946,7 @@ forms (`arr.sum(a)` with no axis does not exist): reduce each axis in turn.
 m: arr.from-flat([2, 3], [1, -5, 3, 4, 5, -6])
 m arr.sum(0)               # column sums, shape [3]
 m arr.max(1)               # row maxima, shape [2]
-m arr.sum(0) arr.sum(0)    # -1, a number
+m arr.sum(0) arr.sum(0)    # 2, a number
 v arr.argmax(0)            # index of the first largest element of vector v
 m arr.abs                  # element-wise; likewise m arr.neg
                            # (no arr.sqrt etc.: use arr.map(sqrt))

@@ -2625,43 +2625,73 @@ arr: {
 
   ` { doc: "`arr.sum(axis, a)` - sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. Pipeline: `a arr.sum(axis)`."
       type: s"number → array → any" }
-  sum: '__ARRAY.SUM'
+  sum(axis, a): sum-raw(axis, a)
+
+  ` :suppress
+  sum-raw: '__ARRAY.SUM'
 
   ` { doc: "`arr.max(axis, a)` - largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis is an error. Pipeline: `a arr.max(axis)`."
       type: s"number → array → any" }
-  max: '__ARRAY.MAX'
+  max(axis, a): max-raw(axis, a)
+
+  ` :suppress
+  max-raw: '__ARRAY.MAX'
 
   ` { doc: "`arr.min(axis, a)` - smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis is an error. Pipeline: `a arr.min(axis)`."
       type: s"number → array → any" }
-  min: '__ARRAY.MIN'
+  min(axis, a): min-raw(axis, a)
+
+  ` :suppress
+  min-raw: '__ARRAY.MIN'
 
   ` { doc: "`arr.argmax(axis, a)` - index along `axis` of the largest element of `a`, dropping that axis; on a tie, the first such index. A matrix gives a vector and a vector gives a number. An empty axis is an error. Pipeline: `a arr.argmax(axis)`."
       type: s"number → array → any" }
-  argmax: '__ARRAY.ARGMAX'
+  argmax(axis, a): argmax-raw(axis, a)
+
+  ` :suppress
+  argmax-raw: '__ARRAY.ARGMAX'
 
   ` { doc: "`arr.argmin(axis, a)` - index along `axis` of the smallest element of `a`, dropping that axis; on a tie, the first such index. A matrix gives a vector and a vector gives a number. An empty axis is an error. Pipeline: `a arr.argmin(axis)`."
       type: s"number → array → any" }
-  argmin: '__ARRAY.ARGMIN'
+  argmin(axis, a): argmin-raw(axis, a)
+
+  ` :suppress
+  argmin-raw: '__ARRAY.ARGMIN'
 
   ` { doc: "`arr.abs(a)` - element-wise absolute value of array `a`."
       type: s"array → array" }
-  abs: '__ARRAY.ABS'
+  abs(a): abs-raw(a)
+
+  ` :suppress
+  abs-raw: '__ARRAY.ABS'
 
   ` { doc: "`arr.neg(a)` - element-wise negation of array `a`."
       type: s"array → array" }
-  neg: '__ARRAY.NEG'
+  neg(a): neg-raw(a)
+
+  ` :suppress
+  neg-raw: '__ARRAY.NEG'
 
   ` { doc: "`arr.dot(a, b)` - dot product of vectors `a` and `b`, a number. The vectors must have equal lengths; anything else is an error naming both shapes."
       type: s"array → array → number" }
-  dot: '__ARRAY.DOT'
+  dot(a, b): dot-raw(a, b)
+
+  ` :suppress
+  dot-raw: '__ARRAY.DOT'
 
   ` { doc: "`arr.matmul(a, b)` - matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes."
       type: s"array → array → array" }
-  matmul: '__ARRAY.MATMUL'
+  matmul(a, b): matmul-raw(a, b)
+
+  ` :suppress
+  matmul-raw: '__ARRAY.MATMUL'
 
   ` { doc: "`arr.close?(tol, a, b)` - true when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close."
       type: s"number → array → array → bool" }
-  close?: '__ARRAY.CLOSE'
+  close?(tol, a, b): close-raw(tol, a, b)
+
+  ` :suppress
+  close-raw: '__ARRAY.CLOSE'
 
   ` { doc: "`arr.indices(a)` - return list of coordinate lists for all elements in row-major order."
       type: s"array → [[number]]" }

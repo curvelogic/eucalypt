@@ -15,7 +15,7 @@ row-sums: m arr.sum(1) arr.to-list     //=> [-1, 3]
 row-max: m arr.max(1) arr.to-list      //=> [3, 5]
 col-min: m arr.min(0) arr.to-list      //=> [1, -5, -6]
 pivots: m arr.argmax(0) arr.to-list    //=> [1, 1, 0]
-total: m arr.sum(0) arr.sum(0)         //=> -1
+total: m arr.sum(0) arr.sum(0)         //=> 2
 first: arr.from-flat([4], [2, 7, 7, 1]) arr.argmax(0)  //=> 1
 ```
 
@@ -58,7 +58,7 @@ anything.
 ```eu
 expected: arr.from-flat([2], [1, 0.3])
 got: arr.from-flat([2], [1.0000000000000002, 0.1 + 0.2])
-exact: got arr.to-list = (expected arr.to-list)  //=> false
+exact: (got arr.to-list) = (expected arr.to-list)  //=> false
 near: arr.close?(0.000001, expected, got)        //=> true
 shapes: arr.close?(1, expected, arr.zeros([1, 2]))  //=> false
 ```
