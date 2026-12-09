@@ -779,7 +779,7 @@
           }
         },
         {
-          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(set)(\\.)(?:(subset\\?|empty\\?|sample)|(sample\\-raw|contains\\?|from\\-list|intersect|to\\-list|remove|union|diff|size|add|of))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
+          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(set)(\\.)(?:(subset\\?|empty\\?|sample)|(sample\\-raw|contains\\?|from\\-list|intersect|pop\\-max|pop\\-min|to\\-list|remove|union|diff|size|add|max|min|of))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
           "captures": {
             "1": {
               "name": "support.variable.prelude.eucalypt"

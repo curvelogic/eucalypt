@@ -1280,6 +1280,26 @@ lazy_static! {
             ty: function(vec![list(), list(), unk()]).unwrap(),
             strict: vec![],
     },
+    Intrinsic { // 239
+            name: "SET.MIN",
+            ty: function(vec![unk(), unk()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 240
+            name: "SET.MAX",
+            ty: function(vec![unk(), unk()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 241
+            name: "SET.POP_MIN",
+            ty: function(vec![unk(), list()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 242
+            name: "SET.POP_MAX",
+            ty: function(vec![unk(), list()]).unwrap(),
+            strict: vec![0],
+    },
     ];
 }
 
