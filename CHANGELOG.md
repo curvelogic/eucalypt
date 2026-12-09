@@ -4,13 +4,40 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-09
+
+Eucalypt 0.16.3 is a point release for Advent of Code 2026, with the fixes merged since 0.16.2. A block built by a function from a loop counter and merged into loop state no longer keeps every earlier version alive, and adding a small set to a large one with `set.union` or `∪` now costs no more than adding its elements one by one. `arr` arithmetic accepts a plain number as its scalar, an error inside an inlined prelude function is located at its call however large the program, the lone-anaphor note now covers dict keys, and `serde_json` is updated for three security advisories.
+
+### Upgrade-visible changes
+
+None. No program that ran under 0.16.2 gives different output or starts to fail: the changes below fix errors, improve error locations and notes, or reduce memory use and garbage-collection work.
+
 ### Changed
 
 - **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so a loop of `big set.union(small)`, `big ∪ small` or `set.union(big, small)` did several times the garbage collection of the same loop of `set.add`. The parts of the larger set that gain nothing are now shared, whichever operand it is, so such a loop costs no more than the `set.add` loop. `dict.merge-with` shares the parts of the larger dict that the other does not touch in the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).
 
 ### Fixed
 
+- **Merging a block built from loop state no longer keeps every earlier version alive** — in a loop step such as `st upd(i)`, where `upd(x): { a: x }` builds the merged block from the loop counter, every earlier version of `st` stayed reachable, because an evaluated number, string or symbol passed to a function held on to the caller's frame. Such arguments are now passed by value, so the loop runs in a steady heap: about 1,030 peak heap blocks at 80,000 steps, down from 10,168 (measured-single; `docs/superpowers/reports/2026-12-04-merge-retention.md`).
+- **`arr` arithmetic accepts a plain number as its scalar** — `arr.mul(a, 2)` failed with "expected a primitive value but found a structured value", while `arr.mul(a, 0 + 2)` worked; the same was true of `arr.add`, `arr.sub` and `arr.div`, and of a computed number such as `arr.mul(a, a arr.rank)`. All of these now work.
+- **An error inside an inlined prelude function is located at its call** — once a program had about 167 declarations, an error raised inside a prelude function that the compiler inlines, such as `when`, was labelled at an unrelated declaration in the user's program. It is now labelled at the call, whatever the program's size.
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
+
+### Security
+
+- **`serde_json` bumped to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.**
+
+### Known limits
+
+- A merged field written inline that refers to loop state (`st { a: i }`, `st { a: st.a + 1 }`), or one computed by a call, such as `st { a: f(i) }`, can still keep earlier versions of the block alive, so such a loop's heap still grows with its length.
+
+### Not in this release
+
+- Inferring a `result-def`'s type when it has no `type:`.
+- Errors for a function or other non-scalar `io.exec` argument, `io.shell` command or `io.fail` message, which are still dropped or misreported.
+- Cheaper `update-value`, `set-value` and `update-value-or` on symbol keys, and a native fast path for merges that override one field.
+- `round` and `trunc`.
+- Further `arr` construction, shape and maths functions, and a `linalg` namespace.
 
 ## [0.16.2] - 2026-12-05
 
