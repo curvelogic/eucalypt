@@ -4,6 +4,14 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-09
+
+Eucalypt 0.16.3 is a point release for Advent of Code 2026, with the fixes merged since 0.16.2. A block built by a function from a loop counter and merged into loop state no longer keeps every earlier version alive, overriding a few fields of an already-evaluated block is cheaper, and adding a small set to a large one with `set.union` or `∪` now costs no more than adding its elements one by one. `arr` arithmetic accepts a plain number as its scalar, an error inside an inlined prelude function is located at its call however large the program, the lone-anaphor note now covers dict keys, a limit that adding more built-in functions would have hit is lifted, `serde_json` is updated for three security advisories, and the VS Code extension's `minimatch` for one.
+
+### Upgrade-visible changes
+
+None. No program that ran under 0.16.2 gives different output or starts to fail: the changes below fix errors, improve error locations and notes, or make programs faster or use less memory.
+
 ### Changed
 
 - **Overriding a few fields of a block is cheaper** — when both blocks' entries are already evaluated, as they are for block literals and earlier merge results, `st { a: x }` now merges them natively instead of walking both blocks in interpreted code. Overriding one field of a four-field block took 3.9 times the steps of building it afresh and now takes 1.5 times (about 2 times in wall time; measured-single, `docs/superpowers/reports/2026-12-09-merge-fast-path.md`). Results, key order, metadata, laziness and errors are unchanged.
@@ -11,8 +19,28 @@ All notable changes to eucalypt are documented here.
 
 ### Fixed
 
-- **Room for more than 256 intrinsics** — an intrinsic's index was stored in a single byte, so a catalogue of more than 256 intrinsics would have made every `eu` run panic, and some built-in wrappers would have called the wrong intrinsic. No released version has that many (there are about 240), so no release was affected; the intrinsics now in progress would have crossed the limit. The index is now two bytes everywhere it is stored, in the compiled code and in the precompiled prelude, whose format version moves to 14. A blob built before this change is detected as stale and not used: `eu` falls back to the source prelude, with a warning, until the blob is regenerated with `cargo xtask prelude-compile`. Behaviour is otherwise unchanged.
+- **Merging a block built from loop state no longer keeps every earlier version alive** — in a loop step such as `st upd(i)`, where `upd(x): { a: x }` builds the merged block from the loop counter, every earlier version of `st` stayed reachable, because an evaluated number, string or symbol passed to a function held on to the caller's frame. Such arguments are now passed by value, so the loop runs in a steady heap of about 1,030 peak heap blocks, however many steps it takes (measured-single; `docs/superpowers/reports/2026-12-04-merge-retention.md`).
+- **`arr` arithmetic accepts a plain number as its scalar** — `arr.mul(a, 2)` failed with "expected a primitive value but found a structured value", while `arr.mul(a, 0 + 2)` worked; the same was true of `arr.add`, `arr.sub` and `arr.div`, and of a computed number such as `arr.mul(a, a arr.rank)`. All of these now work.
+- **An error inside an inlined prelude function is located at its call** — once a program had about 167 declarations, an error raised inside a prelude function that the compiler inlines, such as `when`, was labelled at an unrelated declaration in the user's program. It is now labelled at the call, whatever the program's size.
+- **Adding built-in functions no longer risks crashing every run** — the compiled code stored each built-in function's number in a single byte, so once there were more than 256 built-ins every `eu` run would have crashed, and some built-ins would have called the wrong one. No program or release ever reached that limit (there are about 240 built-ins), but adding more would have crossed it. The number is now stored in two bytes. Behaviour is otherwise unchanged.
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
+
+### Security
+
+- **`serde_json` bumped to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.**
+- **VS Code extension: `minimatch` raised to 11.0.12 (CVE-2026-141514, low severity)** — the extension's dependency lock moves from 11.0.8. The `eu` binary is not affected.
+
+### Known limits
+
+- A merged field written inline that refers to loop state (`st { a: i }`, `st { a: st.a + 1 }`), or one computed by a call, such as `st { a: f(i) }`, can still keep earlier versions of the block alive, so such a loop's heap still grows with its length.
+
+### Not in this release
+
+- Inferring a `result-def`'s type when it has no `type:`.
+- Errors for a function or other non-scalar `io.exec` argument, `io.shell` command or `io.fail` message, which are still dropped or misreported.
+- Cheaper `update-value`, `set-value` and `update-value-or` on symbol keys.
+- `round` and `trunc`.
+- Further `arr` construction, shape and maths functions, and a `linalg` namespace.
 
 ## [0.16.2] - 2026-12-05
 
