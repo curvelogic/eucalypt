@@ -67,6 +67,7 @@ where
 pub fn is_normal_start(c: char) -> bool {
     match c {
         '•' => true,
+        '◇' => true,
         '$' => true,
         '?' => true,
         '_' => true,

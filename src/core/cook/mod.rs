@@ -42,6 +42,11 @@ pub fn cook_with_prelude(
     cooker.cook_(prepped)
 }
 
+/// SPIKE: is this the name of a hole (`◇`, `◇0`, `◇1`...)?
+fn is_hole_name(n: &str) -> bool {
+    n.starts_with('◇') && n.chars().skip(1).all(|c| c.is_ascii_digit())
+}
+
 /// Cook state
 ///
 /// Needs to track whether we are within the scope of an
@@ -78,6 +83,11 @@ pub struct Cooker<'smap> {
     /// While in the scope of anaphoric lambda, collect all the
     /// anaphora for processing at the boundary of the scope
     pending_block_anaphora: HashMap<Anaphor<Smid, i32>, String>,
+    /// SPIKE: holes (`◇`, `◇0`...) pending in the current container,
+    /// as (source name, fresh var) in order of occurrence
+    pending_holes: Vec<(String, String)>,
+    /// SPIKE: counter for fresh hole vars
+    hole_counter: usize,
     /// The map holding the spans the expression's `Smid`s refer to.
     ///
     /// Cook is otherwise a pure tree rewrite, but the shunting yard is the
@@ -150,6 +160,8 @@ impl<'smap> Cooker<'smap> {
             in_expr_anaphor_scope: false,
             pending_expr_anaphora: HashMap::new(),
             pending_block_anaphora: HashMap::new(),
+            pending_holes: Vec::new(),
+            hole_counter: 0,
             source_map,
         }
     }
@@ -192,10 +204,62 @@ impl<'smap> Cooker<'smap> {
     fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
         match &*expr.inner {
             Expr::Let(_, _, _) => self.cook_let(&expr),
-            Expr::Soup(_, ref xs, bracket) => self.cook_soup(xs, *bracket),
+            Expr::Soup(_, ref xs, bracket) => self.cook_hole_container(xs, *bracket),
+            Expr::Var(s, Var::Free(n)) if is_hole_name(n) => Ok(self.cook_hole(*s, n)),
             Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
             Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
             _ => expr.try_walk_safe(&mut |e| self.cook_(e.clone())),
+        }
+    }
+
+    /// SPIKE: record a hole in the current container
+    fn cook_hole(&mut self, s: Smid, name: &str) -> RcExpr {
+        let numbered = name.chars().count() > 1;
+        if numbered {
+            if let Some((_, v)) = self.pending_holes.iter().find(|(n, _)| n == name) {
+                return core::var(s, v.clone());
+            }
+        }
+        self.hole_counter += 1;
+        let v = format!("_h{}", self.hole_counter);
+        self.pending_holes.push((name.to_string(), v.clone()));
+        core::var(s, v)
+    }
+
+    /// SPIKE: a soup is a hole container unless it is nothing but one
+    /// hole, in which case the hole escapes to the enclosing container.
+    fn cook_hole_container(&mut self, xs: &[RcExpr], bracket: bool) -> Result<RcExpr, CoreError> {
+        if let [only] = xs {
+            if let Expr::Var(s, Var::Free(n)) = &*only.inner {
+                if is_hole_name(n) && !bracket {
+                    return Ok(self.cook_hole(*s, n));
+                }
+            }
+        }
+        let saved = std::mem::take(&mut self.pending_holes);
+        let cooked = self.cook_soup(xs, bracket);
+        let mine = std::mem::replace(&mut self.pending_holes, saved);
+        let cooked = cooked?;
+        if mine.is_empty() {
+            Ok(cooked)
+        } else {
+            let anon = mine.iter().any(|(n, _)| n.chars().count() == 1);
+            let named = mine.iter().any(|(n, _)| n.chars().count() > 1);
+            if anon && named {
+                return Err(CoreError::MixedAnaphora(cooked.smid()));
+            }
+            let mut ordered = mine.clone();
+            if named {
+                ordered.sort_by_key(|(n, _)| {
+                    n.chars()
+                        .skip(1)
+                        .collect::<String>()
+                        .parse::<usize>()
+                        .unwrap_or(0)
+                });
+            }
+            let binders = ordered.into_iter().map(|(_, v)| v).collect();
+            Ok(core::lam(cooked.smid(), binders, cooked))
         }
     }
 

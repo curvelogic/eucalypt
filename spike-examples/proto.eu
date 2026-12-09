@@ -1,0 +1,30 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+counts: { a: 3, b: 1 }
+cells: [10, 20, 30, 40] vec.of
+pats: ["^a", "b$", "x"]
+line: "ab"
+
+` { doc: "bind the second (last) argument of a two-argument function"
+    type: "(a → b → c) → b → a → c"
+    precedence: 89 }
+(f ⊸ x): flip(f, x)
+
+` { doc: "low-precedence variant, for comparison" type: "(a → b → c) → b → a → c" }
+(f ⊸⊸ x): flip(f, x)
+
+` { doc: "bind the last of three" type: "(a → b → c → d) → c → a → b → d" }
+bind-last3(f, z, x, y): f(x, y, z)
+
+` { doc: "bind the last of two" type: "(a → b → c) → b → a → c" }
+bind-last2(f, y, x): f(x, y)
+
+r: {
+  o1: ks map(lookup ⊸ cfg)
+  o2: [0, 2] map(vec.nth ⊸ cells)
+  o3: pats filter(str.matches? ⊸ line)
+  o4: ks map(lookup ⊸ cfg ; str.of ; str.to-upper)
+  o6: [:a, :z] map(bind-last3(lookup-or, counts) ⊸ 0)
+  c1: ks map(bind-last2(lookup, cfg))
+  c2: [:a, :z] map(bind-last3(lookup-or, counts) flip @ 0)
+}

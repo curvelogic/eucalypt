@@ -1,0 +1,2 @@
+ys: [1, 2, 3]
+r: [10, 20] map(_ + count(filter(_ > 1, ys)))

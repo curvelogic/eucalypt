@@ -1,0 +1,3 @@
+cfg: { host: "h" }
+ks: [:host]
+r: ks map(str.to-upper(lookup(◇, cfg)))

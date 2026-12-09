@@ -1,0 +1,11 @@
+cfg: { host: "h", port: 80 }
+ks: [:host, :port]
+d: dict.of[[:host, "dh"]]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+r: {
+  a: ks map(lookup-in(cfg) ; str.of ; str.to-upper)
+  b: ks map(dict.get-in-or(d, "?"))
+  c: xs map(take(2))
+  e: zip-with(_ + 2 * _, [1, 2, 3], [1, 2, 3])
+  f: [1, 2, 3] foldl(_ + _, 0)
+}

@@ -1,0 +1,33 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+counts: { a: 3, b: 1 }
+cells: [10, 20, 30, 40] vec.of
+pats: ["^a", "b$", "x"]
+line: "ab"
+
+` "1 named helper"
+get(k): lookup(k, cfg)
+t1: ks map(get)
+` "2 flipped variant"
+t2a: ks map(lookup-in(cfg))
+t2b: ks map(cfg lookup-in)
+` "3 flip"
+t3a: ks map(lookup flip @ cfg)
+t3b: ks map(flip(lookup, cfg))
+t3c: ks map(cfg (lookup flip))
+` "4 pseudo-lambda"
+t4: ks map({k: •}.(lookup(k, cfg)))
+` "5 three-arg, free first"
+t5a: [:a, :z] map(lookup-or-in(counts) flip @ 0)
+t5b: [:a, :z] map({k: •}.(lookup-or(k, 0, counts)))
+` "6 vec index"
+t6a: [0, 2] map(vec.nth flip @ cells)
+t6b: [0, 2] map({i: •}.(cells vec.nth(i)))
+` "7 which patterns match"
+t7a: pats filter(str.matches? flip @ line)
+t7b: pats filter(flip(str.matches?, line))
+` "8 not-null subsumption trick"
+t8: [[1,2,3,4], null, [1]] filter(_0✓ && count(_0) >= 4)
+` "9 sections"
+t9a: [0, 2] map([5, 6, 7] !!)
+t9b: [1, 5] filter(∈ set.from-list([1, 2]))
