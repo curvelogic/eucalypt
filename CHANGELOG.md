@@ -6,6 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ### Changed
 
+- **Overriding a few fields of a block is cheaper** — when both blocks' entries are already evaluated, as they are for block literals and earlier merge results, `st { a: x }` now merges them natively instead of walking both blocks in interpreted code. Overriding one field of a four-field block took 3.9 times the steps of building it afresh and now takes 1.5 times (about 2 times in wall time; measured-single, `docs/superpowers/reports/2026-12-09-merge-fast-path.md`). Results, key order, metadata, laziness and errors are unchanged.
 - **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so a loop of `big set.union(small)`, `big ∪ small` or `set.union(big, small)` did several times the garbage collection of the same loop of `set.add`. The parts of the larger set that gain nothing are now shared, whichever operand it is, so such a loop costs no more than the `set.add` loop. `dict.merge-with` shares the parts of the larger dict that the other does not touch in the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).
 
 ### Fixed

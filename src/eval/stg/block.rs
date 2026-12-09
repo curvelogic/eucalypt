@@ -1090,18 +1090,36 @@ impl StgIntrinsic for Merge {
                         local(3),
                         vec![(
                             DataConstructor::Block.tag(), // [rcons rindex] [lcons lindex] [l_blk r_blk]
-                            let_(
-                                vec![pack_items],
-                                // [pack] [rcons rindex] [lcons lindex]
-                                force(
-                                    app(lref(0), vec![lref(3), lref(0)]),
-                                    // [p-l] [pack] [rcons rindex] [lcons lindex]
-                                    force(
-                                        app(lref(1), vec![lref(2), lref(1)]),
-                                        // [p-r] [p-l] [pack] [rcons rindex] [lcons lindex]
-                                        force(call::bif::merge(lref(1), lref(0)), closed_block(0)),
+                            // Try the native fast path first (eu-5ehp6). It
+                            // returns the merged entry list when both entry
+                            // lists can be read without forcing anything,
+                            // and Unit otherwise, when the ordinary path
+                            // below runs exactly as it always has.
+                            case(
+                                call::bif::merge_fast(lref(2), lref(0)),
+                                vec![(
+                                    DataConstructor::Unit.tag(),
+                                    // Unit binds nothing:
+                                    // [rcons rindex] [lcons lindex] [l_blk r_blk]
+                                    let_(
+                                        vec![pack_items],
+                                        // [pack] [rcons rindex] [lcons lindex]
+                                        force(
+                                            app(lref(0), vec![lref(3), lref(0)]),
+                                            // [p-l] [pack] [rcons rindex] [lcons lindex]
+                                            force(
+                                                app(lref(1), vec![lref(2), lref(1)]),
+                                                // [p-r] [p-l] [pack] [rcons rindex] [lcons lindex]
+                                                force(
+                                                    call::bif::merge(lref(1), lref(0)),
+                                                    closed_block(0),
+                                                ),
+                                            ),
+                                        ),
                                     ),
-                                ),
+                                )],
+                                // [merged] [rcons rindex] [lcons lindex] [l_blk r_blk]
+                                closed_block(0),
                             ),
                         )],
                     ),
@@ -1176,6 +1194,148 @@ impl StgIntrinsic for Merge {
 }
 
 impl CallGlobal2 for Merge {}
+
+/// MERGE_FAST(lcons, rcons)
+///
+/// The native fast path MERGE's wrapper tries before its ordinary path
+/// (eu-5ehp6). The ordinary path walks both entry lists in STG, forcing
+/// the spine, each entry and each key, to pack every entry with its key
+/// for [`Merge`]; for a small override that walk is most of the cost.
+///
+/// MERGE_FAST never forces anything. It succeeds only when both entry
+/// lists are already evaluated as far as the ordinary path would force
+/// them: every spine cell an evaluated `ListCons` or `ListNil`, every
+/// entry an evaluated `BlockPair` or `BlockKvList`, and every key a
+/// symbol readable in place. It then merges exactly as [`Merge`] does
+/// (keyed by symbol, left entries then right, a right entry replacing a
+/// left one in the left one's position) and returns the list of the
+/// original entries, which is what the ordinary path returns. In any
+/// other case it returns Unit, and the wrapper runs the ordinary path,
+/// so laziness, evaluation order, errors and source locations are those
+/// of the ordinary path.
+pub struct MergeFast;
+
+impl StgIntrinsic for MergeFast {
+    fn name(&self) -> &str {
+        "MERGE_FAST"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let l = machine.resolve_closure(view, &args[0])?;
+        let r = machine.resolve_closure(view, &args[1])?;
+
+        // Decline as cheaply as possible, since a declined merge pays this
+        // work on top of the ordinary path. A lazy entry list is almost
+        // always lazy from its first cell, so check both first cells before
+        // walking either list. Then read both lists before merging
+        // anything, the right one first: it is usually the small override.
+        // Nothing here allocates on the heap or forces until
+        // `return_closure_list`, so the handles collected stay valid, as in
+        // `Merge::execute`.
+        if !starts_evaluated(machine, view, &l) || !starts_evaluated(machine, view, &r) {
+            return machine.return_unit(view);
+        }
+        let mut right = Vec::new();
+        if !collect_evaluated_entries(machine, view, r, &mut right) {
+            return machine.return_unit(view);
+        }
+        let mut left = Vec::new();
+        if !collect_evaluated_entries(machine, view, l, &mut left) {
+            return machine.return_unit(view);
+        }
+
+        let merge: IndexMap<SymbolId, AbiClosure> = left.into_iter().chain(right).collect();
+        machine.return_closure_list(view, merge.into_values().collect())
+    }
+}
+
+/// Whether an entry list's first cell can be read without forcing: an
+/// evaluated `ListNil`, or an evaluated `ListCons` whose entry has a key
+/// readable in place. A cheap first test before [`collect_evaluated_entries`]
+/// walks the whole list.
+fn starts_evaluated(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    list: &AbiClosure,
+) -> bool {
+    match machine.data_tag(view, list) {
+        Some(tag) if tag == DataConstructor::ListNil.tag() => true,
+        Some(tag) if tag == DataConstructor::ListCons.tag() => machine
+            .data_field(view, list, 0)
+            .and_then(|entry| evaluated_entry_key(machine, view, &entry))
+            .is_some(),
+        _ => false,
+    }
+}
+
+/// Append the entries of an entry list to `entries` with their symbol
+/// keys, when the whole list can be read without forcing anything.
+/// Returns `false`, with `entries` in an unspecified state, as soon as
+/// anything would need forcing or is not a well-formed entry, so the
+/// caller falls back to the ordinary path (which reports any malformed
+/// entry itself).
+fn collect_evaluated_entries(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    list: AbiClosure,
+    entries: &mut Vec<(SymbolId, AbiClosure)>,
+) -> bool {
+    let mut current = list;
+    loop {
+        match machine.data_tag(view, &current) {
+            Some(tag) if tag == DataConstructor::ListCons.tag() => {
+                let Some(entry) = machine.data_field(view, &current, 0) else {
+                    return false;
+                };
+                let Some(key) = evaluated_entry_key(machine, view, &entry) else {
+                    return false;
+                };
+                entries.push((key, entry));
+                let Some(tail) = machine.data_field(view, &current, 1) else {
+                    return false;
+                };
+                current = tail;
+            }
+            Some(tag) if tag == DataConstructor::ListNil.tag() => return true,
+            _ => return false,
+        }
+    }
+}
+
+/// The symbol key of an already-evaluated block entry, read without
+/// forcing: the key of a `BlockPair`, or the head of a `BlockKvList`'s
+/// list. `None` if the entry, its list or its key is unevaluated, or the
+/// key is not a symbol. `value_native` reads a native symbol, follows an
+/// atom alias and unboxes a `BoxedSymbol`, as `deconstruct` does after the
+/// ordinary path has forced the key.
+fn evaluated_entry_key(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    entry: &AbiClosure,
+) -> Option<SymbolId> {
+    let tag = machine.data_tag(view, entry)?;
+    let key = if tag == DataConstructor::BlockPair.tag() {
+        machine.data_field(view, entry, 0)?
+    } else if tag == DataConstructor::BlockKvList.tag() {
+        let list = machine.data_field(view, entry, 0)?;
+        if machine.data_tag(view, &list)? != DataConstructor::ListCons.tag() {
+            return None;
+        }
+        machine.data_field(view, &list, 0)?
+    } else {
+        return None;
+    };
+    match machine.value_native(view, &key)? {
+        Native::Sym(id) => Some(id),
+        _ => None,
+    }
+}
 
 /// MERGEWITH(l, r, fn)
 ///
