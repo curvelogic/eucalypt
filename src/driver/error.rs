@@ -46,6 +46,14 @@ pub enum EucalyptError {
     /// The field names the inputs searched.
     #[error("no test files found in {0}")]
     NoTestsFound(String),
+    /// The pre-compiled prelude was activated on a loader that had already
+    /// recorded source locations, so the range of locations baked into it
+    /// could no longer be reserved (eu-cq9ne). An internal ordering fault,
+    /// reported rather than risking error labels on unrelated user code.
+    #[error(
+        "internal error: the pre-compiled prelude was loaded after source locations were recorded"
+    )]
+    PreludeBlobLoadedLate,
 }
 
 /// Format a "file could not be read" error message including the OS reason when available.

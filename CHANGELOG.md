@@ -8,6 +8,10 @@ All notable changes to eucalypt are documented here.
 
 - **`→ _` in a `result-def` annotation infers the alias**: `` ` { result-def: "State"  type: s"vec → number → _" } `` types the parameters and registers `State` as the type inferred for the body, with each parameter at its annotated type, so the record the function builds need not be written out. `_` is allowed only as the final return type of a `result-def` binding's `type:`; elsewhere it is an error. `result-def` on a function annotated `→ any` now warns that it registers nothing, where it used to register `any` silently (eu-7c6er).
 
+### Changed
+
+- **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so a loop of `big set.union(small)`, `big ∪ small` or `set.union(big, small)` did several times the garbage collection of the same loop of `set.add`. The parts of the larger set that gain nothing are now shared, whichever operand it is, so such a loop costs no more than the `set.add` loop. `dict.merge-with` shares the parts of the larger dict that the other does not touch in the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).
+
 ### Fixed
 
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.

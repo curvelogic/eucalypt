@@ -641,6 +641,48 @@ pub fn test_harness_074() {
     run_test(&opts("074_sets.eu"));
 }
 
+/// eu-kco8y: unioning a small set into a large one shares the parts of the
+/// large set that gain nothing, whichever operand the large set is, so a
+/// loop of such unions does no more GC work than the same loop of
+/// `set.add`. Unfixed, every union rebuilt the paths through the large set
+/// to each of the small set's elements (and split rebuilt the small set at
+/// each step), and under the heap limit the union loops collected about a
+/// fifth more often than the `set.add` loops (124 to 131 collections
+/// against 106 and 107); the first fix covered only `big set.union(small)`,
+/// leaving `big ∪ small` and `set.union(big, small)` at 124 to 126.
+///
+/// The targets run only here (each once), and each must render `ok: true`.
+/// This gate is wide for the union's own sharing (97 to 100 collections
+/// against 106 and 107); `split`'s share of the saving is small (a fault
+/// there alone gives 108 against 107), and the unit test
+/// `split_beyond_either_end_returns_the_tree` is what guards it. Which
+/// stored key a union keeps is checked by `union-key-checks` in the file.
+#[test]
+pub fn test_harness_074_union_shares_large_set() {
+    let file = "074_sets.eu";
+    let limit = ["--heap-limit-mib", "8"];
+    let run = |target: &str| {
+        let (collections, out) = stat_and_stdout(file, target, &limit, "Collections");
+        assert!(
+            out.lines().any(|l| l.trim() == "ok: true"),
+            "{target} gave a wrong result:\n{out}"
+        );
+        collections
+    };
+    for shape in ["members", "mixed"] {
+        let by_add = run(&format!("add-{shape}"));
+        for form in ["pipe", "op", "call"] {
+            let target = format!("union-{form}-{shape}");
+            let by_union = run(&target);
+            assert!(
+                by_union <= by_add,
+                "{target} collected {by_union} times against {by_add} for the set.add \
+                 loop: set.union is rebuilding the large set (eu-kco8y)"
+            );
+        }
+    }
+}
+
 #[test]
 pub fn test_harness_075() {
     run_test(&opts("075_deep_query.eu"));
@@ -905,7 +947,16 @@ pub fn test_harness_127() {
 /// versions (eu-5ehp6): the result of MERGE, MERGEWITH (through `<<`) and
 /// each metadata path (left only, right only, both) is built over a frame
 /// holding only its parts, not over the wrapper's frames, which hold the
-/// operands. Unfixed, every target outgrows the heap limit.
+/// operands. Unfixed, each of those targets outgrows the heap limit.
+///
+/// `merge-chain-arg` merges a block built by `block-of(j)`, where `j` is an
+/// evaluated number in the caller's frame. It must reach `block-of` by
+/// value, not behind an alias over that frame, which would pin the frame
+/// and its `st` in every merged block (eu-mjbfu). Unfixed, it still
+/// completes under the heap limit (about 2,000 blocks), so the peak-blocks
+/// bound is what gates it. It runs under both dispatch paths, because the
+/// pre-decoded and byte-dispatch argument builders each have their own
+/// settledness predicate (`bc_is_settled_pd`, `bc_is_settled`).
 #[test]
 pub fn test_harness_127_merge_retention() {
     let file = "127_merge_metadata.eu";
@@ -924,6 +975,21 @@ pub fn test_harness_127_merge_retention() {
             peak < 1500,
             "{target} peaked at {peak} heap blocks: merged blocks are retaining \
              their predecessors (eu-5ehp6)"
+        );
+    }
+    for predecode in ["1", "0"] {
+        let peak = stat_with_env(
+            file,
+            "merge-chain-arg",
+            &["--heap-limit-mib", "64"],
+            &[("EU_PREDECODE", predecode)],
+            "Peak Blocks",
+        );
+        assert!(
+            peak < 1500,
+            "merge-chain-arg (EU_PREDECODE={predecode}) peaked at {peak} heap \
+             blocks: an evaluated native argument is passed as an alias over the \
+             caller's frame, pinning every earlier version (eu-mjbfu)"
         );
     }
 }
@@ -3378,12 +3444,40 @@ fn ticks(file: &str, target: &str, flags: &[&str]) -> u64 {
 /// One numeric `-S` statistic (e.g. `Ticks`, `Peak Blocks`) for one target
 /// of a harness file.
 fn stat(file: &str, target: &str, flags: &[&str], name: &str) -> u64 {
+    stat_with_env(file, target, flags, &[], name)
+}
+
+/// [`stat`], with extra environment variables set for the `eu` process.
+fn stat_with_env(
+    file: &str,
+    target: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    name: &str,
+) -> u64 {
+    stat_env_stdout(file, target, flags, env, name).0
+}
+
+/// [`stat`], with the target's rendered output.
+fn stat_and_stdout(file: &str, target: &str, flags: &[&str], name: &str) -> (u64, String) {
+    stat_env_stdout(file, target, flags, &[], name)
+}
+
+/// [`stat_with_env`], with the target's rendered output.
+fn stat_env_stdout(
+    file: &str,
+    target: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    name: &str,
+) -> (u64, String) {
     let path = format!("tests/harness/{file}");
     let mut args = vec!["run"];
     args.extend_from_slice(flags);
     args.extend_from_slice(&["-S", "-t", target, &path]);
     let output = std::process::Command::new(eu_binary())
         .args(&args)
+        .envs(env.iter().copied())
         .output()
         .expect("eu runs");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -3391,13 +3485,14 @@ fn stat(file: &str, target: &str, flags: &[&str], name: &str) -> u64 {
         output.status.success(),
         "eu failed on {file} target {target}:\n{stderr}"
     );
-    stderr
+    let value = stderr
         .lines()
         .find_map(|l| {
             let (key, value) = l.split_once(':')?;
             (key.trim() == name).then(|| value.trim().replace(',', "").parse().ok())?
         })
-        .unwrap_or_else(|| panic!("no {name} in -S output:\n{stderr}"))
+        .unwrap_or_else(|| panic!("no {name} in -S output:\n{stderr}"));
+    (value, String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// eu-oaz72.48 — a list element referring to a let-bound thunk outside the
@@ -6181,6 +6276,15 @@ pub fn test_error_416_ilog_argument_too_small() {
 #[test]
 pub fn test_error_417_ilog_argument_fractional() {
     run_error_test(&error_opts("417_ilog_argument_fractional.eu"));
+}
+
+/// An error inside an inlined prelude combinator keeps the user's call site
+/// as its primary label in a program of 1000+ declarations, whose own
+/// source locations would otherwise reach the indices baked into the
+/// pre-compiled prelude (eu-cq9ne).
+#[test]
+pub fn test_error_424_when_label_large_program() {
+    run_error_test(&error_opts("424_when_label_large_program.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).

@@ -44,7 +44,9 @@ this change, because of the extra application.
 - **A field that captures `i`.** `st upd(i)` with `upd(x): { a: x }`
   still pins the caller's frame through the alias for the Native slot
   `i`, at 183 MiB for 100k steps. This is eu-mjbfu. With Native slots
-  settled as well, the prototype measured 23 MiB, flat.
+  settled as well, the prototype measured 23 MiB, flat. *Update
+  2026-12-08: fixed by settling Native slots (eu-mjbfu, PR #1371); the
+  same loop now stays flat at about 1,030 peak blocks.*
 - **Inline fields and thunk fields.** `st { a: i }` written inline, and
   any unforced field thunk, capture their whole frame, at about 1.7 KB
   per step. This is eu-ic89d.

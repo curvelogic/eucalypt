@@ -850,7 +850,7 @@ impl Tester for InProcessTester {
                 // the blob (see maybe_load_prelude_blob).
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(blob) = eval::maybe_load_prelude_blob(&test_opts) {
-                    loader.set_prelude_blob(blob);
+                    loader.set_prelude_blob(blob)?;
                 }
 
                 let mut statistics = Statistics::default();
