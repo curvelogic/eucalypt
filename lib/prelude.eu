@@ -2156,7 +2156,7 @@ select(ks, b):
 dissoc(ks, b):
   b filter-items(by-key(∉ set.from-list(ks))) block
 
-` { doc: "Internal namespace holding the helpers of `update-value` and friends."
+` { doc: "Internal namespace holding the helpers of `alter-value`, `update-value` and friends."
     export: :suppress }
 _block: {
   ` { doc: "Default passed to `lookup-or` to test for a key's presence without a pass over the block."
@@ -2183,9 +2183,13 @@ _block: {
       export: :suppress }
   recheck-default(k, f, d, b): ((b lookup-or(k, recheck)) = recheck) then(d, f(absent))
 
+  ` { doc: "If `k` satisfies `k?` then `v!` else `v`"
+      export: :suppress }
+  alter?(k?, v!, k, v): [k, (k k?) then(v!, v)]
+
   ` { doc: "If `k` satisfies `k?` then `f(v)` else `v`"
       export: :suppress }
-  update?(k?, f, k, v): [k, if(k k?, v f, v)]
+  update?(k?, f, k, v): [k, (k k?) then(v f, v)]
 
   ` { doc: "`update-value` by a pass over every field, for a key that is not a symbol: `merge` and `lookup-or` take symbol keys only."
       export: :suppress }
@@ -2194,9 +2198,8 @@ _block: {
   ` { doc: "`update-value-or` by a pass over every field, for a key that is not a symbol or a block whose keys may not all be symbols."
       export: :suppress }
   update-or-any(k, f, d, b): {
-    acc(st, el): if(k = (el key),
-                    [cons([k, f(el value)], st first), []],
-                    [cons(el, st first), st second])
+    acc(st, el): (k = (el key)) then([cons([k, f(el value)], st first), []],
+                                     [cons(el, st first), st second])
     final-state: foldl(acc,
                        [[], [[k, d]]],
                        b elements)
@@ -2206,11 +2209,11 @@ _block: {
 
 ## By property alteration of blocks
 
-` { doc: "`alter-value(k, v, b)` - alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`. Merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. The current value of `b.k` is evaluated to test for the key."
+` { doc: "`alter-value(k, v, b)` - alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`."
     type: s"symbol → any → {..} → {..}" }
-alter-value(k, v, b): update-value(k, const(v), b)
+alter-value(k, v, b): b map-kv(_block.alter?(= k, v)) block
 
-` { doc: "`update-value(k, f, b)` - update `b.k` to `f(b.k)`, leaving `b` unchanged if it has no key `k`. Merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. `f` receives the value `b lookup(k)` returns, which is evaluated to test for the key."
+` { doc: "`update-value(k, f, b)` - update `b.k` to `f(b.k)`, leaving `b` unchanged if it has no key `k`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `f` receives the value `b lookup(k)` returns, which is evaluated to test for the key."
     type: s"symbol → (any → any) → {..} → {..}" }
 update-value(k, f, b):
   (k symbol?) then(_block.update-present(k, f, b, b lookup-or(k, _block.absent)),
@@ -2224,13 +2227,13 @@ alter(ks, v, b): b foldr(update-value, const(v), ks)
     type: s"[symbol] → (any → any) → {..} → {..}" }
 update(ks, f, b): b foldr(update-value, f, ks)
 
-` { doc: "`update-value-or(k, f, d, b)` - set `b.k` to `f(v)` where `v` is its current value (the one `b lookup(k)` returns), otherwise add `k` at the end with default value `d`. Merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position."
+` { doc: "`update-value-or(k, f, d, b)` - set `b.k` to `f(v)` where `v` is its current value, otherwise add `k` at the end with default value `d`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `v` is the value `b lookup(k)` returns."
     type: s"symbol → (any → any) → any → {..} → {..}" }
 update-value-or(k, f, d, b):
   (k symbol?) then(merge(b, kv-block(k, _block.update-or-default(k, f, d, b, b lookup-or(k, _block.absent)))),
                    _block.update-or-any(k, f, d, b))
 
-` { doc: "`set-value(k, v, b)` - set `b.k` to `v`, adding `k` at the end if absent. Merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position."
+` { doc: "`set-value(k, v, b)` - set `b.k` to `v`, adding `k` at the end if absent. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error."
     type: s"symbol → any → {..} → {..}" }
 set-value(k, v, b):
   (k symbol?) then(merge(b, kv-block(k, v)), _block.update-or-any(k, const(v), v, b))
