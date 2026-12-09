@@ -22,13 +22,13 @@
 | `arr.zeros` | Create an array of zeros with the given shape list |
 | `arr.fill` | Create an array filled with `val` with the given shape list |
 | `arr.from-flat` | Create an array from a flat list of numbers with the given shape |
-| `arr.of` | Create an array from nested lists of numbers, taking the shape from the nesting: `arr.of([[1, 2, 3], [4, 5, 6]])` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. A bare number gives a rank-0 array. The inverse of `arr.to-nested` |
+| `arr.of(xss)` | Create an array from nested lists of numbers, taking the shape from the nesting: `arr.of([[1, 2, 3], [4, 5, 6]])` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. A bare number gives a rank-0 array. The inverse of `arr.to-nested` |
 | `arr.to-nested(a)` | Convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. The inverse of `arr.of` |
-| `arr.eye` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
+| `arr.eye(n)` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
 | `arr.get` | Get element at coordinate list `coords` in array `a`. Pipeline: `a arr.get(coords)` |
 | `arr.set` | Return new array with element at `coords` set to `val`. Pipeline: `a arr.set(coords, val)` |
 | `arr.shape` | Return shape of array `a` as a list of integers |
-| `arr.dim` | The length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)` |
+| `arr.dim(axis, a)` | The length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)` |
 | `arr.rank` | Return number of dimensions of array `a` |
 | `arr.length` | Return total number of elements in array `a` |
 | `arr.to-list` | Return flat list of elements in row-major order |
@@ -36,11 +36,11 @@
 | `arr.transpose` | Reverse all axes of array `a` |
 | `arr.reshape` | Reshape array `a` to new shape (total elements must match). Pipeline: `a arr.reshape(shape)` |
 | `arr.slice(axis, idx, a)` | Take a slice along `axis` at `idx`, reducing rank by 1. Pipeline: `a arr.slice(axis, idx)` |
-| `arr.put` | Return a new array with the slice of `a` at `idx` along `axis` replaced by `sub`: the inverse of `arr.slice`, so `a arr.put(axis, idx, a arr.slice(axis, idx))` is `a`. `sub` must have the slice's shape (the shape of `a` without `axis`); a mismatch is an error. Pipeline: `a arr.put(0, 1, row)` replaces row 1 of a matrix |
-| `arr.swap` | Return a new array with the slices of `a` at `i` and `j` along `axis` exchanged. Pipeline: `a arr.swap(0, 0, 2)` swaps rows 0 and 2 of a matrix |
-| `arr.stack` | Join a non-empty list of arrays of equal shape along a new axis inserted at `axis`: stacking `n` arrays of shape `[w]` along axis 0 gives shape `[n, w]`, along axis 1 shape `[w, n]`. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
-| `arr.concat` | Join a non-empty list of arrays along the existing `axis`: their shapes must be equal except along `axis`, whose lengths add up. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
-| `arr.unstack` | The list of slices of `a` along `axis`, in order: the inverse of `arr.stack`, so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)` |
+| `arr.put(axis, idx, sub, a)` | Return a new array with the slice of `a` at `idx` along `axis` replaced by `sub`: the inverse of `arr.slice`, so `a arr.put(axis, idx, a arr.slice(axis, idx))` is `a`. `sub` must have the slice's shape (the shape of `a` without `axis`); a mismatch is an error. Pipeline: `a arr.put(0, 1, row)` replaces row 1 of a matrix |
+| `arr.swap(axis, i, j, a)` | Return a new array with the slices of `a` at `i` and `j` along `axis` exchanged. Pipeline: `a arr.swap(0, 0, 2)` swaps rows 0 and 2 of a matrix |
+| `arr.stack(axis, arrays)` | Join a non-empty list of arrays of equal shape along a new axis inserted at `axis`: stacking `n` arrays of shape `[w]` along axis 0 gives shape `[n, w]`, along axis 1 shape `[w, n]`. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
+| `arr.concat(axis, arrays)` | Join a non-empty list of arrays along the existing `axis`: their shapes must be equal except along `axis`, whose lengths add up. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
+| `arr.unstack(axis, a)` | The list of slices of `a` along `axis`, in order: the inverse of `arr.stack`, so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)` |
 | `arr.add` | Element-wise addition; `b` may be a scalar |
 | `arr.sub` | Element-wise subtraction; `b` may be a scalar |
 | `arr.mul` | Element-wise multiplication; `b` may be a scalar |

@@ -2566,7 +2566,10 @@ arr: {
 
   ` { doc: "`arr.of(xss)` - create an array from nested lists of numbers, taking the shape from the nesting: `arr.of([[1, 2, 3], [4, 5, 6]])` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. A bare number gives a rank-0 array. The inverse of `arr.to-nested`."
       type: s"any → array" }
-  of: '__ARRAY.OF'
+  of(xss): of-raw(xss)
+
+  ` :suppress
+  of-raw: '__ARRAY.OF'
 
   ` { doc: "`arr.to-nested(a)` - convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. The inverse of `arr.of`."
       type: s"array → any" }
@@ -2574,7 +2577,10 @@ arr: {
 
   ` { doc: "`arr.eye(n)` - the `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere."
       type: s"number → array" }
-  eye: '__ARRAY.EYE'
+  eye(n): eye-raw(n)
+
+  ` :suppress
+  eye-raw: '__ARRAY.EYE'
 
   ` { doc: "`arr.get(coords, a)` - get element at coordinate list `coords` in array `a`. Pipeline: `a arr.get(coords)`."
       type: s"[number] → array → number" }
@@ -2590,7 +2596,10 @@ arr: {
 
   ` { doc: "`arr.dim(axis, a)` - the length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)`."
       type: s"number → array → number" }
-  dim: '__ARRAY.DIM'
+  dim(axis, a): dim-raw(axis, a)
+
+  ` :suppress
+  dim-raw: '__ARRAY.DIM'
 
   ` { doc: "`arr.rank(a)` - return number of dimensions of array `a`."
       type: s"array → number" }
@@ -2625,23 +2634,38 @@ arr: {
 
   ` { doc: "`arr.put(axis, idx, sub, a)` - return a new array with the slice of `a` at `idx` along `axis` replaced by `sub`: the inverse of `arr.slice`, so `a arr.put(axis, idx, a arr.slice(axis, idx))` is `a`. `sub` must have the slice's shape (the shape of `a` without `axis`); a mismatch is an error. Pipeline: `a arr.put(0, 1, row)` replaces row 1 of a matrix."
       type: s"number → number → array → array → array" }
-  put: '__ARRAY.PUT'
+  put(axis, idx, sub, a): put-raw(axis, idx, sub, a)
+
+  ` :suppress
+  put-raw: '__ARRAY.PUT'
 
   ` { doc: "`arr.swap(axis, i, j, a)` - return a new array with the slices of `a` at `i` and `j` along `axis` exchanged. Pipeline: `a arr.swap(0, 0, 2)` swaps rows 0 and 2 of a matrix."
       type: s"number → number → number → array → array" }
-  swap: '__ARRAY.SWAP'
+  swap(axis, i, j, a): swap-raw(axis, i, j, a)
+
+  ` :suppress
+  swap-raw: '__ARRAY.SWAP'
 
   ` { doc: "`arr.stack(axis, arrays)` - join a non-empty list of arrays of equal shape along a new axis inserted at `axis`: stacking `n` arrays of shape `[w]` along axis 0 gives shape `[n, w]`, along axis 1 shape `[w, n]`. A shape mismatch is an error naming the element and both shapes; an empty list is an error."
       type: s"number → [array] → array" }
-  stack: '__ARRAY.STACK'
+  stack(axis, arrays): stack-raw(axis, arrays)
+
+  ` :suppress
+  stack-raw: '__ARRAY.STACK'
 
   ` { doc: "`arr.concat(axis, arrays)` - join a non-empty list of arrays along the existing `axis`: their shapes must be equal except along `axis`, whose lengths add up. A shape mismatch is an error naming the element and both shapes; an empty list is an error."
       type: s"number → [array] → array" }
-  concat: '__ARRAY.CONCAT'
+  concat(axis, arrays): concat-raw(axis, arrays)
+
+  ` :suppress
+  concat-raw: '__ARRAY.CONCAT'
 
   ` { doc: "`arr.unstack(axis, a)` - the list of slices of `a` along `axis`, in order: the inverse of `arr.stack`, so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)`."
       type: s"number → array → [array]" }
-  unstack: '__ARRAY.UNSTACK'
+  unstack(axis, a): unstack-raw(axis, a)
+
+  ` :suppress
+  unstack-raw: '__ARRAY.UNSTACK'
 
   ` { doc: "`arr.add(a, b)` - element-wise addition; `b` may be a scalar."
       type: s"array → (array | number) → array" }

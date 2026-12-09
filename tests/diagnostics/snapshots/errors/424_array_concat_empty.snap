@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/424_array_concat_empty
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_array_concat_empty.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/424_array_concat_empty.eu:2:7
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array shape mismatch: arr.concat needs at least one array, but the list is empty
+  ┌─ tests/harness/errors/424_array_concat_empty.eu:2:7
+  │
+2 │ r: [] arr.concat(0)
+  │       ^^^^^^^^^^^^^
+  │       │
+  │       called from here
+  │
+  = while evaluating (outermost first):
+    - r at 424_array_concat_empty.eu:2:7

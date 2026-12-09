@@ -1,0 +1,25 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/424_array_dim_negative_axis
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_array_dim_negative_axis.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/424_array_dim_negative_axis.eu:2:19
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: arr.dim axis -1 must be non-negative
+  ┌─ tests/harness/errors/424_array_dim_negative_axis.eu:2:19
+  │
+2 │ r: arr.of([1, 2]) arr.dim(-1)
+  │                   ^^^

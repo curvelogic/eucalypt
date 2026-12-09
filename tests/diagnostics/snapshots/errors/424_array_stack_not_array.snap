@@ -1,0 +1,37 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/424_array_stack_not_array
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_array_stack_not_array.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/424_array_stack_not_array.eu:2:29
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/424_array_stack_not_array.eu:2:4
+  │
+2 │ r: [arr.of([1, 2]), [3, 4]] arr.stack(0)
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (number, number)]
+
+error[EU-EVAL-TYPE]: arr.stack element 1 is a list, not an array
+  ┌─ tests/harness/errors/424_array_stack_not_array.eu:2:29
+  │
+2 │ r: [arr.of([1, 2]), [3, 4]] arr.stack(0)
+  │    ------------------------ ^^^^^^^^^^^^
+  │    │                        │
+  │    │                        called from here
+  │    expected [array], found [array | (number, number)]
+  │
+  = while evaluating (outermost first):
+    - r at 424_array_stack_not_array.eu:2:29
