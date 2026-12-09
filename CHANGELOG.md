@@ -6,7 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ## [0.16.3] - 2026-12-09
 
-Eucalypt 0.16.3 is a point release for Advent of Code 2026, with the fixes merged since 0.16.2. A block built by a function from a loop counter and merged into loop state no longer keeps every earlier version alive, and adding a small set to a large one with `set.union` or `∪` now costs no more than adding its elements one by one. `arr` arithmetic accepts a plain number as its scalar, an error inside an inlined prelude function is located at its call however large the program, the lone-anaphor note now covers dict keys, and `serde_json` is updated for three security advisories.
+Eucalypt 0.16.3 is a point release for Advent of Code 2026, with the fixes merged since 0.16.2. A block built by a function from a loop counter and merged into loop state no longer keeps every earlier version alive, overriding a few fields of an already-evaluated block is cheaper, and adding a small set to a large one with `set.union` or `∪` now costs no more than adding its elements one by one. `arr` arithmetic accepts a plain number as its scalar, an error inside an inlined prelude function is located at its call however large the program, the lone-anaphor note now covers dict keys, and `serde_json` is updated for three security advisories.
 
 ### Upgrade-visible changes
 
@@ -36,7 +36,7 @@ None. No program that ran under 0.16.2 gives different output or starts to fail:
 
 - Inferring a `result-def`'s type when it has no `type:`.
 - Errors for a function or other non-scalar `io.exec` argument, `io.shell` command or `io.fail` message, which are still dropped or misreported.
-- Cheaper `update-value`, `set-value` and `update-value-or` on symbol keys, and a native fast path for merges that override one field.
+- Cheaper `update-value`, `set-value` and `update-value-or` on symbol keys.
 - `round` and `trunc`.
 - Further `arr` construction, shape and maths functions, and a `linalg` namespace.
 
