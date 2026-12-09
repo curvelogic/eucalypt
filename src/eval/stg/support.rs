@@ -945,7 +945,7 @@ pub mod call {
 
         /// A call to a STG intrinsic function
         fn call_bif(name: &str, args: &[Ref]) -> Rc<StgSyn> {
-            app_bif(intrinsics::index_u8(name), args.to_vec())
+            app_bif(intrinsics::bif_index_of(name), args.to_vec())
         }
 
         pub fn eq(x: Ref, y: Ref) -> Rc<StgSyn> {

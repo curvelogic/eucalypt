@@ -569,10 +569,10 @@ mod tests {
         //   FORCE_WHNF(lref(0))             -- force it
         let syntax = letrec_(
             vec![value(app_bif(
-                intrinsics::index_u8("ADD"),
+                intrinsics::bif_index_of("ADD"),
                 vec![num(3), num(4)],
             ))],
-            app_bif(intrinsics::index_u8("__FORCE_WHNF"), vec![lref(0)]),
+            app_bif(intrinsics::bif_index_of("__FORCE_WHNF"), vec![lref(0)]),
         );
 
         let mut m = testing::machine(rt.as_ref(), syntax);

@@ -8304,6 +8304,7 @@ The `dict` functions carry these types, for example:
 | `dict.of`      | `[(k, v)] -> dict(k, v)`                                 |
 | `dict.get`     | `k -> dict(k, v) -> v`                                   |
 | `dict.get-or`  | `any -> d -> dict(k, v) -> (v \| d)`                     |
+| `dict.contains?` | `any -> dict(k, v) -> bool`                           |
 | `dict.assoc`   | `j -> w -> dict(k, v) -> dict(k \| j, v \| w)`           |
 | `dict.update`  | `j -> ((v \| d) -> w) -> d -> dict(k, v) -> dict(k \| j, v \| w)` |
 | `dict.range`   | `any -> any -> dict(k, v) -> dict(k, v)`                 |
@@ -15264,6 +15265,7 @@ Collection argument last, as for sets.
 d: [[:b, 2], [:a, 1]] dict.of    # alias: dict.from-list
 d dict.get(:a)                   # 1 (an error if absent)
 d dict.get-or(:z, 0)             # 0
+d dict.contains?(:a)             # true (false if absent)
 d dict.assoc([3, 4], :pt)        # list keys, e.g. coordinates
 d dict.dissoc(:b) dict.size      # 1
 d dict.to-list                   # [[:a, 1], [:b, 2]] — key order
@@ -16853,7 +16855,7 @@ pub enum StgSyn {
     Case { scrutinee, branches, fallback }, // Pattern matching (evaluation point)
     Cons { tag: Tag, args: Vec<Ref> },   // Data constructor
     App { callable: Ref, args: Vec<Ref> }, // Function application
-    Bif { intrinsic: u8, args: Vec<Ref> }, // Built-in intrinsic
+    Bif { intrinsic: IntrinsicIndex, args: Vec<Ref> }, // Built-in intrinsic (u16)
     Let { bindings: Vec<LambdaForm>, body }, // Non-recursive let
     LetRec { bindings: Vec<LambdaForm>, body }, // Recursive let
     Ann { smid: Smid, body },            // Source annotation
