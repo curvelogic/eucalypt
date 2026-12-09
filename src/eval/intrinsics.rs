@@ -1272,41 +1272,51 @@ lazy_static! {
             strict: vec![0, 1],
     },
     Intrinsic { // 238
+            // MERGE_FAST(lcons, rcons): internal fast path tried first by
+            // MERGE's wrapper (eu-5ehp6). Returns the merged entry list
+            // when both entry lists can be read without forcing anything,
+            // or Unit to send MERGE down its ordinary path. Never forces
+            // its arguments.
+            name: "MERGE_FAST",
+            ty: function(vec![list(), list(), unk()]).unwrap(),
+            strict: vec![],
+    },
+    Intrinsic { // 239
             name: "ARRAY.OF",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 239
+    Intrinsic { // 240
             name: "ARRAY.PUT",
             ty: function(vec![num(), num(), unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2, 3],
     },
-    Intrinsic { // 240
+    Intrinsic { // 241
             name: "ARRAY.SWAP",
             ty: function(vec![num(), num(), num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2, 3],
     },
-    Intrinsic { // 241
+    Intrinsic { // 242
             name: "ARRAY.DIM",
             ty: function(vec![num(), unk(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 242
+    Intrinsic { // 243
             name: "ARRAY.UNSTACK",
             ty: function(vec![num(), unk(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 243
+    Intrinsic { // 244
             name: "ARRAY.STACK",
             ty: function(vec![num(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 244
+    Intrinsic { // 245
             name: "ARRAY.CONCAT",
             ty: function(vec![num(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 245
+    Intrinsic { // 246
             name: "ARRAY.EYE",
             ty: function(vec![num(), unk()]).unwrap(),
             strict: vec![0],

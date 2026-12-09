@@ -113,6 +113,7 @@ pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::Standar
     rt.add(Box::new(block::PackPair));
     rt.add(Box::new(block::BlockPair));
     rt.add(Box::new(block::Merge));
+    rt.add(Box::new(block::MergeFast));
     rt.add(Box::new(block::MergeWith));
     rt.add(Box::new(block::DeepMerge));
     rt.add(Box::new(block::LookupOr(NativeVariant::Boxed)));
