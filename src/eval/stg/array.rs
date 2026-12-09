@@ -757,7 +757,7 @@ impl StgIntrinsic for ArrayOf {
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         // lambda:                lref(0)=xss
         // force(SeqKey(xss)):    lref(0)=forced, lref(1)=xss
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             1, // [xss]
             force(SeqKey.global(lref(0)), app_bif(bif_index, vec![lref(0)])),
@@ -1317,7 +1317,7 @@ impl CallGlobal2 for ArrayConcat {}
 /// force the axis. A value that is not a non-empty list is passed through
 /// at WHNF, so the intrinsic can name it in its error.
 fn join_wrapper(index: usize) -> LambdaForm {
-    let bif_index: u8 = index.try_into().unwrap();
+    let bif_index = crate::eval::intrinsics::bif_index(index);
     // In either branch the list is at lref(0) and the axis at lref(axis)
     // on entry. unbox_num then force push two frames:
     //   [raw_axis] [inner] [list] ...  so execute args: (lref(0), lref(2)).
