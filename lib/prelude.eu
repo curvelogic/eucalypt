@@ -2758,6 +2758,103 @@ is-array?(x): x arr.array?
 
 
 ##
+## Linear algebra
+##
+
+` { export: :suppress
+    doc: "Linear algebra on `arr` matrices: row reduction and linear systems. EXPERIMENTAL: names and results may change." }
+linalg: {
+
+  ` { doc: "`linalg.rref(a)` - reduced row echelon form of matrix `a` (a rank-2 array), as a block with keys `rref`, `pivots` and `rank`; see `linalg.rref-tol`. An entry is treated as zero when its magnitude is at most 0.000000001 times the largest magnitude in `a` (zero for an empty or all-zero matrix). EXPERIMENTAL."
+      type: s"array → {rref: array, pivots: [number], rank: number}" }
+  rref(a): rref-tol(0.000000001 * __linalg-max-abs("linalg.rref", a), a)
+
+  ` { doc: "`linalg.rref-tol(tol, a)` - reduced row echelon form of matrix `a` (a rank-2 array), treating an entry as zero when its magnitude is at most `tol` (a number, at least 0). Gauss-Jordan elimination with partial pivoting: in each column the pivot is the largest remaining entry by magnitude, the first on a tie. Gives a block: `rref`, an array of the shape of `a` whose first `rank` rows hold a leading 1, with every other entry of that 1's column exactly 0, and whose remaining rows are exactly zero; `pivots`, the ascending list of the 0-based columns that hold those leading 1s; and `rank`, the number of pivots. Other entries are floating-point: compare them with `arr.close?`. The entries of `a` must be finite. EXPERIMENTAL."
+      type: s"number → array → {rref: array, pivots: [number], rank: number}" }
+  rref-tol(tol, a): {
+    rows: a arr.dim(0)
+    cols: a arr.dim(1)
+    # The loop visits each column once. w is the working matrix, whose pivot
+    # rows are normalised only at the end; live has a 1 for each row that is
+    # not yet a pivot row; prs and pcs list the pivot rows and columns, most
+    # recent first; k counts them.
+    go(c, k, w, live, prs, pcs): ((c >= cols) ∨ (k >= rows)) then(finish(w, prs reverse, pcs reverse), column(c, k, w, live, prs, pcs))
+    column(c, k, w, live, prs, pcs): {
+      col: w arr.slice(1, c)
+      cand: arr.mul(col arr.abs, live)
+      bi: cand arr.argmax(0)
+      # Subtract a multiple of row bi from every other row to clear column c.
+      factors: arr.div(col, col arr.get([bi])) arr.set([bi], 0) arr.reshape([rows, 1])
+      eliminated: arr.sub(w, arr.matmul(factors, w arr.slice(0, bi) arr.reshape([1, cols])))
+      # No pivot: the negligible entries of column c in live rows become 0.
+      zeroed: w arr.put(1, c, arr.sub(col, arr.mul(col, live)))
+    }.(((cand arr.get([bi])) > tol)
+         then(seq(eliminated, go(c + 1, k + 1, eliminated, live arr.set([bi], 0), bi ‖ prs, c ‖ pcs)),
+              seq(zeroed, go(c + 1, k, zeroed, live, prs, pcs))))
+    # Stack the normalised pivot rows over zero rows, then make every pivot
+    # column exactly a unit column.
+    finish(w, prs, pcs): {
+      k: count(pcs)
+      normalised(i, c): { row: w arr.slice(0, i) }.(arr.div(row, row arr.get([c])))
+      unit(c): arr.zeros([cols]) arr.set([c], 1)
+      zero-rows: repeat(arr.zeros([cols])) take(rows - k)
+      reduced: (zip-with(normalised, prs, pcs) ++ zero-rows) arr.stack(0)
+      pattern: ((pcs map(unit)) ++ zero-rows) arr.stack(0)
+      clear(m, c): m arr.set([c], 0)
+      keep: pcs foldl(clear, arr.fill([cols], 1)) arr.reshape([1, cols])
+      mask: arr.matmul(arr.fill([rows, 1], 1), keep)
+    }.{
+      rref: (rows zero?) then(a, arr.add(arr.mul(reduced, mask), pattern))
+      pivots: pcs
+      rank: k
+    }
+  }.(__linalg-check-tol("linalg.rref-tol", tol, __linalg-check-matrix("linalg.rref-tol", a, go(0, 0, a, arr.fill([rows], 1), [], []))))
+
+  ` { doc: "`linalg.solve(a, b)` - solve the linear system a x = b for matrix `a` (a rank-2 array of shape `[m, n]`) and vector `b` (a rank-1 array of length `m`), by `linalg.rref` of the augmented matrix `[a | b]`, so the tolerance scales with the largest magnitude in `a` and `b`. Gives a block with keys `status`, `x` and `free`. `status` is `:unique` when there is exactly one solution, `:underdetermined` when there are infinitely many, and `:inconsistent` when there is none. `x` is the solution vector (length `n`) when unique; when underdetermined, the particular solution with every free variable 0; and `null` when inconsistent. `free` is the ascending list of the 0-based indices of the free variables (the non-pivot columns of `a`): empty when unique or inconsistent. EXPERIMENTAL."
+      type: s"array → array → {status: symbol, x: any, free: [number]}" }
+  solve(a, b): {
+    n: a arr.dim(1)
+    m: a arr.dim(0)
+    red: rref(arr.concat(1, [a, b arr.reshape([m, 1])]))
+    pivots: red.pivots
+    place(x, [i, c]): x arr.set([c], red.rref arr.get([i, n]))
+    solution: zip(range(0, red.rank), pivots) foldl(place, arr.zeros([n]))
+    pivot-set: set.of(pivots)
+    free-vars: range(0, n) filter(∉ pivot-set)
+    outcome: cond[
+      (pivots any(= n)) => { status: :inconsistent x: null free: [] },
+      (red.rank = n) => { status: :unique x: solution free: [] },
+      { status: :underdetermined x: solution free: free-vars }]
+  }.(__linalg-check-matrix("linalg.solve", a, __linalg-check-vector("linalg.solve", m, b, outcome)))
+
+}
+
+` :suppress
+__linalg-check-matrix(fname, a, v): { desc: __linalg-describe(a) }.(
+  ((a arr.array?) ∧ ((a arr.rank) = 2)) then(v, panic("{fname} expects a matrix (an array of rank 2), but got {desc}")))
+
+` :suppress
+__linalg-check-vector(fname, m, b, v): {
+  len: b arr.dim(0)
+  desc: __linalg-describe(b)
+}.(((b arr.array?) ∧ ((b arr.rank) = 1)) then(
+     (len = m) then(v, panic("{fname} expects a vector of length {m}, one entry per row of the matrix, but got one of length {len}")),
+     panic("{fname} expects a vector (an array of rank 1) for the right-hand side, but got {desc}")))
+
+` :suppress
+__linalg-check-tol(fname, tol, v):
+  ((tol number?) ∧ (tol >= 0)) then(v, panic("{fname} expects a tolerance that is a number at least 0, but got {tol}"))
+
+` :suppress
+__linalg-describe(x): { k: x arr.rank }.((x arr.array?) then("an array of rank {k}", "a value that is not an array"))
+
+` :suppress
+__linalg-max-abs(fname, a):
+  __linalg-check-matrix(fname, a, (a arr.length zero?) then(0, a arr.abs arr.max(1) arr.max(0)))
+
+
+
+##
 ## Graph algorithms
 ##
 

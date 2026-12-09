@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/427_linalg_rref_tol_negative
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/427_linalg_rref_tol_negative.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/427_linalg_rref_tol_negative.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: linalg.rref-tol expects a tolerance that is a number at least 0, but got -1
+  ┌─ tests/harness/errors/427_linalg_rref_tol_negative.eu:2:4
+  │
+2 │ r: linalg.rref-tol(-1, arr.eye(2))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 427_linalg_rref_tol_negative.eu:2:4

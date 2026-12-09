@@ -1,0 +1,58 @@
+> **Experimental.** The `linalg` namespace is new: its names, its results and
+> its tolerance rules may change in a later release without a deprecation
+> period.
+
+`linalg` works on matrices held as `arr` arrays of rank 2 (build one with
+`arr.of` from a list of rows). It is written in eucalypt on top of the `arr`
+functions.
+
+### Row reduction
+
+`linalg.rref(a)` reduces a matrix to reduced row echelon form by Gauss-Jordan
+elimination with partial pivoting, and gives a block of three things:
+
+- `rref` — the reduced matrix, the same shape as `a`. Its first `rank` rows
+  each start with a 1, every other entry in that 1's column is exactly 0, and
+  the remaining rows are exactly zero.
+- `pivots` — the 0-based column indices of those leading 1s, ascending.
+- `rank` — the number of pivots.
+
+```eu
+r: linalg.rref(arr.of([[1, 2, 3], [2, 4, 6], [1, 1, 1]]))
+pivots: r.pivots                 //=> [0, 1]
+rank: r.rank                     //=> 2
+reduced: r.rref arr.to-nested    //=> [[1, 0, -1], [0, 1, 2], [0, 0, 0]]
+```
+
+The arithmetic is floating-point, so entries other than the leading 1s and the
+exact zeros can carry rounding error: compare them with `arr.close?` rather
+than `=`.
+
+An entry counts as zero when its magnitude is at most the tolerance. For
+`linalg.rref` the tolerance is relative: 0.000000001 times the largest
+magnitude in the matrix, so scaling a matrix does not change its rank.
+`linalg.rref-tol(tol, a)` takes an absolute tolerance instead. A column whose
+remaining entries are all within the tolerance has no pivot, and those
+entries are set to exactly 0.
+
+### Solving linear systems
+
+`linalg.solve(a, b)` solves `a x = b` for a matrix `a` of shape `[m, n]` and a
+vector `b` of length `m`, by reducing the augmented matrix `[a | b]`. It gives
+a block with `status`, `x` and `free`:
+
+| `status` | `x` | `free` |
+|----------|-----|--------|
+| `:unique` | the solution, a vector of length `n` | `[]` |
+| `:underdetermined` | one solution: every free variable 0 | the free variables' indices |
+| `:inconsistent` | `null` | `[]` |
+
+```eu
+s: linalg.solve(arr.of([[1, 2, 0, 3], [0, 0, 1, 4]]), arr.of([5, 6]))
+status: s.status                 //=> :underdetermined
+free: s.free                     //=> [1, 3]
+x: s.x arr.to-list               //=> [5, 0, 6, 0]
+```
+
+The free variables are the columns of `a` with no pivot. Any values for them
+give a solution once the pivot variables are adjusted to match.

@@ -59,6 +59,7 @@ fn section_to_category(section: &str) -> Option<&'static str> {
         "Vecs (O(1) indexed access)" => Some("arrays"),
         "N-dimensional arrays (tensors)" => Some("arrays"),
         "Graph algorithms" => Some("graphs"),
+        "Linear algebra" => Some("linalg"),
         // Single-`#` sections (stored in `section` field after Python script compat)
         "Utilities" => Some("combinators"),
         "Metadata basics" => Some("metadata"),
@@ -83,6 +84,7 @@ fn namespace_to_category(ns: &str) -> &'static str {
         "random" => "random",
         "vec" | "arr" => "arrays",
         "graph" => "graphs",
+        "linalg" => "linalg",
         "bit" => "bits",
         _ => "io",
     }
@@ -677,6 +679,13 @@ fn category_sections(category: &str) -> Option<(&'static str, Vec<SectionConfig<
                 source: SectionSource::All,
             }],
         ),
+        "linalg" => (
+            "Linear Algebra (experimental)",
+            vec![SectionConfig {
+                display: "Linear Algebra Functions",
+                source: SectionSource::All,
+            }],
+        ),
         "bits" => (
             "Bitwise Operations",
             vec![SectionConfig {
@@ -902,6 +911,11 @@ fn generate_index_page(
             "vecs (O(1) indexed access) and n-dimensional arrays",
         ),
         (
+            "linalg",
+            "Linear Algebra (experimental)",
+            "row reduction (rref) and linear systems on arr matrices",
+        ),
+        (
             "graphs",
             "Graph Algorithms",
             "union-find, topological sort, Kruskal",
@@ -989,6 +1003,7 @@ const CATEGORY_ORDER: &[&str] = &[
     "dicts",
     "random",
     "arrays",
+    "linalg",
     "graphs",
     "bits",
     "parallel",
@@ -1087,6 +1102,11 @@ mod category_tests {
             "arrays"
         );
         assert_eq!(entry_category(&entry("topo-sort", "graph", "")), "graphs");
+        assert_eq!(entry_category(&entry("rref", "linalg", "")), "linalg");
+        assert_eq!(
+            entry_category(&entry("solve", "", "Linear algebra")),
+            "linalg"
+        );
         assert_eq!(entry_category(&entry("and", "bit", "")), "bits");
     }
 

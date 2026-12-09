@@ -705,6 +705,30 @@ lcm(a, b): a / gcd(a, b) * b
 together: [12, 18, 30] foldl(lcm, 1) //=> 180
 ```
 
+## Linear equations
+
+Some puzzles reduce to a system of linear equations: how many presses of
+each button reach a target, or which combination of vectors hits a point.
+The experimental `linalg` namespace solves them on `arr` matrices, with one
+row per equation and one column per unknown:
+
+```eu
+` :suppress
+presses: linalg.solve(arr.of([[2, 3], [1, 1]]), arr.of([12, 5]))
+
+status: presses.status //=> :unique
+counts: presses.x arr.to-list //=> [3, 2]
+```
+
+`status` is `:underdetermined` when some unknowns are free (`free` lists
+their columns, and `x` sets them to 0), and `:inconsistent` when there is no
+solution. The arithmetic is floating-point, so round an answer that must be
+a whole number, and test fractional results with `arr.close?`.
+`linalg.rref` gives the reduced row echelon form itself, with its pivot
+columns and rank. See the
+[linear algebra reference](../reference/prelude/linalg.md); the namespace
+is experimental and may change.
+
 ## Debugging
 
 - **`▶ x`** prints `x` to stderr and returns it, so it can go anywhere in an

@@ -53,6 +53,7 @@
   - [Dicts](reference/prelude/dicts.md)
   - [Random Numbers](reference/prelude/random.md)
   - [Vecs and Arrays](reference/prelude/arrays.md)
+  - [Linear Algebra (experimental)](reference/prelude/linalg.md)
   - [Graph Algorithms](reference/prelude/graphs.md)
   - [Bitwise Operations](reference/prelude/bits.md)
   - [Process Parallelism](reference/prelude/parallel.md)

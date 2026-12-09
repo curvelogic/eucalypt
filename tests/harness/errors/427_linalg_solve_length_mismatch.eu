@@ -1,0 +1,2 @@
+` "linalg.solve with a right-hand side of the wrong length is an error naming both lengths (eu-zgpj0)"
+r: linalg.solve(arr.eye(2), arr.of([1, 2, 3]))

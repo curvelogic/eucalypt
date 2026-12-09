@@ -6500,6 +6500,36 @@ pub fn test_error_426_array_sum_not_array() {
     run_error_test(&error_opts("426_array_sum_not_array.eu"));
 }
 
+/// `linalg.rref` of a vector is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_427_linalg_rref_not_matrix() {
+    run_error_test(&error_opts("427_linalg_rref_not_matrix.eu"));
+}
+
+/// A negative tolerance to `linalg.rref-tol` is an error (eu-zgpj0).
+#[test]
+pub fn test_error_427_linalg_rref_tol_negative() {
+    run_error_test(&error_opts("427_linalg_rref_tol_negative.eu"));
+}
+
+/// A right-hand side of the wrong length to `linalg.solve` is an error (eu-zgpj0).
+#[test]
+pub fn test_error_427_linalg_solve_length_mismatch() {
+    run_error_test(&error_opts("427_linalg_solve_length_mismatch.eu"));
+}
+
+/// A matrix right-hand side to `linalg.solve` is an error (eu-zgpj0).
+#[test]
+pub fn test_error_427_linalg_solve_rhs_not_vector() {
+    run_error_test(&error_opts("427_linalg_solve_rhs_not_vector.eu"));
+}
+
+/// A nested list in place of a matrix to `linalg.solve` is an error (eu-zgpj0).
+#[test]
+pub fn test_error_427_linalg_solve_not_matrix() {
+    run_error_test(&error_opts("427_linalg_solve_not_matrix.eu"));
+}
+
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
 #[test]
 pub fn test_error_336_non_integer_combinations() {
@@ -7184,4 +7214,10 @@ pub fn test_340_count_tick_budgets() {
 #[test]
 pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
+}
+
+/// Linear algebra: rref, rref-tol and solve on known systems (eu-zgpj0).
+#[test]
+pub fn test_344_linalg() {
+    run_test(&opts("344_linalg.eu"));
 }

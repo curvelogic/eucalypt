@@ -1,0 +1,3 @@
+exit: 1
+stderr: "linalg\.solve expects a vector \(an array of rank 1\) for the right-hand side, but got an array of rank 2"
+location: 2:4

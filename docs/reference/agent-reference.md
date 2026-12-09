@@ -983,6 +983,28 @@ arr.close?(0.000001, a, b) # test floats: same shape, |a_i - b_i| <= tol
 Inside the prelude's `arr` block, `sum`, `max`, `min` and `abs` name these
 array functions, not the top-level ones.
 
+### 3.2e Linear algebra (experimental)
+
+`linalg` works on `arr` matrices (rank 2). It is **experimental**: names and
+results may change. Pivots and free variables are 0-based column indices.
+
+```
+r: linalg.rref(a)          # { rref, pivots, rank }: Gauss-Jordan, partial pivoting
+r.pivots                   # ascending columns holding a leading 1, e.g. [0, 2]
+r.rank                     # count of pivots; rows from rank on are exactly 0
+linalg.rref-tol(tol, a)    # absolute tolerance; rref uses 1e-9 x max|a_ij|
+s: linalg.solve(a, b)      # b a vector of length rows(a)
+s.status                   # :unique, :underdetermined or :inconsistent
+s.x                        # solution vector; free variables 0; null if inconsistent
+s.free                     # free-variable columns; [] unless underdetermined
+```
+
+Results are floats: compare with `arr.close?`, not `=` (the leading 1s and
+the zeros in pivot columns and zero rows are exact). There is no `det`,
+`inverse`, `lu` or `qr`; an inverse is the right half of
+`linalg.rref([a, arr.eye(n)] arr.concat(1)).rref`. Write tolerances out in
+full (`0.000000001`): `1e-9` is not a number literal.
+
 ### 3.3 String Functions (str namespace)
 
 #### `str.split-on(re, s)` — split string on regex

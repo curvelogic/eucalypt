@@ -1,0 +1,202 @@
+"Linear algebra (eu-zgpj0): linalg.rref, linalg.rref-tol and linalg.solve on known systems. Values are compared with arr.close? at 0.000000001; pivots, ranks and statuses exactly."
+
+tol: 0.000000001
+
+` "rows(r) - the rref of result `r` as nested lists, for comparing structure exactly"
+rows(r): r.rref arr.to-nested
+
+` "Unique: a 3 x 3 system with augmented column; needs row exchanges under partial pivoting."
+unique-checks: {
+  a: arr.of([[2, 1, -1, 8], [-3, -1, 2, -11], [-2, 1, 2, -3]])
+  r: linalg.rref(a)
+  trues: [
+    r.pivots = [0, 1, 2],
+    r.rank = 3,
+    (r.rref arr.shape) = [3, 4],
+    arr.close?(tol, r.rref, arr.of([[1, 0, 0, 2], [0, 1, 0, 3], [0, 0, 1, -1]])),
+    # pivot entries are exactly 1 and the rest of each pivot column exactly 0
+    (r.rref arr.get([0, 0])) = 1,
+    (r.rref arr.get([1, 1])) = 1,
+    (r.rref arr.get([2, 2])) = 1,
+    (r.rref arr.get([1, 0])) = 0,
+    (r.rref arr.get([2, 0])) = 0,
+    (r.rref arr.get([0, 2])) = 0,
+    (r.rref arr.get([1, 2])) = 0
+  ]
+}
+
+` "Exactness: the leading 1s and the rest of each pivot column are exact, even where elimination leaves rounding residue (here about 1e-17) in floating point."
+exact-checks: {
+  a: arr.of([[2.142, -0.065, 0.571, 4.99, -0.619],
+             [7.622, -2.492, -4.528, -5.764, 5.037],
+             [-7.527, -3.596, -0.088, -2.817, -0.921],
+             [1.961, -7.682, 0.215, -6.031, -2.843],
+             [7.799, -1.409, 8.316, -7.603, 1.045]])
+  r: linalg.rref(a)
+  trues: [
+    r.pivots = [0, 1, 2, 3, 4],
+    rows(r) = (arr.eye(5) arr.to-nested)
+  ]
+}
+
+` "Unique solve, including a non-integer 4 x 4 system built from a known solution."
+unique-solve-checks: {
+  s: linalg.solve(arr.of([[2, 1, -1], [-3, -1, 2], [-2, 1, 2]]), arr.of([8, -11, -3]))
+  m: arr.of([[0.5, -1.25, 2, 3.5], [4, 0.75, -3, 1], [-2.5, 1, 0.5, -6], [1, 1, 1, 1]])
+  truth: arr.of([1, -2, 0.5, 3])
+  t: linalg.solve(m, arr.matmul(m, truth))
+  trues: [
+    s.status = :unique,
+    s.free = [],
+    arr.close?(tol, s.x, arr.of([2, 3, -1])),
+    t.status = :unique,
+    t.free = [],
+    arr.close?(tol, t.x, truth)
+  ]
+}
+
+` "Redundant and singular: a dependent row reduces to an exact zero row."
+redundant-checks: {
+  singular: linalg.rref(arr.of([[1, 2, 3], [2, 4, 6], [1, 1, 1]]))
+  base: arr.of([[1.5, -2, 0.25, 5, 0], [2, 0.3333333333333333, -1, 0, 7]])
+  dependent: arr.add(base arr.slice(0, 0), base arr.slice(0, 1))
+  fractional: linalg.rref([base, arr.of([dependent arr.to-list])] arr.concat(0))
+  # four equations, three unknowns, one of them the sum of two others
+  over: linalg.solve(arr.of([[1, 1, 0], [0, 1, 1], [1, 2, 1], [1, 0, 1]]), arr.of([3, 5, 8, 4]))
+  trues: [
+    singular.pivots = [0, 1],
+    singular.rank = 2,
+    arr.close?(tol, singular.rref, arr.of([[1, 0, -1], [0, 1, 2], [0, 0, 0]])),
+    (rows(singular) nth(2)) = [0, 0, 0],
+    fractional.pivots = [0, 1],
+    fractional.rank = 2,
+    arr.close?(tol, fractional.rref,
+               arr.of([[1, 0, -0.42592592592592593, 0.37037037037037035, 3.111111111111111],
+                       [0, 1, -0.4444444444444444, -2.2222222222222223, 2.3333333333333335],
+                       [0, 0, 0, 0, 0]])),
+    (rows(fractional) nth(2)) = [0, 0, 0, 0, 0],
+    over.status = :unique,
+    arr.close?(tol, over.x, arr.of([1, 2, 3]))
+  ]
+}
+
+` "Underdetermined: free variables are the non-pivot columns; x is the particular solution with them 0."
+underdetermined-checks: {
+  a: arr.of([[1, 2, 0, 3], [0, 0, 1, 4], [2, 4, 1, 10]])
+  b: arr.of([5, 6, 16])
+  r: linalg.rref(a)
+  s: linalg.solve(a, b)
+  wide: linalg.solve(arr.of([[1, 2, 3], [2, 4, 6]]), arr.of([1, 2]))
+  one-free: linalg.solve(arr.of([[1, 1, 0], [0, 1, 1]]), arr.of([2, 2]))
+  trues: [
+    r.pivots = [0, 2],
+    r.rank = 2,
+    arr.close?(tol, r.rref, arr.of([[1, 2, 0, 3], [0, 0, 1, 4], [0, 0, 0, 0]])),
+    s.status = :underdetermined,
+    s.free = [1, 3],
+    arr.close?(tol, s.x, arr.of([5, 0, 6, 0])),
+    arr.close?(tol, arr.matmul(a, s.x), b),
+    wide.status = :underdetermined,
+    wide.free = [1, 2],
+    arr.close?(tol, wide.x, arr.of([1, 0, 0])),
+    one-free.status = :underdetermined,
+    one-free.free = [2],
+    arr.close?(tol, one-free.x, arr.of([0, 2, 0]))
+  ]
+}
+
+` "Inconsistent: the augmented column is a pivot column; x is null and free is empty."
+inconsistent-checks: {
+  s: linalg.solve(arr.of([[1, 2], [2, 4]]), arr.of([1, 3]))
+  t: linalg.solve(arr.of([[1, 1, 0], [0, 1, 1], [1, 2, 1]]), arr.of([1, 1, 3]))
+  aug: linalg.rref(arr.of([[1, 2, 1], [2, 4, 3]]))
+  trues: [
+    s.status = :inconsistent,
+    s.x = null,
+    s.free = [],
+    t.status = :inconsistent,
+    t.x = null,
+    t.free = [],
+    aug.pivots = [0, 2],
+    arr.close?(tol, aug.rref, arr.of([[1, 2, 0], [0, 0, 1]]))
+  ]
+}
+
+` "Tolerance: rref is relative to the largest magnitude; rref-tol is absolute."
+tolerance-checks: {
+  near: arr.of([[1, 2], [2, 4.0000000001]])
+  big: arr.of([[1000000000000, 2000000000000], [2000000000000, 4000000000001]])
+  tiny-pivot: arr.of([[0.000000000001, 1], [1, 1]])
+  # column 1 has only 0.001 left below the first pivot: within a tolerance of
+  # 0.01 that entry is zero, so it must not leak into the later rows
+  negligible: linalg.rref-tol(0.01, arr.of([[1, 1, 1], [0, 0.001, 1]]))
+  trues: [
+    linalg.rref(near).rank = 1,
+    linalg.rref-tol(0, near).rank = 2,
+    linalg.rref-tol(0.5, near).rank = 1,
+    linalg.rref(big).rank = 1,
+    linalg.rref-tol(tol, big).rank = 2,
+    linalg.rref(arr.mul(big, 0.000000000001)).rank = 1,
+    # partial pivoting picks the larger entry rather than the tiny one
+    linalg.rref(tiny-pivot).pivots = [0, 1],
+    arr.close?(tol, linalg.rref(tiny-pivot).rref, arr.eye(2)),
+    # below a tolerance of 0.01 the tiny entry is zero, so column 0 still pivots on row 1
+    linalg.rref-tol(0.01, tiny-pivot).rank = 2,
+    negligible.pivots = [0, 2],
+    rows(negligible) = [[1, 1, 0], [0, 0, 1]]
+  ]
+}
+
+` "Partial pivoting: a small pivot that is above the tolerance is passed over for the largest entry, which keeps the solution accurate (without pivoting x0 comes out as exactly 1)."
+pivoting-checks: {
+  s: linalg.solve(arr.of([[0.00000001, 1], [1, 1]]), arr.of([1, 2]))
+  trues: [
+    s.status = :unique,
+    arr.close?(0.000000000001, s.x, arr.of([1.0000000100000001, 0.9999999899999999]))
+  ]
+}
+
+` "Inverse by reduction: rref of [a | I] is [I | inverse of a]."
+inverse-checks: {
+  a: arr.of([[4, 7], [2, 6]])
+  r: linalg.rref([a, arr.eye(2)] arr.concat(1))
+  trues: [
+    r.pivots = [0, 1],
+    arr.close?(tol, r.rref, arr.of([[1, 0, 0.6, -0.7], [0, 1, -0.2, 0.4]]))
+  ]
+}
+
+` "Degenerate shapes: empty and all-zero matrices have rank 0."
+degenerate-checks: {
+  zero: linalg.rref(arr.zeros([2, 3]))
+  no-rows: linalg.rref(arr.zeros([0, 3]))
+  no-cols: linalg.rref(arr.zeros([3, 0]))
+  trues: [
+    zero.rank = 0,
+    zero.pivots = [],
+    rows(zero) = [[0, 0, 0], [0, 0, 0]],
+    no-rows.rank = 0,
+    (no-rows.rref arr.shape) = [0, 3],
+    no-cols.rank = 0,
+    (no-cols.rref arr.shape) = [3, 0],
+    linalg.solve(arr.zeros([2, 0]), arr.of([0, 1])).status = :inconsistent,
+    linalg.solve(arr.zeros([2, 0]), arr.of([0, 0])).status = :unique,
+    linalg.solve(arr.zeros([0, 2]), arr.zeros([0])).free = [0, 1],
+    linalg.solve(arr.zeros([2, 2]), arr.zeros([2])).status = :underdetermined
+  ]
+}
+
+pass: [
+  unique-checks.trues all-true?,
+  exact-checks.trues all-true?,
+  unique-solve-checks.trues all-true?,
+  redundant-checks.trues all-true?,
+  underdetermined-checks.trues all-true?,
+  inconsistent-checks.trues all-true?,
+  tolerance-checks.trues all-true?,
+  pivoting-checks.trues all-true?,
+  inverse-checks.trues all-true?,
+  degenerate-checks.trues all-true?
+] all-true?
+
+RESULT: pass then(:PASS, :FAIL)

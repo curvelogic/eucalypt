@@ -1,0 +1,36 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/427_linalg_solve_not_matrix
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/427_linalg_solve_not_matrix.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/427_linalg_solve_not_matrix.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/427_linalg_solve_not_matrix.eu:2:17
+  │
+2 │ r: linalg.solve([[1, 0], [0, 1]], arr.of([1, 2]))
+  │                 ^^^^^^^^^^^^^^^^ expected array, found ((number, number), (number, number))
+
+error: linalg.solve expects a matrix (an array of rank 2), but got a value that is not an array
+  ┌─ tests/harness/errors/427_linalg_solve_not_matrix.eu:2:4
+  │
+2 │ r: linalg.solve([[1, 0], [0, 1]], arr.of([1, 2]))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │                 │
+  │                 expected array, found ((number, number), (number, number))
+  │
+  = while evaluating (outermost first):
+    - r at 427_linalg_solve_not_matrix.eu:2:4

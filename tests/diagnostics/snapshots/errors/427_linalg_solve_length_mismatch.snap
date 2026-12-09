@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/427_linalg_solve_length_mismatch
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/427_linalg_solve_length_mismatch.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/427_linalg_solve_length_mismatch.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: linalg.solve expects a vector of length 2, one entry per row of the matrix, but got one of length 3
+  ┌─ tests/harness/errors/427_linalg_solve_length_mismatch.eu:2:4
+  │
+2 │ r: linalg.solve(arr.eye(2), arr.of([1, 2, 3]))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 427_linalg_solve_length_mismatch.eu:2:4

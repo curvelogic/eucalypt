@@ -1,0 +1,3 @@
+exit: 1
+stderr: "linalg\.solve expects a vector of length 2, one entry per row of the matrix, but got one of length 3"
+location: 2:4
