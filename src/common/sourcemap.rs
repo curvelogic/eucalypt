@@ -1250,6 +1250,8 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
         "EXP" => Some("exp"),
         "SQRT" => Some("sqrt"),
         "ILOG" => Some("ilog"),
+        "ROUND" => Some("round"),
+        "TRUNC" => Some("trunc"),
 
         // Comparison operators
         "EQ" => Some("=="),

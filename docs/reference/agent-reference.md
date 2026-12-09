@@ -1411,7 +1411,7 @@ The following are commonly assumed but are **not** in the prelude:
 - `flatten` — use `concat` (flattens one level)
 - `unique` — does not exist in prelude
 - `even?` / `odd?` — do not exist (use `2 ∣ x` / `2 ∤ x`, or `x % 2 = 0`; `∣` is U+2223 divides, not `|`)
-- `round` / `ceil` — use `floor` and `ceiling` (or bracket notation `⌊n⌋` and `⌈n⌉`)
+- `ceil` — use `ceiling` (or bracket notation `⌈n⌉`); `round` and `trunc` do exist (below)
 - `select(ks, b)` — **exists**: `{ a: 1, b: 2, c: 3 } select([:a, :c])` → `{ a: 1, c: 3 }`
 - `dissoc(ks, b)` — **exists**: `{ a: 1, b: 2 } dissoc([:a])` → `{ b: 2 }`
 
@@ -1425,6 +1425,7 @@ These **do exist** and are commonly available:
 - `abs(n)` — absolute value
 - `mulmod(a, b, m)`, `powmod(b, e, m)`, `modinv(a, m)` — exact modular arithmetic for 64-bit signed integers (no overflow from `a * b % m`); result in `[0, m)`
 - `ln(x)`, `log2(x)`, `log10(x)`, `log(b, x)` (base first: `1000 log(10)` is 3), `exp(x)`, `sqrt(x)` — float results; an argument outside the domain (`x <= 0` for logs, `x < 0` for `sqrt`, base `<= 0` or 1) or an `exp` overflow is an error, never NaN or infinity
+- `round(x)`, `trunc(x)` — nearest integer with halves rounded **away from zero** (`round(2.5)` is 3, `round(-2.5)` is -3; not to even), and the integer part towards zero (`trunc(-2.7)` is -2); an integer comes back unchanged, and the result is an integer within the 64-bit signed range (unlike `floor` and `ceiling`, which give a whole float such as `2.0` for a float)
 - `ilog(b, n)` — exact integer floor log: the largest `k` with `b^k <= n`, integer arithmetic only; `b` an integer `>= 2`, `n` an integer `>= 1`
 - `crt[[r, m], ...]` — Chinese remainder theorem: least `x ≥ 0` with `x ≡ r (mod m)` for every pair; moduli must be pairwise coprime (else a `modinv` error); `[] crt` is 0
 - `gcd(a, b)`, `lcm(a, b)` — integer greatest common divisor / least common multiple, non-negative; `gcd(0, b)` is `|b|`, `lcm(0, _)` is 0; a non-integer is an error

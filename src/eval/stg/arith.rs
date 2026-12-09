@@ -109,10 +109,16 @@ fn int_number(v: i128) -> Option<Number> {
     }
 }
 
-/// Convert a floored/truncated f64 to an integer Number when possible,
-/// falling back to f64 representation for values outside i64 range.
+/// A whole f64 (floored, ceilinged, rounded or truncated) as a `Number`: an
+/// i64 when it lies in the i64 range `[-2^63, 2^63)`, else the float itself;
+/// `None` when the value is not finite.
+///
+/// The upper bound is exclusive: `i64::MAX as f64` is 2^63, one past the
+/// range, and `2^63 as i64` would saturate to `i64::MAX`.
 fn num_from_floored(val: f64) -> Option<Number> {
-    if val.is_finite() && val >= i64::MIN as f64 && val <= i64::MAX as f64 {
+    // 2^63 as an f64 is exact.
+    const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
+    if (-TWO_POW_63..TWO_POW_63).contains(&val) {
         let i = val as i64;
         if (i as f64) == val {
             return Some(Number::from(i));
@@ -798,6 +804,75 @@ impl StgIntrinsic for Floor {
 }
 
 impl CallGlobal1 for Floor {}
+
+/// Apply a float rounding function to a number argument, as `ROUND` and
+/// `TRUNC` do: an integer argument is returned unchanged, a float is
+/// rounded by `f` and returned as [`num_from_floored`] gives it, and a
+/// non-finite float is a numeric domain error, as for `FLOOR` and `CEILING`.
+fn round_with(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    args: &[Ref],
+    f: fn(f64) -> f64,
+) -> Result<(), crate::eval::error::ExecutionError> {
+    let x = num_arg(machine, view, &args[0])?;
+
+    if x.is_i64() || x.is_u64() {
+        return machine_return_num(machine, view, x);
+    }
+    match x.as_f64().and_then(|val| num_from_floored(f(val))) {
+        Some(ret) => machine_return_num(machine, view, ret),
+        None => Err(ExecutionError::NumericDomainError(
+            machine.annotation(),
+            x,
+            Number::from(0),
+        )),
+    }
+}
+
+/// ROUND(x) - the nearest integer to `x`, rounding halves away from zero
+/// (as `f64::round` does): `ROUND(2.5)` is 3 and `ROUND(-2.5)` is -3.
+pub struct Round;
+
+impl StgIntrinsic for Round {
+    fn name(&self) -> &str {
+        "ROUND"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), crate::eval::error::ExecutionError> {
+        round_with(machine, view, args, f64::round)
+    }
+}
+
+impl CallGlobal1 for Round {}
+
+/// TRUNC(x) - the integer part of `x`, truncating towards zero:
+/// `TRUNC(2.7)` is 2 and `TRUNC(-2.7)` is -2.
+pub struct Trunc;
+
+impl StgIntrinsic for Trunc {
+    fn name(&self) -> &str {
+        "TRUNC"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), crate::eval::error::ExecutionError> {
+        round_with(machine, view, args, f64::trunc)
+    }
+}
+
+impl CallGlobal1 for Trunc {}
 
 /// POW(base, exp) - raise base to the power exp
 ///
@@ -1916,5 +1991,19 @@ pub mod tests {
         assert_eq!(num_from_floored(3.0), Some(Number::from(3_i64)));
         assert_eq!(num_from_floored(-4.0), Some(Number::from(-4_i64)));
         assert_eq!(num_from_floored(0.0), Some(Number::from(0_i64)));
+        assert_eq!(num_from_floored(-0.0), Some(Number::from(0_i64)));
+        assert_eq!(
+            num_from_floored(-9_223_372_036_854_775_808.0),
+            Some(Number::from(i64::MIN))
+        );
+        // 2^63 is one past i64::MAX: the float, not a saturated i64::MAX.
+        assert_eq!(
+            num_from_floored(9_223_372_036_854_775_808.0),
+            Number::from_f64(9_223_372_036_854_775_808.0)
+        );
+        assert_eq!(num_from_floored(-1e19), Number::from_f64(-1e19));
+        assert_eq!(num_from_floored(1e300), Number::from_f64(1e300));
+        assert_eq!(num_from_floored(f64::INFINITY), None);
+        assert_eq!(num_from_floored(f64::NAN), None);
     }
 }
