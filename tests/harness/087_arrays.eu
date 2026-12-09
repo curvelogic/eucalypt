@@ -414,9 +414,9 @@ stack-concat-checks: {
 deep-nesting-checks: {
   wrap(acc, _): [acc]
   nest(depth): range(0, depth) foldl(wrap, 1)
+  rank-and-length(a): [a arr.rank, a arr.length]
   trues: [
-    (arr.of(nest(200000)) arr.rank) = 200000,
-    (arr.of(nest(200000)) arr.length) = 1
+    rank-and-length(arr.of(nest(200000))) = [200000, 1]
   ]
 }
 
