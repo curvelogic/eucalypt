@@ -73,7 +73,10 @@ use self::{
     syntax::StgSyn,
 };
 
-pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::StandardRuntime> {
+pub fn make_standard_runtime(
+    source_map: &mut SourceMap,
+) -> Result<Box<runtime::StandardRuntime>, crate::eval::error::ExecutionError> {
+    crate::eval::intrinsics::check_catalogue_fits()?;
     let mut rt = runtime::StandardRuntime::default();
     rt.add(Box::new(arith::Add));
     rt.add(Box::new(arith::Sub));
@@ -309,7 +312,7 @@ pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::Standar
     rt.add(Box::new(arith::Sqrt));
     rt.add(Box::new(arith::ILog));
     rt.prepare(source_map);
-    Box::new(rt)
+    Ok(Box::new(rt))
 }
 
 /// What type of render-wrapping to apply to the compiled code

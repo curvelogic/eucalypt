@@ -29,7 +29,7 @@ pub fn wrap(index: usize, info: &intrinsics::Intrinsic, annotation: Smid) -> Lam
 
     // nullaries can go direct to the intrinsic
     if arity == 0 {
-        return value(app_bif(index.try_into().unwrap(), vec![]));
+        return value(app_bif(intrinsics::bif_index(index), vec![]));
     }
 
     // Derive strict argument indices from the demand signature table.
@@ -83,7 +83,7 @@ pub fn wrap(index: usize, info: &intrinsics::Intrinsic, annotation: Smid) -> Lam
     }
 
     let mut syntax = app_bif(
-        index.try_into().unwrap(),
+        intrinsics::bif_index(index),
         args.iter().map(|i| lref(*i)).collect(),
     );
 
@@ -187,7 +187,7 @@ pub mod tests {
         let add_index = intrinsics::index("ADD").expect("ADD must be registered");
         let add_info = intrinsics::intrinsic(add_index);
         let wrapper = wrap(add_index, add_info, Smid::fake(0));
-        let idx: u8 = add_index.try_into().unwrap();
+        let idx = intrinsics::bif_index(add_index);
         let syntax = lambda(
             2,
             unbox_num(
@@ -220,7 +220,7 @@ pub mod tests {
         let index = intrinsics::index("ARRAY.MUL").expect("ARRAY.MUL must be registered");
         let info = intrinsics::intrinsic(index);
         let wrapper = wrap(index, info, Smid::fake(0));
-        let idx: u8 = index.try_into().unwrap();
+        let idx = intrinsics::bif_index(index);
         let syntax = lambda(
             2,
             unbox_num(

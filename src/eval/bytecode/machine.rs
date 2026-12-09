@@ -19,6 +19,7 @@ use smallvec::SmallVec;
 use crate::common::sourcemap::Smid;
 use crate::eval::emit::{Emitter, NullEmitter};
 use crate::eval::error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION};
+use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, StgIntrinsic};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
 use crate::eval::machine::vm::interrupted;
@@ -36,7 +37,7 @@ use crate::eval::memory::syntax::{Native, Ref, RefPtr};
 use crate::eval::stg::render_to_string::OwnedCaptureEmitter;
 use crate::eval::stg::tags::{DataConstructor, Tag};
 
-use super::program::{read_u32, read_u8};
+use super::program::{read_u16, read_u32, read_u8};
 use super::{
     decode_program, BcClosure, BcContinuation, BcEnvBuilder, BcEnvFrame, BcValue, BytecodeProgram,
     CodeRef, DecodedProgram, GlobalForm, Op, Profiler, FOLDED_STACK_DEPTH, FORM_LAMBDA, FORM_THUNK,
@@ -340,7 +341,7 @@ pub struct BcMachineState {
     /// `last_annotation` unfiltered.
     pub user_locations: Box<[u64]>,
     /// Deferred BIF intrinsic index (set by the `Bif` arm, run in `step`).
-    pub pending_bif: Option<u8>,
+    pub pending_bif: Option<IntrinsicIndex>,
     /// The deferred BIF's decoded argument refs (spec §6.3): captured by the
     /// `Bif` arm and read by the deferred dispatch (there is no live node to
     /// re-read, unlike the HeapSyn path).
@@ -1611,7 +1612,7 @@ fn fused_boxed_field(
 fn finish_fused_primop(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    primop_id: u8,
+    primop_id: IntrinsicIndex,
     left: BcValue,
     right: BcValue,
     environment: RefPtr<BcEnvFrame>,
@@ -2594,7 +2595,7 @@ pub fn handle_op(
             // Force the first (source-order) operand to WHNF, mirroring
             // `Op::Seq`'s decode exactly (design §5.4/§6.2) — the second
             // operand is entered only once the first has resolved.
-            let primop_id = read_u8(code, &mut pc);
+            let primop_id = read_u16(code, &mut pc);
             let left_off = read_u32(code, &mut pc);
             let right_off = read_u32(code, &mut pc);
             state.stack.push(BcContinuation::FusedPrimopLeft {
@@ -2781,7 +2782,7 @@ pub fn handle_op(
             // Defer execution to the dispatch tail (needs the full machine /
             // intrinsic context). Capture the intrinsic index and its decoded
             // arg refs — there is no live node to re-read (spec §6.3).
-            let intrinsic = read_u8(code, &mut pc);
+            let intrinsic = read_u16(code, &mut pc);
             let arg_offs = read_arg_offsets(code, &mut pc);
             let arg_refs: ArgRefs = arg_offs
                 .iter()
@@ -3127,7 +3128,7 @@ pub fn handle_op_predecoded(
         }
         Op::Bif => {
             let (start, len) = instr.pool();
-            state.pending_bif = Some(instr.tag_byte());
+            state.pending_bif = Some(instr.intrinsic_index());
             state.pending_bif_args = decoded.refs[start..start + len].iter().copied().collect();
         }
         Op::Case => {
@@ -5186,7 +5187,7 @@ impl BcBifContext<'_, '_> {
     /// `execute` (eu-zryh).
     fn dispatch_pending_bif(
         &mut self,
-        idx: u8,
+        idx: IntrinsicIndex,
         emitter: &mut dyn Emitter,
     ) -> Result<(), ExecutionError> {
         let args = materialize_bif_args(self.state);
@@ -5612,7 +5613,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
     fn bif_tail_thunk(
         &self,
         view: MutatorHeapView<'_>,
-        _bif_index: u8,
+        _bif_index: IntrinsicIndex,
         handle: u64,
     ) -> Result<AbiClosure, ExecutionError> {
         // The template already targets PRODUCER_NEXT; the handle is slot 0.
@@ -5901,7 +5902,7 @@ impl BcBifContext<'_, '_> {
                     }
                 }
                 Op::Bif => {
-                    let _intrinsic = read_u8(code, &mut pc);
+                    let _intrinsic = read_u16(code, &mut pc);
                     for a in read_arg_offsets(code, &mut pc) {
                         work.push((a as usize, depth));
                     }
@@ -5951,7 +5952,7 @@ impl BcBifContext<'_, '_> {
                     work.push((read_u32(code, &mut pc) as usize, depth));
                 }
                 Op::FusedPrimop => {
-                    let _id = read_u8(code, &mut pc);
+                    let _id = read_u16(code, &mut pc);
                     work.push((read_u32(code, &mut pc) as usize, depth));
                     work.push((read_u32(code, &mut pc) as usize, depth));
                 }
@@ -6985,9 +6986,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index("ADD").expect("ADD intrinsic") as u8;
+        let add = intrinsics::bif_index_of("ADD");
 
         let syn = dsl::app_bif(add, vec![dsl::num(2), dsl::num(3)]);
         let (prog, root, _gforms) = encode(&syn, &[]);
@@ -7006,9 +7007,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index("ADD").expect("ADD intrinsic") as u8;
+        let add = intrinsics::bif_index_of("ADD");
 
         let syn = dsl::let_(
             vec![dsl::value(dsl::atom(dsl::num(2)))],
@@ -7042,8 +7043,8 @@ mod tests {
         rt.add(Box::new(ForceWhnf));
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
-        let add = intrinsics::index_u8("ADD");
-        let force = intrinsics::index_u8("__FORCE_WHNF");
+        let add = intrinsics::bif_index_of("ADD");
+        let force = intrinsics::bif_index_of("__FORCE_WHNF");
 
         let syn = dsl::let_(
             vec![dsl::thunk(dsl::app_bif(
@@ -7075,9 +7076,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index_u8("ADD");
+        let add = intrinsics::bif_index_of("ADD");
 
         // Global 0: a thunk that, when forced, yields a 1-arg lambda `\x → x+1`.
         let inc = dsl::lambda(1, dsl::app_bif(add, vec![dsl::lref(0), dsl::num(1)]));
@@ -7127,7 +7128,7 @@ mod tests {
         rt.add(Box::new(Add) as Box<dyn StgIntrinsic>);
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
-        let add = intrinsics::index_u8("ADD");
+        let add = intrinsics::bif_index_of("ADD");
 
         // Global 0: a deliberately EXPENSIVE thunk — a chain of `K` forced
         // additions ending in `ADD(1, 2) = 3`. Re-running its body is therefore
@@ -8063,6 +8064,133 @@ mod tests {
         match m.peel_io_spec(thunk) {
             BcValue::Closure(c) => assert_eq!(c.code(), meta),
             BcValue::Native(_) => panic!("expected the spec body"),
+        }
+    }
+
+    /// eu-4verz: an intrinsic index above 255 survives every layer that
+    /// stores or encodes one — STG, the blob's postcard arena, the bytecode
+    /// stream, and each reader of that stream (byte dispatch, pre-decode and
+    /// `free_slots`) — for both `Bif` and `FusedPrimop`.
+    ///
+    /// A unit test rather than a harness test: no `.eu` program can reach an
+    /// index above 255 until the catalogue has more than 256 entries.
+    ///
+    /// Fault injection: truncating the index to a byte in the encoder, in any
+    /// one of the three stream readers, or in the arena's reconstruction
+    /// fails this test.
+    mod wide_intrinsic_index {
+        use super::*;
+        use crate::eval::bytecode::predecode::decode_program;
+        use crate::eval::memory::symbol::SymbolPool;
+        use crate::eval::stg::arena;
+        use crate::eval::stg::syntax::StgSyn;
+        use std::rc::Rc;
+
+        /// Above the old `u8` range; both bytes non-zero; the top of `u16`.
+        const WIDE: [IntrinsicIndex; 3] = [256, 0x1234, IntrinsicIndex::MAX];
+
+        /// `Bif(idx, [1, L3])`: the local is read by `free_slots`.
+        fn bif(idx: IntrinsicIndex) -> Rc<StgSyn> {
+            dsl::app_bif(idx, vec![dsl::num(1), dsl::lref(3)])
+        }
+
+        /// `FusedPrimop(idx, 1, L2)`.
+        fn fused(idx: IntrinsicIndex) -> Rc<StgSyn> {
+            Rc::new(StgSyn::FusedPrimop {
+                primop_id: idx,
+                left: dsl::num(1),
+                right: dsl::lref(2),
+                inner: bif(idx),
+            })
+        }
+
+        /// STG -> arena -> postcard bytes -> arena -> STG is the identity.
+        fn assert_blob_round_trip(syn: &Rc<StgSyn>) {
+            let flat = arena::flatten(syn);
+            let bytes = postcard::to_allocvec(&flat).unwrap();
+            let back: arena::StgArena = postcard::from_bytes(&bytes).unwrap();
+            assert_eq!(back, flat);
+            assert_eq!(&back.reconstruct(0).unwrap(), syn);
+        }
+
+        /// Step `syn`'s root once through the byte-dispatch and the
+        /// pre-decoded handler, returning each resulting state, and check
+        /// that `free_slots` reads the root's operands (`expected_free`).
+        fn step_both(syn: &Rc<StgSyn>, expected_free: usize) -> [BcMachineState; 2] {
+            let (prog, root, gforms) = encode(syn, &[]);
+            let heap = Heap::new();
+            let view = MutatorHeapView::new(&heap);
+            let mut pool = SymbolPool::new();
+            let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
+
+            let constants = prog.prepare_constants(view, &mut pool);
+            let mut byte = BcMachineState::new(
+                BcValue::Closure(BcClosure::new(root, root_env)),
+                root_env,
+                root_env,
+                constants,
+            );
+            handle_op(&mut byte, view, &prog, &DecodedProgram::default()).unwrap();
+
+            let decoded = decode_program(&prog, root, &gforms).unwrap();
+            let constants = prog.prepare_constants(view, &mut pool);
+            let mut pre = BcMachineState::new(
+                BcValue::Closure(BcClosure::new(decoded.root, root_env)),
+                root_env,
+                root_env,
+                constants,
+            );
+            handle_op_predecoded(&mut pre, view, &prog, &decoded).unwrap();
+
+            let mut m = bare_machine(prog, root, &gforms);
+            let ctx = BcBifContext {
+                state: &mut m.state,
+                program: &m.program,
+                symbol_pool: &mut m.symbol_pool,
+                rcache: &mut m.rcache,
+                test_mode: m.test_mode,
+                heap: &mut m.heap,
+                intrinsics: &m.intrinsics,
+                metrics: &mut m.metrics,
+                clock: &mut m.clock,
+                dump_heap: m.dump_heap,
+                predecode: m.predecode,
+                decoded: &m.decoded,
+            };
+            let free = ctx
+                .free_slots(root as usize)
+                .expect("free_slots reads the node");
+            assert_eq!(free.as_slice(), &[expected_free]);
+
+            [byte, pre]
+        }
+
+        #[test]
+        fn bif_index_above_255_round_trips() {
+            for idx in WIDE {
+                let syn = bif(idx);
+                assert_blob_round_trip(&syn);
+                for state in step_both(&syn, 3) {
+                    assert_eq!(state.pending_bif, Some(idx));
+                    assert_eq!(state.pending_bif_args.len(), 2);
+                }
+            }
+        }
+
+        #[test]
+        fn fused_primop_index_above_255_round_trips() {
+            for idx in WIDE {
+                let syn = fused(idx);
+                assert_blob_round_trip(&syn);
+                for state in step_both(&syn, 2) {
+                    match state.stack.last() {
+                        Some(BcContinuation::FusedPrimopLeft { primop_id, .. }) => {
+                            assert_eq!(*primop_id, idx)
+                        }
+                        _ => panic!("expected a FusedPrimopLeft continuation"),
+                    }
+                }
+            }
         }
     }
 }

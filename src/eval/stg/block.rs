@@ -9,7 +9,6 @@ use crate::{
     eval::{
         emit::Emitter,
         error::ExecutionError,
-        intrinsics,
         machine::intrinsic::{
             AbiClosure, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, StgIntrinsic,
         },
@@ -480,10 +479,7 @@ impl StgIntrinsic for LookupOr {
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         use dsl::*;
 
-        let bif_index: u8 = intrinsics::index(self.name())
-            .expect("LOOKUPOR must be registered")
-            .try_into()
-            .unwrap();
+        let bif_index = self.bif_index();
 
         let find = lambda(
             4, // [list k d find]
@@ -635,10 +631,7 @@ impl StgIntrinsic for SafeLookup {
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         use dsl::*;
 
-        let bif_index: u8 = intrinsics::index(self.name())
-            .expect("SAFE_LOOKUP must be registered")
-            .try_into()
-            .unwrap();
+        let bif_index = self.bif_index();
 
         // find: [list k find] — linear search with no default arg; returns
         // Unit on miss.
@@ -819,13 +812,7 @@ impl StgIntrinsic for LookupFail {
             force(
                 local(1), // force block
                 // [forced-block] [sym block]
-                app_bif(
-                    intrinsics::index(self.name())
-                        .expect("LOOKUP_FAIL must be registered")
-                        .try_into()
-                        .unwrap(),
-                    vec![lref(1), lref(0)],
-                ),
+                app_bif(self.bif_index(), vec![lref(1), lref(0)]),
             ),
         )
     }
