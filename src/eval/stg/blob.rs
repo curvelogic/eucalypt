@@ -43,6 +43,7 @@
 //! | `inlinable_bindings` | Pre-expanded, `Ref::G`-linked, `Lam(_, true, _)`-tagged combinator bodies | binding | derived from desugared | `inject_prelude_inlinable_bindings` (pre-inline injection into user code) | **derived** (pre-expanded/re-tagged — not a stage snapshot, hence no "core" in the name) |
 //! | `desugared_unit_cores` | Each of the 4 prelude-side units' (`__build`/`__io`/`__args`/prelude) `expr`, exactly as `SourceLoader::translate` produced it | **unit** | **desugared**, pre-merge | `run_type_checker_from_blob_core` (eval-path merged type check, eu-rb5n) | **canonical snapshot** |
 //! | `bytecode` | Pre-encoded `BytecodeProgram` + global forms (BV5) | binding (compiled) | bytecode (post-`stg`) | Bytecode engine loader | derived (compiled, further downstream than `nodes`/`forms_pool`) |
+//! | `foreign_smid_ceiling` | Highest `Smid` any `SourceMap` in the blob build minted | — | — | `SourceLoader::set_prelude_blob` and `run_type_checker_from_blob_core` reserve this range so no baked `Smid` resolves against user source (eu-cq9ne) | — |
 //!
 //! ## Global slot numbering
 //!
@@ -266,6 +267,24 @@ pub struct PreludeBlob {
     /// makes it stale instead.
     #[serde(default)]
     pub demand_signatures: Vec<Option<crate::core::analyse_demand::DemandSignature>>,
+
+    /// The highest `Smid` minted by any `SourceMap` the blob build used —
+    /// the front end's loader map and the STG runtime's map (eu-cq9ne).
+    ///
+    /// Every `Smid` the blob carries — in `inlinable_bindings`,
+    /// `desugared_unit_cores`, the pre-encoded bytecode's intrinsic-wrapper
+    /// annotations, or anywhere else — is an index into one of those maps,
+    /// meaningless in the loading process. A loader that takes this blob
+    /// reserves the range below it
+    /// ([`crate::common::sourcemap::SourceMap::reserve_foreign_range`])
+    /// before minting anything, so a baked `Smid` resolves to no location
+    /// instead of aliasing whichever user declaration occupies the same
+    /// index.
+    ///
+    /// Postcard is positional, so a blob from before this field does not
+    /// decode; the wire-format version bump (v13) makes it stale instead.
+    #[serde(default)]
+    pub foreign_smid_ceiling: u32,
 }
 
 impl PreludeBlob {
@@ -337,12 +356,12 @@ impl PreludeBlob {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::core::desugar::desugarer::MonadSpec;
 
     /// Build a minimal blob for testing (empty nodes/forms/bindings).
-    fn minimal_blob() -> PreludeBlob {
+    pub(crate) fn minimal_blob() -> PreludeBlob {
         PreludeBlob {
             source_hash: [0u8; 32],
             nodes: vec![],
@@ -359,6 +378,7 @@ mod tests {
             desugared_unit_cores: vec![],
             bytecode: None,
             demand_signatures: vec![],
+            foreign_smid_ceiling: 0,
         }
     }
 
@@ -427,6 +447,103 @@ mod tests {
             blob.monad_specs.contains_key("for"),
             "prelude blob must contain the :for list monad spec"
         );
+    }
+
+    /// The recorded `foreign_smid_ceiling` covers the source-map `Smid`s in
+    /// each of the blob's carriers that a loading process can see
+    /// (eu-cq9ne): the injected `inlinable_bindings`, the
+    /// `desugared_unit_cores`, the STG arena (`nodes` and the `forms_pool`
+    /// lambda annotations) and the pre-encoded bytecode's `global_forms`.
+    /// Catches a future change that mints any of these into a map the
+    /// ceiling does not account for. `Smid::global_slot` identities are a
+    /// disjoint tagged space, never a source-map index, and are skipped.
+    ///
+    /// Not covered: annotation operands written inline into the bytecode
+    /// `code` stream. They are encoded from the same arena forms and
+    /// intrinsic wrappers this test bounds, not minted anywhere else.
+    #[test]
+    #[cfg(prelude_blob_ok)]
+    fn embedded_blob_ceiling_covers_every_baked_smid() {
+        use crate::common::sourcemap::Smid;
+        let bytes = crate::driver::resources::PRELUDE_BLOB_BYTES;
+        let blob = PreludeBlob::from_bytes(bytes).expect("embedded blob should deserialise");
+        let ceiling = Smid::from(blob.foreign_smid_ceiling);
+        assert!(ceiling.is_valid(), "the blob must record a ceiling");
+
+        let inlinable = blob
+            .inlinable_bindings
+            .iter()
+            .map(|(_, e)| e.max_smid())
+            .max()
+            .unwrap_or_default();
+        assert!(inlinable.is_valid(), "inlinable bindings carry Smids");
+        assert!(
+            inlinable <= ceiling,
+            "inlinable {inlinable} > ceiling {ceiling}"
+        );
+
+        let units = blob
+            .decode_desugared_unit_cores()
+            .expect("unit cores decode")
+            .iter()
+            .map(|(_, e)| e.max_smid())
+            .max()
+            .unwrap_or_default();
+        assert!(units <= ceiling, "unit cores {units} > ceiling {ceiling}");
+
+        let image = blob.bytecode.as_ref().expect("bytecode image present");
+        for g in &image.global_forms {
+            if g.smid.as_global_slot().is_none() {
+                assert!(
+                    g.smid <= ceiling,
+                    "global form {} > ceiling {ceiling}",
+                    g.smid
+                );
+            }
+        }
+
+        use crate::eval::stg::arena::{ArenaLambdaForm, ArenaStgSyn};
+        let mut arena_smids = 0usize;
+        for node in &blob.nodes {
+            let smid = match node {
+                ArenaStgSyn::Ann { smid, .. }
+                | ArenaStgSyn::DirectApp { smid, .. }
+                | ArenaStgSyn::LookupLit { smid, .. } => *smid,
+                // Listed in full, with no wildcard, so a variant that later
+                // gains a `Smid` fails to compile here until it is bounded.
+                ArenaStgSyn::Atom { .. }
+                | ArenaStgSyn::Case { .. }
+                | ArenaStgSyn::Cons { .. }
+                | ArenaStgSyn::App { .. }
+                | ArenaStgSyn::Bif { .. }
+                | ArenaStgSyn::Let { .. }
+                | ArenaStgSyn::LetRec { .. }
+                | ArenaStgSyn::Meta { .. }
+                | ArenaStgSyn::DeMeta { .. }
+                | ArenaStgSyn::Seq { .. }
+                | ArenaStgSyn::FusedPrimop { .. }
+                | ArenaStgSyn::BlackHole => continue,
+            };
+            if smid.as_global_slot().is_none() {
+                arena_smids += usize::from(smid.is_valid());
+                assert!(smid <= ceiling, "arena node {smid} > ceiling {ceiling}");
+            }
+        }
+        for form in &blob.forms_pool {
+            let annotation = match form {
+                ArenaLambdaForm::Lambda { annotation, .. } => *annotation,
+                // No wildcard, as above.
+                ArenaLambdaForm::Thunk { .. } | ArenaLambdaForm::Value { .. } => continue,
+            };
+            if annotation.as_global_slot().is_none() {
+                arena_smids += usize::from(annotation.is_valid());
+                assert!(
+                    annotation <= ceiling,
+                    "arena form {annotation} > ceiling {ceiling}"
+                );
+            }
+        }
+        assert!(arena_smids > 0, "the arena carries baked Smids to bound");
     }
 
     #[test]

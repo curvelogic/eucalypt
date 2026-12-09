@@ -1906,6 +1906,21 @@ impl ExecutionError {
             let mut dump = vec![
                 "--- ERROR TRACE DUMP ---".to_string(),
                 format!("sourcemap entries: {}", source_map.len()),
+                // Zero-based, like every `smid=` below (`Smid::get()`):
+                // an entry inside this range is real; one below it is
+                // foreign (eu-cq9ne).
+                match source_map.len() {
+                    0 => format!(
+                        "real smid indices: (none) (reserved foreign indices below {})",
+                        source_map.foreign_floor()
+                    ),
+                    len => format!(
+                        "real smid indices: {}..={} (reserved foreign indices below {})",
+                        source_map.foreign_floor(),
+                        source_map.foreign_floor() + len - 1,
+                        source_map.foreign_floor()
+                    ),
+                },
             ];
 
             // Error's own Smid

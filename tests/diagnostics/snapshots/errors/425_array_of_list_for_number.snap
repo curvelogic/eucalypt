@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/424_array_of_list_for_number
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_array_of_list_for_number.eu
+fixture: errors/425_array_of_list_for_number
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_of_list_for_number.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/424_array_of_list_for_number.eu:2:4
+primary: user tests/harness/errors/425_array_of_list_for_number.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 1
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: array shape mismatch: arr.of element [1] is a list, but element [0] is a number
-  ┌─ tests/harness/errors/424_array_of_list_for_number.eu:2:4
+  ┌─ tests/harness/errors/425_array_of_list_for_number.eu:2:4
   │
 2 │ r: arr.of([1, [2]])
   │    ^^^^^^^^^^^^^^^^
@@ -27,4 +27,4 @@ error: array shape mismatch: arr.of element [1] is a list, but element [0] is a 
   │    called from here
   │
   = while evaluating (outermost first):
-    - r at 424_array_of_list_for_number.eu:2:4
+    - r at 425_array_of_list_for_number.eu:2:4

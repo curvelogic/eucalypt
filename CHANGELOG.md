@@ -8,6 +8,10 @@ All notable changes to eucalypt are documented here.
 
 - **Array construction and shape functions** — `arr.of(xss)` builds an array from nested lists of numbers, taking the shape from the nesting (a ragged input is an error naming the first list that differs), and `arr.to-nested(a)` gives the nested lists back. `arr.put(axis, idx, sub, a)` replaces a slice, the inverse of `arr.slice`, and `arr.swap(axis, i, j, a)` exchanges two slices; both build the result in one pass. `arr.dim(axis, a)` is the length along one axis, typed `number`, so it bounds a `range` without a type warning. `arr.eye(n)` is the identity matrix. `arr.stack(axis, arrays)` joins arrays of one shape along a new axis, `arr.concat(axis, arrays)` joins them along an existing one, and `arr.unstack(axis, a)` splits an array into its slices. A shape mismatch is an error naming the element's index and both shapes, and an empty list is an error.
 
+### Changed
+
+- **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so a loop of `big set.union(small)`, `big ∪ small` or `set.union(big, small)` did several times the garbage collection of the same loop of `set.add`. The parts of the larger set that gain nothing are now shared, whichever operand it is, so such a loop costs no more than the `set.add` loop. `dict.merge-with` shares the parts of the larger dict that the other does not touch in the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).
+
 ### Fixed
 
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.

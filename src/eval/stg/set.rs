@@ -396,7 +396,10 @@ impl StgIntrinsic for SetUnion {
         let a = set_arg(machine, view, &args[1])?.root();
         let b = set_arg(machine, view, &args[0])?.root();
         let d = Dict::new(view, machine.symbol_pool());
-        let root = d.union_with(a, b, &mut |va, _| Ok(va.clone()))?;
+        // Set values are interchangeable units (`None`), so the larger
+        // operand's unchanged parts are shared rather than rebuilt, in
+        // either argument order (eu-kco8y).
+        let root = d.union_with(a, b, &mut |_, _| Ok(None))?;
         machine_return_set(machine, view, root)
     }
 }

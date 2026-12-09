@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/424_array_of_not_list
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_array_of_not_list.eu
+fixture: errors/425_array_of_not_list
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_of_not_list.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/424_array_of_not_list.eu:2:4
+primary: user tests/harness/errors/425_array_of_not_list.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 1
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error[EU-EVAL-TYPE]: arr.of expects a number or nested lists of numbers, but was given a block
-  ┌─ tests/harness/errors/424_array_of_not_list.eu:2:4
+  ┌─ tests/harness/errors/425_array_of_not_list.eu:2:4
   │
 2 │ r: arr.of({a: 1})
   │    ^^^^^^^^^^^^^^
@@ -27,4 +27,4 @@ error[EU-EVAL-TYPE]: arr.of expects a number or nested lists of numbers, but was
   │    called from here
   │
   = while evaluating (outermost first):
-    - r at 424_array_of_not_list.eu:2:4
+    - r at 425_array_of_not_list.eu:2:4

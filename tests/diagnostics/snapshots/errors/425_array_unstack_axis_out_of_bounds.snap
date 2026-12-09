@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/424_array_unstack_axis_out_of_bounds
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_array_unstack_axis_out_of_bounds.eu
+fixture: errors/425_array_unstack_axis_out_of_bounds
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_unstack_axis_out_of_bounds.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/424_array_unstack_axis_out_of_bounds.eu:2:19
+primary: user tests/harness/errors/425_array_unstack_axis_out_of_bounds.eu:2:19
 help-lines: 0
 note-lines: 0
 secondary-labels: 1
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: array shape mismatch: arr.unstack axis 1 is out of bounds for an array of rank 1 (axes are 0 to 0)
-  ┌─ tests/harness/errors/424_array_unstack_axis_out_of_bounds.eu:2:19
+  ┌─ tests/harness/errors/425_array_unstack_axis_out_of_bounds.eu:2:19
   │
 2 │ r: arr.of([1, 2]) arr.unstack(1)
   │                   ^^^^^^^^^^^^^^
@@ -27,4 +27,4 @@ error: array shape mismatch: arr.unstack axis 1 is out of bounds for an array of
   │                   called from here
   │
   = while evaluating (outermost first):
-    - r at 424_array_unstack_axis_out_of_bounds.eu:2:19
+    - r at 425_array_unstack_axis_out_of_bounds.eu:2:19

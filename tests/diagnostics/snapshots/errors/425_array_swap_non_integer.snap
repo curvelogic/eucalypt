@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/424_array_swap_non_integer
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_array_swap_non_integer.eu
+fixture: errors/425_array_swap_non_integer
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_swap_non_integer.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/424_array_swap_non_integer.eu:2:19
+primary: user tests/harness/errors/425_array_swap_non_integer.eu:2:19
 help-lines: 0
 note-lines: 0
 secondary-labels: 1
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: arr.swap index 0.5 must be an integer
-  ┌─ tests/harness/errors/424_array_swap_non_integer.eu:2:19
+  ┌─ tests/harness/errors/425_array_swap_non_integer.eu:2:19
   │
 2 │ r: arr.of([1, 2]) arr.swap(0, 0.5, 1)
   │                   ^^^^^^^^^^^^^^^^^^^
@@ -27,4 +27,4 @@ error: arr.swap index 0.5 must be an integer
   │                   called from here
   │
   = while evaluating (outermost first):
-    - r at 424_array_swap_non_integer.eu:2:19
+    - r at 425_array_swap_non_integer.eu:2:19

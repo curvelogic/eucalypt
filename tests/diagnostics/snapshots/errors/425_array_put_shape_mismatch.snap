@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/424_array_put_shape_mismatch
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_array_put_shape_mismatch.eu
+fixture: errors/425_array_put_shape_mismatch
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_put_shape_mismatch.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/424_array_put_shape_mismatch.eu:2:29
+primary: user tests/harness/errors/425_array_put_shape_mismatch.eu:2:29
 help-lines: 0
 note-lines: 0
 secondary-labels: 1
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: array shape mismatch: arr.put sub-array has shape [3], but a slice along axis 0 of an array of shape [2, 2] has shape [2]
-  ┌─ tests/harness/errors/424_array_put_shape_mismatch.eu:2:29
+  ┌─ tests/harness/errors/425_array_put_shape_mismatch.eu:2:29
   │
 2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(0, 1, arr.of([7, 8, 9]))
   │                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -27,4 +27,4 @@ error: array shape mismatch: arr.put sub-array has shape [3], but a slice along 
   │                             called from here
   │
   = while evaluating (outermost first):
-    - r at 424_array_put_shape_mismatch.eu:2:29
+    - r at 425_array_put_shape_mismatch.eu:2:29
