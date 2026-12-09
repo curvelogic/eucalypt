@@ -1,0 +1,31 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_sum_overflow
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_sum_overflow.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_sum_overflow.eu:2:30
+help-lines: 1
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: result of arr.sum is infinity, not a finite number
+  help: an element of the array is infinite (as from a division by zero), or the result overflowed
+  ┌─ tests/harness/errors/426_array_sum_overflow.eu:2:30
+  │
+2 │ r: arr.fill([2], 10.0 ^ 308) arr.sum(0)
+  │                              ^^^^^^^^^^
+  │                              │
+  │                              called from here
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_sum_overflow.eu:2:30

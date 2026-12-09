@@ -981,13 +981,30 @@ pub(crate) fn array_binop<F: Fn(f64, f64) -> f64>(
 // approximate equality
 // ---------------------------------------------------------------------------
 
-/// A number read out of an array as a eucalypt number. Array elements may
-/// be non-finite (an element-wise division by zero), and a sum or product
-/// may overflow; a eucalypt number cannot hold either, so such a value
-/// reads as 0, as it does through `arr.get` and `arr.to-list`. The doc
-/// strings of the functions returning numbers say so.
-fn element_number(x: f64) -> Number {
-    Number::from_f64(x).unwrap_or_else(|| Number::from(0))
+/// The number result `x` of the array function `func`, as a eucalypt
+/// number. Array elements may be non-finite (an element-wise division by
+/// zero), and a sum or product may overflow, but a eucalypt number cannot
+/// hold an infinity or NaN, so a non-finite result is an error naming the
+/// function rather than a number standing in for it.
+fn finite_result(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
+    Number::from_f64(x).ok_or_else(|| {
+        let (what, help) = if x.is_nan() {
+            (
+                "NaN",
+                "a NaN in the array (as from 0 / 0) propagates to the result",
+            )
+        } else {
+            (
+                if x > 0.0 { "infinity" } else { "-infinity" },
+                "an element of the array is infinite (as from a division by zero), \
+                 or the result overflowed",
+            )
+        };
+        ExecutionError::MathFunction(
+            smid,
+            format!("result of {func} is {what}, not a finite number\n  help: {help}"),
+        )
+    })
 }
 
 /// Return an array of `shape` holding `values`, computed by the array
@@ -1107,7 +1124,7 @@ fn reduce_along_axis(
     let reduced = arr.view().map_axis(Axis(axis), |lane| reduction.lane(lane));
     let values: Vec<f64> = reduced.iter().copied().collect();
     if result_shape.is_empty() {
-        machine_return_boxed_num(machine, view, element_number(values[0]))
+        machine_return_boxed_num(machine, view, finite_result(smid, func, values[0])?)
     } else {
         return_computed_array(machine, view, func, &result_shape, &values)
     }
@@ -1256,7 +1273,7 @@ impl StgIntrinsic for ArrayDot {
         // Returned boxed, with an unknown result type in the catalogue, so
         // the intrinsic runs at the call and its errors point there; a
         // `num()` result would defer it to whatever forces the number.
-        machine_return_boxed_num(machine, view, element_number(product))
+        machine_return_boxed_num(machine, view, finite_result(smid, "arr.dot", product)?)
     }
 }
 
@@ -1348,17 +1365,29 @@ impl StgIntrinsic for ArrayClose {
             .unwrap_or(f64::NAN);
         let a = ndarray_arg(machine, view, &args[1])?;
         let b = ndarray_arg(machine, view, &args[2])?;
-        // A NaN difference is never within the tolerance.
         let close = a.shape() == b.shape()
             && a.view()
                 .iter()
                 .zip(b.view().iter())
-                .all(|(&x, &y)| (x - y).abs() <= tol);
+                .all(|(&x, &y)| elements_close(tol, x, y));
         machine_return_bool(machine, view, close)
     }
 }
 
 impl CallGlobal3 for ArrayClose {}
+
+/// Whether two array elements are within absolute tolerance `tol`, as
+/// numpy's `isclose` judges them: when either is infinite they are close
+/// only if equal (an infinity of the same sign), whatever the tolerance;
+/// otherwise their difference must be at most `tol`. A NaN is never close
+/// to anything, since every comparison with it is false.
+fn elements_close(tol: f64, x: f64, y: f64) -> bool {
+    if x.is_infinite() || y.is_infinite() {
+        x == y
+    } else {
+        (x - y).abs() <= tol
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -953,8 +953,15 @@ m arr.abs                  # element-wise; likewise m arr.neg
 arr.dot(x, y)              # two vectors of equal length -> number
 arr.matmul(m, b)           # [m,k] x [k,n] -> [m,n]; [m,k] x [k] -> [m]
 arr.close?(0.000001, a, b) # test floats: same shape, |a_i - b_i| <= tol
-                           # (write it out: 1e-6 is not a number literal)
+                           # (write it out: 1e-6 is not a number literal);
+                           # equal infinities are close, NaN never is
 ```
+
+A reduction of a vector, or `arr.dot`, whose number result is not finite
+(an infinity or NaN in the array, e.g. from `arr.div` by zero, or overflow)
+is an **error** naming the function; it never reads as 0. Array results
+keep non-finite elements, and `arr.argmax`/`arr.argmin` return the index of
+the first NaN.
 
 Inside the prelude's `arr` block, `sum`, `max`, `min` and `abs` name these
 array functions, not the top-level ones.

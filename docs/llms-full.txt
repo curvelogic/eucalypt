@@ -12417,16 +12417,16 @@ x: random.int(100, stream)
 | `arr.sub` | Element-wise subtraction; `b` may be a scalar |
 | `arr.mul` | Element-wise multiplication; `b` may be a scalar |
 | `arr.div` | Element-wise division; `b` may be a scalar |
-| `arr.sum(axis, a)` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number that is not finite (from an infinity or NaN in `a`, or overflow) reads as 0, as through `arr.get`. Pipeline: `a arr.sum(axis)` |
-| `arr.max(axis, a)` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result; a number that is not finite reads as 0, as through `arr.get`. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)` |
-| `arr.min(axis, a)` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result; a number that is not finite reads as 0, as through `arr.get`. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)` |
+| `arr.sum(axis, a)` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements. Pipeline: `a arr.sum(axis)` |
+| `arr.max(axis, a)` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)` |
+| `arr.min(axis, a)` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)` |
 | `arr.argmax(axis, a)` | Index along `axis` of the largest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the largest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmax(axis)` |
 | `arr.argmin(axis, a)` | Index along `axis` of the smallest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the smallest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmin(axis)` |
 | `arr.abs(a)` | Element-wise absolute value of array `a` |
 | `arr.neg(a)` | Element-wise negation of array `a` |
-| `arr.dot(a, b)` | Dot product of vectors `a` and `b`, a number (one that is not finite, from an infinity, NaN or overflow, reads as 0, as through `arr.get`). The vectors must have equal lengths; anything else is an error naming both shapes |
+| `arr.dot(a, b)` | Dot product of vectors `a` and `b`, a number. A result that is not finite (from an infinity or NaN in either vector, or overflow) is an error. The vectors must have equal lengths; anything else is an error naming both shapes |
 | `arr.matmul(a, b)` | Matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes |
-| `arr.close?(tol, a, b)` | True when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close, and an element that is NaN or infinite is never close to anything, even an equal infinity |
+| `arr.close?(tol, a, b)` | True when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close. As in numpy, an infinity is close only to an equal infinity (of the same sign), whatever `tol`, and a NaN is never close to anything |
 | `arr.indices` | Return list of coordinate lists for all elements in row-major order |
 | `arr.map(f, a)` | Apply `f` to each element, return new array of same shape |
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element, return new array of same shape |
@@ -12463,7 +12463,11 @@ axis are errors, unless the result is itself empty.
 A NaN along an axis is the maximum and the minimum, and `arr.argmax` and
 `arr.argmin` give its index. An array can hold an infinity or a NaN (from
 `arr.div` by zero), but a eucalypt number cannot: a reduction of a vector,
-or an `arr.dot`, whose result is not finite reads as 0, as `arr.get` does.
+or an `arr.dot`, whose result is not finite (an infinity, a NaN, or a sum
+that overflows) is an error naming the function, such as `result of arr.max
+is NaN, not a finite number`. A reduction whose result is an array keeps
+any non-finite elements, and `arr.argmax` and `arr.argmin` give an index,
+which is always finite, so a NaN along the axis gives its index there.
 
 ### Element-wise maths and products
 
@@ -12494,8 +12498,9 @@ nor a vector, is an error naming both shapes too.
 Floating-point results are seldom exactly equal to the numbers expected,
 so test them with `arr.close?(tol, a, b)`: true when `a` and `b` have the
 same shape and every pair of elements differs by at most `tol`. Arrays of
-different shapes are not close, and an element that is NaN or infinite is
-never close to anything, even an equal infinity.
+different shapes are not close. As in numpy, an infinity is close to an
+equal infinity (of the same sign), whatever `tol`, and to nothing else; a
+NaN is never close to anything.
 
 ```eu
 expected: arr.from-flat([2], [1, 0.3])
@@ -15402,8 +15407,15 @@ m arr.abs                  # element-wise; likewise m arr.neg
 arr.dot(x, y)              # two vectors of equal length -> number
 arr.matmul(m, b)           # [m,k] x [k,n] -> [m,n]; [m,k] x [k] -> [m]
 arr.close?(0.000001, a, b) # test floats: same shape, |a_i - b_i| <= tol
-                           # (write it out: 1e-6 is not a number literal)
+                           # (write it out: 1e-6 is not a number literal);
+                           # equal infinities are close, NaN never is
 ```
+
+A reduction of a vector, or `arr.dot`, whose number result is not finite
+(an infinity or NaN in the array, e.g. from `arr.div` by zero, or overflow)
+is an **error** naming the function; it never reads as 0. Array results
+keep non-finite elements, and `arr.argmax`/`arr.argmin` return the index of
+the first NaN.
 
 Inside the prelude's `arr` block, `sum`, `max`, `min` and `abs` name these
 array functions, not the top-level ones.

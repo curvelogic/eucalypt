@@ -6285,6 +6285,30 @@ pub fn test_error_426_array_max_empty_axis() {
     run_error_test(&error_opts("426_array_max_empty_axis.eu"));
 }
 
+/// `arr.max` of a vector holding a NaN is an error, not a number.
+#[test]
+pub fn test_error_426_array_max_nan_result() {
+    run_error_test(&error_opts("426_array_max_nan_result.eu"));
+}
+
+/// `arr.min` of a vector holding -infinity is an error, not a number.
+#[test]
+pub fn test_error_426_array_min_infinite_result() {
+    run_error_test(&error_opts("426_array_min_infinite_result.eu"));
+}
+
+/// `arr.sum` of a vector that overflows is an error, not a number.
+#[test]
+pub fn test_error_426_array_sum_overflow() {
+    run_error_test(&error_opts("426_array_sum_overflow.eu"));
+}
+
+/// `arr.dot` that overflows is an error, not a number.
+#[test]
+pub fn test_error_426_array_dot_overflow() {
+    run_error_test(&error_opts("426_array_dot_overflow.eu"));
+}
+
 /// `arr.min` along a negative axis is an error (eu-xe6bd).
 #[test]
 pub fn test_error_426_array_min_negative_axis() {

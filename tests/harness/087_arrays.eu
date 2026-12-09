@@ -375,19 +375,30 @@ empty-reduction-checks: {
 
 ` { doc: "A NaN (0 / 0) along an axis propagates through max and min, and
          argmax and argmin give the index of the first NaN; an infinity
-         (1 / 0) is compared as one. Array elements read out as numbers
-         turn a non-finite value into 0, as arr.get does." }
+         (1 / 0) is compared as one. A number result that is not finite is
+         an error (see the 426_array_*_result and *_overflow error tests),
+         but an array result keeps its non-finite elements, and an index
+         is always finite." }
 non-finite-reduction-checks: {
   nan: arr.div(arr.from-flat([4], [1, 0, 9, 0]), arr.from-flat([4], [1, 0, 1, 0]))
   inf: arr.div(arr.from-flat([3], [1, 1, 5]), arr.from-flat([3], [1, 0, 1]))
+  # rows [1, NaN] and [3, 4]; [inf, 2] and [3, 4]
+  nan-m: arr.div(arr.from-flat([2, 2], [1, 0, 3, 4]), arr.from-flat([2, 2], [1, 0, 1, 1]))
+  inf-m: arr.div(arr.from-flat([2, 2], [1, 2, 3, 4]), arr.from-flat([2, 2], [0, 1, 1, 1]))
+  big: 10.0 ^ 308
   trues: [
     (nan arr.argmax(0)) = 1,
     (nan arr.argmin(0)) = 1,
-    (nan arr.max(0)) = 0,
     (inf arr.argmax(0)) = 1,
     (inf arr.argmin(0)) = 0,
-    (inf arr.max(0)) = 0,
-    (inf arr.min(0)) = 1
+    (inf arr.min(0)) = 1,
+    (nan-m arr.max(1) arr.argmax(0)) = 0,
+    (nan-m arr.min(1) arr.argmin(0)) = 0,
+    (nan-m arr.argmax(1) arr.to-list) = [1, 1],
+    (inf-m arr.max(1) arr.argmax(0)) = 0,
+    (inf-m arr.sum(1) arr.argmax(0)) = 0,
+    (arr.fill([2, 2], big) arr.sum(1) arr.shape) = [2],
+    (arr.fill([2], big) arr.max(0)) = big
   ]
 }
 
@@ -439,11 +450,14 @@ product-checks: {
 
 ` { doc: "Approximate equality (eu-9rlfz): arr.close?(tol, a, b) is true when
          the shapes are equal and every element is within absolute tol.
-         Different shapes are false, not an error; a NaN is never close." }
+         Different shapes are false, not an error; a NaN is never close. As
+         in numpy, an infinity is close only to an equal infinity, whatever
+         the tolerance." }
 close-checks: {
   m: arr.from-flat([2, 2], [1, 2, 3, 4])
   near: arr.from-flat([2, 2], [1.0000000000000002, 2, 3.05, 4])
   nan: arr.div(arr.zeros([1]), arr.zeros([1]))
+  inf: arr.div(arr.fill([1], 1), arr.zeros([1]))
   trues: [
     arr.close?(0, m, m),
     arr.close?(0.1, m, near),
@@ -456,6 +470,12 @@ close-checks: {
     arr.close?(1, arr.zeros([0]), arr.zeros([0])),
     arr.close?(1, arr.zeros([0, 2]), arr.zeros([2, 0])) = false,
     arr.close?(1, nan, nan) = false,
+    arr.close?(0, inf, inf),
+    arr.close?(0, arr.neg(inf), arr.neg(inf)),
+    arr.close?(1000, inf, arr.neg(inf)) = false,
+    arr.close?(1000, inf, arr.fill([1], 5)) = false,
+    arr.close?(1000, arr.fill([1], 5), inf) = false,
+    arr.close?(0, arr.from-flat([2], [1, 2]) arr.div(arr.from-flat([2], [0, 1])), arr.from-flat([2], [1, 2]) arr.div(arr.from-flat([2], [0, 1]))),
     (m arr.close?(0.1, near))
   ]
 }

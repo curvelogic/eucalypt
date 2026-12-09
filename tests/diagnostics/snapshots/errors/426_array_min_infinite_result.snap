@@ -1,0 +1,31 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_min_infinite_result
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_min_infinite_result.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_min_infinite_result.eu:2:69
+help-lines: 1
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: result of arr.min is -infinity, not a finite number
+  help: an element of the array is infinite (as from a division by zero), or the result overflowed
+  ┌─ tests/harness/errors/426_array_min_infinite_result.eu:2:69
+  │
+2 │ r: arr.div(arr.from-flat([2], [-1, 1]), arr.from-flat([2], [0, 1])) arr.min(0)
+  │                                                                     ^^^^^^^^^^
+  │                                                                     │
+  │                                                                     called from here
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_min_infinite_result.eu:2:69
