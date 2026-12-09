@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/425_array_put_mid_pipeline.eu:2:29
+primary: user tests/harness/errors/425_array_put_mid_pipeline.eu:2:27
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,20 +19,20 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: arr.put index 5 is out of bounds for axis 0 of length 2 (array shape [2, 2])
-  ┌─ tests/harness/errors/425_array_put_mid_pipeline.eu:2:29
+  ┌─ tests/harness/errors/425_array_put_mid_pipeline.eu:2:27
   │
-2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(0, 5, arr.of([1, 1])) arr.shape
-  │                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 │ r: arr.of[[1, 2], [3, 4]] arr.put(0, 5, arr.of[1, 1]) arr.shape
+  │                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_put_mid_pipeline.eu:2:59
+    - r at 425_array_put_mid_pipeline.eu:2:55
 
 === --source-prelude ===
 exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/425_array_put_mid_pipeline.eu:2:29
+primary: user tests/harness/errors/425_array_put_mid_pipeline.eu:2:27
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -43,10 +43,10 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: arr.put index 5 is out of bounds for axis 0 of length 2 (array shape [2, 2])
-  ┌─ tests/harness/errors/425_array_put_mid_pipeline.eu:2:29
+  ┌─ tests/harness/errors/425_array_put_mid_pipeline.eu:2:27
   │
-2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(0, 5, arr.of([1, 1])) arr.shape
-  │                             ^^^
+2 │ r: arr.of[[1, 2], [3, 4]] arr.put(0, 5, arr.of[1, 1]) arr.shape
+  │                           ^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_put_mid_pipeline.eu:2:59
+    - r at 425_array_put_mid_pipeline.eu:2:55

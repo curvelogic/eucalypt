@@ -21,8 +21,8 @@ rust-panic: no
 error: array shape mismatch: arr.of element [1] is a number, but element [0] is a list of length 2
   ┌─ tests/harness/errors/425_array_of_number_for_list.eu:2:4
   │
-2 │ r: arr.of([[1, 2], 3])
-  │    ^^^^^^^^^^^^^^^^^^^
+2 │ r: arr.of[[1, 2], 3]
+  │    ^^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_of_number_for_list.eu:2:4
@@ -45,7 +45,7 @@ rust-panic: no
 error: array shape mismatch: arr.of element [1] is a number, but element [0] is a list of length 2
   ┌─ tests/harness/errors/425_array_of_number_for_list.eu:2:4
   │
-2 │ r: arr.of([[1, 2], 3])
+2 │ r: arr.of[[1, 2], 3]
   │    ^^^
   │
   = while evaluating (outermost first):

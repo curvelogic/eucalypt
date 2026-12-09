@@ -2564,13 +2564,15 @@ arr: {
       type: s"[number] → [number] → array" }
   from-flat: '__ARRAY.FROM_FLAT'
 
-  ` { doc: "`arr.of(xss)` - create an array from nested lists of numbers, taking the shape from the nesting: `arr.of([[1, 2, 3], [4, 5, 6]])` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. Anything but a list, a bare number included, is an error. Undoes `arr.to-nested` for any array of rank 1 or more with no zero-length axis."
+  ` { doc: "`arr.of(xss)` - create an array from nested lists of numbers, taking the shape from the nesting: `arr.of[[1, 2, 3], [4, 5, 6]]` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. Anything but a list, a bare number included, is an error. Undoes `arr.to-nested` except for a rank-0 array and an array with a zero-length axis followed by other axes."
       type: s"any → array" }
   of: '__ARRAY.OF'
 
-  ` { doc: "`arr.to-nested(a)` - convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. An axis of length zero gives empty lists, which lose the lengths of the axes after it, so `arr.of` undoes this only for arrays with no zero-length axis."
+  ` { doc: "`arr.to-nested(a)` - convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. A zero-length axis gives empty lists, which lose the lengths of any axes after it. `arr.of` undoes this except for a rank-0 array (it rejects a bare number) and an array with a zero-length axis followed by other axes."
       type: s"array → any" }
-  to-nested(a): (a arr.rank zero?) then(a arr.get([]), arr.to-nested <$> (a arr.unstack(0)))
+  to-nested(a): cond[(a arr.rank zero?) => a arr.get[],
+                     ((a arr.rank) = 1) => a arr.to-list,
+                     arr.to-nested <$> (a arr.unstack(0))]
 
   ` { doc: "`arr.eye(n)` - the `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere."
       type: s"number → array" }
@@ -2639,7 +2641,7 @@ arr: {
       type: s"number → [array] → array" }
   concat: '__ARRAY.CONCAT'
 
-  ` { doc: "`arr.unstack(axis, a)` - the list of slices of `a` along `axis`, in order: the inverse of `arr.stack`, so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)`."
+  ` { doc: "`arr.unstack(axis, a)` - the list of slices of `a` along `axis`, in order: undoing `arr.stack` (except along a zero-length axis, which gives an empty list, an error for `arr.stack`), so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)`."
       type: s"number → array → [array]" }
   unstack: '__ARRAY.UNSTACK'
 

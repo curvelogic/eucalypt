@@ -28,13 +28,13 @@ use crate::{
 };
 
 use super::{
-    force::{SeqKey, SeqNumList},
+    force::{SeqKey, SeqList, SeqNumList},
     support::{
         machine_return_bool, machine_return_heap_ndarray, machine_return_num,
         machine_return_num_list_of_lists, native_type, ndarray_arg, num_arg,
     },
     syntax::{
-        dsl::{app_bif, data, force, lambda, let_, local, lref, unbox_num, value},
+        dsl::{app_bif, case, data, force, lambda, let_, local, lref, unbox_num, value},
         LambdaForm,
     },
     tags::DataConstructor,
@@ -932,15 +932,26 @@ fn check_nested(
             }
             Ok(Some(items))
         }
-        (Some(&extent), None) => Err(ExecutionError::ArrayShapeMismatch(
-            smid,
-            format!(
-                "arr.of element {} is {}, but element {} is a list of length {extent}",
-                format_path(path),
-                describe_value(machine, view, value),
-                reference(),
-            ),
-        )),
+        // A number where a list is expected is a ragged input; anything
+        // else is the wrong kind of element at any depth.
+        (Some(&extent), None) => match element_native(machine, view, value) {
+            Some(Native::Num(_)) => Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!(
+                    "arr.of element {} is a number, but element {} is a list of length {extent}",
+                    format_path(path),
+                    reference(),
+                ),
+            )),
+            _ => Err(ExecutionError::ArrayElement(
+                smid,
+                format!(
+                    "arr.of element {} is {}; array elements must be numbers",
+                    format_path(path),
+                    describe_value(machine, view, value),
+                ),
+            )),
+        },
         (None, Some(_)) => Err(ExecutionError::ArrayShapeMismatch(
             smid,
             format!(
@@ -1301,26 +1312,34 @@ impl StgIntrinsic for ArrayConcat {
 
 impl CallGlobal2 for ArrayConcat {}
 
-/// The wrapper for ARRAY.STACK and ARRAY.CONCAT: force the list of arrays
-/// and each element with [`SeqKey`], then unbox and force the axis.
-/// `SeqKey` passes a value that is not a list through at WHNF, so the
-/// intrinsic can name it in its error, where `SeqList` would fail first.
+/// The wrapper for ARRAY.STACK and ARRAY.CONCAT: force a list of arrays
+/// with [`SeqList`] (its spine, and each element only to WHNF, so a long
+/// or infinite list given as an element is never walked), then unbox and
+/// force the axis. A value that is not a non-empty list is passed through
+/// at WHNF, so the intrinsic can name it in its error.
 fn join_wrapper(index: usize) -> LambdaForm {
-    // lambda:                    lref(0)=axis, lref(1)=arrays
-    // force(SeqKey(arrays)):     lref(0)=forced_list, lref(1)=axis, lref(2)=arrays
-    // unbox_num(axis=local(1)):  lref(0)=inner, lref(1)=forced_list, lref(2)=axis, ...
-    // force(inner=local(0)):     lref(0)=raw_axis, lref(1)=inner, lref(2)=forced_list, ...
-    //
-    // execute args: (axis=lref(0), arrays=lref(2))
     let bif_index: u8 = index.try_into().unwrap();
+    // In either branch the list is at lref(0) and the axis at lref(axis)
+    // on entry. unbox_num then force push two frames:
+    //   [raw_axis] [inner] [list] ...  so execute args: (lref(0), lref(2)).
+    let call = |axis: usize| {
+        unbox_num(
+            local(axis),
+            force(local(0), app_bif(bif_index, vec![lref(0), lref(2)])),
+        )
+    };
     lambda(
         2, // [axis, arrays]
-        force(
-            SeqKey.global(lref(1)),
-            unbox_num(
-                local(1),
-                force(local(0), app_bif(bif_index, vec![lref(0), lref(2)])),
-            ),
+        case(
+            local(1),
+            vec![(
+                DataConstructor::ListCons.tag(),
+                // [h t] [axis arrays]
+                // force(SeqList(arrays)): [forced_list] [h t] [axis arrays]
+                force(SeqList.global(lref(3)), call(3)),
+            )],
+            // Anything else, at WHNF: [forced] [axis arrays]
+            call(1),
         ),
     )
 }

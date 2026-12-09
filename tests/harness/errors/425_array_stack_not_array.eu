@@ -1,2 +1,2 @@
 ` "An arr.stack element that is not an array is an error naming its index (eu-sgrc7)"
-r: [arr.of([1, 2]), [3, 4]] arr.stack(0)
+r: [arr.of[1, 2], [3, 4]] arr.stack(0)

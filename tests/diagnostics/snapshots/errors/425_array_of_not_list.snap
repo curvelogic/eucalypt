@@ -21,8 +21,8 @@ rust-panic: no
 error[EU-EVAL-TYPE]: arr.of expects nested lists of numbers, but was given a block
   ┌─ tests/harness/errors/425_array_of_not_list.eu:2:4
   │
-2 │ r: arr.of({a: 1})
-  │    ^^^^^^^^^^^^^^
+2 │ r: arr.of{a: 1}
+  │    ^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_of_not_list.eu:2:4
@@ -45,7 +45,7 @@ rust-panic: no
 error[EU-EVAL-TYPE]: arr.of expects nested lists of numbers, but was given a block
   ┌─ tests/harness/errors/425_array_of_not_list.eu:2:4
   │
-2 │ r: arr.of({a: 1})
+2 │ r: arr.of{a: 1}
   │    ^^^
   │
   = while evaluating (outermost first):

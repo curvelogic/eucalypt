@@ -21,11 +21,11 @@ rust-panic: no
 error: array shape mismatch: arr.of element [1] has length 1, but element [0] has length 2
   ┌─ tests/harness/errors/425_array_of_ragged_mid_pipeline.eu:2:4
   │
-2 │ r: arr.of([[1, 2], [3]]) arr.shape
-  │    ^^^^^^^^^^^^^^^^^^^^^
+2 │ r: arr.of[[1, 2], [3]] arr.shape
+  │    ^^^^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_of_ragged_mid_pipeline.eu:2:26
+    - r at 425_array_of_ragged_mid_pipeline.eu:2:24
 
 === --source-prelude ===
 exit: 1
@@ -45,8 +45,8 @@ rust-panic: no
 error: array shape mismatch: arr.of element [1] has length 1, but element [0] has length 2
   ┌─ tests/harness/errors/425_array_of_ragged_mid_pipeline.eu:2:4
   │
-2 │ r: arr.of([[1, 2], [3]]) arr.shape
+2 │ r: arr.of[[1, 2], [3]] arr.shape
   │    ^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_of_ragged_mid_pipeline.eu:2:26
+    - r at 425_array_of_ragged_mid_pipeline.eu:2:24

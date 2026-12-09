@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 1
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/425_array_put_sub_not_array.eu:2:29
+primary: user tests/harness/errors/425_array_put_sub_not_array.eu:2:27
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,28 +19,28 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 warning: argument type does not match function parameter
-  ┌─ tests/harness/errors/425_array_put_sub_not_array.eu:2:43
+  ┌─ tests/harness/errors/425_array_put_sub_not_array.eu:2:41
   │
-2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(0, 0, [9, 9])
-  │                                           ^^^^^^ expected array, found (number, number)
+2 │ r: arr.of[[1, 2], [3, 4]] arr.put(0, 0, [9, 9])
+  │                                         ^^^^^^ expected array, found (number, number)
 
 error[EU-EVAL-TYPE]: arr.put sub-array is a list, not an array
-  ┌─ tests/harness/errors/425_array_put_sub_not_array.eu:2:29
+  ┌─ tests/harness/errors/425_array_put_sub_not_array.eu:2:27
   │
-2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(0, 0, [9, 9])
-  │                             ^^^^^^^^^^^^^^^^^^^^^
-  │                                           │
-  │                                           expected array, found (number, number)
+2 │ r: arr.of[[1, 2], [3, 4]] arr.put(0, 0, [9, 9])
+  │                           ^^^^^^^^^^^^^^^^^^^^^
+  │                                         │
+  │                                         expected array, found (number, number)
   │
   = while evaluating (outermost first):
-    - r at 425_array_put_sub_not_array.eu:2:29
+    - r at 425_array_put_sub_not_array.eu:2:27
 
 === --source-prelude ===
 exit: 1
 errors: 1
 warnings: 1
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/425_array_put_sub_not_array.eu:2:29
+primary: user tests/harness/errors/425_array_put_sub_not_array.eu:2:27
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -51,16 +51,16 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 warning: argument type does not match function parameter
-  ┌─ tests/harness/errors/425_array_put_sub_not_array.eu:2:43
+  ┌─ tests/harness/errors/425_array_put_sub_not_array.eu:2:41
   │
-2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(0, 0, [9, 9])
-  │                                           ^^^^^^ expected array, found (number, number)
+2 │ r: arr.of[[1, 2], [3, 4]] arr.put(0, 0, [9, 9])
+  │                                         ^^^^^^ expected array, found (number, number)
 
 error[EU-EVAL-TYPE]: arr.put sub-array is a list, not an array
-  ┌─ tests/harness/errors/425_array_put_sub_not_array.eu:2:29
+  ┌─ tests/harness/errors/425_array_put_sub_not_array.eu:2:27
   │
-2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(0, 0, [9, 9])
-  │                             ^^^           ------ expected array, found (number, number)
+2 │ r: arr.of[[1, 2], [3, 4]] arr.put(0, 0, [9, 9])
+  │                           ^^^           ------ expected array, found (number, number)
   │
   = while evaluating (outermost first):
-    - r at 425_array_put_sub_not_array.eu:2:29
+    - r at 425_array_put_sub_not_array.eu:2:27

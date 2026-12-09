@@ -1,3 +1,3 @@
 exit: 1
 stderr: "arr.put axis 2 is out of bounds for an array of rank 2"
-location: 2:29
+location: 2:27

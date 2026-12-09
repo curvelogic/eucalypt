@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 1
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/425_array_stack_not_array.eu:2:29
+primary: user tests/harness/errors/425_array_stack_not_array.eu:2:27
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -21,26 +21,26 @@ rust-panic: no
 warning: argument type does not match function parameter
   ┌─ tests/harness/errors/425_array_stack_not_array.eu:2:4
   │
-2 │ r: [arr.of([1, 2]), [3, 4]] arr.stack(0)
-  │    ^^^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (number, number)]
+2 │ r: [arr.of[1, 2], [3, 4]] arr.stack(0)
+  │    ^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (number, number)]
 
 error[EU-EVAL-TYPE]: arr.stack element 1 is a list, not an array
-  ┌─ tests/harness/errors/425_array_stack_not_array.eu:2:29
+  ┌─ tests/harness/errors/425_array_stack_not_array.eu:2:27
   │
-2 │ r: [arr.of([1, 2]), [3, 4]] arr.stack(0)
-  │    ------------------------ ^^^^^^^^^^^^
+2 │ r: [arr.of[1, 2], [3, 4]] arr.stack(0)
+  │    ---------------------- ^^^^^^^^^^^^
   │    │
   │    expected [array], found [array | (number, number)]
   │
   = while evaluating (outermost first):
-    - r at 425_array_stack_not_array.eu:2:29
+    - r at 425_array_stack_not_array.eu:2:27
 
 === --source-prelude ===
 exit: 1
 errors: 1
 warnings: 1
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/425_array_stack_not_array.eu:2:29
+primary: user tests/harness/errors/425_array_stack_not_array.eu:2:27
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -53,16 +53,16 @@ rust-panic: no
 warning: argument type does not match function parameter
   ┌─ tests/harness/errors/425_array_stack_not_array.eu:2:4
   │
-2 │ r: [arr.of([1, 2]), [3, 4]] arr.stack(0)
-  │    ^^^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (number, number)]
+2 │ r: [arr.of[1, 2], [3, 4]] arr.stack(0)
+  │    ^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (number, number)]
 
 error[EU-EVAL-TYPE]: arr.stack element 1 is a list, not an array
-  ┌─ tests/harness/errors/425_array_stack_not_array.eu:2:29
+  ┌─ tests/harness/errors/425_array_stack_not_array.eu:2:27
   │
-2 │ r: [arr.of([1, 2]), [3, 4]] arr.stack(0)
-  │    ------------------------ ^^^
+2 │ r: [arr.of[1, 2], [3, 4]] arr.stack(0)
+  │    ---------------------- ^^^
   │    │
   │    expected [array], found [array | (number, number)]
   │
   = while evaluating (outermost first):
-    - r at 425_array_stack_not_array.eu:2:29
+    - r at 425_array_stack_not_array.eu:2:27

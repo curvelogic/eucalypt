@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/425_array_swap_non_integer.eu:2:19
+primary: user tests/harness/errors/425_array_swap_non_integer.eu:2:17
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,20 +19,20 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: arr.swap index 0.5 must be an integer
-  ┌─ tests/harness/errors/425_array_swap_non_integer.eu:2:19
+  ┌─ tests/harness/errors/425_array_swap_non_integer.eu:2:17
   │
-2 │ r: arr.of([1, 2]) arr.swap(0, 0.5, 1)
-  │                   ^^^^^^^^^^^^^^^^^^^
+2 │ r: arr.of[1, 2] arr.swap(0, 0.5, 1)
+  │                 ^^^^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_swap_non_integer.eu:2:19
+    - r at 425_array_swap_non_integer.eu:2:17
 
 === --source-prelude ===
 exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/425_array_swap_non_integer.eu:2:19
+primary: user tests/harness/errors/425_array_swap_non_integer.eu:2:17
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -43,10 +43,10 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: arr.swap index 0.5 must be an integer
-  ┌─ tests/harness/errors/425_array_swap_non_integer.eu:2:19
+  ┌─ tests/harness/errors/425_array_swap_non_integer.eu:2:17
   │
-2 │ r: arr.of([1, 2]) arr.swap(0, 0.5, 1)
-  │                   ^^^
+2 │ r: arr.of[1, 2] arr.swap(0, 0.5, 1)
+  │                 ^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_swap_non_integer.eu:2:19
+    - r at 425_array_swap_non_integer.eu:2:17

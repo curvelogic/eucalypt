@@ -244,7 +244,7 @@ rows back; `arr.swap` and `arr.put` exchange or replace whole rows, and
 
 ```eu
 ` :suppress
-grid: arr.of([[1, 2], [3, 4]])
+grid: arr.of[[1, 2], [3, 4]]
 
 flipped: grid arr.swap(0, 0, 1) arr.to-nested //=> [[3, 4], [1, 2]]
 ```

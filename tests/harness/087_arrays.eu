@@ -316,8 +316,8 @@ literal-scalar-checks: {
 
 ` { doc: "Nested-list construction and conversion: arr.of takes the shape from the nesting, arr.to-nested gives it back (eu-y290u)." }
 nested-checks: {
-  m: arr.of([[1, 2, 3], [4, 5, 6]])
-  cube: arr.of([[[1, 2], [3, 4]], [[5, 6], [7, 8]]])
+  m: arr.of[[1, 2, 3], [4, 5, 6]]
+  cube: arr.of[[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
   trues: [
     (m arr.shape) = [2, 3],
     (m arr.to-list) = [1, 2, 3, 4, 5, 6],
@@ -326,15 +326,15 @@ nested-checks: {
     (cube arr.shape) = [2, 2, 2],
     (cube arr.get[1, 0, 1]) = 6,
     (cube arr.to-nested) = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]],
-    (arr.of([1.5, -2]) arr.to-list) = [1.5, -2],
-    (arr.of([]) arr.shape) = [0],
-    (arr.of([[]]) arr.shape) = [1, 0],
-    (arr.of([[]]) arr.to-nested) = [[]],
-    (arr.of([7]) arr.slice(0, 0) arr.to-nested) = 7,
+    (arr.of[1.5, -2] arr.to-list) = [1.5, -2],
+    (arr.of[] arr.shape) = [0],
+    (arr.of[[]] arr.shape) = [1, 0],
+    (arr.of[[]] arr.to-nested) = [[]],
+    (arr.of[7] arr.slice(0, 0) arr.to-nested) = 7,
     (arr.of([1, 2] map(_ * 10)) arr.to-list) = [10, 20],
-    (arr.of([[1 + 1, 3], [{n: 4}.n, 5]]) arr.to-list) = [2, 3, 4, 5],
+    (arr.of[[1 + 1, 3], [{n: 4}.n, 5]] arr.to-list) = [2, 3, 4, 5],
     (arr.from-flat([2, 3], range(0, 6)) arr.to-nested) = [[0, 1, 2], [3, 4, 5]],
-    (arr.zeros([2, 0]) arr.to-nested) = [[], []],
+    (arr.zeros[2, 0] arr.to-nested) = [[], []],
     (arr.of(cube arr.to-nested) arr.shape) = (cube arr.shape),
     (arr.of(cube arr.to-nested) arr.to-list) = (cube arr.to-list)
   ]
@@ -342,17 +342,17 @@ nested-checks: {
 
 ` { doc: "arr.put replaces a slice (the inverse of arr.slice) and arr.swap exchanges two, along any axis, leaving the source unchanged (eu-u9eex)." }
 put-swap-checks: {
-  m: arr.of([[1, 2, 3], [4, 5, 6]])
-  cube: arr.of([[[1, 2], [3, 4]], [[5, 6], [7, 8]]])
-  v: arr.of([1, 2, 3])
+  m: arr.of[[1, 2, 3], [4, 5, 6]]
+  cube: arr.of[[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
+  v: arr.of[1, 2, 3]
   trues: [
-    (m arr.put(0, 1, arr.of([7, 8, 9])) arr.to-nested) = [[1, 2, 3], [7, 8, 9]],
-    (m arr.put(0, 0, arr.of([7, 8, 9])) arr.to-nested) = [[7, 8, 9], [4, 5, 6]],
-    (m arr.put(1, 2, arr.of([0, -1])) arr.to-nested) = [[1, 2, 0], [4, 5, -1]],
+    (m arr.put(0, 1, arr.of[7, 8, 9]) arr.to-nested) = [[1, 2, 3], [7, 8, 9]],
+    (m arr.put(0, 0, arr.of[7, 8, 9]) arr.to-nested) = [[7, 8, 9], [4, 5, 6]],
+    (m arr.put(1, 2, arr.of[0, -1]) arr.to-nested) = [[1, 2, 0], [4, 5, -1]],
     (m arr.put(1, 1, m arr.slice(1, 1)) arr.to-nested) = (m arr.to-nested),
-    (cube arr.put(2, 0, arr.of([[0, 0], [9, 9]])) arr.to-nested) = [[[0, 2], [0, 4]], [[9, 6], [9, 8]]],
+    (cube arr.put(2, 0, arr.of[[0, 0], [9, 9]]) arr.to-nested) = [[[0, 2], [0, 4]], [[9, 6], [9, 8]]],
     (cube arr.put(1, 1, arr.zeros[2, 2]) arr.to-nested) = [[[1, 2], [0, 0]], [[5, 6], [0, 0]]],
-    (v arr.put(0, 2, arr.of([9]) arr.slice(0, 0)) arr.to-list) = [1, 2, 9],
+    (v arr.put(0, 2, arr.of[9] arr.slice(0, 0)) arr.to-list) = [1, 2, 9],
     (m arr.to-nested) = [[1, 2, 3], [4, 5, 6]],
     (m arr.swap(0, 0, 1) arr.to-nested) = [[4, 5, 6], [1, 2, 3]],
     (m arr.swap(1, 0, 2) arr.to-nested) = [[3, 2, 1], [6, 5, 4]],
@@ -366,7 +366,7 @@ put-swap-checks: {
 
 ` { doc: "arr.dim gives the length along one axis, as a number (eu-hfe9g), and arr.eye the identity matrix (eu-l6s80)." }
 dim-eye-checks: {
-  m: arr.of([[1, 2, 3], [4, 5, 6]])
+  m: arr.of[[1, 2, 3], [4, 5, 6]]
   trues: [
     (m arr.dim(0)) = 2,
     (m arr.dim(1)) = 3,
@@ -384,39 +384,39 @@ dim-eye-checks: {
 
 ` { doc: "arr.stack joins equal shapes along a new axis, arr.concat along an existing one, and arr.unstack splits an array into its slices (eu-sgrc7)." }
 stack-concat-checks: {
-  rows: [arr.of([1, 2]), arr.of([3, 4]), arr.of([5, 6])]
-  m: arr.of([[1, 2, 3], [4, 5, 6]])
+  rows: [arr.of[1, 2], arr.of[3, 4], arr.of[5, 6]]
+  m: arr.of[[1, 2, 3], [4, 5, 6]]
   trues: [
     (rows arr.stack(0) arr.to-nested) = [[1, 2], [3, 4], [5, 6]],
     (rows arr.stack(1) arr.to-nested) = [[1, 3, 5], [2, 4, 6]],
     ([m, m * 10] arr.stack(0) arr.shape) = [2, 2, 3],
     ([m, m * 10] arr.stack(1) arr.to-nested) = [[[1, 2, 3], [10, 20, 30]], [[4, 5, 6], [40, 50, 60]]],
     ([m, m * 10] arr.stack(2) arr.to-nested) = [[[1, 10], [2, 20], [3, 30]], [[4, 40], [5, 50], [6, 60]]],
-    (arr.of([1, 2]) arr.unstack(0) arr.stack(0) arr.to-nested) = [1, 2],
-    ([arr.of([1, 2])] arr.stack(0) arr.to-nested) = [[1, 2]],
+    (arr.of[1, 2] arr.unstack(0) arr.stack(0) arr.to-nested) = [1, 2],
+    ([arr.of[1, 2]] arr.stack(0) arr.to-nested) = [[1, 2]],
     ([arr.zeros[2, 0], arr.zeros[2, 0]] arr.stack(1) arr.shape) = [2, 2, 0],
-    ([m, arr.of([[7, 8, 9]])] arr.concat(0) arr.to-nested) = [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
-    ([m, arr.of([[0], [1]]), m] arr.concat(1) arr.to-nested) = [[1, 2, 3, 0, 1, 2, 3], [4, 5, 6, 1, 4, 5, 6]],
-    ([arr.of([1]), arr.of([2, 3])] arr.concat(0) arr.to-list) = [1, 2, 3],
+    ([m, arr.of[[7, 8, 9]]] arr.concat(0) arr.to-nested) = [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
+    ([m, arr.of[[0], [1]], m] arr.concat(1) arr.to-nested) = [[1, 2, 3, 0, 1, 2, 3], [4, 5, 6, 1, 4, 5, 6]],
+    ([arr.of[1], arr.of[2, 3]] arr.concat(0) arr.to-list) = [1, 2, 3],
     ([arr.zeros[0, 3], m] arr.concat(0) arr.to-nested) = [[1, 2, 3], [4, 5, 6]],
     ([m] arr.concat(1) arr.to-nested) = (m arr.to-nested),
     (m arr.unstack(0) map(arr.to-list)) = [[1, 2, 3], [4, 5, 6]],
     (m arr.unstack(1) map(arr.to-list)) = [[1, 4], [2, 5], [3, 6]],
-    (arr.of([1, 2]) arr.unstack(0) map(arr.rank)) = [0, 0],
+    (arr.of[1, 2] arr.unstack(0) map(arr.rank)) = [0, 0],
     (arr.zeros[0, 3] arr.unstack(0)) = [],
     (m arr.unstack(1) arr.stack(1) arr.to-nested) = (m arr.to-nested),
     (rows arr.stack(0) arr.unstack(0) map(arr.to-list)) = [[1, 2], [3, 4], [5, 6]],
-    ([arr.of([1, 2]), arr.of([3, 4]) arr.swap(0, 0, 1)] arr.stack(0) arr.to-nested) = [[1, 2], [4, 3]]
+    ([arr.of[1, 2], arr.of[3, 4] arr.swap(0, 0, 1)] arr.stack(0) arr.to-nested) = [[1, 2], [4, 3]]
   ]
 }
 
-` { doc: "arr.of walks its input without recursing natively, so a nesting 30000 deep (rank 30000) builds rather than overflowing the native stack (eu-y290u review). The nesting is built by a function so that it is not itself rendered." }
+` { doc: "arr.of walks its input without recursing natively, so a nesting 200000 deep (rank 200000) builds rather than overflowing the native stack (eu-y290u review). The nesting is built by a function so that it is not itself rendered." }
 deep-nesting-checks: {
   wrap(acc, _): [acc]
   nest(depth): range(0, depth) foldl(wrap, 1)
   trues: [
-    (arr.of(nest(30000)) arr.rank) = 30000,
-    (arr.of(nest(30000)) arr.length) = 1
+    (arr.of(nest(200000)) arr.rank) = 200000,
+    (arr.of(nest(200000)) arr.length) = 1
   ]
 }
 

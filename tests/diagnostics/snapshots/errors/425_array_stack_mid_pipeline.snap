@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/425_array_stack_mid_pipeline.eu:2:34
+primary: user tests/harness/errors/425_array_stack_mid_pipeline.eu:2:30
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,20 +19,20 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: array shape mismatch: arr.stack element 1 has shape [2], but element 0 has shape [1]; stacked arrays must have equal shapes
-  ┌─ tests/harness/errors/425_array_stack_mid_pipeline.eu:2:34
+  ┌─ tests/harness/errors/425_array_stack_mid_pipeline.eu:2:30
   │
-2 │ r: [arr.of([1]), arr.of([1, 2])] arr.stack(0) arr.shape
-  │                                  ^^^^^^^^^^^^
+2 │ r: [arr.of[1], arr.of[1, 2]] arr.stack(0) arr.shape
+  │                              ^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_stack_mid_pipeline.eu:2:47
+    - r at 425_array_stack_mid_pipeline.eu:2:43
 
 === --source-prelude ===
 exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/425_array_stack_mid_pipeline.eu:2:34
+primary: user tests/harness/errors/425_array_stack_mid_pipeline.eu:2:30
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -43,10 +43,10 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: array shape mismatch: arr.stack element 1 has shape [2], but element 0 has shape [1]; stacked arrays must have equal shapes
-  ┌─ tests/harness/errors/425_array_stack_mid_pipeline.eu:2:34
+  ┌─ tests/harness/errors/425_array_stack_mid_pipeline.eu:2:30
   │
-2 │ r: [arr.of([1]), arr.of([1, 2])] arr.stack(0) arr.shape
-  │                                  ^^^
+2 │ r: [arr.of[1], arr.of[1, 2]] arr.stack(0) arr.shape
+  │                              ^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_stack_mid_pipeline.eu:2:47
+    - r at 425_array_stack_mid_pipeline.eu:2:43

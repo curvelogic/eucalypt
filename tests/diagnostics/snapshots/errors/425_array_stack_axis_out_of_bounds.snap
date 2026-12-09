@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/425_array_stack_axis_out_of_bounds.eu:2:37
+primary: user tests/harness/errors/425_array_stack_axis_out_of_bounds.eu:2:33
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,20 +19,20 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: arr.stack axis 2 is out of bounds: arrays of rank 1 stack along a new axis 0 to 1
-  ┌─ tests/harness/errors/425_array_stack_axis_out_of_bounds.eu:2:37
+  ┌─ tests/harness/errors/425_array_stack_axis_out_of_bounds.eu:2:33
   │
-2 │ r: [arr.of([1, 2]), arr.of([3, 4])] arr.stack(2)
-  │                                     ^^^^^^^^^^^^
+2 │ r: [arr.of[1, 2], arr.of[3, 4]] arr.stack(2)
+  │                                 ^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_stack_axis_out_of_bounds.eu:2:37
+    - r at 425_array_stack_axis_out_of_bounds.eu:2:33
 
 === --source-prelude ===
 exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/425_array_stack_axis_out_of_bounds.eu:2:37
+primary: user tests/harness/errors/425_array_stack_axis_out_of_bounds.eu:2:33
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -43,10 +43,10 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: arr.stack axis 2 is out of bounds: arrays of rank 1 stack along a new axis 0 to 1
-  ┌─ tests/harness/errors/425_array_stack_axis_out_of_bounds.eu:2:37
+  ┌─ tests/harness/errors/425_array_stack_axis_out_of_bounds.eu:2:33
   │
-2 │ r: [arr.of([1, 2]), arr.of([3, 4])] arr.stack(2)
-  │                                     ^^^
+2 │ r: [arr.of[1, 2], arr.of[3, 4]] arr.stack(2)
+  │                                 ^^^
   │
   = while evaluating (outermost first):
-    - r at 425_array_stack_axis_out_of_bounds.eu:2:37
+    - r at 425_array_stack_axis_out_of_bounds.eu:2:33

@@ -22,8 +22,8 @@
 | `arr.zeros` | Create an array of zeros with the given shape list |
 | `arr.fill` | Create an array filled with `val` with the given shape list |
 | `arr.from-flat` | Create an array from a flat list of numbers with the given shape |
-| `arr.of` | Create an array from nested lists of numbers, taking the shape from the nesting: `arr.of([[1, 2, 3], [4, 5, 6]])` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. Anything but a list, a bare number included, is an error. Undoes `arr.to-nested` for any array of rank 1 or more with no zero-length axis |
-| `arr.to-nested(a)` | Convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. An axis of length zero gives empty lists, which lose the lengths of the axes after it, so `arr.of` undoes this only for arrays with no zero-length axis |
+| `arr.of` | Create an array from nested lists of numbers, taking the shape from the nesting: `arr.of[[1, 2, 3], [4, 5, 6]]` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. Anything but a list, a bare number included, is an error. Undoes `arr.to-nested` except for a rank-0 array and an array with a zero-length axis followed by other axes |
+| `arr.to-nested(a)` | Convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. A zero-length axis gives empty lists, which lose the lengths of any axes after it. `arr.of` undoes this except for a rank-0 array (it rejects a bare number) and an array with a zero-length axis followed by other axes |
 | `arr.eye` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
 | `arr.get` | Get element at coordinate list `coords` in array `a`. Pipeline: `a arr.get(coords)` |
 | `arr.set` | Return new array with element at `coords` set to `val`. Pipeline: `a arr.set(coords, val)` |
@@ -40,7 +40,7 @@
 | `arr.swap` | Return a new array with the slices of `a` at `i` and `j` along `axis` exchanged. Pipeline: `a arr.swap(0, 0, 2)` swaps rows 0 and 2 of a matrix |
 | `arr.stack` | Join a non-empty list of arrays of equal shape along a new axis inserted at `axis`: stacking `n` arrays of shape `[w]` along axis 0 gives shape `[n, w]`, along axis 1 shape `[w, n]`. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
 | `arr.concat` | Join a non-empty list of arrays along the existing `axis`: their shapes must be equal except along `axis`, whose lengths add up. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
-| `arr.unstack` | The list of slices of `a` along `axis`, in order: the inverse of `arr.stack`, so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)` |
+| `arr.unstack` | The list of slices of `a` along `axis`, in order: undoing `arr.stack` (except along a zero-length axis, which gives an empty list, an error for `arr.stack`), so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)` |
 | `arr.add` | Element-wise addition; `b` may be a scalar |
 | `arr.sub` | Element-wise subtraction; `b` may be a scalar |
 | `arr.mul` | Element-wise multiplication; `b` may be a scalar |
@@ -60,7 +60,7 @@ An array holds numbers in a fixed shape: a list of lengths, one per axis.
 nested lists back, so a matrix is written and read as a list of rows:
 
 ```eu
-m: arr.of([[1, 2, 3], [4, 5, 6]])
+m: arr.of[[1, 2, 3], [4, 5, 6]]
 shape: m arr.shape          //=> [2, 3]
 rows: m arr.dim(0)          //=> 2
 cols: m arr.dim(1)          //=> 3
@@ -68,13 +68,13 @@ back: m arr.to-nested       //=> [[1, 2, 3], [4, 5, 6]]
 ```
 
 Every list at one depth must have the same length. A ragged input, such as
-`arr.of([[1, 2, 3], [4, 5]])`, is an error naming the first list that differs
+`arr.of[[1, 2, 3], [4, 5]]`, is an error naming the first list that differs
 (`arr.of element [1] has length 2, but element [0] has length 3`), and so
 is anything that is not a list, a bare number included. `arr.of` and
-`arr.to-nested` undo each other for any array of rank 1 or more with no
-zero-length axis. A zero-length axis becomes empty lists, which lose the
-lengths of the axes after it (`arr.zeros([0, 3]) arr.to-nested` is `[]`),
-and a rank-0 array, such as a slice of a vector, gives its number.
+`arr.to-nested` undo each other except in two cases. A zero-length axis
+becomes empty lists, which lose the lengths of any axes after it
+(`arr.zeros[0, 3] arr.to-nested` is `[]`), and a rank-0 array, such as a
+slice of a vector, gives its number, which `arr.of` rejects.
 
 `arr.dim(axis, a)` is a `number`, so it can bound a range or a loop without a
 type warning, where `a arr.shape nth(0)` may fail and so is a `number?`.
@@ -94,9 +94,9 @@ must have the slice's shape: the array's shape without `axis`.
 one pass, so a row operation does not rebuild the array element by element:
 
 ```eu
-m: arr.of([[1, 2, 3], [4, 5, 6]])
-row-put: m arr.put(0, 1, arr.of([7, 8, 9])) arr.to-nested   //=> [[1, 2, 3], [7, 8, 9]]
-col-put: m arr.put(1, 0, arr.of([0, 0])) arr.to-nested      //=> [[0, 2, 3], [0, 5, 6]]
+m: arr.of[[1, 2, 3], [4, 5, 6]]
+row-put: m arr.put(0, 1, arr.of[7, 8, 9]) arr.to-nested   //=> [[1, 2, 3], [7, 8, 9]]
+col-put: m arr.put(1, 0, arr.of[0, 0]) arr.to-nested      //=> [[0, 2, 3], [0, 5, 6]]
 row-swap: m arr.swap(0, 0, 1) arr.to-nested                 //=> [[4, 5, 6], [1, 2, 3]]
 same: m arr.put(0, 1, m arr.slice(0, 1)) arr.to-nested      //=> [[1, 2, 3], [4, 5, 6]]
 ```
@@ -107,19 +107,21 @@ same: m arr.put(0, 1, m arr.slice(0, 1)) arr.to-nested      //=> [[1, 2, 3], [4,
 `arr.concat(axis, arrays)` joins arrays along an axis they already have,
 whose lengths add up; their shapes must be equal on every other axis.
 `arr.unstack(axis, a)` splits an array into the list of its slices along
-`axis`, undoing `arr.stack`:
+`axis`, undoing `arr.stack` except along a zero-length axis (whose empty
+list of slices `arr.stack` rejects):
 
 ```eu
-rows: [arr.of([1, 2]), arr.of([3, 4])]
+rows: [arr.of[1, 2], arr.of[3, 4]]
 by-row: rows arr.stack(0) arr.to-nested          //=> [[1, 2], [3, 4]]
 by-col: rows arr.stack(1) arr.to-nested          //=> [[1, 3], [2, 4]]
-m: arr.of([[1, 2], [3, 4]])
-taller: [m, arr.of([[5, 6]])] arr.concat(0) arr.shape     //=> [3, 2]
-wider: [m, arr.of([[0], [0]])] arr.concat(1) arr.to-nested //=> [[1, 2, 0], [3, 4, 0]]
+m: arr.of[[1, 2], [3, 4]]
+taller: [m, arr.of[[5, 6]]] arr.concat(0) arr.shape     //=> [3, 2]
+wider: [m, arr.of[[0], [0]]] arr.concat(1) arr.to-nested //=> [[1, 2, 0], [3, 4, 0]]
 cols: m arr.unstack(1) map(arr.to-list)          //=> [[1, 3], [2, 4]]
 ```
 
-A list that is empty, an element that is not an array, or a shape that does
-not fit is an error naming the element's index and both shapes, for example
+An empty list is an error. An element that is not an array is an error
+naming its index, and a shape that does not fit names the element's index
+and both shapes, for example
 `arr.stack element 1 has shape [3], but element 0 has shape [2]`. There are
 no `vstack` or `hstack` shorthands: name the axis.

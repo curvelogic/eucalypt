@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 1
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/425_array_concat_list_element.eu:2:33
+primary: user tests/harness/errors/425_array_concat_list_element.eu:2:29
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -21,26 +21,26 @@ rust-panic: no
 warning: argument type does not match function parameter
   ┌─ tests/harness/errors/425_array_concat_list_element.eu:2:4
   │
-2 │ r: [arr.of([1]), [arr.of([2])]] arr.concat(0)
-  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (array,)]
+2 │ r: [arr.of[1], [arr.of[2]]] arr.concat(0)
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (array,)]
 
 error[EU-EVAL-TYPE]: arr.concat element 1 is a list, not an array
-  ┌─ tests/harness/errors/425_array_concat_list_element.eu:2:33
+  ┌─ tests/harness/errors/425_array_concat_list_element.eu:2:29
   │
-2 │ r: [arr.of([1]), [arr.of([2])]] arr.concat(0)
-  │    ---------------------------- ^^^^^^^^^^^^^
+2 │ r: [arr.of[1], [arr.of[2]]] arr.concat(0)
+  │    ------------------------ ^^^^^^^^^^^^^
   │    │
   │    expected [array], found [array | (array,)]
   │
   = while evaluating (outermost first):
-    - r at 425_array_concat_list_element.eu:2:33
+    - r at 425_array_concat_list_element.eu:2:29
 
 === --source-prelude ===
 exit: 1
 errors: 1
 warnings: 1
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/425_array_concat_list_element.eu:2:33
+primary: user tests/harness/errors/425_array_concat_list_element.eu:2:29
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -53,16 +53,16 @@ rust-panic: no
 warning: argument type does not match function parameter
   ┌─ tests/harness/errors/425_array_concat_list_element.eu:2:4
   │
-2 │ r: [arr.of([1]), [arr.of([2])]] arr.concat(0)
-  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (array,)]
+2 │ r: [arr.of[1], [arr.of[2]]] arr.concat(0)
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^ expected [array], found [array | (array,)]
 
 error[EU-EVAL-TYPE]: arr.concat element 1 is a list, not an array
-  ┌─ tests/harness/errors/425_array_concat_list_element.eu:2:33
+  ┌─ tests/harness/errors/425_array_concat_list_element.eu:2:29
   │
-2 │ r: [arr.of([1]), [arr.of([2])]] arr.concat(0)
-  │    ---------------------------- ^^^
+2 │ r: [arr.of[1], [arr.of[2]]] arr.concat(0)
+  │    ------------------------ ^^^
   │    │
   │    expected [array], found [array | (array,)]
   │
   = while evaluating (outermost first):
-    - r at 425_array_concat_list_element.eu:2:33
+    - r at 425_array_concat_list_element.eu:2:29

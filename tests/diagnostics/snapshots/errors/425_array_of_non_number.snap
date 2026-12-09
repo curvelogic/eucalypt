@@ -21,8 +21,8 @@ rust-panic: no
 error[EU-EVAL-TYPE]: arr.of element [0, 1] is a string; array elements must be numbers
   ┌─ tests/harness/errors/425_array_of_non_number.eu:2:4
   │
-2 │ r: arr.of([[1, "x"]])
-  │    ^^^^^^^^^^^^^^^^^^
+2 │ r: arr.of[[1, "x"]]
+  │    ^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_of_non_number.eu:2:4
@@ -45,7 +45,7 @@ rust-panic: no
 error[EU-EVAL-TYPE]: arr.of element [0, 1] is a string; array elements must be numbers
   ┌─ tests/harness/errors/425_array_of_non_number.eu:2:4
   │
-2 │ r: arr.of([[1, "x"]])
+2 │ r: arr.of[[1, "x"]]
   │    ^^^
   │
   = while evaluating (outermost first):

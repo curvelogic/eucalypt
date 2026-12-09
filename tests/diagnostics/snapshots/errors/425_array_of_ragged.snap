@@ -21,8 +21,8 @@ rust-panic: no
 error: array shape mismatch: arr.of element [1] has length 2, but element [0] has length 3
   ┌─ tests/harness/errors/425_array_of_ragged.eu:2:4
   │
-2 │ r: arr.of([[1, 2, 3], [4, 5]])
-  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 │ r: arr.of[[1, 2, 3], [4, 5]]
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_of_ragged.eu:2:4
@@ -45,7 +45,7 @@ rust-panic: no
 error: array shape mismatch: arr.of element [1] has length 2, but element [0] has length 3
   ┌─ tests/harness/errors/425_array_of_ragged.eu:2:4
   │
-2 │ r: arr.of([[1, 2, 3], [4, 5]])
+2 │ r: arr.of[[1, 2, 3], [4, 5]]
   │    ^^^
   │
   = while evaluating (outermost first):

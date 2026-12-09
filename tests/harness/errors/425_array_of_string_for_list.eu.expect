@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.of element \[1\] is a string; array elements must be numbers"
+location: 2:4

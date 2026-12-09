@@ -1,2 +1,2 @@
 ` "arr.stack of unequal shapes is an error naming the element and both shapes, even when they hold as many elements (eu-sgrc7)"
-r: [arr.of([[1, 2, 3], [4, 5, 6]]), arr.of([[1, 2], [3, 4], [5, 6]])] arr.stack(0)
+r: [arr.of[[1, 2, 3], [4, 5, 6]], arr.of[[1, 2], [3, 4], [5, 6]]] arr.stack(0)
