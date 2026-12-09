@@ -6235,6 +6235,11 @@ pub fn test_error_425_array_stack_infinite_list_element() {
 }
 
 #[test]
+pub fn test_error_425_array_concat_infinite_list_element() {
+    run_error_test(&error_opts("425_array_concat_infinite_list_element.eu"));
+}
+
+#[test]
 pub fn test_error_425_array_of_string_for_list() {
     run_error_test(&error_opts("425_array_of_string_for_list.eu"));
 }

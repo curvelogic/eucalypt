@@ -10,7 +10,7 @@ eu-9wq0s: the same program, the same mistake, two different answers.
 The full text of both renderings is in the fixture's `.snap` file under
 `tests/diagnostics/snapshots/`.
 
-**105 of 451 fixtures diverge.**
+**106 of 452 fixtures diverge.**
 
 | fixture | blob primary | source primary | blob trace | source trace |
 |---|---|---|---|---|
@@ -80,6 +80,7 @@ The full text of both renderings is in the fixture's `.snap` file under
 | `errors/384_lone_anaphor_primitive_operand` | user tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:15 | user tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:15 | 0 (0 user) | 1 (1 user) |
 | `errors/425_array_concat_axis_out_of_bounds` | user tests/harness/errors/425_array_concat_axis_out_of_bounds.eu:2:33 | user tests/harness/errors/425_array_concat_axis_out_of_bounds.eu:2:33 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_concat_empty` | user tests/harness/errors/425_array_concat_empty.eu:2:7 | user tests/harness/errors/425_array_concat_empty.eu:2:7 | 1 (1 user) | 1 (1 user) |
+| `errors/425_array_concat_infinite_list_element` | user tests/harness/errors/425_array_concat_infinite_list_element.eu:2:27 | user tests/harness/errors/425_array_concat_infinite_list_element.eu:2:27 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_concat_list_element` | user tests/harness/errors/425_array_concat_list_element.eu:2:29 | user tests/harness/errors/425_array_concat_list_element.eu:2:29 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_concat_not_array` | user tests/harness/errors/425_array_concat_not_array.eu:2:22 | user tests/harness/errors/425_array_concat_not_array.eu:2:22 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_concat_rank_mismatch` | user tests/harness/errors/425_array_concat_rank_mismatch.eu:2:35 | user tests/harness/errors/425_array_concat_rank_mismatch.eu:2:35 | 1 (1 user) | 1 (1 user) |

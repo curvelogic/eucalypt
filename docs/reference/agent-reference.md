@@ -943,17 +943,17 @@ and read it back with `arr.to-nested`. Axis-taking functions put the axis
 first and the array last, for pipelines.
 
 ```
-m: arr.of[[1, 2, 3], [4, 5, 6]]   # shape [2, 3]
-m arr.dim(0)                         # 2 — a number, unlike arr.shape nth(0)
-m arr.get[1, 0]                    # 4 (also m !! [1, 0])
-m arr.slice(0, 1)                    # row 1, as a rank-1 array
-m arr.put(0, 1, arr.of[7, 8, 9])   # replace row 1 (inverse of slice)
-m arr.swap(0, 0, 1)                  # swap rows 0 and 1
-m arr.unstack(0)                     # list of row arrays
-[r0, r1] arr.stack(0)                # equal shapes, along a NEW axis
+m: arr.of[[1, 2, 3], [4, 5, 6]]       # shape [2, 3]
+m arr.dim(0)                          # 2 — a number, unlike arr.shape nth(0)
+m arr.get[1, 0]                       # 4 (also m !! [1, 0])
+m arr.slice(0, 1)                     # row 1, as a rank-1 array
+m arr.put(0, 1, arr.of[7, 8, 9])      # replace row 1 (inverse of slice)
+m arr.swap(0, 0, 1)                   # swap rows 0 and 1
+m arr.unstack(0)                      # list of row arrays
+[r0, r1] arr.stack(0)                 # equal shapes, along a NEW axis
 [m, arr.of[[7, 8, 9]]] arr.concat(0)  # along an EXISTING axis
-arr.eye(3)                           # identity matrix
-m arr.to-nested                      # [[1, 2, 3], [4, 5, 6]]
+arr.eye(3)                            # identity matrix
+m arr.to-nested                       # [[1, 2, 3], [4, 5, 6]]
 ```
 
 There is no `vstack`/`hstack`, `nrows`/`ncols` or `arr.from-rows`: use

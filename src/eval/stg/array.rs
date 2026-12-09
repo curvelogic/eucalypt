@@ -946,9 +946,10 @@ fn check_nested(
             _ => Err(ExecutionError::ArrayElement(
                 smid,
                 format!(
-                    "arr.of element {} is {}; array elements must be numbers",
+                    "arr.of element {} is {}, but arr.of takes nested lists of numbers and element {} is a list of length {extent}",
                     format_path(path),
                     describe_value(machine, view, value),
+                    reference(),
                 ),
             )),
         },

@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error[EU-EVAL-TYPE]: arr.of element [1] is a string; array elements must be numbers
+error[EU-EVAL-TYPE]: arr.of element [1] is a string, but arr.of takes nested lists of numbers and element [0] is a list of length 2
   ┌─ tests/harness/errors/425_array_of_string_for_list.eu:2:4
   │
 2 │ r: arr.of[[1, 2], "x"]
@@ -42,7 +42,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error[EU-EVAL-TYPE]: arr.of element [1] is a string; array elements must be numbers
+error[EU-EVAL-TYPE]: arr.of element [1] is a string, but arr.of takes nested lists of numbers and element [0] is a list of length 2
   ┌─ tests/harness/errors/425_array_of_string_for_list.eu:2:4
   │
 2 │ r: arr.of[[1, 2], "x"]
