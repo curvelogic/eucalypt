@@ -1288,6 +1288,11 @@ pub type IntrinsicIndex = u16;
 pub const INTRINSIC_INDEX_LIMIT: usize = IntrinsicIndex::MAX as usize + 1;
 
 /// Check that a catalogue of `count` intrinsics fits [`IntrinsicIndex`].
+///
+/// Building the standard runtime (`make_standard_runtime`) runs this on the
+/// catalogue's length before it builds a single wrapper, so an oversize
+/// catalogue is reported as an error rather than reaching the conversion in
+/// [`bif_index`].
 pub(crate) fn check_catalogue_size(count: usize) -> Result<(), ExecutionError> {
     if count > INTRINSIC_INDEX_LIMIT {
         Err(ExecutionError::IntrinsicCatalogueTooLarge(
@@ -1299,25 +1304,16 @@ pub(crate) fn check_catalogue_size(count: usize) -> Result<(), ExecutionError> {
     }
 }
 
-/// Check that the whole catalogue fits [`IntrinsicIndex`].
-///
-/// `make_standard_runtime` runs the same check before it builds a single
-/// wrapper, so an oversize catalogue is reported as an error rather than
-/// reaching the conversion in [`bif_index`].
-pub fn check_catalogue_fits() -> Result<(), ExecutionError> {
-    check_catalogue_size(INTRINSICS.len())
-}
-
 /// Convert a catalogue position to an [`IntrinsicIndex`].
 ///
 /// Every position below `catalogue().len()` converts once
-/// [`check_catalogue_fits`] has passed, which `make_standard_runtime` makes
-/// the first step of building a runtime.
+/// [`check_catalogue_size`] has passed for the catalogue, which
+/// `make_standard_runtime` makes the first step of building a runtime.
 pub fn bif_index(position: usize) -> IntrinsicIndex {
     IntrinsicIndex::try_from(position).unwrap_or_else(|_| {
         unreachable!(
             "intrinsic position {position} exceeds the index type; \
-             check_catalogue_fits rejects such a catalogue first"
+             the runtime build rejects such a catalogue first"
         )
     })
 }
@@ -1368,7 +1364,7 @@ mod tests {
             catalogue().len(),
             INTRINSIC_INDEX_LIMIT
         );
-        assert!(check_catalogue_fits().is_ok());
+        assert!(check_catalogue_size(catalogue().len()).is_ok());
         for (position, intrinsic) in catalogue().iter().enumerate() {
             assert_eq!(bif_index(position) as usize, position);
             assert_eq!(bif_index_of(intrinsic.name()) as usize, position);
