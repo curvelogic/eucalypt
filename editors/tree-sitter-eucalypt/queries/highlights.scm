@@ -270,8 +270,9 @@
   (#eq? @keyword "set")
   (#eq? @operator ".")
   (#any-of? @keyword.member
-    "add" "contains?" "diff" "empty?" "from-list" "intersect" "of" "remove"
-    "sample" "sample-raw" "size" "subset?" "to-list" "union"))
+    "add" "contains?" "diff" "empty?" "from-list" "intersect" "max" "min"
+    "of" "pop-max" "pop-min" "remove" "sample" "sample-raw" "size" "subset?"
+    "to-list" "union"))
 
 ((soup
   (name (identifier) @keyword) .

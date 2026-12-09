@@ -19,10 +19,11 @@ use crate::{
             AbiClosure, CallGlobal0, CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic,
         },
         memory::{
+            alloc::ScopedAllocator,
             dict::{Dict, DictKey, DictKeyList, Tree},
             mutator::MutatorHeapView,
             set::{set_unit, HeapSet},
-            syntax::Ref,
+            syntax::{Native, Ref},
         },
         stg::tags::DataConstructor,
         types::IntrinsicType,
@@ -549,3 +550,140 @@ impl StgIntrinsic for SetSample {
 }
 
 impl CallGlobal2 for SetSample {}
+
+/// Which end of the set an extremum intrinsic reads.
+#[derive(Clone, Copy)]
+enum End {
+    Min,
+    Max,
+}
+
+/// The shared body of `SET.MIN`, `SET.MAX`, `SET.POP_MIN` and
+/// `SET.POP_MAX`: the element, or `[elem, rest]` when `pop`. Each walks one
+/// path of the tree, so is O(log n); `rest` shares every untouched subtree
+/// of the input. An empty set raises [`ExecutionError::EmptySet`] naming
+/// `what`.
+fn extremum(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    args: &[Ref],
+    end: End,
+    pop: bool,
+    what: &str,
+) -> Result<(), ExecutionError> {
+    let (key, rest) = {
+        let root = set_arg(machine, view, &args[0])?.root();
+        let m: &dyn IntrinsicMachine = machine;
+        let d = Dict::new(view, m.symbol_pool());
+        let empty = || ExecutionError::EmptySet(m.annotation(), what.to_string());
+        if pop {
+            let popped = match end {
+                End::Min => d.delete_min(root)?,
+                End::Max => d.delete_max(root)?,
+            };
+            let (node, rest) = popped.ok_or_else(empty)?;
+            (d.node(node).key(), Some(rest))
+        } else {
+            let node = match end {
+                End::Min => d.min(root),
+                End::Max => d.max(root),
+            };
+            (d.node(node.ok_or_else(empty)?).key(), None)
+        }
+    };
+    let elem = key_value(machine, view, &key)?;
+    match rest {
+        Some(rest) => {
+            let rest_ptr = view.alloc(HeapSet::new(rest))?.as_ptr();
+            let rest = machine.native_value(view, Native::Set(rest_ptr))?;
+            machine.return_closure_list(view, vec![elem, rest])
+        }
+        None => machine.set_result(elem),
+    }
+}
+
+/// SET.MIN(s) — the least element; an error if `s` is empty.
+pub struct SetMin;
+
+impl StgIntrinsic for SetMin {
+    fn name(&self) -> &str {
+        "SET.MIN"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        extremum(machine, view, args, End::Min, false, "set.min")
+    }
+}
+
+impl CallGlobal1 for SetMin {}
+
+/// SET.MAX(s) — the greatest element; an error if `s` is empty.
+pub struct SetMax;
+
+impl StgIntrinsic for SetMax {
+    fn name(&self) -> &str {
+        "SET.MAX"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        extremum(machine, view, args, End::Max, false, "set.max")
+    }
+}
+
+impl CallGlobal1 for SetMax {}
+
+/// SET.POP_MIN(s) — `[elem, rest]` for the least element, where `rest` is
+/// `s` without it; an error if `s` is empty.
+pub struct SetPopMin;
+
+impl StgIntrinsic for SetPopMin {
+    fn name(&self) -> &str {
+        "SET.POP_MIN"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        extremum(machine, view, args, End::Min, true, "set.pop-min")
+    }
+}
+
+impl CallGlobal1 for SetPopMin {}
+
+/// SET.POP_MAX(s) — `[elem, rest]` for the greatest element, where `rest`
+/// is `s` without it; an error if `s` is empty.
+pub struct SetPopMax;
+
+impl StgIntrinsic for SetPopMax {
+    fn name(&self) -> &str {
+        "SET.POP_MAX"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        extremum(machine, view, args, End::Max, true, "set.pop-max")
+    }
+}
+
+impl CallGlobal1 for SetPopMax {}

@@ -328,6 +328,10 @@ fn build_standard_runtime(
     rt.add(Box::new(arith::Exp));
     rt.add(Box::new(arith::Sqrt));
     rt.add(Box::new(arith::ILog));
+    rt.add(Box::new(set::SetMin));
+    rt.add(Box::new(set::SetMax));
+    rt.add(Box::new(set::SetPopMin));
+    rt.add(Box::new(set::SetPopMax));
     rt.prepare(source_map);
     Ok(Box::new(rt))
 }

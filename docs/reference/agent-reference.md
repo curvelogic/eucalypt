@@ -909,6 +909,8 @@ s ∪ t                            # union: 1, 2, 3, 4
 s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
 s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
 s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
+s set.min                         # 1; set.max is 3 — O(log n), error if empty
+s set.pop-min                     # [1, rest]: rest is s without 1 — O(log n) worklist step
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
 v vec.nth(1)                     # 20
 ```
