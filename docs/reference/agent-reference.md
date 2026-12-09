@@ -337,7 +337,7 @@ origin: { x: 0, y: 0 }
 # Return-type alias for a constructor function
 ` { result-def: "Count"
     type: "string → number" }
-char-count(s): str.length(s)
+char-count(s): str.len(s)
 # Registers alias `Count` = the function's return type (number)
 # Equivalent shorthand: `:result-def` uses the binding name as alias name
 ```
@@ -345,8 +345,37 @@ char-count(s): str.length(s)
 `type-def: true` (or the bare `` ` :type-def `` shorthand) uses the binding's
 own name as the alias name; `type-def: "Name"` uses an explicit name.
 `result-def` is identical in shape but registers an alias for the function's
-*return type* rather than the full function type. `result-def` on a
-non-function binding emits a warning and is skipped.
+*return type* rather than the full function type. Without a `type:`
+annotation, the alias is the type inferred for the function's body (its
+parameters are taken as `any`), so `` ` { result-def: "State" } `` on
+`state(a, b): { x: a  y: b }` registers `State` as `{x: any, y: any, ..}`.
+A body that is itself a function is captured as that function type. The
+body is type-checked to infer it (so a mismatch inside it warns), but the
+function's own type, as its callers see it, is unchanged. `result-def`
+with nothing to capture (a non-function value, or a body inferred as
+`any`) emits a warning and registers nothing: give the binding a `type:`.
+To type the parameters but still infer the alias, write `_` as the return
+type: `→ _` means "infer it from the body". The body is then inferred with
+each parameter at its annotated type, so
+
+```eu
+` { result-def: "State"
+    type: s"vec → dict → number → bool → _" }
+state(v, d, n, o): { modulus: n  env: d  barcode: v  ok: o  label: n str.of }
+```
+
+registers `State` as `{barcode: vec, env: dict(any, any), label: string,
+modulus: number, ok: bool, ..}`, and callers see the function returning
+that type (`vec → dict → number → bool → State`), so a caller misusing the
+result warns, wherever it is in the block. With no `type:`, callers still
+see `any`. A concrete annotated return still wins; `result-def` on a function
+annotated `→ any` registers nothing and warns. Type variables in the
+annotation stand for `any` in the alias, and if the function takes fewer
+parameters than the annotation has arrows, the alias is still the final
+return. `_` is allowed only as the final return type of a `result-def`
+binding's `type:`; anywhere else (another annotation, a `types:` alias, an
+`s"…"` used with `as-spec`) it is an error, and `type-def` on the same
+binding warns and registers nothing.
 
 **Common type forms in annotations**:
 
@@ -369,6 +398,7 @@ non-function binding emits a warning and is skipped.
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
 | `T?`               | partial — sugar for `T \| ExecutionError` |
+| `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
 | `a`, `b`           | type variable (kind `*`)               |

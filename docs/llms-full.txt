@@ -14718,7 +14718,7 @@ origin: { x: 0, y: 0 }
 # Return-type alias for a constructor function
 ` { result-def: "Count"
     type: "string → number" }
-char-count(s): str.length(s)
+char-count(s): str.len(s)
 # Registers alias `Count` = the function's return type (number)
 # Equivalent shorthand: `:result-def` uses the binding name as alias name
 ```

@@ -1,0 +1,30 @@
+{ doc: "eu-7c6er, decision 69: callers that use a `→ _` function's
+        inferred result correctly check clean, wherever they are in the
+        block, whether the field is read directly or through the alias, and
+        for a function of more than one parameter." }
+
+` { type: "number → number" }
+double(n): n * 2
+
+` { type: "symbol → string" }
+name-of(s): s str.of
+
+` { type: "string → number" }
+len-of(s): s str.len
+
+early: double(make-state(3).size)
+
+` { result-def: "State"  type: s"number → _" }
+make-state(n): { kind: :state  size: n }
+
+` { type: "State → number" }
+size-of(s): s.size
+
+late: name-of(make-state(4).kind)
+
+` { result-def: "Pair"  type: s"number → string → _" }
+make-pair(n, s): { count: n  label: s }
+
+pair-count: double(make-pair(2, "x").count)
+pair-label: len-of(make-pair(2, "x").label)
+via-alias: double(size-of(make-state(5)))

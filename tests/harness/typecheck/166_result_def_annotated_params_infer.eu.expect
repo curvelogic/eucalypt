@@ -1,0 +1,3 @@
+exit: 1
+stderr: "expected number, found {barcode: vec, env: dict(any, any), kind: symbol, label: string, modulus: number, ok: bool, shout: string, size: number, ..}"
+stderr-absent: "result-def"

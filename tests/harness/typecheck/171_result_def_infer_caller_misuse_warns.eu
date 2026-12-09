@@ -1,0 +1,13 @@
+{ doc: "eu-7c6er, decision 69: when `→ _` inference succeeds, callers see
+        the inferred return type rather than `any`, so reading the symbol
+        field `kind` where a number is expected warns.  The caller comes
+        before the definition, so the inferred type is visible throughout
+        the block, not only after the binding." }
+
+` { type: "number → number" }
+double(n): n * 2
+
+result: double(make-state(3).kind)
+
+` { result-def: "State"  type: s"number → _" }
+make-state(n): { kind: :state  size: n }

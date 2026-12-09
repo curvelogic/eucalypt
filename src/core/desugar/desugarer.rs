@@ -40,6 +40,10 @@ pub enum MonadSpec {
 
 /// State kept during desugaring pass
 pub struct Desugarer<'smap> {
+    /// Whether an `s"…"` type string may end in `→ _` (an inferred return):
+    /// set only while desugaring the metadata of a `result-def` binding
+    /// (eu-7c6er).
+    pub allow_infer_typedata: bool,
     /// While in the scope of anaphoric string pattern, collect all the
     /// anaphora for processing at the boundary the pattern
     pending_string_anaphora: HashMap<Anaphor<Smid, i32>, String>,
@@ -130,6 +134,7 @@ impl<'smap> Desugarer<'smap> {
         source_map: &'smap mut SourceMap,
     ) -> Self {
         Desugarer {
+            allow_infer_typedata: false,
             pending_string_anaphora: HashMap::new(),
             targets: HashSet::new(),
             imported_targets: HashSet::new(),

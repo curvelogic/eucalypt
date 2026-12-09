@@ -1,0 +1,25 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/392_infer_return_type_in_types_alias
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/392_infer_return_type_in_types_alias.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/392_infer_return_type_in_types_alias.eu:5:18
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: invalid embedding - invalid type annotation: type annotation parse error at position 11: `_` stands for an inferred return type and is only allowed as the final return type (after the last `→`) in the `type:` of a `result-def` binding
+  ┌─ tests/harness/errors/392_infer_return_type_in_types_alias.eu:5:18
+  │
+5 │ ` { types: { Mk: s"number → _" } }
+  │                  ^^^^^^^^^^^^^
