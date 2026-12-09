@@ -10,7 +10,7 @@ All notable changes to eucalypt are documented here.
 
 ### Fixed
 
-- **Room for more than 256 intrinsics** — an intrinsic's index was stored in a single byte, so a catalogue of more than 256 intrinsics made every `eu` run panic, and some built-in wrappers would have called the wrong intrinsic. The index is now two bytes everywhere it is stored, in the compiled code and in the precompiled prelude, whose format version moves to 14. A stale prelude blob is detected and rebuilt as before. Behaviour is otherwise unchanged.
+- **Room for more than 256 intrinsics** — an intrinsic's index was stored in a single byte, so a catalogue of more than 256 intrinsics made every `eu` run panic, and some built-in wrappers would have called the wrong intrinsic. The index is now two bytes everywhere it is stored, in the compiled code and in the precompiled prelude, whose format version moves to 14. A blob built before this change is detected as stale and not used: `eu` falls back to the source prelude, with a warning, until the blob is regenerated with `cargo xtask prelude-compile`. Behaviour is otherwise unchanged.
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
 
 ## [0.16.2] - 2026-12-05

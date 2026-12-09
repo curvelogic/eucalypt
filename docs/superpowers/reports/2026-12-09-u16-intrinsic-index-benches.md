@@ -43,6 +43,6 @@ work the engine does, or its wall time?
 
 On every bench, ticks, allocations and output are identical, so the engine does
 exactly the same work. The wall ratios run from 0.985 to 1.033 and sit inside
-the run-to-run spread of the binary they are compared with. 015, 019 and 021
-run under ~200 ms and are excluded from ratio analysis by the protocol. No wall
+the run-to-run spread of the binary they are compared with. 019 and 021 run
+under ~200 ms, so the protocol excludes them from ratio analysis. No wall
 change is claimed in either direction.
