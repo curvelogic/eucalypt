@@ -212,13 +212,22 @@ mixed-width-integers: {
     sub-to-neg: ((9223372036854775808 - 9223372036854775809) str.of) = "-1"
     mul-neg: ((9223372036854775808 * -1) str.of) = "-9223372036854775808"
     div-neg: ((18446744073709551615 / -5) str.of) = "-3689348814741910323"
-    div-float-2-63: ((9223372036854775808.0 / 1) str.of) = "9.223372036854776e+18"
     mod-neg: ((18446744073709551615 % -7) str.of) = "-6"
   }
 
   pass: checks values all-true?
 }
 
+` { doc: "A floored or truncated float division whose result is exactly 2^63 gives the float 2^63, one past the 64-bit signed range, not the saturated maximum 9223372036854775807 (eu-ix0tl). The literal `9223372036854775807.0` is stored as the float 2^63." }
+whole-float-results: {
+  checks: {
+    div-float-2-63: ((9223372036854775808.0 / 1) str.of) = "9.223372036854776e+18"
+    quot-float-2-63: (quot(9223372036854775808.0, 1) str.of) = "9.223372036854776e+18"
+    div-float-below-2-63: ((9223372036854774784.0 / 1) str.of) = "9223372036854774784"
+  }
+
+  pass: checks values all-true?
+}
 ` { doc: "`round` rounds halves away from zero and `trunc` truncates towards zero (eu-ix0tl). Results are compared as `str.of` renderings, so a float result where an integer is expected fails: an integer argument comes back unchanged, a result in the 64-bit signed integer range `[-2^63, 2^63)` is an integer, and a float beyond it is returned as the whole float it already is." }
 rounding: {
   checks: {
@@ -240,7 +249,7 @@ rounding: {
     round-i64-min: (-9223372036854775808 round str.of) = "-9223372036854775808"
     round-u64-max: (18446744073709551615 round str.of) = "18446744073709551615"
     round-float-i64-min: (-9223372036854775808.0 round str.of) = "-9223372036854775808"
-    round-float-i64-max: (9223372036854775807.0 round str.of) = "9.223372036854776e+18"
+    round-float-2-63: (9223372036854775807.0 round str.of) = "9.223372036854776e+18"
     round-float-above-i64: (9300000000000000000.0 round str.of) = "9.3e+18"
     round-float-2-64: (18446744073709551616.0 round str.of) = "1.8446744073709552e+19"
     round-float-below-i64: (-9223372036854777856.0 round str.of) = "-9.223372036854778e+18"
@@ -266,4 +275,4 @@ rounding: {
   pass: checks values all-true?
 }
 
-RESULT: (integer-arithmetic.pass ∧ floating-point-arithmetic.pass ∧ mixed-arithmetic.pass ∧ divisibility.pass ∧ exact-comparison.pass ∧ mixed-width-integers.pass ∧ rounding.pass) then(:PASS, :FAIL)
+RESULT: (integer-arithmetic.pass ∧ floating-point-arithmetic.pass ∧ mixed-arithmetic.pass ∧ divisibility.pass ∧ exact-comparison.pass ∧ mixed-width-integers.pass ∧ whole-float-results.pass ∧ rounding.pass) then(:PASS, :FAIL)

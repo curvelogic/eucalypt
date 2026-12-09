@@ -14,7 +14,7 @@ All notable changes to eucalypt are documented here.
 
 ### Fixed
 
-- **Integer division of the float 2^63** — `9223372036854775808.0 / 1`, and any `/` or `%` whose floored float result was 2^63, gave 9223372036854775807 (the 64-bit signed maximum), because converting 2^63 to a 64-bit integer saturated. Such a result is now the float 2^63, as every other result outside the 64-bit signed range already was (eu-ix0tl).
+- **Integer division of the float 2^63** — `9223372036854775808.0 / 1`, `quot(9223372036854775808.0, 1)`, and any `/` or `quot` whose floored or truncated float result was 2^63, gave 9223372036854775807 (the 64-bit signed maximum), because converting 2^63 to a 64-bit integer saturated. Such a result is now the float 2^63, as every other result outside the 64-bit signed range already was (eu-ix0tl).
 
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
 
