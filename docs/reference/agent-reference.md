@@ -895,6 +895,7 @@ Collection argument last, as for sets.
 d: [[:b, 2], [:a, 1]] dict.of    # alias: dict.from-list
 d dict.get(:a)                   # 1 (an error if absent)
 d dict.get-or(:z, 0)             # 0
+d dict.contains?(:a)             # true (false if absent)
 d dict.assoc([3, 4], :pt)        # list keys, e.g. coordinates
 d dict.dissoc(:b) dict.size      # 1
 d dict.to-list                   # [[:a, 1], [:b, 2]] — key order

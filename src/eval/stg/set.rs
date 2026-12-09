@@ -8,7 +8,7 @@
 //! and lists of elements (design note OPEN 8), keyed exactly as dict keys
 //! are.
 
-use std::{collections::HashMap, convert::TryInto};
+use std::collections::HashMap;
 
 use crate::{
     common::sourcemap::Smid,
@@ -49,7 +49,7 @@ use super::{
 /// OPEN 8) reaches `execute` fully evaluated. Anything else arrives at
 /// WHNF, for `execute` to reject.
 fn element_set_wrapper(index: usize) -> LambdaForm {
-    let bif_index: u8 = index.try_into().unwrap();
+    let bif_index = crate::eval::intrinsics::bif_index(index);
     lambda(
         2, // [element, set]
         force(
@@ -178,7 +178,7 @@ impl StgIntrinsic for SetOf {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         // Deep-force the list and every element with `seqKey`, so list
         // elements arrive fully evaluated.
         lambda(
@@ -475,7 +475,7 @@ impl StgIntrinsic for SetSample {
         use super::force::SeqNumList;
         use super::syntax::dsl::{app_bif, force, lambda, local, lref};
 
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         // lambda args: [floats_list, set]
         // We need to force floats_list via SeqNumList.
         // After force: env is [forced_floats] [floats_list, set]
