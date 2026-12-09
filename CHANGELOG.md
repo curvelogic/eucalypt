@@ -10,7 +10,7 @@ Eucalypt 0.16.3 is a point release for Advent of Code 2026, with the fixes merge
 
 ### Upgrade-visible changes
 
-None. No program that ran under 0.16.2 gives different output or starts to fail: the changes below fix errors, improve error locations and notes, or reduce memory use and garbage-collection work.
+None. No program that ran under 0.16.2 gives different output or starts to fail: the changes below fix errors, improve error locations and notes, or make programs faster or use less memory.
 
 ### Changed
 
