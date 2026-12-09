@@ -6248,6 +6248,13 @@ pub fn test_error_426_array_dot_length_mismatch() {
     run_error_test(&error_opts("426_array_dot_length_mismatch.eu"));
 }
 
+/// `arr.dot` of operands bound on earlier lines reports at the call, not
+/// where its result is first forced (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_dot_bindings() {
+    run_error_test(&error_opts("426_array_dot_bindings.eu"));
+}
+
 /// `arr.dot` of a matrix is an error (eu-dpd8k).
 #[test]
 pub fn test_error_426_array_dot_not_vector() {

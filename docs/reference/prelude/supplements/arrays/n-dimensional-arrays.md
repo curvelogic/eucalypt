@@ -23,6 +23,11 @@ An empty axis sums to 0. Its maximum, minimum and their indices do not
 exist, so `arr.max`, `arr.min`, `arr.argmax` and `arr.argmin` of an empty
 axis are errors, unless the result is itself empty.
 
+A NaN along an axis is the maximum and the minimum, and `arr.argmax` and
+`arr.argmin` give its index. An array can hold an infinity or a NaN (from
+`arr.div` by zero), but a eucalypt number cannot: a reduction of a vector,
+or an `arr.dot`, whose result is not finite reads as 0, as `arr.get` does.
+
 ### Element-wise maths and products
 
 `arr.abs(a)` and `arr.neg(a)` apply `abs` and negation to every element,
@@ -52,8 +57,8 @@ nor a vector, is an error naming both shapes too.
 Floating-point results are seldom exactly equal to the numbers expected,
 so test them with `arr.close?(tol, a, b)`: true when `a` and `b` have the
 same shape and every pair of elements differs by at most `tol`. Arrays of
-different shapes are not close, and a NaN element is never close to
-anything.
+different shapes are not close, and an element that is NaN or infinite is
+never close to anything, even an equal infinity.
 
 ```eu
 expected: arr.from-flat([2], [1, 0.3])

@@ -982,9 +982,10 @@ pub(crate) fn array_binop<F: Fn(f64, f64) -> f64>(
 // ---------------------------------------------------------------------------
 
 /// A number read out of an array as a eucalypt number. Array elements may
-/// be non-finite (an element-wise division by zero), which a eucalypt
-/// number cannot hold: such a value reads as 0, as it does through
-/// `arr.get` and `arr.to-list`.
+/// be non-finite (an element-wise division by zero), and a sum or product
+/// may overflow; a eucalypt number cannot hold either, so such a value
+/// reads as 0, as it does through `arr.get` and `arr.to-list`. The doc
+/// strings of the functions returning numbers say so.
 fn element_number(x: f64) -> Number {
     Number::from_f64(x).unwrap_or_else(|| Number::from(0))
 }
@@ -1252,7 +1253,10 @@ impl StgIntrinsic for ArrayDot {
             .iter()
             .zip(b.view().iter())
             .fold(0.0, |acc, (&x, &y)| acc + x * y);
-        machine_return_num(machine, view, element_number(product))
+        // Returned boxed, with an unknown result type in the catalogue, so
+        // the intrinsic runs at the call and its errors point there; a
+        // `num()` result would defer it to whatever forces the number.
+        machine_return_boxed_num(machine, view, element_number(product))
     }
 }
 

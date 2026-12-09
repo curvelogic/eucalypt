@@ -1308,7 +1308,7 @@ lazy_static! {
     },
     Intrinsic { // 245
             name: "ARRAY.DOT",
-            ty: function(vec![unk(), unk(), num()]).unwrap(),
+            ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
     Intrinsic { // 246
