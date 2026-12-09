@@ -716,7 +716,9 @@ impl<'a> Dict<'a> {
     }
 
     /// Split around `key`: the entries below it, the node holding it (if
-    /// any) and the entries above it. O(log n).
+    /// any) and the entries above it. O(log n). A key beyond either end of
+    /// `t` splits nothing off, and `t` itself is returned as the side that
+    /// holds every entry, with nothing allocated.
     pub fn split(&self, t: Tree, key: &DictKey) -> Result<Split, ExecutionError> {
         let Some(p) = t else {
             return Ok((None, None, None));
@@ -725,11 +727,17 @@ impl<'a> Dict<'a> {
         match self.cmp_keys(key, &n.key) {
             Ordering::Less => {
                 let (ll, found, lr) = self.split(n.left, key)?;
+                if ll.is_none() && found.is_none() && lr == n.left {
+                    return Ok((None, None, t));
+                }
                 let r = self.link(lr, n.key, n.value.clone(), n.right)?;
                 Ok((ll, found, r))
             }
             Ordering::Greater => {
                 let (rl, found, rr) = self.split(n.right, key)?;
+                if rr.is_none() && found.is_none() && rl == n.right {
+                    return Ok((t, None, None));
+                }
                 let l = self.link(n.left, n.key, n.value.clone(), rl)?;
                 Ok((l, found, rr))
             }
@@ -756,36 +764,105 @@ impl<'a> Dict<'a> {
 
     /// The union of `a` and `b`. Where both hold equal keys, `a`'s key is
     /// kept (an equal key keeps the stored key, as [`Dict::insert`]) and the
-    /// value is `combine(a_value, b_value)`. Join-based (split `a` at `b`'s
-    /// root, recurse, link): O(m log(n/m + 1)) for sizes m ≤ n, and the
-    /// recursion depth is bounded by `b`'s height.
+    /// value is `combine(a_value, b_value)`. `combine` returns `None` when
+    /// the two values are interchangeable (a set's units): `a`'s key is
+    /// still kept, and either side's node may be used for it.
+    ///
+    /// Join-based: split the smaller tree at the larger one's root,
+    /// recurse, link. The recursion follows the larger tree, so every part
+    /// of it that nothing from the smaller lands in is returned as it is: a
+    /// sub-tree whose share of the smaller tree is empty, or whose rebuilt
+    /// children are its own and whose entry is kept, is shared, not
+    /// rebuilt. A small set whose elements the large one already holds
+    /// (with the same stored keys) therefore allocates nothing in the large
+    /// set, in either argument order, and the large set itself is returned
+    /// (eu-kco8y). O(m log(n/m + 1)) for sizes m ≤ n, and the recursion
+    /// depth is bounded by the larger tree's height.
     pub fn union_with<F>(&self, a: Tree, b: Tree, combine: &mut F) -> Result<Tree, ExecutionError>
     where
-        F: FnMut(&BcValue, &BcValue) -> Result<BcValue, ExecutionError>,
+        F: FnMut(&BcValue, &BcValue) -> Result<Option<BcValue>, ExecutionError>,
     {
-        let Some(bp) = b else {
-            return Ok(a);
-        };
-        if a.is_none() {
-            return Ok(b);
+        if self.size(a) >= self.size(b) {
+            // Following `a`: on a collision the entry is `a`'s key with the
+            // combined value, or `a`'s node itself.
+            self.union_following(a, b, &mut |an, bn| {
+                Ok(combine(&an.value, &bn.value)?.map(|v| (an.key, v)))
+            })
+        } else {
+            // Following `b`: on a collision the entry is still `a`'s key.
+            // `b`'s node serves only when its key is stored exactly as
+            // `a`'s and the values are interchangeable.
+            self.union_following(b, a, &mut |bn, an| {
+                Ok(match combine(&an.value, &bn.value)? {
+                    None if self.same_stored_key(&an.key, &bn.key) => None,
+                    None => Some((an.key, an.value.clone())),
+                    Some(v) => Some((an.key, v)),
+                })
+            })
         }
-        let bn = self.node(bp);
-        let (l, found, r) = self.split(a, &bn.key)?;
-        let left = self.union_with(l, bn.left, combine)?;
-        let right = self.union_with(r, bn.right, combine)?;
-        let (key, value) = match found {
-            Some(f) => {
-                let fnode = self.node(f);
-                (fnode.key, combine(&fnode.value, &bn.value)?)
-            }
-            None => (bn.key, bn.value.clone()),
+    }
+
+    /// The union of `base` and `other`, recursing over `base` and splitting
+    /// `other` at its keys. Where both hold equal keys, `entry(base_node,
+    /// other_node)` gives the entry, or `None` to keep `base`'s node as it
+    /// is. Parts of `base` that gain nothing are shared, not rebuilt.
+    fn union_following<P>(
+        &self,
+        base: Tree,
+        other: Tree,
+        entry: &mut P,
+    ) -> Result<Tree, ExecutionError>
+    where
+        P: FnMut(&DictNode, &DictNode) -> Result<Option<(DictKey, BcValue)>, ExecutionError>,
+    {
+        let Some(bp) = base else {
+            return Ok(other);
         };
-        self.link(left, key, value, right)
+        if other.is_none() {
+            return Ok(base);
+        }
+        let n = self.node(bp);
+        let (l, found, r) = self.split(other, &n.key)?;
+        let left = self.union_following(n.left, l, entry)?;
+        let right = self.union_following(n.right, r, entry)?;
+        let replaced = match found {
+            Some(f) => entry(n, self.node(f))?,
+            None => None,
+        };
+        match replaced {
+            None if left == n.left && right == n.right => Ok(base),
+            None => self.link(left, n.key, n.value.clone(), right),
+            Some((key, value)) => self.link(left, key, value, right),
+        }
+    }
+
+    /// Whether two equal keys are also stored alike, so that either could
+    /// stand for the other: numbers of the same kind and value (`1` and
+    /// `1.0` are equal keys but render differently), and lists whose
+    /// elements are stored alike. Equal strings and symbols always are.
+    fn same_stored_key(&self, x: &DictKey, y: &DictKey) -> bool {
+        match (x, y) {
+            (DictKey::Num(p), DictKey::Num(q)) => match (p, q) {
+                (ExactNum::Int(i), ExactNum::Int(j)) => i == j,
+                (ExactNum::UInt(i), ExactNum::UInt(j)) => i == j,
+                (ExactNum::Float(f), ExactNum::Float(g)) => {
+                    f.into_inner().to_bits() == g.into_inner().to_bits()
+                }
+                _ => false,
+            },
+            (DictKey::List(_), DictKey::List(_)) => {
+                let xs = x.list_in(&self.view).unwrap_or_default();
+                let ys = y.list_in(&self.view).unwrap_or_default();
+                xs.len() == ys.len() && xs.iter().zip(ys).all(|(p, q)| self.same_stored_key(p, q))
+            }
+            _ => self.cmp_keys(x, y) == Ordering::Equal,
+        }
     }
 
     /// The intersection of `a` and `b`: the entries of `a` whose keys `b`
-    /// also holds (`a`'s key and value kept). Join-based, as
-    /// [`Dict::union_with`]; the recursion depth is bounded by `b`'s height.
+    /// also holds (`a`'s key and value kept). Join-based: split `a` at
+    /// `b`'s root, recurse, then link (or merge where `a` lacks the key);
+    /// the recursion depth is bounded by `b`'s height.
     pub fn intersect(&self, a: Tree, b: Tree) -> Result<Tree, ExecutionError> {
         let (Some(_), Some(bp)) = (a, b) else {
             return Ok(None);
@@ -804,7 +881,8 @@ impl<'a> Dict<'a> {
     }
 
     /// The difference `a - b`: the entries of `a` whose keys `b` does not
-    /// hold. Join-based; the recursion depth is bounded by `b`'s height.
+    /// hold. Join-based: split `a` at `b`'s root, recurse, then merge the
+    /// two sides; the recursion depth is bounded by `b`'s height.
     pub fn difference(&self, a: Tree, b: Tree) -> Result<Tree, ExecutionError> {
         let Some(bp) = b else {
             return Ok(a);
@@ -1300,7 +1378,7 @@ mod tests {
             let u = d
                 .union_with(a, b, &mut |va, vb| {
                     calls += 1;
-                    Ok(val(val_of(va) * 1000 + val_of(vb)))
+                    Ok(Some(val(val_of(va) * 1000 + val_of(vb))))
                 })
                 .unwrap();
             d.check_invariants(u).unwrap();
@@ -1333,6 +1411,125 @@ mod tests {
                         "key {n} should be a's"
                     );
                 }
+            }
+        }
+    }
+
+    /// A split at a key beyond either end of the tree splits nothing off:
+    /// the tree itself comes back on the side holding every entry, with no
+    /// node allocated (eu-kco8y). A key inside the range still splits.
+    #[test]
+    fn split_beyond_either_end_returns_the_tree() {
+        let heap = Heap::new();
+        let pool = SymbolPool::new();
+        let d = Dict::new(MutatorHeapView::new(&heap), &pool);
+        for n in [1, 2, 9, 100] {
+            let mut t: Tree = None;
+            for i in shuffled(n) {
+                t = d.insert(t, int(i * 2 + 10), val(i)).unwrap();
+            }
+            let (l, found, r) = d.split(t, &int(0)).unwrap();
+            assert!(l.is_none() && found.is_none(), "below every key, size {n}");
+            assert_eq!(r, t, "below every key, size {n}: the tree itself");
+            let (l, found, r) = d.split(t, &int(n * 2 + 10)).unwrap();
+            assert!(r.is_none() && found.is_none(), "above every key, size {n}");
+            assert_eq!(l, t, "above every key, size {n}: the tree itself");
+            if n > 1 {
+                let (l, found, r) = d.split(t, &int(13)).unwrap();
+                assert!(found.is_none());
+                assert_eq!(d.entries(l).len(), 2);
+                assert_eq!(d.entries(r).len() as i64, n - 2);
+                d.check_invariants(l).unwrap();
+                d.check_invariants(r).unwrap();
+            }
+        }
+    }
+
+    /// `union_with` shares what gains nothing from `b` (eu-kco8y): a `b`
+    /// whose keys `a` already holds, with `combine` keeping `a`'s values,
+    /// returns `a` itself, and one new key rebuilds only the path to it,
+    /// as an insert would. Unfixed, every call rebuilt the paths to all
+    /// of `b`'s keys through `a`.
+    #[test]
+    fn union_with_shares_unchanged_parts() {
+        let heap = Heap::new();
+        let pool = SymbolPool::new();
+        let d = Dict::new(MutatorHeapView::new(&heap), &pool);
+        let mut a: Tree = None;
+        for i in shuffled(1000) {
+            a = d.insert(a, int(i * 2), val(i * 2)).unwrap();
+        }
+        let keep = &mut |_: &BcValue, _: &BcValue| Ok(None);
+        // A subset of `a` (as floats, so equal keys that are not a's keys):
+        // the union is `a`, pointer for pointer.
+        let mut sub: Tree = None;
+        for i in [3, 400, 401, 999, 0, 250, 77, 512, 640] {
+            sub = d.insert(sub, float((i * 2) as f64), val(-1)).unwrap();
+        }
+        let u = d.union_with(a, sub, keep).unwrap();
+        assert_eq!(u, a, "a union with a subset must return a itself");
+        assert_eq!(d.union_with(a, a, keep).unwrap(), a);
+        // One new key among members: every sub-tree of `a` off the path to
+        // it is shared, so the result has at most a path's worth of nodes
+        // that `a` does not.
+        let one_new = d.insert(sub, int(301), val(301)).unwrap();
+        let u = d.union_with(a, one_new, keep).unwrap();
+        d.check_invariants(u).unwrap();
+        assert_eq!(d.size(u), 1001);
+        let mut old: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        d.for_each(a, |n| {
+            old.insert(n as *const DictNode as usize);
+        });
+        let fresh = |t: Tree| {
+            let mut count = 0;
+            d.for_each(t, |n| {
+                if !old.contains(&(n as *const DictNode as usize)) {
+                    count += 1;
+                }
+            });
+            count
+        };
+        let by_insert = fresh(d.insert(a, int(301), val(301)).unwrap());
+        let by_union = fresh(u);
+        assert!(
+            by_union <= by_insert + 2,
+            "one new key rebuilt {by_union} nodes of a 1001-entry tree; an insert \
+             rebuilds {by_insert}"
+        );
+        // The other argument order follows the larger tree too: a small
+        // left operand stored with the same keys gives back the large tree
+        // itself, and one stored differently (floats for ints) keeps its own
+        // keys at the collisions, as the left operand always has, sharing
+        // the rest.
+        let mut sub_ints: Tree = None;
+        for i in [3, 400, 401, 999, 0, 250, 77, 512, 640] {
+            sub_ints = d.insert(sub_ints, int(i * 2), val(-1)).unwrap();
+        }
+        assert_eq!(d.union_with(sub_ints, a, keep).unwrap(), a);
+        let flipped = d.union_with(sub, a, keep).unwrap();
+        d.check_invariants(flipped).unwrap();
+        assert_eq!(d.size(flipped), 1000);
+        let floats: Vec<i64> = d
+            .entries(flipped)
+            .iter()
+            .filter(|(k, _)| matches!(k, DictKey::Num(ExactNum::Float(_))))
+            .map(|(k, v)| {
+                assert_eq!(val_of(v), -1, "the left operand's value is kept");
+                k.to_number().unwrap().as_f64().unwrap() as i64
+            })
+            .collect();
+        assert_eq!(floats, vec![0, 6, 154, 500, 800, 802, 1024, 1280, 1998]);
+        assert!(
+            fresh(flipped) <= 9 * by_insert + 2,
+            "the flipped union rebuilt {} nodes for nine re-keyed entries",
+            fresh(flipped)
+        );
+        // `a`'s values are kept, and its keys (ints, not b's floats).
+        for (k, v) in d.entries(u) {
+            let n = k.to_number().unwrap().as_f64().unwrap() as i64;
+            assert_eq!(val_of(&v), n);
+            if n != 301 {
+                assert!(matches!(k, DictKey::Num(ExactNum::Int(_))));
             }
         }
     }
