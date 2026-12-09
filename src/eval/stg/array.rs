@@ -32,8 +32,7 @@ use super::{
     force::{SeqKey, SeqNumList},
     support::{
         machine_return_bool, machine_return_boxed_num, machine_return_heap_ndarray,
-        machine_return_num, machine_return_num_list_of_lists, native_type, ndarray_arg,
-        num_arg,
+        machine_return_num, machine_return_num_list_of_lists, native_type, ndarray_arg, num_arg,
     },
     syntax::{
         dsl::{app_bif, data, force, lambda, let_, local, lref, unbox_num, value},
