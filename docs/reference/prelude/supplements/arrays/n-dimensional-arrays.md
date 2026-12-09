@@ -14,11 +14,12 @@ back: m arr.to-nested       //=> [[1, 2, 3], [4, 5, 6]]
 
 Every list at one depth must have the same length. A ragged input, such as
 `arr.of([[1, 2, 3], [4, 5]])`, is an error naming the first list that differs
-(`arr.of element [1] has length 2, but element [0] has length 3`). A bare
-number is a rank-0 array, so `arr.of` and `arr.to-nested` undo each other
-for every array; but an array with a zero-length axis becomes empty lists,
-which lose the lengths of the axes after it (`arr.zeros([0, 3]) arr.to-nested`
-is `[]`).
+(`arr.of element [1] has length 2, but element [0] has length 3`), and so
+is anything that is not a list, a bare number included. `arr.of` and
+`arr.to-nested` undo each other for any array of rank 1 or more with no
+zero-length axis. A zero-length axis becomes empty lists, which lose the
+lengths of the axes after it (`arr.zeros([0, 3]) arr.to-nested` is `[]`),
+and a rank-0 array, such as a slice of a vector, gives its number.
 
 `arr.dim(axis, a)` is a `number`, so it can bound a range or a loop without a
 type warning, where `a arr.shape nth(0)` may fail and so is a `number?`.

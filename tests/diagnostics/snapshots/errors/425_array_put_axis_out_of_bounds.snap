@@ -1,9 +1,9 @@
 # eucalypt diagnostic snapshot v1
 fixture: errors/425_array_put_axis_out_of_bounds
 argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_put_axis_out_of_bounds.eu
-prelude-modes: identical
+prelude-modes: divergent
 
-=== both prelude modes ===
+=== blob prelude ===
 exit: 1
 errors: 1
 warnings: 0
@@ -11,20 +11,42 @@ code: -
 primary: user tests/harness/errors/425_array_put_axis_out_of_bounds.eu:2:29
 help-lines: 0
 note-lines: 0
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: array shape mismatch: arr.put axis 2 is out of bounds for an array of rank 2 (axes are 0 to 1)
+error: arr.put axis 2 is out of bounds for an array of rank 2 (axes are 0 to 1)
   ┌─ tests/harness/errors/425_array_put_axis_out_of_bounds.eu:2:29
   │
 2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(2, 0, arr.of([7, 8]))
   │                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  │                             │
-  │                             called from here
+  │
+  = while evaluating (outermost first):
+    - r at 425_array_put_axis_out_of_bounds.eu:2:29
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/425_array_put_axis_out_of_bounds.eu:2:29
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: arr.put axis 2 is out of bounds for an array of rank 2 (axes are 0 to 1)
+  ┌─ tests/harness/errors/425_array_put_axis_out_of_bounds.eu:2:29
+  │
+2 │ r: arr.of([[1, 2], [3, 4]]) arr.put(2, 0, arr.of([7, 8]))
+  │                             ^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_put_axis_out_of_bounds.eu:2:29

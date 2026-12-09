@@ -669,7 +669,7 @@ impl CallGlobal1 for ArrayIndices {}
 /// coordinates. Out-of-bounds neighbours are silently omitted.
 ///
 /// The prelude wrapper `arr.neighbours(a, coords, offsets)` handles
-/// flattening the offsets list-of-lists via `offsets concat` and extracts
+/// flattening the offsets list-of-lists via `offsets mapcat(identity)` and extracts
 /// `a arr.rank` before calling this intrinsic.
 pub struct ArrayNeighbours;
 
@@ -774,33 +774,20 @@ impl StgIntrinsic for ArrayOf {
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
         let smid = machine.annotation();
-        // A bare number is a rank-0 array, so that `arr.of` inverts
-        // `arr.to-nested` for every array.
+        // Anything but a list (a bare number included) is rejected: the
+        // shape comes from the nesting, so there must be some.
+        let not_list = |found: String| {
+            ExecutionError::ArrayElement(
+                smid,
+                format!("arr.of expects nested lists of numbers, but was given {found}"),
+            )
+        };
         if let Ok(native) = machine.resolve_native(view, &args[0]) {
-            return match native {
-                Native::Num(n) => machine_return_heap_ndarray(
-                    machine,
-                    view,
-                    HeapNdArray::filled(&view, &[], n.as_f64().unwrap_or(0.0))?,
-                ),
-                other => Err(ExecutionError::ArrayElement(
-                    smid,
-                    format!(
-                        "arr.of expects a number or nested lists of numbers, but was given {}",
-                        with_article(&native_type(&other))
-                    ),
-                )),
-            };
+            return Err(not_list(with_article(&native_type(&native))));
         }
         let root = machine.resolve_closure(view, &args[0])?;
         if list_items(machine, view, &root, smid)?.is_none() {
-            return Err(ExecutionError::ArrayElement(
-                smid,
-                format!(
-                    "arr.of expects a number or nested lists of numbers, but was given {}",
-                    describe_value(machine, view, &root)
-                ),
-            ));
+            return Err(not_list(describe_value(machine, view, &root)));
         }
 
         // The shape: the length of the first list at each depth.
@@ -878,18 +865,20 @@ fn collect_nested(
     smid: Smid,
 ) -> Result<(), ExecutionError> {
     let depth = path.len();
-    // The element every other at this depth is measured against: the one
-    // reached by following first elements, whose index is all zeros.
-    let reference = format_path(&vec![0; depth]);
+    // The element every other at this depth is measured against, for an
+    // error: the one reached by following first elements, whose index is
+    // all zeros.
+    let reference = || format_path(&vec![0; depth]);
     match (shape.get(depth), list_items(machine, view, value, smid)?) {
         (Some(&extent), Some(items)) => {
             if items.len() != extent {
                 return Err(ExecutionError::ArrayShapeMismatch(
                     smid,
                     format!(
-                        "arr.of element {} has length {}, but element {reference} has length {extent}",
+                        "arr.of element {} has length {}, but element {} has length {extent}",
                         format_path(path),
                         items.len(),
+                        reference(),
                     ),
                 ));
             }
@@ -903,16 +892,18 @@ fn collect_nested(
         (Some(&extent), None) => Err(ExecutionError::ArrayShapeMismatch(
             smid,
             format!(
-                "arr.of element {} is {}, but element {reference} is a list of length {extent}",
+                "arr.of element {} is {}, but element {} is a list of length {extent}",
                 format_path(path),
                 describe_value(machine, view, value),
+                reference(),
             ),
         )),
         (None, Some(_)) => Err(ExecutionError::ArrayShapeMismatch(
             smid,
             format!(
-                "arr.of element {} is a list, but element {reference} is a number",
+                "arr.of element {} is a list, but element {} is a number",
                 format_path(path),
+                reference(),
             ),
         )),
         (None, None) => match machine.value_native(view, value) {
@@ -1026,8 +1017,8 @@ impl StgIntrinsic for ArrayPut {
         let smid = machine.annotation();
         let axis = index_arg("arr.put", "axis", machine, view, &args[0])?;
         let index = index_arg("arr.put", "index", machine, view, &args[1])?;
-        let sub = ndarray_arg(machine, view, &args[2])?;
-        let arr = ndarray_arg(machine, view, &args[3])?;
+        let sub = array_operand("arr.put", "sub-array", machine, view, &args[2])?;
+        let arr = array_operand("arr.put", "array", machine, view, &args[3])?;
         check_axis("arr.put", axis, arr.rank(), smid)?;
         check_index("arr.put", "index", index, axis, arr.shape(), smid)?;
         let slice_shape = arr.shape_without(axis);
@@ -1073,7 +1064,7 @@ impl StgIntrinsic for ArraySwap {
         let axis = index_arg("arr.swap", "axis", machine, view, &args[0])?;
         let i = index_arg("arr.swap", "index", machine, view, &args[1])?;
         let j = index_arg("arr.swap", "index", machine, view, &args[2])?;
-        let arr = ndarray_arg(machine, view, &args[3])?;
+        let arr = array_operand("arr.swap", "array", machine, view, &args[3])?;
         check_axis("arr.swap", axis, arr.rank(), smid)?;
         check_index("arr.swap", "index", i, axis, arr.shape(), smid)?;
         check_index("arr.swap", "index", j, axis, arr.shape(), smid)?;
@@ -1106,7 +1097,7 @@ impl StgIntrinsic for ArrayDim {
     ) -> Result<(), ExecutionError> {
         let smid = machine.annotation();
         let axis = index_arg("arr.dim", "axis", machine, view, &args[0])?;
-        let arr = ndarray_arg(machine, view, &args[1])?;
+        let arr = array_operand("arr.dim", "array", machine, view, &args[1])?;
         check_axis("arr.dim", axis, arr.rank(), smid)?;
         let extent = arr.shape()[axis];
         machine_return_num(machine, view, Number::from(extent as u64))
@@ -1132,7 +1123,7 @@ impl StgIntrinsic for ArrayUnstack {
     ) -> Result<(), ExecutionError> {
         let smid = machine.annotation();
         let axis = index_arg("arr.unstack", "axis", machine, view, &args[0])?;
-        let arr = ndarray_arg(machine, view, &args[1])?;
+        let arr = array_operand("arr.unstack", "array", machine, view, &args[1])?;
         check_axis("arr.unstack", axis, arr.rank(), smid)?;
         let mut items = Vec::with_capacity(arr.shape()[axis]);
         for index in 0..arr.shape()[axis] {
@@ -1176,7 +1167,7 @@ impl StgIntrinsic for ArrayStack {
         let parts: Vec<&HeapNdArray> = parts.iter().map(|p| &**p).collect();
         let rank = parts[0].rank();
         if axis > rank {
-            return Err(ExecutionError::ArrayShapeMismatch(
+            return Err(ExecutionError::ArrayArgument(
                 smid,
                 format!(
                     "arr.stack axis {axis} is out of bounds: arrays of rank {rank} stack along a new axis 0 to {rank}"
@@ -1297,7 +1288,7 @@ fn array_list_arg<'guard>(
         ));
     };
     if items.is_empty() {
-        return Err(ExecutionError::ArrayShapeMismatch(
+        return Err(ExecutionError::ArrayArgument(
             smid,
             format!("{func} needs at least one array, but the list is empty"),
         ));
@@ -1320,6 +1311,29 @@ fn array_list_arg<'guard>(
         .collect()
 }
 
+/// Read the array argument `what` of `func`, rejecting anything else
+/// with an error naming the function and the argument.
+fn array_operand<'guard>(
+    func: &str,
+    what: &str,
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'guard>,
+    arg: &Ref,
+) -> Result<ScopedPtr<'guard, HeapNdArray>, ExecutionError> {
+    let found = match machine.resolve_native(view, arg) {
+        Ok(Native::NdArray(ptr)) => return Ok(view.scoped(ptr)),
+        Ok(native) => with_article(&native_type(&native)),
+        Err(_) => {
+            let closure = machine.resolve_closure(view, arg)?;
+            describe_value(machine, view, &closure)
+        }
+    };
+    Err(ExecutionError::ArrayElement(
+        machine.annotation(),
+        format!("{func} {what} is {found}, not an array"),
+    ))
+}
+
 /// Read an axis or index argument for `func` as a `usize`, rejecting a
 /// negative or non-integer value.
 fn index_arg(
@@ -1339,7 +1353,7 @@ fn check_axis(func: &str, axis: usize, rank: usize, smid: Smid) -> Result<(), Ex
     if axis < rank {
         Ok(())
     } else {
-        Err(ExecutionError::ArrayShapeMismatch(
+        Err(ExecutionError::ArrayArgument(
             smid,
             format!(
                 "{func} axis {axis} is out of bounds for an array of rank {rank}{}",
@@ -1367,7 +1381,7 @@ fn check_index(
     if index < extent {
         Ok(())
     } else {
-        Err(ExecutionError::ArrayShapeMismatch(
+        Err(ExecutionError::ArrayArgument(
             smid,
             format!(
                 "{func} {what} {index} is out of bounds for axis {axis} of length {extent} (array shape {shape:?})"

@@ -1,9 +1,9 @@
 # eucalypt diagnostic snapshot v1
 fixture: errors/425_array_concat_not_array
 argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_concat_not_array.eu
-prelude-modes: identical
+prelude-modes: divergent
 
-=== both prelude modes ===
+=== blob prelude ===
 exit: 1
 errors: 1
 warnings: 1
@@ -11,7 +11,7 @@ code: EU-EVAL-TYPE
 primary: user tests/harness/errors/425_array_concat_not_array.eu:2:24
 help-lines: 0
 note-lines: 0
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
@@ -29,8 +29,39 @@ error[EU-EVAL-TYPE]: arr.concat element 1 is a number, not an array
   │
 2 │ r: [arr.of([1, 2]), 3] arr.concat(0)
   │    ------------------- ^^^^^^^^^^^^^
-  │    │                   │
-  │    │                   called from here
+  │    │
+  │    expected [array], found [array | number]
+  │
+  = while evaluating (outermost first):
+    - r at 425_array_concat_not_array.eu:2:24
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/425_array_concat_not_array.eu:2:24
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/425_array_concat_not_array.eu:2:4
+  │
+2 │ r: [arr.of([1, 2]), 3] arr.concat(0)
+  │    ^^^^^^^^^^^^^^^^^^^ expected [array], found [array | number]
+
+error[EU-EVAL-TYPE]: arr.concat element 1 is a number, not an array
+  ┌─ tests/harness/errors/425_array_concat_not_array.eu:2:24
+  │
+2 │ r: [arr.of([1, 2]), 3] arr.concat(0)
+  │    ------------------- ^^^
+  │    │
   │    expected [array], found [array | number]
   │
   = while evaluating (outermost first):

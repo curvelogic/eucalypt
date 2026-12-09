@@ -1,0 +1,2 @@
+` "An arr.put sub-array that is not an array is an error naming the function and the argument (eu-u9eex)"
+r: arr.of([[1, 2], [3, 4]]) arr.put(0, 0, [9, 9])

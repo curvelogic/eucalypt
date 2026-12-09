@@ -1419,6 +1419,11 @@ pub enum ExecutionError {
     /// the function and the element's index.
     #[error("{1}")]
     ArrayElement(Smid, String),
+    /// An array function's axis, index or list argument out of range for
+    /// the array it is applied to (no shapes compared): the string is the
+    /// complete message, naming the function.
+    #[error("{1}")]
+    ArrayArgument(Smid, String),
     /// A negative array coordinate, axis, index or dimension:
     /// `(function and what, value)`, e.g. `("arr.slice index", -1)`.
     #[error("{} {} must be non-negative", .1, display_f64(*.2))]
@@ -1559,6 +1564,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::ArrayNdIndexOutOfBounds(s, _) => *s,
             ExecutionError::ArrayShapeMismatch(s, _) => *s,
             ExecutionError::ArrayElement(s, _) => *s,
+            ExecutionError::ArrayArgument(s, _) => *s,
             ExecutionError::ArrayNegativeIndex(s, _, _) => *s,
             ExecutionError::ArrayNonIntegerIndex(s, _, _) => *s,
             ExecutionError::ArrayTooLarge(s, _, _, _) => *s,

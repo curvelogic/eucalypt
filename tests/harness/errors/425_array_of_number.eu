@@ -1,0 +1,2 @@
+` "arr.of of a bare number is an error: the shape comes from the nesting (eu-y290u)"
+r: arr.of(7)

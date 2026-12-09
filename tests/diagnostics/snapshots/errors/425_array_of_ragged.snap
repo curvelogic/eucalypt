@@ -1,9 +1,9 @@
 # eucalypt diagnostic snapshot v1
 fixture: errors/425_array_of_ragged
 argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_of_ragged.eu
-prelude-modes: identical
+prelude-modes: divergent
 
-=== both prelude modes ===
+=== blob prelude ===
 exit: 1
 errors: 1
 warnings: 0
@@ -11,7 +11,7 @@ code: -
 primary: user tests/harness/errors/425_array_of_ragged.eu:2:4
 help-lines: 0
 note-lines: 0
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
@@ -23,8 +23,30 @@ error: array shape mismatch: arr.of element [1] has length 2, but element [0] ha
   │
 2 │ r: arr.of([[1, 2, 3], [4, 5]])
   │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  │    │
-  │    called from here
+  │
+  = while evaluating (outermost first):
+    - r at 425_array_of_ragged.eu:2:4
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/425_array_of_ragged.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array shape mismatch: arr.of element [1] has length 2, but element [0] has length 3
+  ┌─ tests/harness/errors/425_array_of_ragged.eu:2:4
+  │
+2 │ r: arr.of([[1, 2, 3], [4, 5]])
+  │    ^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_of_ragged.eu:2:4

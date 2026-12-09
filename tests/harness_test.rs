@@ -6189,6 +6189,36 @@ pub fn test_error_425_array_unstack_axis_out_of_bounds() {
     run_error_test(&error_opts("425_array_unstack_axis_out_of_bounds.eu"));
 }
 
+#[test]
+pub fn test_error_425_array_of_number() {
+    run_error_test(&error_opts("425_array_of_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_ragged_mid_pipeline() {
+    run_error_test(&error_opts("425_array_of_ragged_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_mid_pipeline() {
+    run_error_test(&error_opts("425_array_put_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_mid_pipeline() {
+    run_error_test(&error_opts("425_array_stack_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_sub_not_array() {
+    run_error_test(&error_opts("425_array_put_sub_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_not_array() {
+    run_error_test(&error_opts("425_array_dim_not_array.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {
