@@ -10,7 +10,7 @@ eu-9wq0s: the same program, the same mistake, two different answers.
 The full text of both renderings is in the fixture's `.snap` file under
 `tests/diagnostics/snapshots/`.
 
-**101 of 447 fixtures diverge.**
+**103 of 449 fixtures diverge.**
 
 | fixture | blob primary | source primary | blob trace | source trace |
 |---|---|---|---|---|
@@ -80,6 +80,7 @@ The full text of both renderings is in the fixture's `.snap` file under
 | `errors/384_lone_anaphor_primitive_operand` | user tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:15 | user tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:15 | 0 (0 user) | 1 (1 user) |
 | `errors/425_array_concat_axis_out_of_bounds` | user tests/harness/errors/425_array_concat_axis_out_of_bounds.eu:2:37 | user tests/harness/errors/425_array_concat_axis_out_of_bounds.eu:2:37 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_concat_empty` | user tests/harness/errors/425_array_concat_empty.eu:2:7 | user tests/harness/errors/425_array_concat_empty.eu:2:7 | 1 (1 user) | 1 (1 user) |
+| `errors/425_array_concat_list_element` | user tests/harness/errors/425_array_concat_list_element.eu:2:33 | user tests/harness/errors/425_array_concat_list_element.eu:2:33 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_concat_not_array` | user tests/harness/errors/425_array_concat_not_array.eu:2:24 | user tests/harness/errors/425_array_concat_not_array.eu:2:24 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_concat_rank_mismatch` | user tests/harness/errors/425_array_concat_rank_mismatch.eu:2:39 | user tests/harness/errors/425_array_concat_rank_mismatch.eu:2:39 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_concat_shape_mismatch` | user tests/harness/errors/425_array_concat_shape_mismatch.eu:2:44 | user tests/harness/errors/425_array_concat_shape_mismatch.eu:2:44 | 1 (1 user) | 1 (1 user) |
@@ -107,6 +108,7 @@ The full text of both renderings is in the fixture's `.snap` file under
 | `errors/425_array_stack_empty` | user tests/harness/errors/425_array_stack_empty.eu:2:7 | user tests/harness/errors/425_array_stack_empty.eu:2:7 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_stack_mid_pipeline` | user tests/harness/errors/425_array_stack_mid_pipeline.eu:2:34 | user tests/harness/errors/425_array_stack_mid_pipeline.eu:2:34 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_stack_not_array` | user tests/harness/errors/425_array_stack_not_array.eu:2:29 | user tests/harness/errors/425_array_stack_not_array.eu:2:29 | 1 (1 user) | 1 (1 user) |
+| `errors/425_array_stack_not_list` | user tests/harness/errors/425_array_stack_not_list.eu:2:11 | user tests/harness/errors/425_array_stack_not_list.eu:2:11 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_stack_shape_mismatch` | user tests/harness/errors/425_array_stack_shape_mismatch.eu:2:71 | user tests/harness/errors/425_array_stack_shape_mismatch.eu:2:71 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_swap_axis_out_of_bounds` | user tests/harness/errors/425_array_swap_axis_out_of_bounds.eu:2:19 | user tests/harness/errors/425_array_swap_axis_out_of_bounds.eu:2:19 | 1 (1 user) | 1 (1 user) |
 | `errors/425_array_swap_index_out_of_bounds` | user tests/harness/errors/425_array_swap_index_out_of_bounds.eu:2:29 | user tests/harness/errors/425_array_swap_index_out_of_bounds.eu:2:29 | 1 (1 user) | 1 (1 user) |
