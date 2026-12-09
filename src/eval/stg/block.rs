@@ -1275,10 +1275,11 @@ fn starts_evaluated(
 }
 
 /// Append the entries of an entry list to `entries` with their symbol
-/// keys, when the whole list can be read without forcing anything. Returns
-/// `false`, with `entries` in an unspecified state, as soon as anything would need forcing
-/// or is not a well-formed entry, so the caller falls back to the
-/// ordinary path (which reports any malformed entry itself).
+/// keys, when the whole list can be read without forcing anything.
+/// Returns `false`, with `entries` in an unspecified state, as soon as
+/// anything would need forcing or is not a well-formed entry, so the
+/// caller falls back to the ordinary path (which reports any malformed
+/// entry itself).
 fn collect_evaluated_entries(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,

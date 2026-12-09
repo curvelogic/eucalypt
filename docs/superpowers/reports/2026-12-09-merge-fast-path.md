@@ -98,7 +98,7 @@ the fix (measured-single, release builds with their own blobs, master
 A declined merge costs 3 ticks more (the call and the Unit it returns): on
 a loop merging onto a freshly built kv-list block
 (`merge([[:a, i], [:b, 1], [:c, 2], [:d, 3]] block, {a: i})`, 200k steps)
-54,200,323 ticks against 54,800,323 (+1.1%). A list evaluated at its first
+the branch takes 54,800,323 ticks against 54,200,323 on master (+1.1%). A list evaluated at its first
 cell but lazy further on is still walked up to the lazy cell before
 MERGE_FAST declines.
 
