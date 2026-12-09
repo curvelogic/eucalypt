@@ -212,13 +212,14 @@ mixed-width-integers: {
     sub-to-neg: ((9223372036854775808 - 9223372036854775809) str.of) = "-1"
     mul-neg: ((9223372036854775808 * -1) str.of) = "-9223372036854775808"
     div-neg: ((18446744073709551615 / -5) str.of) = "-3689348814741910323"
+    div-float-2-63: ((9223372036854775808.0 / 1) str.of) = "9.223372036854776e+18"
     mod-neg: ((18446744073709551615 % -7) str.of) = "-6"
   }
 
   pass: checks values all-true?
 }
 
-` { doc: "`round` rounds halves away from zero and `trunc` truncates towards zero (eu-ix0tl). Results are compared as `str.of` renderings, so a float result where an integer is expected fails: an integer argument comes back unchanged, a result in the 64-bit integer range is an integer, and a float beyond it is returned as the whole float it already is." }
+` { doc: "`round` rounds halves away from zero and `trunc` truncates towards zero (eu-ix0tl). Results are compared as `str.of` renderings, so a float result where an integer is expected fails: an integer argument comes back unchanged, a result in the 64-bit signed integer range `[-2^63, 2^63)` is an integer, and a float beyond it is returned as the whole float it already is." }
 rounding: {
   checks: {
     round-half-up: (2.5 round str.of) = "3"
@@ -239,7 +240,8 @@ rounding: {
     round-i64-min: (-9223372036854775808 round str.of) = "-9223372036854775808"
     round-u64-max: (18446744073709551615 round str.of) = "18446744073709551615"
     round-float-i64-min: (-9223372036854775808.0 round str.of) = "-9223372036854775808"
-    round-float-above-i64: (9300000000000000000.0 round str.of) = "9300000000000000000"
+    round-float-i64-max: (9223372036854775807.0 round str.of) = "9.223372036854776e+18"
+    round-float-above-i64: (9300000000000000000.0 round str.of) = "9.3e+18"
     round-float-2-64: (18446744073709551616.0 round str.of) = "1.8446744073709552e+19"
     round-float-below-i64: (-9223372036854777856.0 round str.of) = "-9.223372036854778e+18"
     round-huge: (pow(10.0, 300) round str.of) = "1e+300"
@@ -254,7 +256,8 @@ rounding: {
     trunc-i64-max: (9223372036854775807 trunc str.of) = "9223372036854775807"
     trunc-i64-min: (-9223372036854775808 trunc str.of) = "-9223372036854775808"
     trunc-u64-max: (18446744073709551615 trunc str.of) = "18446744073709551615"
-    trunc-float-above-i64: (9300000000000000000.5 trunc str.of) = "9300000000000000000"
+    trunc-float-above-i64: (9300000000000000000.5 trunc str.of) = "9.3e+18"
+    trunc-float-i64-min: (-9223372036854775808.0 trunc str.of) = "-9223372036854775808"
     trunc-float-2-64: (18446744073709551616.0 trunc str.of) = "1.8446744073709552e+19"
     trunc-huge: (pow(10.0, 300) trunc str.of) = "1e+300"
     trunc-neg-huge: (pow(-10.0, 301) trunc str.of) = "-1e+301"

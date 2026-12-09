@@ -109,10 +109,16 @@ fn int_number(v: i128) -> Option<Number> {
     }
 }
 
-/// Convert a floored/truncated f64 to an integer Number when possible,
-/// falling back to f64 representation for values outside i64 range.
+/// A whole f64 (floored, ceilinged, rounded or truncated) as a `Number`: an
+/// i64 when it lies in the i64 range `[-2^63, 2^63)`, else the float itself;
+/// `None` when the value is not finite.
+///
+/// The upper bound is exclusive: `i64::MAX as f64` is 2^63, one past the
+/// range, and `2^63 as i64` would saturate to `i64::MAX`.
 fn num_from_floored(val: f64) -> Option<Number> {
-    if val.is_finite() && val >= i64::MIN as f64 && val <= i64::MAX as f64 {
+    // 2^63 as an f64 is exact.
+    const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
+    if (-TWO_POW_63..TWO_POW_63).contains(&val) {
         let i = val as i64;
         if (i as f64) == val {
             return Some(Number::from(i));
@@ -799,24 +805,9 @@ impl StgIntrinsic for Floor {
 
 impl CallGlobal1 for Floor {}
 
-/// The result of rounding a float to a whole value, as a `Number`: an
-/// integer when it lies in the 64-bit integer range `[-2^63, 2^64)`, else the
-/// whole-valued float itself, as `floor` returns it; `None` when the value is
-/// not finite.
-fn whole_number(val: f64) -> Option<Number> {
-    // 2^64 as an f64 is exact; every finite value below it and at or above
-    // -2^63 converts to i128 without loss once it is whole.
-    const TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
-    if val.is_finite() && val >= i64::MIN as f64 && val < TWO_POW_64 {
-        int_number(val as i128).or_else(|| Number::from_f64(val))
-    } else {
-        Number::from_f64(val)
-    }
-}
-
 /// Apply a float rounding function to a number argument, as `ROUND` and
 /// `TRUNC` do: an integer argument is returned unchanged, a float is
-/// rounded by `f` and returned as [`whole_number`] gives it, and a
+/// rounded by `f` and returned as [`num_from_floored`] gives it, and a
 /// non-finite float is a numeric domain error, as for `FLOOR` and `CEILING`.
 fn round_with(
     machine: &mut dyn IntrinsicMachine,
@@ -829,7 +820,7 @@ fn round_with(
     if x.is_i64() || x.is_u64() {
         return machine_return_num(machine, view, x);
     }
-    match x.as_f64().and_then(|val| whole_number(f(val))) {
+    match x.as_f64().and_then(|val| num_from_floored(f(val))) {
         Some(ret) => machine_return_num(machine, view, ret),
         None => Err(ExecutionError::NumericDomainError(
             machine.annotation(),
@@ -1996,31 +1987,23 @@ pub mod tests {
     }
 
     #[test]
-    fn test_whole_number() {
-        assert_eq!(whole_number(3.0), Some(Number::from(3_i64)));
-        assert_eq!(whole_number(-3.0), Some(Number::from(-3_i64)));
-        assert_eq!(whole_number(-0.0), Some(Number::from(0_i64)));
-        assert_eq!(whole_number(i64::MIN as f64), Some(Number::from(i64::MIN)));
-        // Above i64::MAX but below 2^64: an unsigned integer.
-        assert_eq!(
-            whole_number(9_300_000_000_000_000_000.0),
-            Some(Number::from(9_300_000_000_000_000_000_u64))
-        );
-        // 2^64 and beyond, and below -2^63: the float itself.
-        assert_eq!(
-            whole_number(18_446_744_073_709_551_616.0),
-            Number::from_f64(18_446_744_073_709_551_616.0)
-        );
-        assert_eq!(whole_number(-1e19), Number::from_f64(-1e19));
-        assert_eq!(whole_number(1e300), Number::from_f64(1e300));
-        assert_eq!(whole_number(f64::INFINITY), None);
-        assert_eq!(whole_number(f64::NAN), None);
-    }
-
-    #[test]
     fn test_num_from_floored() {
         assert_eq!(num_from_floored(3.0), Some(Number::from(3_i64)));
         assert_eq!(num_from_floored(-4.0), Some(Number::from(-4_i64)));
         assert_eq!(num_from_floored(0.0), Some(Number::from(0_i64)));
+        assert_eq!(num_from_floored(-0.0), Some(Number::from(0_i64)));
+        assert_eq!(
+            num_from_floored(-9_223_372_036_854_775_808.0),
+            Some(Number::from(i64::MIN))
+        );
+        // 2^63 is one past i64::MAX: the float, not a saturated i64::MAX.
+        assert_eq!(
+            num_from_floored(9_223_372_036_854_775_808.0),
+            Number::from_f64(9_223_372_036_854_775_808.0)
+        );
+        assert_eq!(num_from_floored(-1e19), Number::from_f64(-1e19));
+        assert_eq!(num_from_floored(1e300), Number::from_f64(1e300));
+        assert_eq!(num_from_floored(f64::INFINITY), None);
+        assert_eq!(num_from_floored(f64::NAN), None);
     }
 }

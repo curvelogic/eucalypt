@@ -24,8 +24,8 @@
 | `ceiling` | Round number upwards to nearest integer |
 | `⌈⌉` | Ceiling bracket notation, round `n` upwards to nearest integer |
 | `⌊⌋` | Floor bracket notation, round `n` downwards to nearest integer |
-| `round(x)` | The integer nearest to `x`, rounding a half away from zero (as C's `round` and Rust's `f64::round` do, not to even): `round(2.5)` is 3, `round(-2.5)` is -3 and `round(0.5)` is 1. An integer argument is returned unchanged. The result is an integer whenever it lies in the 64-bit integer range; a float beyond that range is already whole and is returned as it is |
-| `trunc(x)` | The integer part of `x`, truncating towards zero: `trunc(2.7)` is 2 and `trunc(-2.7)` is -2. An integer argument is returned unchanged. The result is an integer whenever it lies in the 64-bit integer range; a float beyond that range is already whole and is returned as it is |
+| `round(x)` | The integer nearest to `x`, rounding a half away from zero (as C's `round` and Rust's `f64::round` do, not to even): `round(2.5)` is 3, `round(-2.5)` is -3 and `round(0.5)` is 1. An integer argument is returned unchanged. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
+| `trunc(x)` | The integer part of `x`, truncating towards zero: `trunc(2.7)` is 2 and `trunc(-2.7)` is -2. An integer argument is returned unchanged. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
 | `pow(b, e)` | Raise `b` to the power `e`; an integer base with a non-negative integer exponent gives an integer, or a numeric-overflow error when the result is out of range; a negative exponent gives a float, and a zero base with a negative exponent is an error |
 | `ln(x)` | The natural logarithm of `x`, as a float; an error when `x <= 0` |
 | `log2(x)` | The base-2 logarithm of `x`, as a float; an error when `x <= 0` |
