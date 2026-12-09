@@ -5076,6 +5076,90 @@ pub fn test_typecheck_162_lambda_result_inferred_no_warning() {
     run_typecheck_test("162_lambda_result_inferred_no_warning.eu");
 }
 
+/// `result-def` with no `type:` captures the return type inferred from a
+/// lambda body with no block-used parameter (eu-7c6er).
+#[test]
+pub fn test_typecheck_163_result_def_inferred_misuse_warns() {
+    run_typecheck_test("163_result_def_inferred_misuse_warns.eu");
+}
+
+/// `result-def` with no `type:` on a function whose body infers as `any`
+/// warns and registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_164_result_def_inferred_any_warns() {
+    run_typecheck_test("164_result_def_inferred_any_warns.eu");
+}
+
+/// `result-def` with no `type:` captures a function-typed body as that
+/// function type, one arrow peeled per parameter (eu-7c6er).
+#[test]
+pub fn test_typecheck_165_result_def_inferred_function_body() {
+    run_typecheck_test("165_result_def_inferred_function_body.eu");
+}
+
+/// `result-def` with `type:` ending `→ _` infers the alias from the body
+/// with each parameter bound to its annotated type (eu-7c6er).
+#[test]
+pub fn test_typecheck_166_result_def_annotated_params_infer() {
+    run_typecheck_test("166_result_def_annotated_params_infer.eu");
+}
+
+/// `result-def` with `type:` ending `→ _` whose body infers as `any`
+/// warns and registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_167_result_def_annotated_any_body_warns() {
+    run_typecheck_test("167_result_def_annotated_any_body_warns.eu");
+}
+
+/// `result-def` on a function annotated to return `any` warns and
+/// registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_168_result_def_any_return_warns() {
+    run_typecheck_test("168_result_def_any_return_warns.eu");
+}
+
+/// `_` as a return type outside a `result-def` binding's `type:` is an
+/// invalid annotation (eu-7c6er).
+#[test]
+pub fn test_typecheck_169_infer_return_without_result_def_warns() {
+    run_typecheck_test("169_infer_return_without_result_def_warns.eu");
+}
+
+/// `type-def` on a binding whose `type:` ends in `→ _` warns rather than
+/// registering `→ any` (eu-7c6er).
+#[test]
+pub fn test_typecheck_170_type_def_infer_return_warns() {
+    run_typecheck_test("170_type_def_infer_return_warns.eu");
+}
+
+/// A caller misusing a `→ _` function's inferred result warns, though it
+/// comes before the definition (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_171_result_def_infer_caller_misuse_warns() {
+    run_typecheck_test("171_result_def_infer_caller_misuse_warns.eu");
+}
+
+/// A `→ _` body built from an unannotated sibling exposes its refined
+/// inferred result to callers (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_172_result_def_infer_caller_sibling_body_warns() {
+    run_typecheck_test("172_result_def_infer_caller_sibling_body_warns.eu");
+}
+
+/// Callers using a `→ _` function's inferred result correctly check clean
+/// (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_173_result_def_infer_caller_correct_no_warning() {
+    run_typecheck_test("173_result_def_infer_caller_correct_no_warning.eu");
+}
+
+/// A `result-def` function with no `type:` keeps type `any` for its
+/// callers (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_174_result_def_untyped_callers_unchecked() {
+    run_typecheck_test("174_result_def_untyped_callers_unchecked.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -6155,6 +6239,19 @@ pub fn test_error_382_bracket_pair_block_parameter_parens() {
 #[test]
 pub fn test_error_383_bracket_pair_monad_marker_content() {
     run_error_test(&error_opts("383_bracket_pair_monad_marker_content.eu"));
+}
+
+/// `as-spec` rejects `_`, which is only an inferred return type in a
+/// `result-def` binding's `type:` (eu-7c6er).
+#[test]
+pub fn test_error_391_infer_return_type_as_spec() {
+    run_error_test(&error_opts("391_infer_return_type_as_spec.eu"));
+}
+
+/// A `types:` alias using `_` is rejected, not silently dropped (eu-7c6er).
+#[test]
+pub fn test_error_392_infer_return_type_in_types_alias() {
+    run_error_test(&error_opts("392_infer_return_type_in_types_alias.eu"));
 }
 
 /// A function whose body is a data constructor is reported as a function,

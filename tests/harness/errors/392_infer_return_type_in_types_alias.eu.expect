@@ -1,0 +1,3 @@
+exit: 1
+stderr: "`_` stands for an inferred return type and is only allowed as the final return type"
+location: 5:18
