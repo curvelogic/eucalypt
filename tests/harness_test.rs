@@ -641,6 +641,48 @@ pub fn test_harness_074() {
     run_test(&opts("074_sets.eu"));
 }
 
+/// eu-kco8y: unioning a small set into a large one shares the parts of the
+/// large set that gain nothing, whichever operand the large set is, so a
+/// loop of such unions does no more GC work than the same loop of
+/// `set.add`. Unfixed, every union rebuilt the paths through the large set
+/// to each of the small set's elements (and split rebuilt the small set at
+/// each step), and under the heap limit the union loops collected about a
+/// fifth more often than the `set.add` loops (124 to 131 collections
+/// against 106 and 107); the first fix covered only `big set.union(small)`,
+/// leaving `big ∪ small` and `set.union(big, small)` at 124 to 126.
+///
+/// The targets run only here (each once), and each must render `ok: true`.
+/// This gate is wide for the union's own sharing (97 to 100 collections
+/// against 106 and 107); `split`'s share of the saving is small (a fault
+/// there alone gives 108 against 107), and the unit test
+/// `split_beyond_either_end_returns_the_tree` is what guards it. Which
+/// stored key a union keeps is checked by `union-key-checks` in the file.
+#[test]
+pub fn test_harness_074_union_shares_large_set() {
+    let file = "074_sets.eu";
+    let limit = ["--heap-limit-mib", "8"];
+    let run = |target: &str| {
+        let (collections, out) = stat_and_stdout(file, target, &limit, "Collections");
+        assert!(
+            out.lines().any(|l| l.trim() == "ok: true"),
+            "{target} gave a wrong result:\n{out}"
+        );
+        collections
+    };
+    for shape in ["members", "mixed"] {
+        let by_add = run(&format!("add-{shape}"));
+        for form in ["pipe", "op", "call"] {
+            let target = format!("union-{form}-{shape}");
+            let by_union = run(&target);
+            assert!(
+                by_union <= by_add,
+                "{target} collected {by_union} times against {by_add} for the set.add \
+                 loop: set.union is rebuilding the large set (eu-kco8y)"
+            );
+        }
+    }
+}
+
 #[test]
 pub fn test_harness_075() {
     run_test(&opts("075_deep_query.eu"));
@@ -3413,6 +3455,22 @@ fn stat_with_env(
     env: &[(&str, &str)],
     name: &str,
 ) -> u64 {
+    stat_env_stdout(file, target, flags, env, name).0
+}
+
+/// [`stat`], with the target's rendered output.
+fn stat_and_stdout(file: &str, target: &str, flags: &[&str], name: &str) -> (u64, String) {
+    stat_env_stdout(file, target, flags, &[], name)
+}
+
+/// [`stat_with_env`], with the target's rendered output.
+fn stat_env_stdout(
+    file: &str,
+    target: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    name: &str,
+) -> (u64, String) {
     let path = format!("tests/harness/{file}");
     let mut args = vec!["run"];
     args.extend_from_slice(flags);
@@ -3427,13 +3485,14 @@ fn stat_with_env(
         output.status.success(),
         "eu failed on {file} target {target}:\n{stderr}"
     );
-    stderr
+    let value = stderr
         .lines()
         .find_map(|l| {
             let (key, value) = l.split_once(':')?;
             (key.trim() == name).then(|| value.trim().replace(',', "").parse().ok())?
         })
-        .unwrap_or_else(|| panic!("no {name} in -S output:\n{stderr}"))
+        .unwrap_or_else(|| panic!("no {name} in -S output:\n{stderr}"));
+    (value, String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// eu-oaz72.48 — a list element referring to a let-bound thunk outside the
