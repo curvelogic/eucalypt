@@ -19,6 +19,7 @@ use smallvec::SmallVec;
 use crate::common::sourcemap::Smid;
 use crate::eval::emit::{Emitter, NullEmitter};
 use crate::eval::error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION};
+use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, StgIntrinsic};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
 use crate::eval::machine::vm::interrupted;
@@ -36,7 +37,7 @@ use crate::eval::memory::syntax::{Native, Ref, RefPtr};
 use crate::eval::stg::render_to_string::OwnedCaptureEmitter;
 use crate::eval::stg::tags::{DataConstructor, Tag};
 
-use super::program::{read_u32, read_u8};
+use super::program::{read_u16, read_u32, read_u8};
 use super::{
     decode_program, BcClosure, BcContinuation, BcEnvBuilder, BcEnvFrame, BcValue, BytecodeProgram,
     CodeRef, DecodedProgram, GlobalForm, Op, Profiler, FOLDED_STACK_DEPTH, FORM_LAMBDA, FORM_THUNK,
@@ -340,7 +341,7 @@ pub struct BcMachineState {
     /// `last_annotation` unfiltered.
     pub user_locations: Box<[u64]>,
     /// Deferred BIF intrinsic index (set by the `Bif` arm, run in `step`).
-    pub pending_bif: Option<u8>,
+    pub pending_bif: Option<IntrinsicIndex>,
     /// The deferred BIF's decoded argument refs (spec §6.3): captured by the
     /// `Bif` arm and read by the deferred dispatch (there is no live node to
     /// re-read, unlike the HeapSyn path).
@@ -1118,11 +1119,18 @@ fn env_from_data_args_copy(
 /// and are wired with the full machine loop; they error explicitly here.
 /// Decode a data-constructor closure's `OP_CONS` node into `(tag, arg
 /// offsets)`; the fields live in `c.env()`. `None` if `c` is not a `Cons`.
+///
+/// A closure of arity > 0 is a function, never data, even when its body is a
+/// constructor (`f(x): [x]`): its field refs name the parameters, which its
+/// env does not hold until it is applied, so it is `None` too (eu-cvntu).
 fn decode_cons(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
     c: &BcClosure,
 ) -> Option<(Tag, ArgOffsets)> {
+    if c.arity() > 0 {
+        return None;
+    }
     let code = prog.code.as_slice();
     let mut pc = peek_pc(decoded, c);
     if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
@@ -1146,6 +1154,10 @@ fn value_symbol(
     match value {
         BcValue::Native(Native::Sym(id)) => Some(id),
         BcValue::Native(_) => None,
+        // A function is never a symbol, and its `OP_ATOM` body is not an
+        // indirection: its refs name parameters that an unapplied closure's
+        // env does not hold (eu-sylbt, eu-xr446).
+        BcValue::Closure(c) if c.arity() > 0 => None,
         BcValue::Closure(c) => {
             let code = prog.code.as_slice();
             let mut pc = peek_pc(decoded, &c);
@@ -1600,7 +1612,7 @@ fn fused_boxed_field(
 fn finish_fused_primop(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    primop_id: u8,
+    primop_id: IntrinsicIndex,
     left: BcValue,
     right: BcValue,
     environment: RefPtr<BcEnvFrame>,
@@ -2175,13 +2187,17 @@ fn arg_ref(code: &[u8], atom_off: CodeRef) -> Result<DecodedRef, ExecutionError>
 ///
 /// A black hole is not settled: it stands for a thunk under evaluation whose
 /// `Update` will overwrite the slot, so the alias must stay to see the
-/// result. A `BcValue::Native` is deliberately *not* settled either: leaving
-/// it aliased keeps its representation bit-identical to before for the
-/// structural walkers.
+/// result. A `BcValue::Native` is settled: no code path overwrites a slot
+/// that holds one (only update thunks are written back, by `Update` or
+/// [`box_thunk_arg`]), and an eager (`FLAG_EAGER`) argument already reaches
+/// callees as a bare native, so every structural walker over env slots
+/// (`value_symbol`, `follow_aliases`, `detach`, the IO spec peelers) handles
+/// it. Aliasing it instead pinned the caller's whole frame for as long as
+/// the callee held a number or string argument (eu-mjbfu).
 #[inline]
 fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
     let BcValue::Closure(c) = value else {
-        return false;
+        return true;
     };
     if c.update() {
         return false;
@@ -2198,7 +2214,7 @@ fn bc_is_settled(code: &[u8], value: &BcValue) -> bool {
 #[inline]
 fn bc_is_settled_pd(decoded: &DecodedProgram, value: &BcValue) -> bool {
     let BcValue::Closure(c) = value else {
-        return false;
+        return true;
     };
     if c.update() {
         return false;
@@ -2579,7 +2595,7 @@ pub fn handle_op(
             // Force the first (source-order) operand to WHNF, mirroring
             // `Op::Seq`'s decode exactly (design §5.4/§6.2) — the second
             // operand is entered only once the first has resolved.
-            let primop_id = read_u8(code, &mut pc);
+            let primop_id = read_u16(code, &mut pc);
             let left_off = read_u32(code, &mut pc);
             let right_off = read_u32(code, &mut pc);
             state.stack.push(BcContinuation::FusedPrimopLeft {
@@ -2766,7 +2782,7 @@ pub fn handle_op(
             // Defer execution to the dispatch tail (needs the full machine /
             // intrinsic context). Capture the intrinsic index and its decoded
             // arg refs — there is no live node to re-read (spec §6.3).
-            let intrinsic = read_u8(code, &mut pc);
+            let intrinsic = read_u16(code, &mut pc);
             let arg_offs = read_arg_offsets(code, &mut pc);
             let arg_refs: ArgRefs = arg_offs
                 .iter()
@@ -3112,7 +3128,7 @@ pub fn handle_op_predecoded(
         }
         Op::Bif => {
             let (start, len) = instr.pool();
-            state.pending_bif = Some(instr.tag_byte());
+            state.pending_bif = Some(instr.intrinsic_index());
             state.pending_bif_args = decoded.refs[start..start + len].iter().copied().collect();
         }
         Op::Case => {
@@ -3975,6 +3991,9 @@ impl<'a> BytecodeMachine<'a> {
                 n.as_i64().and_then(|i| u8::try_from(i).ok()).unwrap_or(1)
             }
             BcValue::Native(_) => 1,
+            // A function is not the success constructor, even when its body
+            // is one (eu-cvntu).
+            BcValue::Closure(c) if c.arity() > 0 => 1,
             BcValue::Closure(c) => {
                 let mut pc = peek_pc(&self.decoded, c);
                 match Op::from_u8(read_u8(&self.program.code, &mut pc)) {
@@ -4288,6 +4307,8 @@ impl BytecodeMachine<'_> {
     /// (`io.shell-with`, `io.exec-with`) no static `Meta` is visible; the spec
     /// is returned unchanged and forcing it evaluates the application to the
     /// block directly (the machine strips the `Meta` as nothing consumes it).
+    /// A function (a closure of arity > 0) is returned unchanged too: its
+    /// `OP_ATOM` body is not an indirection (eu-xr446).
     pub fn peel_io_spec(&self, spec: BcValue) -> BcValue {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
@@ -4295,6 +4316,9 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
+                // A function is not a spec indirection (see `value_symbol`):
+                // hand it back unchanged (eu-xr446).
+                BcValue::Closure(c) if c.arity() > 0 => break,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => break,
             };
@@ -4373,7 +4397,8 @@ impl BytecodeMachine<'_> {
     ///
     /// Returns `None` for parameterised (App-thunk) spec blocks
     /// (`io.shell-with` / `io.exec-with`) whose `Meta` is not statically
-    /// visible; the caller then falls back to field-based inference.
+    /// visible, and for a function (a closure of arity > 0, eu-xr446); the
+    /// caller then falls back to field-based inference.
     pub fn peel_io_spec_tag(&self, spec: BcValue) -> Option<String> {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
@@ -4381,6 +4406,8 @@ impl BytecodeMachine<'_> {
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
         for _ in 0..64 {
             let c = match &current {
+                // A function is not a spec indirection (see `value_symbol`).
+                BcValue::Closure(c) if c.arity() > 0 => return None,
                 BcValue::Closure(c) => *c,
                 BcValue::Native(_) => return None,
             };
@@ -5062,19 +5089,13 @@ impl BcBifContext<'_, '_> {
 
     /// If `value` is a data-constructor closure, return its `(tag, env, arg
     /// offsets)`; otherwise `None`. Decodes the `OP_CONS` node the closure
-    /// points at (a template or an encoded `Cons`).
+    /// points at (a template or an encoded `Cons`). A function whose body is
+    /// a constructor is not data: see [`decode_cons`].
     fn cons_of(&self, value: &AbiClosure) -> Option<(Tag, RefPtr<BcEnvFrame>, ArgOffsets)> {
         let AbiClosure::Byte(BcValue::Closure(c)) = value else {
             return None;
         };
-        let code = self.program.code.as_slice();
-        let mut pc = peek_pc(self.decoded, c);
-        if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
-            return None;
-        }
-        let tag = read_u8(code, &mut pc);
-        let offsets = read_arg_offsets(code, &mut pc);
-        Some((tag, c.env(), offsets))
+        decode_cons(self.program, self.decoded, c).map(|(tag, offsets)| (tag, c.env(), offsets))
     }
 
     /// Evaluate `value` to WHNF on a fresh continuation stack, restoring the
@@ -5207,7 +5228,7 @@ impl BcBifContext<'_, '_> {
     /// `execute` (eu-zryh).
     fn dispatch_pending_bif(
         &mut self,
-        idx: u8,
+        idx: IntrinsicIndex,
         emitter: &mut dyn Emitter,
     ) -> Result<(), ExecutionError> {
         let args = materialize_bif_args(self.state);
@@ -5633,7 +5654,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
     fn bif_tail_thunk(
         &self,
         view: MutatorHeapView<'_>,
-        _bif_index: u8,
+        _bif_index: IntrinsicIndex,
         handle: u64,
     ) -> Result<AbiClosure, ExecutionError> {
         // The template already targets PRODUCER_NEXT; the handle is slot 0.
@@ -5922,7 +5943,7 @@ impl BcBifContext<'_, '_> {
                     }
                 }
                 Op::Bif => {
-                    let _intrinsic = read_u8(code, &mut pc);
+                    let _intrinsic = read_u16(code, &mut pc);
                     for a in read_arg_offsets(code, &mut pc) {
                         work.push((a as usize, depth));
                     }
@@ -5972,7 +5993,7 @@ impl BcBifContext<'_, '_> {
                     work.push((read_u32(code, &mut pc) as usize, depth));
                 }
                 Op::FusedPrimop => {
-                    let _id = read_u8(code, &mut pc);
+                    let _id = read_u16(code, &mut pc);
                     work.push((read_u32(code, &mut pc) as usize, depth));
                     work.push((read_u32(code, &mut pc) as usize, depth));
                 }
@@ -6876,6 +6897,20 @@ mod tests {
     }
 
     #[test]
+    fn function_with_unit_body_is_not_a_success_exit() {
+        // A top-level result that is a function whose body is the tag-0
+        // (`Unit`) constructor is a function, not success (eu-cvntu); the
+        // same body as a value is success.
+        let syn = dsl::let_(vec![dsl::lambda(1, dsl::unit())], dsl::local(0));
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(1));
+        let (prog, root, gforms) = encode(&dsl::unit(), &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(0));
+    }
+
+    #[test]
     fn machine_survives_forced_gc() {
         // let x = 5 in x, forcing a collection after the Let allocates its
         // env frame: the machine's root set must keep the frame live.
@@ -6992,9 +7027,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index("ADD").expect("ADD intrinsic") as u8;
+        let add = intrinsics::bif_index_of("ADD");
 
         let syn = dsl::app_bif(add, vec![dsl::num(2), dsl::num(3)]);
         let (prog, root, _gforms) = encode(&syn, &[]);
@@ -7013,9 +7048,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index("ADD").expect("ADD intrinsic") as u8;
+        let add = intrinsics::bif_index_of("ADD");
 
         let syn = dsl::let_(
             vec![dsl::value(dsl::atom(dsl::num(2)))],
@@ -7049,8 +7084,8 @@ mod tests {
         rt.add(Box::new(ForceWhnf));
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
-        let add = intrinsics::index_u8("ADD");
-        let force = intrinsics::index_u8("__FORCE_WHNF");
+        let add = intrinsics::bif_index_of("ADD");
+        let force = intrinsics::bif_index_of("__FORCE_WHNF");
 
         let syn = dsl::let_(
             vec![dsl::thunk(dsl::app_bif(
@@ -7082,9 +7117,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index_u8("ADD");
+        let add = intrinsics::bif_index_of("ADD");
 
         // Global 0: a thunk that, when forced, yields a 1-arg lambda `\x → x+1`.
         let inc = dsl::lambda(1, dsl::app_bif(add, vec![dsl::lref(0), dsl::num(1)]));
@@ -7134,7 +7169,7 @@ mod tests {
         rt.add(Box::new(Add) as Box<dyn StgIntrinsic>);
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
-        let add = intrinsics::index_u8("ADD");
+        let add = intrinsics::bif_index_of("ADD");
 
         // Global 0: a deliberately EXPENSIVE thunk — a chain of `K` forced
         // additions ending in `ADD(1, 2) = 3`. Re-running its body is therefore
@@ -7976,5 +8011,227 @@ mod tests {
             dispatched,
             "every dispatch of the sub-run is profiled, the failing one too"
         );
+    }
+
+    /// A machine over a program holding the bodies the eu-xr446 tests need,
+    /// with the code ref of each: `OP_ATOM L0` (the body of `λ{1} L0`) and a
+    /// `Meta(L1, L0)` node.
+    fn xr446_fixture() -> (BytecodeMachine<'static>, CodeRef, CodeRef) {
+        let syn = dsl::let_(
+            vec![
+                dsl::lambda(1, dsl::local(0)),
+                dsl::thunk(dsl::with_meta(dsl::lref(1), dsl::lref(0))),
+            ],
+            dsl::local(0),
+        );
+        let (prog, root, globals) = encode(&syn, &[]);
+        let mut pc = root as usize + 1; // skip Op::Let
+        let count = read_u32(&prog.code, &mut pc);
+        assert_eq!(count, 2);
+        let l0 = read_form_header(&prog.code, &mut pc).body;
+        let meta = read_form_header(&prog.code, &mut pc).body;
+        let m = bare_machine(prog, root, &globals);
+        // A closure's code is a predecode ordinal, not a byte offset.
+        let [l0, meta] = [l0, meta].map(|off| peek_code_ref(&m.decoded, off));
+        (m, l0, meta)
+    }
+
+    /// `value_symbol` does not follow a function's `OP_ATOM` body as an
+    /// indirection (eu-xr446): `λ{1} L0` over an env whose slot 0 holds a
+    /// symbol is a function, not that symbol.
+    #[test]
+    fn value_symbol_does_not_follow_a_function_body() {
+        let (mut m, l0, _) = xr446_fixture();
+        let sym = m.intern_symbol("not-the-argument");
+        let view = MutatorHeapView::new(&m.heap);
+        let env = view
+            .from_values(
+                [BcValue::Native(Native::Sym(sym))].into_iter(),
+                1,
+                m.state.root_env,
+                Smid::default(),
+            )
+            .unwrap();
+        let f = BcValue::Closure(BcClosure::new_annotated_lambda(l0, 1, env, Smid::default()));
+        assert_eq!(
+            value_symbol(&m.program, &m.decoded, &m.state, view, f),
+            None
+        );
+        // The same body as a thunk is an indirection, and is followed.
+        let thunk = BcValue::Closure(BcClosure::new(l0, env));
+        assert_eq!(
+            value_symbol(&m.program, &m.decoded, &m.state, view, thunk),
+            Some(sym)
+        );
+    }
+
+    /// `peel_io_spec` and `peel_io_spec_tag` do not follow a function's
+    /// `OP_ATOM` body (eu-xr446). The function `λ{1} L0` sits over an env
+    /// whose slot 0 holds a `Meta(L1, L0)` spec and slot 1 an `io-shell`
+    /// symbol, so following the body would find a tagged spec.
+    #[test]
+    fn peel_io_spec_does_not_follow_a_function_body() {
+        let (mut m, l0, meta) = xr446_fixture();
+        let tag = m.intern_symbol("io-shell");
+        let (f, thunk) = {
+            let view = MutatorHeapView::new(&m.heap);
+            let spec = BcValue::Closure(BcClosure::new(meta, m.state.root_env));
+            let env = view
+                .from_values(
+                    [spec, BcValue::Native(Native::Sym(tag))].into_iter(),
+                    2,
+                    m.state.root_env,
+                    Smid::default(),
+                )
+                .unwrap();
+            (
+                BcValue::Closure(BcClosure::new_annotated_lambda(l0, 1, env, Smid::default())),
+                BcValue::Closure(BcClosure::new(l0, env)),
+            )
+        };
+        assert_eq!(m.peel_io_spec_tag(f.clone()), None);
+        match m.peel_io_spec(f) {
+            BcValue::Closure(c) => {
+                assert_eq!(c.code(), l0);
+                assert_eq!(c.arity(), 1);
+            }
+            BcValue::Native(_) => panic!("expected the function back"),
+        }
+        // The same body as a thunk is an indirection to the tagged spec.
+        assert_eq!(
+            m.peel_io_spec_tag(thunk.clone()),
+            Some("io-shell".to_string())
+        );
+        match m.peel_io_spec(thunk) {
+            BcValue::Closure(c) => assert_eq!(c.code(), meta),
+            BcValue::Native(_) => panic!("expected the spec body"),
+        }
+    }
+
+    /// eu-4verz: an intrinsic index above 255 survives every layer that
+    /// stores or encodes one — STG, the blob's postcard arena, the bytecode
+    /// stream, and each reader of that stream (byte dispatch, pre-decode and
+    /// `free_slots`) — for both `Bif` and `FusedPrimop`.
+    ///
+    /// A unit test rather than a harness test: no `.eu` program can reach an
+    /// index above 255 until the catalogue has more than 256 entries.
+    ///
+    /// Fault injection: truncating the index to a byte in the encoder, in any
+    /// one of the three stream readers, or in the arena's reconstruction
+    /// fails this test.
+    mod wide_intrinsic_index {
+        use super::*;
+        use crate::eval::bytecode::predecode::decode_program;
+        use crate::eval::memory::symbol::SymbolPool;
+        use crate::eval::stg::arena;
+        use crate::eval::stg::syntax::StgSyn;
+        use std::rc::Rc;
+
+        /// Above the old `u8` range; both bytes non-zero; the top of `u16`.
+        const WIDE: [IntrinsicIndex; 3] = [256, 0x1234, IntrinsicIndex::MAX];
+
+        /// `Bif(idx, [1, L3])`: the local is read by `free_slots`.
+        fn bif(idx: IntrinsicIndex) -> Rc<StgSyn> {
+            dsl::app_bif(idx, vec![dsl::num(1), dsl::lref(3)])
+        }
+
+        /// `FusedPrimop(idx, 1, L2)`.
+        fn fused(idx: IntrinsicIndex) -> Rc<StgSyn> {
+            Rc::new(StgSyn::FusedPrimop {
+                primop_id: idx,
+                left: dsl::num(1),
+                right: dsl::lref(2),
+                inner: bif(idx),
+            })
+        }
+
+        /// STG -> arena -> postcard bytes -> arena -> STG is the identity.
+        fn assert_blob_round_trip(syn: &Rc<StgSyn>) {
+            let flat = arena::flatten(syn);
+            let bytes = postcard::to_allocvec(&flat).unwrap();
+            let back: arena::StgArena = postcard::from_bytes(&bytes).unwrap();
+            assert_eq!(back, flat);
+            assert_eq!(&back.reconstruct(0).unwrap(), syn);
+        }
+
+        /// Step `syn`'s root once through the byte-dispatch and the
+        /// pre-decoded handler, returning each resulting state, and check
+        /// that `free_slots` reads the root's operands (`expected_free`).
+        fn step_both(syn: &Rc<StgSyn>, expected_free: usize) -> [BcMachineState; 2] {
+            let (prog, root, gforms) = encode(syn, &[]);
+            let heap = Heap::new();
+            let view = MutatorHeapView::new(&heap);
+            let mut pool = SymbolPool::new();
+            let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
+
+            let constants = prog.prepare_constants(view, &mut pool);
+            let mut byte = BcMachineState::new(
+                BcValue::Closure(BcClosure::new(root, root_env)),
+                root_env,
+                root_env,
+                constants,
+            );
+            handle_op(&mut byte, view, &prog, &DecodedProgram::default()).unwrap();
+
+            let decoded = decode_program(&prog, root, &gforms).unwrap();
+            let constants = prog.prepare_constants(view, &mut pool);
+            let mut pre = BcMachineState::new(
+                BcValue::Closure(BcClosure::new(decoded.root, root_env)),
+                root_env,
+                root_env,
+                constants,
+            );
+            handle_op_predecoded(&mut pre, view, &prog, &decoded).unwrap();
+
+            let mut m = bare_machine(prog, root, &gforms);
+            let ctx = BcBifContext {
+                state: &mut m.state,
+                program: &m.program,
+                symbol_pool: &mut m.symbol_pool,
+                rcache: &mut m.rcache,
+                test_mode: m.test_mode,
+                heap: &mut m.heap,
+                intrinsics: &m.intrinsics,
+                metrics: &mut m.metrics,
+                clock: &mut m.clock,
+                dump_heap: m.dump_heap,
+                predecode: m.predecode,
+                decoded: &m.decoded,
+            };
+            let free = ctx
+                .free_slots(root as usize)
+                .expect("free_slots reads the node");
+            assert_eq!(free.as_slice(), &[expected_free]);
+
+            [byte, pre]
+        }
+
+        #[test]
+        fn bif_index_above_255_round_trips() {
+            for idx in WIDE {
+                let syn = bif(idx);
+                assert_blob_round_trip(&syn);
+                for state in step_both(&syn, 3) {
+                    assert_eq!(state.pending_bif, Some(idx));
+                    assert_eq!(state.pending_bif_args.len(), 2);
+                }
+            }
+        }
+
+        #[test]
+        fn fused_primop_index_above_255_round_trips() {
+            for idx in WIDE {
+                let syn = fused(idx);
+                assert_blob_round_trip(&syn);
+                for state in step_both(&syn, 2) {
+                    match state.stack.last() {
+                        Some(BcContinuation::FusedPrimopLeft { primop_id, .. }) => {
+                            assert_eq!(*primop_id, idx)
+                        }
+                        _ => panic!("expected a FusedPrimopLeft continuation"),
+                    }
+                }
+            }
+        }
     }
 }

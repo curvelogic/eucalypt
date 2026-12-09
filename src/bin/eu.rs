@@ -160,7 +160,11 @@ fn run() -> i32 {
     // loading — no second deserialisation.
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(blob) = eucalypt::driver::eval::maybe_load_prelude_blob(&opt) {
-        loader.set_prelude_blob(blob);
+        if let Err(e) = loader.set_prelude_blob(blob) {
+            let diag = e.to_diagnostic(loader.source_map());
+            loader.diagnose_to_stderr(&diag);
+            return exit_code(&opt, 1, &Statistics::default());
+        }
     }
 
     // Load and translate to core, handling errors by printing

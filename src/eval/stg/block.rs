@@ -9,12 +9,12 @@ use crate::{
     eval::{
         emit::Emitter,
         error::ExecutionError,
-        intrinsics,
         machine::intrinsic::{
             AbiClosure, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, StgIntrinsic,
         },
         memory::{
             mutator::MutatorHeapView,
+            symbol::SymbolId,
             syntax::{Native, Ref},
         },
     },
@@ -24,7 +24,9 @@ use super::{
     eq::Eq,
     panic::Panic,
     runtime::NativeVariant,
-    support::{call, data_list_arg, machine_return_block_pair_closure_list, machine_return_bool},
+    support::{
+        call, data_list_arg, machine_return_bool, machine_return_symbol_block_pair_closure_list,
+    },
     syntax::{
         dsl::{self},
         LambdaForm, StgSyn,
@@ -477,10 +479,7 @@ impl StgIntrinsic for LookupOr {
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         use dsl::*;
 
-        let bif_index: u8 = intrinsics::index(self.name())
-            .expect("LOOKUPOR must be registered")
-            .try_into()
-            .unwrap();
+        let bif_index = self.bif_index();
 
         let find = lambda(
             4, // [list k d find]
@@ -632,10 +631,7 @@ impl StgIntrinsic for SafeLookup {
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         use dsl::*;
 
-        let bif_index: u8 = intrinsics::index(self.name())
-            .expect("SAFE_LOOKUP must be registered")
-            .try_into()
-            .unwrap();
+        let bif_index = self.bif_index();
 
         // find: [list k find] — linear search with no default arg; returns
         // Unit on miss.
@@ -816,13 +812,7 @@ impl StgIntrinsic for LookupFail {
             force(
                 local(1), // force block
                 // [forced-block] [sym block]
-                app_bif(
-                    intrinsics::index(self.name())
-                        .expect("LOOKUP_FAIL must be registered")
-                        .try_into()
-                        .unwrap(),
-                    vec![lref(1), lref(0)],
-                ),
+                app_bif(self.bif_index(), vec![lref(1), lref(0)]),
             ),
         )
     }
@@ -956,6 +946,37 @@ fn pair_key_name(
     }
 }
 
+/// A block over the entry list in slot `list` (counted from the
+/// current frame), built in a fresh frame that holds only that list.
+///
+/// A constructor's value closes over the frame it is built in, so a merge
+/// result built directly in its wrapper's frames would keep both operands
+/// reachable, and a block threaded through a loop of merges would retain
+/// every earlier version (eu-5ehp6). The let-bound builder is closed, so
+/// it does not capture the wrapper's frames; its argument, the forced
+/// entry list, is passed by value.
+fn closed_block(list: usize) -> Rc<StgSyn> {
+    use dsl::*;
+    let_(
+        vec![lambda(
+            1,
+            data(DataConstructor::Block.tag(), vec![lref(0), no_index()]),
+        )],
+        app(lref(0), vec![lref(list + 1)]),
+    )
+}
+
+/// `with_meta(meta, body)` for slots `meta` and `body` (counted from the
+/// current frame), built in a fresh frame that holds only those two values,
+/// for the reason given on [`closed_block`] (eu-5ehp6).
+fn closed_with_meta(meta: usize, body: usize) -> Rc<StgSyn> {
+    use dsl::*;
+    let_(
+        vec![lambda(2, with_meta(lref(0), lref(1)))],
+        app(lref(0), vec![lref(meta + 1), lref(body + 1)]),
+    )
+}
+
 /// MERGE(l, r)
 ///
 /// Merge two blocks preserving order where possible and with values
@@ -972,7 +993,7 @@ fn deconstruct(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
     pair: &AbiClosure,
-) -> Result<(String, AbiClosure), ExecutionError> {
+) -> Result<(SymbolId, AbiClosure), ExecutionError> {
     if machine.data_tag(view, pair) != Some(DataConstructor::BlockPair.tag()) {
         return Err(ExecutionError::Panic(
             Smid::default(),
@@ -986,7 +1007,7 @@ fn deconstruct(
         ExecutionError::Panic(Smid::default(), "block pair missing key".to_string())
     })?;
     let sym = match machine.value_native(view, &key) {
-        Some(Native::Sym(id)) => machine.symbol_pool().resolve(id).to_string(),
+        Some(Native::Sym(id)) => id,
         _ => {
             return Err(ExecutionError::Panic(
                 Smid::default(),
@@ -1056,24 +1077,36 @@ impl StgIntrinsic for Merge {
                         local(3),
                         vec![(
                             DataConstructor::Block.tag(), // [rcons rindex] [lcons lindex] [l_blk r_blk]
-                            let_(
-                                vec![pack_items],
-                                // [pack] [rcons rindex] [lcons lindex]
-                                force(
-                                    app(lref(0), vec![lref(3), lref(0)]),
-                                    // [p-l] [pack] [rcons rindex] [lcons lindex]
-                                    force(
-                                        app(lref(1), vec![lref(2), lref(1)]),
-                                        // [p-r] [p-l] [pack] [rcons rindex] [lcons lindex]
+                            // Try the native fast path first (eu-5ehp6). It
+                            // returns the merged entry list when both entry
+                            // lists can be read without forcing anything,
+                            // and Unit otherwise, when the ordinary path
+                            // below runs exactly as it always has.
+                            case(
+                                call::bif::merge_fast(lref(2), lref(0)),
+                                vec![(
+                                    DataConstructor::Unit.tag(),
+                                    // Unit binds nothing:
+                                    // [rcons rindex] [lcons lindex] [l_blk r_blk]
+                                    let_(
+                                        vec![pack_items],
+                                        // [pack] [rcons rindex] [lcons lindex]
                                         force(
-                                            call::bif::merge(lref(1), lref(0)),
-                                            data(
-                                                DataConstructor::Block.tag(),
-                                                vec![lref(0), no_index()],
+                                            app(lref(0), vec![lref(3), lref(0)]),
+                                            // [p-l] [pack] [rcons rindex] [lcons lindex]
+                                            force(
+                                                app(lref(1), vec![lref(2), lref(1)]),
+                                                // [p-r] [p-l] [pack] [rcons rindex] [lcons lindex]
+                                                force(
+                                                    call::bif::merge(lref(1), lref(0)),
+                                                    closed_block(0),
+                                                ),
                                             ),
                                         ),
                                     ),
-                                ),
+                                )],
+                                // [merged] [rcons rindex] [lcons lindex] [l_blk r_blk]
+                                closed_block(0),
                             ),
                         )],
                     ),
@@ -1099,13 +1132,13 @@ impl StgIntrinsic for Merge {
                         force(
                             app(lref(4), vec![lref(3), lref(1)]), // merge_core(l_body, r_body)
                             // [merged, r_meta, r_body, l_meta, l_body, merge_core, l, r]
-                            with_meta(lref(1), lref(0)), // r_meta wins
+                            closed_with_meta(1, 0), // r_meta wins
                         ),
                         // only l has meta → [r_whnf, l_meta, l_body, merge_core, l, r]
                         force(
                             app(lref(3), vec![lref(2), lref(0)]), // merge_core(l_body, r_whnf)
                             // [merged, r_whnf, l_meta, l_body, merge_core, l, r]
-                            with_meta(lref(2), lref(0)), // l_meta
+                            closed_with_meta(2, 0), // l_meta
                         ),
                     ),
                     // l has no meta → [l_whnf, merge_core, l, r]
@@ -1115,7 +1148,7 @@ impl StgIntrinsic for Merge {
                         force(
                             app(lref(3), vec![lref(2), lref(1)]), // merge_core(l_whnf, r_body)
                             // [merged, r_meta, r_body, l_whnf, merge_core, l, r]
-                            with_meta(lref(1), lref(0)), // r_meta
+                            closed_with_meta(1, 0), // r_meta
                         ),
                         // neither has meta → [r_whnf, l_whnf, merge_core, l, r]
                         app(lref(2), vec![lref(1), lref(0)]), // merge_core(l_whnf, r_whnf)
@@ -1137,7 +1170,7 @@ impl StgIntrinsic for Merge {
 
         // Engine-neutral: dedup pairs by key (RHS wins) and rebuild the
         // kv-list via `return_closure_list` — no runtime code synthesis.
-        let mut merge: IndexMap<String, AbiClosure> = IndexMap::new();
+        let mut merge: IndexMap<SymbolId, AbiClosure> = IndexMap::new();
         for item in l.iter().chain(r.iter()) {
             let (k, kv) = deconstruct(machine, view, item)?;
             merge.insert(k, kv);
@@ -1148,6 +1181,148 @@ impl StgIntrinsic for Merge {
 }
 
 impl CallGlobal2 for Merge {}
+
+/// MERGE_FAST(lcons, rcons)
+///
+/// The native fast path MERGE's wrapper tries before its ordinary path
+/// (eu-5ehp6). The ordinary path walks both entry lists in STG, forcing
+/// the spine, each entry and each key, to pack every entry with its key
+/// for [`Merge`]; for a small override that walk is most of the cost.
+///
+/// MERGE_FAST never forces anything. It succeeds only when both entry
+/// lists are already evaluated as far as the ordinary path would force
+/// them: every spine cell an evaluated `ListCons` or `ListNil`, every
+/// entry an evaluated `BlockPair` or `BlockKvList`, and every key a
+/// symbol readable in place. It then merges exactly as [`Merge`] does
+/// (keyed by symbol, left entries then right, a right entry replacing a
+/// left one in the left one's position) and returns the list of the
+/// original entries, which is what the ordinary path returns. In any
+/// other case it returns Unit, and the wrapper runs the ordinary path,
+/// so laziness, evaluation order, errors and source locations are those
+/// of the ordinary path.
+pub struct MergeFast;
+
+impl StgIntrinsic for MergeFast {
+    fn name(&self) -> &str {
+        "MERGE_FAST"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let l = machine.resolve_closure(view, &args[0])?;
+        let r = machine.resolve_closure(view, &args[1])?;
+
+        // Decline as cheaply as possible, since a declined merge pays this
+        // work on top of the ordinary path. A lazy entry list is almost
+        // always lazy from its first cell, so check both first cells before
+        // walking either list. Then read both lists before merging
+        // anything, the right one first: it is usually the small override.
+        // Nothing here allocates on the heap or forces until
+        // `return_closure_list`, so the handles collected stay valid, as in
+        // `Merge::execute`.
+        if !starts_evaluated(machine, view, &l) || !starts_evaluated(machine, view, &r) {
+            return machine.return_unit(view);
+        }
+        let mut right = Vec::new();
+        if !collect_evaluated_entries(machine, view, r, &mut right) {
+            return machine.return_unit(view);
+        }
+        let mut left = Vec::new();
+        if !collect_evaluated_entries(machine, view, l, &mut left) {
+            return machine.return_unit(view);
+        }
+
+        let merge: IndexMap<SymbolId, AbiClosure> = left.into_iter().chain(right).collect();
+        machine.return_closure_list(view, merge.into_values().collect())
+    }
+}
+
+/// Whether an entry list's first cell can be read without forcing: an
+/// evaluated `ListNil`, or an evaluated `ListCons` whose entry has a key
+/// readable in place. A cheap first test before [`collect_evaluated_entries`]
+/// walks the whole list.
+fn starts_evaluated(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    list: &AbiClosure,
+) -> bool {
+    match machine.data_tag(view, list) {
+        Some(tag) if tag == DataConstructor::ListNil.tag() => true,
+        Some(tag) if tag == DataConstructor::ListCons.tag() => machine
+            .data_field(view, list, 0)
+            .and_then(|entry| evaluated_entry_key(machine, view, &entry))
+            .is_some(),
+        _ => false,
+    }
+}
+
+/// Append the entries of an entry list to `entries` with their symbol
+/// keys, when the whole list can be read without forcing anything.
+/// Returns `false`, with `entries` in an unspecified state, as soon as
+/// anything would need forcing or is not a well-formed entry, so the
+/// caller falls back to the ordinary path (which reports any malformed
+/// entry itself).
+fn collect_evaluated_entries(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    list: AbiClosure,
+    entries: &mut Vec<(SymbolId, AbiClosure)>,
+) -> bool {
+    let mut current = list;
+    loop {
+        match machine.data_tag(view, &current) {
+            Some(tag) if tag == DataConstructor::ListCons.tag() => {
+                let Some(entry) = machine.data_field(view, &current, 0) else {
+                    return false;
+                };
+                let Some(key) = evaluated_entry_key(machine, view, &entry) else {
+                    return false;
+                };
+                entries.push((key, entry));
+                let Some(tail) = machine.data_field(view, &current, 1) else {
+                    return false;
+                };
+                current = tail;
+            }
+            Some(tag) if tag == DataConstructor::ListNil.tag() => return true,
+            _ => return false,
+        }
+    }
+}
+
+/// The symbol key of an already-evaluated block entry, read without
+/// forcing: the key of a `BlockPair`, or the head of a `BlockKvList`'s
+/// list. `None` if the entry, its list or its key is unevaluated, or the
+/// key is not a symbol. `value_native` reads a native symbol, follows an
+/// atom alias and unboxes a `BoxedSymbol`, as `deconstruct` does after the
+/// ordinary path has forced the key.
+fn evaluated_entry_key(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    entry: &AbiClosure,
+) -> Option<SymbolId> {
+    let tag = machine.data_tag(view, entry)?;
+    let key = if tag == DataConstructor::BlockPair.tag() {
+        machine.data_field(view, entry, 0)?
+    } else if tag == DataConstructor::BlockKvList.tag() {
+        let list = machine.data_field(view, entry, 0)?;
+        if machine.data_tag(view, &list)? != DataConstructor::ListCons.tag() {
+            return None;
+        }
+        machine.data_field(view, &list, 0)?
+    } else {
+        return None;
+    };
+    match machine.value_native(view, &key)? {
+        Native::Sym(id) => Some(id),
+        _ => None,
+    }
+}
 
 /// MERGEWITH(l, r, fn)
 ///
@@ -1211,10 +1386,7 @@ impl StgIntrinsic for MergeWith {
                                         // [p-r] [p-l] [pack] [rcons rindex] [lcons lindex] [l r f]
                                         force(
                                             call::bif::merge_with(lref(1), lref(0), lref(9)),
-                                            data(
-                                                DataConstructor::Block.tag(),
-                                                vec![lref(0), no_index()],
-                                            ),
+                                            closed_block(0),
                                         ),
                                     ),
                                 ),
@@ -1240,7 +1412,7 @@ impl StgIntrinsic for MergeWith {
         // The value-combining step builds a lazy `f(ov, nv)` application thunk
         // via the neutral `apply2_thunk` primitive (a fixed-shape `App(L0,[L1,
         // L2])`), so this runs byte-identically on both engines.
-        let mut merge: IndexMap<String, AbiClosure> = IndexMap::new();
+        let mut merge: IndexMap<SymbolId, AbiClosure> = IndexMap::new();
 
         for item in &l {
             let (key, value) = deconstruct(machine, view, item)?;
@@ -1257,7 +1429,7 @@ impl StgIntrinsic for MergeWith {
             }
         }
 
-        machine_return_block_pair_closure_list(machine, view, merge)
+        machine_return_symbol_block_pair_closure_list(machine, view, merge)
     }
 }
 
@@ -1326,13 +1498,13 @@ impl StgIntrinsic for DeepMerge {
                         force(
                             app(lref(4), vec![lref(3), lref(1)]), // merge_deep_core(l_body, r_body)
                             // [merged, r_meta, r_body, l_meta, l_body, merge_deep_core, l, r]
-                            with_meta(lref(1), lref(0)), // r_meta wins
+                            closed_with_meta(1, 0), // r_meta wins
                         ),
                         // only l has meta → [r_whnf, l_meta, l_body, merge_deep_core, l, r]
                         force(
                             app(lref(3), vec![lref(2), lref(0)]), // merge_deep_core(l_body, r_whnf)
                             // [merged, r_whnf, l_meta, l_body, merge_deep_core, l, r]
-                            with_meta(lref(2), lref(0)), // l_meta
+                            closed_with_meta(2, 0), // l_meta
                         ),
                     ),
                     // l has no meta → [l_whnf, merge_deep_core, l, r]
@@ -1342,7 +1514,7 @@ impl StgIntrinsic for DeepMerge {
                         force(
                             app(lref(3), vec![lref(2), lref(1)]), // merge_deep_core(l_whnf, r_body)
                             // [merged, r_meta, r_body, l_whnf, merge_deep_core, l, r]
-                            with_meta(lref(1), lref(0)), // r_meta
+                            closed_with_meta(1, 0), // r_meta
                         ),
                         // neither has meta → [r_whnf, l_whnf, merge_deep_core, l, r]
                         app(lref(2), vec![lref(1), lref(0)]), // merge_deep_core(l_whnf, r_whnf)

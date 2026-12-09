@@ -90,7 +90,7 @@ impl StgIntrinsic for ProducerNext {
         let materialised = materialise_data(&*machine, view, &mut pool, &value_stg, &[]);
         *machine.symbol_pool_mut() = pool;
         let value = materialised?;
-        let tail = machine.bif_tail_thunk(view, self.index() as u8, handle as u64)?;
+        let tail = machine.bif_tail_thunk(view, self.bif_index(), handle as u64)?;
         let cons = machine.data_value(view, DataConstructor::ListCons.tag(), &[value, tail])?;
 
         machine.set_result(cons)

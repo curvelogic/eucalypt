@@ -10,7 +10,7 @@
 //!
 //! See `docs/superpowers/plans/2026-11-12-dict-design.md`.
 
-use std::{collections::HashMap, convert::TryInto};
+use std::collections::HashMap;
 
 use crate::{
     common::sourcemap::Smid,
@@ -108,6 +108,7 @@ fn key_of(
             return Err(ExecutionError::BadDictKey(
                 smid,
                 format!("list keys may be nested at most {MAX_KEY_DEPTH} deep"),
+                None,
             ));
         }
         let mut elements = Vec::new();
@@ -135,9 +136,13 @@ fn key_of(
             _ => {}
         }
     }
+    // A function's own annotation says where it was written, so the
+    // diagnostic can tell which argument it came from (eu-fnhjw).
+    let function = (tag.is_none() && v.arity() > 0).then(|| v.annotation());
     Err(ExecutionError::BadDictKey(
         smid,
         format!("{} cannot be a key", describe(machine, view, v)),
+        function,
     ))
 }
 
@@ -215,7 +220,7 @@ fn return_dict(
 /// the dict (the last argument) to WHNF, and passes every other argument
 /// through unforced.
 fn key_dict_wrapper(index: usize, arity: usize) -> LambdaForm {
-    let bif: u8 = index.try_into().unwrap();
+    let bif = crate::eval::intrinsics::bif_index(index);
     // [k ... d] → force(seqKey(k)) → [fk] [k ... d]
     //           → force(d)         → [fd] [fk] [k ... d]
     // In the final env: fd = 0, fk = 1, k = 2, argument i = 2 + i.
@@ -244,7 +249,7 @@ impl StgIntrinsic for DictOf {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
+        let bif = self.bif_index();
         lambda(
             1, // [pairs]
             force(
@@ -548,7 +553,7 @@ fn dict_value(
 /// A wrapper that forces the dict (the only argument) and calls the
 /// intrinsic.
 fn dict_only_wrapper(index: usize) -> LambdaForm {
-    let bif: u8 = index.try_into().unwrap();
+    let bif = crate::eval::intrinsics::bif_index(index);
     lambda(
         1, // [d]
         force(local(0), app_bif(bif, vec![lref(0)])),
@@ -784,7 +789,7 @@ impl StgIntrinsic for DictRange {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
+        let bif = self.bif_index();
         lambda(
             3, // [lo hi d]
             force(
@@ -878,8 +883,8 @@ impl StgIntrinsic for DictUpdateStrict {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
-        let get_or: u8 = DictGetOr.index().try_into().unwrap();
+        let bif = self.bif_index();
+        let get_or = DictGetOr.bif_index();
         lambda(
             4, // [k f default d]
             force(
@@ -929,7 +934,7 @@ impl StgIntrinsic for DictMergeWith {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
+        let bif = self.bif_index();
         lambda(
             3, // [f a b]
             force(
@@ -964,7 +969,7 @@ impl StgIntrinsic for DictMergeWith {
                     AbiClosure::Byte(vb.clone()),
                 )?;
                 let AbiClosure::Byte(value) = m.memo_cell(view, applied)?;
-                Ok(value)
+                Ok(Some(value))
             })?
         };
         return_dict(machine, view, tree)
@@ -996,8 +1001,8 @@ impl StgIntrinsic for DictMergeWithStrict {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let merge: u8 = DictMergeWith.index().try_into().unwrap();
-        let shared: u8 = self.index().try_into().unwrap();
+        let merge = DictMergeWith.bif_index();
+        let shared = self.bif_index();
         lambda(
             3, // [f a b]
             force(
@@ -1173,7 +1178,7 @@ impl StgIntrinsic for DictToBlock {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
+        let bif = self.bif_index();
         lambda(
             1, // [d]
             force(

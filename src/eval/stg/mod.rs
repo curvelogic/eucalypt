@@ -73,7 +73,26 @@ use self::{
     syntax::StgSyn,
 };
 
-pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::StandardRuntime> {
+/// Build the standard runtime: every intrinsic's implementation, prepared
+/// against `source_map`.
+///
+/// Fails with `ExecutionError::IntrinsicCatalogueTooLarge`, before any
+/// wrapper is built, when the intrinsic catalogue outgrows `IntrinsicIndex`
+/// (eu-4verz).
+pub fn make_standard_runtime(
+    source_map: &mut SourceMap,
+) -> Result<Box<runtime::StandardRuntime>, crate::eval::error::ExecutionError> {
+    build_standard_runtime(source_map, crate::eval::intrinsics::catalogue().len())
+}
+
+/// [`make_standard_runtime`] for a catalogue of `catalogue_len` entries.
+/// The length is a parameter so a test can show that an oversize catalogue
+/// stops the build with an error.
+fn build_standard_runtime(
+    source_map: &mut SourceMap,
+    catalogue_len: usize,
+) -> Result<Box<runtime::StandardRuntime>, crate::eval::error::ExecutionError> {
+    crate::eval::intrinsics::check_catalogue_size(catalogue_len)?;
     let mut rt = runtime::StandardRuntime::default();
     rt.add(Box::new(arith::Add));
     rt.add(Box::new(arith::Sub));
@@ -113,6 +132,7 @@ pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::Standar
     rt.add(Box::new(block::PackPair));
     rt.add(Box::new(block::BlockPair));
     rt.add(Box::new(block::Merge));
+    rt.add(Box::new(block::MergeFast));
     rt.add(Box::new(block::MergeWith));
     rt.add(Box::new(block::DeepMerge));
     rt.add(Box::new(block::LookupOr(NativeVariant::Boxed)));
@@ -302,8 +322,14 @@ pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::Standar
     rt.add(Box::new(arith::ModInv));
     rt.add(Box::new(dict::DictMergeWithStrict));
     rt.add(Box::new(force::SeqListThen));
+    rt.add(Box::new(arith::Ln));
+    rt.add(Box::new(arith::Log2));
+    rt.add(Box::new(arith::Log10));
+    rt.add(Box::new(arith::Exp));
+    rt.add(Box::new(arith::Sqrt));
+    rt.add(Box::new(arith::ILog));
     rt.prepare(source_map);
-    Box::new(rt)
+    Ok(Box::new(rt))
 }
 
 /// What type of render-wrapping to apply to the compiled code
@@ -374,6 +400,10 @@ pub struct StgSettings {
     /// `PreludeBlob::demand_signatures` (eu-oaz72.77). Used with
     /// `prelude_globals` for calls whose callee resolves to a prelude global.
     pub prelude_demand_sigs: compiler::PreludeDemandSignatures,
+    /// Run-time annotations for the identity functions cook made of lone
+    /// anaphors, by the lambda's own `Smid`
+    /// (`SourceMap::lone_anaphor_annotations`, eu-fnhjw).
+    pub lambda_annotations: compiler::LambdaAnnotations,
 }
 
 /// Compile core syntax to STG ready for execution
@@ -393,7 +423,8 @@ pub fn compile(
         runtime.intrinsics(),
         settings.prelude_globals.clone(),
     )
-    .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone());
+    .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone())
+    .with_lambda_annotations(settings.lambda_annotations.clone());
     compiler.compile(expr)
 }
 
@@ -423,6 +454,34 @@ pub fn compile_named(
         runtime.intrinsics(),
         settings.prelude_globals.clone(),
     )
-    .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone());
+    .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone())
+    .with_lambda_annotations(settings.lambda_annotations.clone());
     compiler.compile_with_self_recurse(expr, self_recurse)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eval::error::ExecutionError;
+    use crate::eval::intrinsics::{catalogue, INTRINSIC_INDEX_LIMIT};
+
+    /// eu-4verz: building a runtime checks the catalogue size first, so a
+    /// catalogue too large for `IntrinsicIndex` is an error, not a panic in
+    /// a wrapper's index conversion.
+    ///
+    /// Fault injection: removing the `check_catalogue_size` call from
+    /// `build_standard_runtime` fails this test.
+    #[test]
+    fn building_a_runtime_rejects_an_oversize_catalogue() {
+        let mut source_map = SourceMap::new();
+        assert!(build_standard_runtime(&mut source_map, catalogue().len()).is_ok());
+        match build_standard_runtime(&mut source_map, INTRINSIC_INDEX_LIMIT + 1) {
+            Err(ExecutionError::IntrinsicCatalogueTooLarge(count, limit)) => {
+                assert_eq!(count, INTRINSIC_INDEX_LIMIT + 1);
+                assert_eq!(limit, INTRINSIC_INDEX_LIMIT);
+            }
+            Ok(_) => panic!("an oversize catalogue must not build a runtime"),
+            Err(e) => panic!("expected IntrinsicCatalogueTooLarge, found {e}"),
+        }
+    }
 }

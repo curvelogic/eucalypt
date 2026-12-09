@@ -1,0 +1,3 @@
+"ASSERT_FAIL reports a function as a function, not as unevaluated (eu-cvntu)."
+
+r: __ASSERT_FAIL(inc, 2)

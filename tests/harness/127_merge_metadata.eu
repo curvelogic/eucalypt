@@ -64,4 +64,210 @@ deep-merge: {
          both-a, both-b] all-true?
 }
 
+#
+# Retention: a block threaded through a loop of merges must not keep its
+# earlier versions alive (eu-5ehp6). Each step function below sends every
+# step down one path of MERGE or DEEPMERGE: neither operand, only the left,
+# only the right, or both carrying metadata. Each target checks its result;
+# the peak-heap gate in `tests/harness_test.rs` runs them under a small
+# `--heap-limit-mib`.
+#
+
+` "the target computes the right value"
+passes(context): (context.result.ok) then(:PASS, :FAIL)
+
+` "the number of merges each chain takes"
+chain-n: 20000
+
+` "thread `st` through `chain-n` applications of `step`; the condition forces each version"
+chain(step, i, st): (i = chain-n ∨ (st.a) < 0) then(st, chain(step, i + 1, step(st)))
+
+` "shallow merge onto `st`: the left operand's metadata path"
+set-a(st): st { a: 1 }
+
+` "shallow merge of `st` into a plain block: the right operand's metadata path"
+into-plain(st): merge({z: 0}, st)
+
+` "shallow merge onto `st` of a tagged block: both operands' metadata path"
+set-a-tagged(st): merge(st, {a: 1} // {tag: :r})
+
+` "deep merge of an empty block onto `st`"
+deep-empty(st): st << {}
+
+` "deep merge of `st` into an empty plain block. (A key on both sides would build a legitimately lazy chain of combined values.)"
+deep-into-plain(st): {} << st
+
+` "deep merge of a tagged empty block onto `st`"
+deep-empty-tagged(st): st << ({} // {tag: :r})
+
+` "the block every chain starts from"
+start: {a: 0 b: 1 c: 2 d: 3}
+
+` "the tag of `b`'s metadata, or `:none`"
+tag(b): b meta lookup-or(:tag, :none)
+
+` { target: :merge-chain
+    verify: [:passes] }
+merge-chain-plain: {
+  ` :suppress
+  b: chain(set-a, 0, start)
+  ok: b.a = 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :none
+}
+
+` { target: :merge-chain-meta
+    verify: [:passes] }
+merge-chain-meta: {
+  ` :suppress
+  b: chain(set-a, 0, start // {tag: :kept})
+  ok: b.a = 1 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :kept
+}
+
+` { target: :merge-chain-rmeta
+    verify: [:passes] }
+merge-chain-rmeta: {
+  ` :suppress
+  b: chain(into-plain, 0, start // {tag: :kept})
+  ok: b.a = 0 ∧ b.z = 0 ∧ (b keys) = [:z, :a, :b, :c, :d] ∧ (b tag) = :kept
+}
+
+` { target: :merge-chain-both-meta
+    verify: [:passes] }
+merge-chain-both-meta: {
+  ` :suppress
+  b: chain(set-a-tagged, 0, start // {tag: :l})
+  ok: b.a = 1 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :r
+}
+
+` { target: :deep-merge-chain
+    verify: [:passes] }
+deep-merge-chain-plain: {
+  ` :suppress
+  b: chain(deep-empty, 0, start)
+  ok: b.a = 0 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :none
+}
+
+` { target: :deep-merge-chain-meta
+    verify: [:passes] }
+deep-merge-chain-meta: {
+  ` :suppress
+  b: chain(deep-empty, 0, start // {tag: :kept})
+  ok: b.a = 0 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :kept
+}
+
+` { target: :deep-merge-chain-rmeta
+    verify: [:passes] }
+deep-merge-chain-rmeta: {
+  ` :suppress
+  b: chain(deep-into-plain, 0, start // {tag: :kept})
+  ok: b.a = 0 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :kept
+}
+
+` { target: :deep-merge-chain-both-meta
+    verify: [:passes] }
+deep-merge-chain-both-meta: {
+  ` :suppress
+  b: chain(deep-empty-tagged, 0, start // {tag: :l})
+  ok: b.a = 0 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :r
+}
+
+` "a block built by a function from its argument"
+block-of(x): { a: x }
+
+` "thread `st` through `chain-n` merges of a block built from the loop counter. `j` is block-local and forced by the condition, so its slot holds an evaluated number whether or not demand analysis makes `chain-arg` strict in `i`"
+chain-arg(i, st): { j: i + 1 }.((j > chain-n ∨ (st.a) < 0) then(st, chain-arg(j, st block-of(j))))
+
+` { target: :merge-chain-arg
+    verify: [:passes] }
+merge-chain-arg: {
+  ` :suppress
+  b: chain-arg(0, start)
+  ok: b.a = chain-n ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
+#
+# Native fast path (eu-5ehp6). MERGE first tries MERGE_FAST, which merges
+# without the interpreted walk when both entry lists can be read without
+# forcing anything, and otherwise falls back to the ordinary path. Each
+# check below gives the same result on either path. Literal blocks and
+# `kv-merged` take the fast path; `kv-built`, whose entry list is behind
+# an unevaluated field, takes the ordinary one, on either side of the
+# merge. The tick gate in `tests/harness_test.rs` runs the cost loops that
+# follow.
+#
+
+` "a block built from a list of key-value lists: its entries are `BlockKvList`s behind an unevaluated spine"
+kv-built: [[:a, 1], [:b, 2], [:c, 3]] block
+
+` "`kv-built` merged with an empty block: a merge result, so its entry list is evaluated and its `BlockKvList` entries can be read in place"
+kv-merged: kv-built {}
+
+` "a block whose `a` would fail if it were ever forced"
+lazy-value: { a: panic("a merge forced a value") b: 1 }
+
+` { target: :merge-fast
+    verify: [:passes] }
+merge-fast: {
+  ` :suppress
+  override: {a: 1 b: 2 c: 3} {b: 9}
+  ` :suppress
+  extend: {a: 1} {z: 2}
+  ` :suppress
+  mixed: {a: 1 b: 2} {c: 3 a: 4}
+  ` :suppress
+  kv-lazy: merge(kv-built, {b: 9 d: 4})
+  ` :suppress
+  kv-lazy-right: merge({a: 0 z: 0}, kv-built)
+  ` :suppress
+  kv-fast: merge(kv-merged, {b: 9 d: 4})
+  ` :suppress
+  kv-right: merge({a: 0 z: 0}, kv-merged)
+  ok: [
+    (override keys) = [:a, :b, :c] ∧ override.b = 9 ∧ override.c = 3,
+    (extend keys) = [:a, :z] ∧ extend.z = 2,
+    (mixed keys) = [:a, :b, :c] ∧ mixed.a = 4 ∧ mixed.c = 3,
+    ({} {a: 1} keys) = [:a] ∧ ({a: 1} {} keys) = [:a] ∧ ({} {} keys) = [],
+    (kv-lazy keys) = [:a, :b, :c, :d] ∧ kv-lazy.b = 9 ∧ kv-lazy.a = 1,
+    (kv-lazy-right keys) = [:a, :z, :b, :c] ∧ kv-lazy-right.a = 1 ∧ kv-lazy-right.z = 0,
+    (kv-fast keys) = [:a, :b, :c, :d] ∧ kv-fast.b = 9 ∧ kv-fast.c = 3,
+    (kv-right keys) = [:a, :z, :b, :c] ∧ kv-right.a = 1 ∧ kv-right.z = 0,
+    (lazy-value {b: 2}).b = 2 ∧ (lazy-value {b: 2} keys) = [:a, :b]
+  ] all-true?
+}
+
+` "steps in each override-cost loop"
+cost-n: 20000
+
+` "a four-field block built afresh"
+fresh(p, q, r, s): { a: p b: q c: r d: s }
+
+` "thread a four-field block through `cost-n` fresh constructions; the condition forces each version"
+construct-loop(i, st): (i = cost-n ∨ (st.a) < 0) then(st, construct-loop(i + 1, fresh(i, 1, 2, 3)))
+
+` "thread a four-field block through `cost-n` one-field overrides; the condition forces each version"
+override-loop(i, st): (i = cost-n ∨ (st.a) < 0) then(st, override-loop(i + 1, st block-of(i)))
+
+` { target: :construct-cost
+    verify: [:passes] }
+construct-cost: {
+  ` :suppress
+  b: construct-loop(0, fresh(0, 1, 2, 3))
+  ok: b.a = cost-n - 1 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
+` { target: :override-cost
+    verify: [:passes] }
+override-cost: {
+  ` :suppress
+  b: override-loop(0, start)
+  ok: b.a = cost-n - 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
+` { target: :override-kv-cost
+    verify: [:passes] }
+override-kv-cost: {
+  ` :suppress
+  b: override-loop(0, [[:a, 0], [:b, 1], [:c, 2], [:d, 3]] block {})
+  ok: b.a = cost-n - 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
 RESULT: if(shallow-merge.pass ∧ deep-merge.pass, :PASS, :FAIL)

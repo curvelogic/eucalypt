@@ -4,9 +4,55 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Overriding a few fields of a block is cheaper** — when both blocks' entries are already evaluated, as they are for block literals and earlier merge results, `st { a: x }` now merges them natively instead of walking both blocks in interpreted code. Overriding one field of a four-field block took 3.9 times the steps of building it afresh and now takes 1.5 times (about 2 times in wall time; measured-single, `docs/superpowers/reports/2026-12-09-merge-fast-path.md`). Results, key order, metadata, laziness and errors are unchanged.
+- **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so a loop of `big set.union(small)`, `big ∪ small` or `set.union(big, small)` did several times the garbage collection of the same loop of `set.add`. The parts of the larger set that gain nothing are now shared, whichever operand it is, so such a loop costs no more than the `set.add` loop. `dict.merge-with` shares the parts of the larger dict that the other does not touch in the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).
+
 ### Fixed
 
-- **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list (eu-pwec4).
+- **Room for more than 256 intrinsics** — an intrinsic's index was stored in a single byte, so a catalogue of more than 256 intrinsics would have made every `eu` run panic, and some built-in wrappers would have called the wrong intrinsic. No released version has that many (there are about 240), so no release was affected; the intrinsics now in progress would have crossed the limit. The index is now two bytes everywhere it is stored, in the compiled code and in the precompiled prelude, whose format version moves to 14. A blob built before this change is detected as stale and not used: `eu` falls back to the source prelude, with a warning, until the blob is regenerated with `cargo xtask prelude-compile`. Behaviour is otherwise unchanged.
+- **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
+
+## [0.16.2] - 2026-12-05
+
+Eucalypt 0.16.2 is a point release for Advent of Code 2026: a memory fix for merges, set operators and logarithms, with the fixes merged since 0.16.1. Sets get the operators `∪`, `∩`, `∖`, `⊆` and `⊇` and a new `set.subset?`, and there are new `ln`, `log2`, `log10`, `log`, `exp`, `sqrt` and exact integer `ilog` functions. A block threaded through a loop of merges no longer keeps every earlier version alive when the merged fields don't refer to loop state, so a loop such as `st { a: 1 }` step after step now runs in a small, steady heap, native merges are cheaper, and `nub-by` is linear for number, string and symbol keys. `all` and `all-true?` stop at the first false item, and `any` and `any-true?` run in constant stack. A function passed to a built-in operation, which could crash `eu`, now gives a type error (and no longer crashes an IO operation), `eu test` rejects the statistics flags it used to ignore, and the Emacs mode gets type-arrow input.
+
+### Upgrade-visible changes
+
+Each of these can change the output of, or fail, a program that ran under 0.16.1.
+
+- **`eu test` rejects `-S` and `--statistics-file`**: they were accepted and did nothing; an `eu test` invocation that passes either now fails with exit 2.
+- **`all` and `all-true?` stop at the first false item**, so items after it are no longer forced: `[true, false, <error>] all-true?`, an error under 0.16.1, is now `false`, and `ℕ all(< 3)`, which ran forever, is now `false`.
+
+### Added
+
+- **Set operators `∪`, `∩`, `∖`, `⊆`, `⊇` and `set.subset?`** — `a ∪ b` is `set.union(a, b)` and `a ∖ b` is `a` minus `b` (`set.diff(b, a)`), both at precedence 75; `a ∩ b` is `set.intersect(a, b)` at 80, so `∩` binds tighter than `∪` as in mathematics; `a ⊆ b` and `a ⊇ b` test subset and superset at 50. All associate to the left. `∖` is U+2216 SET MINUS, not a backslash. The new `set.subset?(b, a)` is true when every element of `a` is in `b`, so `a set.subset?(b)` reads "`a` is a subset of `b`". The Emacs input method enters them as `\cup`, `\cap`, `\setminus`, `\subseteq` and `\supseteq`, with insert commands and menu keys, and the VS Code quick pick lists them.
+- **Logarithms, `exp`, `sqrt` and `ilog`** — `ln(x)`, `log2(x)` and `log10(x)` (an error for `x <= 0`); `log(b, x)`, base first so `1000 log(10)` is 3 (an error for `b <= 0`, `b = 1` or `x <= 0`); `exp(x)` (a numeric-overflow error rather than infinity when the result is too large); `sqrt(x)` (an error for `x < 0`); and `ilog(b, n)`, the exact integer floor logarithm, the largest `k` with `b^k <= n`, by integer arithmetic only, for an integer `b >= 2` and an integer `n >= 1`. All but `ilog` return floats; each takes integer arguments, and an argument outside its domain is an error, never NaN or infinity. `ilog` uses exact big-integer arithmetic, so it accepts integers of any size and large whole floats. A zero result is `0.0`, never `-0.0` (`log(b, 1)`, `sqrt(-0.0)`).
+
+### Changed
+
+- **Block merges are cheaper** — the native merge keys its deduplication on interned symbols rather than on a string built for every key, so it no longer allocates per key. Key order, override and deduplication are unchanged, as are evaluation steps.
+
+### Fixed
+
+- **Merging blocks in a loop no longer keeps every earlier version alive, when the merged fields don't refer to loop state.** Each merge (`st { a: 1 }`, `merge`, and deep merge with `<<`, with or without metadata) built its result in a frame that still held both operands, so a block threaded through a loop of merges kept every earlier version reachable. Results are now built without the operands' frames. Live heap for 100,000 merges falls from 565 MiB to 15 MiB, the same as building the block fresh, at a cost of 3 evaluation steps per merge (measured-single; `docs/superpowers/reports/2026-12-04-merge-retention.md`).
+- **`nub-by` is linear for number, string and symbol keys** — it kept its seen keys and its result by appending to lists and scanned the seen keys on every element, so its cost grew with the square of the list's length (about 120,000 evaluation steps per element at 4,000 elements). Those keys now go in a set and the result is built in reverse, at a constant 311 steps per element (measured-single; `docs/superpowers/reports/2026-12-04-nub-by-linear.md`). Results, order, equality, and what is evaluated and when are unchanged. Keys other than numbers, strings and symbols (lists, blocks, booleans, `null`, datetimes, …) are still compared one by one with `=`, so that only the parts of a key that `=` needed are evaluated.
+- **`eu test` rejects `-S` and `--statistics-file`** instead of accepting them and reporting nothing: no statistics were printed and no file was written. Both are `eu run` flags, and every other subcommand already rejected them. An existing `eu test -S …` or `eu test --statistics-file …` invocation now fails with exit 2, naming the unexpected argument.
+- **`all` and `all-true?` stop at the first false item**, as `any` already stopped at the first true one, so `ℕ all(< 3)` now returns `false` instead of running forever. Items after the deciding one are no longer forced: `[true, false, <error>] all-true?` was an error and is now `false`. `any-true?` and `any` also run in constant stack now; before, they grew the stack on a long all-false list.
+- **A function passed to a built-in operation is reported as a function** — passing a function whose body is just a reference (`identity`, a lone `_`, `f(x): a`) to a built-in operation gave the internal error `bad index 0 into environment`, or crashed `eu` with a segmentation fault; it now gives the normal "found a function" type error, with the lone-anaphor note where it applies. `io.fail(f)`, `io.shell(f)` and `io.exec([f])` crashed the same way; they no longer crash, but still misreport the function (`io.fail: io.fail`, or `'cmd' field is required`) — see *Not in this release*.
+- **A function whose body is a list or block is reported as a function** — passing `f(x): [x]` to `head` said `head requires a list, found [list]`, because the function was read as its body; it now says `found <function>`. Errors and test-expectation messages that show a function (`inc head`, a failed assertion on a function) now render it as `<function>` rather than `<unevaluated>`.
+- **`dbg` and `▶` show boxed numbers and strings** — `s set.size dbg{}` printed `▶ <number>` (and a lazily built string `▶ <string>`) because the debug renderer did not force the value inside its box; `dbg`, `▶` and the `//=` / `//=>` failure messages now show the value.
+- **Emacs mode** — `\->` types the type arrow `→` (also `eucalypt-insert-arrow`, `C-c C-u T`), including inside type-annotation strings, while a bare `->` stays the const operator; and a highlighting pattern that the installed tree-sitter grammar cannot compile is dropped with a warning to reinstall the grammar, instead of the mode losing all highlighting. The VS Code Unicode quick pick gains `→`, `∣` and `∤`.
+
+### Known limits
+
+- A merged field that refers to loop state, whether written inline (`st { a: i }`, `st { a: st.a + 1 }`) or computed by a call (`st { a: upd(i) }`), can still keep earlier versions of the block alive, so such a loop's heap still grows with its length.
+
+### Not in this release
+
+- Inferring a `result-def`'s type when it has no `type:`.
+- Errors for a function or other non-scalar `io.exec` argument, `io.shell` command or `io.fail` message, which are still dropped or misreported.
 
 ## [0.16.1] - 2026-12-04
 

@@ -877,6 +877,9 @@ fn lone_anaphor_note(
         }
         ExecutionError::UnexpectedFunction(..) | ExecutionError::CannotReturnFunToCase(..) => true,
         ExecutionError::NotValue(_, context) => context == "a function application",
+        // A function passed as a dict key: `ks map(dict.get-in-or(d, 0, _))`
+        // (eu-fnhjw). Which anaphors it can be is settled below.
+        ExecutionError::BadDictKey(_, _, function) => function.is_some(),
         _ => false,
     };
     if !shape {
@@ -898,17 +901,29 @@ fn lone_anaphor_note(
         // kept even when the call spans lines, and comments are dropped.
         Some(crate::common::evidence::one_line(text))
     };
+    // A rejected dict key is one argument only: keep the anaphor whose
+    // identity function is the rejected key, so another argument that
+    // evaluated to a function is not blamed on an anaphor (eu-fnhjw). Each
+    // such identity function carries an annotation of its own, a copy of
+    // the call's location that no other value has.
+    let lone: Vec<(usize, Smid)> = match inner {
+        ExecutionError::BadDictKey(_, _, Some(function)) => call
+            .anaphors
+            .iter()
+            .filter(|(_, anaphor)| source_map.lone_anaphor_annotation(*anaphor) == Some(*function))
+            .copied()
+            .collect(),
+        _ => call.anaphors.clone(),
+    };
+    if lone.is_empty() {
+        return None;
+    }
     let whole = text(call.call)?;
-    let anaphors = call
-        .anaphors
+    let anaphors = lone
         .iter()
         .map(|(_, smid)| text(*smid).map(|t| format!("'{t}'")))
         .collect::<Option<Vec<_>>>()?;
-    let positions: Vec<String> = call
-        .anaphors
-        .iter()
-        .map(|(i, _)| (i + 1).to_string())
-        .collect();
+    let positions: Vec<String> = lone.iter().map(|(i, _)| (i + 1).to_string()).collect();
     let and = |items: &[String]| match items {
         [] => String::new(),
         [one] => one.clone(),
@@ -1299,6 +1314,11 @@ pub enum ExecutionError {
     NotSerialisable(Smid, Box<(String, String)>),
     #[error("{}", format_unknown_format(.0))]
     UnknownFormat(String),
+    /// The intrinsic catalogue has more entries than an intrinsic index can
+    /// address: `(count, limit)`. Raised when a runtime is built, before any
+    /// wrapper is compiled (eu-4verz).
+    #[error("the intrinsic catalogue has {0} entries but an intrinsic index can address only {1}\n  help: widen `IntrinsicIndex` in src/eval/intrinsics.rs")]
+    IntrinsicCatalogueTooLarge(usize, usize),
     #[error("cannot combine numbers ({}, {}) into same numeric domain\n  help: this can happen when mixing integer and floating-point arithmetic in ways that lose precision", display_number(.1), display_number(.2))]
     NumericDomainError(Smid, Number, Number),
     #[error("result of ({})^({}) is not a real number\n  help: raising a negative base to a fractional exponent yields a complex result; use a non-negative base or an integer exponent", display_number(.1), display_number(.2))]
@@ -1399,6 +1419,11 @@ pub enum ExecutionError {
     /// including any help line (eu-oaz72.24).
     #[error("modular arithmetic: {1}")]
     ModularArithmetic(Smid, String),
+    /// `ln`, `log2`, `log10`, `exp`, `sqrt` or `ilog` received an argument
+    /// outside its domain, or `exp` overflowed. The string is the complete
+    /// message, including any help line (eu-v7mdj).
+    #[error("{1}")]
+    MathFunction(Smid, String),
     #[error("array index out of bounds: coordinates {1:?} are outside the array bounds")]
     ArrayNdIndexOutOfBounds(Smid, Vec<usize>),
     #[error("array shape mismatch: {1}")]
@@ -1427,8 +1452,10 @@ pub enum ExecutionError {
     #[error("key {1} not found in dict")]
     DictKeyNotFound(Smid, String),
     /// A value that cannot be a dict key; `.1` says what it is and why.
+    /// `.2` is, when the value is a function, the function's own
+    /// annotation: where it was written (eu-fnhjw).
     #[error("invalid dict key: {1}")]
-    BadDictKey(Smid, String),
+    BadDictKey(Smid, String, Option<Smid>),
     /// A `dict.of` element that is not a two-element `[key, value]` list;
     /// `.1` describes it.
     #[error("invalid dict entry: expected a [key, value] pair, found {1}")]
@@ -1551,7 +1578,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::IoCommandError(s, _) => *s,
             ExecutionError::ListIndexOutOfBounds(s, _) => *s,
             ExecutionError::DictKeyNotFound(s, _) => *s,
-            ExecutionError::BadDictKey(s, _) => *s,
+            ExecutionError::BadDictKey(s, _, _) => *s,
             ExecutionError::BadDictPair(s, _) => *s,
             ExecutionError::DictNotRenderable(s) => *s,
             ExecutionError::DictKeyNotRenderable(s, _) => *s,
@@ -1579,6 +1606,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::BadDateTimeComponents(s, _) => *s,
             ExecutionError::BitwiseIntegerRequired(s, _) => *s,
             ExecutionError::ModularArithmetic(s, _) => *s,
+            ExecutionError::MathFunction(s, _) => *s,
             ExecutionError::NotSerialisable(s, _) => *s,
             _ => Smid::default(),
         }
@@ -1887,6 +1915,21 @@ impl ExecutionError {
             let mut dump = vec![
                 "--- ERROR TRACE DUMP ---".to_string(),
                 format!("sourcemap entries: {}", source_map.len()),
+                // Zero-based, like every `smid=` below (`Smid::get()`):
+                // an entry inside this range is real; one below it is
+                // foreign (eu-cq9ne).
+                match source_map.len() {
+                    0 => format!(
+                        "real smid indices: (none) (reserved foreign indices below {})",
+                        source_map.foreign_floor()
+                    ),
+                    len => format!(
+                        "real smid indices: {}..={} (reserved foreign indices below {})",
+                        source_map.foreign_floor(),
+                        source_map.foreign_floor() + len - 1,
+                        source_map.foreign_floor()
+                    ),
+                },
             ];
 
             // Error's own Smid
@@ -2032,7 +2075,7 @@ impl ExecutionError {
                         .to_string(),
                 ]
             }
-            ExecutionError::BadDictKey(_, _) => {
+            ExecutionError::BadDictKey(..) => {
                 vec![
                     "dict keys are numbers, strings, symbols, or lists of those (nested at \
                      most 32 deep)"

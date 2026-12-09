@@ -1,6 +1,7 @@
 //! Compiled syntax of the STG machine which is executed directly
 use super::tags::Tag;
 use crate::common::sourcemap::Smid;
+use crate::eval::intrinsics::IntrinsicIndex;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use std::{fmt, rc::Rc};
@@ -151,7 +152,10 @@ pub enum StgSyn {
         eager_args: bool,
     },
     /// Saturated intrinsic application
-    Bif { intrinsic: u8, args: Vec<Ref> },
+    Bif {
+        intrinsic: IntrinsicIndex,
+        args: Vec<Ref>,
+    },
     /// Let bindings
     Let {
         bindings: Vec<LambdaForm>,
@@ -213,7 +217,7 @@ pub enum StgSyn {
     /// optimiser transforms `left`/`right` and rewrites `inner` in lockstep
     /// (same de Bruijn scope), so the two never drift.
     FusedPrimop {
-        primop_id: u8,
+        primop_id: IntrinsicIndex,
         left: Ref,
         right: Ref,
         inner: Rc<StgSyn>,
@@ -401,7 +405,7 @@ pub mod dsl {
 
     use crate::{common::sourcemap::Smid, eval::stg::tags::DataConstructor};
 
-    use super::{LambdaForm, Native, Ref, Reference, StgSyn, Tag};
+    use super::{IntrinsicIndex, LambdaForm, Native, Ref, Reference, StgSyn, Tag};
 
     pub fn atom(r: Ref) -> Rc<StgSyn> {
         Rc::new(StgSyn::Atom { evaluand: r })
@@ -441,7 +445,7 @@ pub mod dsl {
         })
     }
 
-    pub fn app_bif(index: u8, args: Vec<Ref>) -> Rc<StgSyn> {
+    pub fn app_bif(index: IntrinsicIndex, args: Vec<Ref>) -> Rc<StgSyn> {
         Rc::new(StgSyn::Bif {
             intrinsic: index,
             args,

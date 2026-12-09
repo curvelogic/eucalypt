@@ -453,10 +453,12 @@ fn run_pipeline(
         generate_annotations: true,
         render_type: RenderType::RenderDoc,
         heap_limit_mib: Some(256),
+        lambda_annotations: std::sync::Arc::new(source_map.lone_anaphor_annotations().clone()),
         ..Default::default()
     };
 
-    let rt = make_standard_runtime(&mut source_map);
+    let rt = make_standard_runtime(&mut source_map)
+        .map_err(|e| execution_error_to_pipeline_error(e, &files, &source_map))?;
     let syn = stg::compile(&stg_settings, expr, rt.as_ref()).map_err(|e| {
         // Include any parse errors as notes so the caller sees the full
         // diagnostic picture when an ErrEliminated node survives to here.

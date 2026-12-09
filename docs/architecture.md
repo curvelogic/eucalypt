@@ -360,7 +360,7 @@ pub enum StgSyn {
     Case { scrutinee, branches, fallback }, // Pattern matching (evaluation point)
     Cons { tag: Tag, args: Vec<Ref> },   // Data constructor
     App { callable: Ref, args: Vec<Ref> }, // Function application
-    Bif { intrinsic: u8, args: Vec<Ref> }, // Built-in intrinsic
+    Bif { intrinsic: IntrinsicIndex, args: Vec<Ref> }, // Built-in intrinsic (u16)
     Let { bindings: Vec<LambdaForm>, body }, // Non-recursive let
     LetRec { bindings: Vec<LambdaForm>, body }, // Recursive let
     Ann { smid: Smid, body },            // Source annotation

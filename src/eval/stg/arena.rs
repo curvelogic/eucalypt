@@ -34,6 +34,7 @@
 //! as a fresh node copy, which is correct: `StgSyn: PartialEq` so
 //! sharing is unobservable from the semantics.
 
+use crate::eval::intrinsics::IntrinsicIndex;
 use std::fmt;
 use std::rc::Rc;
 
@@ -131,7 +132,7 @@ pub enum ArenaStgSyn {
         eager_args: bool,
     },
     Bif {
-        intrinsic: u8,
+        intrinsic: IntrinsicIndex,
         args: Vec<Ref>,
     },
     Let {
@@ -166,7 +167,7 @@ pub enum ArenaStgSyn {
         default: Ref,
     },
     FusedPrimop {
-        primop_id: u8,
+        primop_id: IntrinsicIndex,
         left: Ref,
         right: Ref,
         inner: NodeIdx,

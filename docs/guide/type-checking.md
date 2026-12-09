@@ -398,6 +398,7 @@ The `dict` functions carry these types, for example:
 | `dict.of`      | `[(k, v)] -> dict(k, v)`                                 |
 | `dict.get`     | `k -> dict(k, v) -> v`                                   |
 | `dict.get-or`  | `any -> d -> dict(k, v) -> (v \| d)`                     |
+| `dict.contains?` | `any -> dict(k, v) -> bool`                           |
 | `dict.assoc`   | `j -> w -> dict(k, v) -> dict(k \| j, v \| w)`           |
 | `dict.update`  | `j -> ((v \| d) -> w) -> d -> dict(k, v) -> dict(k \| j, v \| w)` |
 | `dict.range`   | `any -> any -> dict(k, v) -> dict(k, v)`                 |
@@ -412,6 +413,27 @@ range bound to the dict's own types: `dict.get-or(:b, null)` on a dict of
 numbers, `dict.range(0, :z)`, and an `assoc` or `update` that brings in a
 new key or value type all check clean. `dict.get` keeps the precise
 `k -> dict(k, v) -> v`, so a lookup's result has the dict's value type.
+
+### set, vec and array
+
+The other built-in collections have type names of their own. None takes
+a parameter, so their elements are not tracked.
+
+| Type    | Values                                                       |
+|---------|--------------------------------------------------------------|
+| `set`   | a [set](../reference/prelude/sets.md), ordered, of primitives and lists |
+| `vec`   | a [vec](../reference/prelude/arrays.md#vecs), a flat vector of primitives with indexed access |
+| `array` | an [array](../reference/prelude/arrays.md#n-dimensional-arrays), an n-dimensional array of numbers |
+
+Each is distinct from lists and from each other: passing a list where a
+`vec` is expected draws a warning.
+
+```eu
+` { type: "number -> vec -> string" }
+letter-at(i, v): v vec.nth(i)
+
+third: "eucalypt" str.letters vec.of letter-at(2) //=> "c"
+```
 
 ### Row polymorphism
 

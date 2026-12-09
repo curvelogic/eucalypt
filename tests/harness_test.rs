@@ -641,6 +641,48 @@ pub fn test_harness_074() {
     run_test(&opts("074_sets.eu"));
 }
 
+/// eu-kco8y: unioning a small set into a large one shares the parts of the
+/// large set that gain nothing, whichever operand the large set is, so a
+/// loop of such unions does no more GC work than the same loop of
+/// `set.add`. Unfixed, every union rebuilt the paths through the large set
+/// to each of the small set's elements (and split rebuilt the small set at
+/// each step), and under the heap limit the union loops collected about a
+/// fifth more often than the `set.add` loops (124 to 131 collections
+/// against 106 and 107); the first fix covered only `big set.union(small)`,
+/// leaving `big ∪ small` and `set.union(big, small)` at 124 to 126.
+///
+/// The targets run only here (each once), and each must render `ok: true`.
+/// This gate is wide for the union's own sharing (97 to 100 collections
+/// against 106 and 107); `split`'s share of the saving is small (a fault
+/// there alone gives 108 against 107), and the unit test
+/// `split_beyond_either_end_returns_the_tree` is what guards it. Which
+/// stored key a union keeps is checked by `union-key-checks` in the file.
+#[test]
+pub fn test_harness_074_union_shares_large_set() {
+    let file = "074_sets.eu";
+    let limit = ["--heap-limit-mib", "8"];
+    let run = |target: &str| {
+        let (collections, out) = stat_and_stdout(file, target, &limit, "Collections");
+        assert!(
+            out.lines().any(|l| l.trim() == "ok: true"),
+            "{target} gave a wrong result:\n{out}"
+        );
+        collections
+    };
+    for shape in ["members", "mixed"] {
+        let by_add = run(&format!("add-{shape}"));
+        for form in ["pipe", "op", "call"] {
+            let target = format!("union-{form}-{shape}");
+            let by_union = run(&target);
+            assert!(
+                by_union <= by_add,
+                "{target} collected {by_union} times against {by_add} for the set.add \
+                 loop: set.union is rebuilding the large set (eu-kco8y)"
+            );
+        }
+    }
+}
+
 #[test]
 pub fn test_harness_075() {
     run_test(&opts("075_deep_query.eu"));
@@ -899,6 +941,79 @@ pub fn test_harness_126() {
 #[test]
 pub fn test_harness_127() {
     run_test(&opts("127_merge_metadata.eu"));
+}
+
+/// A block threaded through a loop of merges must not retain its earlier
+/// versions (eu-5ehp6): the result of MERGE, MERGEWITH (through `<<`) and
+/// each metadata path (left only, right only, both) is built over a frame
+/// holding only its parts, not over the wrapper's frames, which hold the
+/// operands. Unfixed, each of those targets outgrows the heap limit.
+///
+/// `merge-chain-arg` merges a block built by `block-of(j)`, where `j` is an
+/// evaluated number in the caller's frame. It must reach `block-of` by
+/// value, not behind an alias over that frame, which would pin the frame
+/// and its `st` in every merged block (eu-mjbfu). Unfixed, it still
+/// completes under the heap limit (about 2,000 blocks), so the peak-blocks
+/// bound is what gates it. It runs under both dispatch paths, because the
+/// pre-decoded and byte-dispatch argument builders each have their own
+/// settledness predicate (`bc_is_settled_pd`, `bc_is_settled`).
+#[test]
+pub fn test_harness_127_merge_retention() {
+    let file = "127_merge_metadata.eu";
+    for target in [
+        "merge-chain",
+        "merge-chain-meta",
+        "merge-chain-rmeta",
+        "merge-chain-both-meta",
+        "deep-merge-chain",
+        "deep-merge-chain-meta",
+        "deep-merge-chain-rmeta",
+        "deep-merge-chain-both-meta",
+    ] {
+        let peak = stat(file, target, &["--heap-limit-mib", "64"], "Peak Blocks");
+        assert!(
+            peak < 1500,
+            "{target} peaked at {peak} heap blocks: merged blocks are retaining \
+             their predecessors (eu-5ehp6)"
+        );
+    }
+    for predecode in ["1", "0"] {
+        let peak = stat_with_env(
+            file,
+            "merge-chain-arg",
+            &["--heap-limit-mib", "64"],
+            &[("EU_PREDECODE", predecode)],
+            "Peak Blocks",
+        );
+        assert!(
+            peak < 1500,
+            "merge-chain-arg (EU_PREDECODE={predecode}) peaked at {peak} heap \
+             blocks: an evaluated native argument is passed as an alias over the \
+             caller's frame, pinning every earlier version (eu-mjbfu)"
+        );
+    }
+}
+
+/// A one-field override costs within twice a fresh construction (eu-5ehp6).
+/// MERGE tries the native MERGE_FAST before its interpreted walk over both
+/// entry lists; when both lists can be read without forcing, it merges in
+/// one step. Without it, overriding one field of a four-field block costs
+/// about 3.4 times building the block afresh. `override-cost` merges blocks
+/// of literal `BlockPair` entries; `override-kv-cost` starts from a merge
+/// result over a block built from key-value lists, so every step reads its
+/// `BlockKvList` entries in place.
+#[test]
+pub fn test_harness_127_merge_fast_cost() {
+    let file = "127_merge_metadata.eu";
+    let construct = ticks(file, "construct-cost", &[]);
+    for target in ["override-cost", "override-kv-cost"] {
+        let merged = ticks(file, target, &[]);
+        assert!(
+            merged <= 2 * construct,
+            "{target} took {merged} ticks against {construct} for fresh construction: \
+             a one-field override should cost within twice a fresh block (eu-5ehp6)"
+        );
+    }
 }
 
 #[test]
@@ -3351,12 +3466,40 @@ fn ticks(file: &str, target: &str, flags: &[&str]) -> u64 {
 /// One numeric `-S` statistic (e.g. `Ticks`, `Peak Blocks`) for one target
 /// of a harness file.
 fn stat(file: &str, target: &str, flags: &[&str], name: &str) -> u64 {
+    stat_with_env(file, target, flags, &[], name)
+}
+
+/// [`stat`], with extra environment variables set for the `eu` process.
+fn stat_with_env(
+    file: &str,
+    target: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    name: &str,
+) -> u64 {
+    stat_env_stdout(file, target, flags, env, name).0
+}
+
+/// [`stat`], with the target's rendered output.
+fn stat_and_stdout(file: &str, target: &str, flags: &[&str], name: &str) -> (u64, String) {
+    stat_env_stdout(file, target, flags, &[], name)
+}
+
+/// [`stat_with_env`], with the target's rendered output.
+fn stat_env_stdout(
+    file: &str,
+    target: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    name: &str,
+) -> (u64, String) {
     let path = format!("tests/harness/{file}");
     let mut args = vec!["run"];
     args.extend_from_slice(flags);
     args.extend_from_slice(&["-S", "-t", target, &path]);
     let output = std::process::Command::new(eu_binary())
         .args(&args)
+        .envs(env.iter().copied())
         .output()
         .expect("eu runs");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -3364,13 +3507,14 @@ fn stat(file: &str, target: &str, flags: &[&str], name: &str) -> u64 {
         output.status.success(),
         "eu failed on {file} target {target}:\n{stderr}"
     );
-    stderr
+    let value = stderr
         .lines()
         .find_map(|l| {
             let (key, value) = l.split_once(':')?;
             (key.trim() == name).then(|| value.trim().replace(',', "").parse().ok())?
         })
-        .unwrap_or_else(|| panic!("no {name} in -S output:\n{stderr}"))
+        .unwrap_or_else(|| panic!("no {name} in -S output:\n{stderr}"));
+    (value, String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// eu-oaz72.48 — a list element referring to a let-bound thunk outside the
@@ -5844,6 +5988,78 @@ pub fn test_error_390_io_exec_function_arg() {
     run_error_test(&io_error_opts("390_io_exec_function_arg.eu"));
 }
 
+/// `dbg` on a boxed number whose payload is still a thunk (`set.size`)
+/// prints the value, not `<number>` (eu-skjmb).
+#[test]
+pub fn test_error_404_dbg_lazy_number() {
+    run_error_test(&error_opts("404_dbg_lazy_number.eu"));
+}
+
+/// `▶` on an interpolated string (a boxed string with a lazy payload)
+/// prints the value, not `<string>` (eu-skjmb).
+#[test]
+pub fn test_error_405_dbg_lazy_string() {
+    run_error_test(&error_opts("405_dbg_lazy_string.eu"));
+}
+
+/// A lone anaphor passed as a dict key gets the lone-anaphor note
+/// (eu-fnhjw).
+#[test]
+pub fn test_error_395_lone_anaphor_dict_key() {
+    run_error_test(&error_opts("395_lone_anaphor_dict_key.eu"));
+}
+
+/// A function rejected as a dict key that came from another argument is
+/// not blamed on a lone anaphor in the call (eu-fnhjw).
+#[test]
+pub fn test_error_396_lone_anaphor_other_dict_key() {
+    run_error_test(&error_opts("396_lone_anaphor_other_dict_key.eu"));
+}
+
+/// A named function rejected as a dict key is not blamed on a lone anaphor
+/// in another argument (eu-fnhjw).
+#[test]
+pub fn test_error_418_lone_anaphor_named_function_dict_key() {
+    run_error_test(&error_opts("418_lone_anaphor_named_function_dict_key.eu"));
+}
+
+/// A prelude function rejected as a dict key is not blamed on a lone
+/// anaphor in another argument (eu-fnhjw).
+#[test]
+pub fn test_error_419_lone_anaphor_prelude_function_dict_key() {
+    run_error_test(&error_opts("419_lone_anaphor_prelude_function_dict_key.eu"));
+}
+
+/// An anaphoric section rejected as a dict key is not blamed on a lone
+/// anaphor in another argument (eu-fnhjw).
+#[test]
+pub fn test_error_420_lone_anaphor_anaphoric_section_dict_key() {
+    run_error_test(&error_opts(
+        "420_lone_anaphor_anaphoric_section_dict_key.eu",
+    ));
+}
+
+/// An operator section rejected as a dict key is not blamed on a lone
+/// anaphor in another argument (eu-fnhjw).
+#[test]
+pub fn test_error_421_lone_anaphor_operator_section_dict_key() {
+    run_error_test(&error_opts("421_lone_anaphor_operator_section_dict_key.eu"));
+}
+
+/// With a lone anaphor in two arguments, the note names only the one
+/// rejected as a dict key (eu-fnhjw).
+#[test]
+pub fn test_error_422_lone_anaphor_two_anaphors_dict_key() {
+    run_error_test(&error_opts("422_lone_anaphor_two_anaphors_dict_key.eu"));
+}
+
+/// A list key holding a function is not blamed on a lone anaphor in
+/// another argument (eu-fnhjw).
+#[test]
+pub fn test_error_423_lone_anaphor_list_function_dict_key() {
+    run_error_test(&error_opts("423_lone_anaphor_list_function_dict_key.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {
@@ -5967,6 +6183,89 @@ pub fn test_error_402_io_shell_with_non_scalar_option() {
 #[test]
 pub fn test_error_403_io_shell_block_command() {
     run_error_test(&io_error_opts("403_io_shell_block_command.eu"));
+}
+
+/// A function whose body is a data constructor is reported as a function,
+/// not decoded as that data (eu-cvntu).
+#[test]
+pub fn test_error_397_constructor_body_function_operand() {
+    run_error_test(&error_opts("397_constructor_body_function_operand.eu"));
+}
+
+/// `ASSERT_FAIL` reports a function as `<function>`, not as unevaluated
+/// (eu-cvntu).
+#[test]
+pub fn test_error_400_assert_function_actual() {
+    run_error_test(&error_opts("400_assert_function_actual.eu"));
+}
+
+#[test]
+pub fn test_error_406_ln_non_positive() {
+    run_error_test(&error_opts("406_ln_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_407_log2_non_positive() {
+    run_error_test(&error_opts("407_log2_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_408_log10_non_positive() {
+    run_error_test(&error_opts("408_log10_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_409_log_base_one() {
+    run_error_test(&error_opts("409_log_base_one.eu"));
+}
+
+#[test]
+pub fn test_error_410_log_base_non_positive() {
+    run_error_test(&error_opts("410_log_base_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_411_log_non_positive() {
+    run_error_test(&error_opts("411_log_non_positive.eu"));
+}
+
+#[test]
+pub fn test_error_412_exp_overflow() {
+    run_error_test(&error_opts("412_exp_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_413_sqrt_negative() {
+    run_error_test(&error_opts("413_sqrt_negative.eu"));
+}
+
+#[test]
+pub fn test_error_414_ilog_base_too_small() {
+    run_error_test(&error_opts("414_ilog_base_too_small.eu"));
+}
+
+#[test]
+pub fn test_error_415_ilog_base_fractional() {
+    run_error_test(&error_opts("415_ilog_base_fractional.eu"));
+}
+
+#[test]
+pub fn test_error_416_ilog_argument_too_small() {
+    run_error_test(&error_opts("416_ilog_argument_too_small.eu"));
+}
+
+#[test]
+pub fn test_error_417_ilog_argument_fractional() {
+    run_error_test(&error_opts("417_ilog_argument_fractional.eu"));
+}
+
+/// An error inside an inlined prelude combinator keeps the user's call site
+/// as its primary label in a program of 1000+ declarations, whose own
+/// source locations would otherwise reach the indices baked into the
+/// pre-compiled prelude (eu-cq9ne).
+#[test]
+pub fn test_error_424_when_label_large_program() {
+    run_error_test(&error_opts("424_when_label_large_program.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
@@ -6648,4 +6947,9 @@ pub fn test_340_count_tick_budgets() {
             "{target} took {ticks} ticks, over {budget} per element (eu-2oo6x)"
         );
     }
+}
+
+#[test]
+pub fn test_342_list_nub_by() {
+    run_test(&opts("342_list_nub_by.eu"));
 }

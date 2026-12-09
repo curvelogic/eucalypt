@@ -421,7 +421,7 @@ impl<'a> Executor<'a> {
         // on this executor via `set_prelude_blob()`.  Use it to populate the
         // runtime global table and inject the prelude name→slot map into the
         // STG compiler so that free prelude references resolve to Ref::G.
-        let mut rt = make_standard_runtime(&mut self.source_map);
+        let mut rt = make_standard_runtime(&mut self.source_map)?;
 
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ref b) = self.prelude_blob {
@@ -506,6 +506,9 @@ impl<'a> Executor<'a> {
             //   one machine, no GC hazard.
             let mut stg_settings = StgSettings {
                 render_type: RenderType::Headless,
+                lambda_annotations: std::sync::Arc::new(
+                    self.source_map.lone_anaphor_annotations().clone(),
+                ),
                 ..opt.stg_settings().clone()
             };
 

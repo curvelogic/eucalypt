@@ -291,6 +291,155 @@ computed-arg-checks: {
   ]
 }
 
+` "Set operators ∪ ∩ ∖ ⊆ ⊇ and set.subset? (eu-qrhr2)"
+
+set-operator-checks: {
+  a: [1, 2, 3] set.of
+  b: [2, 3, 4] set.of
+  c: [3, 4, 5] set.of
+  a-again: [3, 2, 1, 2] set.of
+  d: [5] set.of
+  trues: [
+    # each operator
+    ((a ∪ b) set.to-list) = [1, 2, 3, 4],
+    ((a ∩ b) set.to-list) = [2, 3],
+    ((a ∖ b) set.to-list) = [1],
+    ((b ∖ a) set.to-list) = [4],
+    ((a ∪ ∅) set.to-list) = [1, 2, 3],
+    ((a ∩ ∅) set.to-list) = [],
+    ((a ∖ ∅) set.to-list) = [1, 2, 3],
+    ((∅ ∖ a) set.to-list) = [],
+    # ∩ (80) binds tighter than ∪ (75) and ∖ (75)
+    ((a ∪ b ∩ c) set.to-list) = [1, 2, 3, 4],
+    ((a ∪ b ∩ c) set.to-list) = ((a ∪ (b ∩ c)) set.to-list),
+    (((a ∪ b) ∩ c) set.to-list) = [3, 4],
+    ((a ∖ b ∩ c) set.to-list) = [1, 2],
+    # ∖ and ∪ share a precedence and associate to the left
+    ((a ∖ b ∖ c) set.to-list) = [1],
+    ((a ∖ b ∖ c) set.to-list) = (((a ∖ b) ∖ c) set.to-list),
+    ((a ∖ (b ∖ c)) set.to-list) = [1, 3],
+    ((a ∖ b ∪ c) set.to-list) = [1, 3, 4, 5],
+    ((b ∪ c ∖ a) set.to-list) = [4, 5],
+    # ∪, ∩ and ∖ bind tighter than ⊆ and ⊇, which bind tighter than ∈ and =
+    a ∩ b ⊆ a,
+    b ∖ c ⊆ a,
+    a ∪ b ⊇ c ∖ d,
+    5 ∈ a ∪ c,
+    1 ∉ b ∩ c,
+    a ∩ b ⊆ a = true,
+    a ⊆ b = false,
+    # subset and superset
+    a ⊆ a,
+    a ⊆ a-again,
+    a-again ⊆ a,
+    a ⊇ a-again,
+    ∅ ⊆ a,
+    ∅ ⊆ ∅,
+    ∅ ⊇ ∅,
+    a ⊇ ∅,
+    not(a ⊆ ∅),
+    not(∅ ⊇ a),
+    not(a ⊆ b),
+    not(a ⊇ b),
+    not(a ⊆ ([1, 2, 4, 5] set.of)),
+    not(([1, 2, 3, 4] set.of) ⊆ a),
+    a ⊆ ([0, 1, 2, 3, 4] set.of),
+    a ⊇ ([1, 3] set.of),
+    ([[1, 2]] set.of) ⊆ ([[1, 2], [3, 4]] set.of),
+    # pipeline form: `x set.subset?(y)` is x ⊆ y
+    (a ∩ b) set.subset?(a),
+    a set.subset?(a-again),
+    ∅ set.subset?(∅),
+    ∅ set.subset?(a),
+    not(a set.subset?(b)),
+    not(a set.subset?(∅)),
+    set.subset?(a, a ∩ b),
+    not(set.subset?(a ∩ b, a))
+  ]
+}
+
+` "Unions keep the stored key of the operand they always kept on a
+collision (`1` or `1.0`), whichever operand is the larger (eu-kco8y).
+Equal keys compare equal, so the checks compare the rendered elements."
+
+union-key-checks: {
+  shown(n): "{n}"
+  rendered(s): s set.to-list map(shown)
+  ints: [1, 2] set.of
+  floats: [1.0, 2.0, 3.0, 4.0, 5.0] set.of
+  fewer-floats: [1.0, 2.0] set.of
+  more-ints: [1, 2, 3, 4, 5] set.of
+  trues: [
+    rendered(ints set.union(floats)) = ["1", "2", "3.0", "4.0", "5.0"],
+    rendered(ints ∪ floats) = ["1.0", "2.0", "3.0", "4.0", "5.0"],
+    rendered(floats set.union(ints)) = ["1.0", "2.0", "3.0", "4.0", "5.0"],
+    rendered(floats ∪ ints) = ["1", "2", "3.0", "4.0", "5.0"],
+    rendered(fewer-floats set.union(more-ints)) = ["1.0", "2.0", "3", "4", "5"],
+    rendered(fewer-floats ∪ more-ints) = ["1", "2", "3", "4", "5"],
+    rendered(more-ints set.union(fewer-floats)) = ["1", "2", "3", "4", "5"],
+    rendered(more-ints ∪ fewer-floats) = ["1.0", "2.0", "3", "4", "5"]
+  ]
+}
+
+` { doc: "Unions of a small set into a large one (eu-kco8y). Each round
+    unions nine elements into a 4,000-element set, or adds them one by one;
+    `members` draws all nine from the set, `mixed` draws eight from it plus
+    one new element. The large set may be either operand: `big
+    set.union(small)` (`pipe`), `big ∪ small` (`op`) or `set.union(big,
+    small)` (`call`). The parts of the large set that gain nothing are
+    shared rather than rebuilt, so a loop of unions collects no more often
+    than the same loop of `set.add` (`tests/harness_test.rs` compares the
+    targets' collections under a heap limit and checks each
+    target's `ok`)."
+    export: :suppress }
+union-loop: {
+  size: 4000
+  rounds: 8000
+  big: range(0, size) set.of
+  member(i, k): (i * 7919 + k * 2203) % size
+  members(i): range(0, 9) map(member(i))
+  mixed(i): cons(size + i, range(0, 8) map(member(i)))
+  by-pipe(xs, s, i): s set.union(xs(i) set.of)
+  by-op(xs, s, i): s ∪ (xs(i) set.of)
+  by-call(xs, s, i): set.union(s, xs(i) set.of)
+  by-add(xs, s, i): xs(i) foldl(set.add flip, s)
+  run(step, xs): range(0, rounds) foldl-strict(step(xs), big)
+  members-ok(s): (s set.size) = size ∧ (0 ∈ s) ∧ ((size - 1) ∈ s) ∧ (size ∉ s)
+  mixed-ok(s): (s set.size) = size + rounds ∧ ((size + rounds - 1) ∈ s) ∧ ((size + rounds) ∉ s)
+}
+
+` { target: :union-pipe-members
+    export: :suppress }
+union-pipe-members: { ok: union-loop.(run(by-pipe, members) members-ok) }
+
+` { target: :union-op-members
+    export: :suppress }
+union-op-members: { ok: union-loop.(run(by-op, members) members-ok) }
+
+` { target: :union-call-members
+    export: :suppress }
+union-call-members: { ok: union-loop.(run(by-call, members) members-ok) }
+
+` { target: :add-members
+    export: :suppress }
+add-members: { ok: union-loop.(run(by-add, members) members-ok) }
+
+` { target: :union-pipe-mixed
+    export: :suppress }
+union-pipe-mixed: { ok: union-loop.(run(by-pipe, mixed) mixed-ok) }
+
+` { target: :union-op-mixed
+    export: :suppress }
+union-op-mixed: { ok: union-loop.(run(by-op, mixed) mixed-ok) }
+
+` { target: :union-call-mixed
+    export: :suppress }
+union-call-mixed: { ok: union-loop.(run(by-call, mixed) mixed-ok) }
+
+` { target: :add-mixed
+    export: :suppress }
+add-mixed: { ok: union-loop.(run(by-add, mixed) mixed-ok) }
+
 pass: [
   construction-checks.trues all-true?,
   empty-checks.trues all-true?,
@@ -306,6 +455,8 @@ pass: [
   tree-checks.trues all-true?,
   list-checks.trues all-true?
   , computed-arg-checks.trues all-true?
+  , set-operator-checks.trues all-true?
+  , union-key-checks.trues all-true?
 ] all-true?
 
-RESULT: if(pass, :PASS, :FAIL)
+RESULT: pass then(:PASS, :FAIL)

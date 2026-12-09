@@ -29,6 +29,7 @@ use super::{
     },
     RenderType,
 };
+use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::intrinsic::CallGlobal3;
 use crate::eval::stg::runtime::NativeVariant;
 
@@ -588,7 +589,17 @@ pub struct Compiler<'rt> {
     /// takes the signature of that global's slot, so the signature follows
     /// the binding the name refers to rather than the name.
     prelude_demand_sigs: PreludeDemandSignatures,
+    /// Annotations for particular lambdas, by the lambda's own `Smid`,
+    /// used in place of the enclosing binding's annotation: the identity
+    /// functions cook made of lone anaphors, so a diagnostic can tell one
+    /// from another value with the same annotation (eu-fnhjw).
+    lambda_annotations: LambdaAnnotations,
 }
+
+/// Run-time annotations for particular lambdas, by the lambda's own
+/// `Smid` (eu-fnhjw). Shared, since every compile in a run uses the same
+/// table.
+pub type LambdaAnnotations = std::sync::Arc<HashMap<Smid, Smid>>;
 
 /// Demand signatures of the prelude globals, indexed by prelude slot
 /// (relative to `INTRINSIC_COUNT`); `None` where a slot's signature is
@@ -1366,7 +1377,7 @@ impl ProtoSyntax for ProtoAppGroup {
                         && crate::eval::stg::syntax::is_fusible_primop_body(&inline_body)
                 });
                 if fusible {
-                    let primop_id = intrinsic_index.unwrap() as u8;
+                    let primop_id = intrinsics::bif_index(intrinsic_index.unwrap());
                     local_binder.set_body(Box::new(ProtoFusedInline::new(
                         primop_id,
                         arg_indexes,
@@ -1699,13 +1710,17 @@ impl ProtoSyntax for ProtoInline {
 /// `Op::FusedPrimop`; HeapSyn and every other consumer use the wrapped
 /// `inner` body verbatim, so HeapSyn stays byte-identical.
 pub struct ProtoFusedInline {
-    primop_id: u8,
+    primop_id: IntrinsicIndex,
     args: Vec<Box<dyn ProtoReference>>,
     body: Rc<StgSyn>,
 }
 
 impl ProtoFusedInline {
-    pub fn new(primop_id: u8, args: Vec<Box<dyn ProtoReference>>, body: Rc<StgSyn>) -> Self {
+    pub fn new(
+        primop_id: IntrinsicIndex,
+        args: Vec<Box<dyn ProtoReference>>,
+        body: Rc<StgSyn>,
+    ) -> Self {
         ProtoFusedInline {
             primop_id,
             args,
@@ -1766,12 +1781,20 @@ impl<'rt> Compiler<'rt> {
             intrinsic_demand_sigs,
             prelude_globals,
             prelude_demand_sigs: Default::default(),
+            lambda_annotations: Default::default(),
         }
     }
 
     /// Set the prelude globals' demand signatures, by prelude slot.
     pub fn with_prelude_demand_sigs(mut self, sigs: PreludeDemandSignatures) -> Self {
         self.prelude_demand_sigs = sigs;
+        self
+    }
+
+    /// Set the annotations for particular lambdas, by the lambda's own
+    /// `Smid` (eu-fnhjw).
+    pub fn with_lambda_annotations(mut self, annotations: LambdaAnnotations) -> Self {
+        self.lambda_annotations = annotations;
         self
     }
 
@@ -1971,9 +1994,9 @@ impl<'rt> Compiler<'rt> {
             Expr::Let(_, _, _) => {
                 binder.add_deferred(Box::new(ProtoLet::with_demand(expr, demand, self_recurse)))
             }
-            Expr::Lam(_, _, _) => binder.add_deferred(Box::new(self.compile_lambda(
+            Expr::Lam(s, _, _) => binder.add_deferred(Box::new(self.compile_lambda(
                 &expr,
-                annotation,
+                self.lambda_annotation(*s, annotation),
                 self_recurse,
             )?)),
             Expr::App(s, f, args) => {
@@ -2160,6 +2183,17 @@ impl<'rt> Compiler<'rt> {
             default: fallback,
         });
         Ok(Holder::new(stg))
+    }
+
+    /// The annotation for a lambda bound with `annotation`: its own entry
+    /// in `lambda_annotations` if it has one (eu-fnhjw).
+    fn lambda_annotation(&self, lambda: Smid, annotation: Smid) -> Smid {
+        if self.generate_annotations {
+            if let Some(own) = self.lambda_annotations.get(&lambda) {
+                return *own;
+            }
+        }
+        annotation
     }
 
     /// Compile a lambda to a lambda form

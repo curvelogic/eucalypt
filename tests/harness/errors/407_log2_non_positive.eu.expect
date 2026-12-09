@@ -1,0 +1,3 @@
+exit: 1
+stderr: "log2 requires a positive argument, but the argument is -1"
+location: 2:4

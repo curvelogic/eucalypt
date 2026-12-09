@@ -1,0 +1,3 @@
+exit: 1
+stderr: "log requires a positive base other than 1, but the base is 1"
+location: 2:4
