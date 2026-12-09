@@ -1288,7 +1288,7 @@ pub type IntrinsicIndex = u16;
 pub const INTRINSIC_INDEX_LIMIT: usize = IntrinsicIndex::MAX as usize + 1;
 
 /// Check that a catalogue of `count` intrinsics fits [`IntrinsicIndex`].
-fn check_catalogue_size(count: usize) -> Result<(), ExecutionError> {
+pub(crate) fn check_catalogue_size(count: usize) -> Result<(), ExecutionError> {
     if count > INTRINSIC_INDEX_LIMIT {
         Err(ExecutionError::IntrinsicCatalogueTooLarge(
             count,
@@ -1301,9 +1301,9 @@ fn check_catalogue_size(count: usize) -> Result<(), ExecutionError> {
 
 /// Check that the whole catalogue fits [`IntrinsicIndex`].
 ///
-/// `make_standard_runtime` runs this before it builds a single wrapper, so
-/// an oversize catalogue is reported as an error rather than reaching the
-/// conversion in [`bif_index`].
+/// `make_standard_runtime` runs the same check before it builds a single
+/// wrapper, so an oversize catalogue is reported as an error rather than
+/// reaching the conversion in [`bif_index`].
 pub fn check_catalogue_fits() -> Result<(), ExecutionError> {
     check_catalogue_size(INTRINSICS.len())
 }
