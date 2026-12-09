@@ -1,0 +1,2 @@
+` "linalg.solve of a nested list rather than an array is an error (eu-zgpj0)"
+r: linalg.solve([[1, 0], [0, 1]], arr.of([1, 2]))

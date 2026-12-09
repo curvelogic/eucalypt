@@ -7,21 +7,22 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Lists](lists.md) -- list construction, transformation, folding, sorting (99 entries)
 - [Blocks](blocks.md) -- block construction, access, merging, transformation (66 entries)
 - [Strings](strings.md) -- string manipulation, regex, formatting (44 entries)
-- [Numbers and Arithmetic](numbers.md) -- numeric operations and predicates (47 entries)
+- [Numbers and Arithmetic](numbers.md) -- numeric operations and predicates (45 entries)
 - [Booleans and Comparison](booleans.md) -- boolean logic and comparison operators (13 entries)
 - [Combinators](combinators.md) -- function composition, application, utilities (14 entries)
 - [Calendar](calendar.md) -- date and time functions (8 entries)
-- [Sets](sets.md) -- set operations (25 entries)
+- [Sets](sets.md) -- set operations (21 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
-- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (51 entries)
+- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (50 entries)
+- [Linear Algebra (experimental)](linalg.md) -- row reduction (rref) and linear systems on arr matrices (3 entries)
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
-- [IO](io.md) -- environment, time, argument access, and monad utility (35 entries)
+- [IO](io.md) -- environment, time, argument access, and monad utility (37 entries)
 
-*464 documented entries in total.*
+*462 documented entries in total.*
 
 ## Standard Libraries
 

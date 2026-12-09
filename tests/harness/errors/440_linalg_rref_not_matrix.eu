@@ -1,0 +1,2 @@
+` "linalg.rref of a vector rather than a matrix is an error naming linalg.rref (eu-zgpj0)"
+r: linalg.rref(arr.of([1, 2, 3]))
