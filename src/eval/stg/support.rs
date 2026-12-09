@@ -688,6 +688,17 @@ pub fn machine_return_set(
     machine.return_native(view, Native::Set(ptr))
 }
 
+/// A fresh set over `root` as a value (for a pop's `rest`), where
+/// [`machine_return_set`] returns it.
+pub fn set_value(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView,
+    root: crate::eval::memory::dict::Tree,
+) -> Result<AbiClosure, ExecutionError> {
+    let ptr = view.alloc(HeapSet::new(root))?.as_ptr();
+    machine.native_value(view, Native::Set(ptr))
+}
+
 /// Helper for intrinsics to access an ndarray arg
 pub fn ndarray_arg<'guard>(
     machine: &mut dyn IntrinsicMachine,

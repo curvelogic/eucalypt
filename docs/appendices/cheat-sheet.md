@@ -594,6 +594,8 @@ either operand is an array. Scalar broadcasting is supported.
 |---|---|
 | `xs set.of` / `xs set.from-list` | Set of primitives (and lists of them) from a list (one pass; the names are aliases) |
 | `s set.to-list` | Sorted list of a set's elements |
+| `s set.min` / `s set.max` | Least / greatest element; O(log n), an error if empty |
+| `s set.pop-min` / `s set.pop-max` | `[elem, rest]`, `rest` without it; O(log n) worklist step |
 | `v ∈ s` / `v ∉ s` | Membership |
 | `a ∪ b` / `a ∩ b` / `a ∖ b` | Union / intersection / difference (`a` minus `b`; `∖` is U+2216) |
 | `a ⊆ b` / `a ⊇ b` | Subset / superset; `a set.subset?(b)` is `a ⊆ b` |

@@ -1281,41 +1281,61 @@ lazy_static! {
             strict: vec![],
     },
     Intrinsic { // 239
-            name: "ARRAY.OF",
+            name: "SET.MIN",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
     Intrinsic { // 240
+            name: "SET.MAX",
+            ty: function(vec![unk(), unk()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 241
+            name: "SET.POP_MIN",
+            ty: function(vec![unk(), list()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 242
+            name: "SET.POP_MAX",
+            ty: function(vec![unk(), list()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 243
+            name: "ARRAY.OF",
+            ty: function(vec![unk(), unk()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 244
             name: "ARRAY.PUT",
             ty: function(vec![num(), num(), unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2, 3],
     },
-    Intrinsic { // 241
+    Intrinsic { // 245
             name: "ARRAY.SWAP",
             ty: function(vec![num(), num(), num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2, 3],
     },
-    Intrinsic { // 242
+    Intrinsic { // 246
             name: "ARRAY.DIM",
             ty: function(vec![num(), unk(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 243
+    Intrinsic { // 247
             name: "ARRAY.UNSTACK",
             ty: function(vec![num(), unk(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 244
+    Intrinsic { // 248
             name: "ARRAY.STACK",
             ty: function(vec![num(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 245
+    Intrinsic { // 249
             name: "ARRAY.CONCAT",
             ty: function(vec![num(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 246
+    Intrinsic { // 250
             name: "ARRAY.EYE",
             ty: function(vec![num(), unk()]).unwrap(),
             strict: vec![0],

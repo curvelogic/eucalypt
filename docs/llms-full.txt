@@ -10419,6 +10419,48 @@ eu -e '[1, 2, 3] set.from-list set.remove(2) set.to-list'
 - 3
 ```
 
+### Least and Greatest Elements
+
+`set.min` and `set.max` return the least and greatest element, in
+`set.to-list` order. `set.pop-min` and `set.pop-max` return
+`[elem, rest]`, where `rest` is the set without that element. Each reads
+one path through the tree, so takes time logarithmic in the set's size,
+and each is an error on an empty set: test with `set.empty?` first.
+
+```sh
+eu -e '[5, 3, 9] set.of set.min'
+```
+
+```yaml
+3
+```
+
+```sh
+eu -e '[5, 3, 9] set.of set.pop-max'
+```
+
+```yaml
+- 9
+- - 3
+  - 5
+```
+
+`set.pop-min` suits a worklist kept as a set, where `set.to-list head`
+would walk and box the whole set at every step:
+
+```eu
+drain(s): (s set.empty?) then([], s set.pop-min step)
+step[x, rest]: cons(x, drain(rest))
+result: [3, 1, 2] set.of drain
+```
+
+```yaml
+result:
+- 1
+- 2
+- 3
+```
+
 ### Set Algebra
 
 **Union:**
@@ -11616,7 +11658,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Booleans and Comparison](booleans.md) -- boolean logic and comparison operators (13 entries)
 - [Combinators](combinators.md) -- function composition, application, utilities (14 entries)
 - [Calendar](calendar.md) -- date and time functions (8 entries)
-- [Sets](sets.md) -- set operations (21 entries)
+- [Sets](sets.md) -- set operations (25 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
 - [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (32 entries)
@@ -11626,7 +11668,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
 - [IO](io.md) -- environment, time, argument access, and monad utility (37 entries)
 
-*441 documented entries in total.*
+*445 documented entries in total.*
 
 ## Standard Libraries
 
@@ -12207,6 +12249,10 @@ character.
 | `set.remove` | Remove element `e` from set `s` |
 | `set.contains?` | True if set `s` contains element `e` |
 | `set.size` | Return number of elements in set `s` |
+| `set.min` | Return the least element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n) |
+| `set.max` | Return the greatest element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n) |
+| `set.pop-min` | Return `[elem, rest]` for the least element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n): use it to take from a worklist set |
+| `set.pop-max` | Return `[elem, rest]` for the greatest element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n) |
 | `set.empty?(s)` | True if set `s` has no elements |
 | `set.union` | Return union of sets `a` and `b` |
 | `set.intersect` | Return intersection of sets `a` and `b` |
@@ -12236,6 +12282,20 @@ u: a set.union(b) set.to-list      //=> [1, 2, 3, 4]
 i: a set.intersect(b) set.to-list  //=> [2, 3]
 d: a set.diff(b) set.to-list       //=> [1]
 d2: set.diff(b, a) set.to-list     //=> [1]
+```
+
+## Least and Greatest Elements
+
+Each reads one path through the set's tree, so is O(log n), and each is
+an error on an empty set.
+
+```eu
+s: set.of([5, 3, 9])
+lo: s set.min                             //=> 3
+hi: s set.max                             //=> 9
+p: s set.pop-min                          # [3, rest]
+rest: p second set.to-list                //=> [5, 9]
+q: s set.pop-max first                    //=> 9
 ```
 
 ---
@@ -14715,8 +14775,37 @@ char-count(s): str.len(s)
 `type-def: true` (or the bare `` ` :type-def `` shorthand) uses the binding's
 own name as the alias name; `type-def: "Name"` uses an explicit name.
 `result-def` is identical in shape but registers an alias for the function's
-*return type* rather than the full function type. `result-def` on a
-non-function binding emits a warning and is skipped.
+*return type* rather than the full function type. Without a `type:`
+annotation, the alias is the type inferred for the function's body (its
+parameters are taken as `any`), so `` ` { result-def: "State" } `` on
+`state(a, b): { x: a  y: b }` registers `State` as `{x: any, y: any, ..}`.
+A body that is itself a function is captured as that function type. The
+body is type-checked to infer it (so a mismatch inside it warns), but the
+function's own type, as its callers see it, is unchanged. `result-def`
+with nothing to capture (a non-function value, or a body inferred as
+`any`) emits a warning and registers nothing: give the binding a `type:`.
+To type the parameters but still infer the alias, write `_` as the return
+type: `→ _` means "infer it from the body". The body is then inferred with
+each parameter at its annotated type, so
+
+```eu
+` { result-def: "State"
+    type: s"vec → dict → number → bool → _" }
+state(v, d, n, o): { modulus: n  env: d  barcode: v  ok: o  label: n str.of }
+```
+
+registers `State` as `{barcode: vec, env: dict(any, any), label: string,
+modulus: number, ok: bool, ..}`, and callers see the function returning
+that type (`vec → dict → number → bool → State`), so a caller misusing the
+result warns, wherever it is in the block. With no `type:`, callers still
+see `any`. A concrete annotated return still wins; `result-def` on a function
+annotated `→ any` registers nothing and warns. Type variables in the
+annotation stand for `any` in the alias, and if the function takes fewer
+parameters than the annotation has arrows, the alias is still the final
+return. `_` is allowed only as the final return type of a `result-def`
+binding's `type:`; anywhere else (another annotation, a `types:` alias, an
+`s"…"` used with `as-spec`) it is an error, and `type-def` on the same
+binding warns and registers nothing.
 
 **Common type forms in annotations**:
 
@@ -14739,6 +14828,7 @@ non-function binding emits a warning and is skipped.
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
 | `T?`               | partial — sugar for `T \| ExecutionError` |
+| `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
 | `a`, `b`           | type variable (kind `*`)               |
@@ -15249,6 +15339,8 @@ s ∪ t                            # union: 1, 2, 3, 4
 s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
 s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
 s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
+s set.min                        # 1; set.max is 3 — O(log n), error if empty
+s set.pop-min                    # [1, rest]: rest is s without 1 — O(log n) worklist step
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
 v vec.nth(1)                     # 20
 ```
@@ -18645,6 +18737,8 @@ either operand is an array. Scalar broadcasting is supported.
 |---|---|
 | `xs set.of` / `xs set.from-list` | Set of primitives (and lists of them) from a list (one pass; the names are aliases) |
 | `s set.to-list` | Sorted list of a set's elements |
+| `s set.min` / `s set.max` | Least / greatest element; O(log n), an error if empty |
+| `s set.pop-min` / `s set.pop-max` | `[elem, rest]`, `rest` without it; O(log n) worklist step |
 | `v ∈ s` / `v ∉ s` | Membership |
 | `a ∪ b` / `a ∩ b` / `a ∖ b` | Union / intersection / difference (`a` minus `b`; `∖` is U+2216) |
 | `a ⊆ b` / `a ⊇ b` | Subset / superset; `a set.subset?(b)` is `a ⊆ b` |

@@ -1478,6 +1478,10 @@ pub enum ExecutionError {
     /// `.1`) of a dict with no entries.
     #[error("{1} of an empty dict")]
     EmptyDict(Smid, String),
+    /// `set.min`, `set.max`, `set.pop-min` or `set.pop-max` (named by
+    /// `.1`) of a set with no elements.
+    #[error("{1} of an empty set")]
+    EmptySet(Smid, String),
     /// `dict.to-block` of a dict with a key that cannot name a block entry
     /// (a list key); `.1` renders the key.
     #[error("dict key {1} cannot be a block key")]
@@ -1586,6 +1590,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::DictKeyNotRenderable(s, _) => *s,
             ExecutionError::DictRenderKeyCollision(s, _, _, _) => *s,
             ExecutionError::EmptyDict(s, _) => *s,
+            ExecutionError::EmptySet(s, _) => *s,
             ExecutionError::DictKeyNotBlockKey(s, _) => *s,
             ExecutionError::DictBlockKeyCollision(s, _, _, _) => *s,
             ExecutionError::HeadOfNonList(s, _) => *s,
@@ -2086,6 +2091,9 @@ impl ExecutionError {
             }
             ExecutionError::EmptyDict(_, _) => {
                 vec!["test the dict with 'dict.empty?(d)' first".to_string()]
+            }
+            ExecutionError::EmptySet(_, _) => {
+                vec!["test the set with 'set.empty?(s)' first".to_string()]
             }
             ExecutionError::DictKeyNotBlockKey(_, _) => {
                 vec![
