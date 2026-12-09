@@ -799,6 +799,90 @@ impl StgIntrinsic for Floor {
 
 impl CallGlobal1 for Floor {}
 
+/// The result of rounding a float to a whole value, as a `Number`: an
+/// integer when it lies in the 64-bit integer range `[-2^63, 2^64)`, else the
+/// whole-valued float itself, as `floor` returns it; `None` when the value is
+/// not finite.
+fn whole_number(val: f64) -> Option<Number> {
+    // 2^64 as an f64 is exact; every finite value below it and at or above
+    // -2^63 converts to i128 without loss once it is whole.
+    const TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
+    if val.is_finite() && val >= i64::MIN as f64 && val < TWO_POW_64 {
+        int_number(val as i128).or_else(|| Number::from_f64(val))
+    } else {
+        Number::from_f64(val)
+    }
+}
+
+/// Apply a float rounding function to a number argument, as `ROUND` and
+/// `TRUNC` do: an integer argument is returned unchanged, a float is
+/// rounded by `f` and returned as [`whole_number`] gives it, and a
+/// non-finite float is a numeric domain error, as for `FLOOR` and `CEILING`.
+fn round_with(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    args: &[Ref],
+    f: fn(f64) -> f64,
+) -> Result<(), crate::eval::error::ExecutionError> {
+    let x = num_arg(machine, view, &args[0])?;
+
+    if x.is_i64() || x.is_u64() {
+        return machine_return_num(machine, view, x);
+    }
+    match x.as_f64().and_then(|val| whole_number(f(val))) {
+        Some(ret) => machine_return_num(machine, view, ret),
+        None => Err(ExecutionError::NumericDomainError(
+            machine.annotation(),
+            x,
+            Number::from(0),
+        )),
+    }
+}
+
+/// ROUND(x) - the nearest integer to `x`, rounding halves away from zero
+/// (as `f64::round` does): `ROUND(2.5)` is 3 and `ROUND(-2.5)` is -3.
+pub struct Round;
+
+impl StgIntrinsic for Round {
+    fn name(&self) -> &str {
+        "ROUND"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), crate::eval::error::ExecutionError> {
+        round_with(machine, view, args, f64::round)
+    }
+}
+
+impl CallGlobal1 for Round {}
+
+/// TRUNC(x) - the integer part of `x`, truncating towards zero:
+/// `TRUNC(2.7)` is 2 and `TRUNC(-2.7)` is -2.
+pub struct Trunc;
+
+impl StgIntrinsic for Trunc {
+    fn name(&self) -> &str {
+        "TRUNC"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), crate::eval::error::ExecutionError> {
+        round_with(machine, view, args, f64::trunc)
+    }
+}
+
+impl CallGlobal1 for Trunc {}
+
 /// POW(base, exp) - raise base to the power exp
 ///
 /// For integer base and non-negative integer exponent, returns an
@@ -1909,6 +1993,28 @@ pub mod tests {
         assert_eq!(floor_mod_i64(-7, -3), Some(-1));
         assert_eq!(floor_mod_i64(6, 3), Some(0));
         assert_eq!(floor_mod_i64(0, 5), Some(0));
+    }
+
+    #[test]
+    fn test_whole_number() {
+        assert_eq!(whole_number(3.0), Some(Number::from(3_i64)));
+        assert_eq!(whole_number(-3.0), Some(Number::from(-3_i64)));
+        assert_eq!(whole_number(-0.0), Some(Number::from(0_i64)));
+        assert_eq!(whole_number(i64::MIN as f64), Some(Number::from(i64::MIN)));
+        // Above i64::MAX but below 2^64: an unsigned integer.
+        assert_eq!(
+            whole_number(9_300_000_000_000_000_000.0),
+            Some(Number::from(9_300_000_000_000_000_000_u64))
+        );
+        // 2^64 and beyond, and below -2^63: the float itself.
+        assert_eq!(
+            whole_number(18_446_744_073_709_551_616.0),
+            Number::from_f64(18_446_744_073_709_551_616.0)
+        );
+        assert_eq!(whole_number(-1e19), Number::from_f64(-1e19));
+        assert_eq!(whole_number(1e300), Number::from_f64(1e300));
+        assert_eq!(whole_number(f64::INFINITY), None);
+        assert_eq!(whole_number(f64::NAN), None);
     }
 
     #[test]

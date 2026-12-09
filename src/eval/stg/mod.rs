@@ -308,6 +308,8 @@ pub fn make_standard_runtime(source_map: &mut SourceMap) -> Box<runtime::Standar
     rt.add(Box::new(arith::Exp));
     rt.add(Box::new(arith::Sqrt));
     rt.add(Box::new(arith::ILog));
+    rt.add(Box::new(arith::Round));
+    rt.add(Box::new(arith::Trunc));
     rt.prepare(source_map);
     Box::new(rt)
 }

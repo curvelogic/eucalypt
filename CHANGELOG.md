@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`round` and `trunc`** — `round(x)` is the integer nearest to `x`, with a half rounded away from zero (as Rust's `f64::round` does, not to even): `round(2.5)` is 3 and `round(-2.5)` is -3. `trunc(x)` is the integer part of `x`, truncating towards zero: `trunc(-2.7)` is -2. An integer argument is returned unchanged; a result within the 64-bit integer range is an integer, and a float beyond that range, which is already whole, is returned as it is (eu-ix0tl).
+
 ### Changed
 
 - **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so a loop of `big set.union(small)`, `big ∪ small` or `set.union(big, small)` did several times the garbage collection of the same loop of `set.add`. The parts of the larger set that gain nothing are now shared, whichever operand it is, so such a loop costs no more than the `set.add` loop. `dict.merge-with` shares the parts of the larger dict that the other does not touch in the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).
