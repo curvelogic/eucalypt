@@ -115,10 +115,45 @@ result-def: "Thing"    # alias name = "Thing";      alias type = function's retu
 ```
 
 For a function binding `(arg-types) -> return-type`, register the alias
-against the `return-type` portion. For a **non-function** binding,
-`result-def` has no return type to capture: emit a warning
-("`result-def` on a non-function binding has no return type to capture
-— use `type-def` instead") and skip the registration.
+against the `return-type` portion. With no `type:` annotation and a lambda
+value, the alias is the type of the lambda's body: one arrow is peeled per
+parameter, so a body that is itself a function is captured as that function
+type. When no parameter is used as a block (B9's fast path), the body is
+synthesised with `any` parameters for the alias only; the binding's own type
+in scope stays `any`, as for other unannotated lambdas. A body inferred as
+`any` captures nothing. When there is nothing to capture (that case, or a
+binding with no function type), `result-def` emits a warning ("`result-def`
+found no return type to capture — give a function binding a `type:`
+annotation, or use `type-def` for a non-function binding") and skips the
+registration.
+
+With a `type:` annotation, its return type is the alias, unless that return
+type is `_` (`vec → number → _`): "infer it". `_` is accepted only as the
+final return type of the outermost function type, and only in the `type:` of
+a binding whose `result-def:` is a name or `true`. An `s"…"` string may use
+it only within that binding's metadata; anywhere else (another annotation, a
+`types:` alias, an s-string used with `as-spec`) it is a parse error, reported
+when the file is read for an s-string. `type-def` on a binding whose `type:`
+ends in `→ _` warns and registers nothing. With `→ _`, the alias is the type
+of the lambda's body, synthesised with each parameter bound to its annotated
+type (`any` for a parameter the annotation does not cover; type variables,
+quantified or not, become `any`), with literals widened. Arrows the
+annotation has beyond the lambda's parameters are peeled from the body's
+type, so the alias is always the final return; a point-free binding
+(`mk: g`) peels them all from the value's type, counting the annotation's
+arrows under any `forall`. The value's own type variables, quantified or
+implicit (`forall a. a → { v: a }` or `a → { v: a }`), stand for `any`. The annotation check has
+already synthesised the body under the same bindings, so this second pass
+discards the warnings, lambda parameter types and aliases it records. A body still inferred as `any` captures nothing and
+warns. When inference succeeds, the binding's own type in scope has the
+alias's type in place of `_`, so callers see `vec → number → State` rather
+than `→ any` and a caller misusing the result warns. The inferred return is
+exposed before the block's bindings are synthesised, so a caller earlier in
+the block sees it too, and refined once the earlier siblings have their
+synthesised types (a body built from an unannotated sibling infers only
+then). When inference yields only `any`, the binding keeps `→ any`. A function
+annotated to return `any` captures nothing either: `result-def` warns and
+points at `→ _`.
 
 The `true` shortcut is most useful when the binding name is already the
 desired alias name (typical for `type-def: true`); for constructor-style

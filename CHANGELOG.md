@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`→ _` in a `result-def` annotation infers the alias**: `` ` { result-def: "State"  type: s"vec → number → _" } `` types the parameters and registers `State` as the type inferred for the body, with each parameter at its annotated type, so the record the function builds need not be written out. `_` is allowed only as the final return type of a `result-def` binding's `type:`; elsewhere it is an error. Callers see the inferred return type (`vec → number → State`), so a caller misusing the result warns, wherever it is in the block; this can fail `--strict` on callers that passed before. A function carrying `result-def` with no `type:` keeps type `any` for its callers. `result-def` on a function annotated `→ any` now warns that it registers nothing, where it used to register `any` silently (eu-7c6er).
+
 ### Changed
 
 - **Overriding a few fields of a block is cheaper** — when both blocks' entries are already evaluated, as they are for block literals and earlier merge results, `st { a: x }` now merges them natively instead of walking both blocks in interpreted code. Overriding one field of a four-field block took 3.9 times the steps of building it afresh and now takes 1.5 times (about 2 times in wall time; measured-single, `docs/superpowers/reports/2026-12-09-merge-fast-path.md`). Results, key order, metadata, laziness and errors are unchanged.
@@ -13,6 +17,8 @@ All notable changes to eucalypt are documented here.
 
 - **Room for more than 256 intrinsics** — an intrinsic's index was stored in a single byte, so a catalogue of more than 256 intrinsics would have made every `eu` run panic, and some built-in wrappers would have called the wrong intrinsic. No released version has that many (there are about 240), so no release was affected; the intrinsics now in progress would have crossed the limit. The index is now two bytes everywhere it is stored, in the compiled code and in the precompiled prelude, whose format version moves to 14. A blob built before this change is detected as stale and not used: `eu` falls back to the source prelude, with a warning, until the blob is regenerated with `cargo xtask prelude-compile`. Behaviour is otherwise unchanged.
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.
+
+- **`result-def` without a `type:` annotation captures the function's inferred return type**, even when no parameter is used as a block, so `` ` { result-def: "State" } `` on `state(v, n): { kind: :state  size: n }` now registers `State` and annotations using it are checked. Two effects can fail `--strict` on code that passed before: the function's body is now type-checked, and an annotation through the alias now warns on a mismatch. A body inferred as `any` registers nothing and warns, as a non-function binding always did; the warning now suggests a `type:` annotation (eu-7c6er).
 
 ## [0.16.2] - 2026-12-05
 
