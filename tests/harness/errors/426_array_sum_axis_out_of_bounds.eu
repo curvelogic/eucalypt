@@ -1,0 +1,2 @@
+` "arr.sum along an axis the array does not have is an error (eu-xe6bd)"
+r: arr.from-flat([2, 2], [1, 2, 3, 4]) arr.sum(2)

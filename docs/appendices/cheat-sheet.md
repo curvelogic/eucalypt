@@ -575,6 +575,12 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element; same shape |
 | `arr.fold(f, init, a)` | Left-fold over all elements in row-major order |
 | `a arr.neighbours(coords, offsets)` | Values at valid in-bounds neighbours given offset vectors |
+| `a arr.sum(axis)` / `arr.max` / `arr.min` | Reduce along `axis`, dropping it; a vector gives a number |
+| `a arr.argmax(axis)` / `arr.argmin` | Index along `axis` of the largest / smallest element; first index on a tie |
+| `arr.abs(a)` / `arr.neg(a)` | Element-wise absolute value / negation |
+| `arr.dot(a, b)` | Dot product of two equal-length vectors (a number) |
+| `arr.matmul(a, b)` | Matrix × matrix (`[m, k]`, `[k, n]` → `[m, n]`) or matrix × vector (`[k]` → `[m]`) |
+| `arr.close?(tol, a, b)` | Equal shapes and every element within absolute `tol` |
 
 The standard `+`, `-`, `*`, `/` operators are polymorphic and apply element-wise when
 either operand is an array. Scalar broadcasting is supported.

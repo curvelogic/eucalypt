@@ -1,0 +1,2 @@
+` "arr.argmin along an empty axis has no element to choose (eu-xe6bd)"
+r: arr.zeros([0, 3]) arr.argmin(0)

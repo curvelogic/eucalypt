@@ -1,0 +1,2 @@
+` "arr.dot of a matrix is an error naming both shapes (eu-dpd8k)"
+r: arr.dot(arr.zeros([2, 2]), arr.zeros([2]))

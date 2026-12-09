@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.sum axis 2 is out of bounds for an array of shape \[2, 2\]"
+location: 2:40

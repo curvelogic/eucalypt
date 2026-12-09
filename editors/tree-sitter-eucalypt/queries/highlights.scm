@@ -311,9 +311,10 @@
   (#eq? @keyword "arr")
   (#eq? @operator ".")
   (#any-of? @keyword.member
-    "add" "array?" "div" "fill" "fold" "from-flat" "get" "indices" "length"
-    "map" "map-indexed" "mul" "neighbours" "rank" "reshape" "set" "shape"
-    "slice" "slice-raw" "sub" "to-list" "transpose" "unit-arrays" "zeros"))
+    "abs" "add" "argmax" "argmin" "array?" "close?" "div" "dot" "fill" "fold"
+    "from-flat" "get" "indices" "length" "map" "map-indexed" "matmul" "max"
+    "min" "mul" "neg" "neighbours" "rank" "reshape" "set" "shape" "slice"
+    "slice-raw" "sub" "sum" "to-list" "transpose" "unit-arrays" "zeros"))
 
 ((soup
   (name (identifier) @keyword) .
