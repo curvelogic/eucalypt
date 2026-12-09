@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_matmul_inner_mismatch
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_matmul_inner_mismatch.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_matmul_inner_mismatch.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array shape mismatch: arr.matmul inner dimensions differ: the shapes are [2, 3] and [2, 2], and 3 columns do not match 2 rows
+  ┌─ tests/harness/errors/426_array_matmul_inner_mismatch.eu:2:4
+  │
+2 │ r: arr.matmul(arr.zeros([2, 3]), arr.zeros([2, 2]))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │    │
+  │    called from here
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_matmul_inner_mismatch.eu:2:4

@@ -1,0 +1,46 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_close_not_array
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_close_not_array.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 2
+code: -
+primary: user tests/harness/errors/426_array_close_not_array.eu:2:4
+help-lines: 2
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/426_array_close_not_array.eu:2:20
+  │
+2 │ r: arr.close?(0.1, [1, 2], [1, 2])
+  │                    ^^^^^^ expected array, found (number, number)
+
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/426_array_close_not_array.eu:2:28
+  │
+2 │ r: arr.close?(0.1, [1, 2], [1, 2])
+  │                            ^^^^^^ expected array, found (number, number)
+
+error: expected a primitive value but found a list
+  help: to access elements, use 'head' (first element) or 'xs !! n' (nth element)
+  help: to convert a list of strings to a single string, use 'str.join-on'
+  ┌─ tests/harness/errors/426_array_close_not_array.eu:2:4
+  │
+2 │ r: arr.close?(0.1, [1, 2], [1, 2])
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │    │               │       │
+  │    │               │       expected array, found (number, number)
+  │    │               expected array, found (number, number)
+  │    called from here
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_close_not_array.eu:2:4

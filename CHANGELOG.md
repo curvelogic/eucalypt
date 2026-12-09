@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Array maths: `arr.sum`, `arr.max`, `arr.min`, `arr.argmax`, `arr.argmin`, `arr.abs`, `arr.neg`, `arr.dot`, `arr.matmul` and `arr.close?`** — the reductions take an axis then an array and drop that axis, so a matrix gives a vector and a vector gives a number; `arr.argmax` and `arr.argmin` give the first index on a tie, and there are no whole-array forms. `arr.abs` and `arr.neg` work element-wise. `arr.dot(a, b)` multiplies two vectors to a number, and `arr.matmul(a, b)` multiplies a matrix by a matrix or a vector; inner dimensions that do not match are an error naming both shapes. `arr.close?(tol, a, b)` is true when the shapes are equal and every element is within absolute `tol`, for testing floating-point results.
+
 ### Changed
 
 - **`set.union` of a small set into a large one is cheaper** — it rebuilt the paths through the large set to every element of the small one, even when they were all members already, so a loop of `big set.union(small)`, `big ∪ small` or `set.union(big, small)` did several times the garbage collection of the same loop of `set.add`. The parts of the larger set that gain nothing are now shared, whichever operand it is, so such a loop costs no more than the `set.add` loop. `dict.merge-with` shares the parts of the larger dict that the other does not touch in the same way. Results are unchanged (measured-single; `docs/superpowers/reports/2026-12-08-set-union-sharing.md`).

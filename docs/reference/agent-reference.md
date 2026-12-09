@@ -935,6 +935,30 @@ two keys with the same text (`1` and `"1"`), is an error, so render
 `dict.to-list` for those. Type: `dict(k, v)`, bare `dict` = `dict(any, any)`;
 not the block type `block(T)`.
 
+### 3.2d Array maths
+
+Reductions take the axis first and the array last, and drop the axis they
+reduce: a matrix gives a vector, a **vector gives a number** (not a rank-0
+array), so `v arr.argmax(0)` can index a list. There are no whole-array
+forms (`arr.sum(a)` with no axis does not exist): reduce each axis in turn.
+
+```
+m: arr.from-flat([2, 3], [1, -5, 3, 4, 5, -6])
+m arr.sum(0)               # column sums, shape [3]
+m arr.max(1)               # row maxima, shape [2]
+m arr.sum(0) arr.sum(0)    # 2, a number
+v arr.argmax(0)            # index of the first largest element of vector v
+m arr.abs                  # element-wise; likewise m arr.neg
+                           # (no arr.sqrt etc.: use arr.map(sqrt))
+arr.dot(x, y)              # two vectors of equal length -> number
+arr.matmul(m, b)           # [m,k] x [k,n] -> [m,n]; [m,k] x [k] -> [m]
+arr.close?(0.000001, a, b) # test floats: same shape, |a_i - b_i| <= tol
+                           # (write it out: 1e-6 is not a number literal)
+```
+
+Inside the prelude's `arr` block, `sum`, `max`, `min` and `abs` name these
+array functions, not the top-level ones.
+
 ### 3.3 String Functions (str namespace)
 
 #### `str.split-on(re, s)` — split string on regex

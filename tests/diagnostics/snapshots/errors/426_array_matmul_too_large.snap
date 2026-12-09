@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_matmul_too_large
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_matmul_too_large.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_matmul_too_large.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: arr.matmul: array shape [100000000, 100000000] has too many elements — an array holds at most 536870911 elements
+  ┌─ tests/harness/errors/426_array_matmul_too_large.eu:2:4
+  │
+2 │ r: arr.matmul(arr.zeros([100000000, 0]), arr.zeros([0, 100000000]))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │    │
+  │    called from here
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_matmul_too_large.eu:2:4
