@@ -6,7 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ## [0.16.3] - 2026-12-09
 
-Eucalypt 0.16.3 is a point release for Advent of Code 2026, with the fixes merged since 0.16.2. A block built by a function from a loop counter and merged into loop state no longer keeps every earlier version alive, overriding a few fields of an already-evaluated block is cheaper, and adding a small set to a large one with `set.union` or `∪` now costs no more than adding its elements one by one. `arr` arithmetic accepts a plain number as its scalar, an error inside an inlined prelude function is located at its call however large the program, the lone-anaphor note now covers dict keys, a limit that adding more built-in functions would have hit is lifted, and `serde_json` is updated for three security advisories.
+Eucalypt 0.16.3 is a point release for Advent of Code 2026, with the fixes merged since 0.16.2. A block built by a function from a loop counter and merged into loop state no longer keeps every earlier version alive, overriding a few fields of an already-evaluated block is cheaper, and adding a small set to a large one with `set.union` or `∪` now costs no more than adding its elements one by one. `arr` arithmetic accepts a plain number as its scalar, an error inside an inlined prelude function is located at its call however large the program, the lone-anaphor note now covers dict keys, a limit that adding more built-in functions would have hit is lifted, `serde_json` is updated for three security advisories, and the VS Code extension's `minimatch` for one.
 
 ### Upgrade-visible changes
 
@@ -28,6 +28,7 @@ None. No program that ran under 0.16.2 gives different output or starts to fail:
 ### Security
 
 - **`serde_json` bumped to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.**
+- **VS Code extension: `minimatch` raised to 11.0.12 (CVE-2026-141514, low severity)** — the extension's dependency lock moves from 11.0.8. The `eu` binary is not affected.
 
 ### Known limits
 
