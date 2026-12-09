@@ -1,8 +1,7 @@
 //! Intrinsic info
-use std::convert::TryInto;
-
 use crate::common::sourcemap::Smid;
 use crate::core::expr::{acore, core, RcExpr};
+use crate::eval::error::ExecutionError;
 use crate::eval::types::*;
 
 pub struct Intrinsic {
@@ -1289,9 +1288,49 @@ pub fn index(name: &str) -> Option<usize> {
     INTRINSICS.iter().position(|i| i.name == name)
 }
 
-/// Force index into a u8
-pub fn index_u8(name: &str) -> u8 {
-    index(name).unwrap().try_into().unwrap()
+/// The type an intrinsic's catalogue index has wherever it is stored or
+/// encoded: `StgSyn::Bif` / `StgSyn::FusedPrimop`, the bytecode `Bif` and
+/// `FusedPrimop` operands, and the prelude blob. Widened from `u8` once the
+/// catalogue approached 256 entries (eu-4verz).
+pub type IntrinsicIndex = u16;
+
+/// The number of catalogue entries an [`IntrinsicIndex`] can address.
+pub const INTRINSIC_INDEX_LIMIT: usize = IntrinsicIndex::MAX as usize + 1;
+
+/// Check that a catalogue of `count` intrinsics fits [`IntrinsicIndex`].
+///
+/// Building the standard runtime (`make_standard_runtime`) runs this on the
+/// catalogue's length before it builds a single wrapper, so an oversize
+/// catalogue is reported as an error rather than reaching the conversion in
+/// [`bif_index`].
+pub(crate) fn check_catalogue_size(count: usize) -> Result<(), ExecutionError> {
+    if count > INTRINSIC_INDEX_LIMIT {
+        Err(ExecutionError::IntrinsicCatalogueTooLarge(
+            count,
+            INTRINSIC_INDEX_LIMIT,
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Convert a catalogue position to an [`IntrinsicIndex`].
+///
+/// Every position below `catalogue().len()` converts once
+/// [`check_catalogue_size`] has passed for the catalogue, which
+/// `make_standard_runtime` makes the first step of building a runtime.
+pub fn bif_index(position: usize) -> IntrinsicIndex {
+    IntrinsicIndex::try_from(position).unwrap_or_else(|_| {
+        unreachable!(
+            "intrinsic position {position} exceeds the index type; \
+             the runtime build rejects such a catalogue first"
+        )
+    })
+}
+
+/// The [`IntrinsicIndex`] of the named intrinsic.
+pub fn bif_index_of(name: &str) -> IntrinsicIndex {
+    bif_index(index(name).unwrap())
 }
 
 /// Find the catalogue entry for the intrinsic at the given index
@@ -1315,4 +1354,48 @@ pub fn is_fusible_primop_index(idx: usize) -> bool {
 /// Retrieve the whole ordered catalogue of intrinsics
 pub fn catalogue() -> &'static [Intrinsic] {
     &INTRINSICS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// eu-4verz: fails when the catalogue outgrows [`IntrinsicIndex`], the
+    /// type every `Bif` and `FusedPrimop` stores its index in. Widen the type
+    /// (and bump the blob wire-format version) when it does.
+    ///
+    /// Fault injection: lowering [`INTRINSIC_INDEX_LIMIT`] below the
+    /// catalogue's size fails this test.
+    #[test]
+    fn catalogue_fits_the_intrinsic_index() {
+        assert!(
+            catalogue().len() <= INTRINSIC_INDEX_LIMIT,
+            "{} intrinsics, but an IntrinsicIndex addresses only {}",
+            catalogue().len(),
+            INTRINSIC_INDEX_LIMIT
+        );
+        assert!(check_catalogue_size(catalogue().len()).is_ok());
+        for (position, intrinsic) in catalogue().iter().enumerate() {
+            assert_eq!(bif_index(position) as usize, position);
+            assert_eq!(bif_index_of(intrinsic.name()) as usize, position);
+        }
+    }
+
+    /// The limit is the size of the index type, and passing it is an error,
+    /// not a panic.
+    ///
+    /// Fault injection: making `check_catalogue_size` accept every count, or
+    /// reject a catalogue of exactly the limit, fails this test.
+    #[test]
+    fn an_oversize_catalogue_is_an_error() {
+        assert_eq!(INTRINSIC_INDEX_LIMIT, 1 << IntrinsicIndex::BITS);
+        assert!(check_catalogue_size(INTRINSIC_INDEX_LIMIT).is_ok());
+        match check_catalogue_size(INTRINSIC_INDEX_LIMIT + 1) {
+            Err(ExecutionError::IntrinsicCatalogueTooLarge(count, limit)) => {
+                assert_eq!(count, INTRINSIC_INDEX_LIMIT + 1);
+                assert_eq!(limit, INTRINSIC_INDEX_LIMIT);
+            }
+            other => panic!("expected IntrinsicCatalogueTooLarge, found {other:?}"),
+        }
+    }
 }
