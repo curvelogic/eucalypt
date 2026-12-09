@@ -28,7 +28,7 @@ use crate::{
 };
 
 use super::{
-    force::{SeqKey, SeqList, SeqNumList},
+    force::{SeqKey, SeqNumList},
     support::{
         machine_return_bool, machine_return_heap_ndarray, machine_return_num,
         machine_return_num_list_of_lists, native_type, ndarray_arg, num_arg,
@@ -803,8 +803,7 @@ impl StgIntrinsic for ArrayOf {
         let shape = validate_shape(smid, "arr.of", &dims)?;
 
         let mut values = Vec::with_capacity(shape.iter().product());
-        let mut path = Vec::with_capacity(shape.len());
-        collect_nested(machine, view, &root, &shape, &mut path, &mut values, smid)?;
+        collect_nested(machine, view, &root, &shape, &mut values, smid)?;
         match HeapNdArray::from_flat(&view, &shape, &values)? {
             Some(arr) => machine_return_heap_ndarray(machine, view, arr),
             // Every element was checked against the shape as it was read.
@@ -853,17 +852,66 @@ fn list_items(
     }
 }
 
-/// Read the elements of the nested list `value`, at the index `path`, into
-/// `out` in row-major order, checking each level against `shape`.
+/// Read the elements of the nested list `root` into `out` in row-major
+/// order, checking each level against `shape`.
+///
+/// The walk keeps its own stack of partly read lists rather than
+/// recursing, so the depth of the nesting (the rank) is bounded by the
+/// heap, not by the native stack.
 fn collect_nested(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    root: &AbiClosure,
+    shape: &[usize],
+    out: &mut Vec<f64>,
+    smid: Smid,
+) -> Result<(), ExecutionError> {
+    // Each frame is a list being read and the index of the item in hand;
+    // `path` holds those indices, so it is the index path of `current`.
+    let mut frames: Vec<(Vec<AbiClosure>, usize)> = Vec::new();
+    let mut path: Vec<usize> = Vec::new();
+    let mut current = root.clone();
+    loop {
+        if let Some(items) = check_nested(machine, view, &current, shape, &path, out, smid)? {
+            if let Some(head) = items.first() {
+                current = head.clone();
+                frames.push((items, 0));
+                path.push(0);
+                continue;
+            }
+        }
+        // Move to the next item, climbing out of every finished list.
+        loop {
+            let Some((items, index)) = frames.last_mut() else {
+                return Ok(());
+            };
+            *index += 1;
+            if let Some(item) = items.get(*index) {
+                current = item.clone();
+                if let Some(last) = path.last_mut() {
+                    *last = *index;
+                }
+                break;
+            }
+            frames.pop();
+            path.pop();
+        }
+    }
+}
+
+/// Check one element of an `arr.of` input, at index `path`, against
+/// `shape`: a list of the right length gives its items to read next; a
+/// number at full depth is pushed to `out`; anything else is an error
+/// naming the element.
+fn check_nested(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     value: &AbiClosure,
     shape: &[usize],
-    path: &mut Vec<usize>,
+    path: &[usize],
     out: &mut Vec<f64>,
     smid: Smid,
-) -> Result<(), ExecutionError> {
+) -> Result<Option<Vec<AbiClosure>>, ExecutionError> {
     let depth = path.len();
     // The element every other at this depth is measured against, for an
     // error: the one reached by following first elements, whose index is
@@ -882,12 +930,7 @@ fn collect_nested(
                     ),
                 ));
             }
-            for (k, item) in items.iter().enumerate() {
-                path.push(k);
-                collect_nested(machine, view, item, shape, path, out, smid)?;
-                path.pop();
-            }
-            Ok(())
+            Ok(Some(items))
         }
         (Some(&extent), None) => Err(ExecutionError::ArrayShapeMismatch(
             smid,
@@ -906,10 +949,10 @@ fn collect_nested(
                 reference(),
             ),
         )),
-        (None, None) => match machine.value_native(view, value) {
-            Some(Native::Num(n)) if !is_type_data(machine, view, value) => {
+        (None, None) => match element_native(machine, view, value) {
+            Some(Native::Num(n)) => {
                 out.push(n.as_f64().unwrap_or(0.0));
-                Ok(())
+                Ok(None)
             }
             _ => Err(ExecutionError::ArrayElement(
                 smid,
@@ -929,14 +972,26 @@ fn format_path(path: &[usize]) -> String {
     format!("[{}]", parts.join(", "))
 }
 
-/// Whether `value` is type data (`s"..."`), which boxes a string but is
-/// not a string value.
-fn is_type_data(
+/// The native value of a forced element: a raw native, or the contents of
+/// a boxed number, string or symbol. Anything else, a list or block whose
+/// first field happens to be native included, has none.
+fn element_native(
     machine: &dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     value: &AbiClosure,
-) -> bool {
-    machine.data_tag(view, value) == Some(DataConstructor::BoxedTypeData.tag())
+) -> Option<Native> {
+    let dc: Option<DataConstructor> = machine
+        .data_tag(view, value)
+        .and_then(|tag| tag.try_into().ok());
+    match dc {
+        None
+        | Some(
+            DataConstructor::BoxedNumber
+            | DataConstructor::BoxedString
+            | DataConstructor::BoxedSymbol,
+        ) => machine.value_native(view, value),
+        Some(_) => None,
+    }
 }
 
 /// Describe a forced value with its article, for an error: "a number",
@@ -1247,10 +1302,12 @@ impl StgIntrinsic for ArrayConcat {
 impl CallGlobal2 for ArrayConcat {}
 
 /// The wrapper for ARRAY.STACK and ARRAY.CONCAT: force the list of arrays
-/// and each element with [`SeqList`], then unbox and force the axis.
+/// and each element with [`SeqKey`], then unbox and force the axis.
+/// `SeqKey` passes a value that is not a list through at WHNF, so the
+/// intrinsic can name it in its error, where `SeqList` would fail first.
 fn join_wrapper(index: usize) -> LambdaForm {
     // lambda:                    lref(0)=axis, lref(1)=arrays
-    // force(SeqList(arrays)):    lref(0)=forced_list, lref(1)=axis, lref(2)=arrays
+    // force(SeqKey(arrays)):     lref(0)=forced_list, lref(1)=axis, lref(2)=arrays
     // unbox_num(axis=local(1)):  lref(0)=inner, lref(1)=forced_list, lref(2)=axis, ...
     // force(inner=local(0)):     lref(0)=raw_axis, lref(1)=inner, lref(2)=forced_list, ...
     //
@@ -1259,7 +1316,7 @@ fn join_wrapper(index: usize) -> LambdaForm {
     lambda(
         2, // [axis, arrays]
         force(
-            SeqList.global(lref(1)),
+            SeqKey.global(lref(1)),
             unbox_num(
                 local(1),
                 force(local(0), app_bif(bif_index, vec![lref(0), lref(2)])),
@@ -1296,10 +1353,8 @@ fn array_list_arg<'guard>(
     items
         .iter()
         .enumerate()
-        .map(|(k, item)| match machine.value_native(view, item) {
-            Some(Native::NdArray(ptr)) if !is_type_data(machine, view, item) => {
-                Ok(view.scoped(ptr))
-            }
+        .map(|(k, item)| match element_native(machine, view, item) {
+            Some(Native::NdArray(ptr)) => Ok(view.scoped(ptr)),
             _ => Err(ExecutionError::ArrayElement(
                 smid,
                 format!(

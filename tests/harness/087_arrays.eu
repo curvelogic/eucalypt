@@ -410,7 +410,18 @@ stack-concat-checks: {
   ]
 }
 
+` { doc: "arr.of walks its input without recursing natively, so a nesting 30000 deep (rank 30000) builds rather than overflowing the native stack (eu-y290u review)." }
+deep-nesting-checks: {
+  wrap(acc, _): [acc]
+  deep: range(0, 30000) foldl(wrap, 1)
+  trues: [
+    (arr.of(deep) arr.rank) = 30000,
+    (arr.of(deep) arr.length) = 1
+  ]
+}
+
 pass: [
+  deep-nesting-checks.trues all-true?,
   nested-checks.trues all-true?,
   put-swap-checks.trues all-true?,
   dim-eye-checks.trues all-true?,

@@ -6219,6 +6219,16 @@ pub fn test_error_425_array_dim_not_array() {
     run_error_test(&error_opts("425_array_dim_not_array.eu"));
 }
 
+#[test]
+pub fn test_error_425_array_stack_not_list() {
+    run_error_test(&error_opts("425_array_stack_not_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_list_element() {
+    run_error_test(&error_opts("425_array_concat_list_element.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {

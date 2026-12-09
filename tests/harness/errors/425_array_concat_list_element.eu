@@ -1,0 +1,2 @@
+` "An arr.concat element that is a list holding an array is rejected, not read through (eu-sgrc7)"
+r: [arr.of([1]), [arr.of([2])]] arr.concat(0)
