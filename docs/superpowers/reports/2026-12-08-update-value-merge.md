@@ -35,6 +35,13 @@ new intrinsic.
 
 ### Behaviour changes (D4 and consequences)
 
+These reach the functions built on the three: `update`, `merge-at`,
+`deep-merge-at`, and `alter` at every key of its path but the last.
+`update` evaluates the old value as `update-value` does, so it too fails
+on a block whose field refers to the result. `alter` takes its last key
+through `alter-value`, so, like `alter-value`, it never evaluates the
+value it replaces.
+
 - Duplicate keys are deduplicated: one entry, at the first position; `f`
   receives the first value (what `lookup` returns). Accepted in D4.
 - The left-hand block's metadata is kept (it was dropped). Accepted in D4.

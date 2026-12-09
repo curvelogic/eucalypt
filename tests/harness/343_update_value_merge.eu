@@ -2,7 +2,8 @@
 
 # For a symbol key, update-value, set-value and update-value-or merge a
 # single-key block into the target rather than rebuilding every field;
-# alter-value keeps its field pass and stays lazy in the old value. Each check pins one property: key order,
+# alter-value, and the last key of alter, keep the field pass and stay
+# lazy in the old value. Each check pins one property: key order,
 # missing-key behaviour, metadata, duplicate keys, a stored value equal
 # to the internal presence sentinel, laziness, and keys that are not
 # symbols (which `merge` and `lookup-or` do not take). On a block with a
@@ -24,6 +25,8 @@ by-one(x): (x = 1) then(:one, x)
 # A block whose field refers to the altered result.
 selfref: { a: selfref-altered.b, b: 2 }
 selfref-altered: selfref alter-value(:a, 1)
+selfref-path: { a: selfref-path-altered.b, b: 2 }
+selfref-path-altered: selfref-path alter([:a], 1)
 
 ` { target: :test }
 test: {
@@ -43,6 +46,11 @@ test: {
   av-missing: (base alter-value(:z, 0) keys) = [:a, :b, :c]
   av-lazy: ({ a: panic("not forced"), b: 1 } alter-value(:a, 0)).b = 1
   av-self: selfref-altered = { a: 1, b: 2 }
+  av-meta: (tagged alter-value(:b, 0) meta) = {}
+  al-lazy: ({ a: panic("not forced"), b: 1 } alter([:a], 0)).b = 1
+  al-self: selfref-path-altered = { a: 1, b: 2 }
+  al-nested: ({ x: { y: panic("not forced"), z: 2 } } alter([:x, :y], 0)) = { x: { y: 0, z: 2 } }
+  al-empty: ({ a: 1 } alter([], 7)) = 7
 
   # ── set-value ───────────────────────────────────────────────────────────
   sv-present: (base set-value(:a, 0) elements) = [[:a, 0], [:b, 2], [:c, 3]]
@@ -76,7 +84,8 @@ test: {
 
   RESULT: [uv-present, uv-order, uv-missing, uv-missing-keys, uv-meta, uv-dup,
            uv-sentinel, uv-recheck,
-           av-present, av-missing, av-lazy, av-self,
+           av-present, av-missing, av-lazy, av-self, av-meta,
+           al-lazy, al-self, al-nested, al-empty,
            sv-present, sv-missing, sv-meta, sv-dup, sv-lazy,
            uvo-present, uvo-missing, uvo-meta, uvo-dup, uvo-sentinel, uvo-recheck, uvo-lazy,
            nk-update, nk-update-missing, nk-set, nk-or, nk-group, nk-group-mixed,

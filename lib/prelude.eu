@@ -2209,7 +2209,7 @@ _block: {
 
 ## By property alteration of blocks
 
-` { doc: "`alter-value(k, v, b)` - alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`."
+` { doc: "`alter-value(k, v, b)` - alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`. Rebuilds every field without evaluating the old value; `b`'s metadata is dropped and every copy of a repeated key is altered."
     type: s"symbol → any → {..} → {..}" }
 alter-value(k, v, b): b map-kv(_block.alter?(= k, v)) block
 
@@ -2219,9 +2219,11 @@ update-value(k, f, b):
   (k symbol?) then(_block.update-present(k, f, b, b lookup-or(k, _block.absent)),
                    _block.update-any(k, f, b))
 
-` { doc: "`alter(ks, v, b)` - in nested block `b` alter value to value `v` at path-of-keys `ks`."
+` { doc: "`alter(ks, v, b)` - in nested block `b` alter value to value `v` at path-of-keys `ks`. Each key but the last goes through `update-value`; the last goes through `alter-value`, so the value it replaces is never evaluated."
     type: s"[symbol] → any → {..} → {..}" }
-alter(ks, v, b): b foldr(update-value, const(v), ks)
+alter(ks, v, b):
+  (ks nil?) then(v, (ks tail nil?) then(b alter-value(ks head, v),
+                                       b update-value(ks head, alter(ks tail, v))))
 
 ` { doc: "`update(ks, f, b)` - in nested block `b` apply `f` to value at path-of-keys `ks`."
     type: s"[symbol] → (any → any) → {..} → {..}" }
