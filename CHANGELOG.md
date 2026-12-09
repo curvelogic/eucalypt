@@ -4,6 +4,10 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Overriding a few fields of a block is cheaper** — when both blocks' entries are already evaluated, as they are for block literals and earlier merge results, `st { a: x }` now merges them natively instead of walking both blocks in interpreted code. Overriding one field of a four-field block took 3.9 times the steps of building it afresh and now takes 1.5 times (about 2 times in wall time; measured-single, `docs/superpowers/reports/2026-12-09-merge-fast-path.md`). Results, key order, metadata, laziness and errors are unchanged.
+
 ### Fixed
 
 - **Lone-anaphor note for a dict key** — passing a lone `_` as a dict key, as in `ks map(dict.get-in-or(d, 0, _))`, now gets the note explaining that `_` is the whole argument and so the identity function, as it already did for other functions; before, the error said only that a function cannot be a key. The note names only the argument that was rejected as the key, never a `_` in another argument.

@@ -188,8 +188,9 @@ merge-chain-arg: {
 # Native fast path (eu-5ehp6). MERGE first tries MERGE_FAST, which merges
 # without the interpreted walk when both entry lists can be read without
 # forcing anything, and otherwise falls back to the ordinary path. Each
-# check below gives the same result on either path; the comments say which
-# path each case takes. The tick gate in `tests/harness_test.rs` runs the
+# check below gives the same result on either path. Literal blocks and
+# `kv-forced` take the fast path; `kv-built`, whose spine is unevaluated,
+# takes the ordinary one. The tick gate in `tests/harness_test.rs` runs the
 # cost loops that follow.
 #
 
