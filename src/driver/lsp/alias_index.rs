@@ -600,6 +600,14 @@ mod tests {
     }
 
     #[test]
+    fn parse_refs_with_inferred_return() {
+        // eu-7c6er: a `result-def` annotation may end in `→ _`.
+        let (_, refs) = parse_type_with_refs("Person → _").unwrap();
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].name, "Person");
+    }
+
+    #[test]
     fn parse_type_with_refs_ignores_lowercase_vars() {
         let (_, refs) = parse_type_with_refs("a -> b -> string").unwrap();
         assert!(refs.is_empty(), "lowercase vars should not be recorded");

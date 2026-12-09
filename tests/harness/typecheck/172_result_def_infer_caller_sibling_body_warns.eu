@@ -1,0 +1,14 @@
+{ doc: "eu-7c6er, decision 69: a `→ _` body built from an unannotated
+        sibling infers once that sibling's type is known, and callers see
+        the refined return type: reading the symbol field `kind`, which
+        comes from the sibling, where a number is expected warns." }
+
+` { type: "number → number" }
+double(n): n * 2
+
+base: { kind: :state }
+
+` { result-def: "State"  type: s"number → _" }
+make-state(n): base { size: n }
+
+result: double(make-state(3).kind)

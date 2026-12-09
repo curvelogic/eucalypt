@@ -19,7 +19,9 @@ use crate::{
         expr::*,
         rt,
         transform::dynamise,
-        typecheck::parse::{deprecation_notes, parse_scheme, render_scheme},
+        typecheck::parse::{
+            deprecation_notes, parse_scheme, parse_scheme_inferring, render_scheme,
+        },
     },
     syntax::rowan::{
         ast::{self as rowan_ast, AstToken, Element, HasSoup},
@@ -48,6 +50,30 @@ fn text_range_to_span(range: TextRange) -> Span {
 /// which should not normally happen) keeps the end position — and hence
 /// anything measuring the declaration's extent — unchanged while excluding
 /// the metadata (eu-1tkk.7.7).
+/// Whether a declaration's metadata block registers a `result-def` alias:
+/// its `result-def:` is a string or `true`.  Only then may its `type:` end
+/// in `→ _` (eu-7c6er).  The type checker applies the same rule to the
+/// desugared block.
+pub fn block_defines_result(block: &rowan_ast::Block) -> bool {
+    block.declarations().any(|d| {
+        let is_result_def = d.head().is_some_and(|head| {
+            matches!(head.classify_declaration(),
+                     rowan_ast::DeclarationKind::Property(prop) if prop.value() == "result-def")
+        });
+        is_result_def
+            && d.body().and_then(|b| b.soup()).is_some_and(|soup| {
+                let elems: Vec<rowan_ast::Element> = soup.elements().collect();
+                match elems.as_slice() {
+                    [rowan_ast::Element::Lit(lit)] => {
+                        lit.value().is_some_and(|v| v.string_value().is_some())
+                    }
+                    [only] => only.syntax().text() == "true",
+                    _ => false,
+                }
+            })
+    })
+}
+
 fn declaration_span_excluding_metadata(decl: &rowan_ast::Declaration) -> Span {
     let full = text_range_to_span(decl.syntax().text_range());
     match decl.head() {
@@ -749,7 +775,18 @@ impl Desugarable for rowan_ast::Literal {
                         // Validate at compile time; store canonical (re-rendered) form.
                         // Uses parse_scheme to handle the full type-DSL including
                         // operator constraints (e.g. `>(a, a) => a → a → a`).
-                        match parse_scheme(text) {
+                        // `_` as a final return type is accepted only in the
+                        // metadata of a `result-def` binding, whose `type:`
+                        // the checker reads (eu-7c6er).
+                        let parsed = if desugarer.allow_infer_typedata {
+                            parse_scheme_inferring(text)
+                        } else {
+                            parse_scheme(text).map(|(ty, cs)| (ty, cs, false))
+                        };
+                        match parsed {
+                            // A string with an inferred return keeps its source
+                            // text: the canonical form would render `_` as `any`.
+                            Ok((_, _, true)) => Primitive::TypeData(text.trim().to_string()),
                             // A string using a deprecated spelling (the block
                             // type's old `Dict(T)`) keeps its source text, so
                             // that the type checker still sees the old
@@ -758,7 +795,7 @@ impl Desugarable for rowan_ast::Literal {
                             Ok(_) if !deprecation_notes(text).is_empty() => {
                                 Primitive::TypeData(text.trim().to_string())
                             }
-                            Ok((ty, constraints)) => {
+                            Ok((ty, constraints, _)) => {
                                 Primitive::TypeData(render_scheme(&ty, &constraints))
                             }
                             Err(e) => {
@@ -1763,7 +1800,14 @@ fn extract_rowan_declaration_components(
     // Extract metadata first
     let metadata = if let Some(meta) = decl.meta() {
         if let Some(meta_soup) = meta.soup() {
-            Some(meta_soup.desugar(desugarer)?)
+            let defines_result = matches!(
+                meta_soup.elements().next(),
+                Some(rowan_ast::Element::Block(b)) if block_defines_result(&b)
+            );
+            desugarer.allow_infer_typedata = defines_result;
+            let desugared = meta_soup.desugar(desugarer);
+            desugarer.allow_infer_typedata = false;
+            Some(desugared?)
         } else {
             None
         }

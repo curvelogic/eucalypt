@@ -1,0 +1,2 @@
+exit: 1
+stderr: "`_` stands for an inferred return type and is only allowed as the final return type (after the last `→`) in the `type:` of a `result-def` binding"

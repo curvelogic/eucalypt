@@ -1,0 +1,3 @@
+exit: 1
+stderr: "expected number, found symbol"
+stderr-absent: "result-def"
