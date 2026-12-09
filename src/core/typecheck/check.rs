@@ -1094,6 +1094,14 @@ impl Checker {
                     self.drop_shapes.insert(key, drop);
                 }
 
+                // Pass 1b: a `result-def` binding whose `type:` ends in `→ _`
+                // exposes its inferred return type to callers, wherever they
+                // are in the block (decision 69, eu-7c6er).  Pass 2 refines it
+                // once earlier siblings have their synthesised types.
+                for b in &scope.pattern {
+                    self.expose_inferred_result_def(&b.name, &b.expr);
+                }
+
                 // Pass 2: synthesise each binding value — triggers consistency
                 // checks against any annotations.  For unannotated bindings,
                 // replace the placeholder with the synthesised mono type so
@@ -1185,7 +1193,12 @@ impl Checker {
                                     .at(value_smid),
                                 );
                             }
-                            Some(return_ty) => self.register_alias(alias_name, return_ty),
+                            Some(return_ty) => {
+                                if infers {
+                                    self.expose_return_type(name, return_ty.clone());
+                                }
+                                self.register_alias(alias_name, return_ty)
+                            }
                             None if infers => {
                                 self.warnings.push(
                                     TypeWarning::new(
@@ -1464,6 +1477,38 @@ impl Checker {
         }
         .widen_literals();
         (!matches!(return_ty, Type::Any)).then_some(return_ty)
+    }
+
+    /// For a `result-def` binding whose `type:` ends in `→ _`, infer the
+    /// return type and expose it in the binding's scheme in the innermost
+    /// frame, so callers see `… → T` rather than `… → any`.  Nothing
+    /// changes when inference yields only `any` (pass 2 warns then).
+    fn expose_inferred_result_def(&mut self, name: &str, value: &RcExpr) {
+        let Expr::Meta(_, _, meta) = &*value.inner else {
+            return;
+        };
+        if !annotation_infers_return(meta)
+            || !is_normal_identifier(name)
+            || Self::extract_result_def_name(value, name).is_none()
+        {
+            return;
+        }
+        let Some((ty, _, _, _)) = self.extract_annotation(meta) else {
+            return;
+        };
+        if let Some(return_ty) = self.infer_result_def_return(value, Some(&ty), &Type::Any) {
+            self.expose_return_type(name, return_ty);
+        }
+    }
+
+    /// Replace the final return type (the `_`) of `name`'s annotated scheme
+    /// in the innermost frame with `return_ty`.
+    fn expose_return_type(&mut self, name: &str, return_ty: Type) {
+        if let Some(frame) = self.scope_stack.front_mut() {
+            if let Some(scheme) = frame.get_mut(name) {
+                scheme.body = with_final_return(&scheme.body, return_ty);
+            }
+        }
     }
 
     /// Synthesise the type of a let-binding value, giving priority to any
@@ -4016,6 +4061,24 @@ fn annotation_infers_return(meta: &RcExpr) -> bool {
     };
     let type_str = type_str.strip_prefix('!').unwrap_or(&type_str).trim();
     parse::parse_scheme_inferring(type_str).is_ok_and(|(_, _, infers)| infers)
+}
+
+/// `ty` with the final return type on its function spine (looking under a
+/// `forall`) replaced by `ret`: `a → b → any` becomes `a → b → ret`.  A
+/// type with no arrow is returned unchanged.
+fn with_final_return(ty: &Type, ret: Type) -> Type {
+    match ty {
+        Type::Forall(vars, body) => {
+            Type::Forall(vars.clone(), Box::new(with_final_return(body, ret)))
+        }
+        Type::Function(p, r) => match **r {
+            Type::Function(_, _) | Type::Forall(_, _) => {
+                Type::Function(p.clone(), Box::new(with_final_return(r, ret)))
+            }
+            _ => Type::Function(p.clone(), Box::new(ret)),
+        },
+        other => other.clone(),
+    }
 }
 
 /// The number of arrows on the spine of `ty`: `a → b → c` has two.

@@ -145,7 +145,13 @@ arrows under any `forall`. The value's own type variables, quantified or
 implicit (`forall a. a → { v: a }` or `a → { v: a }`), stand for `any`. The annotation check has
 already synthesised the body under the same bindings, so this second pass
 discards the warnings, lambda parameter types and aliases it records. A body still inferred as `any` captures nothing and
-warns. The binding's own type in scope treats `_` as `any`. A function
+warns. When inference succeeds, the binding's own type in scope has the
+alias's type in place of `_`, so callers see `vec → number → State` rather
+than `→ any` and a caller misusing the result warns. The inferred return is
+exposed before the block's bindings are synthesised, so a caller earlier in
+the block sees it too, and refined once the earlier siblings have their
+synthesised types (a body built from an unannotated sibling infers only
+then). When inference yields only `any`, the binding keeps `→ any`. A function
 annotated to return `any` captures nothing either: `result-def` warns and
 points at `→ _`.
 

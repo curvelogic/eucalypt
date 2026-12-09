@@ -337,7 +337,7 @@ origin: { x: 0, y: 0 }
 # Return-type alias for a constructor function
 ` { result-def: "Count"
     type: "string → number" }
-char-count(s): str.length(s)
+char-count(s): str.len(s)
 # Registers alias `Count` = the function's return type (number)
 # Equivalent shorthand: `:result-def` uses the binding name as alias name
 ```
@@ -365,8 +365,10 @@ state(v, d, n, o): { modulus: n  env: d  barcode: v  ok: o  label: n str.of }
 ```
 
 registers `State` as `{barcode: vec, env: dict(any, any), label: string,
-modulus: number, ok: bool, ..}`. Callers still see the function returning
-`any`. A concrete annotated return still wins; `result-def` on a function
+modulus: number, ok: bool, ..}`, and callers see the function returning
+that type (`vec → dict → number → bool → State`), so a caller misusing the
+result warns, wherever it is in the block. With no `type:`, callers still
+see `any`. A concrete annotated return still wins; `result-def` on a function
 annotated `→ any` registers nothing and warns. Type variables in the
 annotation stand for `any` in the alias, and if the function takes fewer
 parameters than the annotation has arrows, the alias is still the final

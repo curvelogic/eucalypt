@@ -6,7 +6,7 @@ All notable changes to eucalypt are documented here.
 
 ### Added
 
-- **`→ _` in a `result-def` annotation infers the alias**: `` ` { result-def: "State"  type: s"vec → number → _" } `` types the parameters and registers `State` as the type inferred for the body, with each parameter at its annotated type, so the record the function builds need not be written out. `_` is allowed only as the final return type of a `result-def` binding's `type:`; elsewhere it is an error. `result-def` on a function annotated `→ any` now warns that it registers nothing, where it used to register `any` silently (eu-7c6er).
+- **`→ _` in a `result-def` annotation infers the alias**: `` ` { result-def: "State"  type: s"vec → number → _" } `` types the parameters and registers `State` as the type inferred for the body, with each parameter at its annotated type, so the record the function builds need not be written out. `_` is allowed only as the final return type of a `result-def` binding's `type:`; elsewhere it is an error. Callers see the inferred return type (`vec → number → State`), so a caller misusing the result warns, wherever it is in the block; this can fail `--strict` on callers that passed before. A function carrying `result-def` with no `type:` keeps type `any` for its callers. `result-def` on a function annotated `→ any` now warns that it registers nothing, where it used to register `any` silently (eu-7c6er).
 
 ### Changed
 

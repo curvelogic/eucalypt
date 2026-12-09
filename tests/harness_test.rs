@@ -5110,6 +5110,34 @@ pub fn test_typecheck_170_type_def_infer_return_warns() {
     run_typecheck_test("170_type_def_infer_return_warns.eu");
 }
 
+/// A caller misusing a `→ _` function's inferred result warns, though it
+/// comes before the definition (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_171_result_def_infer_caller_misuse_warns() {
+    run_typecheck_test("171_result_def_infer_caller_misuse_warns.eu");
+}
+
+/// A `→ _` body built from an unannotated sibling exposes its refined
+/// inferred result to callers (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_172_result_def_infer_caller_sibling_body_warns() {
+    run_typecheck_test("172_result_def_infer_caller_sibling_body_warns.eu");
+}
+
+/// Callers using a `→ _` function's inferred result correctly check clean
+/// (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_173_result_def_infer_caller_correct_no_warning() {
+    run_typecheck_test("173_result_def_infer_caller_correct_no_warning.eu");
+}
+
+/// A `result-def` function with no `type:` keeps type `any` for its
+/// callers (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_174_result_def_untyped_callers_unchecked() {
+    run_typecheck_test("174_result_def_untyped_callers_unchecked.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
