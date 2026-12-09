@@ -1,0 +1,4 @@
+exit: 1
+stderr: "tried to call a false as a function"
+stderr-absent: "424_padding"
+location: 424_when_label_large_program.eu:4:15
