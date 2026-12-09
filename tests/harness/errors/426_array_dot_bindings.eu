@@ -1,0 +1,4 @@
+` "arr.dot of vectors of different lengths, bound on earlier lines, reports at the call (eu-dpd8k)"
+x: arr.from-flat([3], [1, 1, 5])
+y: arr.zeros([2])
+r: arr.dot(x, y)

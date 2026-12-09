@@ -1,0 +1,56 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_dot_bindings
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_dot_bindings.eu
+prelude-modes: divergent
+
+=== blob prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_dot_bindings.eu:4:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array shape mismatch: arr.dot vectors differ in length: the shapes are [3] and [2]
+  ┌─ tests/harness/errors/426_array_dot_bindings.eu:4:4
+  │
+4 │ r: arr.dot(x, y)
+  │    ^^^^^^^^^^^^^
+  │    │
+  │    called from here
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_dot_bindings.eu:4:4
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_dot_bindings.eu:4:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array shape mismatch: arr.dot vectors differ in length: the shapes are [3] and [2]
+  ┌─ tests/harness/errors/426_array_dot_bindings.eu:4:4
+  │
+3 │ y: arr.zeros([2])
+  │    --- called from here
+4 │ r: arr.dot(x, y)
+  │    ^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_dot_bindings.eu:4:4

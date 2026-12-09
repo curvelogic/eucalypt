@@ -315,6 +315,12 @@
     "get" "indices" "length" "map" "map-indexed" "mul" "neighbours" "of"
     "put" "rank" "reshape" "set" "shape" "slice" "slice-raw" "stack" "sub"
     "swap" "to-list" "to-nested" "transpose" "unit-arrays" "unstack" "zeros"))
+    "abs" "abs-raw" "add" "argmax" "argmax-raw" "argmin" "argmin-raw"
+    "array?" "close-raw" "close?" "div" "dot" "dot-raw" "fill" "fold"
+    "from-flat" "get" "indices" "length" "map" "map-indexed" "matmul"
+    "matmul-raw" "max" "max-raw" "min" "min-raw" "mul" "neg" "neg-raw"
+    "neighbours" "rank" "reshape" "set" "shape" "slice" "slice-raw" "sub"
+    "sum" "sum-raw" "to-list" "transpose" "unit-arrays" "zeros"))
 
 ((soup
   (name (identifier) @keyword) .

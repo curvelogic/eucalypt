@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_sum_axis_out_of_bounds
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_sum_axis_out_of_bounds.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_sum_axis_out_of_bounds.eu:2:40
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array shape mismatch: arr.sum axis 2 is out of bounds for an array of shape [2, 2]
+  ┌─ tests/harness/errors/426_array_sum_axis_out_of_bounds.eu:2:40
+  │
+2 │ r: arr.from-flat([2, 2], [1, 2, 3, 4]) arr.sum(2)
+  │                                        ^^^^^^^^^^
+  │                                        │
+  │                                        called from here
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_sum_axis_out_of_bounds.eu:2:40

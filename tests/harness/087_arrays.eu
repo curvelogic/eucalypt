@@ -420,6 +420,175 @@ deep-nesting-checks: {
   ]
 }
 
+` { doc: "Reductions along an axis (eu-xe6bd): arr.sum, arr.max, arr.min,
+         arr.argmax and arr.argmin each drop the axis they reduce. A matrix
+         gives a vector; a vector gives a number, usable as one (as an index,
+         in arithmetic). On a tie argmax and argmin give the first index." }
+reduction-checks: {
+  m: arr.from-flat([2, 3], [1, -5, 3, 4, 5, -6])
+  t: arr.from-flat([2, 2, 2], [1, 2, 3, 4, 5, 6, 7, 8])
+  v: arr.from-flat([4], [2, 7, 7, -1])
+  trues: [
+    (m arr.sum(0) arr.to-list) = [5, 0, -3],
+    (m arr.sum(1) arr.to-list) = [-1, 3],
+    (m arr.max(0) arr.to-list) = [4, 5, 3],
+    (m arr.max(1) arr.to-list) = [3, 5],
+    (m arr.min(0) arr.to-list) = [1, -5, -6],
+    (m arr.min(1) arr.to-list) = [-5, -6],
+    (m arr.argmax(0) arr.to-list) = [1, 1, 0],
+    (m arr.argmax(1) arr.to-list) = [2, 1],
+    (m arr.argmin(0) arr.to-list) = [0, 0, 1],
+    (m arr.argmin(1) arr.to-list) = [1, 2],
+    (m arr.sum(1) arr.shape) = [2],
+    (t arr.sum(0) arr.shape) = [2, 2],
+    (t arr.sum(0) arr.to-list) = [6, 8, 10, 12],
+    (t arr.sum(1) arr.to-list) = [4, 6, 12, 14],
+    (t arr.sum(2) arr.to-list) = [3, 7, 11, 15],
+    (t arr.argmax(2) arr.to-list) = [1, 1, 1, 1],
+    (t arr.min(1) arr.shape) = [2, 2],
+    (v arr.sum(0)) = 15,
+    (v arr.max(0)) = 7,
+    (v arr.min(0)) = -1,
+    (v arr.argmax(0)) = 1,
+    (v arr.argmin(0)) = 3,
+    (v arr.sum(0) number?),
+    (v arr.argmax(0) arr.array?) = false,
+    ([10, 20, 30, 40] nth(v arr.argmax(0))) = 20,
+    ((v arr.max(0)) + 1) = 8,
+    (arr.from-flat([4], [3, 1, 1, 3]) arr.argmin(0)) = 1,
+    (arr.from-flat([4], [3, 1, 1, 3]) arr.argmax(0)) = 0,
+    (arr.from-flat([2, 2], [5, 5, 5, 5]) arr.argmax(1) arr.to-list) = [0, 0],
+    (arr.from-flat([2, 2], [5, 5, 5, 5]) arr.argmin(0) arr.to-list) = [0, 0],
+    (arr.from-flat([3], [0.5, 0.25, 0.125]) arr.sum(0)) = 0.875,
+    (m arr.sum(1.0) arr.to-list) = [-1, 3],
+    (arr.sum(0, m) arr.to-list) = [5, 0, -3]
+  ]
+}
+
+` { doc: "Reductions of empty arrays (eu-xe6bd): an empty axis sums to 0,
+         and reducing along a non-empty axis of an empty array gives an
+         empty result. max, min, argmax and argmin of an empty axis with
+         something to choose are errors (tests/harness/errors/426_*)." }
+empty-reduction-checks: {
+  trues: [
+    (arr.zeros([0]) arr.sum(0)) = 0,
+    (arr.zeros([0, 3]) arr.sum(0) arr.to-list) = [0, 0, 0],
+    (arr.zeros([3, 0]) arr.sum(1) arr.to-list) = [0, 0, 0],
+    (arr.zeros([0, 3]) arr.max(1) arr.shape) = [0],
+    (arr.zeros([3, 0]) arr.argmin(0) arr.shape) = [0]
+  ]
+}
+
+` { doc: "A NaN (0 / 0) along an axis propagates through max and min, and
+         argmax and argmin give the index of the first NaN; an infinity
+         (1 / 0) is compared as one. Array elements read out as numbers
+         turn a non-finite value into 0, as arr.get does." }
+non-finite-reduction-checks: {
+  nan: arr.div(arr.from-flat([4], [1, 0, 9, 0]), arr.from-flat([4], [1, 0, 1, 0]))
+  inf: arr.div(arr.from-flat([3], [1, 1, 5]), arr.from-flat([3], [1, 0, 1]))
+  trues: [
+    (nan arr.argmax(0)) = 1,
+    (nan arr.argmin(0)) = 1,
+    (nan arr.max(0)) = 0,
+    (inf arr.argmax(0)) = 1,
+    (inf arr.argmin(0)) = 0,
+    (inf arr.max(0)) = 0,
+    (inf arr.min(0)) = 1
+  ]
+}
+
+` { doc: "Element-wise unary maths (eu-9kv17): arr.abs and arr.neg keep the
+         shape, and arr.neg turns 0 into 0, not -0, as the scalar negate
+         does." }
+unary-checks: {
+  m: arr.from-flat([2, 2], [1, -2.5, 0, -4])
+  trues: [
+    (m arr.abs arr.to-list) = [1, 2.5, 0, 4],
+    (m arr.neg arr.to-list) = [-1, 2.5, 0, 4],
+    (m arr.abs arr.shape) = [2, 2],
+    (m arr.neg arr.shape) = [2, 2],
+    (m arr.neg arr.neg arr.to-list) = (m arr.to-list),
+    (arr.from-flat([1], [0]) arr.neg arr.get([0]) str.of) = "0.0",
+    (arr.zeros([0, 2]) arr.abs arr.shape) = [0, 2],
+    (m arr.get([0, 1])) = -2.5
+  ]
+}
+
+` { doc: "Products (eu-dpd8k): arr.dot of two vectors is a number;
+         arr.matmul multiplies a matrix by a matrix ([m, k] by [k, n] gives
+         [m, n]) or by a vector ([m, k] by [k] gives [m])." }
+product-checks: {
+  a: arr.from-flat([2, 3], [1, 2, 3, 4, 5, 6])
+  b: arr.from-flat([3, 2], [7, 8, 9, 10, 11, 12])
+  i3: arr.from-flat([3, 3], [1, 0, 0, 0, 1, 0, 0, 0, 1])
+  x: arr.from-flat([3], [1, 0, -1])
+  trues: [
+    arr.dot(arr.from-flat([3], [1, 2, 3]), arr.from-flat([3], [4, 5, 6])) = 32,
+    arr.dot(arr.from-flat([2], [0.5, 2]), arr.from-flat([2], [4, 0.25])) = 2.5,
+    arr.dot(arr.zeros([0]), arr.zeros([0])) = 0,
+    (arr.dot(x, x) number?),
+    (arr.matmul(a, b) arr.shape) = [2, 2],
+    (arr.matmul(a, b) arr.to-list) = [58, 64, 139, 154],
+    (arr.matmul(b, a) arr.shape) = [3, 3],
+    (arr.matmul(b, a) arr.to-list) = [39, 54, 69, 49, 68, 87, 59, 82, 105],
+    (arr.matmul(a, i3) arr.to-list) = (a arr.to-list),
+    (arr.matmul(a, x) arr.shape) = [2],
+    (arr.matmul(a, x) arr.to-list) = [-2, -2],
+    (arr.matmul(arr.zeros([2, 0]), arr.zeros([0, 3])) arr.to-list) = [0, 0, 0, 0, 0, 0],
+    (arr.matmul(arr.zeros([0, 2]), arr.zeros([2])) arr.shape) = [0],
+    (arr.matmul(a, b) arr.to-list) = [arr.dot(a arr.slice(0, 0), b arr.slice(1, 0)),
+                                      arr.dot(a arr.slice(0, 0), b arr.slice(1, 1)),
+                                      arr.dot(a arr.slice(0, 1), b arr.slice(1, 0)),
+                                      arr.dot(a arr.slice(0, 1), b arr.slice(1, 1))]
+  ]
+}
+
+` { doc: "Approximate equality (eu-9rlfz): arr.close?(tol, a, b) is true when
+         the shapes are equal and every element is within absolute tol.
+         Different shapes are false, not an error; a NaN is never close." }
+close-checks: {
+  m: arr.from-flat([2, 2], [1, 2, 3, 4])
+  near: arr.from-flat([2, 2], [1.0000000000000002, 2, 3.05, 4])
+  nan: arr.div(arr.zeros([1]), arr.zeros([1]))
+  trues: [
+    arr.close?(0, m, m),
+    arr.close?(0.1, m, near),
+    arr.close?(0.04, m, near) = false,
+    arr.close?(0.01, m, near) = false,
+    arr.close?(0.000000001, m arr.slice(0, 0), near arr.slice(0, 0)),
+    arr.close?(1, m, m arr.reshape([4])) = false,
+    arr.close?(1, m, m arr.transpose),
+    arr.close?(1, m, arr.from-flat([2, 2], [1, 2, 3, 6])) = false,
+    arr.close?(1, arr.zeros([0]), arr.zeros([0])),
+    arr.close?(1, arr.zeros([0, 2]), arr.zeros([2, 0])) = false,
+    arr.close?(1, nan, nan) = false,
+    (m arr.close?(0.1, near))
+  ]
+}
+
+` { doc: "The maths names shadow sum, max, min and abs inside the arr
+         namespace (eu-xe6bd). The arr functions defined in the prelude still
+         behave, and the top-level functions are unaffected outside it." }
+shadowing-checks: {
+  m: arr.from-flat([2, 2], [1, -2, 3, -4])
+  ` :suppress
+  weight(c, x): x * (c sum)
+  trues: [
+    (m arr.map(abs) arr.to-list) = [1, 2, 3, 4],
+    (m arr.map-indexed(weight) arr.to-list) = [0, -2, 3, -8],
+    (m arr.fold(max, 0)) = 3,
+    (m arr.fold(min, 0)) = -4,
+    (m arr.slice(1, 1) arr.to-list) = [-2, -4],
+    (m arr.neighbours([0, 0], [[0, 1], [1, 0]])) = [-2, 3],
+    (arr.unit-arrays([2]) map(arr.to-list)) = [[1, 0], [0, 1]],
+    sum([1, 2, 3]) = 6,
+    max(2, 5) = 5,
+    min(2, 5) = 2,
+    abs(-3) = 3,
+    negate(3) = -3
+  ]
+}
+
 pass: [
   deep-nesting-checks.trues all-true?,
   nested-checks.trues all-true?,
@@ -444,7 +613,14 @@ pass: [
   integral-index-checks.trues all-true?,
   edge-checks.trues all-true?,
   heap-build-checks.trues all-true?,
-  reshape-share-checks.trues all-true?
+  reshape-share-checks.trues all-true?,
+  reduction-checks.trues all-true?,
+  empty-reduction-checks.trues all-true?,
+  non-finite-reduction-checks.trues all-true?,
+  unary-checks.trues all-true?,
+  product-checks.trues all-true?,
+  close-checks.trues all-true?,
+  shadowing-checks.trues all-true?
 ] all-true?
 
 RESULT: pass then(:PASS, :FAIL)

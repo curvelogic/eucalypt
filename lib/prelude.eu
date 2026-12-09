@@ -2659,6 +2659,76 @@ arr: {
       type: s"array → (array | number) → array" }
   div: '__ARRAY.DIV'
 
+  ` { doc: "`arr.sum(axis, a)` - sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number that is not finite (from an infinity or NaN in `a`, or overflow) reads as 0, as through `arr.get`. Pipeline: `a arr.sum(axis)`."
+      type: s"number → array → any" }
+  sum(axis, a): sum-raw(axis, a)
+
+  ` :suppress
+  sum-raw: '__ARRAY.SUM'
+
+  ` { doc: "`arr.max(axis, a)` - largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result; a number that is not finite reads as 0, as through `arr.get`. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)`."
+      type: s"number → array → any" }
+  max(axis, a): max-raw(axis, a)
+
+  ` :suppress
+  max-raw: '__ARRAY.MAX'
+
+  ` { doc: "`arr.min(axis, a)` - smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result; a number that is not finite reads as 0, as through `arr.get`. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)`."
+      type: s"number → array → any" }
+  min(axis, a): min-raw(axis, a)
+
+  ` :suppress
+  min-raw: '__ARRAY.MIN'
+
+  ` { doc: "`arr.argmax(axis, a)` - index along `axis` of the largest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the largest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmax(axis)`."
+      type: s"number → array → any" }
+  argmax(axis, a): argmax-raw(axis, a)
+
+  ` :suppress
+  argmax-raw: '__ARRAY.ARGMAX'
+
+  ` { doc: "`arr.argmin(axis, a)` - index along `axis` of the smallest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the smallest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmin(axis)`."
+      type: s"number → array → any" }
+  argmin(axis, a): argmin-raw(axis, a)
+
+  ` :suppress
+  argmin-raw: '__ARRAY.ARGMIN'
+
+  ` { doc: "`arr.abs(a)` - element-wise absolute value of array `a`."
+      type: s"array → array" }
+  abs(a): abs-raw(a)
+
+  ` :suppress
+  abs-raw: '__ARRAY.ABS'
+
+  ` { doc: "`arr.neg(a)` - element-wise negation of array `a`."
+      type: s"array → array" }
+  neg(a): neg-raw(a)
+
+  ` :suppress
+  neg-raw: '__ARRAY.NEG'
+
+  ` { doc: "`arr.dot(a, b)` - dot product of vectors `a` and `b`, a number (one that is not finite, from an infinity, NaN or overflow, reads as 0, as through `arr.get`). The vectors must have equal lengths; anything else is an error naming both shapes."
+      type: s"array → array → number" }
+  dot(a, b): dot-raw(a, b)
+
+  ` :suppress
+  dot-raw: '__ARRAY.DOT'
+
+  ` { doc: "`arr.matmul(a, b)` - matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes."
+      type: s"array → array → array" }
+  matmul(a, b): matmul-raw(a, b)
+
+  ` :suppress
+  matmul-raw: '__ARRAY.MATMUL'
+
+  ` { doc: "`arr.close?(tol, a, b)` - true when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close, and an element that is NaN or infinite is never close to anything, even an equal infinity."
+      type: s"number → array → array → bool" }
+  close?(tol, a, b): close-raw(tol, a, b)
+
+  ` :suppress
+  close-raw: '__ARRAY.CLOSE'
+
   ` { doc: "`arr.indices(a)` - return list of coordinate lists for all elements in row-major order."
       type: s"array → [[number]]" }
   indices: '__ARRAY_INDICES'
