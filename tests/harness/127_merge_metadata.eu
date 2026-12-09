@@ -189,16 +189,16 @@ merge-chain-arg: {
 # without the interpreted walk when both entry lists can be read without
 # forcing anything, and otherwise falls back to the ordinary path. Each
 # check below gives the same result on either path. Literal blocks and
-# `kv-forced` take the fast path; `kv-built`, whose spine is unevaluated,
-# takes the ordinary one. The tick gate in `tests/harness_test.rs` runs the
+# `kv-merged` take the fast path; `kv-built`, whose entry list is behind an
+# unevaluated field, takes the ordinary one. The tick gate in `tests/harness_test.rs` runs the
 # cost loops that follow.
 #
 
 ` "a block built from a list of key-value lists: its entries are `BlockKvList`s behind an unevaluated spine"
 kv-built: [[:a, 1], [:b, 2], [:c, 3]] block
 
-` "`kv-built` after `keys` has forced its spine and keys, so its entries can be read in place"
-kv-forced: seq(kv-built keys, kv-built)
+` "`kv-built` merged with an empty block: a merge result, so its entry list is evaluated and its `BlockKvList` entries can be read in place"
+kv-merged: kv-built {}
 
 ` "a block whose `a` would fail if it were ever forced"
 lazy-value: { a: panic("a merge forced a value") b: 1 }
@@ -215,9 +215,9 @@ merge-fast: {
   ` :suppress
   kv-lazy: merge(kv-built, {b: 9 d: 4})
   ` :suppress
-  kv-fast: merge(kv-forced, {b: 9 d: 4})
+  kv-fast: merge(kv-merged, {b: 9 d: 4})
   ` :suppress
-  kv-right: merge({a: 0 z: 0}, kv-forced)
+  kv-right: merge({a: 0 z: 0}, kv-merged)
   ok: [
     (override keys) = [:a, :b, :c] ∧ override.b = 9 ∧ override.c = 3,
     (extend keys) = [:a, :z] ∧ extend.z = 2,
@@ -262,7 +262,7 @@ override-cost: {
     verify: [:passes] }
 override-kv-cost: {
   ` :suppress
-  b: override-loop(0, seq([[:a, 0], [:b, 1], [:c, 2], [:d, 3]] block keys, [[:a, 0], [:b, 1], [:c, 2], [:d, 3]] block))
+  b: override-loop(0, [[:a, 0], [:b, 1], [:c, 2], [:d, 3]] block {})
   ok: b.a = cost-n - 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
 }
 

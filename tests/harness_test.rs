@@ -999,9 +999,9 @@ pub fn test_harness_127_merge_retention() {
 /// entry lists; when both lists can be read without forcing, it merges in
 /// one step. Without it, overriding one field of a four-field block costs
 /// about 3.4 times building the block afresh. `override-cost` merges blocks
-/// of literal `BlockPair` entries; `override-kv-cost` merges onto a block
-/// built from key-value lists, whose `BlockKvList` entries are read in
-/// place once `keys` has forced them.
+/// of literal `BlockPair` entries; `override-kv-cost` starts from a merge
+/// result over a block built from key-value lists, so every step reads its
+/// `BlockKvList` entries in place.
 #[test]
 pub fn test_harness_127_merge_fast_cost() {
     let file = "127_merge_metadata.eu";
