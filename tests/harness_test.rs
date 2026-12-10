@@ -5160,6 +5160,11 @@ pub fn test_typecheck_174_result_def_untyped_callers_unchecked() {
     run_typecheck_test("174_result_def_untyped_callers_unchecked.eu");
 }
 
+#[test]
+pub fn test_typecheck_175_set_element_access_no_warning() {
+    run_typecheck_test("175_set_element_access_no_warning.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -6341,6 +6346,30 @@ pub fn test_error_417_ilog_argument_fractional() {
 #[test]
 pub fn test_error_424_when_label_large_program() {
     run_error_test(&error_opts("424_when_label_large_program.eu"));
+}
+
+/// `set.min` of an empty set is an error naming the operation (eu-s5vm2).
+#[test]
+pub fn test_error_427_set_min_empty() {
+    run_error_test(&error_opts("427_set_min_empty.eu"));
+}
+
+/// `set.max` of an empty set is an error naming the operation (eu-s5vm2).
+#[test]
+pub fn test_error_427_set_max_empty() {
+    run_error_test(&error_opts("427_set_max_empty.eu"));
+}
+
+/// `set.pop-min` of an empty set is an error naming the operation (eu-s5vm2).
+#[test]
+pub fn test_error_427_set_pop_min_empty() {
+    run_error_test(&error_opts("427_set_pop_min_empty.eu"));
+}
+
+/// `set.pop-max` of an empty set is an error naming the operation (eu-s5vm2).
+#[test]
+pub fn test_error_427_set_pop_max_empty() {
+    run_error_test(&error_opts("427_set_pop_max_empty.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).

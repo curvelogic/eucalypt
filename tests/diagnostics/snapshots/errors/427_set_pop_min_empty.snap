@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/427_set_pop_min_empty
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/427_set_pop_min_empty.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/427_set_pop_min_empty.eu:2:11
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: set.pop-min of an empty set
+  ┌─ tests/harness/errors/427_set_pop_min_empty.eu:2:11
+  │
+2 │ result: ∅ set.pop-min
+  │           ^^^
+  │
+  = test the set with 'set.empty?(s)' first
+  = while evaluating (outermost first):
+    - result at 427_set_pop_min_empty.eu:2:11

@@ -2332,8 +2332,24 @@ set: {
   contains?: '__SET.CONTAINS'
 
   ` { doc: "`set.size(s)` - return number of elements in set `s`."
-      type: s"array → number" }
+      type: s"set → number" }
   size: '__SET.SIZE'
+
+  ` { doc: "`set.min(s)` - return the least element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n)."
+      type: s"set → any" }
+  min: '__SET.MIN'
+
+  ` { doc: "`set.max(s)` - return the greatest element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n)."
+      type: s"set → any" }
+  max: '__SET.MAX'
+
+  ` { doc: "`set.pop-min(s)` - return `[elem, rest]` for the least element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n): use it to take from a worklist set."
+      type: s"set → (any, set)" }
+  pop-min: '__SET.POP_MIN'
+
+  ` { doc: "`set.pop-max(s)` - return `[elem, rest]` for the greatest element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n)."
+      type: s"set → (any, set)" }
+  pop-max: '__SET.POP_MAX'
 
   ` { doc: "`set.empty?(s)` - true if set `s` has no elements."
       type: s"any → bool" }
