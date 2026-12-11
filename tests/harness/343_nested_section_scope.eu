@@ -1,0 +1,69 @@
+{ doc: "343 nested sections are closed functions (eu-cd6vm)" }
+
+# A parenthesised section is a closed function bounded by its own
+# parentheses (or argument, or declaration), wherever it appears. It
+# must never become an extra parameter of an enclosing section's or
+# explicit-anaphor lambda.
+
+# ── inside the operand of an outer section ─────────────────────────────
+
+# list literal operand, cons (the case found in real code)
+cons-pair: [1, (+ 1)] ‖
+# list literal operand, append; several inner sections
+append-fns: ++ [(* 2), (+ 1)]
+# block literal operand, deep merge
+merge-fn: {a: (+ 1)} <<
+# call argument operand
+cons-applied: ((+ 1)(2)) ‖
+# nested paren operand inside a parenthesised section
+add-applied: (+ ((* 2)(5)))
+# composition of two sections inside an outer section
+cons-composed: [1, (‖ nil) ∘ (+ 1)] ‖
+
+# ── an explicit-anaphor lambda containing a section ────────────────────
+
+times-succ-two: _ * (+ 1)(2)
+succ-via: _ (+ 1)
+incr-all: _ map(+ 1)
+
+# ── a section containing an explicit-anaphor lambda ────────────────────
+
+filtered-then: filter(_ > 1, [1, 2, 3]) ++
+
+` { target: :test }
+test: {
+  # the case from the bead
+  when-cons: ([] when(->(true), [1, (+ 1)] ‖) count) = 1
+
+  cons-arity: ([[7]] cons-pair map(head)) = [1, 7]
+  cons-inner-fn: (([] cons-pair head second)(41)) = 42
+
+  append-count: ([] append-fns count) = 2
+  append-fns-work: ([] append-fns map(_(5))) = [10, 6]
+
+  merge-key: ({b: 1} merge-fn keys) = [:a, :b]
+  merge-fn-works: ({b: 1} merge-fn).a(2) = 3
+
+  cons-applied-works: ([] cons-applied) = [3]
+
+  add-applied-works: (3 add-applied) = 13
+
+  cons-composed-count: ([] cons-composed count) = 1
+  cons-composed-fn: ((([] cons-composed head second)(1)) head) = 2
+
+  # explicit anaphora still subsume explicit anaphora in inner parens
+  explicit-subsumed: ((_ + (_ * _))(1, 2, 3)) = 7
+  numbered-subsumed: ((_0 * (_1 + 2))(2, 3)) = 10
+  times-succ-two-works: (3 times-succ-two) = 9
+  succ-via-works: ([1, 2] map(succ-via)) = [2, 3]
+  incr-all-works: incr-all([1, 2]) = [2, 3]
+
+  filtered-then-works: filtered-then([9]) = [2, 3, 9]
+
+  RESULT: [when-cons, cons-arity, cons-inner-fn, append-count,
+           append-fns-work, merge-key, merge-fn-works, cons-applied-works,
+           add-applied-works, cons-composed-count, cons-composed-fn,
+           explicit-subsumed, numbered-subsumed, times-succ-two-works,
+           succ-via-works, incr-all-works, filtered-then-works]
+    all-true? then(:PASS, :FAIL)
+}

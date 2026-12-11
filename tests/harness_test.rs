@@ -7051,3 +7051,8 @@ pub fn test_340_count_tick_budgets() {
 pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
 }
+
+#[test]
+pub fn test_343_nested_section_scope() {
+    run_test(&opts("343_nested_section_scope.eu"));
+}

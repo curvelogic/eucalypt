@@ -141,6 +141,15 @@ necessary to delimit the expression:
 x: foldl(+, 0, [1, 2, 3]) = 6
 ```
 
+A section is always a complete function on its own, wherever it
+appears. In `[1, (+ 1)] ‖` the inner `(+ 1)` is a one-parameter
+function sitting in the list, and the whole expression is a function
+of the one gap after `‖`:
+
+```eu
+x: ([] ([1, (+ 1)] ‖) count) = 1
+```
+
 Again, use of sections is recommended only for short expressions or
 where the intention is obvious. This level of terseness can lead to
 baffling code if abused.
