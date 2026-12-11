@@ -5180,6 +5180,27 @@ pub fn test_typecheck_177_list_literal_record_field_mismatch_warns() {
     run_typecheck_test("177_list_literal_record_field_mismatch_warns.eu");
 }
 
+/// A number where an operator expects a function warns, though cook strips
+/// the operator's annotation (eu-cro39).
+#[test]
+pub fn test_typecheck_178_operator_uncallable_operand_warns() {
+    run_typecheck_test("178_operator_uncallable_operand_warns.eu");
+}
+
+/// A parenthesised negative literal where a function is expected carries the
+/// section hint (eu-cro39).
+#[test]
+pub fn test_typecheck_179_parenthesised_negative_literal_hint() {
+    run_typecheck_test("179_parenthesised_negative_literal_hint.eu");
+}
+
+/// Sections, named functions and blocks composed by operators do not warn
+/// (eu-cro39).
+#[test]
+pub fn test_typecheck_180_operator_function_operands_no_warning() {
+    run_typecheck_test("180_operator_function_operands_no_warning.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -6379,6 +6400,27 @@ pub fn test_error_427_set_pop_min_empty() {
 #[test]
 pub fn test_error_427_set_pop_max_empty() {
     run_error_test(&error_opts("427_set_pop_max_empty.eu"));
+}
+
+/// Calling a composition whose operand is the number `(-1)` names the number,
+/// points back at the operand and gives the section hint (eu-cro39).
+#[test]
+pub fn test_error_428_composed_negative_literal_call() {
+    run_error_test(&error_opts("428_composed_negative_literal_call.eu"));
+}
+
+/// A composition called lazily, far from where it was built, still points
+/// back at the number operand (eu-cro39).
+#[test]
+pub fn test_error_429_composed_number_called_far_away() {
+    run_error_test(&error_opts("429_composed_number_called_far_away.eu"));
+}
+
+/// A named number composed with `∘` is named and located, with no section
+/// hint (eu-cro39).
+#[test]
+pub fn test_error_430_composed_named_number_call() {
+    run_error_test(&error_opts("430_composed_named_number_call.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).

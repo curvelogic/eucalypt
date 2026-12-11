@@ -955,10 +955,31 @@ fn lone_anaphor_note(
     ))
 }
 
+/// Longest string value, in characters, quoted in a "not callable" error.
+const CALLED_STRING_LIMIT: usize = 40;
+
+/// Render a called string for a "not callable" error: quoted, and truncated
+/// past [`CALLED_STRING_LIMIT`] characters (eu-cro39).
+pub fn describe_called_string(text: &str) -> String {
+    let mut shown: String = text.chars().take(CALLED_STRING_LIMIT).collect();
+    if text.chars().nth(CALLED_STRING_LIMIT).is_some() {
+        shown.push('…');
+    }
+    format!("{shown:?}")
+}
+
 /// Format a "not callable" error message with the actual type of value found
-fn format_not_callable(actual_type: &str) -> String {
+///
+/// When the value itself is known (`value`, already rendered) the message
+/// names it: "tried to call the number -1 as a function" (eu-cro39).
+fn format_not_callable(actual_type: &str, value: Option<&str>) -> String {
     if actual_type.is_empty() {
         "tried to call a value that is not a function".to_string()
+    } else if let Some(value) = value {
+        format!(
+            "tried to call the {actual_type} {value} as a function\n  \
+             help: only functions and blocks can be called with arguments"
+        )
     } else {
         format!(
             "tried to call a {actual_type} as a function\n  \
@@ -1197,8 +1218,8 @@ pub enum ExecutionError {
     TypeMismatch(Smid, Box<(IntrinsicType, IntrinsicType, Option<String>)>),
     #[error("unknown intrinsic {1}")]
     UnknownIntrinsic(Smid, String),
-    #[error("{}", format_not_callable(.1))]
-    NotCallable(Smid, String),
+    #[error("{}", format_not_callable(.1, .2.as_deref()))]
+    NotCallable(Smid, String, Option<String>),
     /// A literal `.key` lookup was performed on a value that evaluated to a
     /// function rather than a block.
     ///
@@ -1533,7 +1554,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::LookupFailure(s, _) => *s,
             ExecutionError::TypeMismatch(s, _) => *s,
             ExecutionError::UnknownIntrinsic(s, _) => *s,
-            ExecutionError::NotCallable(s, _) => *s,
+            ExecutionError::NotCallable(s, ..) => *s,
             ExecutionError::LookupOnFunction(s, _) => *s,
             ExecutionError::UnexpectedFunction(s, _, _) => *s,
             ExecutionError::NotValue(s, _) => *s,
@@ -2040,7 +2061,7 @@ impl ExecutionError {
                         .to_string(),
                 ]
             }
-            ExecutionError::NotCallable(_, type_name) => not_callable_notes(type_name, &ev),
+            ExecutionError::NotCallable(_, type_name, _) => not_callable_notes(type_name, &ev),
             // The generic hint assumes an under-applied call; where the
             // lone-anaphor note explains the function it is not shown.
             ExecutionError::UnexpectedFunction(..) if lone_anaphor.is_some() => vec![],

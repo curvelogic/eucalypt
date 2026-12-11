@@ -1,0 +1,9 @@
+` "The composition is called lazily, inside a dict built by `map`; the error at the later `dict.get` still points back at the `(-1)` operand (eu-cro39)."
+fs: { a: (+ 1) ; (-1), b: inc }
+
+` "Pair a key with its function applied to 10."
+pair(k): [k, 10 (fs lookup(k))]
+
+d: [:a, :b] map(pair) dict.of
+
+out: d dict.get(:a)

@@ -935,6 +935,54 @@ impl<'a> Executor<'a> {
             diag.labels
                 .push(Label::secondary(file_id, start..end).with_message(message));
         }
+
+        self.promote_uncallable_origin(error, diag);
+    }
+
+    /// For a "not callable" error, point at the operand the called value came
+    /// from, when the type checker found it passed where a function is
+    /// expected (eu-cro39).
+    ///
+    /// Laziness can call such a value far from where it was supplied — the
+    /// error is blamed on the eventual call, perhaps on another line — so the
+    /// operand is added as a secondary label, with the section hint when it
+    /// is a parenthesised negative number.  See
+    /// [`TypeWarningLinks::uncallable_origin`] for when an operand qualifies.
+    fn promote_uncallable_origin(&self, error: &ExecutionError, diag: &mut Diagnostic<usize>) {
+        use codespan_reporting::diagnostic::Label;
+
+        let mut inner = error;
+        while let ExecutionError::Traced(wrapped, _) = inner {
+            inner = wrapped;
+        }
+        let ExecutionError::NotCallable(_, type_name, value) = inner else {
+            return;
+        };
+        let Some((file_name, origin)) = self
+            .type_findings
+            .uncallable_origin(type_name, value.as_deref())
+        else {
+            return;
+        };
+        let Some(file_id) = (0..)
+            .map_while(|id| self.files.name(id).ok().map(|name| (id, name)))
+            .find_map(|(id, name)| (name == file_name).then_some(id))
+        else {
+            return;
+        };
+        let range = origin.operand.0..origin.operand.1;
+        if diag
+            .labels
+            .iter()
+            .any(|l| l.file_id == file_id && l.range == range)
+        {
+            return;
+        }
+        diag.labels
+            .push(Label::secondary(file_id, range).with_message(origin.label));
+        if let Some(hint) = origin.hint {
+            diag.notes.push(format!("hint: {hint}"));
+        }
     }
 
     /// Print a diagnostic to stderr

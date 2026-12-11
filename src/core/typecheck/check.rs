@@ -33,7 +33,7 @@ use crate::{
         binding::{BoundVar, Var},
         expr::{BlockMap, Expr, Primitive, RcExpr},
         typecheck::{
-            error::{CallSite, TypeWarning},
+            error::{CallSite, TypeWarning, UncallableOperand},
             parse,
             subtype::{is_abstract_hkt_app, is_consistent, is_subtype},
             types::{unfold_mu, Constraint, Kind, Type, TypeScheme, TypeVarId},
@@ -1894,6 +1894,12 @@ impl Checker {
         // on the same call can pick the warning up (eu-1tkk.7.40).
         let call_site = CallSite::new(head.smid(), smid);
 
+        // ── Uncallable argument to an operator's function parameter ─────────
+        //
+        // Cook strips an operator's `Meta`, so its `type:` never reaches the
+        // scope and its applications are otherwise unchecked (eu-cro39).
+        self.check_uncallable_operator_args(head, &spine_args, func_name.as_deref(), call_site);
+
         // ── §A10: Monadic bind element-type pre-pass ─────────────────────────
         //
         // Detect the two-argument monadic bind pattern produced by
@@ -3142,6 +3148,63 @@ impl Checker {
     /// Identical to [`Self::emit_type_mismatch`] except for the `call_site`,
     /// which is what lets a runtime error blamed on the same call recover the
     /// argument-level span this warning already knows.
+    /// Warn when an operator whose declared type takes a function at some
+    /// parameter is applied to a value that can never be called there — a
+    /// number, string, symbol, boolean, null or date-time — as in
+    /// `(+ 1) ; (-1)`, where `(-1)` is the number -1 (eu-cro39).
+    ///
+    /// Cook strips an operator definition's `Meta`, so the operator is `any`
+    /// in scope and its declared type survives only in
+    /// [`Checker::operator_overloads`].  Only this one mismatch is reported
+    /// against it: checking operator applications in full against those
+    /// annotations is a wider change (it trips, among others, on lenses
+    /// composed with `∘`, which the annotations do not type as functions).
+    /// The arguments' types are recorded so the generic path reuses them.
+    fn check_uncallable_operator_args(
+        &mut self,
+        head: &RcExpr,
+        args: &[&RcExpr],
+        func_name: Option<&str>,
+        call_site: CallSite,
+    ) {
+        let Some(name) = func_name else {
+            return;
+        };
+        let in_scope_is_any = self
+            .lookup_scheme_for_expr(head)
+            .is_none_or(|scheme| matches!(scheme.body, Type::Any));
+        if !in_scope_is_any {
+            return;
+        }
+        let Some(declared) = self.operator_overloads.get(name).map(|s| s.body.clone()) else {
+            return;
+        };
+        let mut remaining = &declared;
+        for arg in args {
+            let Type::Function(param, rest) = remaining else {
+                return;
+            };
+            if matches!(**param, Type::Function(_, _)) {
+                let arg_type = self.synthesise_once(arg);
+                if let Some(kind) = never_callable_kind(&arg_type) {
+                    use super::types::humanise;
+                    let operand = UncallableOperand {
+                        callee: name.to_string(),
+                        kind,
+                        literal: literal_text(arg),
+                    };
+                    let warning = TypeWarning::new(build_arg_mismatch_message(Some(name)))
+                        .at(arg.smid())
+                        .at_call(call_site)
+                        .with_types(humanise(param).to_string(), humanise(&arg_type).to_string())
+                        .with_uncallable(operand);
+                    self.warnings.push(warning);
+                }
+            }
+            remaining = rest;
+        }
+    }
+
     fn emit_arg_mismatch(
         &mut self,
         smid: Smid,
@@ -4164,6 +4227,39 @@ fn is_partial_type(ty: &Type) -> bool {
         variants.contains(&Type::ExecutionError)
     } else {
         false
+    }
+}
+
+/// The kind of value, in the runtime's words, when `ty` is a type no value of
+/// which can be applied to arguments: a scalar primitive, its literal type, or
+/// a union of scalars of one kind.  `None` for every other type — blocks
+/// (which can be called), lists, functions and the gradual types.
+fn never_callable_kind(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::Number => Some("number"),
+        Type::String | Type::LiteralString(_) => Some("string"),
+        Type::Symbol | Type::LiteralSymbol(_) => Some("symbol"),
+        Type::Bool => Some("bool"),
+        Type::Null => Some("null"),
+        Type::DateTime => Some("datetime"),
+        Type::Union(variants) => {
+            let mut kinds = variants.iter().map(never_callable_kind);
+            let first = kinds.next()??;
+            kinds.all(|k| k == Some(first)).then_some(first)
+        }
+        _ => None,
+    }
+}
+
+/// The value of a literal expression, as [`UncallableOperand::literal`]
+/// records it.
+fn literal_text(expr: &RcExpr) -> Option<String> {
+    match &*expr.inner {
+        Expr::Literal(_, Primitive::Num(n)) => Some(n.to_string()),
+        Expr::Literal(_, Primitive::Str(s)) => Some(s.clone()),
+        Expr::Literal(_, Primitive::Sym(s)) => Some(s.clone()),
+        Expr::Literal(_, Primitive::Bool(b)) => Some(b.to_string()),
+        _ => None,
     }
 }
 
