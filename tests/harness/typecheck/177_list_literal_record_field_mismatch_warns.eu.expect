@@ -1,2 +1,2 @@
 exit: 1
-stderr: "range: (number, number), ..})"
+stderr: "{f: "nope", range: (number, number), ..})"

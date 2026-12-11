@@ -5166,8 +5166,8 @@ pub fn test_typecheck_175_set_element_access_no_warning() {
 }
 
 /// Blocks in a list literal check against a list of closed records, as a
-/// lone block does against a closed record, including a record alias
-/// reached through `cond` branches (eu-b15bq).
+/// lone block does against a closed record: directly, nested, through a
+/// record alias, from `then` branches and with an extra field (eu-b15bq).
 #[test]
 pub fn test_typecheck_176_list_literal_closed_records_no_warning() {
     run_typecheck_test("176_list_literal_closed_records_no_warning.eu");

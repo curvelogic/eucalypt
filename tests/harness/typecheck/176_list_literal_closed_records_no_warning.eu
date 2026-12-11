@@ -5,7 +5,7 @@
     type: s"number -> [{ r: number }]" }
 a1(d): [{ r: d }]
 
-` { doc: "A block checks against a closed record with a tuple-alias field."
+` { doc: "Control: a block checks against a closed record with a tuple-alias field."
     type: s"number -> { r: Range }" }
 a2(d): { r: [null, d] }
 
@@ -13,7 +13,7 @@ a2(d): { r: [null, d] }
     type: s"number -> [{ r: (number, number) }]" }
 a3(d): [{ r: [d, d] }]
 
-` { doc: "A list of tuples checks against a list of a tuple alias."
+` { doc: "Control: a list of tuples checks against a list of a tuple alias."
     type: s"number -> [Range]" }
 a6(d): [[null, d]]
 
@@ -21,15 +21,25 @@ a6(d): [[null, d]]
     type: s"number -> [[{ r: number }]]" }
 nested(d): [[{ r: d }], [{ r: d }, { r: 0 }]]
 
-` { doc: "Lists of blocks returned from `cond` branches check against a list of a record alias."
+` { doc: "A list of blocks checks against a list of a record alias."
+    type: s"number -> [Clause]" }
+direct(d): [{ range: [null, d], f: (+ 1) }]
+
+` { doc: "Lists of blocks returned from `then` branches check against a list of a record alias."
+    type: s"number -> [Clause]" }
+branches(d): (d > 0) then([{ range: [null, d], f: (+ 1) }], [{ range: [d, null], f: (* 2) }])
+
+` { doc: "Control: lists of blocks returned from `cond` branches check against a list of a record alias."
     type: s"number -> [Clause]" }
 clauses(d): cond([
   [d > 0, [{ range: [null, d], f: (+ 1) }]],
   [d < 0, [{ range: [d, null], f: (* 2) }, { range: [null, null], f: identity }]]
 ], [])
 
-` { doc: "A list of blocks passed where a list of closed records is expected."
-    type: s"[{ r: number }] -> number" }
-count-rs(xs): xs count
+` { doc: "A block with an extra field checks against a list of closed records, as a lone block does against the closed record."
+    type: s"number -> [{ r: number }]" }
+extra-field(d): [{ r: d, s: 1 }]
 
-used: count-rs([{ r: 3 }, { r: 4 }])
+` { doc: "Control: a lone block with an extra field checks against a closed record."
+    type: s"number -> { r: number }" }
+lone-extra-field(d): { r: d, s: 1 }
