@@ -1,0 +1,4 @@
+"A function as the io.shell command is reported as a function, not as a missing 'cmd' field (eu-2f4c1)"
+
+` { target: :main requires-io: true }
+main: io.shell(inc)

@@ -1269,6 +1269,15 @@ pub enum ExecutionError {
     FormatError(Smid, Box<(String, Number)>),
     #[error("expected scalar value")]
     NotScalar(Smid),
+    /// An IO action spec field (`io.exec`, `io.shell`) or an element of a
+    /// list-valued field has no scalar rendering, so it cannot become part
+    /// of the command line (eu-2f4c1). `.1` is `(action, what, found)`, e.g.
+    /// `("io.exec", "argument 1", "a block")`.
+    #[error(
+        "{}: {} must be a string, number, symbol, boolean or null, found {}",
+        .1.0, .1.1, .1.2
+    )]
+    IoSpecNotScalar(Smid, Box<(String, String, String)>),
     /// A value cannot be carried by the requested output format.
     ///
     /// `.1` names the format ("YAML", "TOML"); `.2` is the emitter's
@@ -1539,6 +1548,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::NotValue(s, _) => *s,
             ExecutionError::InvalidElement(s, _) => *s,
             ExecutionError::NotScalar(s) => *s,
+            ExecutionError::IoSpecNotScalar(s, _) => *s,
             ExecutionError::UnrepresentableValue(s, _, _) => *s,
             ExecutionError::UnrenderableShape(s, _, _) => *s,
             ExecutionError::OutputWriteFailed(s, _) => *s,
@@ -2330,6 +2340,9 @@ impl ExecutionError {
             ExecutionError::NoBranchForDataTag(..) => Some("EU-EVAL-TYPE"),
             // A value of the wrong type given as a set or vec element.
             ExecutionError::InvalidElement(..) => Some("EU-EVAL-TYPE"),
+            // An IO spec value that cannot be rendered as a command-line
+            // scalar (eu-2f4c1).
+            ExecutionError::IoSpecNotScalar(..) => Some("EU-EVAL-TYPE"),
             ExecutionError::ContractViolation(..) => Some("EU-EVAL-CONTRACT"),
             ExecutionError::UnrepresentableValue(..) => Some("EU-RENDER-UNREPRESENTABLE"),
             ExecutionError::UnrenderableShape(..) => Some("EU-RENDER-SHAPE"),

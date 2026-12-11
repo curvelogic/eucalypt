@@ -1,0 +1,31 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/398_io_exec_non_scalar_arg
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/398_io_exec_non_scalar_arg.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/398_io_exec_non_scalar_arg.eu:4:7
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/398_io_exec_non_scalar_arg.eu:4:14
+  │
+4 │ main: io.exec["echo", {a: 1}, "z"]
+  │              ^^^^^^^^^^^^^^^^^^^^^ expected [string], found ["echo" | {a: number, ..} | "z"]
+
+error: IO operations are not permitted; use the --allow-io (-I) flag to enable
+  ┌─ tests/harness/errors/398_io_exec_non_scalar_arg.eu:4:7
+  │
+4 │ main: io.exec["echo", {a: 1}, "z"]
+  │       ^^     --------------------- expected [string], found ["echo" | {a: number, ..} | "z"]

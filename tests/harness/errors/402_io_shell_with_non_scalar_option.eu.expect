@@ -1,0 +1,3 @@
+exit: 1
+stderr: "io.shell: 'timeout' must be a string, number, symbol, boolean or null, found a block"
+location: 4:17
