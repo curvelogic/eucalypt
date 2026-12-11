@@ -6,6 +6,13 @@ Every example marked **[ran]** was run on a release build of `master`
 `claude/spike-hole-placeholder` (60 lines in `src/core/cook/mod.rs`, one in
 the lexer); **[hypothetical]** examples have not been run.
 
+> **Round 2 (2026-12-11):** [the hole placeholder in depth](2026-12-11-hole-placeholder-round-2.md)
+> adds 32 worked examples, the interactions with sections and other anaphora,
+> a glyph survey and revised decisions (its §9 replaces §7 below). Every
+> **[ran]** result here was re-run on `master` `6c6b52d`, after #1387, and
+> still holds. Two sentences in §2 describe the cooker as it was before #1387
+> and are marked below.
+
 ## 1. The problem
 
 Prelude functions put the "subject" last so that pipelines read well:
@@ -46,7 +53,9 @@ The cooker walks the tree **top down** carrying one flag,
    *direct* elements of this soup, not inside a nested soup.
 2. If the flag is off **and** the soup has a naked anaphor, this soup
    becomes the lambda. The flag is switched on while its contents are
-   cooked.
+   cooked. *(Since #1387: a naked **explicit** anaphor, `_` or `_0`. A soup
+   with only section gaps is a closed lambda over those gaps, cooked as if
+   at top level.)*
 3. Any anaphor met while the flag is on — however deeply nested — is
    recorded against that one lambda.
 
@@ -86,7 +95,9 @@ Without `_0✓`, `count(_0)` is a lambda of its own and `>=` compares a
 function. The `✓` is there for its *scoping side effect*, which is why it
 reads as a trick. Two further wrinkles: `_` and `_0` cannot be mixed in one
 scope (`MixedAnaphora`), and section gaps count as naked anaphora, so
-`(+)` inside an expression can also change what is subsumed.
+`(+)` inside an expression can also change what is subsumed. *(No longer
+true since #1387: a section neither subsumes nor is subsumed. See round 2
+§2.)*
 
 ## 3. Today's idioms (all [ran])
 
@@ -350,6 +361,10 @@ A staged combination:
    a name.
 
 ## 7. Decisions for the owner
+
+> Superseded by [round 2 §9](2026-12-11-hole-placeholder-round-2.md#9-revised-decisions-for-the-owner),
+> which revises these with the target pencilled in as 0.17.0. Kept as
+> written for the record.
 
 1. **Adopt the hole as the direction?** Recommended: yes.
 2. **Scope rule:** "smallest enclosing expression holding more than the

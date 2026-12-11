@@ -1,0 +1,27 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+counts: { a: 3, b: 1 }
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ns: [3, -1, 4]
+names: ["ann", "bob"]
+---
+# sections, before and after #1387
+s1 | ns map(_ map(+ 1)) 
+s1b | [ys, ys] map(_ map(+ 1))
+s2 | [ys] map(filter(_ > 1, ys) ++)
+s3 | [[1], [2]] map([0, (+ 1)] ‖) map(count)
+s4 | ns map(_ + count(filter(> 1, ys)))
+s5 | ns map(+ 1)
+# holes and sections
+h1 | ns map(◇ + 1)
+h2 | ns map((◇ + 1))
+h3 | ns map((◇ +))
+h4 | ns map((+ ◇))
+h5 | ns map(+ lookup(◇, counts))
+h6 | [ys] map(◇ filter(> 1) count)
+h7 | ks map(lookup(◇, cfg) (str.of ; str.to-upper))
+h8 | [1, 2] map(take(◇, ys) map(* 10))
+h9 | ns map(+ (◇ * 2))
+h10 | [[1, 2]] map(◇ foldl(+, 0))
+h11 | ns filter(> 0) map(◇ * ◇)
