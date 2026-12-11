@@ -1,0 +1,293 @@
+diff --git a/src/core/cook/mod.rs b/src/core/cook/mod.rs
+index ee53803..ee544b8 100644
+--- a/src/core/cook/mod.rs
++++ b/src/core/cook/mod.rs
+@@ -42,6 +42,38 @@ pub fn cook_with_prelude(
+     cooker.cook_(prepped)
+ }
+ 
++/// SPIKE: is this the name of a hole? Three spellings are accepted
++/// so the glyph survey can try them: `◇`, `‗`, `␣` and ASCII `__`, each
++/// optionally followed by digits (`◇0`, `‗1`, `␣0`, `__2`).
++fn hole_prefix_len(n: &str) -> Option<usize> {
++    for p in ["◇", "‗", "␣", "__"] {
++        if let Some(rest) = n.strip_prefix(p) {
++            if rest.chars().all(|c| c.is_ascii_digit()) {
++                return Some(p.len());
++            }
++        }
++    }
++    None
++}
++
++fn is_hole_name(n: &str) -> bool {
++    hole_prefix_len(n).is_some()
++}
++
++fn hole_number(n: &str) -> Option<usize> {
++    let k = hole_prefix_len(n)?;
++    n[k..].parse().ok()
++}
++
++/// SPIKE: rule variants, from `EU_HOLE_RULE` (comma-separated):
++/// `parens-transparent` (a paren group does not bound a hole) and
++/// `list-container` (a list literal, not each item, bounds a hole).
++fn hole_rule(flag: &str) -> bool {
++    std::env::var("EU_HOLE_RULE")
++        .map(|v| v.split(',').any(|f| f.trim() == flag))
++        .unwrap_or(false)
++}
++
+ /// Cook state
+ ///
+ /// Needs to track whether we are within the scope of an
+@@ -85,6 +117,15 @@ pub struct Cooker<'smap> {
+     /// While in the scope of anaphoric lambda, collect all the
+     /// anaphora for processing at the boundary of the scope
+     pending_block_anaphora: HashMap<Anaphor<Smid, i32>, String>,
++    /// SPIKE: holes pending in the current container, as (source
++    /// name, fresh var), in order of occurrence
++    pending_holes: Vec<(String, String)>,
++    /// SPIKE: counter for fresh hole vars
++    hole_counter: usize,
++    /// SPIKE: the atom about to be cooked is a paren group
++    paren_atom: bool,
++    /// SPIKE: the soup just cooked bound an `_` lambda or a section
++    last_soup_bound_anaphora: bool,
+     /// The map holding the spans the expression's `Smid`s refer to.
+     ///
+     /// Cook is otherwise a pure tree rewrite, but the shunting yard is the
+@@ -157,6 +198,10 @@ impl<'smap> Cooker<'smap> {
+             in_expr_anaphor_scope: false,
+             pending_expr_anaphora: HashMap::new(),
+             pending_block_anaphora: HashMap::new(),
++            pending_holes: Vec::new(),
++            hole_counter: 0,
++            paren_atom: false,
++            last_soup_bound_anaphora: false,
+             source_map,
+         }
+     }
+@@ -199,13 +244,135 @@ impl<'smap> Cooker<'smap> {
+     fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
+         match &*expr.inner {
+             Expr::Let(_, _, _) => self.cook_let(&expr),
+-            Expr::Soup(_, ref xs, bracket) => self.cook_soup(xs, *bracket),
++            Expr::Soup(_, ref xs, bracket) => self.cook_hole_container(xs, *bracket),
++            Expr::Var(s, Var::Free(n)) if is_hole_name(n) => Ok(self.cook_hole(*s, n)),
++            Expr::List(s, items) if hole_rule("list-container") => self.cook_list_container(*s, items),
++            Expr::List(s, items) => Ok(RcExpr::from(Expr::List(
++                *s,
++                items.iter().map(|e| self.cook_container(e)).collect::<Result<_, _>>()?,
++            ))),
++            Expr::ArgTuple(s, items) => Ok(RcExpr::from(Expr::ArgTuple(
++                *s,
++                items.iter().map(|e| self.cook_container(e)).collect::<Result<_, _>>()?,
++            ))),
+             Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
+             Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
+             _ => expr.try_walk_safe(&mut |e| self.cook_(e.clone())),
+         }
+     }
+ 
++    /// SPIKE: record a hole in the current container
++    fn cook_hole(&mut self, s: Smid, name: &str) -> RcExpr {
++        if hole_number(name).is_some() {
++            if let Some((_, v)) = self.pending_holes.iter().find(|(n, _)| n == name) {
++                return core::var(s, v.clone());
++            }
++        }
++        self.hole_counter += 1;
++        let v = format!("_h{}", self.hole_counter);
++        self.pending_holes.push((name.to_string(), v.clone()));
++        core::var(s, v)
++    }
++
++    /// SPIKE: cook one atom of a soup, noting whether it is a paren group
++    fn cook_atom(&mut self, e: &RcExpr) -> Result<RcExpr, CoreError> {
++        self.paren_atom = matches!(&*e.inner, Expr::Soup(..));
++        self.cook_(e.clone())
++    }
++
++    /// SPIKE: wrap the holes bound at this container in a lambda
++    fn bind_holes(
++        &mut self,
++        cooked: RcExpr,
++        mine: Vec<(String, String)>,
++    ) -> Result<RcExpr, CoreError> {
++        if mine.is_empty() {
++            return Ok(cooked);
++        }
++        let anon = mine.iter().any(|(n, _)| hole_number(n).is_none());
++        let named = mine.iter().any(|(n, _)| hole_number(n).is_some());
++        if anon && named {
++            return Err(CoreError::MixedAnaphora(cooked.smid()));
++        }
++        let mut ordered = mine;
++        if named {
++            ordered.sort_by_key(|(n, _)| hole_number(n).unwrap_or(0));
++        }
++        let binders = ordered.into_iter().map(|(_, v)| v).collect();
++        Ok(core::lam(cooked.smid(), binders, cooked))
++    }
++
++    /// SPIKE: a soup is a hole container unless it is nothing but one
++    /// hole, in which case the hole escapes to the enclosing container.
++    /// Under `parens-transparent` a paren group is never a container.
++    fn cook_hole_container(&mut self, xs: &[RcExpr], bracket: bool) -> Result<RcExpr, CoreError> {
++        let is_paren = std::mem::take(&mut self.paren_atom);
++        if let [only] = xs {
++            if let Expr::Var(s, Var::Free(n)) = &*only.inner {
++                if is_hole_name(n) && !bracket {
++                    return Ok(self.cook_hole(*s, n));
++                }
++            }
++        }
++        if is_paren && hole_rule("parens-transparent") {
++            return self.cook_soup(xs, bracket);
++        }
++        let saved = std::mem::take(&mut self.pending_holes);
++        let cooked = self.cook_soup(xs, bracket);
++        let bound_anaphora = self.last_soup_bound_anaphora;
++        let mine = std::mem::replace(&mut self.pending_holes, saved);
++        let cooked = cooked?;
++        if !mine.is_empty() && bound_anaphora {
++            return Err(CoreError::HoleWithAnaphora(cooked.smid()));
++        }
++        self.bind_holes(cooked, mine)
++    }
++
++    /// SPIKE: a call argument or list item bounds its holes even when
++    /// it is a single atom (a string, a list) rather than a soup; a bare
++    /// hole escapes.
++    fn cook_container(&mut self, e: &RcExpr) -> Result<RcExpr, CoreError> {
++        match &*e.inner {
++            Expr::Soup(..) => self.cook_(e.clone()),
++            Expr::Var(_, Var::Free(n)) if is_hole_name(n) => self.cook_(e.clone()),
++            _ => {
++                let saved = std::mem::take(&mut self.pending_holes);
++                let cooked = self.cook_(e.clone());
++                let mine = std::mem::replace(&mut self.pending_holes, saved);
++                self.bind_holes(cooked?, mine)
++            }
++        }
++    }
++
++    /// SPIKE (`list-container`): a list literal bounds its holes; its
++    /// items do not.
++    fn cook_list_container(&mut self, s: Smid, items: &[RcExpr]) -> Result<RcExpr, CoreError> {
++        let saved = std::mem::take(&mut self.pending_holes);
++        let cooked: Result<Vec<RcExpr>, CoreError> = items
++            .iter()
++            .map(|e| match &*e.inner {
++                Expr::Soup(_, xs, b) => self.cook_soup(xs, *b),
++                _ => self.cook_(e.clone()),
++            })
++            .collect();
++        let mine = std::mem::replace(&mut self.pending_holes, saved);
++        let list = RcExpr::from(Expr::List(s, cooked?));
++        self.bind_holes(list, mine)
++    }
++
++    /// SPIKE: a declaration body bounds every hole in it; a hole that
++    /// would escape one (a lone hole as the whole body) is an error.
++    fn cook_decl_part(&mut self, e: RcExpr) -> Result<RcExpr, CoreError> {
++        let saved = std::mem::take(&mut self.pending_holes);
++        let cooked = self.cook_(e);
++        let escaped = std::mem::replace(&mut self.pending_holes, saved);
++        let cooked = cooked?;
++        if !escaped.is_empty() {
++            return Err(CoreError::HoleWithoutScope(cooked.smid()));
++        }
++        Ok(cooked)
++    }
++
+     /// Record the anaphor and substitute a Var
+     fn cook_expr_anaphor(&mut self, s: Smid, anaphor: &Anaphor<Smid, i32>) -> RcExpr {
+         let var = self
+@@ -246,7 +413,9 @@ impl<'smap> Cooker<'smap> {
+         // never joins an enclosing lambda, and never subsumes the paren
+         // groups inside it (eu-cd6vm).
+         if has_section && !wrap_lambda {
+-            return self.cook_section_soup(&filled, exprs, bracket);
++            let r = self.cook_section_soup(&filled, exprs, bracket);
++            self.last_soup_bound_anaphora = true;
++            return r;
+         }
+ 
+         // A new explicit-anaphor lambda starts with no pending anaphora.
+@@ -277,7 +446,7 @@ impl<'smap> Cooker<'smap> {
+             let old_in_expr_anaphor_scope = self.in_expr_anaphor_scope;
+             let subcooked = filled
+                 .iter()
+-                .map(|e| Ok((self.cook_(e.clone())?, written(e))))
++                .map(|e| Ok((self.cook_atom(e)?, written(e))))
+                 .collect::<Result<Vec<shunt::Atom>, CoreError>>();
+             self.in_expr_anaphor_scope = old_in_expr_anaphor_scope;
+             subcooked
+@@ -296,6 +465,7 @@ impl<'smap> Cooker<'smap> {
+             self.in_expr_anaphor_scope = false;
+             self.pending_expr_anaphora = outer_pending;
+         }
++        self.last_soup_bound_anaphora = wrap_lambda;
+         result
+     }
+ 
+@@ -345,7 +515,7 @@ impl<'smap> Cooker<'smap> {
+         let result = (|| {
+             let atoms = filled
+                 .iter()
+-                .map(|e| Ok((self.cook_(e.clone())?, written(e))))
++                .map(|e| Ok((self.cook_atom(e)?, written(e))))
+                 .collect::<Result<Vec<shunt::Atom>, CoreError>>()?;
+             let cooked = self.shunt_atoms(atoms, exprs, bracket)?;
+             self.process_expr_anaphora(cooked)
+@@ -361,7 +531,7 @@ impl<'smap> Cooker<'smap> {
+     fn cook_let(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
+         let inside_anaphoric_block = !self.pending_block_anaphora.is_empty();
+ 
+-        let let_ = expr.try_walk_safe(&mut |e| self.cook_(e.clone()))?;
++        let let_ = expr.try_walk_safe(&mut |e| self.cook_decl_part(e.clone()))?;
+ 
+         let is_anaphoric_block = !self.pending_block_anaphora.is_empty();
+ 
+diff --git a/src/core/error.rs b/src/core/error.rs
+index 86a4bb7..ea48724 100644
+--- a/src/core/error.rs
++++ b/src/core/error.rs
+@@ -27,6 +27,12 @@ pub enum CoreError {
+         "mixed anaphora: cannot use '_', '_0'/'_N', and section expressions in the same expression"
+     )]
+     MixedAnaphora(Smid),
++    /// SPIKE: one expression bounds both a hole and an `_` or section gap
++    #[error("a hole and an expression anaphor or section gap in the same expression")]
++    HoleWithAnaphora(Smid),
++    /// SPIKE: a hole is the whole of a declaration body
++    #[error("a hole must be part of a larger expression")]
++    HoleWithoutScope(Smid),
+     #[error("found temporary pseudo-operators remaining in evaluand")]
+     UneliminatedPseudoOperators,
+     #[error("found operator soup within unresolved precedence")]
+@@ -111,6 +117,8 @@ impl HasSmid for CoreError {
+             InvalidEmbedding(_, s) => s,
+             TooFewOperands(s) => s,
+             MixedAnaphora(s) => s,
++            HoleWithAnaphora(s) => s,
++            HoleWithoutScope(s) => s,
+             UnresolvedVariable(s, _) => s,
+             RedeclaredVariable(s, _) => s,
+             NoMonadSpec(_, s) => s,
+diff --git a/src/syntax/rowan/lex.rs b/src/syntax/rowan/lex.rs
+index 21c7d39..1aedb15 100644
+--- a/src/syntax/rowan/lex.rs
++++ b/src/syntax/rowan/lex.rs
+@@ -67,6 +67,9 @@ where
+ pub fn is_normal_start(c: char) -> bool {
+     match c {
+         '•' => true,
++        '◇' => true,
++        '‗' => true,
++        '␣' => true,
+         '$' => true,
+         '?' => true,
+         '_' => true,
