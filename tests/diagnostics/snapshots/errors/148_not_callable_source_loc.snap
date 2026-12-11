@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: tried to call a number as a function
+error: tried to call the number 42 as a function
   help: only functions and blocks can be called with arguments
   ┌─ tests/harness/errors/148_not_callable_source_loc.eu:3:9
   │

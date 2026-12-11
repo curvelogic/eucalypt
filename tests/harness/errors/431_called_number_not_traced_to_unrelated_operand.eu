@@ -1,0 +1,8 @@
+` "A number composed into `g`."
+n: 5
+
+` "`g` is never called; its operand `n` is the number 5."
+g: inc ∘ n
+
+` "The user calls `n` themselves, here: the error must not point at `g`'s operand (eu-cro39)."
+y: n(1)

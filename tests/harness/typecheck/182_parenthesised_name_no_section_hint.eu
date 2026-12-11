@@ -1,0 +1,5 @@
+` "A negative number bound to a name."
+n: -1
+
+` "`(n)` is a name in parentheses, not a negative literal: it warns, without the section hint (eu-cro39)."
+g: inc ; (n)

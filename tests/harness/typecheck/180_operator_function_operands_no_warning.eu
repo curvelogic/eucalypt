@@ -1,0 +1,14 @@
+` "The section `(- 1)` composes cleanly (eu-cro39)."
+a: (+ 1) ; (- 1)
+
+` "So does the anaphoric `(_ - 1)`."
+b: (+ 1) ; (_ - 1)
+
+` "Named functions compose with `∘`."
+c: inc ∘ dec
+
+` "`@` applies a function to a number."
+d: inc @ 5
+
+` "A block is callable, so it is not flagged where a function is expected."
+e: { x: 1 } ; identity

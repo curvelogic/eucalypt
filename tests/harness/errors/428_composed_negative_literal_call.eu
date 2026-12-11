@@ -1,0 +1,4 @@
+` "`(-1)` is the number -1, so calling the composition calls a number: the error names it, points back at the `;` operand and gives the section hint (eu-cro39)."
+f: (+ 1) ; (-1)
+
+x: f(2)

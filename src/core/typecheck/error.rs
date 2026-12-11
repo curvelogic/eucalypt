@@ -33,6 +33,28 @@ impl CallSite {
     }
 }
 
+/// A value that can never be called, found where a function was expected
+/// (eu-cro39).
+///
+/// Carried on the warning so that a later runtime "not callable" error for
+/// the same value can point back at the operand the value came from, which
+/// laziness can place far from where the value is finally called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UncallableOperand {
+    /// The function or operator the value was passed to (`;` in `f ; (-1)`).
+    pub callee: String,
+    /// The kind of value, in the runtime's words: `number`, `string`,
+    /// `symbol`, `bool`, `null` or `datetime`.
+    pub kind: &'static str,
+    /// The value itself when the operand is a literal: a number's text, a
+    /// string's contents, a symbol's name, or `true` / `false`.
+    pub literal: Option<String>,
+    /// The section hint, when the operand is a parenthesised negative number
+    /// literal.  The checker cannot see parentheses, so the driver sets this
+    /// from the source text; the warning and the runtime error both use it.
+    pub hint: Option<String>,
+}
+
 /// A type-level warning emitted by the gradual type checker.
 ///
 /// Type issues are reported as warnings so that they never prevent evaluation.
@@ -53,6 +75,9 @@ pub struct TypeWarning {
     /// argument/parameter mismatch. `None` for every other warning kind, which
     /// keeps non-call warnings out of the runtime-error match entirely.
     pub call_site: Option<CallSite>,
+    /// Set when the argument is a value that can never be called, passed
+    /// where a function is expected (eu-cro39).
+    pub uncallable: Option<UncallableOperand>,
 }
 
 impl HasSmid for TypeWarning {
@@ -77,6 +102,7 @@ impl TypeWarning {
             found: None,
             notes: vec![],
             call_site: None,
+            uncallable: None,
         }
     }
 
@@ -89,6 +115,12 @@ impl TypeWarning {
     /// Record the call this warning's argument was passed to (eu-1tkk.7.40).
     pub fn at_call(mut self, call_site: CallSite) -> Self {
         self.call_site = Some(call_site);
+        self
+    }
+
+    /// Record that the argument is a value that can never be called (eu-cro39).
+    pub fn with_uncallable(mut self, operand: UncallableOperand) -> Self {
+        self.uncallable = Some(operand);
         self
     }
 
