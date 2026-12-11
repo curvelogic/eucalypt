@@ -909,6 +909,8 @@ s ∪ t                            # union: 1, 2, 3, 4
 s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
 s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
 s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
+s set.min                        # 1; set.max is 3 — O(log n), error if empty
+s set.pop-min                    # [1, rest]: rest is s without 1 — O(log n) worklist step
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
 v vec.nth(1)                     # 20
 ```
@@ -1677,6 +1679,17 @@ _0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
 
 Without the outer `_0✓`, the `_0` inside `count(_0)` would form a
 separate lambda at the ArgTuple level.
+
+Only an explicit anaphor (`_`, `_0`) subsumes. A **section** — an
+operator with a gap, as in `(+ 1)` or `xs ‖` — is always a closed
+function at its own parentheses, argument or declaration, wherever it
+sits. It neither joins nor subsumes an enclosing lambda:
+
+```eu,notest
+[1, (+ 1)] ‖         # λ(r). [1, λ(a). a + 1] ‖ r   — one parameter
+_ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)   — not mixed anaphora
+filter(_ > 1, ys) ++  # λ(r). filter(λ(a). a > 1, ys) ++ r
+```
 
 ### 5.24 A Loop With a Lazy Accumulator Uses O(n) Stack
 

@@ -1,0 +1,5 @@
+` "`g` is never called; its operand is the number 5."
+g: inc ∘ 5
+
+` "`map` calls the number 7, which is not `g`'s operand: the error must not point at it (eu-cro39)."
+y: [1] map(7)
