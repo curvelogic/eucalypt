@@ -2911,9 +2911,9 @@ pub fn test_error_168_not_allowed_has_location() {
         "stderr was:\n{stderr}"
     );
     assert!(
-        stderr.contains("168_io_shell_missing_cmd.eu:3:7"),
+        stderr.contains("168_io_shell_missing_cmd.eu:4:7"),
         "expected the not-permitted error to carry the io.shell call site \
-         (168_io_shell_missing_cmd.eu:3:7), but stderr was:\n{stderr}"
+         (168_io_shell_missing_cmd.eu:4:7), but stderr was:\n{stderr}"
     );
 }
 
@@ -5165,11 +5165,26 @@ pub fn test_typecheck_175_set_element_access_no_warning() {
     run_typecheck_test("175_set_element_access_no_warning.eu");
 }
 
+/// Blocks in a list literal check against a list of closed records, as a
+/// lone block does against a closed record: directly, nested, through a
+/// record alias, from `then` branches and with an extra field (eu-b15bq).
+#[test]
+pub fn test_typecheck_176_list_literal_closed_records_no_warning() {
+    run_typecheck_test("176_list_literal_closed_records_no_warning.eu");
+}
+
+/// A wrong field type in a list-literal element still warns against a
+/// list-of-records annotation (eu-b15bq).
+#[test]
+pub fn test_typecheck_177_list_literal_record_field_mismatch_warns() {
+    run_typecheck_test("177_list_literal_record_field_mismatch_warns.eu");
+}
+
 /// The arr construction and shape functions check clean where their
 /// results are used as declared; `arr.dim` is a number (eu-hfe9g).
 #[test]
-pub fn test_typecheck_176_array_construction_types() {
-    run_typecheck_test("176_array_construction_types.eu");
+pub fn test_typecheck_178_array_construction_types() {
+    run_typecheck_test("178_array_construction_types.eu");
 }
 
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
@@ -6450,6 +6465,34 @@ pub fn test_error_382_bracket_pair_block_parameter_parens() {
 #[test]
 pub fn test_error_383_bracket_pair_monad_marker_content() {
     run_error_test(&error_opts("383_bracket_pair_monad_marker_content.eu"));
+}
+
+/// A non-scalar io.exec argument is an error naming the argument, not
+/// silently dropped (eu-2f4c1).
+#[test]
+pub fn test_error_398_io_exec_non_scalar_arg() {
+    run_error_test(&io_error_opts("398_io_exec_non_scalar_arg.eu"));
+}
+
+/// A function as the io.shell command is reported as a function, not as a
+/// missing 'cmd' field (eu-2f4c1).
+#[test]
+pub fn test_error_399_io_shell_function_command() {
+    run_error_test(&io_error_opts("399_io_shell_function_command.eu"));
+}
+
+/// A non-scalar io.shell-with option is an error, not silently replaced by
+/// its default (eu-2f4c1).
+#[test]
+pub fn test_error_402_io_shell_with_non_scalar_option() {
+    run_error_test(&io_error_opts("402_io_shell_with_non_scalar_option.eu"));
+}
+
+/// A block as the io.shell command is reported as a block, not as a missing
+/// 'cmd' field (eu-2f4c1).
+#[test]
+pub fn test_error_403_io_shell_block_command() {
+    run_error_test(&io_error_opts("403_io_shell_block_command.eu"));
 }
 
 /// `as-spec` rejects `_`, which is only an inferred return type in a

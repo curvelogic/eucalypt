@@ -4669,6 +4669,47 @@ impl BytecodeMachine<'_> {
         }
     }
 
+    /// Describe a WHNF value that has no scalar rendering, for an IO spec
+    /// error (eu-2f4c1): "a function", "a block", "a list", "a set", ….
+    pub fn describe_non_scalar(&self, value: &BcValue) -> String {
+        let view = MutatorHeapView::new(&self.heap);
+        let code = self.program.code.as_slice();
+        let mut current = value.clone();
+        // Follow `OP_ATOM` indirections, as `scalar_string_inner` does, but
+        // in a bounded loop (as the io spec peel helpers are bounded).
+        for _ in 0..64 {
+            match &current {
+                BcValue::Native(n) => {
+                    let kind = n.type_description();
+                    let article = if kind.starts_with('a') { "an" } else { "a" };
+                    return format!("{article} {kind}");
+                }
+                BcValue::Closure(c) if c.arity() > 0 => return "a function".to_string(),
+                BcValue::Closure(c) => {
+                    let mut pc = peek_pc(&self.decoded, c);
+                    let op = Op::from_u8(read_u8(code, &mut pc));
+                    if op == Some(Op::Atom) {
+                        if let Some(inner) = read_ref(code, &mut pc).ok().and_then(|dref| {
+                            resolve_ref(
+                                view,
+                                &self.state.constants,
+                                c.env(),
+                                self.state.globals,
+                                dref,
+                            )
+                            .ok()
+                        }) {
+                            current = inner;
+                            continue;
+                        }
+                    }
+                    return not_value_description(op, code, &mut pc).to_string();
+                }
+            }
+        }
+        "an atom".to_string()
+    }
+
     /// Whether `value` is a list (`ListCons`/`ListNil`) constructor.
     pub fn value_is_list(&self, value: &BcValue) -> bool {
         let BcValue::Closure(c) = value else {

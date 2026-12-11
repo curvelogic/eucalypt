@@ -201,6 +201,12 @@ expression.
 3. **ArgTuples follow the same rules** — function call arguments are
    opaque unless subsumed by an outer anaphoric scope.
 
+4. **Sections are always closed** — only explicit anaphora (`_`,
+   `_0`) subsume. A section's implied gap (`(+ 1)`, `xs ‖`) is bound
+   at its own parentheses, argument or declaration, wherever it sits:
+   it never becomes a parameter of an enclosing lambda, and paren
+   groups inside a section are opaque as usual.
+
 **Examples**:
 ```eu,notest
 # Parens opaque — paren group forms its own lambda:
@@ -226,6 +232,10 @@ filter(_ > 0)         # filter(λ(a). a > 0)  ✓
 
 # ArgTuple subsumed when outer has anaphors:
 _0 * (_1 + 2)         # λ(a, b). a * (b + 2)  ✓
+
+# Sections are closed, inside another section or an explicit lambda:
+[1, (+ 1)] ‖          # λ(r). [1, λ(a). a + 1] ‖ r  ✓
+_ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)  ✓
 ```
 
 **Common mistake**: Expecting `(_0 + _1) / 2` to be a 2-argument

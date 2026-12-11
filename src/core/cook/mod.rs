@@ -49,16 +49,22 @@ pub fn cook_with_prelude(
 ///
 /// ## Anaphor Scoping Model
 ///
-/// Three rules govern expression anaphor scope:
+/// Four rules govern expression anaphor scope:
 ///
 /// 1. **Parens are opaque by default** — anaphors inside parens create
 ///    a lambda scoped to that paren group.
 ///
 /// 2. **Subsumption** — if the enclosing scope already has direct
-///    anaphors, inner paren groups become transparent (their anaphors
-///    join the outer scope).
+///    *explicit* anaphors (`_`, `_0`), inner paren groups become
+///    transparent (their explicit anaphors join the outer scope).
 ///
 /// 3. **ArgTuples follow the same rules** — opaque unless subsumed.
+///
+/// 4. **Sections are always closed** — implicit section anaphora (the
+///    gap in `(+ 1)` or `xs ‖`) never subsume and are never subsumed:
+///    a section is a lambda over its own gaps at the soup that implied
+///    them, wherever it sits, and paren groups inside it are opaque
+///    (eu-cd6vm, see `cook_section_soup`).
 ///
 /// Anonymous `_` and numbered `_0`/`_1` follow identical scoping
 /// rules. Both are opaque at parens, both participate in subsumption.
@@ -66,7 +72,8 @@ pub fn cook_with_prelude(
 /// while `_0`/`_1` can reference the same parameter.
 ///
 /// Subsumption works naturally in the implementation: when `wrap_lambda`
-/// is true for an outer soup, `in_expr_anaphor_scope` is set to `true`.
+/// is true for an outer soup (it has direct explicit anaphora),
+/// `in_expr_anaphor_scope` is set to `true`.
 /// Inner soups then see this flag and do NOT create their own lambda,
 /// allowing their anaphors to propagate to the outer scope.
 pub struct Cooker<'smap> {
@@ -220,14 +227,38 @@ impl<'smap> Cooker<'smap> {
     /// Resolve precedence and handle expression anaphora.
     ///
     /// Parens are opaque by default: a soup that contains direct
-    /// (non-nested) anaphors wraps itself in a lambda. Inner soups
-    /// that find `in_expr_anaphor_scope` already true do NOT create
-    /// their own lambda — their anaphors propagate to the outer scope
-    /// (subsumption).
+    /// (non-nested) explicit anaphors wraps itself in a lambda. Inner
+    /// soups that find `in_expr_anaphor_scope` already true do NOT
+    /// create their own lambda for explicit anaphors — those propagate
+    /// to the outer scope (subsumption). A soup with section gaps always
+    /// wraps a lambda over just those gaps (`cook_section_soup`).
     fn cook_soup(&mut self, exprs: &[RcExpr], bracket: bool) -> Result<RcExpr, CoreError> {
         let (filled, naked_anaphora) = self.insert_anaphora(exprs)?;
 
-        let wrap_lambda = !self.in_expr_anaphor_scope && !naked_anaphora.is_empty();
+        let has_explicit = naked_anaphora.iter().any(|a| !a.is_implicit());
+        let has_section = naked_anaphora.iter().any(|a| a.is_implicit());
+
+        // Only explicit anaphora (`_`, `_0`) open a subsuming scope.
+        let wrap_lambda = !self.in_expr_anaphor_scope && has_explicit;
+
+        // A section (`(+ 1)`, `xs ‖`) is a closed function bounded by
+        // the soup whose gap implied it, wherever that soup sits — it
+        // never joins an enclosing lambda, and never subsumes the paren
+        // groups inside it (eu-cd6vm).
+        if has_section && !wrap_lambda {
+            return self.cook_section_soup(&filled, exprs, bracket);
+        }
+
+        // A new explicit-anaphor lambda starts with no pending anaphora.
+        // Outside every lambda there are none, but inside a section the
+        // section's own gaps may already be pending (cooked before this
+        // soup, as `(+ (_ + 0))`'s left gap is): they are set aside so
+        // they stay the section's, and restored afterwards (eu-cd6vm).
+        let outer_pending = if wrap_lambda {
+            std::mem::take(&mut self.pending_expr_anaphora)
+        } else {
+            HashMap::new()
+        };
 
         if wrap_lambda {
             self.in_expr_anaphor_scope = true;
@@ -242,17 +273,42 @@ impl<'smap> Cooker<'smap> {
 
         // Each atom is cooked with its extent, its `Smid` as written
         // before cooking (eu-oaz72.29): see `shunt::shunt`.
-        let atoms: Vec<shunt::Atom> = {
+        let atoms: Result<Vec<shunt::Atom>, CoreError> = {
             let old_in_expr_anaphor_scope = self.in_expr_anaphor_scope;
             let subcooked = filled
                 .iter()
                 .map(|e| Ok((self.cook_(e.clone())?, written(e))))
                 .collect::<Result<Vec<shunt::Atom>, CoreError>>();
             self.in_expr_anaphor_scope = old_in_expr_anaphor_scope;
-            subcooked?
+            subcooked
         };
 
-        let cooked = if bracket {
+        let result = (|| {
+            let cooked = self.shunt_atoms(atoms?, exprs, bracket)?;
+            if wrap_lambda {
+                self.process_expr_anaphora(cooked)
+            } else {
+                Ok(cooked)
+            }
+        })();
+
+        if wrap_lambda {
+            self.in_expr_anaphor_scope = false;
+            self.pending_expr_anaphora = outer_pending;
+        }
+        result
+    }
+
+    /// Shunt cooked atoms into a single expression, or, for a list
+    /// literal (`bracket`), into a list of the catenation-separated
+    /// items.
+    fn shunt_atoms(
+        &mut self,
+        atoms: Vec<shunt::Atom>,
+        exprs: &[RcExpr],
+        bracket: bool,
+    ) -> Result<RcExpr, CoreError> {
+        if bracket {
             // Split at catenation operators, shunt each group, collect as List
             let groups = split_at_cat_operators(atoms);
             let mut items = Vec::new();
@@ -260,18 +316,44 @@ impl<'smap> Cooker<'smap> {
                 items.push(shunt::shunt(group, self.source_map)?);
             }
             let smid = exprs.first().map(|e| e.smid()).unwrap_or_default();
-            RcExpr::from(Expr::List(smid, items))
+            Ok(RcExpr::from(Expr::List(smid, items)))
         } else {
-            shunt::shunt(atoms, self.source_map)?
-        };
-
-        if wrap_lambda {
-            self.in_expr_anaphor_scope = false;
-
-            self.process_expr_anaphora(cooked)
-        } else {
-            Ok(cooked)
+            shunt::shunt(atoms, self.source_map)
         }
+    }
+
+    /// Cook a soup whose gaps imply section anaphora into a closed
+    /// lambda over exactly those anaphora (eu-cd6vm).
+    ///
+    /// The section is scoped as if it stood at top level: any anaphora
+    /// pending for an enclosing explicit-anaphor lambda are set aside,
+    /// and the subsumption flag is cleared so that paren groups,
+    /// argument tuples and blocks inside the section form their own
+    /// lambdas rather than adding parameters to this one. Both are
+    /// restored afterwards. An explicit anaphor written directly in the
+    /// section's own soup still lands in this lambda's pattern, where
+    /// it is reported as mixed anaphora.
+    fn cook_section_soup(
+        &mut self,
+        filled: &[RcExpr],
+        exprs: &[RcExpr],
+        bracket: bool,
+    ) -> Result<RcExpr, CoreError> {
+        let outer_pending = std::mem::take(&mut self.pending_expr_anaphora);
+        let outer_scope = std::mem::replace(&mut self.in_expr_anaphor_scope, false);
+
+        let result = (|| {
+            let atoms = filled
+                .iter()
+                .map(|e| Ok((self.cook_(e.clone())?, written(e))))
+                .collect::<Result<Vec<shunt::Atom>, CoreError>>()?;
+            let cooked = self.shunt_atoms(atoms, exprs, bracket)?;
+            self.process_expr_anaphora(cooked)
+        })();
+
+        self.pending_expr_anaphora = outer_pending;
+        self.in_expr_anaphor_scope = outer_scope;
+        result
     }
 
     /// Handle block anaphora.
@@ -734,6 +816,73 @@ pub mod tests {
                 ]
             ))
         );
+    }
+
+    #[test]
+    pub fn test_section_in_section_operand_is_closed() {
+        // Simulates `[1, (+ 1)] ‖` — the outer section's lambda binds
+        // only its own gap; the inner `(+ 1)` stays a closed one-param
+        // lambda inside the list (eu-cd6vm).
+        let add = core::infixl(Smid::fake(1), 50, bif("ADD"));
+        let cons = core::infixr(Smid::fake(2), 40, bif("CONS"));
+
+        let inner = soup(vec![add, num(1)]);
+        let outer = soup(vec![list(vec![num(1), inner]), cons]);
+
+        let result = cook(outer, &mut SourceMap::new()).unwrap();
+        let Expr::Lam(_, _, scope) = &*result.inner else {
+            panic!("expected outer section lambda, got: {result:?}");
+        };
+        assert_eq!(scope.pattern.len(), 1, "outer section has one gap");
+        let Expr::App(_, _, args) = &*scope.body.inner else {
+            panic!("expected CONS application, got: {:?}", scope.body);
+        };
+        let Expr::List(_, items) = &*args[0].inner else {
+            panic!("expected list operand, got: {:?}", args[0]);
+        };
+        let Expr::Lam(_, _, inner_scope) = &*items[1].inner else {
+            panic!("expected inner section lambda, got: {:?}", items[1]);
+        };
+        assert_eq!(inner_scope.pattern.len(), 1, "inner section has one gap");
+    }
+
+    #[test]
+    pub fn test_section_in_explicit_scope_is_closed() {
+        // Simulates `_ (+ 1)` — an explicit-anaphor lambda does not
+        // subsume a section inside it, so this is not mixed anaphora.
+        let add = core::infixl(Smid::fake(1), 50, bif("ADD"));
+        let inner = soup(vec![add, num(1)]);
+        let outer = soup(vec![core::expr_anaphor(Smid::fake(3), None), inner]);
+
+        let result = cook(outer, &mut SourceMap::new()).unwrap();
+        let Expr::Lam(_, _, scope) = &*result.inner else {
+            panic!("expected explicit-anaphor lambda, got: {result:?}");
+        };
+        assert_eq!(scope.pattern.len(), 1, "only the explicit `_` is a param");
+    }
+
+    #[test]
+    pub fn test_explicit_lambda_in_left_gap_section() {
+        // Simulates `(+ (_ * 2))` — the section's left gap is cooked
+        // before the inner `_` lambda, which must not bind it too
+        // (eu-cd6vm).
+        let add = core::infixl(Smid::fake(1), 50, bif("ADD"));
+        let mul = core::infixl(Smid::fake(2), 60, bif("MUL"));
+        let inner = soup(vec![core::expr_anaphor(Smid::fake(3), None), mul, num(2)]);
+        let outer = soup(vec![add, inner]);
+
+        let result = cook(outer, &mut SourceMap::new()).unwrap();
+        let Expr::Lam(_, _, scope) = &*result.inner else {
+            panic!("expected section lambda, got: {result:?}");
+        };
+        assert_eq!(scope.pattern.len(), 1, "section has one gap");
+        let Expr::App(_, _, args) = &*scope.body.inner else {
+            panic!("expected ADD application, got: {:?}", scope.body);
+        };
+        let Expr::Lam(_, _, inner_scope) = &*args[1].inner else {
+            panic!("expected inner `_` lambda, got: {:?}", args[1]);
+        };
+        assert_eq!(inner_scope.pattern.len(), 1, "inner lambda binds only `_`");
     }
 
     /// A juxtaposed call's `App` node carries a location spanning the
