@@ -22,4 +22,4 @@ error: IO operations are not permitted; use the --allow-io (-I) flag to enable
   ┌─ tests/harness/errors/402_io_shell_with_non_scalar_option.eu:4:17
   │
 4 │ main: "echo hi" io.shell-with{timeout: {seconds: 5}}
-  │                 ^^
+  │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
