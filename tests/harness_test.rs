@@ -5208,6 +5208,13 @@ pub fn test_typecheck_181_unparenthesised_negative_literal_operand_warns() {
     run_typecheck_test("181_unparenthesised_negative_literal_operand_warns.eu");
 }
 
+/// A parenthesised name bound to a negative number warns without the section
+/// hint, which is only for a literal written in place (eu-cro39).
+#[test]
+pub fn test_typecheck_182_parenthesised_name_no_section_hint() {
+    run_typecheck_test("182_parenthesised_name_no_section_hint.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -6444,6 +6451,15 @@ pub fn test_error_431_called_number_not_traced_to_unrelated_operand() {
 #[test]
 pub fn test_error_432_called_number_other_value_not_traced() {
     run_error_test(&error_opts("432_called_number_other_value_not_traced.eu"));
+}
+
+/// A number called in library code is not traced to a named operand bound to
+/// a different value (eu-cro39).
+#[test]
+pub fn test_error_433_called_number_named_operand_other_value() {
+    run_error_test(&error_opts(
+        "433_called_number_named_operand_other_value.eu",
+    ));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).

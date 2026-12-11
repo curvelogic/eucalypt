@@ -560,6 +560,11 @@ fn add_negative_literal_hints(
             continue;
         };
         let span = (span.start().to_usize(), span.end().to_usize());
+        // Only a literal written in place earns the hint: `(n)` with
+        // `n: -1` is a name, whatever it is bound to.
+        if source.get(span.0..span.1) != Some(literal.as_str()) {
+            continue;
+        }
         if let Some(hint) =
             crate::driver::warning_link::negative_literal_hint(&literal, source, span)
         {

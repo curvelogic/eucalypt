@@ -500,6 +500,13 @@ impl Checker {
     // ── Scope management ────────────────────────────────────────────────────
 
     fn push_scope(&mut self, frame: HashMap<String, TypeScheme>) {
+        // A new frame reuses the anchored index of any earlier frame popped at
+        // this depth: drop that frame's stored bodies so a lambda parameter
+        // never reads a sibling let binding's body under the same name.
+        let anchored = self.scope_stack.len();
+        for name in frame.keys() {
+            self.binding_bodies.remove(&(anchored, name.clone()));
+        }
         self.scope_stack.push_front(frame);
     }
 
@@ -3142,6 +3149,18 @@ impl Checker {
         self.warnings.push(warning);
     }
 
+    /// The literal a bound variable is defined as, one binding deep: `5` for
+    /// `n` given `n: 5` (eu-cro39).  `None` for anything else.
+    fn bound_literal_text(&self, expr: &RcExpr) -> Option<String> {
+        let Expr::Var(_, Var::Bound(bv)) = &*expr.inner else {
+            return None;
+        };
+        let name = bv.name.as_ref()?;
+        let anchored = self.scope_stack.len().checked_sub(1 + bv.scope as usize)?;
+        let body = self.binding_bodies.get(&(anchored, name.clone()))?;
+        literal_text(body)
+    }
+
     /// Warn when an operator whose declared type takes a function at some
     /// parameter is applied to a value that can never be called there — a
     /// number, string, symbol, boolean, null or date-time — as in
@@ -3154,17 +3173,6 @@ impl Checker {
     /// annotations is a wider change (it trips, among others, on lenses
     /// composed with `∘`, which the annotations do not type as functions).
     /// The arguments' types are recorded so the generic path reuses them.
-    /// The literal a bound variable is defined as, one binding deep: `5` for
-    /// `n` given `n: 5` (eu-cro39).  `None` for anything else.
-    fn bound_literal_text(&self, expr: &RcExpr) -> Option<String> {
-        let Expr::Var(_, Var::Bound(bv)) = &*expr.inner else {
-            return None;
-        };
-        let name = bv.name.as_ref()?;
-        let anchored = self.scope_stack.len().checked_sub(1 + bv.scope as usize)?;
-        let body = self.binding_bodies.get(&(anchored, name.clone()))?;
-        literal_text(body)
-    }
 
     fn check_uncallable_operator_args(
         &mut self,
