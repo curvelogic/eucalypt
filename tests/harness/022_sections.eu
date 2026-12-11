@@ -36,10 +36,73 @@ dot-sections: {
   pass: points map(.x) //= [1, 3]
 }
 
+nested-sections: {
+  # A section is a closed function at its own parentheses, argument or
+  # declaration, wherever it sits: never extra parameters of an
+  # enclosing section or `_` lambda (eu-cd6vm).
+
+  ` "List literal operand of cons: one parameter, the gap after ‖"
+  cons-pair: [1, (+ 1)] ‖
+  ` "List literal operand of append, holding two sections"
+  append-fns: ++ [(* 2), (+ 1)]
+  ` "Block literal operand of deep merge"
+  merge-fn: {a: (+ 1)} <<
+  ` "Call argument operand"
+  cons-applied: ((+ 1)(2)) ‖
+  ` "Nested paren operand inside a parenthesised section"
+  add-applied: (+ ((* 2)(5)))
+  ` "Composition of two sections inside an outer section"
+  cons-composed: [1, (‖ nil) ∘ (+ 1)] ‖
+
+  ` "A `_` lambda holding a section"
+  times-succ-two: _ * (+ 1)(2)
+  ` "A `_` lambda holding a section as a catenated call"
+  succ-via: _ (+ 1)
+  ` "A `_` lambda holding a section as a call argument"
+  incr-all: _ map(+ 1)
+
+  ` "Calls its argument with 1"
+  apply-one(f): f(1)
+  ` "Right-gap section holding a `_` lambda"
+  filtered-then: filter(_ > 1, [1, 2, 3]) ++
+  ` "Left-gap section holding a `_` lambda"
+  left-gap: (+ apply-one(_ + 10))
+  ` "Left-gap section argument holding a `_` lambda"
+  left-gap-map: [1, 2] map(+ apply-one(_ + 0))
+  ` "Left-and-right sections around a `_` lambda"
+  between: (apply-one(_ * 3) -)
+
+  checks: [
+    ([] when(->(true), [1, (+ 1)] ‖) count) = 1,
+    ([[7]] cons-pair map(head)) = [1, 7],
+    ([] cons-pair head second)(41) = 42,
+    ([] append-fns count) = 2,
+    ([] append-fns map(_(5))) = [10, 6],
+    ({b: 1} merge-fn keys) = [:a, :b],
+    ({b: 1} merge-fn).a(2) = 3,
+    ([] cons-applied) = [3],
+    (3 add-applied) = 13,
+    ([] cons-composed count) = 1,
+    (([] cons-composed head second)(1) head) = 2,
+    (_ + (_ * _))(1, 2, 3) = 7,
+    (_0 * (_1 + 2))(2, 3) = 10,
+    (3 times-succ-two) = 9,
+    ([1, 2] map(succ-via)) = [2, 3],
+    incr-all[1, 2] = [2, 3],
+    filtered-then[9] = [2, 3, 9],
+    (5 left-gap) = 16,
+    left-gap-map = [2, 3],
+    (between(1)) = 2
+  ]
+
+  pass: checks all-true?
+}
+
 pass: [ sections-as-args
       , sections-as-values
       , lookup-on-anaphora
       , dot-sections
+      , nested-sections
       ] all(.pass)
 
 RESULT: if(pass, :PASS, :FAIL)
