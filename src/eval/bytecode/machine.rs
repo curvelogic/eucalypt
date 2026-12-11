@@ -1421,7 +1421,10 @@ pub fn return_data(
                 let type_name = DataConstructor::try_from(tag)
                     .map(|dc| dc.to_string())
                     .unwrap_or_else(|()| format!("data (tag {tag})"));
-                return Err(ExecutionError::NotCallable(annotation, type_name));
+                // A boxed scalar names its value (eu-cro39).
+                let value = boxed_native_field(state, view, tag, args)
+                    .and_then(|n| describe_called_native(view, &n));
+                return Err(ExecutionError::NotCallable(annotation, type_name, value));
             }
         }
         BcContinuation::DeMeta {
@@ -1722,10 +1725,7 @@ pub fn return_native(
                 .update(&view, index, BcValue::Native(value))?;
         }
         BcContinuation::ApplyTo { annotation, .. } => {
-            return Err(ExecutionError::NotCallable(
-                annotation,
-                value.type_description().to_string(),
-            ));
+            return Err(not_callable_native(annotation, view, &value));
         }
         BcContinuation::DeMeta {
             or_else,
@@ -2481,6 +2481,7 @@ fn enter_callable(
         DecodedRef::Value(_) => Err(ExecutionError::NotCallable(
             state.annotation,
             "native value".to_string(),
+            None,
         )),
     }
 }
@@ -2719,14 +2720,13 @@ pub fn handle_op(
                     return Err(ExecutionError::NotCallable(
                         state.annotation,
                         "native value".to_string(),
+                        None,
                     ))
                 }
             };
-            let BcValue::Closure(c) = callee else {
-                return Err(ExecutionError::NotCallable(
-                    state.annotation,
-                    "native value".to_string(),
-                ));
+            let c = match callee {
+                BcValue::Closure(c) => c,
+                BcValue::Native(n) => return Err(not_callable_native(state.annotation, view, &n)),
             };
 
             // Thunk callee: force it before applying the args. This is
@@ -2858,14 +2858,13 @@ pub fn handle_op(
                     return Err(ExecutionError::NotCallable(
                         smid,
                         "native value".to_string(),
+                        None,
                     ))
                 }
             };
-            let BcValue::Closure(obj_closure) = obj_value else {
-                return Err(ExecutionError::NotCallable(
-                    smid,
-                    "native value".to_string(),
-                ));
+            let obj_closure = match obj_value {
+                BcValue::Closure(obj_closure) => obj_closure,
+                BcValue::Native(n) => return Err(not_callable_native(smid, view, &n)),
             };
 
             // Fast path: the object is already a WHNF block — look up now.
@@ -3271,14 +3270,13 @@ pub fn handle_op_predecoded(
                     return Err(ExecutionError::NotCallable(
                         state.annotation,
                         "native value".to_string(),
+                        None,
                     ))
                 }
             };
-            let BcValue::Closure(c) = callee else {
-                return Err(ExecutionError::NotCallable(
-                    state.annotation,
-                    "native value".to_string(),
-                ));
+            let c = match callee {
+                BcValue::Closure(c) => c,
+                BcValue::Native(n) => return Err(not_callable_native(state.annotation, view, &n)),
             };
 
             if c.update() {
@@ -3373,14 +3371,13 @@ pub fn handle_op_predecoded(
                     return Err(ExecutionError::NotCallable(
                         smid,
                         "native value".to_string(),
+                        None,
                     ))
                 }
             };
-            let BcValue::Closure(obj_closure) = obj_value else {
-                return Err(ExecutionError::NotCallable(
-                    smid,
-                    "native value".to_string(),
-                ));
+            let obj_closure = match obj_value {
+                BcValue::Closure(obj_closure) => obj_closure,
+                BcValue::Native(n) => return Err(not_callable_native(smid, view, &n)),
             };
 
             let is_block = decode_cons(prog, decoded, &obj_closure)
@@ -4669,6 +4666,47 @@ impl BytecodeMachine<'_> {
         }
     }
 
+    /// Describe a WHNF value that has no scalar rendering, for an IO spec
+    /// error (eu-2f4c1): "a function", "a block", "a list", "a set", ….
+    pub fn describe_non_scalar(&self, value: &BcValue) -> String {
+        let view = MutatorHeapView::new(&self.heap);
+        let code = self.program.code.as_slice();
+        let mut current = value.clone();
+        // Follow `OP_ATOM` indirections, as `scalar_string_inner` does, but
+        // in a bounded loop (as the io spec peel helpers are bounded).
+        for _ in 0..64 {
+            match &current {
+                BcValue::Native(n) => {
+                    let kind = n.type_description();
+                    let article = if kind.starts_with('a') { "an" } else { "a" };
+                    return format!("{article} {kind}");
+                }
+                BcValue::Closure(c) if c.arity() > 0 => return "a function".to_string(),
+                BcValue::Closure(c) => {
+                    let mut pc = peek_pc(&self.decoded, c);
+                    let op = Op::from_u8(read_u8(code, &mut pc));
+                    if op == Some(Op::Atom) {
+                        if let Some(inner) = read_ref(code, &mut pc).ok().and_then(|dref| {
+                            resolve_ref(
+                                view,
+                                &self.state.constants,
+                                c.env(),
+                                self.state.globals,
+                                dref,
+                            )
+                            .ok()
+                        }) {
+                            current = inner;
+                            continue;
+                        }
+                    }
+                    return not_value_description(op, code, &mut pc).to_string();
+                }
+            }
+        }
+        "an atom".to_string()
+    }
+
     /// Whether `value` is a list (`ListCons`/`ListNil`) constructor.
     pub fn value_is_list(&self, value: &BcValue) -> bool {
         let BcValue::Closure(c) = value else {
@@ -4870,6 +4908,69 @@ impl BytecodeMachine<'_> {
             )?;
         }
         Ok(fields)
+    }
+}
+
+/// The evaluated native inside a boxed scalar (`BoxedNumber`, `BoxedString`,
+/// `BoxedZdt`) held in `state.current`, if its one field is already a value.
+fn boxed_native_field(
+    state: &BcMachineState,
+    view: MutatorHeapView<'_>,
+    tag: Tag,
+    args: &[DecodedRef],
+) -> Option<Native> {
+    let boxed = [
+        DataConstructor::BoxedNumber,
+        DataConstructor::BoxedString,
+        DataConstructor::BoxedZdt,
+    ];
+    if !boxed.iter().any(|dc| dc.tag() == tag) {
+        return None;
+    }
+    let [field] = args else {
+        return None;
+    };
+    let value = match field {
+        DecodedRef::Local(i) => {
+            let env = state.current.as_closure()?.env();
+            (*view.scoped(env)).get(&view, *i as usize)?
+        }
+        DecodedRef::Global(i) => (*view.scoped(state.globals)).get(&view, *i as usize)?,
+        DecodedRef::Value(k) => match state.constants.get(*k as usize) {
+            Some(Ref::V(n)) => BcValue::Native(n.clone()),
+            _ => return None,
+        },
+    };
+    match value {
+        BcValue::Native(n) => Some(n),
+        BcValue::Closure(_) => None,
+    }
+}
+
+/// The error for a native value applied to arguments, naming the value where
+/// it can be rendered without the symbol pool (eu-cro39).
+fn not_callable_native(smid: Smid, view: MutatorHeapView<'_>, native: &Native) -> ExecutionError {
+    ExecutionError::NotCallable(
+        smid,
+        native.type_description().to_string(),
+        describe_called_native(view, native),
+    )
+}
+
+/// Render a called native value for a "not callable" error: numbers and
+/// date-times in full, strings quoted and truncated.  Symbols need the
+/// symbol pool, which the return path does not hold, so are not rendered.
+fn describe_called_native(view: MutatorHeapView<'_>, native: &Native) -> Option<String> {
+    match native {
+        Native::Num(n) => Some(n.to_string()),
+        Native::Zdt(dt) => Some(dt.to_string()),
+        Native::Str(s) => {
+            let scoped = view.scoped(*s);
+            Some(crate::eval::error::describe_called_string(
+                (*scoped).as_str(),
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -5353,10 +5454,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
     ) -> Result<AbiClosure, ExecutionError> {
         match self.resolve_value(view, arg)? {
             v @ BcValue::Closure(_) => Ok(AbiClosure::Byte(v)),
-            BcValue::Native(n) => Err(ExecutionError::NotCallable(
-                self.state.annotation,
-                n.type_description().to_string(),
-            )),
+            BcValue::Native(n) => Err(not_callable_native(self.state.annotation, view, &n)),
         }
     }
 

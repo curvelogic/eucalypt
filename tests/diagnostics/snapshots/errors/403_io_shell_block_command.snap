@@ -1,0 +1,31 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/403_io_shell_block_command
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/403_io_shell_block_command.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/403_io_shell_block_command.eu:4:7
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/403_io_shell_block_command.eu:4:15
+  │
+4 │ main: io.shell{stdin: "x"}
+  │               ^^^^^^^^^^^^ expected string, found {stdin: "x", ..}
+
+error: IO operations are not permitted; use the --allow-io (-I) flag to enable
+  ┌─ tests/harness/errors/403_io_shell_block_command.eu:4:7
+  │
+4 │ main: io.shell{stdin: "x"}
+  │       ^^      ------------ expected string, found {stdin: "x", ..}

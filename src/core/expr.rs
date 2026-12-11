@@ -230,6 +230,12 @@ where
             _ => None,
         }
     }
+
+    /// Is this an implicit section anaphor (implied by a gap, as in
+    /// `(+ 1)`) rather than an explicit `_` or `_N`?
+    pub fn is_implicit(&self) -> bool {
+        matches!(self, Anaphor::Implicit(_, _))
+    }
 }
 
 impl<T, N> Ord for Anaphor<T, N>

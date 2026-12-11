@@ -54,7 +54,8 @@ language server automatically.
 - Monadic block binding types (e.g. `x: number` for
   `{ :for x: [1,2,3] }`)
 - Operator fixity on operator declarations
-- Parameter names at multi-argument call sites
+- Parameter names at multi-argument call sites; a destructured
+  parameter is labelled with its pattern (e.g. `[i, j]:`)
 
 ### Code Actions
 

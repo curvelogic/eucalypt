@@ -40,6 +40,9 @@ easy to make and hard to debug:
   expecting `number` produces a clear warning with a source location.
 - **Wrong lens composition.** `Lens(a, b)` composed with
   `Lens(c, d)` requires `b = c`; the checker catches the mismatch.
+- **Composing a number as a function.** `(-1)` is the number -1, not
+  a section, so `(+ 1) ; (-1)` composes a number. The checker flags
+  the operand and says how to write the section: `(- 1)` or `(_ - 1)`.
 
 The checker works through inference — it does not require any
 annotations in your code. Annotated prelude functions (like `map`,
@@ -57,6 +60,11 @@ your pipelines automatically.
   rather than guessing.
 - **Dynamic block construction.** `block(kvs)` constructs a block
   from a list of pairs at runtime; the checker cannot know its shape.
+- **Most mismatches at operator call sites.** An operator's `type:`
+  is checked at a call site only for a value that can never be
+  called — a number, string, symbol, boolean, null or date-time —
+  passed where the operator's type takes a function (see
+  [Operators](#operators)).
 
 ---
 
@@ -97,6 +105,27 @@ Operators use the same metadata syntax:
     associates: :left
     precedence: 20 }
 (x |> f): f(x)
+```
+
+At a call site, the checker uses an operator's type for one check: a
+value that can never be called — a number, string, symbol, boolean,
+null or date-time — passed where the type takes a function is a
+warning. `inc ; 5` warns, since `;` composes two functions; `5 + "a"`
+does not. When such a value is later called, the runtime error names
+it and points back at the operand it came from, however far away the
+call is:
+
+```
+error: tried to call the number -1 as a function
+  help: only functions and blocks can be called with arguments
+  ┌─ m.eu:2:4
+  │
+1 │ f: (+ 1) ; (-1)
+  │             -- a number, passed to ';' where a function is expected
+2 │ x: f(2)
+  │    ^^^^
+  │
+  = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
 ```
 
 ---
@@ -948,6 +977,18 @@ exact-block: { name: "Alice" }
 Width subtyping means `{x: number, y: number}` is a subtype of
 `{x: number, ..}` — a more specific block satisfies a less specific
 requirement.
+
+A block literal synthesises as an open record, since the checker cannot
+rule out members it does not see. It still checks against a closed
+record annotation when the fields the annotation names are present with
+consistent types; under the gradual rules a literal's extra fields are
+not reported. This holds for a block on its own and for blocks inside a
+list literal, which check against a list of records element by element:
+
+```eu,notest
+` { type: s"number -> [{ r: number }]" }
+rows(d): [{ r: d }, { r: 0 }]
+```
 
 ---
 

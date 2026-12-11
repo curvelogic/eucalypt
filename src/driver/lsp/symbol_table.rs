@@ -200,6 +200,44 @@ impl SymbolTable {
     }
 }
 
+/// The label for one parameter position of a function declaration.
+///
+/// A plain name parameter gives its identifier. Any other parameter — a
+/// list (`[i, j]`), head/tail (`[x : xs]`) or block (`{x, y}`)
+/// destructuring pattern — gives the pattern's source text, with comments
+/// dropped and whitespace runs collapsed to one space. Every position gets
+/// a label, so positional consumers (parameter inlay hints) stay aligned
+/// and the arity counts every parameter.
+fn parameter_label(soup: &crate::syntax::rowan::ast::Soup) -> String {
+    use crate::syntax::rowan::kind::SyntaxKind;
+
+    if let Some(crate::syntax::rowan::ast::Element::Name(n)) = soup.singleton() {
+        if let Some(id) = n.identifier() {
+            return id.text().to_string();
+        }
+    }
+
+    let mut label = String::new();
+    let mut pending_space = false;
+    for token in soup
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+    {
+        match token.kind() {
+            SyntaxKind::WHITESPACE | SyntaxKind::COMMENT => pending_space = true,
+            _ => {
+                if pending_space && !label.is_empty() {
+                    label.push(' ');
+                }
+                pending_space = false;
+                label.push_str(token.text());
+            }
+        }
+    }
+    label
+}
+
 /// Extract a symbol from a declaration.
 fn symbol_from_declaration(
     decl: &Declaration,
@@ -219,18 +257,7 @@ fn symbol_from_declaration(
             None,
         ),
         DeclarationKind::Function(id, args) => {
-            let params: Vec<String> = args
-                .items()
-                .flat_map(|soup| {
-                    soup.elements().filter_map(|e| {
-                        if let crate::syntax::rowan::ast::Element::Name(n) = e {
-                            n.identifier().map(|id| id.text().to_string())
-                        } else {
-                            None
-                        }
-                    })
-                })
-                .collect();
+            let params: Vec<String> = args.items().map(|soup| parameter_label(&soup)).collect();
             let arity = params.len();
             (
                 normal_id_name(id),
@@ -602,6 +629,52 @@ mod tests {
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].kind, DeclKind::Function { arity: 2 });
         assert_eq!(results[0].parameters, vec!["x", "y"]);
+    }
+
+    fn function_params(source: &str, name: &str) -> (DeclKind, Vec<String>) {
+        let parse = parse_unit(source);
+        let unit = parse.tree();
+        let mut table = SymbolTable::new();
+        table.add_from_unit(&unit, source, &test_uri(), SymbolSource::Local);
+        let results = table.lookup(name);
+        assert_eq!(results.len(), 1, "one symbol for {name}");
+        (results[0].kind.clone(), results[0].parameters.clone())
+    }
+
+    #[test]
+    fn test_function_list_destructuring_params_keep_positions() {
+        let (kind, params) = function_params("f([a, b], g, x): x\n", "f");
+        assert_eq!(kind, DeclKind::Function { arity: 3 });
+        assert_eq!(params, vec!["[a, b]", "g", "x"]);
+    }
+
+    #[test]
+    fn test_function_block_destructuring_params_keep_positions() {
+        let (kind, params) = function_params("f(n, {x, y}, z): z\n", "f");
+        assert_eq!(kind, DeclKind::Function { arity: 3 });
+        assert_eq!(params, vec!["n", "{x, y}", "z"]);
+    }
+
+    #[test]
+    fn test_function_head_tail_param() {
+        let (kind, params) = function_params("f([x : xs], acc): acc\n", "f");
+        assert_eq!(kind, DeclKind::Function { arity: 2 });
+        assert_eq!(params, vec!["[x : xs]", "acc"]);
+    }
+
+    #[test]
+    fn test_function_only_destructuring_params() {
+        let (kind, params) = function_params("f([i, j], {k}): i\n", "f");
+        assert_eq!(kind, DeclKind::Function { arity: 2 });
+        assert_eq!(params, vec!["[i, j]", "{k}"]);
+    }
+
+    #[test]
+    fn test_function_multiline_pattern_label_is_collapsed() {
+        let source = "f([a, # first\n    b],\n  c): c\n";
+        let (kind, params) = function_params(source, "f");
+        assert_eq!(kind, DeclKind::Function { arity: 2 });
+        assert_eq!(params, vec!["[a, b]", "c"]);
     }
 
     #[test]
