@@ -512,6 +512,61 @@ mod tests {
         );
     }
 
+    fn param_hint_labels(source: &str) -> Vec<(u32, u32, String)> {
+        let parse = parse_unit(source);
+        let root = parse.syntax_node();
+        let table = make_table(source);
+        let hints = inlay_hints(source, &root, &full_range(), &table, None, None);
+        hints
+            .iter()
+            .filter(|h| h.kind == Some(InlayHintKind::PARAMETER))
+            .map(|h| {
+                let label = match &h.label {
+                    InlayHintLabel::String(s) => s.clone(),
+                    other => panic!("unexpected label {other:?}"),
+                };
+                (h.position.line, h.position.character, label)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn param_hints_after_list_destructuring_are_not_shifted() {
+        let source = "f([a, b], g, x): x\ny: f([1, 2], 3, 4)\n";
+        assert_eq!(
+            param_hint_labels(source),
+            vec![
+                (1, 5, "[a, b]: ".to_string()),
+                (1, 13, "g: ".to_string()),
+                (1, 16, "x: ".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn param_hints_after_block_destructuring_are_not_shifted() {
+        let source = "f({p, q}, a, b): a\ny: f({p: 1, q: 2}, 3, 4)\n";
+        assert_eq!(
+            param_hint_labels(source),
+            vec![
+                (1, 5, "{p, q}: ".to_string()),
+                (1, 19, "a: ".to_string()),
+                (1, 22, "b: ".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn param_hints_destructuring_then_one_name() {
+        // Before the fix only `f` was recorded, so no hints at all were
+        // shown (fewer than two parameters).
+        let source = "upd([i, j], f): f\ny: upd([0, 1], g)\n";
+        assert_eq!(
+            param_hint_labels(source),
+            vec![(1, 7, "[i, j]: ".to_string()), (1, 15, "f: ".to_string())]
+        );
+    }
+
     #[test]
     fn ranges_overlap_works() {
         let a = Range {
