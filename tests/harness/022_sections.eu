@@ -69,8 +69,8 @@ nested-sections: {
   left-gap: (+ apply-one(_ + 10))
   ` "Left-gap section argument holding a `_` lambda"
   left-gap-map: [1, 2] map(+ apply-one(_ + 0))
-  ` "Left-and-right sections around a `_` lambda"
-  between: (apply-one(_ * 3) -)
+  ` "Two-sided section (gaps left and right) holding a `_` lambda"
+  between: (* apply-one(_ * 3) +)
 
   checks: [
     ([] when(->(true), [1, (+ 1)] ‖) count) = 1,
@@ -92,7 +92,7 @@ nested-sections: {
     filtered-then[9] = [2, 3, 9],
     (5 left-gap) = 16,
     left-gap-map = [2, 3],
-    (between(1)) = 2
+    between(3, 4) = 13
   ]
 
   pass: checks all-true?
