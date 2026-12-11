@@ -946,8 +946,10 @@ impl<'a> Executor<'a> {
     /// Laziness can call such a value far from where it was supplied — the
     /// error is blamed on the eventual call, perhaps on another line — so the
     /// operand is added as a secondary label, with the section hint when it
-    /// is a parenthesised negative number.  See
-    /// [`TypeWarningLinks::uncallable_origin`] for when an operand qualifies.
+    /// is a parenthesised negative number.  Only an error raised outside the
+    /// user's files, inside the library code the value was passed to, is
+    /// traced; see [`TypeWarningLinks::uncallable_origin`] for when an
+    /// operand qualifies.
     fn promote_uncallable_origin(&self, error: &ExecutionError, diag: &mut Diagnostic<usize>) {
         use codespan_reporting::diagnostic::Label;
 
@@ -955,9 +957,20 @@ impl<'a> Executor<'a> {
         while let ExecutionError::Traced(wrapped, _) = inner {
             inner = wrapped;
         }
-        let ExecutionError::NotCallable(_, type_name, value) = inner else {
+        let ExecutionError::NotCallable(raised_at, type_name, value) = inner else {
             return;
         };
+        // A value called where the user wrote the call (`n(1)`) needs no
+        // pointer elsewhere; only one handed to library code and called
+        // there, such as the composition `;` builds, is traced back.
+        let raised_in_user_code = self
+            .source_map
+            .source_info_for_smid(*raised_at)
+            .and_then(|info| info.file)
+            .is_some_and(|file| self.source_map.is_user_file(file));
+        if raised_in_user_code {
+            return;
+        }
         let Some((file_name, origin)) = self
             .type_findings
             .uncallable_origin(type_name, value.as_deref())

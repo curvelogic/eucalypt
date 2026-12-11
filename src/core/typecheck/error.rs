@@ -49,6 +49,10 @@ pub struct UncallableOperand {
     /// The value itself when the operand is a literal: a number's text, a
     /// string's contents, a symbol's name, or `true` / `false`.
     pub literal: Option<String>,
+    /// The section hint, when the operand is a parenthesised negative number
+    /// literal.  The checker cannot see parentheses, so the driver sets this
+    /// from the source text; the warning and the runtime error both use it.
+    pub hint: Option<String>,
 }
 
 /// A type-level warning emitted by the gradual type checker.

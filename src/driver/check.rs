@@ -544,6 +544,7 @@ fn add_negative_literal_hints(
         let Some(literal) = warning
             .uncallable
             .as_ref()
+            .filter(|operand| operand.hint.is_none())
             .and_then(|operand| operand.literal.clone())
         else {
             continue;
@@ -563,6 +564,9 @@ fn add_negative_literal_hints(
             crate::driver::warning_link::negative_literal_hint(&literal, source, span)
         {
             warning.notes.push(format!("hint: {hint}"));
+            if let Some(operand) = warning.uncallable.as_mut() {
+                operand.hint = Some(hint);
+            }
         }
     }
 }

@@ -5201,6 +5201,13 @@ pub fn test_typecheck_180_operator_function_operands_no_warning() {
     run_typecheck_test("180_operator_function_operands_no_warning.eu");
 }
 
+/// An unparenthesised negative literal where an operator expects a function
+/// warns, without the section hint (eu-cro39).
+#[test]
+pub fn test_typecheck_181_unparenthesised_negative_literal_operand_warns() {
+    run_typecheck_test("181_unparenthesised_negative_literal_operand_warns.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -6421,6 +6428,22 @@ pub fn test_error_429_composed_number_called_far_away() {
 #[test]
 pub fn test_error_430_composed_named_number_call() {
     run_error_test(&error_opts("430_composed_named_number_call.eu"));
+}
+
+/// A number the user calls directly is not traced to an operand elsewhere
+/// that happens to hold the same value (eu-cro39).
+#[test]
+pub fn test_error_431_called_number_not_traced_to_unrelated_operand() {
+    run_error_test(&error_opts(
+        "431_called_number_not_traced_to_unrelated_operand.eu",
+    ));
+}
+
+/// A number called inside library code is not traced to an operand holding
+/// a different value (eu-cro39).
+#[test]
+pub fn test_error_432_called_number_other_value_not_traced() {
+    run_error_test(&error_opts("432_called_number_other_value_not_traced.eu"));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).

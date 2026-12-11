@@ -3142,12 +3142,6 @@ impl Checker {
         self.warnings.push(warning);
     }
 
-    /// Emit a type mismatch for an argument passed to a call, recording the
-    /// call site alongside the argument location (eu-1tkk.7.40).
-    ///
-    /// Identical to [`Self::emit_type_mismatch`] except for the `call_site`,
-    /// which is what lets a runtime error blamed on the same call recover the
-    /// argument-level span this warning already knows.
     /// Warn when an operator whose declared type takes a function at some
     /// parameter is applied to a value that can never be called there — a
     /// number, string, symbol, boolean, null or date-time — as in
@@ -3160,6 +3154,18 @@ impl Checker {
     /// annotations is a wider change (it trips, among others, on lenses
     /// composed with `∘`, which the annotations do not type as functions).
     /// The arguments' types are recorded so the generic path reuses them.
+    /// The literal a bound variable is defined as, one binding deep: `5` for
+    /// `n` given `n: 5` (eu-cro39).  `None` for anything else.
+    fn bound_literal_text(&self, expr: &RcExpr) -> Option<String> {
+        let Expr::Var(_, Var::Bound(bv)) = &*expr.inner else {
+            return None;
+        };
+        let name = bv.name.as_ref()?;
+        let anchored = self.scope_stack.len().checked_sub(1 + bv.scope as usize)?;
+        let body = self.binding_bodies.get(&(anchored, name.clone()))?;
+        literal_text(body)
+    }
+
     fn check_uncallable_operator_args(
         &mut self,
         head: &RcExpr,
@@ -3191,7 +3197,8 @@ impl Checker {
                     let operand = UncallableOperand {
                         callee: name.to_string(),
                         kind,
-                        literal: literal_text(arg),
+                        literal: literal_text(arg).or_else(|| self.bound_literal_text(arg)),
+                        hint: None,
                     };
                     let warning = TypeWarning::new(build_arg_mismatch_message(Some(name)))
                         .at(arg.smid())
@@ -3205,6 +3212,12 @@ impl Checker {
         }
     }
 
+    /// Emit a type mismatch for an argument passed to a call, recording the
+    /// call site alongside the argument location (eu-1tkk.7.40).
+    ///
+    /// Identical to [`Self::emit_type_mismatch`] except for the `call_site`,
+    /// which is what lets a runtime error blamed on the same call recover the
+    /// argument-level span this warning already knows.
     fn emit_arg_mismatch(
         &mut self,
         smid: Smid,
@@ -4259,6 +4272,7 @@ fn literal_text(expr: &RcExpr) -> Option<String> {
         Expr::Literal(_, Primitive::Str(s)) => Some(s.clone()),
         Expr::Literal(_, Primitive::Sym(s)) => Some(s.clone()),
         Expr::Literal(_, Primitive::Bool(b)) => Some(b.to_string()),
+        Expr::Literal(_, Primitive::Null) => Some("null".to_string()),
         _ => None,
     }
 }

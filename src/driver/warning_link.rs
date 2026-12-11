@@ -97,7 +97,7 @@ pub struct UncallableOrigin {
 /// parentheses.
 pub fn negative_literal_hint(literal: &str, source: &str, span: (usize, usize)) -> Option<String> {
     let magnitude = literal.strip_prefix('-')?;
-    if magnitude.is_empty() || !magnitude.chars().all(|c| c.is_ascii_digit() || c == '.') {
+    if !magnitude.starts_with(|c: char| c.is_ascii_digit()) || magnitude.parse::<f64>().is_err() {
         return None;
     }
     let before = source.get(..span.0)?.trim_end();
@@ -158,7 +158,6 @@ impl TypeWarningLinks {
             if let Some(operand) = &warning.uncallable {
                 if let (true, Ok(name)) = (source_map.is_user_file(arg_file), files.name(arg_file))
                 {
-                    let source = files.source(arg_file).ok();
                     uncallable.push(UncallableFinding {
                         file: name.clone(),
                         operand: arg_span,
@@ -171,9 +170,7 @@ impl TypeWarningLinks {
                                 "string" => crate::eval::error::describe_called_string(literal),
                                 _ => literal.to_string(),
                             }),
-                        hint: operand.literal.as_deref().zip(source).and_then(
-                            |(literal, source)| negative_literal_hint(literal, source, arg_span),
-                        ),
+                        hint: operand.hint.clone(),
                     });
                 }
             }
@@ -221,10 +218,12 @@ impl TypeWarningLinks {
     ///
     /// `type_name` is the error's type name (`number`, or `true` / `false`
     /// for a boolean) and `value` the value it rendered, if any.  A finding
-    /// qualifies when it is of the same kind and, if its operand is a
-    /// literal, that literal is the very value called.  Only a unique
-    /// candidate is returned: two operands that could equally have supplied
-    /// the value cite neither, for citing the wrong one would mislead.
+    /// qualifies only when its operand's literal — written in place, or the
+    /// definition of the name written there — is the very value called, so
+    /// an operand of unknown value, or a value the runtime cannot render (a
+    /// symbol), is never cited.  Only a unique candidate is returned: two
+    /// operands that could equally have supplied the value cite neither, for
+    /// citing the wrong one would mislead.
     pub fn uncallable_origin(
         &self,
         type_name: &str,
@@ -232,14 +231,14 @@ impl TypeWarningLinks {
     ) -> Option<(String, UncallableOrigin)> {
         let (kind, value) = match type_name {
             "true" | "false" => ("bool", Some(type_name)),
-            "null" => ("null", None),
+            "null" => ("null", Some("null")),
             other => (other, value),
         };
         let mut candidates = self.uncallable.iter().filter(|f| {
             f.kind == kind
                 && match (&f.value, value) {
                     (Some(literal), Some(called)) => literal == called,
-                    (Some(_), None) | (None, _) => true,
+                    _ => false,
                 }
         });
         let found = candidates.next()?;
@@ -386,6 +385,9 @@ mod tests {
     }
 
     fn uncallable_warning(arg: Smid, call: Smid, literal: Option<&str>) -> TypeWarning {
+        let hint = literal
+            .filter(|l| l.starts_with('-'))
+            .map(|l| format!("({l}) is the number {l}; for the section write (- 1) or (_ - 1)"));
         TypeWarning::new("type mismatch calling ';'")
             .at(arg)
             .at_call(CallSite::new(call, call))
@@ -394,6 +396,7 @@ mod tests {
                 callee: ";".to_string(),
                 kind: "number",
                 literal: literal.map(str::to_string),
+                hint,
             })
     }
 
@@ -429,18 +432,29 @@ mod tests {
 
     #[test]
     fn two_operands_that_could_supply_the_value_cite_neither() {
-        // g: inc ; n   h: inc ; m — both non-literal numbers
+        // g: inc ; 5   h: inc ; 5
         let (source_map, files, smids) = spans(
-            "g: inc ; n\nh: inc ; m\n",
+            "g: inc ; 5\nh: inc ; 5\n",
             &[(9, 10), (7, 8), (20, 21), (18, 19)],
         );
         let warnings = [
-            uncallable_warning(smids[0], smids[1], None),
-            uncallable_warning(smids[2], smids[3], None),
+            uncallable_warning(smids[0], smids[1], Some("5")),
+            uncallable_warning(smids[2], smids[3], Some("5")),
         ];
         let links = TypeWarningLinks::build(&warnings, &source_map, &files);
 
         assert!(links.uncallable_origin("number", Some("5")).is_none());
+    }
+
+    #[test]
+    fn an_operand_of_unknown_value_is_never_cited() {
+        // g: inc ; f(x) — a number, but which one is not known statically
+        let (source_map, files, smids) = spans("g: inc ; f(x)\n", &[(9, 13), (7, 8)]);
+        let warning = uncallable_warning(smids[0], smids[1], None);
+        let links = TypeWarningLinks::build(&[warning], &source_map, &files);
+
+        assert!(links.uncallable_origin("number", Some("1")).is_none());
+        assert!(links.uncallable_origin("number", None).is_none());
     }
 
     #[test]
@@ -450,6 +464,7 @@ mod tests {
         assert!(negative_literal_hint("-1", "f: inc ; -1", (9, 11)).is_none());
         assert!(negative_literal_hint("5", "f: inc ; (5)", (10, 11)).is_none());
         assert!(negative_literal_hint("-a", "f: inc ; (-a)", (10, 12)).is_none());
+        assert!(negative_literal_hint("-1e-7", "f: inc ; (-1e-7)", (10, 15)).is_some());
     }
 
     #[test]
