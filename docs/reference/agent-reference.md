@@ -1680,6 +1680,17 @@ _0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
 Without the outer `_0✓`, the `_0` inside `count(_0)` would form a
 separate lambda at the ArgTuple level.
 
+Only an explicit anaphor (`_`, `_0`) subsumes. A **section** — an
+operator with a gap, as in `(+ 1)` or `xs ‖` — is always a closed
+function at its own parentheses, argument or declaration, wherever it
+sits. It neither joins nor subsumes an enclosing lambda:
+
+```eu,notest
+[1, (+ 1)] ‖         # λ(r). [1, λ(a). a + 1] ‖ r   — one parameter
+_ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)   — not mixed anaphora
+filter(_ > 1, ys) ++  # λ(r). filter(λ(a). a > 1, ys) ++ r
+```
+
 ### 5.24 A Loop With a Lazy Accumulator Uses O(n) Stack
 
 When a loop's step is a *parameter*, the accumulator stays lazy and builds a
