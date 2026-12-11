@@ -949,6 +949,17 @@ Width subtyping means `{x: number, y: number}` is a subtype of
 `{x: number, ..}` — a more specific block satisfies a less specific
 requirement.
 
+A block literal synthesises as an open record, since the checker cannot
+rule out members it does not see, but it still checks against a closed
+record annotation with matching fields. This holds for a block on its
+own and for blocks inside a list literal, which check against a list of
+records element by element:
+
+```eu,notest
+` { type: s"number -> [{ r: number }]" }
+rows(d): [{ r: d }, { r: 0 }]
+```
+
 ---
 
 ## Namespace typing
