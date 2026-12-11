@@ -371,7 +371,9 @@ fn collect_parameter_hints_from_soup(
                     None => continue,
                 };
 
-                // Only show hints for functions with 2+ named parameters
+                // Only show hints for functions with 2+ parameter positions
+                // (a destructured parameter counts as one, labelled by its
+                // pattern)
                 if sym.parameters.len() < 2 {
                     continue;
                 }
