@@ -3173,7 +3173,6 @@ impl Checker {
     /// annotations is a wider change (it trips, among others, on lenses
     /// composed with `∘`, which the annotations do not type as functions).
     /// The arguments' types are recorded so the generic path reuses them.
-
     fn check_uncallable_operator_args(
         &mut self,
         head: &RcExpr,
