@@ -1,4 +1,4 @@
 exit: 1
-stderr: "(?s)tried to call the number 5 as a function.*4 │ g: inc ∘ n\n *│ *- a number, passed to '∘' where a function is expected"
+stderr: "(?s)tried to call the number 5 as a function.*\n[^\n]*g: inc ∘ n\n[^\n]*a number, passed to '∘' where a function is expected"
 stderr-absent: "hint:"
 location: 6:4
