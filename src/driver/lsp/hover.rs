@@ -324,6 +324,29 @@ mod tests {
     }
 
     #[test]
+    fn test_hover_function_with_destructuring_params() {
+        let source = "f([a, b], {c}, x): x\ny: f([1, 2], {c: 3}, 4)\n";
+        let (table, _) = setup_table(source);
+        let parse = parse_unit(source);
+        let root = parse.syntax_node();
+
+        let pos = Position {
+            line: 1,
+            character: 3,
+        };
+        let h = hover(source, &root, &pos, &table, None).expect("hover");
+        if let HoverContents::Markup(m) = &h.contents {
+            assert!(
+                m.value.contains("**f**([a, b], {c}, x) — function"),
+                "should show every parameter, got: {}",
+                m.value
+            );
+        } else {
+            panic!("expected markup content");
+        }
+    }
+
+    #[test]
     fn test_hover_with_doc() {
         let source = "` { doc: \"A helper\" }\nf(x): x\ny: f(1)\n";
         let (table, _) = setup_table(source);
