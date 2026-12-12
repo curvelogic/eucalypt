@@ -5,7 +5,9 @@
         eight times; the `shared` validator FAILs when the elements or the
         spine are recomputed on every traversal. eu-oaz72.87: a block field
         read with `.` is likewise computed once however often it is read.
-        eu-oaz72.94: a prelude namespace read with `.` is built once."
+        eu-oaz72.94: a prelude namespace read with `.` is built once.
+        eu-282w4: a field combined by `<<` or `dict.merge-with` is computed
+        once however often it is read."
 }
 
 # One evaluation of `slow` costs tens of thousands of ticks, so ten of them
@@ -110,4 +112,38 @@ namespace-lookup: {
   sum: len-total
   # 10 one-digit, 90 two-digit and 900 three-digit numbers
   expected: 10 + 90 * 2 + 900 * 3 + 499500
+}
+
+# A field threaded through a loop and combined on every iteration, read on
+# every iteration. `<<` combines a key both sides hold with a lazy
+# `DEEPMERGE(old, new)`, and `dict.merge-with` with a lazy `f(old, new)`;
+# each combination's `old` is the previous combination. `MERGEWITH` stored
+# that thunk without the update flag, so every read of the field re-ran
+# every earlier combination: n reads of a field combined up to n times
+# (engine: `apply2_thunk`, eu-282w4). At n = 2000 the shared loop costs
+# about 0.33M ticks (the `dict` loop about 0.37M) and the recomputing one
+# about 32M; the budget sits about ten times from each.
+merge-budget: 3000000
+
+` "the combined field is computed once however often it is read"
+merged-once(context): (context.stats.ticks < merge-budget) then(:PASS, :FAIL)
+
+deep-loop(n, i, st): (i = n ∨ (st.a) < 0) then(st, deep-loop(n, i + 1, st << { a: i }))
+
+` { target: :deep-merge-field
+    verify: [:values, :merged-once] }
+deep-merge-field: {
+  sum: deep-loop(2000, 0, { a: 0 b: 1 }).a
+  expected: 1999
+}
+
+dict-loop(n, i, d):
+  (i = n ∨ (d dict.get(:a)) < 0)
+    then(d, dict-loop(n, i + 1, dict.merge-with(+, d, { a: 1 } dict.from-block)))
+
+` { target: :dict-merge-with-field
+    verify: [:values, :merged-once] }
+dict-merge-with-field: {
+  sum: dict-loop(2000, 0, { a: 0 b: 1 } dict.from-block) dict.get(:a)
+  expected: 2000
 }

@@ -1,0 +1,8 @@
+{ doc: "eu-oaz72.204: a user binding named `not` is not the prelude's
+        `not`, so `x block? not` does not guard the else branch: passing
+        a number to `f` still warns." }
+
+not(b): b
+
+f(x): x block? not then(0, x.a)
+call: f(5)

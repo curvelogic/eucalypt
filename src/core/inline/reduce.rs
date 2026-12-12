@@ -27,7 +27,14 @@ enum Capture {
     /// still bound by an enclosing open let (`distribute`).
     Avoid,
     /// Substitute regardless: the target is a lambda parameter, which must
-    /// not be left dangling (`beta_reduce`).
+    /// not be left dangling (`beta_reduce`).  This cannot capture: the
+    /// lets in a callee's body are closed (de Bruijn) and `beta_reduce`
+    /// never re-closes them by name, so a replacement's free name stays
+    /// free beneath them.  The one let `beta_reduce` does close by name, the
+    /// `__shared` let round a reduced body, binds only names `fresh_name`
+    /// chose to avoid every free name of that body and of the arguments,
+    /// so it captures nothing either.  The by-name hazard in `beta_reduce`
+    /// is in opening a callee, which `open_lam_for_reduction` handles.
     Ignore,
 }
 
@@ -481,12 +488,12 @@ fn substitutable(arg: &RcExpr, occ: Occ) -> bool {
 ///
 /// The chosen name is added to `avoid`, so repeated calls stay distinct
 /// from each other as well as from the names already in play.
-fn fresh_name(base: &str, avoid: &mut HashSet<String>) -> String {
-    let mut candidate = format!("__shared_{base}");
+fn fresh_name(prefix: &str, base: &str, avoid: &mut HashSet<String>) -> String {
+    let mut candidate = format!("{prefix}_{base}");
     let mut n = 0;
     while avoid.contains(&candidate) {
         n += 1;
-        candidate = format!("__shared{n}_{base}");
+        candidate = format!("{prefix}{n}_{base}");
     }
     avoid.insert(candidate.clone());
     candidate
@@ -552,6 +559,43 @@ fn saturate_curried_inline(expr: &RcExpr) -> Option<RcExpr> {
     Some(RcExpr::from(Expr::App(*call_smid, head.clone(), args)))
 }
 
+/// Open an inlinable lambda's scope for beta reduction, returning the names
+/// its parameters were opened under and the opened body.
+///
+/// `beta_reduce` reduces the redexes in a callee's opened body before it
+/// substitutes the arguments, so a nested callee is opened while every
+/// enclosing callee's parameters are already `Var::Free` names inside it.
+/// Opening by name is only sound if the nested parameter's name is not one
+/// of those: `distribute` can copy a lambda that refers to an enclosing
+/// parameter `x` into the body of a nested lambda whose own parameter is
+/// also called `x` (correct in de Bruijn terms), and opening both as
+/// `Var::Free("x")` would let the nested argument replace the enclosing
+/// parameter (eu-oaz72.205).  A parameter whose name is already free in the
+/// body is therefore opened under a fresh name; the names are only keys for
+/// the substitution that follows, so nothing else sees the change.
+fn open_lam_for_reduction(scope: &LamScope<RcExpr>) -> (Vec<String>, RcExpr) {
+    let free = free_vars(&scope.body);
+    if !scope.pattern.iter().any(|p| free.contains(p)) {
+        return (scope.pattern.clone(), open_lam_scope(scope));
+    }
+    let mut avoid: HashSet<String> = free.iter().cloned().collect();
+    avoid.extend(scope.pattern.iter().cloned());
+    let names: Vec<String> = scope
+        .pattern
+        .iter()
+        .map(|p| {
+            if free.contains(p) {
+                fresh_name("__beta", p, &mut avoid)
+            } else {
+                p.clone()
+            }
+        })
+        .collect();
+    let refs: Vec<Option<&str>> = names.iter().map(|n| Some(n.as_str())).collect();
+    let body = open_expr_vars(&refs, 0, &scope.body);
+    (names, body)
+}
+
 /// Apply lambdas which have been distribute to function positions
 fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
     if let Some(saturated) = saturate_curried_inline(expr) {
@@ -563,15 +607,13 @@ fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                 // only inlinable lambdas are reduced here; a call
                 // through any other head is left alone
                 Expr::Lam(_, true, scope) => {
-                    let binders = scope.pattern.clone();
-                    let body = open_lam_scope(scope);
-
-                    if binders.len() != xs.len() {
+                    if scope.pattern.len() != xs.len() {
                         // cannot inline partial application or extra
                         // args for now
                         // Use optimized try_walk_safe
                         expr.try_walk_safe(&mut |e| beta_reduce(e))
                     } else {
+                        let (binders, body) = open_lam_for_reduction(scope);
                         let args = xs
                             .iter()
                             .map(beta_reduce)
@@ -618,7 +660,7 @@ fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                         for (binder, arg) in binders.into_iter().zip(args) {
                             let occ = occurrences.get(&binder).copied().unwrap_or_default();
                             if !substitutable(&arg, occ) {
-                                let name = fresh_name(&binder, &mut avoid);
+                                let name = fresh_name("__shared", &binder, &mut avoid);
                                 let reference =
                                     RcExpr::from(Expr::Var(arg.smid(), Var::Free(name.clone())));
                                 mappings.push((binder, reference));
@@ -686,6 +728,45 @@ pub mod tests {
         let expected = let_(vec![(f, inline(vec![x, y.clone()], var(y)))], num(23));
 
         assert_eq!(inline_pass(&original).unwrap(), expected);
+    }
+
+    /// A nested callee whose parameter shares its name with an enclosing
+    /// callee's, and whose body refers to the enclosing parameter (the shape
+    /// `distribute` leaves when it copies a lambda under a shadowing binder),
+    /// must keep the two apart when both are opened (eu-oaz72.205).
+    ///
+    /// `(λx. (λx. ADD(x₁, x₀))(100))(7)` must reduce to `ADD(7, 100)`;
+    /// opening both parameters as the name `x` gave `ADD(100, 100)`.
+    #[test]
+    pub fn test_beta_reduce_keeps_shadowed_parameter_apart() {
+        let bound = |scope: u32| {
+            RcExpr::from(Expr::Var(
+                Smid::default(),
+                Var::Bound(crate::core::binding::BoundVar {
+                    scope,
+                    binder: 0,
+                    name: Some("x".to_string()),
+                }),
+            ))
+        };
+        let lam = |body: RcExpr| {
+            RcExpr::from(Expr::Lam(
+                Smid::default(),
+                true,
+                Scope {
+                    pattern: vec!["x".to_string()],
+                    body,
+                },
+            ))
+        };
+        let inner = lam(app(bif("ADD"), vec![bound(1), bound(0)]));
+        let outer = lam(app(inner, vec![num(100)]));
+        let redex = app(outer, vec![num(7)]);
+
+        assert_eq!(
+            beta_reduce(&redex).unwrap(),
+            app(bif("ADD"), vec![num(7), num(100)])
+        );
     }
 
     /// A saturated inlinable whose own body holds an unreduced redex (as
