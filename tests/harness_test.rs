@@ -651,6 +651,11 @@ pub fn test_harness_074() {
 /// against 106 and 107); the first fix covered only `big set.union(small)`,
 /// leaving `big ∪ small` and `set.union(big, small)` at 124 to 126.
 ///
+/// The figures above were measured under 8 MiB. The limit is now 10 MiB
+/// because it also counts the continuation stack and the collector's
+/// working memory (eu-rskpd); there the unions take 90 to 92 collections
+/// against 99 and 101, and the union fault gives 112 against 99.
+///
 /// The targets run only here (each once), and each must render `ok: true`.
 /// This gate is wide for the union's own sharing (97 to 100 collections
 /// against 106 and 107); `split`'s share of the saving is small (a fault
@@ -660,7 +665,7 @@ pub fn test_harness_074() {
 #[test]
 pub fn test_harness_074_union_shares_large_set() {
     let file = "074_sets.eu";
-    let limit = ["--heap-limit-mib", "8"];
+    let limit = ["--heap-limit-mib", "10"];
     let run = |target: &str| {
         let (collections, out) = stat_and_stdout(file, target, &limit, "Collections");
         assert!(
