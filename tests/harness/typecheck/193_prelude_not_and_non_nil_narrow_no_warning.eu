@@ -1,7 +1,8 @@
 { doc: "The prelude's `not` and `¬` invert narrowing and the prelude's
         `non-nil?` narrows to a non-empty list, so nothing here warns.
-        Exact user copies of the prelude's `non-nil?` and `null?` narrow
-        as the prelude's do." }
+        Exact user copies of the prelude's `non-nil?` and `null?`, and
+        `null?` written with `__EQ` in place of `=`, narrow as the
+        prelude's do." }
 
 ` { type: "(number | string) → number" }
 len-or-zero(x): x string? not then(0, str.len(x))
@@ -24,4 +25,14 @@ copies: {
 
   e: []
   first-or-zero: e non-nil? then(e head, 0)
+}
+
+eq-copy: {
+  null?(x): __EQ(x, null)
+
+  ` { type: "number → number" }
+  inc(n): n + 1
+
+  ` { type: "(number | null) → number" }
+  inc-or-zero(x): x null? then(0, inc(x))
 }

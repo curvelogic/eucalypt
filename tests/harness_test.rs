@@ -5376,8 +5376,8 @@ pub fn test_typecheck_192_user_not_does_not_invert_narrowing() {
     run_typecheck_test("192_user_not_does_not_invert_narrowing.eu");
 }
 
-/// The prelude's `not`, `¬` and `non-nil?`, and exact user copies of
-/// `non-nil?` and `null?`, still narrow.
+/// The prelude's `not`, `¬` and `non-nil?`, exact user copies of
+/// `non-nil?` and `null?`, and `null?` over `__EQ`, still narrow.
 #[test]
 pub fn test_typecheck_193_prelude_not_and_non_nil_narrow_no_warning() {
     run_typecheck_test("193_prelude_not_and_non_nil_narrow_no_warning.eu");
@@ -5393,6 +5393,20 @@ pub fn test_typecheck_194_user_complement_non_nil_does_not_narrow() {
 #[test]
 pub fn test_typecheck_195_user_eq_null_predicate_does_not_narrow() {
     run_typecheck_test("195_user_eq_null_predicate_does_not_narrow.eu");
+}
+
+/// A `complement` whose `compose` is its own parameter is not the
+/// prelude's, even beside an inner binding of `compose`.
+#[test]
+pub fn test_typecheck_196_complement_param_not_prelude_compose() {
+    run_typecheck_test("196_complement_param_not_prelude_compose.eu");
+}
+
+/// A `null?` whose `null` is its own parameter is not the prelude's, even
+/// beside an inner binding of `null`.
+#[test]
+pub fn test_typecheck_197_null_predicate_param_not_prelude_null() {
+    run_typecheck_test("197_null_predicate_param_not_prelude_null.eu");
 }
 
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
