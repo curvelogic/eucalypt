@@ -59,17 +59,27 @@ pub struct BytecodeProgram {
     /// `pap_syn` analogue). Use `pap_offset` to index.
     pub pap: Vec<CodeRef>,
     /// Fixed-shape apply-one template: an `App(L0, [L1])` node. A runtime
-    /// `f(a)` application thunk is a `BcClosure(apply1_template, env{f, a})` —
-    /// used by the io-run driver to apply the world token to an IO action, the
-    /// unit token to an IO function, and the `RENDER_DOC` global to the final
-    /// value, all with no per-call arena growth (the env frame is GC-heap
-    /// allocated).
+    /// `f(a)` application thunk is a closure over this template and an env
+    /// `{f, a}`, with no per-call arena growth (the env frame is GC-heap
+    /// allocated). Two builders use it:
+    ///
+    /// - `IntrinsicMachine::apply1_thunk` (`DICT.UPDATE`, the `par-*`
+    ///   driver) builds an **updatable** thunk, since an intrinsic may store
+    ///   it as a value and every read must share one evaluation (eu-282w4).
+    /// - `BytecodeMachine::build_apply1` (the io-run driver: the world token
+    ///   applied to an IO action, the unit token to an IO function, the
+    ///   `RENDER_DOC` global to the final value) builds a non-updatable one:
+    ///   the driver forces it once through `resume` and never stores it. A
+    ///   caller that stores the thunk must use `apply1_thunk` instead.
     pub apply1_template: CodeRef,
     /// Fixed-shape apply-two template: an `App(L0, [L1, L2])` node. A runtime
-    /// `f(a0, a1)` application thunk is a `BcClosure(apply2_template, env{f,
-    /// a0, a1})` — used by `MERGEWITH` to combine colliding block values with
-    /// no per-call arena growth (the env frame is GC-heap allocated), and by
-    /// the io-run driver to apply an IO continuation to (result, world).
+    /// `f(a0, a1)` application thunk is a closure over this template and an
+    /// env `{f, a0, a1}`. As for `apply1_template`:
+    /// `IntrinsicMachine::apply2_thunk` (`MERGEWITH`, `DICT.MERGE_WITH`)
+    /// builds an **updatable** thunk, which a block pair or dict stores and
+    /// must memoise (eu-282w4); `BytecodeMachine::build_apply2` (the io-run
+    /// driver applying an IO continuation to (result, world)) builds a
+    /// non-updatable one, forced once through `resume` and never stored.
     pub apply2_template: CodeRef,
     /// Fixed-shape producer-tail template: an `AppBif(PRODUCER_NEXT, [L0])`
     /// node. The `PRODUCER_NEXT` tail thunk is an updatable
