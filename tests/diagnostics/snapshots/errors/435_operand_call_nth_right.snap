@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/435_operand_call_nth_right
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/435_operand_call_nth_right.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/435_operand_call_nth_right.eu:5:9
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 2
+trace-user-frames: 1
+trace-prelude-frames: 1
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: index 5 out of range for list of length 2
+  ┌─ tests/harness/errors/435_operand_call_nth_right.eu:5:9
+  │
+5 │ x: 10 - nth(5, xs)
+  │         ^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 435_operand_call_nth_right.eu:5:7
+    - in 'nth' (prelude)

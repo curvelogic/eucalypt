@@ -28,4 +28,6 @@ error: IO operations are not permitted; use the --allow-io (-I) flag to enable
   ┌─ tests/harness/errors/403_io_shell_block_command.eu:4:7
   │
 4 │ main: io.shell{stdin: "x"}
-  │       ^^      ------------ expected string, found {stdin: "x", ..}
+  │       ^^^^^^^^^^^^^^^^^^^^
+  │               │
+  │               expected string, found {stdin: "x", ..}

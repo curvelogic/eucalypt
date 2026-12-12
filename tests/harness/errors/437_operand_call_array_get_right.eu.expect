@@ -1,0 +1,3 @@
+exit: 1
+stderr: "(?s)array index out of bounds: coordinates .* are outside the array bounds.*[^^]\^{18}[^^]"
+location: 5:8

@@ -28,4 +28,6 @@ error: IO operations are not permitted; use the --allow-io (-I) flag to enable
   ┌─ tests/harness/errors/398_io_exec_non_scalar_arg.eu:4:7
   │
 4 │ main: io.exec["echo", {a: 1}, "z"]
-  │       ^^     --------------------- expected [string], found ["echo" | {a: number, ..} | "z"]
+  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │              │
+  │              expected [string], found ["echo" | {a: number, ..} | "z"]
