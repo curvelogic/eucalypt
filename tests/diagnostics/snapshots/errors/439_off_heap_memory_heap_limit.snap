@@ -1,0 +1,21 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/439_off_heap_memory_heap_limit
+argv: run -L tests/harness/errors tests/harness/errors/439_off_heap_memory_heap_limit.eu --heap-limit-mib 180
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: none
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: heap limit exceeded: N MiB remains in use after garbage collection, against a heap limit of 180 MiB (raise --heap-limit-mib, or use 0 for no limit)

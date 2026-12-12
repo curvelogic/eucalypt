@@ -2508,6 +2508,12 @@ impl Heap {
         );
         self.gc_growth_factor.set(growth);
         self.last_live_blocks.set(live_blocks);
+        // The collector's working memory is scaled by the heap's growth
+        // from here, the end of the collection, so that neither the copy
+        // blocks an evacuating mark takes (and frees again before this
+        // point) nor the blocks it frees skew the next estimate (eu-rskpd).
+        let (collector, _) = self.collector_bytes.get();
+        self.collector_bytes.set((collector, self.blocks_held()));
         // The headroom under a limit is what the memory held off the heap
         // leaves (eu-rskpd).
         let off_heap = self.off_heap_blocks(self.blocks_held());
@@ -2566,6 +2572,8 @@ impl Heap {
     /// queue and scan buffer (eu-rskpd). Neither shrinks during a
     /// collection, so their capacities at the end of the mark phase are its
     /// peak. Call then, once the live objects have been counted.
+    /// [`Heap::record_collection`] restamps the blocks held once the
+    /// collection has finished.
     pub fn note_collector_bytes(&self, queue_bytes: usize) {
         // Any collection may evacuate, and an evacuating one records every
         // live object. Its vector grows by doubling, but the capacity past
@@ -2746,7 +2754,11 @@ impl Heap {
     pub fn enforce_footprint_limit(&self) -> Option<(usize, usize)> {
         let limit = self.limit?;
         // Memory held off the heap counts against the limit too, so the
-        // blocks are released down to what it leaves (eu-rskpd).
+        // blocks are released down to what it leaves (eu-rskpd). Part of
+        // it (the evacuation reserve, the collector's estimate) shrinks
+        // with the blocks held, and it is measured before the release, so
+        // the release can go a block or so lower than it need: on the
+        // safe side, and the blocks are taken again as the heap needs them.
         let off_heap = self.off_heap_blocks(self.blocks_held());
         let target = (limit.saturating_mul(3) / 4).saturating_sub(off_heap);
         // SAFETY: Mutable access to heap state between collections.

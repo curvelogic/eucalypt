@@ -831,8 +831,18 @@ fn materialize_bif_args(state: &mut BcMachineState) -> Vec<Ref> {
 
 impl BcMachineState {
     /// Bytes the continuation stacks — the running one and those suspended
-    /// by WHNF sub-runs — hold off the heap (eu-rskpd). Capacity, not
-    /// length: what is reserved is what the process holds.
+    /// by WHNF sub-runs — hold off the heap (eu-rskpd).
+    ///
+    /// Capacity, not length. A stack grows by doubling and every frame it
+    /// held was written, so all but the top half of its capacity has been
+    /// touched and stays resident after the frames are popped: length would
+    /// miss memory the process still holds, and capacity overstates it by
+    /// at most two to one, on the safe side of the limit. (The collector's
+    /// record of live objects is charged at its length instead: it is built
+    /// afresh by each collection, so nothing past its length is ever
+    /// written.) [`BcMachineState::shrink_continuations`] keeps a stack that
+    /// has fallen well below its capacity from being charged for a deep
+    /// recursion long past.
     pub fn continuation_bytes(&self) -> usize {
         let frames = self.stack.capacity()
             + self
@@ -841,6 +851,66 @@ impl BcMachineState {
                 .map(Vec::capacity)
                 .sum::<usize>();
         frames * std::mem::size_of::<BcContinuation>()
+    }
+
+    /// Give back the memory of a continuation stack that has fallen to a
+    /// quarter of its capacity, keeping twice its length, once that
+    /// capacity exceeds [`SHRINK_STACK_BYTES`] (eu-rskpd). Called at each GC
+    /// poll, so one deep recursion is not charged against the heap limit —
+    /// nor held resident — for the rest of the run. The halving margin
+    /// means a stack that swings in depth is not reallocated at every poll.
+    pub fn shrink_continuations(&mut self) {
+        shrink_stack(&mut self.stack);
+        self.suspended_stacks.iter_mut().for_each(shrink_stack);
+    }
+}
+
+/// One stack's part of [`BcMachineState::shrink_continuations`].
+fn shrink_stack(stack: &mut Vec<BcContinuation>) {
+    let frame = std::mem::size_of::<BcContinuation>();
+    if stack.capacity() * frame > SHRINK_STACK_BYTES && stack.len() < stack.capacity() / 4 {
+        stack.shrink_to(stack.len() * 2);
+    }
+}
+
+/// Continuation-stack capacity, in bytes, below which
+/// [`BcMachineState::shrink_continuations`] leaves a stack alone: small
+/// stacks are not worth reallocating.
+const SHRINK_STACK_BYTES: usize = 1 << 20;
+
+#[cfg(test)]
+mod shrink_tests {
+    use super::*;
+
+    /// Frames that make up `bytes` of stack.
+    fn frames(bytes: usize) -> usize {
+        bytes / std::mem::size_of::<BcContinuation>()
+    }
+
+    #[test]
+    fn a_stack_far_below_its_capacity_is_shrunk() {
+        let deep = frames(8 * SHRINK_STACK_BYTES);
+        let mut stack: Vec<BcContinuation> = Vec::with_capacity(deep);
+        stack.extend((0..deep).map(|_| BcContinuation::CaptureEnd));
+        // Popped to an eighth: shrunk to twice its length.
+        stack.truncate(deep / 8);
+        shrink_stack(&mut stack);
+        assert!(stack.capacity() >= deep / 4 && stack.capacity() < deep / 2);
+        assert_eq!(stack.len(), deep / 8);
+        // At a third of its (new) capacity, it is left alone.
+        let cap = stack.capacity();
+        stack.truncate(cap / 3);
+        shrink_stack(&mut stack);
+        assert_eq!(stack.capacity(), cap);
+    }
+
+    #[test]
+    fn a_small_stack_is_left_alone() {
+        let n = frames(SHRINK_STACK_BYTES / 2);
+        let mut stack: Vec<BcContinuation> = Vec::with_capacity(n);
+        stack.push(BcContinuation::CaptureEnd);
+        shrink_stack(&mut stack);
+        assert_eq!(stack.capacity(), n);
     }
 }
 
@@ -868,6 +938,7 @@ fn gc_poll(
     }
     // The continuation stacks live off the heap but answer to its limit
     // (eu-rskpd).
+    state.shrink_continuations();
     heap.note_machine_bytes(state.continuation_bytes());
     if heap.policy_requires_collection() {
         gc_collect(state, heap, clock, dump_heap);
@@ -3927,6 +3998,11 @@ impl<'a> BytecodeMachine<'a> {
             dispatched?;
         }
 
+        // The stack has unwound since the last poll: report what it holds
+        // now, so the end-of-run check does not collect for frames that
+        // are gone (eu-rskpd).
+        self.heap
+            .note_machine_bytes(self.state.continuation_bytes());
         if self.heap.policy_requires_collection() {
             gc_collect(
                 &mut self.state,
@@ -4415,6 +4491,11 @@ impl BytecodeMachine<'_> {
             dispatched?;
         }
 
+        // The stack has unwound since the last poll: report what it holds
+        // now, so the end-of-run check does not collect for frames that
+        // are gone (eu-rskpd).
+        self.heap
+            .note_machine_bytes(self.state.continuation_bytes());
         if self.heap.policy_requires_collection() {
             gc_collect(
                 &mut self.state,

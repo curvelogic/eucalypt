@@ -5,6 +5,8 @@
 #   eu run [--source-prelude] -L <corpus dir> --heap-limit-mib 2048 <fixture>
 # so only fixtures whose diagnostic is unreachable without a further argument
 # need an entry here.
+# A `--heap-limit-mib` here replaces the baseline's 2048, since `eu` refuses
+# the flag twice.
 #
 # Deliberately absent: `--allow-io`. Four fixtures (072, 106, 124, 125, 168)
 # execute a shell command when IO is permitted, and the resulting OS error text
@@ -28,3 +30,8 @@ errors/092_target_not_found = -t nonexistent
 errors/094_io_no_flag = -t result -L tests/harness
 errors/124_dbg_io_map = -t result
 errors/125_dbg_io_function_wrap = -t result
+
+# `--heap-limit-mib 180`: the heap-limit diagnostic for memory held off the
+# heap (eu-rskpd) needs a limit the fold's continuation stack and collector
+# memory exceed; its heap blocks alone fit, so it passed before the fix.
+errors/439_off_heap_memory_heap_limit = --heap-limit-mib 180

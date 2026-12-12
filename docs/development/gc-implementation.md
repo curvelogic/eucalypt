@@ -436,8 +436,13 @@ Allocation-heavy benchmark programs in `tests/harness/bench/` include
 - **Heap limit**: `--heap-limit-mib` bounds live data and the footprint,
   counting the continuation stacks and the collector's working memory
   (eu-rskpd). On Unix, blocks come from 1 MiB chunks mapped from the
-  system (`block::pool`), with no allocator padding around them, and a
-  released block's pages go back to the system at once
+  system (`block::pool`), with no allocator padding around them. A
+  released block's pages are handed back with `MADV_DONTNEED`: on Linux
+  they leave the resident set at once; on macOS and the BSDs that is only
+  advice, and the kernel reclaims them when memory is short. One wholly
+  free chunk is kept mapped so that a heap at a chunk boundary does not
+  map and unmap every cycle. A continuation stack that falls to a quarter
+  of a capacity over 1 MiB is shrunk at the next GC poll
 
 ### Algorithm Differences from Full Immix
 - **No generations**: every collection traces the whole live heap

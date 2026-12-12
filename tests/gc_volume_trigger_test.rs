@@ -255,18 +255,16 @@ fn assert_stress_passes_under_limit(file: &str, limit_mib: &str) {
 ///
 /// Since eu-rskpd the limit counts the memory held off the heap too (see
 /// `fragmented_heap_is_compacted_under_heap_limit`): 228 now passes from
-/// 22 MiB (62 MiB resident, against 81 MiB at 14 MiB before), and with the
-/// lines left marked it fails at 22 and 23 MiB.
+/// 23 MiB, and with the lines left marked it fails at 23 and 24 MiB.
 #[test]
 fn stress_evacuation_frees_blocks_in_the_same_collection() {
-    assert_stress_passes_under_limit("tests/harness/228_meta_body_memoisation.eu", "22");
+    assert_stress_passes_under_limit("tests/harness/228_meta_body_memoisation.eu", "23");
 }
 
 /// As above, for a heap fragmented by deep recursions:
 /// `gc_004_fragmentation.eu` failed under `EU_GC_STRESS` at 10 MiB (the
 /// limit is 11 MiB since eu-oaz72.175, see above). Since eu-rskpd it
-/// passes from 21 MiB and, with the lines left marked, fails there and at
-/// 22 MiB.
+/// passes from 21 MiB and, with the lines left marked, fails there.
 #[test]
 fn stress_evacuation_compacts_fragmented_heap_under_limit() {
     assert_stress_passes_under_limit("tests/harness/gc/gc_004_fragmentation.eu", "21");
@@ -374,11 +372,12 @@ fn off_heap_memory_answers_to_heap_limit() {
 /// (eu-rskpd). Each 32 KiB block, aligned to its size, was a separate
 /// allocation from the global allocator, whose alignment padding left the
 /// process about a third larger than its blocks, outside anything the heap
-/// limit counted: this fixture peaked at 1,036 MiB resident for 770 MiB of
-/// blocks. Blocks now come from mapped 1 MiB chunks without padding:
-/// 844 MiB (the 29 MiB baseline and the collector's working memory make up
-/// the rest). The bound allows an eighth over the blocks plus the
-/// baseline.
+/// limit counted: without the pool, this fixture peaks at 600 MiB resident
+/// for 430 MiB of blocks and a 28 MiB baseline (the debug binary the tests
+/// run). Blocks now come from mapped 1 MiB chunks without padding: 495 MiB,
+/// the collector's working memory making up most of the rest. The bound,
+/// a fifth over the blocks plus the baseline (544 MiB here), sits about
+/// 50 MiB from each.
 #[cfg(target_os = "linux")]
 #[test]
 fn heap_blocks_are_resident_without_padding() {
@@ -404,12 +403,13 @@ fn heap_blocks_are_resident_without_padding() {
         deadline,
     );
     assert_eq!(code, 0, "fixture failed: {stderr}");
-    let block_mib = statistic(&stats, "peak_heap_blocks") * 32 / 1024;
-    let allowed = block_mib + block_mib / 8 + baseline;
+    let block_bytes = eucalypt::eval::memory::bump::BLOCK_SIZE_BYTES as u64;
+    let block_mib = statistic(&stats, "peak_heap_blocks") * block_bytes / (1 << 20);
+    let allowed = block_mib + block_mib / 5 + baseline;
     assert!(
         peak <= allowed,
         "{block_mib} MiB of heap blocks peaked at {peak} MiB resident; at most \
-         {allowed} MiB allowed (blocks + 1/8 + baseline {baseline}): blocks are \
+         {allowed} MiB allowed (blocks + 1/5 + baseline {baseline}): blocks are \
          costing allocator padding"
     );
 }
