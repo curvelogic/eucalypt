@@ -4608,6 +4608,10 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build a lazy `f(arg)` application thunk via the `apply1` template.
+    ///
+    /// Not updatable: the io-run driver forces it once through `resume` and
+    /// never stores it. A thunk that is stored as a value must be built
+    /// updatable (`apply1_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply1(&self, f: BcValue, arg: BcValue) -> Result<BcValue, ExecutionError> {
         let view = MutatorHeapView::new(&self.heap);
         let env = view.from_values(
@@ -4623,6 +4627,10 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build a lazy `f(a0, a1)` application thunk via the `apply2` template.
+    ///
+    /// Not updatable: the io-run driver forces it once through `resume` and
+    /// never stores it. A thunk that is stored as a value must be built
+    /// updatable (`apply2_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply2(
         &self,
         f: BcValue,
@@ -5799,8 +5807,9 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             self.state.root_env,
             self.state.annotation,
         )?;
-        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::new(
-            self.program.apply1_template,
+        // Updatable, so the slot it is stored in memoises it (eu-282w4).
+        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::close(
+            &InfoTagged::thunk(self.program.apply1_template),
             env,
         ))))
     }
@@ -5821,8 +5830,14 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             self.state.root_env,
             self.state.annotation,
         )?;
-        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::new(
-            self.program.apply2_template,
+        // Updatable, as the trait promises: `MERGEWITH` stores the thunk in a
+        // block pair, and reading that field must evaluate `f(a0, a1)` once
+        // and memoise it in the pair's slot. Built non-updatable, it counted
+        // as settled, was copied rather than aliased and was re-run on every
+        // read — and as each combination's `a0` is the previous one, reading
+        // a field combined `n` times re-ran all `n` (eu-282w4).
+        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::close(
+            &InfoTagged::thunk(self.program.apply2_template),
             env,
         ))))
     }

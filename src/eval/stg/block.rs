@@ -1409,9 +1409,11 @@ impl StgIntrinsic for MergeWith {
         let r = data_list_arg(machine, view, args[1].clone())?;
         let f = machine.resolve_closure(view, &args[2])?;
 
-        // The value-combining step builds a lazy `f(ov, nv)` application thunk
-        // via the neutral `apply2_thunk` primitive (a fixed-shape `App(L0,[L1,
-        // L2])`), so this runs byte-identically on both engines.
+        // The value-combining step builds a lazy, updatable `f(ov, nv)`
+        // application thunk via the neutral `apply2_thunk` primitive (a
+        // fixed-shape `App(L0,[L1, L2])`). Its block pair's slot memoises it,
+        // so a field combined `n` times over a loop is evaluated once per
+        // combination, not once per read (eu-282w4).
         let mut merge: IndexMap<SymbolId, AbiClosure> = IndexMap::new();
 
         for item in &l {
