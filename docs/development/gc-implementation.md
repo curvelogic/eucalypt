@@ -253,7 +253,9 @@ not by heap size, with or without a heap limit:
    mark queue and scan buffer, plus 16 bytes per live object for the
    record an evacuating collection keeps, scaled by the growth of the
    blocks held since); and the blocks an evacuating collection may copy
-   into (`evacuation_budget_lines`).
+   into (`evacuation_budget_lines`). The limit is a hard cap
+   (`footprint_limit_tolerated` is the limit itself): fragmentation must
+   fit inside it, where it once had half the limit again.
 6. The check runs every 500 execution steps (`gc_poll`).
 
 The previous rule (collect only once allocated blocks reach the limit) never

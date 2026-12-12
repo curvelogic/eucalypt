@@ -708,7 +708,8 @@ together: [12, 18, 30] foldl(lcm, 1) //=> 180
 - **`eu day01.eu -t part-1 -S`** prints the time, steps, stack depth and
   allocation of a run; see the [CLI reference](../reference/cli.md).
 - **`timeout 60 eu …`** stops a run that loops forever, and
-  `--heap-limit-mib 4096` stops one that would use all your memory; both
+  `--heap-limit-mib 4096` stops one before it takes more than about
+  4 GiB, with a `heap limit exceeded` error; both
   are worth having on by default during a puzzle.
 
 ```eu

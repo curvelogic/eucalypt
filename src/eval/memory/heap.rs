@@ -120,6 +120,8 @@ pub struct HeapStats {
     pub recycled: usize,
     /// Number of GC collections performed
     pub collections_count: u64,
+    /// Number of those collections that evacuated (eu-rskpd)
+    pub evacuating_collections: u64,
     /// High-water mark of allocated blocks
     pub peak_heap_blocks: usize,
 }
@@ -373,6 +375,8 @@ pub struct HeapState {
     lob_bytes_in_use: usize,
     /// Number of GC collections performed
     collections_count: u64,
+    /// Collections that took the evacuating path (eu-rskpd).
+    evacuating_collections: u64,
     /// High-water mark of allocated blocks
     peak_heap_blocks: usize,
     /// Block currently used as evacuation target during collection
@@ -493,6 +497,7 @@ impl HeapState {
             recycled_lobs: vec![],
             lob_bytes_in_use: 0,
             collections_count: 0,
+            evacuating_collections: 0,
             peak_heap_blocks: 0,
             evacuation_target: None,
             filled_evacuation_blocks: Vec::new(),
@@ -536,6 +541,7 @@ impl HeapState {
     /// candidates of the evacuating collection about to mark
     /// (eu-oaz72.108).
     pub fn begin_evacuation_record(&mut self, bases: BlockBaseSet) {
+        self.evacuating_collections += 1;
         debug_assert!(
             self.evacuation_record.is_none(),
             "an evacuation record outlived its collection"
@@ -1149,6 +1155,7 @@ impl HeapState {
             used: self.rest.len() + self.unswept.len(),
             recycled: self.recycled.len(),
             collections_count: self.collections_count,
+            evacuating_collections: self.evacuating_collections,
             peak_heap_blocks: self.peak_heap_blocks,
         }
     }
@@ -1696,7 +1703,9 @@ pub fn gc_trigger_blocks_for(live_blocks: usize, growth: usize, limit: Option<us
 /// that held after a collection, halfway from what is held to what the
 /// limit tolerates ([`footprint_limit_tolerated`]) instead, so there is
 /// always headroom: collecting on every poll would not free the holes the
-/// allocator is still to reuse.
+/// allocator is still to reuse. At or past the limit that is one block:
+/// the next collection then finds the heap over the limit a second time,
+/// which is an error (eu-rskpd).
 pub fn footprint_trigger_blocks(limit: usize, held: usize) -> usize {
     let base = limit.saturating_mul(7) / 8;
     if held <= base {
@@ -1705,26 +1714,24 @@ pub fn footprint_trigger_blocks(limit: usize, held: usize) -> usize {
         held + footprint_limit_tolerated(limit)
             .saturating_sub(held)
             .div_ceil(2)
+            .max(1)
     }
 }
 
 /// Blocks a collection may leave held under a heap of `limit` blocks
 /// before [`Heap::enforce_footprint_limit`] counts it over the limit
-/// (eu-oaz72.73).
+/// (eu-oaz72.73): the limit itself (eu-rskpd).
 ///
-/// The tolerance, half the limit but at least 1 MiB, is for
-/// fragmentation, which this collector cannot compact away: live data
-/// spread thinly across blocks cannot be released, and a medium object may
-/// need a fresh block for want of a large enough hole. Programs whose live
-/// data is about 60% of a 16 MiB limit hold over 18 MiB that way
-/// (measured), and the prelude's own data holds a 2 MiB heap at about
-/// 2.3 MiB. The collection trigger and the release of free blocks keep
-/// the footprint under the limit otherwise; the tolerance only bounds how
-/// far fragmentation may carry it, so that the heap cannot grow without
-/// bound past the limit.
+/// The footprint counts the memory held off the heap too, so this is a
+/// hard cap on what the evaluator holds: resident memory stays at about
+/// the limit plus the process's fixed baseline. It once allowed half the
+/// limit again for fragmentation, which this collector cannot always
+/// compact away (live data spread thinly across blocks cannot be
+/// released); fragmentation must now fit inside the limit, so a program
+/// that fragments its heap stops with a heap-limit error at a setting it
+/// once ran under, rather than taking up to half as much memory again.
 pub fn footprint_limit_tolerated(limit: usize) -> usize {
-    const MIN_TOLERANCE_BLOCKS: usize = 1_048_576 / BLOCK_SIZE_BYTES;
-    limit.saturating_add((limit / 2).max(MIN_TOLERANCE_BLOCKS))
+    limit
 }
 
 /// Marked lines one collection may evacuate from a heap of
@@ -2111,13 +2118,34 @@ mod oom_tests {
     }
 
     #[test]
+    fn test_footprint_limit_is_a_hard_cap() {
+        // eu-rskpd: no fragmentation tolerance past the limit. A heap one
+        // block over it after two collections in a row is an error.
+        let limit_mib = 4;
+        let heap = Heap::with_limit(limit_mib);
+        let limit = limit_mib * 1_048_576 / BLOCK_SIZE_BYTES;
+        assert_eq!(footprint_limit_tolerated(limit), limit);
+        let state = unsafe { &mut *heap.state.get() };
+        for _ in 0..limit + 1 {
+            // Blocks with live lines, which the release cannot free.
+            state.unswept.push_back(block_with_marked_lines(10));
+        }
+        assert_eq!(heap.enforce_footprint_limit(), None, "first time over");
+        assert!(heap.enforce_footprint_limit().is_some(), "second time over");
+    }
+
+    #[test]
     fn test_footprint_trigger_always_leaves_headroom() {
-        // eu-oaz72.73 review: with more than the limit held but within the
-        // tolerance, the next collection must not run on the next block.
+        // eu-oaz72.73 review: with more than 7/8 of the limit held, the
+        // next collection must not run on the next block. Since eu-rskpd
+        // the limit is a hard cap: halfway to it below, one block at or
+        // past it (where the next collection reports the heap over).
         let limit = 1024;
         assert_eq!(footprint_trigger_blocks(limit, 0), 896);
         assert_eq!(footprint_trigger_blocks(limit, 896), 896);
-        for held in [900, 1024, 1100, 1535] {
+        assert_eq!(footprint_trigger_blocks(limit, 960), 992);
+        assert_eq!(footprint_trigger_blocks(limit, 1024), 1025);
+        for held in [900, 1023, 1024, 1100, 1535] {
             assert!(
                 footprint_trigger_blocks(limit, held) > held,
                 "no headroom at {held} blocks held"

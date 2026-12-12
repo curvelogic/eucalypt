@@ -189,32 +189,46 @@ fn heap_limit_exhaustion_is_an_error() {
 /// blocks in this deep-recursion shape (1,372 to 1,482); 10 MiB no longer
 /// fits, 11 MiB does.
 ///
-/// Since eu-rskpd the limit also counts the continuation stack, the
-/// collector's working memory and the evacuation copy space, which the
-/// 11 MiB run held on top (65 MiB resident). The limit is now 21 MiB, the
-/// least that passes in both prelude modes (56 MiB resident); with
-/// evacuation disabled the run fails at 21 MiB and passes from 22.
+/// Since eu-rskpd the limit also counts the memory held off the heap, and
+/// it is a hard cap: fragmentation must fit inside it. Evacuation then no
+/// longer decides the smallest limit this run fits (39 MiB with or without
+/// it), so passing at a limit cannot show that it ran. The gate is two
+/// checks at 48 MiB instead: the run passes (9 MiB over the smallest
+/// limit, a margin no platform has needed), and `--statistics-file`
+/// reports at least one evacuating collection. From 42 to 64 MiB the run
+/// evacuates one to three times; with evacuation disabled, never.
 #[test]
 fn fragmented_heap_is_compacted_under_heap_limit() {
-    let mut cmd = Command::new(eu_binary());
-    cmd.arg("test")
-        .arg("--heap-limit-mib")
-        .arg("21")
-        .arg("tests/harness/gc/gc_004_fragmentation.eu")
-        .env("EU_PP_THRESHOLD", "999999999")
-        // Stress mode evacuates every block on every collection, which is
-        // not the policy under test: see
-        // `stress_evacuation_compacts_fragmented_heap_under_limit`.
-        .env_remove("EU_GC_STRESS");
-    let out = run_with_deadline(cmd, Duration::from_secs(600))
-        .expect("eu did not finish within 600s under a 21 MiB heap limit");
+    const FILE: &str = "tests/harness/gc/gc_004_fragmentation.eu";
+    let fixture = |sub: &str, extra: &[&std::ffi::OsStr]| {
+        let mut cmd = Command::new(eu_binary());
+        cmd.args([sub, "--heap-limit-mib", "48"])
+            .args(extra)
+            .arg(FILE)
+            .env("EU_PP_THRESHOLD", "999999999")
+            // Stress mode evacuates every block on every collection, which
+            // is not the policy under test: see
+            // `stress_evacuation_compacts_fragmented_heap_under_limit`.
+            .env_remove("EU_GC_STRESS");
+        let out = run_with_deadline(cmd, Duration::from_secs(600))
+            .expect("eu did not finish within 600s under a 48 MiB heap limit");
+        assert!(
+            out.status.success(),
+            "gc_004_fragmentation.eu failed under a 48 MiB heap limit\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    fixture("test", &[]);
+    let dir = tempfile::tempdir().unwrap();
+    let stats = dir.path().join("stats.json");
+    fixture("run", &["--statistics-file".as_ref(), stats.as_os_str()]);
+    let evacuating = statistic(&stats, "evacuating_collections");
     assert!(
-        out.status.success(),
-        "gc_004_fragmentation.eu failed under a 21 MiB heap limit: fragmented \
-         blocks are not being evacuated (Heap::analyze_collection_strategy)\n\
-         stdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
+        evacuating >= 1,
+        "gc_004_fragmentation.eu ran without an evacuating collection under a \
+         48 MiB heap limit: fragmented blocks are not being evacuated \
+         (Heap::analyze_collection_strategy)"
     );
 }
 
@@ -361,11 +375,12 @@ fn run_measuring_rss(args: &[&str], deadline: Duration) -> (i32, String, u64) {
 /// once reached 208 MiB resident before the heap-limit error, which
 /// counted only the heap's blocks (2.9 GiB under 1024 MiB at ten times
 /// the depth). It must now stop with that error within what the limit
-/// allows: the blocks held may reach the limit plus the fragmentation
-/// tolerance (half the limit), and the process's fixed footprint — the
-/// binary, the compiled program and the prelude — is measured from a
-/// trivial program under the same limit. Measured: 103 MiB with a 29 MiB
-/// baseline, against a bound of 125 MiB.
+/// allows. The limit is a hard cap, so the bound is the limit, a quarter
+/// more for what one poll interval allocates past a collection trigger,
+/// and the process's fixed footprint — the binary, the compiled program
+/// and the prelude — measured from a trivial program under the same limit.
+/// Measured (debug binary): 96 MiB with a 28 MiB baseline, against a bound
+/// of 108 MiB; with the off-heap memory not counted, 217 MiB.
 #[cfg(target_os = "linux")]
 #[test]
 fn off_heap_memory_answers_to_heap_limit() {
@@ -395,11 +410,11 @@ fn off_heap_memory_answers_to_heap_limit() {
         stderr.contains("heap limit exceeded") && stderr.contains("64 MiB"),
         "expected a heap-limit-exceeded diagnostic, got: {stderr}"
     );
-    let allowed = 64 + 64 / 2 + baseline;
+    let allowed = 64 + 64 / 4 + baseline;
     assert!(
         peak <= allowed,
         "deep fold peaked at {peak} MiB resident under a 64 MiB limit; at most \
-         {allowed} MiB allowed (limit 64 + tolerance 32 + baseline {baseline}): \
+         {allowed} MiB allowed (limit 64 + 16 + baseline {baseline}): \
          memory outside the heap's blocks is escaping the limit"
     );
 }
