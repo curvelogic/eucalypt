@@ -7053,7 +7053,8 @@ pub fn test_verdict_independent_of_prelude_faults() {
     }
 }
 
-/// Inlining must not capture names across a nested block (eu-oaz72.182).
+/// Inlining must not capture names across a nested block (eu-oaz72.182), and
+/// beta reduction must keep a shadowed parameter apart (eu-oaz72.205).
 #[test]
 pub fn test_301_inline_name_capture() {
     run_test(&opts("301_inline_name_capture.eu"));
@@ -7325,13 +7326,6 @@ pub fn test_340_count_tick_budgets() {
 #[test]
 pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
-}
-
-/// Beta reduction must not conflate a nested callee's parameter with an
-/// enclosing callee's parameter of the same name (eu-oaz72.205).
-#[test]
-pub fn test_343_beta_shadowed_parameter() {
-    run_test(&opts("343_beta_shadowed_parameter.eu"));
 }
 
 /// A failing `nth` call that is the left operand of `+` is labelled at the

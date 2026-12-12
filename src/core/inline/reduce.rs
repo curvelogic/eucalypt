@@ -30,8 +30,11 @@ enum Capture {
     /// not be left dangling (`beta_reduce`).  This cannot capture: the
     /// lets in a callee's body are closed (de Bruijn) and `beta_reduce`
     /// never re-closes them by name, so a replacement's free name stays
-    /// free beneath them.  The by-name hazard in `beta_reduce` is in
-    /// opening a callee, which `open_lam_for_reduction` handles.
+    /// free beneath them.  The one let `beta_reduce` does close by name, the
+    /// `__shared` let round a reduced body, binds only names `fresh_name`
+    /// chose to avoid every free name of that body and of the arguments,
+    /// so it captures nothing either.  The by-name hazard in `beta_reduce`
+    /// is in opening a callee, which `open_lam_for_reduction` handles.
     Ignore,
 }
 
@@ -604,14 +607,13 @@ fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                 // only inlinable lambdas are reduced here; a call
                 // through any other head is left alone
                 Expr::Lam(_, true, scope) => {
-                    let (binders, body) = open_lam_for_reduction(scope);
-
-                    if binders.len() != xs.len() {
+                    if scope.pattern.len() != xs.len() {
                         // cannot inline partial application or extra
                         // args for now
                         // Use optimized try_walk_safe
                         expr.try_walk_safe(&mut |e| beta_reduce(e))
                     } else {
+                        let (binders, body) = open_lam_for_reduction(scope);
                         let args = xs
                             .iter()
                             .map(beta_reduce)
