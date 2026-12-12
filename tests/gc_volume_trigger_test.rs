@@ -233,16 +233,54 @@ fn stress_run_under_limit(file: &str, limit_mib: &str) -> std::process::Output {
     })
 }
 
-/// Assert that `file` passes under `EU_GC_STRESS=1` at `limit_mib`.
-fn assert_stress_passes_under_limit(file: &str, limit_mib: &str) {
-    let out = stress_run_under_limit(file, limit_mib);
+/// The heap limit both stress gates below run under, in MiB.
+const STRESS_LIMIT_MIB: u64 = 28;
+
+/// Assert that `file` passes under `EU_GC_STRESS=1` at
+/// [`STRESS_LIMIT_MIB`], and that the heap's blocks peak at no more than a
+/// quarter over that limit.
+///
+/// Since eu-rskpd the limit counts the memory held off the heap, so
+/// passing at a tight limit no longer separates freed evacuated lines from
+/// lines left marked: the smallest limit that passed was also the largest
+/// at which the fault failed, and a platform's small difference (Windows
+/// needed 22 MiB where Linux passed at 21) broke the gate. The peak blocks
+/// separate them widely instead (debug binary, both fixtures at 28 MiB):
+/// 822 to 838 blocks with the lines freed, 1,411 to 1,419 with them left
+/// marked, against a bound of 1,120.
+fn assert_stress_frees_evacuated_lines(file: &str) {
+    let limit = STRESS_LIMIT_MIB.to_string();
+    let out = stress_run_under_limit(file, &limit);
     assert!(
         out.status.success(),
-        "{file} failed under EU_GC_STRESS at {limit_mib} MiB: evacuated blocks \
-         are not freed until the next collection \
-         (HeapState::release_evacuated_lines)\nstdout:\n{}\nstderr:\n{}",
+        "{file} failed under EU_GC_STRESS at {limit} MiB\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let stats = dir.path().join("stats.json");
+    let mut cmd = Command::new(eu_binary());
+    cmd.args(["run", "--heap-limit-mib", &limit, "--statistics-file"])
+        .arg(&stats)
+        .arg(file)
+        .env("EU_PP_THRESHOLD", "999999999")
+        .env("EU_GC_STRESS", "1");
+    let run = run_with_deadline(cmd, Duration::from_secs(600))
+        .unwrap_or_else(|| panic!("{file} did not finish within 600s under EU_GC_STRESS"));
+    assert!(
+        run.status.success(),
+        "{file} failed under eu run: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let block_bytes = eucalypt::eval::memory::bump::BLOCK_SIZE_BYTES as u64;
+    let limit_blocks = STRESS_LIMIT_MIB * (1 << 20) / block_bytes;
+    let bound = limit_blocks + limit_blocks / 4;
+    let peak = statistic(&stats, "peak_heap_blocks");
+    assert!(
+        peak <= bound,
+        "{file} peaked at {peak} heap blocks under EU_GC_STRESS at {limit} MiB, \
+         over the bound of {bound}: evacuated blocks are not freed until the \
+         next collection (HeapState::release_evacuated_lines)"
     );
 }
 
@@ -251,23 +289,21 @@ fn assert_stress_passes_under_limit(file: &str, limit_mib: &str) {
 /// evacuated, and those lines once stayed marked until the next
 /// collection, so under `EU_GC_STRESS` the heap held about twice the live
 /// data: 228 failed with a heap-limit error at 12-16 MiB. With the lines
-/// freed it passes (measured down to 10 MiB).
-///
-/// Since eu-rskpd the limit counts the memory held off the heap too (see
-/// `fragmented_heap_is_compacted_under_heap_limit`): 228 now passes from
-/// 23 MiB, and with the lines left marked it fails at 23 and 24 MiB.
+/// freed it passed down to 10 MiB. Since eu-rskpd the gate is the peak
+/// blocks (see [`assert_stress_frees_evacuated_lines`]): 822 with the
+/// lines freed, 1,419 with them left marked.
 #[test]
 fn stress_evacuation_frees_blocks_in_the_same_collection() {
-    assert_stress_passes_under_limit("tests/harness/228_meta_body_memoisation.eu", "23");
+    assert_stress_frees_evacuated_lines("tests/harness/228_meta_body_memoisation.eu");
 }
 
 /// As above, for a heap fragmented by deep recursions:
-/// `gc_004_fragmentation.eu` failed under `EU_GC_STRESS` at 10 MiB (the
-/// limit is 11 MiB since eu-oaz72.175, see above). Since eu-rskpd it
-/// passes from 21 MiB and, with the lines left marked, fails there.
+/// `gc_004_fragmentation.eu` failed under `EU_GC_STRESS` at 10 MiB before
+/// the lines were freed. Peak blocks at 28 MiB: 838 with them freed, 1,411
+/// with them left marked.
 #[test]
 fn stress_evacuation_compacts_fragmented_heap_under_limit() {
-    assert_stress_passes_under_limit("tests/harness/gc/gc_004_fragmentation.eu", "21");
+    assert_stress_frees_evacuated_lines("tests/harness/gc/gc_004_fragmentation.eu");
 }
 
 /// Run `eu` with `args`, waiting for it with `wait4` so that the peak
