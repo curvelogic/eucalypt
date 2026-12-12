@@ -406,8 +406,9 @@ fn distribute(expr: &RcExpr) -> Result<RcExpr, CoreError> {
 /// A variable already names a single shared thunk, and a literal or an
 /// intrinsic reference costs nothing to re-evaluate, so any number of
 /// copies is free.  Everything else — an application in particular — is a
-/// fresh thunk per copy, sharing nothing with its siblings, and so must be
-/// let-bound instead (see `beta_reduce`).
+/// fresh thunk per copy, sharing nothing with its siblings, so it is
+/// substituted only where [`substitutable`] finds that duplicates no work,
+/// and is otherwise let-bound (see `beta_reduce`).
 fn duplicable(expr: &RcExpr) -> bool {
     matches!(
         &*expr.inner,

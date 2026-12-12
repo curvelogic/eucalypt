@@ -130,8 +130,8 @@ t13: lam-shared-large = lam-raw-large
 
 # A lambda argument used once under a lambda is still substituted (it
 # costs no evaluation), and still gives the right answer.
-offset-each(f, g, xs): (xs nil?) then(offset-each(f, inc, [f(0)]), xs map(_ + g(1)))
-t14: offset-each(inc, _ * 10, [1, 2, 3]) = [11, 12, 13]
+offset-each(f, g, xs): (xs nil?) then(offset-each(f, inc, [f(0)]), xs map(+ g(1)))
+t14: offset-each(inc, * 10, [1, 2, 3]) = [11, 12, 13]
 
 ` { target: :main
     doc: "eu-gua64 regression: inlined arguments must be shared, not copied" }

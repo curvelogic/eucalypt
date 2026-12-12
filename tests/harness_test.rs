@@ -3195,9 +3195,52 @@ fn ticks_for_binding(file: &str, binding: &str) -> u64 {
 /// one-off cost of computing `k` cancels out.
 pub fn test_210_arg_under_lambda_shared() {
     let file = "210_inline_arg_sharing.eu";
-    let shared =
-        ticks_for_binding(file, "lam-shared-large") - ticks_for_binding(file, "lam-shared-small");
-    let raw = ticks_for_binding(file, "lam-raw-large") - ticks_for_binding(file, "lam-raw-small");
+
+    // Positive control: the gate below only reaches `beta_reduce` if the
+    // inliner still copies `walk` into the call site. `walk` uses `xs`
+    // twice, so a specialised copy binds it as `__shared_xs` whether or not
+    // the fix is present; and with the fix, `k` (used once, under a lambda)
+    // is bound as `__shared_k`.
+    let dump = std::process::Command::new(eu_binary())
+        .args([
+            "dump",
+            "pruned",
+            "--embed",
+            &format!("tests/harness/{file}"),
+        ])
+        .output()
+        .expect("eu runs");
+    assert!(dump.status.success(), "eu dump pruned failed on {file}");
+    let dump = String::from_utf8_lossy(&dump.stdout);
+    let start = dump
+        .find("lam-raw-small: ")
+        .unwrap_or_else(|| panic!("no lam-raw-small binding in the pruned dump of {file}"));
+    let end = dump[start..]
+        .find("lam-raw-large: ")
+        .map_or(dump.len(), |n| start + n);
+    let site = &dump[start..end];
+    assert!(
+        site.contains("__shared_xs"),
+        "`walk` is no longer copy-specialised into `lam-raw-small`, so the tick \
+         gate below cannot reach `beta_reduce`: {site}"
+    );
+    assert!(
+        site.contains("__shared_k"),
+        "`k`, used once under a lambda in `walk`, was substituted rather than \
+         bound once (eu-w2oi8, `beta_reduce` in src/core/inline/reduce.rs): {site}"
+    );
+
+    let slope = |small: &str, large: &str| {
+        let (s, l) = (
+            ticks_for_binding(file, small),
+            ticks_for_binding(file, large),
+        );
+        l.checked_sub(s).unwrap_or_else(|| {
+            panic!("{large} cost {l} ticks, fewer than {small} at {s}: the fixture no longer scales with N")
+        })
+    };
+    let shared = slope("lam-shared-small", "lam-shared-large");
+    let raw = slope("lam-raw-small", "lam-raw-large");
     assert!(
         raw <= shared * 2,
         "20 extra elements cost {raw} ticks with the argument written in place \

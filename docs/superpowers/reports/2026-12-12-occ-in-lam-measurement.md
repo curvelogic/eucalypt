@@ -25,7 +25,7 @@ Each cell is `(ticks(N=30) - ticks(N=10)) / 20`, evaluated with
 `eu run -S -e result`. Ticks are a deterministic count, so one run per cell
 is exact; the labels below are therefore **measured-single**.
 
-Binaries: `master` at cd95c3b and this branch, each built `--release` in its
+Binaries: `master` at bca9bae (this PR's base) and this branch, each built `--release` in its
 own target directory. Blob mode: each with its own `cargo xtask
 prelude-compile` blob embedded.
 
