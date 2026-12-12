@@ -335,11 +335,18 @@ pub struct BcMachineState {
     /// the same fallback. `last_annotation` is kept as is for the
     /// profiler, which wants library locations too.
     pub last_user_annotation: Smid,
+    /// The user-file annotation tracked for operand blame (eu-5qt7x): written
+    /// with [`BcMachineState::last_user_annotation`], but suspended and
+    /// restored across a WHNF sub-run with the stack, whereas
+    /// `last_user_annotation` is monotone. Whether it is still live is told
+    /// by [`BcMachineState::user_annotation_depth`] and
+    /// [`BcMachineState::user_annotation_floor`].
+    pub live_user_annotation: Smid,
     /// The continuation-stack depth at which
-    /// [`BcMachineState::last_user_annotation`] was last written (eu-5qt7x).
+    /// [`BcMachineState::live_user_annotation`] was last written (eu-5qt7x).
     pub user_annotation_depth: usize,
     /// The lowest continuation-stack depth since
-    /// [`BcMachineState::last_user_annotation`] was last written: the depth
+    /// [`BcMachineState::live_user_annotation`] was last written: the depth
     /// at the write, lowered by every pop below it (eu-5qt7x).
     ///
     /// When an error is raised with the stack at exactly
@@ -385,6 +392,13 @@ pub struct BcMachineState {
     /// their heap pointers must stay live for the sub-evaluation (mirrors
     /// `MachineState::suspended_stacks`).
     pub suspended_stacks: Vec<Vec<BcContinuation>>,
+    /// The caller's [`BcMachineState::live_user_annotation`],
+    /// [`BcMachineState::user_annotation_depth`] and
+    /// [`BcMachineState::user_annotation_floor`], suspended with its stack in
+    /// [`BcMachineState::suspended_stacks`] and restored with it, so a WHNF
+    /// sub-run neither discards the caller's live annotation nor leaves its
+    /// own record over the caller's stack (eu-5qt7x).
+    pub suspended_annotation_marks: Vec<(Smid, usize, usize)>,
     /// Active BIF dispatch frames (env + resolved arg refs), kept as GC roots
     /// so a collection triggered by an intrinsic force forwards the pointers
     /// the in-flight intrinsic still dereferences (eu-zryh). See [`BifFrame`].
@@ -433,6 +447,7 @@ impl BcMachineState {
             terminated: false,
             annotation: Smid::default(),
             last_annotation: Smid::default(),
+            live_user_annotation: Smid::default(),
             user_annotation_depth: 0,
             user_annotation_floor: 0,
             last_user_annotation: Smid::default(),
@@ -445,6 +460,7 @@ impl BcMachineState {
             blackhole: 0,
             stash: Vec::new(),
             suspended_stacks: Vec::new(),
+            suspended_annotation_marks: Vec::new(),
             bif_frames: Vec::new(),
             bif_arg_pool: Vec::new(),
             allocs: 0,
@@ -472,6 +488,7 @@ impl BcMachineState {
             self.last_annotation = smid;
             if self.is_user_location(smid) {
                 self.last_user_annotation = smid;
+                self.live_user_annotation = smid;
                 self.user_annotation_depth = self.stack.len();
                 self.user_annotation_floor = self.stack.len();
             }
@@ -491,7 +508,7 @@ impl BcMachineState {
         cont
     }
 
-    /// The last user-file annotation, when the code that wrote it is the code
+    /// The live user-file annotation, when the code that wrote it is the code
     /// raising beneath a pending user frame (see
     /// [`BcMachineState::user_annotation_floor`]); `Smid::default()`
     /// otherwise, including when no user frame is pending or no user mask
@@ -512,9 +529,9 @@ impl BcMachineState {
         if live
             && user_frame_pending
             && !self.user_locations.is_empty()
-            && self.last_user_annotation.is_valid()
+            && self.live_user_annotation.is_valid()
         {
-            self.last_user_annotation
+            self.live_user_annotation
         } else {
             Smid::default()
         }
@@ -864,8 +881,13 @@ fn enter_whnf_subrun(state: &mut BcMachineState, value: BcValue) -> bool {
     state.suspended_stacks.push(saved_stack);
     // The sub-run's stack starts empty: an annotation written before the
     // swap belongs to the suspended stack, not to anything on this one
-    // (eu-5qt7x). Mark it stale; the next user annotation written in the
-    // sub-run is tracked afresh.
+    // (eu-5qt7x). Suspend its record with that stack and mark it stale here;
+    // the next user annotation written in the sub-run is tracked afresh.
+    state.suspended_annotation_marks.push((
+        state.live_user_annotation,
+        state.user_annotation_depth,
+        state.user_annotation_floor,
+    ));
     state.user_annotation_depth = usize::MAX;
     state.user_annotation_floor = 0;
     let saved_current = std::mem::replace(&mut state.current, value);
@@ -911,6 +933,15 @@ fn exit_whnf_subrun(
     state.terminated = post_terminated;
     state.yielded_io = post_yielded_io;
     state.stack = saved_stack;
+    // The caller's live-annotation record comes back with its stack
+    // (eu-5qt7x); `last_user_annotation` stays monotone, as before.
+    let (live, depth, floor) = state
+        .suspended_annotation_marks
+        .pop()
+        .expect("bytecode whnf annotation-mark underflow");
+    state.live_user_annotation = live;
+    state.user_annotation_depth = depth;
+    state.user_annotation_floor = floor;
 
     // Restore-before-propagate: state is now the caller's; only now unwind.
     run_result?;
@@ -7359,6 +7390,56 @@ mod tests {
             "global thunk not memoised: {ticks} ticks for {N} references \
              (expected the body to run once, not {N} times)"
         );
+    }
+
+    /// A WHNF sub-run suspends the caller's live user annotation with its
+    /// stack and restores it on exit, error or not: the sub-run neither
+    /// discards it nor leaves its own in its place (eu-5qt7x). Revert-proof:
+    /// drop the restore in `exit_whnf_subrun` and this test fails.
+    #[test]
+    fn whnf_subrun_suspends_and_restores_the_live_user_annotation() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
+        let mut state = BcMachineState::new(BcValue::Native(num(1)), root, root, vec![]);
+        let operator = Smid::fake(1);
+        let call = Smid::fake(2);
+        let inside_subrun = Smid::fake(3);
+        state.user_locations = vec![0b1110].into_boxed_slice();
+
+        // The caller: an operator frame pending, then the operand call
+        // annotated beneath it.
+        state.stack.push(BcContinuation::Update {
+            environment: root,
+            index: 0,
+            annotation: operator,
+        });
+        state.set_annotation(call);
+        assert_eq!(state.inner_user_annotation(view), call);
+
+        for run_result in [
+            Ok(()),
+            Err(ExecutionError::Panic(
+                Smid::default(),
+                "swallowed".to_string(),
+            )),
+        ] {
+            let saved_terminated = enter_whnf_subrun(&mut state, BcValue::Native(num(2)));
+            assert_eq!(
+                state.inner_user_annotation(view),
+                Smid::default(),
+                "the caller's annotation says nothing about the sub-run's stack"
+            );
+            // The sub-run annotates user code at the caller's depth.
+            state.stack.push(BcContinuation::CaptureEnd);
+            state.set_annotation(inside_subrun);
+            let _ = exit_whnf_subrun(&mut state, run_result, saved_terminated, false, "unused");
+            assert_eq!(
+                state.inner_user_annotation(view),
+                call,
+                "the caller's live annotation is restored with its stack"
+            );
+        }
     }
 
     #[test]
