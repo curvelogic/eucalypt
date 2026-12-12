@@ -5308,6 +5308,28 @@ pub fn test_typecheck_182_parenthesised_name_no_section_hint() {
     run_typecheck_test("182_parenthesised_name_no_section_hint.eu");
 }
 
+/// A lambda parameter does not inherit an earlier sibling let binding's
+/// branch, projection or drop shape, and a brancher local to a lambda body
+/// guards a `block?`-tested projection (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_183_lambda_param_no_stale_let_shape() {
+    run_typecheck_test("183_lambda_param_no_stale_let_shape.eu");
+}
+
+/// A user binding named `block?` does not guard a projection
+/// (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_184_shadowed_block_test_not_a_guard() {
+    run_typecheck_test("184_shadowed_block_test_not_a_guard.eu");
+}
+
+/// A user binding named `not` does not negate a `block?` guard
+/// (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_185_shadowed_not_not_a_guard() {
+    run_typecheck_test("185_shadowed_not_not_a_guard.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]

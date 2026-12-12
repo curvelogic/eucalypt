@@ -1,0 +1,27 @@
+{ doc: "eu-oaz72.204: a lambda parameter does not inherit the branch,
+        projection or drop shape of an earlier let binding of the same
+        name at the same depth; a brancher defined inside a lambda body
+        guards a `block?`-tested projection like `then` does; and the
+        prelude's own `not` and `¬` still negate a guard." }
+
+brancher: { f(c, t, e): if(c, t, e)  r: f(true, 1, 2) }.r
+
+` { type: "(any) → string" }
+not-a-brancher(f): f(true, 1, 2)
+
+projector: { p(xs): head(tail(xs))  r: p([1, "s"]) }.r
+
+` { type: "(any) → number" }
+not-a-projector(p): p([1, "s"])
+
+dropper: { d: drop(1)  r: d([1, "s"]) }.r
+
+` { type: "(any) → number" }
+not-a-dropper(d): d([1, "s"])
+
+local-guard(x): { t(a, b, c): if(c, a, b) }.(x block? t(x.a, 0))
+local-guard-call: local-guard(5)
+
+not-guard(x): x block? not then(0, x.a)
+neg-guard(x): ¬(x block?) then(0, x.a)
+prelude-guard-calls: [not-guard(5), neg-guard(5)]
