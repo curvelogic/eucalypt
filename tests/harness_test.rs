@@ -7327,6 +7327,13 @@ pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
 }
 
+/// Beta reduction must not conflate a nested callee's parameter with an
+/// enclosing callee's parameter of the same name (eu-oaz72.205).
+#[test]
+pub fn test_343_beta_shadowed_parameter() {
+    run_test(&opts("343_beta_shadowed_parameter.eu"));
+}
+
 /// A failing `nth` call that is the left operand of `+` is labelled at the
 /// call, not the operator (eu-5qt7x).
 #[test]
