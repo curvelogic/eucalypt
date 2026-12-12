@@ -149,7 +149,7 @@ pub struct BranchShape {
 }
 
 /// A type predicate recognisable from the condition expression.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum PredicateKind {
     Number,
     String,
@@ -2619,13 +2619,13 @@ impl Checker {
         match &*condition.inner {
             // Single-argument application: either `p?(x)` (predicate) or `not(c)`.
             Expr::App(_, func, args) if args.len() == 1 => {
-                // `p?(x)` — predicate applied to a variable.
-                if let Some(pred) = classify_predicate(func) {
+                // `p?(x)` — the prelude's predicate applied to a variable.
+                if let Some(pred) = self.prelude_predicate(func) {
                     if let Expr::Var(_, Var::Bound(bv)) = &*args[0].inner {
                         return self.facts_for_predicate(pred, bv);
                     }
-                // `not(c)` — invert the condition's facts.
-                } else if is_not_func(func) {
+                // `not(c)` — the prelude's `not` inverts the condition's facts.
+                } else if self.is_prelude_not(func) {
                     return self.analyse_condition(&args[0]).negated();
                 }
                 ConditionFacts::empty()
@@ -2968,14 +2968,14 @@ impl Checker {
                 }
             }
 
-            // Application: if the function spine resolves to `merge`,
-            // every argument in the full spine is used as a block.  A fully
-            // applied branch combinator whose condition tests `block?` on a
-            // parameter scans its guarded branches without counting that
-            // parameter.
+            // Application: if the function spine resolves to the prelude's
+            // `merge`, every argument in the full spine is used as a block.
+            // A fully applied branch combinator whose condition tests
+            // `block?` on a parameter scans its guarded branches without
+            // counting that parameter.
             Expr::App(_, func, args) => {
                 let (head, prefix_args) = flatten_app_spine(func);
-                if is_merge_expr(head) {
+                if self.is_prelude_merge(head) {
                     for arg in &prefix_args {
                         mark_block_param(arg, depth, flags);
                     }
@@ -3142,20 +3142,121 @@ impl Checker {
     /// `block?` (prelude-cached checks), or a bound `block?` whose binding is
     /// the intrinsic.
     fn is_prelude_block_test(&self, func: &RcExpr) -> bool {
-        let is_block = |e: &RcExpr| matches!(classify_predicate(e), Some(PredicateKind::Block));
-        match &*func.inner {
-            Expr::Var(_, Var::Bound(bv)) => {
-                is_block(func)
-                    && match self.bound_body_or_beyond(bv, self.scope_stack.len()) {
-                        // Beyond the stack root: keep the name test, as
-                        // `lookup_bound` falls back to the name there.
-                        None => true,
-                        Some(body) => body.map(peel_meta).is_some_and(|body| {
-                            matches!(&*body.inner, Expr::Intrinsic(..)) && is_block(body)
-                        }),
+        self.prelude_predicate(func) == Some(PredicateKind::Block)
+    }
+
+    /// Whether `expr` is the prelude's `merge`: the intrinsic, a free
+    /// `merge` (prelude-cached checks), or a bound `merge` whose binding is
+    /// the intrinsic.  A user function named `merge` is not: its arguments
+    /// need not be blocks.  The prelude's `over` is the *lens* combinator
+    /// (`over(lens, fn, data)`), whose arguments are not blocks, so it is
+    /// deliberately not matched.
+    fn is_prelude_merge(&self, expr: &RcExpr) -> bool {
+        let peeled = peel_meta(expr);
+        let named = match &*peeled.inner {
+            Expr::Var(_, Var::Free(name)) => name == "merge",
+            Expr::Var(_, Var::Bound(bv)) => bv.name.as_deref() == Some("merge"),
+            Expr::Intrinsic(_, name) => name == "MERGE",
+            _ => false,
+        };
+        named && self.resolves_to_intrinsic_at(peeled, self.scope_stack.len(), &["MERGE"])
+    }
+
+    /// The type predicate `func` names, if it is the prelude's: the
+    /// intrinsic, a free name (prelude-cached checks), or a bound name whose
+    /// binding is the prelude's definition.  A user binding of the same
+    /// name (`string?(x): x = "a"`) is not a predicate, so it narrows
+    /// nothing.
+    ///
+    /// The intrinsic-backed predicates must be bound to their intrinsic.
+    /// `non-nil?` must be bound to `nil? complement` and `null?` to
+    /// `= null`, with `nil?` and `null` themselves resolving to their
+    /// intrinsics; `complement` and `=` are prelude lambdas, matched by
+    /// name.
+    fn prelude_predicate(&self, func: &RcExpr) -> Option<PredicateKind> {
+        let kind = classify_predicate(func)?;
+        let Expr::Var(_, Var::Bound(bv)) = &*func.inner else {
+            return Some(kind);
+        };
+        let stack_len = self.scope_stack.len();
+        let Some(body) = self.bound_body_or_beyond(bv, stack_len) else {
+            // Beyond the stack root: keep the name test, as `lookup_bound`
+            // falls back to the name there.
+            return Some(kind);
+        };
+        let body = peel_meta(body?);
+        // The binding's body sits in its let frame, `stack_len - scope`
+        // frames deep.
+        let let_len = stack_len - bv.scope as usize;
+        let named = |e: &RcExpr, want: &str| {
+            matches!(&*peel_meta(e).inner,
+                Expr::Var(_, Var::Bound(BoundVar { name: Some(n), .. }) | Var::Free(n)) if n == want)
+        };
+        let genuine = match kind {
+            // `non-nil?: nil? complement`, i.e. `complement(nil?)`.
+            PredicateKind::NonNil => match &*body.inner {
+                Expr::App(_, f, args) => match args.as_slice() {
+                    [p] => {
+                        named(f, "complement")
+                            && classify_predicate(peel_meta(p)) == Some(PredicateKind::Nil)
+                            && self.resolves_to_intrinsic_at(p, let_len, &["NILP"])
                     }
+                    _ => false,
+                },
+                _ => false,
+            },
+            // `null?: = null`, i.e. `λ(e). =(e, null)`.
+            PredicateKind::Null => match &*body.inner {
+                Expr::Lam(_, _, scope) if scope.pattern.len() == 1 => {
+                    match &*peel_meta(&scope.body).inner {
+                        Expr::App(_, f, args) => match args.as_slice() {
+                            [e, n] => {
+                                let is_eq = named(f, "=")
+                                    || matches!(&*peel_meta(f).inner,
+                                        Expr::Intrinsic(_, i) if i == "EQ");
+                                let on_param = matches!(&*peel_meta(e).inner,
+                                    Expr::Var(_, Var::Bound(p)) if p.scope == 0 && p.binder == 0);
+                                is_eq
+                                    && on_param
+                                    && named(n, "null")
+                                    && self.resolves_to_intrinsic_at(n, let_len + 1, &["NULL"])
+                            }
+                            _ => false,
+                        },
+                        _ => false,
+                    }
+                }
+                _ => false,
+            },
+            _ => {
+                matches!(&*body.inner, Expr::Intrinsic(..))
+                    && classify_predicate(body).as_ref() == Some(&kind)
             }
-            _ => is_block(func),
+        };
+        genuine.then_some(kind)
+    }
+
+    /// Whether `func`, under a scope stack of `stack_len` frames, is one of
+    /// `intrinsics`: the intrinsic node itself, or a bound variable whose
+    /// binding is that intrinsic.  A free variable, or a bound one whose
+    /// scope lies beyond the stack root, counts: no binding is visible, and
+    /// the caller has already tested the name.  A lambda parameter or any
+    /// other binding does not.
+    fn resolves_to_intrinsic_at(
+        &self,
+        func: &RcExpr,
+        stack_len: usize,
+        intrinsics: &[&str],
+    ) -> bool {
+        let is_one = |e: &RcExpr| matches!(&*e.inner, Expr::Intrinsic(_, name) if intrinsics.contains(&name.as_str()));
+        let func = peel_meta(func);
+        match &*func.inner {
+            Expr::Var(_, Var::Bound(bv)) => match self.bound_body_or_beyond(bv, stack_len) {
+                None => true,
+                Some(body) => body.map(peel_meta).is_some_and(is_one),
+            },
+            Expr::Var(_, Var::Free(_)) => true,
+            _ => is_one(func),
         }
     }
 
@@ -3728,25 +3829,6 @@ fn mark_block_param(expr: &RcExpr, depth: usize, flags: &mut [bool]) {
                 flags[idx] = true;
             }
         }
-    }
-}
-
-/// Return `true` if `expr` refers to `merge` — either as a free
-/// variable (pre-varify), a named bound variable (post-varify), or an
-/// intrinsic node (post-inline).  The prelude's `over` is the *lens*
-/// combinator (`over(lens, fn, data)`), whose arguments are not blocks, so it
-/// is deliberately not matched by name.
-///
-/// Bound variables are matched by name only: telling the prelude's `merge`
-/// from a user binding of the same name needs the scope stack, which this
-/// free function does not have.
-fn is_merge_expr(expr: &RcExpr) -> bool {
-    let peeled = peel_meta(expr);
-    match &*peeled.inner {
-        Expr::Var(_, Var::Free(name)) => name == "merge",
-        Expr::Var(_, Var::Bound(bv)) => bv.name.as_deref() == Some("merge"),
-        Expr::Intrinsic(_, name) => name == "MERGE",
-        _ => false,
     }
 }
 

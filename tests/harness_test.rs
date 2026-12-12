@@ -5344,6 +5344,45 @@ pub fn test_typecheck_187_not_lambda_param_not_a_guard() {
     run_typecheck_test("187_not_lambda_param_not_a_guard.eu");
 }
 
+/// A user function named `merge` carries no block requirement on its
+/// arguments; the prelude's `merge` still does.
+#[test]
+pub fn test_typecheck_188_user_merge_no_block_requirement() {
+    run_typecheck_test("188_user_merge_no_block_requirement.eu");
+}
+
+/// A user binding named like an intrinsic-backed type predicate does not
+/// narrow.
+#[test]
+pub fn test_typecheck_189_user_type_predicate_does_not_narrow() {
+    run_typecheck_test("189_user_type_predicate_does_not_narrow.eu");
+}
+
+/// A user binding named `null?` does not narrow.
+#[test]
+pub fn test_typecheck_190_user_null_predicate_does_not_narrow() {
+    run_typecheck_test("190_user_null_predicate_does_not_narrow.eu");
+}
+
+/// A user binding named `non-nil?` does not narrow.
+#[test]
+pub fn test_typecheck_191_user_non_nil_predicate_does_not_narrow() {
+    run_typecheck_test("191_user_non_nil_predicate_does_not_narrow.eu");
+}
+
+/// A user binding named `not` does not invert a condition's narrowing.
+#[test]
+pub fn test_typecheck_192_user_not_does_not_invert_narrowing() {
+    run_typecheck_test("192_user_not_does_not_invert_narrowing.eu");
+}
+
+/// The prelude's `not`, `¬` and `non-nil?`, and exact user copies of
+/// `non-nil?` and `null?`, still narrow.
+#[test]
+pub fn test_typecheck_193_prelude_not_and_non_nil_narrow_no_warning() {
+    run_typecheck_test("193_prelude_not_and_non_nil_narrow_no_warning.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]

@@ -487,9 +487,11 @@ remaining fields.
 #### Inference for unannotated block combinators (B9)
 
 When a lambda parameter is **used as a block** — projected (`.field`),
-merged (`merge`), or passed to a block-typed function — the
+merged (the prelude's `merge`), or passed to a block-typed function — the
 checker allocates a fresh row variable for it automatically, even
-without an explicit `type:` annotation.
+without an explicit `type:` annotation. A function of your own named
+`merge` is not the prelude's, so its arguments acquire no block
+requirement.
 
 ```eu,notest
 # No annotation needed — f infers {..r} -> {..s} -> {..r, ..s}
@@ -1027,7 +1029,10 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 ```
 
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
-`block?`, `nil?`, `null?`, `not-nil?`.
+`block?`, `nil?`, `null?`, `non-nil?`. The prelude's `not` (or `¬`)
+applied to a condition swaps its true-branch and false-branch narrowing.
+Only the prelude's predicates and `not` are recognised: a local binding
+of the same name narrows nothing.
 
 `nil?` narrows a `[T]` to `NonEmpty([T])` in the **false** branch (the
 list is non-empty), enabling `head` without a type warning:
