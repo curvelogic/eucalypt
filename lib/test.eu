@@ -7,6 +7,43 @@ Used by the in-built test framework invoked by `eu -T`
 - test report generation (to generate `report.html` from `results.yaml`)
 "
 
+` "Helpers for the verdict path, written against intrinsics only.
+
+Everything that decides a verdict — `validation.compute-verdict`,
+`validation.has-assertion-failure?` and the `verification` namespace —
+calls these helpers, intrinsics and core syntax (lookups, blocks and
+local definitions), and no prelude function. The harness tests the prelude with
+this library, so a prelude fault (say, `all-true?` answering true on
+its false branch) must not be able to turn a failing target into a
+passing one (eu-v52oy). `if`, `then`, `=`, `∨` and the like are
+prelude aliases too, so the intrinsics are called directly."
+verdict-kernel: {
+
+  ` "true when `p?` holds for every item of list `xs` (true for `[]`)"
+  every?(p?, xs): __IF(__NILP(xs), __TRUE, __IF(p?(__HEAD(xs)), every?(p?, __TAIL(xs)), __FALSE))
+
+  ` "true when `p?` holds for some item of list `xs` (false for `[]`)"
+  some?(p?, xs): __IF(__NILP(xs), __FALSE, __IF(p?(__HEAD(xs)), __TRUE, some?(p?, __TAIL(xs))))
+
+  ` "list of `f` applied to each item of list `xs`"
+  each(f, xs): __IF(__NILP(xs), xs, __CONS(f(__HEAD(xs)), each(f, __TAIL(xs))))
+
+  ` "key of a block element (a key / value pair)"
+  key-of(el): __HEAD(el)
+
+  ` "value of a block element (a key / value pair)"
+  value-of(el): __HEAD(__TAIL(el))
+
+  ` "true when block `b` has key `k`"
+  has-key?(k, b): {
+    is-k?(el): __EQ(key-of(el), k)
+    found: some?(is-k?, __ELEMENTS(b))
+  }.found
+
+  ` "list of the values of block `b`"
+  values-of(b): each(value-of, __ELEMENTS(b))
+}
+
 ` "Validation functions that are available by default
 
 A validation function accepts an evidence context with the following keys:
@@ -24,21 +61,28 @@ validation: {
   key, the verdict is that key's value (true/false mapped to
   :PASS/:FAIL, anything else used directly); otherwise if `result` is
   a block, the verdict is whether every value in it is true;
-  otherwise `result` is treated as a bare boolean."
+  otherwise `result` is treated as a bare boolean. Uses only
+  `verdict-kernel` and intrinsics (eu-v52oy)."
   compute-verdict(r): {
-    is-block: r block?
-    has-result: if(is-block, r has(:RESULT), false)
-    explicit: if(has-result, {
-      v: r.RESULT
-    }.( if(v = true, :PASS, if(v = false, :FAIL, v)) ), null)
-    bare: if(r = true, :PASS, if(r = false, :FAIL, null))
-    auto: if(is-block, r values all(= true) then(:PASS, :FAIL), null)
-  }.( if(has-result, explicit, if(is-block, auto, bare)) )
+    k: verdict-kernel
+    as-verdict(v): __IF(__EQ(v, __TRUE), :PASS, __IF(__EQ(v, __FALSE), :FAIL, v))
+    is-block: __ISBLOCK(r)
+    has-result: __IF(is-block, k.has-key?(:RESULT, r), __FALSE)
+    explicit: as-verdict(__LOOKUPOR(:RESULT, __NULL, r))
+    is-true?(v): __EQ(v, __TRUE)
+    auto: __IF(k.every?(is-true?, k.values-of(r)), :PASS, :FAIL)
+    bare: __IF(__EQ(r, __TRUE), :PASS, __IF(__EQ(r, __FALSE), :FAIL, __NULL))
+    verdict: __IF(has-result, explicit, __IF(is-block, auto, bare))
+  }.verdict
 
   ` "True if stderr contains an `EXPECT FAILED` diagnostic, meaning a
   `//=`, `//!`, `//=>`, `//=?` or `//=?>` assertion genuinely
-  mismatched somewhere during evaluation of the target."
-  has-assertion-failure?(context): context.stderr any(str.contains?("EXPECT FAILED"))
+  mismatched somewhere during evaluation of the target. Uses only
+  `verdict-kernel` and intrinsics (eu-v52oy)."
+  has-assertion-failure?(context): {
+    failed?(line): __STR_CONTAINS("EXPECT FAILED", line)
+    found: verdict-kernel.some?(failed?, context.stderr)
+  }.found
 
   ` "By default we expect a RESULT key (PASS/FAIL) or infer from all
   values being true — see `compute-verdict`. A RESULT key that is
@@ -50,7 +94,7 @@ validation: {
   the assertion-failure diagnostic path itself — verifying that `//=`
   and friends correctly emit `false` on mismatch, e.g.
   125_expectations.eu — should use `unguarded-expectation` instead."
-  default-expectation(context): if(has-assertion-failure?(context), :FAIL, compute-verdict(context.result))
+  default-expectation(context): __IF(has-assertion-failure?(context), :FAIL, compute-verdict(context.result))
 
   ` "Like `default-expectation`, but does not fail merely because
   stderr contains an `EXPECT FAILED` diagnostic. For tests that
@@ -80,37 +124,54 @@ Validations must identify single argument functions which can be
 applied to result. These may be defined in the test subject itself or
 in this library.
 
+Like `validation.compute-verdict`, this namespace uses only
+`verdict-kernel`, intrinsics and core syntax, so a prelude fault cannot
+change a verdict (eu-v52oy).
 "
 verification: {
 
   ` { target: :verify
       doc: "Process test evidence into result.yaml"}
-  main: evidence
-    set-value(:tests, evidence.tests map-kv(validate-test) block)
-    summarise
+  main: {
+    validated: __BLOCK(verdict-kernel.each(validate-test, __ELEMENTS(evidence.tests)))
+    out: summarise(__MERGE(evidence, { tests: validated }))
+  }.out
 
-  ` "validate a single test by applying expectations to content"
-  validate-test(k, content): {
-    name: k
-    val: content.expectations map(apply-to-content(content))
-    v: content set-value(:validation, val)
-  }.[k, v]
+  ` "validate a single test (a key / value element of the evidence
+  `tests` block) by applying its expectations to its content"
+  validate-test(el): {
+    k: verdict-kernel.key-of(el)
+    content: verdict-kernel.value-of(el)
+    applied: verdict-kernel.each(apply-to-content(content), content.expectations)
+    v: __MERGE(content, { validation: applied })
+    pair: [k, v]
+  }.pair
 
-  ` "apply an expectation to the evidence content for a test"
+  ` "on a validation key found in neither the library nor the subject"
+  unknown-validation(content): :FAIL
+
+  ` "apply an expectation to the evidence content for a test; the
+  validation key is looked up in this library first, then the subject"
   apply-to-content(content, expectation): {
-      f: [validation, subject] lookup-across(expectation.function-key sym, const(:FAIL))
+      fkey: __SYM(expectation.function-key)
+      f: __LOOKUPOR(fkey, __LOOKUPOR(fkey, unknown-validation, subject), validation)
       val: f(content)
-    }.(expectation << { result: val })
+      applied: __DEEPMERGE(expectation, { result: val })
+    }.applied
 
   ` "a single top-level pass / fail for all targets and expectations"
-  summary(data):
-     data.tests values mapcat(_.validation) map(_.result) all(is-pass?) then(:PASS, :FAIL)
+  summary(data): {
+    k: verdict-kernel
+    passed?(v): is-pass?(v.result)
+    test-passes?(test): k.every?(passed?, test.validation)
+    verdict: __IF(k.every?(test-passes?, k.values-of(data.tests)), :PASS, :FAIL)
+  }.verdict
 
   ` "add an `overall` key describing whether all tests passed"
-  summarise(data): data set-value(:overall, summary(data))
+  summarise(data): __MERGE(data, { overall: summary(data) })
 
   ` "allow :PASS or string PASS as these are round-tripped through yaml"
-  is-pass?(value): value = :PASS ∨ value = "PASS"
+  is-pass?(value): __OR(__EQ(value, :PASS), __EQ(value, "PASS"))
 
 }
 
