@@ -829,6 +829,21 @@ fn materialize_bif_args(state: &mut BcMachineState) -> Vec<Ref> {
     args
 }
 
+impl BcMachineState {
+    /// Bytes the continuation stacks — the running one and those suspended
+    /// by WHNF sub-runs — hold off the heap (eu-rskpd). Capacity, not
+    /// length: what is reserved is what the process holds.
+    pub fn continuation_bytes(&self) -> usize {
+        let frames = self.stack.capacity()
+            + self
+                .suspended_stacks
+                .iter()
+                .map(Vec::capacity)
+                .sum::<usize>();
+        frames * std::mem::size_of::<BcContinuation>()
+    }
+}
+
 /// Return a popped `BifFrame`'s args buffer to the recycling pool, cleared so
 /// it holds no live `Ref`s (see [`BcMachineState::bif_arg_pool`]). Paired with
 /// every `bif_frames.pop()` that follows a `materialize_bif_args` dispatch.
@@ -851,9 +866,15 @@ fn gc_poll(
     if interrupted() {
         return Err(ExecutionError::Interrupted);
     }
+    // The continuation stacks live off the heap but answer to its limit
+    // (eu-rskpd).
+    heap.note_machine_bytes(state.continuation_bytes());
     if heap.policy_requires_collection() {
         gc_collect(state, heap, clock, dump_heap);
         clock.switch(ThreadOccupation::Mutator);
+        if std::env::var("EU_TMP_DIAG").is_ok() {
+            heap.tmp_diag(state.continuation_bytes());
+        }
         // Live data the limit cannot hold is an error, not a reason to
         // collect on every poll or grow past the limit (eu-oaz72.4).
         if let Some((live_mib, limit_mib)) = heap.heap_limit_exceeded() {

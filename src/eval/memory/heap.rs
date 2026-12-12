@@ -1596,6 +1596,9 @@ pub struct Heap {
     /// counted only on an object's *first* mark, so the evacuated copy of
     /// an object is not counted twice (eu-oaz72.4).
     live_bytes: std::cell::Cell<usize>,
+    /// Objects counted live by the current (or last) mark phase
+    /// (eu-rskpd): an evacuating collection records each one.
+    live_objects: std::cell::Cell<usize>,
     /// Live volume measured by the last collection, in blocks.
     last_live_blocks: std::cell::Cell<usize>,
     /// Allocation volume (blocks) that triggers the next collection.
@@ -1613,7 +1616,19 @@ pub struct Heap {
     /// allocator since the heap was created. Read by the `--profile`
     /// attribution (eu-oaz72.37); one add per allocation, never reset.
     bytes_allocated: std::cell::Cell<u64>,
+    /// Bytes the mutator holds off the heap that grow with the program —
+    /// its continuation stacks — as last reported by
+    /// [`Heap::note_machine_bytes`] (eu-rskpd).
+    machine_bytes: std::cell::Cell<usize>,
+    /// Working memory (mark queue, scan buffer, live-object record) the
+    /// last collection used, and the blocks held when it was measured
+    /// (eu-rskpd). See [`Heap::note_collector_bytes`].
+    collector_bytes: std::cell::Cell<(usize, usize)>,
 }
+
+/// Bytes an evacuating collection records per live object: a data
+/// pointer and a vtable pointer (see `collect_with_evacuation`).
+pub const LIVE_RECORD_BYTES: usize = 2 * size_of::<usize>();
 
 /// Minimum allocation volume between collections: 32 MiB (eu-oaz72.4).
 ///
@@ -2372,6 +2387,7 @@ impl Heap {
             pin_counts: UnsafeCell::new(HashMap::new()),
             mark_count: std::cell::Cell::new(0),
             live_bytes: std::cell::Cell::new(0),
+            live_objects: std::cell::Cell::new(0),
             last_live_blocks: std::cell::Cell::new(0),
             gc_trigger_blocks: std::cell::Cell::new(gc_trigger_blocks_for(
                 0,
@@ -2382,6 +2398,8 @@ impl Heap {
             footprint_trigger_blocks: std::cell::Cell::new(usize::MAX),
             over_footprint_limit: std::cell::Cell::new(false),
             bytes_allocated: std::cell::Cell::new(0),
+            machine_bytes: std::cell::Cell::new(0),
+            collector_bytes: std::cell::Cell::new((0, 0)),
         }
     }
 
@@ -2398,6 +2416,7 @@ impl Heap {
             pin_counts: UnsafeCell::new(HashMap::new()),
             mark_count: std::cell::Cell::new(0),
             live_bytes: std::cell::Cell::new(0),
+            live_objects: std::cell::Cell::new(0),
             last_live_blocks: std::cell::Cell::new(0),
             gc_trigger_blocks: std::cell::Cell::new(gc_trigger_blocks_for(
                 0,
@@ -2411,6 +2430,8 @@ impl Heap {
             )),
             over_footprint_limit: std::cell::Cell::new(false),
             bytes_allocated: std::cell::Cell::new(0),
+            machine_bytes: std::cell::Cell::new(0),
+            collector_bytes: std::cell::Cell::new((0, 0)),
         }
     }
 
@@ -2434,15 +2455,21 @@ impl Heap {
         );
         self.gc_growth_factor.set(growth);
         self.last_live_blocks.set(live_blocks);
+        // The headroom under a limit is what the memory held off the heap
+        // leaves (eu-rskpd).
+        let off_heap = self.off_heap_blocks(self.blocks_held());
+        let limit = self.limit.map(|limit| limit.saturating_sub(off_heap));
         self.gc_trigger_blocks
-            .set(gc_trigger_blocks_for(live_blocks, growth, self.limit));
+            .set(gc_trigger_blocks_for(live_blocks, growth, limit));
         // SAFETY: Single-threaded mutation. Called from collect() which has &mut Heap.
         unsafe { (*self.state.get()).record_collection() }
     }
 
-    /// Count `bytes` as live in the current collection's mark phase.
+    /// Count an object of `bytes` as live in the current collection's
+    /// mark phase.
     pub fn note_live_bytes(&self, bytes: usize) {
         self.live_bytes.set(self.live_bytes.get() + bytes);
+        self.live_objects.set(self.live_objects.get() + 1);
     }
 
     /// Total size (header + payload) of the allocation holding `ptr`.
@@ -2474,10 +2501,74 @@ impl Heap {
         self.gc_trigger_blocks.get()
     }
 
+    /// Report the bytes the mutator holds off the heap that grow with the
+    /// program — its continuation stacks — so that the limit counts them
+    /// (eu-rskpd). The bytecode machine calls this at each GC poll, before
+    /// it asks [`Heap::policy_requires_collection`].
+    pub fn note_machine_bytes(&self, bytes: usize) {
+        self.machine_bytes.set(bytes);
+    }
+
+    /// Record the working memory a collection's mark phase used for its
+    /// queue and scan buffer (eu-rskpd). Neither shrinks during a
+    /// collection, so their capacities at the end of the mark phase are its
+    /// peak. Call then, once the live objects have been counted.
+    pub fn note_collector_bytes(&self, queue_bytes: usize) {
+        // Any collection may evacuate, and an evacuating one records every
+        // live object, in a vector that grows by doubling.
+        let record = self
+            .live_objects
+            .get()
+            .next_power_of_two()
+            .saturating_mul(LIVE_RECORD_BYTES);
+        self.collector_bytes
+            .set((queue_bytes.saturating_add(record), self.blocks_held()));
+    }
+
+    /// Memory outside the heap's live blocks that the limit counts, in
+    /// blocks (eu-rskpd), given the blocks held now:
+    ///
+    /// - the mutator's continuation stacks;
+    /// - the working memory the next collection is expected to need — the
+    ///   last collection's, scaled by how far the blocks held have grown
+    ///   since it was measured, since it grows with what is traced;
+    /// - the fresh blocks an evacuating collection copies into before it
+    ///   frees the old copies, at most [`evacuation_budget_lines`].
+    ///
+    /// Without this, a deep recursion or a heap of many small live objects
+    /// took the process to several times the limit before a collection
+    /// found the live data over it.
+    fn off_heap_blocks(&self, held_now: usize) -> usize {
+        let (collector, held_then) = self.collector_bytes.get();
+        let expected = if held_then > 0 && held_now > held_then {
+            collector.saturating_mul(held_now) / held_then
+        } else {
+            collector
+        };
+        let evacuation = evacuation_budget_lines(held_now) / LINE_COUNT;
+        self.machine_bytes
+            .get()
+            .saturating_add(expected)
+            .div_ceil(BLOCK_SIZE_BYTES)
+            .saturating_add(evacuation)
+    }
+
+    /// What the limit counts as held, in blocks: the blocks the heap
+    /// holds from the system plus [`Heap::off_heap_blocks`] (eu-rskpd).
+    pub fn footprint_blocks(&self) -> usize {
+        let held = self.blocks_held();
+        held.saturating_add(self.off_heap_blocks(held))
+    }
+
     /// If the last collection left more live data than the heap limit can
-    /// accommodate, return `(live MiB, limit MiB)` (eu-oaz72.4).
+    /// accommodate, return `(live MiB, limit MiB)` (eu-oaz72.4). The
+    /// memory held off the heap for the continuation stacks and the
+    /// collector counts as live (eu-rskpd).
     pub fn heap_limit_exceeded(&self) -> Option<(usize, usize)> {
-        let live = self.last_live_blocks.get();
+        let live = self
+            .last_live_blocks
+            .get()
+            .saturating_add(self.off_heap_blocks(self.blocks_held()));
         if heap_limit_exhausted(live, self.limit) {
             let mib = |blocks: usize| (blocks * BLOCK_SIZE_BYTES).div_ceil(1_048_576);
             self.limit.map(|limit| (mib(live), mib(limit)))
@@ -2572,12 +2663,16 @@ impl Heap {
     ///
     /// Under a limit, also collect once the blocks held exceed it, so the
     /// footprint, not only the live volume, answers to the limit
-    /// (eu-oaz72.73).
+    /// (eu-oaz72.73). The footprint includes the memory held off the heap
+    /// (see [`Heap::footprint_blocks`], eu-rskpd), so a continuation stack
+    /// that grows without allocating still brings on a collection and the
+    /// limit checks after it.
     pub fn policy_requires_collection(&self) -> bool {
         // SAFETY: Read-only access to heap state. Single-threaded, Heap owns state.
         let state = unsafe { &*self.state.get() };
         state.blocks_since_gc() >= self.gc_trigger_blocks.get()
-            || (self.limit.is_some() && state.blocks_held() > self.footprint_trigger_blocks.get())
+            || (self.limit.is_some()
+                && self.footprint_blocks() > self.footprint_trigger_blocks.get())
     }
 
     /// Blocks the heap holds from the system (see
@@ -2600,14 +2695,17 @@ impl Heap {
     /// return `(held MiB, limit MiB)`. Call between collections only.
     pub fn enforce_footprint_limit(&self) -> Option<(usize, usize)> {
         let limit = self.limit?;
-        let target = limit.saturating_mul(3) / 4;
+        // Memory held off the heap counts against the limit too, so the
+        // blocks are released down to what it leaves (eu-rskpd).
+        let off_heap = self.off_heap_blocks(self.blocks_held());
+        let target = (limit.saturating_mul(3) / 4).saturating_sub(off_heap);
         // SAFETY: Mutable access to heap state between collections.
         // Single-threaded; no allocation is in progress.
         let state = unsafe { &mut *self.state.get() };
         if state.blocks_held() > target {
             state.release_free_blocks(target);
         }
-        let held = state.blocks_held();
+        let held = self.footprint_blocks();
         self.footprint_trigger_blocks
             .set(footprint_trigger_blocks(limit, held));
         let over = held > footprint_limit_tolerated(limit);
@@ -3374,6 +3472,7 @@ impl Heap {
     pub fn reset_region_marks(&self) {
         // A new mark phase starts: live volume is re-measured from zero.
         self.live_bytes.set(0);
+        self.live_objects.set(0);
         // SAFETY: Mutable access during GC mark phase.
         // Called during stop-the-world collection, no concurrent mutation.
         let heap_state = unsafe { &mut *self.state.get() };

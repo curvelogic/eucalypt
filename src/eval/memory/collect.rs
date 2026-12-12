@@ -589,6 +589,25 @@ pub fn collect(roots: &mut dyn GcScannable, heap: &mut Heap, clock: &mut Clock, 
     collect_mark_in_place(roots, heap, clock, dump_heap);
 }
 
+/// The mark queue, seeded with the roots `scan_buffer` holds. The queue
+/// takes over the buffer's allocation rather than copying it, so the buffer
+/// does not keep room for every root through the whole mark phase
+/// (eu-rskpd).
+fn roots_queue<'a>(scan_buffer: &mut Vec<ScanPtr<'a>>) -> VecDeque<ScanPtr<'a>> {
+    VecDeque::from(std::mem::take(scan_buffer))
+}
+
+/// Bytes a mark phase's queue and scan buffer (of `buffer_capacity`
+/// entries) hold. Neither shrinks during the phase, so at its end this is
+/// its peak (eu-rskpd).
+fn mark_working_bytes(queue: &VecDeque<ScanPtr>, buffer_capacity: usize) -> usize {
+    (queue.capacity() + buffer_capacity) * size_of::<ScanPtr>()
+}
+
+// The heap budgets an evacuating collection's live-object record at
+// `LIVE_RECORD_BYTES` an object (eu-rskpd).
+const _: () = assert!(size_of::<(*const u8, *const ())>() == super::heap::LIVE_RECORD_BYTES);
+
 /// The non-evacuating mark-and-sweep half of [`collect`]: mark reachable
 /// objects, then defer sweep to allocation time.
 ///
@@ -617,19 +636,21 @@ fn collect_mark_in_place(
     // clear line maps
     heap_view.reset();
 
-    let mut queue = VecDeque::default();
     let mut scan_buffer = Vec::new();
 
     let scope = Scope();
 
     // find and queue the roots
     roots.scan(&scope, &mut heap_view, &mut scan_buffer);
-    queue.extend(scan_buffer.drain(..));
+    let mut queue = roots_queue(&mut scan_buffer);
 
     while let Some(scanptr) = queue.pop_front() {
         scanptr.get().scan(&scope, &mut heap_view, &mut scan_buffer);
         queue.extend(scan_buffer.drain(..));
     }
+    heap_view
+        .heap
+        .note_collector_bytes(mark_working_bytes(&queue, scan_buffer.capacity()));
 
     if dump_heap {
         eprintln!("Heap after mark:\n\n{:?}", heap_view.heap)
@@ -743,12 +764,11 @@ pub fn collect_with_evacuation(
             CollectorHeapView::with_forwarding_check(&mut *heap, ForwardingCheck::Unmarked);
         heap_view.reset();
 
-        let mut queue = VecDeque::default();
         let mut scan_buffer = Vec::new();
         let scope = Scope();
 
         roots.scan(&scope, &mut heap_view, &mut scan_buffer);
-        queue.extend(scan_buffer.drain(..));
+        let mut queue = roots_queue(&mut scan_buffer);
 
         while let Some(scanptr) = queue.pop_front() {
             let obj = scanptr.get();
@@ -766,6 +786,9 @@ pub fn collect_with_evacuation(
             obj.scan(&scope, &mut heap_view, &mut scan_buffer);
             queue.extend(scan_buffer.drain(..));
         }
+        heap_view
+            .heap
+            .note_collector_bytes(mark_working_bytes(&queue, scan_buffer.capacity()));
 
         if dump_heap {
             eprintln!("Heap after mark:\n\n{:?}", heap_view.heap)
