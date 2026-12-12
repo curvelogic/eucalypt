@@ -3160,6 +3160,96 @@ pub fn test_210_inline_arg_sharing() {
     run_test(&opts("210_inline_arg_sharing.eu"));
 }
 
+/// Tick count for evaluating one top-level binding of a harness file with
+/// `-e`, so the measured binding needs no target metadata.
+fn ticks_for_binding(file: &str, binding: &str) -> u64 {
+    let path = format!("tests/harness/{file}");
+    let output = std::process::Command::new(eu_binary())
+        .args(["run", "-S", "-e", binding, &path])
+        .output()
+        .expect("eu runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "eu failed on {file} binding {binding}:\n{stderr}"
+    );
+    stderr
+        .lines()
+        .find_map(|l| {
+            let (key, value) = l.split_once(':')?;
+            (key.trim() == "Ticks").then(|| value.trim().replace(',', "").parse().ok())?
+        })
+        .unwrap_or_else(|| panic!("no Ticks in -S output:\n{stderr}"))
+}
+
+#[test]
+/// eu-w2oi8: an argument whose binder occurs once, but under a lambda, is
+/// evaluated once per application of that lambda if it is substituted,
+/// so the inliner must bind it once instead.
+///
+/// `walk` in `210_inline_arg_sharing.eu` applies `_ + k` once per list
+/// element. With a heavy argument for `k` substituted, each extra element
+/// costs a whole `heavy(200)` (about 2,200 ticks); shared, it costs what the
+/// control costs, which passes the same value through a name (about 150).
+/// The gate compares the cost of 20 extra elements in the two arms, so the
+/// one-off cost of computing `k` cancels out.
+pub fn test_210_arg_under_lambda_shared() {
+    let file = "210_inline_arg_sharing.eu";
+
+    // Positive control: the gate below only reaches `beta_reduce` if the
+    // inliner still copies `walk` into the call site. `walk` uses `xs`
+    // twice, so a specialised copy binds it as `__shared_xs` whether or not
+    // the fix is present; and with the fix, `k` (used once, under a lambda)
+    // is bound as `__shared_k`.
+    let dump = std::process::Command::new(eu_binary())
+        .args([
+            "dump",
+            "pruned",
+            "--embed",
+            &format!("tests/harness/{file}"),
+        ])
+        .output()
+        .expect("eu runs");
+    assert!(dump.status.success(), "eu dump pruned failed on {file}");
+    let dump = String::from_utf8_lossy(&dump.stdout);
+    let start = dump
+        .find("lam-raw-small: ")
+        .unwrap_or_else(|| panic!("no lam-raw-small binding in the pruned dump of {file}"));
+    let end = dump[start..]
+        .find("lam-raw-large: ")
+        .map_or(dump.len(), |n| start + n);
+    let site = &dump[start..end];
+    assert!(
+        site.contains("__shared_xs"),
+        "`walk` is no longer copy-specialised into `lam-raw-small`, so the tick \
+         gate below cannot reach `beta_reduce`: {site}"
+    );
+    assert!(
+        site.contains("__shared_k"),
+        "`k`, used once under a lambda in `walk`, was substituted rather than \
+         bound once (eu-w2oi8, `beta_reduce` in src/core/inline/reduce.rs): {site}"
+    );
+
+    let slope = |small: &str, large: &str| {
+        let (s, l) = (
+            ticks_for_binding(file, small),
+            ticks_for_binding(file, large),
+        );
+        l.checked_sub(s).unwrap_or_else(|| {
+            panic!("{large} cost {l} ticks, fewer than {small} at {s}: the fixture no longer scales with N")
+        })
+    };
+    let shared = slope("lam-shared-small", "lam-shared-large");
+    let raw = slope("lam-raw-small", "lam-raw-large");
+    assert!(
+        raw <= shared * 2,
+        "20 extra elements cost {raw} ticks with the argument written in place \
+         against {shared} with it shared through a name: the argument is \
+         recomputed on each application of the lambda it occurs under \
+         (eu-w2oi8, `beta_reduce` in src/core/inline/reduce.rs)"
+    );
+}
+
 /// A correct compiler runs `228_meta_body_memoisation.eu` in well
 /// under a second (measured ~0.09s, release build): three independently
 /// annotated bindings, each `slow(30000)`, each read 200 times via
@@ -4280,6 +4370,9 @@ pub fn test_180_direct_app_local() {
     run_test(&opts("180_direct_app_local.eu"));
 }
 
+/// Target `test-prelude-types` (eu-porum): inferred aliases whose fields
+/// come from prelude calls resolve to concrete types in both prelude modes
+/// (blob mode via `scripts/blob-mode-tests.sh`).
 #[test]
 pub fn test_182_typedata_alias_resolution() {
     run_test(&opts("182_typedata_alias_resolution.eu"));
@@ -6871,41 +6964,99 @@ pub fn test_300_strict_prelude_sites() {
     run_test(&opts("300_strict_prelude_sites.eu"));
 }
 
-/// `all`, `all-true?`, `any` and `any-true?` give the right answers
-/// (eu-pwec4), checked outside `lib/test.eu`: its overall verdict is
-/// computed with `all`, so a prelude fault that makes `all` answer true
-/// would make every harness test pass, this one included.  This reads the
-/// target's `RESULT` straight from the evaluated output instead.
+/// The verdict path in `lib/test.eu` does not depend on the prelude it is
+/// used to test (eu-v52oy).  `verification` runs over a fixed evidence file
+/// against a copy of the prelude whose `all-true?` answers true on its false
+/// branch and whose `any-true?` answers false on its true branch (so `all`
+/// and `any` are wrong too).  A target with `RESULT: FAIL`, a block with a
+/// false value and no `RESULT`, and a hardcoded `RESULT: PASS` beside an
+/// `EXPECT FAILED` diagnostic must each still be judged FAIL, and the overall
+/// verdict FAIL; a passing target must still pass.  The same evidence is
+/// also run against the real prelude and with no prelude at all, which
+/// must agree: the no-prelude run fails if any prelude name is used on the
+/// verdict path.
 #[test]
-pub fn test_300_all_any_values_outside_test_lib() {
-    let output = std::process::Command::new(eu_binary())
-        .args([
-            "tests/harness/300_strict_prelude_sites.eu",
-            "-t",
-            "test-all-any-stop-early",
-            "-x",
-            "json",
-        ])
-        .output()
-        .expect("failed to run eu");
-    assert!(output.status.success(), "eu failed: {output:?}");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("JSON output");
-    for (key, expected) in [
-        ("all-true-stops", true),
-        ("all-stops", true),
-        ("any-true-stops", true),
-        ("any-stops", true),
-        ("all-empty", true),
-        ("any-empty", true),
-    ] {
-        assert_eq!(
-            value[key],
-            serde_json::Value::Bool(expected),
-            "{key}: {stdout}"
+pub fn test_verdict_independent_of_prelude_faults() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let prelude = std::fs::read_to_string("lib/prelude.eu").expect("read prelude");
+    let all_true = "all-true?(l): if(l nil?, true, if(l head, all-true?(l tail), false))";
+    let any_true = "any-true?(l): if(l nil?, false, if(l head, true, any-true?(l tail)))";
+    assert!(prelude.contains(all_true), "all-true? definition moved");
+    assert!(prelude.contains(any_true), "any-true? definition moved");
+    let faulted = prelude
+        .replace(
+            all_true,
+            "all-true?(l): if(l nil?, true, if(l head, all-true?(l tail), true))",
+        )
+        .replace(
+            any_true,
+            "any-true?(l): if(l nil?, false, if(l head, false, any-true?(l tail)))",
         );
+    std::fs::write(dir.path().join("faulted-prelude.eu"), faulted).expect("write prelude");
+    std::fs::write(dir.path().join("subject.eu"), "{}\n").expect("write subject");
+    std::fs::write(
+        dir.path().join("evidence.yaml"),
+        r#"tests:
+  explicit-fail:
+    stderr: []
+    result: { a: true, RESULT: FAIL }
+    expectations: [{ function-key: default-expectation }]
+  auto-false:
+    stderr: []
+    result: { a: true, b: false }
+    expectations: [{ function-key: default-expectation }]
+  masked-assertion:
+    stderr: ["EXPECT FAILED: 1 //=> 2"]
+    result: { RESULT: PASS }
+    expectations: [{ function-key: default-expectation }]
+  passing:
+    stderr: []
+    result: { a: true, RESULT: PASS }
+    expectations: [{ function-key: default-expectation }]
+"#,
+    )
+    .expect("write evidence");
+
+    // "" runs with no prelude at all: any prelude name left on the
+    // verdict path is then an unresolved variable and the run fails.
+    for prelude_input in ["faulted-prelude.eu", "resource:prelude", ""] {
+        let mut args = vec!["-Q"];
+        if !prelude_input.is_empty() {
+            args.push(prelude_input);
+        }
+        let output = std::process::Command::new(eu_binary())
+            .current_dir(dir.path())
+            .args(args)
+            .args([
+                "evidence=evidence.yaml",
+                "subject=subject.eu",
+                "resource:test",
+                "-t",
+                "verify",
+                "-x",
+                "json",
+            ])
+            .output()
+            .expect("failed to run eu");
+        assert!(
+            output.status.success(),
+            "{prelude_input}: eu failed: {output:?}"
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let value: serde_json::Value = serde_json::from_str(&stdout).expect("JSON output");
+        for (test, expected) in [
+            ("explicit-fail", "FAIL"),
+            ("auto-false", "FAIL"),
+            ("masked-assertion", "FAIL"),
+            ("passing", "PASS"),
+        ] {
+            assert_eq!(
+                value["tests"][test]["validation"][0]["result"], expected,
+                "{prelude_input}: {test}: {stdout}"
+            );
+        }
+        assert_eq!(value["overall"], "FAIL", "{prelude_input}: {stdout}");
     }
-    assert_eq!(value["RESULT"], "PASS", "{stdout}");
 }
 
 /// Inlining must not capture names across a nested block (eu-oaz72.182).
