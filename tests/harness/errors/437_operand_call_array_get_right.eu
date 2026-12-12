@@ -1,0 +1,5 @@
+` "A 2×2 array."
+a: arr.zeros([2, 2])
+
+` "`arr.get([5, 0], a)` fails as the right operand of `*`: the error must point at the call, not the operator (eu-5qt7x)."
+x: 2 * arr.get([5, 0], a)
