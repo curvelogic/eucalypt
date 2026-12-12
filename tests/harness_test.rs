@@ -5315,6 +5315,42 @@ pub fn test_typecheck_182_parenthesised_name_no_section_hint() {
     run_typecheck_test("182_parenthesised_name_no_section_hint.eu");
 }
 
+/// A lambda parameter does not inherit an earlier sibling let binding's
+/// branch, projection or drop shape, and a brancher local to a lambda body
+/// guards a `block?`-tested projection (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_183_lambda_param_no_stale_let_shape() {
+    run_typecheck_test("183_lambda_param_no_stale_let_shape.eu");
+}
+
+/// A user binding named `block?` does not guard a projection
+/// (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_184_shadowed_block_test_not_a_guard() {
+    run_typecheck_test("184_shadowed_block_test_not_a_guard.eu");
+}
+
+/// A user binding named `not` does not negate a `block?` guard
+/// (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_185_shadowed_not_not_a_guard() {
+    run_typecheck_test("185_shadowed_not_not_a_guard.eu");
+}
+
+/// Checking a guard against a self-referential `not` or `¬` binding
+/// terminates (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_186_self_referential_not_terminates() {
+    run_typecheck_test("186_self_referential_not_terminates.eu");
+}
+
+/// A user `¬` applying its own parameter is not the prelude `¬`, even
+/// beside an unrelated `not: __NOT` (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_187_not_lambda_param_not_a_guard() {
+    run_typecheck_test("187_not_lambda_param_not_a_guard.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -6341,6 +6377,12 @@ pub fn test_error_342_list_bound_merge_intervals() {
     run_error_test(&error_opts("342_list_bound_merge_intervals.eu"));
 }
 
+/// `update-value` on a non-block is a type error at the call (eu-1jfqn).
+#[test]
+pub fn test_error_424_update_value_non_block() {
+    run_error_test(&error_opts("424_update_value_non_block.eu"));
+}
+
 /// A three-element `merge-intervals` interval is an error naming it (eu-oaz72.190, decision 67).
 #[test]
 pub fn test_error_373_three_element_interval_merge_intervals() {
@@ -7333,6 +7375,14 @@ pub fn test_340_count_tick_budgets() {
 #[test]
 pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
+}
+
+/// update-value, set-value, update-value-or and alter-value merge a
+/// single-key block: order, missing keys, metadata, duplicate keys,
+/// sentinel values and laziness (eu-1jfqn).
+#[test]
+pub fn test_343_update_value_merge() {
+    run_test(&opts("343_update_value_merge.eu"));
 }
 
 /// A failing `nth` call that is the left operand of `+` is labelled at the
