@@ -11,6 +11,7 @@ use crate::syntax::input::{Input, Locator};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use std::{fmt, fs};
 use uuid::Uuid;
 use webbrowser;
@@ -126,6 +127,43 @@ pub fn error_test_with_binary(
     eu_binary: &Path,
     opt: &EucalyptOptions,
 ) -> Result<i32, EucalyptError> {
+    error_test_with_binary_and_limits(eu_binary, opt, &ErrorTestLimits::default())
+}
+
+/// The bounds every error-fixture run is held to (eu-xwg1y).
+///
+/// A fixture that diverges would otherwise run until the machine runs
+/// out of memory. Each run is killed at `deadline`, and runs under
+/// `eu --heap-limit-mib heap_limit_mib`; hitting either fails the
+/// fixture with a message naming the limit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErrorTestLimits {
+    /// Wall-clock time a fixture's `eu` run may take before it is killed
+    pub deadline: Duration,
+    /// The managed heap limit the fixture's `eu` run is given, in MiB
+    pub heap_limit_mib: usize,
+}
+
+impl Default for ErrorTestLimits {
+    /// 120 s and 1024 MiB. Every existing error fixture, run serially
+    /// from a debug build on the source prelude, finished in under 2 s
+    /// with a peak resident size under 50 MiB when these were set, so
+    /// they leave wide headroom for slow and loaded CI runners while a
+    /// runaway still fails in about two minutes at most.
+    fn default() -> Self {
+        ErrorTestLimits {
+            deadline: Duration::from_secs(120),
+            heap_limit_mib: 1024,
+        }
+    }
+}
+
+/// [`error_test_with_binary`] under explicit [`ErrorTestLimits`].
+pub fn error_test_with_binary_and_limits(
+    eu_binary: &Path,
+    opt: &EucalyptOptions,
+    limits: &ErrorTestLimits,
+) -> Result<i32, EucalyptError> {
     let cwd = Input::from(Locator::Fs(PathBuf::from(".")));
     let inputs = if opt.explicit_inputs().is_empty() {
         vec![cwd]
@@ -134,7 +172,7 @@ pub fn error_test_with_binary(
     };
     let mut exit = 0;
     for input in &inputs {
-        match single_error_test(eu_binary, opt, input) {
+        match single_error_test(eu_binary, opt, input, limits) {
             Ok(0) => {}
             Ok(_) => exit = 1,
             Err(e) => {
@@ -146,69 +184,16 @@ pub fn error_test_with_binary(
     Ok(exit)
 }
 
-/// Run one input as an error test against its `.expect` sidecar.
+/// Run one input as an error test against its `.expect` sidecar,
+/// reporting PASS or FAIL on stdout.
 fn single_error_test(
     eu_binary: &Path,
     opt: &EucalyptOptions,
     input: &Input,
+    limits: &ErrorTestLimits,
 ) -> Result<i32, EucalyptError> {
     let path = resolve_input(opt, input)?;
-
-    let expectation = match ErrorExpectation::load(&path) {
-        Ok(Some(exp)) => exp,
-        Ok(None) => {
-            // An error fixture without a sidecar used to pass here without
-            // running at all, so its test could never fail (eu-oxtcq M4).
-            ignore_broken_pipe(writeln!(
-                std::io::stdout(),
-                "{}...FAIL: no .expect sidecar, so nothing is asserted",
-                path.display()
-            ))?;
-            return Ok(1);
-        }
-        Err(e) => {
-            return Err(EucalyptError::FileCouldNotBeRead(
-                "failed to load .expect sidecar".to_string(),
-                Some(e.to_string()),
-            ));
-        }
-    };
-
-    // Build command: eu run -L <lib> <file>
-    let mut cmd = std::process::Command::new(eu_binary);
-    cmd.arg("run");
-    for lib_dir in opt.lib_path() {
-        cmd.arg("-L").arg(lib_dir);
-    }
-    if opt.allow_io() {
-        cmd.arg("--allow-io");
-    }
-    cmd.arg(&path);
-    if let Some(target) = opt.target() {
-        cmd.arg("-t").arg(target);
-    }
-    if let Some(format) = opt.export_type() {
-        cmd.arg("-x").arg(format);
-    }
-
-    let output = cmd.output().map_err(|e| {
-        EucalyptError::FileCouldNotBeRead(
-            format!("failed to execute {}: {e}", eu_binary.display()),
-            Some(e.to_string()),
-        )
-    })?;
-
-    let actual_exit = output.status.code().unwrap_or(1);
-    let actual_stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-    let fixture = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let verdict = expectation
-        .validate(actual_exit, &actual_stderr)
-        .and_then(|()| expectation.validate_location(&fixture, &actual_stderr));
-    match verdict {
+    match error_fixture_verdict(eu_binary, opt, &path, limits)? {
         Ok(()) => {
             ignore_broken_pipe(writeln!(std::io::stdout(), "{}...PASS", path.display()))?;
             Ok(0)
@@ -222,6 +207,190 @@ fn single_error_test(
             Ok(1)
         }
     }
+}
+
+/// Run the error fixture at `path` under `limits` and check it against
+/// its `.expect` sidecar: `Ok(Ok(()))` is a pass, `Ok(Err(reason))` a
+/// failure, and `Err` a fixture that could not be run at all.
+pub fn error_fixture_verdict(
+    eu_binary: &Path,
+    opt: &EucalyptOptions,
+    path: &Path,
+    limits: &ErrorTestLimits,
+) -> Result<Result<(), String>, EucalyptError> {
+    let expectation = match ErrorExpectation::load(path) {
+        Ok(Some(exp)) => exp,
+        Ok(None) => {
+            // An error fixture without a sidecar used to pass here without
+            // running at all, so its test could never fail (eu-oxtcq M4).
+            return Ok(Err("no .expect sidecar, so nothing is asserted".to_string()));
+        }
+        Err(e) => {
+            return Err(EucalyptError::FileCouldNotBeRead(
+                "failed to load .expect sidecar".to_string(),
+                Some(e.to_string()),
+            ));
+        }
+    };
+
+    // Build command: eu run --heap-limit-mib <n> -L <lib> <file>
+    let mut cmd = std::process::Command::new(eu_binary);
+    cmd.arg("run");
+    cmd.arg("--heap-limit-mib")
+        .arg(limits.heap_limit_mib.to_string());
+    for lib_dir in opt.lib_path() {
+        cmd.arg("-L").arg(lib_dir);
+    }
+    if opt.allow_io() {
+        cmd.arg("--allow-io");
+    }
+    cmd.arg(path);
+    if let Some(target) = opt.target() {
+        cmd.arg("-t").arg(target);
+    }
+    if let Some(format) = opt.export_type() {
+        cmd.arg("-x").arg(format);
+    }
+
+    let run = run_bounded(cmd, limits.deadline).map_err(|e| {
+        EucalyptError::FileCouldNotBeRead(
+            format!("failed to execute {}: {e}", eu_binary.display()),
+            Some(e.to_string()),
+        )
+    })?;
+
+    let fixture = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let verdict = match run {
+        BoundedRun::TimedOut => Err(format!(
+            "runaway fixture {fixture}: did not finish within the error-fixture \
+             deadline of {} s, so it was killed",
+            limits.deadline.as_secs_f64()
+        )),
+        BoundedRun::Exited { code, stderr } => {
+            let expects_heap_error = expectation
+                .stderr_pattern()
+                .is_some_and(|p| p.contains("heap limit"));
+            if stderr.contains(HEAP_LIMIT_EXCEEDED) && !expects_heap_error {
+                Err(format!(
+                    "runaway fixture {fixture}: exceeded the error-fixture heap \
+                     limit of {} MiB (eu --heap-limit-mib {})",
+                    limits.heap_limit_mib, limits.heap_limit_mib
+                ))
+            } else {
+                expectation
+                    .validate(code, &stderr)
+                    .and_then(|()| expectation.validate_location(&fixture, &stderr))
+            }
+        }
+    };
+    Ok(verdict)
+}
+
+/// The text `eu` reports when a run outgrows `--heap-limit-mib`
+/// (`ExecutionError::HeapLimitExceeded`).
+const HEAP_LIMIT_EXCEEDED: &str = "heap limit exceeded";
+
+/// How long stderr may still be collected after the child has exited or
+/// been killed: output written just before exit is kept, while a
+/// grandchild that inherited the pipe and outlives the child costs at
+/// most this much.
+const STDERR_GRACE: Duration = Duration::from_secs(2);
+
+/// The most stderr kept from one fixture run; the rest is drained and
+/// dropped, so a fixture that floods stderr cannot exhaust memory here.
+const STDERR_CAP: usize = 16 * 1024 * 1024;
+
+/// How an error-fixture run ended.
+enum BoundedRun {
+    /// The child exited with this code (1 if killed by a signal) and
+    /// wrote this to stderr
+    Exited { code: i32, stderr: String },
+    /// The child was still running at the deadline and was killed
+    TimedOut,
+}
+
+/// Run `cmd` with stdout discarded and stderr captured, killing it if it
+/// has not exited by `deadline`.
+fn run_bounded(mut cmd: std::process::Command, deadline: Duration) -> std::io::Result<BoundedRun> {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::sync::mpsc;
+
+    let start = Instant::now();
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    if let Some(mut pipe) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if tx.send(chunk[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+    }
+
+    let mut stderr = Vec::new();
+    let keep = |chunk: Vec<u8>, stderr: &mut Vec<u8>| {
+        let room = STDERR_CAP.saturating_sub(stderr.len());
+        stderr.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    };
+
+    // Drain stderr while waiting, so a chatty child cannot block on a
+    // full pipe, and check for exit between chunks.
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        let left = deadline.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        match rx.recv_timeout(left.min(Duration::from_millis(50))) {
+            Ok(chunk) => keep(chunk, &mut stderr),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // stderr closed: the child is exiting, so wait on it, but
+            // only as long as the deadline allows.
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    };
+
+    let Some(status) = status else {
+        return Ok(BoundedRun::TimedOut);
+    };
+
+    let until = Instant::now() + STDERR_GRACE;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(chunk) => keep(chunk, &mut stderr),
+            Err(_) => break,
+        }
+    }
+
+    Ok(BoundedRun::Exited {
+        code: status.code().unwrap_or(1),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+    })
 }
 
 /// `eu test`'s progress lines on stdout, which outlive a closed pipe.
