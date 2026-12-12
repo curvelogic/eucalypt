@@ -6873,7 +6873,9 @@ pub fn test_300_strict_prelude_sites() {
 /// false value and no `RESULT`, and a hardcoded `RESULT: PASS` beside an
 /// `EXPECT FAILED` diagnostic must each still be judged FAIL, and the overall
 /// verdict FAIL; a passing target must still pass.  The same evidence is
-/// also run against the real prelude, which must agree.
+/// also run against the real prelude and with no prelude at all, which
+/// must agree: the no-prelude run fails if any prelude name is used on the
+/// verdict path.
 #[test]
 pub fn test_verdict_independent_of_prelude_faults() {
     let dir = tempfile::tempdir().expect("temp dir");
@@ -6916,12 +6918,17 @@ pub fn test_verdict_independent_of_prelude_faults() {
     )
     .expect("write evidence");
 
-    for prelude_input in ["faulted-prelude.eu", "resource:prelude"] {
+    // "" runs with no prelude at all: any prelude name left on the
+    // verdict path is then an unresolved variable and the run fails.
+    for prelude_input in ["faulted-prelude.eu", "resource:prelude", ""] {
+        let mut args = vec!["-Q"];
+        if !prelude_input.is_empty() {
+            args.push(prelude_input);
+        }
         let output = std::process::Command::new(eu_binary())
             .current_dir(dir.path())
+            .args(args)
             .args([
-                "-Q",
-                prelude_input,
                 "evidence=evidence.yaml",
                 "subject=subject.eu",
                 "resource:test",

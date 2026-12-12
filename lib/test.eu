@@ -20,10 +20,10 @@ prelude aliases too, so the intrinsics are called directly."
 verdict-kernel: {
 
   ` "true when `p?` holds for every item of list `xs` (true for `[]`)"
-  every?(p?, xs): __IF(__NILP(xs), true, __IF(p?(__HEAD(xs)), every?(p?, __TAIL(xs)), false))
+  every?(p?, xs): __IF(__NILP(xs), __TRUE, __IF(p?(__HEAD(xs)), every?(p?, __TAIL(xs)), __FALSE))
 
   ` "true when `p?` holds for some item of list `xs` (false for `[]`)"
-  some?(p?, xs): __IF(__NILP(xs), false, __IF(p?(__HEAD(xs)), true, some?(p?, __TAIL(xs))))
+  some?(p?, xs): __IF(__NILP(xs), __FALSE, __IF(p?(__HEAD(xs)), __TRUE, some?(p?, __TAIL(xs))))
 
   ` "list of `f` applied to each item of list `xs`"
   each(f, xs): __IF(__NILP(xs), xs, __CONS(f(__HEAD(xs)), each(f, __TAIL(xs))))
@@ -65,13 +65,13 @@ validation: {
   `verdict-kernel` and intrinsics (eu-v52oy)."
   compute-verdict(r): {
     k: verdict-kernel
-    as-verdict(v): __IF(__EQ(v, true), :PASS, __IF(__EQ(v, false), :FAIL, v))
+    as-verdict(v): __IF(__EQ(v, __TRUE), :PASS, __IF(__EQ(v, __FALSE), :FAIL, v))
     is-block: __ISBLOCK(r)
-    has-result: __IF(is-block, k.has-key?(:RESULT, r), false)
-    explicit: as-verdict(__LOOKUPOR(:RESULT, null, r))
-    is-true?(v): __EQ(v, true)
+    has-result: __IF(is-block, k.has-key?(:RESULT, r), __FALSE)
+    explicit: as-verdict(__LOOKUPOR(:RESULT, __NULL, r))
+    is-true?(v): __EQ(v, __TRUE)
     auto: __IF(k.every?(is-true?, k.values-of(r)), :PASS, :FAIL)
-    bare: __IF(__EQ(r, true), :PASS, __IF(__EQ(r, false), :FAIL, null))
+    bare: __IF(__EQ(r, __TRUE), :PASS, __IF(__EQ(r, __FALSE), :FAIL, __NULL))
     verdict: __IF(has-result, explicit, __IF(is-block, auto, bare))
   }.verdict
 
