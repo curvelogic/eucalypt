@@ -264,16 +264,14 @@ pub fn error_fixture_verdict(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let verdict = match run {
-        BoundedRun::TimedOut => Err(format!(
+        BoundedRun::TimedOut { stderr } => Err(format!(
             "runaway fixture {fixture}: did not finish within the error-fixture \
-             deadline of {} s, so it was killed",
-            limits.deadline.as_secs_f64()
+             deadline of {} s, so it was killed{}",
+            limits.deadline.as_secs_f64(),
+            stderr_tail(&stderr)
         )),
         BoundedRun::Exited { code, stderr } => {
-            let expects_heap_error = expectation
-                .stderr_pattern()
-                .is_some_and(|p| p.contains("heap limit"));
-            if stderr.contains(HEAP_LIMIT_EXCEEDED) && !expects_heap_error {
+            if hit_heap_limit_unexpectedly(&expectation, &stderr) {
                 Err(format!(
                     "runaway fixture {fixture}: exceeded the error-fixture heap \
                      limit of {} MiB (eu --heap-limit-mib {})",
@@ -293,6 +291,47 @@ pub fn error_fixture_verdict(
 /// (`ExecutionError::HeapLimitExceeded`).
 const HEAP_LIMIT_EXCEEDED: &str = "heap limit exceeded";
 
+/// How many of the last stderr lines a deadline failure quotes, to show
+/// where the runaway was when it was killed.
+const STDERR_TAIL_LINES: usize = 10;
+
+/// `text` with ANSI colour codes removed.
+fn strip_ansi(text: &str) -> std::borrow::Cow<'_, str> {
+    static ANSI: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    ANSI.get_or_init(|| regex::Regex::new("\x1b\\[[0-9;]*m").expect("valid ANSI regex"))
+        .replace_all(text, "")
+}
+
+/// Whether the run hit the heap limit without the sidecar expecting it.
+///
+/// A runaway that hits the limit exits 1, which could satisfy a sidecar
+/// on its own, so hitting the limit fails the fixture unless the
+/// sidecar's own `stderr:` regex matches the heap-limit line `eu`
+/// printed: then the heap-limit error is the one the fixture tests.
+fn hit_heap_limit_unexpectedly(expectation: &ErrorExpectation, stderr: &str) -> bool {
+    let plain = strip_ansi(stderr);
+    let Some(line) = plain.lines().find(|l| l.contains(HEAP_LIMIT_EXCEEDED)) else {
+        return false;
+    };
+    let expected = expectation
+        .stderr_pattern()
+        .and_then(|p| regex::Regex::new(p).ok())
+        .is_some_and(|re| re.is_match(line));
+    !expected
+}
+
+/// The last few non-blank lines of `stderr`, as a suffix for a failure
+/// message, or nothing when there are none.
+fn stderr_tail(stderr: &str) -> String {
+    let plain = strip_ansi(stderr);
+    let lines: Vec<&str> = plain.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    let tail = &lines[lines.len().saturating_sub(STDERR_TAIL_LINES)..];
+    format!("; its last stderr:\n{}", tail.join("\n"))
+}
+
 /// How long stderr may still be collected after the child has exited or
 /// been killed: output written just before exit is kept, while a
 /// grandchild that inherited the pipe and outlives the child costs at
@@ -308,12 +347,21 @@ enum BoundedRun {
     /// The child exited with this code (1 if killed by a signal) and
     /// wrote this to stderr
     Exited { code: i32, stderr: String },
-    /// The child was still running at the deadline and was killed
-    TimedOut,
+    /// The child was still running at the deadline and was killed,
+    /// having written this to stderr by then
+    TimedOut { stderr: String },
 }
 
 /// Run `cmd` with stdout discarded and stderr captured, killing it if it
 /// has not exited by `deadline`.
+///
+/// Only the `eu` child is killed. A process it started through
+/// `io.shell` or `io.exec` (fixtures run with `--allow-io`) is not, and
+/// may keep the stderr pipe open; the run still ends at the deadline,
+/// since stderr is only read until then (or [`STDERR_GRACE`] after the
+/// child exits), and such a process lasts only as long as the command
+/// the fixture gave it. Killing the whole process group would need
+/// platform-specific unsafe code, which a bounded run does not require.
 fn run_bounded(mut cmd: std::process::Command, deadline: Duration) -> std::io::Result<BoundedRun> {
     use std::io::Read;
     use std::process::Stdio;
@@ -375,7 +423,13 @@ fn run_bounded(mut cmd: std::process::Command, deadline: Duration) -> std::io::R
     };
 
     let Some(status) = status else {
-        return Ok(BoundedRun::TimedOut);
+        // Take what is already buffered, without waiting for more.
+        while let Ok(chunk) = rx.try_recv() {
+            keep(chunk, &mut stderr);
+        }
+        return Ok(BoundedRun::TimedOut {
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        });
     };
 
     let until = Instant::now() + STDERR_GRACE;
