@@ -1,0 +1,38 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/430_composed_named_number_call
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/430_composed_named_number_call.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/430_composed_named_number_call.eu:6:4
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling '∘'
+  ┌─ tests/harness/errors/430_composed_named_number_call.eu:4:10
+  │
+4 │ g: inc ∘ n
+  │          ^ expected a → b, found number
+
+error: tried to call the number 5 as a function
+  help: only functions and blocks can be called with arguments
+  ┌─ tests/harness/errors/430_composed_named_number_call.eu:6:4
+  │
+4 │ g: inc ∘ n
+  │          - a number, passed to '∘' where a function is expected
+5 │
+6 │ x: g(1)
+  │    ^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 430_composed_named_number_call.eu:6:4
