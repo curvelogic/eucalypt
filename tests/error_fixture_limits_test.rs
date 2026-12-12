@@ -1,0 +1,175 @@
+//! The error-fixture runner bounds every fixture's run (eu-xwg1y).
+//!
+//! A fixture that diverges used to run until the machine ran out of
+//! memory. Each run is now killed at a deadline and given a heap limit,
+//! and hitting either fails the fixture with a message naming the
+//! fixture and the limit. These tests run deliberately divergent
+//! fixtures, one in each direction, under small limits.
+
+use eucalypt::driver::options::EucalyptOptions;
+use eucalypt::driver::tester::{self, ErrorTestLimits};
+use eucalypt::syntax::input::Input;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+/// A fixture that never finishes and never grows: a tail call that
+/// loops for ever in constant space. The `n < 0` test forces `n` on each
+/// step, so no chain of unforced `n + 1` thunks builds up; it runs under
+/// a 16 MiB heap limit without hitting it. Before it starts it writes
+/// `stuck here` to stderr, which the deadline failure should quote.
+const SPINS: &str = "f(n): (n < 0) then(0, f(n + 1))\nx: f(\"stuck here\" dbg{} str.len)\n";
+
+/// A fixture whose memory grows without bound: each pending `1 + _`
+/// is held until a recursion that never ends returns.
+const GROWS: &str = "f(n): 1 + f(n + 1)\nx: f(0)\n";
+
+/// What either runaway's sidecar claims: the runaway would satisfy it
+/// if it ended with exit 1, so only the limits can fail it.
+const SIDECAR: &str = "exit: 1\nno-location: a runaway fixture raises no error of its own\n";
+
+/// A sidecar for a fixture whose purpose is the heap-limit error, with a
+/// regex that does not contain the literal text of the message.
+const EXPECTS_HEAP_ERROR: &str =
+    "exit: 1\nstderr: heap\\s+limit\\s+exceeded\nno-location: the heap-limit error has no source location\n";
+
+/// How long a test waits for the runner before declaring it unbounded:
+/// well past both limits used here, so it is reached only when a limit
+/// is not enforced.
+const RUNNER_BOUND: Duration = Duration::from_secs(90);
+
+fn fixture(dir: &Path, name: &str, source: &str, sidecar: &str) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, source).expect("write fixture");
+    std::fs::write(dir.join(format!("{name}.expect")), sidecar).expect("write sidecar");
+    path
+}
+
+/// The runner's verdict on `source` with `sidecar` under `limits`, and
+/// how long it took. Panics if the runner itself does not return within
+/// [`RUNNER_BOUND`] (only when a limit is not enforced; the `eu` child
+/// is then left running until it is reaped with the test process's
+/// job).
+fn verdict(source: &str, sidecar: &str, limits: ErrorTestLimits) -> (Result<(), String>, Duration) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = fixture(dir.path(), "runaway.eu", source, sidecar);
+    let opt = EucalyptOptions::default()
+        .with_explicit_inputs(vec![Input::from_str(&path.to_string_lossy()).unwrap()])
+        .with_lib_path(vec![dir.path().to_path_buf()])
+        .build();
+    let (tx, rx) = mpsc::channel();
+    let start = Instant::now();
+    std::thread::spawn(move || {
+        let eu = Path::new(env!("CARGO_BIN_EXE_eu"));
+        let _ = tx.send(tester::error_fixture_verdict(eu, &opt, &path, &limits));
+    });
+    let result = rx
+        .recv_timeout(RUNNER_BOUND)
+        .unwrap_or_else(|_| {
+            panic!("the error-fixture runner did not return within {RUNNER_BOUND:?}")
+        })
+        .expect("the fixture could be run");
+    drop(dir);
+    (result, start.elapsed())
+}
+
+#[test]
+fn a_fixture_that_never_finishes_fails_at_the_deadline() {
+    let limits = ErrorTestLimits {
+        deadline: Duration::from_secs(3),
+        // Small, so the test shows the deadline (not the heap limit) ends
+        // a run that never grows.
+        heap_limit_mib: 16,
+    };
+    let (result, took) = verdict(SPINS, SIDECAR, limits);
+    let reason = result.expect_err("a runaway fixture passed");
+    assert!(
+        reason.contains("runaway fixture runaway.eu")
+            && reason.contains("did not finish within the error-fixture deadline of 3 s")
+            && reason.contains("its last stderr:")
+            && reason.contains("stuck here"),
+        "unexpected failure message: {reason}"
+    );
+    assert!(took < Duration::from_secs(30), "took {took:?}");
+}
+
+#[test]
+fn a_fixture_that_grows_without_bound_fails_at_the_heap_limit() {
+    let limits = ErrorTestLimits {
+        heap_limit_mib: 64,
+        // Short enough that, with the heap limit not applied, the fixture
+        // is killed at the deadline before it can grow large, and the
+        // assertion on the message below fails.
+        deadline: Duration::from_secs(20),
+    };
+    let (result, took) = verdict(GROWS, SIDECAR, limits);
+    let reason = result.expect_err("a runaway fixture passed");
+    assert!(
+        reason.contains("runaway fixture runaway.eu")
+            && reason.contains("exceeded the error-fixture heap limit of 64 MiB"),
+        "unexpected failure message: {reason}"
+    );
+    assert!(took < Duration::from_secs(20), "took {took:?}");
+}
+
+/// A fixture whose sidecar's own regex matches the heap-limit error is
+/// testing that error, so hitting the limit is its pass, not a runaway.
+#[test]
+fn a_fixture_that_expects_the_heap_limit_error_passes() {
+    let limits = ErrorTestLimits {
+        heap_limit_mib: 64,
+        deadline: Duration::from_secs(20),
+    };
+    let (result, _) = verdict(GROWS, EXPECTS_HEAP_ERROR, limits);
+    assert_eq!(result, Ok(()));
+}
+
+/// A sidecar whose `stderr:` regex expects some other error does not
+/// exempt a fixture that hits the heap limit: it is still a runaway.
+#[test]
+fn a_sidecar_expecting_another_error_does_not_exempt_a_runaway() {
+    let limits = ErrorTestLimits {
+        heap_limit_mib: 64,
+        deadline: Duration::from_secs(20),
+    };
+    let sidecar = "exit: 1\nstderr: division by zero\nno-location: expects another error\n";
+    let (result, _) = verdict(GROWS, sidecar, limits);
+    let reason = result.expect_err("a runaway fixture passed");
+    assert!(
+        reason.contains("exceeded the error-fixture heap limit of 64 MiB"),
+        "unexpected failure message: {reason}"
+    );
+}
+
+/// A sidecar regex that does not compile is reported as such, even when
+/// the run also hit the heap limit.
+#[test]
+fn an_invalid_sidecar_regex_is_reported_as_invalid() {
+    let limits = ErrorTestLimits {
+        heap_limit_mib: 64,
+        deadline: Duration::from_secs(20),
+    };
+    let sidecar = "exit: 1\nstderr: heap limit (\nno-location: an invalid regex\n";
+    let (result, _) = verdict(GROWS, sidecar, limits);
+    let reason = result.expect_err("an invalid sidecar regex passed");
+    assert!(
+        reason.contains("invalid stderr regex pattern"),
+        "unexpected failure message: {reason}"
+    );
+}
+
+/// The limits every error fixture in `tests/harness/errors/` runs under.
+/// They were set with wide headroom over the slowest and largest
+/// fixture (under 2 s and 50 MiB, debug build, source prelude); changing
+/// them should be a deliberate act.
+#[test]
+fn the_default_limits_are_generous_but_finite() {
+    assert_eq!(
+        ErrorTestLimits::default(),
+        ErrorTestLimits {
+            deadline: Duration::from_secs(120),
+            heap_limit_mib: 1024,
+        }
+    );
+}
