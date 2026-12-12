@@ -1,5 +1,5 @@
 { import: "reflect.eu"
-  doc: "182 typedata alias resolution" }
+  doc: "182 typedata alias resolution; target test-prelude-types covers eu-porum" }
 
 # Type aliases in s-strings should be resolved after type checking,
 # so that to-data and to-spec see the concrete types.
@@ -22,6 +22,12 @@ Origin: { x: 0, y: 0 }
 ` { result-def: true
     type: s"string → [number]" }
 parse-nums(s): [1, 2, 3]
+
+` :type-def
+Tagged: { label: 3 str.of, size: [1, 2] count }
+
+` { result-def: "Labelled" }
+labelled(n): { label: str.of(n), len: n str.of str.len }
 
 ` { target: :test }
 test: {
@@ -62,5 +68,29 @@ test: {
            matches-shape, rejects-non-shape, missing-key, wrong-type,
            od-not-var, od-is-record, matches-origin, rejects-origin,
            pn-not-var, pn-is-list, matches-pn, rejects-pn]
+    all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-prelude-types
+    doc: "eu-porum: an inferred alias (`Tagged`, `Labelled`) takes each field's type from the prelude call that computes it, in both prelude modes. With the blob the prelude is not merged into the program, so the run-time alias map recorded `any` for such fields and `as-spec` accepted any value there." }
+test-prelude-types: {
+  tagged-spec: s"Tagged" as-spec
+  tagged-label-string: (s"Tagged" to-data second).label = [:t-field, :required, [:t-prim, :string]]
+  tagged-size-number: (s"Tagged" to-data second).size = [:t-field, :required, [:t-prim, :number]]
+  tagged-matches: {label: "x", size: 1} match?(tagged-spec)
+  tagged-rejects-label: ({label: 3, size: 1} match?(tagged-spec)) not
+  tagged-rejects-size: ({label: "x", size: "big"} match?(tagged-spec)) not
+
+  labelled-spec: s"Labelled" as-spec
+  labelled-label-string: (s"Labelled" to-data second).label = [:t-field, :required, [:t-prim, :string]]
+  labelled-len-number: (s"Labelled" to-data second).len = [:t-field, :required, [:t-prim, :number]]
+  labelled-matches: {label: "3", len: 1} match?(labelled-spec)
+  labelled-rejects-label: ({label: 3, len: 1} match?(labelled-spec)) not
+  labelled-rejects-len: ({label: "3", len: "one"} match?(labelled-spec)) not
+
+  RESULT: [tagged-label-string, tagged-size-number,
+           tagged-matches, tagged-rejects-label, tagged-rejects-size,
+           labelled-label-string, labelled-len-number,
+           labelled-matches, labelled-rejects-label, labelled-rejects-len]
     all-true? then(:PASS, :FAIL)
 }
