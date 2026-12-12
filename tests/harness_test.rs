@@ -3160,6 +3160,53 @@ pub fn test_210_inline_arg_sharing() {
     run_test(&opts("210_inline_arg_sharing.eu"));
 }
 
+/// Tick count for evaluating one top-level binding of a harness file with
+/// `-e`, so the measured binding needs no target metadata.
+fn ticks_for_binding(file: &str, binding: &str) -> u64 {
+    let path = format!("tests/harness/{file}");
+    let output = std::process::Command::new(eu_binary())
+        .args(["run", "-S", "-e", binding, &path])
+        .output()
+        .expect("eu runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "eu failed on {file} binding {binding}:\n{stderr}"
+    );
+    stderr
+        .lines()
+        .find_map(|l| {
+            let (key, value) = l.split_once(':')?;
+            (key.trim() == "Ticks").then(|| value.trim().replace(',', "").parse().ok())?
+        })
+        .unwrap_or_else(|| panic!("no Ticks in -S output:\n{stderr}"))
+}
+
+#[test]
+/// eu-w2oi8: an argument whose binder occurs once, but under a lambda, is
+/// evaluated once per application of that lambda if it is substituted,
+/// so the inliner must bind it once instead.
+///
+/// `walk` in `210_inline_arg_sharing.eu` applies `_ + k` once per list
+/// element. With a heavy argument for `k` substituted, each extra element
+/// costs a whole `heavy(200)` (about 2,200 ticks); shared, it costs what the
+/// control costs, which passes the same value through a name (about 150).
+/// The gate compares the cost of 20 extra elements in the two arms, so the
+/// one-off cost of computing `k` cancels out.
+pub fn test_210_arg_under_lambda_shared() {
+    let file = "210_inline_arg_sharing.eu";
+    let shared =
+        ticks_for_binding(file, "lam-shared-large") - ticks_for_binding(file, "lam-shared-small");
+    let raw = ticks_for_binding(file, "lam-raw-large") - ticks_for_binding(file, "lam-raw-small");
+    assert!(
+        raw <= shared * 2,
+        "20 extra elements cost {raw} ticks with the argument written in place \
+         against {shared} with it shared through a name: the argument is \
+         recomputed on each application of the lambda it occurs under \
+         (eu-w2oi8, `beta_reduce` in src/core/inline/reduce.rs)"
+    );
+}
+
 /// A correct compiler runs `228_meta_body_memoisation.eu` in well
 /// under a second (measured ~0.09s, release build): three independently
 /// annotated bindings, each `slow(30000)`, each read 200 times via

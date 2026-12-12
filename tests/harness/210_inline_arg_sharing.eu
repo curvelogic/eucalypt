@@ -96,9 +96,46 @@ t9: pairwise(scale, [1, 2]) = [3, 6, 4, 5]
 # over the enclosing scope.
 t10: pick(scale * 2, scale + 10) = 13
 
+# ---------------------------------------------------------------- #
+# eu-w2oi8: one occurrence under a lambda is not one evaluation.
+#
+# `walk` is a self-recursive higher-order combinator (so the inliner
+# copies it into each saturated call) whose `k` occurs once, inside the
+# anaphoric lambda `_ + k`, and is not passed on by the recursive call.
+# That lambda is applied once per list element, so substituting the
+# argument expression for `k` recomputes it per element; it must be
+# bound once instead. The tick gate is `test_210_arg_under_lambda_shared`
+# in `tests/harness_test.rs`: it evaluates the `lam-*` bindings with
+# `-e` and requires the per-element cost with a heavy argument to match
+# the control, which passes the same value through a shared name. No
+# binding in this section carries metadata (a doc string or annotation),
+# so the measurement cannot be confounded by eu-bc34x; hence comments.
+# ---------------------------------------------------------------- #
+
+heavy(n): range(0, n) foldl(+, 0)
+
+walk(f, k, xs): (xs nil?) then(walk(f, 0, [f(0)]), xs map(_ + k))
+
+lam-k: heavy(200)
+
+lam-shared-small: walk(inc, lam-k, range(0, 10)) foldl(+, 0)
+lam-shared-large: walk(inc, lam-k, range(0, 30)) foldl(+, 0)
+lam-raw-small: walk(inc, heavy(200), range(0, 10)) foldl(+, 0)
+lam-raw-large: walk(inc, heavy(200), range(0, 30)) foldl(+, 0)
+
+# Sharing must not change results: 10 * 19900 + 45 and 30 * 19900 + 435.
+t11: lam-raw-small = 199045
+t12: lam-raw-large = 597435
+t13: lam-shared-large = lam-raw-large
+
+# A lambda argument used once under a lambda is still substituted (it
+# costs no evaluation), and still gives the right answer.
+offset-each(f, g, xs): (xs nil?) then(offset-each(f, inc, [f(0)]), xs map(_ + g(1)))
+t14: offset-each(inc, _ * 10, [1, 2, 3]) = [11, 12, 13]
+
 ` { target: :main
     doc: "eu-gua64 regression: inlined arguments must be shared, not copied" }
 main: {
-  RESULT: [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10]
+  RESULT: [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14]
     all-true? then(:PASS, :FAIL)
 }
