@@ -7053,7 +7053,8 @@ pub fn test_verdict_independent_of_prelude_faults() {
     }
 }
 
-/// Inlining must not capture names across a nested block (eu-oaz72.182).
+/// Inlining must not capture names across a nested block (eu-oaz72.182), and
+/// beta reduction must keep a shadowed parameter apart (eu-oaz72.205).
 #[test]
 pub fn test_301_inline_name_capture() {
     run_test(&opts("301_inline_name_capture.eu"));
