@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 /// A fixture that never finishes and never grows: a tail call that
 /// loops for ever in constant space. The `n < 0` test forces `n` on each
 /// step, so no chain of unforced `n + 1` thunks builds up; it runs under
-/// a 16 MiB heap limit without hitting it.
-const SPINS: &str = "f(n): if(n < 0, 0, f(n + 1))\nx: f(0)\n";
+/// a 16 MiB heap limit without hitting it. Before it starts it writes
+/// `stuck here` to stderr, which the deadline failure should quote.
+const SPINS: &str = "f(n): (n < 0) then(0, f(n + 1))\nx: f(\"stuck here\" dbg{} str.len)\n";
 
 /// A fixture whose memory grows without bound: each pending `1 + _`
 /// is held until a recursion that never ends returns.
@@ -85,7 +86,9 @@ fn a_fixture_that_never_finishes_fails_at_the_deadline() {
     let reason = result.expect_err("a runaway fixture passed");
     assert!(
         reason.contains("runaway fixture runaway.eu")
-            && reason.contains("did not finish within the error-fixture deadline of 3 s"),
+            && reason.contains("did not finish within the error-fixture deadline of 3 s")
+            && reason.contains("its last stderr:")
+            && reason.contains("stuck here"),
         "unexpected failure message: {reason}"
     );
     assert!(took < Duration::from_secs(30), "took {took:?}");
@@ -120,6 +123,40 @@ fn a_fixture_that_expects_the_heap_limit_error_passes() {
     };
     let (result, _) = verdict(GROWS, EXPECTS_HEAP_ERROR, limits);
     assert_eq!(result, Ok(()));
+}
+
+/// A sidecar whose `stderr:` regex expects some other error does not
+/// exempt a fixture that hits the heap limit: it is still a runaway.
+#[test]
+fn a_sidecar_expecting_another_error_does_not_exempt_a_runaway() {
+    let limits = ErrorTestLimits {
+        heap_limit_mib: 64,
+        deadline: Duration::from_secs(20),
+    };
+    let sidecar = "exit: 1\nstderr: division by zero\nno-location: expects another error\n";
+    let (result, _) = verdict(GROWS, sidecar, limits);
+    let reason = result.expect_err("a runaway fixture passed");
+    assert!(
+        reason.contains("exceeded the error-fixture heap limit of 64 MiB"),
+        "unexpected failure message: {reason}"
+    );
+}
+
+/// A sidecar regex that does not compile is reported as such, even when
+/// the run also hit the heap limit.
+#[test]
+fn an_invalid_sidecar_regex_is_reported_as_invalid() {
+    let limits = ErrorTestLimits {
+        heap_limit_mib: 64,
+        deadline: Duration::from_secs(20),
+    };
+    let sidecar = "exit: 1\nstderr: heap limit (\nno-location: an invalid regex\n";
+    let (result, _) = verdict(GROWS, sidecar, limits);
+    let reason = result.expect_err("an invalid sidecar regex passed");
+    assert!(
+        reason.contains("invalid stderr regex pattern"),
+        "unexpected failure message: {reason}"
+    );
 }
 
 /// The limits every error fixture in `tests/harness/errors/` runs under.

@@ -307,17 +307,19 @@ fn strip_ansi(text: &str) -> std::borrow::Cow<'_, str> {
 /// A runaway that hits the limit exits 1, which could satisfy a sidecar
 /// on its own, so hitting the limit fails the fixture unless the
 /// sidecar's own `stderr:` regex matches the heap-limit line `eu`
-/// printed: then the heap-limit error is the one the fixture tests.
+/// printed: then the heap-limit error is the one the fixture tests. A
+/// sidecar regex that does not compile is left to
+/// [`ErrorExpectation::validate`], which reports it as such.
 fn hit_heap_limit_unexpectedly(expectation: &ErrorExpectation, stderr: &str) -> bool {
     let plain = strip_ansi(stderr);
     let Some(line) = plain.lines().find(|l| l.contains(HEAP_LIMIT_EXCEEDED)) else {
         return false;
     };
-    let expected = expectation
-        .stderr_pattern()
-        .and_then(|p| regex::Regex::new(p).ok())
-        .is_some_and(|re| re.is_match(line));
-    !expected
+    match expectation.stderr_pattern().map(regex::Regex::new) {
+        None => true,
+        Some(Ok(re)) => !re.is_match(line),
+        Some(Err(_)) => false,
+    }
 }
 
 /// The last few non-blank lines of `stderr`, as a suffix for a failure
@@ -422,16 +424,8 @@ fn run_bounded(mut cmd: std::process::Command, deadline: Duration) -> std::io::R
         }
     };
 
-    let Some(status) = status else {
-        // Take what is already buffered, without waiting for more.
-        while let Ok(chunk) = rx.try_recv() {
-            keep(chunk, &mut stderr);
-        }
-        return Ok(BoundedRun::TimedOut {
-            stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        });
-    };
-
+    // Whether the child exited or was killed, collect what it wrote up
+    // to EOF, or for at most the grace period.
     let until = Instant::now() + STDERR_GRACE;
     loop {
         let left = until.saturating_duration_since(Instant::now());
@@ -440,10 +434,14 @@ fn run_bounded(mut cmd: std::process::Command, deadline: Duration) -> std::io::R
             Err(_) => break,
         }
     }
+    let stderr = String::from_utf8_lossy(&stderr).into_owned();
 
-    Ok(BoundedRun::Exited {
-        code: status.code().unwrap_or(1),
-        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+    Ok(match status {
+        Some(status) => BoundedRun::Exited {
+            code: status.code().unwrap_or(1),
+            stderr,
+        },
+        None => BoundedRun::TimedOut { stderr },
     })
 }
 
