@@ -72,12 +72,12 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 
 | Function | Description |
 |----------|-------------|
-| `alter-value(k, v, b)` | Alter `b.k` to value `v` |
-| `update-value(k, f, b)` | Update `b.k` to `f(b.k)` |
-| `alter(ks, v, b)` | In nested block `b` alter value to value `v` at path-of-keys `ks` |
+| `alter-value(k, v, b)` | Alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`. Rebuilds every field without evaluating the old value; `b`'s metadata is dropped and every copy of a repeated key is altered |
+| `update-value(k, f, b)` | Update `b.k` to `f(b.k)`, leaving `b` unchanged if it has no key `k`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `f` receives the value `b lookup(k)` returns, which is evaluated to test for the key |
+| `alter(ks, v, b)` | In nested block `b` alter value to value `v` at path-of-keys `ks`. Each key but the last goes through `update-value`; the last goes through `alter-value`, so the value it replaces is never evaluated |
 | `update(ks, f, b)` | In nested block `b` apply `f` to value at path-of-keys `ks` |
-| `update-value-or(k, f, d, b)` | Set `b.k` to `f(v)` where v is current value, otherwise add with default value `d` |
-| `set-value(k, v)` | Set `b.k` to `v`, adding if absent |
+| `update-value-or(k, f, d, b)` | Set `b.k` to `f(v)` where `v` is its current value, otherwise add `k` at the end with default value `d`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `v` is the value `b lookup(k)` returns |
+| `set-value(k, v, b)` | Set `b.k` to `v`, adding `k` at the end if absent. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error |
 | `tongue(ks, v)` | Construct block with a single nested path-of-keys `ks` down to value `v` |
 | `merge-at(ks, v, b)` | Shallow merge block `v` into block value at path-of-keys `ks` |
 | `deep-merge-at(ks, v, b)` | Deep merge block `v` into block value at path-of-keys `ks` |

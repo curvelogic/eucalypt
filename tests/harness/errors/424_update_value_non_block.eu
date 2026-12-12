@@ -1,0 +1,2 @@
+` "update-value on a non-block is a type error at the call"
+x: 5 update-value(:a, inc)
