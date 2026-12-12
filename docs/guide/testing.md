@@ -89,6 +89,14 @@ correctly, should use `unguarded-expectation` instead (a target-level
 correctly return `false` on mismatch and therefore genuinely triggers
 `EXPECT FAILED` diagnostics as part of passing.
 
+The verdict machinery itself — `compute-verdict`, the `EXPECT FAILED`
+check and the overall verdict over every target — is written in
+`lib/test.eu` against intrinsics only, through its `verdict-kernel`
+helpers, and calls no prelude function. The harness tests the prelude
+with this library, so a fault in a prelude function such as `all`,
+`all-true?` or `any` can make a target's own checks wrong, but cannot
+turn a failing verdict into a passing one.
+
 ## Inline assertions
 
 An expression can carry an inline expected value with the `//=>`

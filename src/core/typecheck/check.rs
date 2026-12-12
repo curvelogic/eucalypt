@@ -4400,6 +4400,21 @@ pub fn type_check_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> Vec<Type
     checker.into_warnings()
 }
 
+/// Check `expr` seeded with a cached prelude summary and return the alias
+/// map built during checking.
+///
+/// The map starts from the summary's own aliases, so it holds the prelude's
+/// aliases as well as the user's, as an unseeded check of the merged
+/// (prelude + user) expression does. Used on the blob path, where the
+/// prelude is not part of `expr`, so that an inferred `type-def` /
+/// `result-def` alias sees prelude function and operator types rather than
+/// `any` (eu-porum).
+pub fn type_check_aliases_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> AliasMap {
+    let mut checker = Checker::with_seed(summary);
+    checker.check_expr(expr);
+    checker.into_warnings_and_aliases().1
+}
+
 /// Run the type checker over `expr` with pre-cook operator type overloads.
 ///
 /// `operator_overloads` maps operator names (e.g. `"<"`, `">"`) to their
