@@ -11,12 +11,14 @@ combinator whose parameter `k` occurs once, inside the anaphoric lambda
 ```eu
 heavy(n): range(0, n) foldl(+, 0)
 walk(f, k, xs): (xs nil?) then(walk(f, 0, [f(0)]), xs map(_ + k))
-kk: heavy(K*10)
-# treatment: the heavy argument written in place
-result: walk(inc, heavy(K*10), range(0, N)) foldl(+, 0)
-# control: the same value passed through a shared name
-result: walk(inc, kk, range(0, N)) foldl(+, 0)
+kk: heavy(200)
+treatment: walk(inc, heavy(200), range(0, 30)) foldl(+, 0)
+control: walk(inc, kk, range(0, 30)) foldl(+, 0)
 ```
+
+Shown at K = 20 (`heavy(K*10)`) and N = 30. Each arm was run as its own file
+with only one of `treatment` (the heavy argument written in place) or
+`control` (the same value passed through a shared name) bound as `result`.
 
 No binding carries metadata, so the result cannot be confounded by eu-bc34x.
 Each cell is `(ticks(N=30) - ticks(N=10)) / 20`, evaluated with
