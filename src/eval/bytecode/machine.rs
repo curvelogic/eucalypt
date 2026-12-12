@@ -3998,9 +3998,10 @@ impl<'a> BytecodeMachine<'a> {
             dispatched?;
         }
 
-        // The stack has unwound since the last poll: report what it holds
-        // now, so the end-of-run check does not collect for frames that
-        // are gone (eu-rskpd).
+        // The stack has unwound since the last poll: give back what it no
+        // longer needs and report what it holds now, so the end-of-run
+        // check does not collect for frames that are gone (eu-rskpd).
+        self.state.shrink_continuations();
         self.heap
             .note_machine_bytes(self.state.continuation_bytes());
         if self.heap.policy_requires_collection() {
@@ -4491,9 +4492,10 @@ impl BytecodeMachine<'_> {
             dispatched?;
         }
 
-        // The stack has unwound since the last poll: report what it holds
-        // now, so the end-of-run check does not collect for frames that
-        // are gone (eu-rskpd).
+        // The stack has unwound since the last poll: give back what it no
+        // longer needs and report what it holds now, so the end-of-run
+        // check does not collect for frames that are gone (eu-rskpd).
+        self.state.shrink_continuations();
         self.heap
             .note_machine_bytes(self.state.continuation_bytes());
         if self.heap.policy_requires_collection() {
