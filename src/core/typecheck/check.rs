@@ -3152,112 +3152,139 @@ impl Checker {
     /// (`over(lens, fn, data)`), whose arguments are not blocks, so it is
     /// deliberately not matched.
     fn is_prelude_merge(&self, expr: &RcExpr) -> bool {
-        let peeled = peel_meta(expr);
-        let named = match &*peeled.inner {
-            Expr::Var(_, Var::Free(name)) => name == "merge",
-            Expr::Var(_, Var::Bound(bv)) => bv.name.as_deref() == Some("merge"),
-            Expr::Intrinsic(_, name) => name == "MERGE",
-            _ => false,
-        };
-        named && self.resolves_to_intrinsic_at(peeled, self.scope_stack.len(), &["MERGE"])
+        self.is_prelude_def(expr, self.scope_stack.len(), "merge", &|_, body, _| {
+            is_intrinsic(body, "MERGE")
+        })
     }
 
     /// The type predicate `func` names, if it is the prelude's: the
     /// intrinsic, a free name (prelude-cached checks), or a bound name whose
-    /// binding is the prelude's definition.  A user binding of the same
-    /// name (`string?(x): x = "a"`) is not a predicate, so it narrows
-    /// nothing.
+    /// binding is the prelude's definition.  A binding of the same name to
+    /// anything else (`string?(x): x = "a"`) is not a predicate, so it
+    /// narrows nothing.
     ///
     /// The intrinsic-backed predicates must be bound to their intrinsic.
     /// `non-nil?` must be bound to `nil? complement` and `null?` to
-    /// `= null`, with `nil?` and `null` themselves resolving to their
-    /// intrinsics; `complement` and `=` are prelude lambdas, matched by
-    /// name.
+    /// `= null`, with every name in those definitions resolved through its
+    /// own binding in turn (`is_non_nil_def`, `is_null_test_def`).
     fn prelude_predicate(&self, func: &RcExpr) -> Option<PredicateKind> {
         let kind = classify_predicate(func)?;
-        let Expr::Var(_, Var::Bound(bv)) = &*func.inner else {
-            return Some(kind);
+        let name = match &*func.inner {
+            Expr::Var(_, Var::Bound(BoundVar { name: Some(n), .. }) | Var::Free(n)) => n.as_str(),
+            _ => "",
         };
         let stack_len = self.scope_stack.len();
-        let Some(body) = self.bound_body_or_beyond(bv, stack_len) else {
-            // Beyond the stack root: keep the name test, as `lookup_bound`
-            // falls back to the name there.
-            return Some(kind);
-        };
-        let body = peel_meta(body?);
-        // The binding's body sits in its let frame, `stack_len - scope`
-        // frames deep.
-        let let_len = stack_len - bv.scope as usize;
-        let named = |e: &RcExpr, want: &str| {
-            matches!(&*peel_meta(e).inner,
-                Expr::Var(_, Var::Bound(BoundVar { name: Some(n), .. }) | Var::Free(n)) if n == want)
-        };
         let genuine = match kind {
-            // `non-nil?: nil? complement`, i.e. `complement(nil?)`.
-            PredicateKind::NonNil => match &*body.inner {
-                Expr::App(_, f, args) => match args.as_slice() {
-                    [p] => {
-                        named(f, "complement")
-                            && classify_predicate(peel_meta(p)) == Some(PredicateKind::Nil)
-                            && self.resolves_to_intrinsic_at(p, let_len, &["NILP"])
-                    }
-                    _ => false,
-                },
-                _ => false,
-            },
-            // `null?: = null`, i.e. `λ(e). =(e, null)`.
-            PredicateKind::Null => match &*body.inner {
-                Expr::Lam(_, _, scope) if scope.pattern.len() == 1 => {
-                    match &*peel_meta(&scope.body).inner {
-                        Expr::App(_, f, args) => match args.as_slice() {
-                            [e, n] => {
-                                let is_eq = named(f, "=")
-                                    || matches!(&*peel_meta(f).inner,
-                                        Expr::Intrinsic(_, i) if i == "EQ");
-                                let on_param = matches!(&*peel_meta(e).inner,
-                                    Expr::Var(_, Var::Bound(p)) if p.scope == 0 && p.binder == 0);
-                                is_eq
-                                    && on_param
-                                    && named(n, "null")
-                                    && self.resolves_to_intrinsic_at(n, let_len + 1, &["NULL"])
-                            }
-                            _ => false,
-                        },
-                        _ => false,
-                    }
-                }
-                _ => false,
-            },
-            _ => {
+            PredicateKind::NonNil => {
+                self.is_prelude_def(func, stack_len, name, &Self::is_non_nil_def)
+            }
+            PredicateKind::Null => {
+                self.is_prelude_def(func, stack_len, name, &Self::is_null_test_def)
+            }
+            _ => self.is_prelude_def(func, stack_len, name, &|_, body, _| {
                 matches!(&*body.inner, Expr::Intrinsic(..))
                     && classify_predicate(body).as_ref() == Some(&kind)
-            }
+            }),
         };
         genuine.then_some(kind)
     }
 
-    /// Whether `func`, under a scope stack of `stack_len` frames, is one of
-    /// `intrinsics`: the intrinsic node itself, or a bound variable whose
-    /// binding is that intrinsic.  A free variable, or a bound one whose
-    /// scope lies beyond the stack root, counts: no binding is visible, and
-    /// the caller has already tested the name.  A lambda parameter or any
-    /// other binding does not.
-    fn resolves_to_intrinsic_at(
+    /// Whether `expr`, under a scope stack of `stack_len` frames, is the
+    /// prelude's `name`: a free `name` (prelude-cached checks), a bound
+    /// `name` whose scope lies beyond the stack root (no binding is
+    /// visible, as `lookup_bound` falls back to the name there), or a bound
+    /// `name` whose binding satisfies `is_def`.  Any other expression is
+    /// judged by `is_def` itself, so the intrinsic in place of the name
+    /// counts.  A lambda parameter, or a variable of another name, does
+    /// not.
+    ///
+    /// `is_def` receives the metadata-peeled definition and the stack
+    /// length its variables resolve against.  The definitions checked
+    /// refer to one another in a fixed chain with no cycle, so this
+    /// terminates whatever the user binds.
+    fn is_prelude_def(
         &self,
-        func: &RcExpr,
+        expr: &RcExpr,
         stack_len: usize,
-        intrinsics: &[&str],
+        name: &str,
+        is_def: &dyn Fn(&Self, &RcExpr, usize) -> bool,
     ) -> bool {
-        let is_one = |e: &RcExpr| matches!(&*e.inner, Expr::Intrinsic(_, name) if intrinsics.contains(&name.as_str()));
-        let func = peel_meta(func);
-        match &*func.inner {
-            Expr::Var(_, Var::Bound(bv)) => match self.bound_body_or_beyond(bv, stack_len) {
-                None => true,
-                Some(body) => body.map(peel_meta).is_some_and(is_one),
-            },
-            Expr::Var(_, Var::Free(_)) => true,
-            _ => is_one(func),
+        let expr = peel_meta(expr);
+        match &*expr.inner {
+            Expr::Var(_, Var::Free(n)) => n == name,
+            Expr::Var(_, Var::Bound(bv)) if bv.name.as_deref() == Some(name) => {
+                match self.bound_body_or_beyond(bv, stack_len) {
+                    None => true,
+                    // The binding's body sits in its let frame,
+                    // `stack_len - scope` frames deep.
+                    Some(body) => body.is_some_and(|body| {
+                        is_def(self, peel_meta(body), stack_len - bv.scope as usize)
+                    }),
+                }
+            }
+            Expr::Var(..) => false,
+            _ => is_def(self, expr, stack_len),
         }
+    }
+
+    /// Whether `body` is the prelude's `non-nil?` definition,
+    /// `nil? complement`: `complement(nil?)`, each name the prelude's.
+    fn is_non_nil_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::App(_, f, args) = &*body.inner else {
+            return false;
+        };
+        let [nil] = args.as_slice() else {
+            return false;
+        };
+        self.is_prelude_def(f, stack_len, "complement", &Self::is_complement_def)
+            && self.is_prelude_def(nil, stack_len, "nil?", &|_, body, _| {
+                matches!(&*body.inner, Expr::Intrinsic(..))
+                    && classify_predicate(body) == Some(PredicateKind::Nil)
+            })
+    }
+
+    /// Whether `body` is the prelude's `complement` definition,
+    /// `complement(p?): compose(not, p?)`, each name the prelude's.
+    fn is_complement_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
+        let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        let [not, p] = args.as_slice() else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        let inner_len = stack_len + 1;
+        scope.pattern.len() == 1
+            && is_param(p, 0)
+            && self.is_prelude_def(f, inner_len, "compose", &|_, body, _| is_compose_def(body))
+            && self.is_prelude_def(not, inner_len, "not", &|_, body, _| {
+                is_intrinsic(body, "NOT")
+            })
+    }
+
+    /// Whether `body` is the prelude's `null?` definition, `= null`:
+    /// `λ(e). =(e, null)`, each name the prelude's.
+    fn is_null_test_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
+        let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        let [e, null] = args.as_slice() else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        let inner_len = stack_len + 1;
+        scope.pattern.len() == 1
+            && is_param(e, 0)
+            && self.is_prelude_def(f, inner_len, "=", &|_, body, _| is_eq_def(body))
+            && self.is_prelude_def(null, inner_len, "null", &|_, body, _| {
+                is_intrinsic(body, "NULL")
+            })
     }
 
     /// Whether `func` is the prelude's `not` or `¬`: the intrinsic, a free
@@ -3830,6 +3857,51 @@ fn mark_block_param(expr: &RcExpr, depth: usize, flags: &mut [bool]) {
             }
         }
     }
+}
+
+/// Whether `expr` is the intrinsic `name`.
+fn is_intrinsic(expr: &RcExpr, name: &str) -> bool {
+    matches!(&*expr.inner, Expr::Intrinsic(_, n) if n == name)
+}
+
+/// Whether `expr` is parameter `binder` of the innermost enclosing lambda.
+fn is_param(expr: &RcExpr, binder: u32) -> bool {
+    matches!(&*peel_meta(expr).inner,
+        Expr::Var(_, Var::Bound(bv)) if bv.scope == 0 && bv.binder == binder)
+}
+
+/// Whether `body` is the prelude's `compose` definition,
+/// `compose(f, g, x): x g f`: `λ(f, g, x). f(g(x))`.
+fn is_compose_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+        return false;
+    };
+    let [inner] = args.as_slice() else {
+        return false;
+    };
+    let Expr::App(_, g, inner_args) = &*peel_meta(inner).inner else {
+        return false;
+    };
+    scope.pattern.len() == 3
+        && is_param(f, 0)
+        && is_param(g, 1)
+        && matches!(inner_args.as_slice(), [x] if is_param(x, 2))
+}
+
+/// Whether `body` is the prelude's `=` definition, `(l = r): __EQ(l, r)`.
+fn is_eq_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+        return false;
+    };
+    scope.pattern.len() == 2
+        && is_intrinsic(peel_meta(f), "EQ")
+        && matches!(args.as_slice(), [l, r] if is_param(l, 0) && is_param(r, 1))
 }
 
 /// Classify a function expression as a type predicate.

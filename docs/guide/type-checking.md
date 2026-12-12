@@ -1031,8 +1031,11 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
 `block?`, `nil?`, `null?`, `non-nil?`. The prelude's `not` (or `¬`)
 applied to a condition swaps its true-branch and false-branch narrowing.
-Only the prelude's predicates and `not` are recognised: a local binding
-of the same name narrows nothing.
+Only the prelude's predicates and `not` are recognised, identified by
+what each name is bound to: a local binding of the same name to anything
+else narrows nothing, while a binding to the same definition as the
+prelude's (`number?: __ISNUMBER`, or `non-nil?: nil? complement` over the
+prelude's `nil?` and `complement`) narrows as the prelude's does.
 
 `nil?` narrows a `[T]` to `NonEmpty([T])` in the **false** branch (the
 list is non-empty), enabling `head` without a type warning:
