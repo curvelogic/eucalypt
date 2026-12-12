@@ -4608,6 +4608,10 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build a lazy `f(arg)` application thunk via the `apply1` template.
+    ///
+    /// Not updatable: the io-run driver forces it once through `resume` and
+    /// never stores it. A thunk that is stored as a value must be built
+    /// updatable (`apply1_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply1(&self, f: BcValue, arg: BcValue) -> Result<BcValue, ExecutionError> {
         let view = MutatorHeapView::new(&self.heap);
         let env = view.from_values(
@@ -4623,6 +4627,10 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build a lazy `f(a0, a1)` application thunk via the `apply2` template.
+    ///
+    /// Not updatable: the io-run driver forces it once through `resume` and
+    /// never stores it. A thunk that is stored as a value must be built
+    /// updatable (`apply2_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply2(
         &self,
         f: BcValue,
