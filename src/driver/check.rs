@@ -103,7 +103,17 @@ fn build_prelude_interface_for(prelude_key: &str) -> Result<UnitInterface, Eucal
         loader.translate(input)?;
     }
     loader.merge_units(&inputs)?;
+    summarise_merged_prelude(loader)
+}
 
+/// Cook the merged prelude in `loader` and capture its `UnitInterface`,
+/// with a type summary of binding type schemes, aliases, branch shapes and
+/// operator overloads.
+///
+/// Shared by [`build_prelude_interface_for`] (prelude source) and
+/// [`build_blob_prelude_summary`] (the blob's baked prelude core), so both
+/// summarise the prelude the same way.
+fn summarise_merged_prelude(mut loader: SourceLoader) -> Result<UnitInterface, EucalyptError> {
     // Extract operator metadata and visibility BEFORE cook strips Meta wrappers.
     loader.extract_operators();
     loader.extract_visibility();
@@ -131,6 +141,73 @@ fn build_prelude_interface_for(prelude_key: &str) -> Result<UnitInterface, Eucal
     let mut ui = loader.unit_interface().clone();
     ui.type_summary = summary;
     Ok(ui)
+}
+
+/// The blob prelude type summary cache: the summary for the blob whose
+/// `source_hash` is the key, built at most once per process.
+static BLOB_PRELUDE_SUMMARY: Mutex<Option<([u8; 32], PreludeSummary)>> = Mutex::new(None);
+
+/// Return the type summary of the prelude `blob` was compiled from, built
+/// from the blob's baked desugared prelude core and cached per process.
+///
+/// On the blob path the prelude is not part of the program's core, so a
+/// check of that core alone sees every prelude function and operator as
+/// free (`any`). `prepare()` seeds the pre-prune alias check with this
+/// summary so that inferred `type-def` / `result-def` aliases get the same
+/// field types as in source mode, where the prelude is merged in
+/// (eu-porum). Returns `None` when the blob carries no baked cores or they
+/// fail to build; the caller then falls back to the unseeded check.
+pub(crate) fn blob_prelude_summary(
+    blob: &crate::eval::stg::blob::PreludeBlob,
+) -> Option<PreludeSummary> {
+    {
+        let guard = BLOB_PRELUDE_SUMMARY.lock().ok()?;
+        if let Some((hash, summary)) = guard.as_ref() {
+            if *hash == blob.source_hash {
+                return Some(summary.clone());
+            }
+        }
+    }
+
+    let summary = build_blob_prelude_summary(blob)?;
+    let mut guard = BLOB_PRELUDE_SUMMARY.lock().ok()?;
+    *guard = Some((blob.source_hash, summary.clone()));
+    Some(summary)
+}
+
+/// Build the type summary of `blob`'s prelude from its baked desugared
+/// prelude core: inject the core in place of loading and translating
+/// prelude source, as [`run_type_checker_from_blob_core`] does, then
+/// summarise it as [`build_prelude_interface_for`] does.
+fn build_blob_prelude_summary(
+    blob: &crate::eval::stg::blob::PreludeBlob,
+) -> Option<PreludeSummary> {
+    let units = blob.decode_desugared_unit_cores()?;
+    let (_, expr) = units.into_iter().find(|(tag, _)| tag == "prelude")?;
+
+    let mut loader = SourceLoader::new(vec![]);
+    // Reserve the baked core's foreign `Smid`s before the loader mints its
+    // own (eu-r4647), as `run_type_checker_from_blob_core` does.
+    let highest_foreign = expr.max_smid().max(crate::common::sourcemap::Smid::from(
+        blob.foreign_smid_ceiling,
+    ));
+    loader.reserve_foreign_smid_range(highest_foreign);
+
+    let prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
+    let unit = TranslationUnit {
+        expr,
+        targets: Default::default(),
+        own_targets: Default::default(),
+        docs: Vec::new(),
+        deprecations: Default::default(),
+        blame: Default::default(),
+    };
+    loader.inject_prelude_units(vec![(prelude.clone(), unit)]);
+    loader.merge_units(&[prelude]).ok()?;
+
+    summarise_merged_prelude(loader)
+        .ok()
+        .map(|ui| ui.type_summary)
 }
 
 // ── Phase 1: Annotation syntax check ────────────────────────────────────────

@@ -1,0 +1,41 @@
+{ import: "reflect.eu"
+  doc: "343 type-data aliases inferred from prelude calls (eu-porum)" }
+
+# An inferred alias (`type-def` or `result-def` without a concrete type)
+# takes each field's type from the expression that computes it. When that
+# expression calls the prelude, the field type comes from the prelude's
+# own annotations. With the pre-compiled prelude blob the prelude is not
+# merged into the program, so the run-time alias map must still see the
+# prelude's types (eu-porum): the s-strings below must resolve to the same
+# concrete fields in both prelude modes, never to `any`.
+
+# Inferred type-def: fields computed by prelude calls.
+` :type-def
+Tagged: { label: 3 str.of, size: [1, 2] count }
+
+# Inferred result-def: the record a function returns.
+` { result-def: "Labelled" }
+labelled(n): { label: str.of(n), len: n str.of str.len }
+
+` { target: :test }
+test: {
+  tagged-spec: s"Tagged" as-spec
+  tagged-label-string: (s"Tagged" to-data second).label = [:t-field, :required, [:t-prim, :string]]
+  tagged-size-number: (s"Tagged" to-data second).size = [:t-field, :required, [:t-prim, :number]]
+  tagged-matches: {label: "x", size: 1} match?(tagged-spec)
+  tagged-rejects-label: ({label: 3, size: 1} match?(tagged-spec)) not
+  tagged-rejects-size: ({label: "x", size: "big"} match?(tagged-spec)) not
+
+  labelled-spec: s"Labelled" as-spec
+  labelled-label-string: (s"Labelled" to-data second).label = [:t-field, :required, [:t-prim, :string]]
+  labelled-len-number: (s"Labelled" to-data second).len = [:t-field, :required, [:t-prim, :number]]
+  labelled-matches: {label: "3", len: 1} match?(labelled-spec)
+  labelled-rejects-label: ({label: 3, len: 1} match?(labelled-spec)) not
+  labelled-rejects-len: ({label: "3", len: "one"} match?(labelled-spec)) not
+
+  RESULT: [tagged-label-string, tagged-size-number,
+           tagged-matches, tagged-rejects-label, tagged-rejects-size,
+           labelled-label-string, labelled-len-number,
+           labelled-matches, labelled-rejects-label, labelled-rejects-len]
+    all-true? then(:PASS, :FAIL)
+}
