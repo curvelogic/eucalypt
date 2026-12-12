@@ -258,3 +258,143 @@ fn stress_evacuation_frees_blocks_in_the_same_collection() {
 fn stress_evacuation_compacts_fragmented_heap_under_limit() {
     assert_stress_passes_under_limit("tests/harness/gc/gc_004_fragmentation.eu", "11");
 }
+
+/// Run `eu` with `args`, waiting for it with `wait4` so that the peak
+/// resident size reported is this child's alone (other tests' children
+/// run concurrently, so `RUSAGE_CHILDREN` would mix them in). Returns the
+/// exit status, stderr and peak RSS in MiB. Linux reports `ru_maxrss` in
+/// KiB.
+#[cfg(target_os = "linux")]
+fn run_measuring_rss(args: &[&str], deadline: Duration) -> (i32, String, u64) {
+    use std::os::unix::process::ExitStatusExt;
+    use std::time::Instant;
+
+    let dir = tempfile::tempdir().unwrap();
+    let stderr_path = dir.path().join("stderr");
+    let child = Command::new(eu_binary())
+        .args(args)
+        .env("EU_PP_THRESHOLD", "999999999")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::fs::File::create(&stderr_path).unwrap())
+        .spawn()
+        .unwrap();
+    let pid = child.id() as libc::pid_t;
+    let start = Instant::now();
+    let mut status: libc::c_int = 0;
+    // SAFETY: `rusage` is plain data, valid when zeroed.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    loop {
+        // SAFETY: `pid` is our unreaped child; `status` and `usage` are
+        // valid for writes.
+        let r = unsafe { libc::wait4(pid, &mut status, libc::WNOHANG, &mut usage) };
+        assert!(r >= 0, "wait4 failed");
+        if r == pid {
+            break;
+        }
+        if start.elapsed() > deadline {
+            // SAFETY: signalling our own unreaped child.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+            panic!("eu {args:?} did not stop within {deadline:?}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let code = std::process::ExitStatus::from_raw(status)
+        .code()
+        .unwrap_or(-1);
+    let stderr = std::fs::read_to_string(&stderr_path).unwrap();
+    (code, stderr, usage.ru_maxrss as u64 / 1024)
+}
+
+/// The memory the evaluator holds off the heap — its continuation stack,
+/// the collector's working memory, the blocks an evacuating collection
+/// copies into, and the allocator's padding around blocks — answers to
+/// `--heap-limit-mib` (eu-rskpd). A deep right fold under a 64 MiB limit
+/// once reached 208 MiB resident before the heap-limit error, which
+/// counted only the heap's blocks (2.9 GiB under 1024 MiB at ten times
+/// the depth). It must now stop with that error within what the limit
+/// allows: the blocks held may reach the limit plus the fragmentation
+/// tolerance (half the limit), and the process's fixed footprint — the
+/// binary, the compiled program and the prelude — is measured from a
+/// trivial program under the same limit. Measured: 103 MiB with a 29 MiB
+/// baseline, against a bound of 125 MiB.
+#[cfg(target_os = "linux")]
+#[test]
+fn off_heap_memory_answers_to_heap_limit() {
+    let deadline = Duration::from_secs(300);
+    let dir = tempfile::tempdir().unwrap();
+    let trivial = dir.path().join("trivial.eu");
+    std::fs::write(&trivial, "x: 1\n").unwrap();
+    let (code, _, baseline) = run_measuring_rss(
+        &["--heap-limit-mib", "64", trivial.to_str().unwrap()],
+        deadline,
+    );
+    assert_eq!(code, 0, "trivial program failed under a 64 MiB limit");
+
+    let (code, stderr, peak) = run_measuring_rss(
+        &[
+            "--heap-limit-mib",
+            "64",
+            "tests/fixtures/deep_recursion_heap_limit.eu",
+        ],
+        deadline,
+    );
+    assert_ne!(
+        code, 0,
+        "deep fold succeeded under 64 MiB; expected a heap-limit error"
+    );
+    assert!(
+        stderr.contains("heap limit exceeded") && stderr.contains("64 MiB"),
+        "expected a heap-limit-exceeded diagnostic, got: {stderr}"
+    );
+    let allowed = 64 + 64 / 2 + baseline;
+    assert!(
+        peak <= allowed,
+        "deep fold peaked at {peak} MiB resident under a 64 MiB limit; at most \
+         {allowed} MiB allowed (limit 64 + tolerance 32 + baseline {baseline}): \
+         memory outside the heap's blocks is escaping the limit"
+    );
+}
+
+/// Heap blocks cost little more resident memory than their own size
+/// (eu-rskpd). Each 32 KiB block, aligned to its size, was a separate
+/// allocation from the global allocator, whose alignment padding left the
+/// process about a third larger than its blocks, outside anything the heap
+/// limit counted: this fixture peaked at 1,036 MiB resident for 770 MiB of
+/// blocks. Blocks now come from mapped 1 MiB chunks without padding:
+/// 844 MiB (the 29 MiB baseline and the collector's working memory make up
+/// the rest). The bound allows an eighth over the blocks plus the
+/// baseline.
+#[cfg(target_os = "linux")]
+#[test]
+fn heap_blocks_are_resident_without_padding() {
+    let deadline = Duration::from_secs(600);
+    let dir = tempfile::tempdir().unwrap();
+    let trivial = dir.path().join("trivial.eu");
+    std::fs::write(&trivial, "x: 1\n").unwrap();
+    let (code, _, baseline) = run_measuring_rss(
+        &["--heap-limit-mib", "0", trivial.to_str().unwrap()],
+        deadline,
+    );
+    assert_eq!(code, 0, "trivial program failed");
+
+    let stats = dir.path().join("stats.json");
+    let (code, stderr, peak) = run_measuring_rss(
+        &[
+            "--heap-limit-mib",
+            "0",
+            "--statistics-file",
+            stats.to_str().unwrap(),
+            "tests/fixtures/heap_blocks_resident.eu",
+        ],
+        deadline,
+    );
+    assert_eq!(code, 0, "fixture failed: {stderr}");
+    let block_mib = statistic(&stats, "peak_heap_blocks") * 32 / 1024;
+    let allowed = block_mib + block_mib / 8 + baseline;
+    assert!(
+        peak <= allowed,
+        "{block_mib} MiB of heap blocks peaked at {peak} MiB resident; at most \
+         {allowed} MiB allowed (blocks + 1/8 + baseline {baseline}): blocks are \
+         costing allocator padding"
+    );
+}

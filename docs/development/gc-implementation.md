@@ -246,7 +246,15 @@ not by heap size, with or without a heap limit:
    below the limit; if more than 7/8 of the limit is live after a
    collection, evaluation stops with a "heap limit exceeded" error instead
    of collecting on every poll.
-5. The check runs every 500 execution steps (`gc_poll`).
+5. Memory held outside the heap's blocks counts against the limit as
+   though live and held (eu-rskpd, `Heap::off_heap_blocks`): the
+   continuation stacks, which `gc_poll` reports before each policy check;
+   the next collection's expected working memory (the last collection's
+   mark queue and scan buffer, plus 16 bytes per live object for the
+   record an evacuating collection keeps, scaled by the growth of the
+   blocks held since); and the blocks an evacuating collection may copy
+   into (`evacuation_budget_lines`).
+6. The check runs every 500 execution steps (`gc_poll`).
 
 The previous rule (collect only once allocated blocks reach the limit) never
 collected under the 32 GiB default and thrashed under a small limit.
@@ -425,7 +433,11 @@ Allocation-heavy benchmark programs in `tests/harness/bench/` include
 
 ### Configuration
 - **Fixed parameters**: Collection thresholds are not user-configurable
-- **Heap limit**: `--heap-limit-mib` bounds live data and the footprint
+- **Heap limit**: `--heap-limit-mib` bounds live data and the footprint,
+  counting the continuation stacks and the collector's working memory
+  (eu-rskpd). On Unix, blocks come from 1 MiB chunks mapped from the
+  system (`block::pool`), with no allocator padding around them, and a
+  released block's pages go back to the system at once
 
 ### Algorithm Differences from Full Immix
 - **No generations**: every collection traces the whole live heap

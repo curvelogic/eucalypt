@@ -1,0 +1,4 @@
+` "eu-rskpd: a heap of many blocks (a reversed list kept live at both ends),
+for comparing the process's resident size with the heap blocks it peaks at."
+xs: range(0, 200000) reverse
+r: [xs head, xs last]

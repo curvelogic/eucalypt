@@ -2166,7 +2166,8 @@ mod oom_tests {
     fn test_footprint_limit_releases_then_reports() {
         // eu-oaz72.73: blocks held answer to the limit. 1 MiB is 32
         // blocks; the policy fires above 28 and free blocks are released
-        // down to 24.
+        // down to 24, less the evacuation reserve the footprint counts
+        // (eu-rskpd): an eighth of the blocks held, at least 4 — 5 of 40.
         let heap = Heap::with_limit(1);
         let state = unsafe { &mut *heap.state.get() };
         for _ in 0..40 {
@@ -2174,21 +2175,72 @@ mod oom_tests {
         }
         assert!(heap.policy_requires_collection());
         assert_eq!(heap.enforce_footprint_limit(), None);
-        assert_eq!(heap.blocks_held(), 24);
+        assert_eq!(heap.blocks_held(), 19);
+        // 19 held and a reserve of 4 is under the trigger of 28.
+        assert_eq!(heap.footprint_blocks(), 23);
         assert!(!heap.policy_requires_collection());
 
         // Occupied blocks cannot be released: one collection over what
         // the limit tolerates is let pass, a second in a row is an error.
-        // The tolerance at 32 blocks is 1 MiB, so 64 may be held.
+        // The tolerance at 32 blocks is 1 MiB, so a footprint of 64 may be
+        // held.
         let state = unsafe { &mut *heap.state.get() };
         for _ in 0..80 {
             state.unswept.push_back(block_with_marked_lines(1));
         }
         assert!(heap.policy_requires_collection());
         assert_eq!(heap.enforce_footprint_limit(), None);
-        // The 24 free blocks left from above are released this time.
+        // The 19 free blocks left from above are released this time; the
+        // 80 held count with a reserve of 10.
         assert_eq!(heap.blocks_held(), 80);
+        assert_eq!(heap.footprint_blocks(), 90);
         assert_eq!(heap.enforce_footprint_limit(), Some((3, 1)));
+    }
+
+    #[test]
+    fn test_machine_bytes_answer_to_limit() {
+        // eu-rskpd: a continuation stack held off the heap counts against
+        // the limit — it brings on a collection, and once the live data
+        // and the stack together pass 7/8 of the limit, the heap-limit
+        // error. 1 MiB is 32 blocks.
+        let heap = Heap::with_limit(1);
+        heap.last_live_blocks.set(10);
+        assert_eq!(heap.footprint_blocks(), 4, "only the evacuation reserve");
+        assert!(!heap.policy_requires_collection());
+        assert_eq!(heap.heap_limit_exceeded(), None);
+
+        // 768 KiB of stack: 24 blocks.
+        heap.note_machine_bytes(24 * BLOCK_SIZE_BYTES);
+        assert_eq!(heap.footprint_blocks(), 28);
+        assert!(!heap.policy_requires_collection(), "28 is not above 28");
+        heap.note_machine_bytes(25 * BLOCK_SIZE_BYTES);
+        assert!(heap.policy_requires_collection());
+        // 10 live + 25 stack + 4 reserve = 39 blocks > 28.
+        assert_eq!(heap.heap_limit_exceeded(), Some((2, 1)));
+    }
+
+    #[test]
+    fn test_collector_bytes_scale_with_heap() {
+        // eu-rskpd: a collection's working memory is charged for the next
+        // one, as if it evacuates (16 bytes per live object, in a vector
+        // that doubles), and scaled by how far the heap has grown since.
+        let heap = Heap::with_limit(1024);
+        heap.live_objects.set(3000);
+        let state = unsafe { &mut *heap.state.get() };
+        for _ in 0..10 {
+            state.unswept.push_back(BumpBlock::new());
+        }
+        // 4096 objects x 16 bytes = 64 KiB = 2 blocks, plus 32 KiB of queue.
+        heap.note_collector_bytes(BLOCK_SIZE_BYTES);
+        assert_eq!(heap.collector_bytes.get(), (3 * BLOCK_SIZE_BYTES, 10));
+        // At 10 held: 3 blocks of working memory and a reserve of 4.
+        assert_eq!(heap.footprint_blocks(), 10 + 3 + 4);
+        let state = unsafe { &mut *heap.state.get() };
+        for _ in 0..30 {
+            state.unswept.push_back(BumpBlock::new());
+        }
+        // At 40 held: four times the working memory, reserve 5.
+        assert_eq!(heap.footprint_blocks(), 40 + 12 + 5);
     }
 
     #[test]
