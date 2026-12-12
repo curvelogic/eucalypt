@@ -120,8 +120,6 @@ pub struct HeapStats {
     pub recycled: usize,
     /// Number of GC collections performed
     pub collections_count: u64,
-    /// Number of those collections that evacuated (eu-rskpd)
-    pub evacuating_collections: u64,
     /// High-water mark of allocated blocks
     pub peak_heap_blocks: usize,
 }
@@ -375,8 +373,6 @@ pub struct HeapState {
     lob_bytes_in_use: usize,
     /// Number of GC collections performed
     collections_count: u64,
-    /// Collections that took the evacuating path (eu-rskpd).
-    evacuating_collections: u64,
     /// High-water mark of allocated blocks
     peak_heap_blocks: usize,
     /// Block currently used as evacuation target during collection
@@ -497,7 +493,6 @@ impl HeapState {
             recycled_lobs: vec![],
             lob_bytes_in_use: 0,
             collections_count: 0,
-            evacuating_collections: 0,
             peak_heap_blocks: 0,
             evacuation_target: None,
             filled_evacuation_blocks: Vec::new(),
@@ -541,7 +536,6 @@ impl HeapState {
     /// candidates of the evacuating collection about to mark
     /// (eu-oaz72.108).
     pub fn begin_evacuation_record(&mut self, bases: BlockBaseSet) {
-        self.evacuating_collections += 1;
         debug_assert!(
             self.evacuation_record.is_none(),
             "an evacuation record outlived its collection"
@@ -1155,7 +1149,6 @@ impl HeapState {
             used: self.rest.len() + self.unswept.len(),
             recycled: self.recycled.len(),
             collections_count: self.collections_count,
-            evacuating_collections: self.evacuating_collections,
             peak_heap_blocks: self.peak_heap_blocks,
         }
     }
@@ -1742,10 +1735,12 @@ pub fn evacuation_budget_lines(total_blocks: usize) -> usize {
     (total_blocks / 8).max(MIN_BUDGET_BLOCKS) * LINE_COUNT
 }
 
-/// Whether `held` blocks press on a heap limit of `limit` blocks: past
-/// the 3/4 that [`Heap::enforce_footprint_limit`] releases free blocks
-/// down to, so compacting fragmented blocks lets it give more back
-/// (eu-oaz72.90).
+/// Whether a footprint of `held` blocks presses on a heap limit of `limit`
+/// blocks: past the 3/4 that [`Heap::enforce_footprint_limit`] releases
+/// free blocks down to, so compacting fragmented blocks lets it give more
+/// back (eu-oaz72.90). The caller passes [`Heap::footprint_blocks`], the
+/// blocks held with the memory counted alongside them, which is what the
+/// hard cap and the release are measured on (eu-rskpd).
 pub fn footprint_under_pressure(limit: Option<usize>, held: usize) -> bool {
     limit.is_some_and(|limit| held.saturating_mul(4) > limit.saturating_mul(3))
 }
@@ -2208,10 +2203,9 @@ mod oom_tests {
         assert_eq!(heap.footprint_blocks(), 23);
         assert!(!heap.policy_requires_collection());
 
-        // Occupied blocks cannot be released: one collection over what
-        // the limit tolerates is let pass, a second in a row is an error.
-        // The tolerance at 32 blocks is 1 MiB, so a footprint of 64 may be
-        // held.
+        // Occupied blocks cannot be released: one collection over the
+        // limit (32 blocks, a hard cap since eu-rskpd) is let pass, a
+        // second in a row is an error.
         let state = unsafe { &mut *heap.state.get() };
         for _ in 0..80 {
             state.unswept.push_back(block_with_marked_lines(1));
@@ -2870,8 +2864,7 @@ impl Heap {
         let ratio_at_least = |tenths: usize| fragmented_blocks * 10 >= total_blocks * tenths;
         if total_blocks == 0
             || !ratio_at_least(1)
-            || (ratio_at_least(3)
-                && !footprint_under_pressure(self.limit, heap_state.blocks_held()))
+            || (ratio_at_least(3) && !footprint_under_pressure(self.limit, self.footprint_blocks()))
         {
             return CollectionStrategy::MarkInPlace;
         }

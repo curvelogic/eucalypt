@@ -152,7 +152,6 @@ fn collect_bytecode_stats(
     stats.set_blocks_used(heap_stats.used);
     stats.set_blocks_recycled(heap_stats.recycled);
     stats.set_collections_count(heap_stats.collections_count);
-    stats.set_evacuating_collections(heap_stats.evacuating_collections);
     stats.set_peak_heap_blocks(heap_stats.peak_heap_blocks);
 
     // Aggregate GC timings

@@ -2,9 +2,9 @@
 //! (eu-rskpd).
 //!
 //! Each 32 KiB block, aligned to its size, was a separate allocation from
-//! the global allocator, whose alignment padding made the process about a
-//! third larger than its blocks, outside anything `--heap-limit-mib`
-//! counted. On Unix the blocks now come from mapped 1 MiB chunks with no
+//! the global allocator, whose alignment padding cost about a quarter
+//! more resident memory than the blocks themselves (80 MiB for 64 MiB,
+//! measured below), outside anything `--heap-limit-mib` counted. On Unix the blocks now come from mapped 1 MiB chunks with no
 //! padding. This measures the padding directly, in a process of its own (a
 //! test binary with this one test), so neither the prelude mode nor the
 //! collector's working memory moves the figure, as they did when the gate

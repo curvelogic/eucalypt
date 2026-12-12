@@ -13261,12 +13261,16 @@ for such a program.
 
 The limit also bounds the memory the heap holds, not only its live data.
 Once the heap holds 7/8 of the limit, it collects whatever the allocation
-volume and returns empty blocks to the system. Live data spread thinly
-across many blocks can still hold the heap over the limit, which the
-collector cannot compact away, so a tolerance applies: half the limit, and
-at least 1 MiB. If two successive
-collections each leave more than the limit plus that tolerance, evaluation
-stops with the same `heap limit exceeded` error.
+volume and returns empty blocks to the system. The limit is a hard cap:
+if two successive collections each leave the heap and the memory counted
+with it over the limit, evaluation stops with the same `heap limit
+exceeded` error. So the process stays at about the limit plus a fixed
+baseline of a few tens of MiB (the binary, the compiled program and the
+prelude). Live data spread thinly across many blocks, which the collector
+cannot always compact away, must fit inside the limit too: a program that
+fragments its heap needs a higher limit than its live data alone
+suggests. Earlier versions let the heap hold up to half the limit again
+for fragmentation.
 
 Whatever the limit, the storage of a single vec or n-dimensional array is
 one heap allocation, which holds at most 4 GiB (2³² − 1 bytes). (Sets are

@@ -33,7 +33,6 @@ medians, and compares against a saved baseline.
 - `machine_ticks` — VM instruction count (deterministic)
 - `machine_allocs` — heap allocation count (deterministic)
 - `collections_count` — number of GC collections triggered
-- `evacuating_collections` — how many of those collections evacuated (compacted) blocks
 - `total_mark_time_secs` — wall-clock time in mark phase
 - `total_sweep_time_secs` — wall-clock time in sweep phase
 - `peak_heap_blocks` — maximum heap blocks in use at any point

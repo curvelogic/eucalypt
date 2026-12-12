@@ -190,45 +190,32 @@ fn heap_limit_exhaustion_is_an_error() {
 /// fits, 11 MiB does.
 ///
 /// Since eu-rskpd the limit also counts the memory held off the heap, and
-/// it is a hard cap: fragmentation must fit inside it. Evacuation then no
-/// longer decides the smallest limit this run fits (39 MiB with or without
-/// it), so passing at a limit cannot show that it ran. The gate is two
-/// checks at 48 MiB instead: the run passes (9 MiB over the smallest
-/// limit, a margin no platform has needed), and `--statistics-file`
-/// reports at least one evacuating collection. From 42 to 64 MiB the run
-/// evacuates one to three times; with evacuation disabled, never.
+/// it is a hard cap: fragmentation must fit inside it, and the pressure
+/// that lets a collection evacuate is measured on the same footprint. The
+/// run passes from 20 MiB; with evacuation disabled it fails up to 38 MiB
+/// (measured, debug binary). The gate runs at 28 MiB, with about 8 MiB of
+/// margin on each side.
 #[test]
 fn fragmented_heap_is_compacted_under_heap_limit() {
-    const FILE: &str = "tests/harness/gc/gc_004_fragmentation.eu";
-    let fixture = |sub: &str, extra: &[&std::ffi::OsStr]| {
-        let mut cmd = Command::new(eu_binary());
-        cmd.args([sub, "--heap-limit-mib", "48"])
-            .args(extra)
-            .arg(FILE)
-            .env("EU_PP_THRESHOLD", "999999999")
-            // Stress mode evacuates every block on every collection, which
-            // is not the policy under test: see
-            // `stress_evacuation_compacts_fragmented_heap_under_limit`.
-            .env_remove("EU_GC_STRESS");
-        let out = run_with_deadline(cmd, Duration::from_secs(600))
-            .expect("eu did not finish within 600s under a 48 MiB heap limit");
-        assert!(
-            out.status.success(),
-            "gc_004_fragmentation.eu failed under a 48 MiB heap limit\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-    };
-    fixture("test", &[]);
-    let dir = tempfile::tempdir().unwrap();
-    let stats = dir.path().join("stats.json");
-    fixture("run", &["--statistics-file".as_ref(), stats.as_os_str()]);
-    let evacuating = statistic(&stats, "evacuating_collections");
+    let mut cmd = Command::new(eu_binary());
+    cmd.arg("test")
+        .arg("--heap-limit-mib")
+        .arg("28")
+        .arg("tests/harness/gc/gc_004_fragmentation.eu")
+        .env("EU_PP_THRESHOLD", "999999999")
+        // Stress mode evacuates every block on every collection, which is
+        // not the policy under test: see
+        // `stress_evacuation_compacts_fragmented_heap_under_limit`.
+        .env_remove("EU_GC_STRESS");
+    let out = run_with_deadline(cmd, Duration::from_secs(600))
+        .expect("eu did not finish within 600s under a 28 MiB heap limit");
     assert!(
-        evacuating >= 1,
-        "gc_004_fragmentation.eu ran without an evacuating collection under a \
-         48 MiB heap limit: fragmented blocks are not being evacuated \
-         (Heap::analyze_collection_strategy)"
+        out.status.success(),
+        "gc_004_fragmentation.eu failed under a 28 MiB heap limit: fragmented \
+         blocks are not being evacuated (Heap::analyze_collection_strategy)\n\
+         stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
     );
 }
 

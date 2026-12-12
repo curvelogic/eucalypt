@@ -68,8 +68,6 @@ pub struct Statistics {
     blocks_recycled: usize,
     /// Number of GC collections performed
     collections_count: u64,
-    /// Number of those collections that evacuated (eu-rskpd)
-    evacuating_collections: u64,
     /// High-water mark of allocated blocks
     peak_heap_blocks: usize,
     /// Aggregate mark phase time
@@ -147,14 +145,6 @@ impl Statistics {
         self.collections_count = count
     }
 
-    pub fn evacuating_collections(&self) -> u64 {
-        self.evacuating_collections
-    }
-
-    pub fn set_evacuating_collections(&mut self, count: u64) {
-        self.evacuating_collections = count
-    }
-
     pub fn peak_heap_blocks(&self) -> usize {
         self.peak_heap_blocks
     }
@@ -195,7 +185,6 @@ impl Statistics {
             "blocks_used": self.blocks_used,
             "blocks_recycled": self.blocks_recycled,
             "collections_count": self.collections_count,
-            "evacuating_collections": self.evacuating_collections,
             "peak_heap_blocks": self.peak_heap_blocks,
             "total_mark_time_secs": self.total_mark_time.as_secs_f64(),
             "total_sweep_time_secs": self.total_sweep_time.as_secs_f64(),
@@ -213,7 +202,6 @@ impl Statistics {
         self.blocks_used = max(self.blocks_used, other.blocks_used);
         self.blocks_recycled = max(self.blocks_recycled, other.blocks_recycled);
         self.collections_count += other.collections_count;
-        self.evacuating_collections += other.evacuating_collections;
         self.peak_heap_blocks = max(self.peak_heap_blocks, other.peak_heap_blocks);
         self.total_mark_time += other.total_mark_time;
         self.total_sweep_time += other.total_sweep_time;
