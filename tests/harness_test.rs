@@ -3160,6 +3160,96 @@ pub fn test_210_inline_arg_sharing() {
     run_test(&opts("210_inline_arg_sharing.eu"));
 }
 
+/// Tick count for evaluating one top-level binding of a harness file with
+/// `-e`, so the measured binding needs no target metadata.
+fn ticks_for_binding(file: &str, binding: &str) -> u64 {
+    let path = format!("tests/harness/{file}");
+    let output = std::process::Command::new(eu_binary())
+        .args(["run", "-S", "-e", binding, &path])
+        .output()
+        .expect("eu runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "eu failed on {file} binding {binding}:\n{stderr}"
+    );
+    stderr
+        .lines()
+        .find_map(|l| {
+            let (key, value) = l.split_once(':')?;
+            (key.trim() == "Ticks").then(|| value.trim().replace(',', "").parse().ok())?
+        })
+        .unwrap_or_else(|| panic!("no Ticks in -S output:\n{stderr}"))
+}
+
+#[test]
+/// eu-w2oi8: an argument whose binder occurs once, but under a lambda, is
+/// evaluated once per application of that lambda if it is substituted,
+/// so the inliner must bind it once instead.
+///
+/// `walk` in `210_inline_arg_sharing.eu` applies `_ + k` once per list
+/// element. With a heavy argument for `k` substituted, each extra element
+/// costs a whole `heavy(200)` (about 2,200 ticks); shared, it costs what the
+/// control costs, which passes the same value through a name (about 150).
+/// The gate compares the cost of 20 extra elements in the two arms, so the
+/// one-off cost of computing `k` cancels out.
+pub fn test_210_arg_under_lambda_shared() {
+    let file = "210_inline_arg_sharing.eu";
+
+    // Positive control: the gate below only reaches `beta_reduce` if the
+    // inliner still copies `walk` into the call site. `walk` uses `xs`
+    // twice, so a specialised copy binds it as `__shared_xs` whether or not
+    // the fix is present; and with the fix, `k` (used once, under a lambda)
+    // is bound as `__shared_k`.
+    let dump = std::process::Command::new(eu_binary())
+        .args([
+            "dump",
+            "pruned",
+            "--embed",
+            &format!("tests/harness/{file}"),
+        ])
+        .output()
+        .expect("eu runs");
+    assert!(dump.status.success(), "eu dump pruned failed on {file}");
+    let dump = String::from_utf8_lossy(&dump.stdout);
+    let start = dump
+        .find("lam-raw-small: ")
+        .unwrap_or_else(|| panic!("no lam-raw-small binding in the pruned dump of {file}"));
+    let end = dump[start..]
+        .find("lam-raw-large: ")
+        .map_or(dump.len(), |n| start + n);
+    let site = &dump[start..end];
+    assert!(
+        site.contains("__shared_xs"),
+        "`walk` is no longer copy-specialised into `lam-raw-small`, so the tick \
+         gate below cannot reach `beta_reduce`: {site}"
+    );
+    assert!(
+        site.contains("__shared_k"),
+        "`k`, used once under a lambda in `walk`, was substituted rather than \
+         bound once (eu-w2oi8, `beta_reduce` in src/core/inline/reduce.rs): {site}"
+    );
+
+    let slope = |small: &str, large: &str| {
+        let (s, l) = (
+            ticks_for_binding(file, small),
+            ticks_for_binding(file, large),
+        );
+        l.checked_sub(s).unwrap_or_else(|| {
+            panic!("{large} cost {l} ticks, fewer than {small} at {s}: the fixture no longer scales with N")
+        })
+    };
+    let shared = slope("lam-shared-small", "lam-shared-large");
+    let raw = slope("lam-raw-small", "lam-raw-large");
+    assert!(
+        raw <= shared * 2,
+        "20 extra elements cost {raw} ticks with the argument written in place \
+         against {shared} with it shared through a name: the argument is \
+         recomputed on each application of the lambda it occurs under \
+         (eu-w2oi8, `beta_reduce` in src/core/inline/reduce.rs)"
+    );
+}
+
 /// A correct compiler runs `228_meta_body_memoisation.eu` in well
 /// under a second (measured ~0.09s, release build): three independently
 /// annotated bindings, each `slow(30000)`, each read 200 times via
