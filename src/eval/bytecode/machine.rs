@@ -872,9 +872,6 @@ fn gc_poll(
     if heap.policy_requires_collection() {
         gc_collect(state, heap, clock, dump_heap);
         clock.switch(ThreadOccupation::Mutator);
-        if std::env::var("EU_TMP_DIAG").is_ok() {
-            heap.tmp_diag(state.continuation_bytes());
-        }
         // Live data the limit cannot hold is an error, not a reason to
         // collect on every poll or grow past the limit (eu-oaz72.4).
         if let Some((live_mib, limit_mib)) = heap.heap_limit_exceeded() {
