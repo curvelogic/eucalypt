@@ -5337,6 +5337,13 @@ pub fn test_typecheck_186_self_referential_not_terminates() {
     run_typecheck_test("186_self_referential_not_terminates.eu");
 }
 
+/// A user `¬` applying its own parameter is not the prelude `¬`, even
+/// beside an unrelated `not: __NOT` (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_187_not_lambda_param_not_a_guard() {
+    run_typecheck_test("187_not_lambda_param_not_a_guard.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]

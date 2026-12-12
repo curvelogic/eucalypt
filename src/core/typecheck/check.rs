@@ -3162,8 +3162,8 @@ impl Checker {
     /// Whether `func` is the prelude's `not` or `¬`: the intrinsic, a free
     /// name (prelude-cached checks), a bound `not` whose binding is the
     /// intrinsic, or a bound `¬` whose binding is `(¬ b): b not` with that
-    /// `not`.  `¬` is followed one level only, so a self-referential binding
-    /// cannot recurse.
+    /// `not` bound outside the lambda.  `¬` is followed one level only, so a
+    /// self-referential binding cannot recurse.
     fn is_prelude_not(&self, func: &RcExpr) -> bool {
         let Expr::Var(_, Var::Bound(bv)) = &*func.inner else {
             return is_not_func(func);
@@ -3194,8 +3194,15 @@ impl Checker {
                     [a] if matches!(&*peel_meta(a).inner,
                         Expr::Var(_, Var::Bound(p)) if p.scope == 0 && p.binder == 0)
                 );
+                let inner = peel_meta(inner);
+                // An inner function that is the lambda's own parameter
+                // (`(¬ not): not(not)`) anchors in the lambda's frame, which
+                // is not on the stack, so it cannot be the prelude `not`.
+                if matches!(&*inner.inner, Expr::Var(_, Var::Bound(p)) if p.scope == 0) {
+                    return false;
+                }
                 let lam_len = stack_len - bv.scope as usize + 1;
-                applied_to_param && self.is_intrinsic_not_at(peel_meta(inner), lam_len)
+                applied_to_param && self.is_intrinsic_not_at(inner, lam_len)
             }
             _ => false,
         }
