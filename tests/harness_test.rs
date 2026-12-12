@@ -5330,6 +5330,13 @@ pub fn test_typecheck_185_shadowed_not_not_a_guard() {
     run_typecheck_test("185_shadowed_not_not_a_guard.eu");
 }
 
+/// Checking a guard against a self-referential `not` or `¬` binding
+/// terminates (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_186_self_referential_not_terminates() {
+    run_typecheck_test("186_self_referential_not_terminates.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]

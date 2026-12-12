@@ -3104,7 +3104,7 @@ impl Checker {
             return None;
         };
         let func = peel_meta(func);
-        if self.is_prelude_not(func, self.scope_stack.len()) {
+        if self.is_prelude_not(func) {
             return self
                 .block_test_of_param(arg, depth)
                 .map(|(p, pos)| (p, !pos));
@@ -3128,6 +3128,16 @@ impl Checker {
         self.binding_bodies.get(&(anchored, name.clone()))
     }
 
+    /// `bound_body_at`, distinguishing a variable whose scope lies beyond
+    /// the stack root (`None`) from one in range (`Some`, holding the body
+    /// if it has one).
+    fn bound_body_or_beyond(&self, bv: &BoundVar, stack_len: usize) -> Option<Option<&RcExpr>> {
+        if bv.scope as usize >= stack_len {
+            return None;
+        }
+        Some(self.bound_body_at(bv, stack_len))
+    }
+
     /// Whether `func` is the prelude's `block?`: the intrinsic, a free
     /// `block?` (prelude-cached checks), or a bound `block?` whose binding is
     /// the intrinsic.
@@ -3136,37 +3146,46 @@ impl Checker {
         match &*func.inner {
             Expr::Var(_, Var::Bound(bv)) => {
                 is_block(func)
-                    && self
-                        .bound_body_at(bv, self.scope_stack.len())
-                        .map(peel_meta)
-                        .is_some_and(|body| {
+                    && match self.bound_body_or_beyond(bv, self.scope_stack.len()) {
+                        // Beyond the stack root: keep the name test, as
+                        // `lookup_bound` falls back to the name there.
+                        None => true,
+                        Some(body) => body.map(peel_meta).is_some_and(|body| {
                             matches!(&*body.inner, Expr::Intrinsic(..)) && is_block(body)
-                        })
+                        }),
+                    }
             }
             _ => is_block(func),
         }
     }
 
-    /// Whether `func`, under a scope stack of `stack_len` frames, is the
-    /// prelude's `not` or `¬`: the intrinsic, a free name (prelude-cached
-    /// checks), a bound `not` whose binding is the intrinsic, or a bound `¬`
-    /// whose binding is `(¬ b): b not`.
-    fn is_prelude_not(&self, func: &RcExpr, stack_len: usize) -> bool {
+    /// Whether `func` is the prelude's `not` or `¬`: the intrinsic, a free
+    /// name (prelude-cached checks), a bound `not` whose binding is the
+    /// intrinsic, or a bound `¬` whose binding is `(¬ b): b not` with that
+    /// `not`.  `¬` is followed one level only, so a self-referential binding
+    /// cannot recurse.
+    fn is_prelude_not(&self, func: &RcExpr) -> bool {
         let Expr::Var(_, Var::Bound(bv)) = &*func.inner else {
             return is_not_func(func);
         };
         if !is_not_func(func) {
             return false;
         }
-        let Some(body) = self.bound_body_at(bv, stack_len).map(peel_meta) else {
+        let stack_len = self.scope_stack.len();
+        let Some(body) = self.bound_body_or_beyond(bv, stack_len) else {
+            // Beyond the stack root: no binding to inspect, so keep the name
+            // test, as `lookup_bound` falls back to the name there.
+            return true;
+        };
+        let Some(body) = body.map(peel_meta) else {
             return false;
         };
-        match &*body.inner {
-            Expr::Intrinsic(_, name) => name == "NOT",
+        match (bv.name.as_deref(), &*body.inner) {
+            (Some("not"), Expr::Intrinsic(_, name)) => name == "NOT",
             // `(¬ b): b not` — a one-parameter lambda applying `not` to its
             // parameter.  The body sits inside the binding's let frame
-            // (anchored `stack_len - 1 - scope`) and the lambda's own frame.
-            Expr::Lam(_, _, scope) if scope.pattern.len() == 1 => {
+            // (`stack_len - scope` frames deep) and the lambda's own frame.
+            (Some("¬"), Expr::Lam(_, _, scope)) if scope.pattern.len() == 1 => {
                 let Expr::App(_, inner, inner_args) = &*peel_meta(&scope.body).inner else {
                     return false;
                 };
@@ -3175,10 +3194,30 @@ impl Checker {
                     [a] if matches!(&*peel_meta(a).inner,
                         Expr::Var(_, Var::Bound(p)) if p.scope == 0 && p.binder == 0)
                 );
-                let def_len = stack_len - bv.scope as usize;
-                applied_to_param && self.is_prelude_not(peel_meta(inner), def_len + 1)
+                let lam_len = stack_len - bv.scope as usize + 1;
+                applied_to_param && self.is_intrinsic_not_at(peel_meta(inner), lam_len)
             }
             _ => false,
+        }
+    }
+
+    /// Whether `func`, under a scope stack of `stack_len` frames, is `not`
+    /// as the intrinsic itself, a free `not`, or a bound `not` whose binding
+    /// is the intrinsic.  Never follows a lambda.
+    fn is_intrinsic_not_at(&self, func: &RcExpr, stack_len: usize) -> bool {
+        match &*func.inner {
+            Expr::Var(_, Var::Bound(bv)) if bv.name.as_deref() == Some("not") => {
+                match self.bound_body_or_beyond(bv, stack_len) {
+                    None => true,
+                    Some(body) => body.map(peel_meta).is_some_and(
+                        |b| matches!(&*b.inner, Expr::Intrinsic(_, name) if name == "NOT"),
+                    ),
+                }
+            }
+            Expr::Var(_, Var::Bound(_)) => false,
+            _ => {
+                is_not_func(func) && !matches!(&*func.inner, Expr::Var(_, Var::Free(n)) if n == "¬")
+            }
         }
     }
 
