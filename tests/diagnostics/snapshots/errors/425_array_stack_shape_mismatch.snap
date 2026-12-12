@@ -1,9 +1,9 @@
 # eucalypt diagnostic snapshot v1
 fixture: errors/425_array_stack_shape_mismatch
 argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_stack_shape_mismatch.eu
-prelude-modes: divergent
+prelude-modes: identical
 
-=== blob prelude ===
+=== both prelude modes ===
 exit: 1
 errors: 1
 warnings: 0
@@ -23,30 +23,6 @@ error: array shape mismatch: arr.stack element 1 has shape [3, 2], but element 0
   │
 2 │ r: [arr.of[[1, 2, 3], [4, 5, 6]], arr.of[[1, 2], [3, 4], [5, 6]]] arr.stack(0)
   │                                                                   ^^^^^^^^^^^^
-  │
-  = while evaluating (outermost first):
-    - r at 425_array_stack_shape_mismatch.eu:2:67
-
-=== --source-prelude ===
-exit: 1
-errors: 1
-warnings: 0
-code: -
-primary: user tests/harness/errors/425_array_stack_shape_mismatch.eu:2:67
-help-lines: 0
-note-lines: 0
-secondary-labels: 0
-trace-frames: 1
-trace-user-frames: 1
-trace-prelude-frames: 0
-prelude-excerpt-lines: 0
-rust-panic: no
---- stderr ---
-error: array shape mismatch: arr.stack element 1 has shape [3, 2], but element 0 has shape [2, 3]; stacked arrays must have equal shapes
-  ┌─ tests/harness/errors/425_array_stack_shape_mismatch.eu:2:67
-  │
-2 │ r: [arr.of[[1, 2, 3], [4, 5, 6]], arr.of[[1, 2], [3, 4], [5, 6]]] arr.stack(0)
-  │                                                                   ^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_stack_shape_mismatch.eu:2:67

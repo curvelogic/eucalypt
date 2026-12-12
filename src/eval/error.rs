@@ -1182,10 +1182,11 @@ pub enum ExecutionError {
     /// wrapped, env trace, stack trace and last-known source location
     /// (boxed together to keep this variant — constructed on every VM
     /// error-propagation step — pointer-sized rather than carrying two
-    /// inline `Vec`s). See [`ExecutionError::last_annotation`] for what the
-    /// third element is for.
+    /// inline `Vec`s). See [`ExecutionError::last_annotation`] and
+    /// [`ExecutionError::inner_annotation`] for what the third and fourth
+    /// elements are for.
     #[error("{0}")]
-    Traced(Box<ExecutionError>, Box<(Vec<Smid>, Vec<Smid>, Smid)>),
+    Traced(Box<ExecutionError>, Box<(Vec<Smid>, Vec<Smid>, Smid, Smid)>),
     #[error("allocation error")]
     AllocationError,
     /// The heap still in use after a collection exhausts the
@@ -1737,11 +1738,21 @@ impl ExecutionError {
             diag = diag.with_code(code);
         }
         // Unwrap Traced to get at the inner error for note generation
-        let (inner, env_trace, stack_trace, last_annotation) = match self {
-            ExecutionError::Traced(e, trace) => {
-                (e.as_ref(), trace.0.as_slice(), trace.1.as_slice(), trace.2)
-            }
-            other => (other, [].as_slice(), [].as_slice(), Smid::default()),
+        let (inner, env_trace, stack_trace, last_annotation, inner_annotation) = match self {
+            ExecutionError::Traced(e, trace) => (
+                e.as_ref(),
+                trace.0.as_slice(),
+                trace.1.as_slice(),
+                trace.2,
+                trace.3,
+            ),
+            other => (
+                other,
+                [].as_slice(),
+                [].as_slice(),
+                Smid::default(),
+                Smid::default(),
+            ),
         };
 
         // An error raised by internal machinery (a dict render error, from
@@ -1806,6 +1817,22 @@ impl ExecutionError {
             // implementations that could silently drift apart.
             let user_smid = curate_stack_trace(stack_trace, source_map, TRACE_BUDGET)
                 .primary
+                // A user annotation whose code is the code raising, beneath
+                // the innermost user frame, is nearer the failure than that
+                // frame: the failing call of an operand (`nth(5, xs) + 1`), which
+                // annotates its call site but pushes no frame of its own,
+                // where the frame is the operator's (eu-5qt7x). It replaces
+                // only a stack-trace primary, so a demand site (no primary)
+                // still falls to the env trace.
+                .map(|frame| {
+                    if inner_annotation.is_valid()
+                        && source_map.classify_frame(inner_annotation) == FrameKind::User
+                    {
+                        inner_annotation
+                    } else {
+                        frame
+                    }
+                })
                 .or_else(|| curate_trace(env_trace, source_map, TRACE_BUDGET).primary)
                 // Last resort before giving up on a user-file primary: the
                 // machine's last-known source location (see
@@ -2334,6 +2361,25 @@ impl ExecutionError {
         }
     }
 
+    /// The last user-file annotation the machine wrote, when the code that
+    /// wrote it is the code raising, beneath a user frame on its
+    /// continuation stack, or `Smid::default()` when there is none
+    /// (eu-5qt7x).
+    ///
+    /// A call that is an operand (`nth(5, xs) + 1`) annotates its call site
+    /// when entered but pushes no frame, so the operator's pending frame is
+    /// the innermost user frame on the stack while the call fails. This
+    /// records the call site, and `to_diagnostic` prefers it to that frame
+    /// as the primary location. Like `last_annotation` it is not a trace
+    /// frame and never appears in the rendered trace.
+    pub fn inner_annotation(&self) -> Option<Smid> {
+        if let ExecutionError::Traced(_, trace) = self {
+            Some(trace.3)
+        } else {
+            None
+        }
+    }
+
     /// The stable error code for this error, if one has been assigned.
     ///
     /// Codes are namespaced `EU-<AREA>-<SLUG>` (see `docs/reference/error-codes.md`).
@@ -2473,7 +2519,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(prelude_smid, 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![prelude_smid], Smid::default())),
+            Box::new((
+                vec![prelude_smid],
+                vec![prelude_smid],
+                Smid::default(),
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2501,7 +2552,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(Smid::default(), 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![prelude_smid], last)),
+            Box::new((
+                vec![prelude_smid],
+                vec![prelude_smid],
+                last,
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2525,7 +2581,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(Smid::default(), 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![stack_user_smid], last)),
+            Box::new((
+                vec![prelude_smid],
+                vec![stack_user_smid],
+                last,
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2549,7 +2610,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(Smid::default(), 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![prelude_smid], last)),
+            Box::new((
+                vec![prelude_smid],
+                vec![prelude_smid],
+                last,
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2571,7 +2637,7 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(prelude_smid, 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![], vec![user_smid], Smid::default())),
+            Box::new((vec![], vec![user_smid], Smid::default(), Smid::default())),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2579,6 +2645,65 @@ mod location_selection_tests {
         let primary = primary_label(&diag).expect("expected a primary label");
         assert_eq!(primary.file_id, user_file);
         assert_eq!(primary.range, Range::from(Span::new(3u32, 7u32)));
+    }
+
+    /// A failing call that is an operand annotates its call site but pushes
+    /// no frame, so the operator's frame is the stack trace's innermost user
+    /// frame. The machine's inner annotation (the call site) is nearer the
+    /// failure and is the primary (eu-5qt7x).
+    #[test]
+    fn prefers_inner_annotation_over_stack_trace_operator_frame() {
+        let (mut sm, user_file, prelude_file) = mk_source_map();
+        let prelude_smid = sm.add(prelude_file, Span::new(10u32, 12u32));
+        let operator_smid = sm.add(user_file, Span::new(20u32, 21u32));
+        let call_smid = sm.add(user_file, Span::new(4u32, 18u32));
+        let inner = ExecutionError::UserPanic(prelude_smid, "out of range".to_string());
+        let traced = ExecutionError::Traced(
+            Box::new(inner),
+            Box::new((
+                vec![prelude_smid],
+                vec![operator_smid],
+                call_smid,
+                call_smid,
+            )),
+        );
+
+        let diag = traced.to_diagnostic(&sm);
+
+        let primary = primary_label(&diag).expect("expected a primary label");
+        assert_eq!(primary.file_id, user_file);
+        assert_eq!(
+            primary.range,
+            Range::from(Span::new(4u32, 18u32)),
+            "expected the operand call, not the operator, as the primary"
+        );
+    }
+
+    /// The inner annotation replaces only a stack-trace primary: at a demand
+    /// site (a user frame reached through library frames) the stack trace
+    /// offers no primary and blame still falls to the env trace (eu-5qt7x).
+    #[test]
+    fn inner_annotation_does_not_override_a_demand_site() {
+        let (mut sm, user_file, prelude_file) = mk_source_map();
+        let prelude_smid = sm.add(prelude_file, Span::new(10u32, 12u32));
+        let env_user_smid = sm.add(user_file, Span::new(0u32, 3u32));
+        let demand_site_smid = sm.add(user_file, Span::new(30u32, 35u32));
+        let call_smid = sm.add(user_file, Span::new(40u32, 45u32));
+        let inner = ExecutionError::UserPanic(prelude_smid, "out of range".to_string());
+        let traced = ExecutionError::Traced(
+            Box::new(inner),
+            Box::new((
+                vec![env_user_smid],
+                vec![demand_site_smid, prelude_smid],
+                Smid::default(),
+                call_smid,
+            )),
+        );
+
+        let diag = traced.to_diagnostic(&sm);
+
+        let primary = primary_label(&diag).expect("expected a primary label");
+        assert_eq!(primary.range, Range::from(Span::new(0u32, 3u32)));
     }
 
     /// When a user-file Smid is available in both the stack trace (the
@@ -2596,7 +2721,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(prelude_smid, 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![env_user_smid], vec![stack_user_smid], Smid::default())),
+            Box::new((
+                vec![env_user_smid],
+                vec![stack_user_smid],
+                Smid::default(),
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2624,7 +2754,12 @@ mod location_selection_tests {
         // error's own (already user-file) Smid must still win.
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![other_user_smid], Smid::default())),
+            Box::new((
+                vec![prelude_smid],
+                vec![other_user_smid],
+                Smid::default(),
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2692,6 +2827,7 @@ mod location_selection_tests {
                 vec![env_user_smid],
                 vec![demand_site_smid, prelude_smid],
                 Smid::default(),
+                Smid::default(),
             )),
         );
 
@@ -2728,6 +2864,7 @@ mod location_selection_tests {
             Box::new((
                 vec![env_user_smid],
                 vec![prelude_smid, call_site_smid],
+                Smid::default(),
                 Smid::default(),
             )),
         );

@@ -1,9 +1,9 @@
 # eucalypt diagnostic snapshot v1
 fixture: errors/425_array_eye_non_integer
 argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_eye_non_integer.eu
-prelude-modes: divergent
+prelude-modes: identical
 
-=== blob prelude ===
+=== both prelude modes ===
 exit: 1
 errors: 1
 warnings: 0
@@ -23,30 +23,6 @@ error: arr.eye size 2.5 must be an integer
   │
 2 │ r: arr.eye(2.5)
   │    ^^^^^^^^^^^^
-  │
-  = while evaluating (outermost first):
-    - r at 425_array_eye_non_integer.eu:2:4
-
-=== --source-prelude ===
-exit: 1
-errors: 1
-warnings: 0
-code: -
-primary: user tests/harness/errors/425_array_eye_non_integer.eu:2:4
-help-lines: 0
-note-lines: 0
-secondary-labels: 0
-trace-frames: 1
-trace-user-frames: 1
-trace-prelude-frames: 0
-prelude-excerpt-lines: 0
-rust-panic: no
---- stderr ---
-error: arr.eye size 2.5 must be an integer
-  ┌─ tests/harness/errors/425_array_eye_non_integer.eu:2:4
-  │
-2 │ r: arr.eye(2.5)
-  │    ^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_eye_non_integer.eu:2:4

@@ -1,9 +1,9 @@
 # eucalypt diagnostic snapshot v1
 fixture: errors/425_array_stack_not_list
 argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_stack_not_list.eu
-prelude-modes: divergent
+prelude-modes: identical
 
-=== blob prelude ===
+=== both prelude modes ===
 exit: 1
 errors: 1
 warnings: 1
@@ -29,38 +29,6 @@ error[EU-EVAL-TYPE]: arr.stack expects a list of arrays, but was given a block
   │
 2 │ r: {a: 1} arr.stack(0)
   │    ------ ^^^^^^^^^^^^
-  │    │
-  │    expected [array], found {a: number, ..}
-  │
-  = while evaluating (outermost first):
-    - r at 425_array_stack_not_list.eu:2:11
-
-=== --source-prelude ===
-exit: 1
-errors: 1
-warnings: 1
-code: EU-EVAL-TYPE
-primary: user tests/harness/errors/425_array_stack_not_list.eu:2:11
-help-lines: 0
-note-lines: 0
-secondary-labels: 0
-trace-frames: 1
-trace-user-frames: 1
-trace-prelude-frames: 0
-prelude-excerpt-lines: 0
-rust-panic: no
---- stderr ---
-warning: argument type does not match function parameter
-  ┌─ tests/harness/errors/425_array_stack_not_list.eu:2:4
-  │
-2 │ r: {a: 1} arr.stack(0)
-  │    ^^^^^^ expected [array], found {a: number, ..}
-
-error[EU-EVAL-TYPE]: arr.stack expects a list of arrays, but was given a block
-  ┌─ tests/harness/errors/425_array_stack_not_list.eu:2:11
-  │
-2 │ r: {a: 1} arr.stack(0)
-  │    ------ ^^^
   │    │
   │    expected [array], found {a: number, ..}
   │

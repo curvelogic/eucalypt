@@ -22,4 +22,4 @@ error: IO operations are not permitted; use the --allow-io (-I) flag to enable
   ┌─ tests/harness/errors/072_io_fail.eu:3:7
   │
 3 │ main: io.fail("deliberate test failure")
-  │       ^^
+  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

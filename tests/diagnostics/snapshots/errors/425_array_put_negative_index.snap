@@ -1,9 +1,9 @@
 # eucalypt diagnostic snapshot v1
 fixture: errors/425_array_put_negative_index
 argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_put_negative_index.eu
-prelude-modes: divergent
+prelude-modes: identical
 
-=== blob prelude ===
+=== both prelude modes ===
 exit: 1
 errors: 1
 warnings: 0
@@ -23,30 +23,6 @@ error: arr.put index -1 must be non-negative
   │
 2 │ r: arr.of[[1, 2], [3, 4]] arr.put(0, -1, arr.of[7, 8])
   │                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  │
-  = while evaluating (outermost first):
-    - r at 425_array_put_negative_index.eu:2:27
-
-=== --source-prelude ===
-exit: 1
-errors: 1
-warnings: 0
-code: -
-primary: user tests/harness/errors/425_array_put_negative_index.eu:2:27
-help-lines: 0
-note-lines: 0
-secondary-labels: 0
-trace-frames: 1
-trace-user-frames: 1
-trace-prelude-frames: 0
-prelude-excerpt-lines: 0
-rust-panic: no
---- stderr ---
-error: arr.put index -1 must be non-negative
-  ┌─ tests/harness/errors/425_array_put_negative_index.eu:2:27
-  │
-2 │ r: arr.of[[1, 2], [3, 4]] arr.put(0, -1, arr.of[7, 8])
-  │                           ^^^
   │
   = while evaluating (outermost first):
     - r at 425_array_put_negative_index.eu:2:27

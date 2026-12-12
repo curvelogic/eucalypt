@@ -7381,3 +7381,39 @@ pub fn test_340_count_tick_budgets() {
 pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
 }
+
+/// A failing `nth` call that is the left operand of `+` is labelled at the
+/// call, not the operator (eu-5qt7x).
+#[test]
+pub fn test_error_434_operand_call_nth_left() {
+    run_error_test(&error_opts("434_operand_call_nth_left.eu"));
+}
+
+/// A failing `nth` call that is the right operand of `-` is labelled at the
+/// call, not the operator (eu-5qt7x).
+#[test]
+pub fn test_error_435_operand_call_nth_right() {
+    run_error_test(&error_opts("435_operand_call_nth_right.eu"));
+}
+
+/// A failing pipeline `arr.get` call that is the left operand of `+` is
+/// labelled at the whole call, not the operator nor its callable's `arr`, in
+/// both prelude modes (eu-5qt7x).
+#[test]
+pub fn test_error_436_operand_call_array_get_left() {
+    run_error_test(&error_opts("436_operand_call_array_get_left.eu"));
+}
+
+/// A failing `arr.get` call that is the right operand of `*` is labelled at
+/// the call, not the operator (eu-5qt7x).
+#[test]
+pub fn test_error_437_operand_call_array_get_right() {
+    run_error_test(&error_opts("437_operand_call_array_get_right.eu"));
+}
+
+/// A failing `nth` call that is an operand of `<` is labelled at the call,
+/// not the operator (eu-5qt7x).
+#[test]
+pub fn test_error_438_operand_call_nth_comparison() {
+    run_error_test(&error_opts("438_operand_call_nth_comparison.eu"));
+}
