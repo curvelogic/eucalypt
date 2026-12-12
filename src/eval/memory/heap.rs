@@ -2222,25 +2222,26 @@ mod oom_tests {
     #[test]
     fn test_collector_bytes_scale_with_heap() {
         // eu-rskpd: a collection's working memory is charged for the next
-        // one, as if it evacuates (16 bytes per live object, in a vector
-        // that doubles), and scaled by how far the heap has grown since.
+        // one, as if it evacuates (16 bytes per live object), and scaled by
+        // how far the heap has grown since.
         let heap = Heap::with_limit(1024);
         heap.live_objects.set(3000);
         let state = unsafe { &mut *heap.state.get() };
         for _ in 0..10 {
             state.unswept.push_back(BumpBlock::new());
         }
-        // 4096 objects x 16 bytes = 64 KiB = 2 blocks, plus 32 KiB of queue.
+        // 3000 objects x 16 bytes = 48,000 bytes, plus 32 KiB of queue:
+        // 2.5 blocks, charged as 3.
         heap.note_collector_bytes(BLOCK_SIZE_BYTES);
-        assert_eq!(heap.collector_bytes.get(), (3 * BLOCK_SIZE_BYTES, 10));
+        assert_eq!(heap.collector_bytes.get(), (48_000 + BLOCK_SIZE_BYTES, 10));
         // At 10 held: 3 blocks of working memory and a reserve of 4.
         assert_eq!(heap.footprint_blocks(), 10 + 3 + 4);
         let state = unsafe { &mut *heap.state.get() };
         for _ in 0..30 {
             state.unswept.push_back(BumpBlock::new());
         }
-        // At 40 held: four times the working memory, reserve 5.
-        assert_eq!(heap.footprint_blocks(), 40 + 12 + 5);
+        // At 40 held: four times the working memory (10 blocks), reserve 5.
+        assert_eq!(heap.footprint_blocks(), 40 + 10 + 5);
     }
 
     #[test]
@@ -2567,12 +2568,9 @@ impl Heap {
     /// peak. Call then, once the live objects have been counted.
     pub fn note_collector_bytes(&self, queue_bytes: usize) {
         // Any collection may evacuate, and an evacuating one records every
-        // live object, in a vector that grows by doubling.
-        let record = self
-            .live_objects
-            .get()
-            .next_power_of_two()
-            .saturating_mul(LIVE_RECORD_BYTES);
+        // live object. Its vector grows by doubling, but the capacity past
+        // the last object is never written, so it costs no resident memory.
+        let record = self.live_objects.get().saturating_mul(LIVE_RECORD_BYTES);
         self.collector_bytes
             .set((queue_bytes.saturating_add(record), self.blocks_held()));
     }

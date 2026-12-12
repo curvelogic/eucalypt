@@ -188,12 +188,18 @@ fn heap_limit_exhaustion_is_an_error() {
 /// spine so error traces are unchanged, which costs about 8% more peak
 /// blocks in this deep-recursion shape (1,372 to 1,482); 10 MiB no longer
 /// fits, 11 MiB does.
+///
+/// Since eu-rskpd the limit also counts the continuation stack, the
+/// collector's working memory and the evacuation copy space, which the
+/// 11 MiB run held on top (65 MiB resident). The limit is now 21 MiB, the
+/// least that passes in both prelude modes (56 MiB resident); with
+/// evacuation disabled the run fails at 21 MiB and passes from 22.
 #[test]
 fn fragmented_heap_is_compacted_under_heap_limit() {
     let mut cmd = Command::new(eu_binary());
     cmd.arg("test")
         .arg("--heap-limit-mib")
-        .arg("11")
+        .arg("21")
         .arg("tests/harness/gc/gc_004_fragmentation.eu")
         .env("EU_PP_THRESHOLD", "999999999")
         // Stress mode evacuates every block on every collection, which is
@@ -201,10 +207,10 @@ fn fragmented_heap_is_compacted_under_heap_limit() {
         // `stress_evacuation_compacts_fragmented_heap_under_limit`.
         .env_remove("EU_GC_STRESS");
     let out = run_with_deadline(cmd, Duration::from_secs(600))
-        .expect("eu did not finish within 600s under an 11 MiB heap limit");
+        .expect("eu did not finish within 600s under a 21 MiB heap limit");
     assert!(
         out.status.success(),
-        "gc_004_fragmentation.eu failed under an 11 MiB heap limit: fragmented \
+        "gc_004_fragmentation.eu failed under a 21 MiB heap limit: fragmented \
          blocks are not being evacuated (Heap::analyze_collection_strategy)\n\
          stdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&out.stdout),
@@ -246,17 +252,24 @@ fn assert_stress_passes_under_limit(file: &str, limit_mib: &str) {
 /// collection, so under `EU_GC_STRESS` the heap held about twice the live
 /// data: 228 failed with a heap-limit error at 12-16 MiB. With the lines
 /// freed it passes (measured down to 10 MiB).
+///
+/// Since eu-rskpd the limit counts the memory held off the heap too (see
+/// `fragmented_heap_is_compacted_under_heap_limit`): 228 now passes from
+/// 22 MiB (62 MiB resident, against 81 MiB at 14 MiB before), and with the
+/// lines left marked it fails at 22 and 23 MiB.
 #[test]
 fn stress_evacuation_frees_blocks_in_the_same_collection() {
-    assert_stress_passes_under_limit("tests/harness/228_meta_body_memoisation.eu", "14");
+    assert_stress_passes_under_limit("tests/harness/228_meta_body_memoisation.eu", "22");
 }
 
 /// As above, for a heap fragmented by deep recursions:
 /// `gc_004_fragmentation.eu` failed under `EU_GC_STRESS` at 10 MiB (the
-/// limit is 11 MiB since eu-oaz72.175, see above).
+/// limit is 11 MiB since eu-oaz72.175, see above). Since eu-rskpd it
+/// passes from 21 MiB and, with the lines left marked, fails there and at
+/// 22 MiB.
 #[test]
 fn stress_evacuation_compacts_fragmented_heap_under_limit() {
-    assert_stress_passes_under_limit("tests/harness/gc/gc_004_fragmentation.eu", "11");
+    assert_stress_passes_under_limit("tests/harness/gc/gc_004_fragmentation.eu", "21");
 }
 
 /// Run `eu` with `args`, waiting for it with `wait4` so that the peak
@@ -271,7 +284,7 @@ fn run_measuring_rss(args: &[&str], deadline: Duration) -> (i32, String, u64) {
 
     let dir = tempfile::tempdir().unwrap();
     let stderr_path = dir.path().join("stderr");
-    let child = Command::new(eu_binary())
+    let mut child = Command::new(eu_binary())
         .args(args)
         .env("EU_PP_THRESHOLD", "999999999")
         .stdout(std::process::Stdio::null())
@@ -292,12 +305,14 @@ fn run_measuring_rss(args: &[&str], deadline: Duration) -> (i32, String, u64) {
             break;
         }
         if start.elapsed() > deadline {
-            // SAFETY: signalling our own unreaped child.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+            let _ = child.kill();
+            let _ = child.wait();
             panic!("eu {args:?} did not stop within {deadline:?}");
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    // `wait4` has reaped the child; this only settles `Child`'s own state.
+    let _ = child.wait();
     let code = std::process::ExitStatus::from_raw(status)
         .code()
         .unwrap_or(-1);
