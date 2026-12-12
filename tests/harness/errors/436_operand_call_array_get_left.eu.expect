@@ -1,3 +1,3 @@
 exit: 1
-stderr: "array index out of bounds: coordinates .* are outside the array bounds"
+stderr: "(?s)array index out of bounds: coordinates .* are outside the array bounds.*[^^]\^{15}[^^]"
 location: 5:7
