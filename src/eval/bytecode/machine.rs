@@ -5799,8 +5799,9 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             self.state.root_env,
             self.state.annotation,
         )?;
-        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::new(
-            self.program.apply1_template,
+        // Updatable, so the slot it is stored in memoises it (eu-282w4).
+        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::close(
+            &InfoTagged::thunk(self.program.apply1_template),
             env,
         ))))
     }
@@ -5821,8 +5822,14 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             self.state.root_env,
             self.state.annotation,
         )?;
-        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::new(
-            self.program.apply2_template,
+        // Updatable, as the trait promises: `MERGEWITH` stores the thunk in a
+        // block pair, and reading that field must evaluate `f(a0, a1)` once
+        // and memoise it in the pair's slot. Built non-updatable, it counted
+        // as settled, was copied rather than aliased and was re-run on every
+        // read — and as each combination's `a0` is the previous one, reading
+        // a field combined `n` times re-ran all `n` (eu-282w4).
+        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::close(
+            &InfoTagged::thunk(self.program.apply2_template),
             env,
         ))))
     }
