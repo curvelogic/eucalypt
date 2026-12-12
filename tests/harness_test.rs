@@ -4280,20 +4280,12 @@ pub fn test_180_direct_app_local() {
     run_test(&opts("180_direct_app_local.eu"));
 }
 
+/// Target `test-prelude-types` (eu-porum): inferred aliases whose fields
+/// come from prelude calls resolve to concrete types in both prelude modes
+/// (blob mode via `scripts/blob-mode-tests.sh`).
 #[test]
 pub fn test_182_typedata_alias_resolution() {
     run_test(&opts("182_typedata_alias_resolution.eu"));
-}
-
-/// eu-porum: an inferred `type-def` / `result-def` alias whose fields are
-/// computed by prelude calls resolves s-strings to those fields' concrete
-/// types in both prelude modes. With the blob the prelude is not merged
-/// into the program, so the run-time alias map used to record `any` for
-/// every such field and `as-spec` accepted any value there (blob mode
-/// only; `scripts/blob-mode-tests.sh` runs this target with a blob).
-#[test]
-pub fn test_343_typedata_alias_prelude_types() {
-    run_test(&opts("343_typedata_alias_prelude_types.eu"));
 }
 
 #[test]

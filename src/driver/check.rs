@@ -160,54 +160,113 @@ static BLOB_PRELUDE_SUMMARY: Mutex<Option<([u8; 32], PreludeSummary)>> = Mutex::
 pub(crate) fn blob_prelude_summary(
     blob: &crate::eval::stg::blob::PreludeBlob,
 ) -> Option<PreludeSummary> {
-    {
-        let guard = BLOB_PRELUDE_SUMMARY.lock().ok()?;
-        if let Some((hash, summary)) = guard.as_ref() {
-            if *hash == blob.source_hash {
-                return Some(summary.clone());
-            }
+    // The cached value is only ever replaced whole, so a poisoned lock
+    // still guards a consistent value.
+    let lock = || {
+        BLOB_PRELUDE_SUMMARY
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if let Some((hash, summary)) = lock().as_ref() {
+        if *hash == blob.source_hash {
+            return Some(summary.clone());
         }
     }
 
-    let summary = build_blob_prelude_summary(blob)?;
-    let mut guard = BLOB_PRELUDE_SUMMARY.lock().ok()?;
-    *guard = Some((blob.source_hash, summary.clone()));
+    // A blob without baked cores (a format from before they existed) has
+    // nothing to summarise; the eval-path check falls back for it too.
+    let units = blob.decode_desugared_unit_cores()?;
+    let summary = match build_blob_prelude_summary(&units, blob.foreign_smid_ceiling) {
+        Ok(summary) => summary?,
+        Err(e) => {
+            // The blob's own prelude failed to cook: the blob build checks
+            // the same core, so this is a defect, not a user error.
+            debug_assert!(false, "blob prelude summary failed to build: {e}");
+            return None;
+        }
+    };
+    *lock() = Some((blob.source_hash, summary.clone()));
     Some(summary)
 }
 
-/// Build the type summary of `blob`'s prelude from its baked desugared
-/// prelude core: inject the core in place of loading and translating
-/// prelude source, as [`run_type_checker_from_blob_core`] does, then
-/// summarise it as [`build_prelude_interface_for`] does.
+/// Build the type summary of the prelude whose baked desugared cores are
+/// `units` (`None` if they hold no prelude core): inject its core in place of loading and translating prelude
+/// source, as [`run_type_checker_from_blob_core`] does, then summarise it
+/// as [`build_prelude_interface_for`] does.
 fn build_blob_prelude_summary(
-    blob: &crate::eval::stg::blob::PreludeBlob,
-) -> Option<PreludeSummary> {
-    let units = blob.decode_desugared_unit_cores()?;
-    let (_, expr) = units.into_iter().find(|(tag, _)| tag == "prelude")?;
-
+    units: &[(String, RcExpr)],
+    foreign_smid_ceiling: u32,
+) -> Result<Option<PreludeSummary>, EucalyptError> {
     let mut loader = SourceLoader::new(vec![]);
-    // Reserve the baked core's foreign `Smid`s before the loader mints its
-    // own (eu-r4647), as `run_type_checker_from_blob_core` does.
-    let highest_foreign = expr.max_smid().max(crate::common::sourcemap::Smid::from(
-        blob.foreign_smid_ceiling,
-    ));
-    loader.reserve_foreign_smid_range(highest_foreign);
+    reserve_blob_smid_range(&mut loader, units, foreign_smid_ceiling);
 
     let prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
+    if !inject_blob_unit(&mut loader, &prelude, units, &Default::default()) {
+        return Ok(None);
+    }
+    loader.merge_units(&[prelude])?;
+
+    Ok(Some(summarise_merged_prelude(loader)?.type_summary))
+}
+
+/// Reserve the index range the blob's baked cores' foreign `Smid`s occupy,
+/// before `loader` mints a `Smid` of its own (eu-r4647).
+///
+/// Done over *all* the supplied units, not just the ones a caller goes on
+/// to inject, so the reservation cannot depend on which inputs happen to
+/// match — under-reserving is what reintroduces the aliasing. The blob's
+/// recorded `foreign_smid_ceiling` (eu-cq9ne) covers every map the blob
+/// build minted into; `max_smid` over the units is kept alongside it so a
+/// caller that supplies cores without a ceiling (a test, or a ceiling of
+/// 0) is still covered.
+fn reserve_blob_smid_range(
+    loader: &mut SourceLoader,
+    units: &[(String, RcExpr)],
+    foreign_smid_ceiling: u32,
+) {
+    let highest_foreign = units
+        .iter()
+        .map(|(_, expr)| expr.max_smid())
+        .max()
+        .unwrap_or_default()
+        .max(crate::common::sourcemap::Smid::from(foreign_smid_ceiling));
+    loader.reserve_foreign_smid_range(highest_foreign);
+}
+
+/// Inject the blob's baked core for the prelude-side `input`, if `units`
+/// has one, in place of loading and translating it. Returns whether it
+/// was injected.
+///
+/// The blob carries one merged deprecation table for all four prelude-side
+/// units, so it hangs on the prelude unit itself rather than on each;
+/// `TranslationUnit` merge unions these.
+fn inject_blob_unit(
+    loader: &mut SourceLoader,
+    input: &Input,
+    units: &[(String, RcExpr)],
+    deprecations: &HashMap<String, crate::core::metadata::DeprecationSpec>,
+) -> bool {
+    let Some(tag) = tag_for_prelude_side_input(input) else {
+        return false;
+    };
+    let Some((_, expr)) = units.iter().find(|(t, _)| t == tag) else {
+        return false;
+    };
+    let unit_deprecations = if tag == "prelude" {
+        deprecations.clone()
+    } else {
+        Default::default()
+    };
     let unit = TranslationUnit {
-        expr,
+        expr: expr.clone(),
         targets: Default::default(),
         own_targets: Default::default(),
         docs: Vec::new(),
-        deprecations: Default::default(),
+        deprecations: unit_deprecations,
         blame: Default::default(),
     };
-    loader.inject_prelude_units(vec![(prelude.clone(), unit)]);
-    loader.merge_units(&[prelude]).ok()?;
-
-    summarise_merged_prelude(loader)
-        .ok()
-        .map(|ui| ui.type_summary)
+    loader.inject_prelude_units(vec![(input.clone(), unit)]);
+    true
 }
 
 // ── Phase 1: Annotation syntax check ────────────────────────────────────────
@@ -968,51 +1027,16 @@ pub fn run_type_checker_from_blob_core(
 
     // eu-r4647: reserve the index range the baked cores' foreign `Smid`s
     // occupy, before the loader mints a single `Smid` of its own. See the
-    // "`Smid` cross-process scoping" section above. Done over *all* the
-    // supplied units, not just the ones the injection loop below ends up
-    // using, so the reservation cannot depend on which inputs happen to
-    // match — under-reserving is what reintroduces the aliasing.
-    //
-    // The blob's recorded `foreign_smid_ceiling` (eu-cq9ne) covers every
-    // map the blob build minted into; `max_smid` over the units is kept
-    // alongside it so a caller that supplies cores without a ceiling (a
-    // test, or a ceiling of 0) is still covered.
-    let highest_foreign = prelude_units
-        .iter()
-        .map(|(_, expr)| expr.max_smid())
-        .max()
-        .unwrap_or_default()
-        .max(crate::common::sourcemap::Smid::from(foreign_smid_ceiling));
-    loader.reserve_foreign_smid_range(highest_foreign);
+    // "`Smid` cross-process scoping" section above.
+    reserve_blob_smid_range(&mut loader, prelude_units, foreign_smid_ceiling);
 
     // Inject the prelude-side units the blob supplied a baked core for, and
     // record which inputs that covers so the load loop below can skip them.
     let mut injected: std::collections::HashSet<&Input> = std::collections::HashSet::new();
     for input in &inputs {
-        let Some(tag) = tag_for_prelude_side_input(input) else {
-            continue;
-        };
-        let Some((_, expr)) = prelude_units.iter().find(|(t, _)| t == tag) else {
-            continue;
-        };
-        // The blob carries one merged deprecation table for all four
-        // prelude-side units, so hang it on the prelude unit itself rather
-        // than repeating it on each; `TranslationUnit` merge unions these.
-        let unit_deprecations = if tag == "prelude" {
-            deprecations.clone()
-        } else {
-            Default::default()
-        };
-        let unit = TranslationUnit {
-            expr: expr.clone(),
-            targets: Default::default(),
-            own_targets: Default::default(),
-            docs: Vec::new(),
-            deprecations: unit_deprecations,
-            blame: Default::default(),
-        };
-        loader.inject_prelude_units(vec![(input.clone(), unit)]);
-        injected.insert(input);
+        if inject_blob_unit(&mut loader, input, prelude_units, deprecations) {
+            injected.insert(input);
+        }
     }
 
     // Load every input that wasn't just injected (the user's files, plus any
