@@ -22,4 +22,4 @@ error: IO operations are not permitted; use the --allow-io (-I) flag to enable
   ┌─ tests/harness/errors/389_io_shell_function_spec.eu:3:7
   │
 3 │ main: io.shell(f)
-  │       ^^
+  │       ^^^^^^^^^^^
