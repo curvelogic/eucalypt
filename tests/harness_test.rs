@@ -651,7 +651,8 @@ pub fn test_harness_074() {
 /// against 106 and 107); the first fix covered only `big set.union(small)`,
 /// leaving `big ∪ small` and `set.union(big, small)` at 124 to 126.
 ///
-/// The figures above were measured under 8 MiB. The limit is now 10 MiB
+/// The figures above are historical: they were measured under 8 MiB,
+/// before eu-rskpd. The limit is now 10 MiB
 /// because it also counts the continuation stack and the collector's
 /// working memory (eu-rskpd); there the unions take 90 to 92 collections
 /// against 99 and 101, and the union fault gives 112 against 99.

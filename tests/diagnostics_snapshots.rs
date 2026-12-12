@@ -377,16 +377,16 @@ mod normalisation {
     }
 
     #[test]
-    fn generalises_the_mib_a_heap_limit_error_found_in_use() {
-        let raw = "error: heap limit exceeded: 182 MiB remains in use after garbage \
+    fn generalises_the_mib_a_heap_limit_error_found_needed() {
+        let raw = "error: heap limit exceeded: 182 MiB is needed after garbage \
                    collection, against a heap limit of 180 MiB\n";
         assert_eq!(
             norm(raw),
-            "error: heap limit exceeded: N MiB remains in use after garbage \
+            "error: heap limit exceeded: N MiB is needed after garbage \
              collection, against a heap limit of 180 MiB\n"
         );
         // Other numbers, and other errors, are left alone.
-        let raw = "error: heap limit exceeded: soon\nerror: 182 MiB remains in use\n";
+        let raw = "error: heap limit exceeded: soon\nerror: 182 MiB is needed\n";
         assert_eq!(norm(raw), raw);
     }
 

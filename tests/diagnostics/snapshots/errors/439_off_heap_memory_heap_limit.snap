@@ -18,4 +18,4 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: heap limit exceeded: N MiB remains in use after garbage collection, against a heap limit of 180 MiB (raise --heap-limit-mib, or use 0 for no limit)
+error: heap limit exceeded: N MiB is needed after garbage collection, against a heap limit of 180 MiB (raise --heap-limit-mib, or use 0 for no limit)

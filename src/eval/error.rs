@@ -1192,12 +1192,13 @@ pub enum ExecutionError {
     /// The heap still in use after a collection exhausts the
     /// `--heap-limit-mib` limit: `(MiB in use, limit MiB)`, where in use
     /// is the live data (eu-oaz72.4) or the blocks held (eu-oaz72.73),
-    /// either with the memory held off the heap added: the continuation
-    /// stacks, the collector's working memory and the evacuation reserve
-    /// (eu-rskpd). All of it is still in use once the collection is over,
-    /// as the message says.
+    /// either with the memory held off the heap added (eu-rskpd): the
+    /// continuation stacks, which are still in use, and the working memory
+    /// and evacuation reserve the next collection will need, estimated
+    /// from this one. The message therefore says the memory is needed
+    /// after the collection, not that it is all still in use.
     #[error(
-        "heap limit exceeded: {0} MiB remains in use after garbage collection, \
+        "heap limit exceeded: {0} MiB is needed after garbage collection, \
          against a heap limit of {1} MiB (raise --heap-limit-mib, or use 0 for no limit)"
     )]
     HeapLimitExceeded(usize, usize),

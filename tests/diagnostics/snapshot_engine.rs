@@ -161,7 +161,7 @@ pub fn discover(repo_root: &Path) -> Vec<Fixture> {
             let mut args = vec!["run".to_string(), "-L".to_string(), (*dir).to_string()];
             // `eu` refuses the flag twice, so a fixture's own limit replaces
             // the default rather than following it.
-            if !extra.iter().any(|a| a == "--heap-limit-mib") {
+            if !extra.iter().any(|a| a.starts_with("--heap-limit-mib")) {
                 args.extend(["--heap-limit-mib".to_string(), HEAP_LIMIT_MIB.to_string()]);
             }
             args.push(path.clone());
@@ -453,14 +453,14 @@ fn normalise_rust_panic(line: &str) -> String {
     format!("{head} panicked at {generalised}:")
 }
 
-/// Replace the MiB a heap-limit error found in use with `N`. The figure is
+/// Replace the MiB a heap-limit error found needed with `N`. The figure is
 /// over the limit by however much the last allocations happened to take,
 /// which differs between prelude modes and moves with any change to the
 /// collector, while the limit it names and the rest of the message are the
 /// diagnostic (eu-rskpd).
 fn normalise_heap_in_use(line: &str) -> String {
     const HEAD: &str = "heap limit exceeded: ";
-    const TAIL: &str = " MiB remains in use";
+    const TAIL: &str = " MiB is needed";
     let Some(at) = line.find(HEAD) else {
         return line.to_string();
     };
@@ -556,7 +556,7 @@ pub fn prelude_excerpt_lines(raw_normalised: &str) -> usize {
 /// Everything removed here is either machine-specific (absolute paths, thread
 /// ids), or churns without carrying diagnostic meaning (prelude line numbers,
 /// prelude source excerpts, `rustc` panic line numbers, the MiB a heap-limit
-/// error found in use). Anything else a user would read as part of the
+/// error found needed). Anything else a user would read as part of the
 /// diagnostic is preserved verbatim.
 pub fn normalise(raw: &str, cwd: &Path) -> String {
     let mut text = strip_ansi(raw);
