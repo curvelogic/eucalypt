@@ -1,0 +1,40 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/433_called_number_named_operand_other_value
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/433_called_number_named_operand_other_value.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 2
+code: -
+primary: user tests/harness/errors/433_called_number_named_operand_other_value.eu:8:8
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling '∘'
+  ┌─ tests/harness/errors/433_called_number_named_operand_other_value.eu:5:10
+  │
+5 │ g: inc ∘ n
+  │          ^ expected a → b, found number
+
+warning: type mismatch calling 'map'
+  ┌─ tests/harness/errors/433_called_number_named_operand_other_value.eu:8:12
+  │
+8 │ y: [1] map(7)
+  │            ^ expected a → b, found number
+
+error: tried to call the number 7 as a function
+  help: only functions and blocks can be called with arguments
+  ┌─ tests/harness/errors/433_called_number_named_operand_other_value.eu:8:8
+  │
+8 │ y: [1] map(7)
+  │        ^^^^^^
+  │            │
+  │            expected a → b, found number

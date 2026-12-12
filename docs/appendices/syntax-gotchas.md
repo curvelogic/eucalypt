@@ -90,8 +90,8 @@ n: m + 1
 
 **Error Messages**: the error is raised at the operator — `type mismatch:
 expected number, found a function` when it receives the partial
-application, or `tried to call a number as a function` when its result is
-called with the pipeline. Either way it carries a note stating the parse,
+application, or `tried to call the number … as a function`, naming the
+number, when its result is called with the pipeline. Either way it carries a note stating the parse,
 for example:
 
 ```

@@ -524,8 +524,56 @@ pub(crate) fn type_check_loaded_core(
             warnings_only(warnings)
         }
     };
+    add_negative_literal_hints(&mut result.warnings, loader);
     result.warnings.extend(deprecation_warnings);
     result
+}
+
+/// Add the section hint to each warning about a parenthesised negative
+/// number literal, `(-1)`, passed where a function is expected (eu-cro39).
+///
+/// The checker sees only the literal; whether it was parenthesised is in the
+/// source text, which the loader holds.
+fn add_negative_literal_hints(
+    warnings: &mut [crate::core::typecheck::error::TypeWarning],
+    loader: &SourceLoader,
+) {
+    use codespan_reporting::files::Files;
+
+    for warning in warnings {
+        let Some(literal) = warning
+            .uncallable
+            .as_ref()
+            .filter(|operand| operand.hint.is_none())
+            .and_then(|operand| operand.literal.clone())
+        else {
+            continue;
+        };
+        let Some((file, span)) = loader
+            .source_map()
+            .source_info_for_smid(warning.smid)
+            .and_then(|info| info.file.zip(info.span))
+        else {
+            continue;
+        };
+        let Ok(source) = loader.files().source(file) else {
+            continue;
+        };
+        let span = (span.start().to_usize(), span.end().to_usize());
+        // Only a literal written in place earns the hint: `(n)` with
+        // `n: -1` is a name, whatever it is bound to.
+        if source.get(span.0..span.1) != Some(literal.as_str()) {
+            continue;
+        }
+        if let Some(hint) =
+            crate::driver::warning_link::negative_literal_hint(&literal, source, span)
+        {
+            warning.notes.push(format!("hint: {hint}"));
+            if let Some(operand) = warning.uncallable.as_mut() {
+                operand.hint = Some(hint);
+            }
+        }
+    }
 }
 
 /// Result of running the type checker through the full pipeline.

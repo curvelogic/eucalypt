@@ -1,0 +1,4 @@
+exit: 1
+stderr: "tried to call the number 5 as a function"
+stderr-absent: "passed to '∘'"
+location: 8:4
