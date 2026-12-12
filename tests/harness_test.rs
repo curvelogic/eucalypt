@@ -4280,6 +4280,9 @@ pub fn test_180_direct_app_local() {
     run_test(&opts("180_direct_app_local.eu"));
 }
 
+/// Target `test-prelude-types` (eu-porum): inferred aliases whose fields
+/// come from prelude calls resolve to concrete types in both prelude modes
+/// (blob mode via `scripts/blob-mode-tests.sh`).
 #[test]
 pub fn test_182_typedata_alias_resolution() {
     run_test(&opts("182_typedata_alias_resolution.eu"));

@@ -741,6 +741,65 @@ impl RcExpr {
         Smid::from(best)
     }
 
+    /// Whether any node of this expression (itself included) satisfies
+    /// `pred`. Visits nodes without rebuilding anything and stops at the
+    /// first match.
+    ///
+    /// The match below is deliberately exhaustive (no wildcard arm), as in
+    /// [`RcExpr::max_smid`], so that adding an `Expr` variant is a compile
+    /// error here rather than a silently skipped subtree.
+    pub fn any_node<P: FnMut(&Expr<RcExpr>) -> bool>(&self, mut pred: P) -> bool {
+        let mut stack: Vec<RcExpr> = vec![self.clone()];
+        while let Some(e) = stack.pop() {
+            if pred(&e.inner) {
+                return true;
+            }
+            match &*e.inner {
+                Expr::Var(_, _)
+                | Expr::Intrinsic(_, _)
+                | Expr::Literal(_, _)
+                | Expr::Name(_, _)
+                | Expr::ErrUnresolved(_, _)
+                | Expr::ErrRedeclaration(_, _)
+                | Expr::BlockAnaphor(_, _)
+                | Expr::ExprAnaphor(_, _)
+                | Expr::ErrEliminated
+                | Expr::ErrPseudoDot
+                | Expr::ErrPseudoCall
+                | Expr::ErrPseudoCat => {}
+                Expr::Let(_, scope, _) => {
+                    stack.extend(scope.pattern.iter().map(|b| b.expr.clone()));
+                    stack.push(scope.body.clone());
+                }
+                Expr::Lookup(_, e, _, fb) => {
+                    stack.push(e.clone());
+                    stack.extend(fb.iter().cloned());
+                }
+                Expr::List(_, xs) | Expr::ArgTuple(_, xs) | Expr::Soup(_, xs, _) => {
+                    stack.extend(xs.iter().cloned());
+                }
+                Expr::Block(_, block_map) => {
+                    stack.extend(block_map.values().cloned());
+                }
+                Expr::Meta(_, e, m) => {
+                    stack.push(e.clone());
+                    stack.push(m.clone());
+                }
+                Expr::Lam(_, _, scope) => {
+                    stack.push(scope.body.clone());
+                }
+                Expr::App(_, g, xs) => {
+                    stack.push(g.clone());
+                    stack.extend(xs.iter().cloned());
+                }
+                Expr::Operator(_, _, _, e) => {
+                    stack.push(e.clone());
+                }
+            }
+        }
+        false
+    }
+
     /// Helper for methods that recurse down through expressions. Not
     /// necessarily cheap as rebuilds all composite expressions
     /// regardless of whether changes are required.
