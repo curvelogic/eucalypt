@@ -1,0 +1,2 @@
+` "arr.dim of an axis the array does not have is an error (eu-hfe9g)"
+r: arr.of[[1, 2], [3, 4]] arr.dim(2)

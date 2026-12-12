@@ -1,0 +1,2 @@
+` "arr.of of something that is not a list (here a block) is an error naming what it was given (eu-y290u)"
+r: arr.of{a: 1}

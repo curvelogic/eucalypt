@@ -1,0 +1,2 @@
+` "arr.concat along an axis the arrays do not have is an error (eu-sgrc7)"
+r: [arr.of[1, 2], arr.of[3, 4]] arr.concat(1)

@@ -1,0 +1,2 @@
+` "A failing arr.stack followed by another pipeline stage is blamed on the arr.stack call (eu-sgrc7)"
+r: [arr.of[1], arr.of[1, 2]] arr.stack(0) arr.shape

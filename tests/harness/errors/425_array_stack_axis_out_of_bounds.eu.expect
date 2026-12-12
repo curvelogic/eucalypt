@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.stack axis 2 is out of bounds: arrays of rank 1 stack along a new axis 0 to 1"
+location: 2:33

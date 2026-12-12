@@ -1,0 +1,2 @@
+` "arr.unstack along an axis the array does not have is an error (eu-sgrc7)"
+r: arr.of[1, 2] arr.unstack(1)

@@ -1,0 +1,2 @@
+` "arr.concat of arrays of different ranks is an error naming the element and both shapes (eu-sgrc7)"
+r: [arr.of[1, 2], arr.of[[3, 4]]] arr.concat(0)

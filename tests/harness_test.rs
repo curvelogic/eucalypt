@@ -5308,6 +5308,13 @@ pub fn test_typecheck_182_parenthesised_name_no_section_hint() {
     run_typecheck_test("182_parenthesised_name_no_section_hint.eu");
 }
 
+/// The arr construction and shape functions check clean where their
+/// results are used as declared; `arr.dim` is a number (eu-hfe9g).
+#[test]
+pub fn test_typecheck_183_array_construction_types() {
+    run_typecheck_test("183_array_construction_types.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -6290,6 +6297,205 @@ pub fn test_error_422_lone_anaphor_two_anaphors_dict_key() {
 #[test]
 pub fn test_error_423_lone_anaphor_list_function_dict_key() {
     run_error_test(&error_opts("423_lone_anaphor_list_function_dict_key.eu"));
+}
+
+/// The arr construction and shape functions (arr.of, arr.put, arr.swap,
+/// arr.dim, arr.eye, arr.stack, arr.concat, arr.unstack) reject bad input
+/// with errors naming the function, the element or index, and the shapes
+/// (eu-y290u, eu-u9eex, eu-hfe9g, eu-l6s80, eu-sgrc7).
+#[test]
+pub fn test_error_425_array_of_ragged() {
+    run_error_test(&error_opts("425_array_of_ragged.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_ragged_deep() {
+    run_error_test(&error_opts("425_array_of_ragged_deep.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_number_for_list() {
+    run_error_test(&error_opts("425_array_of_number_for_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_list_for_number() {
+    run_error_test(&error_opts("425_array_of_list_for_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_non_number() {
+    run_error_test(&error_opts("425_array_of_non_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_not_list() {
+    run_error_test(&error_opts("425_array_of_not_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_shape_mismatch() {
+    run_error_test(&error_opts("425_array_put_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_put_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_index_out_of_bounds() {
+    run_error_test(&error_opts("425_array_put_index_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_negative_index() {
+    run_error_test(&error_opts("425_array_put_negative_index.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_index_out_of_bounds() {
+    run_error_test(&error_opts("425_array_swap_index_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_swap_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_non_integer() {
+    run_error_test(&error_opts("425_array_swap_non_integer.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_dim_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_negative_axis() {
+    run_error_test(&error_opts("425_array_dim_negative_axis.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_negative() {
+    run_error_test(&error_opts("425_array_eye_negative.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_non_integer() {
+    run_error_test(&error_opts("425_array_eye_non_integer.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_too_large() {
+    run_error_test(&error_opts("425_array_eye_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_empty() {
+    run_error_test(&error_opts("425_array_stack_empty.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_shape_mismatch() {
+    run_error_test(&error_opts("425_array_stack_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_not_array() {
+    run_error_test(&error_opts("425_array_stack_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_stack_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_empty() {
+    run_error_test(&error_opts("425_array_concat_empty.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_shape_mismatch() {
+    run_error_test(&error_opts("425_array_concat_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_rank_mismatch() {
+    run_error_test(&error_opts("425_array_concat_rank_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_concat_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_not_array() {
+    run_error_test(&error_opts("425_array_concat_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_unstack_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_unstack_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_number() {
+    run_error_test(&error_opts("425_array_of_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_ragged_mid_pipeline() {
+    run_error_test(&error_opts("425_array_of_ragged_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_mid_pipeline() {
+    run_error_test(&error_opts("425_array_put_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_mid_pipeline() {
+    run_error_test(&error_opts("425_array_stack_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_sub_not_array() {
+    run_error_test(&error_opts("425_array_put_sub_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_not_array() {
+    run_error_test(&error_opts("425_array_dim_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_not_list() {
+    run_error_test(&error_opts("425_array_stack_not_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_list_element() {
+    run_error_test(&error_opts("425_array_concat_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_infinite_list_element() {
+    run_error_test(&error_opts("425_array_stack_infinite_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_infinite_list_element() {
+    run_error_test(&error_opts("425_array_concat_infinite_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_string_for_list() {
+    run_error_test(&error_opts("425_array_of_string_for_list.eu"));
 }
 
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).

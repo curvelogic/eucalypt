@@ -1300,6 +1300,46 @@ lazy_static! {
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
+    Intrinsic { // 243
+            name: "ARRAY.OF",
+            ty: function(vec![unk(), unk()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 244
+            name: "ARRAY.PUT",
+            ty: function(vec![num(), num(), unk(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1, 2, 3],
+    },
+    Intrinsic { // 245
+            name: "ARRAY.SWAP",
+            ty: function(vec![num(), num(), num(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1, 2, 3],
+    },
+    Intrinsic { // 246
+            name: "ARRAY.DIM",
+            ty: function(vec![num(), unk(), num()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 247
+            name: "ARRAY.UNSTACK",
+            ty: function(vec![num(), unk(), list()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 248
+            name: "ARRAY.STACK",
+            ty: function(vec![num(), list(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 249
+            name: "ARRAY.CONCAT",
+            ty: function(vec![num(), list(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 250
+            name: "ARRAY.EYE",
+            ty: function(vec![num(), unk()]).unwrap(),
+            strict: vec![0],
+    },
     ];
 }
 

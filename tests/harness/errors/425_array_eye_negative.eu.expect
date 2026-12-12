@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.eye size -2 must be non-negative"
+location: 2:4

@@ -1,0 +1,33 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/425_array_dim_not_array
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_dim_not_array.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/425_array_dim_not_array.eu:2:11
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/425_array_dim_not_array.eu:2:4
+  │
+2 │ r: [1, 2] arr.dim(0)
+  │    ^^^^^^ expected array, found (number, number)
+
+error[EU-EVAL-TYPE]: arr.dim array is a list, not an array
+  ┌─ tests/harness/errors/425_array_dim_not_array.eu:2:11
+  │
+2 │ r: [1, 2] arr.dim(0)
+  │    ------ ^^^^^^^^^^
+  │    │
+  │    expected array, found (number, number)

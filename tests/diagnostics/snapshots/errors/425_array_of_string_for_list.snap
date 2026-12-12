@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/425_array_of_string_for_list
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_of_string_for_list.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/425_array_of_string_for_list.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: arr.of element [1] is a string, but arr.of takes nested lists of numbers and element [0] is a list of length 2
+  ┌─ tests/harness/errors/425_array_of_string_for_list.eu:2:4
+  │
+2 │ r: arr.of[[1, 2], "x"]
+  │    ^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 425_array_of_string_for_list.eu:2:4

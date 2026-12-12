@@ -1,0 +1,2 @@
+` "arr.dim of something not an array is an error naming the function (eu-hfe9g)"
+r: [1, 2] arr.dim(0)
