@@ -59,6 +59,10 @@ use crate::{
 /// the same name (which have a different anchored index).
 type BoundKey = (usize, String);
 
+/// Anchored index of the outermost frame — the prelude's root let frame
+/// when `keep_root_scope` preserves it for `extract_prelude_summary`.
+const ROOT_FRAME: usize = 0;
+
 /// One narrowing frame: a set of type overrides for variables within a branch.
 ///
 /// Installed on the `narrow_stack` before synthesising a branch body and
@@ -145,7 +149,7 @@ pub struct BranchShape {
 }
 
 /// A type predicate recognisable from the condition expression.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum PredicateKind {
     Number,
     String,
@@ -436,14 +440,19 @@ impl Checker {
             .flat_map(|frame| frame.iter().map(|(k, v)| (k.clone(), v.clone())))
             .collect();
 
-        // Extract named branch shapes, discarding the BoundKey's
-        // anchored-index component — only the name matters for Free-var
-        // lookups during prelude-cached user-file checks.
+        // Extract the root frame's named branch shapes — only the name
+        // matters for Free-var lookups during prelude-cached user-file
+        // checks.  Shapes of nested frames outlive their frames, so taking
+        // every index would publish a brancher local to some prelude
+        // function as a top-level one (eu-oaz72.204).
         let branch_shapes: HashMap<String, BranchShape> = self
             .branch_shapes
             .iter()
-            .filter_map(|((_, name), opt_shape)| {
-                opt_shape.as_ref().map(|s| (name.clone(), s.clone()))
+            .filter_map(|((anchored, name), opt_shape)| {
+                (*anchored == ROOT_FRAME)
+                    .then_some(opt_shape.as_ref())
+                    .flatten()
+                    .map(|s| (name.clone(), s.clone()))
             })
             .collect();
 
@@ -499,13 +508,53 @@ impl Checker {
 
     // ── Scope management ────────────────────────────────────────────────────
 
+    /// Classify the bindings of the let frame just pushed.
+    ///
+    /// Shared by let synthesis and the block-parameter scan, which pushes
+    /// the frames of a lambda body to recognise the branchers it defines
+    /// (eu-oaz72.204).
+    fn classify_let_frame(&mut self, pattern: &[crate::core::expr::CoreBinding<RcExpr>]) {
+        // BranchShape + ProjectionShape classification.
+        //
+        // Eagerly classify each binding as a branch combinator (§A5.3)
+        // and/or a tuple-element projector (§B6.3) so that later uses
+        // are recognised during synthesis.
+        //
+        // anchored = scope_stack.len() - 1 (the newly-pushed innermost frame).
+        let anchored = self.scope_stack.len() - 1;
+        for b in pattern {
+            let key: BoundKey = (anchored, b.name.clone());
+            // Tentative `None` entries double as recursion guards: if
+            // classification recurses back to this binding, it sees
+            // "not a brancher/projector" and terminates.
+            self.branch_shapes.insert(key.clone(), None);
+            self.projection_shapes.insert(key.clone(), None);
+            self.drop_shapes.insert(key.clone(), None);
+            // Store the body for later structural analysis.
+            let body = peel_meta(&b.expr).clone();
+            self.binding_bodies.insert(key.clone(), body.clone());
+            // Classify and update.
+            let shape = self.classify_binding_shape(&body, self.scope_stack.len());
+            self.branch_shapes.insert(key.clone(), shape);
+            let proj = self.classify_projection_body(&body, self.scope_stack.len());
+            self.projection_shapes.insert(key.clone(), proj);
+            let drop = self.classify_drop_body(&body, self.scope_stack.len());
+            self.drop_shapes.insert(key, drop);
+        }
+    }
+
     fn push_scope(&mut self, frame: HashMap<String, TypeScheme>) {
         // A new frame reuses the anchored index of any earlier frame popped at
-        // this depth: drop that frame's stored bodies so a lambda parameter
-        // never reads a sibling let binding's body under the same name.
+        // this depth: drop that frame's stored body and shapes so a lambda
+        // parameter never reads a sibling let binding's under the same name
+        // (eu-oaz72.204).  A let frame records its own straight after.
         let anchored = self.scope_stack.len();
         for name in frame.keys() {
-            self.binding_bodies.remove(&(anchored, name.clone()));
+            let key = (anchored, name.clone());
+            self.binding_bodies.remove(&key);
+            self.branch_shapes.remove(&key);
+            self.projection_shapes.remove(&key);
+            self.drop_shapes.remove(&key);
         }
         self.scope_stack.push_front(frame);
     }
@@ -1072,34 +1121,7 @@ impl Checker {
                 }
 
                 self.push_scope(frame);
-
-                // BranchShape + ProjectionShape classification.
-                //
-                // Eagerly classify each binding as a branch combinator (§A5.3)
-                // and/or a tuple-element projector (§B6.3) so that later uses
-                // are recognised during synthesis.
-                //
-                // anchored = scope_stack.len() - 1 (the newly-pushed innermost frame).
-                let anchored = self.scope_stack.len() - 1;
-                for b in &scope.pattern {
-                    let key: BoundKey = (anchored, b.name.clone());
-                    // Tentative `None` entries double as recursion guards: if
-                    // classification recurses back to this binding, it sees
-                    // "not a brancher/projector" and terminates.
-                    self.branch_shapes.insert(key.clone(), None);
-                    self.projection_shapes.insert(key.clone(), None);
-                    self.drop_shapes.insert(key.clone(), None);
-                    // Store the body for later structural analysis.
-                    let body = peel_meta(&b.expr).clone();
-                    self.binding_bodies.insert(key.clone(), body.clone());
-                    // Classify and update.
-                    let shape = self.classify_binding_shape(&body, self.scope_stack.len());
-                    self.branch_shapes.insert(key.clone(), shape);
-                    let proj = self.classify_projection_body(&body, self.scope_stack.len());
-                    self.projection_shapes.insert(key.clone(), proj);
-                    let drop = self.classify_drop_body(&body, self.scope_stack.len());
-                    self.drop_shapes.insert(key, drop);
-                }
+                self.classify_let_frame(&scope.pattern);
 
                 // Pass 1b: a `result-def` binding whose `type:` ends in `→ _`
                 // exposes its inferred return type to callers, wherever they
@@ -2597,13 +2619,13 @@ impl Checker {
         match &*condition.inner {
             // Single-argument application: either `p?(x)` (predicate) or `not(c)`.
             Expr::App(_, func, args) if args.len() == 1 => {
-                // `p?(x)` — predicate applied to a variable.
-                if let Some(pred) = classify_predicate(func) {
+                // `p?(x)` — the prelude's predicate applied to a variable.
+                if let Some(pred) = self.prelude_predicate(func) {
                     if let Expr::Var(_, Var::Bound(bv)) = &*args[0].inner {
                         return self.facts_for_predicate(pred, bv);
                     }
-                // `not(c)` — invert the condition's facts.
-                } else if is_not_func(func) {
+                // `not(c)` — the prelude's `not` inverts the condition's facts.
+                } else if self.is_prelude_not(func) {
                     return self.analyse_condition(&args[0]).negated();
                 }
                 ConditionFacts::empty()
@@ -2878,20 +2900,11 @@ impl Checker {
     ///
     /// Returns `None` for everything else (not a recognised brancher).
     fn recognise_brancher(&self, func: &RcExpr) -> Option<BranchShape> {
-        self.recognise_brancher_at(func, 0)
-    }
-
-    /// `recognise_brancher` for an expression `offset` binding scopes inside
-    /// the innermost frame of `scope_stack` — used while scanning a lambda
-    /// body whose own frame (and any nested ones) has not been pushed.  A
-    /// bound variable with `scope < offset` belongs to those unpushed scopes
-    /// and is not recognised.
-    fn recognise_brancher_at(&self, func: &RcExpr, offset: usize) -> Option<BranchShape> {
         match &*func.inner {
             Expr::Intrinsic(_, name) => intrinsic_branch_shape(name),
             Expr::Var(_, Var::Bound(bv)) => {
                 let name = bv.name.as_deref()?;
-                let idx = (bv.scope as usize).checked_sub(offset)?;
+                let idx = bv.scope as usize;
                 // Saturating sub: if idx >= scope_stack.len(), the variable
                 // is from an outer scope that we haven't seen (should not
                 // normally happen after varify, but guard anyway).
@@ -2924,12 +2937,17 @@ impl Checker {
     /// means parameter `i` is block-shaped and should receive a fresh row-variable
     /// record type during synthesis.
     ///
-    /// Called before the lambda's own frame is pushed, so `scope_stack` is the
-    /// environment enclosing the lambda.
-    fn detect_block_params(&self, scope: &crate::core::expr::LamScope<RcExpr>) -> Vec<bool> {
+    /// Called before the lambda's own frame is pushed.  The scan pushes that
+    /// frame and every frame inside the body as it goes — classifying let
+    /// bindings as let synthesis does — so a brancher defined inside the
+    /// body is recognised like any other (eu-oaz72.204), and pops them
+    /// again before returning.
+    fn detect_block_params(&mut self, scope: &crate::core::expr::LamScope<RcExpr>) -> Vec<bool> {
         let n = scope.pattern.len();
         let mut flags = vec![false; n];
+        self.push_scope(placeholder_frame(scope.pattern.iter()));
         self.collect_block_uses(&scope.body, 0, &mut flags);
+        self.pop_scope();
         flags
     }
 
@@ -2939,7 +2957,7 @@ impl Checker {
     /// `depth` is the number of additional binding scopes (lambdas and lets)
     /// entered since the original lambda boundary.  The original parameters
     /// are referenced by `Var::Bound { scope: depth, binder: i }`.
-    fn collect_block_uses(&self, expr: &RcExpr, depth: usize, flags: &mut Vec<bool>) {
+    fn collect_block_uses(&mut self, expr: &RcExpr, depth: usize, flags: &mut Vec<bool>) {
         match &*expr.inner {
             // Projection: the object expression is used as a block.
             Expr::Lookup(_, obj, _, fallback) => {
@@ -2950,14 +2968,14 @@ impl Checker {
                 }
             }
 
-            // Application: if the function spine resolves to `merge`,
-            // every argument in the full spine is used as a block.  A fully
-            // applied branch combinator whose condition tests `block?` on a
-            // parameter scans its guarded branches without counting that
-            // parameter.
+            // Application: if the function spine resolves to the prelude's
+            // `merge`, every argument in the full spine is used as a block.
+            // A fully applied branch combinator whose condition tests
+            // `block?` on a parameter scans its guarded branches without
+            // counting that parameter.
             Expr::App(_, func, args) => {
                 let (head, prefix_args) = flatten_app_spine(func);
-                if is_merge_expr(head) {
+                if self.is_prelude_merge(head) {
                     for arg in &prefix_args {
                         mark_block_param(arg, depth, flags);
                     }
@@ -2965,10 +2983,11 @@ impl Checker {
                         mark_block_param(arg, depth, flags);
                     }
                 }
-                if let Some(shape) = self.recognise_brancher_at(peel_meta(head), depth + 1) {
+                if let Some(shape) = self.recognise_brancher(peel_meta(head)) {
                     let spine: Vec<&RcExpr> =
                         prefix_args.iter().copied().chain(args.iter()).collect();
-                    if let Some((branch, param)) = block_guarded_branch(&shape, &spine, depth) {
+                    if let Some((branch, param)) = self.block_guarded_branch(&shape, &spine, depth)
+                    {
                         // `head` is a variable or intrinsic: nothing in it to scan.
                         for (i, arg) in spine.iter().enumerate() {
                             if i != branch {
@@ -2994,7 +3013,9 @@ impl Checker {
 
             // Nested lambda: increase depth so outer parameters are still found.
             Expr::Lam(_, _, inner_scope) => {
+                self.push_scope(placeholder_frame(inner_scope.pattern.iter()));
                 self.collect_block_uses(&inner_scope.body, depth + 1, flags);
+                self.pop_scope();
             }
 
             // Let binding: a let is recursive, so both the binding values and the
@@ -3003,10 +3024,15 @@ impl Checker {
             // the `__p'1` introduced by list-destructuring parameters) for the
             // enclosing lambda's parameters.
             Expr::Let(_, inner_scope, _) => {
+                self.push_scope(placeholder_frame(
+                    inner_scope.pattern.iter().map(|b| &b.name),
+                ));
+                self.classify_let_frame(&inner_scope.pattern);
                 for b in &inner_scope.pattern {
                     self.collect_block_uses(&b.expr, depth + 1, flags);
                 }
                 self.collect_block_uses(&inner_scope.body, depth + 1, flags);
+                self.pop_scope();
             }
 
             // Meta wrappers: recurse through both.
@@ -3032,6 +3058,282 @@ impl Checker {
             // Variables and primitives: nothing to do.
             _ => {}
         }
+    }
+
+    /// For a fully applied branch combinator whose condition is `block?(p)` (or
+    /// its negation) on one of the scanned lambda's parameters `p`, return
+    /// `(spine index, p)` for the branch that only runs when `p` is a block:
+    ///
+    /// - `if(c, t, f)` and combinators derived from it (`then`): `t` when `c` is
+    ///   `block?(p)`, `f` when it is `not(block?(p))`;
+    /// - `and(c, r)`: `r` when `c` is `block?(p)`;
+    /// - `or(c, r)`: `r` when `c` is `not(block?(p))`.
+    ///
+    /// `cond` is not covered.  Returns `None` when the arity is wrong or the
+    /// condition is not such a test, so the caller scans as usual.
+    fn block_guarded_branch(
+        &self,
+        shape: &BranchShape,
+        spine: &[&RcExpr],
+        depth: usize,
+    ) -> Option<(usize, usize)> {
+        if spine.len() != shape.arity {
+            return None;
+        }
+        let (param, positive) = self.block_test_of_param(spine[shape.condition], depth)?;
+        let branch = match (&shape.kind, positive) {
+            (BranchKind::If, true) => shape.branches[0],
+            (BranchKind::If, false) => shape.branches[1],
+            (BranchKind::And, true) | (BranchKind::Or, false) => shape.branches[0],
+            _ => return None,
+        };
+        Some((branch, param))
+    }
+
+    /// Recognise `block?(p)` or `not(block?(p))` where `p` is a parameter of
+    /// the lambda being scanned (`scope == depth`); return `(p's index,
+    /// polarity)`, polarity `true` for the un-negated test.
+    ///
+    /// `block?` and `not` are the prelude's only: a binding of the same name
+    /// that is something else is not a guard (eu-oaz72.204).
+    fn block_test_of_param(&self, condition: &RcExpr, depth: usize) -> Option<(usize, bool)> {
+        let Expr::App(_, func, args) = &*peel_meta(condition).inner else {
+            return None;
+        };
+        let [arg] = args.as_slice() else {
+            return None;
+        };
+        let func = peel_meta(func);
+        if self.is_prelude_not(func) {
+            return self
+                .block_test_of_param(arg, depth)
+                .map(|(p, pos)| (p, !pos));
+        }
+        if !self.is_prelude_block_test(func) {
+            return None;
+        }
+        match &*peel_meta(arg).inner {
+            Expr::Var(_, Var::Bound(bv)) if bv.scope as usize == depth => {
+                Some((bv.binder as usize, true))
+            }
+            _ => None,
+        }
+    }
+
+    /// The stored binding body of `bv`, resolved against a scope stack of
+    /// `stack_len` frames.  `None` for a lambda parameter, which has none.
+    fn bound_body_at(&self, bv: &BoundVar, stack_len: usize) -> Option<&RcExpr> {
+        let anchored = stack_len.checked_sub(1 + bv.scope as usize)?;
+        let name = bv.name.as_ref()?;
+        self.binding_bodies.get(&(anchored, name.clone()))
+    }
+
+    /// `bound_body_at`, distinguishing a variable whose scope lies beyond
+    /// the stack root (`None`) from one in range (`Some`, holding the body
+    /// if it has one).
+    fn bound_body_or_beyond(&self, bv: &BoundVar, stack_len: usize) -> Option<Option<&RcExpr>> {
+        if bv.scope as usize >= stack_len {
+            return None;
+        }
+        Some(self.bound_body_at(bv, stack_len))
+    }
+
+    /// Whether `func` is the prelude's `block?`: the intrinsic, a free
+    /// `block?` (prelude-cached checks), or a bound `block?` whose binding is
+    /// the intrinsic.
+    fn is_prelude_block_test(&self, func: &RcExpr) -> bool {
+        self.prelude_predicate(func) == Some(PredicateKind::Block)
+    }
+
+    /// Whether `expr` is the prelude's `merge`: the intrinsic, a free
+    /// `merge` (prelude-cached checks), or a bound `merge` whose binding is
+    /// the intrinsic.  A user function named `merge` is not: its arguments
+    /// need not be blocks.  The prelude's `over` is the *lens* combinator
+    /// (`over(lens, fn, data)`), whose arguments are not blocks, so it is
+    /// deliberately not matched.
+    fn is_prelude_merge(&self, expr: &RcExpr) -> bool {
+        let len = self.scope_stack.len();
+        self.is_prelude_def(expr, len, len, "merge", &|_, body, _| {
+            is_intrinsic(body, "MERGE")
+        })
+    }
+
+    /// The type predicate `func` names, if it is the prelude's: the
+    /// intrinsic, a free name (prelude-cached checks), or a bound name whose
+    /// binding is the prelude's definition.  A binding of the same name to
+    /// anything else (`string?(x): x = "a"`) is not a predicate, so it
+    /// narrows nothing.
+    ///
+    /// The intrinsic-backed predicates must be bound to their intrinsic.
+    /// `non-nil?` must be bound to `nil? complement` and `null?` to
+    /// `= null`, with every name in those definitions resolved through its
+    /// own binding in turn (`is_non_nil_def`, `is_null_test_def`).
+    fn prelude_predicate(&self, func: &RcExpr) -> Option<PredicateKind> {
+        let kind = classify_predicate(func)?;
+        let name = var_name(func).unwrap_or("");
+        let len = self.scope_stack.len();
+        let genuine = match kind {
+            PredicateKind::NonNil => {
+                self.is_prelude_def(func, len, len, name, &Self::is_non_nil_def)
+            }
+            PredicateKind::Null => {
+                self.is_prelude_def(func, len, len, name, &Self::is_null_test_def)
+            }
+            _ => self.is_prelude_def(func, len, len, name, &|_, body, _| {
+                matches!(&*body.inner, Expr::Intrinsic(..))
+                    && classify_predicate(body).as_ref() == Some(&kind)
+            }),
+        };
+        genuine.then_some(kind)
+    }
+
+    /// Whether `expr`, under a scope stack of `stack_len` frames, is the
+    /// prelude's `name`: a free `name` (prelude-cached checks), a bound
+    /// `name` whose scope lies beyond the stack root (no binding is
+    /// visible, as `lookup_bound` falls back to the name there), or a bound
+    /// `name` whose binding satisfies `is_def`.  Any other expression is
+    /// judged by `is_def` itself, so the intrinsic in place of the name
+    /// counts.  A variable of another name does not.
+    ///
+    /// `real_len` is how many of the `stack_len` frames are on the scope
+    /// stack.  The frames above it belong to lambdas inside a definition
+    /// being inspected, which hold only parameters, so a variable anchored
+    /// in one of them is a lambda parameter and never counts: its index
+    /// may hold an unrelated let frame's binding of the same name.
+    ///
+    /// `is_def` receives the metadata-peeled definition and the stack
+    /// length its variables resolve against, all of which are real.  The
+    /// definitions checked refer to one another in a fixed chain with no
+    /// cycle, so this terminates whatever the user binds.
+    fn is_prelude_def(
+        &self,
+        expr: &RcExpr,
+        stack_len: usize,
+        real_len: usize,
+        name: &str,
+        is_def: &dyn Fn(&Self, &RcExpr, usize) -> bool,
+    ) -> bool {
+        let expr = peel_meta(expr);
+        match &*expr.inner {
+            Expr::Var(_, Var::Free(n)) => n == name,
+            Expr::Var(_, Var::Bound(bv)) if bv.name.as_deref() == Some(name) => {
+                let anchored = stack_len.checked_sub(1 + bv.scope as usize);
+                if anchored.is_some_and(|a| a >= real_len) {
+                    return false;
+                }
+                match self.bound_body_or_beyond(bv, stack_len) {
+                    None => true,
+                    // The binding's body sits in its let frame,
+                    // `stack_len - scope` frames deep.
+                    Some(body) => body.is_some_and(|body| {
+                        is_def(self, peel_meta(body), stack_len - bv.scope as usize)
+                    }),
+                }
+            }
+            Expr::Var(..) => false,
+            _ => is_def(self, expr, stack_len),
+        }
+    }
+
+    /// Whether `body` is the prelude's `non-nil?` definition,
+    /// `nil? complement`: `complement(nil?)`, each name the prelude's.
+    fn is_non_nil_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::App(_, f, args) = &*body.inner else {
+            return false;
+        };
+        let [nil] = args.as_slice() else {
+            return false;
+        };
+        self.is_prelude_def(
+            f,
+            stack_len,
+            stack_len,
+            "complement",
+            &Self::is_complement_def,
+        ) && self.is_prelude_def(nil, stack_len, stack_len, "nil?", &|_, body, _| {
+            matches!(&*body.inner, Expr::Intrinsic(..))
+                && classify_predicate(body) == Some(PredicateKind::Nil)
+        })
+    }
+
+    /// Whether `body` is the prelude's `complement` definition,
+    /// `complement(p?): compose(not, p?)`, each name the prelude's.
+    fn is_complement_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
+        let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        let [not, p] = args.as_slice() else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        let inner_len = stack_len + 1;
+        scope.pattern.len() == 1
+            && is_param(p, 0)
+            && self.is_prelude_def(f, inner_len, stack_len, "compose", &|_, body, _| {
+                is_compose_def(body)
+            })
+            && self.is_prelude_def(not, inner_len, stack_len, "not", &|_, body, _| {
+                is_intrinsic(body, "NOT")
+            })
+    }
+
+    /// Whether `body` is the prelude's `null?` definition, `= null`:
+    /// `λ(e). =(e, null)`, each name the prelude's (or `__EQ` for `=`).
+    fn is_null_test_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
+        let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        let [e, null] = args.as_slice() else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        let inner_len = stack_len + 1;
+        scope.pattern.len() == 1
+            && is_param(e, 0)
+            && self.is_prelude_def(f, inner_len, stack_len, "=", &|_, body, _| {
+                is_eq_def(body) || is_intrinsic(body, "EQ")
+            })
+            && self.is_prelude_def(null, inner_len, stack_len, "null", &|_, body, _| {
+                is_intrinsic(body, "NULL")
+            })
+    }
+
+    /// Whether `func` is the prelude's `not` or `¬`: the intrinsic, a free
+    /// name (prelude-cached checks), a bound `not` whose binding is the
+    /// intrinsic, or a bound `¬` whose binding is the prelude's
+    /// `(¬ b): b not` (`is_neg_def`).
+    fn is_prelude_not(&self, func: &RcExpr) -> bool {
+        let len = self.scope_stack.len();
+        if var_name(func) == Some("¬") {
+            self.is_prelude_def(func, len, len, "¬", &Self::is_neg_def)
+        } else {
+            self.is_prelude_def(func, len, len, "not", &|_, body, _| {
+                is_intrinsic(body, "NOT")
+            })
+        }
+    }
+
+    /// Whether `body` is the prelude's `¬` definition, `(¬ b): b not`:
+    /// `λ(b). not(b)` with the prelude's `not`.
+    fn is_neg_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
+        let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        scope.pattern.len() == 1
+            && matches!(args.as_slice(), [b] if is_param(b, 0))
+            && self.is_prelude_def(f, stack_len + 1, stack_len, "not", &|_, body, _| {
+                is_intrinsic(body, "NOT")
+            })
     }
 
     /// Classify a binding's body expression as a `BranchShape`.
@@ -3515,58 +3817,12 @@ fn flatten_app_spine(func: &RcExpr) -> (&RcExpr, Vec<&RcExpr>) {
 
 // ── B9: use-driven block-parameter detection ──────────────────────────────────
 
-/// For a fully applied branch combinator whose condition is `block?(p)` (or
-/// its negation) on one of the scanned lambda's parameters `p`, return
-/// `(spine index, p)` for the branch that only runs when `p` is a block:
-///
-/// - `if(c, t, f)` and combinators derived from it (`then`): `t` when `c` is
-///   `block?(p)`, `f` when it is `not(block?(p))`;
-/// - `and(c, r)`: `r` when `c` is `block?(p)`;
-/// - `or(c, r)`: `r` when `c` is `not(block?(p))`.
-///
-/// `cond` is not covered.  Returns `None` when the arity is wrong or the
-/// condition is not such a test, so the caller scans as usual.
-fn block_guarded_branch(
-    shape: &BranchShape,
-    spine: &[&RcExpr],
-    depth: usize,
-) -> Option<(usize, usize)> {
-    if spine.len() != shape.arity {
-        return None;
-    }
-    let (param, positive) = block_test_of_param(spine[shape.condition], depth)?;
-    let branch = match (&shape.kind, positive) {
-        (BranchKind::If, true) => shape.branches[0],
-        (BranchKind::If, false) => shape.branches[1],
-        (BranchKind::And, true) | (BranchKind::Or, false) => shape.branches[0],
-        _ => return None,
-    };
-    Some((branch, param))
-}
-
-/// Recognise `block?(p)` or `not(block?(p))` where `p` is a parameter of the
-/// lambda being scanned (`scope == depth`); return `(p's index, polarity)`,
-/// polarity `true` for the un-negated test.
-fn block_test_of_param(condition: &RcExpr, depth: usize) -> Option<(usize, bool)> {
-    let Expr::App(_, func, args) = &*peel_meta(condition).inner else {
-        return None;
-    };
-    let [arg] = args.as_slice() else {
-        return None;
-    };
-    let func = peel_meta(func);
-    if is_not_func(func) {
-        return block_test_of_param(arg, depth).map(|(p, pos)| (p, !pos));
-    }
-    if !matches!(classify_predicate(func), Some(PredicateKind::Block)) {
-        return None;
-    }
-    match &*peel_meta(arg).inner {
-        Expr::Var(_, Var::Bound(bv)) if bv.scope as usize == depth => {
-            Some((bv.binder as usize, true))
-        }
-        _ => None,
-    }
+/// A frame binding each of `names` to `any`, for scanning a scope without
+/// synthesising it.
+fn placeholder_frame<'n>(names: impl Iterator<Item = &'n String>) -> HashMap<String, TypeScheme> {
+    names
+        .map(|name| (name.clone(), TypeScheme::mono(Type::Any)))
+        .collect()
 }
 
 /// If `expr` is a direct `Var::Bound` reference to one of the lambda's own
@@ -3583,23 +3839,57 @@ fn mark_block_param(expr: &RcExpr, depth: usize, flags: &mut [bool]) {
     }
 }
 
-/// Return `true` if `expr` refers to `merge` — either as a free
-/// variable (pre-varify), a named bound variable (post-varify), or an
-/// intrinsic node (post-inline).  The prelude's `over` is the *lens*
-/// combinator (`over(lens, fn, data)`), whose arguments are not blocks, so it
-/// is deliberately not matched by name.
-///
-/// Bound variables are matched by name only: telling the prelude's `merge`
-/// from a user binding of the same name needs the scope stack, which this
-/// free function does not have.
-fn is_merge_expr(expr: &RcExpr) -> bool {
-    let peeled = peel_meta(expr);
-    match &*peeled.inner {
-        Expr::Var(_, Var::Free(name)) => name == "merge",
-        Expr::Var(_, Var::Bound(bv)) => bv.name.as_deref() == Some("merge"),
-        Expr::Intrinsic(_, name) => name == "MERGE",
-        _ => false,
+/// The name of `expr` if it is a variable (bound or free).
+fn var_name(expr: &RcExpr) -> Option<&str> {
+    match &*peel_meta(expr).inner {
+        Expr::Var(_, Var::Bound(BoundVar { name: Some(n), .. }) | Var::Free(n)) => Some(n),
+        _ => None,
     }
+}
+
+/// Whether `expr` is the intrinsic `name`.
+fn is_intrinsic(expr: &RcExpr, name: &str) -> bool {
+    matches!(&*expr.inner, Expr::Intrinsic(_, n) if n == name)
+}
+
+/// Whether `expr` is parameter `binder` of the innermost enclosing lambda.
+fn is_param(expr: &RcExpr, binder: u32) -> bool {
+    matches!(&*peel_meta(expr).inner,
+        Expr::Var(_, Var::Bound(bv)) if bv.scope == 0 && bv.binder == binder)
+}
+
+/// Whether `body` is the prelude's `compose` definition,
+/// `compose(f, g, x): x g f`: `λ(f, g, x). f(g(x))`.
+fn is_compose_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+        return false;
+    };
+    let [inner] = args.as_slice() else {
+        return false;
+    };
+    let Expr::App(_, g, inner_args) = &*peel_meta(inner).inner else {
+        return false;
+    };
+    scope.pattern.len() == 3
+        && is_param(f, 0)
+        && is_param(g, 1)
+        && matches!(inner_args.as_slice(), [x] if is_param(x, 2))
+}
+
+/// Whether `body` is the prelude's `=` definition, `(l = r): __EQ(l, r)`.
+fn is_eq_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+        return false;
+    };
+    scope.pattern.len() == 2
+        && is_intrinsic(peel_meta(f), "EQ")
+        && matches!(args.as_slice(), [l, r] if is_param(l, 0) && is_param(r, 1))
 }
 
 /// Classify a function expression as a type predicate.
@@ -3646,17 +3936,6 @@ fn classify_predicate(func: &RcExpr) -> Option<PredicateKind> {
             _ => None,
         },
         _ => None,
-    }
-}
-
-/// Return `true` if `func` is the `not` function (boolean negation).
-fn is_not_func(func: &RcExpr) -> bool {
-    match &*func.inner {
-        Expr::Intrinsic(_, name) => name == "NOT",
-        Expr::Var(_, Var::Bound(bv)) => matches!(bv.name.as_deref(), Some("not" | "¬")),
-        // Free variable — prelude-cached mode.
-        Expr::Var(_, Var::Free(name)) => matches!(name.as_str(), "not" | "¬"),
-        _ => false,
     }
 }
 
@@ -4398,6 +4677,21 @@ pub fn type_check_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> Vec<Type
     let mut checker = Checker::with_seed(summary);
     checker.check_expr(expr);
     checker.into_warnings()
+}
+
+/// Check `expr` seeded with a cached prelude summary and return the alias
+/// map built during checking.
+///
+/// The map starts from the summary's own aliases, so it holds the prelude's
+/// aliases as well as the user's, as an unseeded check of the merged
+/// (prelude + user) expression does. Used on the blob path, where the
+/// prelude is not part of `expr`, so that an inferred `type-def` /
+/// `result-def` alias sees prelude function and operator types rather than
+/// `any` (eu-porum).
+pub fn type_check_aliases_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> AliasMap {
+    let mut checker = Checker::with_seed(summary);
+    checker.check_expr(expr);
+    checker.into_warnings_and_aliases().1
 }
 
 /// Run the type checker over `expr` with pre-cook operator type overloads.
@@ -5930,5 +6224,33 @@ mod tests {
             record_of_hk_apps(&["m"]),
         );
         assert_eq!(field(&ty, "f0"), Type::Any);
+    }
+
+    // ── Stale shapes of popped frames (eu-oaz72.204) ────────────────────────
+
+    /// A brancher bound in a nested let of the prelude is not published as a
+    /// top-level brancher in the prelude summary.
+    #[test]
+    fn prelude_summary_omits_nested_let_branchers() {
+        let smid = Smid::default();
+        let nested = core::let_(
+            smid,
+            vec![("local-if".to_string(), core::bif(smid, "IF"))],
+            core::var(smid, "local-if".to_string()),
+        );
+        let root = core::let_(
+            smid,
+            vec![
+                ("top-if".to_string(), core::bif(smid, "IF")),
+                ("helper".to_string(), nested),
+            ],
+            core::var(smid, "helper".to_string()),
+        );
+        let (_, summary) = type_check_for_prelude(&root);
+        assert!(summary.branch_shapes.contains_key("top-if"));
+        assert!(
+            !summary.branch_shapes.contains_key("local-if"),
+            "nested-let brancher leaked into the prelude summary"
+        );
     }
 }

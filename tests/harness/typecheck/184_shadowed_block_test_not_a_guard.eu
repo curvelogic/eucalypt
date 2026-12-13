@@ -1,0 +1,8 @@
+{ doc: "eu-oaz72.204: a user binding named `block?` is not the prelude's
+        `block?`, so it does not guard a projection: passing a number to
+        `f` still warns." }
+
+block?(x): true
+
+f(x): x block? then(x.a, 0)
+call: f(5)

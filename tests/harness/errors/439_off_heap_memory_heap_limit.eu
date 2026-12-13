@@ -1,0 +1,6 @@
+` "eu-rskpd: a deep right fold under a heap limit its heap blocks fit but its
+continuation stack and the collector's working memory do not. The memory
+held off the heap counts against --heap-limit-mib, so the run stops with a
+heap-limit error instead of growing past the limit. Run under 180 MiB by
+`test_error_439_off_heap_memory_heap_limit` (tests/harness_test.rs)."
+n: range(0, 300000) foldr(+, 0)

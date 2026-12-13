@@ -1596,6 +1596,9 @@ pub struct Heap {
     /// counted only on an object's *first* mark, so the evacuated copy of
     /// an object is not counted twice (eu-oaz72.4).
     live_bytes: std::cell::Cell<usize>,
+    /// Objects counted live by the current (or last) mark phase
+    /// (eu-rskpd): an evacuating collection records each one.
+    live_objects: std::cell::Cell<usize>,
     /// Live volume measured by the last collection, in blocks.
     last_live_blocks: std::cell::Cell<usize>,
     /// Allocation volume (blocks) that triggers the next collection.
@@ -1613,7 +1616,19 @@ pub struct Heap {
     /// allocator since the heap was created. Read by the `--profile`
     /// attribution (eu-oaz72.37); one add per allocation, never reset.
     bytes_allocated: std::cell::Cell<u64>,
+    /// Bytes the mutator holds off the heap that grow with the program —
+    /// its continuation stacks — as last reported by
+    /// [`Heap::note_machine_bytes`] (eu-rskpd).
+    machine_bytes: std::cell::Cell<usize>,
+    /// Working memory (mark queue, scan buffer, live-object record) the
+    /// last collection used, and the blocks held when it was measured
+    /// (eu-rskpd). See [`Heap::note_collector_bytes`].
+    collector_bytes: std::cell::Cell<(usize, usize)>,
 }
+
+/// Bytes an evacuating collection records per live object: a data
+/// pointer and a vtable pointer (see `collect_with_evacuation`).
+pub const LIVE_RECORD_BYTES: usize = 2 * size_of::<usize>();
 
 /// Minimum allocation volume between collections: 32 MiB (eu-oaz72.4).
 ///
@@ -1681,7 +1696,9 @@ pub fn gc_trigger_blocks_for(live_blocks: usize, growth: usize, limit: Option<us
 /// that held after a collection, halfway from what is held to what the
 /// limit tolerates ([`footprint_limit_tolerated`]) instead, so there is
 /// always headroom: collecting on every poll would not free the holes the
-/// allocator is still to reuse.
+/// allocator is still to reuse. At or past the limit that is one block:
+/// the next collection then finds the heap over the limit a second time,
+/// which is an error (eu-rskpd).
 pub fn footprint_trigger_blocks(limit: usize, held: usize) -> usize {
     let base = limit.saturating_mul(7) / 8;
     if held <= base {
@@ -1690,26 +1707,24 @@ pub fn footprint_trigger_blocks(limit: usize, held: usize) -> usize {
         held + footprint_limit_tolerated(limit)
             .saturating_sub(held)
             .div_ceil(2)
+            .max(1)
     }
 }
 
 /// Blocks a collection may leave held under a heap of `limit` blocks
 /// before [`Heap::enforce_footprint_limit`] counts it over the limit
-/// (eu-oaz72.73).
+/// (eu-oaz72.73): the limit itself (eu-rskpd).
 ///
-/// The tolerance, half the limit but at least 1 MiB, is for
-/// fragmentation, which this collector cannot compact away: live data
-/// spread thinly across blocks cannot be released, and a medium object may
-/// need a fresh block for want of a large enough hole. Programs whose live
-/// data is about 60% of a 16 MiB limit hold over 18 MiB that way
-/// (measured), and the prelude's own data holds a 2 MiB heap at about
-/// 2.3 MiB. The collection trigger and the release of free blocks keep
-/// the footprint under the limit otherwise; the tolerance only bounds how
-/// far fragmentation may carry it, so that the heap cannot grow without
-/// bound past the limit.
+/// The footprint counts the memory held off the heap too, so this is a
+/// hard cap on what the evaluator holds: resident memory stays at about
+/// the limit plus the process's fixed baseline. It once allowed half the
+/// limit again for fragmentation, which this collector cannot always
+/// compact away (live data spread thinly across blocks cannot be
+/// released); fragmentation must now fit inside the limit, so a program
+/// that fragments its heap stops with a heap-limit error at a setting it
+/// once ran under, rather than taking up to half as much memory again.
 pub fn footprint_limit_tolerated(limit: usize) -> usize {
-    const MIN_TOLERANCE_BLOCKS: usize = 1_048_576 / BLOCK_SIZE_BYTES;
-    limit.saturating_add((limit / 2).max(MIN_TOLERANCE_BLOCKS))
+    limit
 }
 
 /// Marked lines one collection may evacuate from a heap of
@@ -1720,10 +1735,12 @@ pub fn evacuation_budget_lines(total_blocks: usize) -> usize {
     (total_blocks / 8).max(MIN_BUDGET_BLOCKS) * LINE_COUNT
 }
 
-/// Whether `held` blocks press on a heap limit of `limit` blocks: past
-/// the 3/4 that [`Heap::enforce_footprint_limit`] releases free blocks
-/// down to, so compacting fragmented blocks lets it give more back
-/// (eu-oaz72.90).
+/// Whether a footprint of `held` blocks presses on a heap limit of `limit`
+/// blocks: past the 3/4 that [`Heap::enforce_footprint_limit`] releases
+/// free blocks down to, so compacting fragmented blocks lets it give more
+/// back (eu-oaz72.90). The caller passes [`Heap::footprint_blocks`], the
+/// blocks held with the memory counted alongside them, which is what the
+/// hard cap and the release are measured on (eu-rskpd).
 pub fn footprint_under_pressure(limit: Option<usize>, held: usize) -> bool {
     limit.is_some_and(|limit| held.saturating_mul(4) > limit.saturating_mul(3))
 }
@@ -2096,13 +2113,43 @@ mod oom_tests {
     }
 
     #[test]
+    fn test_footprint_limit_is_a_hard_cap() {
+        // eu-rskpd: no fragmentation tolerance past the limit. A heap one
+        // block over it after two collections in a row is an error.
+        //
+        // This is the cap's gate; no program reaches it on its own. The
+        // footprint check fires only when the blocks held stay over the
+        // limit while the live data is under 7/8 of it, and evacuation
+        // compacts that much fragmentation in every program tried
+        // (gc_004, the medium-object churn, a list keeping every 16th of
+        // 300,000 strings): with the old 1.5x tolerance restored, each
+        // passes and fails at the same limits. So the heap is built here
+        // with occupied blocks that cannot be released.
+        let limit_mib = 4;
+        let heap = Heap::with_limit(limit_mib);
+        let limit = limit_mib * 1_048_576 / BLOCK_SIZE_BYTES;
+        assert_eq!(footprint_limit_tolerated(limit), limit);
+        let state = unsafe { &mut *heap.state.get() };
+        for _ in 0..limit + 1 {
+            // Blocks with live lines, which the release cannot free.
+            state.unswept.push_back(block_with_marked_lines(10));
+        }
+        assert_eq!(heap.enforce_footprint_limit(), None, "first time over");
+        assert!(heap.enforce_footprint_limit().is_some(), "second time over");
+    }
+
+    #[test]
     fn test_footprint_trigger_always_leaves_headroom() {
-        // eu-oaz72.73 review: with more than the limit held but within the
-        // tolerance, the next collection must not run on the next block.
+        // eu-oaz72.73 review: with more than 7/8 of the limit held, the
+        // next collection must not run on the next block. Since eu-rskpd
+        // the limit is a hard cap: halfway to it below, one block at or
+        // past it (where the next collection reports the heap over).
         let limit = 1024;
         assert_eq!(footprint_trigger_blocks(limit, 0), 896);
         assert_eq!(footprint_trigger_blocks(limit, 896), 896);
-        for held in [900, 1024, 1100, 1535] {
+        assert_eq!(footprint_trigger_blocks(limit, 960), 992);
+        assert_eq!(footprint_trigger_blocks(limit, 1024), 1025);
+        for held in [900, 1023, 1024, 1100, 1535] {
             assert!(
                 footprint_trigger_blocks(limit, held) > held,
                 "no headroom at {held} blocks held"
@@ -2151,7 +2198,8 @@ mod oom_tests {
     fn test_footprint_limit_releases_then_reports() {
         // eu-oaz72.73: blocks held answer to the limit. 1 MiB is 32
         // blocks; the policy fires above 28 and free blocks are released
-        // down to 24.
+        // down to 24, less the evacuation reserve the footprint counts
+        // (eu-rskpd): an eighth of the blocks held, at least 4 — 5 of 40.
         let heap = Heap::with_limit(1);
         let state = unsafe { &mut *heap.state.get() };
         for _ in 0..40 {
@@ -2159,21 +2207,72 @@ mod oom_tests {
         }
         assert!(heap.policy_requires_collection());
         assert_eq!(heap.enforce_footprint_limit(), None);
-        assert_eq!(heap.blocks_held(), 24);
+        assert_eq!(heap.blocks_held(), 19);
+        // 19 held and a reserve of 4 is under the trigger of 28.
+        assert_eq!(heap.footprint_blocks(), 23);
         assert!(!heap.policy_requires_collection());
 
-        // Occupied blocks cannot be released: one collection over what
-        // the limit tolerates is let pass, a second in a row is an error.
-        // The tolerance at 32 blocks is 1 MiB, so 64 may be held.
+        // Occupied blocks cannot be released: one collection over the
+        // limit (32 blocks, a hard cap since eu-rskpd) is let pass, a
+        // second in a row is an error.
         let state = unsafe { &mut *heap.state.get() };
         for _ in 0..80 {
             state.unswept.push_back(block_with_marked_lines(1));
         }
         assert!(heap.policy_requires_collection());
         assert_eq!(heap.enforce_footprint_limit(), None);
-        // The 24 free blocks left from above are released this time.
+        // The 19 free blocks left from above are released this time; the
+        // 80 held count with a reserve of 10.
         assert_eq!(heap.blocks_held(), 80);
+        assert_eq!(heap.footprint_blocks(), 90);
         assert_eq!(heap.enforce_footprint_limit(), Some((3, 1)));
+    }
+
+    #[test]
+    fn test_machine_bytes_answer_to_limit() {
+        // eu-rskpd: a continuation stack held off the heap counts against
+        // the limit — it brings on a collection, and once the live data
+        // and the stack together pass 7/8 of the limit, the heap-limit
+        // error. 1 MiB is 32 blocks.
+        let heap = Heap::with_limit(1);
+        heap.last_live_blocks.set(10);
+        assert_eq!(heap.footprint_blocks(), 4, "only the evacuation reserve");
+        assert!(!heap.policy_requires_collection());
+        assert_eq!(heap.heap_limit_exceeded(), None);
+
+        // 768 KiB of stack: 24 blocks.
+        heap.note_machine_bytes(24 * BLOCK_SIZE_BYTES);
+        assert_eq!(heap.footprint_blocks(), 28);
+        assert!(!heap.policy_requires_collection(), "28 is not above 28");
+        heap.note_machine_bytes(25 * BLOCK_SIZE_BYTES);
+        assert!(heap.policy_requires_collection());
+        // 10 live + 25 stack + 4 reserve = 39 blocks > 28.
+        assert_eq!(heap.heap_limit_exceeded(), Some((2, 1)));
+    }
+
+    #[test]
+    fn test_collector_bytes_scale_with_heap() {
+        // eu-rskpd: a collection's working memory is charged for the next
+        // one, as if it evacuates (16 bytes per live object), and scaled by
+        // how far the heap has grown since.
+        let heap = Heap::with_limit(1024);
+        heap.live_objects.set(3000);
+        let state = unsafe { &mut *heap.state.get() };
+        for _ in 0..10 {
+            state.unswept.push_back(BumpBlock::new());
+        }
+        // 3000 objects x 16 bytes = 48,000 bytes, plus 32 KiB of queue:
+        // 2.5 blocks, charged as 3.
+        heap.note_collector_bytes(BLOCK_SIZE_BYTES);
+        assert_eq!(heap.collector_bytes.get(), (48_000 + BLOCK_SIZE_BYTES, 10));
+        // At 10 held: 3 blocks of working memory and a reserve of 4.
+        assert_eq!(heap.footprint_blocks(), 10 + 3 + 4);
+        let state = unsafe { &mut *heap.state.get() };
+        for _ in 0..30 {
+            state.unswept.push_back(BumpBlock::new());
+        }
+        // At 40 held: four times the working memory (10 blocks), reserve 5.
+        assert_eq!(heap.footprint_blocks(), 40 + 10 + 5);
     }
 
     #[test]
@@ -2372,6 +2471,7 @@ impl Heap {
             pin_counts: UnsafeCell::new(HashMap::new()),
             mark_count: std::cell::Cell::new(0),
             live_bytes: std::cell::Cell::new(0),
+            live_objects: std::cell::Cell::new(0),
             last_live_blocks: std::cell::Cell::new(0),
             gc_trigger_blocks: std::cell::Cell::new(gc_trigger_blocks_for(
                 0,
@@ -2382,6 +2482,8 @@ impl Heap {
             footprint_trigger_blocks: std::cell::Cell::new(usize::MAX),
             over_footprint_limit: std::cell::Cell::new(false),
             bytes_allocated: std::cell::Cell::new(0),
+            machine_bytes: std::cell::Cell::new(0),
+            collector_bytes: std::cell::Cell::new((0, 0)),
         }
     }
 
@@ -2398,6 +2500,7 @@ impl Heap {
             pin_counts: UnsafeCell::new(HashMap::new()),
             mark_count: std::cell::Cell::new(0),
             live_bytes: std::cell::Cell::new(0),
+            live_objects: std::cell::Cell::new(0),
             last_live_blocks: std::cell::Cell::new(0),
             gc_trigger_blocks: std::cell::Cell::new(gc_trigger_blocks_for(
                 0,
@@ -2411,6 +2514,8 @@ impl Heap {
             )),
             over_footprint_limit: std::cell::Cell::new(false),
             bytes_allocated: std::cell::Cell::new(0),
+            machine_bytes: std::cell::Cell::new(0),
+            collector_bytes: std::cell::Cell::new((0, 0)),
         }
     }
 
@@ -2434,15 +2539,27 @@ impl Heap {
         );
         self.gc_growth_factor.set(growth);
         self.last_live_blocks.set(live_blocks);
+        // The collector's working memory is scaled by the heap's growth
+        // from here, the end of the collection, so that neither the copy
+        // blocks an evacuating mark takes (and frees again before this
+        // point) nor the blocks it frees skew the next estimate (eu-rskpd).
+        let (collector, _) = self.collector_bytes.get();
+        self.collector_bytes.set((collector, self.blocks_held()));
+        // The headroom under a limit is what the memory held off the heap
+        // leaves (eu-rskpd).
+        let off_heap = self.off_heap_blocks(self.blocks_held());
+        let limit = self.limit.map(|limit| limit.saturating_sub(off_heap));
         self.gc_trigger_blocks
-            .set(gc_trigger_blocks_for(live_blocks, growth, self.limit));
+            .set(gc_trigger_blocks_for(live_blocks, growth, limit));
         // SAFETY: Single-threaded mutation. Called from collect() which has &mut Heap.
         unsafe { (*self.state.get()).record_collection() }
     }
 
-    /// Count `bytes` as live in the current collection's mark phase.
+    /// Count an object of `bytes` as live in the current collection's
+    /// mark phase.
     pub fn note_live_bytes(&self, bytes: usize) {
         self.live_bytes.set(self.live_bytes.get() + bytes);
+        self.live_objects.set(self.live_objects.get() + 1);
     }
 
     /// Total size (header + payload) of the allocation holding `ptr`.
@@ -2474,10 +2591,73 @@ impl Heap {
         self.gc_trigger_blocks.get()
     }
 
+    /// Report the bytes the mutator holds off the heap that grow with the
+    /// program — its continuation stacks — so that the limit counts them
+    /// (eu-rskpd). The bytecode machine calls this at each GC poll, before
+    /// it asks [`Heap::policy_requires_collection`].
+    pub fn note_machine_bytes(&self, bytes: usize) {
+        self.machine_bytes.set(bytes);
+    }
+
+    /// Record the working memory a collection's mark phase used for its
+    /// queue and scan buffer (eu-rskpd). Neither shrinks during a
+    /// collection, so their capacities at the end of the mark phase are its
+    /// peak. Call then, once the live objects have been counted.
+    /// [`Heap::record_collection`] restamps the blocks held once the
+    /// collection has finished.
+    pub fn note_collector_bytes(&self, queue_bytes: usize) {
+        // Any collection may evacuate, and an evacuating one records every
+        // live object. Its vector grows by doubling, but the capacity past
+        // the last object is never written, so it costs no resident memory.
+        let record = self.live_objects.get().saturating_mul(LIVE_RECORD_BYTES);
+        self.collector_bytes
+            .set((queue_bytes.saturating_add(record), self.blocks_held()));
+    }
+
+    /// Memory outside the heap's live blocks that the limit counts, in
+    /// blocks (eu-rskpd), given the blocks held now:
+    ///
+    /// - the mutator's continuation stacks;
+    /// - the working memory the next collection is expected to need — the
+    ///   last collection's, scaled by how far the blocks held have grown
+    ///   since it was measured, since it grows with what is traced;
+    /// - the fresh blocks an evacuating collection copies into before it
+    ///   frees the old copies, at most [`evacuation_budget_lines`].
+    ///
+    /// Without this, a deep recursion or a heap of many small live objects
+    /// took the process to several times the limit before a collection
+    /// found the live data over it.
+    fn off_heap_blocks(&self, held_now: usize) -> usize {
+        let (collector, held_then) = self.collector_bytes.get();
+        let expected = if held_then > 0 && held_now > held_then {
+            collector.saturating_mul(held_now) / held_then
+        } else {
+            collector
+        };
+        let evacuation = evacuation_budget_lines(held_now) / LINE_COUNT;
+        self.machine_bytes
+            .get()
+            .saturating_add(expected)
+            .div_ceil(BLOCK_SIZE_BYTES)
+            .saturating_add(evacuation)
+    }
+
+    /// What the limit counts as held, in blocks: the blocks the heap
+    /// holds from the system plus [`Heap::off_heap_blocks`] (eu-rskpd).
+    pub fn footprint_blocks(&self) -> usize {
+        let held = self.blocks_held();
+        held.saturating_add(self.off_heap_blocks(held))
+    }
+
     /// If the last collection left more live data than the heap limit can
-    /// accommodate, return `(live MiB, limit MiB)` (eu-oaz72.4).
+    /// accommodate, return `(live MiB, limit MiB)` (eu-oaz72.4). The
+    /// memory held off the heap for the continuation stacks and the
+    /// collector counts as live (eu-rskpd).
     pub fn heap_limit_exceeded(&self) -> Option<(usize, usize)> {
-        let live = self.last_live_blocks.get();
+        let live = self
+            .last_live_blocks
+            .get()
+            .saturating_add(self.off_heap_blocks(self.blocks_held()));
         if heap_limit_exhausted(live, self.limit) {
             let mib = |blocks: usize| (blocks * BLOCK_SIZE_BYTES).div_ceil(1_048_576);
             self.limit.map(|limit| (mib(live), mib(limit)))
@@ -2572,12 +2752,16 @@ impl Heap {
     ///
     /// Under a limit, also collect once the blocks held exceed it, so the
     /// footprint, not only the live volume, answers to the limit
-    /// (eu-oaz72.73).
+    /// (eu-oaz72.73). The footprint includes the memory held off the heap
+    /// (see [`Heap::footprint_blocks`], eu-rskpd), so a continuation stack
+    /// that grows without allocating still brings on a collection and the
+    /// limit checks after it.
     pub fn policy_requires_collection(&self) -> bool {
         // SAFETY: Read-only access to heap state. Single-threaded, Heap owns state.
         let state = unsafe { &*self.state.get() };
         state.blocks_since_gc() >= self.gc_trigger_blocks.get()
-            || (self.limit.is_some() && state.blocks_held() > self.footprint_trigger_blocks.get())
+            || (self.limit.is_some()
+                && self.footprint_blocks() > self.footprint_trigger_blocks.get())
     }
 
     /// Blocks the heap holds from the system (see
@@ -2600,14 +2784,21 @@ impl Heap {
     /// return `(held MiB, limit MiB)`. Call between collections only.
     pub fn enforce_footprint_limit(&self) -> Option<(usize, usize)> {
         let limit = self.limit?;
-        let target = limit.saturating_mul(3) / 4;
+        // Memory held off the heap counts against the limit too, so the
+        // blocks are released down to what it leaves (eu-rskpd). Part of
+        // it (the evacuation reserve, the collector's estimate) shrinks
+        // with the blocks held, and it is measured before the release, so
+        // the release can go a block or so lower than it need: on the
+        // safe side, and the blocks are taken again as the heap needs them.
+        let off_heap = self.off_heap_blocks(self.blocks_held());
+        let target = (limit.saturating_mul(3) / 4).saturating_sub(off_heap);
         // SAFETY: Mutable access to heap state between collections.
         // Single-threaded; no allocation is in progress.
         let state = unsafe { &mut *self.state.get() };
         if state.blocks_held() > target {
             state.release_free_blocks(target);
         }
-        let held = state.blocks_held();
+        let held = self.footprint_blocks();
         self.footprint_trigger_blocks
             .set(footprint_trigger_blocks(limit, held));
         let over = held > footprint_limit_tolerated(limit);
@@ -2682,8 +2873,7 @@ impl Heap {
         let ratio_at_least = |tenths: usize| fragmented_blocks * 10 >= total_blocks * tenths;
         if total_blocks == 0
             || !ratio_at_least(1)
-            || (ratio_at_least(3)
-                && !footprint_under_pressure(self.limit, heap_state.blocks_held()))
+            || (ratio_at_least(3) && !footprint_under_pressure(self.limit, self.footprint_blocks()))
         {
             return CollectionStrategy::MarkInPlace;
         }
@@ -3374,6 +3564,7 @@ impl Heap {
     pub fn reset_region_marks(&self) {
         // A new mark phase starts: live volume is re-measured from zero.
         self.live_bytes.set(0);
+        self.live_objects.set(0);
         // SAFETY: Mutable access during GC mark phase.
         // Called during stop-the-world collection, no concurrent mutation.
         let heap_state = unsafe { &mut *self.state.get() };

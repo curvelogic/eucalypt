@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/425_array_concat_rank_mismatch
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/425_array_concat_rank_mismatch.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/425_array_concat_rank_mismatch.eu:2:35
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array shape mismatch: arr.concat element 1 has shape [1, 2], but element 0 has shape [2]; joined arrays must have equal shapes except along axis 0
+  ┌─ tests/harness/errors/425_array_concat_rank_mismatch.eu:2:35
+  │
+2 │ r: [arr.of[1, 2], arr.of[[3, 4]]] arr.concat(0)
+  │                                   ^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 425_array_concat_rank_mismatch.eu:2:35

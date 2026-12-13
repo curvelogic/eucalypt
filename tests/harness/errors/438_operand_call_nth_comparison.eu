@@ -1,0 +1,5 @@
+` "A two-element list."
+xs: [1, 2]
+
+` "`nth(5, xs)` fails as the left operand of `<`: the error must point at the call, not the operator (eu-5qt7x)."
+x: nth(5, xs) < 3

@@ -741,6 +741,65 @@ impl RcExpr {
         Smid::from(best)
     }
 
+    /// Whether any node of this expression (itself included) satisfies
+    /// `pred`. Visits nodes without rebuilding anything and stops at the
+    /// first match.
+    ///
+    /// The match below is deliberately exhaustive (no wildcard arm), as in
+    /// [`RcExpr::max_smid`], so that adding an `Expr` variant is a compile
+    /// error here rather than a silently skipped subtree.
+    pub fn any_node<P: FnMut(&Expr<RcExpr>) -> bool>(&self, mut pred: P) -> bool {
+        let mut stack: Vec<RcExpr> = vec![self.clone()];
+        while let Some(e) = stack.pop() {
+            if pred(&e.inner) {
+                return true;
+            }
+            match &*e.inner {
+                Expr::Var(_, _)
+                | Expr::Intrinsic(_, _)
+                | Expr::Literal(_, _)
+                | Expr::Name(_, _)
+                | Expr::ErrUnresolved(_, _)
+                | Expr::ErrRedeclaration(_, _)
+                | Expr::BlockAnaphor(_, _)
+                | Expr::ExprAnaphor(_, _)
+                | Expr::ErrEliminated
+                | Expr::ErrPseudoDot
+                | Expr::ErrPseudoCall
+                | Expr::ErrPseudoCat => {}
+                Expr::Let(_, scope, _) => {
+                    stack.extend(scope.pattern.iter().map(|b| b.expr.clone()));
+                    stack.push(scope.body.clone());
+                }
+                Expr::Lookup(_, e, _, fb) => {
+                    stack.push(e.clone());
+                    stack.extend(fb.iter().cloned());
+                }
+                Expr::List(_, xs) | Expr::ArgTuple(_, xs) | Expr::Soup(_, xs, _) => {
+                    stack.extend(xs.iter().cloned());
+                }
+                Expr::Block(_, block_map) => {
+                    stack.extend(block_map.values().cloned());
+                }
+                Expr::Meta(_, e, m) => {
+                    stack.push(e.clone());
+                    stack.push(m.clone());
+                }
+                Expr::Lam(_, _, scope) => {
+                    stack.push(scope.body.clone());
+                }
+                Expr::App(_, g, xs) => {
+                    stack.push(g.clone());
+                    stack.extend(xs.iter().cloned());
+                }
+                Expr::Operator(_, _, _, e) => {
+                    stack.push(e.clone());
+                }
+            }
+        }
+        false
+    }
+
     /// Helper for methods that recurse down through expressions. Not
     /// necessarily cheap as rebuilds all composite expressions
     /// regardless of whether changes are required.
@@ -1763,61 +1822,79 @@ pub fn free_vars(expr: &RcExpr) -> std::collections::HashSet<String> {
 
 /// Visit every `Var::Free` occurrence in `expr`, in traversal order.
 ///
-/// `f` is called once per *occurrence*, not once per distinct name, so
-/// callers that need occurrence counts (e.g. the inliner's
-/// work-duplication guard) can tally them directly.  Bound variables are
-/// never visited.
+/// `f` is called once per *occurrence*, not once per distinct name.  Bound
+/// variables are never visited.  Callers that need occurrence counts with
+/// the lambda-depth fact the inliner's work-duplication guard needs use
+/// [`visit_free_var_occurrences_in_lam`].
 pub fn visit_free_vars<F: FnMut(&str)>(expr: &RcExpr, f: &mut F) {
-    visit_free_var_occurrences(expr, &mut |_, name| f(name));
+    visit_free_var_occurrences_in_lam(expr, false, &mut |_, name, _| f(name));
 }
 
 /// Visit every `Var::Free` occurrence in `expr`, with its `Smid`, in
 /// traversal order. Bound variables are never visited.
 pub fn visit_free_var_occurrences<F: FnMut(Smid, &str)>(expr: &RcExpr, f: &mut F) {
+    visit_free_var_occurrences_in_lam(expr, false, &mut |s, name, _| f(s, name));
+}
+
+/// Visit every `Var::Free` occurrence in `expr`, with its `Smid` and
+/// whether it lies under a lambda inside `expr`, in traversal order.
+///
+/// `in_lam` is the flag for `expr` itself (pass `false` at the root).  An
+/// occurrence under a lambda is entered once per application of that
+/// lambda rather than at most once, which is what the inliner's
+/// work-duplication guard needs to know (GHC's `occ_in_lam`).  A `Let` is
+/// not a lambda: its bindings are thunks, each evaluated at most once per
+/// entry of the scope that holds the let.
+pub fn visit_free_var_occurrences_in_lam<F: FnMut(Smid, &str, bool)>(
+    expr: &RcExpr,
+    in_lam: bool,
+    f: &mut F,
+) {
+    let go = |e: &RcExpr, f: &mut F| visit_free_var_occurrences_in_lam(e, in_lam, f);
     match &*expr.inner {
-        Expr::Var(s, Var::Free(name)) => f(*s, name),
+        Expr::Var(s, Var::Free(name)) => f(*s, name, in_lam),
         Expr::Var(_, Var::Bound(_)) => {}
         Expr::Let(_, scope, _) => {
             for b in &scope.pattern {
-                visit_free_var_occurrences(&b.expr, f);
+                go(&b.expr, f);
             }
-            visit_free_var_occurrences(&scope.body, f);
+            go(&scope.body, f);
         }
         Expr::Lam(_, _, scope) => {
-            visit_free_var_occurrences(&scope.body, f);
+            visit_free_var_occurrences_in_lam(&scope.body, true, f);
         }
         Expr::Lookup(_, e, _, fb) => {
-            visit_free_var_occurrences(e, f);
+            go(e, f);
             if let Some(fallback) = fb {
-                visit_free_var_occurrences(fallback, f);
+                go(fallback, f);
             }
         }
         Expr::List(_, xs) | Expr::ArgTuple(_, xs) => {
             for x in xs {
-                visit_free_var_occurrences(x, f);
+                go(x, f);
             }
         }
         Expr::Block(_, bm) => {
             for (_, v) in bm.iter() {
-                visit_free_var_occurrences(v, f);
+                go(v, f);
             }
         }
         Expr::Meta(_, e, m) => {
-            visit_free_var_occurrences(e, f);
-            visit_free_var_occurrences(m, f);
+            go(e, f);
+            go(m, f);
         }
         Expr::App(_, g, xs) => {
-            visit_free_var_occurrences(g, f);
+            go(g, f);
             for x in xs {
-                visit_free_var_occurrences(x, f);
+                go(x, f);
             }
         }
         Expr::Soup(_, xs, _) => {
             for x in xs {
-                visit_free_var_occurrences(x, f);
+                go(x, f);
             }
         }
-        Expr::Operator(_, _, _, e) => visit_free_var_occurrences(e, f),
+        Expr::Operator(_, _, _, e) => go(e, f),
         _ => {}
     }
 }

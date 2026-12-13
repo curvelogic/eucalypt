@@ -1,0 +1,36 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/424_update_value_non_block
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/424_update_value_non_block.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/424_update_value_non_block.eu:2:6
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/424_update_value_non_block.eu:2:4
+  │
+2 │ x: 5 update-value(:a, inc)
+  │    ^ expected {..}, found number
+
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number
+  ┌─ tests/harness/errors/424_update_value_non_block.eu:2:6
+  │
+2 │ x: 5 update-value(:a, inc)
+  │    - ^^^^^^^^^^^^^^^^^^^^^
+  │    │
+  │    expected {..}, found number
+  │
+  = while evaluating (outermost first):
+    - x at 424_update_value_non_block.eu:2:6

@@ -1,0 +1,9 @@
+{ doc: "A user binding named `non-nil?` is not the prelude's `non-nil?`,
+        so it does not narrow the empty list `e` to a non-empty one:
+        `e head` warns." }
+
+user: {
+  non-nil?(xs): true
+  e: []
+  r: e non-nil? then(e head, 0)
+}

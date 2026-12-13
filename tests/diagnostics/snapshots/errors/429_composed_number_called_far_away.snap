@@ -8,10 +8,10 @@ exit: 1
 errors: 1
 warnings: 1
 code: -
-primary: user tests/harness/errors/429_composed_number_called_far_away.eu:9:6
+primary: user tests/harness/errors/429_composed_number_called_far_away.eu:5:21
 help-lines: 1
 note-lines: 2
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
@@ -28,16 +28,13 @@ warning: type mismatch calling ';'
 
 error: tried to call the number -1 as a function
   help: only functions and blocks can be called with arguments
-  ┌─ tests/harness/errors/429_composed_number_called_far_away.eu:9:6
+  ┌─ tests/harness/errors/429_composed_number_called_far_away.eu:5:21
   │
 2 │ fs: { a: (+ 1) ; (-1), b: inc }
   │                   -- a number, passed to ';' where a function is expected
   ·
 5 │ pair(k): [k, 10 (fs lookup(k))]
-  │                     --------- called from here
-  ·
-9 │ out: d.a
-  │      ^
+  │                     ^^^^^^^^^
   │
   = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
   = while evaluating (outermost first):

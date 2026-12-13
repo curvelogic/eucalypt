@@ -218,4 +218,61 @@ mixed-width-integers: {
   pass: checks values all-true?
 }
 
-RESULT: (integer-arithmetic.pass ∧ floating-point-arithmetic.pass ∧ mixed-arithmetic.pass ∧ divisibility.pass ∧ exact-comparison.pass ∧ mixed-width-integers.pass) then(:PASS, :FAIL)
+` { doc: "A floored or truncated float division whose result is exactly 2^63 gives the float 2^63, one past the 64-bit signed range, not the saturated maximum 9223372036854775807 (eu-ix0tl). The literal `9223372036854775807.0` is stored as the float 2^63." }
+whole-float-results: {
+  checks: {
+    div-float-2-63: ((9223372036854775808.0 / 1) str.of) = "9.223372036854776e+18"
+    quot-float-2-63: (quot(9223372036854775808.0, 1) str.of) = "9.223372036854776e+18"
+    div-float-below-2-63: ((9223372036854774784.0 / 1) str.of) = "9223372036854774784"
+  }
+
+  pass: checks values all-true?
+}
+` { doc: "`round` rounds halves away from zero and `trunc` truncates towards zero (eu-ix0tl). Results are compared as `str.of` renderings, so a float result where an integer is expected fails: an integer argument comes back unchanged, a result in the 64-bit signed integer range `[-2^63, 2^63)` is an integer, and a float beyond it is returned as the whole float it already is." }
+rounding: {
+  checks: {
+    round-half-up: (2.5 round str.of) = "3"
+    round-neg-half: (-2.5 round str.of) = "-3"
+    round-half: (0.5 round str.of) = "1"
+    round-neg-small-half: (-0.5 round str.of) = "-1"
+    round-odd-half: (3.5 round str.of) = "4"
+    round-neg-odd-half: (-3.5 round str.of) = "-4"
+    round-below-half: (1.4999999999999998 round str.of) = "1"
+    round-down: (2.4 round str.of) = "2"
+    round-neg-up: (-2.4 round str.of) = "-2"
+    round-neg-down: (-2.6 round str.of) = "-3"
+    round-small-neg: (-0.4 round str.of) = "0"
+    round-whole-float: (7.0 round str.of) = "7"
+    round-int: (3 round str.of) = "3"
+    round-neg-int: (-3 round str.of) = "-3"
+    round-i64-max: (9223372036854775807 round str.of) = "9223372036854775807"
+    round-i64-min: (-9223372036854775808 round str.of) = "-9223372036854775808"
+    round-u64-max: (18446744073709551615 round str.of) = "18446744073709551615"
+    round-float-i64-min: (-9223372036854775808.0 round str.of) = "-9223372036854775808"
+    round-float-2-63: (9223372036854775807.0 round str.of) = "9.223372036854776e+18"
+    round-float-above-i64: (9300000000000000000.0 round str.of) = "9.3e+18"
+    round-float-2-64: (18446744073709551616.0 round str.of) = "1.8446744073709552e+19"
+    round-float-below-i64: (-9223372036854777856.0 round str.of) = "-9.223372036854778e+18"
+    round-huge: (pow(10.0, 300) round str.of) = "1e+300"
+    round-neg-huge: (pow(-10.0, 301) round str.of) = "-1e+301"
+    trunc-pos: (2.7 trunc str.of) = "2"
+    trunc-neg: (-2.7 trunc str.of) = "-2"
+    trunc-half: (2.5 trunc str.of) = "2"
+    trunc-neg-half: (-2.5 trunc str.of) = "-2"
+    trunc-neg-small: (-0.5 trunc str.of) = "0"
+    trunc-whole-float: (-7.0 trunc str.of) = "-7"
+    trunc-int: (3 trunc str.of) = "3"
+    trunc-i64-max: (9223372036854775807 trunc str.of) = "9223372036854775807"
+    trunc-i64-min: (-9223372036854775808 trunc str.of) = "-9223372036854775808"
+    trunc-u64-max: (18446744073709551615 trunc str.of) = "18446744073709551615"
+    trunc-float-above-i64: (9300000000000000000.5 trunc str.of) = "9.3e+18"
+    trunc-float-i64-min: (-9223372036854775808.0 trunc str.of) = "-9223372036854775808"
+    trunc-float-2-64: (18446744073709551616.0 trunc str.of) = "1.8446744073709552e+19"
+    trunc-huge: (pow(10.0, 300) trunc str.of) = "1e+300"
+    trunc-neg-huge: (pow(-10.0, 301) trunc str.of) = "-1e+301"
+  }
+
+  pass: checks values all-true?
+}
+
+RESULT: (integer-arithmetic.pass ∧ floating-point-arithmetic.pass ∧ mixed-arithmetic.pass ∧ divisibility.pass ∧ exact-comparison.pass ∧ mixed-width-integers.pass ∧ whole-float-results.pass ∧ rounding.pass) then(:PASS, :FAIL)

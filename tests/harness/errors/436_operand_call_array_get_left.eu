@@ -1,0 +1,5 @@
+` "A 2×2 array."
+a: arr.zeros([2, 2])
+
+` "`a arr.get([5, 0])` fails as the left operand of `+`: the error must point at the whole call, not the operator nor the `arr` of its callable (eu-5qt7x)."
+x: (a arr.get([5, 0])) + 1

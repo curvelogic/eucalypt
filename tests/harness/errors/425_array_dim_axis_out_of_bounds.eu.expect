@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.dim axis 2 is out of bounds for an array of rank 2"
+location: 2:27

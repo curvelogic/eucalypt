@@ -28,4 +28,6 @@ error: IO operations are not permitted; use the --allow-io (-I) flag to enable
   ┌─ tests/harness/errors/399_io_shell_function_command.eu:4:7
   │
 4 │ main: io.shell(inc)
-  │       ^^       --- expected string, found number → number
+  │       ^^^^^^^^^^^^^
+  │                │
+  │                expected string, found number → number

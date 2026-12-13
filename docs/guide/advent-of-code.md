@@ -237,6 +237,18 @@ centre: heights arr.get([1, 1]) //=> 5
 next-to-corner: heights arr.neighbours([0, 0], [[0, 1], [1, 0], [-1, 0], [0, -1]]) //=> [2, 4]
 ```
 
+`arr.of` builds a grid from a list of rows and `arr.to-nested` gives the
+rows back; `arr.swap` and `arr.put` exchange or replace whole rows, and
+`arr.stack` and `arr.concat` join grids (see the
+[arrays reference](../reference/prelude/arrays.md)):
+
+```eu
+` :suppress
+grid: arr.of[[1, 2], [3, 4]]
+
+flipped: grid arr.swap(0, 0, 1) arr.to-nested //=> [[3, 4], [1, 2]]
+```
+
 An `arr` holds its numbers as 64-bit floats (`5` comes back as `5.0`), so
 it is exact only up to 2⁵³. Keep large counts in lists or dicts.
 
@@ -708,7 +720,8 @@ together: [12, 18, 30] foldl(lcm, 1) //=> 180
 - **`eu day01.eu -t part-1 -S`** prints the time, steps, stack depth and
   allocation of a run; see the [CLI reference](../reference/cli.md).
 - **`timeout 60 eu …`** stops a run that loops forever, and
-  `--heap-limit-mib 4096` stops one that would use all your memory; both
+  `--heap-limit-mib 4096` stops one before it takes more than about
+  4 GiB, with a `heap limit exceeded` error; both
   are worth having on by default during a puzzle.
 
 ```eu

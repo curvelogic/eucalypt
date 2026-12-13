@@ -464,7 +464,8 @@ Formats for `parse-as`: `:json`, `:yaml`, `:toml`, `:csv`, `:xml`, `:edn`, `:jso
 | `inc` / `dec` | Increment / decrement |
 | `max(a, b)` / `min(a, b)` | Maximum / minimum |
 | `zero?` / `pos?` / `neg?` | Sign predicates |
-| `floor` / `ceiling` / `⌊n⌋` / `⌈n⌉` | Rounding (no `round`) |
+| `floor` / `ceiling` / `⌊n⌋` / `⌈n⌉` | Rounding down / up |
+| `round` / `trunc` | Nearest integer (halves away from zero) / towards zero |
 | `ln(x)` / `log2(x)` / `log10(x)` / `log(b, x)` | Logarithms as floats; `log` takes the base first, so `1000 log(10)` is 3; an error for `x <= 0` (and for `log`, `b <= 0` or `b = 1`) |
 | `exp(x)` / `sqrt(x)` | `e^x` and square root as floats; an error rather than infinity or NaN |
 | `ilog(b, n)` | Exact integer floor log: largest `k` with `b^k <= n`, for integers `b >= 2`, `n >= 1` |
@@ -558,9 +559,13 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.zeros(shape)` | Create array of zeros; `shape` is a list of integers |
 | `arr.fill(shape, val)` | Create array filled with `val` |
 | `arr.from-flat(shape, vals)` | Create array from flat list of numbers |
+| `arr.of(xss)` | Create array from nested lists; shape from the nesting, ragged input is an error |
+| `arr.to-nested(a)` | Nested lists, one level per axis (a matrix gives its rows) |
+| `arr.eye(n)` | `n` × `n` identity matrix |
 | `a arr.get(coords)` | Element at coordinate list `coords` |
 | `a arr.set(coords, val)` | New array with element at `coords` set to `val` |
 | `arr.shape(a)` | Shape as list of integers |
+| `a arr.dim(axis)` | Length along `axis`, as a `number` |
 | `arr.rank(a)` | Number of dimensions |
 | `arr.length(a)` | Total number of elements |
 | `arr.to-list(a)` | Flat list of elements in row-major order |
@@ -568,6 +573,11 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.transpose(a)` | Reverse all axes |
 | `a arr.reshape(shape)` | Reshape (total elements must match) |
 | `a arr.slice(axis, idx)` | Slice along `axis` at `idx` (reduces rank by 1) |
+| `a arr.put(axis, idx, sub)` | Replace the slice at `idx` with `sub` (inverse of `slice`) |
+| `a arr.swap(axis, i, j)` | Exchange the slices at `i` and `j` |
+| `arrays arr.stack(axis)` | Join equal shapes along a new axis |
+| `arrays arr.concat(axis)` | Join along an existing axis |
+| `a arr.unstack(axis)` | List of slices along `axis` |
 | `arr.add(a, b)` / `arr.sub` / `arr.mul` / `arr.div` | Element-wise arithmetic; `b` may be scalar |
 | `a !! coords` | Index operator; for arrays, `coords` is a list e.g. `[row, col]` |
 | `arr.indices(a)` | List of coordinate lists for every element (row-major) |

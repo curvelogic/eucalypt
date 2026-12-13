@@ -1,0 +1,12 @@
+{ doc: "eu-oaz72.204: a user `¬` whose inner function is its own
+        parameter is not the prelude's `¬`, even when an unrelated
+        `not: __NOT` is in scope, so `¬(x block?)` does not guard the
+        else branch: passing a number to `g` still warns." }
+
+(¬ not): not(not)
+
+blk: {
+  not: __NOT
+  g(x): ¬(x block?) then(0, x.a)
+  call: g(5)
+}

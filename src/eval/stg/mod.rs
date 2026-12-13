@@ -332,6 +332,16 @@ fn build_standard_runtime(
     rt.add(Box::new(set::SetMax));
     rt.add(Box::new(set::SetPopMin));
     rt.add(Box::new(set::SetPopMax));
+    rt.add(Box::new(array::ArrayOf));
+    rt.add(Box::new(array::ArrayPut));
+    rt.add(Box::new(array::ArraySwap));
+    rt.add(Box::new(array::ArrayDim));
+    rt.add(Box::new(array::ArrayUnstack));
+    rt.add(Box::new(array::ArrayStack));
+    rt.add(Box::new(array::ArrayConcat));
+    rt.add(Box::new(array::ArrayEye));
+    rt.add(Box::new(arith::Round));
+    rt.add(Box::new(arith::Trunc));
     rt.prepare(source_map);
     Ok(Box::new(rt))
 }

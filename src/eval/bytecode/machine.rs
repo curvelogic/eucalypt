@@ -335,6 +335,32 @@ pub struct BcMachineState {
     /// the same fallback. `last_annotation` is kept as is for the
     /// profiler, which wants library locations too.
     pub last_user_annotation: Smid,
+    /// The user-file annotation tracked for operand blame (eu-5qt7x): written
+    /// with [`BcMachineState::last_user_annotation`], but suspended and
+    /// restored across a WHNF sub-run with the stack, whereas
+    /// `last_user_annotation` is monotone. Whether it is still live is told
+    /// by [`BcMachineState::user_annotation_depth`] and
+    /// [`BcMachineState::user_annotation_floor`].
+    pub live_user_annotation: Smid,
+    /// The continuation-stack depth at which
+    /// [`BcMachineState::live_user_annotation`] was last written (eu-5qt7x).
+    pub user_annotation_depth: usize,
+    /// The lowest continuation-stack depth since
+    /// [`BcMachineState::live_user_annotation`] was last written: the depth
+    /// at the write, lowered by every pop below it (eu-5qt7x).
+    ///
+    /// When an error is raised with the stack at exactly
+    /// [`BcMachineState::user_annotation_depth`] and this still equal to it,
+    /// the code that wrote the annotation is the code raising: it has not
+    /// returned to any frame that was pending at the write, and no frame it
+    /// pushed since is pending either. The annotation is then nearer the
+    /// failure than every frame on the stack. That is the case of a failing
+    /// call that is an operand: `nth(5, xs) + 1` pushes the operator's
+    /// frame, then enters the operand and annotates the call, which pushes no
+    /// frame of its own. Once that code returns, or fails beneath a frame it
+    /// pushed (a callee's own continuation), the annotation is not where the
+    /// failure is. See [`BcMachineState::inner_user_annotation`].
+    pub user_annotation_floor: usize,
     /// Bitset of Smid indices that lie in user-authored files (see
     /// `SourceMap::user_location_mask`). Empty when the driver supplied
     /// none, in which case [`BcMachineState::fallback_annotation`] uses
@@ -366,6 +392,13 @@ pub struct BcMachineState {
     /// their heap pointers must stay live for the sub-evaluation (mirrors
     /// `MachineState::suspended_stacks`).
     pub suspended_stacks: Vec<Vec<BcContinuation>>,
+    /// The caller's [`BcMachineState::live_user_annotation`],
+    /// [`BcMachineState::user_annotation_depth`] and
+    /// [`BcMachineState::user_annotation_floor`], suspended with its stack in
+    /// [`BcMachineState::suspended_stacks`] and restored with it, so a WHNF
+    /// sub-run neither discards the caller's live annotation nor leaves its
+    /// own record over the caller's stack (eu-5qt7x).
+    pub suspended_annotation_marks: Vec<(Smid, usize, usize)>,
     /// Active BIF dispatch frames (env + resolved arg refs), kept as GC roots
     /// so a collection triggered by an intrinsic force forwards the pointers
     /// the in-flight intrinsic still dereferences (eu-zryh). See [`BifFrame`].
@@ -414,6 +447,9 @@ impl BcMachineState {
             terminated: false,
             annotation: Smid::default(),
             last_annotation: Smid::default(),
+            live_user_annotation: Smid::default(),
+            user_annotation_depth: 0,
+            user_annotation_floor: 0,
             last_user_annotation: Smid::default(),
             user_locations: Box::default(),
             pending_bif: None,
@@ -424,6 +460,7 @@ impl BcMachineState {
             blackhole: 0,
             stash: Vec::new(),
             suspended_stacks: Vec::new(),
+            suspended_annotation_marks: Vec::new(),
             bif_frames: Vec::new(),
             bif_arg_pool: Vec::new(),
             allocs: 0,
@@ -451,7 +488,52 @@ impl BcMachineState {
             self.last_annotation = smid;
             if self.is_user_location(smid) {
                 self.last_user_annotation = smid;
+                self.live_user_annotation = smid;
+                self.user_annotation_depth = self.stack.len();
+                self.user_annotation_floor = self.stack.len();
             }
+        }
+    }
+
+    /// Pop the innermost continuation, lowering
+    /// [`BcMachineState::user_annotation_floor`] when the stack drops below
+    /// it. Every pop of the live stack goes through here.
+    #[inline]
+    fn pop_continuation(&mut self) -> Option<BcContinuation> {
+        let cont = self.stack.pop();
+        let depth = self.stack.len();
+        if depth < self.user_annotation_floor {
+            self.user_annotation_floor = depth;
+        }
+        cont
+    }
+
+    /// The live user-file annotation, when the code that wrote it is the code
+    /// raising beneath a pending user frame (see
+    /// [`BcMachineState::user_annotation_floor`]); `Smid::default()`
+    /// otherwise, including when no user frame is pending or no user mask
+    /// was supplied (eu-5qt7x).
+    ///
+    /// Such an annotation marks code entered *after* every pending frame was
+    /// pushed and not yet returned from — typically a call that is an
+    /// operand, which annotates its call site but pushes no frame. It is
+    /// therefore nearer the failure than any pending frame, and
+    /// `to_diagnostic` prefers it to the stack trace's innermost user frame.
+    pub fn inner_user_annotation(&self, view: MutatorHeapView<'_>) -> Smid {
+        let depth = self.user_annotation_depth;
+        let live = self.stack.len() == depth && self.user_annotation_floor == depth;
+        let user_frame_pending = self
+            .stack
+            .iter()
+            .any(|cont| self.is_user_location(Self::frame_smid(cont, view)));
+        if live
+            && user_frame_pending
+            && !self.user_locations.is_empty()
+            && self.live_user_annotation.is_valid()
+        {
+            self.live_user_annotation
+        } else {
+            Smid::default()
         }
     }
 
@@ -524,6 +606,32 @@ impl BcMachineState {
         Self::continuation_trace(frames, view, cap)
     }
 
+    /// The source location a continuation frame stands for in a trace.
+    fn frame_smid(cont: &BcContinuation, view: MutatorHeapView<'_>) -> Smid {
+        match cont {
+            BcContinuation::Branch { annotation, .. }
+            | BcContinuation::BranchPredecoded { annotation, .. }
+            | BcContinuation::ApplyTo { annotation, .. }
+            | BcContinuation::SeqBind { annotation, .. }
+            | BcContinuation::FusedPrimopLeft { annotation, .. }
+            | BcContinuation::FusedPrimopRight { annotation, .. } => *annotation,
+            BcContinuation::LookupLitForce { smid, .. } => *smid,
+            BcContinuation::Update {
+                environment,
+                annotation,
+                ..
+            } => {
+                if annotation.is_valid() {
+                    *annotation
+                } else {
+                    view.scoped(*environment).annotation()
+                }
+            }
+            BcContinuation::DeMeta { environment, .. } => view.scoped(*environment).annotation(),
+            BcContinuation::CaptureEnd => Smid::default(),
+        }
+    }
+
     fn continuation_trace<'s>(
         frames: impl Iterator<Item = &'s BcContinuation>,
         view: MutatorHeapView<'_>,
@@ -535,30 +643,7 @@ impl BcMachineState {
             if trace.len() >= cap {
                 break;
             }
-            let smid = match cont {
-                BcContinuation::Branch { annotation, .. }
-                | BcContinuation::BranchPredecoded { annotation, .. }
-                | BcContinuation::ApplyTo { annotation, .. }
-                | BcContinuation::SeqBind { annotation, .. }
-                | BcContinuation::FusedPrimopLeft { annotation, .. }
-                | BcContinuation::FusedPrimopRight { annotation, .. } => *annotation,
-                BcContinuation::LookupLitForce { smid, .. } => *smid,
-                BcContinuation::Update {
-                    environment,
-                    annotation,
-                    ..
-                } => {
-                    if annotation.is_valid() {
-                        *annotation
-                    } else {
-                        view.scoped(*environment).annotation()
-                    }
-                }
-                BcContinuation::DeMeta { environment, .. } => {
-                    view.scoped(*environment).annotation()
-                }
-                BcContinuation::CaptureEnd => Smid::default(),
-            };
+            let smid = Self::frame_smid(cont, view);
             if smid != Smid::default() && smid != prev {
                 prev = smid;
                 trace.push(smid);
@@ -633,7 +718,9 @@ fn profile_enter_force(state: &mut BcMachineState, heap: &Heap, location: Smid) 
 /// deliberately *not* a trace frame — it is not a pending call and has no
 /// place in the frame ordering — but it is the only location available when
 /// an error is raised from unannotated synthetic code (see
-/// `ExecutionError::last_annotation`).
+/// `ExecutionError::last_annotation`). The fourth element is
+/// [`BcMachineState::inner_user_annotation`], likewise not a frame (see
+/// `ExecutionError::inner_annotation`).
 fn attach_trace(
     state: &BcMachineState,
     view: MutatorHeapView<'_>,
@@ -643,7 +730,12 @@ fn attach_trace(
     let stack_trace = state.stack_trace(view);
     ExecutionError::Traced(
         Box::new(e),
-        Box::new((env_trace, stack_trace, state.fallback_annotation())),
+        Box::new((
+            env_trace,
+            stack_trace,
+            state.fallback_annotation(),
+            state.inner_user_annotation(view),
+        )),
     )
 }
 
@@ -737,6 +829,91 @@ fn materialize_bif_args(state: &mut BcMachineState) -> Vec<Ref> {
     args
 }
 
+impl BcMachineState {
+    /// Bytes the continuation stacks — the running one and those suspended
+    /// by WHNF sub-runs — hold off the heap (eu-rskpd).
+    ///
+    /// Capacity, not length. A stack grows by doubling and every frame it
+    /// held was written, so all but the top half of its capacity has been
+    /// touched and stays resident after the frames are popped: length would
+    /// miss memory the process still holds, and capacity overstates it by
+    /// at most two to one, on the safe side of the limit. (The collector's
+    /// record of live objects is charged at its length instead: it is built
+    /// afresh by each collection, so nothing past its length is ever
+    /// written.) [`BcMachineState::shrink_continuations`] keeps a stack that
+    /// has fallen well below its capacity from being charged for a deep
+    /// recursion long past.
+    pub fn continuation_bytes(&self) -> usize {
+        let frames = self.stack.capacity()
+            + self
+                .suspended_stacks
+                .iter()
+                .map(Vec::capacity)
+                .sum::<usize>();
+        frames * std::mem::size_of::<BcContinuation>()
+    }
+
+    /// Give back the memory of a continuation stack that has fallen to a
+    /// quarter of its capacity, keeping twice its length, once that
+    /// capacity exceeds [`SHRINK_STACK_BYTES`] (eu-rskpd). Called at each GC
+    /// poll, so one deep recursion is not charged against the heap limit —
+    /// nor held resident — for the rest of the run. The halving margin
+    /// means a stack that swings in depth is not reallocated at every poll.
+    pub fn shrink_continuations(&mut self) {
+        shrink_stack(&mut self.stack);
+        self.suspended_stacks.iter_mut().for_each(shrink_stack);
+    }
+}
+
+/// One stack's part of [`BcMachineState::shrink_continuations`].
+fn shrink_stack(stack: &mut Vec<BcContinuation>) {
+    let frame = std::mem::size_of::<BcContinuation>();
+    if stack.capacity() * frame > SHRINK_STACK_BYTES && stack.len() < stack.capacity() / 4 {
+        stack.shrink_to(stack.len() * 2);
+    }
+}
+
+/// Continuation-stack capacity, in bytes, below which
+/// [`BcMachineState::shrink_continuations`] leaves a stack alone: small
+/// stacks are not worth reallocating.
+const SHRINK_STACK_BYTES: usize = 1 << 20;
+
+#[cfg(test)]
+mod shrink_tests {
+    use super::*;
+
+    /// Frames that make up `bytes` of stack.
+    fn frames(bytes: usize) -> usize {
+        bytes / std::mem::size_of::<BcContinuation>()
+    }
+
+    #[test]
+    fn a_stack_far_below_its_capacity_is_shrunk() {
+        let deep = frames(8 * SHRINK_STACK_BYTES);
+        let mut stack: Vec<BcContinuation> = Vec::with_capacity(deep);
+        stack.extend((0..deep).map(|_| BcContinuation::CaptureEnd));
+        // Popped to an eighth: shrunk to twice its length.
+        stack.truncate(deep / 8);
+        shrink_stack(&mut stack);
+        assert!(stack.capacity() >= deep / 4 && stack.capacity() < deep / 2);
+        assert_eq!(stack.len(), deep / 8);
+        // At a third of its (new) capacity, it is left alone.
+        let cap = stack.capacity();
+        stack.truncate(cap / 3);
+        shrink_stack(&mut stack);
+        assert_eq!(stack.capacity(), cap);
+    }
+
+    #[test]
+    fn a_small_stack_is_left_alone() {
+        let n = frames(SHRINK_STACK_BYTES / 2);
+        let mut stack: Vec<BcContinuation> = Vec::with_capacity(n);
+        stack.push(BcContinuation::CaptureEnd);
+        shrink_stack(&mut stack);
+        assert_eq!(stack.capacity(), n);
+    }
+}
+
 /// Return a popped `BifFrame`'s args buffer to the recycling pool, cleared so
 /// it holds no live `Ref`s (see [`BcMachineState::bif_arg_pool`]). Paired with
 /// every `bif_frames.pop()` that follows a `materialize_bif_args` dispatch.
@@ -759,6 +936,10 @@ fn gc_poll(
     if interrupted() {
         return Err(ExecutionError::Interrupted);
     }
+    // The continuation stacks live off the heap but answer to its limit
+    // (eu-rskpd).
+    state.shrink_continuations();
+    heap.note_machine_bytes(state.continuation_bytes());
     if heap.policy_requires_collection() {
         gc_collect(state, heap, clock, dump_heap);
         clock.switch(ThreadOccupation::Mutator);
@@ -787,6 +968,17 @@ fn gc_poll(
 fn enter_whnf_subrun(state: &mut BcMachineState, value: BcValue) -> bool {
     let saved_stack = std::mem::take(&mut state.stack);
     state.suspended_stacks.push(saved_stack);
+    // The sub-run's stack starts empty: an annotation written before the
+    // swap belongs to the suspended stack, not to anything on this one
+    // (eu-5qt7x). Suspend its record with that stack and mark it stale here;
+    // the next user annotation written in the sub-run is tracked afresh.
+    state.suspended_annotation_marks.push((
+        state.live_user_annotation,
+        state.user_annotation_depth,
+        state.user_annotation_floor,
+    ));
+    state.user_annotation_depth = usize::MAX;
+    state.user_annotation_floor = 0;
     let saved_current = std::mem::replace(&mut state.current, value);
     state.stash.push(saved_current);
     let saved_terminated = state.terminated;
@@ -830,6 +1022,15 @@ fn exit_whnf_subrun(
     state.terminated = post_terminated;
     state.yielded_io = post_yielded_io;
     state.stack = saved_stack;
+    // The caller's live-annotation record comes back with its stack
+    // (eu-5qt7x); `last_user_annotation` stays monotone, as before.
+    let (live, depth, floor) = state
+        .suspended_annotation_marks
+        .pop()
+        .expect("bytecode whnf annotation-mark underflow");
+    state.live_user_annotation = live;
+    state.user_annotation_depth = depth;
+    state.user_annotation_floor = floor;
 
     // Restore-before-propagate: state is now the caller's; only now unwind.
     run_result?;
@@ -1300,7 +1501,7 @@ pub fn return_data(
             || DataConstructor::try_from(tag).map_or(true, |c| c.arity() == args.len()),
         "constructor arity differs from the node's argument count (tag {tag})"
     );
-    let Some(cont) = state.stack.pop() else {
+    let Some(cont) = state.pop_continuation() else {
         state.terminated = true;
         if DataConstructor::is_io_constructor(tag) {
             state.yielded_io = true;
@@ -1656,7 +1857,7 @@ pub fn return_native(
     view: MutatorHeapView<'_>,
     value: Native,
 ) -> Result<(), ExecutionError> {
-    let Some(cont) = state.stack.pop() else {
+    let Some(cont) = state.pop_continuation() else {
         // Nothing left to consume the value: it is the program result.
         state.current = BcValue::Native(value);
         state.terminated = true;
@@ -1816,7 +2017,7 @@ pub fn return_fun(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
 ) -> Result<(), ExecutionError> {
-    let Some(cont) = state.stack.pop() else {
+    let Some(cont) = state.pop_continuation() else {
         state.terminated = true;
         return Ok(());
     };
@@ -1826,6 +2027,13 @@ pub fn return_fun(
 
     match cont {
         BcContinuation::ApplyTo { args, annotation } => {
+            // Restore the application-site annotation before applying, as
+            // `Branch` does on resuming its alternatives: evaluating the
+            // callable (a thunk such as `arr.get`'s block lookup) may leave
+            // its own internal location in the register, which would
+            // otherwise be blamed for an error the applied function raises
+            // (eu-5qt7x).
+            state.set_annotation(annotation);
             let excess = args.len() as isize - fun.arity() as isize;
             match excess.cmp(&0) {
                 Ordering::Equal => {
@@ -2029,7 +2237,7 @@ fn return_meta(
     meta_ref: DecodedRef,
     body_ref: DecodedRef,
 ) -> Result<(), ExecutionError> {
-    let Some(cont) = state.stack.pop() else {
+    let Some(cont) = state.pop_continuation() else {
         // Nothing consumes the metadata: strip it and continue with the
         // body. Record the metadata first — an intrinsic that forced this
         // value (the PP serialiser) needs the metadata it carried, and this
@@ -3790,6 +3998,12 @@ impl<'a> BytecodeMachine<'a> {
             dispatched?;
         }
 
+        // The stack has unwound since the last poll: give back what it no
+        // longer needs and report what it holds now, so the end-of-run
+        // check does not collect for frames that are gone (eu-rskpd).
+        self.state.shrink_continuations();
+        self.heap
+            .note_machine_bytes(self.state.continuation_bytes());
         if self.heap.policy_requires_collection() {
             gc_collect(
                 &mut self.state,
@@ -4278,6 +4492,12 @@ impl BytecodeMachine<'_> {
             dispatched?;
         }
 
+        // The stack has unwound since the last poll: give back what it no
+        // longer needs and report what it holds now, so the end-of-run
+        // check does not collect for frames that are gone (eu-rskpd).
+        self.state.shrink_continuations();
+        self.heap
+            .note_machine_bytes(self.state.continuation_bytes());
         if self.heap.policy_requires_collection() {
             gc_collect(
                 &mut self.state,
@@ -4489,6 +4709,10 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build a lazy `f(arg)` application thunk via the `apply1` template.
+    ///
+    /// Not updatable: the io-run driver forces it once through `resume` and
+    /// never stores it. A thunk that is stored as a value must be built
+    /// updatable (`apply1_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply1(&self, f: BcValue, arg: BcValue) -> Result<BcValue, ExecutionError> {
         let view = MutatorHeapView::new(&self.heap);
         let env = view.from_values(
@@ -4504,6 +4728,10 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build a lazy `f(a0, a1)` application thunk via the `apply2` template.
+    ///
+    /// Not updatable: the io-run driver forces it once through `resume` and
+    /// never stores it. A thunk that is stored as a value must be built
+    /// updatable (`apply2_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply2(
         &self,
         f: BcValue,
@@ -5680,8 +5908,9 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             self.state.root_env,
             self.state.annotation,
         )?;
-        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::new(
-            self.program.apply1_template,
+        // Updatable, so the slot it is stored in memoises it (eu-282w4).
+        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::close(
+            &InfoTagged::thunk(self.program.apply1_template),
             env,
         ))))
     }
@@ -5702,8 +5931,14 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             self.state.root_env,
             self.state.annotation,
         )?;
-        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::new(
-            self.program.apply2_template,
+        // Updatable, as the trait promises: `MERGEWITH` stores the thunk in a
+        // block pair, and reading that field must evaluate `f(a0, a1)` once
+        // and memoise it in the pair's slot. Built non-updatable, it counted
+        // as settled, was copied rather than aliased and was re-run on every
+        // read — and as each combination's `a0` is the previous one, reading
+        // a field combined `n` times re-ran all `n` (eu-282w4).
+        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::close(
+            &InfoTagged::thunk(self.program.apply2_template),
             env,
         ))))
     }
@@ -7271,6 +7506,56 @@ mod tests {
             "global thunk not memoised: {ticks} ticks for {N} references \
              (expected the body to run once, not {N} times)"
         );
+    }
+
+    /// A WHNF sub-run suspends the caller's live user annotation with its
+    /// stack and restores it on exit, error or not: the sub-run neither
+    /// discards it nor leaves its own in its place (eu-5qt7x). Revert-proof:
+    /// drop the restore in `exit_whnf_subrun` and this test fails.
+    #[test]
+    fn whnf_subrun_suspends_and_restores_the_live_user_annotation() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
+        let mut state = BcMachineState::new(BcValue::Native(num(1)), root, root, vec![]);
+        let operator = Smid::fake(1);
+        let call = Smid::fake(2);
+        let inside_subrun = Smid::fake(3);
+        state.user_locations = vec![0b1110].into_boxed_slice();
+
+        // The caller: an operator frame pending, then the operand call
+        // annotated beneath it.
+        state.stack.push(BcContinuation::Update {
+            environment: root,
+            index: 0,
+            annotation: operator,
+        });
+        state.set_annotation(call);
+        assert_eq!(state.inner_user_annotation(view), call);
+
+        for run_result in [
+            Ok(()),
+            Err(ExecutionError::Panic(
+                Smid::default(),
+                "swallowed".to_string(),
+            )),
+        ] {
+            let saved_terminated = enter_whnf_subrun(&mut state, BcValue::Native(num(2)));
+            assert_eq!(
+                state.inner_user_annotation(view),
+                Smid::default(),
+                "the caller's annotation says nothing about the sub-run's stack"
+            );
+            // The sub-run annotates user code at the caller's depth.
+            state.stack.push(BcContinuation::CaptureEnd);
+            state.set_annotation(inside_subrun);
+            let _ = exit_whnf_subrun(&mut state, run_result, saved_terminated, false, "unused");
+            assert_eq!(
+                state.inner_user_annotation(view),
+                call,
+                "the caller's live annotation is restored with its stack"
+            );
+        }
     }
 
     #[test]

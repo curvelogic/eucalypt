@@ -78,16 +78,16 @@
     "permutations" "pos?" "pow" "powmod" "prepend" "product" "qsort" "quot"
     "random" "random-bind" "random-ret" "random-stream" "range" "raw-meta"
     "reduce" "rem" "remove" "render" "render-as" "repeat" "reverse" "rotate"
-    "running-max" "running-min" "running-sum" "scanl" "scanr" "second"
-    "second-or" "select" "seq" "set" "set-value" "snoc" "sort-by"
+    "round" "running-max" "running-min" "running-sum" "scanl" "scanr"
+    "second" "second-or" "select" "seq" "set" "set-value" "snoc" "sort-by"
     "sort-by-num" "sort-by-str" "sort-by-zdt" "sort-keys" "sort-nums"
     "sort-strs" "sort-zdts" "split-after" "split-at" "split-on" "split-when"
     "sqrt" "str" "stream-advance" "string?" "sum" "sym" "symbol?" "tail"
     "tail-or" "tails" "take" "take-until" "take-while" "then" "tongue"
-    "transpose" "true" "type-data?" "uncurry" "uniq" "unzip" "update"
-    "update-first" "update-nth" "update-value" "update-value-or" "value"
-    "values" "vec" "when" "window" "window-all" "with-keys" "with-meta"
-    "zero?" "zip" "zip-apply" "zip-kv" "zip-with" "ℕ"))
+    "transpose" "true" "trunc" "type-data?" "uncurry" "uniq" "unzip"
+    "update" "update-first" "update-nth" "update-value" "update-value-or"
+    "value" "values" "vec" "when" "window" "window-all" "with-keys"
+    "with-meta" "zero?" "zip" "zip-apply" "zip-kv" "zip-with" "ℕ"))
 ; END GENERATED prelude-names
 
 ; Comments
@@ -312,9 +312,10 @@
   (#eq? @keyword "arr")
   (#eq? @operator ".")
   (#any-of? @keyword.member
-    "add" "array?" "div" "fill" "fold" "from-flat" "get" "indices" "length"
-    "map" "map-indexed" "mul" "neighbours" "rank" "reshape" "set" "shape"
-    "slice" "slice-raw" "sub" "to-list" "transpose" "unit-arrays" "zeros"))
+    "add" "array?" "concat" "dim" "div" "eye" "fill" "fold" "from-flat"
+    "get" "indices" "length" "map" "map-indexed" "mul" "neighbours" "of"
+    "put" "rank" "reshape" "set" "shape" "slice" "slice-raw" "stack" "sub"
+    "swap" "to-list" "to-nested" "transpose" "unit-arrays" "unstack" "zeros"))
 
 ((soup
   (name (identifier) @keyword) .

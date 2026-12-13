@@ -47,7 +47,7 @@ error[EU-EVAL-TYPE]: type mismatch: expected string, found number
   ┌─ tests/harness/errors/035_nested_fn_trace.eu:1:11
   │
 1 │ inner(x): str.letters(x)
-  │           ^^^
+  │           ^^^^^^^^^^^^^^
   │
   = to convert a number to a string, use 'str.of' or string interpolation
   = while evaluating (outermost first):
