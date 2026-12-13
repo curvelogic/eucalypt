@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.concat needs at least one array, but the list is empty"
+location: 2:7

@@ -5344,69 +5344,76 @@ pub fn test_typecheck_187_not_lambda_param_not_a_guard() {
     run_typecheck_test("187_not_lambda_param_not_a_guard.eu");
 }
 
+/// The arr construction and shape functions check clean where their
+/// results are used as declared; `arr.dim` is a number (eu-hfe9g).
+#[test]
+pub fn test_typecheck_188_array_construction_types() {
+    run_typecheck_test("188_array_construction_types.eu");
+}
+
 /// A user function named `merge` carries no block requirement on its
 /// arguments; the prelude's `merge` still does.
 #[test]
-pub fn test_typecheck_188_user_merge_no_block_requirement() {
-    run_typecheck_test("188_user_merge_no_block_requirement.eu");
+pub fn test_typecheck_189_user_merge_no_block_requirement() {
+    run_typecheck_test("189_user_merge_no_block_requirement.eu");
 }
 
 /// A user binding named like an intrinsic-backed type predicate does not
 /// narrow.
 #[test]
-pub fn test_typecheck_189_user_type_predicate_does_not_narrow() {
-    run_typecheck_test("189_user_type_predicate_does_not_narrow.eu");
+pub fn test_typecheck_190_user_type_predicate_does_not_narrow() {
+    run_typecheck_test("190_user_type_predicate_does_not_narrow.eu");
 }
 
 /// A user binding named `null?` does not narrow.
 #[test]
-pub fn test_typecheck_190_user_null_predicate_does_not_narrow() {
-    run_typecheck_test("190_user_null_predicate_does_not_narrow.eu");
+pub fn test_typecheck_191_user_null_predicate_does_not_narrow() {
+    run_typecheck_test("191_user_null_predicate_does_not_narrow.eu");
 }
 
 /// A user binding named `non-nil?` does not narrow.
 #[test]
-pub fn test_typecheck_191_user_non_nil_predicate_does_not_narrow() {
-    run_typecheck_test("191_user_non_nil_predicate_does_not_narrow.eu");
+pub fn test_typecheck_192_user_non_nil_predicate_does_not_narrow() {
+    run_typecheck_test("192_user_non_nil_predicate_does_not_narrow.eu");
 }
 
 /// A user binding named `not` does not invert a condition's narrowing.
 #[test]
-pub fn test_typecheck_192_user_not_does_not_invert_narrowing() {
-    run_typecheck_test("192_user_not_does_not_invert_narrowing.eu");
+pub fn test_typecheck_193_user_not_does_not_invert_narrowing() {
+    run_typecheck_test("193_user_not_does_not_invert_narrowing.eu");
 }
 
 /// The prelude's `not`, `¬` and `non-nil?`, exact user copies of
 /// `non-nil?` and `null?`, and `null?` over `__EQ`, still narrow.
 #[test]
-pub fn test_typecheck_193_prelude_not_and_non_nil_narrow_no_warning() {
-    run_typecheck_test("193_prelude_not_and_non_nil_narrow_no_warning.eu");
+pub fn test_typecheck_194_prelude_not_and_non_nil_narrow_no_warning() {
+    run_typecheck_test("194_prelude_not_and_non_nil_narrow_no_warning.eu");
 }
 
 /// `non-nil?` defined over a user `complement` does not narrow.
 #[test]
-pub fn test_typecheck_194_user_complement_non_nil_does_not_narrow() {
-    run_typecheck_test("194_user_complement_non_nil_does_not_narrow.eu");
+pub fn test_typecheck_195_user_complement_non_nil_does_not_narrow() {
+    run_typecheck_test("195_user_complement_non_nil_does_not_narrow.eu");
 }
 
 /// `null?` defined over a user `=` does not narrow.
 #[test]
-pub fn test_typecheck_195_user_eq_null_predicate_does_not_narrow() {
-    run_typecheck_test("195_user_eq_null_predicate_does_not_narrow.eu");
+pub fn test_typecheck_196_user_eq_null_predicate_does_not_narrow() {
+    run_typecheck_test("196_user_eq_null_predicate_does_not_narrow.eu");
 }
 
 /// A `complement` whose `compose` is its own parameter is not the
 /// prelude's, even beside an inner binding of `compose`.
 #[test]
-pub fn test_typecheck_196_complement_param_not_prelude_compose() {
-    run_typecheck_test("196_complement_param_not_prelude_compose.eu");
+pub fn test_typecheck_197_complement_param_not_prelude_compose() {
+    run_typecheck_test("197_complement_param_not_prelude_compose.eu");
 }
 
 /// A `null?` whose `null` is its own parameter is not the prelude's, even
 /// beside an inner binding of `null`.
 #[test]
-pub fn test_typecheck_197_null_predicate_param_not_prelude_null() {
-    run_typecheck_test("197_null_predicate_param_not_prelude_null.eu");
+pub fn test_typecheck_198_null_predicate_param_not_prelude_null() {
+    run_typecheck_test("198_null_predicate_param_not_prelude_null.eu");
 }
 
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
@@ -6393,6 +6400,205 @@ pub fn test_error_423_lone_anaphor_list_function_dict_key() {
     run_error_test(&error_opts("423_lone_anaphor_list_function_dict_key.eu"));
 }
 
+/// The arr construction and shape functions (arr.of, arr.put, arr.swap,
+/// arr.dim, arr.eye, arr.stack, arr.concat, arr.unstack) reject bad input
+/// with errors naming the function, the element or index, and the shapes
+/// (eu-y290u, eu-u9eex, eu-hfe9g, eu-l6s80, eu-sgrc7).
+#[test]
+pub fn test_error_425_array_of_ragged() {
+    run_error_test(&error_opts("425_array_of_ragged.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_ragged_deep() {
+    run_error_test(&error_opts("425_array_of_ragged_deep.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_number_for_list() {
+    run_error_test(&error_opts("425_array_of_number_for_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_list_for_number() {
+    run_error_test(&error_opts("425_array_of_list_for_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_non_number() {
+    run_error_test(&error_opts("425_array_of_non_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_not_list() {
+    run_error_test(&error_opts("425_array_of_not_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_shape_mismatch() {
+    run_error_test(&error_opts("425_array_put_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_put_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_index_out_of_bounds() {
+    run_error_test(&error_opts("425_array_put_index_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_negative_index() {
+    run_error_test(&error_opts("425_array_put_negative_index.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_index_out_of_bounds() {
+    run_error_test(&error_opts("425_array_swap_index_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_swap_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_non_integer() {
+    run_error_test(&error_opts("425_array_swap_non_integer.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_dim_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_negative_axis() {
+    run_error_test(&error_opts("425_array_dim_negative_axis.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_negative() {
+    run_error_test(&error_opts("425_array_eye_negative.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_non_integer() {
+    run_error_test(&error_opts("425_array_eye_non_integer.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_too_large() {
+    run_error_test(&error_opts("425_array_eye_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_empty() {
+    run_error_test(&error_opts("425_array_stack_empty.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_shape_mismatch() {
+    run_error_test(&error_opts("425_array_stack_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_not_array() {
+    run_error_test(&error_opts("425_array_stack_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_stack_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_empty() {
+    run_error_test(&error_opts("425_array_concat_empty.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_shape_mismatch() {
+    run_error_test(&error_opts("425_array_concat_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_rank_mismatch() {
+    run_error_test(&error_opts("425_array_concat_rank_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_concat_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_not_array() {
+    run_error_test(&error_opts("425_array_concat_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_unstack_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_unstack_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_number() {
+    run_error_test(&error_opts("425_array_of_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_ragged_mid_pipeline() {
+    run_error_test(&error_opts("425_array_of_ragged_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_mid_pipeline() {
+    run_error_test(&error_opts("425_array_put_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_mid_pipeline() {
+    run_error_test(&error_opts("425_array_stack_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_sub_not_array() {
+    run_error_test(&error_opts("425_array_put_sub_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_not_array() {
+    run_error_test(&error_opts("425_array_dim_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_not_list() {
+    run_error_test(&error_opts("425_array_stack_not_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_list_element() {
+    run_error_test(&error_opts("425_array_concat_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_infinite_list_element() {
+    run_error_test(&error_opts("425_array_stack_infinite_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_infinite_list_element() {
+    run_error_test(&error_opts("425_array_concat_infinite_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_string_for_list() {
+    run_error_test(&error_opts("425_array_of_string_for_list.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {
@@ -6433,6 +6639,12 @@ pub fn test_error_341_non_number_merge_intervals() {
 #[test]
 pub fn test_error_342_list_bound_merge_intervals() {
     run_error_test(&error_opts("342_list_bound_merge_intervals.eu"));
+}
+
+/// `update-value` on a non-block is a type error at the call (eu-1jfqn).
+#[test]
+pub fn test_error_424_update_value_non_block() {
+    run_error_test(&error_opts("424_update_value_non_block.eu"));
 }
 
 /// A three-element `merge-intervals` interval is an error naming it (eu-oaz72.190, decision 67).
@@ -7427,6 +7639,14 @@ pub fn test_340_count_tick_budgets() {
 #[test]
 pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
+}
+
+/// update-value, set-value, update-value-or and alter-value merge a
+/// single-key block: order, missing keys, metadata, duplicate keys,
+/// sentinel values and laziness (eu-1jfqn).
+#[test]
+pub fn test_343_update_value_merge() {
+    run_test(&opts("343_update_value_merge.eu"));
 }
 
 /// A failing `nth` call that is the left operand of `+` is labelled at the

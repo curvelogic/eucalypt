@@ -1,0 +1,2 @@
+` "A ragged arr.of followed by another pipeline stage is blamed on the arr.of call, not the next stage (eu-y290u)"
+r: arr.of[[1, 2], [3]] arr.shape

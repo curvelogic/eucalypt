@@ -1,0 +1,2 @@
+` "A ragged arr.of input is an error naming the first list whose length differs (eu-y290u)"
+r: arr.of[[1, 2, 3], [4, 5]]

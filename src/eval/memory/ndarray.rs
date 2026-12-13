@@ -70,6 +70,19 @@ impl HeapNdArray {
         Self::build(mem, shape, std::iter::repeat(value))
     }
 
+    /// The `n` × `n` identity matrix.
+    pub fn identity<'guard, A: ScopedAllocator<'guard>>(
+        mem: &A,
+        n: usize,
+    ) -> Result<Self, ExecutionError> {
+        // Diagonal elements fall every `n + 1` places in row-major order.
+        Self::build(
+            mem,
+            &[n, n],
+            (0..n * n).map(|k| if k % (n + 1) == 0 { 1.0 } else { 0.0 }),
+        )
+    }
+
     /// An array of `shape` from flat row-major `values`, or `None` if the
     /// lengths disagree.
     pub fn from_flat<'guard, A: ScopedAllocator<'guard>>(
@@ -201,6 +214,136 @@ impl HeapNdArray {
         let full = self.view();
         let sub = full.index_axis(ndarray::Axis(axis), index);
         Self::build(mem, sub.shape(), sub.iter().copied()).map(Some)
+    }
+
+    /// The number of row-major elements one step along `axis` spans: the
+    /// product of the extents after `axis`.
+    fn axis_stride(&self, axis: usize) -> usize {
+        self.shape()[axis + 1..].iter().product()
+    }
+
+    /// A copy with the sub-array at `index` along `axis` replaced by `sub`,
+    /// the inverse of [`slice_along`](Self::slice_along). `None` if `axis`
+    /// or `index` is out of bounds or `sub`'s shape is not the slice's
+    /// shape (this array's shape without `axis`).
+    pub fn with_put<'guard, A: ScopedAllocator<'guard>>(
+        &self,
+        mem: &A,
+        axis: usize,
+        index: usize,
+        sub: &HeapNdArray,
+    ) -> Result<Option<Self>, ExecutionError> {
+        if axis >= self.rank()
+            || index >= self.shape()[axis]
+            || sub.shape() != self.shape_without(axis).as_slice()
+        {
+            return Ok(None);
+        }
+        let stride = self.axis_stride(axis);
+        let extent = self.shape()[axis];
+        let data = self.data.as_slice();
+        let sub_data = sub.data.as_slice();
+        Self::build(
+            mem,
+            self.shape(),
+            data.iter().enumerate().map(|(i, &x)| {
+                if (i / stride) % extent == index {
+                    // Element `i` lies in the replaced slice: its offset
+                    // in `sub` drops the `axis` coordinate.
+                    sub_data[(i / (stride * extent)) * stride + i % stride]
+                } else {
+                    x
+                }
+            }),
+        )
+        .map(Some)
+    }
+
+    /// A copy with the sub-arrays at `i` and `j` along `axis` exchanged,
+    /// or `None` if `axis`, `i` or `j` is out of bounds.
+    pub fn with_swap<'guard, A: ScopedAllocator<'guard>>(
+        &self,
+        mem: &A,
+        axis: usize,
+        i: usize,
+        j: usize,
+    ) -> Result<Option<Self>, ExecutionError> {
+        if axis >= self.rank() || i >= self.shape()[axis] || j >= self.shape()[axis] {
+            return Ok(None);
+        }
+        let stride = self.axis_stride(axis);
+        let extent = self.shape()[axis];
+        let data = self.data.as_slice();
+        Self::build(
+            mem,
+            self.shape(),
+            (0..data.len()).map(|k| {
+                let c = (k / stride) % extent;
+                // Moving from coordinate `c` to `to` along `axis` moves
+                // the row-major offset by `(to - c) * stride`.
+                let source = if c == i {
+                    k - i * stride + j * stride
+                } else if c == j {
+                    k - j * stride + i * stride
+                } else {
+                    k
+                };
+                data[source]
+            }),
+        )
+        .map(Some)
+    }
+
+    /// This array's shape with `axis` removed: the shape of a slice along
+    /// it. `axis` must be in bounds.
+    pub fn shape_without(&self, axis: usize) -> Vec<usize> {
+        let mut shape = self.shape().to_vec();
+        shape.remove(axis);
+        shape
+    }
+
+    /// Join `parts`, which callers guarantee are non-empty and all of one
+    /// shape, along a new axis inserted at `axis` (at most their rank).
+    pub fn stack<'guard, A: ScopedAllocator<'guard>>(
+        mem: &A,
+        axis: usize,
+        parts: &[&HeapNdArray],
+    ) -> Result<Self, ExecutionError> {
+        let part_shape = parts[0].shape();
+        let mut shape = part_shape.to_vec();
+        shape.insert(axis, parts.len());
+        // Each part contributes one run of `inner` elements per step of
+        // the axes before `axis`.
+        let inner: usize = part_shape[axis..].iter().product();
+        let outer: usize = part_shape[..axis].iter().product();
+        let runs = (0..outer).flat_map(|o| {
+            parts
+                .iter()
+                .flat_map(move |p| p.data.as_slice()[o * inner..(o + 1) * inner].iter())
+        });
+        Self::build(mem, &shape, runs.copied())
+    }
+
+    /// Join `parts`, which callers guarantee are non-empty, of one rank
+    /// above `axis`, and of shapes equal except along `axis`, along the
+    /// existing `axis`.
+    pub fn concat<'guard, A: ScopedAllocator<'guard>>(
+        mem: &A,
+        axis: usize,
+        parts: &[&HeapNdArray],
+    ) -> Result<Self, ExecutionError> {
+        let mut shape = parts[0].shape().to_vec();
+        shape[axis] = parts.iter().map(|p| p.shape()[axis]).sum();
+        let outer: usize = shape[..axis].iter().product();
+        let runs = (0..outer).flat_map(|o| {
+            parts.iter().flat_map(move |p| {
+                // One step of the axes before `axis` spans a run of
+                // `p.shape()[axis] * stride` of this part's elements.
+                let run = p.shape()[axis] * p.axis_stride(axis);
+                p.data.as_slice()[o * run..(o + 1) * run].iter()
+            })
+        });
+        Self::build(mem, &shape, runs.copied())
     }
 
     /// Convert to a flat Vec of f64.
@@ -345,6 +488,89 @@ mod tests {
         assert!(a.with_set(&view, &[2, 0], 1.0).unwrap().is_none());
         assert_eq!(b.get(&[0, 1]), Some(99.0));
         assert_eq!(a.get(&[0, 1]), Some(2.0)); // original unchanged
+    }
+
+    fn flat(a: &HeapNdArray) -> Vec<f64> {
+        a.to_flat_vec()
+    }
+
+    #[test]
+    fn put_replaces_one_slice_along_any_axis() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let a = heap_arr(&view, &[2, 3], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        let row = heap_arr(&view, &[3], vec![7.0, 8.0, 9.0]);
+        let col = heap_arr(&view, &[2], vec![0.0, -1.0]);
+        let r = a.with_put(&view, 0, 1, &row).unwrap().unwrap();
+        assert_eq!(flat(&r), vec![1.0, 2.0, 3.0, 7.0, 8.0, 9.0]);
+        let c = a.with_put(&view, 1, 2, &col).unwrap().unwrap();
+        assert_eq!(flat(&c), vec![1.0, 2.0, 0.0, 4.0, 5.0, -1.0]);
+        // Shape mismatch, bad axis and bad index are rejected.
+        assert!(a.with_put(&view, 0, 1, &col).unwrap().is_none());
+        assert!(a.with_put(&view, 2, 0, &row).unwrap().is_none());
+        assert!(a.with_put(&view, 0, 2, &row).unwrap().is_none());
+        // Round trip with slice_along on a rank-3 array, middle axis.
+        let cube = heap_arr(&view, &[2, 2, 2], (1..=8).map(f64::from).collect());
+        let sub = heap_arr(&view, &[2, 2], vec![0.0; 4]);
+        let p = cube.with_put(&view, 1, 1, &sub).unwrap().unwrap();
+        assert_eq!(flat(&p), vec![1.0, 2.0, 0.0, 0.0, 5.0, 6.0, 0.0, 0.0]);
+        let back = cube.slice_along(&view, 1, 0).unwrap().unwrap();
+        let same = cube.with_put(&view, 1, 0, &back).unwrap().unwrap();
+        assert_eq!(flat(&same), flat(&cube));
+    }
+
+    #[test]
+    fn swap_exchanges_two_slices() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let a = heap_arr(&view, &[2, 3], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        let rows = a.with_swap(&view, 0, 0, 1).unwrap().unwrap();
+        assert_eq!(flat(&rows), vec![4.0, 5.0, 6.0, 1.0, 2.0, 3.0]);
+        let cols = a.with_swap(&view, 1, 2, 0).unwrap().unwrap();
+        assert_eq!(flat(&cols), vec![3.0, 2.0, 1.0, 6.0, 5.0, 4.0]);
+        let same = a.with_swap(&view, 1, 1, 1).unwrap().unwrap();
+        assert_eq!(flat(&same), flat(&a));
+        assert!(a.with_swap(&view, 0, 0, 2).unwrap().is_none());
+        assert!(a.with_swap(&view, 2, 0, 0).unwrap().is_none());
+    }
+
+    #[test]
+    fn stack_inserts_a_new_axis() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let a = heap_arr(&view, &[2], vec![1.0, 2.0]);
+        let b = heap_arr(&view, &[2], vec![3.0, 4.0]);
+        let s0 = HeapNdArray::stack(&view, 0, &[&a, &b]).unwrap();
+        assert_eq!(s0.shape(), &[2, 2]);
+        assert_eq!(flat(&s0), vec![1.0, 2.0, 3.0, 4.0]);
+        let s1 = HeapNdArray::stack(&view, 1, &[&a, &b]).unwrap();
+        assert_eq!(s1.shape(), &[2, 2]);
+        assert_eq!(flat(&s1), vec![1.0, 3.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn concat_joins_along_an_existing_axis() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let a = heap_arr(&view, &[2, 2], vec![1.0, 2.0, 3.0, 4.0]);
+        let b = heap_arr(&view, &[2, 1], vec![5.0, 6.0]);
+        let c1 = HeapNdArray::concat(&view, 1, &[&a, &b]).unwrap();
+        assert_eq!(c1.shape(), &[2, 3]);
+        assert_eq!(flat(&c1), vec![1.0, 2.0, 5.0, 3.0, 4.0, 6.0]);
+        let r = heap_arr(&view, &[1, 2], vec![7.0, 8.0]);
+        let c0 = HeapNdArray::concat(&view, 0, &[&a, &r]).unwrap();
+        assert_eq!(c0.shape(), &[3, 2]);
+        assert_eq!(flat(&c0), vec![1.0, 2.0, 3.0, 4.0, 7.0, 8.0]);
+    }
+
+    #[test]
+    fn identity_has_ones_on_the_diagonal() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let i = HeapNdArray::identity(&view, 3).unwrap();
+        assert_eq!(i.shape(), &[3, 3]);
+        assert_eq!(flat(&i), vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(HeapNdArray::identity(&view, 0).unwrap().shape(), &[0, 0]);
     }
 
     #[test]
