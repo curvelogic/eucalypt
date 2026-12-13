@@ -1782,7 +1782,7 @@ prepend: flip(append)
 
 ` { doc: "`concat(ls)` - concatenate all lists in `ls` together."
     type: s"[[a]] → [a]" }
-concat(ls): if(ls nil?, [], if(ls head nil?, concat(ls tail), append(ls head, concat(ls tail))))
+concat(ls): if(ls nil?, [], { h: ls head }.(if(h nil?, concat(ls tail), append(h, concat(ls tail)))))
 
 ` { doc: "`mapcat(f, l)` - map items in l with `f` and concatenate the resulting lists."
     type: s"(a → [b]) → [a] → [b]"
