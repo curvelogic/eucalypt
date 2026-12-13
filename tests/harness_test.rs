@@ -659,9 +659,9 @@ pub fn test_harness_074() {
 /// the union fault gives 74 to 75.
 ///
 /// The targets run only here (each once), and each must render `ok: true`.
-/// This gate is wide for the union's own sharing (97 to 100 collections
-/// against 106 and 107); `split`'s share of the saving is small (a fault
-/// there alone gives 108 against 107), and the unit test
+/// This gate is wide for the union's own sharing; `split`'s share of the
+/// saving is small (at 8 MiB a fault there alone gave 108 collections
+/// against 107), and the unit test
 /// `split_beyond_either_end_returns_the_tree` is what guards it. Which
 /// stored key a union keeps is checked by `union-key-checks` in the file.
 #[test]

@@ -2116,6 +2116,15 @@ mod oom_tests {
     fn test_footprint_limit_is_a_hard_cap() {
         // eu-rskpd: no fragmentation tolerance past the limit. A heap one
         // block over it after two collections in a row is an error.
+        //
+        // This is the cap's gate; no program reaches it on its own. The
+        // footprint check fires only when the blocks held stay over the
+        // limit while the live data is under 7/8 of it, and evacuation
+        // compacts that much fragmentation in every program tried
+        // (gc_004, the medium-object churn, a list keeping every 16th of
+        // 300,000 strings): with the old 1.5x tolerance restored, each
+        // passes and fails at the same limits. So the heap is built here
+        // with occupied blocks that cannot be released.
         let limit_mib = 4;
         let heap = Heap::with_limit(limit_mib);
         let limit = limit_mib * 1_048_576 / BLOCK_SIZE_BYTES;

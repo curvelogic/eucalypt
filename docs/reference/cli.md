@@ -567,9 +567,13 @@ Once the heap holds 7/8 of the limit, it collects whatever the allocation
 volume and returns empty blocks to the system. The limit is a hard cap:
 if two successive collections each leave the heap and the memory counted
 with it over the limit, evaluation stops with the same `heap limit
-exceeded` error. So the process stays at about the limit plus a fixed
-baseline of a few tens of MiB (the binary, the compiled program and the
-prelude). Live data spread thinly across many blocks, which the collector
+exceeded` error. The cap covers the evaluator's heap, its continuation
+stacks and the garbage collector's working memory, which is where a
+program's memory grows; a run stays at about the limit plus a baseline of
+a few tens of MiB (the binary, the compiled program and the prelude).
+Memory outside the evaluator is not counted and can add to that: data
+being imported and parsed, output being rendered, and the small buffers
+of built-in functions. Live data spread thinly across many blocks, which the collector
 cannot always compact away, must fit inside the limit too: a program that
 fragments its heap needs a higher limit than its live data alone
 suggests. Earlier versions let the heap hold up to half the limit again
