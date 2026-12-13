@@ -1,0 +1,2 @@
+exit: 1
+stderr: "`type-def` cannot use a `type:` ending in `→ _`, which only `result-def` infers — give a concrete return type"

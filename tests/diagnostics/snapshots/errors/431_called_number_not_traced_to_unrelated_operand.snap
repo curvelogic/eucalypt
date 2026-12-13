@@ -1,0 +1,35 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/431_called_number_not_traced_to_unrelated_operand
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/431_called_number_not_traced_to_unrelated_operand.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/431_called_number_not_traced_to_unrelated_operand.eu:8:4
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling '∘'
+  ┌─ tests/harness/errors/431_called_number_not_traced_to_unrelated_operand.eu:5:10
+  │
+5 │ g: inc ∘ n
+  │          ^ expected a → b, found number
+
+error: tried to call the number 5 as a function
+  help: only functions and blocks can be called with arguments
+  ┌─ tests/harness/errors/431_called_number_not_traced_to_unrelated_operand.eu:8:4
+  │
+8 │ y: n(1)
+  │    ^^^^
+  │
+  = while evaluating (outermost first):
+    - y at 431_called_number_not_traced_to_unrelated_operand.eu:8:4

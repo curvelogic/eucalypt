@@ -19,6 +19,7 @@ use smallvec::SmallVec;
 use crate::common::sourcemap::Smid;
 use crate::eval::emit::{Emitter, NullEmitter};
 use crate::eval::error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION};
+use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, StgIntrinsic};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
 use crate::eval::machine::vm::interrupted;
@@ -36,7 +37,7 @@ use crate::eval::memory::syntax::{Native, Ref, RefPtr};
 use crate::eval::stg::render_to_string::OwnedCaptureEmitter;
 use crate::eval::stg::tags::{DataConstructor, Tag};
 
-use super::program::{read_u32, read_u8};
+use super::program::{read_u16, read_u32, read_u8};
 use super::{
     decode_program, BcClosure, BcContinuation, BcEnvBuilder, BcEnvFrame, BcValue, BytecodeProgram,
     CodeRef, DecodedProgram, GlobalForm, Op, Profiler, FOLDED_STACK_DEPTH, FORM_LAMBDA, FORM_THUNK,
@@ -334,13 +335,39 @@ pub struct BcMachineState {
     /// the same fallback. `last_annotation` is kept as is for the
     /// profiler, which wants library locations too.
     pub last_user_annotation: Smid,
+    /// The user-file annotation tracked for operand blame (eu-5qt7x): written
+    /// with [`BcMachineState::last_user_annotation`], but suspended and
+    /// restored across a WHNF sub-run with the stack, whereas
+    /// `last_user_annotation` is monotone. Whether it is still live is told
+    /// by [`BcMachineState::user_annotation_depth`] and
+    /// [`BcMachineState::user_annotation_floor`].
+    pub live_user_annotation: Smid,
+    /// The continuation-stack depth at which
+    /// [`BcMachineState::live_user_annotation`] was last written (eu-5qt7x).
+    pub user_annotation_depth: usize,
+    /// The lowest continuation-stack depth since
+    /// [`BcMachineState::live_user_annotation`] was last written: the depth
+    /// at the write, lowered by every pop below it (eu-5qt7x).
+    ///
+    /// When an error is raised with the stack at exactly
+    /// [`BcMachineState::user_annotation_depth`] and this still equal to it,
+    /// the code that wrote the annotation is the code raising: it has not
+    /// returned to any frame that was pending at the write, and no frame it
+    /// pushed since is pending either. The annotation is then nearer the
+    /// failure than every frame on the stack. That is the case of a failing
+    /// call that is an operand: `nth(5, xs) + 1` pushes the operator's
+    /// frame, then enters the operand and annotates the call, which pushes no
+    /// frame of its own. Once that code returns, or fails beneath a frame it
+    /// pushed (a callee's own continuation), the annotation is not where the
+    /// failure is. See [`BcMachineState::inner_user_annotation`].
+    pub user_annotation_floor: usize,
     /// Bitset of Smid indices that lie in user-authored files (see
     /// `SourceMap::user_location_mask`). Empty when the driver supplied
     /// none, in which case [`BcMachineState::fallback_annotation`] uses
     /// `last_annotation` unfiltered.
     pub user_locations: Box<[u64]>,
     /// Deferred BIF intrinsic index (set by the `Bif` arm, run in `step`).
-    pub pending_bif: Option<u8>,
+    pub pending_bif: Option<IntrinsicIndex>,
     /// The deferred BIF's decoded argument refs (spec §6.3): captured by the
     /// `Bif` arm and read by the deferred dispatch (there is no live node to
     /// re-read, unlike the HeapSyn path).
@@ -365,6 +392,13 @@ pub struct BcMachineState {
     /// their heap pointers must stay live for the sub-evaluation (mirrors
     /// `MachineState::suspended_stacks`).
     pub suspended_stacks: Vec<Vec<BcContinuation>>,
+    /// The caller's [`BcMachineState::live_user_annotation`],
+    /// [`BcMachineState::user_annotation_depth`] and
+    /// [`BcMachineState::user_annotation_floor`], suspended with its stack in
+    /// [`BcMachineState::suspended_stacks`] and restored with it, so a WHNF
+    /// sub-run neither discards the caller's live annotation nor leaves its
+    /// own record over the caller's stack (eu-5qt7x).
+    pub suspended_annotation_marks: Vec<(Smid, usize, usize)>,
     /// Active BIF dispatch frames (env + resolved arg refs), kept as GC roots
     /// so a collection triggered by an intrinsic force forwards the pointers
     /// the in-flight intrinsic still dereferences (eu-zryh). See [`BifFrame`].
@@ -413,6 +447,9 @@ impl BcMachineState {
             terminated: false,
             annotation: Smid::default(),
             last_annotation: Smid::default(),
+            live_user_annotation: Smid::default(),
+            user_annotation_depth: 0,
+            user_annotation_floor: 0,
             last_user_annotation: Smid::default(),
             user_locations: Box::default(),
             pending_bif: None,
@@ -423,6 +460,7 @@ impl BcMachineState {
             blackhole: 0,
             stash: Vec::new(),
             suspended_stacks: Vec::new(),
+            suspended_annotation_marks: Vec::new(),
             bif_frames: Vec::new(),
             bif_arg_pool: Vec::new(),
             allocs: 0,
@@ -450,7 +488,52 @@ impl BcMachineState {
             self.last_annotation = smid;
             if self.is_user_location(smid) {
                 self.last_user_annotation = smid;
+                self.live_user_annotation = smid;
+                self.user_annotation_depth = self.stack.len();
+                self.user_annotation_floor = self.stack.len();
             }
+        }
+    }
+
+    /// Pop the innermost continuation, lowering
+    /// [`BcMachineState::user_annotation_floor`] when the stack drops below
+    /// it. Every pop of the live stack goes through here.
+    #[inline]
+    fn pop_continuation(&mut self) -> Option<BcContinuation> {
+        let cont = self.stack.pop();
+        let depth = self.stack.len();
+        if depth < self.user_annotation_floor {
+            self.user_annotation_floor = depth;
+        }
+        cont
+    }
+
+    /// The live user-file annotation, when the code that wrote it is the code
+    /// raising beneath a pending user frame (see
+    /// [`BcMachineState::user_annotation_floor`]); `Smid::default()`
+    /// otherwise, including when no user frame is pending or no user mask
+    /// was supplied (eu-5qt7x).
+    ///
+    /// Such an annotation marks code entered *after* every pending frame was
+    /// pushed and not yet returned from — typically a call that is an
+    /// operand, which annotates its call site but pushes no frame. It is
+    /// therefore nearer the failure than any pending frame, and
+    /// `to_diagnostic` prefers it to the stack trace's innermost user frame.
+    pub fn inner_user_annotation(&self, view: MutatorHeapView<'_>) -> Smid {
+        let depth = self.user_annotation_depth;
+        let live = self.stack.len() == depth && self.user_annotation_floor == depth;
+        let user_frame_pending = self
+            .stack
+            .iter()
+            .any(|cont| self.is_user_location(Self::frame_smid(cont, view)));
+        if live
+            && user_frame_pending
+            && !self.user_locations.is_empty()
+            && self.live_user_annotation.is_valid()
+        {
+            self.live_user_annotation
+        } else {
+            Smid::default()
         }
     }
 
@@ -523,6 +606,32 @@ impl BcMachineState {
         Self::continuation_trace(frames, view, cap)
     }
 
+    /// The source location a continuation frame stands for in a trace.
+    fn frame_smid(cont: &BcContinuation, view: MutatorHeapView<'_>) -> Smid {
+        match cont {
+            BcContinuation::Branch { annotation, .. }
+            | BcContinuation::BranchPredecoded { annotation, .. }
+            | BcContinuation::ApplyTo { annotation, .. }
+            | BcContinuation::SeqBind { annotation, .. }
+            | BcContinuation::FusedPrimopLeft { annotation, .. }
+            | BcContinuation::FusedPrimopRight { annotation, .. } => *annotation,
+            BcContinuation::LookupLitForce { smid, .. } => *smid,
+            BcContinuation::Update {
+                environment,
+                annotation,
+                ..
+            } => {
+                if annotation.is_valid() {
+                    *annotation
+                } else {
+                    view.scoped(*environment).annotation()
+                }
+            }
+            BcContinuation::DeMeta { environment, .. } => view.scoped(*environment).annotation(),
+            BcContinuation::CaptureEnd => Smid::default(),
+        }
+    }
+
     fn continuation_trace<'s>(
         frames: impl Iterator<Item = &'s BcContinuation>,
         view: MutatorHeapView<'_>,
@@ -534,30 +643,7 @@ impl BcMachineState {
             if trace.len() >= cap {
                 break;
             }
-            let smid = match cont {
-                BcContinuation::Branch { annotation, .. }
-                | BcContinuation::BranchPredecoded { annotation, .. }
-                | BcContinuation::ApplyTo { annotation, .. }
-                | BcContinuation::SeqBind { annotation, .. }
-                | BcContinuation::FusedPrimopLeft { annotation, .. }
-                | BcContinuation::FusedPrimopRight { annotation, .. } => *annotation,
-                BcContinuation::LookupLitForce { smid, .. } => *smid,
-                BcContinuation::Update {
-                    environment,
-                    annotation,
-                    ..
-                } => {
-                    if annotation.is_valid() {
-                        *annotation
-                    } else {
-                        view.scoped(*environment).annotation()
-                    }
-                }
-                BcContinuation::DeMeta { environment, .. } => {
-                    view.scoped(*environment).annotation()
-                }
-                BcContinuation::CaptureEnd => Smid::default(),
-            };
+            let smid = Self::frame_smid(cont, view);
             if smid != Smid::default() && smid != prev {
                 prev = smid;
                 trace.push(smid);
@@ -632,7 +718,9 @@ fn profile_enter_force(state: &mut BcMachineState, heap: &Heap, location: Smid) 
 /// deliberately *not* a trace frame — it is not a pending call and has no
 /// place in the frame ordering — but it is the only location available when
 /// an error is raised from unannotated synthetic code (see
-/// `ExecutionError::last_annotation`).
+/// `ExecutionError::last_annotation`). The fourth element is
+/// [`BcMachineState::inner_user_annotation`], likewise not a frame (see
+/// `ExecutionError::inner_annotation`).
 fn attach_trace(
     state: &BcMachineState,
     view: MutatorHeapView<'_>,
@@ -642,7 +730,12 @@ fn attach_trace(
     let stack_trace = state.stack_trace(view);
     ExecutionError::Traced(
         Box::new(e),
-        Box::new((env_trace, stack_trace, state.fallback_annotation())),
+        Box::new((
+            env_trace,
+            stack_trace,
+            state.fallback_annotation(),
+            state.inner_user_annotation(view),
+        )),
     )
 }
 
@@ -786,6 +879,17 @@ fn gc_poll(
 fn enter_whnf_subrun(state: &mut BcMachineState, value: BcValue) -> bool {
     let saved_stack = std::mem::take(&mut state.stack);
     state.suspended_stacks.push(saved_stack);
+    // The sub-run's stack starts empty: an annotation written before the
+    // swap belongs to the suspended stack, not to anything on this one
+    // (eu-5qt7x). Suspend its record with that stack and mark it stale here;
+    // the next user annotation written in the sub-run is tracked afresh.
+    state.suspended_annotation_marks.push((
+        state.live_user_annotation,
+        state.user_annotation_depth,
+        state.user_annotation_floor,
+    ));
+    state.user_annotation_depth = usize::MAX;
+    state.user_annotation_floor = 0;
     let saved_current = std::mem::replace(&mut state.current, value);
     state.stash.push(saved_current);
     let saved_terminated = state.terminated;
@@ -829,6 +933,15 @@ fn exit_whnf_subrun(
     state.terminated = post_terminated;
     state.yielded_io = post_yielded_io;
     state.stack = saved_stack;
+    // The caller's live-annotation record comes back with its stack
+    // (eu-5qt7x); `last_user_annotation` stays monotone, as before.
+    let (live, depth, floor) = state
+        .suspended_annotation_marks
+        .pop()
+        .expect("bytecode whnf annotation-mark underflow");
+    state.live_user_annotation = live;
+    state.user_annotation_depth = depth;
+    state.user_annotation_floor = floor;
 
     // Restore-before-propagate: state is now the caller's; only now unwind.
     run_result?;
@@ -1299,7 +1412,7 @@ pub fn return_data(
             || DataConstructor::try_from(tag).map_or(true, |c| c.arity() == args.len()),
         "constructor arity differs from the node's argument count (tag {tag})"
     );
-    let Some(cont) = state.stack.pop() else {
+    let Some(cont) = state.pop_continuation() else {
         state.terminated = true;
         if DataConstructor::is_io_constructor(tag) {
             state.yielded_io = true;
@@ -1420,7 +1533,10 @@ pub fn return_data(
                 let type_name = DataConstructor::try_from(tag)
                     .map(|dc| dc.to_string())
                     .unwrap_or_else(|()| format!("data (tag {tag})"));
-                return Err(ExecutionError::NotCallable(annotation, type_name));
+                // A boxed scalar names its value (eu-cro39).
+                let value = boxed_native_field(state, view, tag, args)
+                    .and_then(|n| describe_called_native(view, &n));
+                return Err(ExecutionError::NotCallable(annotation, type_name, value));
             }
         }
         BcContinuation::DeMeta {
@@ -1611,7 +1727,7 @@ fn fused_boxed_field(
 fn finish_fused_primop(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
-    primop_id: u8,
+    primop_id: IntrinsicIndex,
     left: BcValue,
     right: BcValue,
     environment: RefPtr<BcEnvFrame>,
@@ -1652,7 +1768,7 @@ pub fn return_native(
     view: MutatorHeapView<'_>,
     value: Native,
 ) -> Result<(), ExecutionError> {
-    let Some(cont) = state.stack.pop() else {
+    let Some(cont) = state.pop_continuation() else {
         // Nothing left to consume the value: it is the program result.
         state.current = BcValue::Native(value);
         state.terminated = true;
@@ -1721,10 +1837,7 @@ pub fn return_native(
                 .update(&view, index, BcValue::Native(value))?;
         }
         BcContinuation::ApplyTo { annotation, .. } => {
-            return Err(ExecutionError::NotCallable(
-                annotation,
-                value.type_description().to_string(),
-            ));
+            return Err(not_callable_native(annotation, view, &value));
         }
         BcContinuation::DeMeta {
             or_else,
@@ -1815,7 +1928,7 @@ pub fn return_fun(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
 ) -> Result<(), ExecutionError> {
-    let Some(cont) = state.stack.pop() else {
+    let Some(cont) = state.pop_continuation() else {
         state.terminated = true;
         return Ok(());
     };
@@ -1825,6 +1938,13 @@ pub fn return_fun(
 
     match cont {
         BcContinuation::ApplyTo { args, annotation } => {
+            // Restore the application-site annotation before applying, as
+            // `Branch` does on resuming its alternatives: evaluating the
+            // callable (a thunk such as `arr.get`'s block lookup) may leave
+            // its own internal location in the register, which would
+            // otherwise be blamed for an error the applied function raises
+            // (eu-5qt7x).
+            state.set_annotation(annotation);
             let excess = args.len() as isize - fun.arity() as isize;
             match excess.cmp(&0) {
                 Ordering::Equal => {
@@ -2028,7 +2148,7 @@ fn return_meta(
     meta_ref: DecodedRef,
     body_ref: DecodedRef,
 ) -> Result<(), ExecutionError> {
-    let Some(cont) = state.stack.pop() else {
+    let Some(cont) = state.pop_continuation() else {
         // Nothing consumes the metadata: strip it and continue with the
         // body. Record the metadata first — an intrinsic that forced this
         // value (the PP serialiser) needs the metadata it carried, and this
@@ -2480,6 +2600,7 @@ fn enter_callable(
         DecodedRef::Value(_) => Err(ExecutionError::NotCallable(
             state.annotation,
             "native value".to_string(),
+            None,
         )),
     }
 }
@@ -2594,7 +2715,7 @@ pub fn handle_op(
             // Force the first (source-order) operand to WHNF, mirroring
             // `Op::Seq`'s decode exactly (design §5.4/§6.2) — the second
             // operand is entered only once the first has resolved.
-            let primop_id = read_u8(code, &mut pc);
+            let primop_id = read_u16(code, &mut pc);
             let left_off = read_u32(code, &mut pc);
             let right_off = read_u32(code, &mut pc);
             state.stack.push(BcContinuation::FusedPrimopLeft {
@@ -2718,14 +2839,13 @@ pub fn handle_op(
                     return Err(ExecutionError::NotCallable(
                         state.annotation,
                         "native value".to_string(),
+                        None,
                     ))
                 }
             };
-            let BcValue::Closure(c) = callee else {
-                return Err(ExecutionError::NotCallable(
-                    state.annotation,
-                    "native value".to_string(),
-                ));
+            let c = match callee {
+                BcValue::Closure(c) => c,
+                BcValue::Native(n) => return Err(not_callable_native(state.annotation, view, &n)),
             };
 
             // Thunk callee: force it before applying the args. This is
@@ -2781,7 +2901,7 @@ pub fn handle_op(
             // Defer execution to the dispatch tail (needs the full machine /
             // intrinsic context). Capture the intrinsic index and its decoded
             // arg refs — there is no live node to re-read (spec §6.3).
-            let intrinsic = read_u8(code, &mut pc);
+            let intrinsic = read_u16(code, &mut pc);
             let arg_offs = read_arg_offsets(code, &mut pc);
             let arg_refs: ArgRefs = arg_offs
                 .iter()
@@ -2857,14 +2977,13 @@ pub fn handle_op(
                     return Err(ExecutionError::NotCallable(
                         smid,
                         "native value".to_string(),
+                        None,
                     ))
                 }
             };
-            let BcValue::Closure(obj_closure) = obj_value else {
-                return Err(ExecutionError::NotCallable(
-                    smid,
-                    "native value".to_string(),
-                ));
+            let obj_closure = match obj_value {
+                BcValue::Closure(obj_closure) => obj_closure,
+                BcValue::Native(n) => return Err(not_callable_native(smid, view, &n)),
             };
 
             // Fast path: the object is already a WHNF block — look up now.
@@ -3127,7 +3246,7 @@ pub fn handle_op_predecoded(
         }
         Op::Bif => {
             let (start, len) = instr.pool();
-            state.pending_bif = Some(instr.tag_byte());
+            state.pending_bif = Some(instr.intrinsic_index());
             state.pending_bif_args = decoded.refs[start..start + len].iter().copied().collect();
         }
         Op::Case => {
@@ -3270,14 +3389,13 @@ pub fn handle_op_predecoded(
                     return Err(ExecutionError::NotCallable(
                         state.annotation,
                         "native value".to_string(),
+                        None,
                     ))
                 }
             };
-            let BcValue::Closure(c) = callee else {
-                return Err(ExecutionError::NotCallable(
-                    state.annotation,
-                    "native value".to_string(),
-                ));
+            let c = match callee {
+                BcValue::Closure(c) => c,
+                BcValue::Native(n) => return Err(not_callable_native(state.annotation, view, &n)),
             };
 
             if c.update() {
@@ -3372,14 +3490,13 @@ pub fn handle_op_predecoded(
                     return Err(ExecutionError::NotCallable(
                         smid,
                         "native value".to_string(),
+                        None,
                     ))
                 }
             };
-            let BcValue::Closure(obj_closure) = obj_value else {
-                return Err(ExecutionError::NotCallable(
-                    smid,
-                    "native value".to_string(),
-                ));
+            let obj_closure = match obj_value {
+                BcValue::Closure(obj_closure) => obj_closure,
+                BcValue::Native(n) => return Err(not_callable_native(smid, view, &n)),
             };
 
             let is_block = decode_cons(prog, decoded, &obj_closure)
@@ -4491,6 +4608,10 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build a lazy `f(arg)` application thunk via the `apply1` template.
+    ///
+    /// Not updatable: the io-run driver forces it once through `resume` and
+    /// never stores it. A thunk that is stored as a value must be built
+    /// updatable (`apply1_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply1(&self, f: BcValue, arg: BcValue) -> Result<BcValue, ExecutionError> {
         let view = MutatorHeapView::new(&self.heap);
         let env = view.from_values(
@@ -4506,6 +4627,10 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build a lazy `f(a0, a1)` application thunk via the `apply2` template.
+    ///
+    /// Not updatable: the io-run driver forces it once through `resume` and
+    /// never stores it. A thunk that is stored as a value must be built
+    /// updatable (`apply2_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply2(
         &self,
         f: BcValue,
@@ -4666,6 +4791,47 @@ impl BytecodeMachine<'_> {
                 }
             }
         }
+    }
+
+    /// Describe a WHNF value that has no scalar rendering, for an IO spec
+    /// error (eu-2f4c1): "a function", "a block", "a list", "a set", ….
+    pub fn describe_non_scalar(&self, value: &BcValue) -> String {
+        let view = MutatorHeapView::new(&self.heap);
+        let code = self.program.code.as_slice();
+        let mut current = value.clone();
+        // Follow `OP_ATOM` indirections, as `scalar_string_inner` does, but
+        // in a bounded loop (as the io spec peel helpers are bounded).
+        for _ in 0..64 {
+            match &current {
+                BcValue::Native(n) => {
+                    let kind = n.type_description();
+                    let article = if kind.starts_with('a') { "an" } else { "a" };
+                    return format!("{article} {kind}");
+                }
+                BcValue::Closure(c) if c.arity() > 0 => return "a function".to_string(),
+                BcValue::Closure(c) => {
+                    let mut pc = peek_pc(&self.decoded, c);
+                    let op = Op::from_u8(read_u8(code, &mut pc));
+                    if op == Some(Op::Atom) {
+                        if let Some(inner) = read_ref(code, &mut pc).ok().and_then(|dref| {
+                            resolve_ref(
+                                view,
+                                &self.state.constants,
+                                c.env(),
+                                self.state.globals,
+                                dref,
+                            )
+                            .ok()
+                        }) {
+                            current = inner;
+                            continue;
+                        }
+                    }
+                    return not_value_description(op, code, &mut pc).to_string();
+                }
+            }
+        }
+        "an atom".to_string()
     }
 
     /// Whether `value` is a list (`ListCons`/`ListNil`) constructor.
@@ -4869,6 +5035,69 @@ impl BytecodeMachine<'_> {
             )?;
         }
         Ok(fields)
+    }
+}
+
+/// The evaluated native inside a boxed scalar (`BoxedNumber`, `BoxedString`,
+/// `BoxedZdt`) held in `state.current`, if its one field is already a value.
+fn boxed_native_field(
+    state: &BcMachineState,
+    view: MutatorHeapView<'_>,
+    tag: Tag,
+    args: &[DecodedRef],
+) -> Option<Native> {
+    let boxed = [
+        DataConstructor::BoxedNumber,
+        DataConstructor::BoxedString,
+        DataConstructor::BoxedZdt,
+    ];
+    if !boxed.iter().any(|dc| dc.tag() == tag) {
+        return None;
+    }
+    let [field] = args else {
+        return None;
+    };
+    let value = match field {
+        DecodedRef::Local(i) => {
+            let env = state.current.as_closure()?.env();
+            (*view.scoped(env)).get(&view, *i as usize)?
+        }
+        DecodedRef::Global(i) => (*view.scoped(state.globals)).get(&view, *i as usize)?,
+        DecodedRef::Value(k) => match state.constants.get(*k as usize) {
+            Some(Ref::V(n)) => BcValue::Native(n.clone()),
+            _ => return None,
+        },
+    };
+    match value {
+        BcValue::Native(n) => Some(n),
+        BcValue::Closure(_) => None,
+    }
+}
+
+/// The error for a native value applied to arguments, naming the value where
+/// it can be rendered without the symbol pool (eu-cro39).
+fn not_callable_native(smid: Smid, view: MutatorHeapView<'_>, native: &Native) -> ExecutionError {
+    ExecutionError::NotCallable(
+        smid,
+        native.type_description().to_string(),
+        describe_called_native(view, native),
+    )
+}
+
+/// Render a called native value for a "not callable" error: numbers and
+/// date-times in full, strings quoted and truncated.  Symbols need the
+/// symbol pool, which the return path does not hold, so are not rendered.
+fn describe_called_native(view: MutatorHeapView<'_>, native: &Native) -> Option<String> {
+    match native {
+        Native::Num(n) => Some(n.to_string()),
+        Native::Zdt(dt) => Some(dt.to_string()),
+        Native::Str(s) => {
+            let scoped = view.scoped(*s);
+            Some(crate::eval::error::describe_called_string(
+                (*scoped).as_str(),
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -5186,7 +5415,7 @@ impl BcBifContext<'_, '_> {
     /// `execute` (eu-zryh).
     fn dispatch_pending_bif(
         &mut self,
-        idx: u8,
+        idx: IntrinsicIndex,
         emitter: &mut dyn Emitter,
     ) -> Result<(), ExecutionError> {
         let args = materialize_bif_args(self.state);
@@ -5352,10 +5581,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
     ) -> Result<AbiClosure, ExecutionError> {
         match self.resolve_value(view, arg)? {
             v @ BcValue::Closure(_) => Ok(AbiClosure::Byte(v)),
-            BcValue::Native(n) => Err(ExecutionError::NotCallable(
-                self.state.annotation,
-                n.type_description().to_string(),
-            )),
+            BcValue::Native(n) => Err(not_callable_native(self.state.annotation, view, &n)),
         }
     }
 
@@ -5581,8 +5807,9 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             self.state.root_env,
             self.state.annotation,
         )?;
-        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::new(
-            self.program.apply1_template,
+        // Updatable, so the slot it is stored in memoises it (eu-282w4).
+        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::close(
+            &InfoTagged::thunk(self.program.apply1_template),
             env,
         ))))
     }
@@ -5603,8 +5830,14 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             self.state.root_env,
             self.state.annotation,
         )?;
-        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::new(
-            self.program.apply2_template,
+        // Updatable, as the trait promises: `MERGEWITH` stores the thunk in a
+        // block pair, and reading that field must evaluate `f(a0, a1)` once
+        // and memoise it in the pair's slot. Built non-updatable, it counted
+        // as settled, was copied rather than aliased and was re-run on every
+        // read — and as each combination's `a0` is the previous one, reading
+        // a field combined `n` times re-ran all `n` (eu-282w4).
+        Ok(AbiClosure::Byte(BcValue::Closure(BcClosure::close(
+            &InfoTagged::thunk(self.program.apply2_template),
             env,
         ))))
     }
@@ -5612,7 +5845,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
     fn bif_tail_thunk(
         &self,
         view: MutatorHeapView<'_>,
-        _bif_index: u8,
+        _bif_index: IntrinsicIndex,
         handle: u64,
     ) -> Result<AbiClosure, ExecutionError> {
         // The template already targets PRODUCER_NEXT; the handle is slot 0.
@@ -5901,7 +6134,7 @@ impl BcBifContext<'_, '_> {
                     }
                 }
                 Op::Bif => {
-                    let _intrinsic = read_u8(code, &mut pc);
+                    let _intrinsic = read_u16(code, &mut pc);
                     for a in read_arg_offsets(code, &mut pc) {
                         work.push((a as usize, depth));
                     }
@@ -5951,7 +6184,7 @@ impl BcBifContext<'_, '_> {
                     work.push((read_u32(code, &mut pc) as usize, depth));
                 }
                 Op::FusedPrimop => {
-                    let _id = read_u8(code, &mut pc);
+                    let _id = read_u16(code, &mut pc);
                     work.push((read_u32(code, &mut pc) as usize, depth));
                     work.push((read_u32(code, &mut pc) as usize, depth));
                 }
@@ -6985,9 +7218,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index("ADD").expect("ADD intrinsic") as u8;
+        let add = intrinsics::bif_index_of("ADD");
 
         let syn = dsl::app_bif(add, vec![dsl::num(2), dsl::num(3)]);
         let (prog, root, _gforms) = encode(&syn, &[]);
@@ -7006,9 +7239,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index("ADD").expect("ADD intrinsic") as u8;
+        let add = intrinsics::bif_index_of("ADD");
 
         let syn = dsl::let_(
             vec![dsl::value(dsl::atom(dsl::num(2)))],
@@ -7042,8 +7275,8 @@ mod tests {
         rt.add(Box::new(ForceWhnf));
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
-        let add = intrinsics::index_u8("ADD");
-        let force = intrinsics::index_u8("__FORCE_WHNF");
+        let add = intrinsics::bif_index_of("ADD");
+        let force = intrinsics::bif_index_of("__FORCE_WHNF");
 
         let syn = dsl::let_(
             vec![dsl::thunk(dsl::app_bif(
@@ -7075,9 +7308,9 @@ mod tests {
         use crate::eval::stg::{make_standard_runtime, runtime::Runtime};
 
         let mut source_map = SourceMap::new();
-        let runtime = make_standard_runtime(&mut source_map);
+        let runtime = make_standard_runtime(&mut source_map).expect("standard runtime");
         let intrinsics = runtime.intrinsics();
-        let add = intrinsics::index_u8("ADD");
+        let add = intrinsics::bif_index_of("ADD");
 
         // Global 0: a thunk that, when forced, yields a 1-arg lambda `\x → x+1`.
         let inc = dsl::lambda(1, dsl::app_bif(add, vec![dsl::lref(0), dsl::num(1)]));
@@ -7127,7 +7360,7 @@ mod tests {
         rt.add(Box::new(Add) as Box<dyn StgIntrinsic>);
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
-        let add = intrinsics::index_u8("ADD");
+        let add = intrinsics::bif_index_of("ADD");
 
         // Global 0: a deliberately EXPENSIVE thunk — a chain of `K` forced
         // additions ending in `ADD(1, 2) = 3`. Re-running its body is therefore
@@ -7172,6 +7405,56 @@ mod tests {
             "global thunk not memoised: {ticks} ticks for {N} references \
              (expected the body to run once, not {N} times)"
         );
+    }
+
+    /// A WHNF sub-run suspends the caller's live user annotation with its
+    /// stack and restores it on exit, error or not: the sub-run neither
+    /// discards it nor leaves its own in its place (eu-5qt7x). Revert-proof:
+    /// drop the restore in `exit_whnf_subrun` and this test fails.
+    #[test]
+    fn whnf_subrun_suspends_and_restores_the_live_user_annotation() {
+        let heap = Heap::new();
+        let view = MutatorHeapView::new(&heap);
+        let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
+        let mut state = BcMachineState::new(BcValue::Native(num(1)), root, root, vec![]);
+        let operator = Smid::fake(1);
+        let call = Smid::fake(2);
+        let inside_subrun = Smid::fake(3);
+        state.user_locations = vec![0b1110].into_boxed_slice();
+
+        // The caller: an operator frame pending, then the operand call
+        // annotated beneath it.
+        state.stack.push(BcContinuation::Update {
+            environment: root,
+            index: 0,
+            annotation: operator,
+        });
+        state.set_annotation(call);
+        assert_eq!(state.inner_user_annotation(view), call);
+
+        for run_result in [
+            Ok(()),
+            Err(ExecutionError::Panic(
+                Smid::default(),
+                "swallowed".to_string(),
+            )),
+        ] {
+            let saved_terminated = enter_whnf_subrun(&mut state, BcValue::Native(num(2)));
+            assert_eq!(
+                state.inner_user_annotation(view),
+                Smid::default(),
+                "the caller's annotation says nothing about the sub-run's stack"
+            );
+            // The sub-run annotates user code at the caller's depth.
+            state.stack.push(BcContinuation::CaptureEnd);
+            state.set_annotation(inside_subrun);
+            let _ = exit_whnf_subrun(&mut state, run_result, saved_terminated, false, "unused");
+            assert_eq!(
+                state.inner_user_annotation(view),
+                call,
+                "the caller's live annotation is restored with its stack"
+            );
+        }
     }
 
     #[test]
@@ -8063,6 +8346,133 @@ mod tests {
         match m.peel_io_spec(thunk) {
             BcValue::Closure(c) => assert_eq!(c.code(), meta),
             BcValue::Native(_) => panic!("expected the spec body"),
+        }
+    }
+
+    /// eu-4verz: an intrinsic index above 255 survives every layer that
+    /// stores or encodes one — STG, the blob's postcard arena, the bytecode
+    /// stream, and each reader of that stream (byte dispatch, pre-decode and
+    /// `free_slots`) — for both `Bif` and `FusedPrimop`.
+    ///
+    /// A unit test rather than a harness test: no `.eu` program can reach an
+    /// index above 255 until the catalogue has more than 256 entries.
+    ///
+    /// Fault injection: truncating the index to a byte in the encoder, in any
+    /// one of the three stream readers, or in the arena's reconstruction
+    /// fails this test.
+    mod wide_intrinsic_index {
+        use super::*;
+        use crate::eval::bytecode::predecode::decode_program;
+        use crate::eval::memory::symbol::SymbolPool;
+        use crate::eval::stg::arena;
+        use crate::eval::stg::syntax::StgSyn;
+        use std::rc::Rc;
+
+        /// Above the old `u8` range; both bytes non-zero; the top of `u16`.
+        const WIDE: [IntrinsicIndex; 3] = [256, 0x1234, IntrinsicIndex::MAX];
+
+        /// `Bif(idx, [1, L3])`: the local is read by `free_slots`.
+        fn bif(idx: IntrinsicIndex) -> Rc<StgSyn> {
+            dsl::app_bif(idx, vec![dsl::num(1), dsl::lref(3)])
+        }
+
+        /// `FusedPrimop(idx, 1, L2)`.
+        fn fused(idx: IntrinsicIndex) -> Rc<StgSyn> {
+            Rc::new(StgSyn::FusedPrimop {
+                primop_id: idx,
+                left: dsl::num(1),
+                right: dsl::lref(2),
+                inner: bif(idx),
+            })
+        }
+
+        /// STG -> arena -> postcard bytes -> arena -> STG is the identity.
+        fn assert_blob_round_trip(syn: &Rc<StgSyn>) {
+            let flat = arena::flatten(syn);
+            let bytes = postcard::to_allocvec(&flat).unwrap();
+            let back: arena::StgArena = postcard::from_bytes(&bytes).unwrap();
+            assert_eq!(back, flat);
+            assert_eq!(&back.reconstruct(0).unwrap(), syn);
+        }
+
+        /// Step `syn`'s root once through the byte-dispatch and the
+        /// pre-decoded handler, returning each resulting state, and check
+        /// that `free_slots` reads the root's operands (`expected_free`).
+        fn step_both(syn: &Rc<StgSyn>, expected_free: usize) -> [BcMachineState; 2] {
+            let (prog, root, gforms) = encode(syn, &[]);
+            let heap = Heap::new();
+            let view = MutatorHeapView::new(&heap);
+            let mut pool = SymbolPool::new();
+            let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
+
+            let constants = prog.prepare_constants(view, &mut pool);
+            let mut byte = BcMachineState::new(
+                BcValue::Closure(BcClosure::new(root, root_env)),
+                root_env,
+                root_env,
+                constants,
+            );
+            handle_op(&mut byte, view, &prog, &DecodedProgram::default()).unwrap();
+
+            let decoded = decode_program(&prog, root, &gforms).unwrap();
+            let constants = prog.prepare_constants(view, &mut pool);
+            let mut pre = BcMachineState::new(
+                BcValue::Closure(BcClosure::new(decoded.root, root_env)),
+                root_env,
+                root_env,
+                constants,
+            );
+            handle_op_predecoded(&mut pre, view, &prog, &decoded).unwrap();
+
+            let mut m = bare_machine(prog, root, &gforms);
+            let ctx = BcBifContext {
+                state: &mut m.state,
+                program: &m.program,
+                symbol_pool: &mut m.symbol_pool,
+                rcache: &mut m.rcache,
+                test_mode: m.test_mode,
+                heap: &mut m.heap,
+                intrinsics: &m.intrinsics,
+                metrics: &mut m.metrics,
+                clock: &mut m.clock,
+                dump_heap: m.dump_heap,
+                predecode: m.predecode,
+                decoded: &m.decoded,
+            };
+            let free = ctx
+                .free_slots(root as usize)
+                .expect("free_slots reads the node");
+            assert_eq!(free.as_slice(), &[expected_free]);
+
+            [byte, pre]
+        }
+
+        #[test]
+        fn bif_index_above_255_round_trips() {
+            for idx in WIDE {
+                let syn = bif(idx);
+                assert_blob_round_trip(&syn);
+                for state in step_both(&syn, 3) {
+                    assert_eq!(state.pending_bif, Some(idx));
+                    assert_eq!(state.pending_bif_args.len(), 2);
+                }
+            }
+        }
+
+        #[test]
+        fn fused_primop_index_above_255_round_trips() {
+            for idx in WIDE {
+                let syn = fused(idx);
+                assert_blob_round_trip(&syn);
+                for state in step_both(&syn, 2) {
+                    match state.stack.last() {
+                        Some(BcContinuation::FusedPrimopLeft { primop_id, .. }) => {
+                            assert_eq!(*primop_id, idx)
+                        }
+                        _ => panic!("expected a FusedPrimopLeft continuation"),
+                    }
+                }
+            }
         }
     }
 }

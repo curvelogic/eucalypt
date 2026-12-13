@@ -440,6 +440,63 @@ union-call-mixed: { ok: union-loop.(run(by-call, mixed) mixed-ok) }
     export: :suppress }
 add-mixed: { ok: union-loop.(run(by-add, mixed) mixed-ok) }
 
+` "Element access (eu-s5vm2): set.min, set.max, set.pop-min and set.pop-max read one end of the tree in O(log n); pop returns `[elem, rest]`"
+
+element-access-checks: {
+  s: [5, 3, 9, 1, 7] set.of
+  one: [42] set.of
+  points: [[2, 1], [1, 2], [0, 5], [1]] set.of
+  mixed: [[1], :a, "s", 3] set.of
+  big: range(0, 2000) set.of
+
+  ` "drain a set with `pop-min`, collecting elements in order"
+  drain(s): (s set.empty?) then([], s set.pop-min drain-step)
+  drain-step[x, rest]: cons(x, drain(rest))
+
+  trues: [
+    # min / max
+    (s set.min) = 1,
+    (s set.max) = 9,
+    (one set.min) = 42,
+    (one set.max) = 42,
+    (mixed set.min) = 3,
+    (mixed set.max) = [1],
+    (big set.min) = 0,
+    (big set.max) = 1999,
+    # min / max leave the set unchanged
+    (s set.size) = 5,
+    # pop on a one-element set leaves an empty set
+    (one set.pop-min first) = 42,
+    (one set.pop-min second set.empty?),
+    (one set.pop-max first) = 42,
+    (one set.pop-max second set.empty?),
+    (one set.pop-min count) = 2,
+    # pop on a many-element set
+    (s set.pop-min first) = 1,
+    (s set.pop-min second set.to-list) = [3, 5, 7, 9],
+    (s set.pop-max first) = 9,
+    (s set.pop-max second set.to-list) = [1, 3, 5, 7],
+    (s set.pop-min second set.min) = 3,
+    (s set.pop-max second set.max) = 7,
+    not(1 ∈ (s set.pop-min second)),
+    (s set.pop-min second set.size) = 4,
+    # rest is a set like any other
+    (s set.pop-min second set.add(1) set.to-list) = (s set.to-list),
+    (s drain) = (s set.to-list),
+    (big drain) = range(0, 2000),
+    (big set.pop-max second set.size) = 1999,
+    # sets of lists
+    (points set.min) = [0, 5],
+    (points set.max) = [2, 1],
+    (points set.pop-min first) = [0, 5],
+    (points set.pop-min second set.to-list) = [[1], [1, 2], [2, 1]],
+    (points set.pop-max first) = [2, 1],
+    (points set.pop-max second set.to-list) = [[0, 5], [1], [1, 2]],
+    (points set.pop-min second set.contains?([1, 2])),
+    (points drain) = (points set.to-list)
+  ]
+}
+
 pass: [
   construction-checks.trues all-true?,
   empty-checks.trues all-true?,
@@ -457,6 +514,7 @@ pass: [
   , computed-arg-checks.trues all-true?
   , set-operator-checks.trues all-true?
   , union-key-checks.trues all-true?
+  , element-access-checks.trues all-true?
 ] all-true?
 
 RESULT: pass then(:PASS, :FAIL)

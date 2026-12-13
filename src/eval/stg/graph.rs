@@ -4,8 +4,6 @@
 //! precision is limited to 2^53. This is fine for typical use but
 //! would silently lose precision for very large graphs.
 
-use std::convert::TryInto;
-
 use crate::{
     common::sourcemap::Smid,
     eval::{
@@ -36,7 +34,7 @@ impl StgIntrinsic for GraphUnionFind {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             2, // [flat_edges, n_list]
             force(
@@ -125,7 +123,7 @@ impl StgIntrinsic for GraphTopoSort {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             2, // [flat_edges, n_list]
             force(
@@ -209,7 +207,7 @@ impl StgIntrinsic for GraphKruskalEdges {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             2, // [flat_edges, n_list]
             force(

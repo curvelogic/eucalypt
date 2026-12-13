@@ -1,0 +1,6 @@
+` "A named number composed with `∘`: the error names the number and points back at the operand, with no section hint for an operand that is not a negative literal (eu-cro39)."
+n: 5
+
+g: inc ∘ n
+
+x: g(1)

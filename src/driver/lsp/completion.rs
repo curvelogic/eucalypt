@@ -327,6 +327,22 @@ mod tests {
     }
 
     #[test]
+    fn test_complete_function_detail_with_destructuring_params() {
+        let source = "f([i, j], {k}, x): x\n";
+        let (table, _) = setup_table(source);
+        let parse = parse_unit(source);
+        let root = parse.syntax_node();
+
+        let pos = Position {
+            line: 0,
+            character: 0,
+        };
+        let result = items(completions(source, &root, &pos, &table, None));
+        let f_item = result.iter().find(|i| i.label == "f").unwrap();
+        assert_eq!(f_item.detail.as_deref(), Some("([i, j], {k}, x)"));
+    }
+
+    #[test]
     fn test_complete_dotted_access() {
         let source = "ns: { inner: 1 f(x): x }\ny: ns.\n";
         let (table, _) = setup_table(source);

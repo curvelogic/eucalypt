@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.of element \[1\] is a string, but arr.of takes nested lists of numbers and element \[0\] is a list of length 2"
+location: 2:4

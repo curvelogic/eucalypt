@@ -195,7 +195,7 @@ failed `requires:` constraint, and so on. These carry help text and,
 importantly, a **`while evaluating (outermost first):`** note:
 
 ```text
-error: tried to call a number as a function
+error: tried to call the number 2 as a function
   help: only functions and blocks can be called with arguments
   ┌─ example.eu:3:16
   │

@@ -1,0 +1,2 @@
+` "arr.concat of an empty list is an error (eu-sgrc7)"
+r: [] arr.concat(0)

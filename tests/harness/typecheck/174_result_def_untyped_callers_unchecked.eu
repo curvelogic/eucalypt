@@ -1,0 +1,12 @@
+{ doc: "eu-7c6er, decision 69: a function carrying `result-def` with no
+        `type:` keeps type `any` for its callers.  The alias is still
+        registered, but a caller misusing the function's result is not
+        checked, as before." }
+
+` { type: "number → number" }
+double(n): n * 2
+
+` { result-def: "State" }
+make-state(n): { kind: :state  size: n }
+
+result: double(make-state(3).kind)

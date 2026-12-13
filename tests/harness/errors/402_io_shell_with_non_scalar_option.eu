@@ -1,0 +1,4 @@
+"A block as an io.shell-with option is an error, not silently replaced by the default (eu-2f4c1)"
+
+` { target: :main requires-io: true }
+main: "echo hi" io.shell-with{timeout: {seconds: 5}}

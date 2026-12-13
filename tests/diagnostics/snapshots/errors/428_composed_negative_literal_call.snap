@@ -1,0 +1,41 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/428_composed_negative_literal_call
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/428_composed_negative_literal_call.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/428_composed_negative_literal_call.eu:4:4
+help-lines: 1
+note-lines: 2
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling ';'
+  ┌─ tests/harness/errors/428_composed_negative_literal_call.eu:2:13
+  │
+2 │ f: (+ 1) ; (-1)
+  │             ^^ expected b → c, found number
+  │
+  = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
+
+error: tried to call the number -1 as a function
+  help: only functions and blocks can be called with arguments
+  ┌─ tests/harness/errors/428_composed_negative_literal_call.eu:4:4
+  │
+2 │ f: (+ 1) ; (-1)
+  │             -- a number, passed to ';' where a function is expected
+3 │
+4 │ x: f(2)
+  │    ^^^^
+  │
+  = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
+  = while evaluating (outermost first):
+    - x at 428_composed_negative_literal_call.eu:4:4

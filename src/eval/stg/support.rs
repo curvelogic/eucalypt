@@ -57,7 +57,7 @@ fn describe_native(
 }
 
 /// Map a resolved native value to its intrinsic type for error reporting
-fn native_type(native: &Native) -> IntrinsicType {
+pub(crate) fn native_type(native: &Native) -> IntrinsicType {
     match native {
         Native::Num(_) => IntrinsicType::Number,
         Native::Str(_) => IntrinsicType::String,
@@ -688,6 +688,17 @@ pub fn machine_return_set(
     machine.return_native(view, Native::Set(ptr))
 }
 
+/// A fresh set over `root` as a value (for a pop's `rest`), where
+/// [`machine_return_set`] returns it.
+pub fn set_value(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView,
+    root: crate::eval::memory::dict::Tree,
+) -> Result<AbiClosure, ExecutionError> {
+    let ptr = view.alloc(HeapSet::new(root))?.as_ptr();
+    machine.native_value(view, Native::Set(ptr))
+}
+
 /// Helper for intrinsics to access an ndarray arg
 pub fn ndarray_arg<'guard>(
     machine: &mut dyn IntrinsicMachine,
@@ -945,7 +956,7 @@ pub mod call {
 
         /// A call to a STG intrinsic function
         fn call_bif(name: &str, args: &[Ref]) -> Rc<StgSyn> {
-            app_bif(intrinsics::index_u8(name), args.to_vec())
+            app_bif(intrinsics::bif_index_of(name), args.to_vec())
         }
 
         pub fn eq(x: Ref, y: Ref) -> Rc<StgSyn> {
@@ -1034,6 +1045,10 @@ pub mod call {
 
         pub fn merge(list: Ref, sep: Ref) -> Rc<StgSyn> {
             call_bif("MERGE", &[list, sep])
+        }
+
+        pub fn merge_fast(l: Ref, r: Ref) -> Rc<StgSyn> {
+            call_bif("MERGE_FAST", &[l, r])
         }
 
         pub fn merge_with(list: Ref, sep: Ref, f: Ref) -> Rc<StgSyn> {

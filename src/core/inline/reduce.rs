@@ -27,7 +27,14 @@ enum Capture {
     /// still bound by an enclosing open let (`distribute`).
     Avoid,
     /// Substitute regardless: the target is a lambda parameter, which must
-    /// not be left dangling (`beta_reduce`).
+    /// not be left dangling (`beta_reduce`).  This cannot capture: the
+    /// lets in a callee's body are closed (de Bruijn) and `beta_reduce`
+    /// never re-closes them by name, so a replacement's free name stays
+    /// free beneath them.  The one let `beta_reduce` does close by name, the
+    /// `__shared` let round a reduced body, binds only names `fresh_name`
+    /// chose to avoid every free name of that body and of the arguments,
+    /// so it captures nothing either.  The by-name hazard in `beta_reduce`
+    /// is in opening a callee, which `open_lam_for_reduction` handles.
     Ignore,
 }
 
@@ -406,8 +413,9 @@ fn distribute(expr: &RcExpr) -> Result<RcExpr, CoreError> {
 /// A variable already names a single shared thunk, and a literal or an
 /// intrinsic reference costs nothing to re-evaluate, so any number of
 /// copies is free.  Everything else — an application in particular — is a
-/// fresh thunk per copy, sharing nothing with its siblings, and so must be
-/// let-bound instead (see `beta_reduce`).
+/// fresh thunk per copy, sharing nothing with its siblings, so it is
+/// substituted only where [`substitutable`] finds that duplicates no work,
+/// and is otherwise let-bound (see `beta_reduce`).
 fn duplicable(expr: &RcExpr) -> bool {
     matches!(
         &*expr.inner,
@@ -415,25 +423,77 @@ fn duplicable(expr: &RcExpr) -> bool {
     )
 }
 
-/// Count how many times each free variable occurs in `expr`.
-fn free_var_occurrences(expr: &RcExpr) -> HashMap<String, usize> {
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    visit_free_vars(expr, &mut |name| {
-        *counts.entry(name.to_string()).or_insert(0) += 1;
+/// A lambda value: copying it costs a closure per copy but no evaluation
+/// work, since it is already in weak head normal form.
+///
+/// An `Operator` wrapper (cooking residue around an operator's lambda) is
+/// looked through.
+fn lambda_value(expr: &RcExpr) -> bool {
+    match &*expr.inner {
+        Expr::Lam(..) => true,
+        Expr::Operator(_, _, _, e) => lambda_value(e),
+        _ => false,
+    }
+}
+
+/// How a binder occurs in a callee body.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct Occ {
+    /// Number of syntactic occurrences.
+    count: usize,
+    /// Some occurrence lies under a lambda within the body, and so is
+    /// entered once per application of that lambda (GHC's `occ_in_lam`).
+    in_lam: bool,
+}
+
+impl Occ {
+    /// Substituting an argument for this binder evaluates the argument at
+    /// most once, so it duplicates no work whatever the argument is.
+    fn at_most_once(self) -> bool {
+        self.count == 0 || (self.count == 1 && !self.in_lam)
+    }
+
+    /// The binder occurs exactly once, under a lambda.
+    fn once_in_lam(self) -> bool {
+        self.count == 1 && self.in_lam
+    }
+}
+
+/// Count how many times each free variable occurs in `expr`, and whether
+/// any occurrence lies under a lambda inside it.
+fn free_var_occurrences(expr: &RcExpr) -> HashMap<String, Occ> {
+    let mut occs: HashMap<String, Occ> = HashMap::new();
+    visit_free_var_occurrences_in_lam(expr, false, &mut |_, name, in_lam| {
+        let occ = occs.entry(name.to_string()).or_default();
+        occ.count += 1;
+        occ.in_lam |= in_lam;
     });
-    counts
+    occs
+}
+
+/// True iff `arg` may be substituted for a binder occurring `occ` in the
+/// callee body without duplicating work.
+///
+/// A duplicable argument (see [`duplicable`]) always may, as may any
+/// argument whose binder is evaluated at most once.  A binder occurring
+/// once *under a lambda* is evaluated once per application of that lambda,
+/// so substituting an arbitrary expression there recomputes it on every
+/// application (eu-w2oi8); only a lambda value, which costs no evaluation,
+/// may go there (GHC's `canInlineInLam`).
+fn substitutable(arg: &RcExpr, occ: Occ) -> bool {
+    duplicable(arg) || occ.at_most_once() || (occ.once_in_lam() && lambda_value(arg))
 }
 
 /// Derive a binding name from `base` that collides with nothing in `avoid`.
 ///
 /// The chosen name is added to `avoid`, so repeated calls stay distinct
 /// from each other as well as from the names already in play.
-fn fresh_name(base: &str, avoid: &mut HashSet<String>) -> String {
-    let mut candidate = format!("__shared_{base}");
+fn fresh_name(prefix: &str, base: &str, avoid: &mut HashSet<String>) -> String {
+    let mut candidate = format!("{prefix}_{base}");
     let mut n = 0;
     while avoid.contains(&candidate) {
         n += 1;
-        candidate = format!("__shared{n}_{base}");
+        candidate = format!("{prefix}{n}_{base}");
     }
     avoid.insert(candidate.clone());
     candidate
@@ -499,6 +559,43 @@ fn saturate_curried_inline(expr: &RcExpr) -> Option<RcExpr> {
     Some(RcExpr::from(Expr::App(*call_smid, head.clone(), args)))
 }
 
+/// Open an inlinable lambda's scope for beta reduction, returning the names
+/// its parameters were opened under and the opened body.
+///
+/// `beta_reduce` reduces the redexes in a callee's opened body before it
+/// substitutes the arguments, so a nested callee is opened while every
+/// enclosing callee's parameters are already `Var::Free` names inside it.
+/// Opening by name is only sound if the nested parameter's name is not one
+/// of those: `distribute` can copy a lambda that refers to an enclosing
+/// parameter `x` into the body of a nested lambda whose own parameter is
+/// also called `x` (correct in de Bruijn terms), and opening both as
+/// `Var::Free("x")` would let the nested argument replace the enclosing
+/// parameter (eu-oaz72.205).  A parameter whose name is already free in the
+/// body is therefore opened under a fresh name; the names are only keys for
+/// the substitution that follows, so nothing else sees the change.
+fn open_lam_for_reduction(scope: &LamScope<RcExpr>) -> (Vec<String>, RcExpr) {
+    let free = free_vars(&scope.body);
+    if !scope.pattern.iter().any(|p| free.contains(p)) {
+        return (scope.pattern.clone(), open_lam_scope(scope));
+    }
+    let mut avoid: HashSet<String> = free.iter().cloned().collect();
+    avoid.extend(scope.pattern.iter().cloned());
+    let names: Vec<String> = scope
+        .pattern
+        .iter()
+        .map(|p| {
+            if free.contains(p) {
+                fresh_name("__beta", p, &mut avoid)
+            } else {
+                p.clone()
+            }
+        })
+        .collect();
+    let refs: Vec<Option<&str>> = names.iter().map(|n| Some(n.as_str())).collect();
+    let body = open_expr_vars(&refs, 0, &scope.body);
+    (names, body)
+}
+
 /// Apply lambdas which have been distribute to function positions
 fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
     if let Some(saturated) = saturate_curried_inline(expr) {
@@ -510,15 +607,13 @@ fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                 // only inlinable lambdas are reduced here; a call
                 // through any other head is left alone
                 Expr::Lam(_, true, scope) => {
-                    let binders = scope.pattern.clone();
-                    let body = open_lam_scope(scope);
-
-                    if binders.len() != xs.len() {
+                    if scope.pattern.len() != xs.len() {
                         // cannot inline partial application or extra
                         // args for now
                         // Use optimized try_walk_safe
                         expr.try_walk_safe(&mut |e| beta_reduce(e))
                     } else {
+                        let (binders, body) = open_lam_for_reduction(scope);
                         let args = xs
                             .iter()
                             .map(beta_reduce)
@@ -533,10 +628,12 @@ fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                         // recursive call it turns linear work into 2^n
                         // (eu-gua64).  So an argument is substituted directly
                         // only when that is free — when it is duplicable, or
-                        // when its binder is used at most once — and is
-                        // otherwise bound once in a Let wrapped round the
-                        // reduced body, leaving the occurrences to share that
-                        // single thunk.
+                        // when its binder is evaluated at most once (one
+                        // occurrence, not under a lambda: an occurrence
+                        // under a lambda is evaluated once per application,
+                        // eu-w2oi8) — and is otherwise bound once in a Let
+                        // wrapped round the reduced body, leaving the
+                        // occurrences to share that single thunk.
                         //
                         // The opened body is reduced first (eu-oaz72.175): a
                         // callee copied into a call site (e.g. a recursive
@@ -561,9 +658,9 @@ fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                         let mut shared: Vec<(String, RcExpr)> = Vec::new();
 
                         for (binder, arg) in binders.into_iter().zip(args) {
-                            let uses = occurrences.get(&binder).copied().unwrap_or(0);
-                            if uses > 1 && !duplicable(&arg) {
-                                let name = fresh_name(&binder, &mut avoid);
+                            let occ = occurrences.get(&binder).copied().unwrap_or_default();
+                            if !substitutable(&arg, occ) {
+                                let name = fresh_name("__shared", &binder, &mut avoid);
                                 let reference =
                                     RcExpr::from(Expr::Var(arg.smid(), Var::Free(name.clone())));
                                 mappings.push((binder, reference));
@@ -631,6 +728,45 @@ pub mod tests {
         let expected = let_(vec![(f, inline(vec![x, y.clone()], var(y)))], num(23));
 
         assert_eq!(inline_pass(&original).unwrap(), expected);
+    }
+
+    /// A nested callee whose parameter shares its name with an enclosing
+    /// callee's, and whose body refers to the enclosing parameter (the shape
+    /// `distribute` leaves when it copies a lambda under a shadowing binder),
+    /// must keep the two apart when both are opened (eu-oaz72.205).
+    ///
+    /// `(λx. (λx. ADD(x₁, x₀))(100))(7)` must reduce to `ADD(7, 100)`;
+    /// opening both parameters as the name `x` gave `ADD(100, 100)`.
+    #[test]
+    pub fn test_beta_reduce_keeps_shadowed_parameter_apart() {
+        let bound = |scope: u32| {
+            RcExpr::from(Expr::Var(
+                Smid::default(),
+                Var::Bound(crate::core::binding::BoundVar {
+                    scope,
+                    binder: 0,
+                    name: Some("x".to_string()),
+                }),
+            ))
+        };
+        let lam = |body: RcExpr| {
+            RcExpr::from(Expr::Lam(
+                Smid::default(),
+                true,
+                Scope {
+                    pattern: vec!["x".to_string()],
+                    body,
+                },
+            ))
+        };
+        let inner = lam(app(bif("ADD"), vec![bound(1), bound(0)]));
+        let outer = lam(app(inner, vec![num(100)]));
+        let redex = app(outer, vec![num(7)]);
+
+        assert_eq!(
+            beta_reduce(&redex).unwrap(),
+            app(bif("ADD"), vec![num(7), num(100)])
+        );
     }
 
     /// A saturated inlinable whose own body holds an unreduced redex (as
@@ -1325,6 +1461,124 @@ pub mod tests {
         assert!(
             matches!(&*site.inner, Expr::App(_, _, _)),
             "a single-use argument must not be let-bound: {site:?}"
+        );
+    }
+
+    /// Inline-pass `let k = λ(a). λ(y). ADD(a, y) in k(arg)` and return the
+    /// reduced call site (the body of the outer let).
+    fn reduce_once_under_lambda(arg: RcExpr) -> RcExpr {
+        let k = free("k");
+        let a = free("a");
+        let y = free("y");
+        let xs = free("xs");
+
+        // `a` occurs once, but under the inner lambda: it is entered once
+        // per application of `λ(y)`.
+        let k_def = inline(
+            vec![a.clone()],
+            lam(
+                vec![y.clone()],
+                app(bif("ADD"), vec![var(a.clone()), var(y.clone())]),
+            ),
+        );
+        let original = let_(
+            vec![(k.clone(), k_def), (xs.clone(), list(vec![num(1)]))],
+            app(var(k.clone()), vec![arg]),
+        );
+        let result = inline_pass(&original).expect("inline_pass should not panic");
+        binding::verify(&result).expect("result should have valid bindings");
+        let (_, site) = open_let_scope_full(match &*result.inner {
+            Expr::Let(_, scope, _) => scope,
+            other => panic!("expected a Let, got {other:?}"),
+        });
+        site
+    }
+
+    /// eu-w2oi8: a binder occurring once *under a lambda* is evaluated once
+    /// per application of that lambda, so a non-duplicable argument must be
+    /// bound once outside it rather than substituted into it.
+    #[test]
+    pub fn test_beta_reduce_shares_argument_used_once_under_lambda() {
+        let xs = free("xs");
+        let site = reduce_once_under_lambda(app(bif("HEAD"), vec![var(xs)]));
+        let (bindings, body) = match &*site.inner {
+            Expr::Let(_, scope, _) => open_let_scope_full(scope),
+            other => {
+                panic!("an argument used once under a lambda must be let-bound, got {other:?}")
+            }
+        };
+        assert_eq!(bindings.len(), 1, "the argument should be bound once");
+        assert!(
+            matches!(&*body.inner, Expr::Lam(..)),
+            "the sharing let should wrap the inner lambda: {body:?}"
+        );
+        assert_eq!(
+            app_count(&body),
+            1,
+            "the argument was copied into the lambda: {body:?}"
+        );
+    }
+
+    /// eu-w2oi8 boundary: under a lambda, a variable (duplicable) or a
+    /// lambda value (no evaluation work) is still substituted directly.
+    #[test]
+    pub fn test_beta_reduce_substitutes_cheap_argument_used_once_under_lambda() {
+        let xs = free("xs");
+        let z = free("z");
+
+        let site = reduce_once_under_lambda(var(xs));
+        assert!(
+            matches!(&*site.inner, Expr::Lam(..)),
+            "a variable argument must not be let-bound: {site:?}"
+        );
+
+        let site = reduce_once_under_lambda(lam(vec![z.clone()], var(z)));
+        assert!(
+            matches!(&*site.inner, Expr::Lam(..)),
+            "a lambda argument must not be let-bound: {site:?}"
+        );
+    }
+
+    /// The occurrence analysis reports a lambda-nested occurrence, and
+    /// does not count a let binding as a lambda.
+    #[test]
+    pub fn test_free_var_occurrences_in_lam() {
+        let a = free("a");
+        let b = free("b");
+        let c = free("c");
+        let y = free("y");
+        let t = free("t");
+
+        let expr = app(
+            bif("ADD"),
+            vec![
+                lam(vec![y.clone()], var(a.clone())),
+                let_(vec![(t.clone(), var(b.clone()))], var(t.clone())),
+                var(c.clone()),
+                var(c.clone()),
+            ],
+        );
+        let occs = free_var_occurrences(&expr);
+        assert_eq!(
+            occs["a"],
+            Occ {
+                count: 1,
+                in_lam: true
+            }
+        );
+        assert_eq!(
+            occs["b"],
+            Occ {
+                count: 1,
+                in_lam: false
+            }
+        );
+        assert_eq!(
+            occs["c"],
+            Occ {
+                count: 2,
+                in_lam: false
+            }
         );
     }
 

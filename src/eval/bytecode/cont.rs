@@ -120,7 +120,7 @@ pub enum BcContinuation {
     /// `FusedPrimop` to reach WHNF.
     FusedPrimopLeft {
         /// Intrinsic index to dispatch once both operands are resolved.
-        primop_id: u8,
+        primop_id: crate::eval::intrinsics::IntrinsicIndex,
         /// Pre-emitted `Op::Atom` offset for the second operand.
         right: CodeRef,
         /// Environment the fused-primop site itself runs in.
@@ -132,7 +132,7 @@ pub enum BcContinuation {
     /// it was a boxed native — see `resolve_fused_operand`); waiting for the
     /// second.
     FusedPrimopRight {
-        primop_id: u8,
+        primop_id: crate::eval::intrinsics::IntrinsicIndex,
         /// The first operand's resolved value.
         left: BcValue,
         environment: RefPtr<BcEnvFrame>,

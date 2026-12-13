@@ -955,10 +955,31 @@ fn lone_anaphor_note(
     ))
 }
 
+/// Longest string value, in characters, quoted in a "not callable" error.
+const CALLED_STRING_LIMIT: usize = 40;
+
+/// Render a called string for a "not callable" error: quoted, and truncated
+/// past [`CALLED_STRING_LIMIT`] characters (eu-cro39).
+pub fn describe_called_string(text: &str) -> String {
+    let mut shown: String = text.chars().take(CALLED_STRING_LIMIT).collect();
+    if text.chars().nth(CALLED_STRING_LIMIT).is_some() {
+        shown.push('…');
+    }
+    format!("{shown:?}")
+}
+
 /// Format a "not callable" error message with the actual type of value found
-fn format_not_callable(actual_type: &str) -> String {
+///
+/// When the value itself is known (`value`, already rendered) the message
+/// names it: "tried to call the number -1 as a function" (eu-cro39).
+fn format_not_callable(actual_type: &str, value: Option<&str>) -> String {
     if actual_type.is_empty() {
         "tried to call a value that is not a function".to_string()
+    } else if let Some(value) = value {
+        format!(
+            "tried to call the {actual_type} {value} as a function\n  \
+             help: only functions and blocks can be called with arguments"
+        )
     } else {
         format!(
             "tried to call a {actual_type} as a function\n  \
@@ -1161,10 +1182,11 @@ pub enum ExecutionError {
     /// wrapped, env trace, stack trace and last-known source location
     /// (boxed together to keep this variant — constructed on every VM
     /// error-propagation step — pointer-sized rather than carrying two
-    /// inline `Vec`s). See [`ExecutionError::last_annotation`] for what the
-    /// third element is for.
+    /// inline `Vec`s). See [`ExecutionError::last_annotation`] and
+    /// [`ExecutionError::inner_annotation`] for what the third and fourth
+    /// elements are for.
     #[error("{0}")]
-    Traced(Box<ExecutionError>, Box<(Vec<Smid>, Vec<Smid>, Smid)>),
+    Traced(Box<ExecutionError>, Box<(Vec<Smid>, Vec<Smid>, Smid, Smid)>),
     #[error("allocation error")]
     AllocationError,
     /// The heap still in use after a collection exhausts the
@@ -1197,8 +1219,8 @@ pub enum ExecutionError {
     TypeMismatch(Smid, Box<(IntrinsicType, IntrinsicType, Option<String>)>),
     #[error("unknown intrinsic {1}")]
     UnknownIntrinsic(Smid, String),
-    #[error("{}", format_not_callable(.1))]
-    NotCallable(Smid, String),
+    #[error("{}", format_not_callable(.1, .2.as_deref()))]
+    NotCallable(Smid, String, Option<String>),
     /// A literal `.key` lookup was performed on a value that evaluated to a
     /// function rather than a block.
     ///
@@ -1269,6 +1291,15 @@ pub enum ExecutionError {
     FormatError(Smid, Box<(String, Number)>),
     #[error("expected scalar value")]
     NotScalar(Smid),
+    /// An IO action spec field (`io.exec`, `io.shell`) or an element of a
+    /// list-valued field has no scalar rendering, so it cannot become part
+    /// of the command line (eu-2f4c1). `.1` is `(action, what, found)`, e.g.
+    /// `("io.exec", "argument 1", "a block")`.
+    #[error(
+        "{}: {} must be a string, number, symbol, boolean or null, found {}",
+        .1.0, .1.1, .1.2
+    )]
+    IoSpecNotScalar(Smid, Box<(String, String, String)>),
     /// A value cannot be carried by the requested output format.
     ///
     /// `.1` names the format ("YAML", "TOML"); `.2` is the emitter's
@@ -1305,6 +1336,11 @@ pub enum ExecutionError {
     NotSerialisable(Smid, Box<(String, String)>),
     #[error("{}", format_unknown_format(.0))]
     UnknownFormat(String),
+    /// The intrinsic catalogue has more entries than an intrinsic index can
+    /// address: `(count, limit)`. Raised when a runtime is built, before any
+    /// wrapper is compiled (eu-4verz).
+    #[error("the intrinsic catalogue has {0} entries but an intrinsic index can address only {1}\n  help: widen `IntrinsicIndex` in src/eval/intrinsics.rs")]
+    IntrinsicCatalogueTooLarge(usize, usize),
     #[error("cannot combine numbers ({}, {}) into same numeric domain\n  help: this can happen when mixing integer and floating-point arithmetic in ways that lose precision", display_number(.1), display_number(.2))]
     NumericDomainError(Smid, Number, Number),
     #[error("result of ({})^({}) is not a real number\n  help: raising a negative base to a fractional exponent yields a complex result; use a non-negative base or an integer exponent", display_number(.1), display_number(.2))]
@@ -1414,6 +1450,16 @@ pub enum ExecutionError {
     ArrayNdIndexOutOfBounds(Smid, Vec<usize>),
     #[error("array shape mismatch: {1}")]
     ArrayShapeMismatch(Smid, String),
+    /// A value of the wrong kind where an array function needs a number
+    /// element or an array: the string is the complete message, naming
+    /// the function and the element's index.
+    #[error("{1}")]
+    ArrayElement(Smid, String),
+    /// An array function's axis, index or list argument out of range for
+    /// the array it is applied to (no shapes compared): the string is the
+    /// complete message, naming the function.
+    #[error("{1}")]
+    ArrayArgument(Smid, String),
     /// A negative array coordinate, axis, index or dimension:
     /// `(function and what, value)`, e.g. `("arr.slice index", -1)`.
     #[error("{} {} must be non-negative", .1, display_f64(*.2))]
@@ -1463,6 +1509,10 @@ pub enum ExecutionError {
     /// `.1`) of a dict with no entries.
     #[error("{1} of an empty dict")]
     EmptyDict(Smid, String),
+    /// `set.min`, `set.max`, `set.pop-min` or `set.pop-max` (named by
+    /// `.1`) of a set with no elements.
+    #[error("{1} of an empty set")]
+    EmptySet(Smid, String),
     /// `dict.to-block` of a dict with a key that cannot name a block entry
     /// (a list key); `.1` renders the key.
     #[error("dict key {1} cannot be a block key")]
@@ -1524,12 +1574,13 @@ impl HasSmid for ExecutionError {
             ExecutionError::LookupFailure(s, _) => *s,
             ExecutionError::TypeMismatch(s, _) => *s,
             ExecutionError::UnknownIntrinsic(s, _) => *s,
-            ExecutionError::NotCallable(s, _) => *s,
+            ExecutionError::NotCallable(s, ..) => *s,
             ExecutionError::LookupOnFunction(s, _) => *s,
             ExecutionError::UnexpectedFunction(s, _, _) => *s,
             ExecutionError::NotValue(s, _) => *s,
             ExecutionError::InvalidElement(s, _) => *s,
             ExecutionError::NotScalar(s) => *s,
+            ExecutionError::IoSpecNotScalar(s, _) => *s,
             ExecutionError::UnrepresentableValue(s, _, _) => *s,
             ExecutionError::UnrenderableShape(s, _, _) => *s,
             ExecutionError::OutputWriteFailed(s, _) => *s,
@@ -1553,6 +1604,8 @@ impl HasSmid for ExecutionError {
             ExecutionError::Compile(compile_error) => compile_error.smid(),
             ExecutionError::ArrayNdIndexOutOfBounds(s, _) => *s,
             ExecutionError::ArrayShapeMismatch(s, _) => *s,
+            ExecutionError::ArrayElement(s, _) => *s,
+            ExecutionError::ArrayArgument(s, _) => *s,
             ExecutionError::ArrayNegativeIndex(s, _, _) => *s,
             ExecutionError::ArrayNonIntegerIndex(s, _, _) => *s,
             ExecutionError::ArrayTooLarge(s, _, _, _) => *s,
@@ -1569,6 +1622,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::DictKeyNotRenderable(s, _) => *s,
             ExecutionError::DictRenderKeyCollision(s, _, _, _) => *s,
             ExecutionError::EmptyDict(s, _) => *s,
+            ExecutionError::EmptySet(s, _) => *s,
             ExecutionError::DictKeyNotBlockKey(s, _) => *s,
             ExecutionError::DictBlockKeyCollision(s, _, _, _) => *s,
             ExecutionError::HeadOfNonList(s, _) => *s,
@@ -1684,11 +1738,21 @@ impl ExecutionError {
             diag = diag.with_code(code);
         }
         // Unwrap Traced to get at the inner error for note generation
-        let (inner, env_trace, stack_trace, last_annotation) = match self {
-            ExecutionError::Traced(e, trace) => {
-                (e.as_ref(), trace.0.as_slice(), trace.1.as_slice(), trace.2)
-            }
-            other => (other, [].as_slice(), [].as_slice(), Smid::default()),
+        let (inner, env_trace, stack_trace, last_annotation, inner_annotation) = match self {
+            ExecutionError::Traced(e, trace) => (
+                e.as_ref(),
+                trace.0.as_slice(),
+                trace.1.as_slice(),
+                trace.2,
+                trace.3,
+            ),
+            other => (
+                other,
+                [].as_slice(),
+                [].as_slice(),
+                Smid::default(),
+                Smid::default(),
+            ),
         };
 
         // An error raised by internal machinery (a dict render error, from
@@ -1753,6 +1817,22 @@ impl ExecutionError {
             // implementations that could silently drift apart.
             let user_smid = curate_stack_trace(stack_trace, source_map, TRACE_BUDGET)
                 .primary
+                // A user annotation whose code is the code raising, beneath
+                // the innermost user frame, is nearer the failure than that
+                // frame: the failing call of an operand (`nth(5, xs) + 1`), which
+                // annotates its call site but pushes no frame of its own,
+                // where the frame is the operator's (eu-5qt7x). It replaces
+                // only a stack-trace primary, so a demand site (no primary)
+                // still falls to the env trace.
+                .map(|frame| {
+                    if inner_annotation.is_valid()
+                        && source_map.classify_frame(inner_annotation) == FrameKind::User
+                    {
+                        inner_annotation
+                    } else {
+                        frame
+                    }
+                })
                 .or_else(|| curate_trace(env_trace, source_map, TRACE_BUDGET).primary)
                 // Last resort before giving up on a user-file primary: the
                 // machine's last-known source location (see
@@ -2030,7 +2110,7 @@ impl ExecutionError {
                         .to_string(),
                 ]
             }
-            ExecutionError::NotCallable(_, type_name) => not_callable_notes(type_name, &ev),
+            ExecutionError::NotCallable(_, type_name, _) => not_callable_notes(type_name, &ev),
             // The generic hint assumes an under-applied call; where the
             // lone-anaphor note explains the function it is not shown.
             ExecutionError::UnexpectedFunction(..) if lone_anaphor.is_some() => vec![],
@@ -2069,6 +2149,9 @@ impl ExecutionError {
             }
             ExecutionError::EmptyDict(_, _) => {
                 vec!["test the dict with 'dict.empty?(d)' first".to_string()]
+            }
+            ExecutionError::EmptySet(_, _) => {
+                vec!["test the set with 'set.empty?(s)' first".to_string()]
             }
             ExecutionError::DictKeyNotBlockKey(_, _) => {
                 vec![
@@ -2278,6 +2361,25 @@ impl ExecutionError {
         }
     }
 
+    /// The last user-file annotation the machine wrote, when the code that
+    /// wrote it is the code raising, beneath a user frame on its
+    /// continuation stack, or `Smid::default()` when there is none
+    /// (eu-5qt7x).
+    ///
+    /// A call that is an operand (`nth(5, xs) + 1`) annotates its call site
+    /// when entered but pushes no frame, so the operator's pending frame is
+    /// the innermost user frame on the stack while the call fails. This
+    /// records the call site, and `to_diagnostic` prefers it to that frame
+    /// as the primary location. Like `last_annotation` it is not a trace
+    /// frame and never appears in the rendered trace.
+    pub fn inner_annotation(&self) -> Option<Smid> {
+        if let ExecutionError::Traced(_, trace) = self {
+            Some(trace.3)
+        } else {
+            None
+        }
+    }
+
     /// The stable error code for this error, if one has been assigned.
     ///
     /// Codes are namespaced `EU-<AREA>-<SLUG>` (see `docs/reference/error-codes.md`).
@@ -2317,6 +2419,11 @@ impl ExecutionError {
             ExecutionError::NoBranchForDataTag(..) => Some("EU-EVAL-TYPE"),
             // A value of the wrong type given as a set or vec element.
             ExecutionError::InvalidElement(..) => Some("EU-EVAL-TYPE"),
+            // A value of the wrong type given as an array element.
+            ExecutionError::ArrayElement(..) => Some("EU-EVAL-TYPE"),
+            // An IO spec value that cannot be rendered as a command-line
+            // scalar (eu-2f4c1).
+            ExecutionError::IoSpecNotScalar(..) => Some("EU-EVAL-TYPE"),
             ExecutionError::ContractViolation(..) => Some("EU-EVAL-CONTRACT"),
             ExecutionError::UnrepresentableValue(..) => Some("EU-RENDER-UNREPRESENTABLE"),
             ExecutionError::UnrenderableShape(..) => Some("EU-RENDER-SHAPE"),
@@ -2412,7 +2519,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(prelude_smid, 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![prelude_smid], Smid::default())),
+            Box::new((
+                vec![prelude_smid],
+                vec![prelude_smid],
+                Smid::default(),
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2440,7 +2552,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(Smid::default(), 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![prelude_smid], last)),
+            Box::new((
+                vec![prelude_smid],
+                vec![prelude_smid],
+                last,
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2464,7 +2581,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(Smid::default(), 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![stack_user_smid], last)),
+            Box::new((
+                vec![prelude_smid],
+                vec![stack_user_smid],
+                last,
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2488,7 +2610,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(Smid::default(), 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![prelude_smid], last)),
+            Box::new((
+                vec![prelude_smid],
+                vec![prelude_smid],
+                last,
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2510,7 +2637,7 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(prelude_smid, 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![], vec![user_smid], Smid::default())),
+            Box::new((vec![], vec![user_smid], Smid::default(), Smid::default())),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2518,6 +2645,65 @@ mod location_selection_tests {
         let primary = primary_label(&diag).expect("expected a primary label");
         assert_eq!(primary.file_id, user_file);
         assert_eq!(primary.range, Range::from(Span::new(3u32, 7u32)));
+    }
+
+    /// A failing call that is an operand annotates its call site but pushes
+    /// no frame, so the operator's frame is the stack trace's innermost user
+    /// frame. The machine's inner annotation (the call site) is nearer the
+    /// failure and is the primary (eu-5qt7x).
+    #[test]
+    fn prefers_inner_annotation_over_stack_trace_operator_frame() {
+        let (mut sm, user_file, prelude_file) = mk_source_map();
+        let prelude_smid = sm.add(prelude_file, Span::new(10u32, 12u32));
+        let operator_smid = sm.add(user_file, Span::new(20u32, 21u32));
+        let call_smid = sm.add(user_file, Span::new(4u32, 18u32));
+        let inner = ExecutionError::UserPanic(prelude_smid, "out of range".to_string());
+        let traced = ExecutionError::Traced(
+            Box::new(inner),
+            Box::new((
+                vec![prelude_smid],
+                vec![operator_smid],
+                call_smid,
+                call_smid,
+            )),
+        );
+
+        let diag = traced.to_diagnostic(&sm);
+
+        let primary = primary_label(&diag).expect("expected a primary label");
+        assert_eq!(primary.file_id, user_file);
+        assert_eq!(
+            primary.range,
+            Range::from(Span::new(4u32, 18u32)),
+            "expected the operand call, not the operator, as the primary"
+        );
+    }
+
+    /// The inner annotation replaces only a stack-trace primary: at a demand
+    /// site (a user frame reached through library frames) the stack trace
+    /// offers no primary and blame still falls to the env trace (eu-5qt7x).
+    #[test]
+    fn inner_annotation_does_not_override_a_demand_site() {
+        let (mut sm, user_file, prelude_file) = mk_source_map();
+        let prelude_smid = sm.add(prelude_file, Span::new(10u32, 12u32));
+        let env_user_smid = sm.add(user_file, Span::new(0u32, 3u32));
+        let demand_site_smid = sm.add(user_file, Span::new(30u32, 35u32));
+        let call_smid = sm.add(user_file, Span::new(40u32, 45u32));
+        let inner = ExecutionError::UserPanic(prelude_smid, "out of range".to_string());
+        let traced = ExecutionError::Traced(
+            Box::new(inner),
+            Box::new((
+                vec![env_user_smid],
+                vec![demand_site_smid, prelude_smid],
+                Smid::default(),
+                call_smid,
+            )),
+        );
+
+        let diag = traced.to_diagnostic(&sm);
+
+        let primary = primary_label(&diag).expect("expected a primary label");
+        assert_eq!(primary.range, Range::from(Span::new(0u32, 3u32)));
     }
 
     /// When a user-file Smid is available in both the stack trace (the
@@ -2535,7 +2721,12 @@ mod location_selection_tests {
         let inner = ExecutionError::NoBranchForDataTag(prelude_smid, 0, vec![1]);
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![env_user_smid], vec![stack_user_smid], Smid::default())),
+            Box::new((
+                vec![env_user_smid],
+                vec![stack_user_smid],
+                Smid::default(),
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2563,7 +2754,12 @@ mod location_selection_tests {
         // error's own (already user-file) Smid must still win.
         let traced = ExecutionError::Traced(
             Box::new(inner),
-            Box::new((vec![prelude_smid], vec![other_user_smid], Smid::default())),
+            Box::new((
+                vec![prelude_smid],
+                vec![other_user_smid],
+                Smid::default(),
+                Smid::default(),
+            )),
         );
 
         let diag = traced.to_diagnostic(&sm);
@@ -2631,6 +2827,7 @@ mod location_selection_tests {
                 vec![env_user_smid],
                 vec![demand_site_smid, prelude_smid],
                 Smid::default(),
+                Smid::default(),
             )),
         );
 
@@ -2667,6 +2864,7 @@ mod location_selection_tests {
             Box::new((
                 vec![env_user_smid],
                 vec![prelude_smid, call_site_smid],
+                Smid::default(),
                 Smid::default(),
             )),
         );

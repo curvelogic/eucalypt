@@ -1,0 +1,12 @@
+{ doc: "Set element access checks clean under --strict (eu-s5vm2): set.min, set.max, set.pop-min and set.pop-max take a set, and the rest of a pop is a set that set.size, set.add and the other set functions accept." }
+
+s: [5, 3, 9] set.of
+
+` { type: "set → number" }
+remaining(t): t set.pop-min second set.size
+
+lo: s set.min
+hi: s set.max
+popped: s set.pop-max
+rest: popped second set.add(1) set.to-list
+result: [lo, hi, popped first, rest, remaining(s), s set.size]

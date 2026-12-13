@@ -103,7 +103,17 @@ fn build_prelude_interface_for(prelude_key: &str) -> Result<UnitInterface, Eucal
         loader.translate(input)?;
     }
     loader.merge_units(&inputs)?;
+    summarise_merged_prelude(loader)
+}
 
+/// Cook the merged prelude in `loader` and capture its `UnitInterface`,
+/// with a type summary of binding type schemes, aliases, branch shapes and
+/// operator overloads.
+///
+/// Shared by [`build_prelude_interface_for`] (prelude source) and
+/// [`build_blob_prelude_summary`] (the blob's baked prelude core), so both
+/// summarise the prelude the same way.
+fn summarise_merged_prelude(mut loader: SourceLoader) -> Result<UnitInterface, EucalyptError> {
     // Extract operator metadata and visibility BEFORE cook strips Meta wrappers.
     loader.extract_operators();
     loader.extract_visibility();
@@ -133,6 +143,132 @@ fn build_prelude_interface_for(prelude_key: &str) -> Result<UnitInterface, Eucal
     Ok(ui)
 }
 
+/// The blob prelude type summary cache: the summary for the blob whose
+/// `source_hash` is the key, built at most once per process.
+static BLOB_PRELUDE_SUMMARY: Mutex<Option<([u8; 32], PreludeSummary)>> = Mutex::new(None);
+
+/// Return the type summary of the prelude `blob` was compiled from, built
+/// from the blob's baked desugared prelude core and cached per process.
+///
+/// On the blob path the prelude is not part of the program's core, so a
+/// check of that core alone sees every prelude function and operator as
+/// free (`any`). `prepare()` seeds the pre-prune alias check with this
+/// summary so that inferred `type-def` / `result-def` aliases get the same
+/// field types as in source mode, where the prelude is merged in
+/// (eu-porum). Returns `None` when the blob carries no baked cores or they
+/// fail to build; the caller then falls back to the unseeded check.
+pub(crate) fn blob_prelude_summary(
+    blob: &crate::eval::stg::blob::PreludeBlob,
+) -> Option<PreludeSummary> {
+    // The cached value is only ever replaced whole, so a poisoned lock
+    // still guards a consistent value.
+    let lock = || {
+        BLOB_PRELUDE_SUMMARY
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if let Some((hash, summary)) = lock().as_ref() {
+        if *hash == blob.source_hash {
+            return Some(summary.clone());
+        }
+    }
+
+    // A blob without baked cores (a format from before they existed) has
+    // nothing to summarise; the eval-path check falls back for it too.
+    let units = blob.decode_desugared_unit_cores()?;
+    let summary = match build_blob_prelude_summary(&units, blob.foreign_smid_ceiling) {
+        Ok(summary) => summary?,
+        Err(e) => {
+            // The blob's own prelude failed to cook: the blob build checks
+            // the same core, so this is a defect, not a user error.
+            debug_assert!(false, "blob prelude summary failed to build: {e}");
+            return None;
+        }
+    };
+    *lock() = Some((blob.source_hash, summary.clone()));
+    Some(summary)
+}
+
+/// Build the type summary of the prelude whose baked desugared cores are
+/// `units` (`None` if they hold no prelude core): inject its core in place of loading and translating prelude
+/// source, as [`run_type_checker_from_blob_core`] does, then summarise it
+/// as [`build_prelude_interface_for`] does.
+fn build_blob_prelude_summary(
+    units: &[(String, RcExpr)],
+    foreign_smid_ceiling: u32,
+) -> Result<Option<PreludeSummary>, EucalyptError> {
+    let mut loader = SourceLoader::new(vec![]);
+    reserve_blob_smid_range(&mut loader, units, foreign_smid_ceiling);
+
+    let prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
+    if !inject_blob_unit(&mut loader, &prelude, units, &Default::default()) {
+        return Ok(None);
+    }
+    loader.merge_units(&[prelude])?;
+
+    Ok(Some(summarise_merged_prelude(loader)?.type_summary))
+}
+
+/// Reserve the index range the blob's baked cores' foreign `Smid`s occupy,
+/// before `loader` mints a `Smid` of its own (eu-r4647).
+///
+/// Done over *all* the supplied units, not just the ones a caller goes on
+/// to inject, so the reservation cannot depend on which inputs happen to
+/// match — under-reserving is what reintroduces the aliasing. The blob's
+/// recorded `foreign_smid_ceiling` (eu-cq9ne) covers every map the blob
+/// build minted into; `max_smid` over the units is kept alongside it so a
+/// caller that supplies cores without a ceiling (a test, or a ceiling of
+/// 0) is still covered.
+fn reserve_blob_smid_range(
+    loader: &mut SourceLoader,
+    units: &[(String, RcExpr)],
+    foreign_smid_ceiling: u32,
+) {
+    let highest_foreign = units
+        .iter()
+        .map(|(_, expr)| expr.max_smid())
+        .max()
+        .unwrap_or_default()
+        .max(crate::common::sourcemap::Smid::from(foreign_smid_ceiling));
+    loader.reserve_foreign_smid_range(highest_foreign);
+}
+
+/// Inject the blob's baked core for the prelude-side `input`, if `units`
+/// has one, in place of loading and translating it. Returns whether it
+/// was injected.
+///
+/// The blob carries one merged deprecation table for all four prelude-side
+/// units, so it hangs on the prelude unit itself rather than on each;
+/// `TranslationUnit` merge unions these.
+fn inject_blob_unit(
+    loader: &mut SourceLoader,
+    input: &Input,
+    units: &[(String, RcExpr)],
+    deprecations: &HashMap<String, crate::core::metadata::DeprecationSpec>,
+) -> bool {
+    let Some(tag) = tag_for_prelude_side_input(input) else {
+        return false;
+    };
+    let Some((_, expr)) = units.iter().find(|(t, _)| t == tag) else {
+        return false;
+    };
+    let unit_deprecations = if tag == "prelude" {
+        deprecations.clone()
+    } else {
+        Default::default()
+    };
+    let unit = TranslationUnit {
+        expr: expr.clone(),
+        targets: Default::default(),
+        own_targets: Default::default(),
+        docs: Vec::new(),
+        deprecations: unit_deprecations,
+        blame: Default::default(),
+    };
+    loader.inject_prelude_units(vec![(input.clone(), unit)]);
+    true
+}
+
 // ── Phase 1: Annotation syntax check ────────────────────────────────────────
 
 /// A single type annotation found in a source file.
@@ -143,6 +279,22 @@ struct Annotation {
     value: String,
     /// Name of the declaration the annotation was attached to (for error messages).
     decl_name: String,
+    /// Whether the same metadata block registers a `result-def` alias, so
+    /// that the annotation may end in `→ _` (eu-7c6er).
+    defines_result: bool,
+}
+
+impl Annotation {
+    /// Parse the annotation (without any leading `!`), allowing `→ _` only
+    /// alongside `result-def`.
+    fn check_syntax(&self) -> Result<(), parse::ParseError> {
+        let type_str = self.value.strip_prefix('!').unwrap_or(&self.value).trim();
+        if self.defines_result {
+            parse::parse_scheme_inferring(type_str).map(|_| ())
+        } else {
+            parse::parse_scheme(type_str).map(|_| ())
+        }
+    }
 }
 
 /// Run the `eu check` command.
@@ -282,7 +434,7 @@ pub fn annotation_syntax_errors(source: &str) -> Vec<(usize, String, String)> {
     let annotations = collect_annotations_from_unit(&unit, source);
     let mut errors = vec![];
     for ann in annotations {
-        if let Err(e) = parse::parse_scheme(&ann.value).map(|_| ()) {
+        if let Err(e) = ann.check_syntax() {
             errors.push((ann.source_offset, ann.decl_name.clone(), e.to_string()));
         }
     }
@@ -508,8 +660,56 @@ pub(crate) fn type_check_loaded_core(
             warnings_only(warnings)
         }
     };
+    add_negative_literal_hints(&mut result.warnings, loader);
     result.warnings.extend(deprecation_warnings);
     result
+}
+
+/// Add the section hint to each warning about a parenthesised negative
+/// number literal, `(-1)`, passed where a function is expected (eu-cro39).
+///
+/// The checker sees only the literal; whether it was parenthesised is in the
+/// source text, which the loader holds.
+fn add_negative_literal_hints(
+    warnings: &mut [crate::core::typecheck::error::TypeWarning],
+    loader: &SourceLoader,
+) {
+    use codespan_reporting::files::Files;
+
+    for warning in warnings {
+        let Some(literal) = warning
+            .uncallable
+            .as_ref()
+            .filter(|operand| operand.hint.is_none())
+            .and_then(|operand| operand.literal.clone())
+        else {
+            continue;
+        };
+        let Some((file, span)) = loader
+            .source_map()
+            .source_info_for_smid(warning.smid)
+            .and_then(|info| info.file.zip(info.span))
+        else {
+            continue;
+        };
+        let Ok(source) = loader.files().source(file) else {
+            continue;
+        };
+        let span = (span.start().to_usize(), span.end().to_usize());
+        // Only a literal written in place earns the hint: `(n)` with
+        // `n: -1` is a name, whatever it is bound to.
+        if source.get(span.0..span.1) != Some(literal.as_str()) {
+            continue;
+        }
+        if let Some(hint) =
+            crate::driver::warning_link::negative_literal_hint(&literal, source, span)
+        {
+            warning.notes.push(format!("hint: {hint}"));
+            if let Some(operand) = warning.uncallable.as_mut() {
+                operand.hint = Some(hint);
+            }
+        }
+    }
 }
 
 /// Result of running the type checker through the full pipeline.
@@ -827,51 +1027,16 @@ pub fn run_type_checker_from_blob_core(
 
     // eu-r4647: reserve the index range the baked cores' foreign `Smid`s
     // occupy, before the loader mints a single `Smid` of its own. See the
-    // "`Smid` cross-process scoping" section above. Done over *all* the
-    // supplied units, not just the ones the injection loop below ends up
-    // using, so the reservation cannot depend on which inputs happen to
-    // match — under-reserving is what reintroduces the aliasing.
-    //
-    // The blob's recorded `foreign_smid_ceiling` (eu-cq9ne) covers every
-    // map the blob build minted into; `max_smid` over the units is kept
-    // alongside it so a caller that supplies cores without a ceiling (a
-    // test, or a ceiling of 0) is still covered.
-    let highest_foreign = prelude_units
-        .iter()
-        .map(|(_, expr)| expr.max_smid())
-        .max()
-        .unwrap_or_default()
-        .max(crate::common::sourcemap::Smid::from(foreign_smid_ceiling));
-    loader.reserve_foreign_smid_range(highest_foreign);
+    // "`Smid` cross-process scoping" section above.
+    reserve_blob_smid_range(&mut loader, prelude_units, foreign_smid_ceiling);
 
     // Inject the prelude-side units the blob supplied a baked core for, and
     // record which inputs that covers so the load loop below can skip them.
     let mut injected: std::collections::HashSet<&Input> = std::collections::HashSet::new();
     for input in &inputs {
-        let Some(tag) = tag_for_prelude_side_input(input) else {
-            continue;
-        };
-        let Some((_, expr)) = prelude_units.iter().find(|(t, _)| t == tag) else {
-            continue;
-        };
-        // The blob carries one merged deprecation table for all four
-        // prelude-side units, so hang it on the prelude unit itself rather
-        // than repeating it on each; `TranslationUnit` merge unions these.
-        let unit_deprecations = if tag == "prelude" {
-            deprecations.clone()
-        } else {
-            Default::default()
-        };
-        let unit = TranslationUnit {
-            expr: expr.clone(),
-            targets: Default::default(),
-            own_targets: Default::default(),
-            docs: Vec::new(),
-            deprecations: unit_deprecations,
-            blame: Default::default(),
-        };
-        loader.inject_prelude_units(vec![(input.clone(), unit)]);
-        injected.insert(input);
+        if inject_blob_unit(&mut loader, input, prelude_units, deprecations) {
+            injected.insert(input);
+        }
     }
 
     // Load every input that wasn't just injected (the user's files, plus any
@@ -948,9 +1113,8 @@ fn check_annotation_syntax(filename: &str, source: &str, strict: bool) -> (usize
 
     let mut error_count = 0;
     for ann in annotations {
-        // Strip leading `!` (asserted annotation marker) before parsing
-        let type_str = ann.value.strip_prefix('!').unwrap_or(&ann.value).trim();
-        if let Err(e) = parse::parse_scheme(type_str).map(|_| ()) {
+        // `check_syntax` strips a leading `!` (asserted annotation marker).
+        if let Err(e) = ann.check_syntax() {
             let severity = if strict { "error" } else { "warning" };
             let line_col = byte_offset_to_line_col(source, ann.source_offset);
             eprintln!(
@@ -1022,6 +1186,7 @@ fn collect_annotations_from_block(block: &Block, out: &mut Vec<Annotation>) {
 
 /// Try to extract a `type:` string literal from a metadata block.
 fn extract_type_annotation(meta_block: &Block, decl_name: &str) -> Option<Annotation> {
+    let defines_result = crate::core::desugar::rowan_ast::block_defines_result(meta_block);
     for inner_decl in meta_block.declarations() {
         let Some(head) = inner_decl.head() else {
             continue;
@@ -1046,6 +1211,7 @@ fn extract_type_annotation(meta_block: &Block, decl_name: &str) -> Option<Annota
                         source_offset: node_offset,
                         value: type_str.to_string(),
                         decl_name: decl_name.to_string(),
+                        defines_result,
                     });
                 }
             }

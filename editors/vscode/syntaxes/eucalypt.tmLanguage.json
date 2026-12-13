@@ -779,7 +779,7 @@
           }
         },
         {
-          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(set)(\\.)(?:(subset\\?|empty\\?|sample)|(sample\\-raw|contains\\?|from\\-list|intersect|to\\-list|remove|union|diff|size|add|of))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
+          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(set)(\\.)(?:(subset\\?|empty\\?|sample)|(sample\\-raw|contains\\?|from\\-list|intersect|pop\\-max|pop\\-min|to\\-list|remove|union|diff|size|add|max|min|of))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
           "captures": {
             "1": {
               "name": "support.variable.prelude.eucalypt"
@@ -830,7 +830,7 @@
           }
         },
         {
-          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(arr)(\\.)(?:(map\\-indexed|unit\\-arrays|neighbours|slice|fold|map)|(from\\-flat|slice\\-raw|transpose|indices|reshape|to\\-list|array\\?|length|shape|zeros|fill|rank|add|div|get|mul|set|sub))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
+          "match": "(?<![\\p{Alphabetic}\\p{N}_$?!\\-*•.])(arr)(\\.)(?:(map\\-indexed|unit\\-arrays|neighbours|to\\-nested|slice|fold|map)|(from\\-flat|slice\\-raw|transpose|indices|reshape|to\\-list|unstack|array\\?|concat|length|shape|stack|zeros|fill|rank|swap|add|dim|div|eye|get|mul|put|set|sub|of))(?![\\p{Alphabetic}\\p{N}_$?!\\-*])",
           "captures": {
             "1": {
               "name": "support.variable.prelude.eucalypt"

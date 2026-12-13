@@ -94,7 +94,7 @@ impl StgIntrinsic for VecOf {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         // Deep-force the list so all elements are at WHNF before execute()
         lambda(
             1, // [list]
@@ -259,7 +259,7 @@ impl StgIntrinsic for VecSample {
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         use super::syntax::dsl::local;
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         // lambda args: [floats, vec]
         // Force vec first (WHNF), then deep-force floats via SeqNumList
         lambda(
@@ -315,7 +315,7 @@ impl StgIntrinsic for VecShuffle {
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         use super::syntax::dsl::local;
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             2,
             force(

@@ -32,6 +32,7 @@ use crate::{
 };
 
 use super::{opcode::*, program::BytecodeProgram, CodeRef};
+use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::stg::compiler::CompileError;
 
 /// Encoded global form header: everything the machine needs to build a
@@ -65,6 +66,10 @@ impl Encoder {
 
     fn emit_u8(&mut self, v: u8) {
         self.code.push(v);
+    }
+
+    fn emit_u16(&mut self, v: u16) {
+        self.code.extend_from_slice(&v.to_le_bytes());
     }
 
     fn emit_u32(&mut self, v: u32) {
@@ -117,7 +122,7 @@ impl Encoder {
     /// Emit a `FusedPrimop` node for a whitelisted intrinsic's *global form*,
     /// whose `binary_wrapper` body binds its operands as `local(0)`/`local(1)`
     /// (design §4/§5.4). Delegates to [`Encoder::emit_fused_primop_refs`].
-    fn emit_fused_primop(&mut self, primop_id: u8) -> CodeRef {
+    fn emit_fused_primop(&mut self, primop_id: IntrinsicIndex) -> CodeRef {
         self.emit_fused_primop_refs(primop_id, &Ref::L(0), &Ref::L(1))
     }
 
@@ -128,12 +133,17 @@ impl Encoder {
     /// global form (`L(0)`/`L(1)`) and the direct inline site (arbitrary
     /// enclosing-scope operand refs — no App+enter, no operand env frame;
     /// eu-9mvh, Option C).
-    fn emit_fused_primop_refs(&mut self, primop_id: u8, left: &Ref, right: &Ref) -> CodeRef {
+    fn emit_fused_primop_refs(
+        &mut self,
+        primop_id: IntrinsicIndex,
+        left: &Ref,
+        right: &Ref,
+    ) -> CodeRef {
         let left_off = self.emit_atom(left);
         let right_off = self.emit_atom(right);
         let offset = self.here();
         self.emit_op(Op::FusedPrimop);
-        self.emit_u8(primop_id);
+        self.emit_u16(primop_id);
         self.emit_u32(left_off);
         self.emit_u32(right_off);
         offset
@@ -245,7 +255,7 @@ impl Encoder {
                 let arg_offs = self.emit_arg_atoms(args);
                 let offset = self.here();
                 self.emit_op(Op::Bif);
-                self.emit_u8(*intrinsic);
+                self.emit_u16(*intrinsic);
                 self.emit_arg_offsets(&arg_offs);
                 offset
             }
@@ -539,8 +549,7 @@ fn emit_fixtures_and_globals(enc: &mut Encoder, globals: &[LambdaForm]) -> Fixtu
         enc.encode_node(&dsl::app(dsl::lref(0), vec![dsl::lref(1), dsl::lref(2)]));
     // `producer_tail_template`: `AppBif(PRODUCER_NEXT, [L0])` — the updatable
     // producer-tail thunk. The bif index is fixed (a static registry lookup).
-    let producer_next_index =
-        crate::eval::intrinsics::index("PRODUCER_NEXT").expect("PRODUCER_NEXT intrinsic") as u8;
+    let producer_next_index = crate::eval::intrinsics::bif_index_of("PRODUCER_NEXT");
     let producer_tail_template =
         enc.encode_node(&dsl::app_bif(producer_next_index, vec![dsl::lref(0)]));
     // `cell_template`: `Atom(L0)` — a dict value cell (eu-oaz72.21). A lazy
@@ -567,7 +576,7 @@ fn emit_fixtures_and_globals(enc: &mut Encoder, globals: &[LambdaForm]) -> Fixtu
             // walk/rewrite is needed — StgSyn/HeapSyn stay entirely untouched.
             let entry = if FUSIBLE_PRIMOPS.iter().any(|(_, idx)| *idx == i) && is_fusible_shape(lf)
             {
-                enc.emit_fused_primop(i as u8)
+                enc.emit_fused_primop(crate::eval::intrinsics::bif_index(i))
             } else {
                 enc.encode_node(lf.body())
             };

@@ -1,0 +1,2 @@
+` "A fractional arr.swap index is an error, not truncated (eu-u9eex)"
+r: arr.of[1, 2] arr.swap(0, 0.5, 1)

@@ -10,7 +10,7 @@
 //!
 //! See `docs/superpowers/plans/2026-11-12-dict-design.md`.
 
-use std::{collections::HashMap, convert::TryInto};
+use std::collections::HashMap;
 
 use crate::{
     common::sourcemap::Smid,
@@ -23,9 +23,9 @@ use crate::{
             StgIntrinsic,
         },
         memory::{
-            dict::{Dict, DictKey, DictKeyList, Entry, Tree},
+            dict::{Dict, DictKey, DictKeyList, DictNode, Entry, Tree},
             mutator::MutatorHeapView,
-            syntax::{Native, Ref},
+            syntax::{Native, Ref, RefPtr},
         },
         stg::tags::DataConstructor,
     },
@@ -220,7 +220,7 @@ fn return_dict(
 /// the dict (the last argument) to WHNF, and passes every other argument
 /// through unforced.
 fn key_dict_wrapper(index: usize, arity: usize) -> LambdaForm {
-    let bif: u8 = index.try_into().unwrap();
+    let bif = crate::eval::intrinsics::bif_index(index);
     // [k ... d] → force(seqKey(k)) → [fk] [k ... d]
     //           → force(d)         → [fd] [fk] [k ... d]
     // In the final env: fd = 0, fk = 1, k = 2, argument i = 2 + i.
@@ -249,7 +249,7 @@ impl StgIntrinsic for DictOf {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
+        let bif = self.bif_index();
         lambda(
             1, // [pairs]
             force(
@@ -553,7 +553,7 @@ fn dict_value(
 /// A wrapper that forces the dict (the only argument) and calls the
 /// intrinsic.
 fn dict_only_wrapper(index: usize) -> LambdaForm {
-    let bif: u8 = index.try_into().unwrap();
+    let bif = crate::eval::intrinsics::bif_index(index);
     lambda(
         1, // [d]
         force(local(0), app_bif(bif, vec![lref(0)])),
@@ -628,11 +628,38 @@ impl StgIntrinsic for DictValues {
 
 impl CallGlobal1 for DictValues {}
 
-/// Which end of the dict an extremum intrinsic reads.
+/// Which end of a dict's (or set's) tree an extremum intrinsic reads.
 #[derive(Clone, Copy)]
-enum End {
+pub(crate) enum End {
     Min,
     Max,
+}
+
+/// An end node and, for a pop, the tree without it.
+pub(crate) type EndNode = (RefPtr<DictNode>, Option<Tree>);
+
+/// The node at `end` of `tree` and, when `pop`, the tree without it;
+/// `None` when the tree is empty. Walks one path of the tree, so O(log n).
+/// Shared by the dict and set extremum intrinsics.
+pub(crate) fn take_end(
+    d: &Dict<'_>,
+    tree: Tree,
+    end: End,
+    pop: bool,
+) -> Result<Option<EndNode>, ExecutionError> {
+    if pop {
+        let popped = match end {
+            End::Min => d.delete_min(tree)?,
+            End::Max => d.delete_max(tree)?,
+        };
+        Ok(popped.map(|(node, rest)| (node, Some(rest))))
+    } else {
+        let node = match end {
+            End::Min => d.min(tree),
+            End::Max => d.max(tree),
+        };
+        Ok(node.map(|node| (node, None)))
+    }
 }
 
 /// The shared body of `DICT.MIN`, `DICT.MAX`, `DICT.POP_MIN` and
@@ -650,20 +677,7 @@ fn extremum(
         let tree = dict_arg(m, view, &args[0])?;
         let d = Dict::new(view, m.symbol_pool());
         let empty = || ExecutionError::EmptyDict(m.annotation(), what.to_string());
-        let (node, rest) = if pop {
-            let popped = match end {
-                End::Min => d.delete_min(tree)?,
-                End::Max => d.delete_max(tree)?,
-            };
-            let (node, rest) = popped.ok_or_else(empty)?;
-            (node, Some(rest))
-        } else {
-            let node = match end {
-                End::Min => d.min(tree),
-                End::Max => d.max(tree),
-            };
-            (node.ok_or_else(empty)?, None)
-        };
+        let (node, rest) = take_end(&d, tree, end, pop)?.ok_or_else(empty)?;
         let n = d.node(node);
         let mut items = vec![
             key_value(m, view, &n.key())?,
@@ -789,7 +803,7 @@ impl StgIntrinsic for DictRange {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
+        let bif = self.bif_index();
         lambda(
             3, // [lo hi d]
             force(
@@ -883,8 +897,8 @@ impl StgIntrinsic for DictUpdateStrict {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
-        let get_or: u8 = DictGetOr.index().try_into().unwrap();
+        let bif = self.bif_index();
+        let get_or = DictGetOr.bif_index();
         lambda(
             4, // [k f default d]
             force(
@@ -934,7 +948,7 @@ impl StgIntrinsic for DictMergeWith {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
+        let bif = self.bif_index();
         lambda(
             3, // [f a b]
             force(
@@ -1001,8 +1015,8 @@ impl StgIntrinsic for DictMergeWithStrict {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let merge: u8 = DictMergeWith.index().try_into().unwrap();
-        let shared: u8 = self.index().try_into().unwrap();
+        let merge = DictMergeWith.bif_index();
+        let shared = self.bif_index();
         lambda(
             3, // [f a b]
             force(
@@ -1178,7 +1192,7 @@ impl StgIntrinsic for DictToBlock {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif: u8 = self.index().try_into().unwrap();
+        let bif = self.bif_index();
         lambda(
             1, // [d]
             force(

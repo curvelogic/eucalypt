@@ -28,6 +28,7 @@
 
 use std::collections::HashMap;
 
+use crate::common::sourcemap::Smid;
 use crate::driver::io_common::{run_spec, ActionSpec, IoRunError};
 use crate::eval::bytecode::{BcValue, BytecodeMachine};
 use crate::eval::error::ExecutionError;
@@ -54,6 +55,12 @@ fn evaluate_spec_block(
     // back to field inference, matching HeapSyn's `peel_meta` behaviour.
     let tag = machine.peel_io_spec_tag(spec_block.clone());
 
+    // The io call site, taken before any field is forced: forcing a field
+    // moves the fallback register to wherever that value was defined. As
+    // for `IoNotAllowed`, the fallback register holds the most recent
+    // user-file location, which at the yield is the io call (eu-2f4c1).
+    let call_site = machine.fallback_annotation();
+
     // Statically peel the `Meta` wrapper (see `BytecodeMachine::peel_io_spec`):
     // an inline spec block is a `let`-bound `Meta` whose body ref is relative
     // to the let frame, so it cannot be forced naively — we resolve the block
@@ -79,7 +86,9 @@ fn evaluate_spec_block(
     }
 
     let mut eval_fields: HashMap<String, Option<String>> = HashMap::new();
-    for (key, _) in &raw_fields {
+    for (n, (key, _)) in raw_fields.iter().enumerate() {
+        // Fields still stashed after this one (drained on an early error).
+        let remaining = raw_fields.len() - n - 1;
         let raw = machine.stash_pop();
         let whnf = force_field(machine, raw)?;
 
@@ -95,11 +104,27 @@ fn evaluate_spec_block(
                 machine.stash_push(e.clone());
             }
             let mut parts: Vec<String> = Vec::new();
-            for _ in 0..elements.len() {
+            for i in 0..elements.len() {
                 let elem = machine.stash_pop();
                 let elem_whnf = force_field(machine, elem)?;
-                if let Some(s) = machine.whnf_scalar_string(&elem_whnf) {
-                    parts.push(s);
+                match machine.whnf_scalar_string(&elem_whnf) {
+                    Some(s) => parts.push(s),
+                    None => {
+                        // An element with no scalar rendering is an error,
+                        // not silently left out of the command (eu-2f4c1).
+                        let found = machine.describe_non_scalar(&elem_whnf);
+                        for _ in i + 1..elements.len() + remaining {
+                            machine.stash_pop();
+                        }
+                        return Err(non_scalar_error(
+                            call_site,
+                            tag.as_deref(),
+                            &raw_fields,
+                            key,
+                            Some(i),
+                            found,
+                        ));
+                    }
                 }
             }
             if parts.is_empty() {
@@ -108,7 +133,23 @@ fn evaluate_spec_block(
                 Some(parts.join("\x00"))
             }
         } else {
-            machine.whnf_scalar_string(&whnf)
+            match machine.whnf_scalar_string(&whnf) {
+                Some(s) => Some(s),
+                None => {
+                    let found = machine.describe_non_scalar(&whnf);
+                    for _ in 0..remaining {
+                        machine.stash_pop();
+                    }
+                    return Err(non_scalar_error(
+                        call_site,
+                        tag.as_deref(),
+                        &raw_fields,
+                        key,
+                        None,
+                        found,
+                    ));
+                }
+            }
         };
         eval_fields.insert(key.clone(), value_str);
     }
@@ -118,6 +159,39 @@ fn evaluate_spec_block(
     // stdin handling, NUL-split args, required-cmd errors, and io-fail wording.
     let call_smid = machine.annotation();
     crate::driver::io_common::action_spec_from_fields(tag.as_deref(), &eval_fields, call_smid)
+}
+
+/// The error for a spec field (`element` is `None`) or an element of a
+/// list-valued field that has no scalar rendering (eu-2f4c1). It names the
+/// action and the offending value as the user wrote it: `io.exec`'s list is
+/// `[cmd : args]`, so `args` element `i` is "argument i+1".
+fn non_scalar_error(
+    call_site: Smid,
+    tag: Option<&str>,
+    raw_fields: &[(String, BcValue)],
+    field: &str,
+    element: Option<usize>,
+    found: String,
+) -> IoRunError {
+    let has = |k: &str| raw_fields.iter().any(|(key, _)| key == k);
+    let action = match tag {
+        Some("io-exec") => "io.exec",
+        Some("io-shell") => "io.shell",
+        Some("io-fail") => "io.fail",
+        _ if has("args") => "io.exec",
+        _ if has("cmd") => "io.shell",
+        _ => "io",
+    };
+    let what = match (field, element) {
+        ("args", Some(i)) => format!("argument {}", i + 1),
+        ("cmd", None) => "the command".to_string(),
+        (f, Some(i)) => format!("element {} of '{f}'", i + 1),
+        (f, None) => format!("'{f}'"),
+    };
+    IoRunError::from(ExecutionError::IoSpecNotScalar(
+        call_site,
+        Box::new((action.to_string(), what, found)),
+    ))
 }
 
 /// Force a spec-block field to WHNF, peeling a boxed scalar whose inner field

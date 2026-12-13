@@ -337,7 +337,7 @@ origin: { x: 0, y: 0 }
 # Return-type alias for a constructor function
 ` { result-def: "Count"
     type: "string → number" }
-char-count(s): str.length(s)
+char-count(s): str.len(s)
 # Registers alias `Count` = the function's return type (number)
 # Equivalent shorthand: `:result-def` uses the binding name as alias name
 ```
@@ -345,8 +345,37 @@ char-count(s): str.length(s)
 `type-def: true` (or the bare `` ` :type-def `` shorthand) uses the binding's
 own name as the alias name; `type-def: "Name"` uses an explicit name.
 `result-def` is identical in shape but registers an alias for the function's
-*return type* rather than the full function type. `result-def` on a
-non-function binding emits a warning and is skipped.
+*return type* rather than the full function type. Without a `type:`
+annotation, the alias is the type inferred for the function's body (its
+parameters are taken as `any`), so `` ` { result-def: "State" } `` on
+`state(a, b): { x: a  y: b }` registers `State` as `{x: any, y: any, ..}`.
+A body that is itself a function is captured as that function type. The
+body is type-checked to infer it (so a mismatch inside it warns), but the
+function's own type, as its callers see it, is unchanged. `result-def`
+with nothing to capture (a non-function value, or a body inferred as
+`any`) emits a warning and registers nothing: give the binding a `type:`.
+To type the parameters but still infer the alias, write `_` as the return
+type: `→ _` means "infer it from the body". The body is then inferred with
+each parameter at its annotated type, so
+
+```eu
+` { result-def: "State"
+    type: s"vec → dict → number → bool → _" }
+state(v, d, n, o): { modulus: n  env: d  barcode: v  ok: o  label: n str.of }
+```
+
+registers `State` as `{barcode: vec, env: dict(any, any), label: string,
+modulus: number, ok: bool, ..}`, and callers see the function returning
+that type (`vec → dict → number → bool → State`), so a caller misusing the
+result warns, wherever it is in the block. With no `type:`, callers still
+see `any`. A concrete annotated return still wins; `result-def` on a function
+annotated `→ any` registers nothing and warns. Type variables in the
+annotation stand for `any` in the alias, and if the function takes fewer
+parameters than the annotation has arrows, the alias is still the final
+return. `_` is allowed only as the final return type of a `result-def`
+binding's `type:`; anywhere else (another annotation, a `types:` alias, an
+`s"…"` used with `as-spec`) it is an error, and `type-def` on the same
+binding warns and registers nothing.
 
 **Common type forms in annotations**:
 
@@ -369,6 +398,7 @@ non-function binding emits a warning and is skipped.
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
 | `T?`               | partial — sugar for `T \| ExecutionError` |
+| `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
 | `a`, `b`           | type variable (kind `*`)               |
@@ -879,6 +909,8 @@ s ∪ t                            # union: 1, 2, 3, 4
 s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
 s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
 s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
+s set.min                        # 1; set.max is 3 — O(log n), error if empty
+s set.pop-min                    # [1, rest]: rest is s without 1 — O(log n) worklist step
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
 v vec.nth(1)                     # 20
 ```
@@ -895,6 +927,7 @@ Collection argument last, as for sets.
 d: [[:b, 2], [:a, 1]] dict.of    # alias: dict.from-list
 d dict.get(:a)                   # 1 (an error if absent)
 d dict.get-or(:z, 0)             # 0
+d dict.contains?(:a)             # true (false if absent)
 d dict.assoc([3, 4], :pt)        # list keys, e.g. coordinates
 d dict.dissoc(:b) dict.size      # 1
 d dict.to-list                   # [[:a, 1], [:b, 2]] — key order
@@ -934,6 +967,31 @@ text, string keys as their text, symbol keys as their name); a list key, or
 two keys with the same text (`1` and `"1"`), is an error, so render
 `dict.to-list` for those. Type: `dict(k, v)`, bare `dict` = `dict(any, any)`;
 not the block type `block(T)`.
+
+### 3.2c Arrays
+
+`arr` holds n-dimensional arrays of numbers. Build one from nested lists
+with `arr.of` (the shape comes from the nesting; ragged input is an error)
+and read it back with `arr.to-nested`. Axis-taking functions put the axis
+first and the array last, for pipelines.
+
+```
+m: arr.of[[1, 2, 3], [4, 5, 6]]       # shape [2, 3]
+m arr.dim(0)                          # 2 — a number, unlike arr.shape nth(0)
+m arr.get[1, 0]                       # 4 (also m !! [1, 0])
+m arr.slice(0, 1)                     # row 1, as a rank-1 array
+m arr.put(0, 1, arr.of[7, 8, 9])      # replace row 1 (inverse of slice)
+m arr.swap(0, 0, 1)                   # swap rows 0 and 1
+m arr.unstack(0)                      # list of row arrays
+[r0, r1] arr.stack(0)                 # equal shapes, along a NEW axis
+[m, arr.of[[7, 8, 9]]] arr.concat(0)  # along an EXISTING axis
+arr.eye(3)                            # identity matrix
+m arr.to-nested                       # [[1, 2, 3], [4, 5, 6]]
+```
+
+There is no `vstack`/`hstack`, `nrows`/`ncols` or `arr.from-rows`: use
+`arr.stack`/`arr.concat` with an axis, `arr.dim(0)`/`arr.dim(1)` and
+`arr.of`.
 
 ### 3.3 String Functions (str namespace)
 
@@ -1647,6 +1705,17 @@ _0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
 
 Without the outer `_0✓`, the `_0` inside `count(_0)` would form a
 separate lambda at the ArgTuple level.
+
+Only an explicit anaphor (`_`, `_0`) subsumes. A **section** — an
+operator with a gap, as in `(+ 1)` or `xs ‖` — is always a closed
+function at its own parentheses, argument or declaration, wherever it
+sits. It neither joins nor subsumes an enclosing lambda:
+
+```eu,notest
+[1, (+ 1)] ‖         # λ(r). [1, λ(a). a + 1] ‖ r   — one parameter
+_ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)   — not mixed anaphora
+filter(_ > 1, ys) ++  # λ(r). filter(λ(a). a > 1, ys) ++ r
+```
 
 ### 5.24 A Loop With a Lazy Accumulator Uses O(n) Stack
 

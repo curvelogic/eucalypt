@@ -1,0 +1,2 @@
+exit: 1
+stderr: "hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)"

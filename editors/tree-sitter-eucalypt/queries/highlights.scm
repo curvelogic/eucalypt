@@ -270,8 +270,9 @@
   (#eq? @keyword "set")
   (#eq? @operator ".")
   (#any-of? @keyword.member
-    "add" "contains?" "diff" "empty?" "from-list" "intersect" "of" "remove"
-    "sample" "sample-raw" "size" "subset?" "to-list" "union"))
+    "add" "contains?" "diff" "empty?" "from-list" "intersect" "max" "min"
+    "of" "pop-max" "pop-min" "remove" "sample" "sample-raw" "size" "subset?"
+    "to-list" "union"))
 
 ((soup
   (name (identifier) @keyword) .
@@ -311,9 +312,10 @@
   (#eq? @keyword "arr")
   (#eq? @operator ".")
   (#any-of? @keyword.member
-    "add" "array?" "div" "fill" "fold" "from-flat" "get" "indices" "length"
-    "map" "map-indexed" "mul" "neighbours" "rank" "reshape" "set" "shape"
-    "slice" "slice-raw" "sub" "to-list" "transpose" "unit-arrays" "zeros"))
+    "add" "array?" "concat" "dim" "div" "eye" "fill" "fold" "from-flat"
+    "get" "indices" "length" "map" "map-indexed" "mul" "neighbours" "of"
+    "put" "rank" "reshape" "set" "shape" "slice" "slice-raw" "stack" "sub"
+    "swap" "to-list" "to-nested" "transpose" "unit-arrays" "unstack" "zeros"))
 
 ((soup
   (name (identifier) @keyword) .

@@ -29,6 +29,7 @@ use super::{
     },
     RenderType,
 };
+use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::intrinsic::CallGlobal3;
 use crate::eval::stg::runtime::NativeVariant;
 
@@ -1376,7 +1377,7 @@ impl ProtoSyntax for ProtoAppGroup {
                         && crate::eval::stg::syntax::is_fusible_primop_body(&inline_body)
                 });
                 if fusible {
-                    let primop_id = intrinsic_index.unwrap() as u8;
+                    let primop_id = intrinsics::bif_index(intrinsic_index.unwrap());
                     local_binder.set_body(Box::new(ProtoFusedInline::new(
                         primop_id,
                         arg_indexes,
@@ -1709,13 +1710,17 @@ impl ProtoSyntax for ProtoInline {
 /// `Op::FusedPrimop`; HeapSyn and every other consumer use the wrapped
 /// `inner` body verbatim, so HeapSyn stays byte-identical.
 pub struct ProtoFusedInline {
-    primop_id: u8,
+    primop_id: IntrinsicIndex,
     args: Vec<Box<dyn ProtoReference>>,
     body: Rc<StgSyn>,
 }
 
 impl ProtoFusedInline {
-    pub fn new(primop_id: u8, args: Vec<Box<dyn ProtoReference>>, body: Rc<StgSyn>) -> Self {
+    pub fn new(
+        primop_id: IntrinsicIndex,
+        args: Vec<Box<dyn ProtoReference>>,
+        body: Rc<StgSyn>,
+    ) -> Self {
         ProtoFusedInline {
             primop_id,
             args,

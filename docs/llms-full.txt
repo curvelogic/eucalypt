@@ -4339,6 +4339,19 @@ eu -e '{} set-value(:x, 42)'
 x: 42
 ```
 
+Given a symbol key, `update-value`, `set-value` and `update-value-or`
+merge a single-key block into the target, so they cost about as much as
+a block merge such as `config { port: 9090 }`. An existing key keeps its
+position, a new key goes at the end, and the target's metadata is kept.
+A block that holds the same key more than once comes back with that key
+once, at its first position, and `update-value` passes the function the
+value `lookup` returns:
+
+```eu
+dup: [[:a, 1], [:b, 2], [:a, 3]] block
+r: dup update-value(:a, inc) //=> { a: 2, b: 2 }
+```
+
 ### `alter` and `update` (nested)
 
 Modify values deep in nested blocks using a key path:
@@ -8304,6 +8317,7 @@ The `dict` functions carry these types, for example:
 | `dict.of`      | `[(k, v)] -> dict(k, v)`                                 |
 | `dict.get`     | `k -> dict(k, v) -> v`                                   |
 | `dict.get-or`  | `any -> d -> dict(k, v) -> (v \| d)`                     |
+| `dict.contains?` | `any -> dict(k, v) -> bool`                           |
 | `dict.assoc`   | `j -> w -> dict(k, v) -> dict(k \| j, v \| w)`           |
 | `dict.update`  | `j -> ((v \| d) -> w) -> d -> dict(k, v) -> dict(k \| j, v \| w)` |
 | `dict.range`   | `any -> any -> dict(k, v) -> dict(k, v)`                 |
@@ -10418,6 +10432,48 @@ eu -e '[1, 2, 3] set.from-list set.remove(2) set.to-list'
 - 3
 ```
 
+### Least and Greatest Elements
+
+`set.min` and `set.max` return the least and greatest element, in
+`set.to-list` order. `set.pop-min` and `set.pop-max` return
+`[elem, rest]`, where `rest` is the set without that element. Each reads
+one path through the tree, so takes time logarithmic in the set's size,
+and each is an error on an empty set: test with `set.empty?` first.
+
+```sh
+eu -e '[5, 3, 9] set.of set.min'
+```
+
+```yaml
+3
+```
+
+```sh
+eu -e '[5, 3, 9] set.of set.pop-max'
+```
+
+```yaml
+- 9
+- - 3
+  - 5
+```
+
+`set.pop-min` suits a worklist kept as a set, where `set.to-list head`
+would walk and box the whole set at every step:
+
+```eu
+drain(s): (s set.empty?) then([], s set.pop-min step)
+step[x, rest]: cons(x, drain(rest))
+result: [3, 1, 2] set.of drain
+```
+
+```yaml
+result:
+- 1
+- 2
+- 3
+```
+
 ### Set Algebra
 
 **Union:**
@@ -11615,7 +11671,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Booleans and Comparison](booleans.md) -- boolean logic and comparison operators (13 entries)
 - [Combinators](combinators.md) -- function composition, application, utilities (14 entries)
 - [Calendar](calendar.md) -- date and time functions (8 entries)
-- [Sets](sets.md) -- set operations (21 entries)
+- [Sets](sets.md) -- set operations (25 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
 - [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (32 entries)
@@ -11623,7 +11679,7 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
-- [IO](io.md) -- environment, time, argument access, and monad utility (37 entries)
+- [IO](io.md) -- environment, time, argument access, and monad utility (35 entries)
 
 *443 documented entries in total.*
 
@@ -11891,12 +11947,12 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 
 | Function | Description |
 |----------|-------------|
-| `alter-value(k, v, b)` | Alter `b.k` to value `v` |
-| `update-value(k, f, b)` | Update `b.k` to `f(b.k)` |
-| `alter(ks, v, b)` | In nested block `b` alter value to value `v` at path-of-keys `ks` |
+| `alter-value(k, v, b)` | Alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`. Rebuilds every field without evaluating the old value; `b`'s metadata is dropped and every copy of a repeated key is altered |
+| `update-value(k, f, b)` | Update `b.k` to `f(b.k)`, leaving `b` unchanged if it has no key `k`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `f` receives the value `b lookup(k)` returns, which is evaluated to test for the key |
+| `alter(ks, v, b)` | In nested block `b` alter value to value `v` at path-of-keys `ks`. Each key but the last goes through `update-value`; the last goes through `alter-value`, so the value it replaces is never evaluated |
 | `update(ks, f, b)` | In nested block `b` apply `f` to value at path-of-keys `ks` |
-| `update-value-or(k, f, d, b)` | Set `b.k` to `f(v)` where v is current value, otherwise add with default value `d` |
-| `set-value(k, v)` | Set `b.k` to `v`, adding if absent |
+| `update-value-or(k, f, d, b)` | Set `b.k` to `f(v)` where `v` is its current value, otherwise add `k` at the end with default value `d`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `v` is the value `b lookup(k)` returns |
+| `set-value(k, v, b)` | Set `b.k` to `v`, adding `k` at the end if absent. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error |
 | `tongue(ks, v)` | Construct block with a single nested path-of-keys `ks` down to value `v` |
 | `merge-at(ks, v, b)` | Shallow merge block `v` into block value at path-of-keys `ks` |
 | `deep-merge-at(ks, v, b)` | Deep merge block `v` into block value at path-of-keys `ks` |
@@ -12208,6 +12264,10 @@ character.
 | `set.remove` | Remove element `e` from set `s` |
 | `set.contains?` | True if set `s` contains element `e` |
 | `set.size` | Return number of elements in set `s` |
+| `set.min` | Return the least element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n) |
+| `set.max` | Return the greatest element of set `s` (in `set.to-list` order); an error if `s` is empty. O(log n) |
+| `set.pop-min` | Return `[elem, rest]` for the least element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n): use it to take from a worklist set |
+| `set.pop-max` | Return `[elem, rest]` for the greatest element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n) |
 | `set.empty?(s)` | True if set `s` has no elements |
 | `set.union` | Return union of sets `a` and `b` |
 | `set.intersect` | Return intersection of sets `a` and `b` |
@@ -12237,6 +12297,20 @@ u: a set.union(b) set.to-list      //=> [1, 2, 3, 4]
 i: a set.intersect(b) set.to-list  //=> [2, 3]
 d: a set.diff(b) set.to-list       //=> [1]
 d2: set.diff(b, a) set.to-list     //=> [1]
+```
+
+## Least and Greatest Elements
+
+Each reads one path through the set's tree, so is O(log n), and each is
+an error on an empty set.
+
+```eu
+s: set.of([5, 3, 9])
+lo: s set.min                             //=> 3
+hi: s set.max                             //=> 9
+p: s set.pop-min                          # [3, rest]
+rest: p second set.to-list                //=> [5, 9]
+q: s set.pop-max first                    //=> 9
 ```
 
 ---
@@ -12621,8 +12695,6 @@ has no metadata at all.
 | `__dbg-val(v)` | Debug-trace a value: print it to stderr and return it unchanged. Helper for `▶` |
 | `__dbg-after(f, x)` | Helper for `▶`: apply `f` to `x` and debug-trace the result |
 | `(▶ x)` | Debug-trace a value or function. On a value, prints it to stderr and returns it unchanged. On a function, returns a wrapped version that traces each output, so `▶ f` can replace `f` in a pipeline. See also `dbg` |
-| `alter?(k?, v!, k, v)` | If `k` satisfies `k?` then `v!` else `v` |
-| `update?(k?, f, k, v)` | If `k` satisfies `k?` then `v!` else `v` |
 | `let` | Identity monad for sequential let-bindings. Use :let blocks for sequential evaluation without the self-reference gotcha |
 | `for` | List monad for list comprehensions. Each binding draws from a list; subsequent bindings can depend on earlier ones. Use [x] filter(pred?) for guards |
 | `as-spec(t)` | Convert type-data to a match?-compatible pattern. Primitive types become predicates, records become block patterns, lists become list predicates, unions become disjunctive predicates, partials accept null or the inner type, and literal types match exactly their one string or symbol |
@@ -14708,7 +14780,7 @@ origin: { x: 0, y: 0 }
 # Return-type alias for a constructor function
 ` { result-def: "Count"
     type: "string → number" }
-char-count(s): str.length(s)
+char-count(s): str.len(s)
 # Registers alias `Count` = the function's return type (number)
 # Equivalent shorthand: `:result-def` uses the binding name as alias name
 ```
@@ -14716,8 +14788,37 @@ char-count(s): str.length(s)
 `type-def: true` (or the bare `` ` :type-def `` shorthand) uses the binding's
 own name as the alias name; `type-def: "Name"` uses an explicit name.
 `result-def` is identical in shape but registers an alias for the function's
-*return type* rather than the full function type. `result-def` on a
-non-function binding emits a warning and is skipped.
+*return type* rather than the full function type. Without a `type:`
+annotation, the alias is the type inferred for the function's body (its
+parameters are taken as `any`), so `` ` { result-def: "State" } `` on
+`state(a, b): { x: a  y: b }` registers `State` as `{x: any, y: any, ..}`.
+A body that is itself a function is captured as that function type. The
+body is type-checked to infer it (so a mismatch inside it warns), but the
+function's own type, as its callers see it, is unchanged. `result-def`
+with nothing to capture (a non-function value, or a body inferred as
+`any`) emits a warning and registers nothing: give the binding a `type:`.
+To type the parameters but still infer the alias, write `_` as the return
+type: `→ _` means "infer it from the body". The body is then inferred with
+each parameter at its annotated type, so
+
+```eu
+` { result-def: "State"
+    type: s"vec → dict → number → bool → _" }
+state(v, d, n, o): { modulus: n  env: d  barcode: v  ok: o  label: n str.of }
+```
+
+registers `State` as `{barcode: vec, env: dict(any, any), label: string,
+modulus: number, ok: bool, ..}`, and callers see the function returning
+that type (`vec → dict → number → bool → State`), so a caller misusing the
+result warns, wherever it is in the block. With no `type:`, callers still
+see `any`. A concrete annotated return still wins; `result-def` on a function
+annotated `→ any` registers nothing and warns. Type variables in the
+annotation stand for `any` in the alias, and if the function takes fewer
+parameters than the annotation has arrows, the alias is still the final
+return. `_` is allowed only as the final return type of a `result-def`
+binding's `type:`; anywhere else (another annotation, a `types:` alias, an
+`s"…"` used with `as-spec`) it is an error, and `type-def` on the same
+binding warns and registers nothing.
 
 **Common type forms in annotations**:
 
@@ -14740,6 +14841,7 @@ non-function binding emits a warning and is skipped.
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
 | `T?`               | partial — sugar for `T \| ExecutionError` |
+| `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
 | `a`, `b`           | type variable (kind `*`)               |
@@ -15250,6 +15352,8 @@ s ∪ t                            # union: 1, 2, 3, 4
 s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
 s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
 s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
+s set.min                        # 1; set.max is 3 — O(log n), error if empty
+s set.pop-min                    # [1, rest]: rest is s without 1 — O(log n) worklist step
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
 v vec.nth(1)                     # 20
 ```
@@ -15266,6 +15370,7 @@ Collection argument last, as for sets.
 d: [[:b, 2], [:a, 1]] dict.of    # alias: dict.from-list
 d dict.get(:a)                   # 1 (an error if absent)
 d dict.get-or(:z, 0)             # 0
+d dict.contains?(:a)             # true (false if absent)
 d dict.assoc([3, 4], :pt)        # list keys, e.g. coordinates
 d dict.dissoc(:b) dict.size      # 1
 d dict.to-list                   # [[:a, 1], [:b, 2]] — key order
@@ -16856,7 +16961,7 @@ pub enum StgSyn {
     Case { scrutinee, branches, fallback }, // Pattern matching (evaluation point)
     Cons { tag: Tag, args: Vec<Ref> },   // Data constructor
     App { callable: Ref, args: Vec<Ref> }, // Function application
-    Bif { intrinsic: u8, args: Vec<Ref> }, // Built-in intrinsic
+    Bif { intrinsic: IntrinsicIndex, args: Vec<Ref> }, // Built-in intrinsic (u16)
     Let { bindings: Vec<LambdaForm>, body }, // Non-recursive let
     LetRec { bindings: Vec<LambdaForm>, body }, // Recursive let
     Ann { smid: Smid, body },            // Source annotation
@@ -18647,6 +18752,8 @@ either operand is an array. Scalar broadcasting is supported.
 |---|---|
 | `xs set.of` / `xs set.from-list` | Set of primitives (and lists of them) from a list (one pass; the names are aliases) |
 | `s set.to-list` | Sorted list of a set's elements |
+| `s set.min` / `s set.max` | Least / greatest element; O(log n), an error if empty |
+| `s set.pop-min` / `s set.pop-max` | `[elem, rest]`, `rest` without it; O(log n) worklist step |
 | `v ∈ s` / `v ∉ s` | Membership |
 | `a ∪ b` / `a ∩ b` / `a ∖ b` | Union / intersection / difference (`a` minus `b`; `∖` is U+2216) |
 | `a ⊆ b` / `a ⊇ b` | Subset / superset; `a set.subset?(b)` is `a ⊆ b` |

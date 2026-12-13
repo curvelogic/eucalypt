@@ -11,6 +11,7 @@ use crate::syntax::input::{Input, Locator};
 use crate::syntax::rowan::kind::SyntaxNode;
 use crate::{common::prettify::prettify, core::export};
 use rowan::ast::AstNode;
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::time::Instant;
 
@@ -22,6 +23,51 @@ pub enum Command {
     Continue,
     /// Exit command line
     Exit,
+}
+
+/// Collect the type aliases that resolve s-string `TypeData` at run time,
+/// from the pre-prune core expression.
+///
+/// In source mode the expression contains the prelude, so an unseeded check
+/// sees its types. On the blob path the prelude is not merged in, so the
+/// check is seeded with the blob's prelude type summary: otherwise every
+/// prelude function and operator is free and an inferred `type-def` /
+/// `result-def` alias records `any` for each field computed by one
+/// (eu-porum). A `prelude:` override is merged in as source, so it takes
+/// the unseeded check. The aliases' only consumer is
+/// `resolve_typedata_aliases`, so a program without a `TypeData` literal
+/// skips the seeded check and its prelude summary build.
+fn collect_type_aliases(
+    loader: &SourceLoader,
+    core_expr: &RcExpr,
+) -> HashMap<String, crate::core::typecheck::types::Type> {
+    use crate::core::typecheck::check::type_check;
+
+    #[cfg(target_arch = "wasm32")]
+    let _ = loader;
+    #[cfg(not(target_arch = "wasm32"))]
+    if loader.prelude_override().is_none() {
+        if let Some(blob) = loader.prelude_blob() {
+            if !contains_typedata(core_expr) {
+                return HashMap::new();
+            }
+            if let Some(summary) = crate::driver::check::blob_prelude_summary(blob) {
+                return crate::core::typecheck::check::type_check_aliases_with_seed(
+                    core_expr, &summary,
+                );
+            }
+        }
+    }
+
+    type_check(core_expr).1
+}
+
+/// Whether `expr` contains a `TypeData` literal (an s-string).
+#[cfg(not(target_arch = "wasm32"))]
+fn contains_typedata(expr: &RcExpr) -> bool {
+    use crate::core::expr::{Expr, Primitive};
+
+    expr.any_node(|e| matches!(e, Expr::Literal(_, Primitive::TypeData(_))))
 }
 
 /// Use the loader to process the inputs according to the options
@@ -242,6 +288,25 @@ pub fn prepare(
         return Ok(Command::Exit);
     }
 
+    // Collect type aliases from the full (unpruned) expression.
+    //
+    // Target pruning removes bindings whose `type-def:` / `result-def:`
+    // metadata defines aliases used by s-string TypeData values.  Because
+    // s-strings reference types by name (opaque to DCE), the aliases must
+    // be captured before any elimination pass runs.
+    //
+    // They are also captured before namespace hoisting, so the checker sees
+    // `str.of` as a lookup in the `str` namespace, as `eu check` and the
+    // eval-path check do. On the blob path hoisting rewrites it to the blob
+    // global `__str_of`, which no prelude type summary names (eu-porum).
+    {
+        let core_expr = loader.core().expr.clone();
+        let aliases = collect_type_aliases(loader, &core_expr);
+        if !aliases.is_empty() {
+            loader.set_type_aliases(aliases);
+        }
+    }
+
     // Hoist inlinable namespace members to top-level bindings.
     //
     // This pass lifts `Lam(_, true, _)` and `Intrinsic` members of namespace
@@ -255,20 +320,6 @@ pub fn prepare(
         loader.hoist_namespaces()?;
 
         stats.record("hoist", t.elapsed());
-    }
-
-    // Collect type aliases from the full (unpruned) expression.
-    //
-    // Target pruning removes bindings whose `type-def:` / `result-def:`
-    // metadata defines aliases used by s-string TypeData values.  Because
-    // s-strings reference types by name (opaque to DCE), the aliases must
-    // be captured before any elimination pass runs.
-    {
-        let core_expr = loader.core().expr.clone();
-        let (_warnings, aliases) = crate::core::typecheck::check::type_check(&core_expr);
-        if !aliases.is_empty() {
-            loader.set_type_aliases(aliases);
-        }
     }
 
     // Prune unused bindings to reduce inline overhead

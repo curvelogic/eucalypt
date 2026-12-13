@@ -1,0 +1,2 @@
+` "A number where `;` expects a function warns (eu-cro39)."
+g: inc ; 5

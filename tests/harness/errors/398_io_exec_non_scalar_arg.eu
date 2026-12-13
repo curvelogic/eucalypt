@@ -1,0 +1,4 @@
+"A block as an io.exec argument is an error, not silently left out of the command (eu-2f4c1)"
+
+` { target: :main requires-io: true }
+main: io.exec["echo", {a: 1}, "z"]

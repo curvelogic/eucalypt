@@ -428,7 +428,8 @@ fn compile_prelude_in(workspace_root: &Path) -> Result<()> {
 
     // ── 6. Compile each binding body independently with Ref::G for peers ─────
     let mut source_map = eucalypt::common::sourcemap::SourceMap::new();
-    let runtime = make_standard_runtime(&mut source_map);
+    let runtime = make_standard_runtime(&mut source_map)
+        .context("building the standard runtime for the blob")?;
 
     let stg_settings = eucalypt::eval::stg::StgSettings {
         generate_annotations: false,

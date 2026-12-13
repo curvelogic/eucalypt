@@ -319,6 +319,19 @@ eu -e '{} set-value(:x, 42)'
 x: 42
 ```
 
+Given a symbol key, `update-value`, `set-value` and `update-value-or`
+merge a single-key block into the target, so they cost about as much as
+a block merge such as `config { port: 9090 }`. An existing key keeps its
+position, a new key goes at the end, and the target's metadata is kept.
+A block that holds the same key more than once comes back with that key
+once, at its first position, and `update-value` passes the function the
+value `lookup` returns:
+
+```eu
+dup: [[:a, 1], [:b, 2], [:a, 3]] block
+r: dup update-value(:a, inc) //=> { a: 2, b: 2 }
+```
+
 ### `alter` and `update` (nested)
 
 Modify values deep in nested blocks using a key path:

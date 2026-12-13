@@ -1,0 +1,12 @@
+{ doc: "eu-7c6er: `result-def` with no `type:` registers the return type
+        inferred from the constructor's body, though no parameter is used
+        as a block, so an annotation through the alias is checked: reading
+        the symbol field `kind` as a number warns." }
+
+` { result-def: "State" }
+state(vector, n): { kind: :state  barcode: vector  size: n }
+
+` { type: "State → number" }
+kind-number(s): s.kind
+
+result: kind-number(state("abc", 7))

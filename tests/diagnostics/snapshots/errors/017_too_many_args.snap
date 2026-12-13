@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: tried to call a number as a function
+error: tried to call the number 3 as a function
   help: only functions and blocks can be called with arguments
   ┌─ tests/harness/errors/017_too_many_args.eu:2:4
   │
