@@ -12600,8 +12600,8 @@ x: random.int(100, stream)
 | `arr.abs` | Element-wise absolute value of array `a` |
 | `arr.neg` | Element-wise negation of array `a` |
 | `arr.dot` | Dot product of vectors `a` and `b`, a number. A result that is not finite (from an infinity or NaN in either vector, or overflow) is an error. The vectors must have equal lengths; anything else is an error naming both shapes |
-| `arr.matmul` | Matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes |
-| `arr.close?` | True when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close. As in numpy, an infinity is close only to an equal infinity (of the same sign), whatever `tol`, and a NaN is never close to anything |
+| `arr.matmul` | Matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes. In a pipeline the piped value is the right operand: `b arr.matmul(a)` is `a` times `b` |
+| `arr.close?` | True when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close. As in numpy, an infinity is close only to an equal infinity (of the same sign), whatever `tol`, and a NaN is never close to anything. A negative or NaN `tol` makes no pair close, so the result is false even for equal arrays |
 | `arr.indices` | Return list of coordinate lists for all elements in row-major order |
 | `arr.map(f, a)` | Apply `f` to each element, return new array of same shape |
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element, return new array of same shape |

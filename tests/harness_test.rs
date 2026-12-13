@@ -6900,6 +6900,11 @@ pub fn test_error_426_array_max_empty_axis() {
     run_error_test(&error_opts("426_array_max_empty_axis.eu"));
 }
 
+#[test]
+pub fn test_error_426_array_max_mid_pipeline() {
+    run_error_test(&error_opts("426_array_max_mid_pipeline.eu"));
+}
+
 /// `arr.max` of a vector holding a NaN is an error, not a number.
 #[test]
 pub fn test_error_426_array_max_nan_result() {
