@@ -2876,8 +2876,10 @@ __linalg-rref(fname, tol, a): {
   # not yet a pivot row; prs and pcs list the pivot rows and columns, most
   # recent first; k counts them.
   go(c, k, w, live, prs, pcs): ((c >= cols) ∨ (k >= rows)) then(finish(w, prs reverse, pcs reverse), column(c, k, w, live, prs, pcs))
-  column(c, k, w, live, prs, pcs): {
-    col: w arr.slice(1, c)
+  # Elimination changes only the columns after c, so an overflow shows in
+  # a column before any of its elements is read.
+  column(c, k, w, live, prs, pcs): { col: w arr.slice(1, c) }.(__linalg-finite?(col) then(pivot(c, k, w, live, prs, pcs, col), overflowed))
+  pivot(c, k, w, live, prs, pcs, col): {
     cand: arr.mul(col arr.abs, live)
     bi: cand arr.argmax(0)
     # Subtract a multiple of row bi from every other row to clear column c.
@@ -2888,9 +2890,10 @@ __linalg-rref(fname, tol, a): {
   }.(((cand arr.get([bi])) > tol)
        then(seq(eliminated, go(c + 1, k + 1, eliminated, live arr.set([bi], 0), bi ‖ prs, c ‖ pcs)),
             seq(zeroed, go(c + 1, k, zeroed, live, prs, pcs))))
+  overflowed: panic("{fname}: the elimination overflowed to a number that is not finite (the entries of the matrix are too large)")
+  finish(w, prs, pcs): __linalg-finite?(w) then(finished(w, prs, pcs), overflowed)
   # Stack the normalised pivot rows over zero rows, then make every pivot
   # column exactly a unit column.
-  finish(w, prs, pcs): __linalg-finite?(w) then(finished(w, prs, pcs), panic("{fname}: the elimination overflowed to a number that is not finite (the entries of the matrix are too large)"))
   finished(w, prs, pcs): {
     k: count(pcs)
     normalised(i, c): { row: w arr.slice(0, i) }.(arr.div(row, row arr.get([c])))
