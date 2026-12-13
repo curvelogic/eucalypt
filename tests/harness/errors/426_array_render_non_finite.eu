@@ -1,0 +1,2 @@
+` "rendering an array that holds an infinity is an error, not 0"
+r: arr.div(arr.from-flat([2], [1, 1]), arr.from-flat([2], [1, 0]))

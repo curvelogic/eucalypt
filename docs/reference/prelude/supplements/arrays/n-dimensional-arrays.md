@@ -102,8 +102,13 @@ A NaN along an axis is the maximum and the minimum, and `arr.argmax` and
 or an `arr.dot`, whose result is not finite (an infinity, a NaN, or a sum
 that overflows) is an error naming the function, such as `result of arr.max
 is NaN, not a finite number`. A reduction whose result is an array keeps
-any non-finite elements, and `arr.argmax` and `arr.argmin` give an index,
-which is always finite, so a NaN along the axis gives its index there.
+any non-finite elements, but reading one as a number, with `arr.get`,
+`arr.to-list` or `arr.neighbours` (and so `arr.to-nested`, `arr.map` and
+`arr.fold`), or rendering it as output, is an error naming that function, such as `arr.get read an
+element that is infinity, not a finite number`. On a `[0, 0]` array,
+`arr.max(0)` gives an empty array, since no value is needed.
+`arr.argmax` and `arr.argmin` give an index, which is always finite, so a
+NaN along the axis gives its index there.
 
 ### Element-wise maths and products
 

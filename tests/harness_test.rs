@@ -6905,6 +6905,30 @@ pub fn test_error_426_array_max_mid_pipeline() {
     run_error_test(&error_opts("426_array_max_mid_pipeline.eu"));
 }
 
+/// `arr.get` of an infinite element is an error, not 0.
+#[test]
+pub fn test_error_426_array_get_non_finite() {
+    run_error_test(&error_opts("426_array_get_non_finite.eu"));
+}
+
+/// `arr.to-list` of an overflowed element is an error, not 0.
+#[test]
+pub fn test_error_426_array_to_list_non_finite() {
+    run_error_test(&error_opts("426_array_to_list_non_finite.eu"));
+}
+
+/// `arr.neighbours` reading a NaN element is an error, not 0.
+#[test]
+pub fn test_error_426_array_neighbours_non_finite() {
+    run_error_test(&error_opts("426_array_neighbours_non_finite.eu"));
+}
+
+/// Rendering an array that holds an infinity is an error, not 0.
+#[test]
+pub fn test_error_426_array_render_non_finite() {
+    run_error_test(&error_opts("426_array_render_non_finite.eu"));
+}
+
 /// `arr.max` of a vector holding a NaN is an error, not a number.
 #[test]
 pub fn test_error_426_array_max_nan_result() {

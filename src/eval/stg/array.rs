@@ -226,11 +226,7 @@ impl StgIntrinsic for ArrayGet {
         let smid = machine.annotation();
         let arr = ndarray_arg(machine, view, &args[1])?;
         match arr.get(&coords) {
-            Some(val) => machine_return_num(
-                machine,
-                view,
-                Number::from_f64(val).unwrap_or_else(|| Number::from(0)),
-            ),
+            Some(val) => machine_return_num(machine, view, finite_element(smid, "arr.get", val)?),
             None => Err(ExecutionError::ArrayNdIndexOutOfBounds(smid, coords)),
         }
     }
@@ -379,9 +375,10 @@ impl StgIntrinsic for ArrayToList {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
         let arr = ndarray_arg(machine, view, &args[0])?;
         let values = arr.to_flat_vec();
-        f64_vec_to_list(machine, view, &values)
+        f64_vec_to_list(machine, view, smid, "arr.to-list", &values)
     }
 }
 
@@ -731,7 +728,8 @@ impl StgIntrinsic for ArrayNeighbours {
         };
 
         let values = arr.neighbours_values(&coords, &offsets);
-        f64_vec_to_list(machine, view, &values)
+        let smid = machine.annotation();
+        f64_vec_to_list(machine, view, smid, "arr.neighbours", &values)
     }
 }
 
@@ -1653,12 +1651,20 @@ fn usize_slice_to_list(
     super::support::machine_return_num_list(machine, view, nums)
 }
 
-/// Build a cons-list of numbers from a Vec of f64
+/// Build a cons-list of numbers from array elements read by `func`.
+///
+/// An array may hold infinities and NaN, but reading one as a number is
+/// an error naming `func` (owner decision 81), not a silent 0.
 fn f64_vec_to_list(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
+    smid: Smid,
+    func: &str,
     values: &[f64],
 ) -> Result<(), ExecutionError> {
+    for &x in values {
+        finite_element(smid, func, x)?;
+    }
     super::support::machine_return_num_list(machine, view, values.to_vec())
 }
 
@@ -1716,6 +1722,28 @@ pub(crate) fn array_binop<F: Fn(f64, f64) -> f64>(
 /// zero), and a sum or product may overflow, but a eucalypt number cannot
 /// hold an infinity or NaN, so a non-finite result is an error naming the
 /// function rather than a number standing in for it.
+/// Convert an array element read as a number by `func`, raising an error
+/// naming `func` when the element is not finite.
+fn finite_element(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
+    Number::from_f64(x).ok_or_else(|| {
+        let what = if x.is_nan() {
+            "NaN"
+        } else if x > 0.0 {
+            "infinity"
+        } else {
+            "-infinity"
+        };
+        ExecutionError::MathFunction(
+            smid,
+            format!(
+                "{func} read an element that is {what}, not a finite number\n  \
+                 help: an array may hold infinities and NaN (as from a division by zero), \
+                 but reading one as a number is an error"
+            ),
+        )
+    })
+}
+
 fn finite_result(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
     Number::from_f64(x).ok_or_else(|| {
         let (what, help) = if x.is_nan() {

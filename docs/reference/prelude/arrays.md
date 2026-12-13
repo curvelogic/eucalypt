@@ -25,13 +25,13 @@
 | `arr.of` | Create an array from nested lists of numbers, taking the shape from the nesting: `arr.of[[1, 2, 3], [4, 5, 6]]` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. Anything but a list, a bare number included, is an error. Undoes `arr.to-nested` except for a rank-0 array and an array with a zero-length axis followed by other axes |
 | `arr.to-nested(a)` | Convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. A zero-length axis gives empty lists, which lose the lengths of any axes after it. `arr.of` undoes this except for a rank-0 array (it rejects a bare number) and an array with a zero-length axis followed by other axes |
 | `arr.eye` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
-| `arr.get` | Get element at coordinate list `coords` in array `a`. Pipeline: `a arr.get(coords)` |
+| `arr.get` | Get element at coordinate list `coords` in array `a`. An infinite or NaN element is an error naming `arr.get`, not a number. Pipeline: `a arr.get(coords)` |
 | `arr.set` | Return new array with element at `coords` set to `val`. Pipeline: `a arr.set(coords, val)` |
 | `arr.shape` | Return shape of array `a` as a list of integers |
 | `arr.dim` | The length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)` |
 | `arr.rank` | Return number of dimensions of array `a` |
 | `arr.length` | Return total number of elements in array `a` |
-| `arr.to-list` | Return flat list of elements in row-major order |
+| `arr.to-list` | Return flat list of elements in row-major order. An infinite or NaN element is an error naming `arr.to-list`; `arr.to-nested`, `arr.map` and `arr.fold` read elements the same way |
 | `arr.array?` | True if `x` is an array |
 | `arr.transpose` | Reverse all axes of array `a` |
 | `arr.reshape` | Reshape array `a` to new shape (total elements must match). Pipeline: `a arr.reshape(shape)` |
@@ -45,9 +45,9 @@
 | `arr.sub` | Element-wise subtraction; `b` may be a scalar |
 | `arr.mul` | Element-wise multiplication; `b` may be a scalar |
 | `arr.div` | Element-wise division; `b` may be a scalar |
-| `arr.sum` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements. Pipeline: `a arr.sum(axis)` |
-| `arr.max` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)` |
-| `arr.min` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)` |
+| `arr.sum` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. Pipeline: `a arr.sum(axis)` |
+| `arr.max` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)` |
+| `arr.min` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)` |
 | `arr.argmax` | Index along `axis` of the largest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the largest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmax(axis)` |
 | `arr.argmin` | Index along `axis` of the smallest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the smallest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmin(axis)` |
 | `arr.abs` | Element-wise absolute value of array `a` |
@@ -59,7 +59,7 @@
 | `arr.map(f, a)` | Apply `f` to each element, return new array of same shape |
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element, return new array of same shape |
 | `arr.fold(f, init, a)` | Left-fold `f` over all elements of `a` in row-major order |
-| `arr.neighbours(coords, offsets, a)` | Return list of values at valid neighbouring coordinates. Pipeline: `a arr.neighbours(coords, offsets)`. `offsets` is a list of offset lists (one per neighbour direction). Out-of-bounds neighbours are omitted |
+| `arr.neighbours(coords, offsets, a)` | Return list of values at valid neighbouring coordinates; an infinite or NaN value is an error. Pipeline: `a arr.neighbours(coords, offsets)`. `offsets` is a list of offset lists (one per neighbour direction). Out-of-bounds neighbours are omitted |
 | `arr.unit-arrays(shape)` | List of arrays with a single 1 at each coordinate position |
 | `is-array?(x)` | True if `x` is an n-dimensional array |
 
@@ -167,8 +167,13 @@ A NaN along an axis is the maximum and the minimum, and `arr.argmax` and
 or an `arr.dot`, whose result is not finite (an infinity, a NaN, or a sum
 that overflows) is an error naming the function, such as `result of arr.max
 is NaN, not a finite number`. A reduction whose result is an array keeps
-any non-finite elements, and `arr.argmax` and `arr.argmin` give an index,
-which is always finite, so a NaN along the axis gives its index there.
+any non-finite elements, but reading one as a number, with `arr.get`,
+`arr.to-list` or `arr.neighbours` (and so `arr.to-nested`, `arr.map` and
+`arr.fold`), or rendering it as output, is an error naming that function, such as `arr.get read an
+element that is infinity, not a finite number`. On a `[0, 0]` array,
+`arr.max(0)` gives an empty array, since no value is needed.
+`arr.argmax` and `arr.argmin` give an index, which is always finite, so a
+NaN along the axis gives its index there.
 
 ### Element-wise maths and products
 

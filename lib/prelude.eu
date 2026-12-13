@@ -2643,7 +2643,7 @@ arr: {
       type: s"number → array" }
   eye: '__ARRAY.EYE'
 
-  ` { doc: "`arr.get(coords, a)` - get element at coordinate list `coords` in array `a`. Pipeline: `a arr.get(coords)`."
+  ` { doc: "`arr.get(coords, a)` - get element at coordinate list `coords` in array `a`. An infinite or NaN element is an error naming `arr.get`, not a number. Pipeline: `a arr.get(coords)`."
       type: s"[number] → array → number" }
   get: '__ARRAY.GET'
 
@@ -2667,7 +2667,7 @@ arr: {
       type: s"array → number" }
   length: '__ARRAY.LENGTH'
 
-  ` { doc: "`arr.to-list(a)` - return flat list of elements in row-major order."
+  ` { doc: "`arr.to-list(a)` - return flat list of elements in row-major order. An infinite or NaN element is an error naming `arr.to-list`; `arr.to-nested`, `arr.map` and `arr.fold` read elements the same way."
       type: s"array → [number]" }
   to-list: '__ARRAY.TO_LIST'
 
@@ -2726,21 +2726,21 @@ arr: {
       type: s"array → (array | number) → array" }
   div: '__ARRAY.DIV'
 
-  ` { doc: "`arr.sum(axis, a)` - sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements. Pipeline: `a arr.sum(axis)`."
+  ` { doc: "`arr.sum(axis, a)` - sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. Pipeline: `a arr.sum(axis)`."
       type: s"number → array → any" }
   sum: '__ARRAY.SUM'
 
   ` :suppress
   sum-raw: '__ARRAY.SUM'
 
-  ` { doc: "`arr.max(axis, a)` - largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)`."
+  ` { doc: "`arr.max(axis, a)` - largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)`."
       type: s"number → array → any" }
   max: '__ARRAY.MAX'
 
   ` :suppress
   max-raw: '__ARRAY.MAX'
 
-  ` { doc: "`arr.min(axis, a)` - smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)`."
+  ` { doc: "`arr.min(axis, a)` - smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)`."
       type: s"number → array → any" }
   min: '__ARRAY.MIN'
 
@@ -2812,7 +2812,7 @@ arr: {
       type: s"(b → number → b) → b → array → b" }
   fold(f, init, a): a arr.to-list foldl(f, init)
 
-  ` { doc: "`arr.neighbours(coords, offsets, a)` - return list of values at valid neighbouring coordinates. Pipeline: `a arr.neighbours(coords, offsets)`. `offsets` is a list of offset lists (one per neighbour direction). Out-of-bounds neighbours are omitted."
+  ` { doc: "`arr.neighbours(coords, offsets, a)` - return list of values at valid neighbouring coordinates; an infinite or NaN value is an error. Pipeline: `a arr.neighbours(coords, offsets)`. `offsets` is a list of offset lists (one per neighbour direction). Out-of-bounds neighbours are omitted."
       type: s"[number] → [[number]] → array → [number]" }
   neighbours(coords, offsets, a): __ARRAY_NEIGHBOURS(coords, offsets mapcat(identity), a arr.rank, a)
 

@@ -143,6 +143,32 @@ fn emit_set_element(
     emit_event(machine, emitter, Event::OutputSequenceEnd)
 }
 
+/// Convert an array element for rendering. An array may hold infinities
+/// and NaN, but rendering one is an error (owner decision 81), not a
+/// silent 0, as for any other read of an element as a number.
+fn rendered_element(
+    machine: &dyn IntrinsicMachine,
+    val: f64,
+) -> Result<serde_json::Number, ExecutionError> {
+    serde_json::Number::from_f64(val).ok_or_else(|| {
+        let what = if val.is_nan() {
+            "NaN"
+        } else if val > 0.0 {
+            "infinity"
+        } else {
+            "-infinity"
+        };
+        ExecutionError::MathFunction(
+            machine.annotation(),
+            format!(
+                "rendering an array read an element that is {what}, not a finite number\n  \
+                 help: an array may hold infinities and NaN (as from a division by zero), \
+                 but rendering one is an error"
+            ),
+        )
+    })
+}
+
 /// Emit an n-dimensional array as nested sequences.
 ///
 /// A 1D array is emitted as a flat sequence of scalars.
@@ -159,7 +185,7 @@ fn emit_ndarray_data(
     if rank == 0 {
         // A scalar array: emit the single element value
         let val = arr.get(ndarray::IxDyn(&[])).copied().unwrap_or(0.0);
-        let num = serde_json::Number::from_f64(val).unwrap_or_else(|| serde_json::Number::from(0));
+        let num = rendered_element(machine, val)?;
         emit_scalar(machine, emitter, metadata, &Primitive::Num(num))?;
     } else if rank == 1 {
         emit_event(
@@ -170,8 +196,7 @@ fn emit_ndarray_data(
         let len = arr.shape()[0];
         for i in 0..len {
             let val = arr.get(ndarray::IxDyn(&[i])).copied().unwrap_or(0.0);
-            let num =
-                serde_json::Number::from_f64(val).unwrap_or_else(|| serde_json::Number::from(0));
+            let num = rendered_element(machine, val)?;
             emit_scalar(
                 machine,
                 emitter,

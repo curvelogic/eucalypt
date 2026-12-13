@@ -1,0 +1,2 @@
+` "arr.get of an infinite element is an error, not 0"
+r: arr.div(arr.from-flat([2], [1, 1]), arr.from-flat([2], [1, 0])) arr.get([1])

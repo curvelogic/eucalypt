@@ -379,7 +379,8 @@ empty-reduction-checks: {
          argmax and argmin give the index of the first NaN; an infinity
          (1 / 0) is compared as one. A number result that is not finite is
          an error (see the 426_array_*_result and *_overflow error tests),
-         but an array result keeps its non-finite elements, and an index
+         but an array result keeps its non-finite elements (reading one is
+         an error: 426_array_*_non_finite), and an index
          is always finite." }
 non-finite-reduction-checks: {
   nan: arr.div(arr.from-flat([4], [1, 0, 9, 0]), arr.from-flat([4], [1, 0, 1, 0]))

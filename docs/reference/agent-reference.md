@@ -1018,7 +1018,9 @@ arr.close?(0.000001, a, b) # test floats: same shape, |a_i - b_i| <= tol
 A reduction of a vector, or `arr.dot`, whose number result is not finite
 (an infinity or NaN in the array, e.g. from `arr.div` by zero, or overflow)
 is an **error** naming the function; it never reads as 0. Array results
-keep non-finite elements, and `arr.argmax`/`arr.argmin` return the index of
+keep non-finite elements, but reading one as a number (`arr.get`,
+`arr.to-list`, `arr.neighbours`, and so `arr.to-nested`/`map`/`fold`) or
+rendering it as output is the same kind of error, and `arr.argmax`/`arr.argmin` return the index of
 the first NaN.
 
 Inside the prelude's `arr` block, `sum`, `max`, `min` and `abs` name these
