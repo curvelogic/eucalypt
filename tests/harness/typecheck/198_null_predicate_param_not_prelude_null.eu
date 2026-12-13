@@ -1,0 +1,17 @@
+{ doc: "A `null?` whose `null` is its own parameter is not the prelude's
+        `null?`, even where an inner block binds `null` to the
+        intrinsic. So it does not subtract `null` from `x`: passing `x`,
+        still `number | null`, to `inc` warns." }
+
+` { type: "number → number" }
+inc(n): n + 1
+
+user: {
+  null?(null): null = null
+  inner: {
+    null: __NULL
+
+    ` { type: "(number | null) → number" }
+    f(x): x null? then(0, inc(x))
+  }
+}

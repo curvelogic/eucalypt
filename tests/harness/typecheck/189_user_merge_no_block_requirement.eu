@@ -1,0 +1,13 @@
+{ doc: "A user function named `merge` is not the prelude's `merge`, so
+        its arguments carry no block requirement: `f(1, 2)` checks
+        clean. The prelude's `merge` still requires blocks: `g(1, 2)`
+        warns." }
+
+user: {
+  merge(a, b): a + b
+  f(x, y): merge(x, y)
+  call: f(1, 2)
+}
+
+g(x, y): merge(x, y)
+bad: g(1, 2)

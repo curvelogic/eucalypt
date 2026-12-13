@@ -1,0 +1,14 @@
+{ doc: "A `complement` whose `compose` is its own parameter is not the
+        prelude's `complement`, even where an inner block binds the
+        prelude's `compose` definition. So `non-nil?` over it does not
+        narrow the empty list `e`: `e head` warns." }
+
+user: {
+  complement(compose): compose(not, compose)
+  non-nil?: nil? complement
+  inner: {
+    compose(f, g, x): x g f
+    e: []
+    r: e non-nil? then(e head, 0)
+  }
+}

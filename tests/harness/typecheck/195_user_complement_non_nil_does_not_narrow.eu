@@ -1,0 +1,10 @@
+{ doc: "`non-nil?` defined as `nil? complement` over a user `complement`
+        is not the prelude's `non-nil?`, so it does not narrow the empty
+        list `e` to a non-empty one: `e head` warns." }
+
+user: {
+  complement(p): p
+  non-nil?: nil? complement
+  e: []
+  r: e non-nil? then(e head, 0)
+}

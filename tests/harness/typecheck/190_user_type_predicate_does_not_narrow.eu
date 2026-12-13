@@ -1,0 +1,13 @@
+{ doc: "A user binding named `number?` is not the prelude's `number?`,
+        so it does not narrow `x` to `number`: passing `x`, still
+        `number | string`, to `inc` warns." }
+
+` { type: "number → number" }
+inc(n): n + 1
+
+user: {
+  number?(x): x = 1
+
+  ` { type: "(number | string) → number" }
+  f(x): x number? then(inc(x), 0)
+}
