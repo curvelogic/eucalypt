@@ -9,6 +9,7 @@
 //! backings — are traced.
 
 use crate::common::sourcemap::Smid;
+use crate::eval::error::ExecutionError;
 use crate::eval::memory::{
     alloc::StgObject,
     array::Array,
@@ -63,15 +64,31 @@ pub enum BcContinuation {
         /// Source annotation at the point the case was pushed.
         annotation: Smid,
     },
-    /// Update thunk in environment at index i.
+    /// Memoise a thunk's value into the slot it was entered from.
+    ///
+    /// The slot is named by the bindings array that holds it (a handle
+    /// sharing the frame's backing) and its physical index, not by the
+    /// frame, and the collector holds it **weakly** (eu-x4ygj): `scan`
+    /// marks nothing, and `release_unreachable_slot`, run once marking is
+    /// done, clears an `Update` whose backing nothing else reached. Holding
+    /// the frame kept its parent chain and its other slots (an unevaluated
+    /// sibling over the same frame, the cell a case branch took apart) alive
+    /// for as long as the thunk ran, so a thunk walking a long list retained
+    /// every cell it passed. A slot no live value can reach can never be
+    /// read, so dropping the write to it is unobservable. A cleared `Update`
+    /// has an empty `bindings` and writes nothing ([`Self::update_slot`]).
     Update {
-        environment: RefPtr<BcEnvFrame>,
+        /// The bindings holding the slot, or empty once cleared.
+        bindings: Array<BcValue>,
+        /// The slot's physical index in `bindings`.
         index: usize,
         /// Source annotation at the point the thunk was forced (the call
-        /// site / force site), not the thunk's definition site. Read in
-        /// preference to the environment's stamped-at-creation annotation
-        /// by `BcMachineState::stack_trace` so error traces anchor on the
-        /// user's call site rather than a definition site (eu-1tkk.7.18).
+        /// site / force site), not the thunk's definition site, so error
+        /// traces anchor on the user's call site rather than a definition
+        /// site (eu-1tkk.7.18). Where the force site has no valid
+        /// annotation, the annotation of the frame the thunk was entered
+        /// from, resolved when the `Update` is pushed (`stack_trace` read
+        /// it from the frame before eu-x4ygj).
         annotation: Smid,
     },
     /// Once callable is evaluated, apply to args.
@@ -200,10 +217,10 @@ impl GcScannable for BcContinuation {
                     out.push(ScanPtr::from_non_null(scope, *environment));
                 }
             }
-            BcContinuation::Update { environment, .. } => {
-                if marker.mark(*environment) {
-                    out.push(ScanPtr::from_non_null(scope, *environment));
-                }
+            BcContinuation::Update { .. } => {
+                // Weak: the slot's backing is kept only if something else
+                // reaches it; `release_unreachable_slot` clears it otherwise
+                // (eu-x4ygj).
             }
             BcContinuation::BranchPredecoded { environment, .. } => {
                 // The branch run lives in the off-heap `branches` pool; the
@@ -274,10 +291,10 @@ impl GcScannable for BcContinuation {
                     *environment = new;
                 }
             }
-            BcContinuation::Update { environment, .. } => {
-                if let Some(new) = heap.forwarded_to(*environment) {
-                    *environment = new;
-                }
+            BcContinuation::Update { bindings, .. } => {
+                // A live slot's backing may have been evacuated; a cleared
+                // one has no backing and is left alone.
+                heap.update_backing(bindings);
             }
             BcContinuation::BranchPredecoded { environment, .. } => {
                 // Only the environment can be forwarded; the pool indices,
@@ -325,6 +342,36 @@ impl GcScannable for BcContinuation {
     }
 }
 
+impl BcContinuation {
+    /// Write `value` into the slot an `Update` names, unless the collector
+    /// cleared it (no live value could read the slot).
+    pub fn update_slot(
+        bindings: &mut Array<BcValue>,
+        index: usize,
+        value: BcValue,
+    ) -> Result<(), ExecutionError> {
+        if bindings.allocated_data().is_none() {
+            return Ok(());
+        }
+        bindings.set(index, value)
+    }
+
+    /// The weak half of an `Update`'s collection (eu-x4ygj): once marking
+    /// is complete, clear an `Update` whose slot's backing was not marked.
+    /// Nothing live can reach that slot, so its write can never be read,
+    /// and leaving the handle in place would make it dangle once the
+    /// backing is swept. Every other continuation is unaffected.
+    pub fn release_unreachable_slot(&mut self, heap: &CollectorHeapView<'_>) {
+        if let BcContinuation::Update { bindings, .. } = self {
+            if let Some(backing) = bindings.allocated_data() {
+                if !heap.is_marked(backing) {
+                    *bindings = Array::default();
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,11 +403,8 @@ mod tests {
 
     #[test]
     fn non_branch_match_tag_is_none() {
-        let heap = Heap::new();
-        let view = MutatorHeapView::new(&heap);
-        let env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let cont = BcContinuation::Update {
-            environment: env,
+            bindings: Array::default(),
             index: 0,
             annotation: Smid::default(),
         };
