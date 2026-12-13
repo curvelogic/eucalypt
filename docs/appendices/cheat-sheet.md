@@ -464,7 +464,8 @@ Formats for `parse-as`: `:json`, `:yaml`, `:toml`, `:csv`, `:xml`, `:edn`, `:jso
 | `inc` / `dec` | Increment / decrement |
 | `max(a, b)` / `min(a, b)` | Maximum / minimum |
 | `zero?` / `pos?` / `neg?` | Sign predicates |
-| `floor` / `ceiling` / `⌊n⌋` / `⌈n⌉` | Rounding (no `round`) |
+| `floor` / `ceiling` / `⌊n⌋` / `⌈n⌉` | Rounding down / up |
+| `round` / `trunc` | Nearest integer (halves away from zero) / towards zero |
 | `ln(x)` / `log2(x)` / `log10(x)` / `log(b, x)` | Logarithms as floats; `log` takes the base first, so `1000 log(10)` is 3; an error for `x <= 0` (and for `log`, `b <= 0` or `b = 1`) |
 | `exp(x)` / `sqrt(x)` | `e^x` and square root as floats; an error rather than infinity or NaN |
 | `ilog(b, n)` | Exact integer floor log: largest `k` with `b^k <= n`, for integers `b >= 2`, `n >= 1` |

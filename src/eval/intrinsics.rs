@@ -1340,6 +1340,18 @@ lazy_static! {
             ty: function(vec![num(), unk()]).unwrap(),
             strict: vec![0],
     },
+    Intrinsic { // 251
+            // ROUND(x): nearest integer, halves away from zero.
+            name: "ROUND",
+            ty: function(vec![num(), num()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 252
+            // TRUNC(x): integer part, truncating towards zero.
+            name: "TRUNC",
+            ty: function(vec![num(), num()]).unwrap(),
+            strict: vec![0],
+    },
     ];
 }
 

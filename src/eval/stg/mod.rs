@@ -340,6 +340,8 @@ fn build_standard_runtime(
     rt.add(Box::new(array::ArrayStack));
     rt.add(Box::new(array::ArrayConcat));
     rt.add(Box::new(array::ArrayEye));
+    rt.add(Box::new(arith::Round));
+    rt.add(Box::new(arith::Trunc));
     rt.prepare(source_map);
     Ok(Box::new(rt))
 }
