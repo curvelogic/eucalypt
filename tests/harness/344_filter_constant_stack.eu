@@ -1,0 +1,98 @@
+{
+  title: "344 filter and concat skip a long run in constant stack"
+  doc: "eu-fz2co: `filter` was a `foldr` whose step returned the folded tail
+        for a rejected element, and `concat` a `foldr` of `append`, which
+        returns the folded tail for an empty sublist. Each skipped element
+        or empty sublist therefore entered one more thunk before the next
+        result was produced, nesting one update frame per skip: a run of k
+        skips grew the stack (and heap) in proportion to k. Both now skip by
+        a direct tail call. The `*-run` targets gate `max-stack` on a run of
+        100,000 skips (it was about 100,000 before the fix); the
+        `*-small` / `*-large` pairs are peak-heap gated in
+        `tests/harness_test.rs`; `test-laziness` checks that a kept element
+        is still produced without testing or forcing later ones."
+}
+
+negative?(n): n < 0
+non-neg?(n): n >= 0
+nothing(n): []
+thousandth(n): ((n % 1000) = 0) then([n], [])
+count-is(k, context): (context.result = k) then(:PASS, :FAIL)
+
+` "skipping the run does not grow the stack with its length"
+constant-stack(context): (context.stats.max-stack < 1000) then(:PASS, :FAIL)
+
+` "nothing survives the run"
+none-ok: count-is(0)
+
+` "the run is followed by its one survivor"
+last-ok(context): (context.result = [99999]) then(:PASS, :FAIL)
+
+` { target: :filter-run verify: [:none-ok, :constant-stack] }
+filter-run: range(0, 100000) filter(negative?) count
+
+` { target: :remove-run verify: [:none-ok, :constant-stack] }
+remove-run: range(0, 100000) remove(non-neg?) count
+
+` { target: :filter-then-keep verify: [:last-ok, :constant-stack] }
+filter-then-keep: range(0, 100000) filter(= 99999)
+
+` { target: :find-run verify: [:find-ok, :constant-stack] }
+find-run: range(0, 100000) find(= 99999)
+
+` "find reaches the element after the run"
+find-ok: count-is(99999)
+
+` { target: :concat-run verify: [:none-ok, :constant-stack] }
+concat-run: range(0, 100000) map(nothing) concat count
+
+` { target: :mapcat-run verify: [:none-ok, :constant-stack] }
+mapcat-run: range(0, 100000) mapcat(nothing) count
+
+` { target: :mapcat-then-keep verify: [:last-ok, :constant-stack] }
+mapcat-then-keep: range(0, 100000) mapcat({n: •}.((n = 99999) then([n], [])))
+
+` { target: :filter-small verify: [:none-ok] }
+filter-small: range(0, 25000) filter(negative?) count
+
+` { target: :filter-large verify: [:none-ok] }
+filter-large: range(0, 100000) filter(negative?) count
+
+` { target: :concat-small verify: [:none-ok] }
+concat-small: range(0, 25000) map(nothing) concat count
+
+` { target: :concat-large verify: [:none-ok] }
+concat-large: range(0, 100000) map(nothing) concat count
+
+` { target: :test-laziness }
+laziness: {
+  # A kept element is produced without testing later elements or forcing
+  # the rest of the spine.
+  filter-head: ([1, panic("later element tested")] filter(non-neg?) head) = 1
+  filter-spine: (cons(1, panic("spine forced")) filter(non-neg?) head) = 1
+  filter-skip-then-head: ([-1, -2, 3, panic("later element tested")] filter(non-neg?) head) = 3
+  # Infinite lists, with long rejected runs between kept elements.
+  filter-infinite: (ints-from(0) filter({n: •}.((n % 1000) = 0)) take(3)) = [0, 1000, 2000]
+  remove-infinite: (ints-from(0) remove({n: •}.((n % 1000) != 0)) take(3)) = [0, 1000, 2000]
+  # An unused filtered list is never evaluated; a partial application works.
+  filter-unused: { a: filter(non-neg?, panic("list evaluated")), b: 2 }.b = 2
+  filter-partial: { f: filter(non-neg?) }.(f([-1, 2, -3, 4])) = [2, 4]
+  filter-order: ([5, -1, 3, -2, 1] filter(non-neg?)) = [5, 3, 1]
+  filter-empty: ([] filter(non-neg?)) = []
+  # concat is lazy in the list of lists and in each sublist.
+  concat-head: (concat([[1], panic("later sublist forced")]) head) = 1
+  concat-skip-then-head: (concat([[], [], [2], panic("later sublist forced")]) head) = 2
+  concat-spine: (concat(cons([1], panic("spine forced"))) head) = 1
+  concat-inner-lazy: (concat([cons(1, panic("inner tail forced"))]) head) = 1
+  concat-infinite: (ints-from(0) map(thousandth) concat take(3)) = [0, 1000, 2000]
+  mapcat-infinite: (ints-from(0) mapcat(thousandth) take(3)) = [0, 1000, 2000]
+  concat-order: (concat([[1, 2], [], [3], [], [], [4, 5]])) = [1, 2, 3, 4, 5]
+  concat-empty: (concat([])) = []
+  concat-all-empty: (concat([[], [], []])) = []
+  concat-unused: { a: concat(panic("list evaluated")), b: 2 }.b = 2
+  RESULT: [filter-head, filter-spine, filter-skip-then-head, filter-infinite,
+           remove-infinite, filter-unused, filter-partial, filter-order, filter-empty,
+           concat-head, concat-skip-then-head, concat-spine, concat-inner-lazy,
+           concat-infinite, mapcat-infinite, concat-order, concat-empty,
+           concat-all-empty, concat-unused] all-true? then(:PASS, :FAIL)
+}

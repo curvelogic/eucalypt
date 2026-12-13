@@ -1753,11 +1753,13 @@ cross(f, xs, ys): xs mapcat({x: •}.(ys map(f(x))))
     blame: :transparent }
 filter(p?, l): __filter-by(p?)(l)
 
-` { doc: "`__filter-by(p?)` - internal: the fold behind `filter`, applied to the predicate only. Its step function is built in a frame that holds `p?` but not the list, so walking the result does not keep the list's consumed prefix alive (eu-j9mbo)."
+` { doc: "`__filter-by(p?)` - internal: the loop behind `filter`, applied to the predicate only. It is built in a frame that holds `p?` but not the list, so walking the result does not keep the list's consumed prefix alive (eu-j9mbo), and it skips a rejected element with a direct tail call, so a long run of rejected elements runs in constant stack (eu-fz2co)."
     type: s"(a → bool) → [a] → [a]"
     export: :suppress
     blame: :transparent }
-__filter-by(p?): foldr({x: • xs: • }.(if(x p?, cons(x, xs), xs)), [])
+__filter-by(p?): {
+  go(l): if(l nil?, [], if(l head p?, cons(l head, go(l tail)), go(l tail)))
+}.go
 
 ` { doc: "`remove(p?, l)` - return list of elements of list `l` that do not satisfy predicate `p?`."
     type: s"(a → bool) → [a] → [a]" }
@@ -1780,7 +1782,7 @@ prepend: flip(append)
 
 ` { doc: "`concat(ls)` - concatenate all lists in `ls` together."
     type: s"[[a]] → [a]" }
-concat(ls): foldr(append, [], ls)
+concat(ls): if(ls nil?, [], if(ls head nil?, concat(ls tail), append(ls head, concat(ls tail))))
 
 ` { doc: "`mapcat(f, l)` - map items in l with `f` and concatenate the resulting lists."
     type: s"(a → [b]) → [a] → [b]"

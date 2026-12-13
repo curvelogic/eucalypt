@@ -7837,6 +7837,27 @@ pub fn test_343_update_value_merge() {
     run_test(&opts("343_update_value_merge.eu"));
 }
 
+/// eu-fz2co: `filter` and `concat` skip a long run (rejected elements, empty
+/// sublists) in constant stack and heap. Both were folds whose step returned
+/// the folded tail for a skipped element, nesting one update frame per skip.
+/// The `*-run` targets' `constant-stack` validator checks `max-stack` (about
+/// 100,000 before the fix); here each large run, four times its small twin,
+/// must not need more heap (1,114 against 1,802 peak blocks before the fix).
+#[test]
+pub fn test_344_filter_constant_stack() {
+    let file = "344_filter_constant_stack.eu";
+    for shape in ["filter", "concat"] {
+        let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
+        let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");
+        assert!(
+            large <= small + 256,
+            "{shape}: peak heap grew with the skipped run: {small} blocks for the \
+             small run, {large} for one four times as long (eu-fz2co)"
+        );
+    }
+    run_test(&opts(file));
+}
+
 /// A failing `nth` call that is the left operand of `+` is labelled at the
 /// call, not the operator (eu-5qt7x).
 #[test]
