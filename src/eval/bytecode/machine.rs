@@ -867,6 +867,18 @@ fn gc_poll(
     Ok(())
 }
 
+/// Whether `EU_GC_SAFEPOINT_COLLECT=1` asked for a collection at every
+/// intrinsic allocation safepoint ([`IntrinsicMachine::gc_alloc_safepoint`]).
+///
+/// A debug knob, read once per process: it forces a collection into windows
+/// where an intrinsic allocates repeatedly, which the drive loops never
+/// collect in, so a test can show that every handle held there is rooted
+/// (eu-gd3d2). Combine with `EU_GC_STRESS=1` so each collection evacuates.
+fn safepoint_collect_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("EU_GC_SAFEPOINT_COLLECT").as_deref() == Ok("1"))
+}
+
 /// Enter a WHNF sub-evaluation: suspend the caller's continuation stack and
 /// stash its `current` value (both become GC roots for the sub-run), seat
 /// `value` as the new `current`, and clear the termination / yield flags.
@@ -5652,6 +5664,15 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
 
     fn gc_root_truncate(&mut self, len: usize) {
         self.state.stash.truncate(len);
+    }
+
+    fn gc_alloc_safepoint(&mut self) {
+        if safepoint_collect_enabled() {
+            self.heap.retire_allocation_blocks();
+            gc_collect(self.state, self.heap, self.clock, self.dump_heap);
+            self.heap.reclaim_after_debug_collection();
+            self.clock.switch(ThreadOccupation::Mutator);
+        }
     }
 
     fn take_stripped_meta(&mut self) -> Option<AbiClosure> {

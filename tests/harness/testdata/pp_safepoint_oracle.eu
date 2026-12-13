@@ -1,0 +1,14 @@
+# eu-gd3d2 (PP) — the `map` oracle for test_pp_gc_collects_while_building_result
+# in harness_test.rs. Identical to pp_safepoint_fixture.eu except that it uses
+# `map` instead of `par-map`, so the driver's answer is compared with ordinary
+# evaluation. Run without GC stress and without the safepoint knob.
+
+f(x): {
+  n: x
+  l: [x, x + 1, [x * 2]]
+  s: "v{x}"
+  ` :suppress
+  hidden: [x]
+}
+xs: range(1, 25)
+r: xs map(f)

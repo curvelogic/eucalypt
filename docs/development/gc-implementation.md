@@ -493,5 +493,7 @@ GC-related options:
 - `-S, --statistics`: Print execution metrics including GC stats
 
 GC-related environment variables (`EU_GC_POISON`, `EU_GC_VERIFY`,
-`EU_GC_STRESS`) are described above; `CLAUDE.md` also covers
+`EU_GC_STRESS`) are described above, and `EU_GC_SAFEPOINT_COLLECT`
+(collect at every intrinsic allocation safepoint) in
+`docs/development/debugging.md`; `CLAUDE.md` also covers
 `EU_GC_POISON` and `EU_GC_VERIFY`.

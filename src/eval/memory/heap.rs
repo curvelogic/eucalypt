@@ -647,6 +647,21 @@ impl HeapState {
         self.head.as_mut().expect("head block was just replaced")
     }
 
+    /// Retire the head and overflow blocks to `rest`, leaving neither in
+    /// service, so the next collection treats them like every other block
+    /// and its deferred sweep reclaims their unmarked lines.
+    ///
+    /// Debug support for `EU_GC_SAFEPOINT_COLLECT` (eu-gd3d2) only: see
+    /// [`Heap::retire_allocation_blocks`].
+    pub fn retire_allocation_blocks(&mut self) {
+        if let Some(block) = self.head.take() {
+            self.rest.push_back(block);
+        }
+        if let Some(block) = self.overflow.take() {
+            self.rest.push_back(block);
+        }
+    }
+
     /// Find and return the best recycled block for a given allocation size
     /// Uses intelligent targeting to minimize fragmentation and improve locality
     pub fn replace_head_targeted(&mut self, allocation_size: usize) -> &mut BumpBlock {
@@ -3637,6 +3652,35 @@ impl Heap {
     pub fn unswept_block_count(&self) -> usize {
         let heap_state = unsafe { &*self.state.get() };
         heap_state.unswept.len()
+    }
+
+    /// Retire the head and overflow blocks before a debug collection.
+    ///
+    /// Together with [`Heap::reclaim_after_debug_collection`], this is how
+    /// `EU_GC_SAFEPOINT_COLLECT=1` (eu-gd3d2) makes a collection at an
+    /// intrinsic allocation safepoint *reclaim* what it did not mark. An
+    /// ordinary collection leaves the head and overflow blocks in service
+    /// and unswept, so a recently allocated object an intrinsic held only on
+    /// the Rust stack would stay readable after the collection and a stale
+    /// handle to it would go unnoticed. Retired first, those blocks are
+    /// marked, evacuated (under `EU_GC_STRESS=1`) and then swept like any
+    /// other, so their unmarked lines are freed — poisoned under
+    /// `EU_GC_POISON=1` — and handed straight back to the allocator.
+    ///
+    /// Sound only immediately before a collection: the collection's mark
+    /// phase draws the retired blocks' line maps.
+    pub fn retire_allocation_blocks(&mut self) {
+        self.state.get_mut().retire_allocation_blocks();
+    }
+
+    /// Finish a debug collection begun by
+    /// [`Heap::retire_allocation_blocks`]: sweep every unswept block now and
+    /// take the head from the recycled blocks, so the next allocations reuse
+    /// (and overwrite) the lines the collection just freed.
+    pub fn reclaim_after_debug_collection(&mut self) {
+        let state = self.state.get_mut();
+        state.sweep_unswept();
+        state.replace_head();
     }
 
     /// Eagerly sweep all remaining unswept blocks.

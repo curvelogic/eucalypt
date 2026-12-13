@@ -4844,6 +4844,143 @@ pub fn test_pp_gc_collects_during_par_map() {
     }
 }
 
+/// eu-gd3d2 (PP): the driver's results stay rooted while the result list is
+/// built, so a collection between those allocations cannot free them.
+///
+/// After mapping, the driver rebuilds each result from the codec and builds
+/// the result list: a run of allocations with no `force()` in it. The drive
+/// loops never collect there, so `test_pp_gc_collects_during_par_map` cannot
+/// open this window, and code that held the results on the Rust stack across
+/// it was safe only because allocation does not collect — an unstated
+/// coupling to the allocator's policy that a "collect on allocation
+/// pressure" change would silently break. `EU_GC_VERIFY` cannot see it
+/// either: the handles were never roots.
+///
+/// `EU_GC_SAFEPOINT_COLLECT=1` forces a collection at every allocation
+/// safepoint in that window (`IntrinsicMachine::gc_alloc_safepoint`), freeing
+/// whatever it does not reach; `EU_GC_STRESS=1` makes each collection
+/// evacuate and `EU_GC_POISON=1` poisons the freed lines, so a stale handle
+/// crashes or trips the poison check rather than reading memory that merely
+/// has not been reused yet. The rendered output is compared with the `map`
+/// oracle, and the run must report that it actually collected.
+///
+/// Fault-injection verified, 3/3 on the sequential and fork paths each:
+/// reading the results out of the root set before building the list
+/// (master's shape, with the knob collecting at each allocation) SIGSEGVs;
+/// holding a nested list's items, or a value's metadata, on the Rust stack
+/// in the codec trips the poison check. Restoring the rooting passes.
+#[test]
+pub fn test_pp_gc_collects_while_building_result() {
+    let fixture = "tests/harness/testdata/pp_safepoint_fixture.eu";
+    let oracle_fixture = "tests/harness/testdata/pp_safepoint_oracle.eu";
+
+    let run = |file: &str, env: &[(&str, &str)]| -> (String, String) {
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg(file).arg("-x").arg("json");
+        // Each collection here is forced by the knob, so `EU_GC_VERIFY`
+        // (which the `test-pp-parallelism` CI job sets for the whole job)
+        // would only multiply the run time; like the test above, this one
+        // targets handles that are not roots, which the verifier cannot see.
+        cmd.env_remove("EU_GC_VERIFY");
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let out = run_with_deadline(cmd, std::time::Duration::from_secs(600))
+            .expect("eu did not complete within the deadline");
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(
+            out.status.success(),
+            "eu exited {:?} for {file} with env {env:?} — a result handle that was \
+             not rooted while the result list was built looks exactly like this \
+             (SIGSEGV or a GC POISON panic):\n{stderr}",
+            out.status.code()
+        );
+        (
+            String::from_utf8(out.stdout).expect("eu stdout was not utf-8"),
+            stderr,
+        )
+    };
+
+    let (oracle, _) = run(oracle_fixture, &[]);
+    let knob = [
+        ("EU_GC_SAFEPOINT_COLLECT", "1"),
+        ("EU_GC_STRESS", "1"),
+        ("EU_GC_POISON", "1"),
+        ("EU_PP_TRACE", "1"),
+    ];
+
+    // The knob must really collect in the window, or this gate cannot fail.
+    // Without it this fixture never collects at all; with it there is at
+    // least one collection per result-list cell.
+    let collections = |stderr: &str| -> usize {
+        stderr
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("Collections"))
+            .and_then(|rest| rest.trim_start_matches([' ', ':']).trim().parse().ok())
+            .unwrap_or_else(|| panic!("no collection count in -S output:\n{stderr}"))
+    };
+
+    // Sequential path.
+    let mut env = knob.to_vec();
+    env.push(("EU_PP_THRESHOLD", "100000"));
+    let (sequential, stderr) = run(fixture, &env);
+    assert!(
+        stderr.contains("sequential"),
+        "expected the sequential path:\n{stderr}"
+    );
+    assert_eq!(
+        sequential, oracle,
+        "par-map (sequential path) diverged from map with collections forced \
+         while the result list was built"
+    );
+    {
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg(fixture).arg("-S").arg("-x").arg("json");
+        cmd.env_remove("EU_GC_VERIFY");
+        for (k, v) in &env {
+            cmd.env(k, v);
+        }
+        let out = run_with_deadline(cmd, std::time::Duration::from_secs(600))
+            .expect("eu did not complete within the deadline");
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(out.status.success(), "eu -S failed:\n{stderr}");
+        let n = collections(&stderr);
+        assert!(
+            n >= 24,
+            "EU_GC_SAFEPOINT_COLLECT=1 collected only {n} times; expected at least one \
+             collection per result-list cell (24), or the window was never opened"
+        );
+    }
+
+    // Fork path: the parent rebuilds every worker's results through the
+    // codec and builds the list from them. `EU_PP_STRICT=1` so a fault is an
+    // error rather than a silent sequential re-run. Both dispatch configs, as
+    // in the test above. On non-unix this is a second sequential run.
+    for dispatch in [None, Some(("EU_PREDECODE", "0"))] {
+        let mut env = knob.to_vec();
+        env.extend([
+            ("EU_PP_THRESHOLD", "1"),
+            ("EU_PP_WORKERS", "4"),
+            ("EU_PP_STRICT", "1"),
+        ]);
+        if let Some(e) = dispatch {
+            env.push(e);
+        }
+        let (forked, stderr) = run(fixture, &env);
+        #[cfg(unix)]
+        assert!(
+            stderr.contains("forked 4 workers"),
+            "expected the fork path (dispatch {dispatch:?}):\n{stderr}"
+        );
+        let _ = &stderr;
+        assert_eq!(
+            forked, oracle,
+            "par-map (fork path, dispatch {dispatch:?}) diverged from map with \
+             collections forced while the result list was built"
+        );
+    }
+}
+
 #[test]
 pub fn test_typecheck_092_self_assign_arg_pos_ok() {
     run_typecheck_test("092_self_assign_arg_pos_ok.eu");
