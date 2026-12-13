@@ -11,7 +11,7 @@ code: -
 primary: user tests/harness/errors/426_array_matmul_too_large.eu:2:4
 help-lines: 0
 note-lines: 0
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
@@ -23,8 +23,6 @@ error: arr.matmul: array shape [100000000, 100000000] has too many elements — 
   │
 2 │ r: arr.matmul(arr.zeros([100000000, 0]), arr.zeros([0, 100000000]))
   │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  │    │
-  │    called from here
   │
   = while evaluating (outermost first):
     - r at 426_array_matmul_too_large.eu:2:4

@@ -369,7 +369,9 @@ empty-reduction-checks: {
     (arr.zeros([0, 3]) arr.sum(0) arr.to-list) = [0, 0, 0],
     (arr.zeros([3, 0]) arr.sum(1) arr.to-list) = [0, 0, 0],
     (arr.zeros([0, 3]) arr.max(1) arr.shape) = [0],
-    (arr.zeros([3, 0]) arr.argmin(0) arr.shape) = [0]
+    (arr.zeros([3, 0]) arr.argmin(0) arr.shape) = [0],
+    (arr.zeros([0, 0]) arr.max(0) arr.shape) = [0],
+    (arr.zeros([0, 0]) arr.argmin(1) arr.shape) = [0]
   ]
 }
 
@@ -382,7 +384,6 @@ empty-reduction-checks: {
 non-finite-reduction-checks: {
   nan: arr.div(arr.from-flat([4], [1, 0, 9, 0]), arr.from-flat([4], [1, 0, 1, 0]))
   inf: arr.div(arr.from-flat([3], [1, 1, 5]), arr.from-flat([3], [1, 0, 1]))
-  # rows [1, NaN] and [3, 4]; [inf, 2] and [3, 4]
   nan-m: arr.div(arr.from-flat([2, 2], [1, 0, 3, 4]), arr.from-flat([2, 2], [1, 0, 1, 1]))
   inf-m: arr.div(arr.from-flat([2, 2], [1, 2, 3, 4]), arr.from-flat([2, 2], [0, 1, 1, 1]))
   big: 10.0 ^ 308

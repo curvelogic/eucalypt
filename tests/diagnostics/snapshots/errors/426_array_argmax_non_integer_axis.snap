@@ -11,7 +11,7 @@ code: -
 primary: user tests/harness/errors/426_array_argmax_non_integer_axis.eu:2:40
 help-lines: 0
 note-lines: 0
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
@@ -23,8 +23,6 @@ error: arr.argmax axis 0.5 must be an integer
   │
 2 │ r: arr.from-flat([2, 2], [1, 2, 3, 4]) arr.argmax(0.5)
   │                                        ^^^^^^^^^^^^^^^
-  │                                        │
-  │                                        called from here
   │
   = while evaluating (outermost first):
     - r at 426_array_argmax_non_integer_axis.eu:2:40

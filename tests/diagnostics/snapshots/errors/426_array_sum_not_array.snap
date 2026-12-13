@@ -11,7 +11,7 @@ code: -
 primary: user tests/harness/errors/426_array_sum_not_array.eu:2:14
 help-lines: 2
 note-lines: 0
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
@@ -31,8 +31,7 @@ error: expected a primitive value but found a list
   │
 2 │ r: [1, 2, 3] arr.sum(0)
   │    --------- ^^^^^^^^^^
-  │    │         │
-  │    │         called from here
+  │    │
   │    expected array, found (number, number, number)
   │
   = while evaluating (outermost first):

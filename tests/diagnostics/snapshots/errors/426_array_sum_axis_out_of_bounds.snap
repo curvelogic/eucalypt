@@ -11,7 +11,7 @@ code: -
 primary: user tests/harness/errors/426_array_sum_axis_out_of_bounds.eu:2:40
 help-lines: 0
 note-lines: 0
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
@@ -23,8 +23,6 @@ error: array shape mismatch: arr.sum axis 2 is out of bounds for an array of sha
   │
 2 │ r: arr.from-flat([2, 2], [1, 2, 3, 4]) arr.sum(2)
   │                                        ^^^^^^^^^^
-  │                                        │
-  │                                        called from here
   │
   = while evaluating (outermost first):
     - r at 426_array_sum_axis_out_of_bounds.eu:2:40

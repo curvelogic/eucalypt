@@ -11,7 +11,7 @@ code: -
 primary: user tests/harness/errors/426_array_dot_overflow.eu:2:4
 help-lines: 1
 note-lines: 0
-secondary-labels: 1
+secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
 trace-prelude-frames: 0
@@ -24,8 +24,6 @@ error: result of arr.dot is infinity, not a finite number
   │
 2 │ r: arr.dot(arr.fill([2], 10.0 ^ 200), arr.fill([2], 10.0 ^ 200))
   │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  │    │
-  │    called from here
   │
   = while evaluating (outermost first):
     - r at 426_array_dot_overflow.eu:2:4
