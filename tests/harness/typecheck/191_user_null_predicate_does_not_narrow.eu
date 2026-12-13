@@ -1,0 +1,13 @@
+{ doc: "A user binding named `null?` is not the prelude's `null?`, so it
+        does not subtract `null` from `x` in the else branch: passing
+        `x`, still `number | null`, to `inc` warns." }
+
+` { type: "number → number" }
+inc(n): n + 1
+
+user: {
+  null?(x): x = 1
+
+  ` { type: "(number | null) → number" }
+  f(x): x null? then(0, inc(x))
+}

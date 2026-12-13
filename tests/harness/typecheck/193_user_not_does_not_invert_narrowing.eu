@@ -1,0 +1,11 @@
+{ doc: "A user binding named `not` is not the prelude's `not`, so
+        `x string? not` does not narrow `x` to `string` in the else
+        branch: passing `x`, still `number | string`, to `str.len`
+        warns." }
+
+user: {
+  not(b): b
+
+  ` { type: "(number | string) → number" }
+  f(x): x string? not then(0, str.len(x))
+}

@@ -5351,6 +5351,71 @@ pub fn test_typecheck_188_array_construction_types() {
     run_typecheck_test("188_array_construction_types.eu");
 }
 
+/// A user function named `merge` carries no block requirement on its
+/// arguments; the prelude's `merge` still does.
+#[test]
+pub fn test_typecheck_189_user_merge_no_block_requirement() {
+    run_typecheck_test("189_user_merge_no_block_requirement.eu");
+}
+
+/// A user binding named like an intrinsic-backed type predicate does not
+/// narrow.
+#[test]
+pub fn test_typecheck_190_user_type_predicate_does_not_narrow() {
+    run_typecheck_test("190_user_type_predicate_does_not_narrow.eu");
+}
+
+/// A user binding named `null?` does not narrow.
+#[test]
+pub fn test_typecheck_191_user_null_predicate_does_not_narrow() {
+    run_typecheck_test("191_user_null_predicate_does_not_narrow.eu");
+}
+
+/// A user binding named `non-nil?` does not narrow.
+#[test]
+pub fn test_typecheck_192_user_non_nil_predicate_does_not_narrow() {
+    run_typecheck_test("192_user_non_nil_predicate_does_not_narrow.eu");
+}
+
+/// A user binding named `not` does not invert a condition's narrowing.
+#[test]
+pub fn test_typecheck_193_user_not_does_not_invert_narrowing() {
+    run_typecheck_test("193_user_not_does_not_invert_narrowing.eu");
+}
+
+/// The prelude's `not`, `¬` and `non-nil?`, exact user copies of
+/// `non-nil?` and `null?`, and `null?` over `__EQ`, still narrow.
+#[test]
+pub fn test_typecheck_194_prelude_not_and_non_nil_narrow_no_warning() {
+    run_typecheck_test("194_prelude_not_and_non_nil_narrow_no_warning.eu");
+}
+
+/// `non-nil?` defined over a user `complement` does not narrow.
+#[test]
+pub fn test_typecheck_195_user_complement_non_nil_does_not_narrow() {
+    run_typecheck_test("195_user_complement_non_nil_does_not_narrow.eu");
+}
+
+/// `null?` defined over a user `=` does not narrow.
+#[test]
+pub fn test_typecheck_196_user_eq_null_predicate_does_not_narrow() {
+    run_typecheck_test("196_user_eq_null_predicate_does_not_narrow.eu");
+}
+
+/// A `complement` whose `compose` is its own parameter is not the
+/// prelude's, even beside an inner binding of `compose`.
+#[test]
+pub fn test_typecheck_197_complement_param_not_prelude_compose() {
+    run_typecheck_test("197_complement_param_not_prelude_compose.eu");
+}
+
+/// A `null?` whose `null` is its own parameter is not the prelude's, even
+/// beside an inner binding of `null`.
+#[test]
+pub fn test_typecheck_198_null_predicate_param_not_prelude_null() {
+    run_typecheck_test("198_null_predicate_param_not_prelude_null.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
