@@ -151,13 +151,7 @@ fn rendered_element(
     val: f64,
 ) -> Result<serde_json::Number, ExecutionError> {
     serde_json::Number::from_f64(val).ok_or_else(|| {
-        let what = if val.is_nan() {
-            "NaN"
-        } else if val > 0.0 {
-            "infinity"
-        } else {
-            "-infinity"
-        };
+        let what = super::array::non_finite_name(val);
         ExecutionError::MathFunction(
             machine.annotation(),
             format!(

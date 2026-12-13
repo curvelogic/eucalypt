@@ -1717,17 +1717,23 @@ pub(crate) fn array_binop<F: Fn(f64, f64) -> f64>(
 // approximate equality
 // ---------------------------------------------------------------------------
 
+/// How a non-finite value `x` is named in an error message: `NaN`,
+/// `infinity` or `-infinity`.
+pub(crate) fn non_finite_name(x: f64) -> &'static str {
+    if x.is_nan() {
+        "NaN"
+    } else if x > 0.0 {
+        "infinity"
+    } else {
+        "-infinity"
+    }
+}
+
 /// Convert an array element read as a number by `func`, raising an error
 /// naming `func` when the element is not finite.
 fn finite_element(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
     Number::from_f64(x).ok_or_else(|| {
-        let what = if x.is_nan() {
-            "NaN"
-        } else if x > 0.0 {
-            "infinity"
-        } else {
-            "-infinity"
-        };
+        let what = non_finite_name(x);
         ExecutionError::MathFunction(
             smid,
             format!(
@@ -1746,17 +1752,12 @@ fn finite_element(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionErr
 /// function rather than a number standing in for it.
 fn finite_result(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
     Number::from_f64(x).ok_or_else(|| {
-        let (what, help) = if x.is_nan() {
-            (
-                "NaN",
-                "a NaN in the array (as from 0 / 0) propagates to the result",
-            )
+        let what = non_finite_name(x);
+        let help = if x.is_nan() {
+            "a NaN in the array (as from 0 / 0) propagates to the result"
         } else {
-            (
-                if x > 0.0 { "infinity" } else { "-infinity" },
-                "an element of the array is infinite (as from a division by zero), \
-                 or the result overflowed",
-            )
+            "an element of the array is infinite (as from a division by zero), \
+             or the result overflowed"
         };
         ExecutionError::MathFunction(
             smid,
