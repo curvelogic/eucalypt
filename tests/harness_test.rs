@@ -4931,10 +4931,14 @@ pub fn test_pp_gc_collects_while_building_result() {
     let mut env = knob.to_vec();
     env.push(("EU_PP_THRESHOLD", "100000"));
     let (sequential, stderr) = run(fixture, &env);
-    assert!(
-        stderr.contains("sequential"),
-        "expected the sequential path:\n{stderr}"
-    );
+    // `EU_PP_TRACE` only reports on unix, where there is a fork path to tell
+    // apart from; elsewhere every run is sequential.
+    if cfg!(unix) {
+        assert!(
+            stderr.contains("sequential"),
+            "expected the sequential path:\n{stderr}"
+        );
+    }
     assert_eq!(
         sequential, oracle,
         "par-map (sequential path) diverged from map with collections forced \
@@ -4974,12 +4978,12 @@ pub fn test_pp_gc_collects_while_building_result() {
             env.push(e);
         }
         let (forked, stderr) = run(fixture, &env);
-        #[cfg(unix)]
-        assert!(
-            stderr.contains("forked 4 workers"),
-            "expected the fork path (dispatch {dispatch:?}):\n{stderr}"
-        );
-        let _ = &stderr;
+        if cfg!(unix) {
+            assert!(
+                stderr.contains("forked 4 workers"),
+                "expected the fork path (dispatch {dispatch:?}):\n{stderr}"
+            );
+        }
         assert_eq!(
             forked, oracle,
             "par-map (fork path, dispatch {dispatch:?}) diverged from map with \
