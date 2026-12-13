@@ -1,8 +1,8 @@
 diff --git a/src/core/cook/mod.rs b/src/core/cook/mod.rs
-index ee53803..ee544b8 100644
+index ee53803..b727a89 100644
 --- a/src/core/cook/mod.rs
 +++ b/src/core/cook/mod.rs
-@@ -42,6 +42,38 @@ pub fn cook_with_prelude(
+@@ -42,6 +42,70 @@ pub fn cook_with_prelude(
      cooker.cook_(prepped)
  }
  
@@ -29,9 +29,41 @@ index ee53803..ee544b8 100644
 +    n[k..].parse().ok()
 +}
 +
++thread_local! {
++    /// SPIKE (`jux-call`): smids of list literals written as the argument
++    /// of a juxtaposed call `f[...]`, recorded by the desugarer.
++    static JUX_LISTS: std::cell::RefCell<HashSet<Smid>> = std::cell::RefCell::new(HashSet::new());
++}
++
++/// SPIKE (`jux-call`): note that the list with this smid is `f[...]`'s.
++pub fn mark_juxtaposed_list(s: Smid) {
++    JUX_LISTS.with(|j| j.borrow_mut().insert(s));
++}
++
++fn is_juxtaposed_list(s: Smid) -> bool {
++    JUX_LISTS.with(|j| j.borrow().contains(&s))
++}
++
++/// SPIKE: a bare hole, possibly in a one-element soup
++fn is_hole_expr(e: &RcExpr) -> bool {
++    match &*e.inner {
++        Expr::Var(_, Var::Free(n)) => is_hole_name(n),
++        Expr::Soup(_, xs, false) if xs.len() == 1 => is_hole_expr(&xs[0]),
++        _ => false,
++    }
++}
++
++/// SPIKE: `[␣]`
++fn is_singleton_hole_list(e: &RcExpr) -> bool {
++    matches!(&*e.inner, Expr::List(_, xs) if xs.len() == 1 && is_hole_expr(&xs[0]))
++}
++
 +/// SPIKE: rule variants, from `EU_HOLE_RULE` (comma-separated):
-+/// `parens-transparent` (a paren group does not bound a hole) and
-+/// `list-container` (a list literal, not each item, bounds a hole).
++/// `parens-transparent` (a paren group does not bound a hole),
++/// `list-container` (a list literal, not each item, bounds a hole),
++/// `jux-call` (option B: `f[...]` and bracket pairs are call syntax),
++/// `singleton-list` (option C: `[␣]` does not bound its hole) and
++/// `whole-arg-list` (option D: a list that is a whole argument does not).
 +fn hole_rule(flag: &str) -> bool {
 +    std::env::var("EU_HOLE_RULE")
 +        .map(|v| v.split(',').any(|f| f.trim() == flag))
@@ -41,7 +73,7 @@ index ee53803..ee544b8 100644
  /// Cook state
  ///
  /// Needs to track whether we are within the scope of an
-@@ -85,6 +117,15 @@ pub struct Cooker<'smap> {
+@@ -85,6 +149,15 @@ pub struct Cooker<'smap> {
      /// While in the scope of anaphoric lambda, collect all the
      /// anaphora for processing at the boundary of the scope
      pending_block_anaphora: HashMap<Anaphor<Smid, i32>, String>,
@@ -57,7 +89,7 @@ index ee53803..ee544b8 100644
      /// The map holding the spans the expression's `Smid`s refer to.
      ///
      /// Cook is otherwise a pure tree rewrite, but the shunting yard is the
-@@ -157,6 +198,10 @@ impl<'smap> Cooker<'smap> {
+@@ -157,6 +230,10 @@ impl<'smap> Cooker<'smap> {
              in_expr_anaphor_scope: false,
              pending_expr_anaphora: HashMap::new(),
              pending_block_anaphora: HashMap::new(),
@@ -68,7 +100,7 @@ index ee53803..ee544b8 100644
              source_map,
          }
      }
-@@ -199,13 +244,135 @@ impl<'smap> Cooker<'smap> {
+@@ -199,13 +276,177 @@ impl<'smap> Cooker<'smap> {
      fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
          match &*expr.inner {
              Expr::Let(_, _, _) => self.cook_let(&expr),
@@ -82,7 +114,23 @@ index ee53803..ee544b8 100644
 +            ))),
 +            Expr::ArgTuple(s, items) => Ok(RcExpr::from(Expr::ArgTuple(
 +                *s,
-+                items.iter().map(|e| self.cook_container(e)).collect::<Result<_, _>>()?,
++                items
++                    .iter()
++                    .map(|e| match &*e.inner {
++                        // SPIKE (`jux-call`): the brackets of `f[...]` are
++                        // call syntax: neither the list nor the argument
++                        // bounds a hole, which carries on outward.
++                        Expr::List(ls, xs) if hole_rule("jux-call") && is_juxtaposed_list(*ls) => {
++                            self.cook_list_items(*ls, xs)
++                        }
++                        // SPIKE (`whole-arg-list`, option D): any list literal
++                        // that is a whole call argument is call syntax too.
++                        Expr::List(ls, xs) if hole_rule("whole-arg-list") => {
++                            self.cook_list_items(*ls, xs)
++                        }
++                        _ => self.cook_container(e),
++                    })
++                    .collect::<Result<_, _>>()?,
 +            ))),
              Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
              Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
@@ -146,6 +194,11 @@ index ee53803..ee544b8 100644
 +        if is_paren && hole_rule("parens-transparent") {
 +            return self.cook_soup(xs, bracket);
 +        }
++        // SPIKE (`jux-call`): a bracket pair's soup is its call's argument
++        // list, written by the brackets: it does not bound a hole.
++        if bracket && hole_rule("jux-call") {
++            return self.cook_soup(xs, bracket);
++        }
 +        let saved = std::mem::take(&mut self.pending_holes);
 +        let cooked = self.cook_soup(xs, bracket);
 +        let bound_anaphora = self.last_soup_bound_anaphora;
@@ -163,6 +216,10 @@ index ee53803..ee544b8 100644
 +    fn cook_container(&mut self, e: &RcExpr) -> Result<RcExpr, CoreError> {
 +        match &*e.inner {
 +            Expr::Soup(..) => self.cook_(e.clone()),
++            // SPIKE (`singleton-list`): `[␣]` as a whole argument is a lone hole
++            Expr::List(..) if hole_rule("singleton-list") && is_singleton_hole_list(e) => {
++                self.cook_(e.clone())
++            }
 +            Expr::Var(_, Var::Free(n)) if is_hole_name(n) => self.cook_(e.clone()),
 +            _ => {
 +                let saved = std::mem::take(&mut self.pending_holes);
@@ -173,9 +230,26 @@ index ee53803..ee544b8 100644
 +        }
 +    }
 +
++    /// SPIKE (`jux-call`): cook a juxtaposed call's list items as R3 list
++    /// items, without binding: their holes stay pending.
++    fn cook_list_items(&mut self, s: Smid, items: &[RcExpr]) -> Result<RcExpr, CoreError> {
++        let cooked: Result<Vec<RcExpr>, CoreError> = items
++            .iter()
++            .map(|e| match &*e.inner {
++                Expr::Soup(_, xs, b) => self.cook_soup(xs, *b),
++                _ => self.cook_(e.clone()),
++            })
++            .collect();
++        Ok(RcExpr::from(Expr::List(s, cooked?)))
++    }
++
 +    /// SPIKE (`list-container`): a list literal bounds its holes; its
 +    /// items do not.
 +    fn cook_list_container(&mut self, s: Smid, items: &[RcExpr]) -> Result<RcExpr, CoreError> {
++        // SPIKE (`singleton-list`): a list holding only a hole does not bound it
++        if hole_rule("singleton-list") && items.len() == 1 && is_hole_expr(&items[0]) {
++            return self.cook_list_items(s, items);
++        }
 +        let saved = std::mem::take(&mut self.pending_holes);
 +        let cooked: Result<Vec<RcExpr>, CoreError> = items
 +            .iter()
@@ -205,7 +279,7 @@ index ee53803..ee544b8 100644
      /// Record the anaphor and substitute a Var
      fn cook_expr_anaphor(&mut self, s: Smid, anaphor: &Anaphor<Smid, i32>) -> RcExpr {
          let var = self
-@@ -246,7 +413,9 @@ impl<'smap> Cooker<'smap> {
+@@ -246,7 +487,9 @@ impl<'smap> Cooker<'smap> {
          // never joins an enclosing lambda, and never subsumes the paren
          // groups inside it (eu-cd6vm).
          if has_section && !wrap_lambda {
@@ -216,7 +290,7 @@ index ee53803..ee544b8 100644
          }
  
          // A new explicit-anaphor lambda starts with no pending anaphora.
-@@ -277,7 +446,7 @@ impl<'smap> Cooker<'smap> {
+@@ -277,7 +520,7 @@ impl<'smap> Cooker<'smap> {
              let old_in_expr_anaphor_scope = self.in_expr_anaphor_scope;
              let subcooked = filled
                  .iter()
@@ -225,7 +299,7 @@ index ee53803..ee544b8 100644
                  .collect::<Result<Vec<shunt::Atom>, CoreError>>();
              self.in_expr_anaphor_scope = old_in_expr_anaphor_scope;
              subcooked
-@@ -296,6 +465,7 @@ impl<'smap> Cooker<'smap> {
+@@ -296,6 +539,7 @@ impl<'smap> Cooker<'smap> {
              self.in_expr_anaphor_scope = false;
              self.pending_expr_anaphora = outer_pending;
          }
@@ -233,7 +307,7 @@ index ee53803..ee544b8 100644
          result
      }
  
-@@ -345,7 +515,7 @@ impl<'smap> Cooker<'smap> {
+@@ -345,7 +589,7 @@ impl<'smap> Cooker<'smap> {
          let result = (|| {
              let atoms = filled
                  .iter()
@@ -242,7 +316,7 @@ index ee53803..ee544b8 100644
                  .collect::<Result<Vec<shunt::Atom>, CoreError>>()?;
              let cooked = self.shunt_atoms(atoms, exprs, bracket)?;
              self.process_expr_anaphora(cooked)
-@@ -361,7 +531,7 @@ impl<'smap> Cooker<'smap> {
+@@ -361,7 +605,7 @@ impl<'smap> Cooker<'smap> {
      fn cook_let(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
          let inside_anaphoric_block = !self.pending_block_anaphora.is_empty();
  
@@ -251,6 +325,23 @@ index ee53803..ee544b8 100644
  
          let is_anaphoric_block = !self.pending_block_anaphora.is_empty();
  
+diff --git a/src/core/desugar/rowan_ast.rs b/src/core/desugar/rowan_ast.rs
+index 1105894..c634039 100644
+--- a/src/core/desugar/rowan_ast.rs
++++ b/src/core/desugar/rowan_ast.rs
+@@ -1716,6 +1716,12 @@ impl Desugarable for Element {
+                         // Without this, a bare `_` in `f(_)` would bypass cook_soup
+                         // and become an orphaned free variable.
+                         let expr = soup.desugar(desugarer)?;
++                        // SPIKE (`jux-call`): remember which list is `f[...]`'s
++                        if tuple.is_list_apply() {
++                            if let crate::core::expr::Expr::List(ls, _) = &*expr.inner {
++                                crate::core::cook::mark_juxtaposed_list(*ls);
++                            }
++                        }
+                         let expr = ensure_anaphor_in_soup(expr);
+                         // Apply varify to convert Name expressions to Var expressions
+                         Ok(desugarer.varify(expr))
 diff --git a/src/core/error.rs b/src/core/error.rs
 index 86a4bb7..ea48724 100644
 --- a/src/core/error.rs

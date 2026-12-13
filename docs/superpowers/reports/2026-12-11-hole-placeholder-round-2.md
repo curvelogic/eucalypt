@@ -8,6 +8,12 @@ binding a function's final parameter and recommended a new placeholder, the
 interacts with sections and the other anaphora, and other glyphs, especially
 underscore-like ones.
 
+> **Addendum (2026-12-13):** [`f(␣)`, `f[␣]` and `f([␣])` together](2026-12-13-hole-three-forms.md).
+> Under every rule here, `f[␣, x]` binds the hole at the list, so a hole in a
+> juxtaposed call never works. The addendum recommends making the brackets of
+> `f[…]` (and of a bracket pair) call syntax, amends R3 by one clause, and
+> adds decision 2a. Notes below mark the places it changes.
+
 **Labels.** **[ran]**: run on a release build of `master` at `6c6b52d`, which
 includes #1387 (sections are always closed), under `timeout`. **[pre]**: run
 on `master` just before #1387 (`7c9b74e`). **[spike]**: run on the round-2
@@ -119,6 +125,10 @@ a switch (Appendix A).
 > than each item. Containers: a call argument, a list literal, a declaration
 > body. A hole never crosses a declaration, and never needs parentheses
 > around it to be scoped.
+>
+> *Amended by the [addendum](2026-12-13-hole-three-forms.md#6-recommendation-and-the-amended-rule):
+> the brackets of a juxtaposed call `f[…]`, and of a bracket pair, are call
+> syntax, not a list literal, so a hole inside them binds round the call.*
 
 Effect on the examples in this report **[spike]**:
 
@@ -374,7 +384,7 @@ inside them.
 | `ns map(if(◇ > 0, :pos, :neg))` | ✗ `if(λh. h > 0, …)`, warned (§6) |
 | `ns map(when(◇ > 0, * 10))` | `[30,-1,40]`: the predicate *is* the argument's lambda, which is what `when` wants |
 | `ns map(◇ when(> 0, * 10))` | `[30,-1,40]` |
-| `ns map(cond[◇ > 0 => :pos, :neg])` | ✗ under R1 (the item binds). Under R3 the list binds, `cond(λh. [h > 0 => :pos, :neg])`. Both are wrong |
+| `ns map(cond[◇ > 0 => :pos, :neg])` | ✗ under R1 (the item binds). Under R3 the list binds, `cond(λh. [h > 0 => :pos, :neg])`. Both are wrong. *Under the addendum's amended R3: `map(λh. cond([h > 0 => :pos, :neg]))`, `["pos","neg","pos"]` [spike]* |
 
 So for a predicate argument (`when`, `filter`, `take-while`) the argument
 scope is exactly right. For a condition inside `if` or `cond` it is one
@@ -516,7 +526,7 @@ and `scanner.c` change, and highlighting entries.
 ## 9. Revised decisions for the owner
 
 Target: **0.17.0** (pencilled in, 2026-12-11). These replace round 1 §7.
-Recommended answers are in brackets. 1, 2, 3 and 4 only the owner can
+Recommended answers are in brackets. 1, 2, 2a, 3 and 4 only the owner can
 settle. The rest are recommendations that a plan would adopt unless the
 owner says otherwise.
 
@@ -527,6 +537,11 @@ owner says otherwise.
    or R3 (R2, and the list literal is the container)?** [R3]. One sentence:
    "a hole binds to the nearest enclosing call argument, list or declaration
    holding more than the hole". Section 3 has the trade-off table.
+   *Addendum: [R3, amended] so that `f[…]` and bracket pairs are call syntax.*
+   - **2a (new, from the [addendum](2026-12-13-hole-three-forms.md#6-recommendation-and-the-amended-rule)).
+     May `f[…]` stop being exact sugar for `f([…])` where a hole is inside?**
+     [yes]. Then `f[␣, x]` is `λh. f([h, x])` and `f([␣, x])` is
+     `f(λh. [h, x])`. Otherwise a hole in a juxtaposed call never works.
 3. **Glyph: `␣`, `◇`, or another?** [`␣`, runner-up `◇`]. See §8.
 4. **Mixing: a hole and an `_` or a section gap bound by the same expression
    is an error?** [yes]. The alternative is defining a parameter order for
@@ -555,9 +570,11 @@ cook change is about 180 lines.
 
 ## Appendix A: the round-2 spike
 
-The spike is `2026-12-11-hole-round-2/spike.patch` against `master`
-`6c6b52d`. It is a throwaway, kept only here: no branch, no PR. It changes
-three files:
+The spike is `2026-12-11-hole-round-2/spike.patch`, written against `master`
+`6c6b52d`. It is a throwaway, kept only here: no branch, no PR. *The addendum
+refreshed it to apply to `master` `326592a`, and added three switches and a
+small desugar change (its Appendix A). With those switches off it behaves as
+described here.* It changes three files:
 
 - `src/syntax/rowan/lex.rs`: `◇`, `‗` and `␣` start a normal identifier.
 - `src/core/cook/mod.rs`:
