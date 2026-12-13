@@ -7014,6 +7014,150 @@ pub fn test_error_424_when_label_large_program() {
     run_error_test(&error_opts("424_when_label_large_program.eu"));
 }
 
+/// `arr.abs` of a number is an error (eu-9kv17).
+#[test]
+pub fn test_error_426_array_abs_not_array() {
+    run_error_test(&error_opts("426_array_abs_not_array.eu"));
+}
+
+/// `arr.argmax` along a fractional axis is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_argmax_non_integer_axis() {
+    run_error_test(&error_opts("426_array_argmax_non_integer_axis.eu"));
+}
+
+/// `arr.argmin` along an empty axis is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_argmin_empty_axis() {
+    run_error_test(&error_opts("426_array_argmin_empty_axis.eu"));
+}
+
+/// `arr.close?` of lists is an error (eu-9rlfz).
+#[test]
+pub fn test_error_426_array_close_not_array() {
+    run_error_test(&error_opts("426_array_close_not_array.eu"));
+}
+
+/// `arr.dot` of vectors of different lengths is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_dot_length_mismatch() {
+    run_error_test(&error_opts("426_array_dot_length_mismatch.eu"));
+}
+
+/// `arr.dot` of operands bound on earlier lines reports at the call, not
+/// where its result is first forced (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_dot_bindings() {
+    run_error_test(&error_opts("426_array_dot_bindings.eu"));
+}
+
+/// `arr.dot` of a matrix is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_dot_not_vector() {
+    run_error_test(&error_opts("426_array_dot_not_vector.eu"));
+}
+
+/// `arr.matmul` with mismatched inner dimensions is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_matmul_inner_mismatch() {
+    run_error_test(&error_opts("426_array_matmul_inner_mismatch.eu"));
+}
+
+/// `arr.matmul` of a vector by a matrix is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_matmul_rank() {
+    run_error_test(&error_opts("426_array_matmul_rank.eu"));
+}
+
+/// `arr.matmul` whose product exceeds the largest array is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_matmul_too_large() {
+    run_error_test(&error_opts("426_array_matmul_too_large.eu"));
+}
+
+/// `arr.max` along an empty axis is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_max_empty_axis() {
+    run_error_test(&error_opts("426_array_max_empty_axis.eu"));
+}
+
+#[test]
+pub fn test_error_426_array_max_mid_pipeline() {
+    run_error_test(&error_opts("426_array_max_mid_pipeline.eu"));
+}
+
+/// `arr.get` of an infinite element is an error, not 0.
+#[test]
+pub fn test_error_426_array_get_non_finite() {
+    run_error_test(&error_opts("426_array_get_non_finite.eu"));
+}
+
+/// `arr.to-list` of an overflowed element is an error, not 0.
+#[test]
+pub fn test_error_426_array_to_list_non_finite() {
+    run_error_test(&error_opts("426_array_to_list_non_finite.eu"));
+}
+
+/// `arr.neighbours` reading a NaN element is an error, not 0.
+#[test]
+pub fn test_error_426_array_neighbours_non_finite() {
+    run_error_test(&error_opts("426_array_neighbours_non_finite.eu"));
+}
+
+/// Rendering an array that holds an infinity is an error, not 0.
+#[test]
+pub fn test_error_426_array_render_non_finite() {
+    run_error_test(&error_opts("426_array_render_non_finite.eu"));
+}
+
+/// `arr.max` of a vector holding a NaN is an error, not a number.
+#[test]
+pub fn test_error_426_array_max_nan_result() {
+    run_error_test(&error_opts("426_array_max_nan_result.eu"));
+}
+
+/// `arr.min` of a vector holding -infinity is an error, not a number.
+#[test]
+pub fn test_error_426_array_min_infinite_result() {
+    run_error_test(&error_opts("426_array_min_infinite_result.eu"));
+}
+
+/// `arr.sum` of a vector that overflows is an error, not a number.
+#[test]
+pub fn test_error_426_array_sum_overflow() {
+    run_error_test(&error_opts("426_array_sum_overflow.eu"));
+}
+
+/// `arr.dot` that overflows is an error, not a number.
+#[test]
+pub fn test_error_426_array_dot_overflow() {
+    run_error_test(&error_opts("426_array_dot_overflow.eu"));
+}
+
+/// `arr.min` along a negative axis is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_min_negative_axis() {
+    run_error_test(&error_opts("426_array_min_negative_axis.eu"));
+}
+
+/// `arr.neg` of a list is an error (eu-9kv17).
+#[test]
+pub fn test_error_426_array_neg_not_array() {
+    run_error_test(&error_opts("426_array_neg_not_array.eu"));
+}
+
+/// `arr.sum` along an axis the array does not have is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_sum_axis_out_of_bounds() {
+    run_error_test(&error_opts("426_array_sum_axis_out_of_bounds.eu"));
+}
+
+/// `arr.sum` of a list is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_sum_not_array() {
+    run_error_test(&error_opts("426_array_sum_not_array.eu"));
+}
+
 /// `set.min` of an empty set is an error naming the operation (eu-s5vm2).
 #[test]
 pub fn test_error_427_set_min_empty() {

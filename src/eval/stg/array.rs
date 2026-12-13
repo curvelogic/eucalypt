@@ -3,6 +3,7 @@
 //! Provides construction, access, query, and transformation operations
 //! on n-dimensional arrays backed by ndarray.
 
+use ndarray::{ArrayView1, Axis};
 use serde_json::Number;
 
 use crate::{
@@ -28,8 +29,8 @@ use crate::{
 use super::{
     force::{SeqKey, SeqList, SeqNumList},
     support::{
-        machine_return_bool, machine_return_heap_ndarray, machine_return_num,
-        machine_return_num_list_of_lists, native_type, ndarray_arg, num_arg,
+        machine_return_bool, machine_return_boxed_num, machine_return_heap_ndarray,
+        machine_return_num, machine_return_num_list_of_lists, native_type, ndarray_arg, num_arg,
     },
     syntax::{
         dsl::{app_bif, case, data, force, lambda, let_, local, lref, unbox_num, value},
@@ -225,11 +226,7 @@ impl StgIntrinsic for ArrayGet {
         let smid = machine.annotation();
         let arr = ndarray_arg(machine, view, &args[1])?;
         match arr.get(&coords) {
-            Some(val) => machine_return_num(
-                machine,
-                view,
-                Number::from_f64(val).unwrap_or_else(|| Number::from(0)),
-            ),
+            Some(val) => machine_return_num(machine, view, finite_element(smid, "arr.get", val)?),
             None => Err(ExecutionError::ArrayNdIndexOutOfBounds(smid, coords)),
         }
     }
@@ -378,9 +375,10 @@ impl StgIntrinsic for ArrayToList {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
         let arr = ndarray_arg(machine, view, &args[0])?;
         let values = arr.to_flat_vec();
-        f64_vec_to_list(machine, view, &values)
+        f64_vec_to_list(machine, view, smid, "arr.to-list", &values)
     }
 }
 
@@ -730,7 +728,8 @@ impl StgIntrinsic for ArrayNeighbours {
         };
 
         let values = arr.neighbours_values(&coords, &offsets);
-        f64_vec_to_list(machine, view, &values)
+        let smid = machine.annotation();
+        f64_vec_to_list(machine, view, smid, "arr.neighbours", &values)
     }
 }
 
@@ -1652,12 +1651,20 @@ fn usize_slice_to_list(
     super::support::machine_return_num_list(machine, view, nums)
 }
 
-/// Build a cons-list of numbers from a Vec of f64
+/// Build a cons-list of numbers from array elements read by `func`.
+///
+/// An array may hold infinities and NaN, but reading one as a number is
+/// an error naming `func` (owner decision 81), not a silent 0.
 fn f64_vec_to_list(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
+    smid: Smid,
+    func: &str,
     values: &[f64],
 ) -> Result<(), ExecutionError> {
+    for &x in values {
+        finite_element(smid, func, x)?;
+    }
     super::support::machine_return_num_list(machine, view, values.to_vec())
 }
 
@@ -1702,6 +1709,442 @@ pub(crate) fn array_binop<F: Fn(f64, f64) -> f64>(
             "array arithmetic requires at least one array operand; both arguments are scalars"
                 .to_string(),
         )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Maths: reductions along an axis, element-wise unary maths, products and
+// approximate equality
+// ---------------------------------------------------------------------------
+
+/// How a non-finite value `x` is named in an error message: `NaN`,
+/// `infinity` or `-infinity`.
+pub(crate) fn non_finite_name(x: f64) -> &'static str {
+    if x.is_nan() {
+        "NaN"
+    } else if x > 0.0 {
+        "infinity"
+    } else {
+        "-infinity"
+    }
+}
+
+/// Convert an array element read as a number by `func`, raising an error
+/// naming `func` when the element is not finite.
+fn finite_element(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
+    Number::from_f64(x).ok_or_else(|| {
+        let what = non_finite_name(x);
+        ExecutionError::MathFunction(
+            smid,
+            format!(
+                "{func} read an element that is {what}, not a finite number\n  \
+                 help: an array may hold infinities and NaN (as from a division by zero), \
+                 but reading one as a number is an error"
+            ),
+        )
+    })
+}
+
+/// The number result `x` of the array function `func`, as a eucalypt
+/// number. Array elements may be non-finite (an element-wise division by
+/// zero), and a sum or product may overflow, but a eucalypt number cannot
+/// hold an infinity or NaN, so a non-finite result is an error naming the
+/// function rather than a number standing in for it.
+fn finite_result(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
+    Number::from_f64(x).ok_or_else(|| {
+        let what = non_finite_name(x);
+        let help = if x.is_nan() {
+            "a NaN in the array (as from 0 / 0) propagates to the result"
+        } else {
+            "an element of the array is infinite (as from a division by zero), \
+             or the result overflowed"
+        };
+        ExecutionError::MathFunction(
+            smid,
+            format!("result of {func} is {what}, not a finite number\n  help: {help}"),
+        )
+    })
+}
+
+/// Return an array of `shape` holding `values`, computed by the array
+/// function `func`. The values always number the shape's elements; were
+/// they not, that is reported as an error rather than a panic.
+fn return_computed_array(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    func: &str,
+    shape: &[usize],
+    values: &[f64],
+) -> Result<(), ExecutionError> {
+    match HeapNdArray::from_flat(&view, shape, values)? {
+        Some(result) => machine_return_heap_ndarray(machine, view, result),
+        None => Err(ExecutionError::ArrayShapeMismatch(
+            machine.annotation(),
+            format!(
+                "{func} computed {} values for an array of shape {shape:?}",
+                values.len()
+            ),
+        )),
+    }
+}
+
+/// A reduction along one axis of an array.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reduction {
+    Sum,
+    Max,
+    Min,
+    ArgMax,
+    ArgMin,
+}
+
+impl Reduction {
+    /// The prelude function, for errors.
+    fn function(self) -> &'static str {
+        match self {
+            Reduction::Sum => "arr.sum",
+            Reduction::Max => "arr.max",
+            Reduction::Min => "arr.min",
+            Reduction::ArgMax => "arr.argmax",
+            Reduction::ArgMin => "arr.argmin",
+        }
+    }
+
+    /// Reduce one lane: the elements along the axis at one position of
+    /// the other axes, in order. A lane is empty only for `Sum`, which
+    /// gives 0; the caller rejects an empty axis for the others.
+    fn lane(self, lane: ArrayView1<'_, f64>) -> f64 {
+        let greater = |x: f64, best: f64| x > best;
+        let less = |x: f64, best: f64| x < best;
+        match self {
+            // Folded from +0.0 so that an empty sum is 0, not -0.
+            Reduction::Sum => lane.iter().fold(0.0, |acc, &x| acc + x),
+            Reduction::Max => lane[extreme_index(lane, greater)],
+            Reduction::Min => lane[extreme_index(lane, less)],
+            Reduction::ArgMax => extreme_index(lane, greater) as f64,
+            Reduction::ArgMin => extreme_index(lane, less) as f64,
+        }
+    }
+}
+
+/// The index of the first element of a non-empty lane that no later
+/// element `beats`, so the first index wins a tie. A NaN wins outright
+/// and propagates, as in numpy: the first NaN is the result.
+fn extreme_index(lane: ArrayView1<'_, f64>, beats: impl Fn(f64, f64) -> bool) -> usize {
+    let mut best = 0;
+    for (i, &x) in lane.iter().enumerate() {
+        if lane[best].is_nan() {
+            break;
+        }
+        if x.is_nan() || beats(x, lane[best]) {
+            best = i;
+        }
+    }
+    best
+}
+
+/// Reduce `args[1]` along the axis `args[0]`, dropping that axis. A
+/// vector reduces to a number rather than a rank-0 array, which could
+/// not be used as one.
+fn reduce_along_axis(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    args: &[Ref],
+    reduction: Reduction,
+) -> Result<(), ExecutionError> {
+    let func = reduction.function();
+    let smid = machine.annotation();
+    let axis = array_index(
+        func,
+        "axis",
+        num_arg(machine, view, &args[0])?.as_f64(),
+        smid,
+    )?;
+    let arr = ndarray_arg(machine, view, &args[1])?;
+    let shape = arr.shape().to_vec();
+    if axis >= shape.len() {
+        return Err(ExecutionError::ArrayShapeMismatch(
+            smid,
+            format!("{func} axis {axis} is out of bounds for an array of shape {shape:?}"),
+        ));
+    }
+    let mut result_shape = shape.clone();
+    result_shape.remove(axis);
+    let result_len: usize = result_shape.iter().product();
+    if shape[axis] == 0 && result_len > 0 && reduction != Reduction::Sum {
+        return Err(ExecutionError::ArrayShapeMismatch(
+            smid,
+            format!(
+                "{func} axis {axis} is empty in an array of shape {shape:?}, \
+                 so it has no element to choose"
+            ),
+        ));
+    }
+    let reduced = arr.view().map_axis(Axis(axis), |lane| reduction.lane(lane));
+    let values: Vec<f64> = reduced.iter().copied().collect();
+    if result_shape.is_empty() {
+        machine_return_boxed_num(machine, view, finite_result(smid, func, values[0])?)
+    } else {
+        return_computed_array(machine, view, func, &result_shape, &values)
+    }
+}
+
+macro_rules! reduction_intrinsic {
+    ($(#[$doc:meta])* $ty:ident, $name:literal, $reduction:expr) => {
+        $(#[$doc])*
+        pub struct $ty;
+
+        impl StgIntrinsic for $ty {
+            fn name(&self) -> &str {
+                $name
+            }
+
+            fn execute(
+                &self,
+                machine: &mut dyn IntrinsicMachine,
+                view: MutatorHeapView<'_>,
+                _emitter: &mut dyn Emitter,
+                args: &[Ref],
+            ) -> Result<(), ExecutionError> {
+                reduce_along_axis(machine, view, args, $reduction)
+            }
+        }
+
+        impl CallGlobal2 for $ty {}
+    };
+}
+
+reduction_intrinsic!(
+    /// ARRAY.SUM(axis, array) — sum along `axis`, dropping it
+    ArraySum,
+    "ARRAY.SUM",
+    Reduction::Sum
+);
+reduction_intrinsic!(
+    /// ARRAY.MAX(axis, array) — maximum along `axis`, dropping it
+    ArrayMax,
+    "ARRAY.MAX",
+    Reduction::Max
+);
+reduction_intrinsic!(
+    /// ARRAY.MIN(axis, array) — minimum along `axis`, dropping it
+    ArrayMin,
+    "ARRAY.MIN",
+    Reduction::Min
+);
+reduction_intrinsic!(
+    /// ARRAY.ARGMAX(axis, array) — index of the first maximum along `axis`
+    ArrayArgMax,
+    "ARRAY.ARGMAX",
+    Reduction::ArgMax
+);
+reduction_intrinsic!(
+    /// ARRAY.ARGMIN(axis, array) — index of the first minimum along `axis`
+    ArrayArgMin,
+    "ARRAY.ARGMIN",
+    Reduction::ArgMin
+);
+
+/// ARRAY.ABS(array) — element-wise absolute value
+pub struct ArrayAbs;
+
+impl StgIntrinsic for ArrayAbs {
+    fn name(&self) -> &str {
+        "ARRAY.ABS"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let arr = ndarray_arg(machine, view, &args[0])?;
+        machine_return_heap_ndarray(machine, view, arr.map(&view, f64::abs)?)
+    }
+}
+
+impl CallGlobal1 for ArrayAbs {}
+
+/// ARRAY.NEG(array) — element-wise negation
+pub struct ArrayNeg;
+
+impl StgIntrinsic for ArrayNeg {
+    fn name(&self) -> &str {
+        "ARRAY.NEG"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let arr = ndarray_arg(machine, view, &args[0])?;
+        // `0 - x` rather than `-x`, so that 0 negates to 0, not -0, as
+        // the scalar `negate` does.
+        machine_return_heap_ndarray(machine, view, arr.map(&view, |x| 0.0 - x)?)
+    }
+}
+
+impl CallGlobal1 for ArrayNeg {}
+
+/// ARRAY.DOT(a, b) — the dot product of two vectors of equal length
+pub struct ArrayDot;
+
+impl StgIntrinsic for ArrayDot {
+    fn name(&self) -> &str {
+        "ARRAY.DOT"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let a = ndarray_arg(machine, view, &args[0])?;
+        let b = ndarray_arg(machine, view, &args[1])?;
+        let (sa, sb) = (a.shape(), b.shape());
+        if sa.len() != 1 || sb.len() != 1 {
+            return Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!(
+                    "arr.dot needs two vectors (rank-1 arrays), but the shapes are {sa:?} and {sb:?}"
+                ),
+            ));
+        }
+        if sa != sb {
+            return Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!("arr.dot vectors differ in length: the shapes are {sa:?} and {sb:?}"),
+            ));
+        }
+        let product = a
+            .view()
+            .iter()
+            .zip(b.view().iter())
+            .fold(0.0, |acc, (&x, &y)| acc + x * y);
+        // Returned boxed, with an unknown result type in the catalogue, so
+        // the intrinsic runs at the call and its errors point there; a
+        // `num()` result would defer it to whatever forces the number.
+        machine_return_boxed_num(machine, view, finite_result(smid, "arr.dot", product)?)
+    }
+}
+
+impl CallGlobal2 for ArrayDot {}
+
+/// ARRAY.MATMUL(a, b) — matrix product of a matrix with a matrix or a
+/// vector
+pub struct ArrayMatmul;
+
+impl StgIntrinsic for ArrayMatmul {
+    fn name(&self) -> &str {
+        "ARRAY.MATMUL"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let smid = machine.annotation();
+        let a = ndarray_arg(machine, view, &args[0])?;
+        let b = ndarray_arg(machine, view, &args[1])?;
+        let (sa, sb) = (a.shape().to_vec(), b.shape().to_vec());
+        if sa.len() != 2 || !(sb.len() == 1 || sb.len() == 2) {
+            return Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!(
+                    "arr.matmul needs a matrix and then a matrix or a vector, \
+                     but the shapes are {sa:?} and {sb:?}"
+                ),
+            ));
+        }
+        let (m, k) = (sa[0], sa[1]);
+        if sb[0] != k {
+            return Err(ExecutionError::ArrayShapeMismatch(
+                smid,
+                format!(
+                    "arr.matmul inner dimensions differ: the shapes are {sa:?} and {sb:?}, \
+                     and {k} columns do not match {} rows",
+                    sb[0]
+                ),
+            ));
+        }
+        let n = if sb.len() == 2 { sb[1] } else { 1 };
+        let result_shape = if sb.len() == 2 { vec![m, n] } else { vec![m] };
+        // The product can be far larger than either factor.
+        let dims: Vec<f64> = result_shape.iter().map(|&d| d as f64).collect();
+        validate_shape(smid, "arr.matmul", &dims)?;
+
+        let a_data = a.to_flat_vec();
+        let b_data = b.to_flat_vec();
+        let mut out = vec![0.0; m * n];
+        for i in 0..m {
+            let row = &mut out[i * n..(i + 1) * n];
+            for p in 0..k {
+                let aip = a_data[i * k + p];
+                let b_row = &b_data[p * n..(p + 1) * n];
+                for (o, &bpj) in row.iter_mut().zip(b_row) {
+                    *o += aip * bpj;
+                }
+            }
+        }
+        return_computed_array(machine, view, "arr.matmul", &result_shape, &out)
+    }
+}
+
+impl CallGlobal2 for ArrayMatmul {}
+
+/// ARRAY.CLOSE(tol, a, b) — whether `a` and `b` have equal shapes and
+/// every pair of elements is within absolute tolerance `tol`
+pub struct ArrayClose;
+
+impl StgIntrinsic for ArrayClose {
+    fn name(&self) -> &str {
+        "ARRAY.CLOSE"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let tol = num_arg(machine, view, &args[0])?
+            .as_f64()
+            .unwrap_or(f64::NAN);
+        let a = ndarray_arg(machine, view, &args[1])?;
+        let b = ndarray_arg(machine, view, &args[2])?;
+        let close = a.shape() == b.shape()
+            && a.view()
+                .iter()
+                .zip(b.view().iter())
+                .all(|(&x, &y)| elements_close(tol, x, y));
+        machine_return_bool(machine, view, close)
+    }
+}
+
+impl CallGlobal3 for ArrayClose {}
+
+/// Whether two array elements are within absolute tolerance `tol`, as
+/// numpy's `isclose` judges them: when either is infinite they are close
+/// only if equal (an infinity of the same sign), whatever the tolerance;
+/// otherwise their difference must be at most `tol`. A NaN is never close
+/// to anything, since every comparison with it is false.
+fn elements_close(tol: f64, x: f64, y: f64) -> bool {
+    if x.is_infinite() || y.is_infinite() {
+        x == y
+    } else {
+        (x - y).abs() <= tol
     }
 }
 

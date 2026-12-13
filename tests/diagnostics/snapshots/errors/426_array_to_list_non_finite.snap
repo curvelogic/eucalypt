@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_to_list_non_finite
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_to_list_non_finite.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/426_array_to_list_non_finite.eu:2:72
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: arr.to-list read an element that is infinity, not a finite number
+  help: an array may hold infinities and NaN (as from a division by zero), but reading one as a number is an error
+  ┌─ tests/harness/errors/426_array_to_list_non_finite.eu:2:72
+  │
+2 │ r: arr.matmul(arr.fill([1, 2], 10.0 ^ 200), arr.fill([2], 10.0 ^ 200)) arr.to-list
+  │                                                                        ^^^
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_to_list_non_finite.eu:2:72

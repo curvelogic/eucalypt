@@ -1,0 +1,2 @@
+` "arr.matmul with mismatched inner dimensions is an error naming both shapes (eu-dpd8k)"
+r: arr.matmul(arr.zeros([2, 3]), arr.zeros([2, 2]))

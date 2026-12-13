@@ -1,0 +1,2 @@
+` "an error from arr.max mid-pipeline is labelled at the arr.max call, not the next stage"
+r: arr.zeros([2, 0]) arr.max(1) arr.shape

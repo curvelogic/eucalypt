@@ -1,0 +1,2 @@
+` "arr.close? of lists rather than arrays is an error (eu-9rlfz)"
+r: arr.close?(0.1, [1, 2], [1, 2])

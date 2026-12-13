@@ -1,0 +1,2 @@
+` "arr.neg of a list rather than an array is an error (eu-9kv17)"
+r: [1, 2] arr.neg

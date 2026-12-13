@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.dot vectors differ in length: the shapes are \[3\] and \[2\]"
+location: 2:4

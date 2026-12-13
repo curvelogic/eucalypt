@@ -1,0 +1,2 @@
+` "arr.min of a vector holding -infinity is an error, not a number"
+r: arr.div(arr.from-flat([2], [-1, 1]), arr.from-flat([2], [0, 1])) arr.min(0)

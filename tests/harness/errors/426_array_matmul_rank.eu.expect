@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.matmul needs a matrix and then a matrix or a vector, but the shapes are \[3\] and \[3, 2\]"
+location: 2:4

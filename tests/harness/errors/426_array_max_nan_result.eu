@@ -1,0 +1,2 @@
+` "arr.max of a vector holding a NaN is an error, not a number"
+r: arr.div(arr.from-flat([2], [1, 0]), arr.from-flat([2], [1, 0])) arr.max(0)

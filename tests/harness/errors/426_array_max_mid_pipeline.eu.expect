@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.max axis 1 is empty in an array of shape \[2, 0\]"
+location: 2:22
