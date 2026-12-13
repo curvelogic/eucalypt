@@ -1,7 +1,5 @@
 //! List intrinsics
 
-use std::convert::TryInto;
-
 use crate::{
     common::sourcemap::Smid,
     eval::{
@@ -78,7 +76,7 @@ impl StgIntrinsic for Tail {
                     (DataConstructor::ListNil.tag(), TailEmptyErr.global()),
                 ],
                 // Non-list value: call BIF to render actual value in error
-                app_bif(self.index() as u8, vec![lref(0)]),
+                app_bif(self.bif_index(), vec![lref(0)]),
             ),
         )
     }
@@ -115,7 +113,7 @@ impl StgIntrinsic for Head {
                     (DataConstructor::ListNil.tag(), HeadEmptyErr.global()),
                 ],
                 // Non-list value: call BIF to render actual value in error
-                app_bif(self.index() as u8, vec![lref(0)]),
+                app_bif(self.bif_index(), vec![lref(0)]),
             ),
         )
     }
@@ -424,7 +422,7 @@ impl StgIntrinsic for SortNumList {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index: u8 = self.index().try_into().unwrap();
+        let bif_index = self.bif_index();
         lambda(
             1, // [xs]
             force(

@@ -242,6 +242,20 @@ any ~ T                     for all T (in both directions)
 T ~ any                     for all T
 ```
 
+Structured types are consistent component by component, so `any`
+nested inside them is still trusted. A tuple is consistent with a list
+when each element is consistent with the list's element type, in both
+directions:
+
+```
+(A, B) ~ [U]                if A ~ U and B ~ U
+```
+
+This is what lets a list literal of blocks, whose elements synthesise
+as open records `{r: number, ..}`, check against an annotated list of
+closed records `[{r: number}]`, as a single block checks against
+`{r: number}`.
+
 When the checker encounters `any`, it does not report an error. This
 allows untyped code to interoperate freely with typed code.
 

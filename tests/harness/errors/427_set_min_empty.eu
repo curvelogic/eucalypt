@@ -1,0 +1,2 @@
+` "`set.min` of an empty set is an error naming the operation."
+result: ∅ set.min

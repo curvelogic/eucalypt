@@ -1,0 +1,3 @@
+exit: 1
+stderr: "set.max of an empty set"
+location: 2:11

@@ -184,4 +184,90 @@ merge-chain-arg: {
   ok: b.a = chain-n ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
 }
 
+#
+# Native fast path (eu-5ehp6). MERGE first tries MERGE_FAST, which merges
+# without the interpreted walk when both entry lists can be read without
+# forcing anything, and otherwise falls back to the ordinary path. Each
+# check below gives the same result on either path. Literal blocks and
+# `kv-merged` take the fast path; `kv-built`, whose entry list is behind
+# an unevaluated field, takes the ordinary one, on either side of the
+# merge. The tick gate in `tests/harness_test.rs` runs the cost loops that
+# follow.
+#
+
+` "a block built from a list of key-value lists: its entries are `BlockKvList`s behind an unevaluated spine"
+kv-built: [[:a, 1], [:b, 2], [:c, 3]] block
+
+` "`kv-built` merged with an empty block: a merge result, so its entry list is evaluated and its `BlockKvList` entries can be read in place"
+kv-merged: kv-built {}
+
+` "a block whose `a` would fail if it were ever forced"
+lazy-value: { a: panic("a merge forced a value") b: 1 }
+
+` { target: :merge-fast
+    verify: [:passes] }
+merge-fast: {
+  ` :suppress
+  override: {a: 1 b: 2 c: 3} {b: 9}
+  ` :suppress
+  extend: {a: 1} {z: 2}
+  ` :suppress
+  mixed: {a: 1 b: 2} {c: 3 a: 4}
+  ` :suppress
+  kv-lazy: merge(kv-built, {b: 9 d: 4})
+  ` :suppress
+  kv-lazy-right: merge({a: 0 z: 0}, kv-built)
+  ` :suppress
+  kv-fast: merge(kv-merged, {b: 9 d: 4})
+  ` :suppress
+  kv-right: merge({a: 0 z: 0}, kv-merged)
+  ok: [
+    (override keys) = [:a, :b, :c] ∧ override.b = 9 ∧ override.c = 3,
+    (extend keys) = [:a, :z] ∧ extend.z = 2,
+    (mixed keys) = [:a, :b, :c] ∧ mixed.a = 4 ∧ mixed.c = 3,
+    ({} {a: 1} keys) = [:a] ∧ ({a: 1} {} keys) = [:a] ∧ ({} {} keys) = [],
+    (kv-lazy keys) = [:a, :b, :c, :d] ∧ kv-lazy.b = 9 ∧ kv-lazy.a = 1,
+    (kv-lazy-right keys) = [:a, :z, :b, :c] ∧ kv-lazy-right.a = 1 ∧ kv-lazy-right.z = 0,
+    (kv-fast keys) = [:a, :b, :c, :d] ∧ kv-fast.b = 9 ∧ kv-fast.c = 3,
+    (kv-right keys) = [:a, :z, :b, :c] ∧ kv-right.a = 1 ∧ kv-right.z = 0,
+    (lazy-value {b: 2}).b = 2 ∧ (lazy-value {b: 2} keys) = [:a, :b]
+  ] all-true?
+}
+
+` "steps in each override-cost loop"
+cost-n: 20000
+
+` "a four-field block built afresh"
+fresh(p, q, r, s): { a: p b: q c: r d: s }
+
+` "thread a four-field block through `cost-n` fresh constructions; the condition forces each version"
+construct-loop(i, st): (i = cost-n ∨ (st.a) < 0) then(st, construct-loop(i + 1, fresh(i, 1, 2, 3)))
+
+` "thread a four-field block through `cost-n` one-field overrides; the condition forces each version"
+override-loop(i, st): (i = cost-n ∨ (st.a) < 0) then(st, override-loop(i + 1, st block-of(i)))
+
+` { target: :construct-cost
+    verify: [:passes] }
+construct-cost: {
+  ` :suppress
+  b: construct-loop(0, fresh(0, 1, 2, 3))
+  ok: b.a = cost-n - 1 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
+` { target: :override-cost
+    verify: [:passes] }
+override-cost: {
+  ` :suppress
+  b: override-loop(0, start)
+  ok: b.a = cost-n - 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
+` { target: :override-kv-cost
+    verify: [:passes] }
+override-kv-cost: {
+  ` :suppress
+  b: override-loop(0, [[:a, 0], [:b, 1], [:c, 2], [:d, 3]] block {})
+  ok: b.a = cost-n - 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
+}
+
 RESULT: if(shallow-merge.pass ∧ deep-merge.pass, :PASS, :FAIL)

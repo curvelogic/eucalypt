@@ -1,0 +1,2 @@
+` "A negative arr.eye size is an error (eu-l6s80)"
+r: arr.eye(-2)

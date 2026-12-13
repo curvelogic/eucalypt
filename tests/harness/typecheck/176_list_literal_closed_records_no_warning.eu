@@ -1,0 +1,45 @@
+{ types: { Range: s"(number | null, number | null)"
+           Clause: s"{ range: Range, f: number -> number }" } }
+
+` { doc: "A block in a list literal checks against a list of closed records, as it does on its own (eu-b15bq)."
+    type: s"number -> [{ r: number }]" }
+a1(d): [{ r: d }]
+
+` { doc: "Control: a block checks against a closed record with a tuple-alias field."
+    type: s"number -> { r: Range }" }
+a2(d): { r: [null, d] }
+
+` { doc: "A block with a tuple-valued field in a list literal checks against a list of closed records."
+    type: s"number -> [{ r: (number, number) }]" }
+a3(d): [{ r: [d, d] }]
+
+` { doc: "Control: a list of tuples checks against a list of a tuple alias."
+    type: s"number -> [Range]" }
+a6(d): [[null, d]]
+
+` { doc: "Blocks in nested list literals check against a nested list of closed records."
+    type: s"number -> [[{ r: number }]]" }
+nested(d): [[{ r: d }], [{ r: d }, { r: 0 }]]
+
+` { doc: "A list of blocks checks against a list of a record alias."
+    type: s"number -> [Clause]" }
+direct(d): [{ range: [null, d], f: (+ 1) }]
+
+` { doc: "Lists of blocks returned from `then` branches check against a list of a record alias."
+    type: s"number -> [Clause]" }
+branches(d): (d > 0) then([{ range: [null, d], f: (+ 1) }], [{ range: [d, null], f: (* 2) }])
+
+` { doc: "Control: lists of blocks returned from `cond` branches check against a list of a record alias."
+    type: s"number -> [Clause]" }
+clauses(d): cond([
+  [d > 0, [{ range: [null, d], f: (+ 1) }]],
+  [d < 0, [{ range: [d, null], f: (* 2) }, { range: [null, null], f: identity }]]
+], [])
+
+` { doc: "A block with an extra field checks against a list of closed records, as a lone block does against the closed record."
+    type: s"number -> [{ r: number }]" }
+extra-field(d): [{ r: d, s: 1 }]
+
+` { doc: "Control: a lone block with an extra field checks against a closed record."
+    type: s"number -> { r: number }" }
+lone-extra-field(d): { r: d, s: 1 }

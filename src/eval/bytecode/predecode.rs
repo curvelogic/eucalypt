@@ -36,9 +36,10 @@ use std::collections::HashMap;
 
 use crate::common::sourcemap::Smid;
 use crate::eval::error::ExecutionError;
+use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::stg::tags::Tag;
 
-use super::program::{read_u32, read_u8};
+use super::program::{read_u16, read_u32, read_u8};
 use super::{
     read_arg_offsets, read_form_header, read_ref, BytecodeProgram, CodeRef, DecodedRef, FormHeader,
     GlobalForm, Op, FLAG_EAGER, NO_BRANCH,
@@ -59,8 +60,8 @@ pub struct Instr {
     /// Opcode (`opcode.rs` `Op`, `#[repr(u8)]`).
     pub op: Op,
     /// Opcode-dependent flag/tag byte: a packed ref tag (Atom/App/DirectApp/
-    /// Meta/LookupLit), the `FLAG_EAGER` bit (App/DirectApp), the Case
-    /// `min_tag`, or the FusedPrimop `primop_id`. Unused (0) otherwise.
+    /// Meta/LookupLit), the `FLAG_EAGER` bit (App/DirectApp) or the Case
+    /// `min_tag`. Unused (0) otherwise.
     pub flags: u8,
     /// Side-pool run length (Cons/Bif arity, App/DirectApp arg count, Case
     /// branch count); 0 for fixed-arity ops. A Let/LetRec binding count is a
@@ -68,13 +69,15 @@ pub struct Instr {
     /// here.
     pub len: u16,
     /// Primary operand (scrutinee/body/left ordinal, or first packed ref
-    /// payload, or Cons tag / Bif intrinsic index in its low byte).
+    /// payload, Cons tag in its low byte, or Bif intrinsic index in its low
+    /// 16 bits).
     pub a: u32,
     /// Secondary operand (fallback/body/right/handler ordinal, second packed
     /// ref payload, a Let/LetRec `u32` binding count, or the start of a Cons's
     /// field-atom ordinal run in the `offsets` pool).
     pub b: u32,
-    /// Tertiary operand (side-pool start index, or or_else/default ordinal).
+    /// Tertiary operand (side-pool start index, or_else/default ordinal, or
+    /// the FusedPrimop intrinsic index).
     pub c: u32,
 }
 
@@ -145,10 +148,16 @@ impl Instr {
         make_ref(self.flags >> 2, self.b)
     }
 
-    /// The `Cons` data-constructor tag / `Bif` intrinsic index (low byte of `a`).
+    /// The `Cons` data-constructor tag (low byte of `a`).
     #[inline]
     pub fn tag_byte(&self) -> u8 {
         self.a as u8
+    }
+
+    /// The `Bif` intrinsic index (low 16 bits of `a`; eu-4verz).
+    #[inline]
+    pub fn intrinsic_index(&self) -> IntrinsicIndex {
+        self.a as IntrinsicIndex
     }
 
     /// The `Case` `min_tag` (stored in `flags`, which carries no ref tag).
@@ -157,10 +166,10 @@ impl Instr {
         self.flags
     }
 
-    /// The `FusedPrimop` intrinsic id (stored in `flags`).
+    /// The `FusedPrimop` intrinsic id (stored in `c`; eu-4verz).
     #[inline]
-    pub fn primop_id(&self) -> u8 {
-        self.flags
+    pub fn primop_id(&self) -> IntrinsicIndex {
+        self.c as IntrinsicIndex
     }
 
     /// The side-pool run as `(start, len)`.
@@ -367,7 +376,7 @@ impl<'a> Decoder<'a> {
                 }
             }
             Op::Bif => {
-                let intrinsic = read_u8(code, &mut pc);
+                let intrinsic = read_u16(code, &mut pc);
                 let arg_offs = read_arg_offsets(code, &mut pc);
                 let (start, len) = self.push_refs(&arg_offs)?;
                 Instr {
@@ -427,16 +436,16 @@ impl<'a> Decoder<'a> {
                 unreachable!("Op::Ann is peeled at decode and never reaches decode_node (BV2 §3)")
             }
             Op::FusedPrimop => {
-                let primop_id = read_u8(code, &mut pc);
+                let primop_id = read_u16(code, &mut pc);
                 let left = self.ordinal_for(read_u32(code, &mut pc));
                 let right = self.ordinal_for(read_u32(code, &mut pc));
                 Instr {
                     op,
-                    flags: primop_id,
+                    flags: 0,
                     len: 0,
                     a: left,
                     b: right,
-                    c: 0,
+                    c: primop_id as u32,
                 }
             }
             Op::BlackHole => Instr {

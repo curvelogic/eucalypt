@@ -16,3 +16,35 @@ inner: { k: 5 h([x]): x y: f[1, 2] }.y
 test: {
   RESULT: [inner = 4] all-true? then(:PASS, :FAIL)
 }
+
+# eu-oaz72.205: `shadow-outer` is a recursive combinator, so it is copied
+# into its call site in `shadowed`. Its local `loop` (also a recursive
+# combinator) rebinds `x`, and the inliner copies `add-x`, which uses the
+# outer `x`, into `loop`'s body under that binder. Beta-reducing the copy
+# opened `loop`'s `x` under the same name as the outer `x`, so `loop`'s
+# argument 100 replaced the outer `x` and `shadowed` was 200, not 107.
+# `renamed` is the same program with `loop`'s parameter renamed.
+
+same(a): a
+
+shadow-outer(x, f): {
+  add-x([p]): p + x
+  loop(x, g, m): (m = 0) then(g(add-x[x]), loop(x, g, m - 1))
+}.(f(true) then(loop(100, same, 0), shadow-outer(x, f)))
+
+renamed-outer(x, f): {
+  add-x([p]): p + x
+  loop(y, g, m): (m = 0) then(g(add-x[y]), loop(y, g, m - 1))
+}.(f(true) then(loop(100, same, 0), renamed-outer(x, f)))
+
+shadowed: shadow-outer(7, same)
+
+renamed: renamed-outer(7, same)
+
+` { target: :test-shadowed-parameter
+    doc: "eu-oaz72.205: beta reduction keeps a nested parameter apart from an enclosing one of the same name." }
+test-shadowed-parameter: {
+  shadowed-ok: shadowed = 107
+  alpha-equivalent: shadowed = renamed
+  RESULT: [shadowed-ok, alpha-equivalent] all-true? then(:PASS, :FAIL)
+}

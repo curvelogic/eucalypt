@@ -33,7 +33,7 @@ use crate::{
         binding::{BoundVar, Var},
         expr::{BlockMap, Expr, Primitive, RcExpr},
         typecheck::{
-            error::{CallSite, TypeWarning},
+            error::{CallSite, TypeWarning, UncallableOperand},
             parse,
             subtype::{is_abstract_hkt_app, is_consistent, is_subtype},
             types::{unfold_mu, Constraint, Kind, Type, TypeScheme, TypeVarId},
@@ -58,6 +58,10 @@ use crate::{
 /// variable deeper inside the branch without matching inner rebindings of
 /// the same name (which have a different anchored index).
 type BoundKey = (usize, String);
+
+/// Anchored index of the outermost frame — the prelude's root let frame
+/// when `keep_root_scope` preserves it for `extract_prelude_summary`.
+const ROOT_FRAME: usize = 0;
 
 /// One narrowing frame: a set of type overrides for variables within a branch.
 ///
@@ -436,14 +440,19 @@ impl Checker {
             .flat_map(|frame| frame.iter().map(|(k, v)| (k.clone(), v.clone())))
             .collect();
 
-        // Extract named branch shapes, discarding the BoundKey's
-        // anchored-index component — only the name matters for Free-var
-        // lookups during prelude-cached user-file checks.
+        // Extract the root frame's named branch shapes — only the name
+        // matters for Free-var lookups during prelude-cached user-file
+        // checks.  Shapes of nested frames outlive their frames, so taking
+        // every index would publish a brancher local to some prelude
+        // function as a top-level one (eu-oaz72.204).
         let branch_shapes: HashMap<String, BranchShape> = self
             .branch_shapes
             .iter()
-            .filter_map(|((_, name), opt_shape)| {
-                opt_shape.as_ref().map(|s| (name.clone(), s.clone()))
+            .filter_map(|((anchored, name), opt_shape)| {
+                (*anchored == ROOT_FRAME)
+                    .then_some(opt_shape.as_ref())
+                    .flatten()
+                    .map(|s| (name.clone(), s.clone()))
             })
             .collect();
 
@@ -499,7 +508,54 @@ impl Checker {
 
     // ── Scope management ────────────────────────────────────────────────────
 
+    /// Classify the bindings of the let frame just pushed.
+    ///
+    /// Shared by let synthesis and the block-parameter scan, which pushes
+    /// the frames of a lambda body to recognise the branchers it defines
+    /// (eu-oaz72.204).
+    fn classify_let_frame(&mut self, pattern: &[crate::core::expr::CoreBinding<RcExpr>]) {
+        // BranchShape + ProjectionShape classification.
+        //
+        // Eagerly classify each binding as a branch combinator (§A5.3)
+        // and/or a tuple-element projector (§B6.3) so that later uses
+        // are recognised during synthesis.
+        //
+        // anchored = scope_stack.len() - 1 (the newly-pushed innermost frame).
+        let anchored = self.scope_stack.len() - 1;
+        for b in pattern {
+            let key: BoundKey = (anchored, b.name.clone());
+            // Tentative `None` entries double as recursion guards: if
+            // classification recurses back to this binding, it sees
+            // "not a brancher/projector" and terminates.
+            self.branch_shapes.insert(key.clone(), None);
+            self.projection_shapes.insert(key.clone(), None);
+            self.drop_shapes.insert(key.clone(), None);
+            // Store the body for later structural analysis.
+            let body = peel_meta(&b.expr).clone();
+            self.binding_bodies.insert(key.clone(), body.clone());
+            // Classify and update.
+            let shape = self.classify_binding_shape(&body, self.scope_stack.len());
+            self.branch_shapes.insert(key.clone(), shape);
+            let proj = self.classify_projection_body(&body, self.scope_stack.len());
+            self.projection_shapes.insert(key.clone(), proj);
+            let drop = self.classify_drop_body(&body, self.scope_stack.len());
+            self.drop_shapes.insert(key, drop);
+        }
+    }
+
     fn push_scope(&mut self, frame: HashMap<String, TypeScheme>) {
+        // A new frame reuses the anchored index of any earlier frame popped at
+        // this depth: drop that frame's stored body and shapes so a lambda
+        // parameter never reads a sibling let binding's under the same name
+        // (eu-oaz72.204).  A let frame records its own straight after.
+        let anchored = self.scope_stack.len();
+        for name in frame.keys() {
+            let key = (anchored, name.clone());
+            self.binding_bodies.remove(&key);
+            self.branch_shapes.remove(&key);
+            self.projection_shapes.remove(&key);
+            self.drop_shapes.remove(&key);
+        }
         self.scope_stack.push_front(frame);
     }
 
@@ -934,7 +990,13 @@ impl Checker {
             (type_str, false)
         };
 
-        match parse::parse_scheme(&type_str) {
+        // `_` as the final return type is allowed only with `result-def`.
+        let parsed = if !is_hint && block_defines_result(block) {
+            parse::parse_scheme_inferring(&type_str).map(|(ty, cs, _)| (ty, cs))
+        } else {
+            parse::parse_scheme(&type_str)
+        };
+        match parsed {
             Ok((parsed, constraints)) => {
                 self.warn_deprecated_syntax(meta.smid(), &type_str);
                 Some((
@@ -1059,33 +1121,14 @@ impl Checker {
                 }
 
                 self.push_scope(frame);
+                self.classify_let_frame(&scope.pattern);
 
-                // BranchShape + ProjectionShape classification.
-                //
-                // Eagerly classify each binding as a branch combinator (§A5.3)
-                // and/or a tuple-element projector (§B6.3) so that later uses
-                // are recognised during synthesis.
-                //
-                // anchored = scope_stack.len() - 1 (the newly-pushed innermost frame).
-                let anchored = self.scope_stack.len() - 1;
+                // Pass 1b: a `result-def` binding whose `type:` ends in `→ _`
+                // exposes its inferred return type to callers, wherever they
+                // are in the block (decision 69, eu-7c6er).  Pass 2 refines it
+                // once earlier siblings have their synthesised types.
                 for b in &scope.pattern {
-                    let key: BoundKey = (anchored, b.name.clone());
-                    // Tentative `None` entries double as recursion guards: if
-                    // classification recurses back to this binding, it sees
-                    // "not a brancher/projector" and terminates.
-                    self.branch_shapes.insert(key.clone(), None);
-                    self.projection_shapes.insert(key.clone(), None);
-                    self.drop_shapes.insert(key.clone(), None);
-                    // Store the body for later structural analysis.
-                    let body = peel_meta(&b.expr).clone();
-                    self.binding_bodies.insert(key.clone(), body.clone());
-                    // Classify and update.
-                    let shape = self.classify_binding_shape(&body, self.scope_stack.len());
-                    self.branch_shapes.insert(key.clone(), shape);
-                    let proj = self.classify_projection_body(&body, self.scope_stack.len());
-                    self.projection_shapes.insert(key.clone(), proj);
-                    let drop = self.classify_drop_body(&body, self.scope_stack.len());
-                    self.drop_shapes.insert(key, drop);
+                    self.expose_inferred_result_def(&b.name, &b.expr);
                 }
 
                 // Pass 2: synthesise each binding value — triggers consistency
@@ -1114,6 +1157,19 @@ impl Checker {
                             )
                             .at(value_smid),
                         );
+                    } else if matches!(&*value.inner, Expr::Meta(_, _, meta)
+                        if annotation_infers_return(meta))
+                        && Self::extract_type_def_name(value, name).is_some()
+                    {
+                        // `→ _` is a `result-def` request; it has no meaning
+                        // for the full function type `type-def` registers.
+                        self.warnings.push(
+                            TypeWarning::new(
+                                "`type-def` cannot use a `type:` ending in `→ _`, which only \
+                                 `result-def` infers — give a concrete return type",
+                            )
+                            .at(value_smid),
+                        );
                     } else if let Some(alias_name) = Self::extract_type_def_name(value, name) {
                         // Use the explicit `type:` annotation if given; otherwise
                         // the synthesised type (inferred from the value shape),
@@ -1139,21 +1195,54 @@ impl Checker {
                         );
                     } else if let Some(alias_name) = Self::extract_result_def_name(value, name) {
                         // Use the explicit `type:` annotation if given; otherwise
-                        // the synthesised type (inferred from the value shape),
-                        // widening literal types to their base types.
-                        let alias_ty = if let Expr::Meta(_, _, meta) = &*value.inner {
-                            self.extract_annotation(meta).map(|(ty, _, _, _)| ty)
-                        } else {
-                            None
-                        }
-                        .unwrap_or_else(|| synthesised.clone().widen_literals());
-                        match final_return_type(alias_ty) {
-                            Some(return_ty) => self.register_alias(alias_name, return_ty),
+                        // the type inferred from the value, widening literal
+                        // types to their base types.
+                        let (annotated, infers) = match &*value.inner {
+                            Expr::Meta(_, _, meta) => (
+                                self.extract_annotation(meta).map(|(ty, _, _, _)| ty),
+                                annotation_infers_return(meta),
+                            ),
+                            _ => (None, false),
+                        };
+                        let return_ty = match annotated {
+                            Some(ty) if infers => {
+                                self.infer_result_def_return(value, Some(&ty), &synthesised)
+                            }
+                            Some(ty) => final_return_type(ty),
+                            None => self.infer_result_def_return(value, None, &synthesised),
+                        };
+                        match return_ty {
+                            Some(Type::Any) => {
+                                self.warnings.push(
+                                    TypeWarning::new(
+                                        "`result-def` on a function annotated to return `any` \
+                                         registers nothing useful — write `→ _` as the return \
+                                         type to infer it from the body",
+                                    )
+                                    .at(value_smid),
+                                );
+                            }
+                            Some(return_ty) => {
+                                if infers {
+                                    self.expose_return_type(name, return_ty.clone());
+                                }
+                                self.register_alias(alias_name, return_ty)
+                            }
+                            None if infers => {
+                                self.warnings.push(
+                                    TypeWarning::new(
+                                        "`result-def` inferred only `any` for `_` — give a \
+                                         concrete return type in its place",
+                                    )
+                                    .at(value_smid),
+                                );
+                            }
                             None => {
                                 self.warnings.push(
                                     TypeWarning::new(
-                                        "`result-def` on a non-function binding has no return type \
-                                         to capture — use `type-def` instead",
+                                        "`result-def` found no return type to capture — give a \
+                                         function binding a `type:` annotation, or use `type-def` \
+                                         for a non-function binding",
                                     )
                                     .at(value_smid),
                                 );
@@ -1303,6 +1392,152 @@ impl Checker {
     /// A fresh type-variable name from the checker's counter.
     fn fresh_type_var_id(&mut self) -> TypeVarId {
         fresh_var_id(&mut self.var_counter)
+    }
+
+    /// The return type a `result-def:` infers, or `None` when there is
+    /// nothing informative to capture (eu-7c6er).
+    ///
+    /// For a lambda, the alias is the type of its body.  With an `annotated`
+    /// type (whose return is `_`, see `annotation_infers_return`), each
+    /// parameter is bound to its annotated
+    /// type, so a field filled from a parameter takes that parameter's type.
+    /// The annotation check has already synthesised the body under the same
+    /// bindings, so warnings from this second pass are discarded.
+    ///
+    /// With no annotation, each parameter is `any`: when B9's fast path gave
+    /// the binding plain `any` (no parameter used as a block), the body is
+    /// synthesised here, for the alias only, and the binding's own type in
+    /// scope stays `any`.  Exactly as many arrows are peeled as the lambda
+    /// has parameters, so a body that is itself a function is captured as
+    /// that function type.
+    ///
+    /// A body that synthesises to `any` registers nothing, so the alias
+    /// never silently stands for `any`.  For any other value, the return
+    /// type of its synthesised function type, if it has one, is used.
+    fn infer_result_def_return(
+        &mut self,
+        value: &RcExpr,
+        annotated: Option<&Type>,
+        synthesised: &Type,
+    ) -> Option<Type> {
+        let lam_scope = match &*value.inner {
+            Expr::Meta(_, inner, _) => match &*inner.inner {
+                Expr::Lam(_, _, scope) => Some(scope),
+                _ => None,
+            },
+            Expr::Lam(_, _, scope) => Some(scope),
+            _ => None,
+        };
+        let return_ty = match (lam_scope, annotated) {
+            (Some(scope), Some(ty)) => {
+                // Type variables (quantified or not) stand for `any` here:
+                // the alias is a concrete type.
+                let ty = match ty {
+                    Type::Forall(_, body) => body.as_ref(),
+                    other => other,
+                };
+                let to_any: Substitution = infer_scheme(ty.clone())
+                    .vars
+                    .into_iter()
+                    .map(|v| (v, Type::Any))
+                    .collect();
+                let ty = apply_subst(ty, &to_any);
+                let mut remaining = &ty;
+                let param_types: Vec<Type> = scope
+                    .pattern
+                    .iter()
+                    .map(|_| match remaining {
+                        Type::Function(p, r) => {
+                            remaining = r;
+                            (**p).clone()
+                        }
+                        _ => Type::Any,
+                    })
+                    .collect();
+                // Arrows the annotation has beyond the lambda's parameters
+                // are the body's own: peel them so the alias is the final
+                // return, as with a concrete return type.
+                let extra = count_arrows(remaining);
+                let body_ty =
+                    self.resynthesise_quietly(|c| c.synthesise_lam_body(scope, &param_types));
+                if extra == 0 {
+                    body_ty
+                } else {
+                    peel_arrows(body_ty, extra)?
+                }
+            }
+            (None, Some(ty)) => {
+                // A point-free binding (`mk: g`): the value's own type, with
+                // as many arrows peeled as the annotation has.
+                let inner = match &*value.inner {
+                    Expr::Meta(_, inner, _) => inner,
+                    _ => value,
+                };
+                let value_ty = self.resynthesise_quietly(|c| c.synthesise(inner));
+                // Look under the quantifiers, as the lambda arm does: the
+                // annotation `forall a. a → _` has one arrow. The value's
+                // type variables, quantified or implicit, stand for `any`:
+                // `forall a. a → { v: a }` and `a → { v: a }` both peel to
+                // `{ v: any }` (eu-k03gs).
+                let ty = match ty {
+                    Type::Forall(_, body) => body.as_ref(),
+                    other => other,
+                };
+                let value_ty = match value_ty {
+                    Type::Forall(_, body) => *body,
+                    other => other,
+                };
+                let to_any: Substitution = infer_scheme(value_ty.clone())
+                    .vars
+                    .into_iter()
+                    .map(|v| (v, Type::Any))
+                    .collect();
+                let value_ty = apply_subst(&value_ty, &to_any);
+                peel_arrows(value_ty, count_arrows(ty))?
+            }
+            (Some(scope), None) => {
+                let fn_ty = match synthesised {
+                    Type::Function(_, _) => synthesised.clone(),
+                    _ => self.synthesise_lam_with(scope, true),
+                };
+                peel_arrows(fn_ty, scope.pattern.len())?
+            }
+            (None, None) => final_return_type(synthesised.clone())?,
+        }
+        .widen_literals();
+        (!matches!(return_ty, Type::Any)).then_some(return_ty)
+    }
+
+    /// For a `result-def` binding whose `type:` ends in `→ _`, infer the
+    /// return type and expose it in the binding's scheme in the innermost
+    /// frame, so callers see `… → T` rather than `… → any`.  Nothing
+    /// changes when inference yields only `any` (pass 2 warns then).
+    fn expose_inferred_result_def(&mut self, name: &str, value: &RcExpr) {
+        let Expr::Meta(_, _, meta) = &*value.inner else {
+            return;
+        };
+        if !annotation_infers_return(meta)
+            || !is_normal_identifier(name)
+            || Self::extract_result_def_name(value, name).is_none()
+        {
+            return;
+        }
+        let Some((ty, _, _, _)) = self.extract_annotation(meta) else {
+            return;
+        };
+        if let Some(return_ty) = self.infer_result_def_return(value, Some(&ty), &Type::Any) {
+            self.expose_return_type(name, return_ty);
+        }
+    }
+
+    /// Replace the final return type (the `_`) of `name`'s annotated scheme
+    /// in the innermost frame with `return_ty`.
+    fn expose_return_type(&mut self, name: &str, return_ty: Type) {
+        if let Some(frame) = self.scope_stack.front_mut() {
+            if let Some(scheme) = frame.get_mut(name) {
+                scheme.body = with_final_return(&scheme.body, return_ty);
+            }
+        }
     }
 
     /// Synthesise the type of a let-binding value, giving priority to any
@@ -1687,6 +1922,12 @@ impl Checker {
         // argument-mismatch warning it emits so a later runtime error blamed
         // on the same call can pick the warning up (eu-1tkk.7.40).
         let call_site = CallSite::new(head.smid(), smid);
+
+        // ── Uncallable argument to an operator's function parameter ─────────
+        //
+        // Cook strips an operator's `Meta`, so its `type:` never reaches the
+        // scope and its applications are otherwise unchecked (eu-cro39).
+        self.check_uncallable_operator_args(head, &spine_args, func_name.as_deref(), call_site);
 
         // ── §A10: Monadic bind element-type pre-pass ─────────────────────────
         //
@@ -2570,10 +2811,23 @@ impl Checker {
     /// If no parameter is block-shaped, falls back to `any` immediately,
     /// preserving the existing gradual boundary for non-block lambdas.
     fn synthesise_lam(&mut self, scope: &crate::core::expr::LamScope<RcExpr>) -> Type {
+        self.synthesise_lam_with(scope, false)
+    }
+
+    /// `synthesise_lam`, optionally synthesising the body even when no
+    /// parameter is block-shaped (`full`).  With `full`, such a lambda gets
+    /// `any → … → body-type` rather than `any`.  Used only for a binding
+    /// whose `result-def:` has no `type:` to take the return type from, so
+    /// that other unannotated lambdas keep the gradual fast path.
+    fn synthesise_lam_with(
+        &mut self,
+        scope: &crate::core::expr::LamScope<RcExpr>,
+        full: bool,
+    ) -> Type {
         let block_flags = self.detect_block_params(scope);
 
         // Fast path: no block-shaped params → keep `any` (unchanged behaviour).
-        if block_flags.iter().all(|&b| !b) {
+        if !full && block_flags.iter().all(|&b| !b) {
             return Type::Any;
         }
 
@@ -2596,8 +2850,35 @@ impl Checker {
             })
             .collect();
 
-        // Push a scope frame with the allocated parameter types and synthesise
-        // the body under them.
+        let body_type = self.synthesise_lam_body(scope, &param_types);
+
+        // Build a curried function type: T₀ → T₁ → … → body_type.
+        param_types.into_iter().rev().fold(body_type, |acc, param| {
+            Type::Function(Box::new(param), Box::new(acc))
+        })
+    }
+
+    /// Run `f`, a second synthesis of code the annotation check has already
+    /// visited, for its type alone: the warnings, lambda parameter types
+    /// and aliases it records are discarded, so the first pass's stand.
+    fn resynthesise_quietly(&mut self, f: impl FnOnce(&mut Self) -> Type) -> Type {
+        let reported = self.warnings.len();
+        let lambda_params = self.lambda_params.clone();
+        let aliases = self.aliases.clone();
+        let ty = f(self);
+        self.warnings.truncate(reported);
+        self.lambda_params = lambda_params;
+        self.aliases = aliases;
+        ty
+    }
+
+    /// Synthesise a lambda's body with each parameter bound to the
+    /// corresponding entry of `param_types`.
+    fn synthesise_lam_body(
+        &mut self,
+        scope: &crate::core::expr::LamScope<RcExpr>,
+        param_types: &[Type],
+    ) -> Type {
         let mut frame: HashMap<String, TypeScheme> = HashMap::new();
         for (name, ty) in scope.pattern.iter().zip(param_types.iter()) {
             frame.insert(name.clone(), TypeScheme::mono(ty.clone()));
@@ -2605,11 +2886,7 @@ impl Checker {
         self.push_scope(frame);
         let body_type = self.synthesise(&scope.body);
         self.pop_scope();
-
-        // Build a curried function type: T₀ → T₁ → … → body_type.
-        param_types.into_iter().rev().fold(body_type, |acc, param| {
-            Type::Function(Box::new(param), Box::new(acc))
-        })
+        body_type
     }
 
     // ── BranchShape recognition (§A5.3) ─────────────────────────────────────
@@ -2623,20 +2900,11 @@ impl Checker {
     ///
     /// Returns `None` for everything else (not a recognised brancher).
     fn recognise_brancher(&self, func: &RcExpr) -> Option<BranchShape> {
-        self.recognise_brancher_at(func, 0)
-    }
-
-    /// `recognise_brancher` for an expression `offset` binding scopes inside
-    /// the innermost frame of `scope_stack` — used while scanning a lambda
-    /// body whose own frame (and any nested ones) has not been pushed.  A
-    /// bound variable with `scope < offset` belongs to those unpushed scopes
-    /// and is not recognised.
-    fn recognise_brancher_at(&self, func: &RcExpr, offset: usize) -> Option<BranchShape> {
         match &*func.inner {
             Expr::Intrinsic(_, name) => intrinsic_branch_shape(name),
             Expr::Var(_, Var::Bound(bv)) => {
                 let name = bv.name.as_deref()?;
-                let idx = (bv.scope as usize).checked_sub(offset)?;
+                let idx = bv.scope as usize;
                 // Saturating sub: if idx >= scope_stack.len(), the variable
                 // is from an outer scope that we haven't seen (should not
                 // normally happen after varify, but guard anyway).
@@ -2669,12 +2937,17 @@ impl Checker {
     /// means parameter `i` is block-shaped and should receive a fresh row-variable
     /// record type during synthesis.
     ///
-    /// Called before the lambda's own frame is pushed, so `scope_stack` is the
-    /// environment enclosing the lambda.
-    fn detect_block_params(&self, scope: &crate::core::expr::LamScope<RcExpr>) -> Vec<bool> {
+    /// Called before the lambda's own frame is pushed.  The scan pushes that
+    /// frame and every frame inside the body as it goes — classifying let
+    /// bindings as let synthesis does — so a brancher defined inside the
+    /// body is recognised like any other (eu-oaz72.204), and pops them
+    /// again before returning.
+    fn detect_block_params(&mut self, scope: &crate::core::expr::LamScope<RcExpr>) -> Vec<bool> {
         let n = scope.pattern.len();
         let mut flags = vec![false; n];
+        self.push_scope(placeholder_frame(scope.pattern.iter()));
         self.collect_block_uses(&scope.body, 0, &mut flags);
+        self.pop_scope();
         flags
     }
 
@@ -2684,7 +2957,7 @@ impl Checker {
     /// `depth` is the number of additional binding scopes (lambdas and lets)
     /// entered since the original lambda boundary.  The original parameters
     /// are referenced by `Var::Bound { scope: depth, binder: i }`.
-    fn collect_block_uses(&self, expr: &RcExpr, depth: usize, flags: &mut Vec<bool>) {
+    fn collect_block_uses(&mut self, expr: &RcExpr, depth: usize, flags: &mut Vec<bool>) {
         match &*expr.inner {
             // Projection: the object expression is used as a block.
             Expr::Lookup(_, obj, _, fallback) => {
@@ -2710,10 +2983,11 @@ impl Checker {
                         mark_block_param(arg, depth, flags);
                     }
                 }
-                if let Some(shape) = self.recognise_brancher_at(peel_meta(head), depth + 1) {
+                if let Some(shape) = self.recognise_brancher(peel_meta(head)) {
                     let spine: Vec<&RcExpr> =
                         prefix_args.iter().copied().chain(args.iter()).collect();
-                    if let Some((branch, param)) = block_guarded_branch(&shape, &spine, depth) {
+                    if let Some((branch, param)) = self.block_guarded_branch(&shape, &spine, depth)
+                    {
                         // `head` is a variable or intrinsic: nothing in it to scan.
                         for (i, arg) in spine.iter().enumerate() {
                             if i != branch {
@@ -2739,7 +3013,9 @@ impl Checker {
 
             // Nested lambda: increase depth so outer parameters are still found.
             Expr::Lam(_, _, inner_scope) => {
+                self.push_scope(placeholder_frame(inner_scope.pattern.iter()));
                 self.collect_block_uses(&inner_scope.body, depth + 1, flags);
+                self.pop_scope();
             }
 
             // Let binding: a let is recursive, so both the binding values and the
@@ -2748,10 +3024,15 @@ impl Checker {
             // the `__p'1` introduced by list-destructuring parameters) for the
             // enclosing lambda's parameters.
             Expr::Let(_, inner_scope, _) => {
+                self.push_scope(placeholder_frame(
+                    inner_scope.pattern.iter().map(|b| &b.name),
+                ));
+                self.classify_let_frame(&inner_scope.pattern);
                 for b in &inner_scope.pattern {
                     self.collect_block_uses(&b.expr, depth + 1, flags);
                 }
                 self.collect_block_uses(&inner_scope.body, depth + 1, flags);
+                self.pop_scope();
             }
 
             // Meta wrappers: recurse through both.
@@ -2776,6 +3057,174 @@ impl Checker {
 
             // Variables and primitives: nothing to do.
             _ => {}
+        }
+    }
+
+    /// For a fully applied branch combinator whose condition is `block?(p)` (or
+    /// its negation) on one of the scanned lambda's parameters `p`, return
+    /// `(spine index, p)` for the branch that only runs when `p` is a block:
+    ///
+    /// - `if(c, t, f)` and combinators derived from it (`then`): `t` when `c` is
+    ///   `block?(p)`, `f` when it is `not(block?(p))`;
+    /// - `and(c, r)`: `r` when `c` is `block?(p)`;
+    /// - `or(c, r)`: `r` when `c` is `not(block?(p))`.
+    ///
+    /// `cond` is not covered.  Returns `None` when the arity is wrong or the
+    /// condition is not such a test, so the caller scans as usual.
+    fn block_guarded_branch(
+        &self,
+        shape: &BranchShape,
+        spine: &[&RcExpr],
+        depth: usize,
+    ) -> Option<(usize, usize)> {
+        if spine.len() != shape.arity {
+            return None;
+        }
+        let (param, positive) = self.block_test_of_param(spine[shape.condition], depth)?;
+        let branch = match (&shape.kind, positive) {
+            (BranchKind::If, true) => shape.branches[0],
+            (BranchKind::If, false) => shape.branches[1],
+            (BranchKind::And, true) | (BranchKind::Or, false) => shape.branches[0],
+            _ => return None,
+        };
+        Some((branch, param))
+    }
+
+    /// Recognise `block?(p)` or `not(block?(p))` where `p` is a parameter of
+    /// the lambda being scanned (`scope == depth`); return `(p's index,
+    /// polarity)`, polarity `true` for the un-negated test.
+    ///
+    /// `block?` and `not` are the prelude's only: a binding of the same name
+    /// that is something else is not a guard (eu-oaz72.204).
+    fn block_test_of_param(&self, condition: &RcExpr, depth: usize) -> Option<(usize, bool)> {
+        let Expr::App(_, func, args) = &*peel_meta(condition).inner else {
+            return None;
+        };
+        let [arg] = args.as_slice() else {
+            return None;
+        };
+        let func = peel_meta(func);
+        if self.is_prelude_not(func) {
+            return self
+                .block_test_of_param(arg, depth)
+                .map(|(p, pos)| (p, !pos));
+        }
+        if !self.is_prelude_block_test(func) {
+            return None;
+        }
+        match &*peel_meta(arg).inner {
+            Expr::Var(_, Var::Bound(bv)) if bv.scope as usize == depth => {
+                Some((bv.binder as usize, true))
+            }
+            _ => None,
+        }
+    }
+
+    /// The stored binding body of `bv`, resolved against a scope stack of
+    /// `stack_len` frames.  `None` for a lambda parameter, which has none.
+    fn bound_body_at(&self, bv: &BoundVar, stack_len: usize) -> Option<&RcExpr> {
+        let anchored = stack_len.checked_sub(1 + bv.scope as usize)?;
+        let name = bv.name.as_ref()?;
+        self.binding_bodies.get(&(anchored, name.clone()))
+    }
+
+    /// `bound_body_at`, distinguishing a variable whose scope lies beyond
+    /// the stack root (`None`) from one in range (`Some`, holding the body
+    /// if it has one).
+    fn bound_body_or_beyond(&self, bv: &BoundVar, stack_len: usize) -> Option<Option<&RcExpr>> {
+        if bv.scope as usize >= stack_len {
+            return None;
+        }
+        Some(self.bound_body_at(bv, stack_len))
+    }
+
+    /// Whether `func` is the prelude's `block?`: the intrinsic, a free
+    /// `block?` (prelude-cached checks), or a bound `block?` whose binding is
+    /// the intrinsic.
+    fn is_prelude_block_test(&self, func: &RcExpr) -> bool {
+        let is_block = |e: &RcExpr| matches!(classify_predicate(e), Some(PredicateKind::Block));
+        match &*func.inner {
+            Expr::Var(_, Var::Bound(bv)) => {
+                is_block(func)
+                    && match self.bound_body_or_beyond(bv, self.scope_stack.len()) {
+                        // Beyond the stack root: keep the name test, as
+                        // `lookup_bound` falls back to the name there.
+                        None => true,
+                        Some(body) => body.map(peel_meta).is_some_and(|body| {
+                            matches!(&*body.inner, Expr::Intrinsic(..)) && is_block(body)
+                        }),
+                    }
+            }
+            _ => is_block(func),
+        }
+    }
+
+    /// Whether `func` is the prelude's `not` or `¬`: the intrinsic, a free
+    /// name (prelude-cached checks), a bound `not` whose binding is the
+    /// intrinsic, or a bound `¬` whose binding is `(¬ b): b not` with that
+    /// `not` bound outside the lambda.  `¬` is followed one level only, so a
+    /// self-referential binding cannot recurse.
+    fn is_prelude_not(&self, func: &RcExpr) -> bool {
+        let Expr::Var(_, Var::Bound(bv)) = &*func.inner else {
+            return is_not_func(func);
+        };
+        if !is_not_func(func) {
+            return false;
+        }
+        let stack_len = self.scope_stack.len();
+        let Some(body) = self.bound_body_or_beyond(bv, stack_len) else {
+            // Beyond the stack root: no binding to inspect, so keep the name
+            // test, as `lookup_bound` falls back to the name there.
+            return true;
+        };
+        let Some(body) = body.map(peel_meta) else {
+            return false;
+        };
+        match (bv.name.as_deref(), &*body.inner) {
+            (Some("not"), Expr::Intrinsic(_, name)) => name == "NOT",
+            // `(¬ b): b not` — a one-parameter lambda applying `not` to its
+            // parameter.  The body sits inside the binding's let frame
+            // (`stack_len - scope` frames deep) and the lambda's own frame.
+            (Some("¬"), Expr::Lam(_, _, scope)) if scope.pattern.len() == 1 => {
+                let Expr::App(_, inner, inner_args) = &*peel_meta(&scope.body).inner else {
+                    return false;
+                };
+                let applied_to_param = matches!(
+                    inner_args.as_slice(),
+                    [a] if matches!(&*peel_meta(a).inner,
+                        Expr::Var(_, Var::Bound(p)) if p.scope == 0 && p.binder == 0)
+                );
+                let inner = peel_meta(inner);
+                // An inner function that is the lambda's own parameter
+                // (`(¬ not): not(not)`) anchors in the lambda's frame, which
+                // is not on the stack, so it cannot be the prelude `not`.
+                if matches!(&*inner.inner, Expr::Var(_, Var::Bound(p)) if p.scope == 0) {
+                    return false;
+                }
+                let lam_len = stack_len - bv.scope as usize + 1;
+                applied_to_param && self.is_intrinsic_not_at(inner, lam_len)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `func`, under a scope stack of `stack_len` frames, is `not`
+    /// as the intrinsic itself, a free `not`, or a bound `not` whose binding
+    /// is the intrinsic.  Never follows a lambda.
+    fn is_intrinsic_not_at(&self, func: &RcExpr, stack_len: usize) -> bool {
+        match &*func.inner {
+            Expr::Var(_, Var::Bound(bv)) if bv.name.as_deref() == Some("not") => {
+                match self.bound_body_or_beyond(bv, stack_len) {
+                    None => true,
+                    Some(body) => body.map(peel_meta).is_some_and(
+                        |b| matches!(&*b.inner, Expr::Intrinsic(_, name) if name == "NOT"),
+                    ),
+                }
+            }
+            Expr::Var(_, Var::Bound(_)) => false,
+            _ => {
+                is_not_func(func) && !matches!(&*func.inner, Expr::Var(_, Var::Free(n)) if n == "¬")
+            }
         }
     }
 
@@ -2892,6 +3341,76 @@ impl Checker {
             .at(smid)
             .with_types(humanise(expected).to_string(), humanise(found).to_string());
         self.warnings.push(warning);
+    }
+
+    /// The literal a bound variable is defined as, one binding deep: `5` for
+    /// `n` given `n: 5` (eu-cro39).  `None` for anything else.
+    fn bound_literal_text(&self, expr: &RcExpr) -> Option<String> {
+        let Expr::Var(_, Var::Bound(bv)) = &*expr.inner else {
+            return None;
+        };
+        let name = bv.name.as_ref()?;
+        let anchored = self.scope_stack.len().checked_sub(1 + bv.scope as usize)?;
+        let body = self.binding_bodies.get(&(anchored, name.clone()))?;
+        literal_text(body)
+    }
+
+    /// Warn when an operator whose declared type takes a function at some
+    /// parameter is applied to a value that can never be called there — a
+    /// number, string, symbol, boolean, null or date-time — as in
+    /// `(+ 1) ; (-1)`, where `(-1)` is the number -1 (eu-cro39).
+    ///
+    /// Cook strips an operator definition's `Meta`, so the operator is `any`
+    /// in scope and its declared type survives only in
+    /// [`Checker::operator_overloads`].  Only this one mismatch is reported
+    /// against it: checking operator applications in full against those
+    /// annotations is a wider change (it trips, among others, on lenses
+    /// composed with `∘`, which the annotations do not type as functions).
+    /// The arguments' types are recorded so the generic path reuses them.
+    fn check_uncallable_operator_args(
+        &mut self,
+        head: &RcExpr,
+        args: &[&RcExpr],
+        func_name: Option<&str>,
+        call_site: CallSite,
+    ) {
+        let Some(name) = func_name else {
+            return;
+        };
+        let in_scope_is_any = self
+            .lookup_scheme_for_expr(head)
+            .is_none_or(|scheme| matches!(scheme.body, Type::Any));
+        if !in_scope_is_any {
+            return;
+        }
+        let Some(declared) = self.operator_overloads.get(name).map(|s| s.body.clone()) else {
+            return;
+        };
+        let mut remaining = &declared;
+        for arg in args {
+            let Type::Function(param, rest) = remaining else {
+                return;
+            };
+            if matches!(**param, Type::Function(_, _)) {
+                let arg_type = self.synthesise_once(arg);
+                if let Some(kind) = never_callable_kind(&arg_type) {
+                    use super::types::humanise;
+                    let operand = UncallableOperand {
+                        callee: name.to_string(),
+                        kind,
+                        literal: literal_text(arg).or_else(|| self.bound_literal_text(arg)),
+                        hint: None,
+                    };
+                    let warning = TypeWarning::new(build_arg_mismatch_message(Some(name)))
+                        .at(arg.smid())
+                        .at_call(call_site)
+                        .with_types(humanise(param).to_string(), humanise(&arg_type).to_string())
+                        .with_uncallable(operand);
+                    self.warnings.push(warning);
+                }
+            }
+            remaining = rest;
+        }
     }
 
     /// Emit a type mismatch for an argument passed to a call, recording the
@@ -3190,58 +3709,12 @@ fn flatten_app_spine(func: &RcExpr) -> (&RcExpr, Vec<&RcExpr>) {
 
 // ── B9: use-driven block-parameter detection ──────────────────────────────────
 
-/// For a fully applied branch combinator whose condition is `block?(p)` (or
-/// its negation) on one of the scanned lambda's parameters `p`, return
-/// `(spine index, p)` for the branch that only runs when `p` is a block:
-///
-/// - `if(c, t, f)` and combinators derived from it (`then`): `t` when `c` is
-///   `block?(p)`, `f` when it is `not(block?(p))`;
-/// - `and(c, r)`: `r` when `c` is `block?(p)`;
-/// - `or(c, r)`: `r` when `c` is `not(block?(p))`.
-///
-/// `cond` is not covered.  Returns `None` when the arity is wrong or the
-/// condition is not such a test, so the caller scans as usual.
-fn block_guarded_branch(
-    shape: &BranchShape,
-    spine: &[&RcExpr],
-    depth: usize,
-) -> Option<(usize, usize)> {
-    if spine.len() != shape.arity {
-        return None;
-    }
-    let (param, positive) = block_test_of_param(spine[shape.condition], depth)?;
-    let branch = match (&shape.kind, positive) {
-        (BranchKind::If, true) => shape.branches[0],
-        (BranchKind::If, false) => shape.branches[1],
-        (BranchKind::And, true) | (BranchKind::Or, false) => shape.branches[0],
-        _ => return None,
-    };
-    Some((branch, param))
-}
-
-/// Recognise `block?(p)` or `not(block?(p))` where `p` is a parameter of the
-/// lambda being scanned (`scope == depth`); return `(p's index, polarity)`,
-/// polarity `true` for the un-negated test.
-fn block_test_of_param(condition: &RcExpr, depth: usize) -> Option<(usize, bool)> {
-    let Expr::App(_, func, args) = &*peel_meta(condition).inner else {
-        return None;
-    };
-    let [arg] = args.as_slice() else {
-        return None;
-    };
-    let func = peel_meta(func);
-    if is_not_func(func) {
-        return block_test_of_param(arg, depth).map(|(p, pos)| (p, !pos));
-    }
-    if !matches!(classify_predicate(func), Some(PredicateKind::Block)) {
-        return None;
-    }
-    match &*peel_meta(arg).inner {
-        Expr::Var(_, Var::Bound(bv)) if bv.scope as usize == depth => {
-            Some((bv.binder as usize, true))
-        }
-        _ => None,
-    }
+/// A frame binding each of `names` to `any`, for scanning a scope without
+/// synthesising it.
+fn placeholder_frame<'n>(names: impl Iterator<Item = &'n String>) -> HashMap<String, TypeScheme> {
+    names
+        .map(|name| (name.clone(), TypeScheme::mono(Type::Any)))
+        .collect()
 }
 
 /// If `expr` is a direct `Var::Bound` reference to one of the lambda's own
@@ -3796,6 +4269,73 @@ fn final_return_type(ty: Type) -> Option<Type> {
     }
 }
 
+/// Whether a metadata block registers a `result-def` alias: its
+/// `result-def:` is a name or `true`.  Only then may the block's `type:`
+/// end in `→ _` (eu-7c6er).
+fn block_defines_result(block: &BlockMap<RcExpr>) -> bool {
+    block
+        .get("result-def")
+        .is_some_and(|v| extract_string_literal(v).is_some() || is_bool_true(v))
+}
+
+/// Whether a binding's metadata asks `result-def` to infer the alias from
+/// the body: its `type:` ends in `→ _` (eu-7c6er).
+fn annotation_infers_return(meta: &RcExpr) -> bool {
+    let Expr::Block(_, block) = &*meta.inner else {
+        return false;
+    };
+    if !block_defines_result(block) {
+        return false;
+    }
+    let Some(type_str) = block.get("type").and_then(extract_string_literal) else {
+        return false;
+    };
+    let type_str = type_str.strip_prefix('!').unwrap_or(&type_str).trim();
+    parse::parse_scheme_inferring(type_str).is_ok_and(|(_, _, infers)| infers)
+}
+
+/// `ty` with the final return type on its function spine (looking under a
+/// `forall`) replaced by `ret`: `a → b → any` becomes `a → b → ret`.  A
+/// type with no arrow is returned unchanged.
+fn with_final_return(ty: &Type, ret: Type) -> Type {
+    match ty {
+        Type::Forall(vars, body) => {
+            Type::Forall(vars.clone(), Box::new(with_final_return(body, ret)))
+        }
+        Type::Function(p, r) => match **r {
+            Type::Function(_, _) | Type::Forall(_, _) => {
+                Type::Function(p.clone(), Box::new(with_final_return(r, ret)))
+            }
+            _ => Type::Function(p.clone(), Box::new(ret)),
+        },
+        other => other.clone(),
+    }
+}
+
+/// The number of arrows on the spine of `ty`: `a → b → c` has two.
+fn count_arrows(ty: &Type) -> usize {
+    match ty {
+        Type::Function(_, r) => 1 + count_arrows(r),
+        _ => 0,
+    }
+}
+
+/// The type left after peeling exactly `n` arrows from `ty`, or `None` when
+/// `ty` has fewer than `n` arrows (or `n` is zero).
+fn peel_arrows(ty: Type, n: usize) -> Option<Type> {
+    if n == 0 {
+        return None;
+    }
+    let mut current = ty;
+    for _ in 0..n {
+        match current {
+            Type::Function(_, ret) => current = *ret,
+            _ => return None,
+        }
+    }
+    Some(current)
+}
+
 /// Extract the `__type_hint` string and inner value from a `Meta` node.
 ///
 /// Returns `(hint_str, inner)` when `expr` is `Meta(_, inner, {__type_hint: "..."})`,
@@ -3855,6 +4395,40 @@ fn is_partial_type(ty: &Type) -> bool {
         variants.contains(&Type::ExecutionError)
     } else {
         false
+    }
+}
+
+/// The kind of value, in the runtime's words, when `ty` is a type no value of
+/// which can be applied to arguments: a scalar primitive, its literal type, or
+/// a union of scalars of one kind.  `None` for every other type — blocks
+/// (which can be called), lists, functions and the gradual types.
+fn never_callable_kind(ty: &Type) -> Option<&'static str> {
+    match ty {
+        Type::Number => Some("number"),
+        Type::String | Type::LiteralString(_) => Some("string"),
+        Type::Symbol | Type::LiteralSymbol(_) => Some("symbol"),
+        Type::Bool => Some("bool"),
+        Type::Null => Some("null"),
+        Type::DateTime => Some("datetime"),
+        Type::Union(variants) => {
+            let mut kinds = variants.iter().map(never_callable_kind);
+            let first = kinds.next()??;
+            kinds.all(|k| k == Some(first)).then_some(first)
+        }
+        _ => None,
+    }
+}
+
+/// The value of a literal expression, as [`UncallableOperand::literal`]
+/// records it.
+fn literal_text(expr: &RcExpr) -> Option<String> {
+    match &*expr.inner {
+        Expr::Literal(_, Primitive::Num(n)) => Some(n.to_string()),
+        Expr::Literal(_, Primitive::Str(s)) => Some(s.clone()),
+        Expr::Literal(_, Primitive::Sym(s)) => Some(s.clone()),
+        Expr::Literal(_, Primitive::Bool(b)) => Some(b.to_string()),
+        Expr::Literal(_, Primitive::Null) => Some("null".to_string()),
+        _ => None,
     }
 }
 
@@ -3972,6 +4546,21 @@ pub fn type_check_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> Vec<Type
     let mut checker = Checker::with_seed(summary);
     checker.check_expr(expr);
     checker.into_warnings()
+}
+
+/// Check `expr` seeded with a cached prelude summary and return the alias
+/// map built during checking.
+///
+/// The map starts from the summary's own aliases, so it holds the prelude's
+/// aliases as well as the user's, as an unseeded check of the merged
+/// (prelude + user) expression does. Used on the blob path, where the
+/// prelude is not part of `expr`, so that an inferred `type-def` /
+/// `result-def` alias sees prelude function and operator types rather than
+/// `any` (eu-porum).
+pub fn type_check_aliases_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> AliasMap {
+    let mut checker = Checker::with_seed(summary);
+    checker.check_expr(expr);
+    checker.into_warnings_and_aliases().1
 }
 
 /// Run the type checker over `expr` with pre-cook operator type overloads.
@@ -5504,5 +6093,33 @@ mod tests {
             record_of_hk_apps(&["m"]),
         );
         assert_eq!(field(&ty, "f0"), Type::Any);
+    }
+
+    // ── Stale shapes of popped frames (eu-oaz72.204) ────────────────────────
+
+    /// A brancher bound in a nested let of the prelude is not published as a
+    /// top-level brancher in the prelude summary.
+    #[test]
+    fn prelude_summary_omits_nested_let_branchers() {
+        let smid = Smid::default();
+        let nested = core::let_(
+            smid,
+            vec![("local-if".to_string(), core::bif(smid, "IF"))],
+            core::var(smid, "local-if".to_string()),
+        );
+        let root = core::let_(
+            smid,
+            vec![
+                ("top-if".to_string(), core::bif(smid, "IF")),
+                ("helper".to_string(), nested),
+            ],
+            core::var(smid, "helper".to_string()),
+        );
+        let (_, summary) = type_check_for_prelude(&root);
+        assert!(summary.branch_shapes.contains_key("top-if"));
+        assert!(
+            !summary.branch_shapes.contains_key("local-if"),
+            "nested-let brancher leaked into the prelude summary"
+        );
     }
 }

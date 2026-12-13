@@ -1,0 +1,12 @@
+{ doc: "eu-7c6er: `result-def` with no `type:` captures the type of the
+        lambda's body, peeling one arrow per parameter, so a body that is
+        itself a function is captured as that function type, not its final
+        result: using `Mapper` as a number warns about a function." }
+
+` { result-def: "Mapper" }
+mk(f): map(f)
+
+` { type: "Mapper → number" }
+h(m): m
+
+result: h(mk(inc))

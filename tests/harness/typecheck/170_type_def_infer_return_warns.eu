@@ -1,0 +1,10 @@
+{ doc: "eu-7c6er: `→ _` is a `result-def` request; `type-def` on the same
+        binding cannot register a full function type from it, so it warns
+        rather than registering `number → any`." }
+
+` { type-def: "Maker"
+    result-def: "Made"
+    type: "number → _" }
+mk(n): { m: n }
+
+result: mk(1)

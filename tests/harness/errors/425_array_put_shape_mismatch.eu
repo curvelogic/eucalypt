@@ -1,0 +1,2 @@
+` "arr.put of a sub-array whose shape is not the slice's shape is an error naming both shapes (eu-u9eex)"
+r: arr.of[[1, 2], [3, 4]] arr.put(0, 1, arr.of[7, 8, 9])

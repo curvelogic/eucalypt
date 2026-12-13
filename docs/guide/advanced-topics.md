@@ -243,6 +243,48 @@ eu -e '[1, 2, 3] set.from-list set.remove(2) set.to-list'
 - 3
 ```
 
+### Least and Greatest Elements
+
+`set.min` and `set.max` return the least and greatest element, in
+`set.to-list` order. `set.pop-min` and `set.pop-max` return
+`[elem, rest]`, where `rest` is the set without that element. Each reads
+one path through the tree, so takes time logarithmic in the set's size,
+and each is an error on an empty set: test with `set.empty?` first.
+
+```sh
+eu -e '[5, 3, 9] set.of set.min'
+```
+
+```yaml
+3
+```
+
+```sh
+eu -e '[5, 3, 9] set.of set.pop-max'
+```
+
+```yaml
+- 9
+- - 3
+  - 5
+```
+
+`set.pop-min` suits a worklist kept as a set, where `set.to-list head`
+would walk and box the whole set at every step:
+
+```eu
+drain(s): (s set.empty?) then([], s set.pop-min step)
+step[x, rest]: cons(x, drain(rest))
+result: [3, 1, 2] set.of drain
+```
+
+```yaml
+result:
+- 1
+- 2
+- 3
+```
+
 ### Set Algebra
 
 **Union:**

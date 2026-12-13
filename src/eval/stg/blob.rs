@@ -829,7 +829,7 @@ pub(crate) mod tests {
         // Rebuild the runtime globals exactly as the loader does, then encode
         // a trivial root. The prelude image must be a byte-identical prefix.
         let mut sm = SourceMap::new();
-        let mut rt = make_standard_runtime(&mut sm);
+        let mut rt = make_standard_runtime(&mut sm).expect("standard runtime");
         let mut names = vec![String::new(); blob.binding_entries.len()];
         for (name, &slot) in &blob.name_to_slot {
             if slot < names.len() {

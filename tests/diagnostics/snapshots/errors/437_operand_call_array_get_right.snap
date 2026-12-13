@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/437_operand_call_array_get_right
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/437_operand_call_array_get_right.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/437_operand_call_array_get_right.eu:5:8
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: array index out of bounds: coordinates [5, 0] are outside the array bounds
+  ┌─ tests/harness/errors/437_operand_call_array_get_right.eu:5:8
+  │
+5 │ x: 2 * arr.get([5, 0], a)
+  │        ^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 437_operand_call_array_get_right.eu:5:6

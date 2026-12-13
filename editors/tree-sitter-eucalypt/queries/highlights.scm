@@ -270,8 +270,9 @@
   (#eq? @keyword "set")
   (#eq? @operator ".")
   (#any-of? @keyword.member
-    "add" "contains?" "diff" "empty?" "from-list" "intersect" "of" "remove"
-    "sample" "sample-raw" "size" "subset?" "to-list" "union"))
+    "add" "contains?" "diff" "empty?" "from-list" "intersect" "max" "min"
+    "of" "pop-max" "pop-min" "remove" "sample" "sample-raw" "size" "subset?"
+    "to-list" "union"))
 
 ((soup
   (name (identifier) @keyword) .
@@ -312,11 +313,12 @@
   (#eq? @operator ".")
   (#any-of? @keyword.member
     "abs" "abs-raw" "add" "argmax" "argmax-raw" "argmin" "argmin-raw"
-    "array?" "close-raw" "close?" "div" "dot" "dot-raw" "fill" "fold"
-    "from-flat" "get" "indices" "length" "map" "map-indexed" "matmul"
-    "matmul-raw" "max" "max-raw" "min" "min-raw" "mul" "neg" "neg-raw"
-    "neighbours" "rank" "reshape" "set" "shape" "slice" "slice-raw" "sub"
-    "sum" "sum-raw" "to-list" "transpose" "unit-arrays" "zeros"))
+    "array?" "close-raw" "close?" "concat" "dim" "div" "dot" "dot-raw"
+    "eye" "fill" "fold" "from-flat" "get" "indices" "length" "map"
+    "map-indexed" "matmul" "matmul-raw" "max" "max-raw" "min" "min-raw"
+    "mul" "neg" "neg-raw" "neighbours" "of" "put" "rank" "reshape" "set"
+    "shape" "slice" "slice-raw" "stack" "sub" "sum" "sum-raw" "swap"
+    "to-list" "to-nested" "transpose" "unit-arrays" "unstack" "zeros"))
 
 ((soup
   (name (identifier) @keyword) .

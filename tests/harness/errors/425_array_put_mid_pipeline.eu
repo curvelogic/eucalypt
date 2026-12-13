@@ -1,0 +1,2 @@
+` "A failing arr.put followed by another pipeline stage is blamed on the arr.put call (eu-u9eex)"
+r: arr.of[[1, 2], [3, 4]] arr.put(0, 5, arr.of[1, 1]) arr.shape

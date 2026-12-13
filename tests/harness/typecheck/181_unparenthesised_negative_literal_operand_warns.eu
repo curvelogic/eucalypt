@@ -1,0 +1,2 @@
+` "An unparenthesised negative literal where `;` expects a function warns, without the section hint (eu-cro39)."
+h: inc ; -1

@@ -457,7 +457,8 @@ fn run_pipeline(
         ..Default::default()
     };
 
-    let rt = make_standard_runtime(&mut source_map);
+    let rt = make_standard_runtime(&mut source_map)
+        .map_err(|e| execution_error_to_pipeline_error(e, &files, &source_map))?;
     let syn = stg::compile(&stg_settings, expr, rt.as_ref()).map_err(|e| {
         // Include any parse errors as notes so the caller sees the full
         // diagnostic picture when an ErrEliminated node survives to here.

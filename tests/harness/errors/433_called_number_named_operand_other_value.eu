@@ -1,0 +1,8 @@
+` "A number composed into `g`."
+n: 5
+
+` "`g` is never called; its operand `n` is the number 5."
+g: inc ∘ n
+
+` "`map` calls the number 7 in library code, which is not `n`'s value: the error must not point at `g`'s operand (eu-cro39)."
+y: [1] map(7)

@@ -1,0 +1,6 @@
+{ types: { Range: s"(number | null, number | null)"
+           Clause: s"{ range: Range, f: number -> number }" } }
+
+` { doc: "A list element whose field has the wrong type still warns against a list of records alias (eu-b15bq)."
+    type: s"number -> [Clause]" }
+bad(d): [{ range: [null, d], f: (+ 1) }, { range: [d, d], f: "nope" }]

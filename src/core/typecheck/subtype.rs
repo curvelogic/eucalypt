@@ -484,6 +484,20 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool
             let a = s.as_non_empty().unwrap();
             !elems.is_empty() && elems.iter().all(|e| is_consistent_co(a, e, assumed))
         }
+        // Tuple ~ List(U) in both directions: element-wise consistency, as
+        // for `NonEmpty`.  Falling through to subtyping instead would demand
+        // each element be a strict subtype of `U`, so a literal block's open
+        // row `{r: number, ..}` in a list literal would fail a list-of-records
+        // annotation `[{r: number}]` that the same block passes on its own
+        // (eu-b15bq).
+        (Type::Tuple(elems), _) if s_is_app_con(t, "List") => {
+            let u = t.as_list().unwrap();
+            elems.iter().all(|e| is_consistent_co(e, u, assumed))
+        }
+        (_, Type::Tuple(elems)) if s_is_app_con(s, "List") => {
+            let u = s.as_list().unwrap();
+            elems.iter().all(|e| is_consistent_co(u, e, assumed))
+        }
 
         // ── Prefix-list (gradual consistency, §4.4) ────────────────────────────
         // Element-wise up to the shorter prefix length; each side's overflow
@@ -1244,6 +1258,31 @@ mod tests {
     fn consistency_list_any() {
         assert!(is_consistent(&list(Type::Any), &list(Type::Number)));
         assert!(is_consistent(&list(Type::Number), &list(Type::Any)));
+    }
+
+    /// A tuple of open records (a list literal of blocks) is consistent with
+    /// a list of closed records with the same fields, in both directions,
+    /// though not a subtype of it (eu-b15bq).
+    #[test]
+    fn consistency_tuple_of_open_records_with_list_of_closed() {
+        let lit = Type::Tuple(vec![open(&[("r", Type::Number)])]);
+        let ann = list(closed(&[("r", Type::Number)]));
+        assert!(is_consistent(&lit, &ann));
+        assert!(is_consistent(&ann, &lit));
+        assert!(!is_subtype(&lit, &ann));
+    }
+
+    /// A tuple element whose field type conflicts stays inconsistent with
+    /// the list, in both directions.
+    #[test]
+    fn consistency_tuple_element_field_mismatch_with_list() {
+        let lit = Type::Tuple(vec![
+            open(&[("r", Type::Number)]),
+            open(&[("r", Type::String)]),
+        ]);
+        let ann = list(closed(&[("r", Type::Number)]));
+        assert!(!is_consistent(&lit, &ann));
+        assert!(!is_consistent(&ann, &lit));
     }
 
     #[test]

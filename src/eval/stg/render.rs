@@ -13,7 +13,7 @@ use crate::{
     },
 };
 
-use std::{convert::TryInto, rc::Rc};
+use std::rc::Rc;
 
 use super::{
     block::LookupOr,
@@ -38,7 +38,7 @@ impl StgIntrinsic for Render {
 
     /// Evaluate inspect and recur
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let dict_render_view: u8 = DictRenderView.index().try_into().unwrap();
+        let dict_render_view = DictRenderView.bif_index();
 
         let suppressed = lambda(
             1,

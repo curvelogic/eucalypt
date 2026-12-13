@@ -1,0 +1,3 @@
+exit: 1
+stderr: "io.exec: argument 1 must be a string, number, symbol, boolean or null, found a block"
+location: 4:7

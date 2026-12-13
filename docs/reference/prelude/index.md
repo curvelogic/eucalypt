@@ -11,17 +11,17 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Booleans and Comparison](booleans.md) -- boolean logic and comparison operators (13 entries)
 - [Combinators](combinators.md) -- function composition, application, utilities (14 entries)
 - [Calendar](calendar.md) -- date and time functions (8 entries)
-- [Sets](sets.md) -- set operations (21 entries)
+- [Sets](sets.md) -- set operations (25 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
-- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (42 entries)
+- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (51 entries)
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
-- [IO](io.md) -- environment, time, argument access, and monad utility (37 entries)
+- [IO](io.md) -- environment, time, argument access, and monad utility (35 entries)
 
-*451 documented entries in total.*
+*462 documented entries in total.*
 
 ## Standard Libraries
 

@@ -894,7 +894,10 @@ mod tests {
         let syntax = letrec_(
             vec![
                 // [0]: result of ADD via BIF — raw native num
-                value(app_bif(intrinsics::index_u8("ADD"), vec![num(40), num(2)])),
+                value(app_bif(
+                    intrinsics::bif_index_of("ADD"),
+                    vec![num(40), num(2)],
+                )),
             ],
             case(
                 Str.global(lref(0)),
@@ -984,7 +987,10 @@ mod tests {
         // This reproduces the real-world scenario from eu-ynhu.
         let syntax = letrec_(
             vec![
-                value(app_bif(intrinsics::index_u8("ADD"), vec![num(40), num(2)])),
+                value(app_bif(
+                    intrinsics::bif_index_of("ADD"),
+                    vec![num(40), num(2)],
+                )),
                 value(box_str("%02d")),
             ],
             case(

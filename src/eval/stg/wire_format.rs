@@ -105,7 +105,14 @@ use sha2::{Digest, Sha256};
 ///   `Smid` — such as one inside an injected `inlinable_bindings` body —
 ///   cannot alias a user declaration. Postcard is positional, so a v12 blob
 ///   would fail to decode; the bump makes that staleness detected.
-pub const BYTECODE_WIRE_FORMAT_VERSION: u32 = 13;
+/// - v14: the intrinsic index widened `u8` → `u16` (eu-4verz), so the
+///   catalogue can pass 256 entries. The `Bif` and `FusedPrimop` operands in
+///   the code stream are now two little-endian bytes, and the arena's
+///   `Bif.intrinsic` / `FusedPrimop.primop_id` are postcard `u16`s (a varint,
+///   two bytes from 128 up). A v13 reader of a v14 image would misread every
+///   operand after the first such index, so the bump makes the mismatch a
+///   detected staleness.
+pub const BYTECODE_WIRE_FORMAT_VERSION: u32 = 14;
 
 /// Path, relative to the workspace root, of the prelude source baked into the
 /// blob.

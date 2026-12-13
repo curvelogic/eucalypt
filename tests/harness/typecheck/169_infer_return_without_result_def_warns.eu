@@ -1,0 +1,7 @@
+{ doc: "eu-7c6er: `_` as a return type is allowed only in the `type:` of a
+        `result-def` binding; anywhere else the annotation is invalid." }
+
+` { type: "number → _" }
+mk(n): { m: n }
+
+result: mk(1)

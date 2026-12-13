@@ -994,6 +994,28 @@ pub fn test_harness_127_merge_retention() {
     }
 }
 
+/// A one-field override costs within twice a fresh construction (eu-5ehp6).
+/// MERGE tries the native MERGE_FAST before its interpreted walk over both
+/// entry lists; when both lists can be read without forcing, it merges in
+/// one step. Without it, overriding one field of a four-field block costs
+/// about 3.4 times building the block afresh. `override-cost` merges blocks
+/// of literal `BlockPair` entries; `override-kv-cost` starts from a merge
+/// result over a block built from key-value lists, so every step reads its
+/// `BlockKvList` entries in place.
+#[test]
+pub fn test_harness_127_merge_fast_cost() {
+    let file = "127_merge_metadata.eu";
+    let construct = ticks(file, "construct-cost", &[]);
+    for target in ["override-cost", "override-kv-cost"] {
+        let merged = ticks(file, target, &[]);
+        assert!(
+            merged <= 2 * construct,
+            "{target} took {merged} ticks against {construct} for fresh construction: \
+             a one-field override should cost within twice a fresh block (eu-5ehp6)"
+        );
+    }
+}
+
 #[test]
 pub fn test_harness_128() {
     run_test(&opts("128_parse_args.eu"));
@@ -2889,9 +2911,9 @@ pub fn test_error_168_not_allowed_has_location() {
         "stderr was:\n{stderr}"
     );
     assert!(
-        stderr.contains("168_io_shell_missing_cmd.eu:3:7"),
+        stderr.contains("168_io_shell_missing_cmd.eu:4:7"),
         "expected the not-permitted error to carry the io.shell call site \
-         (168_io_shell_missing_cmd.eu:3:7), but stderr was:\n{stderr}"
+         (168_io_shell_missing_cmd.eu:4:7), but stderr was:\n{stderr}"
     );
 }
 
@@ -3136,6 +3158,96 @@ pub fn test_210_inline_arg_sharing() {
     );
 
     run_test(&opts("210_inline_arg_sharing.eu"));
+}
+
+/// Tick count for evaluating one top-level binding of a harness file with
+/// `-e`, so the measured binding needs no target metadata.
+fn ticks_for_binding(file: &str, binding: &str) -> u64 {
+    let path = format!("tests/harness/{file}");
+    let output = std::process::Command::new(eu_binary())
+        .args(["run", "-S", "-e", binding, &path])
+        .output()
+        .expect("eu runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "eu failed on {file} binding {binding}:\n{stderr}"
+    );
+    stderr
+        .lines()
+        .find_map(|l| {
+            let (key, value) = l.split_once(':')?;
+            (key.trim() == "Ticks").then(|| value.trim().replace(',', "").parse().ok())?
+        })
+        .unwrap_or_else(|| panic!("no Ticks in -S output:\n{stderr}"))
+}
+
+#[test]
+/// eu-w2oi8: an argument whose binder occurs once, but under a lambda, is
+/// evaluated once per application of that lambda if it is substituted,
+/// so the inliner must bind it once instead.
+///
+/// `walk` in `210_inline_arg_sharing.eu` applies `_ + k` once per list
+/// element. With a heavy argument for `k` substituted, each extra element
+/// costs a whole `heavy(200)` (about 2,200 ticks); shared, it costs what the
+/// control costs, which passes the same value through a name (about 150).
+/// The gate compares the cost of 20 extra elements in the two arms, so the
+/// one-off cost of computing `k` cancels out.
+pub fn test_210_arg_under_lambda_shared() {
+    let file = "210_inline_arg_sharing.eu";
+
+    // Positive control: the gate below only reaches `beta_reduce` if the
+    // inliner still copies `walk` into the call site. `walk` uses `xs`
+    // twice, so a specialised copy binds it as `__shared_xs` whether or not
+    // the fix is present; and with the fix, `k` (used once, under a lambda)
+    // is bound as `__shared_k`.
+    let dump = std::process::Command::new(eu_binary())
+        .args([
+            "dump",
+            "pruned",
+            "--embed",
+            &format!("tests/harness/{file}"),
+        ])
+        .output()
+        .expect("eu runs");
+    assert!(dump.status.success(), "eu dump pruned failed on {file}");
+    let dump = String::from_utf8_lossy(&dump.stdout);
+    let start = dump
+        .find("lam-raw-small: ")
+        .unwrap_or_else(|| panic!("no lam-raw-small binding in the pruned dump of {file}"));
+    let end = dump[start..]
+        .find("lam-raw-large: ")
+        .map_or(dump.len(), |n| start + n);
+    let site = &dump[start..end];
+    assert!(
+        site.contains("__shared_xs"),
+        "`walk` is no longer copy-specialised into `lam-raw-small`, so the tick \
+         gate below cannot reach `beta_reduce`: {site}"
+    );
+    assert!(
+        site.contains("__shared_k"),
+        "`k`, used once under a lambda in `walk`, was substituted rather than \
+         bound once (eu-w2oi8, `beta_reduce` in src/core/inline/reduce.rs): {site}"
+    );
+
+    let slope = |small: &str, large: &str| {
+        let (s, l) = (
+            ticks_for_binding(file, small),
+            ticks_for_binding(file, large),
+        );
+        l.checked_sub(s).unwrap_or_else(|| {
+            panic!("{large} cost {l} ticks, fewer than {small} at {s}: the fixture no longer scales with N")
+        })
+    };
+    let shared = slope("lam-shared-small", "lam-shared-large");
+    let raw = slope("lam-raw-small", "lam-raw-large");
+    assert!(
+        raw <= shared * 2,
+        "20 extra elements cost {raw} ticks with the argument written in place \
+         against {shared} with it shared through a name: the argument is \
+         recomputed on each application of the lambda it occurs under \
+         (eu-w2oi8, `beta_reduce` in src/core/inline/reduce.rs)"
+    );
 }
 
 /// A correct compiler runs `228_meta_body_memoisation.eu` in well
@@ -4258,6 +4370,9 @@ pub fn test_180_direct_app_local() {
     run_test(&opts("180_direct_app_local.eu"));
 }
 
+/// Target `test-prelude-types` (eu-porum): inferred aliases whose fields
+/// come from prelude calls resolve to concrete types in both prelude modes
+/// (blob mode via `scripts/blob-mode-tests.sh`).
 #[test]
 pub fn test_182_typedata_alias_resolution() {
     run_test(&opts("182_typedata_alias_resolution.eu"));
@@ -5052,6 +5167,188 @@ pub fn test_typecheck_161_lambda_result_inferred_misuse_warns() {
 #[test]
 pub fn test_typecheck_162_lambda_result_inferred_no_warning() {
     run_typecheck_test("162_lambda_result_inferred_no_warning.eu");
+}
+
+/// `result-def` with no `type:` captures the return type inferred from a
+/// lambda body with no block-used parameter (eu-7c6er).
+#[test]
+pub fn test_typecheck_163_result_def_inferred_misuse_warns() {
+    run_typecheck_test("163_result_def_inferred_misuse_warns.eu");
+}
+
+/// `result-def` with no `type:` on a function whose body infers as `any`
+/// warns and registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_164_result_def_inferred_any_warns() {
+    run_typecheck_test("164_result_def_inferred_any_warns.eu");
+}
+
+/// `result-def` with no `type:` captures a function-typed body as that
+/// function type, one arrow peeled per parameter (eu-7c6er).
+#[test]
+pub fn test_typecheck_165_result_def_inferred_function_body() {
+    run_typecheck_test("165_result_def_inferred_function_body.eu");
+}
+
+/// `result-def` with `type:` ending `→ _` infers the alias from the body
+/// with each parameter bound to its annotated type (eu-7c6er).
+#[test]
+pub fn test_typecheck_166_result_def_annotated_params_infer() {
+    run_typecheck_test("166_result_def_annotated_params_infer.eu");
+}
+
+/// `result-def` with `type:` ending `→ _` whose body infers as `any`
+/// warns and registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_167_result_def_annotated_any_body_warns() {
+    run_typecheck_test("167_result_def_annotated_any_body_warns.eu");
+}
+
+/// `result-def` on a function annotated to return `any` warns and
+/// registers nothing (eu-7c6er).
+#[test]
+pub fn test_typecheck_168_result_def_any_return_warns() {
+    run_typecheck_test("168_result_def_any_return_warns.eu");
+}
+
+/// `_` as a return type outside a `result-def` binding's `type:` is an
+/// invalid annotation (eu-7c6er).
+#[test]
+pub fn test_typecheck_169_infer_return_without_result_def_warns() {
+    run_typecheck_test("169_infer_return_without_result_def_warns.eu");
+}
+
+/// `type-def` on a binding whose `type:` ends in `→ _` warns rather than
+/// registering `→ any` (eu-7c6er).
+#[test]
+pub fn test_typecheck_170_type_def_infer_return_warns() {
+    run_typecheck_test("170_type_def_infer_return_warns.eu");
+}
+
+/// A caller misusing a `→ _` function's inferred result warns, though it
+/// comes before the definition (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_171_result_def_infer_caller_misuse_warns() {
+    run_typecheck_test("171_result_def_infer_caller_misuse_warns.eu");
+}
+
+/// A `→ _` body built from an unannotated sibling exposes its refined
+/// inferred result to callers (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_172_result_def_infer_caller_sibling_body_warns() {
+    run_typecheck_test("172_result_def_infer_caller_sibling_body_warns.eu");
+}
+
+/// Callers using a `→ _` function's inferred result correctly check clean
+/// (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_173_result_def_infer_caller_correct_no_warning() {
+    run_typecheck_test("173_result_def_infer_caller_correct_no_warning.eu");
+}
+
+/// A `result-def` function with no `type:` keeps type `any` for its
+/// callers (eu-7c6er, decision 69).
+#[test]
+pub fn test_typecheck_174_result_def_untyped_callers_unchecked() {
+    run_typecheck_test("174_result_def_untyped_callers_unchecked.eu");
+}
+
+#[test]
+pub fn test_typecheck_175_set_element_access_no_warning() {
+    run_typecheck_test("175_set_element_access_no_warning.eu");
+}
+
+/// Blocks in a list literal check against a list of closed records, as a
+/// lone block does against a closed record: directly, nested, through a
+/// record alias, from `then` branches and with an extra field (eu-b15bq).
+#[test]
+pub fn test_typecheck_176_list_literal_closed_records_no_warning() {
+    run_typecheck_test("176_list_literal_closed_records_no_warning.eu");
+}
+
+/// A wrong field type in a list-literal element still warns against a
+/// list-of-records annotation (eu-b15bq).
+#[test]
+pub fn test_typecheck_177_list_literal_record_field_mismatch_warns() {
+    run_typecheck_test("177_list_literal_record_field_mismatch_warns.eu");
+}
+
+/// A number where an operator expects a function warns, though cook strips
+/// the operator's annotation (eu-cro39).
+#[test]
+pub fn test_typecheck_178_operator_uncallable_operand_warns() {
+    run_typecheck_test("178_operator_uncallable_operand_warns.eu");
+}
+
+/// A parenthesised negative literal where a function is expected carries the
+/// section hint (eu-cro39).
+#[test]
+pub fn test_typecheck_179_parenthesised_negative_literal_hint() {
+    run_typecheck_test("179_parenthesised_negative_literal_hint.eu");
+}
+
+/// Sections, named functions and blocks composed by operators do not warn
+/// (eu-cro39).
+#[test]
+pub fn test_typecheck_180_operator_function_operands_no_warning() {
+    run_typecheck_test("180_operator_function_operands_no_warning.eu");
+}
+
+/// An unparenthesised negative literal where an operator expects a function
+/// warns, without the section hint (eu-cro39).
+#[test]
+pub fn test_typecheck_181_unparenthesised_negative_literal_operand_warns() {
+    run_typecheck_test("181_unparenthesised_negative_literal_operand_warns.eu");
+}
+
+/// A parenthesised name bound to a negative number warns without the section
+/// hint, which is only for a literal written in place (eu-cro39).
+#[test]
+pub fn test_typecheck_182_parenthesised_name_no_section_hint() {
+    run_typecheck_test("182_parenthesised_name_no_section_hint.eu");
+}
+
+/// A lambda parameter does not inherit an earlier sibling let binding's
+/// branch, projection or drop shape, and a brancher local to a lambda body
+/// guards a `block?`-tested projection (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_183_lambda_param_no_stale_let_shape() {
+    run_typecheck_test("183_lambda_param_no_stale_let_shape.eu");
+}
+
+/// A user binding named `block?` does not guard a projection
+/// (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_184_shadowed_block_test_not_a_guard() {
+    run_typecheck_test("184_shadowed_block_test_not_a_guard.eu");
+}
+
+/// A user binding named `not` does not negate a `block?` guard
+/// (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_185_shadowed_not_not_a_guard() {
+    run_typecheck_test("185_shadowed_not_not_a_guard.eu");
+}
+
+/// Checking a guard against a self-referential `not` or `¬` binding
+/// terminates (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_186_self_referential_not_terminates() {
+    run_typecheck_test("186_self_referential_not_terminates.eu");
+}
+
+/// A user `¬` applying its own parameter is not the prelude `¬`, even
+/// beside an unrelated `not: __NOT` (eu-oaz72.204).
+#[test]
+pub fn test_typecheck_187_not_lambda_param_not_a_guard() {
+    run_typecheck_test("187_not_lambda_param_not_a_guard.eu");
+}
+
+/// The arr construction and shape functions check clean where their
+/// results are used as declared; `arr.dim` is a number (eu-hfe9g).
+#[test]
+pub fn test_typecheck_188_array_construction_types() {
+    run_typecheck_test("188_array_construction_types.eu");
 }
 
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
@@ -6038,6 +6335,205 @@ pub fn test_error_423_lone_anaphor_list_function_dict_key() {
     run_error_test(&error_opts("423_lone_anaphor_list_function_dict_key.eu"));
 }
 
+/// The arr construction and shape functions (arr.of, arr.put, arr.swap,
+/// arr.dim, arr.eye, arr.stack, arr.concat, arr.unstack) reject bad input
+/// with errors naming the function, the element or index, and the shapes
+/// (eu-y290u, eu-u9eex, eu-hfe9g, eu-l6s80, eu-sgrc7).
+#[test]
+pub fn test_error_425_array_of_ragged() {
+    run_error_test(&error_opts("425_array_of_ragged.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_ragged_deep() {
+    run_error_test(&error_opts("425_array_of_ragged_deep.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_number_for_list() {
+    run_error_test(&error_opts("425_array_of_number_for_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_list_for_number() {
+    run_error_test(&error_opts("425_array_of_list_for_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_non_number() {
+    run_error_test(&error_opts("425_array_of_non_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_not_list() {
+    run_error_test(&error_opts("425_array_of_not_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_shape_mismatch() {
+    run_error_test(&error_opts("425_array_put_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_put_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_index_out_of_bounds() {
+    run_error_test(&error_opts("425_array_put_index_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_negative_index() {
+    run_error_test(&error_opts("425_array_put_negative_index.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_index_out_of_bounds() {
+    run_error_test(&error_opts("425_array_swap_index_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_swap_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_swap_non_integer() {
+    run_error_test(&error_opts("425_array_swap_non_integer.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_dim_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_negative_axis() {
+    run_error_test(&error_opts("425_array_dim_negative_axis.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_negative() {
+    run_error_test(&error_opts("425_array_eye_negative.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_non_integer() {
+    run_error_test(&error_opts("425_array_eye_non_integer.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_eye_too_large() {
+    run_error_test(&error_opts("425_array_eye_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_empty() {
+    run_error_test(&error_opts("425_array_stack_empty.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_shape_mismatch() {
+    run_error_test(&error_opts("425_array_stack_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_not_array() {
+    run_error_test(&error_opts("425_array_stack_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_stack_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_empty() {
+    run_error_test(&error_opts("425_array_concat_empty.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_shape_mismatch() {
+    run_error_test(&error_opts("425_array_concat_shape_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_rank_mismatch() {
+    run_error_test(&error_opts("425_array_concat_rank_mismatch.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_concat_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_not_array() {
+    run_error_test(&error_opts("425_array_concat_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_unstack_axis_out_of_bounds() {
+    run_error_test(&error_opts("425_array_unstack_axis_out_of_bounds.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_number() {
+    run_error_test(&error_opts("425_array_of_number.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_ragged_mid_pipeline() {
+    run_error_test(&error_opts("425_array_of_ragged_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_mid_pipeline() {
+    run_error_test(&error_opts("425_array_put_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_mid_pipeline() {
+    run_error_test(&error_opts("425_array_stack_mid_pipeline.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_put_sub_not_array() {
+    run_error_test(&error_opts("425_array_put_sub_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_dim_not_array() {
+    run_error_test(&error_opts("425_array_dim_not_array.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_not_list() {
+    run_error_test(&error_opts("425_array_stack_not_list.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_list_element() {
+    run_error_test(&error_opts("425_array_concat_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_stack_infinite_list_element() {
+    run_error_test(&error_opts("425_array_stack_infinite_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_concat_infinite_list_element() {
+    run_error_test(&error_opts("425_array_concat_infinite_list_element.eu"));
+}
+
+#[test]
+pub fn test_error_425_array_of_string_for_list() {
+    run_error_test(&error_opts("425_array_of_string_for_list.eu"));
+}
+
 /// A non-integer count, index, size or step is an error (eu-oaz72.58).
 #[test]
 pub fn test_error_275_non_integer_take() {
@@ -6078,6 +6574,12 @@ pub fn test_error_341_non_number_merge_intervals() {
 #[test]
 pub fn test_error_342_list_bound_merge_intervals() {
     run_error_test(&error_opts("342_list_bound_merge_intervals.eu"));
+}
+
+/// `update-value` on a non-block is a type error at the call (eu-1jfqn).
+#[test]
+pub fn test_error_424_update_value_non_block() {
+    run_error_test(&error_opts("424_update_value_non_block.eu"));
 }
 
 /// A three-element `merge-intervals` interval is an error naming it (eu-oaz72.190, decision 67).
@@ -6133,6 +6635,47 @@ pub fn test_error_382_bracket_pair_block_parameter_parens() {
 #[test]
 pub fn test_error_383_bracket_pair_monad_marker_content() {
     run_error_test(&error_opts("383_bracket_pair_monad_marker_content.eu"));
+}
+
+/// A non-scalar io.exec argument is an error naming the argument, not
+/// silently dropped (eu-2f4c1).
+#[test]
+pub fn test_error_398_io_exec_non_scalar_arg() {
+    run_error_test(&io_error_opts("398_io_exec_non_scalar_arg.eu"));
+}
+
+/// A function as the io.shell command is reported as a function, not as a
+/// missing 'cmd' field (eu-2f4c1).
+#[test]
+pub fn test_error_399_io_shell_function_command() {
+    run_error_test(&io_error_opts("399_io_shell_function_command.eu"));
+}
+
+/// A non-scalar io.shell-with option is an error, not silently replaced by
+/// its default (eu-2f4c1).
+#[test]
+pub fn test_error_402_io_shell_with_non_scalar_option() {
+    run_error_test(&io_error_opts("402_io_shell_with_non_scalar_option.eu"));
+}
+
+/// A block as the io.shell command is reported as a block, not as a missing
+/// 'cmd' field (eu-2f4c1).
+#[test]
+pub fn test_error_403_io_shell_block_command() {
+    run_error_test(&io_error_opts("403_io_shell_block_command.eu"));
+}
+
+/// `as-spec` rejects `_`, which is only an inferred return type in a
+/// `result-def` binding's `type:` (eu-7c6er).
+#[test]
+pub fn test_error_391_infer_return_type_as_spec() {
+    run_error_test(&error_opts("391_infer_return_type_as_spec.eu"));
+}
+
+/// A `types:` alias using `_` is rejected, not silently dropped (eu-7c6er).
+#[test]
+pub fn test_error_392_infer_return_type_in_types_alias() {
+    run_error_test(&error_opts("392_infer_return_type_in_types_alias.eu"));
 }
 
 /// A function whose body is a data constructor is reported as a function,
@@ -6331,6 +6874,76 @@ pub fn test_error_426_array_sum_axis_out_of_bounds() {
 #[test]
 pub fn test_error_426_array_sum_not_array() {
     run_error_test(&error_opts("426_array_sum_not_array.eu"));
+}
+
+/// `set.min` of an empty set is an error naming the operation (eu-s5vm2).
+#[test]
+pub fn test_error_427_set_min_empty() {
+    run_error_test(&error_opts("427_set_min_empty.eu"));
+}
+
+/// `set.max` of an empty set is an error naming the operation (eu-s5vm2).
+#[test]
+pub fn test_error_427_set_max_empty() {
+    run_error_test(&error_opts("427_set_max_empty.eu"));
+}
+
+/// `set.pop-min` of an empty set is an error naming the operation (eu-s5vm2).
+#[test]
+pub fn test_error_427_set_pop_min_empty() {
+    run_error_test(&error_opts("427_set_pop_min_empty.eu"));
+}
+
+/// `set.pop-max` of an empty set is an error naming the operation (eu-s5vm2).
+#[test]
+pub fn test_error_427_set_pop_max_empty() {
+    run_error_test(&error_opts("427_set_pop_max_empty.eu"));
+}
+
+/// Calling a composition whose operand is the number `(-1)` names the number,
+/// points back at the operand and gives the section hint (eu-cro39).
+#[test]
+pub fn test_error_428_composed_negative_literal_call() {
+    run_error_test(&error_opts("428_composed_negative_literal_call.eu"));
+}
+
+/// A composition called lazily, far from where it was built, still points
+/// back at the number operand (eu-cro39).
+#[test]
+pub fn test_error_429_composed_number_called_far_away() {
+    run_error_test(&error_opts("429_composed_number_called_far_away.eu"));
+}
+
+/// A named number composed with `∘` is named and located, with no section
+/// hint (eu-cro39).
+#[test]
+pub fn test_error_430_composed_named_number_call() {
+    run_error_test(&error_opts("430_composed_named_number_call.eu"));
+}
+
+/// A number the user calls directly is not traced to an operand elsewhere
+/// that happens to hold the same value (eu-cro39).
+#[test]
+pub fn test_error_431_called_number_not_traced_to_unrelated_operand() {
+    run_error_test(&error_opts(
+        "431_called_number_not_traced_to_unrelated_operand.eu",
+    ));
+}
+
+/// A number called inside library code is not traced to an operand holding
+/// a different value (eu-cro39).
+#[test]
+pub fn test_error_432_called_number_other_value_not_traced() {
+    run_error_test(&error_opts("432_called_number_other_value_not_traced.eu"));
+}
+
+/// A number called in library code is not traced to a named operand bound to
+/// a different value (eu-cro39).
+#[test]
+pub fn test_error_433_called_number_named_operand_other_value() {
+    run_error_test(&error_opts(
+        "433_called_number_named_operand_other_value.eu",
+    ));
 }
 
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
@@ -6708,44 +7321,103 @@ pub fn test_300_strict_prelude_sites() {
     run_test(&opts("300_strict_prelude_sites.eu"));
 }
 
-/// `all`, `all-true?`, `any` and `any-true?` give the right answers
-/// (eu-pwec4), checked outside `lib/test.eu`: its overall verdict is
-/// computed with `all`, so a prelude fault that makes `all` answer true
-/// would make every harness test pass, this one included.  This reads the
-/// target's `RESULT` straight from the evaluated output instead.
+/// The verdict path in `lib/test.eu` does not depend on the prelude it is
+/// used to test (eu-v52oy).  `verification` runs over a fixed evidence file
+/// against a copy of the prelude whose `all-true?` answers true on its false
+/// branch and whose `any-true?` answers false on its true branch (so `all`
+/// and `any` are wrong too).  A target with `RESULT: FAIL`, a block with a
+/// false value and no `RESULT`, and a hardcoded `RESULT: PASS` beside an
+/// `EXPECT FAILED` diagnostic must each still be judged FAIL, and the overall
+/// verdict FAIL; a passing target must still pass.  The same evidence is
+/// also run against the real prelude and with no prelude at all, which
+/// must agree: the no-prelude run fails if any prelude name is used on the
+/// verdict path.
 #[test]
-pub fn test_300_all_any_values_outside_test_lib() {
-    let output = std::process::Command::new(eu_binary())
-        .args([
-            "tests/harness/300_strict_prelude_sites.eu",
-            "-t",
-            "test-all-any-stop-early",
-            "-x",
-            "json",
-        ])
-        .output()
-        .expect("failed to run eu");
-    assert!(output.status.success(), "eu failed: {output:?}");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let value: serde_json::Value = serde_json::from_str(&stdout).expect("JSON output");
-    for (key, expected) in [
-        ("all-true-stops", true),
-        ("all-stops", true),
-        ("any-true-stops", true),
-        ("any-stops", true),
-        ("all-empty", true),
-        ("any-empty", true),
-    ] {
-        assert_eq!(
-            value[key],
-            serde_json::Value::Bool(expected),
-            "{key}: {stdout}"
+pub fn test_verdict_independent_of_prelude_faults() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let prelude = std::fs::read_to_string("lib/prelude.eu").expect("read prelude");
+    let all_true = "all-true?(l): if(l nil?, true, if(l head, all-true?(l tail), false))";
+    let any_true = "any-true?(l): if(l nil?, false, if(l head, true, any-true?(l tail)))";
+    assert!(prelude.contains(all_true), "all-true? definition moved");
+    assert!(prelude.contains(any_true), "any-true? definition moved");
+    let faulted = prelude
+        .replace(
+            all_true,
+            "all-true?(l): if(l nil?, true, if(l head, all-true?(l tail), true))",
+        )
+        .replace(
+            any_true,
+            "any-true?(l): if(l nil?, false, if(l head, false, any-true?(l tail)))",
         );
+    std::fs::write(dir.path().join("faulted-prelude.eu"), faulted).expect("write prelude");
+    std::fs::write(dir.path().join("subject.eu"), "{}\n").expect("write subject");
+    std::fs::write(
+        dir.path().join("evidence.yaml"),
+        r#"tests:
+  explicit-fail:
+    stderr: []
+    result: { a: true, RESULT: FAIL }
+    expectations: [{ function-key: default-expectation }]
+  auto-false:
+    stderr: []
+    result: { a: true, b: false }
+    expectations: [{ function-key: default-expectation }]
+  masked-assertion:
+    stderr: ["EXPECT FAILED: 1 //=> 2"]
+    result: { RESULT: PASS }
+    expectations: [{ function-key: default-expectation }]
+  passing:
+    stderr: []
+    result: { a: true, RESULT: PASS }
+    expectations: [{ function-key: default-expectation }]
+"#,
+    )
+    .expect("write evidence");
+
+    // "" runs with no prelude at all: any prelude name left on the
+    // verdict path is then an unresolved variable and the run fails.
+    for prelude_input in ["faulted-prelude.eu", "resource:prelude", ""] {
+        let mut args = vec!["-Q"];
+        if !prelude_input.is_empty() {
+            args.push(prelude_input);
+        }
+        let output = std::process::Command::new(eu_binary())
+            .current_dir(dir.path())
+            .args(args)
+            .args([
+                "evidence=evidence.yaml",
+                "subject=subject.eu",
+                "resource:test",
+                "-t",
+                "verify",
+                "-x",
+                "json",
+            ])
+            .output()
+            .expect("failed to run eu");
+        assert!(
+            output.status.success(),
+            "{prelude_input}: eu failed: {output:?}"
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let value: serde_json::Value = serde_json::from_str(&stdout).expect("JSON output");
+        for (test, expected) in [
+            ("explicit-fail", "FAIL"),
+            ("auto-false", "FAIL"),
+            ("masked-assertion", "FAIL"),
+            ("passing", "PASS"),
+        ] {
+            assert_eq!(
+                value["tests"][test]["validation"][0]["result"], expected,
+                "{prelude_input}: {test}: {stdout}"
+            );
+        }
+        assert_eq!(value["overall"], "FAIL", "{prelude_input}: {stdout}");
     }
-    assert_eq!(value["RESULT"], "PASS", "{stdout}");
 }
 
-/// Inlining must not capture names across a nested block (eu-oaz72.182).
+/// Inlining must not capture names across a nested block (eu-oaz72.182), and
+/// beta reduction must keep a shadowed parameter apart (eu-oaz72.205).
 #[test]
 pub fn test_301_inline_name_capture() {
     run_test(&opts("301_inline_name_capture.eu"));
@@ -7017,4 +7689,48 @@ pub fn test_340_count_tick_budgets() {
 #[test]
 pub fn test_342_list_nub_by() {
     run_test(&opts("342_list_nub_by.eu"));
+}
+
+/// update-value, set-value, update-value-or and alter-value merge a
+/// single-key block: order, missing keys, metadata, duplicate keys,
+/// sentinel values and laziness (eu-1jfqn).
+#[test]
+pub fn test_343_update_value_merge() {
+    run_test(&opts("343_update_value_merge.eu"));
+}
+
+/// A failing `nth` call that is the left operand of `+` is labelled at the
+/// call, not the operator (eu-5qt7x).
+#[test]
+pub fn test_error_434_operand_call_nth_left() {
+    run_error_test(&error_opts("434_operand_call_nth_left.eu"));
+}
+
+/// A failing `nth` call that is the right operand of `-` is labelled at the
+/// call, not the operator (eu-5qt7x).
+#[test]
+pub fn test_error_435_operand_call_nth_right() {
+    run_error_test(&error_opts("435_operand_call_nth_right.eu"));
+}
+
+/// A failing pipeline `arr.get` call that is the left operand of `+` is
+/// labelled at the whole call, not the operator nor its callable's `arr`, in
+/// both prelude modes (eu-5qt7x).
+#[test]
+pub fn test_error_436_operand_call_array_get_left() {
+    run_error_test(&error_opts("436_operand_call_array_get_left.eu"));
+}
+
+/// A failing `arr.get` call that is the right operand of `*` is labelled at
+/// the call, not the operator (eu-5qt7x).
+#[test]
+pub fn test_error_437_operand_call_array_get_right() {
+    run_error_test(&error_opts("437_operand_call_array_get_right.eu"));
+}
+
+/// A failing `nth` call that is an operand of `<` is labelled at the call,
+/// not the operator (eu-5qt7x).
+#[test]
+pub fn test_error_438_operand_call_nth_comparison() {
+    run_error_test(&error_opts("438_operand_call_nth_comparison.eu"));
 }

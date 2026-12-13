@@ -421,7 +421,7 @@ impl<'a> Executor<'a> {
         // on this executor via `set_prelude_blob()`.  Use it to populate the
         // runtime global table and inject the prelude name→slot map into the
         // STG compiler so that free prelude references resolve to Ref::G.
-        let mut rt = make_standard_runtime(&mut self.source_map);
+        let mut rt = make_standard_runtime(&mut self.source_map)?;
 
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(ref b) = self.prelude_blob {
@@ -934,6 +934,67 @@ impl<'a> Executor<'a> {
         for (file_id, start, end, message) in added {
             diag.labels
                 .push(Label::secondary(file_id, start..end).with_message(message));
+        }
+
+        self.promote_uncallable_origin(error, diag);
+    }
+
+    /// For a "not callable" error, point at the operand the called value came
+    /// from, when the type checker found it passed where a function is
+    /// expected (eu-cro39).
+    ///
+    /// Laziness can call such a value far from where it was supplied — the
+    /// error is blamed on the eventual call, perhaps on another line — so the
+    /// operand is added as a secondary label, with the section hint when it
+    /// is a parenthesised negative number.  Only an error raised outside the
+    /// user's files, inside the library code the value was passed to, is
+    /// traced; see [`TypeWarningLinks::uncallable_origin`] for when an
+    /// operand qualifies.
+    fn promote_uncallable_origin(&self, error: &ExecutionError, diag: &mut Diagnostic<usize>) {
+        use codespan_reporting::diagnostic::Label;
+
+        let mut inner = error;
+        while let ExecutionError::Traced(wrapped, _) = inner {
+            inner = wrapped;
+        }
+        let ExecutionError::NotCallable(raised_at, type_name, value) = inner else {
+            return;
+        };
+        // A value called where the user wrote the call (`n(1)`) needs no
+        // pointer elsewhere; only one handed to library code and called
+        // there, such as the composition `;` builds, is traced back.
+        let raised_in_user_code = self
+            .source_map
+            .source_info_for_smid(*raised_at)
+            .and_then(|info| info.file)
+            .is_some_and(|file| self.source_map.is_user_file(file));
+        if raised_in_user_code {
+            return;
+        }
+        let Some((file_name, origin)) = self
+            .type_findings
+            .uncallable_origin(type_name, value.as_deref())
+        else {
+            return;
+        };
+        let Some(file_id) = (0..)
+            .map_while(|id| self.files.name(id).ok().map(|name| (id, name)))
+            .find_map(|(id, name)| (name == file_name).then_some(id))
+        else {
+            return;
+        };
+        let range = origin.operand.0..origin.operand.1;
+        if diag
+            .labels
+            .iter()
+            .any(|l| l.file_id == file_id && l.range == range)
+        {
+            return;
+        }
+        diag.labels
+            .push(Label::secondary(file_id, range).with_message(origin.label));
+        if let Some(hint) = origin.hint {
+            diag.notes.push(format!("hint: {hint}"));
         }
     }
 

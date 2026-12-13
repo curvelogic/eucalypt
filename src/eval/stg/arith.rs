@@ -509,7 +509,10 @@ fn binary_wrapper(index: usize) -> LambdaForm {
     // After unbox_any(L(3)): any-y branch/fallback puts inner/native at L(0),
     //   raw_x slides to L(1) or higher.
     // After force y:  L(0)=raw_y, ..., L(2)=raw_x
-    let bif_full = app_bif(index as u8, vec![lref(2), lref(0)]);
+    let bif_full = app_bif(
+        crate::eval::intrinsics::bif_index(index),
+        vec![lref(2), lref(0)],
+    );
     let force_y_full = force(local(0), bif_full);
     let unbox_y_full = unbox_any(local(3), force_y_full);
     let force_x_full = force(local(0), unbox_y_full);
@@ -518,13 +521,19 @@ fn binary_wrapper(index: usize) -> LambdaForm {
     // After outer fallback:  [x(nat)][x,y]  L(0)=x(nat), L(2)=y
     // After boxed-y branch:  [inner_y][x(nat)][x,y]  L(0)=inner_y, L(1)=x(nat)
     // After force inner_y:   [raw_y][inner_y][x(nat)]...  L(0)=raw_y, L(2)=x(nat)
-    let bif_nx_fy = app_bif(index as u8, vec![lref(2), lref(0)]);
+    let bif_nx_fy = app_bif(
+        crate::eval::intrinsics::bif_index(index),
+        vec![lref(2), lref(0)],
+    );
     let force_inner_y = force(local(0), bif_nx_fy);
 
     // ── Native-x + native-y fast path ────────────────────────────────
     // After outer fallback + y fallback:
     //   [y(nat)][x(nat)][x,y]  L(0)=y(nat), L(1)=x(nat)
-    let bif_nx_ny = app_bif(index as u8, vec![lref(1), lref(0)]);
+    let bif_nx_ny = app_bif(
+        crate::eval::intrinsics::bif_index(index),
+        vec![lref(1), lref(0)],
+    );
 
     // Inner dispatch on y when x is already native (y is at L(2))
     let check_y = case(
@@ -1856,7 +1865,7 @@ pub mod tests {
         // machine_return_num.  native_return() should give Some(Num(4)).
         let syntax = letrec_(
             vec![],
-            app_bif(intrinsics::index_u8("ADD"), vec![num(2), num(2)]),
+            app_bif(intrinsics::bif_index_of("ADD"), vec![num(2), num(2)]),
         );
         let rt = runtime();
         let mut m = testing::machine(rt.as_ref(), syntax);
@@ -1870,7 +1879,7 @@ pub mod tests {
     pub fn test_unboxed_pow_int() {
         let syntax = letrec_(
             vec![],
-            app_bif(intrinsics::index_u8("POW"), vec![num(2), num(10)]),
+            app_bif(intrinsics::bif_index_of("POW"), vec![num(2), num(10)]),
         );
         let rt = runtime();
         let mut m = testing::machine(rt.as_ref(), syntax);
@@ -1882,7 +1891,7 @@ pub mod tests {
     pub fn test_unboxed_pow_zero_exp() {
         let syntax = letrec_(
             vec![],
-            app_bif(intrinsics::index_u8("POW"), vec![num(5), num(0)]),
+            app_bif(intrinsics::bif_index_of("POW"), vec![num(5), num(0)]),
         );
         let rt = runtime();
         let mut m = testing::machine(rt.as_ref(), syntax);

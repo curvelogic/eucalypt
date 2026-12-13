@@ -1,0 +1,9 @@
+{ doc: "eu-oaz72.204: checking a guard against a self-referential `not`
+        or `¬` binding terminates instead of recursing for ever." }
+
+not(b): not(b)
+(¬ b): ¬ b
+
+f(x): not(x) then(1, 2)
+g(x): ¬(x block?) then(0, x.a)
+call: 3

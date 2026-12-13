@@ -1,0 +1,40 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/432_called_number_other_value_not_traced
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/432_called_number_other_value_not_traced.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 2
+code: -
+primary: user tests/harness/errors/432_called_number_other_value_not_traced.eu:5:8
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling '∘'
+  ┌─ tests/harness/errors/432_called_number_other_value_not_traced.eu:2:10
+  │
+2 │ g: inc ∘ 5
+  │          ^ expected a → b, found number
+
+warning: type mismatch calling 'map'
+  ┌─ tests/harness/errors/432_called_number_other_value_not_traced.eu:5:12
+  │
+5 │ y: [1] map(7)
+  │            ^ expected a → b, found number
+
+error: tried to call the number 7 as a function
+  help: only functions and blocks can be called with arguments
+  ┌─ tests/harness/errors/432_called_number_other_value_not_traced.eu:5:8
+  │
+5 │ y: [1] map(7)
+  │        ^^^^^^
+  │            │
+  │            expected a → b, found number

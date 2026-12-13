@@ -5,8 +5,6 @@
 //! reducer, so they need no dedicated intrinsic and are byte-for-byte identical
 //! to their sequential forms by construction.
 
-use std::convert::TryInto;
-
 use crate::common::sourcemap::Smid;
 use crate::eval::{
     error::ExecutionError,
@@ -74,10 +72,7 @@ impl StgIntrinsic for ParMap {
                         SeqSpine.global(lref(4)), // force xs's spine; xs = lref(4) here
                         // env now: [seqspine-result(discarded), forced-name,
                         //           unboxed-name-thunk, name, f, xs]
-                        app_bif(
-                            self.index().try_into().unwrap(),
-                            vec![lref(1), lref(4), lref(5)],
-                        ),
+                        app_bif(self.bif_index(), vec![lref(1), lref(4), lref(5)]),
                     ),
                 ),
             ),
