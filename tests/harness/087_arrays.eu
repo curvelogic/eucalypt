@@ -383,9 +383,13 @@ empty-reduction-checks: {
          an error: 426_array_*_non_finite), and an index
          is always finite." }
 non-finite-reduction-checks: {
+  ` :suppress
   nan: arr.div(arr.from-flat([4], [1, 0, 9, 0]), arr.from-flat([4], [1, 0, 1, 0]))
+  ` :suppress
   inf: arr.div(arr.from-flat([3], [1, 1, 5]), arr.from-flat([3], [1, 0, 1]))
+  ` :suppress
   nan-m: arr.div(arr.from-flat([2, 2], [1, 0, 3, 4]), arr.from-flat([2, 2], [1, 0, 1, 1]))
+  ` :suppress
   inf-m: arr.div(arr.from-flat([2, 2], [1, 2, 3, 4]), arr.from-flat([2, 2], [0, 1, 1, 1]))
   big: 10.0 ^ 308
   trues: [
@@ -458,7 +462,9 @@ product-checks: {
 close-checks: {
   m: arr.from-flat([2, 2], [1, 2, 3, 4])
   near: arr.from-flat([2, 2], [1.0000000000000002, 2, 3.05, 4])
+  ` :suppress
   nan: arr.div(arr.zeros([1]), arr.zeros([1]))
+  ` :suppress
   inf: arr.div(arr.fill([1], 1), arr.zeros([1]))
   trues: [
     arr.close?(0, m, m),
