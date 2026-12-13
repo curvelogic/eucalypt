@@ -1,0 +1,3 @@
+exit: 1
+stderr: "linalg\.rref expects a matrix of finite numbers, but an entry is infinite or NaN"
+location: 2:77

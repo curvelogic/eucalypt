@@ -7252,6 +7252,36 @@ pub fn test_error_440_linalg_solve_rhs_not_vector() {
     run_error_test(&error_opts("440_linalg_solve_rhs_not_vector.eu"));
 }
 
+/// `linalg.rref` of a matrix holding NaN is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_440_linalg_rref_non_finite() {
+    run_error_test(&error_opts("440_linalg_rref_non_finite.eu"));
+}
+
+/// `linalg.rref-tol` of a matrix holding an infinity is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_440_linalg_rref_tol_non_finite() {
+    run_error_test(&error_opts("440_linalg_rref_tol_non_finite.eu"));
+}
+
+/// `linalg.solve` with an infinite right-hand side entry is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_440_linalg_solve_rhs_non_finite() {
+    run_error_test(&error_opts("440_linalg_solve_rhs_non_finite.eu"));
+}
+
+/// An elimination in `linalg.rref` that overflows is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_440_linalg_rref_overflow() {
+    run_error_test(&error_opts("440_linalg_rref_overflow.eu"));
+}
+
+/// An elimination in `linalg.solve` that overflows is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_440_linalg_solve_overflow() {
+    run_error_test(&error_opts("440_linalg_solve_overflow.eu"));
+}
+
 /// A nested list in place of a matrix to `linalg.solve` is an error (eu-zgpj0).
 #[test]
 pub fn test_error_440_linalg_solve_not_matrix() {

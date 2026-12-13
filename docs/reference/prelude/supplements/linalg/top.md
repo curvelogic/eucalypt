@@ -35,6 +35,12 @@ magnitude in the matrix, so scaling a matrix does not change its rank.
 remaining entries are all within the tolerance has no pivot, and those
 entries are set to exactly 0.
 
+Every entry must be a finite number. A matrix (or, for `linalg.solve`, a
+right-hand side) holding an infinity or a NaN is an error naming the function
+called, and so is an elimination that overflows: partial pivoting keeps the
+multipliers at most 1 in magnitude, so this happens only for entries near the
+largest floating-point number.
+
 ### Solving linear systems
 
 `linalg.solve(a, b)` solves `a x = b` for a matrix `a` of shape `[m, n]` and a

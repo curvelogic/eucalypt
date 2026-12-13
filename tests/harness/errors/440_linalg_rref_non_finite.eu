@@ -1,0 +1,2 @@
+` "linalg.rref of a matrix holding NaN is an error naming linalg.rref (eu-zgpj0)"
+r: { m: arr.of([[1, 2], [3, 4]]) arr.mul(10.0 ^ 300) arr.mul(10.0 ^ 300) }.(linalg.rref(arr.sub(m, m)))

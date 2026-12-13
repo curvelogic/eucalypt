@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/440_linalg_solve_rhs_non_finite
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/440_linalg_solve_rhs_non_finite.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/440_linalg_solve_rhs_non_finite.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: linalg.solve expects a vector of finite numbers for the right-hand side, but an entry is infinite or NaN
+  ┌─ tests/harness/errors/440_linalg_solve_rhs_non_finite.eu:2:4
+  │
+2 │ r: linalg.solve(arr.eye(2), arr.of([1, 2]) arr.mul(10.0 ^ 300) arr.mul(10.0 ^ 300))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 440_linalg_solve_rhs_non_finite.eu:2:4

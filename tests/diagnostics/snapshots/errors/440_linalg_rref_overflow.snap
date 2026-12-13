@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/440_linalg_rref_overflow
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/440_linalg_rref_overflow.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/440_linalg_rref_overflow.eu:2:23
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: linalg.rref: the elimination overflowed to a number that is not finite (the entries of the matrix are too large)
+  ┌─ tests/harness/errors/440_linalg_rref_overflow.eu:2:23
+  │
+2 │ r: { h: 10.0 ^ 308 }.(linalg.rref(arr.of([[h, h], [0 - h, h]])))
+  │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 440_linalg_rref_overflow.eu:2:23

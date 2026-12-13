@@ -64,11 +64,11 @@
     "group-by" "group-consecutive" "group-consecutive-by" "has" "head"
     "head-or" "identity" "if" "ilog" "inc" "index-of" "interleave"
     "ints-from" "io" "iota" "is-array?" "iterate" "juxt" "key" "keys"
-    "kv-block" "last" "lcm" "let" "list-map" "list?" "ln" "log" "log10"
-    "log2" "lookup" "lookup-across" "lookup-alts" "lookup-in" "lookup-or"
-    "lookup-or-in" "lookup-path" "map" "map-as-block" "map-elements"
-    "map-first" "map-keys" "map-kv" "map-second" "map-values" "map2"
-    "mapcat" "match-filter-values" "match?" "max" "max-map" "max-of"
+    "kv-block" "last" "lcm" "let" "linalg" "list-map" "list?" "ln" "log"
+    "log10" "log2" "lookup" "lookup-across" "lookup-alts" "lookup-in"
+    "lookup-or" "lookup-or-in" "lookup-path" "map" "map-as-block"
+    "map-elements" "map-first" "map-keys" "map-kv" "map-second" "map-values"
+    "map2" "mapcat" "match-filter-values" "match?" "max" "max-map" "max-of"
     "max-of-by" "max-of-or" "merge" "merge-all" "merge-at" "merge-intervals"
     "merge-meta" "meta" "min" "min-map" "min-of" "min-of-by" "min-of-or"
     "mod" "modinv" "monad" "mulmod" "neg?" "negate" "nil" "nil?" "non-nil?"
@@ -319,6 +319,18 @@
     "neg-raw" "neighbours" "of" "put" "rank" "reshape" "set" "shape" "slice"
     "slice-raw" "stack" "sub" "sum" "sum-raw" "swap" "to-list" "to-nested"
     "transpose" "unit-arrays" "unstack" "zeros"))
+
+((soup
+  (name (identifier) @keyword) .
+  (operator) @operator .
+  [(name (identifier) @keyword.member)
+   (application (name (identifier) @keyword.member))
+   (list_application (name (identifier) @keyword.member))
+   (block_application (name (identifier) @keyword.member))])
+  (#eq? @keyword "linalg")
+  (#eq? @operator ".")
+  (#any-of? @keyword.member
+    "rref" "rref-tol" "solve"))
 
 ((soup
   (name (identifier) @keyword) .

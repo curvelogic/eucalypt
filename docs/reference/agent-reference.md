@@ -1046,7 +1046,8 @@ Results are floats: compare with `arr.close?`, not `=` (the leading 1s and
 the zeros in pivot columns and zero rows are exact). There is no `det`,
 `inverse`, `lu` or `qr`; an inverse is the right half of
 `linalg.rref([a, arr.eye(n)] arr.concat(1)).rref`. Write tolerances out in
-full (`0.000000001`): `1e-9` is not a number literal.
+full (`0.000000001`): `1e-9` is not a number literal. An infinite or NaN entry,
+or an elimination that overflows, is an error naming the `linalg` function.
 
 ### 3.3 String Functions (str namespace)
 
