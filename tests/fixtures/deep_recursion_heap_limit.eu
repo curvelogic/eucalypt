@@ -1,0 +1,5 @@
+` "eu-rskpd: a right fold deep enough that its continuation stack, the
+collector's working memory and the live heap together outgrow a small heap
+limit. Run under `--heap-limit-mib`, it must stop with the heap-limit error
+before the process's resident size passes what the limit allows."
+n: range(0, 300000) foldr(+, 0)

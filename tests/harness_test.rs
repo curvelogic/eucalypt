@@ -651,16 +651,23 @@ pub fn test_harness_074() {
 /// against 106 and 107); the first fix covered only `big set.union(small)`,
 /// leaving `big ∪ small` and `set.union(big, small)` at 124 to 126.
 ///
+/// The figures above are historical: they were measured under 8 MiB,
+/// before eu-rskpd. The limit is now 14 MiB: it also counts the
+/// continuation stack and the collector's working memory, and it is a hard
+/// cap (eu-rskpd), so the targets need 11 MiB; 14 leaves room. There the
+/// unions take 62 to 63 collections against 68 and 69 for `set.add`, and
+/// the union fault gives 74 to 75.
+///
 /// The targets run only here (each once), and each must render `ok: true`.
-/// This gate is wide for the union's own sharing (97 to 100 collections
-/// against 106 and 107); `split`'s share of the saving is small (a fault
-/// there alone gives 108 against 107), and the unit test
+/// This gate is wide for the union's own sharing; `split`'s share of the
+/// saving is small (at 8 MiB a fault there alone gave 108 collections
+/// against 107), and the unit test
 /// `split_beyond_either_end_returns_the_tree` is what guards it. Which
 /// stored key a union keeps is checked by `union-key-checks` in the file.
 #[test]
 pub fn test_harness_074_union_shares_large_set() {
     let file = "074_sets.eu";
-    let limit = ["--heap-limit-mib", "8"];
+    let limit = ["--heap-limit-mib", "14"];
     let run = |target: &str| {
         let (collections, out) = stat_and_stdout(file, target, &limit, "Collections");
         assert!(
@@ -7798,4 +7805,24 @@ pub fn test_error_437_operand_call_array_get_right() {
 #[test]
 pub fn test_error_438_operand_call_nth_comparison() {
     run_error_test(&error_opts("438_operand_call_nth_comparison.eu"));
+}
+
+/// The continuation stack and the collector's working memory count against
+/// `--heap-limit-mib` (eu-rskpd). Under 180 MiB a deep `foldr`'s heap blocks
+/// fit, so without that accounting the run succeeded while the process grew
+/// far past the limit; now it stops with the heap-limit error. Measured on
+/// the debug binary: every limit from 140 to 240 MiB tells the two apart in
+/// both prelude modes (without the accounting the run succeeds from 120 MiB
+/// with the source prelude and 140 MiB with the blob; with it, it fails up
+/// to 240 MiB). Above 240 MiB both succeed; at 160 MiB a reviewer saw both
+/// fail on another machine, so 180 is the middle of the window, not an edge.
+#[test]
+pub fn test_error_439_off_heap_memory_heap_limit() {
+    let limits = tester::ErrorTestLimits {
+        heap_limit_mib: 180,
+        ..tester::ErrorTestLimits::default()
+    };
+    let opt = error_opts("439_off_heap_memory_heap_limit.eu");
+    let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();
+    assert_eq!(exit_code, 0);
 }

@@ -55,7 +55,8 @@ pub const FORMAT_VERSION: &str = "1";
 pub const FIXTURE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Managed-heap ceiling passed to every `eu` invocation, per the repository's
-/// process-safety rule.
+/// process-safety rule, unless the fixture's extra arguments give their own
+/// `--heap-limit-mib` (a heap-limit diagnostic needs a smaller one).
 pub const HEAP_LIMIT_MIB: &str = "2048";
 
 /// Corpus roots, as (directory relative to the repo root, snapshot subdirectory).
@@ -156,15 +157,15 @@ pub fn discover(repo_root: &Path) -> Vec<Fixture> {
             // Baseline invocation: `run -L <corpus dir> --heap-limit-mib N <file>`.
             // `-L` mirrors what `tests/harness_test.rs` does for error tests so
             // that fixtures importing a sibling file resolve it.
-            let mut args = vec![
-                "run".to_string(),
-                "-L".to_string(),
-                (*dir).to_string(),
-                "--heap-limit-mib".to_string(),
-                HEAP_LIMIT_MIB.to_string(),
-                path.clone(),
-            ];
-            args.extend(overrides.get(&id).cloned().unwrap_or_default());
+            let extra = overrides.get(&id).cloned().unwrap_or_default();
+            let mut args = vec!["run".to_string(), "-L".to_string(), (*dir).to_string()];
+            // `eu` refuses the flag twice, so a fixture's own limit replaces
+            // the default rather than following it.
+            if !extra.iter().any(|a| a.starts_with("--heap-limit-mib")) {
+                args.extend(["--heap-limit-mib".to_string(), HEAP_LIMIT_MIB.to_string()]);
+            }
+            args.push(path.clone());
+            args.extend(extra);
             fixtures.push(Fixture { id, path, args });
         }
     }
@@ -452,6 +453,25 @@ fn normalise_rust_panic(line: &str) -> String {
     format!("{head} panicked at {generalised}:")
 }
 
+/// Replace the MiB a heap-limit error found needed with `N`. The figure is
+/// over the limit by however much the last allocations happened to take,
+/// which differs between prelude modes and moves with any change to the
+/// collector, while the limit it names and the rest of the message are the
+/// diagnostic (eu-rskpd).
+fn normalise_heap_in_use(line: &str) -> String {
+    const HEAD: &str = "heap limit exceeded: ";
+    const TAIL: &str = " MiB is needed";
+    let Some(at) = line.find(HEAD) else {
+        return line.to_string();
+    };
+    let start = at + HEAD.len();
+    let digits = line[start..].bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || !line[start + digits..].starts_with(TAIL) {
+        return line.to_string();
+    }
+    format!("{}N{}", &line[..start], &line[start + digits..])
+}
+
 /// Split a trailing `:LINE:COL` off `s`, returning the path part.
 fn rsplit_line_col(s: &str) -> Option<&str> {
     let (rest, col) = s.rsplit_once(':')?;
@@ -535,8 +555,9 @@ pub fn prelude_excerpt_lines(raw_normalised: &str) -> usize {
 ///
 /// Everything removed here is either machine-specific (absolute paths, thread
 /// ids), or churns without carrying diagnostic meaning (prelude line numbers,
-/// prelude source excerpts, `rustc` panic line numbers). Anything a user would
-/// read as part of the diagnostic is preserved verbatim.
+/// prelude source excerpts, `rustc` panic line numbers, the MiB a heap-limit
+/// error found needed). Anything else a user would read as part of the
+/// diagnostic is preserved verbatim.
 pub fn normalise(raw: &str, cwd: &Path) -> String {
     let mut text = strip_ansi(raw);
     // Absolute paths: fixtures are always invoked with repo-relative paths, so
@@ -556,7 +577,7 @@ pub fn normalise(raw: &str, cwd: &Path) -> String {
             let l = if l.contains(" panicked at ") {
                 normalise_rust_panic(l)
             } else {
-                l.to_string()
+                normalise_heap_in_use(l)
             };
             l.trim_end().to_string()
         })

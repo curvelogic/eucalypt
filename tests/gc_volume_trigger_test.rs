@@ -188,12 +188,19 @@ fn heap_limit_exhaustion_is_an_error() {
 /// spine so error traces are unchanged, which costs about 8% more peak
 /// blocks in this deep-recursion shape (1,372 to 1,482); 10 MiB no longer
 /// fits, 11 MiB does.
+///
+/// Since eu-rskpd the limit also counts the memory held off the heap, and
+/// it is a hard cap: fragmentation must fit inside it, and the pressure
+/// that lets a collection evacuate is measured on the same footprint. The
+/// run passes from 20 MiB; with evacuation disabled it fails up to 38 MiB
+/// (measured, debug binary). The gate runs at 28 MiB, with about 8 MiB of
+/// margin on each side.
 #[test]
 fn fragmented_heap_is_compacted_under_heap_limit() {
     let mut cmd = Command::new(eu_binary());
     cmd.arg("test")
         .arg("--heap-limit-mib")
-        .arg("11")
+        .arg("28")
         .arg("tests/harness/gc/gc_004_fragmentation.eu")
         .env("EU_PP_THRESHOLD", "999999999")
         // Stress mode evacuates every block on every collection, which is
@@ -201,10 +208,10 @@ fn fragmented_heap_is_compacted_under_heap_limit() {
         // `stress_evacuation_compacts_fragmented_heap_under_limit`.
         .env_remove("EU_GC_STRESS");
     let out = run_with_deadline(cmd, Duration::from_secs(600))
-        .expect("eu did not finish within 600s under an 11 MiB heap limit");
+        .expect("eu did not finish within 600s under a 28 MiB heap limit");
     assert!(
         out.status.success(),
-        "gc_004_fragmentation.eu failed under an 11 MiB heap limit: fragmented \
+        "gc_004_fragmentation.eu failed under a 28 MiB heap limit: fragmented \
          blocks are not being evacuated (Heap::analyze_collection_strategy)\n\
          stdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&out.stdout),
@@ -227,16 +234,54 @@ fn stress_run_under_limit(file: &str, limit_mib: &str) -> std::process::Output {
     })
 }
 
-/// Assert that `file` passes under `EU_GC_STRESS=1` at `limit_mib`.
-fn assert_stress_passes_under_limit(file: &str, limit_mib: &str) {
-    let out = stress_run_under_limit(file, limit_mib);
+/// The heap limit both stress gates below run under, in MiB.
+const STRESS_LIMIT_MIB: u64 = 28;
+
+/// Assert that `file` passes under `EU_GC_STRESS=1` at
+/// [`STRESS_LIMIT_MIB`], and that the heap's blocks peak at no more than a
+/// quarter over that limit.
+///
+/// Since eu-rskpd the limit counts the memory held off the heap, so
+/// passing at a tight limit no longer separates freed evacuated lines from
+/// lines left marked: the smallest limit that passed was also the largest
+/// at which the fault failed, and a platform's small difference (Windows
+/// needed 22 MiB where Linux passed at 21) broke the gate. The peak blocks
+/// separate them widely instead (debug binary, both fixtures at 28 MiB):
+/// 822 to 838 blocks with the lines freed, 1,411 to 1,419 with them left
+/// marked, against a bound of 1,120.
+fn assert_stress_frees_evacuated_lines(file: &str) {
+    let limit = STRESS_LIMIT_MIB.to_string();
+    let out = stress_run_under_limit(file, &limit);
     assert!(
         out.status.success(),
-        "{file} failed under EU_GC_STRESS at {limit_mib} MiB: evacuated blocks \
-         are not freed until the next collection \
-         (HeapState::release_evacuated_lines)\nstdout:\n{}\nstderr:\n{}",
+        "{file} failed under EU_GC_STRESS at {limit} MiB\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let stats = dir.path().join("stats.json");
+    let mut cmd = Command::new(eu_binary());
+    cmd.args(["run", "--heap-limit-mib", &limit, "--statistics-file"])
+        .arg(&stats)
+        .arg(file)
+        .env("EU_PP_THRESHOLD", "999999999")
+        .env("EU_GC_STRESS", "1");
+    let run = run_with_deadline(cmd, Duration::from_secs(600))
+        .unwrap_or_else(|| panic!("{file} did not finish within 600s under EU_GC_STRESS"));
+    assert!(
+        run.status.success(),
+        "{file} failed under eu run: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let block_bytes = eucalypt::eval::memory::bump::BLOCK_SIZE_BYTES as u64;
+    let limit_blocks = STRESS_LIMIT_MIB * (1 << 20) / block_bytes;
+    let bound = limit_blocks + limit_blocks / 4;
+    let peak = statistic(&stats, "peak_heap_blocks");
+    assert!(
+        peak <= bound,
+        "{file} peaked at {peak} heap blocks under EU_GC_STRESS at {limit} MiB, \
+         over the bound of {bound}: evacuated blocks are not freed until the \
+         next collection (HeapState::release_evacuated_lines)"
     );
 }
 
@@ -245,16 +290,118 @@ fn assert_stress_passes_under_limit(file: &str, limit_mib: &str) {
 /// evacuated, and those lines once stayed marked until the next
 /// collection, so under `EU_GC_STRESS` the heap held about twice the live
 /// data: 228 failed with a heap-limit error at 12-16 MiB. With the lines
-/// freed it passes (measured down to 10 MiB).
+/// freed it passed down to 10 MiB. Since eu-rskpd the gate is the peak
+/// blocks (see [`assert_stress_frees_evacuated_lines`]): 822 with the
+/// lines freed, 1,419 with them left marked.
 #[test]
 fn stress_evacuation_frees_blocks_in_the_same_collection() {
-    assert_stress_passes_under_limit("tests/harness/228_meta_body_memoisation.eu", "14");
+    assert_stress_frees_evacuated_lines("tests/harness/228_meta_body_memoisation.eu");
 }
 
 /// As above, for a heap fragmented by deep recursions:
-/// `gc_004_fragmentation.eu` failed under `EU_GC_STRESS` at 10 MiB (the
-/// limit is 11 MiB since eu-oaz72.175, see above).
+/// `gc_004_fragmentation.eu` failed under `EU_GC_STRESS` at 10 MiB before
+/// the lines were freed. Peak blocks at 28 MiB: 838 with them freed, 1,411
+/// with them left marked.
 #[test]
 fn stress_evacuation_compacts_fragmented_heap_under_limit() {
-    assert_stress_passes_under_limit("tests/harness/gc/gc_004_fragmentation.eu", "11");
+    assert_stress_frees_evacuated_lines("tests/harness/gc/gc_004_fragmentation.eu");
+}
+
+/// Run `eu` with `args`, waiting for it with `wait4` so that the peak
+/// resident size reported is this child's alone (other tests' children
+/// run concurrently, so `RUSAGE_CHILDREN` would mix them in). Returns the
+/// exit status, stderr and peak RSS in MiB. Linux reports `ru_maxrss` in
+/// KiB.
+#[cfg(target_os = "linux")]
+fn run_measuring_rss(args: &[&str], deadline: Duration) -> (i32, String, u64) {
+    use std::os::unix::process::ExitStatusExt;
+    use std::time::Instant;
+
+    let dir = tempfile::tempdir().unwrap();
+    let stderr_path = dir.path().join("stderr");
+    let mut child = Command::new(eu_binary())
+        .args(args)
+        .env("EU_PP_THRESHOLD", "999999999")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::fs::File::create(&stderr_path).unwrap())
+        .spawn()
+        .unwrap();
+    let pid = child.id() as libc::pid_t;
+    let start = Instant::now();
+    let mut status: libc::c_int = 0;
+    // SAFETY: `rusage` is plain data, valid when zeroed.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    loop {
+        // SAFETY: `pid` is our unreaped child; `status` and `usage` are
+        // valid for writes.
+        let r = unsafe { libc::wait4(pid, &mut status, libc::WNOHANG, &mut usage) };
+        assert!(r >= 0, "wait4 failed");
+        if r == pid {
+            break;
+        }
+        if start.elapsed() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("eu {args:?} did not stop within {deadline:?}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // `wait4` has reaped the child; this only settles `Child`'s own state.
+    let _ = child.wait();
+    let code = std::process::ExitStatus::from_raw(status)
+        .code()
+        .unwrap_or(-1);
+    let stderr = std::fs::read_to_string(&stderr_path).unwrap();
+    (code, stderr, usage.ru_maxrss as u64 / 1024)
+}
+
+/// The memory the evaluator holds off the heap — its continuation stack,
+/// the collector's working memory, the blocks an evacuating collection
+/// copies into, and the allocator's padding around blocks — answers to
+/// `--heap-limit-mib` (eu-rskpd). A deep right fold under a 64 MiB limit
+/// once reached 208 MiB resident before the heap-limit error, which
+/// counted only the heap's blocks (2.9 GiB under 1024 MiB at ten times
+/// the depth). It must now stop with that error within what the limit
+/// allows. The limit is a hard cap, so the bound is the limit, a quarter
+/// more for what one poll interval allocates past a collection trigger,
+/// and the process's fixed footprint — the binary, the compiled program
+/// and the prelude — measured from a trivial program under the same limit.
+/// Measured (debug binary): 96 MiB with a 28 MiB baseline, against a bound
+/// of 108 MiB; with the off-heap memory not counted, 217 MiB.
+#[cfg(target_os = "linux")]
+#[test]
+fn off_heap_memory_answers_to_heap_limit() {
+    let deadline = Duration::from_secs(300);
+    let dir = tempfile::tempdir().unwrap();
+    let trivial = dir.path().join("trivial.eu");
+    std::fs::write(&trivial, "x: 1\n").unwrap();
+    let (code, _, baseline) = run_measuring_rss(
+        &["--heap-limit-mib", "64", trivial.to_str().unwrap()],
+        deadline,
+    );
+    assert_eq!(code, 0, "trivial program failed under a 64 MiB limit");
+
+    let (code, stderr, peak) = run_measuring_rss(
+        &[
+            "--heap-limit-mib",
+            "64",
+            "tests/fixtures/deep_recursion_heap_limit.eu",
+        ],
+        deadline,
+    );
+    assert_ne!(
+        code, 0,
+        "deep fold succeeded under 64 MiB; expected a heap-limit error"
+    );
+    assert!(
+        stderr.contains("heap limit exceeded") && stderr.contains("64 MiB"),
+        "expected a heap-limit-exceeded diagnostic, got: {stderr}"
+    );
+    let allowed = 64 + 64 / 4 + baseline;
+    assert!(
+        peak <= allowed,
+        "deep fold peaked at {peak} MiB resident under a 64 MiB limit; at most \
+         {allowed} MiB allowed (limit 64 + 16 + baseline {baseline}): \
+         memory outside the heap's blocks is escaping the limit"
+    );
 }
