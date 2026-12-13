@@ -468,6 +468,9 @@ close-checks: {
   inf: arr.div(arr.fill([1], 1), arr.zeros([1]))
   trues: [
     arr.close?(0, m, m),
+    arr.close?(-1, m, m) = false,
+    arr.close?(-1, inf, inf),
+    arr.close?(-1, arr.zeros([0]), arr.zeros([0])),
     arr.close?(0.1, m, near),
     arr.close?(0.04, m, near) = false,
     arr.close?(0.01, m, near) = false,

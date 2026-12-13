@@ -1717,11 +1717,6 @@ pub(crate) fn array_binop<F: Fn(f64, f64) -> f64>(
 // approximate equality
 // ---------------------------------------------------------------------------
 
-/// The number result `x` of the array function `func`, as a eucalypt
-/// number. Array elements may be non-finite (an element-wise division by
-/// zero), and a sum or product may overflow, but a eucalypt number cannot
-/// hold an infinity or NaN, so a non-finite result is an error naming the
-/// function rather than a number standing in for it.
 /// Convert an array element read as a number by `func`, raising an error
 /// naming `func` when the element is not finite.
 fn finite_element(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
@@ -1744,6 +1739,11 @@ fn finite_element(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionErr
     })
 }
 
+/// The number result `x` of the array function `func`, as a eucalypt
+/// number. Array elements may be non-finite (an element-wise division by
+/// zero), and a sum or product may overflow, but a eucalypt number cannot
+/// hold an infinity or NaN, so a non-finite result is an error naming the
+/// function rather than a number standing in for it.
 fn finite_result(smid: Smid, func: &str, x: f64) -> Result<Number, ExecutionError> {
     Number::from_f64(x).ok_or_else(|| {
         let (what, help) = if x.is_nan() {

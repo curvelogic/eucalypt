@@ -2789,7 +2789,7 @@ arr: {
   ` :suppress
   matmul-raw: '__ARRAY.MATMUL'
 
-  ` { doc: "`arr.close?(tol, a, b)` - true when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close. As in numpy, an infinity is close only to an equal infinity (of the same sign), whatever `tol`, and a NaN is never close to anything. A negative or NaN `tol` makes no pair close, so the result is false even for equal arrays."
+  ` { doc: "`arr.close?(tol, a, b)` - true when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close. As in numpy, an infinity is close only to an equal infinity (of the same sign), whatever `tol`, and a NaN is never close to anything. A negative or NaN `tol` makes no pair of finite elements close, so equal arrays holding a finite element are not close; equal infinities are still close, and two empty arrays of equal shape are close."
       type: s"number → array → array → bool" }
   close?: '__ARRAY.CLOSE'
 
