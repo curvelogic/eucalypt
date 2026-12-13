@@ -1,0 +1,7 @@
+# eu-gd3d2 (PP) — the `map` oracle for pp_safepoint_scalar_fixture.eu
+# (test_pp_gc_collects_while_building_result in harness_test.rs). Identical
+# except that it uses `map` instead of `par-map`.
+
+f(x): x * 2
+xs: range(1, 25)
+r: xs map(f)

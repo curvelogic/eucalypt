@@ -112,6 +112,11 @@ The parallel driver's result-list build and its codec's value rebuild
 declare safepoints; `test_pp_gc_collects_while_building_result` gates
 them.
 
+A debug knob only: these forced collections skip the checks the drive
+loops make after a collection, so `--heap-limit-mib` is not enforced at a
+safepoint, and taking a fresh head block afterwards can grow the heap
+past the limit. Do not combine it with a heap-limit test.
+
 ### Runtime Diagnostics
 
 #### `EU_STACK_DIAG=1`

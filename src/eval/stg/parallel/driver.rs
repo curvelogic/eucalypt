@@ -438,7 +438,12 @@ fn try_parallel(
                     collected += 1;
                     got += 1;
                 }
-                Err(_) => return fork_fault(machine, combinator, "corrupt record in the arena"),
+                Err(_) => {
+                    // Release the partial results before the sequential
+                    // re-run rather than keeping them rooted through it.
+                    machine.gc_root_truncate(results_base);
+                    return fork_fault(machine, combinator, "corrupt record in the arena");
+                }
             }
         }
         if got != expected {
@@ -447,6 +452,7 @@ fn try_parallel(
                 n,
                 format_args!("worker {wi} produced {got} records, expected {expected}"),
             );
+            machine.gc_root_truncate(results_base);
             return fork_fault(
                 machine,
                 combinator,
