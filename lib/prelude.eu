@@ -1753,12 +1753,16 @@ cross(f, xs, ys): xs mapcat({x: •}.(ys map(f(x))))
     blame: :transparent }
 filter(p?, l): __filter-by(p?)(l)
 
-` { doc: "`__filter-by(p?)` - internal: the loop behind `filter`, applied to the predicate only. It is built in a frame that holds `p?` but not the list, so walking the result does not keep the list's consumed prefix alive (eu-j9mbo), and it skips a rejected element with a direct tail call, so a long run of rejected elements runs in constant stack (eu-fz2co)."
+` { doc: "`__filter-by(p?)` - internal: the loop behind `filter`, applied to the predicate only. It is built in a frame that holds `p?` but not the list, so walking the result does not keep the list's consumed prefix alive (eu-j9mbo), and it skips a rejected element with a direct tail call, so a long run of rejected elements runs in constant stack and heap (eu-fz2co)."
     type: s"(a → bool) → [a] → [a]"
     export: :suppress
     blame: :transparent }
 __filter-by(p?): {
-  go(l): if(l nil?, [], if(l head p?, cons(l head, go(l tail)), go(l tail)))
+  go(l): if(l nil?, [], if(l head p?, keep(l head, go(l tail)), go(l tail)))
+  # The rest after a kept element is a thunk that may walk a long rejected
+  # run. Built in `keep`'s frame, which holds only the element and that
+  # thunk, it does not keep the start of the run alive while it walks.
+  keep(x, rest): cons(x, rest)
 }.go
 
 ` { doc: "`remove(p?, l)` - return list of elements of list `l` that do not satisfy predicate `p?`."
@@ -1956,19 +1960,35 @@ group-by(k, xs): {
 }.(xs map({ _k: k(•0), _v: •0 }) foldl(acc, {}) map-values(reverse))
 
 ` "`group-consecutive-by(f, xs)` - group consecutive elements where `f` returns equal values into sublists."
-group-consecutive-by(f, xs): if(xs nil?, [],
-  if(tail(xs) nil?, [xs], {
-    rest: group-consecutive-by(f, tail(xs))
-  }.(if(f(head(xs)) = f(head(head(rest))),
-    cons(cons(head(xs), head(rest)), tail(rest)),
-    cons([head(xs)], rest)))))
+group-consecutive-by(f, xs): __group-consecutive-by(f)(xs)
+
+` { doc: "`__group-consecutive-by(f)` - internal: the loop behind `group-consecutive-by`, applied to the key function only, so its frame holds `f` but not the list. Each group is its first element followed, lazily, by the run after it with the same key; the next group starts where `skip` leaves that run, by a direct tail call, so a long run takes constant stack, and counting the groups takes constant heap (eu-fz2co)."
+    type: s"(a → any) → [a] → [[a]]"
+    export: :suppress }
+__group-consecutive-by(f): {
+  run(k, zs): if(zs nil?, [], if(f(zs head) = k, cons(zs head, run(k, zs tail)), []))
+  skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
+  go(ys): if(ys nil?, [], { k: f(ys head) }.(keep(cons(ys head, run(k, ys tail)), skip(k, ys tail))))
+  # `skip` is built in `keep`'s frame, which holds only the group and that
+  # thunk, so walking a long run does not keep its start alive.
+  keep(g, rest): cons(g, rest)
+}.go
 
 ` "`group-consecutive(xs)` - group consecutive equal elements into sublists."
 group-consecutive: group-consecutive-by(identity)
 
 ` { doc: "`uniq(xs)` - remove consecutive duplicates from a list."
     type: s"[a] → [a]" }
-uniq(xs): xs group-consecutive map(head)
+uniq(xs): __uniq-by(identity)(xs)
+
+` { doc: "`__uniq-by(f)` - internal: the loop behind `uniq`, applied to the key function only, so its frame holds `f` but not the list. Each kept element is followed, lazily, by `skip`, which passes over the run with the same key by a direct tail call, so a long run takes constant stack and heap (eu-fz2co)."
+    type: s"(a → any) → [a] → [a]"
+    export: :suppress }
+__uniq-by(f): {
+  skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
+  go(ys): if(ys nil?, [], keep(ys head, skip(f(ys head), ys tail)))
+  keep(x, rest): cons(x, rest)
+}.go
 
 ` { doc: "`nub-by(key, xs)` - remove duplicates from `xs`, keeping the first occurrence of each distinct `key(x)` value. Unlike `uniq`, works on non-consecutive duplicates."
     type: s"(a → any) → [a] → [a]" }

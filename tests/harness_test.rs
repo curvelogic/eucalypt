@@ -7837,16 +7837,27 @@ pub fn test_343_update_value_merge() {
     run_test(&opts("343_update_value_merge.eu"));
 }
 
-/// eu-fz2co: `filter` and `concat` skip a long run (rejected elements, empty
-/// sublists) in constant stack and heap. Both were folds whose step returned
-/// the folded tail for a skipped element, nesting one update frame per skip.
-/// The `*-run` targets' `constant-stack` validator checks `max-stack` (about
-/// 100,000 before the fix); here each large run, four times its small twin,
-/// must not need more heap (1,114 against 1,802 peak blocks before the fix).
+/// eu-fz2co: `filter`, `concat`, `group-consecutive-by` and `uniq` skip a
+/// long run (rejected elements, empty sublists, duplicates) in constant stack
+/// and heap. `filter` and `concat` were folds whose step returned the folded
+/// tail for a skipped element, nesting one update frame per skip;
+/// `group-consecutive-by` recursed once per element. The `*-run` targets'
+/// `constant-stack` validator checks `max-stack` (about 100,000 before the
+/// fix); here each large run, four times its small twin, must not need more
+/// heap. The `*-kept` and `group`/`uniq` pairs start with a kept element or a
+/// group of its own, so the rest that walks the run is a thunk: built in a
+/// frame that also held the run's start, it kept the run alive as it went.
 #[test]
 pub fn test_344_filter_constant_stack() {
     let file = "344_filter_constant_stack.eu";
-    for shape in ["filter", "concat"] {
+    for shape in [
+        "filter",
+        "concat",
+        "filter-kept",
+        "group",
+        "uniq",
+        "uniq-distinct",
+    ] {
         let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
         let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");
         assert!(
