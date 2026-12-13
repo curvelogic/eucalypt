@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.of element \[1\] is a number, but element \[0\] is a list of length 2"
+location: 2:4

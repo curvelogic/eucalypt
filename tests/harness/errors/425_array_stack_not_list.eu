@@ -1,0 +1,2 @@
+` "arr.stack of something that is not a list is an error naming what it was given (eu-sgrc7)"
+r: {a: 1} arr.stack(0)

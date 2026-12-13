@@ -1,0 +1,2 @@
+` "A list where arr.of expects a number is a ragged input (eu-y290u)"
+r: arr.of[1, [2]]
