@@ -1,0 +1,13 @@
+# eu-gd3d2 (PP) scalar-result fixture for
+# test_pp_gc_collects_while_building_result in harness_test.rs.
+#
+# Each result is a number, which the codec rebuilds without passing an
+# allocation safepoint, so under EU_GC_SAFEPOINT_COLLECT=1 every collection in
+# this run comes from the driver's own result-list build: one per cell plus one
+# for the nil tail. The test asserts at least that many, which is what makes
+# it fail if the driver's build stops declaring (or passing) its safepoints.
+# Compared with the `map` oracle beside this file.
+
+f(x): x * 2
+xs: range(1, 25)
+r: xs par-map(f)

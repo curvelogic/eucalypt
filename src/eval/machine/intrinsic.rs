@@ -336,6 +336,20 @@ pub trait IntrinsicMachine {
     /// Drop every handle from `len` upwards, releasing the frame.
     fn gc_root_truncate(&mut self, len: usize);
 
+    /// A declared allocation safepoint: a point, between two allocations, at
+    /// which the calling intrinsic holds every live handle in the root set and
+    /// will read each one back before using it.
+    ///
+    /// Allocation through this ABI does not collect today — collections
+    /// happen only in the machine's drive loops — so code that holds handles
+    /// on the Rust stack across a run of allocations is safe *only* because
+    /// of that allocator policy (eu-gd3d2). A future "collect on allocation
+    /// pressure" policy would collect exactly here. Under the debug knob
+    /// `EU_GC_SAFEPOINT_COLLECT=1` the bytecode machine collects at every
+    /// safepoint now, so a test can force a collection into the window and
+    /// see any handle that was not rooted. Without the knob this is a no-op.
+    fn gc_alloc_safepoint(&mut self);
+
     /// Metadata discarded by the most recent [`Self::force`], if any.
     ///
     /// A `Meta` value reaching the top of a sub-evaluation with nothing to
