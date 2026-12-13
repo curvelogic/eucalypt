@@ -1,0 +1,2 @@
+` "A string where arr.of expects a list is the wrong kind of element, reported as a type error naming its index (eu-y290u)"
+r: arr.of[[1, 2], "x"]

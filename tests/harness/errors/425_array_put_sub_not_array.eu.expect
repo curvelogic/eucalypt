@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.put sub-array is a list, not an array"
+location: 2:27

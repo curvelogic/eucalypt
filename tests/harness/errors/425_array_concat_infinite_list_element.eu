@@ -1,0 +1,2 @@
+` "An arr.concat element that is an infinite list is rejected at once: elements are forced only to their first constructor, never walked (eu-sgrc7)"
+r: [arr.of[1], repeat(1)] arr.concat(0)
