@@ -246,7 +246,17 @@ not by heap size, with or without a heap limit:
    below the limit; if more than 7/8 of the limit is live after a
    collection, evaluation stops with a "heap limit exceeded" error instead
    of collecting on every poll.
-5. The check runs every 500 execution steps (`gc_poll`).
+5. Memory held outside the heap's blocks counts against the limit as
+   though live and held (eu-rskpd, `Heap::off_heap_blocks`): the
+   continuation stacks, which `gc_poll` reports before each policy check;
+   the next collection's expected working memory (the last collection's
+   mark queue and scan buffer, plus 16 bytes per live object for the
+   record an evacuating collection keeps, scaled by the growth of the
+   blocks held since); and the blocks an evacuating collection may copy
+   into (`evacuation_budget_lines`). The limit is a hard cap
+   (`footprint_limit_tolerated` is the limit itself): fragmentation must
+   fit inside it, where it once had half the limit again.
+6. The check runs every 500 execution steps (`gc_poll`).
 
 The previous rule (collect only once allocated blocks reach the limit) never
 collected under the 32 GiB default and thrashed under a small limit.
@@ -425,7 +435,16 @@ Allocation-heavy benchmark programs in `tests/harness/bench/` include
 
 ### Configuration
 - **Fixed parameters**: Collection thresholds are not user-configurable
-- **Heap limit**: `--heap-limit-mib` bounds live data and the footprint
+- **Heap limit**: `--heap-limit-mib` bounds live data and the footprint,
+  counting the continuation stacks and the collector's working memory
+  (eu-rskpd). On Unix, blocks come from 1 MiB chunks mapped from the
+  system (`block::pool`), with no allocator padding around them. A
+  released block's pages are handed back with `MADV_DONTNEED`: on Linux
+  they leave the resident set at once; on macOS and the BSDs that is only
+  advice, and the kernel reclaims them when memory is short. One wholly
+  free chunk is kept mapped so that a heap at a chunk boundary does not
+  map and unmap every cycle. A continuation stack that falls to a quarter
+  of a capacity over 1 MiB is shrunk at the next GC poll
 
 ### Algorithm Differences from Full Immix
 - **No generations**: every collection traces the whole live heap
