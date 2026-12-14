@@ -70,8 +70,10 @@ pub fn is_arg_subtype(s: &Type, t: &Type) -> bool {
 /// State threaded through the subtyping relation.
 #[derive(Default)]
 struct SubCtx {
-    /// Assumed pairs for coinductive (equirecursive) subtyping.
-    pairs: Vec<(Type, Type)>,
+    /// Assumed pairs for coinductive (equirecursive) subtyping, each with
+    /// the `literal_rows` setting it was assumed under, so a pair assumed
+    /// leniently never discharges a strict goal.
+    pairs: Vec<(Type, Type, bool)>,
     /// Accept a source's open, row-variable-free record against a closed
     /// target with the same or more fields (see [`is_arg_subtype`]).
     literal_rows: bool,
@@ -101,7 +103,12 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     }
 
     // Coinductive base.
-    if assumed.pairs.iter().any(|(as_, at)| as_ == s && at == t) {
+    let lenient = assumed.literal_rows;
+    if assumed
+        .pairs
+        .iter()
+        .any(|(as_, at, l)| as_ == s && at == t && *l == lenient)
+    {
         return true;
     }
 
@@ -109,7 +116,9 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         // ── Mu (equirecursive) ────────────────────────────────────────────────
         (Type::Mu(x, body), _) => {
             let mu = s.clone();
-            assumed.pairs.push((s.clone(), t.clone()));
+            assumed
+                .pairs
+                .push((s.clone(), t.clone(), assumed.literal_rows));
             let unfolded = unfold_mu(x, body, &mu);
             let result = is_subtype_co(&unfolded, t, assumed);
             assumed.pairs.pop();
@@ -117,7 +126,9 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         }
         (_, Type::Mu(x, body)) => {
             let mu = t.clone();
-            assumed.pairs.push((s.clone(), t.clone()));
+            assumed
+                .pairs
+                .push((s.clone(), t.clone(), assumed.literal_rows));
             let unfolded = unfold_mu(x, body, &mu);
             let result = is_subtype_co(s, &unfolded, assumed);
             assumed.pairs.pop();
@@ -1120,6 +1131,26 @@ mod tests {
         let g = func(open(&[("x", Type::Number)]), Type::Number);
         assert!(!is_arg_subtype(&f, &g));
         assert!(is_arg_subtype(&g, &f));
+    }
+
+    #[test]
+    fn arg_subtype_lenient_assumption_does_not_discharge_strict_goal() {
+        // S = mu X. {f: (X -> number) -> number, ..} (open) against
+        // T = mu Y. {f: (Y -> number) -> number} (closed).  The pair (S, T)
+        // is assumed leniently at the top; the same pair recurs strictly in
+        // a parameter's parameter, where the open row must not pass as
+        // closed, so the lenient assumption may not answer it.
+        let body = |x: &str, open_row: bool| {
+            let f = func(func(var(x), Type::Number), Type::Number);
+            if open_row {
+                open(&[("f", f)])
+            } else {
+                closed(&[("f", f)])
+            }
+        };
+        let s = Type::Mu(TypeVarId("x".into()), Box::new(body("x", true)));
+        let t = Type::Mu(TypeVarId("y".into()), Box::new(body("y", false)));
+        assert!(!is_arg_subtype(&s, &t));
     }
 
     #[test]
