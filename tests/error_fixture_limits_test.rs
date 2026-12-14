@@ -37,12 +37,20 @@ const SIDECAR: &str = "exit: 1\nno-location: a runaway fixture raises no error o
 const EXPECTS_HEAP_ERROR: &str =
     "exit: 1\nstderr: heap\\s+limit\\s+exceeded\nno-location: the heap-limit error has no source location\n";
 
-/// The deadline for the fixture that never finishes. It must leave a
-/// debug `eu` time to start (compiling the prelude from source) and write
-/// to stderr even on a heavily loaded machine: under a second unloaded,
-/// but the 3 s this used to be failed repeatedly under a parallel
-/// `cargo test` with CPU burners (eu-5zqwo). The test takes this long.
-const SPIN_DEADLINE: Duration = Duration::from_secs(60);
+/// The deadlines tried, in turn, for the fixture that never finishes.
+/// The test needs the run to reach its `stuck here` write before the
+/// deadline fires: under a second unloaded for a debug `eu` (it compiles
+/// the prelude from source), but a single 3 s deadline failed
+/// repeatedly under a parallel `cargo test` with CPU burners
+/// (eu-5zqwo). Every run must end at its deadline; a run that ends
+/// before the write is retried under the next, longer deadline, so an
+/// unloaded machine takes 3 s and only a loaded one waits longer.
+const SPIN_DEADLINES: [Duration; 4] = [
+    Duration::from_secs(3),
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+    Duration::from_secs(90),
+];
 
 /// The deadline for the fixture that grows. The heap limit stops it in
 /// about 1 s unloaded, but the 20 s this used to be ran out first under a
@@ -94,24 +102,29 @@ fn verdict(source: &str, sidecar: &str, limits: ErrorTestLimits) -> Result<(), S
 
 #[test]
 fn a_fixture_that_never_finishes_fails_at_the_deadline() {
-    let limits = ErrorTestLimits {
-        deadline: SPIN_DEADLINE,
-        // Small, so the test shows the deadline (not the heap limit) ends
-        // a run that never grows.
-        heap_limit_mib: 16,
-    };
-    let result = verdict(SPINS, SIDECAR, limits);
-    let reason = result.expect_err("a runaway fixture passed");
-    assert!(
-        reason.contains("runaway fixture runaway.eu")
-            && reason.contains(&format!(
-                "did not finish within the error-fixture deadline of {} s",
-                SPIN_DEADLINE.as_secs()
-            ))
-            && reason.contains("its last stderr:")
-            && reason.contains("stuck here"),
-        "unexpected failure message: {reason}"
-    );
+    for deadline in SPIN_DEADLINES {
+        let limits = ErrorTestLimits {
+            deadline,
+            // Small, so the test shows the deadline (not the heap limit)
+            // ends a run that never grows.
+            heap_limit_mib: 16,
+        };
+        let result = verdict(SPINS, SIDECAR, limits);
+        let reason = result.expect_err("a runaway fixture passed");
+        assert!(
+            reason.contains("runaway fixture runaway.eu")
+                && reason.contains(&format!(
+                    "did not finish within the error-fixture deadline of {} s",
+                    deadline.as_secs()
+                )),
+            "unexpected failure message: {reason}"
+        );
+        // A run killed before its write has no stderr to quote.
+        if reason.contains("its last stderr:") && reason.contains("stuck here") {
+            return;
+        }
+    }
+    panic!("no run reached its `stuck here` write within {SPIN_DEADLINES:?}");
 }
 
 #[test]

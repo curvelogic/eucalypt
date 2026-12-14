@@ -4,7 +4,7 @@
 //! tests rather than a harness test.
 
 mod common;
-use common::{run_with_deadline, run_with_deadline_and_grace};
+use common::{run_with_deadline, run_with_deadline_and_grace, DRAIN_GRACE};
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -15,10 +15,6 @@ use std::time::{Duration, Instant};
 /// this, and a loaded machine returning seconds late is far inside it
 /// (eu-5zqwo).
 const RETURN_BOUND: Duration = Duration::from_secs(120);
-
-/// How long the long-lived processes below run.
-#[cfg(windows)]
-const LONG_PING: &str = "600";
 
 /// Run `f` on a thread, panicking if it has not returned within
 /// [`RETURN_BOUND`].
@@ -48,24 +44,54 @@ fn sh(script: &str) -> Command {
     c
 }
 
+/// A file whose existence keeps a long-lived grandchild running.
+/// Dropping it deletes the file, and the grandchild sees that and exits
+/// within about a second, so no test leaves one behind for long, even a
+/// test that panics. A grandchild is a process `run_with_deadline` never
+/// kills, since it kills only the direct child.
+struct KeepAlive {
+    _dir: tempfile::TempDir,
+    path: String,
+}
+
+impl KeepAlive {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("keep-alive");
+        std::fs::write(&file, "").expect("write keep-alive file");
+        let path = file.to_string_lossy().into_owned();
+        // The Windows script names the file unquoted.
+        #[cfg(windows)]
+        assert!(!path.contains(' '), "temp path {path} contains a space");
+        KeepAlive { _dir: dir, path }
+    }
+}
+
 /// A command printing `hi` whose output pipes are inherited by a
-/// grandchild that outlives the command itself by ten minutes. On Unix
-/// it also prints the grandchild's process id, so the test can end it.
-fn leaves_grandchild() -> Command {
+/// grandchild that outlives the command itself: by ten minutes, or until
+/// `keep_alive` is dropped.
+fn leaves_grandchild(keep_alive: &KeepAlive) -> Command {
+    let path = &keep_alive.path;
     #[cfg(unix)]
-    return sh("sleep 600 & echo hi $!");
+    return sh(&format!(
+        "(i=0; while [ $i -lt 600 ] && [ -e '{path}' ]; do sleep 1; i=$((i+1)); done) & echo hi"
+    ));
+    // The carets pass `&`, `>`, `(` and `)` through to the inner `cmd`.
     #[cfg(windows)]
-    return sh(&format!("start /B ping -n {LONG_PING} 127.0.0.1 & echo hi"));
+    return sh(&format!(
+        "start /B cmd /C for /L %i in (1,1,600) do @^(if not exist {path} exit^) ^& ping -n 2 127.0.0.1 ^>nul & echo hi"
+    ));
 }
 
-#[cfg(unix)]
+/// A command printing `hi`, then running for ten minutes unless killed.
+/// Killing it ends it within a couple of seconds: on Unix `exec` makes the
+/// `sleep` the killed process itself, and on Windows the loop of short
+/// `ping`s stops when the `cmd` running it is killed.
 fn print_then_sleep() -> Command {
-    sh("echo hi; exec sleep 600")
-}
-
-#[cfg(windows)]
-fn print_then_sleep() -> Command {
-    sh(&format!("echo hi & ping -n {LONG_PING} 127.0.0.1"))
+    #[cfg(unix)]
+    return sh("echo hi; exec sleep 600");
+    #[cfg(windows)]
+    return sh("echo hi & for /L %i in (1,1,300) do @ping -n 3 127.0.0.1 >nul");
 }
 
 #[test]
@@ -95,19 +121,14 @@ fn child_running_past_deadline_returns_none_at_deadline() {
 
 #[test]
 fn grandchild_holding_pipes_returns_at_deadline() {
+    let keep_alive = KeepAlive::new();
+    let cmd = leaves_grandchild(&keep_alive);
     let start = Instant::now();
-    let out = returns_within_bound("blocked on grandchild-held pipes", || {
-        run_with_deadline(leaves_grandchild(), Duration::from_secs(2))
+    let out = returns_within_bound("blocked on grandchild-held pipes", move || {
+        run_with_deadline(cmd, Duration::from_secs(2))
     })
     .expect("the child itself exited well before the deadline");
     let elapsed = start.elapsed();
-    #[cfg(unix)]
-    if let Some(pid) = String::from_utf8_lossy(&out.stdout)
-        .split_whitespace()
-        .nth(1)
-    {
-        let _ = Command::new("kill").arg(pid).status();
-    }
     // The child exits at once, so only a grandchild still holding the pipes
     // keeps the drain from seeing EOF until the deadline: without this the
     // test would pass on a platform where no grandchild was spawned.
@@ -138,4 +159,27 @@ fn output_after_an_exit_near_the_deadline_is_collected() {
         String::from_utf8_lossy(&out.stdout).contains("late"),
         "output written inside the drain grace was lost"
     );
+}
+
+/// `run_with_deadline` drains for [`DRAIN_GRACE`] after the child exits,
+/// even past the deadline. The child exits at once, 100 ms before the
+/// deadline, and a grandchild holds the pipes open for ten minutes, so
+/// the drain ends only when the grace does: not before `DRAIN_GRACE`
+/// (no load can make it return early), and not by waiting for the
+/// grandchild.
+#[test]
+fn the_default_drain_grace_runs_past_the_deadline() {
+    let keep_alive = KeepAlive::new();
+    let cmd = leaves_grandchild(&keep_alive);
+    let start = Instant::now();
+    let out = returns_within_bound("draining past the default grace", move || {
+        run_with_deadline(cmd, Duration::from_millis(100))
+    })
+    .expect("the child itself exited before the deadline");
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed >= DRAIN_GRACE,
+        "returned after {elapsed:?}, inside the {DRAIN_GRACE:?} drain grace"
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("hi"));
 }

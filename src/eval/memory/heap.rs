@@ -1874,13 +1874,14 @@ mod oom_tests {
             cooldown_duration: Duration::from_secs(3600),
         };
         assert!(!cooling.can_attempt_emergency_collection());
-        if let Some(earlier) = now.checked_sub(Duration::from_secs(1)) {
-            let cooled = EmergencyState::RecentEmergencyCollection {
-                performed_at: earlier,
-                cooldown_duration: Duration::from_millis(100),
-            };
-            assert!(cooled.can_attempt_emergency_collection());
-        }
+        let earlier = now
+            .checked_sub(Duration::from_secs(1))
+            .expect("an instant a second before now is representable");
+        let cooled = EmergencyState::RecentEmergencyCollection {
+            performed_at: earlier,
+            cooldown_duration: Duration::from_millis(100),
+        };
+        assert!(cooled.can_attempt_emergency_collection());
     }
 
     #[test]

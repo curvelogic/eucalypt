@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 /// deadline, so output the child wrote just before exiting is collected
 /// rather than cut short. A grandchild holding the pipes open still
 /// costs at most this much beyond the deadline.
-const DRAIN_GRACE: Duration = Duration::from_secs(2);
+pub const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// Stream a pipe's bytes to `tx` in chunks until EOF or error.
 fn drain<R: Read + Send + 'static>(pipe: Option<R>, tx: mpsc::Sender<Vec<u8>>) {
