@@ -90,6 +90,18 @@ fn unclosed_unicode_bracket_at_eof() {
     }
 }
 
+/// Regression (eu-pken2): a stray colon or backtick after a declaration
+/// whose body is still empty panicked the parser's token accounting,
+/// killing the server.
+#[test]
+fn stray_colon_after_empty_declaration_body() {
+    for src in ["x: : 1", "y: { x: : 1 }", "x: :", ":`", "x: `", "{ x: ` }"] {
+        let mut s = LspTestSession::new();
+        s.open(src);
+        s.exercise_all();
+    }
+}
+
 #[test]
 fn single_colon() {
     let mut s = LspTestSession::new();

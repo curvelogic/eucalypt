@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/440_linalg_rref_tol_normalise_overflow
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/440_linalg_rref_tol_normalise_overflow.eu
+fixture: errors/443_linalg_rref_tol_normalise_overflow
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/443_linalg_rref_tol_normalise_overflow.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/440_linalg_rref_tol_normalise_overflow.eu:2:23
+primary: user tests/harness/errors/443_linalg_rref_tol_normalise_overflow.eu:2:23
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: linalg.rref-tol: the elimination overflowed to a number that is not finite (the entries span too wide a range of magnitudes, or a pivot is too small for the tolerance)
-  ┌─ tests/harness/errors/440_linalg_rref_tol_normalise_overflow.eu:2:23
+  ┌─ tests/harness/errors/443_linalg_rref_tol_normalise_overflow.eu:2:23
   │
 2 │ r: linalg.rref-tol(0, arr.of[[10.0 ^ (0 - 300), 10.0 ^ 10]])
   │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,6 @@
+# Error test (eu-pken2): a backtick (declaration metadata) straight after a
+# declaration's colon, so that its body is empty, used to replace that
+# declaration and drop its tokens, panicking the parser. It should report
+# an error at the empty body instead.
+x:` "doc"
+y: 2

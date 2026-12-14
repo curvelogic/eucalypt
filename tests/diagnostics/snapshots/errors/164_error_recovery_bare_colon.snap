@@ -21,6 +21,5 @@ rust-panic: no
 error: malformed declaration head
   ┌─ tests/harness/errors/164_error_recovery_bare_colon.eu:4:1
   │
-4 │ ╭ : bad
-5 │ │ good: 1
-  │ ╰────^
+4 │ : bad
+  │ ^^^^^
