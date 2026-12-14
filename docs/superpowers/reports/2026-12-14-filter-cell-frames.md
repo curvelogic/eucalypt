@@ -22,8 +22,9 @@ that cell while it forces the cell's tail, as a strict tail-recursive walk
 `l` alive while the tail walks the whole rejected run, so every walked input
 cell stays reachable.
 
-The fix in `filter` and `uniq` builds each cell in a frame of its own, `keep(x, rest)`,
-whose chain reaches only the predicate's or key function's frame.
+The fix builds each result cell in a frame of its own: `filter` and `uniq`
+in `__keep-cell(x, rest)`, `concat` in `__head-cell(xs, rest)`. Neither frame
+reaches the walked input.
 
 Tested and rejected as the retainer: the black-hole closure `push_update`
 leaves in an entered slot, whose environment is the frame the thunk was
@@ -48,13 +49,15 @@ skipped element, 400,000 or more.)
 
 1. **filter and uniq, source mode.** The source-prelude pipeline runs the
    inline pass twice (`prepare.rs`). Round 1 replaces `cons` by the `CONS`
-   intrinsic, which makes `keep`'s body closed, so round 2's
-   `tag_combinators` tags `keep` inlinable and inlines it: the cell is built
-   in `go`'s frame again. Blob generation tags each binding before it inlines
-   the intrinsic aliases (`xtask` `inline_intrinsic_aliases`), so `keep`
-   stays a call there. `keep`'s body is now `seq(go, cons(x, rest))`: it names
-   the enclosing `go`, a lambda, so the `seq` changes nothing, and the body is
-   never closed in either pipeline.
+   intrinsic, which makes a local `keep(x, rest): cons(x, rest)` closed, so
+   round 2's `tag_combinators` tags it inlinable and inlines it: the cell is
+   built in `go`'s frame again. Blob generation tags each binding before it
+   inlines the intrinsic aliases (`xtask` `inline_intrinsic_aliases`), so a
+   local `keep` stays a call there. The first fix kept the body unclosed with
+   `seq(go, cons(x, rest))`, at about 5 ticks per kept element. The loops now
+   take the cell builder as a parameter instead (`__filter-loop(p?, keep)`,
+   `__uniq-loop(f, keep)`, `__concat-loop(cell)`): a call through a parameter
+   is never inlined, in either pipeline, and costs nothing extra.
 2. **concat walked.** The figures the bead recorded (36k / 34k blocks, master
    41k / 42k) came from the input `cons([0], range map(const([])))`, which
    builds the sublist `[0]` in the frame of `main` that also holds the whole
@@ -75,13 +78,28 @@ skipped element, 400,000 or more.)
 
 ## Cost
 
-Ticks, release build, measured-single (deterministic): the extra `seq` costs
-about 5 ticks per kept element. `range(0, 400000) filter(>= 0) count` takes
-67.2M ticks (blob) against master's 64.0M (+5%); keeping half, 67.8M against
-66.8M (+1.5%); uniq and group of 400,000 elements remain about 14% under
-master. Canonical benches `015`..`022`: ticks identical to master except
-`016_import_export_yaml` and `017_import_export_toml` (a filter that keeps
-most records), +1.7%; peak blocks within 3 of master on every bench.
+Ticks, release builds from clean target directories, measured-single (ticks
+are deterministic), master 9c7f110 against the branch, 400,000 elements, blob
+/ source prelude:
+
+| shape | master | branch |
+|---|---|---|
+| `filter(>= 0) count` (keeps all) | 64.0M / 60.4M | 65.6M / 61.2M (+2.5% / +1.3%) |
+| `filter(even?) count` (keeps half) | 66.8M / 63.4M | 67.0M / 63.2M (+0.3% / -0.3%) |
+| `filter(< 0) count` (keeps none) | 50.4M / 47.2M | 49.2M / 46.0M (-2.4% / -2.5%) |
+| `concat` of 100,000 four-element sublists | 39.1M / 36.7M | 38.4M / 36.5M (-1.8% / -0.5%) |
+| `concat` of empty sublists | 60.0M / 55.6M | 57.6M / 54.8M (-4.0% / -1.4%) |
+| `mapcat` keeping half | 92.6M / 86.2M | 90.0M / 86.2M (-2.8% / 0.0%) |
+| `uniq`, one long run | 84.4M / 79.6M | 66.0M / 62.0M (-21.8% / -22.1%) |
+| `uniq`, all distinct | 91.6M / 86.0M | 78.0M / 71.6M (-14.8% / -16.7%) |
+
+`concat` tests each sublist for emptiness once (`__concat-loop`'s `copy`
+does the work of `append`), where a separate test before `append` would test
+it twice. The residual cost is in a `filter` that keeps nearly every element:
+about 3 ticks per kept element, the call that builds the cell in its own
+frame, which master's `foldr` step also made but in a cheaper shape. It
+stays inside `test_340_count_tick_budgets`. Canonical benches `015`..`022`:
+see the PR; peak blocks within 3 of master on every bench.
 
 ## Gates and fault injection
 

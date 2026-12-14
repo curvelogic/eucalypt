@@ -135,7 +135,7 @@ uniq-distinct-large: range(0, 100000) uniq count
 ## A strict tail-recursive consumer: it holds each cell while it forces the
 ## cell's tail, so a cell whose frame reaches the walked input keeps every
 ## walked cell alive (the cells must be built in frames of their own).
-walk(a, l): if(l nil?, a, walk(a, l tail))
+walk(a, l): l nil? then(a, walk(a, l tail))
 first-only(n): (n = 0) then([n], [])
 
 ` { target: :filter-walk-small verify: [:none-ok] }
@@ -184,15 +184,15 @@ laziness: {
   filter-order: ([5, -1, 3, -2, 1] filter(non-neg?)) = [5, 3, 1]
   filter-empty: ([] filter(non-neg?)) = []
   # concat is lazy in the list of lists and in each sublist.
-  concat-head: (concat([[1], panic("later sublist forced")]) head) = 1
-  concat-skip-then-head: (concat([[], [], [2], panic("later sublist forced")]) head) = 2
+  concat-head: (concat[[1], panic("later sublist forced")] head) = 1
+  concat-skip-then-head: (concat[[], [], [2], panic("later sublist forced")] head) = 2
   concat-spine: (concat(cons([1], panic("spine forced"))) head) = 1
-  concat-inner-lazy: (concat([cons(1, panic("inner tail forced"))]) head) = 1
+  concat-inner-lazy: (concat[cons(1, panic("inner tail forced"))] head) = 1
   concat-infinite: (ints-from(0) map(thousandth) concat take(3)) = [0, 1000, 2000]
   mapcat-infinite: (ints-from(0) mapcat(thousandth) take(3)) = [0, 1000, 2000]
-  concat-order: (concat([[1, 2], [], [3], [], [], [4, 5]])) = [1, 2, 3, 4, 5]
-  concat-empty: (concat([])) = []
-  concat-all-empty: (concat([[], [], []])) = []
+  concat-order: (concat[[1, 2], [], [3], [], [], [4, 5]]) = [1, 2, 3, 4, 5]
+  concat-empty: (concat[]) = []
+  concat-all-empty: (concat[[], [], []]) = []
   concat-unused: { a: concat(panic("list evaluated")), b: 2 }.b = 2
   # group-consecutive(-by) and uniq give the same results, and stay lazy.
   grouped: ([1, 1, 2, 3, 3, 3, 1] group-consecutive) = [[1, 1], [2], [3, 3, 3], [1]]

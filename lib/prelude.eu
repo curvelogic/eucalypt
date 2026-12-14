@@ -1757,10 +1757,19 @@ filter(p?, l): __filter-by(p?)(l)
     type: s"(a → bool) → [a] → [a]"
     export: :suppress
     blame: :transparent }
-__filter-by(p?): {
+__filter-by(p?): __filter-loop(p?, __keep-cell)
+
+` { doc: "`__keep-cell(x, rest)` - internal: `cons(x, rest)`, built in a frame of its own. A cell is a closure over the frame it is built in, so a loop that built its result cells in its own frame would let a consumer holding a cell keep the loop's walked input alive. `__filter-loop` and `__uniq-loop` take it as a parameter, so it stays a call there and is never inlined into the loop (eu-fz2co)."
+    type: s"a → [a] → [a]"
+    export: :suppress }
+__keep-cell(x, rest): cons(x, rest)
+
+` { doc: "`__filter-loop(p?, keep)` - internal: the loop behind `__filter-by`. Its frame holds `p?` and `keep` but not the list; a rejected element is skipped by a direct tail call, and a kept one is returned in a cell built by `keep` (eu-fz2co)."
+    type: s"(a → bool) → (a → [a] → [a]) → [a] → [a]"
+    export: :suppress
+    blame: :transparent }
+__filter-loop(p?, keep): {
   go(l): if(l nil?, [], { h: l head }.(if(h p?, keep(h, go(l tail)), go(l tail))))
-  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. It must stay a call: a cell is a closure over the frame it is built in, so inlining `keep` would build the cell in the walker's frame again. The inliner inlines only lambdas with closed bodies, and the source-prelude pipeline sees `cons` as an intrinsic by its second round, so the body names the enclosing `go` (a lambda: `seq` on it does nothing) to stay unclosed in both prelude modes (eu-fz2co)."
-  keep(x, rest): seq(go, cons(x, rest))
 }.go
 
 ` { doc: "`remove(p?, l)` - return list of elements of list `l` that do not satisfy predicate `p?`."
@@ -1784,7 +1793,20 @@ prepend: flip(append)
 
 ` { doc: "`concat(ls)` - concatenate all lists in `ls` together."
     type: s"[[a]] → [a]" }
-concat(ls): if(ls nil?, [], { h: ls head }.(if(h nil?, concat(ls tail), append(h, concat(ls tail)))))
+concat(ls): __concat-loop(__head-cell)(ls)
+
+` { doc: "`__head-cell(xs, rest)` - internal: `cons(xs head, rest)`, built in a frame that holds only `xs` and `rest`. `__concat-loop` takes it as a parameter, so it stays a call and is never inlined: built in the loop's own frame, which holds the rest of the outer list, a cell held by a consumer would keep alive every empty sublist the rest walks past (eu-fz2co)."
+    type: s"[a] → [a] → [a]"
+    export: :suppress }
+__head-cell(xs, rest): cons(xs head, rest)
+
+` { doc: "`__concat-loop(cell)` - internal: the loop behind `concat`. `skip` hands the first sublist and the rest of the outer list to `copy`, which comes back to `skip` by a direct tail call when the sublist is empty, so a long run of empty sublists runs in constant stack and heap; each sublist is tested for emptiness once, and each element is returned in a cell built by `cell` (eu-fz2co)."
+    type: s"([a] → [a] → [a]) → [[a]] → [a]"
+    export: :suppress }
+__concat-loop(cell): {
+  skip(ls): if(ls nil?, [], copy(ls head, ls tail))
+  copy(xs, ls): if(xs nil?, skip(ls), cell(xs, copy(xs tail, ls)))
+}.skip
 
 ` { doc: "`mapcat(f, l)` - map items in l with `f` and concatenate the resulting lists."
     type: s"(a → [b]) → [a] → [b]"
@@ -1979,11 +2001,14 @@ uniq(xs): __uniq-by(identity)(xs)
 ` { doc: "`__uniq-by(f)` - internal: the loop behind `uniq`, applied to the key function only, so its frame holds `f` but not the list. Each kept element is followed, lazily, by `skip`, which passes over the run with the same key by a direct tail call, so a long run takes constant stack and heap (eu-fz2co)."
     type: s"(a → any) → [a] → [a]"
     export: :suppress }
-__uniq-by(f): {
+__uniq-by(f): __uniq-loop(f, __keep-cell)
+
+` { doc: "`__uniq-loop(f, keep)` - internal: the loop behind `__uniq-by`. Its frame holds `f` and `keep` but not the list; each kept element is returned in a cell built by `keep`, followed lazily by `skip`, which passes over the run with the same key by a direct tail call (eu-fz2co)."
+    type: s"(a → any) → (a → [a] → [a]) → [a] → [a]"
+    export: :suppress }
+__uniq-loop(f, keep): {
   skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
   go(ys): if(ys nil?, [], { x: ys head }.(keep(x, skip(f(x), ys tail))))
-  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. It must stay a call: a cell is a closure over the frame it is built in, so inlining `keep` would build the cell in the walker's frame again. The inliner inlines only lambdas with closed bodies, and the source-prelude pipeline sees `cons` as an intrinsic by its second round, so the body names the enclosing `go` (a lambda: `seq` on it does nothing) to stay unclosed in both prelude modes (eu-fz2co)."
-  keep(x, rest): seq(go, cons(x, rest))
 }.go
 
 ` { doc: "`nub-by(key, xs)` - remove duplicates from `xs`, keeping the first occurrence of each distinct `key(x)` value. Unlike `uniq`, works on non-consecutive duplicates."
