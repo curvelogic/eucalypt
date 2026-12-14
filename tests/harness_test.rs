@@ -7266,6 +7266,13 @@ pub fn test_error_440_linalg_rref_tol_not_number() {
     run_error_test(&error_opts("440_linalg_rref_tol_not_number.eu"));
 }
 
+/// Residue in an earlier pivot column that overflows under a tiny tolerance
+/// is an error naming `linalg.rref-tol`, not `arr.get` (eu-zgpj0).
+#[test]
+pub fn test_error_440_linalg_rref_tol_residue_overflow() {
+    run_error_test(&error_opts("440_linalg_rref_tol_residue_overflow.eu"));
+}
+
 /// A right-hand side of the wrong length to `linalg.solve` is an error (eu-zgpj0).
 #[test]
 pub fn test_error_440_linalg_solve_length_mismatch() {

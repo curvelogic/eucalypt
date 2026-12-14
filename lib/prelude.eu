@@ -2878,7 +2878,7 @@ __linalg-eliminate(fname, tol, split, tol-rest, a): {
   cols: a arr.dim(1)
   ` "The loop visits each column once. w is the working matrix, whose pivot rows are normalised only at the end; live has a 1 for each row that is not yet a pivot row; prs and pcs list the pivot rows and columns, most recent first; k counts them."
   go(c, k, w, live, prs, pcs): ((c >= cols) ∨ (k >= rows)) then(finish(w, prs reverse, pcs reverse), column(c, k, w, live, prs, pcs))
-  ` "Eliminating column c clears column c and changes the columns after it. In an earlier column the pivot row holds 0 or, in a pivot column, at most rounding residue (1 - (1/49) * 49 is about 1e-16), so the subtraction leaves that column essentially as it was and cannot overflow there. An overflow therefore shows in a later column, which is checked here before any of its elements is read; finish checks every entry once more and makes each pivot column exact."
+  ` "Eliminating column c clears column c and changes the columns after it. In an earlier column the pivot row holds 0 or, in an earlier pivot column, rounding residue (1 - (1/49) * 49 is about 1e-16), which a large multiplier, possible under a tiny tolerance, can grow even to overflow. The loop never reads those columns: it reads column c only after this check, and finish checks each pivot row before reading its pivot, then every normalised entry, and replaces the other rows with zeros."
   column(c, k, w, live, prs, pcs): { col: w arr.slice(1, c) }.(__linalg-finite?(col) then(pivot(c, k, w, live, prs, pcs, col), overflowed))
   pivot(c, k, w, live, prs, pcs, col): {
     cand: arr.mul(col arr.abs, live)
@@ -2895,7 +2895,7 @@ __linalg-eliminate(fname, tol, split, tol-rest, a): {
   ` "Stack the normalised pivot rows over zero rows, then make every pivot column exactly a unit column. Normalising divides by the pivots, so the result is checked after it: a pivot just above a small tolerance can overflow there. Every column visited was checked before its pivot was read, and when the loop stops early every row is a pivot row, so the normalised rows hold every entry that could still be non-finite."
   finish(w, prs, pcs): {
     k: count(pcs)
-    normalised(i, c): { row: w arr.slice(0, i) }.(arr.div(row, row arr.get[c]))
+    normalised(i, c): { row: w arr.slice(0, i) }.(__linalg-finite?(row) then(arr.div(row, row arr.get[c]), overflowed))
     unit(c): arr.zeros[cols] arr.set([c], 1)
     zero-rows: repeat(arr.zeros[cols]) take(rows - k)
     reduced: (zip-with(normalised, prs, pcs) ++ zero-rows) arr.stack(0)

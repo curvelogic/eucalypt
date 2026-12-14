@@ -1,0 +1,2 @@
+` "Rounding residue in an earlier pivot column that a tiny tolerance lets overflow is an error naming linalg.rref-tol, not arr.get (eu-zgpj0)"
+r: linalg.rref-tol(0, arr.of[[17 * 10.0 ^ 307, 1], [17 * 10.0 ^ 307 / 123, 0.00813008130081301]])
