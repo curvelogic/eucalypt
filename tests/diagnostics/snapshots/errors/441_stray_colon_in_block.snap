@@ -22,6 +22,6 @@ error: malformed declaration head
   ┌─ tests/harness/errors/441_stray_colon_in_block.eu:4:9
   │
 4 │ y: { x: : 1 }
-  │        -^^^^
+  │        -^^^
   │        │
   │        empty expression where a value was expected

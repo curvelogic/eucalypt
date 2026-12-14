@@ -21,8 +21,7 @@ rust-panic: no
 error: malformed declaration head
   ┌─ tests/harness/errors/440_stray_colon_after_empty_body.eu:4:4
   │
-4 │   x: : 1
-  │     - empty expression where a value was expected
-  │ ╭────^
-5 │ │
-  │ ╰^
+4 │ x: : 1
+  │   -^^^
+  │   │
+  │   empty expression where a value was expected

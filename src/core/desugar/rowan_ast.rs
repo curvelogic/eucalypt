@@ -2288,11 +2288,22 @@ impl Desugarable for rowan_ast::Soup {
         let span = text_range_to_span(self.syntax().text_range());
         let elements: Vec<Element> = self.elements().collect();
 
-        // An empty element list means the soup contained only ERROR_STOWAWAYS
-        // nodes (all were parse errors).  Return a sentinel so downstream
-        // phases can continue rather than panicking on an empty soup.
+        // An empty element list means the soup held nothing but parse errors
+        // (or nothing at all, as in the empty body of `x:`), which the parser
+        // has already reported. Only `eu check` and the language server
+        // desugar such a tree; evaluation stops at the parse error. Stand in
+        // a `PANIC` call so later phases can continue: it is typed
+        // `str → unknown`, so it raises no type warnings of its own, and it
+        // is an ordinary live expression. `ErrEliminated` is not usable
+        // here: it marks a binding that pruning removed, so a reference to
+        // the binding (`x` in `{ x: x }`) became an internal compiler error.
         if elements.is_empty() {
-            return Ok(RcExpr::from(Expr::ErrEliminated));
+            let smid = desugarer.new_smid(span);
+            return Ok(core::app(
+                smid,
+                core::bif(smid, "PANIC"),
+                vec![core::str(smid, "empty expression")],
+            ));
         }
 
         // If there's only one element, desugar it and apply variable resolution

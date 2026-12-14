@@ -1290,6 +1290,17 @@ struct BlockEventSink {
     /// Set when we first see a `COLON` token that begins a new declaration.
     /// `None` when no declaration is being accumulated.
     decl_start_offset: Option<TextSize>,
+    /// Byte offset just after the colon of the pending declaration, the end
+    /// of an error range for a declaration whose body is empty.
+    decl_colon_end: Option<TextSize>,
+    /// For each significant (non-trivia) token or nested block in `buffer`,
+    /// its event index there and the byte offset where it ends. Kept so
+    /// that an error range for a malformed declaration ends at its last
+    /// significant token, not at trailing whitespace or the next head.
+    sig_ends: Vec<(usize, TextSize)>,
+    /// End of the last significant token of the body being committed, taken
+    /// from `sig_ends` as the buffer becomes the body.
+    body_end: Option<TextSize>,
 }
 
 struct PendingDeclaration {
@@ -1330,10 +1341,19 @@ impl EventSink for BlockEventSink {
 
     fn accept(&mut self, events: Vec<ParseEvent>, len: TextSize) {
         self.current_offset += len;
+        self.sig_ends.push((self.buffer.len(), self.current_offset));
         self.buffer.extend(events);
     }
 
     fn token(&mut self, kind: SyntaxKind, len: TextSize) {
+        // Record where a significant token ends, at its index in the buffer.
+        // A colon or backtick at depth 0 delimits declarations rather than
+        // being body content, and a comma only separates.
+        let delimiter = kind == COMMA || (self.depth == 0 && matches!(kind, COLON | BACKTICK));
+        if !kind.is_trivial() && !delimiter {
+            self.sig_ends
+                .push((self.buffer.len(), self.current_offset + len));
+        }
         if self.depth == 0 {
             match kind {
                 BACKTICK => {
@@ -1344,12 +1364,15 @@ impl EventSink for BlockEventSink {
                     if !self.buffer.is_empty() || self.declaration_awaiting_body() {
                         match self.declaration {
                             Some(ref mut d) => {
+                                self.body_end = self.sig_ends.last().map(|&(_, end)| end);
                                 swap(&mut d.body, &mut self.buffer);
+                                self.sig_ends.clear();
                                 self.commit_declaration();
                                 self.decl_start_offset = None;
                             }
                             None => {
                                 swap(&mut self.block_meta, &mut self.buffer);
+                                self.sig_ends.clear();
                                 self.commit_meta();
                             }
                         }
@@ -1384,15 +1407,19 @@ impl EventSink for BlockEventSink {
                                 // expecting metadata
                                 if d.meta.as_ref().is_some_and(|m| m.is_empty()) {
                                     swap(d.meta.as_mut().unwrap(), &mut self.buffer);
+                                    self.sig_ends.clear();
                                 } else {
                                     // expecting body of last block
+                                    self.body_end = self.sig_ends.last().map(|&(_, end)| end);
                                     swap(&mut d.body, &mut self.buffer);
+                                    self.sig_ends.clear();
                                     self.commit_declaration();
                                     self.decl_start_offset = None;
                                 }
                             }
                             None => {
                                 swap(&mut self.block_meta, &mut self.buffer);
+                                self.sig_ends.clear();
                                 self.commit_meta();
                             }
                         }
@@ -1421,6 +1448,7 @@ impl EventSink for BlockEventSink {
                     self.decl_start_offset = Some(self.current_offset);
 
                     self.current_offset += len;
+                    self.decl_colon_end = Some(self.current_offset);
 
                     match self.declaration {
                         Some(ref mut d) => {
@@ -1447,7 +1475,9 @@ impl EventSink for BlockEventSink {
                                 // error case ' { ` x , }'
                             } else {
                                 // expecting body of last block
+                                self.body_end = self.sig_ends.last().map(|&(_, end)| end);
                                 swap(&mut d.body, &mut self.buffer);
+                                self.sig_ends.clear();
                                 self.commit_declaration();
                                 self.decl_start_offset = None;
                             }
@@ -1479,11 +1509,14 @@ impl EventSink for BlockEventSink {
             match self.declaration {
                 Some(ref mut d) => {
                     // expecting body of last block
+                    self.body_end = self.sig_ends.last().map(|&(_, end)| end);
                     swap(&mut d.body, &mut self.buffer);
+                    self.sig_ends.clear();
                     self.commit_declaration();
                 }
                 None => {
                     swap(&mut self.block_meta, &mut self.buffer);
+                    self.sig_ends.clear();
                     self.commit_meta();
                 }
             }
@@ -1562,8 +1595,16 @@ impl BlockEventSink {
                 // backtick that opened it) up to the current offset.  If no
                 // start was recorded (shouldn't happen), fall back to the
                 // current offset as a single-byte range.
+                // It ends at the body's last significant token, or after the
+                // colon when the body is empty, so it covers neither trailing
+                // whitespace nor the head of the next declaration.
                 let range_start = self.decl_start_offset.unwrap_or(self.current_offset);
-                let range = rowan::TextRange::new(range_start, self.current_offset);
+                let range_end = self
+                    .body_end
+                    .or(self.decl_colon_end)
+                    .unwrap_or(self.current_offset)
+                    .max(range_start);
+                let range = rowan::TextRange::new(range_start, range_end);
                 self.errors
                     .push(ParseError::MalformedDeclarationHead { range });
                 self.committed.push(ParseEvent::StartNode(ERROR));
@@ -1620,6 +1661,8 @@ impl BlockEventSink {
             }
         }
         self.declaration = None;
+        self.body_end = None;
+        self.decl_colon_end = None;
     }
 
     /// After encoutering a colon, split what must be the declaration
@@ -1667,6 +1710,9 @@ impl BlockEventSink {
                 _ => {}
             }
         }
+        // The head's tokens leave the buffer, so their ends no longer bound
+        // the body.
+        self.sig_ends.retain(|&(i, _)| i < idx);
         self.buffer.split_off(idx)
     }
 
@@ -1755,6 +1801,7 @@ mod tests {
 
     use std::path::Path;
 
+    use crate::syntax::rowan::kind::SyntaxKind::{DECLARATION, DECL_HEAD};
     use crate::syntax::rowan::{parse_expr, parse_unit};
     use rowan::ast::AstNode;
 
@@ -3216,28 +3263,69 @@ SOUP@0..8
     /// `DECLARATION` and the stray part must be an error.
     #[test]
     pub fn test_stray_colon_after_empty_body_keeps_declaration() {
-        for (text, error) in [
-            ("x: : 1", "MalformedDeclarationHead"),
-            ("x: :1", "MalformedDeclarationHead"),
-            ("{ x: : 1 }", "MalformedDeclarationHead"),
-            ("x: :", "MalformedDeclarationHead"),
-            (":`", "MalformedDeclarationHead"),
-            ("x: ` y: 1", ""),
-        ] {
+        // (input, head of the first DECLARATION if `x` must survive,
+        // the exact parse errors)
+        let cases: [(&str, Option<&str>, &str); 7] = [
+            // The error range of a malformed declaration ends at its body,
+            // not at the head of the declaration after it.
+            (
+                ": bad\ngood: 1",
+                Some("good"),
+                "[MalformedDeclarationHead { range: 0..5 }]",
+            ),
+            (
+                "x: : 1",
+                Some("x"),
+                "[MalformedDeclarationHead { range: 3..6 }, EmptyExpression { range: 2..2 }]",
+            ),
+            (
+                "x: :1",
+                Some("x"),
+                "[MalformedDeclarationHead { range: 3..5 }, EmptyExpression { range: 2..2 }]",
+            ),
+            (
+                "{ x: : 1 }",
+                Some("x"),
+                "[MalformedDeclarationHead { range: 5..8 }, EmptyExpression { range: 4..4 }]",
+            ),
+            (
+                "x: :",
+                Some("x"),
+                "[MalformedDeclarationHead { range: 3..4 }, EmptyExpression { range: 2..2 }]",
+            ),
+            (
+                "x:` y: 1",
+                Some("x"),
+                "[EmptyExpression { range: 2..2 }, EmptyExpression { range: 2..4 }]",
+            ),
+            (
+                ":`",
+                None,
+                "[MalformedDeclarationHead { range: 0..1 }, EmptyExpression { range: 1..1 }, \
+                 MalformedDeclarationHead { range: 1..1 }, \
+                 MissingDeclarationColon { head_range: 1..1 }, EmptyExpression { range: 1..2 }]",
+            ),
+        ];
+        for (text, first_head, errors) in cases {
             let parse = parse_unit(text);
-            assert_eq!(parse.syntax_node().text().to_string(), text);
-            let debug = format!("{:#?}", parse.syntax_node());
-            if text.starts_with('x') || text.starts_with('{') {
-                assert!(
-                    debug.contains("UNQUOTED_IDENTIFIER") && debug.contains("DECLARATION@"),
-                    "{text:?}: expected the pending declaration to survive\n{debug}"
+            let root = parse.syntax_node();
+            assert_eq!(root.text().to_string(), text, "{text:?}: not lossless");
+            if let Some(head) = first_head {
+                let decl = root
+                    .descendants()
+                    .find(|n| n.kind() == DECLARATION)
+                    .unwrap_or_else(|| panic!("{text:?}: no DECLARATION\n{root:#?}"));
+                let decl_head = decl
+                    .children()
+                    .find(|n| n.kind() == DECL_HEAD)
+                    .unwrap_or_else(|| panic!("{text:?}: DECLARATION has no head"));
+                assert_eq!(
+                    decl_head.text().to_string().trim(),
+                    head,
+                    "{text:?}: the first declaration must be the pending one\n{root:#?}"
                 );
             }
-            let errors = format!("{:?}", parse.errors());
-            assert!(
-                errors.contains(error) && !parse.errors().is_empty() || error.is_empty(),
-                "{text:?}: expected {error} in {errors}"
-            );
+            assert_eq!(format!("{:?}", parse.errors()), errors, "{text:?}");
         }
     }
 
