@@ -8098,8 +8098,8 @@ pub fn test_343_update_value_merge() {
 /// in both prelude modes (the old `uniq`, `group-consecutive map(head)`,
 /// fails `uniq-walk`).
 #[test]
-pub fn test_344_filter_constant_stack() {
-    let file = "344_filter_constant_stack.eu";
+pub fn test_345_filter_constant_stack() {
+    let file = "345_filter_constant_stack.eu";
     // Both prelude modes: the default (the blob, where one is built) and the
     // source prelude, whose inliner sees the prelude's helpers differently.
     for mode in [None, Some("--source-prelude")] {

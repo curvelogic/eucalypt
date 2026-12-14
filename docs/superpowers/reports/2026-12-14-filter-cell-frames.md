@@ -71,7 +71,7 @@ skipped element, 400,000 or more.)
    held group's lazy remainder must reference its run. The old `uniq`
    (`group-consecutive map(head)`) inherits this and grows to 42k / 44k under
    a walk, where `__uniq-by` is flat; `uniq-walk` in
-   `344_filter_constant_stack` tells the two apart. For the same reason
+   `345_filter_constant_stack` tells the two apart. For the same reason
    `__group-consecutive-by` no longer needs `keep`: since the weak `Update`
    slot (#1405), no group shape (counted, filtered, mapped and walked) peaks
    differently with or without it, so it is removed.
@@ -99,12 +99,23 @@ it twice. The residual cost is in a `filter` that keeps nearly every element:
 about 3 ticks per kept element, the call that builds the cell in its own
 frame, which master's `foldr` step also made but in a cheaper shape. It
 stays inside `test_340_count_tick_budgets`. Canonical benches `015`..`022`:
-see the PR; peak blocks within 3 of master on every bench.
+ticks identical to master except `016_import_export_yaml` and
+`017_import_export_toml` (a filter that keeps most records), +0.7% blob and
++0.1% source; peak blocks within 3 of master on every bench.
 
 ## Gates and fault injection
 
-`test_344_filter_constant_stack` gates eleven small / large peak-heap pairs
-in both prelude modes, including the new `filter-walk`, `filter-chain`,
-`uniq-walk`, `concat-walk` and `concat-chain`, and runs the file's stack and
-laziness targets in both modes. Every 344 target is at or under master's peak
-heap and RSS in both modes.
+`test_345_filter_constant_stack` gates eleven small / large peak-heap pairs
+in both prelude modes, including `filter-walk`, `filter-chain`, `uniq-walk`,
+`concat-walk` and `concat-chain`, and runs the file's stack and laziness
+targets in both modes. Every 345 target is at or under master's peak heap and
+RSS in both modes.
+
+Fault injection, with a release-build mirror of the test (both modes): each
+of these makes it FAIL, and the restored code PASSes. Old `foldr` `filter`;
+`filter` building its cell in `go` (no `keep`); `filter` passing `l head`
+rather than the bound element; `filter` calling `__keep-cell` directly (fails
+in source mode, where it is inlined); old `foldr` `concat`; `concat` building
+its cell in `copy`; `concat` calling `__head-cell` directly (source mode);
+old `group-consecutive-by`; old `uniq` (`map(head) ∘ group-consecutive-by`);
+`uniq` building its cell in `go`.
