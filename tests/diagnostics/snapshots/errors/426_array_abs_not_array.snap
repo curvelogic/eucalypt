@@ -1,0 +1,36 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/426_array_abs_not_array
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/426_array_abs_not_array.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/426_array_abs_not_array.eu:2:7
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/426_array_abs_not_array.eu:2:4
+  │
+2 │ r: -3 arr.abs
+  │    ^^ expected array, found number
+
+error[EU-EVAL-TYPE]: type mismatch: expected array, found number
+  ┌─ tests/harness/errors/426_array_abs_not_array.eu:2:7
+  │
+2 │ r: -3 arr.abs
+  │    -- ^^^
+  │    │
+  │    expected array, found number
+  │
+  = while evaluating (outermost first):
+    - r at 426_array_abs_not_array.eu:2:7

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "expected a primitive value but found a list"
+location: 2:14

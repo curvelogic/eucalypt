@@ -1,0 +1,3 @@
+exit: 1
+stderr: "rendering an array read an element that is infinity, not a finite number"
+location: 2:4

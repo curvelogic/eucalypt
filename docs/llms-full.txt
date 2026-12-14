@@ -3932,6 +3932,15 @@ necessary to delimit the expression:
 x: foldl(+, 0, [1, 2, 3]) = 6
 ```
 
+A section is always a complete function on its own, wherever it
+appears. In `[1, (+ 1)] ‖` the inner `(+ 1)` is a one-parameter
+function sitting in the list, and the whole expression is a function
+of the one gap after `‖`:
+
+```eu
+x: ([] ([1, (+ 1)] ‖) count) = 1
+```
+
 Again, use of sections is recommended only for short expressions or
 where the intention is obvious. This level of terseness can lead to
 baffling code if abused.
@@ -6138,7 +6147,8 @@ language server automatically.
 - Monadic block binding types (e.g. `x: number` for
   `{ :for x: [1,2,3] }`)
 - Operator fixity on operator declarations
-- Parameter names at multi-argument call sites
+- Parameter names at multi-argument call sites; a destructured
+  parameter is labelled with its pattern (e.g. `[i, j]:`)
 
 ### Code Actions
 
@@ -6374,6 +6384,14 @@ correctly, should use `unguarded-expectation` instead (a target-level
 `tests/harness/125_expectations.eu`, which checks that `//=` and `//!`
 correctly return `false` on mismatch and therefore genuinely triggers
 `EXPECT FAILED` diagnostics as part of passing.
+
+The verdict machinery itself — `compute-verdict`, the `EXPECT FAILED`
+check and the overall verdict over every target — is written in
+`lib/test.eu` against intrinsics only, through its `verdict-kernel`
+helpers, and calls no prelude function. The harness tests the prelude
+with this library, so a fault in a prelude function such as `all`,
+`all-true?` or `any` can make a target's own checks wrong, but cannot
+turn a failing verdict into a passing one.
 
 ## Inline assertions
 
@@ -6789,6 +6807,12 @@ arguments:
 }.(r.stdout)
 ```
 
+Each element must be a string, number, symbol, boolean or `null`. An
+element of any other kind (a block, a list, a function) is an
+`EU-EVAL-TYPE` error naming the argument, at the `io.exec` call. A
+block or a function given as the command of `io.shell` is the same
+error.
+
 If the binary does not exist, `io.exec` returns a result block with
 exit-code 127 and the OS error in stderr, rather than failing outright.
 
@@ -6813,6 +6837,9 @@ Available options:
 
 The pipeline style reads naturally: the command string flows into
 `shell-with` which receives the options.
+
+A block or a function given as `stdin` or `timeout` is an
+`EU-EVAL-TYPE` error rather than being ignored.
 
 ---
 
@@ -6849,7 +6876,8 @@ result: "curl https://example.com/test.json" io.shell io.map((.stdout) ; parse-a
 
 ### Failing explicitly
 
-`io.fail` aborts the IO monad with an error message:
+`io.fail` aborts the IO monad with an error message (a block or a
+function as the message is an `EU-EVAL-TYPE` error):
 
 ```eu,notest
 { :io
@@ -7959,6 +7987,9 @@ easy to make and hard to debug:
   expecting `number` produces a clear warning with a source location.
 - **Wrong lens composition.** `Lens(a, b)` composed with
   `Lens(c, d)` requires `b = c`; the checker catches the mismatch.
+- **Composing a number as a function.** `(-1)` is the number -1, not
+  a section, so `(+ 1) ; (-1)` composes a number. The checker flags
+  the operand and says how to write the section: `(- 1)` or `(_ - 1)`.
 
 The checker works through inference — it does not require any
 annotations in your code. Annotated prelude functions (like `map`,
@@ -7976,6 +8007,11 @@ your pipelines automatically.
   rather than guessing.
 - **Dynamic block construction.** `block(kvs)` constructs a block
   from a list of pairs at runtime; the checker cannot know its shape.
+- **Most mismatches at operator call sites.** An operator's `type:`
+  is checked at a call site only for a value that can never be
+  called — a number, string, symbol, boolean, null or date-time —
+  passed where the operator's type takes a function (see
+  [Operators](#operators)).
 
 ---
 
@@ -8016,6 +8052,27 @@ Operators use the same metadata syntax:
     associates: :left
     precedence: 20 }
 (x |> f): f(x)
+```
+
+At a call site, the checker uses an operator's type for one check: a
+value that can never be called — a number, string, symbol, boolean,
+null or date-time — passed where the type takes a function is a
+warning. `inc ; 5` warns, since `;` composes two functions; `5 + "a"`
+does not. When such a value is later called, the runtime error names
+it and points back at the operand it came from, however far away the
+call is:
+
+```
+error: tried to call the number -1 as a function
+  help: only functions and blocks can be called with arguments
+  ┌─ m.eu:2:4
+  │
+1 │ f: (+ 1) ; (-1)
+  │             -- a number, passed to ';' where a function is expected
+2 │ x: f(2)
+  │    ^^^^
+  │
+  = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
 ```
 
 ---
@@ -8377,9 +8434,11 @@ remaining fields.
 #### Inference for unannotated block combinators (B9)
 
 When a lambda parameter is **used as a block** — projected (`.field`),
-merged (`merge`), or passed to a block-typed function — the
+merged (the prelude's `merge`), or passed to a block-typed function — the
 checker allocates a fresh row variable for it automatically, even
-without an explicit `type:` annotation.
+without an explicit `type:` annotation. A function of your own named
+`merge` is not the prelude's, so its arguments acquire no block
+requirement.
 
 ```eu,notest
 # No annotation needed — f infers {..r} -> {..s} -> {..r, ..s}
@@ -8868,6 +8927,18 @@ Width subtyping means `{x: number, y: number}` is a subtype of
 `{x: number, ..}` — a more specific block satisfies a less specific
 requirement.
 
+A block literal synthesises as an open record, since the checker cannot
+rule out members it does not see. It still checks against a closed
+record annotation when the fields the annotation names are present with
+consistent types; under the gradual rules a literal's extra fields are
+not reported. This holds for a block on its own and for blocks inside a
+list literal, which check against a list of records element by element:
+
+```eu,notest
+` { type: s"number -> [{ r: number }]" }
+rows(d): [{ r: d }, { r: 0 }]
+```
+
 ---
 
 ## Namespace typing
@@ -8905,7 +8976,13 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 ```
 
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
-`block?`, `nil?`, `null?`, `not-nil?`.
+`block?`, `nil?`, `null?`, `non-nil?`. The prelude's `not` (or `¬`)
+applied to a condition swaps its true-branch and false-branch narrowing.
+Only the prelude's predicates and `not` are recognised, identified by
+what each name is bound to: a local binding of the same name to anything
+else narrows nothing, while a binding to the same definition as the
+prelude's (`number?: __ISNUMBER`, or `non-nil?: nil? complement` over the
+prelude's `nil?` and `complement`) narrows as the prelude's does.
 
 `nil?` narrows a `[T]` to `NonEmpty([T])` in the **false** branch (the
 list is non-empty), enabling `head` without a type warning:
@@ -9670,6 +9747,18 @@ centre: heights arr.get([1, 1]) //=> 5
 next-to-corner: heights arr.neighbours([0, 0], [[0, 1], [1, 0], [-1, 0], [0, -1]]) //=> [2, 4]
 ```
 
+`arr.of` builds a grid from a list of rows and `arr.to-nested` gives the
+rows back; `arr.swap` and `arr.put` exchange or replace whole rows, and
+`arr.stack` and `arr.concat` join grids (see the
+[arrays reference](../reference/prelude/arrays.md)):
+
+```eu
+` :suppress
+grid: arr.of[[1, 2], [3, 4]]
+
+flipped: grid arr.swap(0, 0, 1) arr.to-nested //=> [[3, 4], [1, 2]]
+```
+
 An `arr` holds its numbers as 64-bit floats (`5` comes back as `5.0`), so
 it is exact only up to 2⁵³. Keep large counts in lists or dicts.
 
@@ -10141,7 +10230,8 @@ together: [12, 18, 30] foldl(lcm, 1) //=> 180
 - **`eu day01.eu -t part-1 -S`** prints the time, steps, stack depth and
   allocation of a run; see the [CLI reference](../reference/cli.md).
 - **`timeout 60 eu …`** stops a run that loops forever, and
-  `--heap-limit-mib 4096` stops one that would use all your memory; both
+  `--heap-limit-mib 4096` stops one before it takes more than about
+  4 GiB, with a `heap limit exceeded` error; both
   are worth having on by default during a puzzle.
 
 ```eu
@@ -11674,14 +11764,14 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Sets](sets.md) -- set operations (25 entries)
 - [Dicts](dicts.md) -- persistent ordered dictionaries (26 entries)
 - [Random Numbers](random.md) -- random number generation, monadic random: namespace (15 entries)
-- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (32 entries)
+- [Vecs and Arrays](arrays.md) -- vecs (O(1) indexed access) and n-dimensional arrays (51 entries)
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
 - [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
 - [IO](io.md) -- environment, time, argument access, and monad utility (35 entries)
 
-*443 documented entries in total.*
+*464 documented entries in total.*
 
 ## Standard Libraries
 
@@ -12479,27 +12569,199 @@ x: random.int(100, stream)
 | `arr.zeros` | Create an array of zeros with the given shape list |
 | `arr.fill` | Create an array filled with `val` with the given shape list |
 | `arr.from-flat` | Create an array from a flat list of numbers with the given shape |
-| `arr.get` | Get element at coordinate list `coords` in array `a`. Pipeline: `a arr.get(coords)` |
+| `arr.of` | Create an array from nested lists of numbers, taking the shape from the nesting: `arr.of[[1, 2, 3], [4, 5, 6]]` has shape `[2, 3]`. Every list at one depth must have the same length; a ragged input is an error naming the index of the first list that differs. Anything but a list, a bare number included, is an error. Undoes `arr.to-nested` except for a rank-0 array and an array with a zero-length axis followed by other axes |
+| `arr.to-nested(a)` | Convert array `a` to nested lists of numbers, one level of nesting per axis: a matrix becomes a list of rows. A rank-0 array gives its number. A zero-length axis gives empty lists, which lose the lengths of any axes after it. `arr.of` undoes this except for a rank-0 array (it rejects a bare number) and an array with a zero-length axis followed by other axes |
+| `arr.eye` | The `n` × `n` identity matrix: ones on the diagonal, zeros elsewhere |
+| `arr.get` | Get element at coordinate list `coords` in array `a`. An infinite or NaN element is an error naming `arr.get`, not a number. Pipeline: `a arr.get(coords)` |
 | `arr.set` | Return new array with element at `coords` set to `val`. Pipeline: `a arr.set(coords, val)` |
 | `arr.shape` | Return shape of array `a` as a list of integers |
+| `arr.dim` | The length of array `a` along `axis` (counting from 0): for a matrix, `a arr.dim(0)` is the number of rows and `a arr.dim(1)` the number of columns. An axis the array does not have is an error. Pipeline: `a arr.dim(axis)` |
 | `arr.rank` | Return number of dimensions of array `a` |
 | `arr.length` | Return total number of elements in array `a` |
-| `arr.to-list` | Return flat list of elements in row-major order |
+| `arr.to-list` | Return flat list of elements in row-major order. An infinite or NaN element is an error naming `arr.to-list`; `arr.to-nested`, `arr.map` and `arr.fold` read elements the same way |
 | `arr.array?` | True if `x` is an array |
 | `arr.transpose` | Reverse all axes of array `a` |
 | `arr.reshape` | Reshape array `a` to new shape (total elements must match). Pipeline: `a arr.reshape(shape)` |
 | `arr.slice(axis, idx, a)` | Take a slice along `axis` at `idx`, reducing rank by 1. Pipeline: `a arr.slice(axis, idx)` |
+| `arr.put` | Return a new array with the slice of `a` at `idx` along `axis` replaced by `sub`: the inverse of `arr.slice`, so `a arr.put(axis, idx, a arr.slice(axis, idx))` is `a`. `sub` must have the slice's shape (the shape of `a` without `axis`); a mismatch is an error. Pipeline: `a arr.put(0, 1, row)` replaces row 1 of a matrix |
+| `arr.swap` | Return a new array with the slices of `a` at `i` and `j` along `axis` exchanged. Pipeline: `a arr.swap(0, 0, 2)` swaps rows 0 and 2 of a matrix |
+| `arr.stack` | Join a non-empty list of arrays of equal shape along a new axis inserted at `axis`: stacking `n` arrays of shape `[w]` along axis 0 gives shape `[n, w]`, along axis 1 shape `[w, n]`. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
+| `arr.concat` | Join a non-empty list of arrays along the existing `axis`: their shapes must be equal except along `axis`, whose lengths add up. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
+| `arr.unstack` | The list of slices of `a` along `axis`, in order: undoing `arr.stack` (except along a zero-length axis, which gives an empty list, an error for `arr.stack`), so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)` |
 | `arr.add` | Element-wise addition; `b` may be a scalar |
 | `arr.sub` | Element-wise subtraction; `b` may be a scalar |
 | `arr.mul` | Element-wise multiplication; `b` may be a scalar |
 | `arr.div` | Element-wise division; `b` may be a scalar |
+| `arr.sum` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. Pipeline: `a arr.sum(axis)` |
+| `arr.max` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)` |
+| `arr.min` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)` |
+| `arr.argmax` | Index along `axis` of the largest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the largest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmax(axis)` |
+| `arr.argmin` | Index along `axis` of the smallest element of `a`, dropping that axis; on a tie, the first such index, and a NaN counts as the smallest. A matrix gives a vector and a vector gives a number. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.argmin(axis)` |
+| `arr.abs` | Element-wise absolute value of array `a` |
+| `arr.neg` | Element-wise negation of array `a` |
+| `arr.dot` | Dot product of vectors `a` and `b`, a number. A result that is not finite (from an infinity or NaN in either vector, or overflow) is an error. The vectors must have equal lengths; anything else is an error naming both shapes |
+| `arr.matmul` | Matrix product of matrix `a` with matrix or vector `b`: shapes `[m, k]` and `[k, n]` give `[m, n]`, and `[m, k]` and `[k]` give `[m]`. Mismatched inner dimensions are an error naming both shapes. In a pipeline the piped value is the right operand: `b arr.matmul(a)` is `a` times `b` |
+| `arr.close?` | True when arrays `a` and `b` have equal shapes and every pair of corresponding elements differs by at most `tol` (an absolute tolerance). Arrays of different shapes are not close. As in numpy, an infinity is close only to an equal infinity (of the same sign), whatever `tol`, and a NaN is never close to anything. A negative or NaN `tol` makes no pair of finite elements close, so equal arrays holding a finite element are not close; equal infinities are still close, and two empty arrays of equal shape are close |
 | `arr.indices` | Return list of coordinate lists for all elements in row-major order |
 | `arr.map(f, a)` | Apply `f` to each element, return new array of same shape |
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element, return new array of same shape |
 | `arr.fold(f, init, a)` | Left-fold `f` over all elements of `a` in row-major order |
-| `arr.neighbours(coords, offsets, a)` | Return list of values at valid neighbouring coordinates. Pipeline: `a arr.neighbours(coords, offsets)`. `offsets` is a list of offset lists (one per neighbour direction). Out-of-bounds neighbours are omitted |
+| `arr.neighbours(coords, offsets, a)` | Return list of values at valid neighbouring coordinates; an infinite or NaN value is an error. Pipeline: `a arr.neighbours(coords, offsets)`. `offsets` is a list of offset lists (one per neighbour direction). Out-of-bounds neighbours are omitted |
 | `arr.unit-arrays(shape)` | List of arrays with a single 1 at each coordinate position |
 | `is-array?(x)` | True if `x` is an n-dimensional array |
+
+### Building arrays and reading them back
+
+An array holds numbers in a fixed shape: a list of lengths, one per axis.
+`arr.of` takes the shape from nested lists, and `arr.to-nested` gives the
+nested lists back, so a matrix is written and read as a list of rows:
+
+```eu
+m: arr.of[[1, 2, 3], [4, 5, 6]]
+shape: m arr.shape          //=> [2, 3]
+rows: m arr.dim(0)          //=> 2
+cols: m arr.dim(1)          //=> 3
+back: m arr.to-nested       //=> [[1, 2, 3], [4, 5, 6]]
+```
+
+Every list at one depth must have the same length. A ragged input, such as
+`arr.of[[1, 2, 3], [4, 5]]`, is an error naming the first list that differs
+(`arr.of element [1] has length 2, but element [0] has length 3`), and so
+is anything that is not a list, a bare number included. `arr.of` and
+`arr.to-nested` undo each other except in two cases. A zero-length axis
+becomes empty lists, which lose the lengths of any axes after it
+(`arr.zeros[0, 3] arr.to-nested` is `[]`), and a rank-0 array, such as a
+slice of a vector, gives its number, which `arr.of` rejects.
+
+`arr.dim(axis, a)` is a `number`, so it can bound a range or a loop without a
+type warning, where `a arr.shape nth(0)` may fail and so is a `number?`.
+
+`arr.eye(n)` is the `n` × `n` identity matrix:
+
+```eu
+i: arr.eye(3) arr.to-nested  //=> [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+```
+
+### Replacing and swapping slices
+
+`arr.slice(axis, idx, a)` takes one slice out of an array; `arr.put(axis, idx,
+sub, a)` puts one back, returning a new array with that slice replaced. `sub`
+must have the slice's shape: the array's shape without `axis`.
+`arr.swap(axis, i, j, a)` exchanges two slices. Each builds the new array in
+one pass, so a row operation does not rebuild the array element by element:
+
+```eu
+m: arr.of[[1, 2, 3], [4, 5, 6]]
+row-put: m arr.put(0, 1, arr.of[7, 8, 9]) arr.to-nested   //=> [[1, 2, 3], [7, 8, 9]]
+col-put: m arr.put(1, 0, arr.of[0, 0]) arr.to-nested      //=> [[0, 2, 3], [0, 5, 6]]
+row-swap: m arr.swap(0, 0, 1) arr.to-nested                 //=> [[4, 5, 6], [1, 2, 3]]
+same: m arr.put(0, 1, m arr.slice(0, 1)) arr.to-nested      //=> [[1, 2, 3], [4, 5, 6]]
+```
+
+### Joining and splitting arrays
+
+`arr.stack(axis, arrays)` joins arrays of one shape along a new axis, and
+`arr.concat(axis, arrays)` joins arrays along an axis they already have,
+whose lengths add up; their shapes must be equal on every other axis.
+`arr.unstack(axis, a)` splits an array into the list of its slices along
+`axis`, undoing `arr.stack` except along a zero-length axis (whose empty
+list of slices `arr.stack` rejects):
+
+```eu
+rows: [arr.of[1, 2], arr.of[3, 4]]
+by-row: rows arr.stack(0) arr.to-nested          //=> [[1, 2], [3, 4]]
+by-col: rows arr.stack(1) arr.to-nested          //=> [[1, 3], [2, 4]]
+m: arr.of[[1, 2], [3, 4]]
+taller: [m, arr.of[[5, 6]]] arr.concat(0) arr.shape     //=> [3, 2]
+wider: [m, arr.of[[0], [0]]] arr.concat(1) arr.to-nested //=> [[1, 2, 0], [3, 4, 0]]
+cols: m arr.unstack(1) map(arr.to-list)          //=> [[1, 3], [2, 4]]
+```
+
+An empty list is an error. An element that is not an array is an error
+naming its index, and a shape that does not fit names the element's index
+and both shapes, for example
+`arr.stack element 1 has shape [3], but element 0 has shape [2]`. There are
+no `vstack` or `hstack` shorthands: name the axis.
+
+### Reductions along an axis
+
+`arr.sum(axis, a)`, `arr.max(axis, a)` and `arr.min(axis, a)` reduce an
+array along one axis, and `arr.argmax(axis, a)` and `arr.argmin(axis, a)`
+give the index along that axis of the largest or smallest element. Each
+drops the axis it reduces, so a matrix gives a vector, and a vector gives a
+number that can be used as one, as an index or in arithmetic. On a tie,
+`arr.argmax` and `arr.argmin` give the first index. There are no
+whole-array forms: reduce each axis in turn.
+
+```eu
+m: arr.from-flat([2, 3], [1, -5, 3, 4, 5, -6])
+col-sums: m arr.sum(0) arr.to-list     //=> [5, 0, -3]
+row-sums: m arr.sum(1) arr.to-list     //=> [-1, 3]
+row-max: m arr.max(1) arr.to-list      //=> [3, 5]
+col-min: m arr.min(0) arr.to-list      //=> [1, -5, -6]
+pivots: m arr.argmax(0) arr.to-list    //=> [1, 1, 0]
+total: m arr.sum(0) arr.sum(0)         //=> 2
+first: arr.from-flat([4], [2, 7, 7, 1]) arr.argmax(0)  //=> 1
+```
+
+An empty axis sums to 0. Its maximum, minimum and their indices do not
+exist, so `arr.max`, `arr.min`, `arr.argmax` and `arr.argmin` of an empty
+axis are errors, unless the result is itself empty.
+
+A NaN along an axis is the maximum and the minimum, and `arr.argmax` and
+`arr.argmin` give its index. An array can hold an infinity or a NaN (from
+`arr.div` by zero), but a eucalypt number cannot: a reduction of a vector,
+or an `arr.dot`, whose result is not finite (an infinity, a NaN, or a sum
+that overflows) is an error naming the function, such as `result of arr.max
+is NaN, not a finite number`. A reduction whose result is an array keeps
+any non-finite elements, but reading one as a number, with `arr.get`,
+`arr.to-list` or `arr.neighbours` (and so `arr.to-nested`, `arr.map` and
+`arr.fold`), or rendering it as output, is an error naming that function, such as `arr.get read an
+element that is infinity, not a finite number`. On a `[0, 0]` array,
+`arr.max(0)` gives an empty array, since no value is needed.
+`arr.argmax` and `arr.argmin` give an index, which is always finite, so a
+NaN along the axis gives its index there.
+
+### Element-wise maths and products
+
+`arr.abs(a)` and `arr.neg(a)` apply `abs` and negation to every element,
+keeping the shape. `arr.dot(a, b)` is the dot product of two vectors of the
+same length, a number. `arr.matmul(a, b)` multiplies a matrix by a matrix
+(shapes `[m, k]` and `[k, n]` give `[m, n]`) or by a vector (`[m, k]` and
+`[k]` give `[m]`):
+
+```eu
+m: arr.from-flat([2, 2], [1, -2, 3, -4])
+mags: m arr.abs arr.to-list                  //=> [1, 2, 3, 4]
+negs: m arr.neg arr.to-list                  //=> [-1, 2, -3, 4]
+x: arr.from-flat([2], [1, 1])
+d: arr.dot(x, x)                             //=> 2
+mv: arr.matmul(m, x) arr.to-list             //=> [-1, -1]
+mm: arr.matmul(m, m) arr.to-list             //=> [-5, 6, -9, 10]
+```
+
+Inner dimensions that do not match are an error naming both shapes:
+`arr.matmul inner dimensions differ: the shapes are [2, 3] and [2, 2]`.
+`arr.dot` of anything but two vectors of one length, or `arr.matmul` of a
+first argument that is not a matrix, or a second that is neither a matrix
+nor a vector, is an error naming both shapes too.
+
+### Comparing arrays approximately
+
+Floating-point results are seldom exactly equal to the numbers expected,
+so test them with `arr.close?(tol, a, b)`: true when `a` and `b` have the
+same shape and every pair of elements differs by at most `tol`. Arrays of
+different shapes are not close. As in numpy, an infinity is close to an
+equal infinity (of the same sign), whatever `tol`, and to nothing else; a
+NaN is never close to anything.
+
+```eu
+expected: arr.from-flat([2], [1, 0.3])
+got: arr.from-flat([2], [1.0000000000000002, 0.1 + 0.2])
+exact: (got arr.to-list) = (expected arr.to-list)  //=> false
+near: arr.close?(0.000001, expected, got)        //=> true
+shapes: arr.close?(1, expected, arr.zeros([1, 2]))  //=> false
+```
 
 ---
 
@@ -13260,6 +13522,11 @@ program whose live data is small stays small. If the live data left after a
 collection exceeds about 7/8 of the limit, evaluation stops with a
 `heap limit exceeded` error naming both sizes; raise the limit (or use 0)
 for such a program.
+
+The limit counts the evaluator's own memory outside the heap as well: the
+continuation stack (deep recursion grows it), the garbage collector's
+working memory, and the fresh blocks a compacting collection copies into.
+These count as live data in the check above, and as memory held below.
 
 The limit also bounds the memory the heap holds, not only its live data.
 Once the heap holds 7/8 of the limit, it collects whatever the allocation
@@ -14142,7 +14409,7 @@ failed `requires:` constraint, and so on. These carry help text and,
 importantly, a **`while evaluating (outermost first):`** note:
 
 ```text
-error: tried to call a number as a function
+error: tried to call the number 2 as a function
   help: only functions and blocks can be called with arguments
   ┌─ example.eu:3:16
   │
@@ -15419,6 +15686,64 @@ two keys with the same text (`1` and `"1"`), is an error, so render
 `dict.to-list` for those. Type: `dict(k, v)`, bare `dict` = `dict(any, any)`;
 not the block type `block(T)`.
 
+### 3.2c Arrays
+
+`arr` holds n-dimensional arrays of numbers. Build one from nested lists
+with `arr.of` (the shape comes from the nesting; ragged input is an error)
+and read it back with `arr.to-nested`. Axis-taking functions put the axis
+first and the array last, for pipelines.
+
+```
+m: arr.of[[1, 2, 3], [4, 5, 6]]       # shape [2, 3]
+m arr.dim(0)                          # 2 — a number, unlike arr.shape nth(0)
+m arr.get[1, 0]                       # 4 (also m !! [1, 0])
+m arr.slice(0, 1)                     # row 1, as a rank-1 array
+m arr.put(0, 1, arr.of[7, 8, 9])      # replace row 1 (inverse of slice)
+m arr.swap(0, 0, 1)                   # swap rows 0 and 1
+m arr.unstack(0)                      # list of row arrays
+[r0, r1] arr.stack(0)                 # equal shapes, along a NEW axis
+[m, arr.of[[7, 8, 9]]] arr.concat(0)  # along an EXISTING axis
+arr.eye(3)                            # identity matrix
+m arr.to-nested                       # [[1, 2, 3], [4, 5, 6]]
+```
+
+There is no `vstack`/`hstack`, `nrows`/`ncols` or `arr.from-rows`: use
+`arr.stack`/`arr.concat` with an axis, `arr.dim(0)`/`arr.dim(1)` and
+`arr.of`.
+
+### 3.2d Array maths
+
+Reductions take the axis first and the array last, and drop the axis they
+reduce: a matrix gives a vector, a **vector gives a number** (not a rank-0
+array), so `v arr.argmax(0)` can index a list. There are no whole-array
+forms (`arr.sum(a)` with no axis does not exist): reduce each axis in turn.
+
+```
+m: arr.from-flat([2, 3], [1, -5, 3, 4, 5, -6])
+m arr.sum(0)               # column sums, shape [3]
+m arr.max(1)               # row maxima, shape [2]
+m arr.sum(0) arr.sum(0)    # 2, a number
+v arr.argmax(0)            # index of the first largest element of vector v
+m arr.abs                  # element-wise; likewise m arr.neg
+                           # (no arr.sqrt etc.: use arr.map(sqrt))
+arr.dot(x, y)              # two vectors of equal length -> number
+arr.matmul(m, b)           # [m,k] x [k,n] -> [m,n]; [m,k] x [k] -> [m]
+arr.close?(0.000001, a, b) # test floats: same shape, |a_i - b_i| <= tol
+                           # (write it out: 1e-6 is not a number literal);
+                           # equal infinities are close, NaN never is
+```
+
+A reduction of a vector, or `arr.dot`, whose number result is not finite
+(an infinity or NaN in the array, e.g. from `arr.div` by zero, or overflow)
+is an **error** naming the function; it never reads as 0. Array results
+keep non-finite elements, but reading one as a number (`arr.get`,
+`arr.to-list`, `arr.neighbours`, and so `arr.to-nested`/`map`/`fold`) or
+rendering it as output is the same kind of error, and `arr.argmax`/`arr.argmin` return the index of
+the first NaN.
+
+Inside the prelude's `arr` block, `sum`, `max`, `min` and `abs` name these
+array functions, not the top-level ones.
+
 ### 3.3 String Functions (str namespace)
 
 #### `str.split-on(re, s)` — split string on regex
@@ -16131,6 +16456,17 @@ _0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
 
 Without the outer `_0✓`, the `_0` inside `count(_0)` would form a
 separate lambda at the ArgTuple level.
+
+Only an explicit anaphor (`_`, `_0`) subsumes. A **section** — an
+operator with a gap, as in `(+ 1)` or `xs ‖` — is always a closed
+function at its own parentheses, argument or declaration, wherever it
+sits. It neither joins nor subsumes an enclosing lambda:
+
+```eu,notest
+[1, (+ 1)] ‖         # λ(r). [1, λ(a). a + 1] ‖ r   — one parameter
+_ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)   — not mixed anaphora
+filter(_ > 1, ys) ++  # λ(r). filter(λ(a). a > 1, ys) ++ r
+```
 
 ### 5.24 A Loop With a Lazy Accumulator Uses O(n) Stack
 
@@ -18733,9 +19069,13 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.zeros(shape)` | Create array of zeros; `shape` is a list of integers |
 | `arr.fill(shape, val)` | Create array filled with `val` |
 | `arr.from-flat(shape, vals)` | Create array from flat list of numbers |
+| `arr.of(xss)` | Create array from nested lists; shape from the nesting, ragged input is an error |
+| `arr.to-nested(a)` | Nested lists, one level per axis (a matrix gives its rows) |
+| `arr.eye(n)` | `n` × `n` identity matrix |
 | `a arr.get(coords)` | Element at coordinate list `coords` |
 | `a arr.set(coords, val)` | New array with element at `coords` set to `val` |
 | `arr.shape(a)` | Shape as list of integers |
+| `a arr.dim(axis)` | Length along `axis`, as a `number` |
 | `arr.rank(a)` | Number of dimensions |
 | `arr.length(a)` | Total number of elements |
 | `arr.to-list(a)` | Flat list of elements in row-major order |
@@ -18743,6 +19083,11 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.transpose(a)` | Reverse all axes |
 | `a arr.reshape(shape)` | Reshape (total elements must match) |
 | `a arr.slice(axis, idx)` | Slice along `axis` at `idx` (reduces rank by 1) |
+| `a arr.put(axis, idx, sub)` | Replace the slice at `idx` with `sub` (inverse of `slice`) |
+| `a arr.swap(axis, i, j)` | Exchange the slices at `i` and `j` |
+| `arrays arr.stack(axis)` | Join equal shapes along a new axis |
+| `arrays arr.concat(axis)` | Join along an existing axis |
+| `a arr.unstack(axis)` | List of slices along `axis` |
 | `arr.add(a, b)` / `arr.sub` / `arr.mul` / `arr.div` | Element-wise arithmetic; `b` may be scalar |
 | `a !! coords` | Index operator; for arrays, `coords` is a list e.g. `[row, col]` |
 | `arr.indices(a)` | List of coordinate lists for every element (row-major) |
@@ -18750,6 +19095,12 @@ See the [Dicts guide](../guide/dicts.md).
 | `arr.map-indexed(f, a)` | Apply `f(coords, val)` to each element; same shape |
 | `arr.fold(f, init, a)` | Left-fold over all elements in row-major order |
 | `a arr.neighbours(coords, offsets)` | Values at valid in-bounds neighbours given offset vectors |
+| `a arr.sum(axis)` / `arr.max` / `arr.min` | Reduce along `axis`, dropping it; a vector gives a number |
+| `a arr.argmax(axis)` / `arr.argmin` | Index along `axis` of the largest / smallest element; first index on a tie |
+| `arr.abs(a)` / `arr.neg(a)` | Element-wise absolute value / negation |
+| `arr.dot(a, b)` | Dot product of two equal-length vectors (a number) |
+| `arr.matmul(a, b)` | Matrix × matrix (`[m, k]`, `[k, n]` → `[m, n]`) or matrix × vector (`[k]` → `[m]`) |
+| `arr.close?(tol, a, b)` | Equal shapes and every element within absolute `tol` |
 
 The standard `+`, `-`, `*`, `/` operators are polymorphic and apply element-wise when
 either operand is an array. Scalar broadcasting is supported.
@@ -19002,8 +19353,8 @@ n: m + 1
 
 **Error Messages**: the error is raised at the operator — `type mismatch:
 expected number, found a function` when it receives the partial
-application, or `tried to call a number as a function` when its result is
-called with the pipeline. Either way it carries a note stating the parse,
+application, or `tried to call the number … as a function`, naming the
+number, when its result is called with the pipeline. Either way it carries a note stating the parse,
 for example:
 
 ```
@@ -19113,6 +19464,12 @@ expression.
 3. **ArgTuples follow the same rules** — function call arguments are
    opaque unless subsumed by an outer anaphoric scope.
 
+4. **Sections are always closed** — only explicit anaphora (`_`,
+   `_0`) subsume. A section's implied gap (`(+ 1)`, `xs ‖`) is bound
+   at its own parentheses, argument or declaration, wherever it sits:
+   it never becomes a parameter of an enclosing lambda, and paren
+   groups inside a section are opaque as usual.
+
 **Examples**:
 ```eu,notest
 # Parens opaque — paren group forms its own lambda:
@@ -19138,6 +19495,10 @@ filter(_ > 0)         # filter(λ(a). a > 0)  ✓
 
 # ArgTuple subsumed when outer has anaphors:
 _0 * (_1 + 2)         # λ(a, b). a * (b + 2)  ✓
+
+# Sections are closed, inside another section or an explicit lambda:
+[1, (+ 1)] ‖          # λ(r). [1, λ(a). a + 1] ‖ r  ✓
+_ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)  ✓
 ```
 
 **Common mistake**: Expecting `(_0 + _1) / 2` to be a 2-argument

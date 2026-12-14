@@ -1,0 +1,2 @@
+` "arr.sum of a vector that overflows is an error, not a number"
+r: arr.fill([2], 10.0 ^ 308) arr.sum(0)

@@ -1,0 +1,2 @@
+` "arr.matmul whose product would exceed the largest array is an error (eu-dpd8k)"
+r: arr.matmul(arr.zeros([100000000, 0]), arr.zeros([0, 100000000]))

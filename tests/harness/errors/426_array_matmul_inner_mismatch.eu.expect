@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.matmul inner dimensions differ: the shapes are \[2, 3\] and \[2, 2\]"
+location: 2:4

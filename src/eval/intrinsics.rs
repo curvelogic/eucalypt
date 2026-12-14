@@ -1352,6 +1352,56 @@ lazy_static! {
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
+    Intrinsic { // 253
+            name: "ARRAY.SUM",
+            ty: function(vec![num(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 254
+            name: "ARRAY.MAX",
+            ty: function(vec![num(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 255
+            name: "ARRAY.MIN",
+            ty: function(vec![num(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 256
+            name: "ARRAY.ARGMAX",
+            ty: function(vec![num(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 257
+            name: "ARRAY.ARGMIN",
+            ty: function(vec![num(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 258
+            name: "ARRAY.ABS",
+            ty: function(vec![unk(), unk()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 259
+            name: "ARRAY.NEG",
+            ty: function(vec![unk(), unk()]).unwrap(),
+            strict: vec![0],
+    },
+    Intrinsic { // 260
+            name: "ARRAY.DOT",
+            ty: function(vec![unk(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 261
+            name: "ARRAY.MATMUL",
+            ty: function(vec![unk(), unk(), unk()]).unwrap(),
+            strict: vec![0, 1],
+    },
+    Intrinsic { // 262
+            name: "ARRAY.CLOSE",
+            ty: function(vec![num(), unk(), unk(), bool_()]).unwrap(),
+            strict: vec![0, 1, 2],
+    },
     ];
 }
 

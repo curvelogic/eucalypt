@@ -1,0 +1,2 @@
+` "arr.dot of vectors of different lengths is an error naming both shapes (eu-dpd8k)"
+r: arr.dot(arr.zeros([3]), arr.zeros([2]))

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "result of arr.min is -infinity, not a finite number"
+location: 2:69

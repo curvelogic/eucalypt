@@ -1,0 +1,2 @@
+` "arr.neighbours reading a NaN element is an error, not 0"
+r: arr.neighbours([0], [[1]], arr.div(arr.from-flat([2], [1, 0]), arr.from-flat([2], [1, 0])))

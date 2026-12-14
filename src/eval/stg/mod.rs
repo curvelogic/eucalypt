@@ -342,6 +342,16 @@ fn build_standard_runtime(
     rt.add(Box::new(array::ArrayEye));
     rt.add(Box::new(arith::Round));
     rt.add(Box::new(arith::Trunc));
+    rt.add(Box::new(array::ArraySum));
+    rt.add(Box::new(array::ArrayMax));
+    rt.add(Box::new(array::ArrayMin));
+    rt.add(Box::new(array::ArrayArgMax));
+    rt.add(Box::new(array::ArrayArgMin));
+    rt.add(Box::new(array::ArrayAbs));
+    rt.add(Box::new(array::ArrayNeg));
+    rt.add(Box::new(array::ArrayDot));
+    rt.add(Box::new(array::ArrayMatmul));
+    rt.add(Box::new(array::ArrayClose));
     rt.prepare(source_map);
     Ok(Box::new(rt))
 }
