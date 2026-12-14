@@ -10,12 +10,14 @@ weak head normal form. `Update` held the **frame** the thunk was entered from
 (`environment: RefPtr<BcEnvFrame>`), and the collector marked that frame, its
 parent chain and all its slots for as long as the thunk ran.
 
-Shape (a filter that keeps an element and then rejects a long run):
+Shape (a filter that keeps an element and then rejects a long run of `N`):
 
 ```eu
 keep-zeros: { go(l): (l nil?) then([], ((l head) = 0) then(cons(l head, go(l tail)), go(l tail))) }.go
-cons(0, range(1, N)) keep-zeros count
+walk: cons(0, range(1, 100000)) keep-zeros count
 ```
+
+(`N` = 25,000 and 100,000 below.)
 
 `count`'s step thunk (`l tail`) forces the previous cell `Cons(h, t)` and
 returns its field `t`. The case-branch frame shares the cons frame's bindings
