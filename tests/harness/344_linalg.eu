@@ -163,9 +163,15 @@ split-tolerance-checks: {
   ` "Rounding-sized disagreement in a large b (1 in 1000000000000) is within the [a | b] tolerance: consistent."
   near-consistent: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1000000000000, 1000000000001])
   ` "A real disagreement (1000000 in 1000000000000) is beyond it: inconsistent."
-  far-inconsistent: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1000000000000, 1000000001000000])
-  ` "With a tiny b the [a | b] tolerance is set by a, so a disagreement of 0.0000001 is inconsistent."
+  far-inconsistent: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1000000000000, 1000001000000])
+  ` "With a tiny b the [a | b] tolerance is set by a (0.000000001 here): a disagreement of 0.0000001 is beyond it, inconsistent; one of 0.0000000000001 is within it, consistent, though far beyond 0.000000001 times max|b|."
   tiny-inconsistent: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[0.000001, 0.0000011])
+  tiny-consistent: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[0.000000000001, 0.0000000000011])
+  ` "solve's default factor is 0.000000001 for both tolerances: a pivot or a residual twice that counts, one half of it does not."
+  pivot-above: linalg.solve(arr.of[[1, 0], [0, 0.000000002]], arr.of[1, 0])
+  pivot-below: linalg.solve(arr.of[[1, 0], [0, 0.0000000005]], arr.of[1, 0])
+  residual-above: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1, 1.000000002])
+  residual-below: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1, 1.0000000005])
   trues: [
     large-one.status = :unique,
     arr.close?(tol, large-one.x, arr.of[1000000000000]),
@@ -179,7 +185,12 @@ split-tolerance-checks: {
     arr.close?(tol, near-consistent.x, arr.of[1000000000000, 0]),
     far-inconsistent.status = :inconsistent,
     far-inconsistent.x = null,
-    tiny-inconsistent.status = :inconsistent
+    tiny-inconsistent.status = :inconsistent,
+    tiny-consistent.status = :underdetermined,
+    pivot-above.status = :unique,
+    pivot-below.status = :underdetermined,
+    residual-above.status = :inconsistent,
+    residual-below.status = :underdetermined
   ]
 }
 

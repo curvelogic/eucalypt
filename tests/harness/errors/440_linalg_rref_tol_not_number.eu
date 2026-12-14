@@ -1,0 +1,2 @@
+` "A tolerance to linalg.rref-tol that is not a number is an error naming it (eu-zgpj0)"
+r: linalg.rref-tol([1], arr.eye(2))

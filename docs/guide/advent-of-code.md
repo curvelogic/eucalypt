@@ -720,17 +720,23 @@ status: presses.status //=> :unique
 counts: presses.x arr.to-list //=> [3, 2]
 ```
 
-Targets can be huge without upsetting it: the tolerance for a pivot is
+Huge targets do not hide a solution: the tolerance for a pivot is
 relative to the matrix alone, and the one for spotting an inconsistent
-system is relative to the matrix and the target together. Here the
-solution is not whole, so no whole number of presses reaches the target:
+system is relative to the matrix and the target together. But accuracy
+falls as the target grows: for the second machine below, `x` comes out as
+`[118679050709, 103199174542.00002]`, though the exact answer is whole. So
+round `x`, then check that the rounded presses reach the target exactly
+(this assumes the solution is `:unique`):
 
 ```eu
 ` :suppress
-far: linalg.solve(arr.of[[94, 22], [34, 67]], arr.of[10000000008400, 10000000005400])
+presses(a, b): {
+  n: linalg.solve(a, b).x arr.map(round)
+  result: arr.close?(0, arr.matmul(a, n), b) then(n arr.to-list, null)
+}.result
 
-far-status: far.status //=> :unique
-whole: far.x arr.to-list all(_0 = round(_0)) //=> false
+first: presses(arr.of[[94, 22], [34, 67]], arr.of[10000000008400, 10000000005400]) //=> null
+second: presses(arr.of[[26, 67], [66, 21]], arr.of[10000000012748, 10000000012176]) //=> [118679050709, 103199174542]
 ```
 
 `status` is `:underdetermined` when some unknowns are free (`free` lists

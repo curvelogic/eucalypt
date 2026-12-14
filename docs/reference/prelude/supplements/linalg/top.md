@@ -76,6 +76,6 @@ error in a large `b` is not mistaken for inconsistency:
 ```eu
 big: linalg.solve(arr.of[[1]], arr.of[1000000000000])
 status: big.status               //=> :unique
-off: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1000000000000, 1000000001000000])
+off: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1000000000000, 1000001000000])
 verdict: off.status              //=> :inconsistent
 ```

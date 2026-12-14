@@ -7260,6 +7260,12 @@ pub fn test_error_440_linalg_rref_tol_negative() {
     run_error_test(&error_opts("440_linalg_rref_tol_negative.eu"));
 }
 
+/// A tolerance to `linalg.rref-tol` that is not a number is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_440_linalg_rref_tol_not_number() {
+    run_error_test(&error_opts("440_linalg_rref_tol_not_number.eu"));
+}
+
 /// A right-hand side of the wrong length to `linalg.solve` is an error (eu-zgpj0).
 #[test]
 pub fn test_error_440_linalg_solve_length_mismatch() {

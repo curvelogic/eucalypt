@@ -1,0 +1,36 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/440_linalg_rref_tol_not_number
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/440_linalg_rref_tol_not_number.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/440_linalg_rref_tol_not_number.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/440_linalg_rref_tol_not_number.eu:2:20
+  │
+2 │ r: linalg.rref-tol([1], arr.eye(2))
+  │                    ^^^ expected number, found (number,)
+
+error: linalg.rref-tol expects a tolerance that is a number at least 0, but got a value that is not a number
+  ┌─ tests/harness/errors/440_linalg_rref_tol_not_number.eu:2:4
+  │
+2 │ r: linalg.rref-tol([1], arr.eye(2))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │                    │
+  │                    expected number, found (number,)
+  │
+  = while evaluating (outermost first):
+    - r at 440_linalg_rref_tol_not_number.eu:2:4
