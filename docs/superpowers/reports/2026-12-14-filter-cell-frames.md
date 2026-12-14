@@ -33,19 +33,24 @@ entered from. Replacing it with the globals frame changed no figure.
 ## Findings
 
 Peak blocks at 400,000 elements, release build, measured-single, blob /
-source prelude. Master is 114a532; "before" is b892902 (the branch before this
-change); "after" is this change.
+source prelude. "Master" is 9c7f110 and "after" is this change merged with
+it, both measured on 2026-12-14 from clean target directories. "Before" is
+b892902, the branch before the cell-frame fix, measured earlier the same day
+against master 114a532 (#1405); it is kept to show the source-mode
+regression the fix removed.
 
 | shape | master | before | after |
 |---|---|---|---|
-| `cons(0, range) filter(= 0)` walked | 7,379 / 7,121 | 1,032 / 23,003 | 1,032 / 1,026 |
-| the same, `filter(> 5) count` after | 7,379 / 7,121 | 1,032 / 23,009 | 1,032 / 1,026 |
-| `cons(1, zeros) uniq` walked | 48,736 / 72,482 | 1,032 / 43,862 | 1,032 / 1,026 |
-| `range map(f) concat` walked, `f` giving `[0]` once | 7,549 / 7,442 | 1,032 / 1,026 | 1,032 / 1,026 |
-| `range map(f) concat filter(> 5) count` | 7,549 / 7,443 | 1,032 / 1,026 | 1,032 / 1,026 |
+| `cons(0, range) filter(= 0)` walked | 1,032 / 1,026 | 1,032 / 23,003 | 1,032 / 1,026 |
+| the same, `filter(> 5) count` after | 1,032 / 1,026 | 1,032 / 23,009 | 1,032 / 1,026 |
+| `cons(1, zeros) uniq` walked | 75,379 / 58,013 | 1,032 / 43,862 | 1,032 / 1,026 |
+| `range map(f) concat` walked, `f` giving `[0]` once | 1,032 / 1,026 | 1,032 / 1,026 | 1,032 / 1,026 |
+| `range map(f) concat filter(> 5) count` | 1,032 / 1,026 | 1,032 / 1,026 | 1,032 / 1,026 |
 
-(Master's figures include its stack: master needed one stack frame per
-skipped element, 400,000 or more.)
+Peak blocks do not count the continuation stack, which master needs one
+frame of per skipped element (400,000 or more, 2.4 million for `uniq`):
+master's filter and concat rows peak at about 80 MB resident against about
+63 MB after, and the `uniq` row at 2.7 GB against 63 MB.
 
 1. **filter and uniq, source mode.** The source-prelude pipeline runs the
    inline pass twice (`prepare.rs`). Round 1 replaces `cons` by the `CONS`

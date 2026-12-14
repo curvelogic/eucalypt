@@ -132,9 +132,7 @@ small-distinct-ok: count-is(8000)
 ` { target: :uniq-distinct-large verify: [:distinct-ok] }
 uniq-distinct-large: range(0, 32000) uniq count
 
-## A strict tail-recursive consumer: it holds each cell while it forces the
-## cell's tail, so a cell whose frame reaches the walked input keeps every
-## walked cell alive (the cells must be built in frames of their own).
+` "A strict tail-recursive consumer: it holds each cell while it forces the cell's tail, so a cell whose frame reaches the walked input keeps every walked cell alive (the cells must be built in frames of their own)."
 walk(a, l): l nil? then(a, walk(a, l tail))
 first-only(n): (n = 0) then([n], [])
 

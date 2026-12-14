@@ -165,9 +165,9 @@ by-age: people sort-by-num(.age)         # sorted by age
 | `merge-intervals(is)` | Merge closed integer intervals `[lo, hi]`: sort by `lo`, then merge those that overlap or are adjacent. Sorted intervals `[lo1, hi1]` and `[lo2, hi2]` merge when `lo2 <= hi1 + 1`, so `[1, 3]` and `[3, 5]` give `[1, 5]`, `[1, 3]` and `[4, 6]` give `[1, 6]`, and `[1, 3]` and `[5, 6]` stay separate. Nested intervals are absorbed. Empty input gives `[]`. An interval list without exactly two elements, a non-number or non-integer bound, or an inverted interval (`lo > hi`), is an error naming `merge-intervals` |
 | `window-all(n, step, l)` | Like window but includes the final short chunk even if smaller than `n`; a size that is not positive gives `[]`, otherwise a step that is not positive is an error; a non-integer size or step is an error |
 | `partition-all(n)` | List of lists of non-overlapping segments of `l`, including any final short chunk; a size that is not positive gives `[]`; a non-integer size is an error |
-| `group-consecutive-by(f, xs)` | Group consecutive elements where `f` returns equal values into sublists |
+| `group-consecutive-by(f, xs)` | Group consecutive elements where `f` returns equal values into sublists. Lazy: a group is produced without comparing its first element with the next, and each group's remaining elements are found as they are needed |
 | `group-consecutive` | Group consecutive equal elements into sublists |
-| `uniq(xs)` | Remove consecutive duplicates from a list |
+| `uniq(xs)` | Remove consecutive duplicates from a list. Lazy: an element is produced without comparing it with the next |
 | `nub-by(key, xs)` | Remove duplicates from `xs`, keeping the first occurrence of each distinct `key(x)` value. Unlike `uniq`, works on non-consecutive duplicates |
 | `split-on(pred, xs)` | Split list `xs` into sublists, breaking on elements that satisfy `pred`. Matching elements are discarded |
 | `running-max` | Running maximum over a number list. `[3, 1, 4, 1]` → `[3, 3, 4, 4]`. (Rust-level intrinsic) |
