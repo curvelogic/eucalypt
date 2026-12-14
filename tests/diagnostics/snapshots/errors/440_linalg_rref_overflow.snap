@@ -18,11 +18,11 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: linalg.rref: the elimination overflowed to a number that is not finite (the entries of the matrix are too large)
+error: linalg.rref: the elimination overflowed to a number that is not finite (the entries span too wide a range of magnitudes, or a pivot is too small for the tolerance)
   ┌─ tests/harness/errors/440_linalg_rref_overflow.eu:2:23
   │
-2 │ r: { h: 10.0 ^ 308 }.(linalg.rref(arr.of([[h, h], [0 - h, h]])))
-  │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 │ r: { h: 10.0 ^ 308 }.(linalg.rref(arr.of[[h, h], [0 - h, h]]))
+  │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
     - r at 440_linalg_rref_overflow.eu:2:23

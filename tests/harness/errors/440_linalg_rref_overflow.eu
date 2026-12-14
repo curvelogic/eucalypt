@@ -1,2 +1,2 @@
 ` "linalg.rref of finite entries whose elimination overflows is an error naming linalg.rref (eu-zgpj0)"
-r: { h: 10.0 ^ 308 }.(linalg.rref(arr.of([[h, h], [0 - h, h]])))
+r: { h: 10.0 ^ 308 }.(linalg.rref(arr.of[[h, h], [0 - h, h]]))

@@ -714,7 +714,7 @@ row per equation and one column per unknown:
 
 ```eu
 ` :suppress
-presses: linalg.solve(arr.of([[2, 3], [1, 1]]), arr.of([12, 5]))
+presses: linalg.solve(arr.of[[2, 3], [1, 1]], arr.of[12, 5])
 
 status: presses.status //=> :unique
 counts: presses.x arr.to-list //=> [3, 2]

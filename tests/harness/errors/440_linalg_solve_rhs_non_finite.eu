@@ -1,2 +1,2 @@
 ` "linalg.solve with an infinite right-hand side entry is an error naming linalg.solve (eu-zgpj0)"
-r: linalg.solve(arr.eye(2), arr.of([1, 2]) arr.mul(10.0 ^ 300) arr.mul(10.0 ^ 300))
+r: linalg.solve(arr.eye(2), arr.of[1, 2] arr.mul(10.0 ^ 300) arr.mul(10.0 ^ 300))

@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/440_linalg_rref_tol_non_finite
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/440_linalg_rref_tol_non_finite.eu
+fixture: errors/440_linalg_rref_tol_matrix_non_finite
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/440_linalg_rref_tol_matrix_non_finite.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/440_linalg_rref_tol_non_finite.eu:2:4
+primary: user tests/harness/errors/440_linalg_rref_tol_matrix_non_finite.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,10 +19,10 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: linalg.rref-tol expects a matrix of finite numbers, but an entry is infinite or NaN
-  ┌─ tests/harness/errors/440_linalg_rref_tol_non_finite.eu:2:4
+  ┌─ tests/harness/errors/440_linalg_rref_tol_matrix_non_finite.eu:2:4
   │
 2 │ r: linalg.rref-tol(0, arr.eye(2) arr.mul(10.0 ^ 300) arr.mul(10.0 ^ 300))
   │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - r at 440_linalg_rref_tol_non_finite.eu:2:4
+    - r at 440_linalg_rref_tol_matrix_non_finite.eu:2:4

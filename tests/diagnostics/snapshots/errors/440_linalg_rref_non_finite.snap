@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/440_linalg_rref_non_finite.eu:2:77
+primary: user tests/harness/errors/440_linalg_rref_non_finite.eu:2:75
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,10 +19,10 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: linalg.rref expects a matrix of finite numbers, but an entry is infinite or NaN
-  ┌─ tests/harness/errors/440_linalg_rref_non_finite.eu:2:77
+  ┌─ tests/harness/errors/440_linalg_rref_non_finite.eu:2:75
   │
-2 │ r: { m: arr.of([[1, 2], [3, 4]]) arr.mul(10.0 ^ 300) arr.mul(10.0 ^ 300) }.(linalg.rref(arr.sub(m, m)))
-  │                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 │ r: { m: arr.of[[1, 2], [3, 4]] arr.mul(10.0 ^ 300) arr.mul(10.0 ^ 300) }.(linalg.rref(arr.sub(m, m)))
+  │                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - r at 440_linalg_rref_non_finite.eu:2:77
+    - r at 440_linalg_rref_non_finite.eu:2:75

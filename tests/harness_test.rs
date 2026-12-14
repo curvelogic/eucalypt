@@ -7260,8 +7260,8 @@ pub fn test_error_440_linalg_rref_non_finite() {
 
 /// `linalg.rref-tol` of a matrix holding an infinity is an error naming it (eu-zgpj0).
 #[test]
-pub fn test_error_440_linalg_rref_tol_non_finite() {
-    run_error_test(&error_opts("440_linalg_rref_tol_non_finite.eu"));
+pub fn test_error_440_linalg_rref_tol_matrix_non_finite() {
+    run_error_test(&error_opts("440_linalg_rref_tol_matrix_non_finite.eu"));
 }
 
 /// `linalg.solve` with an infinite right-hand side entry is an error naming it (eu-zgpj0).
@@ -7280,6 +7280,13 @@ pub fn test_error_440_linalg_rref_overflow() {
 #[test]
 pub fn test_error_440_linalg_solve_overflow() {
     run_error_test(&error_opts("440_linalg_solve_overflow.eu"));
+}
+
+/// Normalising by a pivot just above a tolerance of 0 can overflow; that is
+/// an error naming `linalg.rref-tol`, not an infinity in the result (eu-zgpj0).
+#[test]
+pub fn test_error_440_linalg_rref_tol_normalise_overflow() {
+    run_error_test(&error_opts("440_linalg_rref_tol_normalise_overflow.eu"));
 }
 
 /// A nested list in place of a matrix to `linalg.solve` is an error (eu-zgpj0).
