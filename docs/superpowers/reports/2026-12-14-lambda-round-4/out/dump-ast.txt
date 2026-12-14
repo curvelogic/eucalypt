@@ -1,0 +1,184 @@
+== cases/dump/ast1.eu: r: zip-with(λa, [b, c]. a + b, xs, ys)
+UNIT 0..40
+  DECLARATION 0..39
+    DECL_HEAD 0..1
+      NAME 0..1
+        UNQUOTED_IDENTIFIER 0..1 "r"
+    COLON 1..2 ":"
+    DECL_BODY 2..39
+      SOUP 2..39
+        WHITESPACE 2..3 " "
+        NAME 3..11
+          UNQUOTED_IDENTIFIER 3..11 "zip-with"
+        ARG_TUPLE 11..39
+          OPEN_PAREN_APPLY 11..12 "("
+          SOUP 12..30
+            LAMBDA 12..30
+              LAMBDA_HEAD 12..24
+                LAMBDA_MARK 12..14 "λ"
+                SOUP 14..15
+                  NAME 14..15
+                    UNQUOTED_IDENTIFIER 14..15 "a"
+                COMMA 15..16 ","
+                WHITESPACE 16..17 " "
+                SOUP 17..23
+                  LIST 17..23
+                    OPEN_SQUARE 17..18 "["
+                    SOUP 18..19
+                      NAME 18..19
+                        UNQUOTED_IDENTIFIER 18..19 "b"
+                    COMMA 19..20 ","
+                    WHITESPACE 20..21 " "
+                    SOUP 21..22
+                      NAME 21..22
+                        UNQUOTED_IDENTIFIER 21..22 "c"
+                    CLOSE_SQUARE 22..23 "]"
+                LAMBDA_DOT 23..24 "."
+              SOUP 24..30
+                WHITESPACE 24..25 " "
+                NAME 25..26
+                  UNQUOTED_IDENTIFIER 25..26 "a"
+                WHITESPACE 26..27 " "
+                NAME 27..28
+                  OPERATOR_IDENTIFIER 27..28 "+"
+                WHITESPACE 28..29 " "
+                NAME 29..30
+                  UNQUOTED_IDENTIFIER 29..30 "b"
+          COMMA 30..31 ","
+          WHITESPACE 31..32 " "
+          SOUP 32..34
+            NAME 32..34
+              UNQUOTED_IDENTIFIER 32..34 "xs"
+          COMMA 34..35 ","
+          WHITESPACE 35..36 " "
+          SOUP 36..38
+            NAME 36..38
+              UNQUOTED_IDENTIFIER 36..38 "ys"
+          CLOSE_PAREN 38..39 ")"
+  WHITESPACE 39..40 "\n"
+-- desugared
+in let r = (zip-with ^infixl(90)^ (λ(a, __p'0).
+          let b = HEAD(__p'0); c = HEAD(TAIL(__p'0)) in (a + b), xs, ys))
+in { r: r }
+-- cooked
+in let r = zip-with(λ(a, __p'0).
+         let b = HEAD(__p'0); c = HEAD(TAIL(__p'0)) in +(a, b), xs, ys)
+in { r: r }
+== cases/dump/ast2.eu: f: λx. λy. x - y
+UNIT 0..19
+  DECLARATION 0..18
+    DECL_HEAD 0..1
+      NAME 0..1
+        UNQUOTED_IDENTIFIER 0..1 "f"
+    COLON 1..2 ":"
+    DECL_BODY 2..18
+      SOUP 2..18
+        WHITESPACE 2..3 " "
+        LAMBDA 3..18
+          LAMBDA_HEAD 3..7
+            LAMBDA_MARK 3..5 "λ"
+            SOUP 5..6
+              NAME 5..6
+                UNQUOTED_IDENTIFIER 5..6 "x"
+            LAMBDA_DOT 6..7 "."
+          SOUP 7..18
+            WHITESPACE 7..8 " "
+            LAMBDA 8..18
+              LAMBDA_HEAD 8..12
+                LAMBDA_MARK 8..10 "λ"
+                SOUP 10..11
+                  NAME 10..11
+                    UNQUOTED_IDENTIFIER 10..11 "y"
+                LAMBDA_DOT 11..12 "."
+              SOUP 12..18
+                WHITESPACE 12..13 " "
+                NAME 13..14
+                  UNQUOTED_IDENTIFIER 13..14 "x"
+                WHITESPACE 14..15 " "
+                NAME 15..16
+                  OPERATOR_IDENTIFIER 15..16 "-"
+                WHITESPACE 16..17 " "
+                NAME 17..18
+                  UNQUOTED_IDENTIFIER 17..18 "y"
+  WHITESPACE 18..19 "\n"
+-- desugared
+in let f = λ(x). λ(y). (x - y) in { f: f }
+-- cooked
+in let f = λ(x). λ(y). -(x, y) in { f: f }
+== cases/dump/ast3.eu: g: { h: λ(acc, {k v}). acc + v  n: 1 }
+UNIT 0..40
+  DECLARATION 0..39
+    DECL_HEAD 0..1
+      NAME 0..1
+        UNQUOTED_IDENTIFIER 0..1 "g"
+    COLON 1..2 ":"
+    DECL_BODY 2..39
+      SOUP 2..39
+        WHITESPACE 2..3 " "
+        BLOCK 3..39
+          OPEN_BRACE 3..4 "{"
+          WHITESPACE 4..5 " "
+          DECLARATION 5..31
+            DECL_HEAD 5..6
+              NAME 5..6
+                UNQUOTED_IDENTIFIER 5..6 "h"
+            COLON 6..7 ":"
+            DECL_BODY 7..31
+              SOUP 7..31
+                WHITESPACE 7..8 " "
+                LAMBDA 8..31
+                  LAMBDA_HEAD 8..23
+                    LAMBDA_MARK 8..10 "λ"
+                    OPEN_PAREN 10..11 "("
+                    SOUP 11..14
+                      NAME 11..14
+                        UNQUOTED_IDENTIFIER 11..14 "acc"
+                    COMMA 14..15 ","
+                    WHITESPACE 15..16 " "
+                    SOUP 16..21
+                      BLOCK 16..21
+                        OPEN_BRACE 16..17 "{"
+                        BLOCK_META 17..20
+                          SOUP 17..20
+                            NAME 17..18
+                              UNQUOTED_IDENTIFIER 17..18 "k"
+                            WHITESPACE 18..19 " "
+                            NAME 19..20
+                              UNQUOTED_IDENTIFIER 19..20 "v"
+                        CLOSE_BRACE 20..21 "}"
+                    CLOSE_PAREN 21..22 ")"
+                    LAMBDA_DOT 22..23 "."
+                  SOUP 23..31
+                    WHITESPACE 23..24 " "
+                    NAME 24..27
+                      UNQUOTED_IDENTIFIER 24..27 "acc"
+                    WHITESPACE 27..28 " "
+                    NAME 28..29
+                      OPERATOR_IDENTIFIER 28..29 "+"
+                    WHITESPACE 29..30 " "
+                    NAME 30..31
+                      UNQUOTED_IDENTIFIER 30..31 "v"
+          WHITESPACE 31..33 "  "
+          DECLARATION 33..37
+            DECL_HEAD 33..34
+              NAME 33..34
+                UNQUOTED_IDENTIFIER 33..34 "n"
+            COLON 34..35 ":"
+            DECL_BODY 35..37
+              SOUP 35..37
+                WHITESPACE 35..36 " "
+                LITERAL 36..37
+                  NUMBER 36..37 "1"
+          WHITESPACE 37..38 " "
+          CLOSE_BRACE 38..39 "}"
+  WHITESPACE 39..40 "\n"
+-- desugared
+in let g = let h = λ(acc, __p'0). let k = __p'0.k; v = __p'0.v in (acc + v);
+               n = 1
+       in { h: h, n: n }
+in { g: g }
+-- cooked
+in let g = let h = λ(acc, __p'0). let k = __p'0.k; v = __p'0.v in +(acc, v);
+               n = 1
+       in { h: h, n: n }
+in { g: g }
