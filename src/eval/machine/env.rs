@@ -471,6 +471,17 @@ where
         }
     }
 
+    /// The bindings array holding logical slot `idx` (sharing its backing
+    /// with this frame, or a deeper one), and the slot's physical index in
+    /// it: where [`Self::update`] would write. `None` for a bad index.
+    ///
+    /// The bytecode engine's `Update` continuation names a thunk's slot this
+    /// way rather than by its frame, so a suspended thunk does not keep the
+    /// frame's other slots or its parent chain alive (eu-x4ygj).
+    pub fn slot(&self, guard: &dyn MutatorScope, idx: usize) -> Option<(Array<C>, usize)> {
+        self.cell(guard, idx)
+    }
+
     /// DIAGNOSTIC ONLY (bead eu-qm7f, `EU_ENV_DEPTH_HISTOGRAM=1`): shadow-walk
     /// the same chain `cell()` would traverse for `idx`, purely to count hops
     /// into `env_depth_diag`'s histograms. Does not touch `self.bindings` or

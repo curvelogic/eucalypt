@@ -1,0 +1,23 @@
+# eu-gd3d2 (PP) fixture for test_pp_gc_collects_while_building_result in
+# harness_test.rs.
+#
+# After mapping, the driver rebuilds each result from the codec and then
+# builds the result list — a run of allocations with no force in it. The
+# drive loops never collect there, so code that held the results on the Rust
+# stack across that window was safe only because allocation does not
+# collect. The test runs this with EU_GC_SAFEPOINT_COLLECT=1, which collects
+# (evacuating, under EU_GC_STRESS=1) at every list-cell allocation in the
+# window, and compares the rendered output with the `map` oracle beside this
+# file. Each result is a block holding a nested list, a string and a
+# metadata-annotated value, so every rebuild path in the codec (list, block,
+# metadata) passes safepoints while earlier parts are held.
+
+f(x): {
+  n: x
+  l: [x, x + 1, [x * 2]]
+  s: "v{x}"
+  ` :suppress
+  hidden: [x]
+}
+xs: range(1, 25)
+r: xs par-map(f)

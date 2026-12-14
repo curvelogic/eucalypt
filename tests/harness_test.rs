@@ -3664,6 +3664,13 @@ pub fn test_235_blob_range_does_not_retain_list() {
     );
 }
 
+/// eu-x4ygj: the `*-kept` shapes keep an element and then walk a long run
+/// through a thunk; the `Update` memoising it held its home frame, which
+/// reached the run's start, so before the fix the large twin peaked at about
+/// 1.6 (`filter-kept`) to 4.3 (`loop-kept`) times the small one's heap with
+/// the source prelude, and 1.7 (`filter-kept`) to 4.9 (`dedupe-kept`) times
+/// with the blob prelude.
+///
 /// eu-j9mbo: a list built through `append` (and `concat`, `mapcat`, `cross`,
 /// `combinations`), `map` or `filter` is walked in constant heap. Arguments
 /// used to be passed as alias closures over the caller's whole frame, so
@@ -3686,6 +3693,9 @@ pub fn test_341_append_does_not_retain_list() {
         "cross",
         "combinations",
         "comb-filter",
+        "filter-kept",
+        "loop-kept",
+        "dedupe-kept",
     ] {
         let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
         let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");
@@ -3693,7 +3703,7 @@ pub fn test_341_append_does_not_retain_list() {
             large <= small + 256 && large <= 2048,
             "{shape}: peak heap grew with the list: {small} blocks for the small \
              list, {large} for one four times as long; the consumed prefix is \
-             retained (eu-j9mbo)"
+             retained (eu-j9mbo; eu-x4ygj for the `*-kept` shapes)"
         );
     }
     // A thunk boxed into an argument cell is written back into the caller's
@@ -3706,6 +3716,16 @@ pub fn test_341_append_does_not_retain_list() {
         both * 2 < once * 3,
         "a thunk forced by both callee and caller took {both} ticks against {once} \
          for one force: the argument cell is not shared with the caller's slot (eu-j9mbo)"
+    );
+    // A list walked twice is evaluated once: the second walk reads the cells
+    // the first memoised, so an `Update` whose slot is still reachable writes
+    // its value back although it holds the slot weakly (eu-x4ygj).
+    let once = ticks(file, "memo-once", &[]);
+    let twice = ticks(file, "memo-twice", &[]);
+    assert!(
+        twice * 4 < once * 5,
+        "a list walked twice took {twice} ticks against {once} for one walk: \
+         the first walk's thunks were not memoised (eu-x4ygj)"
     );
     run_test(&opts(file));
 }
@@ -4847,6 +4867,187 @@ pub fn test_pp_gc_collects_during_par_map() {
         assert_eq!(
             forked, fork_oracle,
             "par-map (fork path, dispatch {dispatch:?}) diverged from map under GC stress"
+        );
+    }
+}
+
+/// eu-gd3d2 (PP): the driver's results stay rooted while the result list is
+/// built, so a collection between those allocations cannot free them.
+///
+/// After mapping, the driver rebuilds each result from the codec and builds
+/// the result list: a run of allocations with no `force()` in it. The drive
+/// loops never collect there, so `test_pp_gc_collects_during_par_map` cannot
+/// open this window, and code that held the results on the Rust stack across
+/// it was safe only because allocation does not collect — an unstated
+/// coupling to the allocator's policy that a "collect on allocation
+/// pressure" change would silently break. `EU_GC_VERIFY` cannot see it
+/// either: the handles were never roots.
+///
+/// `EU_GC_SAFEPOINT_COLLECT=1` forces a collection at every allocation
+/// safepoint in that window (`IntrinsicMachine::gc_alloc_safepoint`), freeing
+/// whatever it does not reach; `EU_GC_STRESS=1` makes each collection
+/// evacuate and `EU_GC_POISON=1` poisons the freed lines, so a stale handle
+/// crashes or trips the poison check rather than reading memory that merely
+/// has not been reused yet. The rendered output is compared with the `map`
+/// oracle. A scalar-result run, whose codec rebuild passes no safepoint,
+/// must collect at least once per result-list cell, so the count shows the
+/// driver's window itself was opened, not only the codec's.
+///
+/// Fault-injection verified: master's shape (results read out of the root
+/// set, the list built with plain allocations and no safepoint) fails the
+/// scalar run's collection count; the same with a safepoint before each
+/// allocation SIGSEGVs; holding a nested list's items, or a value's
+/// metadata, on the Rust stack in the codec trips the poison check.
+/// Restoring the rooting passes.
+#[test]
+pub fn test_pp_gc_collects_while_building_result() {
+    let fixture = "tests/harness/testdata/pp_safepoint_fixture.eu";
+    let oracle_fixture = "tests/harness/testdata/pp_safepoint_oracle.eu";
+    let scalar_fixture = "tests/harness/testdata/pp_safepoint_scalar_fixture.eu";
+    let scalar_oracle_fixture = "tests/harness/testdata/pp_safepoint_scalar_oracle.eu";
+    // Both fixtures map 24 elements, so the driver's result-list build
+    // allocates 25 cells (24 conses and the nil tail) and passes a safepoint
+    // after each.
+    const RESULT_LIST_SAFEPOINTS: usize = 25;
+
+    // Runs `eu -S` and returns (stdout, stderr, collections).
+    let run = |file: &str, env: &[(&str, &str)]| -> (String, String, usize) {
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg(file).arg("-S").arg("-x").arg("json");
+        // Each collection here is forced by the knob, so `EU_GC_VERIFY`
+        // (which the `test-pp-parallelism` CI job sets for the whole job)
+        // would only multiply the run time; like the test above, this one
+        // targets handles that are not roots, which the verifier cannot see.
+        cmd.env_remove("EU_GC_VERIFY");
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let out = run_with_deadline(cmd, std::time::Duration::from_secs(600))
+            .expect("eu did not complete within the deadline");
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(
+            out.status.success(),
+            "eu exited {:?} for {file} with env {env:?} — a result handle that was \
+             not rooted while the result list was built looks exactly like this \
+             (SIGSEGV or a GC POISON panic):\n{stderr}",
+            out.status.code()
+        );
+        // `-S` prints the count with thousands separators (`1,024`).
+        let collections = stderr
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("Collections"))
+            .and_then(|rest| {
+                rest.trim_start_matches([' ', ':'])
+                    .trim()
+                    .replace(',', "")
+                    .parse()
+                    .ok()
+            })
+            .unwrap_or_else(|| panic!("no collection count in -S output:\n{stderr}"));
+        (
+            String::from_utf8(out.stdout).expect("eu stdout was not utf-8"),
+            stderr,
+            collections,
+        )
+    };
+
+    let (oracle, _, _) = run(oracle_fixture, &[]);
+    let (scalar_oracle, _, scalar_oracle_collections) = run(scalar_oracle_fixture, &[]);
+    // Without the knob these fixtures never collect, so every collection the
+    // runs below report was forced at a safepoint.
+    assert_eq!(
+        scalar_oracle_collections, 0,
+        "the scalar oracle collected on its own; the count assertions below \
+         would no longer isolate the safepoints"
+    );
+
+    let knob = [
+        ("EU_GC_SAFEPOINT_COLLECT", "1"),
+        ("EU_GC_STRESS", "1"),
+        ("EU_GC_POISON", "1"),
+        ("EU_PP_TRACE", "1"),
+    ];
+    let sequential_env: Vec<(&str, &str)> = knob
+        .iter()
+        .copied()
+        .chain([("EU_PP_THRESHOLD", "100000")])
+        .collect();
+
+    // The fork path: the parent rebuilds every worker's results through the
+    // codec and builds the list from them. `EU_PP_STRICT=1` so a fault is an
+    // error rather than a silent sequential re-run. Both dispatch configs, as
+    // in the test above. On non-unix these are further sequential runs.
+    let fork_envs: Vec<Vec<(&str, &str)>> = [None, Some(("EU_PREDECODE", "0"))]
+        .into_iter()
+        .map(|dispatch| {
+            knob.iter()
+                .copied()
+                .chain([
+                    ("EU_PP_THRESHOLD", "1"),
+                    ("EU_PP_WORKERS", "4"),
+                    ("EU_PP_STRICT", "1"),
+                ])
+                .chain(dispatch)
+                .collect()
+        })
+        .collect();
+
+    let configs: Vec<(&str, &Vec<(&str, &str)>)> = std::iter::once(("sequential", &sequential_env))
+        .chain(fork_envs.iter().map(|e| ("fork", e)))
+        .collect();
+
+    for (path, env) in configs {
+        // `EU_PP_TRACE` only reports on unix, where there is a fork path to
+        // tell apart from; elsewhere every run is sequential.
+        let expect_trace = match path {
+            "fork" => "forked 4 workers",
+            _ => "sequential",
+        };
+
+        // Scalar results: the codec rebuilds a number without passing a
+        // safepoint, so every collection here comes from the driver's
+        // result-list build. Counting them is what proves that window was
+        // opened: a build that stopped passing its safepoints (master's
+        // shape, which read the results out of the root set and built the
+        // list with no safepoint) collects zero times and fails here.
+        let (out, stderr, collections) = run(scalar_fixture, env);
+        if cfg!(unix) {
+            assert!(
+                stderr.contains(expect_trace),
+                "expected the {path} path ({env:?}):\n{stderr}"
+            );
+        }
+        assert_eq!(
+            out, scalar_oracle,
+            "par-map ({path} path, {env:?}) diverged from map on scalar results with \
+             collections forced while the result list was built"
+        );
+        assert!(
+            collections >= RESULT_LIST_SAFEPOINTS,
+            "{path} path ({env:?}): EU_GC_SAFEPOINT_COLLECT=1 collected {collections} \
+             times on scalar results, where only the result-list build passes \
+             safepoints; expected at least {RESULT_LIST_SAFEPOINTS}, one per cell, or \
+             the window this test exists for was never opened"
+        );
+
+        // Compound results: the codec's list, block and metadata rebuild
+        // pass safepoints too, while earlier parts are held.
+        let (out, stderr, collections) = run(fixture, env);
+        if cfg!(unix) {
+            assert!(
+                stderr.contains(expect_trace),
+                "expected the {path} path ({env:?}):\n{stderr}"
+            );
+        }
+        assert_eq!(
+            out, oracle,
+            "par-map ({path} path, {env:?}) diverged from map with collections forced \
+             while results were rebuilt and the result list was built"
+        );
+        assert!(
+            collections > RESULT_LIST_SAFEPOINTS,
+            "{path} path ({env:?}): only {collections} collections on compound results; \
+             the codec's rebuild should pass safepoints beyond the result list's"
         );
     }
 }
@@ -6831,6 +7032,150 @@ pub fn test_error_417_ilog_argument_fractional() {
 #[test]
 pub fn test_error_424_when_label_large_program() {
     run_error_test(&error_opts("424_when_label_large_program.eu"));
+}
+
+/// `arr.abs` of a number is an error (eu-9kv17).
+#[test]
+pub fn test_error_426_array_abs_not_array() {
+    run_error_test(&error_opts("426_array_abs_not_array.eu"));
+}
+
+/// `arr.argmax` along a fractional axis is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_argmax_non_integer_axis() {
+    run_error_test(&error_opts("426_array_argmax_non_integer_axis.eu"));
+}
+
+/// `arr.argmin` along an empty axis is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_argmin_empty_axis() {
+    run_error_test(&error_opts("426_array_argmin_empty_axis.eu"));
+}
+
+/// `arr.close?` of lists is an error (eu-9rlfz).
+#[test]
+pub fn test_error_426_array_close_not_array() {
+    run_error_test(&error_opts("426_array_close_not_array.eu"));
+}
+
+/// `arr.dot` of vectors of different lengths is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_dot_length_mismatch() {
+    run_error_test(&error_opts("426_array_dot_length_mismatch.eu"));
+}
+
+/// `arr.dot` of operands bound on earlier lines reports at the call, not
+/// where its result is first forced (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_dot_bindings() {
+    run_error_test(&error_opts("426_array_dot_bindings.eu"));
+}
+
+/// `arr.dot` of a matrix is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_dot_not_vector() {
+    run_error_test(&error_opts("426_array_dot_not_vector.eu"));
+}
+
+/// `arr.matmul` with mismatched inner dimensions is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_matmul_inner_mismatch() {
+    run_error_test(&error_opts("426_array_matmul_inner_mismatch.eu"));
+}
+
+/// `arr.matmul` of a vector by a matrix is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_matmul_rank() {
+    run_error_test(&error_opts("426_array_matmul_rank.eu"));
+}
+
+/// `arr.matmul` whose product exceeds the largest array is an error (eu-dpd8k).
+#[test]
+pub fn test_error_426_array_matmul_too_large() {
+    run_error_test(&error_opts("426_array_matmul_too_large.eu"));
+}
+
+/// `arr.max` along an empty axis is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_max_empty_axis() {
+    run_error_test(&error_opts("426_array_max_empty_axis.eu"));
+}
+
+#[test]
+pub fn test_error_426_array_max_mid_pipeline() {
+    run_error_test(&error_opts("426_array_max_mid_pipeline.eu"));
+}
+
+/// `arr.get` of an infinite element is an error, not 0.
+#[test]
+pub fn test_error_426_array_get_non_finite() {
+    run_error_test(&error_opts("426_array_get_non_finite.eu"));
+}
+
+/// `arr.to-list` of an overflowed element is an error, not 0.
+#[test]
+pub fn test_error_426_array_to_list_non_finite() {
+    run_error_test(&error_opts("426_array_to_list_non_finite.eu"));
+}
+
+/// `arr.neighbours` reading a NaN element is an error, not 0.
+#[test]
+pub fn test_error_426_array_neighbours_non_finite() {
+    run_error_test(&error_opts("426_array_neighbours_non_finite.eu"));
+}
+
+/// Rendering an array that holds an infinity is an error, not 0.
+#[test]
+pub fn test_error_426_array_render_non_finite() {
+    run_error_test(&error_opts("426_array_render_non_finite.eu"));
+}
+
+/// `arr.max` of a vector holding a NaN is an error, not a number.
+#[test]
+pub fn test_error_426_array_max_nan_result() {
+    run_error_test(&error_opts("426_array_max_nan_result.eu"));
+}
+
+/// `arr.min` of a vector holding -infinity is an error, not a number.
+#[test]
+pub fn test_error_426_array_min_infinite_result() {
+    run_error_test(&error_opts("426_array_min_infinite_result.eu"));
+}
+
+/// `arr.sum` of a vector that overflows is an error, not a number.
+#[test]
+pub fn test_error_426_array_sum_overflow() {
+    run_error_test(&error_opts("426_array_sum_overflow.eu"));
+}
+
+/// `arr.dot` that overflows is an error, not a number.
+#[test]
+pub fn test_error_426_array_dot_overflow() {
+    run_error_test(&error_opts("426_array_dot_overflow.eu"));
+}
+
+/// `arr.min` along a negative axis is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_min_negative_axis() {
+    run_error_test(&error_opts("426_array_min_negative_axis.eu"));
+}
+
+/// `arr.neg` of a list is an error (eu-9kv17).
+#[test]
+pub fn test_error_426_array_neg_not_array() {
+    run_error_test(&error_opts("426_array_neg_not_array.eu"));
+}
+
+/// `arr.sum` along an axis the array does not have is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_sum_axis_out_of_bounds() {
+    run_error_test(&error_opts("426_array_sum_axis_out_of_bounds.eu"));
+}
+
+/// `arr.sum` of a list is an error (eu-xe6bd).
+#[test]
+pub fn test_error_426_array_sum_not_array() {
+    run_error_test(&error_opts("426_array_sum_not_array.eu"));
 }
 
 /// `set.min` of an empty set is an error naming the operation (eu-s5vm2).

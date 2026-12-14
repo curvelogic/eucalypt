@@ -1,0 +1,2 @@
+` "arr.sum of a list rather than an array is an error (eu-xe6bd)"
+r: [1, 2, 3] arr.sum(0)

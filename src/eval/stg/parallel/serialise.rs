@@ -48,6 +48,8 @@
 //!   0x0A type-data u32 length + UTF-8 bytes (the type-DSL text, e.g. "null")
 //! ```
 
+use std::ops::Range;
+
 use chrono::DateTime;
 use serde_json::Number;
 
@@ -523,37 +525,61 @@ pub fn deserialise_value(
             let field = machine.native_value(view, Native::Str(ptr))?;
             machine.data_value(view, DataConstructor::BoxedTypeData.tag(), &[field])
         }
+        // Compound values hold every already-rebuilt part in the root set
+        // while the next part is rebuilt: a nested list's `build_list_rooted`
+        // passes allocation safepoints, and a part left on the Rust stack
+        // across one would dangle if the allocator ever collected there
+        // (eu-gd3d2). A value this function returns is unrooted, so its
+        // caller roots it before reaching the next safepoint.
         TAG_LIST => {
-            let count = read_u32(cur, smid)?;
-            let mut items = Vec::with_capacity(count as usize);
-            for _ in 0..count {
-                items.push(deserialise_value(machine, view, cur)?);
-            }
-            build_list(machine, view, items)
+            let count = read_u32(cur, smid)? as usize;
+            with_roots(machine, |machine| {
+                let base = machine.gc_root_len();
+                for _ in 0..count {
+                    let item = deserialise_value(machine, view, cur)?;
+                    machine.gc_root_push(item);
+                }
+                let list = build_list_rooted(machine, view, base..base + count)?;
+                Ok(machine.gc_root_get(list))
+            })
         }
         TAG_BLOCK => {
-            let count = read_u32(cur, smid)?;
-            let mut pairs = Vec::with_capacity(count as usize);
-            for _ in 0..count {
-                // Key scalar → rebuild as an unboxed native, then value.
-                let key = deserialise_key_native(machine, view, cur)?;
-                let value = deserialise_value(machine, view, cur)?;
-                let pair =
-                    machine.data_value(view, DataConstructor::BlockPair.tag(), &[key, value])?;
-                pairs.push(pair);
-            }
-            let kvlist = build_list(machine, view, pairs)?;
-            // Block(kvlist, no_index) — the no-index sentinel is boxed zero.
-            let no_index = machine.native_value(view, Native::Num(0.into()))?;
-            machine.data_value(view, DataConstructor::Block.tag(), &[kvlist, no_index])
+            let count = read_u32(cur, smid)? as usize;
+            with_roots(machine, |machine| {
+                let base = machine.gc_root_len();
+                for _ in 0..count {
+                    // Key scalar → rebuild as an unboxed native, then value.
+                    // The key's slot is reused for the pair, so the pairs
+                    // stay contiguous for `build_list_rooted`.
+                    let key = deserialise_key_native(machine, view, cur)?;
+                    let slot = machine.gc_root_push(key);
+                    let value = deserialise_value(machine, view, cur)?;
+                    let key = machine.gc_root_get(slot);
+                    let pair = machine.data_value(
+                        view,
+                        DataConstructor::BlockPair.tag(),
+                        &[key, value],
+                    )?;
+                    machine.gc_root_set(slot, pair);
+                }
+                let kvlist = build_list_rooted(machine, view, base..base + count)?;
+                // Block(kvlist, no_index) — the no-index sentinel is boxed zero.
+                let no_index = machine.native_value(view, Native::Num(0.into()))?;
+                let kvlist = machine.gc_root_get(kvlist);
+                machine.data_value(view, DataConstructor::Block.tag(), &[kvlist, no_index])
+            })
         }
         TAG_META => {
             // Metadata first, then the body it annotates — rebuilt as a `Meta`
             // value so the reader sees the annotation `map` would have
-            // preserved. Neither call forces, so nothing needs rooting.
-            let meta = deserialise_value(machine, view, cur)?;
-            let body = deserialise_value(machine, view, cur)?;
-            machine.meta_value(view, meta, body)
+            // preserved. The metadata stays rooted while the body is rebuilt.
+            with_roots(machine, |machine| {
+                let meta = deserialise_value(machine, view, cur)?;
+                let meta_slot = machine.gc_root_push(meta);
+                let body = deserialise_value(machine, view, cur)?;
+                let meta = machine.gc_root_get(meta_slot);
+                machine.meta_value(view, meta, body)
+            })
         }
         other => Err(corrupt(smid, &format!("unknown value tag {other}"))),
     }
@@ -582,15 +608,31 @@ fn deserialise_key_native(
     }
 }
 
-/// Build a cons list value handle from `items` (ListNil tail, ListCons cells).
-pub fn build_list(
+/// Build a cons list (ListNil tail, ListCons cells) from the handles in root
+/// slots `items`, in slot order, and return the root slot that holds the list.
+///
+/// Every handle stays in the root set for the whole build: each cell's head
+/// and tail are read back from it immediately before the cell is allocated,
+/// and the list built so far is rooted between cells, where
+/// [`IntrinsicMachine::gc_alloc_safepoint`] marks that a collection could
+/// happen. So no handle the build depends on is ever only on the Rust stack
+/// across a point where the allocator might collect (eu-gd3d2). The caller
+/// reads the result from the returned slot and must not release the frame
+/// holding it before then.
+pub fn build_list_rooted(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
-    items: Vec<AbiClosure>,
-) -> Result<AbiClosure, ExecutionError> {
-    let mut acc = machine.data_value(view, DataConstructor::ListNil.tag(), &[])?;
-    for item in items.into_iter().rev() {
-        acc = machine.data_value(view, DataConstructor::ListCons.tag(), &[item, acc])?;
+    items: Range<usize>,
+) -> Result<usize, ExecutionError> {
+    let nil = machine.data_value(view, DataConstructor::ListNil.tag(), &[])?;
+    let acc = machine.gc_root_push(nil);
+    machine.gc_alloc_safepoint();
+    for slot in items.rev() {
+        let head = machine.gc_root_get(slot);
+        let tail = machine.gc_root_get(acc);
+        let cell = machine.data_value(view, DataConstructor::ListCons.tag(), &[head, tail])?;
+        machine.gc_root_set(acc, cell);
+        machine.gc_alloc_safepoint();
     }
     Ok(acc)
 }

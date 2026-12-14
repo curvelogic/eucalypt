@@ -23,7 +23,9 @@
 //! means accumulating N results while forcing each one — and `force()` runs
 //! the machine, which collects. Handles left on the Rust stack are invisible
 //! to the collector, so they live in the machine's root set instead (see
-//! [`super::roots`]) and are read back from there after every force.
+//! [`super::roots`]) and are read back from there after every force. They
+//! stay there while the result list is built, too, so that build does not
+//! depend on allocation never collecting (eu-gd3d2).
 
 use crate::eval::{
     error::ExecutionError,
@@ -299,20 +301,36 @@ fn sequential_map(
     n: usize,
     combinator: &str,
 ) -> Result<(), ExecutionError> {
-    let mut result_slots = Vec::with_capacity(n);
+    let results_base = machine.gc_root_len();
     for i in 0..n {
         let f = machine.gc_root_get(f_slot);
         let elem = machine.gc_root_get(elem_base + i);
         let mapped = map_element(machine, view, f, elem, combinator)?;
-        result_slots.push(machine.gc_root_push(mapped));
+        let slot = machine.gc_root_push(mapped);
+        debug_assert_eq!(slot, results_base + i, "result roots must be contiguous");
     }
-    // `build_list` and `set_result` only allocate, so reading the handles out
-    // of the root set here is the last thing that happens to them.
-    let results: Vec<AbiClosure> = result_slots
-        .iter()
-        .map(|&slot| machine.gc_root_get(slot))
-        .collect();
-    let list = serialise::build_list(machine, view, results)?;
+    set_result_list(machine, view, results_base, n)
+}
+
+/// Build the result list from the `n` contiguous result roots starting at
+/// `base` and make it the machine's result.
+///
+/// The results stay rooted until the list holding them is itself the
+/// machine's result: `build_list_rooted` reads each one back from the root
+/// set as it allocates the cell for it, and the list is read out of its own
+/// root only by `set_result`, which does not allocate. So a collection at any
+/// allocation in between cannot free or move a result out from under the
+/// build (eu-gd3d2) — the guarantee no longer rests on the allocator never
+/// collecting. `EU_GC_SAFEPOINT_COLLECT=1` collects at each of those
+/// allocations to prove it (`test_pp_gc_collects_while_building_result`).
+fn set_result_list(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    base: usize,
+    n: usize,
+) -> Result<(), ExecutionError> {
+    let list = serialise::build_list_rooted(machine, view, base..base + n)?;
+    let list = machine.gc_root_get(list);
     machine.set_result(list)
 }
 
@@ -401,7 +419,8 @@ fn try_parallel(
     // the results in the wrong order — the one thing the design promises
     // cannot happen. A corrupt count header can produce exactly that shape
     // (see the arena's own `reader_rejects_corrupt_count` test).
-    let mut result_slots = Vec::with_capacity(n);
+    let results_base = machine.gc_root_len();
+    let mut collected = 0usize;
     for wi in 0..w {
         let (start, end) = chunk_bounds(n, w, wi);
         let expected = end - start;
@@ -410,10 +429,21 @@ fn try_parallel(
             let mut cur = rec;
             match serialise::deserialise_value(machine, view, &mut cur) {
                 Ok(v) => {
-                    result_slots.push(machine.gc_root_push(v));
+                    let slot = machine.gc_root_push(v);
+                    debug_assert_eq!(
+                        slot,
+                        results_base + collected,
+                        "result roots must be contiguous"
+                    );
+                    collected += 1;
                     got += 1;
                 }
-                Err(_) => return fork_fault(machine, combinator, "corrupt record in the arena"),
+                Err(_) => {
+                    // Release the partial results before the sequential
+                    // re-run rather than keeping them rooted through it.
+                    machine.gc_root_truncate(results_base);
+                    return fork_fault(machine, combinator, "corrupt record in the arena");
+                }
             }
         }
         if got != expected {
@@ -422,6 +452,7 @@ fn try_parallel(
                 n,
                 format_args!("worker {wi} produced {got} records, expected {expected}"),
             );
+            machine.gc_root_truncate(results_base);
             return fork_fault(
                 machine,
                 combinator,
@@ -429,13 +460,8 @@ fn try_parallel(
             );
         }
     }
-    debug_assert_eq!(result_slots.len(), n);
-    let results: Vec<AbiClosure> = result_slots
-        .iter()
-        .map(|&slot| machine.gc_root_get(slot))
-        .collect();
-    let list = serialise::build_list(machine, view, results)?;
-    machine.set_result(list)?;
+    debug_assert_eq!(collected, n);
+    set_result_list(machine, view, results_base, n)?;
     Ok(true)
 }
 

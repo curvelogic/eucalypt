@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.neighbours read an element that is NaN, not a finite number"
+location: 2:4

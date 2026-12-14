@@ -1,0 +1,3 @@
+exit: 1
+stderr: "type mismatch: expected array, found number"
+location: 2:7

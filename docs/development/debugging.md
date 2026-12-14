@@ -88,6 +88,35 @@ Combine with `EU_GC_VERIFY=2` for maximum coverage:
 EU_GC_STRESS=1 EU_GC_VERIFY=2 cargo test
 ```
 
+#### `EU_GC_SAFEPOINT_COLLECT=1`
+
+Collect at every intrinsic *allocation safepoint*
+(`IntrinsicMachine::gc_alloc_safepoint`): a point between two
+allocations at which an intrinsic promises to hold every live handle in
+the machine's root set. Allocation does not collect on its own —
+collections happen only in the machine's drive loops — so without this
+knob a run of allocations inside an intrinsic is never interrupted by
+a collection, and a handle held only on the Rust stack across it goes
+unnoticed (eu-gd3d2). Each forced collection first retires the head and
+overflow blocks and afterwards sweeps every block, so whatever it did
+not reach is freed and reused at once.
+
+Combine with `EU_GC_STRESS=1` and `EU_GC_POISON=1` so a stale handle
+crashes or trips the poison check:
+
+```sh
+EU_GC_SAFEPOINT_COLLECT=1 EU_GC_STRESS=1 EU_GC_POISON=1 eu myfile.eu
+```
+
+The parallel driver's result-list build and its codec's value rebuild
+declare safepoints; `test_pp_gc_collects_while_building_result` gates
+them.
+
+A debug knob only: these forced collections skip the checks the drive
+loops make after a collection, so `--heap-limit-mib` is not enforced at a
+safepoint, and taking a fresh head block afterwards can grow the heap
+past the limit. Do not combine it with a heap-limit test.
+
 ### Runtime Diagnostics
 
 #### `EU_STACK_DIAG=1`

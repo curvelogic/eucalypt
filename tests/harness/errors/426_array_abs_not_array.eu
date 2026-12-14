@@ -1,0 +1,2 @@
+` "arr.abs of a number rather than an array is an error (eu-9kv17)"
+r: -3 arr.abs

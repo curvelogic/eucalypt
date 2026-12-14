@@ -1,0 +1,2 @@
+` "arr.argmax along a fractional axis is an error (eu-xe6bd)"
+r: arr.from-flat([2, 2], [1, 2, 3, 4]) arr.argmax(0.5)

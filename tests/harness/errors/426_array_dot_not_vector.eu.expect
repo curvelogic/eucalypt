@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.dot needs two vectors \(rank-1 arrays\), but the shapes are \[2, 2\] and \[2\]"
+location: 2:4

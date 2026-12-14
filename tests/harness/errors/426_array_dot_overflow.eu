@@ -1,0 +1,2 @@
+` "arr.dot that overflows is an error, not a number"
+r: arr.dot(arr.fill([2], 10.0 ^ 200), arr.fill([2], 10.0 ^ 200))

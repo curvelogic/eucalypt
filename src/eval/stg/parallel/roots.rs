@@ -13,6 +13,13 @@
 //! [`IntrinsicMachine::gc_root_push`] and read every handle back from the root
 //! set after each force. [`with_roots`] scopes the pushes so the frame is
 //! released on every exit path, errors included.
+//!
+//! They also keep handles rooted across runs of allocations (building the
+//! result list, rebuilding a value from the codec) and mark the points
+//! between them with [`IntrinsicMachine::gc_alloc_safepoint`]. Allocation
+//! does not collect today, but relying on that would tie this code to the
+//! allocator's collection policy (eu-gd3d2); `EU_GC_SAFEPOINT_COLLECT=1`
+//! collects at each safepoint so a test can show nothing there depends on it.
 
 use crate::eval::{error::ExecutionError, machine::intrinsic::IntrinsicMachine};
 
