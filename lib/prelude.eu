@@ -1758,10 +1758,8 @@ filter(p?, l): __filter-by(p?)(l)
     export: :suppress
     blame: :transparent }
 __filter-by(p?): {
-  go(l): if(l nil?, [], if(l head p?, keep(l head, go(l tail)), go(l tail)))
-  # The rest after a kept element is a thunk that may walk a long rejected
-  # run. Built in `keep`'s frame, which holds only the element and that
-  # thunk, it does not keep the start of the run alive while it walks.
+  go(l): if(l nil?, [], { h: l head }.(if(h p?, keep(h, go(l tail)), go(l tail))))
+  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. The doc string also stops the source-prelude inliner from folding the call back into the walker (eu-fz2co)."
   keep(x, rest): cons(x, rest)
 }.go
 
@@ -1969,8 +1967,7 @@ __group-consecutive-by(f): {
   run(k, zs): if(zs nil?, [], if(f(zs head) = k, cons(zs head, run(k, zs tail)), []))
   skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
   go(ys): if(ys nil?, [], { k: f(ys head) }.(keep(cons(ys head, run(k, ys tail)), skip(k, ys tail))))
-  # `skip` is built in `keep`'s frame, which holds only the group and that
-  # thunk, so walking a long run does not keep its start alive.
+  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. The doc string also stops the source-prelude inliner from folding the call back into the walker (eu-fz2co)."
   keep(g, rest): cons(g, rest)
 }.go
 
@@ -1986,7 +1983,8 @@ uniq(xs): __uniq-by(identity)(xs)
     export: :suppress }
 __uniq-by(f): {
   skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
-  go(ys): if(ys nil?, [], keep(ys head, skip(f(ys head), ys tail)))
+  go(ys): if(ys nil?, [], { x: ys head }.(keep(x, skip(f(x), ys tail))))
+  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. The doc string also stops the source-prelude inliner from folding the call back into the walker (eu-fz2co)."
   keep(x, rest): cons(x, rest)
 }.go
 

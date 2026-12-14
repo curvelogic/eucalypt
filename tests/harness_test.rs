@@ -8014,23 +8014,41 @@ pub fn test_343_update_value_merge() {
 #[test]
 pub fn test_344_filter_constant_stack() {
     let file = "344_filter_constant_stack.eu";
-    for shape in [
-        "filter",
-        "concat",
-        "filter-kept",
-        "group",
-        "uniq",
-        "uniq-distinct",
-    ] {
-        let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
-        let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");
+    // Both prelude modes: the default (the blob, where one is built) and the
+    // source prelude, whose inliner sees the prelude's helpers differently.
+    for mode in [None, Some("--source-prelude")] {
+        let label = mode.unwrap_or("default prelude");
+        let flags: Vec<&str> = mode.into_iter().collect();
+        for shape in [
+            "filter",
+            "concat",
+            "filter-kept",
+            "group",
+            "uniq",
+            "uniq-distinct",
+        ] {
+            let small = stat(file, &format!("{shape}-small"), &flags, "Peak Blocks");
+            let large = stat(file, &format!("{shape}-large"), &flags, "Peak Blocks");
+            assert!(
+                large <= small + 256,
+                "{shape} ({label}): peak heap grew with the skipped run: {small} blocks \
+                 for the small run, {large} for one four times as long (eu-fz2co)"
+            );
+        }
+        // The stack bounds and laziness checks, in this mode.
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg("test");
+        cmd.args(mode);
+        cmd.arg(format!("tests/harness/{file}"));
+        let out = run_with_deadline(cmd, std::time::Duration::from_secs(300))
+            .unwrap_or_else(|| panic!("eu test {file} ({label}) did not finish within 300s"));
+        let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
-            large <= small + 256,
-            "{shape}: peak heap grew with the skipped run: {small} blocks for the \
-             small run, {large} for one four times as long (eu-fz2co)"
+            out.status.success() && stdout.contains("PASS") && !stdout.contains("FAIL"),
+            "{file} failed ({label}):\n{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
         );
     }
-    run_test(&opts(file));
 }
 
 /// A failing `nth` call that is the left operand of `+` is labelled at the
