@@ -13,7 +13,14 @@
         check the counts, and `test-semantics` checks that `append`, `filter`
         and their relatives stay lazy and correct. The `sharing-*` pair is
         tick-gated there too: a thunk passed as an argument is still evaluated
-        once."
+        once. eu-x4ygj: the `*-kept-*` pairs keep an element and then walk
+        a long run. The rest that walks it is a thunk, and the `Update` that
+        memoises it held the frame it was entered from: through that frame's
+        parent and its other slots, the cell before the run and the kept
+        element's unevaluated head, it reached the start of the run, so every
+        cell walked was retained. `Update` now holds its slot weakly. The
+        `memo-*` pair is tick-gated: a list walked twice is still evaluated
+        once, so an `Update` whose slot is reachable still memoises."
 }
 
 chunk(i): range(0, 100)
@@ -93,6 +100,53 @@ comb-filter-small: range(0, 224) combinations(2) filter(first-lt-second?) count
 
 ` { target: :comb-filter-large verify: [:comb-large-ok] }
 comb-filter-large: range(0, 448) combinations(2) filter(first-lt-second?) count
+
+` "a kept element, then a run of rejected ones: one survives"
+kept-ok: count-is(1)
+
+` "a kept element, then a run of one repeated element: two survive"
+kept-two-ok: count-is(2)
+
+ones(n): range(0, n) map(const(1))
+
+` "`keep-zeros(l)` - the zeros of `l`, by a loop that conses each kept element onto the lazily filtered rest. The rest is a thunk in the frame that also holds the kept element's unevaluated head, which reaches the list."
+keep-zeros: { go(l): (l nil?) then([], ((l head) = 0) then(cons(l head, go(l tail)), go(l tail))) }.go
+
+` "`dedupe(l)` - `l` without consecutive repeats, by a loop that conses each kept element onto a thunk that skips the run of its repeats, as `uniq` can."
+dedupe: {
+  skip(k, zs): (zs nil?) then([], ((zs head) = k) then(skip(k, zs tail), go(zs)))
+  go(ys): (ys nil?) then([], cons(ys head, skip(ys head, ys tail)))
+}.go
+
+` { target: :filter-kept-small verify: [:kept-ok] }
+filter-kept-small: cons(0, range(1, 25000)) filter(= 0) count
+
+` { target: :filter-kept-large verify: [:kept-ok] }
+filter-kept-large: cons(0, range(1, 100000)) filter(= 0) count
+
+` { target: :loop-kept-small verify: [:kept-ok] }
+loop-kept-small: cons(0, range(1, 25000)) keep-zeros count
+
+` { target: :loop-kept-large verify: [:kept-ok] }
+loop-kept-large: cons(0, range(1, 100000)) keep-zeros count
+
+` { target: :dedupe-kept-small verify: [:kept-two-ok] }
+dedupe-kept-small: cons(0, ones(25000)) dedupe count
+
+` { target: :dedupe-kept-large verify: [:kept-two-ok] }
+dedupe-kept-large: cons(0, ones(100000)) dedupe count
+
+` "counted twice, both times 1"
+memo-twice-ok: count-is(2)
+
+` "counted once, plus 1"
+memo-once-ok: count-is(2)
+
+` { target: :memo-twice verify: [:memo-twice-ok] }
+memo-twice: { xs: cons(0, range(1, 20000)) keep-zeros }.((xs count) + (xs count))
+
+` { target: :memo-once verify: [:memo-once-ok] }
+memo-once: { xs: cons(0, range(1, 20000)) keep-zeros }.((xs count) + 1)
 
 ` { target: :test-semantics }
 semantics: {

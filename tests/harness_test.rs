@@ -3664,6 +3664,13 @@ pub fn test_235_blob_range_does_not_retain_list() {
     );
 }
 
+/// eu-x4ygj: the `*-kept` shapes keep an element and then walk a long run
+/// through a thunk; the `Update` memoising it held its home frame, which
+/// reached the run's start, so before the fix the large twin peaked at about
+/// 1.6 (`filter-kept`) to 4.3 (`loop-kept`) times the small one's heap with
+/// the source prelude, and 1.7 (`filter-kept`) to 4.9 (`dedupe-kept`) times
+/// with the blob prelude.
+///
 /// eu-j9mbo: a list built through `append` (and `concat`, `mapcat`, `cross`,
 /// `combinations`), `map` or `filter` is walked in constant heap. Arguments
 /// used to be passed as alias closures over the caller's whole frame, so
@@ -3686,6 +3693,9 @@ pub fn test_341_append_does_not_retain_list() {
         "cross",
         "combinations",
         "comb-filter",
+        "filter-kept",
+        "loop-kept",
+        "dedupe-kept",
     ] {
         let small = stat(file, &format!("{shape}-small"), &[], "Peak Blocks");
         let large = stat(file, &format!("{shape}-large"), &[], "Peak Blocks");
@@ -3693,7 +3703,7 @@ pub fn test_341_append_does_not_retain_list() {
             large <= small + 256 && large <= 2048,
             "{shape}: peak heap grew with the list: {small} blocks for the small \
              list, {large} for one four times as long; the consumed prefix is \
-             retained (eu-j9mbo)"
+             retained (eu-j9mbo; eu-x4ygj for the `*-kept` shapes)"
         );
     }
     // A thunk boxed into an argument cell is written back into the caller's
@@ -3706,6 +3716,16 @@ pub fn test_341_append_does_not_retain_list() {
         both * 2 < once * 3,
         "a thunk forced by both callee and caller took {both} ticks against {once} \
          for one force: the argument cell is not shared with the caller's slot (eu-j9mbo)"
+    );
+    // A list walked twice is evaluated once: the second walk reads the cells
+    // the first memoised, so an `Update` whose slot is still reachable writes
+    // its value back although it holds the slot weakly (eu-x4ygj).
+    let once = ticks(file, "memo-once", &[]);
+    let twice = ticks(file, "memo-twice", &[]);
+    assert!(
+        twice * 4 < once * 5,
+        "a list walked twice took {twice} ticks against {once} for one walk: \
+         the first walk's thunks were not memoised (eu-x4ygj)"
     );
     run_test(&opts(file));
 }
