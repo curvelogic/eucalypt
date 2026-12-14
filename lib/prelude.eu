@@ -1804,8 +1804,11 @@ __head-cell(xs, rest): cons(xs head, rest)
     type: s"([a] → [a] → [a]) → [[a]] → [a]"
     export: :suppress }
 __concat-loop(cell): {
-  skip(ls): ls nil? then([], copy(ls head, ls tail))
-  copy(xs, ls): xs nil? then(skip(ls), cell(xs, copy(xs tail, ls)))
+  # `if`, not `then`: `skip` and `copy` call each other in tail position, and
+  # with the pre-compiled prelude a branch of `then` is passed as an argument,
+  # so a call there is no longer a tail call and each skip grows the stack.
+  skip(ls): if(ls nil?, [], copy(ls head, ls tail))
+  copy(xs, ls): if(xs nil?, skip(ls), cell(xs, copy(xs tail, ls)))
 }.skip
 
 ` { doc: "`mapcat(f, l)` - map items in l with `f` and concatenate the resulting lists."
