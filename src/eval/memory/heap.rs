@@ -1850,11 +1850,37 @@ mod oom_tests {
             HeapError::EmergencyCollectionInsufficient { .. }
         ));
 
-        // After emergency collection, there should be a cooldown period
+        // After emergency collection, there should be a cooldown period.
+        // The state is checked rather than the clock, which a loaded
+        // machine can run past the 100 ms cooldown before the assertion
+        // (eu-5zqwo); `test_emergency_cooldown_ends` covers the clock.
         let emergency_state = unsafe { &*heap.emergency_state.get() };
-        assert!(!emergency_state.can_attempt_emergency_collection());
+        assert!(matches!(
+            emergency_state,
+            EmergencyState::RecentEmergencyCollection { .. }
+        ));
 
         println!("✅ Emergency collection state tracking works correctly");
+    }
+
+    #[test]
+    fn test_emergency_cooldown_ends() {
+        // A collection completed just now is still cooling down for an
+        // hour, and one completed a second ago is not for 100 ms: wide
+        // margins either way, so a loaded machine cannot flip either.
+        let now = Instant::now();
+        let cooling = EmergencyState::RecentEmergencyCollection {
+            performed_at: now,
+            cooldown_duration: Duration::from_secs(3600),
+        };
+        assert!(!cooling.can_attempt_emergency_collection());
+        if let Some(earlier) = now.checked_sub(Duration::from_secs(1)) {
+            let cooled = EmergencyState::RecentEmergencyCollection {
+                performed_at: earlier,
+                cooldown_duration: Duration::from_millis(100),
+            };
+            assert!(cooled.can_attempt_emergency_collection());
+        }
     }
 
     #[test]
@@ -2029,10 +2055,14 @@ mod oom_tests {
         );
         assert_eq!(heap.stats().recycled, recycled_before);
 
-        // Verify cooldown is in effect
+        // Verify cooldown is in effect (the state, not the clock: see
+        // `test_emergency_collection_state_tracking`)
         let emergency_state = unsafe { &*heap.emergency_state.get() };
         assert!(
-            !emergency_state.can_attempt_emergency_collection(),
+            matches!(
+                emergency_state,
+                EmergencyState::RecentEmergencyCollection { .. }
+            ),
             "Should be in cooldown period after emergency collection"
         );
     }

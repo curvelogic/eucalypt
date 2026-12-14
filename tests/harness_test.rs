@@ -8139,8 +8139,16 @@ pub fn test_345_filter_constant_stack() {
         cmd.arg("test");
         cmd.args(mode);
         cmd.arg(format!("tests/harness/{file}"));
-        let out = run_with_deadline(cmd, std::time::Duration::from_secs(300))
-            .unwrap_or_else(|| panic!("eu test {file} ({label}) did not finish within 300s"));
+        // A hang guard only: this takes about a minute on a debug binary
+        // with no prelude blob, and ran past the 300 s this used to be
+        // under a parallel `cargo test` with CPU burners (eu-5zqwo).
+        let deadline = std::time::Duration::from_secs(1200);
+        let out = run_with_deadline(cmd, deadline).unwrap_or_else(|| {
+            panic!(
+                "eu test {file} ({label}) did not finish within {}s",
+                deadline.as_secs()
+            )
+        });
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
             out.status.success() && stdout.contains("PASS") && !stdout.contains("FAIL"),
@@ -8216,11 +8224,17 @@ pub fn test_error_442_backtick_after_empty_body() {
 /// with the source prelude and 140 MiB with the blob; with it, it fails up
 /// to 240 MiB). Above 240 MiB both succeed; at 160 MiB a reviewer saw both
 /// fail on another machine, so 180 is the middle of the window, not an edge.
+///
+/// It is the slowest error fixture by far, as it collects repeatedly near
+/// its limit: about 30 s on a debug binary with ten times as many runnable
+/// threads as CPUs, and it ran past the default 120 s deadline under a
+/// parallel `cargo test` with CPU burners (eu-5zqwo). The deadline only
+/// stops a run that never ends, so it gets a longer one.
 #[test]
 pub fn test_error_439_off_heap_memory_heap_limit() {
     let limits = tester::ErrorTestLimits {
         heap_limit_mib: 180,
-        ..tester::ErrorTestLimits::default()
+        deadline: std::time::Duration::from_secs(900),
     };
     let opt = error_opts("439_off_heap_memory_heap_limit.eu");
     let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();
