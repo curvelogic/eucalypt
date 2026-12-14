@@ -17,16 +17,14 @@
        of O(size+reads).
 
        The complexity gate lives in the Rust test (`test_228_meta_body_memoisation`
-       in `tests/harness_test.rs`), which runs this file under a wall-clock
-       deadline. `size`/`reads` are chosen so correctly-shared code finishes
-       in a fraction of a second while the multiplicative bug takes minutes
-       — see that test for the measured margin (three orders of magnitude
-       either side of the deadline)." }
+       in `tests/harness_test.rs`), which counts the VM ticks of `t1` and
+       `t2` against the unannotated control `t3`: shared, they cost the
+       same; with the bug, about `reads` times as much." }
 
-# Keep `if` here, not `then`: the deadline gate in harness_test.rs depends on this shape.
+# Keep `if` here, not `then`: the tick gate in harness_test.rs depends on this shape.
 slow(n): if(n <= 0, 0, 1 + slow(n - 1))
 
-size: 30000
+size: 3000
 reads: 200
 
 # The two metadata shapes the original report distinguished — a symbol
@@ -38,9 +36,9 @@ x0: slow(size)
 x1: slow(size)
 
 # Unannotated control: the same computation, always additive, before and
-# after the fix. Demonstrates the contrast the way 210's ascending/
-# descending pair does — not itself a source of the gate, but confirms
-# the deadline is about the metadata, not about `slow` being slow.
+# after the fix. The tick gate compares `t1` and `t2` against `t3`, which
+# reads this binding, so the gate is about the metadata, not about `slow`
+# being slow.
 x-plain: slow(size)
 
 ys: range(0, reads)
@@ -50,7 +48,7 @@ expected: (reads * (reads - 1)) ÷ 2 + reads * size
 
 # ---------------------------------------------------------------- #
 # Results must be correct regardless of sharing — this only gates the
-# VALUE; the Rust wrapper test gates the deadline.
+# VALUE; the Rust wrapper test gates the tick counts.
 # ---------------------------------------------------------------- #
 
 t1: (ys map(_ + x0) sum) = expected

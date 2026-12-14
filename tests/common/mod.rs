@@ -40,9 +40,9 @@ fn forward<R: Read>(mut pipe: R, tx: &mpsc::Sender<Vec<u8>>) {
 }
 
 /// When collection stops: at the deadline, but never sooner than
-/// [`DRAIN_GRACE`] after `exited` (when the child was seen to exit).
-fn drain_until(end: Instant, exited: Instant) -> Instant {
-    end.max(exited + DRAIN_GRACE)
+/// `grace` after `exited` (when the child was seen to exit).
+fn drain_until(end: Instant, exited: Instant, grace: Duration) -> Instant {
+    end.max(exited + grace)
 }
 
 /// Collect chunks from `rx` into `buf` until the sender side closes
@@ -81,7 +81,18 @@ fn kill_and_reap(child: &mut Child) {
 /// waiting for it and returns whatever output it has collected (the
 /// blocked reader threads are left detached until the grandchild
 /// exits). Only the direct child is killed on timeout.
-pub fn run_with_deadline(mut cmd: Command, deadline: Duration) -> Option<Output> {
+pub fn run_with_deadline(cmd: Command, deadline: Duration) -> Option<Output> {
+    run_with_deadline_and_grace(cmd, deadline, DRAIN_GRACE)
+}
+
+/// [`run_with_deadline`] with a drain grace of `grace` rather than
+/// [`DRAIN_GRACE`], so a test of the grace can leave wide margins on
+/// either side of it.
+pub fn run_with_deadline_and_grace(
+    mut cmd: Command,
+    deadline: Duration,
+    grace: Duration,
+) -> Option<Output> {
     use wait_timeout::ChildExt;
 
     let end = Instant::now() + deadline;
@@ -103,7 +114,7 @@ pub fn run_with_deadline(mut cmd: Command, deadline: Duration) -> Option<Output>
             return None;
         }
     };
-    let until = drain_until(end, Instant::now());
+    let until = drain_until(end, Instant::now(), grace);
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
     collect(&out_rx, &mut stdout, until);

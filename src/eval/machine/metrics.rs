@@ -45,6 +45,13 @@ impl Clock {
         self.durations.get(&occupation).copied().unwrap_or_default()
     }
 
+    /// Whether a segment is open, so that time passing now is charged to
+    /// it when it is next committed.
+    #[cfg(test)]
+    pub fn is_running(&self) -> bool {
+        self.current.is_some()
+    }
+
     pub fn stop(&mut self) {
         self.commit();
         self.current = None

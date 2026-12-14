@@ -7284,38 +7284,27 @@ mod tests {
         // would be mis-attributed to the mutator — contradicting the `-S` top
         // bar's "IO ~100%" and diverging from HeapSyn, whose
         // `evaluate_to_whnf_for_io` delegates to `run` (which stops its clock).
-        // This test asserts the invariant the bug violated: a blocking wait
-        // that happens between two io-run sub-evaluations is NOT absorbed by
-        // the mutator segment.
+        // This test asserts the invariant the bug violated: the clock is
+        // stopped when each io-run sub-evaluation returns, so a blocking wait
+        // before the next one is charged to no segment. It checks the clock's
+        // state rather than timing a sleep, so a loaded machine cannot fail
+        // it (eu-5zqwo).
         let syn = dsl::let_(vec![dsl::value(dsl::atom(dsl::num(5)))], dsl::local(0));
         let (prog, root, gforms) = encode(&syn, &[]);
         let mut m = bare_machine(prog, root, &gforms);
 
-        // Force to WHNF via the io-run entry point (drives `drive_whnf`).
-        let v1 = m.current();
-        m.evaluate_to_whnf_for_io(v1).unwrap();
-        let mutator_after_subrun = m.clock().duration(ThreadOccupation::Mutator);
-
-        // Simulate the blocking subprocess wait the driver performs between
-        // `evaluate_to_whnf_for_io` and re-entering the machine.
-        let wait = std::time::Duration::from_millis(200);
-        std::thread::sleep(wait);
-
-        // Re-enter the machine (as the driver does after `run_spec`). Its first
-        // act is `clock.switch(Mutator)`, which commits whatever segment was
-        // current: if `drive_whnf` stopped the clock the wait is excluded; if it
-        // left the mutator segment running, the wait is absorbed here.
-        let v2 = m.current();
-        m.evaluate_to_whnf_for_io(v2).unwrap();
-        let mutator_after_wait = m.clock().duration(ThreadOccupation::Mutator);
-
-        let absorbed = mutator_after_wait - mutator_after_subrun;
-        assert!(
-            absorbed < wait / 2,
-            "the mutator clock absorbed {absorbed:?} of the {wait:?} blocking \
-             wait — drive_whnf must stop the clock so io-run subprocess waits \
-             stay out of VM-Mutator (eu-yhih)"
-        );
+        // Force to WHNF via the io-run entry point (drives `drive_whnf`),
+        // twice, as the driver does around a subprocess wait.
+        for _ in 0..2 {
+            let v = m.current();
+            m.evaluate_to_whnf_for_io(v).unwrap();
+            assert!(
+                !m.clock().is_running(),
+                "the clock is still running after an io-run sub-evaluation, so \
+                 a subprocess wait before the next would be charged to \
+                 VM-Mutator — drive_whnf must stop it (eu-yhih)"
+            );
+        }
     }
 
     #[test]

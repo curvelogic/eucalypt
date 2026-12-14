@@ -429,54 +429,121 @@ mod tests {
         );
     }
 }
+
 /// Shared check that a pass over deeply nested blocks is linear in
 /// nesting depth.
-#[cfg(test)]
+///
+/// It measures the CPU time of the test's own thread, not wall-clock
+/// time, so time spent waiting for a CPU while other tests run in
+/// parallel is not counted (eu-5zqwo). Both sides of the comparison do
+/// the same nominal work, interleaved, and each keeps its best sample.
+#[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) mod scaling {
-    use std::time::{Duration, Instant};
+    use cpu_time::ThreadTime;
+    use std::time::Duration;
+
+    /// The depths a check compares: `shallow`, and `spread` times that.
+    #[derive(Clone, Copy)]
+    pub(crate) struct Depths {
+        pub shallow: usize,
+        pub spread: usize,
+    }
+
+    /// For a pass whose output is linear in depth, as a parse tree is.
+    /// The deeper the input, the larger a quadratic term is against the
+    /// linear one: summing the lengths of all earlier tokens at each block
+    /// (the shape of the parser's defect before eu-oaz72.150) measures 7
+    /// here in a release build and 12 in a debug one, but under 3 at an
+    /// eighth of this depth.
+    pub(crate) const LINEAR_OUTPUT: Depths = Depths {
+        shallow: 500,
+        spread: 32,
+    };
+
+    /// For formatting, whose output is quadratic in depth (each level is
+    /// indented further): at depth 4000 writing that output alone makes a
+    /// linear formatter measure about 3, so the depths are kept smaller.
+    pub(crate) const FORMATTED: Depths = Depths {
+        shallow: 125,
+        spread: 16,
+    };
+
+    /// Interleaved samples taken of each side.
+    const SAMPLES: usize = 7;
+    /// The least CPU time one sample of the deep side takes: passes are
+    /// repeated until it does, so a coarse thread clock (Windows counts in
+    /// ~16 ms steps) still resolves each sample to a few per cent.
+    const MIN_SAMPLE: Duration = Duration::from_millis(50);
+    /// The most the deep input may cost against the same number of
+    /// blocks in `spread` shallow inputs. Linear passes measure 0.9 to 1.4
+    /// at the depths above; a pass whose cost per block grows with depth
+    /// measures up to `spread` (a formatter scanning each block's subtree
+    /// measures 16 at [`FORMATTED`]). 4 sits clear of both.
+    const BOUND: u32 = 4;
 
     /// `x: { a: { a: ... 1 } }` nested `depth` blocks deep.
     fn nested_blocks(depth: usize) -> String {
         format!("x: {}1{}\n", "{ a: ".repeat(depth), " }".repeat(depth))
     }
 
-    /// Best of five runs of `pass` over `depth` nested blocks, to damp
-    /// scheduling noise.
-    fn best_time(depth: usize, pass: &impl Fn(&str)) -> Duration {
-        let src = nested_blocks(depth);
-        (0..5)
-            .map(|_| {
-                let start = Instant::now();
-                pass(&src);
-                start.elapsed()
-            })
-            .min()
-            .unwrap()
+    /// CPU time this thread spends running `pass` over `input`, `times`
+    /// times.
+    fn cpu_time<T>(input: &T, times: usize, pass: &impl Fn(&T)) -> Duration {
+        let start = ThreadTime::now();
+        for _ in 0..times {
+            pass(input);
+        }
+        start.elapsed()
     }
 
-    /// Sixteen times the depth must cost well under the 256 times a
-    /// quadratic pass would: linear passes measure about 16 to 20 times,
-    /// quadratic ones (the parser before eu-oaz72.150) over 50 times even
-    /// at half this spread, so the bound of 64 sits well clear of both.
-    pub(crate) fn assert_linear_in_depth(what: &str, pass: impl Fn(&str)) {
-        let small = best_time(250, &pass);
-        let large = best_time(4000, &pass);
+    /// The deep input must cost under [`BOUND`] times the same number of
+    /// blocks passed over as `spread` shallow inputs.
+    pub(crate) fn assert_linear_in_depth(what: &str, depths: Depths, pass: impl Fn(&str)) {
+        assert_prepared_linear_in_depth(what, depths, |src| src.to_string(), |src| pass(src));
+    }
+
+    /// As [`assert_linear_in_depth`], timing only `pass` over what
+    /// `prepare` makes of each source (a parse tree, say), not `prepare`.
+    pub(crate) fn assert_prepared_linear_in_depth<T>(
+        what: &str,
+        Depths { shallow, spread }: Depths,
+        prepare: impl Fn(&str) -> T,
+        pass: impl Fn(&T),
+    ) {
+        let deep_depth = shallow * spread;
+        let (shallow_depth, shallow) = (shallow, prepare(&nested_blocks(shallow)));
+        let deep = prepare(&nested_blocks(deep_depth));
+        let mut reps = 1;
+        while cpu_time(&deep, reps, &pass) < MIN_SAMPLE && reps < 1 << 12 {
+            reps *= 2;
+        }
+        let (mut best_shallow, mut best_deep) = (Duration::MAX, Duration::MAX);
+        for _ in 0..SAMPLES {
+            best_shallow = best_shallow.min(cpu_time(&shallow, spread * reps, &pass));
+            best_deep = best_deep.min(cpu_time(&deep, reps, &pass));
+        }
         assert!(
-            large < small * 64,
-            "{what}: depth 4000 took {large:?} against {small:?} at depth 250: not linear"
+            best_deep < best_shallow * BOUND,
+            "{what}: {reps} passes at depth {deep_depth} took {best_deep:?} of CPU time \
+             against {best_shallow:?} for {} at depth {shallow_depth}: not linear in depth",
+            spread * reps
         );
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod scaling_tests {
     #[test]
     fn test_parse_unit_is_linear_in_nesting_depth() {
         // Each block's events were copied into every enclosing block's
         // sink, and each block start summed the lengths of all tokens
         // before it, so parsing was quadratic in nesting depth.
-        super::scaling::assert_linear_in_depth("parse_unit", |src| {
-            assert!(super::parse_unit(src).errors().is_empty());
-        });
+        super::scaling::assert_linear_in_depth(
+            "parse_unit",
+            super::scaling::LINEAR_OUTPUT,
+            |src| {
+                assert!(super::parse_unit(src).errors().is_empty());
+            },
+        );
     }
 }

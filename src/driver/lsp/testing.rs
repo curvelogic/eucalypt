@@ -118,11 +118,14 @@ impl LspTestSession {
     }
 
     /// Block until the background pipeline completes and apply the
-    /// result. Used in tests that need deterministic semantic data.
+    /// result. Used in tests that need deterministic semantic data. The
+    /// wait only stops a pipeline that never finishes from hanging the
+    /// suite, so it is as generous as the stdio tests' (a debug build
+    /// type-checking the source prelude on a loaded machine; eu-5zqwo).
     pub fn wait_for_pipeline(&mut self) {
         match self
             .pipeline_rx
-            .recv_timeout(std::time::Duration::from_secs(30))
+            .recv_timeout(std::time::Duration::from_secs(120))
         {
             Ok(result) => match result.result {
                 Ok(entry) => {
