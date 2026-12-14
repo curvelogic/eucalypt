@@ -110,6 +110,16 @@ pub trait GcScannable {
     /// Default implementation does nothing (for types with no
     /// rewritable pointers).
     fn scan_and_update(&mut self, _heap: &CollectorHeapView<'_>) {}
+
+    /// Clear any weak reference whose target marking did not reach.
+    ///
+    /// Called on the roots once, after the mark phase and before any
+    /// verification or update phase, in both collectors. A weak reference
+    /// is one `scan` deliberately does not mark through; once marking is
+    /// complete an unmarked target is garbage, so the reference must be
+    /// cleared before the target is swept. The bytecode engine's `Update`
+    /// continuation is the one weak reference (eu-x4ygj). Default: none.
+    fn process_weak(&mut self, _heap: &CollectorHeapView<'_>) {}
 }
 
 impl GcScannable for OpaqueHeapBytes {
@@ -630,27 +640,34 @@ fn collect_mark_in_place(
 
     clock.switch(ThreadOccupation::CollectorMark);
 
-    // Nothing is evacuated: no live pointer may reach a forwarded header.
-    let mut heap_view = CollectorHeapView::with_forwarding_check(heap, ForwardingCheck::Any);
+    {
+        // Nothing is evacuated: no live pointer may reach a forwarded header.
+        let mut heap_view =
+            CollectorHeapView::with_forwarding_check(&mut *heap, ForwardingCheck::Any);
 
-    // clear line maps
-    heap_view.reset();
+        // clear line maps
+        heap_view.reset();
 
-    let mut scan_buffer = Vec::new();
+        let mut scan_buffer = Vec::new();
 
-    let scope = Scope();
+        let scope = Scope();
 
-    // find and queue the roots
-    roots.scan(&scope, &mut heap_view, &mut scan_buffer);
-    let mut queue = roots_queue(&mut scan_buffer);
+        // find and queue the roots
+        roots.scan(&scope, &mut heap_view, &mut scan_buffer);
+        let mut queue = roots_queue(&mut scan_buffer);
 
-    while let Some(scanptr) = queue.pop_front() {
-        scanptr.get().scan(&scope, &mut heap_view, &mut scan_buffer);
-        queue.extend(scan_buffer.drain(..));
+        while let Some(scanptr) = queue.pop_front() {
+            scanptr.get().scan(&scope, &mut heap_view, &mut scan_buffer);
+            queue.extend(scan_buffer.drain(..));
+        }
+        heap_view
+            .heap
+            .note_collector_bytes(mark_working_bytes(&queue, scan_buffer.capacity()));
     }
-    heap_view
-        .heap
-        .note_collector_bytes(mark_working_bytes(&queue, scan_buffer.capacity()));
+
+    // Marking is complete: clear weak references to unmarked objects.
+    let mut heap_view = CollectorHeapView::with_forwarding_check(heap, ForwardingCheck::Any);
+    roots.process_weak(&heap_view);
 
     if dump_heap {
         eprintln!("Heap after mark:\n\n{:?}", heap_view.heap)
@@ -794,6 +811,10 @@ pub fn collect_with_evacuation(
             eprintln!("Heap after mark:\n\n{:?}", heap_view.heap)
         }
     }
+
+    // Marking is complete: clear weak references to unmarked objects
+    // before verification and the update phase rewrites the live ones.
+    roots.process_weak(&CollectorHeapView::new(&mut *heap));
 
     let verify = heap.gc_verify_level();
 

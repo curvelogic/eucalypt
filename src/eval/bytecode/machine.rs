@@ -616,17 +616,8 @@ impl BcMachineState {
             | BcContinuation::FusedPrimopLeft { annotation, .. }
             | BcContinuation::FusedPrimopRight { annotation, .. } => *annotation,
             BcContinuation::LookupLitForce { smid, .. } => *smid,
-            BcContinuation::Update {
-                environment,
-                annotation,
-                ..
-            } => {
-                if annotation.is_valid() {
-                    *annotation
-                } else {
-                    view.scoped(*environment).annotation()
-                }
-            }
+            // Resolved when pushed, frame fallback included (`push_update`).
+            BcContinuation::Update { annotation, .. } => *annotation,
             BcContinuation::DeMeta { environment, .. } => view.scoped(*environment).annotation(),
             BcContinuation::CaptureEnd => Smid::default(),
         }
@@ -1140,6 +1131,19 @@ impl GcScannable for BcMachineState {
             }
         }
     }
+
+    /// Clear every `Update` continuation, live or suspended, whose slot
+    /// marking did not reach (`BcContinuation::release_unreachable_slot`,
+    /// eu-x4ygj). These are the only continuations `scan` holds weakly.
+    fn process_weak(&mut self, heap: &CollectorHeapView<'_>) {
+        for cont in self
+            .stack
+            .iter_mut()
+            .chain(self.suspended_stacks.iter_mut().flatten())
+        {
+            cont.release_unreachable_slot(heap);
+        }
+    }
 }
 
 /// Physical-slot pattern for the shared-env optimisation (bytecode mirror of
@@ -1594,10 +1598,12 @@ pub fn return_data(
             }
         }
         BcContinuation::Update {
-            environment, index, ..
+            mut bindings,
+            index,
+            ..
         } => {
             let cur = state.current.clone();
-            view.scoped(environment).update(&view, index, cur)?;
+            BcContinuation::update_slot(&mut bindings, index, cur)?;
         }
         BcContinuation::ApplyTo {
             args: apply_args,
@@ -1930,12 +1936,13 @@ pub fn return_native(
             }
         }
         BcContinuation::Update {
-            environment, index, ..
+            mut bindings,
+            index,
+            ..
         } => {
             // Memoise the value into the thunk's slot; leave `current` as the
             // native so it is re-processed against the next continuation.
-            view.scoped(environment)
-                .update(&view, index, BcValue::Native(value))?;
+            BcContinuation::update_slot(&mut bindings, index, BcValue::Native(value))?;
         }
         BcContinuation::ApplyTo { annotation, .. } => {
             return Err(not_callable_native(annotation, view, &value));
@@ -2128,10 +2135,11 @@ pub fn return_fun(
             }
         }
         BcContinuation::Update {
-            environment, index, ..
+            mut bindings,
+            index,
+            ..
         } => {
-            view.scoped(environment)
-                .update(&view, index, BcValue::Closure(fun))?;
+            BcContinuation::update_slot(&mut bindings, index, BcValue::Closure(fun))?;
         }
         BcContinuation::DeMeta {
             or_else,
@@ -2287,13 +2295,15 @@ fn return_meta(
             state.current = BcValue::Closure(BcClosure::new(handler, frame));
         }
         BcContinuation::Update {
-            environment, index, ..
+            mut bindings,
+            index,
+            ..
         } => {
             // Memoise the metadata-annotated value itself (the current Meta
             // closure); it is re-processed against the next continuation on
             // the following step (mirrors the HeapSyn `update` path).
             let cur = state.current.clone();
-            view.scoped(environment).update(&view, index, cur)?;
+            BcContinuation::update_slot(&mut bindings, index, cur)?;
         }
         other => {
             // Any other continuation is metadata-transparent: strip and
@@ -2612,6 +2622,47 @@ fn bc_info(h: &FormHeader) -> InfoTagged<CodeRef> {
     form_info(h.kind, h.arity, h.smid, h.body)
 }
 
+/// Black-hole the update thunk in slot `i` of `frame` and push the `Update`
+/// that memoises its value there.
+///
+/// The `Update` names the slot by the bindings array holding it and its
+/// physical index, not by `frame`, and the collector holds it weakly
+/// (`BcContinuation::Update`, eu-x4ygj), so a thunk that runs for a long time
+/// does not keep `frame`'s parent chain or its other slots alive. Its trace
+/// annotation is the force site (`state.annotation`), else `fallback` (the
+/// thunk's own location), else `frame`'s annotation, which `stack_trace`
+/// read from the frame before the frame stopped being held.
+fn push_update(
+    state: &mut BcMachineState,
+    view: MutatorHeapView<'_>,
+    frame: RefPtr<BcEnvFrame>,
+    i: usize,
+    fallback: impl FnOnce() -> Smid,
+) -> Result<(), ExecutionError> {
+    let mut annotation = if state.annotation.is_valid() {
+        state.annotation
+    } else {
+        fallback()
+    };
+    let frame_ref = view.scoped(frame);
+    if !annotation.is_valid() {
+        annotation = frame_ref.annotation();
+    }
+    let (mut bindings, index) = frame_ref
+        .slot(&view, i)
+        .ok_or(ExecutionError::BadEnvironmentIndex(i))?;
+    bindings.set(
+        index,
+        BcValue::Closure(BcClosure::new(state.blackhole, frame)),
+    )?;
+    state.stack.push(BcContinuation::Update {
+        bindings,
+        index,
+        annotation,
+    });
+    Ok(())
+}
+
 /// Enter a local env slot, black-holing it and pushing an `Update`
 /// continuation if it is a thunk (memoisation + cycle detection). Mirrors
 /// the `Atom{L}` thunk dance in `vm.rs`.
@@ -2629,18 +2680,7 @@ fn enter_local(
         .ok_or_else(|| bad_environment_index(i))?;
     if let BcValue::Closure(c) = v {
         if c.update() {
-            let annotation = if state.annotation.is_valid() {
-                state.annotation
-            } else {
-                target_annotation(prog, decoded, &c)
-            };
-            let hole = BcValue::Closure(BcClosure::new(state.blackhole, env));
-            view.scoped(env).update(&view, i, hole)?;
-            state.stack.push(BcContinuation::Update {
-                environment: env,
-                index: i,
-                annotation,
-            });
+            push_update(state, view, env, i, || target_annotation(prog, decoded, &c))?;
         }
     }
     state.current = v;
@@ -2667,18 +2707,10 @@ fn enter_global(
         .ok_or_else(|| bad_global_index(i))?;
     if let BcValue::Closure(c) = v {
         if c.update() {
-            let annotation = if state.annotation.is_valid() {
-                state.annotation
-            } else {
+            let globals = state.globals;
+            push_update(state, view, globals, i, || {
                 target_annotation(prog, decoded, &c)
-            };
-            let hole = BcValue::Closure(BcClosure::new(state.blackhole, state.globals));
-            view.scoped(state.globals).update(&view, i, hole)?;
-            state.stack.push(BcContinuation::Update {
-                environment: state.globals,
-                index: i,
-                annotation,
-            });
+            })?;
         }
     }
     state.current = v;
@@ -2972,18 +3004,9 @@ pub fn handle_op(
                 // reference. Restoring this global-thunk sharing is the BV5
                 // blob perf fix (eu-fhoo); previously only `Local` was memoised.
                 if let DecodedRef::Local(i) | DecodedRef::Global(i) = callable {
-                    let hole = BcValue::Closure(BcClosure::new(state.blackhole, callee_env));
-                    view.scoped(callee_env).update(&view, i as usize, hole)?;
-                    let annotation = if state.annotation.is_valid() {
-                        state.annotation
-                    } else {
+                    push_update(state, view, callee_env, i as usize, || {
                         target_annotation(prog, decoded, &c)
-                    };
-                    state.stack.push(BcContinuation::Update {
-                        environment: callee_env,
-                        index: i as usize,
-                        annotation,
-                    });
+                    })?;
                 }
                 state.current = callee;
             } else if c.arity() as usize == args.len() {
@@ -3119,18 +3142,9 @@ pub fn handle_op(
                 // plain reference.
                 if obj_closure.update() {
                     let (frame, i) = obj_slot;
-                    let hole = BcValue::Closure(BcClosure::new(state.blackhole, frame));
-                    view.scoped(frame).update(&view, i, hole)?;
-                    let annotation = if state.annotation.is_valid() {
-                        state.annotation
-                    } else {
+                    push_update(state, view, frame, i, || {
                         target_annotation(prog, decoded, &obj_closure)
-                    };
-                    state.stack.push(BcContinuation::Update {
-                        environment: frame,
-                        index: i,
-                        annotation,
-                    });
+                    })?;
                 }
                 state.current = BcValue::Closure(obj_closure);
             }
@@ -3505,18 +3519,9 @@ pub fn handle_op_predecoded(
                     annotation: state.annotation,
                 });
                 if let DecodedRef::Local(i) | DecodedRef::Global(i) = callable {
-                    let hole = BcValue::Closure(BcClosure::new(state.blackhole, callee_env));
-                    view.scoped(callee_env).update(&view, i as usize, hole)?;
-                    let annotation = if state.annotation.is_valid() {
-                        state.annotation
-                    } else {
+                    push_update(state, view, callee_env, i as usize, || {
                         target_annotation(prog, decoded, &c)
-                    };
-                    state.stack.push(BcContinuation::Update {
-                        environment: callee_env,
-                        index: i as usize,
-                        annotation,
-                    });
+                    })?;
                 }
                 state.current = callee;
             } else if c.arity() as usize == args.len() {
@@ -3616,18 +3621,9 @@ pub fn handle_op_predecoded(
                 });
                 if obj_closure.update() {
                     let (frame, i) = obj_slot;
-                    let hole = BcValue::Closure(BcClosure::new(state.blackhole, frame));
-                    view.scoped(frame).update(&view, i, hole)?;
-                    let annotation = if state.annotation.is_valid() {
-                        state.annotation
-                    } else {
+                    push_update(state, view, frame, i, || {
                         target_annotation(prog, decoded, &obj_closure)
-                    };
-                    state.stack.push(BcContinuation::Update {
-                        environment: frame,
-                        index: i,
-                        annotation,
-                    });
+                    })?;
                 }
                 state.current = BcValue::Closure(obj_closure);
             }
@@ -7547,7 +7543,7 @@ mod tests {
         // The caller: an operator frame pending, then the operand call
         // annotated beneath it.
         state.stack.push(BcContinuation::Update {
-            environment: root,
+            bindings: Array::default(),
             index: 0,
             annotation: operator,
         });
@@ -7595,7 +7591,7 @@ mod tests {
 
         // The caller's continuation stack: a single marker continuation.
         state.stack.push(BcContinuation::Update {
-            environment: root,
+            bindings: Array::default(),
             index: 7,
             annotation: Smid::default(),
         });
@@ -7608,7 +7604,7 @@ mod tests {
 
         // Simulate the sub-run leaving a truncated stack + leftover current.
         state.stack.push(BcContinuation::Update {
-            environment: root,
+            bindings: Array::default(),
             index: 99,
             annotation: Smid::default(),
         });
@@ -7736,6 +7732,133 @@ mod tests {
                 "bif frame string arg not rooted across GC evacuation"
             ),
             _ => panic!("arg 0 is not a string"),
+        }
+    }
+
+    /// A two-slot frame over `root` (code offsets 3 and 4) and an `Update`
+    /// naming its slot 0, as `push_update` builds one (eu-x4ygj).
+    fn update_fixture(heap: &Heap) -> (RefPtr<BcEnvFrame>, RefPtr<BcEnvFrame>, BcContinuation) {
+        let view = MutatorHeapView::new(heap);
+        let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
+        let frame = view
+            .from_saturation(
+                view.array(&[
+                    BcValue::Closure(BcClosure::new(3, root)),
+                    BcValue::Closure(BcClosure::new(4, root)),
+                ]),
+                root,
+                Smid::default(),
+            )
+            .unwrap();
+        let (bindings, index) = view.scoped(frame).slot(&view, 0).unwrap();
+        let update = BcContinuation::Update {
+            bindings,
+            index,
+            annotation: Smid::default(),
+        };
+        (root, frame, update)
+    }
+
+    /// Whether `cont` is an `Update` the collector has cleared.
+    fn update_cleared(cont: &BcContinuation) -> bool {
+        match cont {
+            BcContinuation::Update { bindings, .. } => bindings.allocated_data().is_none(),
+            _ => panic!("not an Update"),
+        }
+    }
+
+    #[test]
+    fn update_does_not_keep_an_unreachable_slot() {
+        // eu-x4ygj: an `Update` holds its slot weakly. When nothing else
+        // reaches the frame holding the slot, both collectors clear the
+        // `Update` (its write could never be read) instead of keeping the
+        // frame, and with it everything the frame reaches, alive.
+        use crate::eval::machine::metrics::ThreadOccupation;
+        use crate::eval::memory::collect::{
+            collect_mark_in_place_for_test, collect_with_evacuation,
+        };
+
+        for evacuate in [false, true] {
+            let mut heap = Heap::new();
+            let mut clock = Clock::default();
+            clock.switch(ThreadOccupation::Mutator);
+            let (root, _frame, update) = update_fixture(&heap);
+            let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
+            state.stack.push(update);
+            // A suspended stack is held the same way.
+            let (_, _, suspended) = update_fixture(&heap);
+            state.suspended_stacks.push(vec![suspended]);
+            if evacuate {
+                heap.flush_unswept();
+                let candidates: Vec<usize> = (0..2 + heap.rest_block_count()).collect();
+                collect_with_evacuation(&mut state, &mut heap, &mut clock, &candidates, false);
+            } else {
+                collect_mark_in_place_for_test(&mut state, &mut heap, &mut clock);
+            }
+            assert!(
+                update_cleared(&state.stack[0]),
+                "an Update kept a slot nothing else reaches (evacuate: {evacuate})"
+            );
+            assert!(
+                update_cleared(&state.suspended_stacks[0][0]),
+                "a suspended Update kept a slot nothing else reaches (evacuate: {evacuate})"
+            );
+            // A cleared Update writes nothing and does not fail.
+            if let Some(BcContinuation::Update {
+                mut bindings,
+                index,
+                ..
+            }) = state.stack.pop()
+            {
+                BcContinuation::update_slot(&mut bindings, index, BcValue::Native(num(7))).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn update_keeps_and_forwards_a_reachable_slot() {
+        // eu-x4ygj: an `Update` whose slot is reachable some other way (here,
+        // a stashed closure over the frame) survives both collectors, follows
+        // its backing when the collector moves it, and memoises into the slot
+        // the frame reads.
+        use crate::eval::machine::metrics::ThreadOccupation;
+        use crate::eval::memory::collect::{collect, collect_with_evacuation};
+
+        let mut heap = Heap::new();
+        let mut clock = Clock::default();
+        clock.switch(ThreadOccupation::Mutator);
+        let (root, frame, update) = update_fixture(&heap);
+        let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
+        state.stash.push(BcValue::Closure(BcClosure::new(5, frame)));
+        state.stack.push(update);
+
+        collect(&mut state, &mut heap, &mut clock, false);
+        heap.flush_unswept();
+        let candidates: Vec<usize> = (0..2 + heap.rest_block_count()).collect();
+        collect_with_evacuation(&mut state, &mut heap, &mut clock, &candidates, false);
+
+        assert!(
+            !update_cleared(&state.stack[0]),
+            "an Update lost a slot that is still reachable"
+        );
+        let Some(BcContinuation::Update {
+            mut bindings,
+            index,
+            ..
+        }) = state.stack.pop()
+        else {
+            panic!("the Update is gone");
+        };
+        BcContinuation::update_slot(&mut bindings, index, BcValue::Native(num(7))).unwrap();
+        let view = MutatorHeapView::new(&heap);
+        let frame = state.stash[0].as_closure().unwrap().env();
+        match view.scoped(frame).get(&view, 0) {
+            Some(BcValue::Native(Native::Num(n))) => assert_eq!(n.as_i64(), Some(7)),
+            _ => panic!("the memoised value did not reach the frame's slot"),
+        }
+        match view.scoped(frame).get(&view, 1) {
+            Some(BcValue::Closure(c)) => assert_eq!(c.code(), 4, "the sibling slot changed"),
+            _ => panic!("the sibling slot was lost"),
         }
     }
 
