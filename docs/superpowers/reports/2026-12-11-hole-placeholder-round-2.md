@@ -1,5 +1,7 @@
 # The hole placeholder in depth: design study, round 2
 
+> **Superseded:** [round 3](2026-12-14-hole-round-3.md) (2026-12-14) replaces this report's recommendation and decisions.
+
 Date: 2026-12-11. Status: **study only, nothing here is a language change.**
 The direction is pencilled in for **0.17.0**. This continues
 [round 1](2026-12-09-bind-final-parameter.md), which compared the options for

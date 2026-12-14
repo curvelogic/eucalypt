@@ -1,0 +1,24 @@
+### p1: zip-with((◇ + ◇) / 2, [2, 4], [4, 8])
+  [eu-spike] [3,6]    
+      cooked: zip-with(λ(_h1, _h2). /(+(_h1, _h2), 2), [2, 4], [4, 8])
+### p2: ks filter((◇ ∈ keys) not)
+  [eu-spike] ["port"]    
+      cooked: filter(λ(_h1). not(∈(_h1, keys)))(ks)
+### p3: tags filter((◇ = :quux) ∘ lookup(:tag)) count
+  [eu-spike]   error: type mismatch: received a function where true or false was expected  │                                            ^^^^^
+      cooked: count(filter(λ(_h1). ∘(=(_h1, :quux), lookup(:tag)))(tags))
+### p4: tags filter(lookup(:tag, ◇) = :quux) count
+  [eu-spike] 1    
+      cooked: count(filter(λ(_h1). =(lookup(:tag, _h1), :quux))(tags))
+### p5: ns map((◇ * 2) + 1)
+  [eu-spike] [7,-1,9]    
+      cooked: map(λ(_h1). +(*(_h1, 2), 1))(ns)
+### p6: ns map(max(0, (◇ - 1)))
+  [eu-spike]   warning: type mismatch calling 'map' | error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │           ^^^^^^^^^^^^^^^ expected a → b, found number
+      cooked: map(max(0, λ(_h1). -(_h1, 1)))(ns)
+### p7: [[1, 2]] map(◇ map((◇ * 10)))
+  [eu-spike] [[10,20]]    
+      cooked: map(λ(_h1). map(λ(_h2). *(_h2, 10))(_h1))([[1, 2]])
+### p8: [ys] map(◇ map(◇ * 10))
+  [eu-spike] [[10,20,30]]    
+      cooked: map(λ(_h1). map(λ(_h2). *(_h2, 10))(_h1))([ys])

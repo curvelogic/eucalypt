@@ -1,0 +1,9 @@
+xs: [1, 2]
+a1: xs map(\x -> x ++ [0])
+a2: xs map(_ ++ [0])
+a3: xs map(\x -> str.to-upper(x))
+a4: xs map(str.to-upper(_))
+a5: str.to-upper(1)
+a6: (\x -> str.to-upper(x))(1)
+a7: (\x -> x + 1)("a")
+a8: { f(x): x + 1 }.f("a")
