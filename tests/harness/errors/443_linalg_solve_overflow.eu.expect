@@ -1,0 +1,3 @@
+exit: 1
+stderr: "linalg\.solve: the elimination overflowed to a number that is not finite"
+location: 2:23

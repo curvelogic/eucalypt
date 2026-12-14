@@ -1,0 +1,3 @@
+exit: 1
+stderr: "linalg\.solve expects a matrix \(an array of rank 2\), but got a value that is not an array"
+location: 2:4

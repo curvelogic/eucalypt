@@ -1,0 +1,2 @@
+` "linalg.solve whose elimination overflows is an error naming linalg.solve (eu-zgpj0)"
+r: { h: 10.0 ^ 308 }.(linalg.solve(arr.of[[h, h], [0 - h, h]], arr.of[1, 1]))

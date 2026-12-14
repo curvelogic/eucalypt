@@ -1,0 +1,3 @@
+exit: 1
+stderr: "linalg\.solve expects a vector of finite numbers for the right-hand side, but an entry is infinite or NaN"
+location: 2:4

@@ -1,0 +1,2 @@
+` "A negative tolerance to linalg.rref-tol is an error (eu-zgpj0)"
+r: linalg.rref-tol(-1, arr.eye(2))

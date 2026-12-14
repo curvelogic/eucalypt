@@ -1,0 +1,3 @@
+exit: 1
+stderr: "linalg\.rref-tol expects a tolerance that is a number at least 0, but got a value that is not a number"
+location: 2:4

@@ -1,0 +1,4 @@
+exit: 1
+stderr: "linalg\.rref-tol: the elimination overflowed"
+stderr-absent: "arr\.get"
+location: 2:23

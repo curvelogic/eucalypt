@@ -2874,6 +2874,132 @@ is-array?(x): x arr.array?
 
 
 ##
+## Linear algebra
+##
+
+` { export: :suppress
+    doc: "Linear algebra on `arr` matrices: row reduction and linear systems. EXPERIMENTAL: names and results may change." }
+linalg: {
+
+  ` { doc: "`linalg.rref(a)` - reduced row echelon form of matrix `a` (a rank-2 array), as a block with keys `rref`, `pivots` and `rank`; see `linalg.rref-tol`. An entry is treated as zero when its magnitude is at most 0.000000001 times the largest magnitude in `a` (zero for an empty or all-zero matrix). EXPERIMENTAL."
+      type: s"array → {rref: array, pivots: [number], rank: number}" }
+  rref(a): __linalg-reduce("linalg.rref", a)
+
+  ` { doc: "`linalg.rref-tol(tol, a)` - reduced row echelon form of matrix `a` (a rank-2 array), treating an entry as zero when its magnitude is at most `tol` (a number, at least 0). Gauss-Jordan elimination with partial pivoting: in each column the pivot is the largest remaining entry by magnitude, the first on a tie. Gives a block: `rref`, an array of the shape of `a` whose first `rank` rows hold a leading 1, with every other entry of that 1's column exactly 0, and whose remaining rows are exactly zero; `pivots`, the ascending list of the 0-based columns that hold those leading 1s; and `rank`, the number of pivots. Other entries are floating-point: compare them with `arr.close?`. An entry of `a` that is infinite or NaN is an error, and so is an elimination that overflows to one. EXPERIMENTAL."
+      type: s"number → array → {rref: array, pivots: [number], rank: number}" }
+  rref-tol(tol, a): __linalg-check-tol("linalg.rref-tol", tol, __linalg-rref("linalg.rref-tol", tol, a))
+
+  ` { doc: "`linalg.solve(a, b)` - solve the linear system a x = b for matrix `a` (a rank-2 array of shape `[m, n]`) and vector `b` (a rank-1 array of length `m`), by Gauss-Jordan elimination of the augmented matrix `[a | b]` with partial pivoting. Two tolerances apply: a column of `a` has a pivot only where an entry exceeds 0.000000001 times the largest magnitude in `a` (as for `linalg.rref(a)`), and the system is inconsistent only where a reduced right-hand side entry with no pivot exceeds 0.000000001 times the largest magnitude in `a` and `b` together; so scaling `b` alone does not change which columns of `a` have pivots. Gives a block with keys `status`, `x` and `free`. `status` is `:unique` when there is exactly one solution, `:underdetermined` when there are infinitely many, and `:inconsistent` when there is none. `x` is the solution vector (length `n`) when unique; when underdetermined, the particular solution with every free variable 0; and `null` when inconsistent. `free` is the ascending list of the 0-based indices of the free variables (the non-pivot columns of `a`): empty when unique or inconsistent. An entry of `a` or `b` that is infinite or NaN is an error. EXPERIMENTAL."
+      type: s"array → array → {status: symbol, x: any, free: [number]}" }
+  solve(a, b): {
+    n: a arr.dim(1)
+    m: a arr.dim(0)
+    aug: arr.concat(1, [a, b arr.reshape[m, 1]])
+    ` "Pivots in the columns of a use a tolerance relative to a alone, so a large b does not hide them; the right-hand side column, whose pivot means inconsistent, uses one relative to [a | b], so rounding in a large b is not mistaken for inconsistency."
+    red: __linalg-eliminate("linalg.solve", __linalg-default-tol("linalg.solve", a), n, __linalg-default-tol("linalg.solve", aug), aug)
+    pivots: red.pivots
+    place(x, [i, c]): x arr.set([c], red.rref arr.get[i, n])
+    solution: zip(range(0, red.rank), pivots) foldl(place, arr.zeros[n])
+    pivot-set: set.of(pivots)
+    free-vars: range(0, n) filter(∉ pivot-set)
+    outcome: cond[
+      (pivots any(= n)) => { status: :inconsistent x: null free: [] },
+      (red.rank = n) => { status: :unique x: solution free: [] },
+      { status: :underdetermined x: solution free: free-vars }]
+  }.(__linalg-check-matrix("linalg.solve", a, __linalg-check-vector("linalg.solve", m, b, outcome)))
+
+}
+
+` { doc: "`__linalg-rref(fname, tol, a)` - internal: Gauss-Jordan elimination of matrix `a` with absolute tolerance `tol`, giving the block with keys `rref`, `pivots` and `rank` that `linalg.rref-tol` documents; `fname` names the prelude function in errors."
+    export: :suppress }
+__linalg-rref(fname, tol, a): __linalg-eliminate(fname, tol, a arr.dim(1), tol, a)
+
+` { doc: "`__linalg-eliminate(fname, tol, split, tol-rest, a)` - internal: as `__linalg-rref`, but a column of `a` from index `split` on has a pivot only where an entry exceeds `tol-rest` instead of `tol`."
+    export: :suppress }
+__linalg-eliminate(fname, tol, split, tol-rest, a): {
+  rows: a arr.dim(0)
+  cols: a arr.dim(1)
+  ` "The loop visits each column once. w is the working matrix, whose pivot rows are normalised only at the end; live has a 1 for each row that is not yet a pivot row; prs and pcs list the pivot rows and columns, most recent first; k counts them."
+  go(c, k, w, live, prs, pcs): ((c >= cols) ∨ (k >= rows)) then(finish(w, prs reverse, pcs reverse), column(c, k, w, live, prs, pcs))
+  ` "Eliminating column c clears column c and changes the columns after it. In an earlier column the pivot row holds 0 or, in an earlier pivot column, rounding residue (1 - (1/49) * 49 is about 1e-16), which a large multiplier, possible under a tiny tolerance, can grow even to overflow. The loop never reads those columns: it reads column c only after this check, and finish checks each pivot row before reading its pivot, then every normalised entry, and replaces the other rows with zeros."
+  column(c, k, w, live, prs, pcs): { col: w arr.slice(1, c) }.(__linalg-finite?(col) then(pivot(c, k, w, live, prs, pcs, col), overflowed))
+  pivot(c, k, w, live, prs, pcs, col): {
+    cand: arr.mul(col arr.abs, live)
+    bi: cand arr.argmax(0)
+    ` "Subtract a multiple of row bi from every other row to clear column c."
+    factors: arr.div(col, col arr.get[bi]) arr.set([bi], 0) arr.reshape[rows, 1]
+    eliminated: arr.sub(w, arr.matmul(factors, w arr.slice(0, bi) arr.reshape[1, cols]))
+    ` "No pivot: the negligible entries of column c in live rows become 0."
+    zeroed: w arr.put(1, c, arr.sub(col, arr.mul(col, live)))
+  }.(((cand arr.get[bi]) > ((c < split) then(tol, tol-rest)))
+       then(seq(eliminated, go(c + 1, k + 1, eliminated, live arr.set([bi], 0), bi ‖ prs, c ‖ pcs)),
+            seq(zeroed, go(c + 1, k, zeroed, live, prs, pcs))))
+  overflowed: panic("{fname}: the elimination overflowed to a number that is not finite (the entries span too wide a range of magnitudes, or a pivot is too small for the tolerance)")
+  ` "Stack the normalised pivot rows over zero rows, then make every pivot column exactly a unit column. Normalising divides by the pivots, so the result is checked after it: a pivot just above a small tolerance can overflow there. Every column visited was checked before its pivot was read, and when the loop stops early every row is a pivot row, so the normalised rows hold every entry that could still be non-finite."
+  finish(w, prs, pcs): {
+    k: count(pcs)
+    normalised(i, c): { row: w arr.slice(0, i) }.(__linalg-finite?(row) then(arr.div(row, row arr.get[c]), overflowed))
+    unit(c): arr.zeros[cols] arr.set([c], 1)
+    zero-rows: repeat(arr.zeros[cols]) take(rows - k)
+    reduced: (zip-with(normalised, prs, pcs) ++ zero-rows) arr.stack(0)
+    pattern: ((pcs map(unit)) ++ zero-rows) arr.stack(0)
+    clear(m, c): m arr.set([c], 0)
+    keep: pcs foldl(clear, arr.fill([cols], 1)) arr.reshape[1, cols]
+    mask: arr.matmul(arr.fill([rows, 1], 1), keep)
+  }.{
+    rref: (rows zero?) then(a, __linalg-finite?(reduced) then(arr.add(arr.mul(reduced, mask), pattern), overflowed))
+    pivots: pcs
+    rank: k
+  }
+}.(__linalg-check-matrix(fname, a, go(0, 0, a, arr.fill([rows], 1), [], [])))
+
+` { doc: "`__linalg-reduce(fname, a)` - internal: `__linalg-rref` of matrix `a` with the default tolerance, 0.000000001 times its largest magnitude; `fname` names the prelude function in errors."
+    export: :suppress }
+__linalg-reduce(fname, a): __linalg-rref(fname, __linalg-default-tol(fname, a), a)
+
+` { doc: "`__linalg-default-tol(fname, a)` - internal: the default tolerance for matrix `a`, 0.000000001 times its largest magnitude (0 when `a` is empty or all zero); `fname` names the prelude function in errors."
+    export: :suppress }
+__linalg-default-tol(fname, a): 0.000000001 * __linalg-max-abs(fname, a)
+
+` { doc: "`__linalg-check-matrix(fname, a, v)` - internal: `v` when `a` is a matrix (an array of rank 2) of finite numbers, otherwise an error naming `fname`."
+    export: :suppress }
+__linalg-check-matrix(fname, a, v): { desc: __linalg-describe(a) }.(
+  ((a arr.array?) ∧ ((a arr.rank) = 2)) then(
+    __linalg-finite?(a) then(v, panic("{fname} expects a matrix of finite numbers, but an entry is infinite or NaN")),
+    panic("{fname} expects a matrix (an array of rank 2), but got {desc}")))
+
+` { doc: "`__linalg-finite?(a)` - internal: true when every element of array `a` is finite: `a - a` is 0 exactly where `a` is, and NaN where it is infinite or NaN."
+    export: :suppress }
+__linalg-finite?(a): arr.close?(0, arr.sub(a, a), arr.zeros(a arr.shape))
+
+` { doc: "`__linalg-check-vector(fname, m, b, v)` - internal: `v` when `b` is a vector (an array of rank 1) of `m` finite numbers, otherwise an error naming `fname`."
+    export: :suppress }
+__linalg-check-vector(fname, m, b, v): {
+  len: b arr.dim(0)
+  desc: __linalg-describe(b)
+}.(((b arr.array?) ∧ ((b arr.rank) = 1)) then(
+     (len = m) then(
+       __linalg-finite?(b) then(v, panic("{fname} expects a vector of finite numbers for the right-hand side, but an entry is infinite or NaN")),
+       panic("{fname} expects a vector of length {m}, one entry per row of the matrix, but got one of length {len}")),
+     panic("{fname} expects a vector (an array of rank 1) for the right-hand side, but got {desc}")))
+
+` { doc: "`__linalg-check-tol(fname, tol, v)` - internal: `v` when `tol` is a number at least 0, otherwise an error naming `fname`. An infinite `tol` cannot arise: number arithmetic that overflows is an error, and so is reading an infinite array element."
+    export: :suppress }
+__linalg-check-tol(fname, tol, v): { got: (tol number?) then("{tol}", "a value that is not a number") }.(
+  ((tol number?) ∧ (tol >= 0)) then(v, panic("{fname} expects a tolerance that is a number at least 0, but got {got}")))
+
+` { doc: "`__linalg-describe(x)` - internal: a phrase describing `x` for an error message: its rank if it is an array."
+    export: :suppress }
+__linalg-describe(x): { k: x arr.rank }.((x arr.array?) then("an array of rank {k}", "a value that is not an array"))
+
+` { doc: "`__linalg-max-abs(fname, a)` - internal: the largest magnitude in matrix `a`, or 0 when `a` is empty, after checking `a` as `__linalg-check-matrix` does."
+    export: :suppress }
+__linalg-max-abs(fname, a):
+  __linalg-check-matrix(fname, a, (a arr.length zero?) then(0, a arr.abs arr.max(1) arr.max(0)))
+
+
+
+##
 ## Graph algorithms
 ##
 

@@ -1,0 +1,2 @@
+` "linalg.rref-tol of a matrix holding an infinity is an error naming linalg.rref-tol (eu-zgpj0)"
+r: linalg.rref-tol(0, arr.eye(2) arr.mul(10.0 ^ 300) arr.mul(10.0 ^ 300))
