@@ -1800,16 +1800,12 @@ concat(ls): __concat-loop(__head-cell)(ls)
     export: :suppress }
 __head-cell(xs, rest): cons(xs head, rest)
 
-` { doc: "`__concat-loop(cell)` - internal: the loop behind `concat`. `skip` hands the first sublist and the rest of the outer list to `copy`, which comes back to `skip` by a direct tail call when the sublist is empty, so a long run of empty sublists runs in constant stack and heap; each sublist is tested for emptiness once, and each element is returned in a cell built by `cell` (eu-fz2co)."
+` { doc: "`__concat-loop(cell)` - internal: the loop behind `concat`. `go(xs, ls)` returns the elements of the sublist `xs` and then of the sublists in `ls`; when `xs` is empty it moves to the next sublist by a direct tail call, so a long run of empty sublists runs in constant stack and heap. Each element is returned in a cell built by `cell` (eu-fz2co)."
     type: s"([a] → [a] → [a]) → [[a]] → [a]"
     export: :suppress }
 __concat-loop(cell): {
-  # `if`, not `then`: `skip` and `copy` call each other in tail position, and
-  # with the pre-compiled prelude a branch of `then` is passed as an argument,
-  # so a call there is no longer a tail call and each skip grows the stack.
-  skip(ls): if(ls nil?, [], copy(ls head, ls tail))
-  copy(xs, ls): if(xs nil?, skip(ls), cell(xs, copy(xs tail, ls)))
-}.skip
+  go(xs, ls): if(xs nil?, if(ls nil?, [], go(ls head, ls tail)), cell(xs, go(xs tail, ls)))
+}.go([])
 
 ` { doc: "`mapcat(f, l)` - map items in l with `f` and concatenate the resulting lists."
     type: s"(a → [b]) → [a] → [b]"
