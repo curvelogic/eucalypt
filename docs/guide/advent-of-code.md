@@ -720,6 +720,19 @@ status: presses.status //=> :unique
 counts: presses.x arr.to-list //=> [3, 2]
 ```
 
+Targets can be huge without upsetting it: the tolerance for a pivot is
+relative to the matrix alone, and the one for spotting an inconsistent
+system is relative to the matrix and the target together. Here the
+solution is not whole, so no whole number of presses reaches the target:
+
+```eu
+` :suppress
+far: linalg.solve(arr.of[[94, 22], [34, 67]], arr.of[10000000008400, 10000000005400])
+
+far-status: far.status //=> :unique
+whole: far.x arr.to-list all(_0 = round(_0)) //=> false
+```
+
 `status` is `:underdetermined` when some unknowns are free (`free` lists
 their columns, and `x` sets them to 0), and `:inconsistent` when there is no
 solution. The arithmetic is floating-point, so round an answer that must be

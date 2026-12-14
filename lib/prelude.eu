@@ -2846,12 +2846,14 @@ linalg: {
       type: s"number → array → {rref: array, pivots: [number], rank: number}" }
   rref-tol(tol, a): __linalg-check-tol("linalg.rref-tol", tol, __linalg-rref("linalg.rref-tol", tol, a))
 
-  ` { doc: "`linalg.solve(a, b)` - solve the linear system a x = b for matrix `a` (a rank-2 array of shape `[m, n]`) and vector `b` (a rank-1 array of length `m`), by `linalg.rref` of the augmented matrix `[a | b]`, so the tolerance scales with the largest magnitude in `a` and `b`. Gives a block with keys `status`, `x` and `free`. `status` is `:unique` when there is exactly one solution, `:underdetermined` when there are infinitely many, and `:inconsistent` when there is none. `x` is the solution vector (length `n`) when unique; when underdetermined, the particular solution with every free variable 0; and `null` when inconsistent. `free` is the ascending list of the 0-based indices of the free variables (the non-pivot columns of `a`): empty when unique or inconsistent. An entry of `a` or `b` that is infinite or NaN is an error. EXPERIMENTAL."
+  ` { doc: "`linalg.solve(a, b)` - solve the linear system a x = b for matrix `a` (a rank-2 array of shape `[m, n]`) and vector `b` (a rank-1 array of length `m`), by Gauss-Jordan elimination of the augmented matrix `[a | b]` with partial pivoting. Two tolerances apply: a column of `a` has a pivot only where an entry exceeds 0.000000001 times the largest magnitude in `a` (as for `linalg.rref(a)`), and the system is inconsistent only where a reduced right-hand side entry with no pivot exceeds 0.000000001 times the largest magnitude in `a` and `b` together; so scaling `b` alone does not change which variables are free. Gives a block with keys `status`, `x` and `free`. `status` is `:unique` when there is exactly one solution, `:underdetermined` when there are infinitely many, and `:inconsistent` when there is none. `x` is the solution vector (length `n`) when unique; when underdetermined, the particular solution with every free variable 0; and `null` when inconsistent. `free` is the ascending list of the 0-based indices of the free variables (the non-pivot columns of `a`): empty when unique or inconsistent. An entry of `a` or `b` that is infinite or NaN is an error. EXPERIMENTAL."
       type: s"array → array → {status: symbol, x: any, free: [number]}" }
   solve(a, b): {
     n: a arr.dim(1)
     m: a arr.dim(0)
-    red: __linalg-reduce("linalg.solve", arr.concat(1, [a, b arr.reshape[m, 1]]))
+    aug: arr.concat(1, [a, b arr.reshape[m, 1]])
+    ` "Pivots in the columns of a use a tolerance relative to a alone, so a large b does not hide them; the right-hand side column, whose pivot means inconsistent, uses one relative to [a | b], so rounding in a large b is not mistaken for inconsistency."
+    red: __linalg-eliminate("linalg.solve", 0.000000001 * __linalg-max-abs("linalg.solve", a), n, 0.000000001 * __linalg-max-abs("linalg.solve", aug), aug)
     pivots: red.pivots
     place(x, [i, c]): x arr.set([c], red.rref arr.get[i, n])
     solution: zip(range(0, red.rank), pivots) foldl(place, arr.zeros[n])
@@ -2867,7 +2869,11 @@ linalg: {
 
 ` { doc: "`__linalg-rref(fname, tol, a)` - internal: Gauss-Jordan elimination of matrix `a` with absolute tolerance `tol`, giving the block with keys `rref`, `pivots` and `rank` that `linalg.rref-tol` documents; `fname` names the prelude function in errors."
     export: :suppress }
-__linalg-rref(fname, tol, a): {
+__linalg-rref(fname, tol, a): __linalg-eliminate(fname, tol, a arr.dim(1), tol, a)
+
+` { doc: "`__linalg-eliminate(fname, tol, split, tol-rest, a)` - internal: as `__linalg-rref`, but a column of `a` from index `split` on has a pivot only where an entry exceeds `tol-rest` instead of `tol`."
+    export: :suppress }
+__linalg-eliminate(fname, tol, split, tol-rest, a): {
   rows: a arr.dim(0)
   cols: a arr.dim(1)
   ` "The loop visits each column once. w is the working matrix, whose pivot rows are normalised only at the end; live has a 1 for each row that is not yet a pivot row; prs and pcs list the pivot rows and columns, most recent first; k counts them."
@@ -2882,7 +2888,7 @@ __linalg-rref(fname, tol, a): {
     eliminated: arr.sub(w, arr.matmul(factors, w arr.slice(0, bi) arr.reshape[1, cols]))
     ` "No pivot: the negligible entries of column c in live rows become 0."
     zeroed: w arr.put(1, c, arr.sub(col, arr.mul(col, live)))
-  }.(((cand arr.get[bi]) > tol)
+  }.(((cand arr.get[bi]) > ((c < split) then(tol, tol-rest)))
        then(seq(eliminated, go(c + 1, k + 1, eliminated, live arr.set([bi], 0), bi ‖ prs, c ‖ pcs)),
             seq(zeroed, go(c + 1, k, zeroed, live, prs, pcs))))
   overflowed: panic("{fname}: the elimination overflowed to a number that is not finite (the entries span too wide a range of magnitudes, or a pivot is too small for the tolerance)")

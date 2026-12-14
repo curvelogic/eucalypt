@@ -153,6 +153,36 @@ tolerance-checks: {
   ]
 }
 
+` "Split tolerance (decision 82): solve's pivots use 0.000000001 times the largest magnitude in a, its consistency check 0.000000001 times the largest magnitude in [a | b]. Under one tolerance from [a | b], each of large-one, aoc and small-pivot came out inconsistent or underdetermined."
+split-tolerance-checks: {
+  large-one: linalg.solve(arr.of[[1]], arr.of[1000000000000])
+  ` "The guide's worked example: two buttons and a far-off target; not whole numbers, so no whole number of presses reaches it."
+  aoc: linalg.solve(arr.of[[94, 22], [34, 67]], arr.of[10000000008400, 10000000005400])
+  ` "A pivot of 0.0001 is far above 0.000000001 times max|a| = 1, though below 0.000000001 times max|b|."
+  small-pivot: linalg.solve(arr.of[[1, 0], [0, 0.0001]], arr.of[1000000, 0])
+  ` "Rounding-sized disagreement in a large b (1 in 1000000000000) is within the [a | b] tolerance: consistent."
+  near-consistent: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1000000000000, 1000000000001])
+  ` "A real disagreement (1000000 in 1000000000000) is beyond it: inconsistent."
+  far-inconsistent: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1000000000000, 1000000001000000])
+  ` "With a tiny b the [a | b] tolerance is set by a, so a disagreement of 0.0000001 is inconsistent."
+  tiny-inconsistent: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[0.000001, 0.0000011])
+  trues: [
+    large-one.status = :unique,
+    arr.close?(tol, large-one.x, arr.of[1000000000000]),
+    aoc.status = :unique,
+    aoc.free = [],
+    arr.close?(0.0001, aoc.x, arr.of[81081081161.08108, 108108108148.10811]),
+    small-pivot.status = :unique,
+    arr.close?(tol, small-pivot.x, arr.of[1000000, 0]),
+    near-consistent.status = :underdetermined,
+    near-consistent.free = [1],
+    arr.close?(tol, near-consistent.x, arr.of[1000000000000, 0]),
+    far-inconsistent.status = :inconsistent,
+    far-inconsistent.x = null,
+    tiny-inconsistent.status = :inconsistent
+  ]
+}
+
 ` "Partial pivoting: a small pivot that is above the tolerance is passed over for the largest entry, which keeps the solution accurate (without pivoting x0 comes out as exactly 1)."
 pivoting-checks: {
   s: linalg.solve(arr.of[[0.00000001, 1], [1, 1]], arr.of[1, 2])
@@ -200,6 +230,7 @@ pass: [
   underdetermined-checks.trues all-true?,
   inconsistent-checks.trues all-true?,
   tolerance-checks.trues all-true?,
+  split-tolerance-checks.trues all-true?,
   pivoting-checks.trues all-true?,
   inverse-checks.trues all-true?,
   degenerate-checks.trues all-true?

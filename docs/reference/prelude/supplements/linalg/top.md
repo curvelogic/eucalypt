@@ -65,3 +65,17 @@ x: s.x arr.to-list               //=> [5, 0, 6, 0]
 
 The free variables are the columns of `a` with no pivot. Any values for them
 give a solution once the pivot variables are adjusted to match.
+
+`linalg.solve` uses two relative tolerances. A column of `a` has a pivot only
+where an entry exceeds 0.000000001 times the largest magnitude in `a`, as for
+`linalg.rref(a)`, so a large `b` does not hide a pivot. The system is
+inconsistent only where a reduced right-hand side entry with no pivot exceeds
+0.000000001 times the largest magnitude in `a` and `b` together, so rounding
+error in a large `b` is not mistaken for inconsistency:
+
+```eu
+big: linalg.solve(arr.of[[1]], arr.of[1000000000000])
+status: big.status               //=> :unique
+off: linalg.solve(arr.of[[1, 1], [1, 1]], arr.of[1000000000000, 1000000001000000])
+verdict: off.status              //=> :inconsistent
+```

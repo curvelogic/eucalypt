@@ -1037,6 +1037,7 @@ r.pivots                   # ascending columns holding a leading 1, e.g. [0, 2]
 r.rank                     # count of pivots; rows from rank on are exactly 0
 linalg.rref-tol(tol, a)    # absolute tolerance; rref uses 1e-9 x max|a_ij|
 s: linalg.solve(a, b)      # b a vector of length rows(a)
+                           # pivots: 1e-9 x max|a|; inconsistent: 1e-9 x max|[a|b]|
 s.status                   # :unique, :underdetermined or :inconsistent
 s.x                        # solution vector; free variables 0; null if inconsistent
 s.free                     # free-variable columns; [] unless underdetermined
