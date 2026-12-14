@@ -203,6 +203,14 @@ high-traffic functions; not a general answer.**
 
 ### 4.4 A new placeholder: the hole `◇` (recommended)
 
+> **Current position (2026-12-14):** see
+> [round 2](2026-12-11-hole-placeholder-round-2.md), which supersedes this
+> section's scope rule and glyph. The hole is now written `␣`. Parentheses
+> only group, a list literal (not each item) is a container, and the brackets
+> of a juxtaposed call `f[…]` are call syntax: `f(␣)` is `λh. f(h)`, `f[␣]`
+> is `λh. f([h])`, and `f([␣])` is `f(λh. [h])` (round 2 §3 and §3.1). The
+> decisions are in round 2 §9.
+
 **Semantics.** `◇` is a *hole*: an explicit, positional parameter.
 
 > **Scope rule.** A hole belongs to the smallest enclosing expression —

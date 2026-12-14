@@ -8,18 +8,26 @@ binding a function's final parameter and recommended a new placeholder, the
 interacts with sections and the other anaphora, and other glyphs, especially
 underscore-like ones.
 
-> **Addendum (2026-12-13):** [`f(␣)`, `f[␣]` and `f([␣])` together](2026-12-13-hole-three-forms.md).
-> Under every rule here, `f[␣, x]` binds the hole at the list, so a hole in a
-> juxtaposed call never works. The addendum recommends making the brackets of
-> `f[…]` (and of a bracket pair) call syntax, amends R3 by one clause, and
-> adds decision 2a. Notes below mark the places it changes.
+> **Updated 2026-12-14** to state the current position on its own. It now
+> includes the conclusions of the
+> [addendum on `f(␣)`, `f[␣]` and `f([␣])`](2026-12-13-hole-three-forms.md):
+> the brackets of a juxtaposed call `f[…]`, and of a bracket pair, are call
+> syntax (option B). That adds one clause to R3 (§3), a section on the call
+> forms (§3.1), a corrected `cond[…]` example (§5.6) and decision 2a (§9).
+> The addendum keeps the evidence: the parse and desugaring of each form, the
+> four options considered, and the full case results. The examples are now
+> written with `␣`, the recommended glyph.
 
 **Labels.** **[ran]**: run on a release build of `master` at `6c6b52d`, which
 includes #1387 (sections are always closed), under `timeout`. **[pre]**: run
 on `master` just before #1387 (`7c9b74e`). **[spike]**: run on the round-2
-prototype (Appendix A). **[proposed]**: not runnable. The examples are written
-with `◇`, the round-1 glyph, so that this report and round 1 read the same
-way; §8 recommends a different glyph. Desugared meanings use `λ` and come from
+prototype (Appendix A). Every **[spike]** result was re-run on 2026-12-14 on
+the spike applied to `master` `114a532`, with R3 including the `f[…]` clause.
+Only the `cond[…]` results changed (§5.6); the 32 worked examples, the
+interaction cases and the checker output are identical with and without the
+clause. **[proposed]**: not runnable. The examples are written
+with `␣`, the glyph §8 recommends (round 1 used `◇`; the spike accepts both,
+so results do not depend on the glyph). Desugared meanings use `λ` and come from
 `eu dump cooked` unless marked otherwise.
 
 ## Contents
@@ -45,27 +53,35 @@ way; §8 recommends a different glyph. Desugared meanings use `λ` and come from
   pseudo-lambda. In the other 9 it is no better than what exists: `_`
   already works, or a section or flipped variant reads better.
 - **Four examples cannot be written with a hole under any rule.** In each,
-  the parameter must cross two argument boundaries: `if(◇ > 0, …)` inside a
-  `map`, `->◇` inside `update-nth` inside a `map`, `ys map(f(◇))` inside a
+  the parameter must cross two argument boundaries: `if(␣ > 0, …)` inside a
+  `map`, `->␣` inside `update-nth` inside a `map`, `ys map(f(␣))` inside a
   `mapcat`, and a hole in a nested list. These stay as named helpers or
   pseudo-lambdas. Round 1's "two calls deep" limit is the general form, not a
   corner case.
 - **Sections.** After #1387 a section is always a closed function. The hole
   works with it: a section inside a hole's scope is just a value
-  (`map(◇ filter(> 1) count)`). The one clash is a hole and a section gap
-  bound by the same expression (`(◇ +)`, `(+ ◇)`, `-> ◇` is *not* one, see
+  (`map(␣ filter(> 1) count)`). The one clash is a hole and a section gap
+  bound by the same expression (`(␣ +)`, `(+ ␣)`, `-> ␣` is *not* one, see
   §5.1). The spike makes that an error.
 - **`_`.** The two mechanisms are independent. The spike rejects a hole and an
-  `_` bound by the same expression (`_ + lookup(◇, cfg)`), and allows them in
-  different scopes (`map(◇ map(_ * 10))`).
-- **The not-null trick is no longer needed for scope.** `filter(count(◇) >= 4)`
-  works on its own, and `◇0✓ && count(◇0) >= 4` keeps a null guard where one is
+  `_` bound by the same expression (`_ + lookup(␣, cfg)`), and allows them in
+  different scopes (`map(␣ map(_ * 10))`).
+- **The not-null trick is no longer needed for scope.** `filter(count(␣) >= 4)`
+  works on its own, and `␣0✓ && count(␣0) >= 4` keeps a null guard where one is
   wanted.
 - **Recommended rule change (R3).** A hole binds to the nearest enclosing call
   argument, **list literal** or declaration body that holds more than the
-  hole. **Parentheses only group.** This fixes four of round 1's misses,
-  `(◇ ∈ keys) not` and `[◇0, f(◇0)]` among them. Its only loss is
-  `(◇ = :x) ∘ f`, which the section `(= :x) ∘ f` already covers.
+  hole. **Parentheses only group**, and **the brackets of a juxtaposed call
+  `f[…]` or a bracket pair are call syntax, not a list literal.** This fixes
+  four of round 1's misses, `(␣ ∈ keys) not` and `[␣0, f(␣0)]` among them.
+  Its only loss is `(␣ = :x) ∘ f`, which the section `(= :x) ∘ f` already
+  covers.
+- **The three call forms (§3.1).** `f(␣)` is `λh. f(h)`, and `f[␣]` is
+  `λh. f([h])`: in both the hole binds round the call. `f([␣])` is
+  `f(λh. [h])`: the list literal binds. So `ns map(max-of[␣, 0])` and
+  `ns map(cond[␣ > 0 => :pos, :neg])` work. `f[…]` stops being exact sugar
+  for `f([…])` when a hole is inside, which is decision 2a. `f{…}` is
+  unchanged: a field is a declaration, and a hole never crosses one.
 - **Glyph.** Recommended: `␣` (U+2423 OPEN BOX, the "visible blank"). It is
   underscore-shaped but cannot be mistaken for `_`, `␣0` reads well, and the
   spike lexes it. Runner-up: `◇`. Rejected: `‗`, `＿` and `_̲` (confusable or
@@ -124,55 +140,123 @@ a switch (Appendix A).
 > **R3 (recommended).** As R2, and a **list literal** is the container rather
 > than each item. Containers: a call argument, a list literal, a declaration
 > body. A hole never crosses a declaration, and never needs parentheses
-> around it to be scoped.
+> around it to be scoped. **The brackets of a juxtaposed call `f[…]`, and of
+> a bracket pair (`⌈ … ⌉`), are call syntax, not a list literal: a hole
+> inside them binds round the call.**
 >
-> *Amended by the [addendum](2026-12-13-hole-three-forms.md#6-recommendation-and-the-amended-rule):
-> the brackets of a juxtaposed call `f[…]`, and of a bracket pair, are call
-> syntax, not a list literal, so a hole inside them binds round the call.*
+> In one sentence: a hole binds to the nearest enclosing call argument, list
+> literal or declaration body that holds more than the hole; parentheses only
+> group, and `f[…]` is a call, not a list.
+
+The last clause (option B) comes from the
+[addendum](2026-12-13-hole-three-forms.md#4-the-coherent-options). Without it,
+a hole in `f[…]` would always bind at the list, which is never useful (§3.1).
+R1 and R2 have the same defect: under every rule without the clause,
+`f[␣]` and `f([␣])` mean the same.
 
 Effect on the examples in this report **[spike]**:
 
 | Example | R1 | R2 | R3 |
 |---|---|---|---|
-| `ks filter((◇ ∈ keys) not)` (§4, w10) | ✗ binds inside `( )` | ✓ | ✓ |
-| `filter(via(◇0) < (dist dict.get-or(◇0, 100)))` (w22) | ✗ | ✓ | ✓ |
-| `zip-with((◇ + ◇) / 2, xs, ys)` | ✗ `(λab. a+b) / 2` | ✓ `λab. (a+b)/2` | ✓ |
-| `ns map((◇ * 2) + 1)` | ✗ | ✓ `[7,-1,9]` | ✓ |
-| `ks map([◇0, lookup(◇0, cfg)])` (w05) | ✗ | ✗ | ✓ `[["host","h"],["port",80]]` |
-| `[1, 2] map([◇0, beams dict.get-or(◇0, 0)])` (w29) | ✗ | ✗ | ✓ |
-| `tags filter((◇ = :quux) ∘ lookup(:tag))` | ✓ | ✗ `λh. (h = :quux) ∘ …` | ✗ |
-| `ns map([◇ + 1, ◇ * 2])` (list of two functions) | ✓ | ✓ | ✗ one 2-parameter function |
+| `ks filter((␣ ∈ keys) not)` (§4, w10) | ✗ binds inside `( )` | ✓ | ✓ |
+| `filter(via(␣0) < (dist dict.get-or(␣0, 100)))` (w22) | ✗ | ✓ | ✓ |
+| `zip-with((␣ + ␣) / 2, xs, ys)` | ✗ `(λab. a+b) / 2` | ✓ `λab. (a+b)/2` | ✓ |
+| `ns map((␣ * 2) + 1)` | ✗ | ✓ `[7,-1,9]` | ✓ |
+| `ks map([␣0, lookup(␣0, cfg)])` (w05) | ✗ | ✗ | ✓ `[["host","h"],["port",80]]` |
+| `[1, 2] map([␣0, beams dict.get-or(␣0, 0)])` (w29) | ✗ | ✗ | ✓ |
+| `tags filter((␣ = :quux) ∘ lookup(:tag))` | ✓ | ✗ `λh. (h = :quux) ∘ …` | ✗ |
+| `ns map([␣ + 1, ␣ * 2])` (list of two functions) | ✓ | ✓ | ✗ one 2-parameter function |
+| `ns map(max-of[␣, 0])` (§3.1) | ✗ `max-of(λh. [h, 0])` | ✗ | ✓ `[3,0,4]` |
+| `ns map(cond[␣ > 0 => :pos, :neg])` (§5.6) | ✗ | ✗ | ✓ `["pos","neg","pos"]` |
 
 Why R3:
 
 - **The delimiters are the punctuation people already read as delimiters:**
   the comma and parentheses of a call, the brackets of a list, the colon of a
   declaration. Grouping parentheses never change a hole's meaning, so adding
-  them for clarity is always safe. Under R1, `(◇ ∈ keys) not` and
-  `◇ ∈ keys not` differ.
+  them for clarity is always safe. Under R1, `(␣ ∈ keys) not` and
+  `␣ ∈ keys not` differ.
 - **It separates the hole from `_` cleanly.** For `_` and sections,
   parentheses delimit. For holes, they do not. Under R1 the two rules overlap
   enough to be confused.
 - **Building a pair or a row from each element is common.** The prelude does
   it twice with pseudo-lambdas (`map({k: •}.[k, f(k)])`), and Advent of Code
   day 7 with a helper. R3 is the only rule that covers it.
-- **Its losses are covered.** `(◇ = :x) ∘ f` is `(= :x) ∘ f`, or `_` as today.
+- **Its losses are covered.** `(␣ = :x) ∘ f` is `(= :x) ∘ f`, or `_` as today.
   A list of functions is `[+ 1, * 2]` with sections, which stay closed.
 
-R3's cost: `[◇, 1] ++ ◇` binds its first hole at the list (`(λa. [a, 1]) ++ b`)
+R3's cost: `[␣, 1] ++ ␣` binds its first hole at the list (`(λa. [a, 1]) ++ b`)
 **[spike]**. That is the same "smallest container" surprise as round 1's,
-moved from parentheses to brackets.
+moved from parentheses to brackets. The same cost shows in the pipeline
+spelling of a list call: `ns map([␣, 0] max-of)` is `map(max-of(λh. [h, 0]))`,
+because `[␣, 0]` there is a list literal, while `ns map(max-of[␣, 0])` works.
 
 Under every rule:
 
-- **A lone hole is never a function by itself.** `f(◇, x)` binds one level
+- **A lone hole is never a function by itself.** `f(␣, x)` binds one level
   out, to `λa. f(a, x)`. That is the bind-last case, at any arity and any
   position.
-- **A lone hole as a whole declaration body is an error** (`a: ◇`,
-  `f(x): ◇`, `{ x: ◇ }`) **[spike]**: "a hole must be part of a larger
+- **A lone hole as a whole declaration body is an error** (`a: ␣`,
+  `f(x): ␣`, `{ x: ␣ }`) **[spike]**: "a hole must be part of a larger
   expression".
 - **Holes do not subsume.** Whether a hole binds somewhere depends only on
   the syntax around that hole.
+
+### 3.1 Calls with a hole: `f(␣)`, `f[␣]`, `f([␣])` and `f{␣}`
+
+Today `f[x]` is exact sugar for `f([x])`: the parser builds the same tree for
+both, apart from the kind of the opening token, and the desugarer never reads
+that token ([addendum §2](2026-12-13-hole-three-forms.md#2-what-each-form-means-today)).
+`f{x}` is likewise `f({x})`. Under R3 the four forms read as follows
+**[spike]**, with `ns` as `[3, -1, 4]` and `neg(x): 0 - x`:
+
+| Form | Desugars to | Example | Result |
+|---|---|---|---|
+| `f(␣)`: the hole is the whole argument | `λh. f(h)` | `ns map(neg(␣))` | `[-3,1,-4]` |
+| `f[␣]`, `f[␣, x]`: call syntax | `λh. f([h])`, `λh. f([h, x])` | `ns map(max-of[␣, 0])` | `[3,0,4]` |
+| `f([␣])`, `f([␣, x])`: a list literal | `f(λh. [h])`, `f(λh. [h, x])` | `ks map([␣0, lookup(␣0, cfg)])` | `[["host","h"],["port",80]]` |
+| `f{x: ␣}`, `f({x: ␣})` | error: "a hole must be part of a larger expression" | | |
+| `f{x: ␣ + 1}`, `f({x: ␣ + 1})` | `f({x: λh. h + 1})`: the field is the function | | |
+
+- **`f(␣)` and `f[␣]` both bind round the call.** In `f[…]` the brackets
+  write the call's argument list, so neither the list nor its items bind:
+  a hole binds where it would if the list's contents were written in place.
+  `ns map(count[␣])` is `map(λh. count([h]))`, giving `[1,1,1]`, and
+  `ns map(max-of[␣ + 1, 0])` is `map(λh. max-of([h + 1, 0]))`, giving
+  `[4,0,5]`.
+- **`f([␣])` passes a function.** The list literal binds, as everywhere else
+  under R3, so `f([␣, x])` gives `f` the function `λh. [h, x]`. That is
+  what `map([␣0, f(␣0)])` wants. For a list-taking `f` it is a mistake:
+  `ns map(max-of([␣, 0]))` fails. Where `f` declares a type, the checker
+  catches it: `ns map(sum([␣, 1]))` warns "expected a → b, found number".
+- **Bracket pairs are calls with a list argument**, and are treated as
+  `f[…]`: `[1.5, 2.2] map(⌈ ␣ ⌉)` is `map(λh. ⌈⌉([h]))`, giving `[2.0,3.0]`.
+- **Blocks are not changed.** A field is a declaration, and a hole never
+  crosses one, so the brackets make no difference: `f{…}` stays exact sugar
+  for `f({…})`. Building a record from each element stays with `•` (§5.3).
+- **As declarations,** a juxtaposed call gives point-free definitions:
+  `clamp: max-of[␣, 0]` is `λh. max-of([h, 0])`, and
+  `sign: cond[␣0 > 0 => :pos, ␣0 < 0 => :neg, :zero]` maps `[3, 0, -2]` to
+  `["pos","zero","neg"]`.
+
+The usual limits are unchanged in kind. Two calls deep still binds too low:
+`ns map(neg(sum[␣, 1]))` is `map(neg(λh. sum([h, 1])))`, while the pipeline
+`ns map(sum[␣, 1] neg)` works. Two bare holes are two parameters
+(`max-of[␣, neg(␣)]`), so reuse needs `␣0`. A list literal inside the call
+still binds (`block[[␣, ␣]]`, w06).
+
+The cost is that `f[x]` is no longer exact sugar for `f([x])` when a hole is
+inside, so rewriting one spelling as the other changes meaning. The
+formatter never does that. The agent reference, the parser comments and the
+tree-sitter grammar, which describe `f[x]` as sugar, gain one exception. The
+core must also carry the distinction, which it does not today: the spike
+records juxtaposed lists in a side table, and an implementation would mark
+the list in desugar. The addendum
+([§4](2026-12-13-hole-three-forms.md#4-the-coherent-options)) compares this
+with the alternatives: keep exact sugar and accept that `f[␣ …]` never works
+(A), let only a list holding nothing but a hole through (C), or make any list
+that is a whole argument call syntax in both spellings (D), which loses
+`map([␣0, f(␣0)])`.
 
 ## 4. Worked examples from real code
 
@@ -187,27 +271,27 @@ no better than today.
 
 | # | Site | Today | Hole | Desugars to |
 |---|---|---|---|---|
-| w01 | `lib/prelude.eu:2744` (`matches-v`) | `{ m(p): line str.matches?(p) }.(pats filter(m))` | `pats filter(line str.matches?(◇))` | `filter(λh. str.matches?(h, line))` ✓ |
-| w02 | `lib/prelude.eu:2808-2813` (`has-key`) | `{ has-key(k, [ek, ev]): ek = k }.(defs filter(has-key(key)))` | `defs filter(first(◇) = key)` | `filter(λh. first(h) = key)` ✓ |
-| w07 | `lib/prelude.eu:2424` (`dict.get-in`) | `ks map(dict.get-in-or(d, "?"))` | `ks map(d dict.get-or(◇, "?"))` | `map(λh. dict.get-or(h, "?", d))` ✓ |
-| w08 | `lib/prelude.eu:449` (`lookup-or-in`) | `map(lookup-or-in(counts) flip @ 0)` | `map(counts lookup-or(◇, 0))` | `map(λh. lookup-or(h, 0, counts))` ✓ |
-| w09 | `lib/prelude.eu:460` (`lookup-across`) | `{ f(b, acc): lookup-or(:b, acc, b) }.(foldr(f, 0, bs))` | `foldr(lookup-or(:b, ◇1, ◇0), 0, bs)` | `foldr(λ(h0, h1). lookup-or(:b, h1, h0), …)` ✓ (`_1`, `_0` there are two identity-like lambdas today) |
-| w11 | `lib/contract.eu:164` (`branch-ok?`) | `{ branch-ok?(b): (b lookup-or(:x, null)) = null }.(ts any(branch-ok?))` | `ts any(lookup-or(:x, null, ◇) = null)` | `any(λh. lookup-or(:x, null, h) = null)` ✓ |
-| w12 | `lib/markup.eu:20,27` (`is-id?`) | `frags filter(complement(is-id?))` + helper | `frags filter(head(◇) != "#")` | ✓ |
-| w13 | `lib/lens.eu:8` | `map({ nv: • }.(cfg alter-value(:port, nv)))` | `map(cfg alter-value(:port, ◇))` | `map(λh. alter-value(:port, h, cfg))` ✓ |
-| w16 | `examples/aoc25/day06.eu:65,68` (`op-column?`) | `range(0, 3) filter(op-column?)` + helper | `range(0, 3) filter(vec.nth(◇, op-row) != space)` | ✓ (`vec.nth(_, op-row)` is the identity today) |
-| w17 | `examples/aoc25/day08.eu:98,107` (`near?`) | `pts take-while(near?(1, h))` + 3-arg helper | `pts take-while(first(◇) - first(h) <= 1)` | ✓ |
-| w20 | `docs/guide/advent-of-code.md:495-500` (`begins?`) | `patterns filter(begins?(design))` + helper | `patterns filter(design str.starts-with?(◇))` | `filter(λh. str.starts-with?(h, design))` ✓ |
-| w21 | `docs/guide/advent-of-code.md:428-431` (`add`) | `foldl(add(10), dict.empty)` + 3-arg helper | `foldl(◇ dict.update-strict(◇, + 10, 0), dict.empty)` | `foldl(λ(acc, y). dict.update-strict(y, λa. a + 10, 0, acc), …)` ✓; the section stays closed |
-| w23 | `tests/harness/099_expression_anaphora.eu:57` | `[1, 5] map(_0 + max(_0, 3))` | `map(◇0 + max(◇0, 3))` | ✓; also `map(max(◇, 3))`, where `max(_, 3)` is error fixture 384 |
-| w27 | `docs/guide/functions-and-combinators.md:505` | `with-tags: flip(merge)({ tags: [:a] })` | `with-tags: merge(◇, { tags: [:a] })` | the declaration body is the scope: `λh. merge(h, {…})` ✓ |
-| w33 | round 1 / `lookup-in` docs | `map(lookup-in(cfg) ; str.to-upper)` | `map(lookup(◇, cfg) str.to-upper)` | ✓ |
-| w05 | `lib/prelude.eu:2095` (`map-as-block`) | `map({k: •}.[k, lookup(k, cfg)]) block` | `map([◇0, lookup(◇0, cfg)]) block` | R3 only: `map(λh. [h, lookup(h, cfg)])` |
-| w29 | `examples/aoc25/day07.eu:38` (`entering`) | `map(entering(beams))` + helper | `map([◇0, beams dict.get-or(◇0, 0)])` | R3 only |
-| w10 | `lib/contract.eu:156` (`surplus?`) | `filter(∉ spec-keys)` (helper in the source) | `filter((◇ ∈ spec-keys) not)` | R2/R3 only, and the section is better anyway |
-| w22 | `docs/guide/dicts.md:171` (`better?`) | `filter(better?(dist))` + helper | `filter(via(◇0) < (dist dict.get-or(◇0, 100)))` | R2/R3 only; under R1 the inner `( )` binds |
+| w01 | `lib/prelude.eu:2744` (`matches-v`) | `{ m(p): line str.matches?(p) }.(pats filter(m))` | `pats filter(line str.matches?(␣))` | `filter(λh. str.matches?(h, line))` ✓ |
+| w02 | `lib/prelude.eu:2808-2813` (`has-key`) | `{ has-key(k, [ek, ev]): ek = k }.(defs filter(has-key(key)))` | `defs filter(first(␣) = key)` | `filter(λh. first(h) = key)` ✓ |
+| w07 | `lib/prelude.eu:2424` (`dict.get-in`) | `ks map(dict.get-in-or(d, "?"))` | `ks map(d dict.get-or(␣, "?"))` | `map(λh. dict.get-or(h, "?", d))` ✓ |
+| w08 | `lib/prelude.eu:449` (`lookup-or-in`) | `map(lookup-or-in(counts) flip @ 0)` | `map(counts lookup-or(␣, 0))` | `map(λh. lookup-or(h, 0, counts))` ✓ |
+| w09 | `lib/prelude.eu:460` (`lookup-across`) | `{ f(b, acc): lookup-or(:b, acc, b) }.(foldr(f, 0, bs))` | `foldr(lookup-or(:b, ␣1, ␣0), 0, bs)` | `foldr(λ(h0, h1). lookup-or(:b, h1, h0), …)` ✓ (`_1`, `_0` there are two identity-like lambdas today) |
+| w11 | `lib/contract.eu:164` (`branch-ok?`) | `{ branch-ok?(b): (b lookup-or(:x, null)) = null }.(ts any(branch-ok?))` | `ts any(lookup-or(:x, null, ␣) = null)` | `any(λh. lookup-or(:x, null, h) = null)` ✓ |
+| w12 | `lib/markup.eu:20,27` (`is-id?`) | `frags filter(complement(is-id?))` + helper | `frags filter(head(␣) != "#")` | ✓ |
+| w13 | `lib/lens.eu:8` | `map({ nv: • }.(cfg alter-value(:port, nv)))` | `map(cfg alter-value(:port, ␣))` | `map(λh. alter-value(:port, h, cfg))` ✓ |
+| w16 | `examples/aoc25/day06.eu:65,68` (`op-column?`) | `range(0, 3) filter(op-column?)` + helper | `range(0, 3) filter(vec.nth(␣, op-row) != space)` | ✓ (`vec.nth(_, op-row)` is the identity today) |
+| w17 | `examples/aoc25/day08.eu:98,107` (`near?`) | `pts take-while(near?(1, h))` + 3-arg helper | `pts take-while(first(␣) - first(h) <= 1)` | ✓ |
+| w20 | `docs/guide/advent-of-code.md:495-500` (`begins?`) | `patterns filter(begins?(design))` + helper | `patterns filter(design str.starts-with?(␣))` | `filter(λh. str.starts-with?(h, design))` ✓ |
+| w21 | `docs/guide/advent-of-code.md:428-431` (`add`) | `foldl(add(10), dict.empty)` + 3-arg helper | `foldl(␣ dict.update-strict(␣, + 10, 0), dict.empty)` | `foldl(λ(acc, y). dict.update-strict(y, λa. a + 10, 0, acc), …)` ✓; the section stays closed |
+| w23 | `tests/harness/099_expression_anaphora.eu:57` | `[1, 5] map(_0 + max(_0, 3))` | `map(␣0 + max(␣0, 3))` | ✓; also `map(max(␣, 3))`, where `max(_, 3)` is error fixture 384 |
+| w27 | `docs/guide/functions-and-combinators.md:505` | `with-tags: flip(merge)({ tags: [:a] })` | `with-tags: merge(␣, { tags: [:a] })` | the declaration body is the scope: `λh. merge(h, {…})` ✓ |
+| w33 | round 1 / `lookup-in` docs | `map(lookup-in(cfg) ; str.to-upper)` | `map(lookup(␣, cfg) str.to-upper)` | ✓ |
+| w05 | `lib/prelude.eu:2095` (`map-as-block`) | `map({k: •}.[k, lookup(k, cfg)]) block` | `map([␣0, lookup(␣0, cfg)]) block` | R3 only: `map(λh. [h, lookup(h, cfg)])` |
+| w29 | `examples/aoc25/day07.eu:38` (`entering`) | `map(entering(beams))` + helper | `map([␣0, beams dict.get-or(␣0, 0)])` | R3 only |
+| w10 | `lib/contract.eu:156` (`surplus?`) | `filter(∉ spec-keys)` (helper in the source) | `filter((␣ ∈ spec-keys) not)` | R2/R3 only, and the section is better anyway |
+| w22 | `docs/guide/dicts.md:171` (`better?`) | `filter(better?(dist))` + helper | `filter(via(␣0) < (dist dict.get-or(␣0, 100)))` | R2/R3 only; under R1 the inner `( )` binds |
 
-The pipeline spelling `cfg lookup(◇)` (that is, `λk. lookup(k, cfg)`) turns
+The pipeline spelling `cfg lookup(␣)` (that is, `λk. lookup(k, cfg)`) turns
 out to be the most readable bind-last form (w07, w08, w20). The lone hole
 escapes its argument, and the catenation supplies the subject.
 
@@ -215,15 +299,15 @@ escapes its argument, and the catenation supplies the subject.
 
 | # | Site | Today | Hole |
 |---|---|---|---|
-| w15 | `examples/aoc25/day02.eu:50,53` | `filter(dvsr % _ = 0)` (`_` already works; the source has a helper) | `filter(dvsr % ◇ = 0)` |
-| w19 | `examples/aoc25/day10.eu:42` | `map(_ ∈ hit then(1, 0))` | `map(◇ ∈ hit then(1, 0))` |
-| w24 | `tests/harness/047_xml_import.eu:12` | `filter(lookup(:tag) ; (= :quux))` | `filter(lookup(:tag, ◇) = :quux)` |
-| w25 | `tests/harness/074_sets.eu:193` | `foldl(_0 set.add(_1), ∅, xs)` | `foldl(◇0 set.add(◇1), ∅, xs)` |
-| w26 | `tests/harness/010_prelude.eu:251` | `update-nth(1, _ * 100)` | `update-nth(1, ◇ * 100)`: the argument holds more than the hole, so it binds there and is not ambiguous |
-| w28 | `tests/harness/097_idiot_brackets.eu:12` | `lookups map(cfg _)` | `lookups map(◇(cfg))` |
-| w30 | `lib/prelude.eu:1934` | `over-sliding-pairs(_1 - _0)` | `over-sliding-pairs(◇1 - ◇0)` |
-| w31 | `lib/prelude.eu:1136` (`str.split-on`) | `map(str.split-on(","))` | `map(str.split(◇, ","))`: the flipped variant reads better |
-| w18 | `examples/aoc25/day08.eu:130` | `map((vertices !! _) ; first)` | `map(vertices !! ◇ first)`; `map(first(vertices !! ◇))` binds too low |
+| w15 | `examples/aoc25/day02.eu:50,53` | `filter(dvsr % _ = 0)` (`_` already works; the source has a helper) | `filter(dvsr % ␣ = 0)` |
+| w19 | `examples/aoc25/day10.eu:42` | `map(_ ∈ hit then(1, 0))` | `map(␣ ∈ hit then(1, 0))` |
+| w24 | `tests/harness/047_xml_import.eu:12` | `filter(lookup(:tag) ; (= :quux))` | `filter(lookup(:tag, ␣) = :quux)` |
+| w25 | `tests/harness/074_sets.eu:193` | `foldl(_0 set.add(_1), ∅, xs)` | `foldl(␣0 set.add(␣1), ∅, xs)` |
+| w26 | `tests/harness/010_prelude.eu:251` | `update-nth(1, _ * 100)` | `update-nth(1, ␣ * 100)`: the argument holds more than the hole, so it binds there and is not ambiguous |
+| w28 | `tests/harness/097_idiot_brackets.eu:12` | `lookups map(cfg _)` | `lookups map(␣(cfg))` |
+| w30 | `lib/prelude.eu:1934` | `over-sliding-pairs(_1 - _0)` | `over-sliding-pairs(␣1 - ␣0)` |
+| w31 | `lib/prelude.eu:1136` (`str.split-on`) | `map(str.split-on(","))` | `map(str.split(␣, ","))`: the flipped variant reads better |
+| w18 | `examples/aoc25/day08.eu:130` | `map((vertices !! _) ; first)` | `map(vertices !! ␣ first)`; `map(first(vertices !! ␣))` binds too low |
 
 ### 4.3 Losses: no hole spelling works
 
@@ -232,10 +316,10 @@ cross two argument boundaries.
 
 | # | Site | Today (works) | Hole attempt | What the hole does |
 |---|---|---|---|---|
-| w04 | `lib/prelude.eu:1741` (`cross`) | `xs mapcat({x: •}.(ys map(f(x))))` | `xs mapcat(ys map(f(◇)))` | binds at `map`'s argument: `ys map(λh. f(h))`, so `mapcat` gets a list, not a function |
-| w06 | `lib/prelude.eu:2203` (`tongue`) | `foldr({k: • e: •}.([[k, e]] block), v, ks)` | `foldr([[◇, ◇]] block, v, ks)` | the inner list (R3) or outer item (R1) binds: `[λab. [a, b]] block` |
-| w14 | `lib/lens.eu:62` | `map({ nv: • }.(data update-nth(0, -> nv)))` | `map(data update-nth(0, -> ◇))` | `->` is a prefix operator, so `-> ◇` binds at its argument: `update-nth(0, λh. ->h)` |
-| w32 | constructed | `map(_ > 0 then(:pos, :neg))` | `map(if(◇ > 0, :pos, :neg))` | `if(λh. h > 0, …)`; the checker warns (§6). Spell it with `then`, as house style says anyway |
+| w04 | `lib/prelude.eu:1741` (`cross`) | `xs mapcat({x: •}.(ys map(f(x))))` | `xs mapcat(ys map(f(␣)))` | binds at `map`'s argument: `ys map(λh. f(h))`, so `mapcat` gets a list, not a function |
+| w06 | `lib/prelude.eu:2203` (`tongue`) | `foldr({k: • e: •}.([[k, e]] block), v, ks)` | `foldr([[␣, ␣]] block, v, ks)` | the inner list (R3) or outer item (R1) binds: `[λab. [a, b]] block` |
+| w14 | `lib/lens.eu:62` | `map({ nv: • }.(data update-nth(0, -> nv)))` | `map(data update-nth(0, -> ␣))` | `->` is a prefix operator, so `-> ␣` binds at its argument: `update-nth(0, λh. ->h)` |
+| w32 | constructed | `map(_ > 0 then(:pos, :neg))` | `map(if(␣ > 0, :pos, :neg))` | `if(λh. h > 0, …)`; the checker warns (§6). Spell it with `then`, as house style says anyway |
 
 Pseudo-lambdas (`{x: •}.(…)`) therefore remain the general fallback. A
 lambda bracket (round 1 §4.5) would cover all four, at the cost of one more
@@ -263,26 +347,26 @@ engine are unaffected.
 ### 5.1 Operator sections
 
 **Rule.** A hole is an operand. It fills the place it occupies, so
-`(◇ + 1)` has no gap and is not a section. A section is a closed function, as
+`(␣ + 1)` has no gap and is not a section. A section is a closed function, as
 #1387 made it. Inside a hole's scope it is just a value. **One expression may
 not bind both a hole and a section gap**: that is an error.
 
 | Expression | Result | Meaning |
 |---|---|---|
-| `ns map(◇ + 1)` | `[4,0,5]` [spike] | `map(λh. h + 1)`, the same as `map(+ 1)` |
-| `ns map((◇ + 1))` | `[4,0,5]` [spike] | the same under every rule |
-| `ns map((◇ +))` | error [spike] | a hole and a section gap in one expression |
-| `ns map((+ ◇))` | error [spike] | the same |
-| `ns map(+ lookup(◇, counts))` | error [spike] | the hole escapes `lookup`'s argument into the section's soup |
-| `[ys] map(◇ filter(> 1) count)` | `[2]` [spike] | `map(λh. count(filter(λa. a > 1, h)))`: section inside hole scope |
-| `[1, 2] map(take(◇, ys) map(* 10))` | `[[10],[10,20]]` [spike] | the same pattern |
-| `ks map(lookup(◇, cfg) (str.of ; str.to-upper))` | `["H","80"]` [spike] | a composition in parentheses is a value |
-| `ns map(+ (◇ * 2))` | type error (R1) [spike] | the section over `λh. h * 2`. Under R3 the hole reaches the section's soup: the mixing error |
+| `ns map(␣ + 1)` | `[4,0,5]` [spike] | `map(λh. h + 1)`, the same as `map(+ 1)` |
+| `ns map((␣ + 1))` | `[4,0,5]` [spike] | the same under every rule |
+| `ns map((␣ +))` | error [spike] | a hole and a section gap in one expression |
+| `ns map((+ ␣))` | error [spike] | the same |
+| `ns map(+ lookup(␣, counts))` | error [spike] | the hole escapes `lookup`'s argument into the section's soup |
+| `[ys] map(␣ filter(> 1) count)` | `[2]` [spike] | `map(λh. count(filter(λa. a > 1, h)))`: section inside hole scope |
+| `[1, 2] map(take(␣, ys) map(* 10))` | `[[10],[10,20]]` [spike] | the same pattern |
+| `ks map(lookup(␣, cfg) (str.of ; str.to-upper))` | `["H","80"]` [spike] | a composition in parentheses is a value |
+| `ns map(+ (␣ * 2))` | type error (R1) [spike] | the section over `λh. h * 2`. Under R3 the hole reaches the section's soup: the mixing error |
 
-Without the error, `(◇ +)` would be `λh. λg. h + g` and `(+ ◇)` would be
+Without the error, `(␣ +)` would be `λh. λg. h + g` and `(+ ␣)` would be
 `λh. λg. g + h`. Both are well-defined, but the parameter order of the second
-surprises, and `(+)` and `◇ + ◇` already say both. The error message should
-suggest `◇ + ◇`.
+surprises, and `(+)` and `␣ + ␣` already say both. The error message should
+suggest `␣ + ␣`.
 
 **Before #1387.** The hole never took part in subsumption, in round 1's spike
 either. What #1387 changed is the `_` and section machinery *around* a hole:
@@ -300,15 +384,15 @@ Bare and numbered holes do not mix within one scope, like `_` and `_0`.
 
 | Expression | Result [spike] |
 |---|---|
-| `ns map(◇ + _)` | error: a hole and an expression anaphor in the same expression |
-| `ns map(_ + lookup(◇, counts))` | error (the hole escapes into the `_` soup) |
-| `xs filter(_0✓ && count(◇) >= 4)` | error |
-| `ns map(_ + (◇ * 2))` | R1: `λa. a + (λh. h * 2)`, type error. R3: error (mixing) |
-| `[ys] map(◇ map(_ * 10))` | `[[10,20,30]]`: `map(λh. map(λa. a * 10, h))` |
-| `[:a, :b] map(lookup(◇, counts) + count(filter(_ > 1, ys)))` | `[5,3]`: different scopes |
-| `ns map(max(◇, 3) + max(_, 0))` | runtime error: the lone `_` is the identity, with today's note |
-| `ns map(◇0 + max(◇, 3))` | error: bare and numbered holes mixed |
-| `[1, 5] map(max(◇0, 3) + ◇0)` | `[4,10]` |
+| `ns map(␣ + _)` | error: a hole and an expression anaphor in the same expression |
+| `ns map(_ + lookup(␣, counts))` | error (the hole escapes into the `_` soup) |
+| `xs filter(_0✓ && count(␣) >= 4)` | error |
+| `ns map(_ + (␣ * 2))` | R1: `λa. a + (λh. h * 2)`, type error. R3: error (mixing) |
+| `[ys] map(␣ map(_ * 10))` | `[[10,20,30]]`: `map(λh. map(λa. a * 10, h))` |
+| `[:a, :b] map(lookup(␣, counts) + count(filter(_ > 1, ys)))` | `[5,3]`: different scopes |
+| `ns map(max(␣, 3) + max(_, 0))` | runtime error: the lone `_` is the identity, with today's note |
+| `ns map(␣0 + max(␣, 3))` | error: bare and numbered holes mixed |
+| `[1, 5] map(max(␣0, 3) + ␣0)` | `[4,10]` |
 
 A hole and an `_` in different scopes are allowed but rarely read well. The
 style guide should say "use one or the other in an expression".
@@ -322,14 +406,14 @@ error** [proposed]: `"{}"` already does that job.
 
 | Expression | Result [spike] |
 |---|---|
-| `ks map(lookup(◇, cfg) "<{}>")` | `["<h>","<80>"]`: `λh. "<{}>"(lookup(h, cfg))` |
-| `ks map({ k: •, v: lookup(◇, cfg) })` | `{k: "host"}` and so on: `v` is a function (`v: λh. …`) and is not rendered |
+| `ks map(lookup(␣, cfg) "<{}>")` | `["<h>","<80>"]`: `λh. "<{}>"(lookup(h, cfg))` |
+| `ks map({ k: •, v: lookup(␣, cfg) })` | `{k: "host"}` and so on: `v` is a function (`v: λh. …`) and is not rendered |
 | `ks map({ k: • }.(lookup(k, cfg)))` | `["h",80]`: the pseudo-lambda, today |
-| `names map("{◇}!")` | warning and error: the spike binds the hole inside the string (`JOIN([λh. STR(h), "!"])`) |
+| `names map("{␣}!")` | warning and error: the spike binds the hole inside the string (`JOIN([λh. STR(h), "!"])`) |
 
-So a hole cannot build a record from each element (`{ k: ◇0 v: f(◇0) }`
+So a hole cannot build a record from each element (`{ k: ␣0 v: f(␣0) }`
 makes `v` a function). That is `•` territory, and R3 covers the list form
-(`[◇0, f(◇0)]`).
+(`[␣0, f(␣0)]`).
 
 ### 5.4 Catenation, pipelines and `.`
 
@@ -338,14 +422,14 @@ are unchanged, and so are their traps.
 
 | Expression | Result [spike] | Meaning |
 |---|---|---|
-| `ks map(cfg lookup(◇))` | `["h",80]` | `λk. lookup(k, cfg)`: the pipeline form of bind-last |
-| `ks map(◇ lookup-in(cfg) str.of)` | `["h","80"]` | a hole at the pipeline head is `_` in that position |
-| `ns map(◇ max(0) min(3))` | `[3,0,3]` | |
-| `get: ◇ str.of str.to-upper` | point-free definition | `λh. str.to-upper(str.of(h))` |
-| `ks map(◇)` | error: calls `null` | `λf. map(f, ks)`, by the rule. **A documented trap** (`map(_)` is `map(identity)`) |
-| `[cfg] map(◇.host)` | `["h"]` | `λh. h.host` |
-| `ks map(cfg.◇)` | error: unresolved `.◇` | a lookup key is a name, not an expression. Use `cfg lookup(◇)` |
-| `map(◇ lookup-in(counts) + 1)` | type error | `+` takes `lookup-in(counts)`, the usual catenation-precedence trap |
+| `ks map(cfg lookup(␣))` | `["h",80]` | `λk. lookup(k, cfg)`: the pipeline form of bind-last |
+| `ks map(␣ lookup-in(cfg) str.of)` | `["h","80"]` | a hole at the pipeline head is `_` in that position |
+| `ns map(␣ max(0) min(3))` | `[3,0,3]` | |
+| `get: ␣ str.of str.to-upper` | point-free definition | `λh. str.to-upper(str.of(h))` |
+| `ks map(␣)` | error: calls `null` | `λf. map(f, ks)`, by the rule. **A documented trap** (`map(_)` is `map(identity)`) |
+| `[cfg] map(␣.host)` | `["h"]` | `λh. h.host` |
+| `ks map(cfg.␣)` | error: unresolved `.␣` | a lookup key is a name, not an expression. Use `cfg lookup(␣)` |
+| `map(␣ lookup-in(counts) + 1)` | type error | `+` takes `lookup-in(counts)`, the usual catenation-precedence trap |
 
 ### 5.5 The not-null trick and other scope-extending idioms
 
@@ -354,10 +438,10 @@ nothing has to be placed at the top of an expression just to widen it.
 
 | Today [ran] | Why it is there | Hole [spike] |
 |---|---|---|
-| `xs filter(_0✓ && count(_0) >= 4)` | the `✓` makes the expression anaphoric at top | `xs filter(count(◇) >= 4)` |
-| same, null guard really wanted | | `mixed filter(◇0✓ && count(◇0) >= 4)`: `[[1,2,3,4]]` |
-| `ns map(_0 * 0 + min(3, _0))` (harness 099) | `_0 * 0` exists only to widen scope | `ns map(min(3, ◇))` |
-| `(_0 + _1) / 2` cannot be written (gotchas) | parentheses bound `_` | R1: still cannot. R2/R3: `zip-with((◇ + ◇) / 2, …)`, giving `[3,6]` |
+| `xs filter(_0✓ && count(_0) >= 4)` | the `✓` makes the expression anaphoric at top | `xs filter(count(␣) >= 4)` |
+| same, null guard really wanted | | `mixed filter(␣0✓ && count(␣0) >= 4)`: `[[1,2,3,4]]` |
+| `ns map(_0 * 0 + min(3, _0))` (harness 099) | `_0 * 0` exists only to widen scope | `ns map(min(3, ␣))` |
+| `(_0 + _1) / 2` cannot be written (gotchas) | parentheses bound `_` | R1: still cannot. R2/R3: `zip-with((␣ + ␣) / 2, …)`, giving `[3,6]` |
 
 ### 5.6 Metadata, conditionals, lists, blocks and declarations
 
@@ -366,8 +450,8 @@ point-free definitions, and backtick metadata attaches as usual **[spike]**:
 
 ```eu,notest
 ` "Look a key up in `cfg`."
-get: lookup(◇, cfg)              # get = `{doc: …} λh. lookup(h, cfg)
-shout: ◇ str.of str.to-upper     # λh. str.to-upper(str.of(h))
+get: lookup(␣, cfg)              # get = `{doc: …} λh. lookup(h, cfg)
+shout: ␣ str.of str.to-upper     # λh. str.to-upper(str.of(h))
 r: [:host, :port] map(get ; shout)   # ["H", "80"]
 ```
 
@@ -379,19 +463,23 @@ inside them.
 
 | Expression | Result |
 |---|---|
-| `ns map(◇ > 0 then(:pos, :neg))` | `["pos","neg","pos"]` |
-| `ns map(◇0 > 0 then(◇0, 0))` | `[3,0,4]` |
-| `ns map(if(◇ > 0, :pos, :neg))` | ✗ `if(λh. h > 0, …)`, warned (§6) |
-| `ns map(when(◇ > 0, * 10))` | `[30,-1,40]`: the predicate *is* the argument's lambda, which is what `when` wants |
-| `ns map(◇ when(> 0, * 10))` | `[30,-1,40]` |
-| `ns map(cond[◇ > 0 => :pos, :neg])` | ✗ under R1 (the item binds). Under R3 the list binds, `cond(λh. [h > 0 => :pos, :neg])`. Both are wrong. *Under the addendum's amended R3: `map(λh. cond([h > 0 => :pos, :neg]))`, `["pos","neg","pos"]` [spike]* |
+| `ns map(␣ > 0 then(:pos, :neg))` | `["pos","neg","pos"]` |
+| `ns map(␣0 > 0 then(␣0, 0))` | `[3,0,4]` |
+| `ns map(if(␣ > 0, :pos, :neg))` | ✗ `if(λh. h > 0, …)`, warned (§6) |
+| `ns map(when(␣ > 0, * 10))` | `[30,-1,40]`: the predicate *is* the argument's lambda, which is what `when` wants |
+| `ns map(␣ when(> 0, * 10))` | `[30,-1,40]` |
+| `ns map(cond[␣ > 0 => :pos, :neg])` | `["pos","neg","pos"]`: `map(λh. cond([h > 0 => :pos, :neg]))`, since `cond[…]` is call syntax (§3.1). ✗ under R1 and R2, where the list binds |
+| `ns map(cond[␣0 > 0 => :pos, ␣0 < 0 => :neg, :zero])` | `["pos","neg","pos"]`: one parameter, used twice |
+| `ns map(cond([␣ > 0 => :pos, :neg]))` | ✗ `cond(λh. [h > 0 => …])`: a list literal binds |
 
 So for a predicate argument (`when`, `filter`, `take-while`) the argument
-scope is exactly right. For a condition inside `if` or `cond` it is one
-level too low. The house style (`then` over `if`) avoids the first case.
+scope is exactly right. For a condition inside `if` it is one level too low,
+and the house style (`then` over `if`) avoids it. `cond[…]`, written as house
+style asks, works, because its brackets are call syntax.
 
-**Lists.** See §3. Under R3, `[◇0, f(◇0)]` builds a row, and `[◇ + 1, ◇ * 2]`
-is one two-parameter function. Under R1 it is the reverse.
+**Lists.** See §3. Under R3, `[␣0, f(␣0)]` builds a row, and `[␣ + 1, ␣ * 2]`
+is one two-parameter function. Under R1 it is the reverse. A juxtaposed call
+`f[…]` is not a list literal (§3.1).
 
 ## 6. The type checker
 
@@ -401,15 +489,15 @@ spots. `eu check` on the spike, `cases/tc.eu` **[spike]**:
 
 ```
 warning: type mismatch calling 'map'
-11 │ deep: [:host] map(str.to-upper(lookup(◇, cfg)))
+11 │ deep: [:host] map(str.to-upper(lookup(␣, cfg)))
    │                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected a → b, found string
 
 warning: type mismatch calling 'map'
-12 │ iff: [1, -1] map(if(◇ > 0, :pos, :neg))
+12 │ iff: [1, -1] map(if(␣ > 0, :pos, :neg))
    │                  ^^^^^^^^^^^^^^^^^^^^^ expected a → b, found :pos | :neg
 
 warning: type mismatch calling 'filter'          (R1: the hole bound inside the parentheses)
-13 │ notp: [:a] filter((◇ = :a) not)
+13 │ notp: [:a] filter((␣ = :a) not)
    │                            ^^^ expected a → bool, found bool
 ```
 
@@ -419,11 +507,11 @@ function type (`map`, `filter`, `foldl`, `any`, `when`). The usual symptom is
 
 What it does not catch [spike]:
 
-- `[:a] map([◇0, lookup(◇0, counts)])` under R1, and `[1, 2] map(◇ * ◇)`
+- `[:a] map([␣0, lookup(␣0, counts)])` under R1, and `[1, 2] map(␣ * ␣)`
   (two holes, so a two-parameter function): no warning, runtime error.
-- `avg2: (◇0 + ◇1) / 2` under R1: no warning. Dividing a function goes
+- `avg2: (␣0 + ␣1) / 2` under R1: no warning. Dividing a function goes
   unflagged.
-- A declared `type:` that disagrees with a hole definition (`get: lookup(◇, cfg)`
+- A declared `type:` that disagrees with a hole definition (`get: lookup(␣, cfg)`
   declared `number → string`): no warning. The same is true today of
   `bad(k): lookup(k, cfg)` and `map(_ + 1)` [ran], so this is a checker
   limit, not a hole one.
@@ -433,7 +521,7 @@ A hole-aware note would turn the commonest warning into an explanation
 
 ```
 warning: type mismatch calling 'map': expected a → b, found string
-  = note: the hole in 'lookup(◇, cfg)' made 'lookup(◇, cfg)' the function,
+  = note: the hole in 'lookup(␣, cfg)' made 'lookup(␣, cfg)' the function,
           not 'str.to-upper(…)': a hole binds to the nearest enclosing
           argument, list or declaration holding more than the hole
 ```
@@ -444,11 +532,11 @@ From the spike, with the wording to refine:
 
 | Situation | Message [spike] | Proposed note |
 |---|---|---|
-| `a: ◇`, `f(x): ◇`, `{ x: ◇ }` | `a hole must be part of a larger expression` | "a lone hole binds to the expression around it; a declaration body has nothing around it. For the identity use `identity`; for a block-valued function use `•`" |
-| `(◇ +)`, `_ + f(◇)` | `a hole and an expression anaphor or section gap in the same expression` | "write both operands with holes (`◇ + ◇`), or use `_` throughout" |
-| `◇0 + max(◇, 3)` | today's `mixed anaphora` text (the spike reuses it) | its own text: "numbered and unnumbered holes cannot be mixed" |
+| `a: ␣`, `f(x): ␣`, `{ x: ␣ }` | `a hole must be part of a larger expression` | "a lone hole binds to the expression around it; a declaration body has nothing around it. For the identity use `identity`; for a block-valued function use `•`" |
+| `(␣ +)`, `_ + f(␣)` | `a hole and an expression anaphor or section gap in the same expression` | "write both operands with holes (`␣ + ␣`), or use `_` throughout" |
+| `␣0 + max(␣, 3)` | today's `mixed anaphora` text (the spike reuses it) | its own text: "numbered and unnumbered holes cannot be mixed" |
 | a hole bound one level too low | the checker warning in §6 | the note in §6 |
-| `"{◇}"` | none yet | [proposed] "a hole cannot appear in string interpolation: use `{}`" |
+| `"{␣}"` | none yet | [proposed] "a hole cannot appear in string interpolation: use `{}`" |
 
 ## 8. Glyph survey
 
@@ -534,18 +622,21 @@ owner says otherwise.
    R3, 19 of them remove a helper, flip or pseudo-lambda, and the four misses
    stay as they are today.
 2. **Scope rule: R1 (round 1, parentheses bound), R2 (parentheses only group)
-   or R3 (R2, and the list literal is the container)?** [R3]. One sentence:
-   "a hole binds to the nearest enclosing call argument, list or declaration
-   holding more than the hole". Section 3 has the trade-off table.
-   *Addendum: [R3, amended] so that `f[…]` and bracket pairs are call syntax.*
-   - **2a (new, from the [addendum](2026-12-13-hole-three-forms.md#6-recommendation-and-the-amended-rule)).
-     May `f[…]` stop being exact sugar for `f([…])` where a hole is inside?**
-     [yes]. Then `f[␣, x]` is `λh. f([h, x])` and `f([␣, x])` is
-     `f(λh. [h, x])`. Otherwise a hole in a juxtaposed call never works.
+   or R3 (R2, the list literal is the container, and `f[…]` and bracket pairs
+   are call syntax)?** [R3]. One sentence: "a hole binds to the nearest
+   enclosing call argument, list literal or declaration body holding more
+   than the hole; parentheses only group, and `f[…]` is a call, not a list".
+   Section 3 has the trade-off table. (Amended 2026-12-13 to add the `f[…]`
+   clause.)
+   - **2a. May `f[…]` stop being exact sugar for `f([…])` where a hole is
+     inside?** [yes, option B]. Then `f[␣, x]` is `λh. f([h, x])` and
+     `f([␣, x])` is `f(λh. [h, x])`. Otherwise a hole in a juxtaposed call
+     never works. The alternatives (options A, C and D) are in §3.1 and the
+     [addendum](2026-12-13-hole-three-forms.md#4-the-coherent-options).
 3. **Glyph: `␣`, `◇`, or another?** [`␣`, runner-up `◇`]. See §8.
 4. **Mixing: a hole and an `_` or a section gap bound by the same expression
    is an error?** [yes]. The alternative is defining a parameter order for
-   `(◇ +)` and `_ + f(◇)`.
+   `(␣ +)` and `_ + f(␣)`.
 5. **Numbered holes** (`␣0`, `␣1`) [yes, not mixable with bare holes].
 6. **A lone hole as a declaration body, or a hole in interpolation braces, is
    an error** [yes].
@@ -570,11 +661,10 @@ cook change is about 180 lines.
 
 ## Appendix A: the round-2 spike
 
-The spike is `2026-12-11-hole-round-2/spike.patch`, written against `master`
-`6c6b52d`. It is a throwaway, kept only here: no branch, no PR. *The addendum
-refreshed it to apply to `master` `326592a`, and added three switches and a
-small desugar change (its Appendix A). With those switches off it behaves as
-described here.* It changes three files:
+The spike is `2026-12-11-hole-round-2/spike.patch`. It was written against
+`master` `6c6b52d`, refreshed by the addendum, and applies cleanly to
+`master` `114a532`. It is a throwaway, kept only here: no branch, no PR. It
+changes these files:
 
 - `src/syntax/rowan/lex.rs`: `◇`, `‗` and `␣` start a normal identifier.
 - `src/core/cook/mod.rs`:
@@ -585,12 +675,18 @@ described here.* It changes three files:
   - a declaration body (each `Let` child) is a boundary, and a hole escaping
     it is an error;
   - a soup that binds both a hole and an `_` lambda or a section is an error;
-  - `EU_HOLE_RULE=parens-transparent` and `EU_HOLE_RULE=list-container`
-    switch on R2 and R3's changes. Both together are R3.
+  - `EU_HOLE_RULE` switches between the rules: `parens-transparent` is R2,
+    and **`parens-transparent,list-container,jux-call` is R3**. Without
+    `jux-call` it is R3 as first written, with the list in `f[…]` a list
+    literal (the addendum's option A). `singleton-list` and `whole-arg-list`
+    are the addendum's options C and D.
+- `src/core/desugar/`: records each list written as `f[…]` in a side table,
+  which only `jux-call` reads.
 - `src/core/error.rs`: the two new errors.
 
-The full harness suite passes on the spike: `cargo test --test harness_test`
-gave 883 passed, 0 failed. The spike build has no prelude blob, so it cooks
+The full harness suite passes on the spike with R3 switched on:
+`EU_HOLE_RULE=parens-transparent,list-container,jux-call cargo test --release --test harness_test`
+gave 972 passed, 0 failed, on `master` `114a532`. The spike build has no prelude blob, so it cooks
 the whole prelude through the changed cooker on every run. Nothing in
 existing code is read as a hole. The spike reuses the `_` mixed-anaphora
 message for mixed bare and numbered holes. It does not yet reject a hole in
@@ -604,9 +700,11 @@ From the repository root, on a scratch branch:
 D=docs/superpowers/reports/2026-12-11-hole-round-2
 git apply $D/spike.patch && cargo build --release
 # interaction cases: each line is "id | expr", with shared data above "---"
+export EU_HOLE_RULE=parens-transparent,list-container,jux-call   # R3
 COOK=1 python3 $D/runcases.py $D/cases/sections.txt target/release/eu
-EU_HOLE_RULE=parens-transparent,list-container \
-  python3 $D/runcases.py $D/cases/parens.txt target/release/eu
+python3 $D/runcases.py $D/cases/parens.txt target/release/eu
+# the call forms of §3.1, under R3
+COOK=1 python3 $D/runcases.py $D/cases/forms.txt target/release/eu
 # worked examples: today.eu runs on master, hole.eu on the spike
 (cd $D/worked && timeout 60 ../../../../../target/release/eu hole.eu -e r -j)
 ```

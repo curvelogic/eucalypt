@@ -4,6 +4,10 @@ Date: 2026-12-13. Status: **study only, nothing here is a language change.**
 This addendum to [round 2](2026-12-11-hole-placeholder-round-2.md) answers one
 request: consider what `f(␣)`, `f[␣]` and `f([␣])` mean, together.
 
+> **2026-12-14:** its conclusions are now folded into round 2 (R3 in §3, the
+> call forms in §3.1, decisions 2 and 2a in §9), which states the current
+> position on its own. This addendum remains the supporting evidence.
+
 **Labels**, as in round 2. **[ran]**: run on a release build of `master` at
 `326592a`, under `timeout`. **[spike]**: run on the round-2 spike, extended
 for this addendum (Appendix A). **[proposed]**: not runnable. This addendum
