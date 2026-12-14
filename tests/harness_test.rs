@@ -8142,7 +8142,7 @@ pub fn test_345_filter_constant_stack() {
         // A hang guard only: this takes about a minute on a debug binary
         // with no prelude blob, and ran past the 300 s this used to be
         // under a parallel `cargo test` with CPU burners (eu-5zqwo).
-        let deadline = std::time::Duration::from_secs(1200);
+        let deadline = std::time::Duration::from_secs(1800);
         let out = run_with_deadline(cmd, deadline).unwrap_or_else(|| {
             panic!(
                 "eu test {file} ({label}) did not finish within {}s",
