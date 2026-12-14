@@ -40,11 +40,47 @@ use super::unify::beta_reduce;
 /// Type variables are treated as `any` (consistent with everything) because
 /// at the point of subtyping they have not been instantiated.
 pub fn is_subtype(s: &Type, t: &Type) -> bool {
-    is_subtype_co(s, t, &mut Vec::new())
+    is_subtype_co(s, t, &mut SubCtx::default())
+}
+
+/// Subtyping for a call argument against its parameter type, the relation
+/// the checker falls back to when unification of the two fails.
+///
+/// It is [`is_subtype`] except in one respect: an open record without row
+/// variables on the source side — the row a block literal synthesises, which
+/// is open only because the checker cannot rule out members it does not see
+/// — is accepted against a closed record when it has no field the closed
+/// record lacks.  That is the width rule unification already applies to the
+/// same argument, so the two agree on width and differ only in depth:
+/// `{f: S, ..}` is accepted against `{f: T}` when `S <: T`, where
+/// unification would demand `S = T` (eu-lrybm).  The leniency applies in
+/// covariant positions (record fields, tuple and list elements, union
+/// variants) and not in a function type's parameters.
+pub fn is_arg_subtype(s: &Type, t: &Type) -> bool {
+    is_subtype_co(
+        s,
+        t,
+        &mut SubCtx {
+            pairs: Vec::new(),
+            literal_rows: true,
+        },
+    )
+}
+
+/// State threaded through the subtyping relation.
+#[derive(Default)]
+struct SubCtx {
+    /// Assumed pairs for coinductive (equirecursive) subtyping, each with
+    /// the `literal_rows` setting it was assumed under, so a pair assumed
+    /// leniently never discharges a strict goal.
+    pairs: Vec<(Type, Type, bool)>,
+    /// Accept a source's open, row-variable-free record against a closed
+    /// target with the same or more fields (see [`is_arg_subtype`]).
+    literal_rows: bool,
 }
 
 /// Coinductive subtyping with an assumed-pairs set to handle equirecursive types.
-fn is_subtype_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool {
+fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     // Beta-reduce App(Lam(x, body), arg) before comparing.
     let s_red;
     let t_red;
@@ -67,7 +103,12 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool {
     }
 
     // Coinductive base.
-    if assumed.iter().any(|(as_, at)| as_ == s && at == t) {
+    let lenient = assumed.literal_rows;
+    if assumed
+        .pairs
+        .iter()
+        .any(|(as_, at, l)| as_ == s && at == t && *l == lenient)
+    {
         return true;
     }
 
@@ -75,18 +116,22 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool {
         // ── Mu (equirecursive) ────────────────────────────────────────────────
         (Type::Mu(x, body), _) => {
             let mu = s.clone();
-            assumed.push((s.clone(), t.clone()));
+            assumed
+                .pairs
+                .push((s.clone(), t.clone(), assumed.literal_rows));
             let unfolded = unfold_mu(x, body, &mu);
             let result = is_subtype_co(&unfolded, t, assumed);
-            assumed.pop();
+            assumed.pairs.pop();
             result
         }
         (_, Type::Mu(x, body)) => {
             let mu = t.clone();
-            assumed.push((s.clone(), t.clone()));
+            assumed
+                .pairs
+                .push((s.clone(), t.clone(), assumed.literal_rows));
             let unfolded = unfold_mu(x, body, &mu);
             let result = is_subtype_co(s, &unfolded, assumed);
-            assumed.pop();
+            assumed.pairs.pop();
             result
         }
 
@@ -238,7 +283,14 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool {
             }
 
             if !t_is_effectively_open && s_is_open {
-                return false;
+                // A literal's open row against a closed target, when every
+                // source field is one the target names (see `is_arg_subtype`).
+                let literal_row_ok = assumed.literal_rows
+                    && s_rows.is_empty()
+                    && s_fields.keys().all(|k| t_fields.contains_key(k));
+                if !literal_row_ok {
+                    return false;
+                }
             }
 
             true
@@ -274,7 +326,12 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool {
 
         // ── Function ─────────────────────────────────────────────────────────
         (Type::Function(a, b), Type::Function(c, d)) => {
-            is_subtype_co(c, a, assumed) && is_subtype_co(b, d, assumed)
+            // Parameters are contravariant: the source there is the target's
+            // parameter type, not a literal, so no literal-row leniency.
+            let literal_rows = std::mem::replace(&mut assumed.literal_rows, false);
+            let params_ok = is_subtype_co(c, a, assumed);
+            assumed.literal_rows = literal_rows;
+            params_ok && is_subtype_co(b, d, assumed)
         }
 
         // ── Union ─────────────────────────────────────────────────────────────
@@ -318,7 +375,7 @@ fn tuple_matches_prefix_list(
     elems: &[Type],
     prefix: &[Type],
     tail: &Type,
-    assumed: &mut Vec<(Type, Type)>,
+    assumed: &mut SubCtx,
 ) -> bool {
     elems.len() >= prefix.len()
         && elems
@@ -349,7 +406,7 @@ fn tuple_consistent_with_prefix_list(
 }
 
 /// Subtyping for `App` types.
-fn is_app_subtype(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool {
+fn is_app_subtype(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     // Two-arg: Lens/Traversal
     if let (Some((sn, sa, sb)), Some((tn, ta, tb))) = (s.as_applied_two(), t.as_applied_two()) {
         match (sn, tn) {
@@ -1021,6 +1078,79 @@ mod tests {
         let s = open(&[("x", Type::Number)]);
         let t = closed(&[("x", Type::Number)]);
         assert!(!is_subtype(&s, &t));
+    }
+
+    #[test]
+    fn arg_subtype_accepts_literal_row_with_subtype_fields() {
+        // eu-lrybm: {f: S, ..} against {f: T} when S <: T.
+        let s = open(&[("edge", Type::LiteralSymbol("w".into()))]);
+        let t = closed(&[(
+            "edge",
+            union(vec![
+                Type::LiteralSymbol("n".into()),
+                Type::LiteralSymbol("w".into()),
+            ]),
+        )]);
+        assert!(!is_subtype(&s, &t));
+        assert!(is_arg_subtype(&s, &t));
+
+        let s = open(&[("index", Type::Tuple(vec![Type::Number, Type::Number]))]);
+        let t = closed(&[("index", list(Type::Number))]);
+        assert!(is_arg_subtype(&s, &t));
+    }
+
+    #[test]
+    fn arg_subtype_literal_row_nested_and_in_list() {
+        let inner_s = open(&[("x", Type::Never)]);
+        let inner_t = closed(&[("x", Type::Number)]);
+        let s = open(&[("inner", inner_s.clone())]);
+        let t = closed(&[("inner", inner_t.clone())]);
+        assert!(is_arg_subtype(&s, &t));
+        assert!(is_arg_subtype(&list(inner_s), &list(inner_t)));
+    }
+
+    #[test]
+    fn arg_subtype_keeps_width_and_depth_checks() {
+        // A field the closed target lacks still fails.
+        let s = open(&[("x", Type::Number), ("y", Type::Number)]);
+        let t = closed(&[("x", Type::Number)]);
+        assert!(!is_arg_subtype(&s, &t));
+        // A field type that is not a subtype still fails.
+        let s = open(&[("x", Type::String)]);
+        assert!(!is_arg_subtype(&s, &t));
+        // A required field missing from the source still fails.
+        let s = open(&[]);
+        assert!(!is_arg_subtype(&s, &t));
+    }
+
+    #[test]
+    fn arg_subtype_no_literal_row_leniency_in_function_params() {
+        // Parameters are contravariant: there the source is the target's
+        // parameter type, an open record that must not pass as closed.
+        let f = func(closed(&[("x", Type::Number)]), Type::Number);
+        let g = func(open(&[("x", Type::Number)]), Type::Number);
+        assert!(!is_arg_subtype(&f, &g));
+        assert!(is_arg_subtype(&g, &f));
+    }
+
+    #[test]
+    fn arg_subtype_lenient_assumption_does_not_discharge_strict_goal() {
+        // S = mu X. {f: (X -> number) -> number, ..} (open) against
+        // T = mu Y. {f: (Y -> number) -> number} (closed).  The pair (S, T)
+        // is assumed leniently at the top; the same pair recurs strictly in
+        // a parameter's parameter, where the open row must not pass as
+        // closed, so the lenient assumption may not answer it.
+        let body = |x: &str, open_row: bool| {
+            let f = func(func(var(x), Type::Number), Type::Number);
+            if open_row {
+                open(&[("f", f)])
+            } else {
+                closed(&[("f", f)])
+            }
+        };
+        let s = Type::Mu(TypeVarId("x".into()), Box::new(body("x", true)));
+        let t = Type::Mu(TypeVarId("y".into()), Box::new(body("y", false)));
+        assert!(!is_arg_subtype(&s, &t));
     }
 
     #[test]

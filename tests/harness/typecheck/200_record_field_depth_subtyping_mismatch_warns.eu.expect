@@ -1,0 +1,6 @@
+exit: 1
+stderr: "expected {f: number}, found {f: "x", ..}"
+stderr: "expected {edge: :n | :w}, found {edge: :x, ..}"
+stderr: "expected {edge: :n | :w}, found {edge: :w, index: (number,), ..}"
+stderr: "expected {inner: {edge: :n | :w}}, found {inner: {edge: :s, ..}, ..}"
+stderr: "expected [{edge: :n | :w}], found [{edge: :w, ..} | {edge: :s, ..}]"

@@ -1358,9 +1358,21 @@ fn decode_cons(
     Some((tag, offsets))
 }
 
+/// The most `OP_ATOM` indirections (and box unwrappings) a static walker
+/// over a runtime value follows before giving up: `value_symbol`,
+/// `native_from_value`, `scalar_string_inner`, `describe_non_scalar`,
+/// `follow_aliases`, `share_trimmed_thunk` and the IO spec peelers all stop
+/// here, iteratively, so no chain of indirections, however long, can
+/// exhaust the native stack (eu-sqt2u). Each walker treats a chain that
+/// reaches the cap as one that does not end in what it looks for.
+pub(crate) const ATOM_HOP_LIMIT: usize = 64;
+
 /// Resolve a runtime value to an interned symbol id, following `OP_ATOM`
 /// indirections and unwrapping a `BoxedSymbol` (the bytecode analogue of
 /// `block::pair_key_symbol_id`'s key resolution).
+///
+/// At most [`ATOM_HOP_LIMIT`] steps are followed; a longer chain is `None`,
+/// as it is in `BytecodeMachine::peel_io_spec_tag`.
 fn value_symbol(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
@@ -1368,39 +1380,34 @@ fn value_symbol(
     view: MutatorHeapView<'_>,
     value: BcValue,
 ) -> Option<SymbolId> {
-    match value {
-        BcValue::Native(Native::Sym(id)) => Some(id),
-        BcValue::Native(_) => None,
-        // A function is never a symbol, and its `OP_ATOM` body is not an
-        // indirection: its refs name parameters that an unapplied closure's
-        // env does not hold (eu-sylbt, eu-xr446).
-        BcValue::Closure(c) if c.arity() > 0 => None,
-        BcValue::Closure(c) => {
-            let code = prog.code.as_slice();
-            let mut pc = peek_pc(decoded, &c);
-            match Op::from_u8(read_u8(code, &mut pc)) {
-                Some(Op::Atom) => {
-                    let dref = read_ref(code, &mut pc).ok()?;
-                    let inner =
-                        resolve_ref(view, &state.constants, c.env(), state.globals, dref).ok()?;
-                    value_symbol(prog, decoded, state, view, inner)
+    let code = prog.code.as_slice();
+    let mut current = value;
+    for _ in 0..ATOM_HOP_LIMIT {
+        let c = match current {
+            BcValue::Native(Native::Sym(id)) => return Some(id),
+            BcValue::Native(_) => return None,
+            // A function is never a symbol, and its `OP_ATOM` body is not an
+            // indirection: its refs name parameters that an unapplied
+            // closure's env does not hold (eu-sylbt, eu-xr446).
+            BcValue::Closure(c) if c.arity() > 0 => return None,
+            BcValue::Closure(c) => c,
+        };
+        let mut pc = peek_pc(decoded, &c);
+        let next_ref = match Op::from_u8(read_u8(code, &mut pc)) {
+            Some(Op::Atom) => read_ref(code, &mut pc).ok()?,
+            Some(Op::Cons) => {
+                let tag = read_u8(code, &mut pc);
+                if tag != DataConstructor::BoxedSymbol.tag() {
+                    return None;
                 }
-                Some(Op::Cons) => {
-                    let tag = read_u8(code, &mut pc);
-                    if tag != DataConstructor::BoxedSymbol.tag() {
-                        return None;
-                    }
-                    let offsets = read_arg_offsets(code, &mut pc);
-                    let field_ref = arg_ref(code, *offsets.first()?).ok()?;
-                    let field =
-                        resolve_ref(view, &state.constants, c.env(), state.globals, field_ref)
-                            .ok()?;
-                    value_symbol(prog, decoded, state, view, field)
-                }
-                _ => None,
+                let offsets = read_arg_offsets(code, &mut pc);
+                arg_ref(code, *offsets.first()?).ok()?
             }
-        }
+            _ => return None,
+        };
+        current = resolve_ref(view, &state.constants, c.env(), state.globals, next_ref).ok()?;
     }
+    None
 }
 
 /// The interned symbol key of a `BlockPair` value, if it is one.
@@ -4539,7 +4546,7 @@ impl BytecodeMachine<'_> {
         let code = self.program.code.as_slice();
         let mut current = spec;
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
-        for _ in 0..64 {
+        for _ in 0..ATOM_HOP_LIMIT {
             let c = match &current {
                 // A function is not a spec indirection (see `value_symbol`):
                 // hand it back unchanged (eu-xr446).
@@ -4629,7 +4636,7 @@ impl BytecodeMachine<'_> {
         let code = self.program.code.as_slice();
         let mut current = spec;
         let mut container: Option<RefPtr<BcEnvFrame>> = None;
-        for _ in 0..64 {
+        for _ in 0..ATOM_HOP_LIMIT {
             let c = match &current {
                 // A function is not a spec indirection (see `value_symbol`).
                 BcValue::Closure(c) if c.arity() > 0 => return None,
@@ -4848,58 +4855,50 @@ impl BytecodeMachine<'_> {
         self.scalar_string_inner(view, value)
     }
 
+    /// Follows at most [`ATOM_HOP_LIMIT`] `OP_ATOM` indirections and box
+    /// unwrappings; a longer chain has no scalar rendering (`None`).
     fn scalar_string_inner(&self, view: MutatorHeapView<'_>, value: &BcValue) -> Option<String> {
-        match value {
-            BcValue::Native(n) => scalar_from_native(&self.symbol_pool, view, n),
-            // A function is never a scalar, and its `OP_ATOM` body is not an
-            // indirection: see `native_from_value` (eu-sylbt).
-            BcValue::Closure(c) if c.arity() > 0 => None,
-            BcValue::Closure(c) => {
-                let code = self.program.code.as_slice();
-                let mut pc = peek_pc(&self.decoded, c);
-                match Op::from_u8(read_u8(code, &mut pc)) {
-                    Some(Op::Atom) => {
-                        let dref = read_ref(code, &mut pc).ok()?;
-                        let inner = resolve_ref(
-                            view,
-                            &self.state.constants,
-                            c.env(),
-                            self.state.globals,
-                            dref,
-                        )
-                        .ok()?;
-                        self.scalar_string_inner(view, &inner)
-                    }
-                    Some(Op::Cons) => {
-                        let tag = read_u8(code, &mut pc);
-                        let dc = DataConstructor::try_from(tag).ok()?;
-                        match dc {
-                            DataConstructor::Unit => Some(String::new()),
-                            DataConstructor::BoolTrue => Some("true".to_string()),
-                            DataConstructor::BoolFalse => Some("false".to_string()),
-                            DataConstructor::BoxedNumber
-                            | DataConstructor::BoxedString
-                            | DataConstructor::BoxedSymbol
-                            | DataConstructor::BoxedZdt => {
-                                let offsets = read_arg_offsets(code, &mut pc);
-                                let field_ref = arg_ref(code, *offsets.first()?).ok()?;
-                                let inner = resolve_ref(
-                                    view,
-                                    &self.state.constants,
-                                    c.env(),
-                                    self.state.globals,
-                                    field_ref,
-                                )
-                                .ok()?;
-                                self.scalar_string_inner(view, &inner)
-                            }
-                            _ => None,
+        let code = self.program.code.as_slice();
+        let mut current = value.clone();
+        for _ in 0..ATOM_HOP_LIMIT {
+            let c = match &current {
+                BcValue::Native(n) => return scalar_from_native(&self.symbol_pool, view, n),
+                // A function is never a scalar, and its `OP_ATOM` body is not
+                // an indirection: see `native_from_value` (eu-sylbt).
+                BcValue::Closure(c) if c.arity() > 0 => return None,
+                BcValue::Closure(c) => *c,
+            };
+            let mut pc = peek_pc(&self.decoded, &c);
+            let next_ref = match Op::from_u8(read_u8(code, &mut pc)) {
+                Some(Op::Atom) => read_ref(code, &mut pc).ok()?,
+                Some(Op::Cons) => {
+                    let tag = read_u8(code, &mut pc);
+                    match DataConstructor::try_from(tag).ok()? {
+                        DataConstructor::Unit => return Some(String::new()),
+                        DataConstructor::BoolTrue => return Some("true".to_string()),
+                        DataConstructor::BoolFalse => return Some("false".to_string()),
+                        DataConstructor::BoxedNumber
+                        | DataConstructor::BoxedString
+                        | DataConstructor::BoxedSymbol
+                        | DataConstructor::BoxedZdt => {
+                            let offsets = read_arg_offsets(code, &mut pc);
+                            arg_ref(code, *offsets.first()?).ok()?
                         }
+                        _ => return None,
                     }
-                    _ => None,
                 }
-            }
+                _ => return None,
+            };
+            current = resolve_ref(
+                view,
+                &self.state.constants,
+                c.env(),
+                self.state.globals,
+                next_ref,
+            )
+            .ok()?;
         }
+        None
     }
 
     /// Describe a WHNF value that has no scalar rendering, for an IO spec
@@ -4910,7 +4909,7 @@ impl BytecodeMachine<'_> {
         let mut current = value.clone();
         // Follow `OP_ATOM` indirections, as `scalar_string_inner` does, but
         // in a bounded loop (as the io spec peel helpers are bounded).
-        for _ in 0..64 {
+        for _ in 0..ATOM_HOP_LIMIT {
             match &current {
                 BcValue::Native(n) => {
                     let kind = n.type_description();
@@ -5271,62 +5270,69 @@ impl BcBifContext<'_, '_> {
 
     /// Resolve a runtime value to a native, following `OP_ATOM` indirections
     /// (the bytecode analogue of `HeapNavigator::resolve_native`).
+    ///
+    /// At most [`ATOM_HOP_LIMIT`] indirections are followed; a longer chain
+    /// is not a value, and is reported as "an atom", as
+    /// `BytecodeMachine::describe_non_scalar` reports it (eu-sqt2u).
     fn native_from_value(
         &self,
         view: MutatorHeapView<'_>,
         value: BcValue,
     ) -> Result<Native, ExecutionError> {
-        match value {
-            BcValue::Native(n) => Ok(n),
-            BcValue::Closure(c) => {
-                if c.arity() > 0 {
-                    // A function (an under-applied call): carry its own
-                    // location, as `num_arg` does, so the diagnostic can
-                    // blame the operand rather than the operator it was
-                    // handed to (eu-oaz72.151).
-                    //
-                    // This must be checked before following an `OP_ATOM`
-                    // body (eu-sylbt): a lambda whose body is a bare ref
-                    // (`identity` is `λ{1} L0`) is not an indirection. Its
-                    // locals are numbered against an argument frame that an
-                    // unapplied closure does not have, so reading the ref in
-                    // the closure's own env hits the wrong slot — an
-                    // out-of-range index, or the lambda itself (unbounded
-                    // recursion).
-                    return Err(ExecutionError::UnexpectedFunction(
-                        self.state.annotation,
-                        "a primitive value",
-                        c.annotation(),
-                    ));
-                }
-                let code = self.program.code.as_slice();
-                let mut pc = peek_pc(self.decoded, &c);
-                let op = Op::from_u8(read_u8(code, &mut pc));
-                if op == Some(Op::Atom) {
-                    let dref = read_ref(code, &mut pc)?;
-                    let inner = resolve_ref(
-                        view,
-                        &self.state.constants,
-                        c.env(),
-                        self.state.globals,
-                        dref,
-                    )?;
-                    self.native_from_value(view, inner)
-                } else {
-                    // Classify the non-native closure so the diagnostic names
-                    // what was found (a boolean, a list, a block, …). Mirrors
-                    // the HeapSyn `HeapNavigator::resolve_native` discrimination
-                    // (vm.rs): decode the head opcode, reading a `Cons` tag to
-                    // distinguish the data constructors. `pc` already sits just
-                    // past the opcode byte.
-                    let description = not_value_description(op, code, &mut pc);
-                    Err(ExecutionError::NotValue(
-                        self.state.annotation,
-                        description.to_string(),
-                    ))
-                }
+        let code = self.program.code.as_slice();
+        let mut current = value;
+        for _ in 0..ATOM_HOP_LIMIT {
+            let c = match current {
+                BcValue::Native(n) => return Ok(n),
+                BcValue::Closure(c) => c,
+            };
+            if c.arity() > 0 {
+                // A function (an under-applied call): carry its own
+                // location, as `num_arg` does, so the diagnostic can
+                // blame the operand rather than the operator it was
+                // handed to (eu-oaz72.151).
+                //
+                // This must be checked before following an `OP_ATOM`
+                // body (eu-sylbt): a lambda whose body is a bare ref
+                // (`identity` is `λ{1} L0`) is not an indirection. Its
+                // locals are numbered against an argument frame that an
+                // unapplied closure does not have, so reading the ref in
+                // the closure's own env hits the wrong slot — an
+                // out-of-range index, or the lambda itself (a cycle).
+                return Err(ExecutionError::UnexpectedFunction(
+                    self.state.annotation,
+                    "a primitive value",
+                    c.annotation(),
+                ));
             }
+            let mut pc = peek_pc(self.decoded, &c);
+            let op = Op::from_u8(read_u8(code, &mut pc));
+            if op != Some(Op::Atom) {
+                // Classify the non-native closure so the diagnostic names
+                // what was found (a boolean, a list, a block, …). Mirrors
+                // the HeapSyn `HeapNavigator::resolve_native` discrimination
+                // (vm.rs): decode the head opcode, reading a `Cons` tag to
+                // distinguish the data constructors. `pc` already sits just
+                // past the opcode byte.
+                let description = not_value_description(op, code, &mut pc);
+                return Err(ExecutionError::NotValue(
+                    self.state.annotation,
+                    description.to_string(),
+                ));
+            }
+            let dref = read_ref(code, &mut pc)?;
+            current = resolve_ref(
+                view,
+                &self.state.constants,
+                c.env(),
+                self.state.globals,
+                dref,
+            )?;
         }
+        Err(ExecutionError::NotValue(
+            self.state.annotation,
+            "an atom".to_string(),
+        ))
     }
 
     /// Resolve a ref to a runtime `BcValue` (the neutral resolve rule: locals
@@ -6340,7 +6346,7 @@ impl BcBifContext<'_, '_> {
     ) -> Result<Option<BcClosure>, ExecutionError> {
         let code = self.program.code.as_slice();
         let mut cur = *alias;
-        for _ in 0..64 {
+        for _ in 0..ATOM_HOP_LIMIT {
             if cur.code() == self.program.cell_template || cur.code() == self.program.blackhole {
                 return Ok(None);
             }
@@ -6488,7 +6494,7 @@ impl BcBifContext<'_, '_> {
         mut value: BcValue,
         through_thunks: bool,
     ) -> Result<BcValue, ExecutionError> {
-        for _ in 0..64 {
+        for _ in 0..ATOM_HOP_LIMIT {
             let BcValue::Closure(c) = &value else {
                 break;
             };
@@ -8580,6 +8586,103 @@ mod tests {
         match m.peel_io_spec(thunk) {
             BcValue::Closure(c) => assert_eq!(c.code(), meta),
             BcValue::Native(_) => panic!("expected the spec body"),
+        }
+    }
+
+    /// eu-sqt2u: a chain of `len` `OP_ATOM L0` thunks over `base`: each
+    /// thunk's env slot 0 holds the next, the last's holds `base`. Following
+    /// the head to `base` takes `len` indirections.
+    fn atom_chain(m: &BytecodeMachine<'static>, l0: CodeRef, base: BcValue, len: usize) -> BcValue {
+        let view = MutatorHeapView::new(&m.heap);
+        let mut current = base;
+        for _ in 0..len {
+            let env = view
+                .from_values([current].into_iter(), 1, m.state.root_env, Smid::default())
+                .unwrap();
+            current = BcValue::Closure(BcClosure::new(l0, env));
+        }
+        current
+    }
+
+    /// The longest chain a walker follows to its end, one at the cap, and
+    /// one long enough that walking it by recursion overflows the stack.
+    const BELOW_CAP: usize = ATOM_HOP_LIMIT - 1;
+    const LONG_CHAIN: usize = 100_000;
+
+    /// eu-sqt2u: `value_symbol` follows `OP_ATOM` indirections iteratively,
+    /// at most `ATOM_HOP_LIMIT` steps, as the IO spec peelers do: a chain
+    /// below the cap reaches its symbol, one at the cap or beyond is `None`,
+    /// and a very long one returns rather than exhausting the stack.
+    ///
+    /// Fault injection: restoring the recursive walk fails this test (the
+    /// capped chain resolves, and the long one overflows the stack).
+    #[test]
+    fn value_symbol_walk_is_bounded() {
+        let (mut m, l0, _) = xr446_fixture();
+        let sym = BcValue::Native(Native::Sym(m.intern_symbol("deep")));
+        let id = m.intern_symbol("deep");
+        let view = MutatorHeapView::new(&m.heap);
+        let walk = |len| {
+            let v = atom_chain(&m, l0, sym.clone(), len);
+            value_symbol(&m.program, &m.decoded, &m.state, view, v)
+        };
+        assert_eq!(walk(BELOW_CAP), Some(id));
+        assert_eq!(walk(ATOM_HOP_LIMIT), None);
+        assert_eq!(walk(LONG_CHAIN), None);
+    }
+
+    /// eu-sqt2u: `whnf_scalar_string` (`scalar_string_inner`) is bounded the
+    /// same way: a chain below the cap renders, one at the cap or beyond has
+    /// no scalar rendering, and a very long one returns.
+    ///
+    /// Fault injection: restoring the recursive walk fails this test.
+    #[test]
+    fn scalar_string_walk_is_bounded() {
+        let (m, l0, _) = xr446_fixture();
+        let five = BcValue::Native(Native::Num(Number::from(5)));
+        let walk = |len| m.whnf_scalar_string(&atom_chain(&m, l0, five.clone(), len));
+        assert_eq!(walk(BELOW_CAP), Some("5".to_string()));
+        assert_eq!(walk(ATOM_HOP_LIMIT), None);
+        assert_eq!(walk(LONG_CHAIN), None);
+    }
+
+    /// eu-sqt2u: `native_from_value` is bounded the same way: a chain below
+    /// the cap reaches its native, one at the cap or beyond is not a value
+    /// ("an atom", as `describe_non_scalar` reports it), and a very long one
+    /// returns an error rather than exhausting the stack.
+    ///
+    /// Fault injection: restoring the recursive walk fails this test.
+    #[test]
+    fn native_from_value_walk_is_bounded() {
+        let (mut m, l0, _) = xr446_fixture();
+        let five = BcValue::Native(Native::Num(Number::from(5)));
+        let chains = [BELOW_CAP, ATOM_HOP_LIMIT, LONG_CHAIN]
+            .map(|len| atom_chain(&m, l0, five.clone(), len));
+        let ctx = BcBifContext {
+            state: &mut m.state,
+            program: &m.program,
+            symbol_pool: &mut m.symbol_pool,
+            rcache: &mut m.rcache,
+            test_mode: m.test_mode,
+            heap: &mut m.heap,
+            intrinsics: &m.intrinsics,
+            metrics: &mut m.metrics,
+            clock: &mut m.clock,
+            dump_heap: m.dump_heap,
+            predecode: m.predecode,
+            decoded: &m.decoded,
+        };
+        let view = MutatorHeapView::new(ctx.heap);
+        let [below, at, long] = chains.map(|v| ctx.native_from_value(view, v));
+        match below {
+            Ok(Native::Num(n)) => assert_eq!(n.as_i64(), Some(5)),
+            other => panic!("expected the number, got {other:?}"),
+        }
+        for result in [at, long] {
+            match result {
+                Err(ExecutionError::NotValue(_, what)) => assert_eq!(what, "an atom"),
+                other => panic!("expected NotValue(an atom), got {other:?}"),
+            }
         }
     }
 

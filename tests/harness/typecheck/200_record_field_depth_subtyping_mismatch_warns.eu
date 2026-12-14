@@ -1,0 +1,24 @@
+` { doc: "A string field against a number field warns (eu-lrybm)."
+    type: s"{ f: number } -> number" }
+f(r): 0
+wrong-type: f{ f: "x" }
+
+` { doc: "A literal symbol outside the union warns."
+    type: s"{ edge: :n | :w } -> number" }
+m(r): 0
+outside-union: m{ edge: :x }
+
+` { doc: "Width is unchanged: a field the closed record lacks warns, though the shared field is a subtype."
+    type: s"{ edge: :n | :w } -> number" }
+m2(r): 0
+extra-field: m2{ edge: :w index: [0] }
+
+` { doc: "A wrong field type inside a nested block warns."
+    type: s"{ inner: { edge: :n | :w } } -> number" }
+nest(r): 0
+nested: nest{ inner: { edge: :s } }
+
+` { doc: "A wrong field type in a block inside a list literal argument warns."
+    type: s"[{ edge: :n | :w }] -> number" }
+edges(rs): 0
+in-list: edges[{ edge: :w }, { edge: :s }]

@@ -75,10 +75,11 @@ fn run_error_test(opt: &EucalyptOptions) {
 /// Run a type check test via `eu check --strict`.
 ///
 /// Validates exit code and stderr content against the `.expect` sidecar.
+/// `stderr:` may be given more than once; every pattern must appear.
 /// When the sidecar declares a non-empty `stderr:` pattern (`eu check
 /// --strict` is genuinely expected to warn), also runs the plain eval
-/// path (`eu <file>`, no subcommand) and asserts the *same* pattern
-/// appears on its stderr too (eu-ntwg.1).
+/// path (`eu <file>`, no subcommand) and asserts the *same* patterns
+/// appear on its stderr too (eu-ntwg.1).
 ///
 /// Type checking runs unconditionally on every invocation, independent
 /// of `--strict` (see `docs/reference/...` / CLAUDE.md), so a warning
@@ -120,7 +121,7 @@ fn run_typecheck_test(filename: &str) {
         std::fs::read_to_string(&expect_path).unwrap_or_else(|_| panic!("missing {expect_path}"));
 
     let mut expected_exit: Option<i32> = None;
-    let mut expected_stderr: Option<String> = None;
+    let mut expected_stderr: Vec<String> = Vec::new();
     let mut absent_stderr: Vec<String> = Vec::new();
 
     for line in expect_content.lines() {
@@ -136,7 +137,7 @@ fn run_typecheck_test(filename: &str) {
         }
         if let Some(pattern) = line.strip_prefix("stderr:") {
             let pattern = pattern.trim().trim_matches('"');
-            expected_stderr = Some(pattern.to_string());
+            expected_stderr.push(pattern.to_string());
         }
     }
 
@@ -147,7 +148,7 @@ fn run_typecheck_test(filename: &str) {
         );
     }
 
-    if let Some(pattern) = &expected_stderr {
+    for pattern in &expected_stderr {
         assert!(
             stderr.contains(pattern.as_str()),
             "stderr for {filename} does not contain \"{pattern}\"\nactual stderr:\n{stderr}"
@@ -173,24 +174,31 @@ fn run_typecheck_test(filename: &str) {
     // `core/typecheck/check.rs` now emits an `invalid type annotation`
     // warning), so 004 is covered by this general mechanism like every
     // other warning-bearing fixture.
-    if let Some(pattern) = expected_stderr.as_deref().filter(|p| !p.is_empty()) {
+    let eval_patterns: Vec<&str> = expected_stderr
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !p.is_empty())
+        .collect();
+    if let Some(first) = eval_patterns.first() {
         let mut eval_cmd = std::process::Command::new(eu_binary());
         eval_cmd.args(["--heap-limit-mib", "2048", &path]);
         let eval_output = run_with_deadline(eval_cmd, std::time::Duration::from_secs(30))
             .unwrap_or_else(|| {
                 panic!(
                     "eval path for {filename} did not complete within 30s \
-                     (expected warning \"{pattern}\")"
+                     (expected warning \"{first}\")"
                 )
             });
         let eval_stderr = String::from_utf8_lossy(&eval_output.stderr);
-        assert!(
-            eval_stderr.contains(pattern),
-            "eval path (`eu {filename}`, no subcommand) does not surface the \
+        for pattern in &eval_patterns {
+            assert!(
+                eval_stderr.contains(pattern),
+                "eval path (`eu {filename}`, no subcommand) does not surface the \
              warning `eu check --strict` reports for the same file — \
              checker/eval divergence (eu-ntwg.1). Expected to find \
              \"{pattern}\" in stderr:\n{eval_stderr}"
-        );
+            );
+        }
     }
 }
 
@@ -5630,6 +5638,22 @@ pub fn test_typecheck_197_complement_param_not_prelude_compose() {
 #[test]
 pub fn test_typecheck_198_null_predicate_param_not_prelude_null() {
     run_typecheck_test("198_null_predicate_param_not_prelude_null.eu");
+}
+
+/// A block literal argument checks against a closed record parameter when
+/// its field types are subtypes of the parameter's: tuple against list,
+/// symbol against union, nested, in a list, by catenation (eu-lrybm).
+#[test]
+pub fn test_typecheck_199_record_field_depth_subtyping_no_warning() {
+    run_typecheck_test("199_record_field_depth_subtyping_no_warning.eu");
+}
+
+/// A block literal argument whose field types are not subtypes of the
+/// parameter's still warns: wrong primitive, symbol outside the union, a
+/// field the closed record lacks, nested, and in a list (eu-lrybm).
+#[test]
+pub fn test_typecheck_200_record_field_depth_subtyping_mismatch_warns() {
+    run_typecheck_test("200_record_field_depth_subtyping_mismatch_warns.eu");
 }
 
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
