@@ -1355,6 +1355,40 @@ x: "hello" : "string"
         }
     }
 
+    /// eu-pken2: a declaration with an empty body (`x:`), with or without a
+    /// stray colon or backtick after it, is a located parse error, and the
+    /// type-check phase of `eu check` (and of the language server) must
+    /// still run on the partial tree. The empty body used to desugar to the
+    /// pruning marker `ErrEliminated`, so the block's reference to `x`
+    /// failed with "internal compiler error: variable 'x' references an
+    /// eliminated binding" and `eu check` printed it after the parse error.
+    #[test]
+    fn type_check_runs_on_empty_declaration_bodies() {
+        use crate::driver::options::EucalyptCli;
+        use clap::Parser;
+        use std::io::Write;
+
+        for src in [
+            "x:\ny: 1\n",
+            "x: : 1\n",
+            "y: { x: : 1 }\n",
+            "x:` \"doc\"\ny: 2\n",
+        ] {
+            let mut file = tempfile::Builder::new()
+                .suffix(".eu")
+                .tempfile()
+                .expect("create temp file");
+            write!(file, "{src}").expect("write temp file");
+            let path = file.path().to_str().expect("utf8 path").to_string();
+            let cli =
+                EucalyptCli::try_parse_from(["eu", "check", path.as_str()]).expect("should parse");
+            let opt = EucalyptOptions::from(cli);
+            if let Err(e) = run_type_checker(&opt) {
+                panic!("{src:?}: type check could not run on the partial tree: {e}");
+            }
+        }
+    }
+
     #[test]
     fn byte_offset_line_col_first_line() {
         let src = "hello world";

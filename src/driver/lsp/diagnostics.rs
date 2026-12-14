@@ -450,6 +450,21 @@ mod tests {
         assert_eq!(diags[0].range.start.line, 1);
     }
 
+    /// eu-pken2: a stray colon after an empty declaration body used to
+    /// panic the parser; it is now a diagnostic at the stray colon.
+    #[test]
+    fn stray_colon_after_empty_body_is_a_diagnostic() {
+        let source = "a: 1\nx: : 1\n";
+        let parse = parse_unit(source);
+        let diags = diagnostics_from_parse_errors(source, parse.errors());
+        let head = diags
+            .iter()
+            .find(|d| d.message.contains("malformed declaration head"))
+            .expect("expected a malformed declaration head diagnostic");
+        assert_eq!(head.range.start.line, 1);
+        assert_eq!(head.range.start.character, 3);
+    }
+
     #[test]
     fn line_index_utf16_greek_letters() {
         // Greek letter alpha is 2 bytes in UTF-8 but 1 UTF-16 code unit.

@@ -21,6 +21,5 @@ rust-panic: no
 error: malformed declaration head
   ┌─ tests/harness/errors/165_error_recovery_nested_block.eu:5:3
   │
-5 │ ╭   : malformed
-6 │ │   a: 1
-  │ ╰───^
+5 │   : malformed
+  │   ^^^^^^^^^^^

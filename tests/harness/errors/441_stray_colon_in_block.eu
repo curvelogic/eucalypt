@@ -1,0 +1,4 @@
+# Error test (eu-pken2): the stray-colon form of 440 inside a block literal,
+# which goes through a nested block sink, must also report a parse error
+# rather than panic.
+y: { x: : 1 }
