@@ -6,7 +6,10 @@
 //! one **minus** code-pointer scanning: `CodeRef` branch bodies,
 //! fallbacks, handlers and seq bodies are inert `u32`s. Only heap values
 //! — env frames, `ApplyTo`/`LookupLitForce` closures, and the `Array`
-//! backings — are traced.
+//! backings — are traced. The exception is `Update`'s `Array` backing,
+//! which is held weakly: it is not traced, only forwarded, and an `Update`
+//! whose backing nothing else reached is cleared through
+//! `GcScannable::process_weak` (eu-x4ygj).
 
 use crate::common::sourcemap::Smid;
 use crate::eval::error::ExecutionError;

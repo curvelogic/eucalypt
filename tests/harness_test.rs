@@ -3667,7 +3667,9 @@ pub fn test_235_blob_range_does_not_retain_list() {
 /// eu-x4ygj: the `*-kept` shapes keep an element and then walk a long run
 /// through a thunk; the `Update` memoising it held its home frame, which
 /// reached the run's start, so before the fix the large twin peaked at about
-/// 1.6 (`filter-kept`) to 4.3 (`loop-kept`) times the small one's heap.
+/// 1.6 (`filter-kept`) to 4.3 (`loop-kept`) times the small one's heap with
+/// the source prelude, and 1.7 (`filter-kept`) to 4.9 (`dedupe-kept`) times
+/// with the blob prelude.
 ///
 /// eu-j9mbo: a list built through `append` (and `concat`, `mapcat`, `cross`,
 /// `combinations`), `map` or `filter` is walked in constant heap. Arguments
