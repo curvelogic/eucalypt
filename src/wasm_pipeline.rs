@@ -295,8 +295,9 @@ fn run_pipeline(
     // Use `into_parts()` to always obtain the partial tree even when there are
     // parse errors.  ERROR_STOWAWAYS nodes in the partial tree produce
     // `ErrEliminated` sentinels during desugaring; DCE removes them so clean
-    // sub-expressions still evaluate.  If an `ErrEliminated` node survives to
-    // STG compilation a `CompileError` is returned.  Parse errors are collected
+    // sub-expressions still evaluate.  A reference to a binding holding the
+    // sentinel becomes the sentinel too (`compress`).  If an `ErrEliminated`
+    // node survives to STG compilation a `CompileError` is returned.  Parse errors are collected
     // and included as notes on any downstream `PipelineError` so the caller
     // sees the full diagnostic picture.  Unlike the prelude (Step 1), a broken
     // user input is not fatal — the partial tree is always used.
@@ -1079,6 +1080,45 @@ mod tests {
                     notes.iter().any(|n| n.to_lowercase().contains("parse")),
                     "Err result must carry parse-error notes; got: {notes:?}"
                 );
+            }
+        }
+    }
+
+    /// eu-pken2: empty soups in a partial tree. Empty metadata is dropped,
+    /// so these blocks still render.
+    #[test]
+    fn test_unit_empty_metadata_soups_still_render() {
+        for (src, expected) in [
+            ("a: { , }\nb: 1\n", "{\n  \"a\": {},\n  \"b\": 1\n}\n"),
+            ("a: {\n`\nb: 1 }\n", "{\n  \"a\": {\n    \"b\": 1\n  }\n}\n"),
+        ] {
+            match evaluate_unit(src, "json") {
+                Ok(out) => assert_eq!(out, expected, "{src:?}"),
+                Err(e) => panic!("{src:?}: expected output, got {}", e.message),
+            }
+        }
+    }
+
+    /// eu-pken2: a declaration with an empty body, with or without a stray
+    /// colon or backtick after it, fails to evaluate, and the error carries
+    /// the parse error as a note rather than reporting success.
+    #[test]
+    fn test_unit_empty_declaration_body_error_carries_parse_note() {
+        for src in [
+            "f(a):\ny: 1\n",
+            "x:\ny: 1\n",
+            "x: : 1\n",
+            "x:` \"doc\"\ny: 2\n",
+        ] {
+            match evaluate_unit(src, "json") {
+                Ok(out) => panic!("{src:?}: a parse error went unreported, output {out:?}"),
+                Err(e) => {
+                    let notes = e.notes.as_deref().unwrap_or(&[]);
+                    assert!(
+                        notes.iter().any(|n| n.contains("parse error")),
+                        "{src:?}: error must carry the parse error; got {notes:?}"
+                    );
+                }
             }
         }
     }

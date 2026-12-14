@@ -95,15 +95,17 @@ impl ScopeCompressor {
                 if let Var::Bound(bound_var) = v {
                     match self.encounter(bound_var) {
                         Some(bv) => Ok(RcExpr::from(Expr::Var(*s, Var::Bound(bv)))),
-                        None => Err(CoreError::InternalCompilerError(
-                            *s,
-                            format!(
-                                "variable '{}' references an eliminated binding (scope={}, binder={})",
-                                bound_var.name.as_deref().unwrap_or("<anon>"),
-                                bound_var.scope,
-                                bound_var.binder,
-                            ),
-                        )),
+                        // The binding's value is `ErrEliminated`. Pruning
+                        // only eliminates bindings nothing references, so a
+                        // referenced one holds the sentinel that desugaring
+                        // puts in place of a soup with nothing but parse
+                        // errors in it (the empty body of `x:`). The
+                        // reference stands for that value, so it becomes
+                        // the sentinel too: `eu check` and the language
+                        // server can type-check the rest of a partial tree,
+                        // and compiling a sentinel that survives to STG is
+                        // still an error.
+                        None => Ok(RcExpr::from(Expr::ErrEliminated)),
                     }
                 } else {
                     Ok(expr.clone())
