@@ -992,6 +992,12 @@ list literal, which check against a list of records element by element:
 rows(d): [{ r: d }, { r: 0 }]
 ```
 
+A block passed as a function argument is checked against a closed record
+parameter by subtyping on its fields: a tuple field satisfies a list
+field, and a symbol a union containing it, so `{ index: [1, 2] }` passes
+a parameter typed `{ index: [number] }`. Unlike an annotated binding, a
+field the closed parameter does not name is still reported.
+
 ---
 
 ## Namespace typing

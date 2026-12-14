@@ -1,0 +1,45 @@
+` { doc: "Control: a tuple checks against a list parameter at top level (eu-lrybm)."
+    type: "[number] -> number" }
+f(xs): 0
+a: f[1, 2]
+
+` { doc: "A block whose field is a tuple checks against a closed record with a list-typed field."
+    type: s"{ index: [number] } -> number" }
+g(r): 0
+b: g{ index: [1, 2] }
+
+` { doc: "Control: exact field types check against a closed record."
+    type: s"{ edge: :w, index: number } -> number" }
+h(r): 0
+c: h{ edge: :w index: 1 }
+
+` { doc: "A literal symbol field checks against a union of symbols."
+    type: s"{ edge: :n | :w } -> number" }
+m(r): 0
+e: m{ edge: :w }
+
+` { doc: "Real-world trigger: both depth cases in one record."
+    type: s"{ edge: (:n | :s | :e | :w), index: [number] } -> number" }
+step(r): 0
+trigger: step{ edge: :w index: [0] }
+
+` { doc: "Depth subtyping applies through nested blocks."
+    type: s"{ inner: { edge: :n | :w } } -> number" }
+nest(r): 0
+nested: nest{ inner: { edge: :w } }
+
+` { doc: "Blocks in a list literal argument check against a list of closed records (the call-argument form of eu-b15bq)."
+    type: s"[{ edge: :n | :w }] -> number" }
+edges(rs): 0
+one: edges[{ edge: :w }]
+two: edges[{ edge: :w }, { edge: :n }]
+
+` { doc: "Depth subtyping applies to a block passed by catenation."
+    type: s"{ index: [number] } -> number" }
+gc(r): 0
+piped: { index: [1, 2] } gc
+
+` { doc: "Depth subtyping applies against an open record parameter, with extra fields."
+    type: s"{ edge: :n | :w, .. } -> number" }
+op(r): 0
+open-param: op{ edge: :w extra: 1 }
