@@ -62,7 +62,7 @@ Peak blocks, small (25k) / large (100k) twins, `341_append_retention`:
 | dedupe-kept | 2,735 / 9,984 | 1,026 / 1,026 | 2,416 / 11,763 | 1,032 / 1,032 |
 
 On the eu-fz2co branch with its `keep()` frames removed and this fix
-applied, every kept-then-run pair of `344_filter_constant_stack`
+applied, every kept-then-run pair of `345_filter_constant_stack`
 (filter, concat, filter-kept, group, uniq, uniq-distinct) peaks at
 1,026 / 1,026 blocks (source) and 1,032 / 1,032 (blob).
 

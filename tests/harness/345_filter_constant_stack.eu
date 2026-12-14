@@ -1,0 +1,218 @@
+{
+  title: "345 filter, concat and uniq skip a long run in constant stack"
+  doc: "eu-fz2co: `filter` was a `foldr` whose step returned the folded tail
+        for a rejected element, and `concat` a `foldr` of `append`, which
+        returns the folded tail for an empty sublist. Each skipped element
+        or empty sublist therefore entered one more thunk before the next
+        result was produced, nesting one update frame per skip: a run of k
+        skips grew the stack (and heap) in proportion to k. Both now skip by
+        a direct tail call. `group-consecutive-by` (and so `uniq`) recursed
+        once per element to find where each group ended; it now finds the
+        next group with a tail loop, and `uniq` skips duplicates directly.
+        The rest after a kept element is built in a frame of its own, so
+        walking a long run does not keep the run's start alive. The `*-run`
+        targets gate `max-stack` on a run of 32,000 skips (it was about
+        32,000, and 192,000 for `uniq`, before the fix); the
+        `*-small` / `*-large` pairs are peak-heap gated in
+        `tests/harness_test.rs`; `test-laziness` checks results, and that a
+        kept element is still produced without testing or forcing later
+        ones."
+}
+
+negative?(n): n < 0
+non-neg?(n): n >= 0
+nothing(n): []
+thousandth(n): ((n % 1000) = 0) then([n], [])
+count-is(k, context): (context.result = k) then(:PASS, :FAIL)
+
+` "skipping the run does not grow the stack with its length"
+constant-stack(context): (context.stats.max-stack < 1000) then(:PASS, :FAIL)
+
+` "nothing survives the run"
+none-ok: count-is(0)
+
+` "the run is followed by its one survivor"
+last-ok(context): (context.result = [31999]) then(:PASS, :FAIL)
+
+` { target: :filter-run verify: [:none-ok, :constant-stack] }
+filter-run: range(0, 32000) filter(negative?) count
+
+` { target: :remove-run verify: [:none-ok, :constant-stack] }
+remove-run: range(0, 32000) remove(non-neg?) count
+
+` { target: :filter-then-keep verify: [:last-ok, :constant-stack] }
+filter-then-keep: range(0, 32000) filter(= 31999)
+
+` { target: :find-run verify: [:find-ok, :constant-stack] }
+find-run: range(0, 32000) find(= 31999)
+
+` "find reaches the element after the run"
+find-ok: count-is(31999)
+
+` { target: :concat-run verify: [:none-ok, :constant-stack] }
+concat-run: range(0, 32000) map(nothing) concat count
+
+` { target: :mapcat-run verify: [:none-ok, :constant-stack] }
+mapcat-run: range(0, 32000) mapcat(nothing) count
+
+` { target: :mapcat-then-keep verify: [:last-ok, :constant-stack] }
+mapcat-then-keep: range(0, 32000) mapcat({n: •}.((n = 31999) then([n], [])))
+
+` { target: :filter-small verify: [:none-ok] }
+filter-small: range(0, 8000) filter(negative?) count
+
+` { target: :filter-large verify: [:none-ok] }
+filter-large: range(0, 32000) filter(negative?) count
+
+` { target: :concat-small verify: [:none-ok] }
+concat-small: range(0, 8000) map(nothing) concat count
+
+` { target: :concat-large verify: [:none-ok] }
+concat-large: range(0, 32000) map(nothing) concat count
+
+ones(n): range(0, n) map(const(1))
+parity(n): n % 2
+third(n): quot(n, 3)
+half(n): quot(n, 2)
+
+` "every element of the run is one group"
+one-ok: count-is(1)
+
+` "a kept element, then the run: two survive"
+two-ok: count-is(2)
+
+` { target: :filter-kept-run verify: [:two-ok, :constant-stack] }
+filter-kept-run: (cons(0, range(0, 32000)) filter(= 0)) count
+
+` { target: :concat-kept-run verify: [:one-ok, :constant-stack] }
+concat-kept-run: cons([1], range(0, 32000) map(nothing)) concat count
+
+` { target: :group-run verify: [:one-ok, :constant-stack] }
+group-run: ones(32000) group-consecutive count
+
+` { target: :group-by-run verify: [:one-ok, :constant-stack] }
+group-by-run: range(0, 32000) group-consecutive-by(const(0)) count
+
+` { target: :group-distinct verify: [:distinct-ok, :constant-stack] }
+group-distinct: range(0, 32000) group-consecutive count
+
+` "every element is its own group"
+distinct-ok: count-is(32000)
+
+` { target: :uniq-run verify: [:one-ok, :constant-stack] }
+uniq-run: ones(32000) uniq count
+
+` { target: :uniq-distinct verify: [:distinct-ok, :constant-stack] }
+uniq-distinct: range(0, 32000) uniq count
+
+` { target: :filter-kept-small verify: [:two-ok] }
+filter-kept-small: (cons(0, range(0, 8000)) filter(= 0)) count
+
+` { target: :filter-kept-large verify: [:two-ok] }
+filter-kept-large: (cons(0, range(0, 32000)) filter(= 0)) count
+
+` { target: :group-small verify: [:two-ok] }
+group-small: cons(0, ones(8000)) group-consecutive count
+
+` { target: :group-large verify: [:two-ok] }
+group-large: cons(0, ones(32000)) group-consecutive count
+
+` { target: :uniq-small verify: [:two-ok] }
+uniq-small: cons(0, ones(8000)) uniq count
+
+` { target: :uniq-large verify: [:two-ok] }
+uniq-large: cons(0, ones(32000)) uniq count
+
+` { target: :uniq-distinct-small verify: [:small-distinct-ok] }
+uniq-distinct-small: range(0, 8000) uniq count
+
+` "8,000 distinct elements"
+small-distinct-ok: count-is(8000)
+
+` { target: :uniq-distinct-large verify: [:distinct-ok] }
+uniq-distinct-large: range(0, 32000) uniq count
+
+` "A strict tail-recursive consumer: it holds each cell while it forces the cell's tail, so a cell whose frame reaches the walked input keeps every walked cell alive (the cells must be built in frames of their own)."
+walk(a, l): l nil? then(a, walk(a, l tail))
+first-only(n): (n = 0) then([n], [])
+
+` { target: :filter-walk-small verify: [:none-ok] }
+filter-walk-small: cons(0, range(0, 8000)) filter(= 0) walk(0)
+
+` { target: :filter-walk-large verify: [:none-ok] }
+filter-walk-large: cons(0, range(0, 32000)) filter(= 0) walk(0)
+
+` { target: :filter-chain-small verify: [:none-ok] }
+filter-chain-small: cons(0, range(0, 8000)) filter(= 0) filter(> 5) count
+
+` { target: :filter-chain-large verify: [:none-ok] }
+filter-chain-large: cons(0, range(0, 32000)) filter(= 0) filter(> 5) count
+
+` { target: :uniq-walk-small verify: [:none-ok] }
+uniq-walk-small: cons(0, ones(8000)) uniq walk(0)
+
+` { target: :uniq-walk-large verify: [:none-ok] }
+uniq-walk-large: cons(0, ones(32000)) uniq walk(0)
+
+` { target: :concat-walk-small verify: [:none-ok] }
+concat-walk-small: range(0, 8000) map(first-only) concat walk(0)
+
+` { target: :concat-walk-large verify: [:none-ok] }
+concat-walk-large: range(0, 32000) map(first-only) concat walk(0)
+
+` { target: :concat-chain-small verify: [:none-ok] }
+concat-chain-small: range(0, 8000) map(first-only) concat filter(> 5) count
+
+` { target: :concat-chain-large verify: [:none-ok] }
+concat-chain-large: range(0, 32000) map(first-only) concat filter(> 5) count
+
+` { target: :test-laziness }
+laziness: {
+  # A kept element is produced without testing later elements or forcing
+  # the rest of the spine.
+  filter-head: ([1, panic("later element tested")] filter(non-neg?) head) = 1
+  filter-spine: (cons(1, panic("spine forced")) filter(non-neg?) head) = 1
+  filter-skip-then-head: ([-1, -2, 3, panic("later element tested")] filter(non-neg?) head) = 3
+  # Infinite lists, with long rejected runs between kept elements.
+  filter-infinite: (ints-from(0) filter({n: •}.((n % 1000) = 0)) take(3)) = [0, 1000, 2000]
+  remove-infinite: (ints-from(0) remove({n: •}.((n % 1000) != 0)) take(3)) = [0, 1000, 2000]
+  # An unused filtered list is never evaluated; a partial application works.
+  filter-unused: { a: filter(non-neg?, panic("list evaluated")), b: 2 }.b = 2
+  filter-partial: { f: filter(non-neg?) }.(f([-1, 2, -3, 4])) = [2, 4]
+  filter-order: ([5, -1, 3, -2, 1] filter(non-neg?)) = [5, 3, 1]
+  filter-empty: ([] filter(non-neg?)) = []
+  # concat is lazy in the list of lists and in each sublist.
+  concat-head: (concat[[1], panic("later sublist forced")] head) = 1
+  concat-skip-then-head: (concat[[], [], [2], panic("later sublist forced")] head) = 2
+  concat-spine: (concat(cons([1], panic("spine forced"))) head) = 1
+  concat-inner-lazy: (concat[cons(1, panic("inner tail forced"))] head) = 1
+  concat-infinite: (ints-from(0) map(thousandth) concat take(3)) = [0, 1000, 2000]
+  mapcat-infinite: (ints-from(0) mapcat(thousandth) take(3)) = [0, 1000, 2000]
+  concat-order: (concat[[1, 2], [], [3], [], [], [4, 5]]) = [1, 2, 3, 4, 5]
+  concat-empty: (concat[]) = []
+  concat-all-empty: (concat[[], [], []]) = []
+  concat-unused: { a: concat(panic("list evaluated")), b: 2 }.b = 2
+  # group-consecutive(-by) and uniq give the same results, and stay lazy.
+  grouped: ([1, 1, 2, 3, 3, 3, 1] group-consecutive) = [[1, 1], [2], [3, 3, 3], [1]]
+  grouped-by: ([1, 3, 2, 4, 5] group-consecutive-by(parity)) = [[1, 3], [2, 4], [5]]
+  grouped-one: ([7] group-consecutive) = [[7]]
+  grouped-empty: ([] group-consecutive) = []
+  grouped-key-unused: (group-consecutive-by(panic("key forced"), [])) = []
+  grouped-infinite: (ints-from(0) group-consecutive-by(third) take(2)) = [[0, 1, 2], [3, 4, 5]]
+  grouped-lazy-run: (([1, 1, panic("later element tested")] group-consecutive head) take(2)) = [1, 1]
+  grouped-unused: { a: group-consecutive(panic("list evaluated")), b: 2 }.b = 2
+  uniqued: ([1, 1, 2, 2, 1, 3, 3] uniq) = [1, 2, 1, 3]
+  uniqued-lists: ([[1], [1], [2]] uniq) = [[1], [2]]
+  uniqued-empty: ([] uniq) = []
+  uniqued-infinite: (ints-from(0) map(half) uniq take(3)) = [0, 1, 2]
+  uniqued-lazy: ([1, 2, panic("later element tested")] uniq take(2)) = [1, 2]
+  uniqued-unused: { a: uniq(panic("list evaluated")), b: 2 }.b = 2
+  RESULT: [filter-head, filter-spine, filter-skip-then-head, filter-infinite,
+           remove-infinite, filter-unused, filter-partial, filter-order, filter-empty,
+           concat-head, concat-skip-then-head, concat-spine, concat-inner-lazy,
+           concat-infinite, mapcat-infinite, concat-order, concat-empty,
+           concat-all-empty, concat-unused, grouped, grouped-by, grouped-one,
+           grouped-empty, grouped-key-unused, grouped-infinite, grouped-lazy-run,
+           grouped-unused, uniqued, uniqued-lists, uniqued-empty, uniqued-infinite,
+           uniqued-lazy, uniqued-unused] all-true? then(:PASS, :FAIL)
+}

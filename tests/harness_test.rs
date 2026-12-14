@@ -8081,6 +8081,67 @@ pub fn test_343_update_value_merge() {
     run_test(&opts("343_update_value_merge.eu"));
 }
 
+/// eu-fz2co: `filter`, `concat`, `group-consecutive-by` and `uniq` skip a
+/// long run (rejected elements, empty sublists, duplicates) in constant stack
+/// and heap. `filter` and `concat` were folds whose step returned the folded
+/// tail for a skipped element, nesting one update frame per skip;
+/// `group-consecutive-by` recursed once per element. The `*-run` targets'
+/// `constant-stack` validator checks `max-stack` (about 32,000 before the
+/// fix); here each large run, four times its small twin, must not need more
+/// heap. The `*-kept` and `group`/`uniq` pairs start with a kept element or a
+/// group of its own, so the rest that walks the run is a thunk: built in a
+/// frame that also held the run's start, it kept the run alive as it went.
+/// The `*-walk` and `*-chain` pairs consume the result with a strict
+/// tail-recursive walk, or a second `filter`, which holds each cell while it
+/// forces the cell's tail: a cell is a closure over the frame it was built
+/// in, so it must be built in a frame that does not reach the walked input,
+/// in both prelude modes (the old `uniq`, `group-consecutive map(head)`,
+/// fails `uniq-walk`).
+#[test]
+pub fn test_345_filter_constant_stack() {
+    let file = "345_filter_constant_stack.eu";
+    // Both prelude modes: the default (the blob, where one is built) and the
+    // source prelude, whose inliner sees the prelude's helpers differently.
+    for mode in [None, Some("--source-prelude")] {
+        let label = mode.unwrap_or("default prelude");
+        let flags: Vec<&str> = mode.into_iter().collect();
+        for shape in [
+            "filter",
+            "concat",
+            "filter-kept",
+            "group",
+            "uniq",
+            "uniq-distinct",
+            "filter-walk",
+            "filter-chain",
+            "uniq-walk",
+            "concat-walk",
+            "concat-chain",
+        ] {
+            let small = stat(file, &format!("{shape}-small"), &flags, "Peak Blocks");
+            let large = stat(file, &format!("{shape}-large"), &flags, "Peak Blocks");
+            assert!(
+                large <= small + 256,
+                "{shape} ({label}): peak heap grew with the skipped run: {small} blocks \
+                 for the small run, {large} for one four times as long (eu-fz2co)"
+            );
+        }
+        // The stack bounds and laziness checks, in this mode.
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg("test");
+        cmd.args(mode);
+        cmd.arg(format!("tests/harness/{file}"));
+        let out = run_with_deadline(cmd, std::time::Duration::from_secs(300))
+            .unwrap_or_else(|| panic!("eu test {file} ({label}) did not finish within 300s"));
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("PASS") && !stdout.contains("FAIL"),
+            "{file} failed ({label}):\n{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
 /// A failing `nth` call that is the left operand of `+` is labelled at the
 /// call, not the operator (eu-5qt7x).
 #[test]
