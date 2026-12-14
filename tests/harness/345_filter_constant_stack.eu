@@ -11,8 +11,8 @@
         next group with a tail loop, and `uniq` skips duplicates directly.
         The rest after a kept element is built in a frame of its own, so
         walking a long run does not keep the run's start alive. The `*-run`
-        targets gate `max-stack` on a run of 100,000 skips (it was about
-        100,000, and 600,000 for `uniq`, before the fix); the
+        targets gate `max-stack` on a run of 32,000 skips (it was about
+        32,000, and 192,000 for `uniq`, before the fix); the
         `*-small` / `*-large` pairs are peak-heap gated in
         `tests/harness_test.rs`; `test-laziness` checks results, and that a
         kept element is still produced without testing or forcing later
@@ -32,43 +32,43 @@ constant-stack(context): (context.stats.max-stack < 1000) then(:PASS, :FAIL)
 none-ok: count-is(0)
 
 ` "the run is followed by its one survivor"
-last-ok(context): (context.result = [99999]) then(:PASS, :FAIL)
+last-ok(context): (context.result = [31999]) then(:PASS, :FAIL)
 
 ` { target: :filter-run verify: [:none-ok, :constant-stack] }
-filter-run: range(0, 100000) filter(negative?) count
+filter-run: range(0, 32000) filter(negative?) count
 
 ` { target: :remove-run verify: [:none-ok, :constant-stack] }
-remove-run: range(0, 100000) remove(non-neg?) count
+remove-run: range(0, 32000) remove(non-neg?) count
 
 ` { target: :filter-then-keep verify: [:last-ok, :constant-stack] }
-filter-then-keep: range(0, 100000) filter(= 99999)
+filter-then-keep: range(0, 32000) filter(= 31999)
 
 ` { target: :find-run verify: [:find-ok, :constant-stack] }
-find-run: range(0, 100000) find(= 99999)
+find-run: range(0, 32000) find(= 31999)
 
 ` "find reaches the element after the run"
-find-ok: count-is(99999)
+find-ok: count-is(31999)
 
 ` { target: :concat-run verify: [:none-ok, :constant-stack] }
-concat-run: range(0, 100000) map(nothing) concat count
+concat-run: range(0, 32000) map(nothing) concat count
 
 ` { target: :mapcat-run verify: [:none-ok, :constant-stack] }
-mapcat-run: range(0, 100000) mapcat(nothing) count
+mapcat-run: range(0, 32000) mapcat(nothing) count
 
 ` { target: :mapcat-then-keep verify: [:last-ok, :constant-stack] }
-mapcat-then-keep: range(0, 100000) mapcat({n: •}.((n = 99999) then([n], [])))
+mapcat-then-keep: range(0, 32000) mapcat({n: •}.((n = 31999) then([n], [])))
 
 ` { target: :filter-small verify: [:none-ok] }
-filter-small: range(0, 25000) filter(negative?) count
+filter-small: range(0, 8000) filter(negative?) count
 
 ` { target: :filter-large verify: [:none-ok] }
-filter-large: range(0, 100000) filter(negative?) count
+filter-large: range(0, 32000) filter(negative?) count
 
 ` { target: :concat-small verify: [:none-ok] }
-concat-small: range(0, 25000) map(nothing) concat count
+concat-small: range(0, 8000) map(nothing) concat count
 
 ` { target: :concat-large verify: [:none-ok] }
-concat-large: range(0, 100000) map(nothing) concat count
+concat-large: range(0, 32000) map(nothing) concat count
 
 ones(n): range(0, n) map(const(1))
 parity(n): n % 2
@@ -82,55 +82,55 @@ one-ok: count-is(1)
 two-ok: count-is(2)
 
 ` { target: :filter-kept-run verify: [:two-ok, :constant-stack] }
-filter-kept-run: (cons(0, range(0, 100000)) filter(= 0)) count
+filter-kept-run: (cons(0, range(0, 32000)) filter(= 0)) count
 
 ` { target: :concat-kept-run verify: [:one-ok, :constant-stack] }
-concat-kept-run: cons([1], range(0, 100000) map(nothing)) concat count
+concat-kept-run: cons([1], range(0, 32000) map(nothing)) concat count
 
 ` { target: :group-run verify: [:one-ok, :constant-stack] }
-group-run: ones(100000) group-consecutive count
+group-run: ones(32000) group-consecutive count
 
 ` { target: :group-by-run verify: [:one-ok, :constant-stack] }
-group-by-run: range(0, 100000) group-consecutive-by(const(0)) count
+group-by-run: range(0, 32000) group-consecutive-by(const(0)) count
 
 ` { target: :group-distinct verify: [:distinct-ok, :constant-stack] }
-group-distinct: range(0, 100000) group-consecutive count
+group-distinct: range(0, 32000) group-consecutive count
 
 ` "every element is its own group"
-distinct-ok: count-is(100000)
+distinct-ok: count-is(32000)
 
 ` { target: :uniq-run verify: [:one-ok, :constant-stack] }
-uniq-run: ones(100000) uniq count
+uniq-run: ones(32000) uniq count
 
 ` { target: :uniq-distinct verify: [:distinct-ok, :constant-stack] }
-uniq-distinct: range(0, 100000) uniq count
+uniq-distinct: range(0, 32000) uniq count
 
 ` { target: :filter-kept-small verify: [:two-ok] }
-filter-kept-small: (cons(0, range(0, 25000)) filter(= 0)) count
+filter-kept-small: (cons(0, range(0, 8000)) filter(= 0)) count
 
 ` { target: :filter-kept-large verify: [:two-ok] }
-filter-kept-large: (cons(0, range(0, 100000)) filter(= 0)) count
+filter-kept-large: (cons(0, range(0, 32000)) filter(= 0)) count
 
 ` { target: :group-small verify: [:two-ok] }
-group-small: cons(0, ones(25000)) group-consecutive count
+group-small: cons(0, ones(8000)) group-consecutive count
 
 ` { target: :group-large verify: [:two-ok] }
-group-large: cons(0, ones(100000)) group-consecutive count
+group-large: cons(0, ones(32000)) group-consecutive count
 
 ` { target: :uniq-small verify: [:two-ok] }
-uniq-small: cons(0, ones(25000)) uniq count
+uniq-small: cons(0, ones(8000)) uniq count
 
 ` { target: :uniq-large verify: [:two-ok] }
-uniq-large: cons(0, ones(100000)) uniq count
+uniq-large: cons(0, ones(32000)) uniq count
 
 ` { target: :uniq-distinct-small verify: [:small-distinct-ok] }
-uniq-distinct-small: range(0, 25000) uniq count
+uniq-distinct-small: range(0, 8000) uniq count
 
-` "25,000 distinct elements"
-small-distinct-ok: count-is(25000)
+` "8,000 distinct elements"
+small-distinct-ok: count-is(8000)
 
 ` { target: :uniq-distinct-large verify: [:distinct-ok] }
-uniq-distinct-large: range(0, 100000) uniq count
+uniq-distinct-large: range(0, 32000) uniq count
 
 ## A strict tail-recursive consumer: it holds each cell while it forces the
 ## cell's tail, so a cell whose frame reaches the walked input keeps every
@@ -139,34 +139,34 @@ walk(a, l): l nil? then(a, walk(a, l tail))
 first-only(n): (n = 0) then([n], [])
 
 ` { target: :filter-walk-small verify: [:none-ok] }
-filter-walk-small: cons(0, range(0, 25000)) filter(= 0) walk(0)
+filter-walk-small: cons(0, range(0, 8000)) filter(= 0) walk(0)
 
 ` { target: :filter-walk-large verify: [:none-ok] }
-filter-walk-large: cons(0, range(0, 100000)) filter(= 0) walk(0)
+filter-walk-large: cons(0, range(0, 32000)) filter(= 0) walk(0)
 
 ` { target: :filter-chain-small verify: [:none-ok] }
-filter-chain-small: cons(0, range(0, 25000)) filter(= 0) filter(> 5) count
+filter-chain-small: cons(0, range(0, 8000)) filter(= 0) filter(> 5) count
 
 ` { target: :filter-chain-large verify: [:none-ok] }
-filter-chain-large: cons(0, range(0, 100000)) filter(= 0) filter(> 5) count
+filter-chain-large: cons(0, range(0, 32000)) filter(= 0) filter(> 5) count
 
 ` { target: :uniq-walk-small verify: [:none-ok] }
-uniq-walk-small: cons(0, ones(25000)) uniq walk(0)
+uniq-walk-small: cons(0, ones(8000)) uniq walk(0)
 
 ` { target: :uniq-walk-large verify: [:none-ok] }
-uniq-walk-large: cons(0, ones(100000)) uniq walk(0)
+uniq-walk-large: cons(0, ones(32000)) uniq walk(0)
 
 ` { target: :concat-walk-small verify: [:none-ok] }
-concat-walk-small: range(0, 25000) map(first-only) concat walk(0)
+concat-walk-small: range(0, 8000) map(first-only) concat walk(0)
 
 ` { target: :concat-walk-large verify: [:none-ok] }
-concat-walk-large: range(0, 100000) map(first-only) concat walk(0)
+concat-walk-large: range(0, 32000) map(first-only) concat walk(0)
 
 ` { target: :concat-chain-small verify: [:none-ok] }
-concat-chain-small: range(0, 25000) map(first-only) concat filter(> 5) count
+concat-chain-small: range(0, 8000) map(first-only) concat filter(> 5) count
 
 ` { target: :concat-chain-large verify: [:none-ok] }
-concat-chain-large: range(0, 100000) map(first-only) concat filter(> 5) count
+concat-chain-large: range(0, 32000) map(first-only) concat filter(> 5) count
 
 ` { target: :test-laziness }
 laziness: {

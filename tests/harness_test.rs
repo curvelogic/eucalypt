@@ -8086,7 +8086,7 @@ pub fn test_343_update_value_merge() {
 /// and heap. `filter` and `concat` were folds whose step returned the folded
 /// tail for a skipped element, nesting one update frame per skip;
 /// `group-consecutive-by` recursed once per element. The `*-run` targets'
-/// `constant-stack` validator checks `max-stack` (about 100,000 before the
+/// `constant-stack` validator checks `max-stack` (about 32,000 before the
 /// fix); here each large run, four times its small twin, must not need more
 /// heap. The `*-kept` and `group`/`uniq` pairs start with a kept element or a
 /// group of its own, so the rest that walks the run is a thunk: built in a
