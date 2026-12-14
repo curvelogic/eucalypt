@@ -1,0 +1,4 @@
+# Error test (eu-pken2): a second colon after a declaration whose body is
+# still empty (`x: : 1`) used to drop the first declaration's tokens and
+# panic the parser's token accounting. It should report a parse error.
+x: : 1

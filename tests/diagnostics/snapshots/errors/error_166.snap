@@ -21,6 +21,5 @@ rust-panic: no
 error: malformed declaration head
    ┌─ tests/harness/errors/error_166.eu:12:1
    │
-12 │ ╭ : bad_value
-13 │ │ y: 20
-   │ ╰─^
+12 │ : bad_value
+   │ ^^^^^^^^^^^
