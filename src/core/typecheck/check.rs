@@ -35,7 +35,7 @@ use crate::{
         typecheck::{
             error::{CallSite, TypeWarning, UncallableOperand},
             parse,
-            subtype::{is_abstract_hkt_app, is_consistent, is_subtype},
+            subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent, is_subtype},
             types::{unfold_mu, Constraint, Kind, Type, TypeScheme, TypeVarId},
             unify::{
                 apply_subst, free_higher_kinded_vars, fresh_var_id, freshen, freshen_forall,
@@ -2196,12 +2196,14 @@ impl Checker {
                 match unify(&param_applied, &arg_type, subst) {
                     Ok(()) => apply_subst(&result_type, subst),
                     Err(_) => {
-                        // Fall back to subtyping (e.g. Lens <: Traversal)
+                        // Fall back to subtyping (e.g. Lens <: Traversal, or
+                        // a block literal whose field types are subtypes of
+                        // the parameter's, eu-lrybm).
                         // An abstract `m a` parameter (unresolved higher-kinded
                         // head, e.g. a derived monad combinator on an
                         // identity-like monad) may be any concrete type, so
                         // a concrete argument is not a mismatch.
-                        if !is_subtype(&arg_type, &param_applied)
+                        if !is_arg_subtype(&arg_type, &param_applied)
                             && !(is_abstract_hkt_app(&param_applied)
                                 && !matches!(arg_type, Type::App(_, _)))
                         {
