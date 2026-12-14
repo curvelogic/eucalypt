@@ -8011,6 +8011,12 @@ pub fn test_343_update_value_merge() {
 /// heap. The `*-kept` and `group`/`uniq` pairs start with a kept element or a
 /// group of its own, so the rest that walks the run is a thunk: built in a
 /// frame that also held the run's start, it kept the run alive as it went.
+/// The `*-walk` and `*-chain` pairs consume the result with a strict
+/// tail-recursive walk, or a second `filter`, which holds each cell while it
+/// forces the cell's tail: a cell is a closure over the frame it was built
+/// in, so it must be built in a frame that does not reach the walked input,
+/// in both prelude modes (the old `uniq`, `group-consecutive map(head)`,
+/// fails `uniq-walk`).
 #[test]
 pub fn test_344_filter_constant_stack() {
     let file = "344_filter_constant_stack.eu";
@@ -8026,6 +8032,11 @@ pub fn test_344_filter_constant_stack() {
             "group",
             "uniq",
             "uniq-distinct",
+            "filter-walk",
+            "filter-chain",
+            "uniq-walk",
+            "concat-walk",
+            "concat-chain",
         ] {
             let small = stat(file, &format!("{shape}-small"), &flags, "Peak Blocks");
             let large = stat(file, &format!("{shape}-large"), &flags, "Peak Blocks");

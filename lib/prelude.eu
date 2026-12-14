@@ -1759,8 +1759,8 @@ filter(p?, l): __filter-by(p?)(l)
     blame: :transparent }
 __filter-by(p?): {
   go(l): if(l nil?, [], { h: l head }.(if(h p?, keep(h, go(l tail)), go(l tail))))
-  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. The doc string also stops the source-prelude inliner from folding the call back into the walker (eu-fz2co)."
-  keep(x, rest): cons(x, rest)
+  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. It must stay a call: a cell is a closure over the frame it is built in, so inlining `keep` would build the cell in the walker's frame again. The inliner inlines only lambdas with closed bodies, and the source-prelude pipeline sees `cons` as an intrinsic by its second round, so the body names the enclosing `go` (a lambda: `seq` on it does nothing) to stay unclosed in both prelude modes (eu-fz2co)."
+  keep(x, rest): seq(go, cons(x, rest))
 }.go
 
 ` { doc: "`remove(p?, l)` - return list of elements of list `l` that do not satisfy predicate `p?`."
@@ -1960,15 +1960,13 @@ group-by(k, xs): {
 ` "`group-consecutive-by(f, xs)` - group consecutive elements where `f` returns equal values into sublists."
 group-consecutive-by(f, xs): __group-consecutive-by(f)(xs)
 
-` { doc: "`__group-consecutive-by(f)` - internal: the loop behind `group-consecutive-by`, applied to the key function only, so its frame holds `f` but not the list. Each group is its first element followed, lazily, by the run after it with the same key; the next group starts where `skip` leaves that run, by a direct tail call, so a long run takes constant stack, and counting the groups takes constant heap (eu-fz2co)."
+` { doc: "`__group-consecutive-by(f)` - internal: the loop behind `group-consecutive-by`, applied to the key function only, so its frame holds `f` but not the list. Each group is its first element followed, lazily, by the run after it with the same key; the next group starts where `skip` leaves that run, by a direct tail call, so a long run takes constant stack, and counting the groups takes constant heap (eu-fz2co). Unlike `filter` and `uniq`, the cell needs no frame of its own: the group it holds references the start of its run in any case."
     type: s"(a → any) → [a] → [[a]]"
     export: :suppress }
 __group-consecutive-by(f): {
   run(k, zs): if(zs nil?, [], if(f(zs head) = k, cons(zs head, run(k, zs tail)), []))
   skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
-  go(ys): if(ys nil?, [], { k: f(ys head) }.(keep(cons(ys head, run(k, ys tail)), skip(k, ys tail))))
-  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. The doc string also stops the source-prelude inliner from folding the call back into the walker (eu-fz2co)."
-  keep(g, rest): cons(g, rest)
+  go(ys): if(ys nil?, [], { k: f(ys head) }.(cons(cons(ys head, run(k, ys tail)), skip(k, ys tail))))
 }.go
 
 ` "`group-consecutive(xs)` - group consecutive equal elements into sublists."
@@ -1984,8 +1982,8 @@ uniq(xs): __uniq-by(identity)(xs)
 __uniq-by(f): {
   skip(k, zs): if(zs nil?, [], if(f(zs head) = k, skip(k, zs tail), go(zs)))
   go(ys): if(ys nil?, [], { x: ys head }.(keep(x, skip(f(x), ys tail))))
-  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. The doc string also stops the source-prelude inliner from folding the call back into the walker (eu-fz2co)."
-  keep(x, rest): cons(x, rest)
+  ` "Builds the cell in a frame of its own, which holds only its two fields and not the walker's frame, so a consumer holding the cell does not keep the walked input alive. It must stay a call: a cell is a closure over the frame it is built in, so inlining `keep` would build the cell in the walker's frame again. The inliner inlines only lambdas with closed bodies, and the source-prelude pipeline sees `cons` as an intrinsic by its second round, so the body names the enclosing `go` (a lambda: `seq` on it does nothing) to stay unclosed in both prelude modes (eu-fz2co)."
+  keep(x, rest): seq(go, cons(x, rest))
 }.go
 
 ` { doc: "`nub-by(key, xs)` - remove duplicates from `xs`, keeping the first occurrence of each distinct `key(x)` value. Unlike `uniq`, works on non-consecutive duplicates."

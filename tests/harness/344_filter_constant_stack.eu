@@ -132,6 +132,42 @@ small-distinct-ok: count-is(25000)
 ` { target: :uniq-distinct-large verify: [:distinct-ok] }
 uniq-distinct-large: range(0, 100000) uniq count
 
+## A strict tail-recursive consumer: it holds each cell while it forces the
+## cell's tail, so a cell whose frame reaches the walked input keeps every
+## walked cell alive (the cells must be built in frames of their own).
+walk(a, l): if(l nil?, a, walk(a, l tail))
+first-only(n): (n = 0) then([n], [])
+
+` { target: :filter-walk-small verify: [:none-ok] }
+filter-walk-small: cons(0, range(0, 25000)) filter(= 0) walk(0)
+
+` { target: :filter-walk-large verify: [:none-ok] }
+filter-walk-large: cons(0, range(0, 100000)) filter(= 0) walk(0)
+
+` { target: :filter-chain-small verify: [:none-ok] }
+filter-chain-small: cons(0, range(0, 25000)) filter(= 0) filter(> 5) count
+
+` { target: :filter-chain-large verify: [:none-ok] }
+filter-chain-large: cons(0, range(0, 100000)) filter(= 0) filter(> 5) count
+
+` { target: :uniq-walk-small verify: [:none-ok] }
+uniq-walk-small: cons(0, ones(25000)) uniq walk(0)
+
+` { target: :uniq-walk-large verify: [:none-ok] }
+uniq-walk-large: cons(0, ones(100000)) uniq walk(0)
+
+` { target: :concat-walk-small verify: [:none-ok] }
+concat-walk-small: range(0, 25000) map(first-only) concat walk(0)
+
+` { target: :concat-walk-large verify: [:none-ok] }
+concat-walk-large: range(0, 100000) map(first-only) concat walk(0)
+
+` { target: :concat-chain-small verify: [:none-ok] }
+concat-chain-small: range(0, 25000) map(first-only) concat filter(> 5) count
+
+` { target: :concat-chain-large verify: [:none-ok] }
+concat-chain-large: range(0, 100000) map(first-only) concat filter(> 5) count
+
 ` { target: :test-laziness }
 laziness: {
   # A kept element is produced without testing later elements or forcing
