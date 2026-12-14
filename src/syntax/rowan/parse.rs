@@ -1337,7 +1337,11 @@ impl EventSink for BlockEventSink {
         if self.depth == 0 {
             match kind {
                 BACKTICK => {
-                    if !self.buffer.is_empty() {
+                    // A backtick starts a new declaration, so a pending one
+                    // that already has its colon is complete even if its
+                    // body is empty (`x: ` + backtick): commit it rather
+                    // than let the new declaration overwrite it.
+                    if !self.buffer.is_empty() || self.declaration_awaiting_body() {
                         match self.declaration {
                             Some(ref mut d) => {
                                 swap(&mut d.body, &mut self.buffer);
@@ -1364,7 +1368,16 @@ impl EventSink for BlockEventSink {
                 COLON => {
                     let mut head_nodes = self.split_off_head();
 
-                    if !self.buffer.is_empty() {
+                    // A declaration that already has its colon is complete
+                    // when the next colon arrives, even if nothing but its
+                    // head candidate (or nothing at all) has been buffered
+                    // since: `x: : 1`. Commit it now with its empty body so
+                    // that the new declaration cannot overwrite its head and
+                    // drop its tokens.
+                    if self.buffer.is_empty() && self.declaration_awaiting_body() {
+                        self.commit_declaration();
+                        self.decl_start_offset = None;
+                    } else if !self.buffer.is_empty() {
                         match self.declaration {
                             Some(ref mut d) => {
                                 // if meta is set and empty it is
@@ -1489,6 +1502,16 @@ impl EventSink for BlockEventSink {
 }
 
 impl BlockEventSink {
+    /// Whether the pending declaration has seen its colon and so is
+    /// collecting its body. Such a declaration must be committed, even with
+    /// an empty body, before another declaration starts; otherwise the new
+    /// one replaces it and its tokens are lost from the tree.
+    fn declaration_awaiting_body(&self) -> bool {
+        self.declaration
+            .as_ref()
+            .is_some_and(|d| !d.colon.is_empty())
+    }
+
     /// Block metadata is complete, copy it to the underlying builder,
     /// unless we've already committed other content in which this is
     /// not meta but surplus content
@@ -3185,6 +3208,62 @@ SOUP@0..8
     }
 
     // ── W4p2: Declaration-level error recovery tests ──────────────────────────
+
+    /// eu-pken2: a colon or backtick that starts a new declaration while the
+    /// previous one has its colon but an empty body used to replace that
+    /// declaration, dropping its tokens and tripping the token-accounting
+    /// assertion in `build`. The pending declaration must survive as a
+    /// `DECLARATION` and the stray part must be an error.
+    #[test]
+    pub fn test_stray_colon_after_empty_body_keeps_declaration() {
+        for (text, error) in [
+            ("x: : 1", "MalformedDeclarationHead"),
+            ("x: :1", "MalformedDeclarationHead"),
+            ("{ x: : 1 }", "MalformedDeclarationHead"),
+            ("x: :", "MalformedDeclarationHead"),
+            (":`", "MalformedDeclarationHead"),
+            ("x: ` y: 1", ""),
+        ] {
+            let parse = parse_unit(text);
+            assert_eq!(parse.syntax_node().text().to_string(), text);
+            let debug = format!("{:#?}", parse.syntax_node());
+            if text.starts_with('x') || text.starts_with('{') {
+                assert!(
+                    debug.contains("UNQUOTED_IDENTIFIER") && debug.contains("DECLARATION@"),
+                    "{text:?}: expected the pending declaration to survive\n{debug}"
+                );
+            }
+            let errors = format!("{:?}", parse.errors());
+            assert!(
+                errors.contains(error) && !parse.errors().is_empty() || error.is_empty(),
+                "{text:?}: expected {error} in {errors}"
+            );
+        }
+    }
+
+    /// eu-pken2: exhaustive sweep of short sequences of declaration
+    /// punctuation, at top level and inside a block, through both entry
+    /// points. Every one must parse without panicking and losslessly.
+    #[test]
+    pub fn test_declaration_punctuation_sweep_never_panics() {
+        let alphabet = ["x", ":", " ", "1", ",", "`", "{", "}", "\n"];
+        let n = alphabet.len();
+        for len in 1..=5u32 {
+            for mut i in 0..n.pow(len) {
+                let mut body = String::new();
+                for _ in 0..len {
+                    body.push_str(alphabet[i % n]);
+                    i /= n;
+                }
+                for text in [body.clone(), format!("{{{body}}}")] {
+                    let unit = parse_unit(&text);
+                    assert_eq!(unit.syntax_node().text().to_string(), text);
+                    let expr = parse_expr(&text);
+                    assert_eq!(expr.syntax_node().text().to_string(), text);
+                }
+            }
+        }
+    }
 
     /// A block with a leading bare colon (no head) should wrap the malformed
     /// part in an `ERROR` node while leaving other declarations intact.

@@ -8037,6 +8037,27 @@ pub fn test_error_438_operand_call_nth_comparison() {
     run_error_test(&error_opts("438_operand_call_nth_comparison.eu"));
 }
 
+/// A second colon after a declaration whose body is still empty (`x: : 1`)
+/// is a parse error at the stray colon, not a parser panic (eu-pken2).
+#[test]
+pub fn test_error_440_stray_colon_after_empty_body() {
+    run_error_test(&error_opts("440_stray_colon_after_empty_body.eu"));
+}
+
+/// The stray colon of 440 inside a block literal is a parse error too
+/// (eu-pken2).
+#[test]
+pub fn test_error_441_stray_colon_in_block() {
+    run_error_test(&error_opts("441_stray_colon_in_block.eu"));
+}
+
+/// A backtick straight after a declaration with an empty body reports the
+/// empty body instead of panicking the parser (eu-pken2).
+#[test]
+pub fn test_error_442_backtick_after_empty_body() {
+    run_error_test(&error_opts("442_backtick_after_empty_body.eu"));
+}
+
 /// The continuation stack and the collector's working memory count against
 /// `--heap-limit-mib` (eu-rskpd). Under 180 MiB a deep `foldr`'s heap blocks
 /// fit, so without that accounting the run succeeded while the process grew
