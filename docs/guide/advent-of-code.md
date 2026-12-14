@@ -705,6 +705,49 @@ lcm(a, b): a / gcd(a, b) * b
 together: [12, 18, 30] foldl(lcm, 1) //=> 180
 ```
 
+## Linear equations
+
+Some puzzles reduce to a system of linear equations: how many presses of
+each button reach a target, or which combination of vectors hits a point.
+The experimental `linalg` namespace solves them on `arr` matrices, with one
+row per equation and one column per unknown:
+
+```eu
+` :suppress
+presses: linalg.solve(arr.of[[2, 3], [1, 1]], arr.of[12, 5])
+
+status: presses.status //=> :unique
+counts: presses.x arr.to-list //=> [3, 2]
+```
+
+Huge targets do not hide a solution: the tolerance for a pivot is
+relative to the matrix alone, and the one for spotting an inconsistent
+system is relative to the matrix and the target together. But accuracy
+falls as the target grows: for the second machine below, `x` comes out as
+`[118679050709, 103199174542.00002]`, though the exact answer is whole. So
+round `x`, then check that the rounded presses reach the target exactly
+(this assumes the solution is `:unique`):
+
+```eu
+` :suppress
+presses(a, b): {
+  n: linalg.solve(a, b).x arr.map(round)
+  result: arr.close?(0, arr.matmul(a, n), b) then(n arr.to-list, null)
+}.result
+
+first: presses(arr.of[[94, 22], [34, 67]], arr.of[10000000008400, 10000000005400]) //=> null
+second: presses(arr.of[[26, 67], [66, 21]], arr.of[10000000012748, 10000000012176]) //=> [118679050709, 103199174542]
+```
+
+`status` is `:underdetermined` when some unknowns are free (`free` lists
+their columns, and `x` sets them to 0), and `:inconsistent` when there is no
+solution. The arithmetic is floating-point, so round an answer that must be
+a whole number, and test fractional results with `arr.close?`.
+`linalg.rref` gives the reduced row echelon form itself, with its pivot
+columns and rank. See the
+[linear algebra reference](../reference/prelude/linalg.md); the namespace
+is experimental and may change.
+
 ## Debugging
 
 - **`▶ x`** prints `x` to stderr and returns it, so it can go anywhere in an

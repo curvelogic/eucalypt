@@ -1,0 +1,2 @@
+` "linalg.solve with a matrix right-hand side is an error (eu-zgpj0)"
+r: linalg.solve(arr.eye(2), arr.eye(2))

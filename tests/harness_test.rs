@@ -7248,6 +7248,86 @@ pub fn test_error_433_called_number_named_operand_other_value() {
     ));
 }
 
+/// `linalg.rref` of a vector is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_rref_not_matrix() {
+    run_error_test(&error_opts("443_linalg_rref_not_matrix.eu"));
+}
+
+/// A negative tolerance to `linalg.rref-tol` is an error (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_rref_tol_negative() {
+    run_error_test(&error_opts("443_linalg_rref_tol_negative.eu"));
+}
+
+/// A tolerance to `linalg.rref-tol` that is not a number is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_rref_tol_not_number() {
+    run_error_test(&error_opts("443_linalg_rref_tol_not_number.eu"));
+}
+
+/// Residue in an earlier pivot column that overflows under a tiny tolerance
+/// is an error naming `linalg.rref-tol`, not `arr.get` (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_rref_tol_residue_overflow() {
+    run_error_test(&error_opts("443_linalg_rref_tol_residue_overflow.eu"));
+}
+
+/// A right-hand side of the wrong length to `linalg.solve` is an error (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_solve_length_mismatch() {
+    run_error_test(&error_opts("443_linalg_solve_length_mismatch.eu"));
+}
+
+/// A matrix right-hand side to `linalg.solve` is an error (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_solve_rhs_not_vector() {
+    run_error_test(&error_opts("443_linalg_solve_rhs_not_vector.eu"));
+}
+
+/// `linalg.rref` of a matrix holding NaN is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_rref_non_finite() {
+    run_error_test(&error_opts("443_linalg_rref_non_finite.eu"));
+}
+
+/// `linalg.rref-tol` of a matrix holding an infinity is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_rref_tol_matrix_non_finite() {
+    run_error_test(&error_opts("443_linalg_rref_tol_matrix_non_finite.eu"));
+}
+
+/// `linalg.solve` with an infinite right-hand side entry is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_solve_rhs_non_finite() {
+    run_error_test(&error_opts("443_linalg_solve_rhs_non_finite.eu"));
+}
+
+/// An elimination in `linalg.rref` that overflows is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_rref_overflow() {
+    run_error_test(&error_opts("443_linalg_rref_overflow.eu"));
+}
+
+/// An elimination in `linalg.solve` that overflows is an error naming it (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_solve_overflow() {
+    run_error_test(&error_opts("443_linalg_solve_overflow.eu"));
+}
+
+/// Normalising by a pivot just above a tolerance of 0 can overflow; that is
+/// an error naming `linalg.rref-tol`, not an infinity in the result (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_rref_tol_normalise_overflow() {
+    run_error_test(&error_opts("443_linalg_rref_tol_normalise_overflow.eu"));
+}
+
+/// A nested list in place of a matrix to `linalg.solve` is an error (eu-zgpj0).
+#[test]
+pub fn test_error_443_linalg_solve_not_matrix() {
+    run_error_test(&error_opts("443_linalg_solve_not_matrix.eu"));
+}
+
 /// A non-integer argument to `combinations` is an error (eu-oaz72.26).
 #[test]
 pub fn test_error_336_non_integer_combinations() {
@@ -8076,4 +8156,10 @@ pub fn test_error_439_off_heap_memory_heap_limit() {
     let opt = error_opts("439_off_heap_memory_heap_limit.eu");
     let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();
     assert_eq!(exit_code, 0);
+}
+
+/// Linear algebra: rref, rref-tol and solve on known systems (eu-zgpj0).
+#[test]
+pub fn test_344_linalg() {
+    run_test(&opts("344_linalg.eu"));
 }
