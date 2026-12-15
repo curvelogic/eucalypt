@@ -1851,9 +1851,10 @@ mod oom_tests {
         ));
 
         // After emergency collection, there should be a cooldown period
-        // of non-zero length. The state is checked rather than the clock, which a loaded
-        // machine can run past the 100 ms cooldown before the assertion
-        // (eu-5zqwo); `test_emergency_cooldown_ends` covers the clock.
+        // of non-zero length. The state is checked rather than the clock,
+        // which a loaded machine can run past the 100 ms cooldown before
+        // the assertion (eu-5zqwo); `test_emergency_cooldown_ends` covers
+        // the clock.
         let emergency_state = unsafe { &*heap.emergency_state.get() };
         assert!(matches!(
             emergency_state,

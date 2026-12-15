@@ -478,9 +478,10 @@ pub(crate) mod scaling {
     const MIN_SAMPLE: Duration = Duration::from_millis(50);
     /// The most the deep input may cost against the same number of
     /// blocks in `spread` shallow inputs. Linear passes measure 0.9 to 1.6
-    /// at the depths above (debug and release builds); a pass whose cost per block grows with depth
-    /// measures up to `spread` (a formatter scanning each block's subtree
-    /// measures 16 at [`FORMATTED`]). 4 sits clear of both.
+    /// at the depths above (debug and release builds); a pass whose cost
+    /// per block grows with depth measures up to `spread` (a formatter
+    /// scanning each block's subtree measures 16 at [`FORMATTED`]). 4 sits
+    /// clear of both.
     const BOUND: u32 = 4;
 
     /// `x: { a: { a: ... 1 } }` nested `depth` blocks deep.
