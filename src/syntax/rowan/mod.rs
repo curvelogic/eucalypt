@@ -472,13 +472,13 @@ pub(crate) mod scaling {
     const SAMPLES: usize = 7;
     /// The least CPU time one sample of the deep side takes: passes are
     /// repeated until it does. A coarse thread clock (Windows counts in
-    /// ~16 ms steps) can then misread a sample by up to about a third, so
-    /// a linear pass's ratio reads at worst about 2, still well inside
-    /// the bound of 4.
+    /// ~16 ms steps) can then misread a sample by up to about a third,
+    /// which can double a ratio: a linear pass measuring up to 1.6 reads
+    /// at worst about 3.2, still inside the bound of 4.
     const MIN_SAMPLE: Duration = Duration::from_millis(50);
     /// The most the deep input may cost against the same number of
-    /// blocks in `spread` shallow inputs. Linear passes measure 0.9 to 1.4
-    /// at the depths above; a pass whose cost per block grows with depth
+    /// blocks in `spread` shallow inputs. Linear passes measure 0.9 to 1.6
+    /// at the depths above (debug and release builds); a pass whose cost per block grows with depth
     /// measures up to `spread` (a formatter scanning each block's subtree
     /// measures 16 at [`FORMATTED`]). 4 sits clear of both.
     const BOUND: u32 = 4;

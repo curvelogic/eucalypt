@@ -161,17 +161,17 @@ fn output_after_an_exit_near_the_deadline_is_collected() {
     );
 }
 
-/// `run_with_deadline` drains for [`DRAIN_GRACE`] after the child exits,
-/// even past the deadline. The child exits at once, well before a
-/// deadline shorter than the grace, and a grandchild holds the pipes open for ten minutes, so
-/// the drain ends only when the grace does: not before `DRAIN_GRACE`
-/// (no load can make it return early), and not by waiting for the
-/// grandchild.
 /// The deadline for the default-grace test: shorter than [`DRAIN_GRACE`],
 /// so only the grace can keep the drain running past it, yet long enough
 /// for a loaded machine to start the child and see it exit before it.
 const GRACE_TEST_DEADLINE: Duration = Duration::from_millis(1500);
 
+/// `run_with_deadline` drains for [`DRAIN_GRACE`] after the child exits,
+/// even past the deadline. The child exits at once, well before
+/// [`GRACE_TEST_DEADLINE`], and a grandchild holds the pipes open for ten
+/// minutes, so the drain ends only when the grace does: not before `DRAIN_GRACE`
+/// (no load can make it return early), and not by waiting for the
+/// grandchild.
 #[test]
 fn the_default_drain_grace_runs_past_the_deadline() {
     let keep_alive = KeepAlive::new();
