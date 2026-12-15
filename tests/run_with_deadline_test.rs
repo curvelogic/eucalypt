@@ -30,6 +30,15 @@ fn returns_within_bound<T: Send + 'static>(
         .unwrap_or_else(|_| panic!("{what}: still waiting after {RETURN_BOUND:?}"))
 }
 
+/// `f`'s result and how long it took. Timed on the thread that runs it,
+/// so time a loaded machine takes to start that thread is not counted
+/// towards a lower bound a broken helper might then meet.
+fn timed<T>(f: impl FnOnce() -> T) -> (T, Duration) {
+    let start = Instant::now();
+    let out = f();
+    (out, start.elapsed())
+}
+
 #[cfg(unix)]
 fn sh(script: &str) -> Command {
     let mut c = Command::new("sh");
@@ -123,12 +132,10 @@ fn child_running_past_deadline_returns_none_at_deadline() {
 fn grandchild_holding_pipes_returns_at_deadline() {
     let keep_alive = KeepAlive::new();
     let cmd = leaves_grandchild(&keep_alive);
-    let start = Instant::now();
-    let out = returns_within_bound("blocked on grandchild-held pipes", move || {
-        run_with_deadline(cmd, Duration::from_secs(2))
-    })
-    .expect("the child itself exited well before the deadline");
-    let elapsed = start.elapsed();
+    let (out, elapsed) = returns_within_bound("blocked on grandchild-held pipes", move || {
+        timed(|| run_with_deadline(cmd, Duration::from_secs(2)))
+    });
+    let out = out.expect("the child itself exited well before the deadline");
     // The child exits at once, so only a grandchild still holding the pipes
     // keeps the drain from seeing EOF until the deadline: without this the
     // test would pass on a platform where no grandchild was spawned.
@@ -176,12 +183,10 @@ const GRACE_TEST_DEADLINE: Duration = Duration::from_millis(1500);
 fn the_default_drain_grace_runs_past_the_deadline() {
     let keep_alive = KeepAlive::new();
     let cmd = leaves_grandchild(&keep_alive);
-    let start = Instant::now();
-    let out = returns_within_bound("draining past the default grace", move || {
-        run_with_deadline(cmd, GRACE_TEST_DEADLINE)
-    })
-    .expect("the child itself exited before the deadline");
-    let elapsed = start.elapsed();
+    let (out, elapsed) = returns_within_bound("draining past the default grace", move || {
+        timed(|| run_with_deadline(cmd, GRACE_TEST_DEADLINE))
+    });
+    let out = out.expect("the child itself exited before the deadline");
     assert!(GRACE_TEST_DEADLINE < DRAIN_GRACE);
     assert!(
         elapsed >= DRAIN_GRACE,
