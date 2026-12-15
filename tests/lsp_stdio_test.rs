@@ -12,8 +12,12 @@ use std::time::{Duration, Instant};
 use lsp_server::{Message, Notification, Request, RequestId, Response};
 use serde_json::{json, Value};
 
-/// How long to wait for the server to exit once it should.
-const EXIT_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long to wait for the server to exit once it should. Exiting joins
+/// the server's threads, which may be part-way through a type check, so
+/// this is as generous as [`PIPELINE_TIMEOUT`]: the 15 s it used to be ran
+/// out under a parallel `cargo test` with CPU burners (eu-5zqwo). Only a
+/// server that never exits waits this long.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// How long to wait for a background type check (debug build, prelude
 /// compiled from source).

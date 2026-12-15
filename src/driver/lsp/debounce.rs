@@ -226,26 +226,44 @@ mod tests {
     #[test]
     fn the_debounce_thread_runs_only_the_last_of_a_burst() {
         let (ran_tx, ran_rx) = crossbeam_channel::unbounded();
-        // The delay only has to outlast the twenty sends below, which
-        // are plain channel sends microseconds apart; two seconds leaves
-        // room for a heavily loaded runner. The test waits one delay.
-        let debouncer = Debouncer::new(Duration::from_secs(2), move |job: String| {
+        // The delay only has to outlast the gaps between the twenty sends
+        // below, which are plain channel sends microseconds apart. A
+        // loaded runner can still stall the sender for longer than any
+        // delay, and then the debouncer rightly runs the text it has; so
+        // an earlier run is accepted exactly when the gap after its send
+        // was a whole delay (eu-5zqwo). The test waits one delay.
+        let delay = Duration::from_secs(2);
+        let debouncer = Debouncer::new(delay, move |job: usize| {
             let _ = ran_tx.send((job, Instant::now()));
         })
         .unwrap();
-        let mut last_sent = Instant::now();
+        // Each edit was handed over between `before[i]` and `after[i]`.
+        let (mut before, mut after) = (Vec::new(), Vec::new());
         for i in 0..20 {
-            last_sent = Instant::now();
-            debouncer.schedule(uri("a"), format!("text {i}"));
+            before.push(Instant::now());
+            debouncer.schedule(uri("a"), i);
+            after.push(Instant::now());
         }
-        let (job, ran_at) = ran_rx
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the run fires");
-        assert_eq!(job, "text 19");
-        assert!(ran_at >= last_sent + Duration::from_secs(2));
+        let mut runs = Vec::new();
+        while runs.last().is_none_or(|&(job, _)| job != 19) {
+            runs.push(
+                ran_rx
+                    .recv_timeout(Duration::from_secs(60))
+                    .expect("the last edit's run fires"),
+            );
+        }
+        let (_, ran_at) = runs.pop().unwrap();
+        assert!(ran_at >= before[19] + delay, "the last run came early");
+        for (job, ran_at) in runs {
+            assert!(
+                ran_at >= before[job] + delay && after[job + 1] >= before[job] + delay,
+                "edit {job} ran although edit {} followed it within the delay",
+                job + 1
+            );
+        }
         // Dropping the debouncer joins its thread, so nothing more can run.
         drop(debouncer);
-        assert!(ran_rx.try_recv().is_err(), "only one run");
+        assert!(ran_rx.try_recv().is_err(), "only one run of the last edit");
     }
 
     #[test]

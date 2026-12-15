@@ -1801,20 +1801,19 @@ mod correctness_tests {
     }
 
     #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn test_deep_nesting_is_not_quadratic() {
         // Layout decisions used to clone whole subtrees at every level
-        // (about 3 s at this depth in a debug build, now tens of ms).
-        let d = 1600;
-        let src = format!("x: {}1{}\n", "{ a: ".repeat(d), " }".repeat(d));
-        let parsed = crate::syntax::rowan::parse_unit(&src);
-        let unit = parsed.tree();
+        // (about 3 s at depth 1600 in a debug build, now tens of ms).
+        // Formatting alone, over trees parsed beforehand.
         let formatter = Formatter::new(FormatterConfig::new(80, 2, true));
-        let start = std::time::Instant::now();
-        formatter.format_unit(&unit).unwrap();
-        assert!(
-            start.elapsed() < std::time::Duration::from_millis(1500),
-            "formatting depth {d} took {:?}",
-            start.elapsed()
+        crate::syntax::rowan::scaling::assert_prepared_linear_in_depth(
+            "format_unit",
+            crate::syntax::rowan::scaling::FORMATTED,
+            |src| crate::syntax::rowan::parse_unit(src).tree(),
+            |unit| {
+                formatter.format_unit(unit).unwrap();
+            },
         );
     }
     /// Cases whose every line can be brought within the width by breaking
@@ -1892,12 +1891,14 @@ mod correctness_tests {
     }
 
     #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn test_format_source_scales_linearly_in_nesting_depth() {
         // Parsing and formatting together: parse_unit copied each nested
         // block's events into every enclosing block, so it was quadratic
         // in depth.
         let config = FormatterConfig::new(80, 2, true);
-        crate::syntax::rowan::scaling::assert_linear_in_depth("format_source", |src| {
+        let scaling = crate::syntax::rowan::scaling::FORMATTED;
+        crate::syntax::rowan::scaling::assert_linear_in_depth("format_source", scaling, |src| {
             format_source(src, &config).unwrap();
         });
     }

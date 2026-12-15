@@ -3178,11 +3178,29 @@ pub fn test_210_inline_arg_sharing() {
 /// Tick count for evaluating one top-level binding of a harness file with
 /// `-e`, so the measured binding needs no target metadata.
 fn ticks_for_binding(file: &str, binding: &str) -> u64 {
+    ticks_for_binding_with(file, binding, &[])
+}
+
+/// How long [`ticks_for_binding_with`] waits for `eu`. Tick counts are the
+/// gate, so this only stops a run that would never end (an exponential
+/// regression) from hanging the suite; a correct run takes about a second.
+const TICKS_DEADLINE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// [`ticks_for_binding`] with `extra` arguments to `eu run` (such as
+/// `--source-prelude`), failing if `eu` has not finished within
+/// [`TICKS_DEADLINE`].
+fn ticks_for_binding_with(file: &str, binding: &str, extra: &[&str]) -> u64 {
     let path = format!("tests/harness/{file}");
-    let output = std::process::Command::new(eu_binary())
-        .args(["run", "-S", "-e", binding, &path])
-        .output()
-        .expect("eu runs");
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args(["run", "-S", "--heap-limit-mib", "8192"])
+        .args(extra)
+        .args(["-e", binding, &path]);
+    let output = run_with_deadline(cmd, TICKS_DEADLINE).unwrap_or_else(|| {
+        panic!(
+            "eu did not finish {file} binding {binding} {extra:?} within {}s",
+            TICKS_DEADLINE.as_secs()
+        )
+    });
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
@@ -3265,56 +3283,36 @@ pub fn test_210_arg_under_lambda_shared() {
     );
 }
 
-/// A correct compiler runs `228_meta_body_memoisation.eu` in well
-/// under a second (measured ~0.09s, release build): three independently
-/// annotated bindings, each `slow(30000)`, each read 200 times via
-/// `map`+`sum`. A compiler that fails to memoise a metadata-annotated
-/// binding's body pays for `slow(30000)` again on every one of those 200
-/// reads instead of once — the pre-fix binary does not finish this file
-/// within 20s (measured; killed manually well before completion). Three
-/// orders of magnitude of headroom either side, so a heavily loaded build
-/// machine cannot flip the verdict.
-const BC34X_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
-
 #[test]
 /// eu-bc34x: a metadata-annotated binding's RHS must memoise once and be
 /// shared across every reader, the same as an unannotated one.
 ///
 /// This is a *complexity* regression (multiplicative instead of additive
 /// cost), so the verdict alone cannot gate it — the unfixed VM computes
-/// exactly the same answers, just far more slowly. The deadline below is
-/// the gate, and it runs first: with the defect present the subprocess is
-/// killed and the test fails, rather than the suite hanging. `run_test`
-/// afterwards applies the ordinary harness verdict (`RESULT` computed from
-/// all five checks in the file, including that metadata is still readable
-/// after the binding has been forced) so the correctness half is gated
-/// the usual way.
+/// exactly the same answers, just far more slowly. The gate counts VM
+/// ticks, so a loaded machine cannot move it (eu-5zqwo): `t1` and `t2`
+/// read an annotated binding `reads` times, `t3` reads an unannotated
+/// one the same way. Shared, all three cost the same (about 100,000
+/// ticks); with the defect, each read of an annotated binding re-runs
+/// `slow(size)`, about `reads` (200) times as many. `run_test` afterwards
+/// applies the ordinary harness verdict (`RESULT` computed from all five
+/// checks in the file, including that metadata is still readable after the
+/// binding has been forced) so the correctness half is gated the usual way.
 pub fn test_228_meta_body_memoisation() {
-    let mut cmd = std::process::Command::new(eu_binary());
-    cmd.args([
-        "--heap-limit-mib",
-        "2048",
-        "-t",
-        "main",
-        "tests/harness/228_meta_body_memoisation.eu",
-    ]);
-    let output = run_with_deadline(cmd, BC34X_DEADLINE).unwrap_or_else(|| {
-        panic!(
-            "228_meta_body_memoisation.eu did not complete within {}s — \
-             a metadata-annotated binding's body is being recomputed on every \
-             read instead of memoising once (eu-bc34x, `return_meta` in \
-             src/eval/machine/vm.rs and src/eval/bytecode/machine.rs)",
-            BC34X_DEADLINE.as_secs()
-        )
-    });
-    assert!(
-        output.status.success(),
-        "eu exited {:?} on 228_meta_body_memoisation.eu\nstderr:\n{}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let file = "228_meta_body_memoisation.eu";
+    let plain = ticks_for_binding(file, "t3");
+    for annotated in ["t1", "t2"] {
+        let ticks = ticks_for_binding(file, annotated);
+        assert!(
+            ticks <= plain * 2,
+            "{annotated} cost {ticks} ticks against {plain} for the unannotated \
+             control t3: a metadata-annotated binding's body is being recomputed \
+             on every read instead of memoising once (eu-bc34x, `return_meta` in \
+             src/eval/bytecode/machine.rs)"
+        );
+    }
 
-    run_test(&opts("228_meta_body_memoisation.eu"));
+    run_test(&opts(file));
 }
 
 /// String interpolation lexing: close braces after an interpolation
@@ -4539,9 +4537,7 @@ pub fn test_224_pp_process_parallel_stream_import() {
 /// eu-pazes — `max-of`/`min-of` must be linear in list length.
 ///
 /// The fixture's own `RESULT` gates the semantics; this wrapper gates the
-/// COMPLEXITY. It runs the fixture out of process under a wall-clock deadline
-/// so that a super-linear implementation is KILLED and reported, rather than
-/// wedging `cargo test` indefinitely.
+/// COMPLEXITY, by counting VM ticks out of process.
 ///
 /// `--source-prelude` is deliberate, and is what makes this a gate at all.
 /// The blow-up guarded against is inlining work duplication: `max(l, r):
@@ -4554,32 +4550,44 @@ pub fn test_224_pp_process_parallel_stream_import() {
 /// does not finish 24 within 60 s. Without the flag this test would pass in
 /// every blob-mode job with the old definition restored.
 ///
-/// The bound is deliberately loose — the fixture reduces 20 000 elements in
-/// ~1.1s release, and the shape it replaced does not finish it within the
-/// deadline at all. Anything between those is a regression; no plausible CI
-/// slowness closes a gap that wide.
+/// The gate compares VM tick counts, not wall-clock time, so a loaded
+/// machine cannot move it (eu-5zqwo): each scale check is evaluated on its
+/// own at `few` and `more` (8 and 16 elements), then at `small` and
+/// `large` (2,000 and 4,000), and twice the elements must cost under three
+/// times the ticks. A linear reduction measures 2.0 at most; the
+/// exponential shape 256 at `few`, where it still finishes at once; a
+/// quadratic one 4 at `small`. The whole file then runs under `eu test`
+/// for the semantic checks.
 #[test]
 pub fn test_223_max_of_linear() {
-    let deadline = std::time::Duration::from_secs(180);
-    let mut cmd = std::process::Command::new(eu_binary());
-    cmd.arg("test")
-        .arg("--source-prelude")
-        .arg("tests/harness/223_max_of_linear.eu")
-        .arg("--heap-limit-mib")
-        .arg("8192");
+    let file = "223_max_of_linear.eu";
+    for (short, long) in [("few", "more"), ("small", "large")] {
+        for shape in ["max-asc", "max-desc", "min-asc", "min-desc"] {
+            let ticks = |size: &str| {
+                ticks_for_binding_with(file, &format!("t-{shape}-{size}"), &["--source-prelude"])
+            };
+            let (s, l) = (ticks(short), ticks(long));
+            assert!(
+                l > s,
+                "t-{shape}-{long} cost {l} ticks, no more than {s} for t-{shape}-{short}: \
+                 the checks no longer scale with the list"
+            );
+            assert!(
+                l < s * 3,
+                "t-{shape}-{long} cost {l} ticks against {s} for t-{shape}-{short}, half \
+                 the elements: max-of/min-of are no longer linear in list length (eu-pazes)"
+            );
+        }
+    }
 
-    let started = std::time::Instant::now();
-    let out = run_with_deadline(cmd, deadline).unwrap_or_else(|| {
-        panic!(
-            "max-of/min-of did not reduce a 20000-element list within {}s — \
-             they are no longer linear in list length (eu-pazes)",
-            deadline.as_secs()
-        )
-    });
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args(["test", "--source-prelude", &format!("tests/harness/{file}")])
+        .args(["--heap-limit-mib", "8192"]);
+    let out = run_with_deadline(cmd, TICKS_DEADLINE)
+        .unwrap_or_else(|| panic!("{file} did not finish within {TICKS_DEADLINE:?}"));
     assert!(
         out.status.success(),
-        "223_max_of_linear failed after {:?}: {}{}",
-        started.elapsed(),
+        "{file} failed: {}{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
@@ -8155,8 +8163,16 @@ pub fn test_345_filter_constant_stack() {
         cmd.arg("test");
         cmd.args(mode);
         cmd.arg(format!("tests/harness/{file}"));
-        let out = run_with_deadline(cmd, std::time::Duration::from_secs(300))
-            .unwrap_or_else(|| panic!("eu test {file} ({label}) did not finish within 300s"));
+        // A hang guard only: this takes about a minute on a debug binary
+        // with no prelude blob, and ran past the 300 s this used to be
+        // under a parallel `cargo test` with CPU burners (eu-5zqwo).
+        let deadline = std::time::Duration::from_secs(1800);
+        let out = run_with_deadline(cmd, deadline).unwrap_or_else(|| {
+            panic!(
+                "eu test {file} ({label}) did not finish within {}s",
+                deadline.as_secs()
+            )
+        });
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
             out.status.success() && stdout.contains("PASS") && !stdout.contains("FAIL"),
@@ -8232,11 +8248,17 @@ pub fn test_error_442_backtick_after_empty_body() {
 /// with the source prelude and 140 MiB with the blob; with it, it fails up
 /// to 240 MiB). Above 240 MiB both succeed; at 160 MiB a reviewer saw both
 /// fail on another machine, so 180 is the middle of the window, not an edge.
+///
+/// It is the slowest error fixture by far, as it collects repeatedly near
+/// its limit: about 30 s on a debug binary with ten times as many runnable
+/// threads as CPUs, and it ran past the default 120 s deadline under a
+/// parallel `cargo test` with CPU burners (eu-5zqwo). The deadline only
+/// stops a run that never ends, so it gets a longer one.
 #[test]
 pub fn test_error_439_off_heap_memory_heap_limit() {
     let limits = tester::ErrorTestLimits {
         heap_limit_mib: 180,
-        ..tester::ErrorTestLimits::default()
+        deadline: std::time::Duration::from_secs(900),
     };
     let opt = error_opts("439_off_heap_memory_heap_limit.eu");
     let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();

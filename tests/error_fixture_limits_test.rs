@@ -12,7 +12,7 @@ use eucalypt::syntax::input::Input;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A fixture that never finishes and never grows: a tail call that
 /// loops for ever in constant space. The `n < 0` test forces `n` on each
@@ -21,9 +21,12 @@ use std::time::{Duration, Instant};
 /// `stuck here` to stderr, which the deadline failure should quote.
 const SPINS: &str = "f(n): (n < 0) then(0, f(n + 1))\nx: f(\"stuck here\" dbg{} str.len)\n";
 
-/// A fixture whose memory grows without bound: each pending `1 + _`
-/// is held until a recursion that never ends returns.
-const GROWS: &str = "f(n): 1 + f(n + 1)\nx: f(0)\n";
+/// A fixture whose memory grows far past the 64 MiB heap limit the
+/// tests below give it: each pending `1 + _` is held until a recursion a
+/// million deep bottoms out. It does finish, so with the heap limit not
+/// applied it ends with exit 0 rather than running away, and the
+/// assertions on the message fail without the deadline playing any part.
+const GROWS: &str = "f(n): (n = 0) then(0, 1 + f(n - 1))\nx: f(1000000)\n";
 
 /// What either runaway's sidecar claims: the runaway would satisfy it
 /// if it ended with exit 1, so only the limits can fail it.
@@ -34,10 +37,32 @@ const SIDECAR: &str = "exit: 1\nno-location: a runaway fixture raises no error o
 const EXPECTS_HEAP_ERROR: &str =
     "exit: 1\nstderr: heap\\s+limit\\s+exceeded\nno-location: the heap-limit error has no source location\n";
 
+/// The deadlines tried, in turn, for the fixture that never finishes.
+/// The test needs the run to reach its `stuck here` write before the
+/// deadline fires: under a second unloaded for a debug `eu` (it compiles
+/// the prelude from source), but a single 3 s deadline failed
+/// repeatedly under a parallel `cargo test` with CPU burners
+/// (eu-5zqwo). Every run must end at its deadline; a run that ends
+/// before the write is retried under the next, longer deadline, so an
+/// unloaded machine takes 3 s and only a loaded one waits longer.
+const SPIN_DEADLINES: [Duration; 4] = [
+    Duration::from_secs(3),
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+    Duration::from_secs(90),
+];
+
+/// The deadline for the fixture that grows. The heap limit stops it in
+/// about 1 s unloaded, but the 20 s this used to be ran out first under a
+/// parallel `cargo test` with CPU burners (eu-5zqwo). [`GROWS`] finishes
+/// on its own and either way a missing heap limit fails the message
+/// assertions, so a generous deadline costs nothing.
+const GROWTH_DEADLINE: Duration = Duration::from_secs(300);
+
 /// How long a test waits for the runner before declaring it unbounded:
-/// well past both limits used here, so it is reached only when a limit
-/// is not enforced.
-const RUNNER_BOUND: Duration = Duration::from_secs(90);
+/// well past both deadlines used here, so it is reached only when the
+/// deadline is not enforced.
+const RUNNER_BOUND: Duration = Duration::from_secs(600);
 
 fn fixture(dir: &Path, name: &str, source: &str, sidecar: &str) -> PathBuf {
     let path = dir.join(name);
@@ -46,12 +71,14 @@ fn fixture(dir: &Path, name: &str, source: &str, sidecar: &str) -> PathBuf {
     path
 }
 
-/// The runner's verdict on `source` with `sidecar` under `limits`, and
-/// how long it took. Panics if the runner itself does not return within
+/// The runner's verdict on `source` with `sidecar` under `limits`.
+/// Which limit ended a run is read from the verdict's message, not from
+/// how long the run took, so a loaded machine cannot change the outcome
+/// (eu-5zqwo). Panics if the runner itself does not return within
 /// [`RUNNER_BOUND`] (only when a limit is not enforced; the `eu` child
 /// is then left running until it is reaped with the test process's
 /// job).
-fn verdict(source: &str, sidecar: &str, limits: ErrorTestLimits) -> (Result<(), String>, Duration) {
+fn verdict(source: &str, sidecar: &str, limits: ErrorTestLimits) -> Result<(), String> {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = fixture(dir.path(), "runaway.eu", source, sidecar);
     let opt = EucalyptOptions::default()
@@ -59,7 +86,6 @@ fn verdict(source: &str, sidecar: &str, limits: ErrorTestLimits) -> (Result<(), 
         .with_lib_path(vec![dir.path().to_path_buf()])
         .build();
     let (tx, rx) = mpsc::channel();
-    let start = Instant::now();
     std::thread::spawn(move || {
         let eu = Path::new(env!("CARGO_BIN_EXE_eu"));
         let _ = tx.send(tester::error_fixture_verdict(eu, &opt, &path, &limits));
@@ -71,46 +97,51 @@ fn verdict(source: &str, sidecar: &str, limits: ErrorTestLimits) -> (Result<(), 
         })
         .expect("the fixture could be run");
     drop(dir);
-    (result, start.elapsed())
+    result
 }
 
 #[test]
 fn a_fixture_that_never_finishes_fails_at_the_deadline() {
-    let limits = ErrorTestLimits {
-        deadline: Duration::from_secs(3),
-        // Small, so the test shows the deadline (not the heap limit) ends
-        // a run that never grows.
-        heap_limit_mib: 16,
-    };
-    let (result, took) = verdict(SPINS, SIDECAR, limits);
-    let reason = result.expect_err("a runaway fixture passed");
-    assert!(
-        reason.contains("runaway fixture runaway.eu")
-            && reason.contains("did not finish within the error-fixture deadline of 3 s")
-            && reason.contains("its last stderr:")
-            && reason.contains("stuck here"),
-        "unexpected failure message: {reason}"
-    );
-    assert!(took < Duration::from_secs(30), "took {took:?}");
+    for deadline in SPIN_DEADLINES {
+        let limits = ErrorTestLimits {
+            deadline,
+            // Small, so the test shows the deadline (not the heap limit)
+            // ends a run that never grows.
+            heap_limit_mib: 16,
+        };
+        let result = verdict(SPINS, SIDECAR, limits);
+        let reason = result.expect_err("a runaway fixture passed");
+        assert!(
+            reason.contains("runaway fixture runaway.eu")
+                && reason.contains(&format!(
+                    "did not finish within the error-fixture deadline of {} s",
+                    deadline.as_secs()
+                )),
+            "unexpected failure message: {reason}"
+        );
+        // A run killed before its write has no stderr to quote.
+        if reason.contains("its last stderr:") && reason.contains("stuck here") {
+            return;
+        }
+    }
+    panic!("no run reached its `stuck here` write within {SPIN_DEADLINES:?}");
 }
 
 #[test]
 fn a_fixture_that_grows_without_bound_fails_at_the_heap_limit() {
     let limits = ErrorTestLimits {
         heap_limit_mib: 64,
-        // Short enough that, with the heap limit not applied, the fixture
-        // is killed at the deadline before it can grow large, and the
-        // assertion on the message below fails.
-        deadline: Duration::from_secs(20),
+        // With the heap limit not applied, the fixture finishes with exit
+        // 0 instead, and the assertion on the message below fails.
+        deadline: GROWTH_DEADLINE,
     };
-    let (result, took) = verdict(GROWS, SIDECAR, limits);
+    let result = verdict(GROWS, SIDECAR, limits);
     let reason = result.expect_err("a runaway fixture passed");
     assert!(
         reason.contains("runaway fixture runaway.eu")
             && reason.contains("exceeded the error-fixture heap limit of 64 MiB"),
         "unexpected failure message: {reason}"
     );
-    assert!(took < Duration::from_secs(20), "took {took:?}");
 }
 
 /// A fixture whose sidecar's own regex matches the heap-limit error is
@@ -119,9 +150,9 @@ fn a_fixture_that_grows_without_bound_fails_at_the_heap_limit() {
 fn a_fixture_that_expects_the_heap_limit_error_passes() {
     let limits = ErrorTestLimits {
         heap_limit_mib: 64,
-        deadline: Duration::from_secs(20),
+        deadline: GROWTH_DEADLINE,
     };
-    let (result, _) = verdict(GROWS, EXPECTS_HEAP_ERROR, limits);
+    let result = verdict(GROWS, EXPECTS_HEAP_ERROR, limits);
     assert_eq!(result, Ok(()));
 }
 
@@ -131,10 +162,10 @@ fn a_fixture_that_expects_the_heap_limit_error_passes() {
 fn a_sidecar_expecting_another_error_does_not_exempt_a_runaway() {
     let limits = ErrorTestLimits {
         heap_limit_mib: 64,
-        deadline: Duration::from_secs(20),
+        deadline: GROWTH_DEADLINE,
     };
     let sidecar = "exit: 1\nstderr: division by zero\nno-location: expects another error\n";
-    let (result, _) = verdict(GROWS, sidecar, limits);
+    let result = verdict(GROWS, sidecar, limits);
     let reason = result.expect_err("a runaway fixture passed");
     assert!(
         reason.contains("exceeded the error-fixture heap limit of 64 MiB"),
@@ -148,10 +179,10 @@ fn a_sidecar_expecting_another_error_does_not_exempt_a_runaway() {
 fn an_invalid_sidecar_regex_is_reported_as_invalid() {
     let limits = ErrorTestLimits {
         heap_limit_mib: 64,
-        deadline: Duration::from_secs(20),
+        deadline: GROWTH_DEADLINE,
     };
     let sidecar = "exit: 1\nstderr: heap limit (\nno-location: an invalid regex\n";
-    let (result, _) = verdict(GROWS, sidecar, limits);
+    let result = verdict(GROWS, sidecar, limits);
     let reason = result.expect_err("an invalid sidecar regex passed");
     assert!(
         reason.contains("invalid stderr regex pattern"),

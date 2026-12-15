@@ -7,7 +7,8 @@
        list took 2.6s and a 24-element one did not finish in 60s. They are
        now a strict left fold over the same `max`/`min`, which passes the
        accumulator as a plain variable and so cannot be duplicated; this
-       fixture reduces 20 000 elements in both directions in about a second.
+       fixture reduces 4 000 elements in both directions in a fraction of a
+       second.
        The inliner defect itself is eu-gua64 — fixed by #1086
        (tests/harness/210_inline_arg_sharing.eu), which gates the compiler
        fix generically over plain user code. This fixture is not a duplicate
@@ -21,26 +22,57 @@
        source-prelude path.
 
        The COMPLEXITY gate is `test_223_max_of_linear` in harness_test.rs, which
-       runs this file out of process, under `--source-prelude`, under a
-       wall-clock deadline no exponential (or quadratic) implementation
-       could meet. THIS file gates the SEMANTICS too: every check feeds
+       evaluates each `-few` and `-small` check and its `-more` or `-large`
+       twin out of process, under `--source-prelude`, and compares their VM
+       tick counts: twice the elements must cost under three times the ticks.
+       A linear reduction costs at most twice; a quadratic one four times at
+       `small`; an exponential one 256 times at `few`, where it still
+       finishes in moments. Ticks do not depend on how loaded the machine is
+       (eu-5zqwo). THIS file gates the SEMANTICS too: every check feeds
        RESULT, so a behavioural regression fails `cargo test` as well." }
 
-n: 20000
+` "Length of the shortest lists the scale checks reduce: short enough that an exponential reduction still finishes."
+few: 8
 
-# `:suppress` keeps the two 20 000-element lists out of the rendered
-# report — the test is about reducing them, not printing them.
-` :suppress
-asc: range(0, n)
-` :suppress
-desc: asc reverse
+` "Twice `few`."
+more: 2 * few
+
+` "Length of the lists that show a quadratic reduction."
+small: 2000
+
+` "Length of the longer lists: twice `small`, so their reduction must cost about twice the ticks."
+large: 2 * small
 
 # The scale checks. Direction matters: the old shape's cost depended on which
 # branch `if` returned, so both orders are exercised.
-t-max-asc:  (asc max-of) = n - 1
-t-max-desc: (desc max-of) = n - 1
-t-min-asc:  (asc min-of) = 0
-t-min-desc: (desc min-of) = 0
+` "Whether `max-of` finds the top of `range(0, n)`, ascending."
+max-asc(n): (range(0, n) max-of) = n - 1
+
+` "Whether `max-of` finds the top of `range(0, n)`, descending."
+max-desc(n): (range(0, n) reverse max-of) = n - 1
+
+` "Whether `min-of` finds the bottom of `range(0, n)`, ascending."
+min-asc(n): (range(0, n) min-of) = 0
+
+` "Whether `min-of` finds the bottom of `range(0, n)`, descending."
+min-desc(n): (range(0, n) reverse min-of) = 0
+
+t-max-asc-few: max-asc(few)
+t-max-asc-more: max-asc(more)
+t-max-desc-few: max-desc(few)
+t-max-desc-more: max-desc(more)
+t-min-asc-few: min-asc(few)
+t-min-asc-more: min-asc(more)
+t-min-desc-few: min-desc(few)
+t-min-desc-more: min-desc(more)
+t-max-asc-small: max-asc(small)
+t-max-asc-large: max-asc(large)
+t-max-desc-small: max-desc(small)
+t-max-desc-large: max-desc(large)
+t-min-asc-small: min-asc(small)
+t-min-asc-large: min-asc(large)
+t-min-desc-small: min-desc(small)
+t-min-desc-large: min-desc(large)
 
 # Semantics preserved at the small end.
 t-max-one:  ([7] max-of) = 7
@@ -67,7 +99,10 @@ t-max-of-or-empty: ([] max-of-or(:none)) = :none
 t-min-of-or-empty: ([] min-of-or(:none)) = :none
 t-max-of-or-full:  ([3, 9] max-of-or(:none)) = 9
 
-checks: [t-max-asc, t-max-desc, t-min-asc, t-min-desc,
+checks: [t-max-asc-few, t-max-asc-more, t-max-desc-few, t-max-desc-more,
+         t-min-asc-few, t-min-asc-more, t-min-desc-few, t-min-desc-more,
+         t-max-asc-small, t-max-asc-large, t-max-desc-small, t-max-desc-large,
+         t-min-asc-small, t-min-asc-large, t-min-desc-small, t-min-desc-large,
          t-max-one, t-min-one, t-max-two, t-min-two, t-max-dups, t-min-dups,
          t-max-neg, t-min-neg, t-max-str, t-min-str,
          t-max-map, t-min-map,
