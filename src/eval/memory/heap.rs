@@ -1850,14 +1850,15 @@ mod oom_tests {
             HeapError::EmergencyCollectionInsufficient { .. }
         ));
 
-        // After emergency collection, there should be a cooldown period.
-        // The state is checked rather than the clock, which a loaded
+        // After emergency collection, there should be a cooldown period
+        // of non-zero length. The state is checked rather than the clock, which a loaded
         // machine can run past the 100 ms cooldown before the assertion
         // (eu-5zqwo); `test_emergency_cooldown_ends` covers the clock.
         let emergency_state = unsafe { &*heap.emergency_state.get() };
         assert!(matches!(
             emergency_state,
-            EmergencyState::RecentEmergencyCollection { .. }
+            EmergencyState::RecentEmergencyCollection { cooldown_duration, .. }
+                if !cooldown_duration.is_zero()
         ));
 
         println!("✅ Emergency collection state tracking works correctly");
@@ -2062,7 +2063,8 @@ mod oom_tests {
         assert!(
             matches!(
                 emergency_state,
-                EmergencyState::RecentEmergencyCollection { .. }
+                EmergencyState::RecentEmergencyCollection { cooldown_duration, .. }
+                    if !cooldown_duration.is_zero()
             ),
             "Should be in cooldown period after emergency collection"
         );

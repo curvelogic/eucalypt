@@ -471,8 +471,10 @@ pub(crate) mod scaling {
     /// Interleaved samples taken of each side.
     const SAMPLES: usize = 7;
     /// The least CPU time one sample of the deep side takes: passes are
-    /// repeated until it does, so a coarse thread clock (Windows counts in
-    /// ~16 ms steps) still resolves each sample to a few per cent.
+    /// repeated until it does. A coarse thread clock (Windows counts in
+    /// ~16 ms steps) can then misread a sample by up to about a third, so
+    /// a linear pass's ratio reads at worst about 2, still well inside
+    /// the bound of 4.
     const MIN_SAMPLE: Duration = Duration::from_millis(50);
     /// The most the deep input may cost against the same number of
     /// blocks in `spread` shallow inputs. Linear passes measure 0.9 to 1.4
