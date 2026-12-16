@@ -538,37 +538,6 @@ jobs:
         run: |
           target/release/eu_amd64 version
           target/release/eu_amd64 test --allow-io tests/harness
-      - name: Generate release notes
-        run: |
-          # Fetch tags created by GitHub releases
-          git fetch --tags origin
-          # Find the last *published* (non-draft) release tag
-          PREV_TAG=$(gh release list --limit 100 --json tagName,isDraft --jq '[.[] | select(.isDraft == false)][0].tagName' 2>/dev/null || echo "")
-          if [ -z "$PREV_TAG" ] || ! git rev-parse "$PREV_TAG" >/dev/null 2>&1; then
-            echo "No resolvable previous release tag, using recent log"
-            RANGE="HEAD"
-            LOG_ARGS="-20"
-          else
-            echo "Generating changelog since $PREV_TAG"
-            RANGE="${PREV_TAG}..HEAD"
-            LOG_ARGS=""
-          fi
-          echo "# Release Notes" > CHANGELOG.md
-          echo "" >> CHANGELOG.md
-          git log $LOG_ARGS --no-merges --pretty=format:'%s' "$RANGE" \
-            | grep -v '^docs: ' \
-            | grep -v '^chore: update.*submodule' \
-            | sed 's/^/- /' >> CHANGELOG.md
-          echo ""
-          echo "Generated CHANGELOG.md:"
-          cat CHANGELOG.md
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload changelog
-        uses: actions/upload-artifact@v4
-        with:
-          name: CHANGELOG.md
-          path: CHANGELOG.md
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
@@ -724,10 +693,10 @@ jobs:
       - release-candidate-windows
     steps:
 
-      # Checked out into a subdirectory purely to source the licence texts
-      # that ship inside each release tarball; keeping it out of the workspace
-      # root avoids any collision with the downloaded artefacts below (notably
-      # the generated CHANGELOG.md).
+      # Checked out into a subdirectory to source the licence texts that ship
+      # inside each release tarball and the release notes; keeping it out of
+      # the workspace root avoids any collision with the downloaded artefacts
+      # below.
       - uses: actions/checkout@v4
         with:
           path: repo
@@ -747,10 +716,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: eu_windows_amd64.exe
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: CHANGELOG.md
 
       # download-artifact does not preserve file modes, so the binaries
       # arrive as 0644; `install -m 0755` restores the executable bit before
@@ -800,6 +765,18 @@ jobs:
           echo "RELEASE_VERSION=$FULL_VERSION" >> $GITHUB_ENV
           echo "RELEASE_TAG=$RELEASE_TAG" >> $GITHUB_ENV
 
+      # The draft's body is the short notes the release PR adds as
+      # docs/release-notes/<version>.md. A missing or blank file fails the
+      # job rather than falling back to other text.
+      - name: Check release notes exist
+        run: |
+          NOTES="repo/docs/release-notes/$RELEASE_TAG.md"
+          if [ ! -f "$NOTES" ] || ! grep -q '[^[:space:]]' "$NOTES"; then
+            echo "::error::$NOTES is missing or empty: the release PR must add release notes for $RELEASE_TAG"
+            exit 1
+          fi
+          echo "RELEASE_NOTES=$NOTES" >> $GITHUB_ENV
+
       - name: Check for existing release
         id: check_release
         run: |
@@ -830,9 +807,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
+          # Pin the tag to the commit this run built, not whatever master is
+          # when the draft is published.
+          target_commitish: ${{ github.sha }}
           draft: true
           prerelease: false
-          body_path: CHANGELOG.md
+          body_path: ${{ env.RELEASE_NOTES }}
           files: |
             eucalypt-x86_64-linux.tgz
             eucalypt-aarch64-linux.tgz
