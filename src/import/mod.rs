@@ -141,6 +141,8 @@ mod tests {
             saturating_byte_index(u32::MAX as usize),
             codespan::ByteIndex(u32::MAX)
         );
+        // Only a 64-bit usize can hold an offset just past u32::MAX.
+        #[cfg(target_pointer_width = "64")]
         assert_eq!(
             saturating_byte_index(u32::MAX as usize + 1),
             codespan::ByteIndex(u32::MAX)
