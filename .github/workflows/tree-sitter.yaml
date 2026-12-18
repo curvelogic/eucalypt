@@ -40,6 +40,12 @@ jobs:
         run: npx tree-sitter generate
         working-directory: editors/tree-sitter-eucalypt
 
+      # The committed parser must be what grammar.js generates, so the
+      # checks below (check-wasm in particular) test the committed sources.
+      - name: Check the committed parser is up to date
+        run: git diff --exit-code -- src/
+        working-directory: editors/tree-sitter-eucalypt
+
       # npm test wraps tree-sitter test (scripts/test-corpus.mjs, eu-2skal):
       # tree-sitter CLI 0.22.6 exits 0 when an :error corpus case parses
       # cleanly, when an :error case is :fail-fast, and when a case has no
@@ -54,6 +60,26 @@ jobs:
       - name: Run corpus-parse divergence check
         run: python3 scripts/check-tree-sitter-corpus.py
 
+      # The committed tree-sitter-eucalypt.wasm must be what the C sources
+      # build to (eu-ioz21.5). With no emcc on PATH the pinned CLI compiles
+      # in its pinned emscripten image under docker, which ubuntu-latest has.
+      - name: Check the committed WASM is up to date
+        run: npm run check-wasm
+        working-directory: editors/tree-sitter-eucalypt
+
+      # The browser build must highlight exactly as the native CLI does
+      # (eu-ioz21.5). Playwright is not a dependency of the grammar package,
+      # so it is installed here, pinned, without touching package.json.
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx --no-install playwright install --with-deps chromium
+        working-directory: editors/tree-sitter-eucalypt
+
+      - name: Check the WASM build in a headless browser
+        run: npm run test-wasm
+        working-directory: editors/tree-sitter-eucalypt
+
   highlighting-consistency:
     # TextMate and tree-sitter highlighting compared against the rowan
     # parser's LSP semantic tokens (eu-ioz21.1, PR #1197). Any disagreement
@@ -66,9 +92,25 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Speed only: the cargo registry, as build-rust.yaml caches it. Not
+      # target, which restore-keys would let grow without limit.
+      - name: Cache cargo registry
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-ts-highlighting-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ts-highlighting-cargo-
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            editors/vscode/package-lock.json
+            editors/tree-sitter-eucalypt/package-lock.json
 
       - name: Build eu (the LSP server is the reference highlighter)
         run: cargo build --release --bin eu
@@ -113,6 +155,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
 
       - name: Install dependencies
         run: npm ci
