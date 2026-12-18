@@ -582,3 +582,66 @@ fn every_blob_signature_matches_the_source_analysis() {
         blob.demand_signatures.len()
     );
 }
+
+/// A hashed bytecode file is only as fresh as the siblings it reads: the
+/// encoder sizes pap templates from `PAP_MAX_ARITY` in `program.rs` and
+/// takes `CodeRef` from the module root, so an edit there changes the
+/// blob's code without touching a hashed file (eu-92f0m.1). Every sibling
+/// module a hashed `src/eval/bytecode/` file names through `super::` or
+/// `bytecode::` outside its tests must itself be hashed, and so must
+/// `mod.rs` when it reaches the module root.
+#[test]
+fn hashed_bytecode_files_hash_the_siblings_they_read() {
+    const DIR: &str = "src/eval/bytecode/";
+    let hashed = |path: &str| DEMAND_ANALYSIS_PATHS.contains(&path);
+    let path_re = |name: &str| format!("{DIR}{name}.rs");
+
+    for file in DEMAND_ANALYSIS_PATHS.iter().filter(|p| p.starts_with(DIR)) {
+        let source = read(file);
+        // Unit tests may reach further than the encoder does; they do not
+        // shape the blob.
+        let code = source.split("#[cfg(test)]").next().unwrap_or(&source);
+
+        let mut uses_root = false;
+        for prefix in ["super::", "bytecode::"] {
+            for (at, _) in code.match_indices(prefix) {
+                let rest = &code[at + prefix.len()..];
+                // `super::{a::x, b::y, Z}` names several items at once.
+                let names: Vec<&str> = if let Some(group) = rest.strip_prefix('{') {
+                    group[..group.find('}').unwrap_or(group.len())]
+                        .split(',')
+                        .map(str::trim)
+                        .collect()
+                } else {
+                    vec![rest]
+                };
+                for name in names {
+                    let ident: String = name
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect();
+                    if ident.is_empty() {
+                        continue;
+                    }
+                    let sibling = path_re(&ident);
+                    if root().join(&sibling).is_file() {
+                        assert!(
+                            hashed(&sibling),
+                            "{file} reads {sibling}, which is not in DEMAND_ANALYSIS_PATHS: \
+                             an edit there could leave a stale blob reported fresh"
+                        );
+                    } else if prefix == "super::" && ident != "super" {
+                        uses_root = true;
+                    }
+                }
+            }
+        }
+        if uses_root {
+            assert!(
+                hashed("src/eval/bytecode/mod.rs"),
+                "{file} reads an item from src/eval/bytecode/mod.rs, which is not \
+                 in DEMAND_ANALYSIS_PATHS"
+            );
+        }
+    }
+}
