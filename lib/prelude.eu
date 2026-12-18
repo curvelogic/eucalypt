@@ -3179,7 +3179,7 @@ parse-args(defaults, args): {
 
     step(st, ch): {
 
-      accum-val: st.pending✓ then(st update-value-or(:buf, _ ++ [ch], [ch]), null)
+      accum-val: st.pending✓ then(st { buf: (st lookup-or(:buf, [])) ++ [ch] }, null)
 
       key: sl lookup-or(ch sym, panic("unknown option: -{ch}"))
       flag-val: is-flag(defs, key) then(st set-opt(key, true), { opts: st.opts, rest: st.rest, pending: key })

@@ -170,6 +170,25 @@ When in doubt, ask: "how will this function most commonly be called?" and put th
   restricts the defaults block to the keys you want, then merge
   applies them underneath the input (so input values win).
 
+## Updating a field: block catenation or `set-value`
+
+- **Fixed key: block catenation.** When the key is known where you write
+  the code, catenate a block literal onto the block. It is a shallow merge:
+  an existing key keeps its position, a new key goes at the end. Name the
+  old value through the outer block, and parenthesise it before an infix
+  operator (catenation has the lowest precedence):
+  ```eu,notest
+  st { buf: (st lookup-or(:buf, [])) ++ [ch] }
+
+  # Avoid for a fixed key
+  st update-value-or(:buf, _ ++ [ch], [ch])
+  ```
+  Catenate `{ ... }`, not `<<` (which merges deeply).
+- **Computed key: `set-value` / `update-value`.** When the key is a value
+  (a parameter, an element of a list of keys), use `set-value`,
+  `update-value`, `update-value-or` or `alter-value`, which take the key as
+  an argument.
+
 ## Prefer `when` over `if` for conditional transforms
 
 - `when(pred?, f, x)` applies `f` when `pred?` matches, otherwise passes `x` through unchanged. Cleaner than `if(pred?(x), f(x), x)` which repeats `x`.
