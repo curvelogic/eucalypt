@@ -2685,13 +2685,7 @@ fn enter_local(
         .scoped(env)
         .get(&view, i)
         .ok_or_else(|| bad_environment_index(i))?;
-    if let BcValue::Closure(c) = v {
-        if c.update() {
-            push_update(state, view, env, i, || target_annotation(prog, decoded, &c))?;
-        }
-    }
-    state.current = v;
-    Ok(())
+    enter_slot(state, view, prog, decoded, env, i, v)
 }
 
 /// Enter a global slot, black-holing it and pushing an `Update` continuation
@@ -2712,11 +2706,33 @@ fn enter_global(
         .scoped(state.globals)
         .get(&view, i)
         .ok_or_else(|| bad_global_index(i))?;
-    if let BcValue::Closure(c) = v {
+    let globals = state.globals;
+    enter_slot(state, view, prog, decoded, globals, i, v)
+}
+
+/// Make `v`, just read from slot `i` of `frame`, the current value. If it is
+/// an update thunk, black-hole the slot and push the `Update` that memoises
+/// its value there first ([`push_update`]), so the thunk is evaluated once
+/// and a re-entry during its evaluation reports a cycle.
+///
+/// Every path that enters a thunk read from a frame slot goes through here:
+/// a plain reference ([`enter_local`], [`enter_global`]), a `DirectApp`
+/// callee and `LookupLit`'s slow path. Three earlier bugs (eu-fhoo,
+/// eu-0iba, eu-oaz72.94) were a path that memoised local slots but not
+/// global ones; one helper keeps the paths from drifting apart again.
+fn enter_slot(
+    state: &mut BcMachineState,
+    view: MutatorHeapView<'_>,
+    prog: &BytecodeProgram,
+    decoded: &DecodedProgram,
+    frame: RefPtr<BcEnvFrame>,
+    i: usize,
+    v: BcValue,
+) -> Result<(), ExecutionError> {
+    if let BcValue::Closure(c) = &v {
         if c.update() {
-            let globals = state.globals;
-            push_update(state, view, globals, i, || {
-                target_annotation(prog, decoded, &c)
+            push_update(state, view, frame, i, || {
+                target_annotation(prog, decoded, c)
             })?;
         }
     }
@@ -3011,11 +3027,10 @@ pub fn handle_op(
                 // reference. Restoring this global-thunk sharing is the BV5
                 // blob perf fix (eu-fhoo); previously only `Local` was memoised.
                 if let DecodedRef::Local(i) | DecodedRef::Global(i) = callable {
-                    push_update(state, view, callee_env, i as usize, || {
-                        target_annotation(prog, decoded, &c)
-                    })?;
+                    enter_slot(state, view, prog, decoded, callee_env, i as usize, callee)?;
+                } else {
+                    state.current = callee;
                 }
-                state.current = callee;
             } else if c.arity() as usize == args.len() {
                 // Fast path: exact arity → saturate, skip the ApplyTo push.
                 state.current = BcValue::Closure(view.saturate_with_array(&c, args)?);
@@ -3147,13 +3162,16 @@ pub fn handle_op(
                 // that reached it unforced rebuilt the namespace block
                 // (eu-oaz72.94), as `enter_global` (eu-fhoo) prevents for a
                 // plain reference.
-                if obj_closure.update() {
-                    let (frame, i) = obj_slot;
-                    push_update(state, view, frame, i, || {
-                        target_annotation(prog, decoded, &obj_closure)
-                    })?;
-                }
-                state.current = BcValue::Closure(obj_closure);
+                let (frame, i) = obj_slot;
+                enter_slot(
+                    state,
+                    view,
+                    prog,
+                    decoded,
+                    frame,
+                    i,
+                    BcValue::Closure(obj_closure),
+                )?;
             }
         }
     }
@@ -3526,11 +3544,10 @@ pub fn handle_op_predecoded(
                     annotation: state.annotation,
                 });
                 if let DecodedRef::Local(i) | DecodedRef::Global(i) = callable {
-                    push_update(state, view, callee_env, i as usize, || {
-                        target_annotation(prog, decoded, &c)
-                    })?;
+                    enter_slot(state, view, prog, decoded, callee_env, i as usize, callee)?;
+                } else {
+                    state.current = callee;
                 }
-                state.current = callee;
             } else if c.arity() as usize == args.len() {
                 state.current = BcValue::Closure(view.saturate_with_array(&c, args)?);
             } else {
@@ -3626,13 +3643,16 @@ pub fn handle_op_predecoded(
                     default_closure,
                     annotation: state.annotation,
                 });
-                if obj_closure.update() {
-                    let (frame, i) = obj_slot;
-                    push_update(state, view, frame, i, || {
-                        target_annotation(prog, decoded, &obj_closure)
-                    })?;
-                }
-                state.current = BcValue::Closure(obj_closure);
+                let (frame, i) = obj_slot;
+                enter_slot(
+                    state,
+                    view,
+                    prog,
+                    decoded,
+                    frame,
+                    i,
+                    BcValue::Closure(obj_closure),
+                )?;
             }
         }
     }
