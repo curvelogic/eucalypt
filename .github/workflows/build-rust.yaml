@@ -14,6 +14,11 @@ concurrency:
   group: ${{ github.ref == 'refs/heads/master' && format('{0}-{1}', github.workflow, github.sha) || format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+# Read-only by default. prepare-release declares its own contents: write,
+# which is the only write any job here needs.
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint
