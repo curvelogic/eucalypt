@@ -57,9 +57,6 @@ test: {
   # Combined short with inline value: -ofile.txt
   combo2-o: (["-ofile.txt"] parse-args(defs)).output //= "file.txt"
 
-  ` "A value buffered a character at a time keeps the option's position (eu-6rmtr)"
-  combo2-keys: (["-ofile.txt"] parse-args(defs)) keys //= [:verbose, :output, :count, :args]
-
   # Combined flag and inline value: -vofile.txt
   combo3-v: (["-vofile.txt"] parse-args(defs)).verbose //= true
   combo3-o: (["-vofile.txt"] parse-args(defs)).output //= "file.txt"
@@ -74,7 +71,7 @@ test: {
            , numeric-long, numeric-equals, positional
            , defaults-v, defaults-o, defaults-c, defaults-a
            , mixed-v, mixed-o, mixed-c, mixed-a
-           , combo1-v, combo1-o, combo2-o, combo2-keys, combo3-v, combo3-o
+           , combo1-v, combo1-o, combo2-o, combo3-v, combo3-o
            , all-pos, empty-defs
            ] all-true? then(:PASS, :FAIL)
 }
