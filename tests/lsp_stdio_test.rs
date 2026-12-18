@@ -4,9 +4,9 @@
 //! cannot see the transport, the event loop or process exit.  These tests
 //! spawn the real binary and speak JSON-RPC to it, as an editor does.
 
-use std::io::{BufReader, Write};
+use std::io::{BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lsp_server::{Message, Notification, Request, RequestId, Response};
@@ -32,11 +32,21 @@ const TYPE_WARNING_SOURCE: &str = "` { type: \"number\" }\nx: \"a\"\n";
 const INLAY_REFRESH: &str = "workspace/inlayHint/refresh";
 const SEMANTIC_REFRESH: &str = "workspace/semanticTokens/refresh";
 
+/// How long to wait for the server to exit once its output has closed,
+/// before reporting the closed output without an exit status.
+const CLOSED_EXIT_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// A client connected to a spawned `eu lsp` process.
 struct StdioClient {
     child: Child,
     stdin: Option<ChildStdin>,
     incoming: mpsc::Receiver<Message>,
+    /// Why the reader thread stopped reading the server's stdout: end of
+    /// file, or the error from an unreadable message. Set before the
+    /// thread drops its sender, so a disconnected `incoming` finds it.
+    closed: Arc<Mutex<Option<String>>>,
+    /// Everything the server has written to stderr so far.
+    stderr: Arc<Mutex<Vec<u8>>>,
 }
 
 impl StdioClient {
@@ -47,24 +57,53 @@ impl StdioClient {
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("failed to spawn eu lsp");
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("child stdout");
-        let (tx, incoming) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            while let Ok(Some(msg)) = Message::read(&mut reader) {
-                if tx.send(msg).is_err() {
-                    break;
+        let mut child_stderr = child.stderr.take().expect("child stderr");
+        let stderr = Arc::new(Mutex::new(Vec::new()));
+        {
+            // Drain stderr continuously so the server never blocks on a
+            // full pipe, keeping it for the report on a closed stdout.
+            let stderr = Arc::clone(&stderr);
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = child_stderr.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    stderr.lock().unwrap().extend_from_slice(&buf[..n]);
                 }
-            }
-        });
+            });
+        }
+        let closed = Arc::new(Mutex::new(None));
+        let (tx, incoming) = mpsc::channel();
+        {
+            let closed = Arc::clone(&closed);
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stdout);
+                let reason = loop {
+                    match Message::read(&mut reader) {
+                        Ok(Some(msg)) => {
+                            if tx.send(msg).is_err() {
+                                return;
+                            }
+                        }
+                        Ok(None) => break "end of file".to_string(),
+                        Err(e) => break format!("unreadable message: {e}"),
+                    }
+                };
+                *closed.lock().unwrap() = Some(reason);
+            });
+        }
         let mut client = Self {
             child,
             stdin,
             incoming,
+            closed,
+            stderr,
         };
         client.request(
             0,
@@ -107,21 +146,56 @@ impl StdioClient {
         );
     }
 
-    /// Next message from the server, or `None` on timeout.
-    fn recv(&self, timeout: Duration) -> Option<Message> {
-        self.incoming.recv_timeout(timeout).ok()
+    /// Next message from the server, `Err(Timeout)` if none arrives in
+    /// `timeout`, or `Err(Disconnected)` once the server's stdout has closed
+    /// and every message before it has been taken.
+    fn recv(&self, timeout: Duration) -> Result<Message, mpsc::RecvTimeoutError> {
+        self.incoming.recv_timeout(timeout)
+    }
+
+    /// Describe a server whose stdout has closed: why reading stopped, its
+    /// exit status (waiting up to [`CLOSED_EXIT_TIMEOUT`] for it) and its
+    /// stderr.
+    fn closed_report(&mut self) -> String {
+        let reason = self
+            .closed
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
+        let status = match self.wait_exit(CLOSED_EXIT_TIMEOUT) {
+            Some(status) => format!("{status}"),
+            None => format!("still running after {CLOSED_EXIT_TIMEOUT:?}"),
+        };
+        // The stderr thread reads until the pipe closes; give it a moment
+        // after exit to take the last of it.
+        std::thread::sleep(Duration::from_millis(100));
+        let stderr = String::from_utf8_lossy(&self.stderr.lock().unwrap()).into_owned();
+        format!("server output closed ({reason}); exit status: {status}; stderr:\n{stderr}")
     }
 
     /// Collect messages until `stop` matches one (inclusive), panicking
-    /// on timeout.
-    fn collect_until(&self, timeout: Duration, stop: impl Fn(&Message) -> bool) -> Vec<Message> {
+    /// on timeout, or with the server's exit status and stderr if its
+    /// output closes first.
+    fn collect_until(
+        &mut self,
+        timeout: Duration,
+        stop: impl Fn(&Message) -> bool,
+    ) -> Vec<Message> {
         let deadline = Instant::now() + timeout;
         let mut seen = vec![];
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let msg = self
-                .recv(remaining)
-                .unwrap_or_else(|| panic!("timed out; messages so far: {seen:#?}"));
+            let msg = match self.recv(remaining) {
+                Ok(msg) => msg,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("timed out; messages so far: {seen:#?}")
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    let report = self.closed_report();
+                    panic!("{report}\nmessages so far: {seen:#?}")
+                }
+            };
             let done = stop(&msg);
             seen.push(msg);
             if done {
@@ -131,7 +205,7 @@ impl StdioClient {
     }
 
     /// Wait for the response to request `id`.
-    fn response_to(&self, id: i32) -> Response {
+    fn response_to(&mut self, id: i32) -> Response {
         let id = RequestId::from(id);
         let msgs = self.collect_until(
             RESPONSE_TIMEOUT,
@@ -145,7 +219,7 @@ impl StdioClient {
 
     /// Wait (reading nothing further from the client) for the type-check
     /// diagnostic of `uri`, returning every message seen up to it.
-    fn await_type_diagnostics(&self, uri: &str) -> Vec<Message> {
+    fn await_type_diagnostics(&mut self, uri: &str) -> Vec<Message> {
         self.collect_until(PIPELINE_TIMEOUT, |m| is_type_diagnostic_for(m, uri))
     }
 
@@ -202,6 +276,36 @@ fn doc_uri(name: &str) -> String {
 
 fn hover_params(uri: &str) -> Value {
     json!({ "textDocument": { "uri": uri }, "position": { "line": 1, "character": 0 } })
+}
+
+// ── The client itself ────────────────────────────────────────────────────────
+
+/// eu-nupip: a server whose stdout closes before it answers must be
+/// reported as closed, with its exit status and stderr, not as a timeout,
+/// so a flaky early exit under load can be diagnosed from the failure.
+#[test]
+fn closed_server_output_is_reported_with_exit_status() {
+    let mut client = StdioClient::start(json!({}));
+    client.child.kill().expect("kill eu lsp");
+    let started = Instant::now();
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // Nothing was asked: the only way out is the closed output.
+        client.response_to(1);
+    }))
+    .expect_err("response_to returned although the server was killed");
+    let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(
+        message.starts_with("server output closed (end of file); exit status: "),
+        "unexpected panic message: {message}"
+    );
+    assert!(
+        !message.contains("still running"),
+        "exit status not collected: {message}"
+    );
+    assert!(
+        started.elapsed() < RESPONSE_TIMEOUT,
+        "waited for the response timeout instead of seeing the close"
+    );
 }
 
 // ── Exit ─────────────────────────────────────────────────────────────────────
