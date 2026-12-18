@@ -135,6 +135,16 @@ are left out, since nothing in them can change a generated blob;
 `tests/wire_format_enforcement_test.rs` makes every file under `src/core`
 and `src/syntax` either hashed or excluded with a stated reason.
 
+The same list holds the code `prelude-compile` runs the front end through
+outside `src/core` and `src/syntax`: `src/driver/source.rs` (the
+`SourceLoader`), `src/driver/unit_interface.rs` (the operators and monad
+specs baked into the blob) and `src/driver/io.rs` (the `io` and `args`
+pseudoblocks), `src/common` (source maps) and `src/import` (the YAML
+importer), and the content of `build-meta.yaml`, which is loaded as the
+`__build` unit. Editing any of them, or regenerating `build-meta.yaml`
+locally with `eu build.eu -t build-meta`, marks a local blob stale until
+`cargo xtask prelude-compile` is rerun (eu-j1vpq).
+
 ## What this means in practice
 
 - **Released binaries are unaffected.** `cargo xtask prelude-compile` runs

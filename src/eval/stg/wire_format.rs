@@ -267,8 +267,9 @@ pub fn read_stg_sources(
     read_source_roots(workspace_root, STG_SOURCE_ROOTS)
 }
 
-/// Read every `.rs` file under [`FRONT_END_SOURCE_ROOTS`]; see
-/// [`read_source_roots`].
+/// Read the front-end sources: every `.rs` file under the directories in
+/// [`FRONT_END_SOURCE_ROOTS`], and each file it names, `build-meta.yaml`
+/// included; see [`read_source_roots`].
 pub fn read_front_end_sources(
     workspace_root: &std::path::Path,
 ) -> std::io::Result<Vec<(String, Vec<u8>)>> {
@@ -455,8 +456,10 @@ fn absorb(hasher: &mut Sha256, tag: &[u8], bytes: &[u8]) {
 /// - the STG sources ([`STG_SOURCE_ROOTS`], as read by [`read_stg_sources`]),
 ///   each with its path — the compiler and the intrinsic wrappers baked in;
 /// - the front-end sources ([`FRONT_END_SOURCE_ROOTS`], as read by
-///   [`read_front_end_sources`]), each with its path — the parser and the
-///   core passes that turn the prelude source into what is compiled.
+///   [`read_front_end_sources`]), each with its path — the parser, the
+///   core passes and the driver, source-map and import code that turn the
+///   prelude source into what is compiled, and `build-meta.yaml`, loaded as
+///   the `__build` unit.
 ///
 /// `xtask prelude-compile` stamps the result into `PreludeBlob::source_hash`;
 /// `build.rs` recomputes it and compares.
