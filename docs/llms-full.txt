@@ -6299,8 +6299,10 @@ would reach two different files is an error, as is an import cycle.
 - The names eucalypt itself uses in error locations (`<input>`, `prelude`,
   `build-meta.yaml` and anything starting `resource:`) cannot be supplied.
 - Supplied files are found before the embedded libraries, so a supplied
-  `lens.eu` replaces the embedded one, also where another embedded library
-  imports it.
+  `reflect.eu` replaces the embedded one, also where an embedded library
+  imports it by that name (as `contract.eu` does). An embedded library that
+  imports another as `resource:<name>` (as `state.eu` imports lens) always
+  gets the embedded one.
 - An absolute import never reaches a supplied file.
 
 ## An example
@@ -6322,7 +6324,7 @@ result: nums map(num) map(double)`;
 
 const result = JSON.parse(eu.evaluate_with_options(source, "json", options));
 if (result.success) {
-  console.log(result.output); // { "result": [2, 4, 6] }
+  console.log(result.output); // JSON for { result: [2, 4, 6] }
 } else {
   const { message, location } = result.error;
   console.error(location
