@@ -1074,7 +1074,7 @@ impl<'a> Executor<'a> {
                 // renderer, so the JSON and human traces describe the same
                 // frames by the same names (eu-cefl).
                 let info = self.source_map.trace_frame_info(smid)?;
-                let name = self.source_map.trace_frame_name(&info, &self.files)?;
+                let name = SourceMap::trace_frame_name(&info, &self.files)?;
 
                 let pos = match (info.file, info.span) {
                     (Some(file), Some(span)) => self.json_pos_for(file, span.start().to_usize()),

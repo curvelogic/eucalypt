@@ -740,7 +740,7 @@ fn json_and_human_traces_name_the_same_frames() {
             if json {
                 cmd.args(["--error-format", "json"]);
             }
-            cmd.args(["-L", "tests/harness/errors", "--heap-limit-mib", "2048"])
+            cmd.args(["--heap-limit-mib", "2048"])
                 .arg(&p)
                 .current_dir(env!("CARGO_MANIFEST_DIR"))
                 .env("NO_COLOR", "1")

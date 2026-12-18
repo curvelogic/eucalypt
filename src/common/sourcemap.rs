@@ -996,7 +996,7 @@ impl SourceMap {
             )))
         });
 
-        let name = self.trace_frame_name(info, files)?;
+        let name = Self::trace_frame_name(info, files)?;
 
         Some((name, location))
     }
@@ -1029,7 +1029,6 @@ impl SourceMap {
     /// `None` when the frame has neither a name nor source: such a frame is
     /// internal machinery and is dropped from the trace.
     pub fn trace_frame_name(
-        &self,
         info: &SourceInfo,
         files: &SimpleFiles<String, String>,
     ) -> Option<String> {
@@ -1427,13 +1426,12 @@ mod tests {
     fn trace_frame_name_precedence_and_truncation() {
         let mut files = SimpleFiles::new();
         let file = files.add("t.eu".to_string(), "f(x):\n  x\ng: 1\n".to_string());
-        let sm = SourceMap::new();
         let info = |annotation: Option<&str>, span: Option<Span>| SourceInfo {
             file: span.map(|_| file),
             span,
             annotation: annotation.map(str::to_string),
         };
-        let name = |i: &SourceInfo| sm.trace_frame_name(i, &files);
+        let name = |i: &SourceInfo| SourceMap::trace_frame_name(i, &files);
 
         assert_eq!(name(&info(Some("ADD"), None)), Some("+".to_string()));
         assert_eq!(name(&info(Some("foo"), None)), Some("foo".to_string()));
