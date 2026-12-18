@@ -18006,8 +18006,11 @@ hashed inputs are:
   bytecode encoder and the `xtask` generator itself
   (`DEMAND_ANALYSIS_PATHS`), every STG source including the
   hand-written intrinsic wrappers (`STG_SOURCE_ROOTS`), and the parser and
-  core front end (`FRONT_END_SOURCE_ROOTS`), each with its path. See
+  core front end with the driver, source-map and import code that runs it
+  (`FRONT_END_SOURCE_ROOTS`), each with its path. See
   `docs/development/prelude-blob.md`.
+- **`build-meta.yaml`** — loaded into the prelude as the `__build` unit, so
+  it is hashed too (through `FRONT_END_SOURCE_ROOTS`).
 
 A blob that fails the check is not used: `build.rs` emits a `cargo:warning`
 naming `cargo xtask prelude-compile` and sets `cfg(prelude_blob_stale)`, and
