@@ -156,7 +156,31 @@ pub trait IntrinsicMachine {
     ) -> Result<(), ExecutionError>;
 
     /// Force a closure handle to WHNF.
+    ///
+    /// The handle is already resolved, so there is no environment slot to
+    /// write the result back to: forcing a thunk this way does not memoise
+    /// it, and the next reader of the slot it came from evaluates it again.
+    /// To force a field of a data value — a list spine above all — use
+    /// [`IntrinsicMachine::force_field`], which does memoise (eu-14ya9).
     fn force(&mut self, closure: AbiClosure) -> Result<AbiClosure, ExecutionError>;
+
+    /// Force the `idx`-th field of a (WHNF) data-constructor closure to WHNF
+    /// and return it, memoising the result in the slot the field names, as
+    /// ordinary evaluation does when it enters that slot. `Ok(None)` if
+    /// `closure` is not a constructor or `idx` is out of range.
+    ///
+    /// Use this rather than [`IntrinsicMachine::data_field`] followed by
+    /// [`IntrinsicMachine::force`] whenever an intrinsic walks a lazy
+    /// structure: an unmemoised cell is evaluated again by the next reader,
+    /// which is wasted work for a pure list and wrong for a single-pass
+    /// source such as a streaming import (eu-14ya9). `closure` is not used
+    /// once the force starts, so it need not be rooted across it.
+    fn force_field(
+        &mut self,
+        view: MutatorHeapView<'_>,
+        closure: &AbiClosure,
+        idx: usize,
+    ) -> Result<Option<AbiClosure>, ExecutionError>;
 
     /// The data-constructor tag of a (WHNF) closure handle, if it is a
     /// data constructor; `None` otherwise.

@@ -211,17 +211,14 @@ pub fn par_map(
 /// forced). Returns `(base, count)`: the elements occupy root slots
 /// `base .. base + count`.
 ///
-/// Tails are forced defensively, but `PARMAP`'s own wrapper
-/// (`super::intrinsic::ParMap::wrapper`) has already walked the whole spine
-/// via `SeqSpine` (`super::super::force::SeqSpine`), and that matters: the
-/// compile-time `force`/`Case` DSL a wrapper is built from memoises a thunk
-/// by writing the result back into the environment slot naming it — the same
-/// mechanism ordinary lazy variable forcing relies on everywhere — whereas an
-/// intrinsic forcing a resolved closure at runtime (`IntrinsicMachine::force`)
-/// has no such slot to write to. Forcing a spine *only* here, that way, would
-/// therefore leave every cell unmemoised — harmless for a pure list, but for
-/// a streaming import it would mean the next reader re-advances an
-/// already-consumed producer and sees a truncated list.
+/// `PARMAP`'s own wrapper (`super::intrinsic::ParMap::wrapper`) has already
+/// walked the whole spine via `SeqSpine` (`super::super::force::SeqSpine`),
+/// so the tails are normally WHNF here. They are still forced, and forced in
+/// place with `force_field`, which memoises each cell in the slot that names
+/// it as ordinary evaluation does: forcing a resolved handle with
+/// `IntrinsicMachine::force` would leave a cell unmemoised, and for a
+/// streaming import the next reader would re-advance an already-consumed
+/// producer and see a truncated list (eu-14ya9).
 fn collect_spine(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
@@ -231,14 +228,16 @@ fn collect_spine(
     let smid = machine.annotation();
     // The cursor gets its own slot; element heads accumulate contiguously
     // above it, so the caller can index them by offset.
+    //
+    // The cursor holds a WHNF cell. Each tail is forced in place
+    // (`force_field`), so the spine is memoised for the list's next reader
+    // (eu-14ya9).
     let start = machine.resolve_closure(view, xs)?;
+    let start = machine.force(start)?;
     let cur_slot = machine.gc_root_push(start);
     let base = cur_slot + 1;
     let mut count = 0usize;
     loop {
-        let cur = machine.gc_root_get(cur_slot);
-        let cur = machine.force(cur)?;
-        machine.gc_root_set(cur_slot, cur);
         let cur = machine.gc_root_get(cur_slot);
         match machine
             .data_tag(view, &cur)
@@ -249,15 +248,15 @@ fn collect_spine(
                 let head = machine.data_field(view, &cur, 0).ok_or_else(|| {
                     ExecutionError::Panic(smid, format!("{combinator}: bad list"))
                 })?;
-                let tail = machine.data_field(view, &cur, 1).ok_or_else(|| {
-                    ExecutionError::Panic(smid, format!("{combinator}: bad list"))
-                })?;
-                // The tail replaces the cursor *before* the head is rooted, so
-                // the two never both sit unrooted across the next force.
-                machine.gc_root_set(cur_slot, tail);
+                // The head is rooted before the tail is forced; the cursor
+                // cell is not used once that force starts.
                 let slot = machine.gc_root_push(head);
                 debug_assert_eq!(slot, base + count, "element roots must be contiguous");
                 count += 1;
+                let tail = machine.force_field(view, &cur, 1)?.ok_or_else(|| {
+                    ExecutionError::Panic(smid, format!("{combinator}: bad list"))
+                })?;
+                machine.gc_root_set(cur_slot, tail);
             }
             _ => {
                 return Err(ExecutionError::Panic(
