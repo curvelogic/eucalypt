@@ -1,8 +1,8 @@
 # Destructuring declarations, `{x y}: e` and `[a, b]: e`: design study
 
-Date: 2026-12-18. Bead: `eu-jnam`, planned for 0.17. Status: **study only,
-nothing here is a language change.** The owner decides; the implementing PRs
-are owner-merged under `REVIEW.md` (a new language feature).
+Date: 2026-12-18. Bead: `eu-jnam`, planned for 0.17. Status: **design agreed
+(§11); nothing here is yet a language change.** The implementing PRs are
+owner-merged under `REVIEW.md` (a new language feature).
 
 **Labels.** **[ran]**: run on a release build of `master` at `70815a05`,
 under `timeout`. **[spike]**: run on a throwaway prototype, `master`
@@ -51,9 +51,8 @@ that file's Appendix A, named as below.
   formatter and desugarer. Tree-sitter and the editor modes need the new
   heads too (§8).
 - **Recommendation:** adopt it for 0.17, in plain blocks, units and monadic
-  blocks, with full parity with parameter patterns, in six PRs (§10). Four
-  decisions are open (§11); the main one is what `type:` metadata means on a
-  declaration that binds several names.
+  blocks, with full parity with parameter patterns, in six PRs (§10). The
+  owner accepted the four recommendations in §11.
 
 ## 2. What is already settled
 
@@ -315,7 +314,8 @@ without blocking the rest.
 
 ## 11. Decisions for the owner
 
-Each has a recommended answer.
+**Decided 2026-12-18: the owner accepted all four recommendations.** The
+design is agreed; implementation follows §10.
 
 1. **`type:` on a destructuring declaration** annotates the value `e`, is
    checked against it, and reaches each name through the pattern (§6).
