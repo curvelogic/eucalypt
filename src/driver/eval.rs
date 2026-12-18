@@ -1070,35 +1070,11 @@ impl<'a> Executor<'a> {
         let mut frames: Vec<JsonFrame> = classified
             .iter()
             .filter_map(|&(smid, kind)| {
-                // A blob-mode global-slot Smid has no `SourceMap` entry by
-                // construction and resolves through `global_slot_info`
-                // instead — the same two-step the human renderer's
-                // `resolve_trace_entry` performs, so the JSON and human
-                // traces keep describing the same frames (eu-7x0r).
-                let slot_info = self.source_map.global_slot_info(smid);
-                let info = match slot_info {
-                    Some(ref info) => info,
-                    None => self.source_map.source_info_for_smid(smid)?,
-                };
-
-                // Prefer intrinsic display name, then annotation, then a
-                // source snippet — the same precedence format_trace uses.
-                let display_name = info
-                    .annotation
-                    .as_deref()
-                    .and_then(|a| intrinsic_display_name(a).or(Some(a)))
-                    .map(|s| s.to_string());
-
-                let source_snippet = || -> Option<String> {
-                    let id = info.file?;
-                    let source: &str = self.files.source(id).ok()?;
-                    let span = info.span?;
-                    let raw = source.get(std::ops::Range::from(span))?;
-                    let first_line = raw.lines().next().unwrap_or(raw);
-                    Some(first_line.to_string())
-                };
-
-                let name = display_name.or_else(source_snippet)?;
+                // Frame resolution and naming are shared with the human
+                // renderer, so the JSON and human traces describe the same
+                // frames by the same names (eu-cefl).
+                let info = self.source_map.trace_frame_info(smid)?;
+                let name = SourceMap::trace_frame_name(&info, &self.files)?;
 
                 let pos = match (info.file, info.span) {
                     (Some(file), Some(span)) => self.json_pos_for(file, span.start().to_usize()),

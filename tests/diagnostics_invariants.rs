@@ -680,3 +680,93 @@ mod meta_tests {
         assert_eq!(Engine::current(), Engine::Bytecode);
     }
 }
+
+/// The frame names of the human renderer's trace, outermost first: the
+/// `- name at file:line:col`, `- name (library)` and `- in 'name' …` lines
+/// under "while evaluating".
+fn human_trace_names(stderr: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut in_trace = false;
+    for line in stderr.lines() {
+        let line = line.trim_start_matches(['│', '=', ' ']);
+        if line.starts_with("while evaluating") {
+            in_trace = true;
+            continue;
+        }
+        if !in_trace {
+            continue;
+        }
+        let Some(entry) = line.strip_prefix("- ") else {
+            in_trace = false;
+            continue;
+        };
+        let name = if let Some(rest) = entry.strip_prefix("in '") {
+            rest.split_once('\'').map(|(n, _)| n).unwrap_or(rest)
+        } else if let Some((n, _)) = entry.rsplit_once(" at ") {
+            n
+        } else if let Some((n, _)) = entry.rsplit_once(" (") {
+            n
+        } else {
+            entry
+        };
+        names.push(name.to_string());
+    }
+    names
+}
+
+/// The JSON and human renderers name the same trace frames the same way:
+/// both resolve and name a frame through `SourceMap::trace_frame_info` and
+/// `SourceMap::trace_frame_name` (eu-cefl), so neither can drift from the
+/// other. Checked over every corpus fixture whose human trace has no
+/// elided cycle.
+#[test]
+fn json_and_human_traces_name_the_same_frames() {
+    let dirs = [concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/diagnostics/corpus"
+    )];
+    let mut compared = 0;
+    let paths = dirs.iter().flat_map(|d| {
+        std::fs::read_dir(d)
+            .expect("fixture dir")
+            .map(|e| e.unwrap().path())
+    });
+    for p in paths {
+        if p.extension().and_then(|e| e.to_str()) != Some("eu") {
+            continue;
+        }
+        let eu = |json: bool| {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_eu"));
+            if json {
+                cmd.args(["--error-format", "json"]);
+            }
+            cmd.args(["--heap-limit-mib", "2048"])
+                .arg(&p)
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .env("NO_COLOR", "1")
+                .output()
+                .expect("run eu")
+        };
+        let out = eu(false);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if stderr.contains("elided (") {
+            continue;
+        }
+        let human = human_trace_names(&stderr);
+        let out = eu(true);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let v = last_json_object(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null);
+        let json: Vec<String> = frames(&v).into_iter().map(|(_, name)| name).collect();
+        assert_eq!(
+            json,
+            human,
+            "{}: JSON and human traces disagree on frame names",
+            p.file_name().unwrap().to_string_lossy()
+        );
+        if !json.is_empty() {
+            compared += 1;
+        }
+    }
+    assert!(compared > 0, "no fixture has a trace to compare");
+}

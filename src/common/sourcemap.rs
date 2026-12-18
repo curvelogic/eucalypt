@@ -965,38 +965,8 @@ impl SourceMap {
         smid: Smid,
         files: &SimpleFiles<String, String>,
     ) -> Option<(String, Option<TraceLocation>)> {
-        // Both fixes are load-bearing here and neither subsumes the other
-        // (eu-7x0r + eu-r4647). A `Smid::global_slot` identity has no `source`
-        // entry by construction, so it must resolve through the blob's slot
-        // tables first; everything else resolves through `info_at`, which
-        // rejects indices inside the reserved foreign range instead of
-        // aliasing them onto unrelated user declarations.
-        let slot_info = self.global_slot_info(smid);
-        let info = match slot_info {
-            Some(ref info) => info,
-            None => self.info_at(smid.get()?)?,
-        };
-
-        // Determine the display name: prefer intrinsic display name,
-        // then annotation (function name), then source snippet
-        let display_name = info
-            .annotation
-            .as_deref()
-            .and_then(|a| intrinsic_display_name(a).or(Some(a)));
-
-        let source_snippet = || -> Option<String> {
-            let id = info.file?;
-            let source: &str = files.source(id).ok()?;
-            let span = info.span?;
-            let raw = source.get(Range::from(span))?;
-            // Truncate to first line as a safety net
-            let first_line = raw.lines().next().unwrap_or(raw);
-            if first_line.len() < raw.len() {
-                Some(format!("{first_line}…"))
-            } else {
-                Some(first_line.to_string())
-            }
-        };
+        let info = self.trace_frame_info(smid)?;
+        let info = info.as_ref();
 
         // Build the location. A user file gets a precise, actionable
         // `file:line:col` site. A resource (bundled library, e.g. the
@@ -1026,13 +996,60 @@ impl SourceMap {
             )))
         });
 
-        // Only include entries that have a user-visible name or source location.
-        // Entries with neither are internal machinery and are silently dropped.
-        let name = display_name
-            .map(|s| s.to_string())
-            .or_else(source_snippet)?;
+        let name = Self::trace_frame_name(info, files)?;
 
         Some((name, location))
+    }
+
+    /// The source information a trace frame at `smid` resolves to, shared
+    /// by the human and JSON trace renderers so they describe the same
+    /// frames (eu-cefl).
+    ///
+    /// Both fixes are load-bearing here and neither subsumes the other
+    /// (eu-7x0r + eu-r4647). A `Smid::global_slot` identity has no `source`
+    /// entry by construction, so it resolves through the blob's slot
+    /// tables first; everything else resolves through
+    /// [`SourceMap::source_info_for_smid`], which rejects indices inside the
+    /// reserved foreign range instead of aliasing them onto unrelated user
+    /// declarations.
+    pub fn trace_frame_info(&self, smid: Smid) -> Option<std::borrow::Cow<'_, SourceInfo>> {
+        match self.global_slot_info(smid) {
+            Some(info) => Some(std::borrow::Cow::Owned(info)),
+            None => self
+                .source_info_for_smid(smid)
+                .map(std::borrow::Cow::Borrowed),
+        }
+    }
+
+    /// The display name of a trace frame, shared by the human and JSON
+    /// trace renderers (eu-cefl): the intrinsic display name, else the
+    /// annotation (function name), else the first line of the frame's
+    /// source, with `…` when the source runs on past it.
+    ///
+    /// `None` when the frame has neither a name nor source: such a frame is
+    /// internal machinery and is dropped from the trace.
+    pub fn trace_frame_name(
+        info: &SourceInfo,
+        files: &SimpleFiles<String, String>,
+    ) -> Option<String> {
+        if let Some(annotation) = info.annotation.as_deref() {
+            return Some(
+                intrinsic_display_name(annotation)
+                    .unwrap_or(annotation)
+                    .to_string(),
+            );
+        }
+        let id = info.file?;
+        let source: &str = files.source(id).ok()?;
+        let span = info.span?;
+        let raw = source.get(Range::from(span))?;
+        // Truncate to first line as a safety net
+        let first_line = raw.lines().next().unwrap_or(raw);
+        if first_line.len() < raw.len() {
+            Some(format!("{first_line}…"))
+        } else {
+            Some(first_line.to_string())
+        }
     }
 
     /// A one-line description of `smid` for profiles (eu-oaz72.37): the
@@ -1400,6 +1417,34 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shared trace-frame name (eu-cefl): an intrinsic's display name
+    /// first, then the annotation, then the first line of the frame's
+    /// source with `…` when the source runs on; nothing for a frame with
+    /// neither a name nor source.
+    #[test]
+    fn trace_frame_name_precedence_and_truncation() {
+        let mut files = SimpleFiles::new();
+        let file = files.add("t.eu".to_string(), "f(x):\n  x\ng: 1\n".to_string());
+        let info = |annotation: Option<&str>, span: Option<Span>| SourceInfo {
+            file: span.map(|_| file),
+            span,
+            annotation: annotation.map(str::to_string),
+        };
+        let name = |i: &SourceInfo| SourceMap::trace_frame_name(i, &files);
+
+        assert_eq!(name(&info(Some("ADD"), None)), Some("+".to_string()));
+        assert_eq!(name(&info(Some("foo"), None)), Some("foo".to_string()));
+        assert_eq!(
+            name(&info(None, Some(Span::new(0u32, 9u32)))),
+            Some("f(x):…".to_string())
+        );
+        assert_eq!(
+            name(&info(None, Some(Span::new(10u32, 14u32)))),
+            Some("g: 1".to_string())
+        );
+        assert_eq!(name(&info(None, None)), None);
+    }
 
     /// `Smid::get()` must never panic on an invalid (default/synthetic) Smid.
     ///
