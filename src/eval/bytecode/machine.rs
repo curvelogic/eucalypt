@@ -2715,9 +2715,12 @@ fn enter_global(
 /// its value there first ([`push_update`]), so the thunk is evaluated once
 /// and a re-entry during its evaluation reports a cycle.
 ///
-/// Every path that enters a thunk read from a frame slot goes through here:
-/// a plain reference ([`enter_local`], [`enter_global`]), a `DirectApp`
-/// callee and `LookupLit`'s slow path. Three earlier bugs (eu-fhoo,
+/// Every path that enters a thunk read from a frame slot and makes it the
+/// current value goes through here: a plain reference ([`enter_local`],
+/// [`enter_global`]), a `DirectApp` callee and `LookupLit`'s slow path. The
+/// one other memoising path, `run_to_whnf_updating`, forces a slot in a
+/// nested sub-run and restores it on error, so it calls [`push_update`]
+/// itself. Three earlier bugs (eu-fhoo,
 /// eu-0iba, eu-oaz72.94) were a path that memoised local slots but not
 /// global ones; one helper keeps the paths from drifting apart again.
 fn enter_slot(
@@ -2765,10 +2768,8 @@ fn enter_callable(
 /// `vm.rs` `handle_instruction` (`:390`) for the opcode subset implemented
 /// so far; the remaining opcodes error explicitly.
 ///
-/// NOTE: thunk memoisation (blackhole + `Update` push on entering a local
-/// thunk) is not yet wired — a local thunk is entered and re-evaluated on
-/// each access (correct value, extra work). The blackhole template + Update
-/// push land with the App/thunk increment.
+/// A thunk entered from a frame slot is memoised (black hole + `Update`)
+/// through [`enter_slot`].
 pub fn handle_op(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
@@ -6644,10 +6645,12 @@ impl BcBifContext<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::sourcemap::Smid;
     use crate::eval::bytecode::{encode, BcClosure, BcEnvBuilder};
     use crate::eval::memory::alloc::ScopedAllocator;
     use crate::eval::memory::heap::Heap;
-    use crate::eval::stg::syntax::dsl;
+    use crate::eval::stg::syntax::{dsl, LambdaForm, StgSyn};
+    use std::rc::Rc;
 
     /// A machine with no intrinsics and a null emitter (self-contained
     /// programs).
@@ -7640,6 +7643,123 @@ mod tests {
             "global thunk not memoised: {ticks} ticks for {N} references \
              (expected the body to run once, not {N} times)"
         );
+    }
+
+    /// Run `root` over `globals` on the dispatch path `predecode` selects,
+    /// with only `ADD` as an intrinsic, and return its exit code and ticks.
+    fn run_counting_ticks(
+        root: Rc<StgSyn>,
+        globals: Vec<LambdaForm>,
+        predecode: bool,
+    ) -> (Option<u8>, u64) {
+        use crate::common::sourcemap::SourceMap;
+        use crate::eval::stg::{arith::Add, runtime::Runtime, runtime::StandardRuntime};
+
+        let mut rt = StandardRuntime::default();
+        rt.add(Box::new(Add) as Box<dyn StgIntrinsic>);
+        rt.prepare(&mut SourceMap::default());
+        let intrinsics = rt.intrinsics();
+        with_predecode_override(predecode, || {
+            let (prog, root_off, gforms) = encode(&root, &globals);
+            let mut m = BytecodeMachine::new(
+                prog,
+                root_off,
+                &gforms,
+                intrinsics,
+                Box::new(NullEmitter),
+                0,
+                false,
+            )
+            .unwrap();
+            let exit = m.run(Some(100_000)).unwrap();
+            (exit, m.metrics.ticks())
+        })
+    }
+
+    /// `K` forced additions, then `tail`: a thunk body whose re-evaluation
+    /// costs hundreds of ticks, so memoisation is visible in the tick count.
+    fn expensive_then(tail: Rc<StgSyn>) -> Rc<StgSyn> {
+        const K: usize = 150;
+        let add = crate::eval::intrinsics::bif_index_of("ADD");
+        let mut body = tail;
+        for _ in 0..K {
+            body = dsl::seq(dsl::app_bif(add, vec![dsl::num(1), dsl::num(1)]), body);
+        }
+        body
+    }
+
+    /// Forces `entry` `n` times through nested `seq`, then exits 0.
+    fn force_n_times(n: usize, entry: impl Fn() -> Rc<StgSyn>) -> Rc<StgSyn> {
+        let mut body = dsl::atom(dsl::num(0));
+        for _ in 0..n {
+            body = dsl::seq(entry(), body);
+        }
+        body
+    }
+
+    /// A `DirectApp` whose callee is an unforced global thunk memoises it,
+    /// on both dispatch paths (eu-oaz72.104): the thunk's expensive body runs
+    /// once, not once per call. Revert-proof: drop the `enter_slot` call in
+    /// either `DirectApp` arm (leaving `state.current = callee`) and the tick
+    /// count for that path passes the threshold.
+    #[test]
+    fn direct_app_memoises_thunk_callee() {
+        let add = crate::eval::intrinsics::bif_index_of("ADD");
+        let inc = dsl::lambda(1, dsl::app_bif(add, vec![dsl::lref(0), dsl::num(1)]));
+        let g_thunk = dsl::thunk(dsl::let_(vec![inc], expensive_then(dsl::local(0))));
+        const N: usize = 4;
+        let root = force_n_times(N, || {
+            dsl::direct_app(Smid::default(), dsl::gref(0), vec![dsl::num(5)])
+        });
+        for predecode in [false, true] {
+            let (exit, ticks) = run_counting_ticks(root.clone(), vec![g_thunk.clone()], predecode);
+            assert_eq!(exit, Some(0));
+            assert!(
+                ticks < 900,
+                "DirectApp thunk callee not memoised (predecode={predecode}): \
+                 {ticks} ticks for {N} calls"
+            );
+        }
+    }
+
+    /// `LookupLit` on an unforced thunk memoises it as it forces it, on both
+    /// dispatch paths (eu-oaz72.94, eu-oaz72.104): the first lookup takes the
+    /// slow path and later ones find the block. Revert-proof: drop the
+    /// `enter_slot` call in either `LookupLit` slow path (leaving
+    /// `state.current` the object) and the tick count for that path passes
+    /// the threshold.
+    #[test]
+    fn lookup_lit_slow_path_memoises_object_thunk() {
+        let block = dsl::letrec_(
+            vec![
+                dsl::value(dsl::atom(dsl::num(42))),               // 0: v
+                dsl::value(dsl::pair("k", dsl::lref(0))),          // 1: pair
+                dsl::value(dsl::nil()),                            // 2: nil
+                dsl::value(dsl::cons(dsl::lref(1), dsl::lref(2))), // 3: [pair]
+                dsl::value(dsl::block(dsl::lref(3))),              // 4: block
+            ],
+            dsl::atom(dsl::lref(4)),
+        );
+        let g_thunk = dsl::thunk(expensive_then(block));
+        const N: usize = 4;
+        let lookups = force_n_times(N, || {
+            Rc::new(StgSyn::LookupLit {
+                smid: Smid::default(),
+                key: dsl::sym("k"),
+                obj: dsl::gref(0),
+                default: dsl::lref(0),
+            })
+        });
+        let root = dsl::let_(vec![dsl::value(dsl::atom(dsl::num(7)))], lookups);
+        for predecode in [false, true] {
+            let (exit, ticks) = run_counting_ticks(root.clone(), vec![g_thunk.clone()], predecode);
+            assert_eq!(exit, Some(0));
+            assert!(
+                ticks < 900,
+                "LookupLit object thunk not memoised (predecode={predecode}): \
+                 {ticks} ticks for {N} lookups"
+            );
+        }
     }
 
     /// A WHNF sub-run suspends the caller's live user annotation with its
