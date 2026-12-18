@@ -35,6 +35,7 @@ evaluation and purely functional semantics.
 - [Working with Data](https://eucalypt.curvelogic.info/docs/guide/working-with-data/): Processing JSON/YAML/TOML/CSV/XML, named inputs, combining sources, evaluands, collecting inputs, and output formats
 - [The Command Line](https://eucalypt.curvelogic.info/docs/guide/command-line/): Command structure, subcommands, inputs/outputs, evaluands, targets, arguments, environment variables, formatter, and debugging
 - [Language Server Protocol](https://eucalypt.curvelogic.info/docs/guide/lsp/): Editor setup, diagnostics, hover, completion, go-to-definition, inlay hints, and code actions provided by `eu lsp`
+- [Eucalypt in the Browser (WASM)](https://eucalypt.curvelogic.info/docs/guide/wasm/): The WASM build's JavaScript API: `evaluate`, `evaluate_expr` and their `_with_options` forms, supplied files for imports, the step limit, and the result and error-location format
 - [YAML Embedding](https://eucalypt.curvelogic.info/docs/guide/yaml-embedding/): The eu, eu::suppress, and eu::fn YAML tags for embedding eucalypt expressions in YAML files
 - [Testing with Eucalypt](https://eucalypt.curvelogic.info/docs/guide/testing/): Built-in test runner, simple tests, test files, test formats, and custom validators
 - [Date, Time, and Random Numbers](https://eucalypt.curvelogic.info/docs/guide/date-time-random/): ZDT literals, parsing/formatting dates, date arithmetic, the random stream, and random generation functions
