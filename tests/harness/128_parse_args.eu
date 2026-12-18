@@ -57,6 +57,10 @@ test: {
   # Combined short with inline value: -ofile.txt
   combo2-o: (["-ofile.txt"] parse-args(defs)).output //= "file.txt"
 
+  ` "A numeric value buffered a character at a time is coerced after the
+  whole value is read (eu-6rmtr)"
+  short-num: (["-n42"] parse-args{ ` { short: :n } count: 1 }).count //= 42
+
   # Combined flag and inline value: -vofile.txt
   combo3-v: (["-vofile.txt"] parse-args(defs)).verbose //= true
   combo3-o: (["-vofile.txt"] parse-args(defs)).output //= "file.txt"
@@ -71,7 +75,7 @@ test: {
            , numeric-long, numeric-equals, positional
            , defaults-v, defaults-o, defaults-c, defaults-a
            , mixed-v, mixed-o, mixed-c, mixed-a
-           , combo1-v, combo1-o, combo2-o, combo3-v, combo3-o
+           , combo1-v, combo1-o, combo2-o, short-num, combo3-v, combo3-o
            , all-pos, empty-defs
            ] all-true? then(:PASS, :FAIL)
 }
