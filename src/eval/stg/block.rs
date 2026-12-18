@@ -911,15 +911,15 @@ fn nth_block_pair_cell(
     if machine.data_tag(view, &block) != Some(DataConstructor::Block.tag()) {
         return None;
     }
-    let mut current = machine.data_field(view, &block, 0)?;
+    // Each cell is forced in place (`force_field`), so the spine is memoised
+    // and the next index's walk does not evaluate it again (eu-14ya9).
+    let mut cell = machine.force_field(view, &block, 0).ok()??;
     for _ in 0..index {
-        let cell = machine.force(current).ok()?;
         if machine.data_tag(view, &cell) != Some(DataConstructor::ListCons.tag()) {
             return None;
         }
-        current = machine.data_field(view, &cell, 1)?;
+        cell = machine.force_field(view, &cell, 1).ok()??;
     }
-    let cell = machine.force(current).ok()?;
     if machine.data_tag(view, &cell) != Some(DataConstructor::ListCons.tag()) {
         return None;
     }

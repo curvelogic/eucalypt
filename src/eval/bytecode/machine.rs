@@ -5428,6 +5428,64 @@ impl BcBifContext<'_, '_> {
         )
     }
 
+    /// Evaluate the update thunk `thunk`, held in slot `i` of `frame`, to
+    /// WHNF on a fresh continuation stack, memoising the result in that slot
+    /// (eu-14ya9). The sub-run's stack starts with the black-hole and
+    /// `Update` that [`enter_local`] pushes for the same slot, so the slot is
+    /// written exactly as if ordinary evaluation had entered it, and a
+    /// re-entry during the force is caught as a cycle.
+    ///
+    /// If the force fails, the slot gets its thunk back in place of the black
+    /// hole, so an intrinsic that swallows the error leaves the value as it
+    /// found it: the next reader evaluates the thunk again and sees the same
+    /// error, as it did before this force memoised. The thunk is rooted in the
+    /// stash for that, and the slot is re-read from the `Update`, which the
+    /// collector keeps current; `frame` itself is not used once the sub-run
+    /// starts.
+    fn run_to_whnf_updating(
+        &mut self,
+        view: MutatorHeapView<'_>,
+        frame: RefPtr<BcEnvFrame>,
+        i: usize,
+        thunk: BcClosure,
+    ) -> Result<BcValue, ExecutionError> {
+        let force_site = self
+            .state
+            .profiler
+            .is_some()
+            .then(|| profile_location(self.state, self.heap));
+        let thunk_root = self.state.stash.len();
+        self.state.stash.push(BcValue::Closure(thunk));
+        let saved_terminated = enter_whnf_subrun(self.state, BcValue::Closure(thunk));
+        let (program, decoded) = (self.program, self.decoded);
+        let mut run_result = push_update(self.state, view, frame, i, || {
+            target_annotation(program, decoded, &thunk)
+        });
+        if run_result.is_ok() {
+            run_result = self.drive_to_whnf(force_site);
+        }
+        if run_result.is_err() {
+            // Our `Update` is the sub-run stack's first entry; it is still
+            // there exactly when it has not yet written the slot.
+            if let Some(BcContinuation::Update {
+                bindings, index, ..
+            }) = self.state.stack.first_mut()
+            {
+                let original = self.state.stash[thunk_root].clone();
+                BcContinuation::update_slot(bindings, *index, original)?;
+            }
+        }
+        let result = exit_whnf_subrun(
+            self.state,
+            run_result,
+            saved_terminated,
+            false,
+            "bytecode: thunk evaluation unexpectedly yielded an IO constructor",
+        );
+        self.state.stash.truncate(thunk_root);
+        result
+    }
+
     /// The re-entrant dispatch loop for `run_to_whnf`: drives `step` (with a
     /// NullEmitter and the `Bif` dispatch tail) until the sub-evaluation
     /// terminates. Mirrors `evaluate_to_whnf_impl` (`vm.rs`).
@@ -5745,6 +5803,40 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
                 Ok(AbiClosure::Byte(v))
             }
             v => Ok(AbiClosure::Byte(self.run_to_whnf(v)?)),
+        }
+    }
+
+    fn force_field(
+        &mut self,
+        view: MutatorHeapView<'_>,
+        closure: &AbiClosure,
+        idx: usize,
+    ) -> Result<Option<AbiClosure>, ExecutionError> {
+        let Some((_, env, offsets)) = self.cons_of(closure) else {
+            return Ok(None);
+        };
+        let Some(&off) = offsets.get(idx) else {
+            return Ok(None);
+        };
+        let dref = arg_ref(self.program.code.as_slice(), off)?;
+        let value = resolve_ref(view, &self.state.constants, env, self.state.globals, dref)?;
+        // The frame and slot the field names, when it names one.
+        let slot = match dref {
+            DecodedRef::Local(i) => Some((env, i as usize)),
+            DecodedRef::Global(i) => Some((self.state.globals, i as usize)),
+            DecodedRef::Value(_) => None,
+        };
+        match (slot, &value) {
+            (Some((frame, i)), BcValue::Closure(c)) if c.update() => {
+                let c = *c;
+                Ok(Some(AbiClosure::Byte(
+                    self.run_to_whnf_updating(view, frame, i, c)?,
+                )))
+            }
+            // Not an update thunk: nothing to memoise in this slot. An
+            // `OP_ATOM` alias or argument cell memoises the slot it names
+            // when the sub-run enters it.
+            _ => self.force(AbiClosure::Byte(value)).map(Some),
         }
     }
 
@@ -8409,6 +8501,130 @@ mod tests {
             decoded: &m.decoded,
         };
         ctx.force(AbiClosure::Byte(thunk))
+    }
+
+    /// Run `f` on an intrinsic's view of `m` (`BcBifContext`).
+    fn with_ctx<R>(
+        m: &mut BytecodeMachine<'static>,
+        f: impl FnOnce(&mut BcBifContext<'_, '_>, MutatorHeapView<'_>) -> R,
+    ) -> R {
+        // SAFETY: as in the machine's own intrinsic dispatch, the view only
+        // reads through the heap the context also holds.
+        let view = unsafe { MutatorHeapView::from_raw_heap(&m.heap as *const Heap) };
+        let mut ctx = BcBifContext {
+            state: &mut m.state,
+            program: &m.program,
+            symbol_pool: &mut m.symbol_pool,
+            rcache: &mut m.rcache,
+            test_mode: m.test_mode,
+            heap: &mut m.heap,
+            intrinsics: &m.intrinsics,
+            metrics: &mut m.metrics,
+            clock: &mut m.clock,
+            dump_heap: m.dump_heap,
+            predecode: m.predecode,
+            decoded: &m.decoded,
+        };
+        f(&mut ctx, view)
+    }
+
+    /// Force field `idx` of `cell` as an intrinsic would
+    /// (`BcBifContext::force_field`).
+    fn force_field_in(
+        m: &mut BytecodeMachine<'static>,
+        cell: &AbiClosure,
+        idx: usize,
+    ) -> Result<Option<AbiClosure>, ExecutionError> {
+        with_ctx(m, |ctx, view| ctx.force_field(view, cell, idx))
+    }
+
+    /// A WHNF cons cell `[h]` whose head names an update thunk with body
+    /// `head` in the cell's own frame: `let h = <thunk>, t = [] in h : t`.
+    fn cons_over_thunk(
+        head: std::rc::Rc<crate::eval::stg::syntax::StgSyn>,
+    ) -> (BytecodeMachine<'static>, AbiClosure) {
+        let syn = dsl::let_(
+            vec![dsl::thunk(head), dsl::value(dsl::nil())],
+            dsl::cons(dsl::lref(0), dsl::lref(1)),
+        );
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = bare_machine(prog, root, &gforms);
+        let root = m.state.current;
+        m.state.current = BcValue::Native(num(0));
+        let cell = force_in(&mut m, root).unwrap();
+        (m, cell)
+    }
+
+    /// The value currently in the slot field `idx` of `cell` names.
+    fn field_slot(m: &BytecodeMachine<'static>, cell: &AbiClosure, idx: usize) -> BcValue {
+        let view = MutatorHeapView::new(&m.heap);
+        let (_, env, offsets) = decode_cons(&m.program, &m.decoded, &cell_closure(cell))
+            .map(|(t, o)| (t, cell_closure(cell).env(), o))
+            .unwrap();
+        let dref = arg_ref(m.program.code.as_slice(), offsets[idx]).unwrap();
+        resolve_ref(view, &m.state.constants, env, m.state.globals, dref).unwrap()
+    }
+
+    /// Whether `v` is an update thunk not yet entered.
+    fn is_thunk(v: &BcValue) -> bool {
+        matches!(v, BcValue::Closure(c) if c.update())
+    }
+
+    fn cell_closure(cell: &AbiClosure) -> BcClosure {
+        match cell {
+            AbiClosure::Byte(BcValue::Closure(c)) => *c,
+            AbiClosure::Byte(BcValue::Native(_)) => panic!("not a closure"),
+        }
+    }
+
+    /// eu-14ya9: forcing a data field through the intrinsic ABI memoises it
+    /// in the slot the field names, as ordinary evaluation does, so the next
+    /// reader of the cell does not evaluate the thunk again.
+    ///
+    /// Fault injection: making `force_field` resolve the field and call
+    /// `force` (the old `data_field` + `force` pattern) fails this test: the
+    /// slot still holds the update thunk.
+    #[test]
+    fn force_field_memoises_the_slot() {
+        let (mut m, cell) = cons_over_thunk(dsl::atom(dsl::num(5)));
+        assert!(
+            is_thunk(&field_slot(&m, &cell, 0)),
+            "the head starts as an update thunk"
+        );
+        let head = force_field_in(&mut m, &cell, 0).unwrap().unwrap();
+        assert_eq!(
+            with_ctx(&mut m, |ctx, view| ctx.value_native(view, &head)),
+            Some(num(5)),
+            "the forced field is the thunk's value"
+        );
+        assert!(
+            matches!(field_slot(&m, &cell, 0), BcValue::Native(n) if n == num(5)),
+            "the slot holds the memoised value"
+        );
+    }
+
+    /// eu-14ya9: a field force that fails puts the thunk back in its slot,
+    /// so an intrinsic that swallows the error leaves the value as it found
+    /// it, rather than black-holed (which would turn the next read into a
+    /// spurious cycle error).
+    ///
+    /// Fault injection: deleting the restore in `run_to_whnf_updating`
+    /// fails this test: the slot is left holding the black hole.
+    #[test]
+    fn failed_force_field_restores_the_thunk() {
+        // Applying a number fails.
+        let (mut m, cell) = cons_over_thunk(dsl::app(dsl::num(3), vec![dsl::num(1)]));
+        let BcValue::Closure(before) = field_slot(&m, &cell, 0) else {
+            panic!("the head starts as a closure")
+        };
+        assert!(before.update());
+        assert!(force_field_in(&mut m, &cell, 0).is_err());
+        let BcValue::Closure(after) = field_slot(&m, &cell, 0) else {
+            panic!("the slot holds a closure")
+        };
+        assert_eq!(after.code(), before.code(), "the thunk is back in its slot");
+        assert!(after.update());
+        assert!(m.state.stash.is_empty(), "the stash is balanced");
     }
 
     /// eu-oaz72.146: an intrinsic dispatched with no valid annotation is

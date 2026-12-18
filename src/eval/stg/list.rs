@@ -479,13 +479,15 @@ impl StgIntrinsic for ListNth {
         // Forcing only the n+1 cells we visit restores the lazy invariant: a
         // list well-formed up to index n succeeds even when its tail beyond n
         // would error if forced (eu-xk49). No handle is held across a force —
-        // each `force` consumes the handle it is given — so it is GC-safe.
-        let mut current = machine.resolve_closure(view, &args[0])?;
+        // each force consumes the handle it is given — so it is GC-safe. Each
+        // tail is forced in place (`force_field`), so the cells are memoised
+        // for the next reader of the list (eu-14ya9).
+        let current = machine.resolve_closure(view, &args[0])?;
+        let mut cell = machine.force(current)?;
         for _ in 0..n {
-            let cell = machine.force(current)?;
             match machine.data_tag(view, &cell) {
                 Some(tag) if tag == DataConstructor::ListCons.tag() => {
-                    current = machine.data_field(view, &cell, 1).ok_or_else(|| {
+                    cell = machine.force_field(view, &cell, 1)?.ok_or_else(|| {
                         ExecutionError::Panic(smid, "malformed cons cell".to_string())
                     })?;
                 }
@@ -501,7 +503,6 @@ impl StgIntrinsic for ListNth {
             }
         }
 
-        let cell = machine.force(current)?;
         match machine.data_tag(view, &cell) {
             Some(tag) if tag == DataConstructor::ListCons.tag() => {
                 let head = machine.data_field(view, &cell, 0).ok_or_else(|| {
