@@ -47,6 +47,8 @@ struct StdioClient {
     closed: Arc<Mutex<Option<String>>>,
     /// Everything the server has written to stderr so far.
     stderr: Arc<Mutex<Vec<u8>>>,
+    /// The thread draining stderr; it ends when the server's stderr closes.
+    stderr_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl StdioClient {
@@ -64,7 +66,7 @@ impl StdioClient {
         let stdout = child.stdout.take().expect("child stdout");
         let mut child_stderr = child.stderr.take().expect("child stderr");
         let stderr = Arc::new(Mutex::new(Vec::new()));
-        {
+        let stderr_thread = {
             // Drain stderr continuously so the server never blocks on a
             // full pipe, keeping it for the report on a closed stdout.
             let stderr = Arc::clone(&stderr);
@@ -76,8 +78,8 @@ impl StdioClient {
                     }
                     stderr.lock().unwrap().extend_from_slice(&buf[..n]);
                 }
-            });
-        }
+            })
+        };
         let closed = Arc::new(Mutex::new(None));
         let (tx, incoming) = mpsc::channel();
         {
@@ -104,6 +106,7 @@ impl StdioClient {
             incoming,
             closed,
             stderr,
+            stderr_thread: Some(stderr_thread),
         };
         client.request(
             0,
@@ -164,14 +167,19 @@ impl StdioClient {
             .clone()
             .unwrap_or_else(|| "unknown".to_string());
         let status = match self.wait_exit(CLOSED_EXIT_TIMEOUT) {
-            Some(status) => format!("{status}"),
-            None => format!("still running after {CLOSED_EXIT_TIMEOUT:?}"),
+            Some(status) => {
+                // The server has exited, so its stderr is closed (`eu lsp`
+                // starts no children to hold it open): join the drain thread
+                // so the last of the output, which says why it stopped, is in.
+                if let Some(thread) = self.stderr_thread.take() {
+                    let _ = thread.join();
+                }
+                format!("{status}")
+            }
+            None => format!("exit status: still running after {CLOSED_EXIT_TIMEOUT:?}"),
         };
-        // The stderr thread reads until the pipe closes; give it a moment
-        // after exit to take the last of it.
-        std::thread::sleep(Duration::from_millis(100));
         let stderr = String::from_utf8_lossy(&self.stderr.lock().unwrap()).into_owned();
-        format!("server output closed ({reason}); exit status: {status}; stderr:\n{stderr}")
+        format!("server output closed ({reason}); {status}; stderr:\n{stderr}")
     }
 
     /// Collect messages until `stop` matches one (inclusive), panicking
@@ -283,10 +291,18 @@ fn hover_params(uri: &str) -> Value {
 /// eu-nupip: a server whose stdout closes before it answers must be
 /// reported as closed, with its exit status and stderr, not as a timeout,
 /// so a flaky early exit under load can be diagnosed from the failure.
+/// A malformed frame makes `eu lsp` stop with an error on stderr and a
+/// non-zero status, which is the report's real case.
 #[test]
-fn closed_server_output_is_reported_with_exit_status() {
+fn closed_server_output_is_reported_with_exit_status_and_stderr() {
     let mut client = StdioClient::start(json!({}));
-    client.child.kill().expect("kill eu lsp");
+    {
+        let stdin = client.stdin.as_mut().expect("stdin");
+        stdin
+            .write_all(b"Not-A-Header\r\n\r\n")
+            .expect("write malformed frame");
+        stdin.flush().expect("flush");
+    }
     let started = Instant::now();
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // Nothing was asked: the only way out is the closed output.
@@ -295,12 +311,16 @@ fn closed_server_output_is_reported_with_exit_status() {
     .expect_err("response_to returned although the server was killed");
     let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(
-        message.starts_with("server output closed (end of file); exit status: "),
+        message.starts_with("server output closed (end of file); "),
         "unexpected panic message: {message}"
     );
     assert!(
-        !message.contains("still running"),
+        message.contains("; exit status: 2;"),
         "exit status not collected: {message}"
+    );
+    assert!(
+        message.contains("LSP server error: malformed header"),
+        "server stderr not in the report: {message}"
     );
     assert!(
         started.elapsed() < RESPONSE_TIMEOUT,
