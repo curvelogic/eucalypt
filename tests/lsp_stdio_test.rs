@@ -174,7 +174,13 @@ impl StdioClient {
                 if let Some(thread) = self.stderr_thread.take() {
                     let _ = thread.join();
                 }
-                format!("{status}")
+                // `ExitStatus`'s Display differs by platform ("exit code" on
+                // Windows); give the code the same way everywhere, and fall
+                // back to Display only where there is none (a Unix signal).
+                match status.code() {
+                    Some(code) => format!("exit status: {code}"),
+                    None => format!("{status}"),
+                }
             }
             None => format!("exit status: still running after {CLOSED_EXIT_TIMEOUT:?}"),
         };
@@ -308,7 +314,7 @@ fn closed_server_output_is_reported_with_exit_status_and_stderr() {
         // Nothing was asked: the only way out is the closed output.
         client.response_to(1);
     }))
-    .expect_err("response_to returned although the server was killed");
+    .expect_err("response_to returned although the server stopped");
     let message = panic.downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(
         message.starts_with("server output closed (end of file); "),
