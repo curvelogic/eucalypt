@@ -1,5 +1,6 @@
 //! List intrinsics
 
+use crate::eval::machine::intrinsic::AbiClosure;
 use crate::{
     common::sourcemap::Smid,
     eval::{
@@ -483,25 +484,8 @@ impl StgIntrinsic for ListNth {
         // tail is forced in place (`force_field`), so the cells are memoised
         // for the next reader of the list (eu-14ya9).
         let current = machine.resolve_closure(view, &args[0])?;
-        let mut cell = machine.force(current)?;
-        for _ in 0..n {
-            match machine.data_tag(view, &cell) {
-                Some(tag) if tag == DataConstructor::ListCons.tag() => {
-                    cell = machine.force_field(view, &cell, 1)?.ok_or_else(|| {
-                        ExecutionError::Panic(smid, "malformed cons cell".to_string())
-                    })?;
-                }
-                Some(tag) if tag == DataConstructor::ListNil.tag() => {
-                    return Err(ExecutionError::ListIndexOutOfBounds(smid, n));
-                }
-                _ => {
-                    return Err(ExecutionError::NotValue(
-                        smid,
-                        "expected list data".to_string(),
-                    ));
-                }
-            }
-        }
+        let cell = machine.force(current)?;
+        let cell = nth_cell(machine, view, cell, n, smid)?;
 
         match machine.data_tag(view, &cell) {
             Some(tag) if tag == DataConstructor::ListCons.tag() => {
@@ -522,6 +506,38 @@ impl StgIntrinsic for ListNth {
 }
 
 impl CallGlobal2 for ListNth {}
+
+/// Walk `n` cells down the list whose (WHNF) first cell is `cell`, forcing
+/// each tail in place (`force_field`) so the spine is memoised for the next
+/// reader of the list (eu-14ya9). Returns the `n`-th cell, WHNF; raises
+/// `ListIndexOutOfBounds` if the list ends first.
+pub(crate) fn nth_cell(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    mut cell: AbiClosure,
+    n: usize,
+    smid: Smid,
+) -> Result<AbiClosure, ExecutionError> {
+    for _ in 0..n {
+        match machine.data_tag(view, &cell) {
+            Some(tag) if tag == DataConstructor::ListCons.tag() => {
+                cell = machine.force_field(view, &cell, 1)?.ok_or_else(|| {
+                    ExecutionError::Panic(smid, "malformed cons cell".to_string())
+                })?;
+            }
+            Some(tag) if tag == DataConstructor::ListNil.tag() => {
+                return Err(ExecutionError::ListIndexOutOfBounds(smid, n));
+            }
+            _ => {
+                return Err(ExecutionError::NotValue(
+                    smid,
+                    "expected list data".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(cell)
+}
 
 /// LIST.DROP(n, list) — drop the first n elements and return the remainder.
 ///
