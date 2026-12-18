@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/235_oaz72_49_window_size_zero
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/235_oaz72_49_window_size_zero.eu
+fixture: errors/475_window_size_zero
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/475_window_size_zero.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/235_oaz72_49_window_size_zero.eu:4:14
+primary: user tests/harness/errors/475_window_size_zero.eu:4:14
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,11 +19,11 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: window size 0 must be positive
-  ┌─ tests/harness/errors/235_oaz72_49_window_size_zero.eu:4:14
+  ┌─ tests/harness/errors/475_window_size_zero.eu:4:14
   │
 4 │ x: [1, 2, 3] window(0, 1) take(3)
   │              ^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - x at 235_oaz72_49_window_size_zero.eu:4:27
+    - x at 475_window_size_zero.eu:4:27
     - in 'window' (prelude)

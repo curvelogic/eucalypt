@@ -3,7 +3,7 @@
   doc: "Sliding windows and partitions over lists. eu-oaz72.49 made a step
         that is not positive an error for `window` and `window-all`, and a
         size that is not positive an error for `window` (see
-        tests/harness/errors/235_oaz72_49_*.eu); `window-all` with a size
+        tests/harness/errors/47[3-6]_window_*.eu); `window-all` with a size
         that is not positive still gives []. eu-oaz72.56 made `window-all`
         and `partition-all` linear and lazy (they counted the remaining
         list at every step), and let `window` take a step past the end of

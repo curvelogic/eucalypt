@@ -4051,8 +4051,8 @@ pub fn test_error_234_update_nth_negative() {
 
 #[test]
 /// eu-oaz72.49: a zero step to window is an error rather than a hang.
-pub fn test_error_235_oaz72_49_window_step_zero() {
-    run_error_test(&error_opts("235_oaz72_49_window_step_zero.eu"));
+pub fn test_error_473_window_step_zero() {
+    run_error_test(&error_opts("473_window_step_zero.eu"));
 }
 
 #[test]
@@ -4194,21 +4194,21 @@ pub fn test_error_237_set_of_function() {
 
 #[test]
 /// eu-oaz72.49: a negative step to window is an error rather than a hang.
-pub fn test_error_235_oaz72_49_window_step_negative() {
-    run_error_test(&error_opts("235_oaz72_49_window_step_negative.eu"));
+pub fn test_error_474_window_step_negative() {
+    run_error_test(&error_opts("474_window_step_negative.eu"));
 }
 
 #[test]
 /// eu-oaz72.49: a zero size to window is an error rather than an infinite
 /// list of empty windows.
-pub fn test_error_235_oaz72_49_window_size_zero() {
-    run_error_test(&error_opts("235_oaz72_49_window_size_zero.eu"));
+pub fn test_error_475_window_size_zero() {
+    run_error_test(&error_opts("475_window_size_zero.eu"));
 }
 
 #[test]
 /// eu-oaz72.49: a zero step to window-all is an error rather than a hang.
-pub fn test_error_235_oaz72_49_window_all_step_zero() {
-    run_error_test(&error_opts("235_oaz72_49_window_all_step_zero.eu"));
+pub fn test_error_476_window_all_step_zero() {
+    run_error_test(&error_opts("476_window_all_step_zero.eu"));
 }
 
 /// Diagnostic hints shown only on source evidence (eu-oaz72.28).
@@ -6904,8 +6904,8 @@ pub fn test_error_342_list_bound_merge_intervals() {
 
 /// `update-value` on a non-block is a type error at the call (eu-1jfqn).
 #[test]
-pub fn test_error_424_update_value_non_block() {
-    run_error_test(&error_opts("424_update_value_non_block.eu"));
+pub fn test_error_477_update_value_non_block() {
+    run_error_test(&error_opts("477_update_value_non_block.eu"));
 }
 
 /// A three-element `merge-intervals` interval is an error naming it (eu-oaz72.190, decision 67).
@@ -7854,8 +7854,8 @@ pub fn test_verdict_independent_of_prelude_faults() {
 /// Inlining must not capture names across a nested block (eu-oaz72.182), and
 /// beta reduction must keep a shadowed parameter apart (eu-oaz72.205).
 #[test]
-pub fn test_301_inline_name_capture() {
-    run_test(&opts("301_inline_name_capture.eu"));
+pub fn test_346_inline_name_capture() {
+    run_test(&opts("346_inline_name_capture.eu"));
 }
 
 #[test]
@@ -8070,8 +8070,8 @@ pub fn test_missing_prelude_path_is_an_error() {
 }
 
 #[test]
-pub fn test_336_list_split_on() {
-    run_test(&opts("336_list_split_on.eu"));
+pub fn test_347_list_split_on() {
+    run_test(&opts("347_list_split_on.eu"));
 }
 
 /// A `:let` binding keeps its value's tag and metadata: the checker's

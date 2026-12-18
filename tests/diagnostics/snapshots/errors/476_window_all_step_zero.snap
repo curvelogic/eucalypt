@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/235_oaz72_49_window_all_step_zero
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/235_oaz72_49_window_all_step_zero.eu
+fixture: errors/476_window_all_step_zero
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/476_window_all_step_zero.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/235_oaz72_49_window_all_step_zero.eu:3:14
+primary: user tests/harness/errors/476_window_all_step_zero.eu:4:14
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,11 +19,11 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: window-all step 0 must be positive
-  ┌─ tests/harness/errors/235_oaz72_49_window_all_step_zero.eu:3:14
+  ┌─ tests/harness/errors/476_window_all_step_zero.eu:4:14
   │
-3 │ x: [1, 2, 3] window-all(2, 0) take(3)
+4 │ x: [1, 2, 3] window-all(2, 0) take(3)
   │              ^^^^^^^^^^^^^^^^
   │
   = while evaluating (outermost first):
-    - x at 235_oaz72_49_window_all_step_zero.eu:3:31
+    - x at 476_window_all_step_zero.eu:4:31
     - in 'window-all' (prelude)
