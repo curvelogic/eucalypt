@@ -582,3 +582,246 @@ fn every_blob_signature_matches_the_source_analysis() {
         blob.demand_signatures.len()
     );
 }
+
+/// Source code with the parts that cannot shape the blob removed: comments
+/// (string, raw string and character literals are skipped while looking for
+/// them, and blanked, so neither a `//` nor a brace inside one misleads what
+/// follows), and every item under `#[cfg(test)]` (the attribute up to the
+/// end of the brace-balanced block, or the `;`, that follows it).
+fn non_test_code(source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
+    let mut code = String::with_capacity(source.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        if c == '/' && next == Some('/') {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '/' && next == Some('*') {
+            i += 2;
+            while i < chars.len() && !(chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
+                i += 1;
+            }
+            i += 2;
+        } else if (c == 'r' || (c == 'b' && next == Some('r')))
+            && (i == 0 || !(chars[i - 1].is_ascii_alphanumeric() || chars[i - 1] == '_'))
+            && {
+                let start = if c == 'b' { i + 2 } else { i + 1 };
+                let hashes = chars[start..].iter().take_while(|&&h| h == '#').count();
+                chars.get(start + hashes) == Some(&'"')
+            }
+        {
+            // A raw string, `r"…"` or `r#"…"#`: no escapes, and it ends at
+            // the first `"` followed by as many `#` as it opened with.
+            let start = if c == 'b' { i + 2 } else { i + 1 };
+            let hashes = chars[start..].iter().take_while(|&&h| h == '#').count();
+            code.push_str("\"\"");
+            i = start + hashes + 1;
+            while i < chars.len()
+                && !(chars[i] == '"'
+                    && chars[i + 1..]
+                        .iter()
+                        .take(hashes)
+                        .filter(|&&h| h == '#')
+                        .count()
+                        == hashes)
+            {
+                i += 1;
+            }
+            i += 1 + hashes;
+        } else if c == '"' {
+            code.push_str("\"\"");
+            i += 1;
+            while i < chars.len() && chars[i] != '"' {
+                i += if chars[i] == '\\' { 2 } else { 1 };
+            }
+            i += 1;
+        } else if c == '\'' && (chars.get(i + 2) == Some(&'\'') || next == Some('\\')) {
+            // A character literal, not a lifetime.
+            code.push_str("' '");
+            i += 1;
+            while i < chars.len() && chars[i] != '\'' {
+                i += if chars[i] == '\\' { 2 } else { 1 };
+            }
+            i += 1;
+        } else {
+            code.push(c);
+            i += 1;
+        }
+    }
+
+    let mut out = String::new();
+    let mut rest = code.as_str();
+    while let Some(at) = rest.find("#[cfg(test)]") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at..];
+        let semi = after.find(';');
+        let brace = after.find('{');
+        let end = match (brace, semi) {
+            (Some(b), Some(s)) if s < b => s + 1,
+            (Some(b), _) => b + matching_brace(&after[b..]).map_or(after.len() - b, |e| e + 1),
+            (None, Some(s)) => s + 1,
+            (None, None) => after.len(),
+        };
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The byte offset of the `}` matching the `{` that `text` starts with.
+fn matching_brace(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The first path segment of each path that `text` (what follows a
+/// `super::` or `bytecode::`) names: one for `x::y`, one per member of a
+/// `{…}` group, nested groups included, and `*` for a glob. An `as` alias
+/// does not matter: the first segment is read before it.
+fn root_segments(text: &str) -> Vec<String> {
+    let text = text.trim_start();
+    if text.starts_with('{') {
+        let Some(end) = matching_brace(text) else {
+            return vec![];
+        };
+        let inner = &text[1..end];
+        let mut items = Vec::new();
+        let (mut depth, mut start) = (0usize, 0usize);
+        for (i, c) in inner.char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    items.push(&inner[start..i]);
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        items.push(&inner[start..]);
+        items
+            .into_iter()
+            .filter(|item| !item.trim().is_empty())
+            .flat_map(root_segments)
+            .collect()
+    } else if text.starts_with('*') {
+        vec!["*".to_string()]
+    } else {
+        let ident: String = text
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if ident.is_empty() {
+            vec![]
+        } else {
+            vec![ident]
+        }
+    }
+}
+
+/// A hashed bytecode file is only as fresh as the code it reads from its
+/// siblings: the encoder sizes pap templates from `PAP_MAX_ARITY` in
+/// `program.rs` and takes `CodeRef` from the module root, so an edit there
+/// changes the blob's code without touching a hashed file (eu-92f0m.1).
+///
+/// For every hashed `src/eval/bytecode/` file other than `mod.rs`, each item
+/// its non-test code names through `super::` or `bytecode::` is resolved to
+/// the file that defines it: a sibling module named directly, or, since
+/// `mod.rs` glob re-exports every sibling, the one file that declares the
+/// item at top level. That file must be hashed. A glob import of the module
+/// root would hide what is read, and a name declared in two files cannot be
+/// placed, so both are refused. `mod.rs` is not scanned: inside it `super::`
+/// means `crate::eval`, and its own items read nothing the encoder bakes.
+#[test]
+fn hashed_bytecode_files_hash_the_code_they_read() {
+    const DIR: &str = "src/eval/bytecode/";
+    let sibling_path = |name: &str| format!("{DIR}{name}.rs");
+
+    // Which bytecode files declare each top-level item, so that a read
+    // through the module root's re-exports resolves to its real source.
+    let mut declared_in: Vec<(String, String)> = Vec::new();
+    let declaration = regex::Regex::new(
+        r"(?m)^pub(?:\([^)]*\))?\s+(?:const\s+fn|unsafe\s+fn|const|static|fn|struct|enum|type|trait|union|macro_rules!)\s*([A-Za-z_][A-Za-z0-9_]*)",
+    )
+    .unwrap();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root().join(DIR))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "rs"))
+        .collect();
+    files.sort();
+    for path in files {
+        let relative = format!("{DIR}{}", path.file_name().unwrap().to_string_lossy());
+        let code = non_test_code(&std::fs::read_to_string(&path).unwrap());
+        for capture in declaration.captures_iter(&code) {
+            declared_in.push((capture[1].to_string(), relative.clone()));
+        }
+    }
+    let resolve = |file: &str, ident: &str| -> String {
+        if ident == "self" {
+            // `super::{self, …}` names the module root itself.
+            return sibling_path("mod");
+        }
+        let sibling = sibling_path(ident);
+        if root().join(&sibling).is_file() {
+            return sibling;
+        }
+        let mut sources: Vec<&str> = declared_in
+            .iter()
+            .filter(|(name, _)| name == ident)
+            .map(|(_, source)| source.as_str())
+            .collect();
+        sources.dedup();
+        match sources.as_slice() {
+            [source] => source.to_string(),
+            [] => panic!("{file} reads {ident} from the bytecode module, but no file there declares it at top level"),
+            _ => panic!("{file} reads {ident}, which {sources:?} all declare; cannot tell which it reads"),
+        }
+    };
+
+    let reference = regex::Regex::new(r"\b(?:super|bytecode)::").unwrap();
+    for file in DEMAND_ANALYSIS_PATHS
+        .iter()
+        .filter(|p| p.starts_with(DIR) && !p.ends_with("/mod.rs"))
+    {
+        let code = non_test_code(&read(file));
+        for found in reference.find_iter(&code) {
+            let before = &code[..found.start()];
+            let after = &code[found.end()..];
+            if before.ends_with("super::") || after.starts_with("super::") {
+                // `super::super` is `crate::eval`, outside the module.
+                continue;
+            }
+            for ident in root_segments(after) {
+                assert!(
+                    ident != "*",
+                    "{file} glob-imports the bytecode module root; name the items it \
+                     reads so that this test can check where they come from"
+                );
+                let source = resolve(file, &ident);
+                assert!(
+                    DEMAND_ANALYSIS_PATHS.contains(&source.as_str()),
+                    "{file} reads {ident} from {source}, which is not in \
+                     DEMAND_ANALYSIS_PATHS: an edit there could leave a stale blob \
+                     reported fresh"
+                );
+            }
+        }
+    }
+}

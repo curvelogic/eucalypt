@@ -142,9 +142,10 @@ pub const INTRINSIC_TABLE_PATH: &str = "src/eval/intrinsics.rs";
 /// Paths, relative to the workspace root, of the demand analysis that derives
 /// the blob's per-slot demand signatures (`PreludeBlob::demand_signatures`,
 /// eu-oaz72.77), and of the bytecode encoder and closedness analysis (with
-/// the opcode table they read) that decide the encoded form flags
-/// (eu-oaz72.175). The STG compiler, which acts on the signatures, and the
-/// constructor-arity table are covered by [`STG_SOURCE_ROOTS`].
+/// the opcode table, program layout and module root they read) that decide
+/// the encoded form flags (eu-oaz72.175). The STG compiler, which acts on
+/// the signatures, and the constructor-arity table are covered by
+/// [`STG_SOURCE_ROOTS`].
 ///
 /// A signature is a claim about which arguments a prelude function forces,
 /// and the STG compiler acts on it by evaluating those arguments early. A
@@ -160,6 +161,11 @@ pub const DEMAND_ANALYSIS_PATHS: &[&str] = &[
     "src/eval/bytecode/encode.rs",
     "src/eval/bytecode/closed.rs",
     "src/eval/bytecode/opcode.rs",
+    // What the encoder reads from its siblings: the pap template layout
+    // (`PAP_MAX_ARITY`) and `BytecodeProgram` in `program.rs`, and `CodeRef`
+    // in the module root (eu-92f0m.1).
+    "src/eval/bytecode/program.rs",
+    "src/eval/bytecode/mod.rs",
     // The generator that runs the analysis over each prelude body
     // (eu-oaz72.175): a change to what it compiles changes the blob's code.
     "xtask/src/main.rs",
@@ -393,6 +399,8 @@ pub const BUILD_RERUN_PATHS: &[&str] = &[
     "src/eval/bytecode/encode.rs",
     "src/eval/bytecode/closed.rs",
     "src/eval/bytecode/opcode.rs",
+    "src/eval/bytecode/program.rs",
+    "src/eval/bytecode/mod.rs",
     "xtask/src/main.rs",
     "src/core/reflatten.rs",
     // A directory: cargo re-runs the build script when any file under it
