@@ -8652,9 +8652,22 @@ mod tests {
         let Err(second) = force_field_in(&mut m, &cell, 0) else {
             panic!("the second read fails")
         };
+        // Compare the errors under any trace wrapper: every sub-run error
+        // comes back `Traced`, so the outer variant says nothing.
+        fn untraced(e: &ExecutionError) -> &ExecutionError {
+            match e {
+                ExecutionError::Traced(inner, _) => untraced(inner),
+                e => e,
+            }
+        }
+        let (first, second) = (untraced(&first), untraced(&second));
+        assert!(
+            matches!(first, ExecutionError::NotCallable(..)),
+            "first read: {first:?}"
+        );
         assert_eq!(
-            std::mem::discriminant(&second),
-            std::mem::discriminant(&first),
+            std::mem::discriminant(second),
+            std::mem::discriminant(first),
             "first read: {first:?}; second read: {second:?}"
         );
     }
