@@ -138,6 +138,13 @@ behaviours carry over and should be settled in the shared code first:
   ("head of empty list"); a missing field fails on use ("key 'y' not found in
   block"). Settled point 4 keeps this.
 
+**Exhaustive or permissive: permissive.** The bead asks whether a pattern
+should warn about fields it leaves out. It should not: blocks are open,
+picking a few fields from a large record is the main use, and parameters
+never warn. Settled point 4 already implies this; this study makes it
+explicit. A field the pattern names but the value lacks is caught by the
+checker when the record type is closed (§6), and at run time on use.
+
 ## 5. Semantics
 
 **Desugaring [proposed; spike does flat patterns].** `P: e` in a block
@@ -272,6 +279,16 @@ desugaring, so they should work, but the implementing PR must test each.
 | `data \| {name age}` | `\|` is the prelude's bitwise-or |
 | `let {…} = e`, `with data {…}` | New keywords, for no gain over the free bare form |
 | `[k, v] := e` | `:=` lexes as `:` then the section `(= e)` today |
+
+**Prior art.** The proposal sits closest to JavaScript's
+`const { name, age } = r` and `const [a, b] = xs`: a pattern on the left of
+an ordinary binding, missing fields left to fail later, extra fields
+ignored. Clojure's `let [{:keys [name age]} r]` and `[a b] xs` are the same
+idea in a `let`, equally permissive (a missing key gives `nil`). Elixir's
+`%{name: n} = r` is a match that fails at once on a missing key, which
+eucalypt's laziness and settled point 4 rule out. None of the three needs a
+new keyword in eucalypt: a block already is the binding form, so the
+pattern goes where the name would.
 
 ## 10. Recommendation and plan
 

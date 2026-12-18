@@ -10,7 +10,7 @@ with `NO_COLOR=1`.
 
 ### `dup.eu`
 
-```eu
+```eu,notest
 a: 1
 a: 2
 ```
@@ -35,7 +35,7 @@ $ eu check dup.eu
 
 ### `genlookup-block.eu`
 
-```eu
+```eu,notest
 r: { name: "Ann" age: 30 }
 out: r.{name age}
 ```
@@ -76,7 +76,7 @@ $ eu check genlookup-block.eu
 
 ### `juxtaposed-def.eu`
 
-```eu
+```eu,notest
 f{x y}: x + y
 g[a, b]: a * b
 out: [f{x: 1 y: 2}, g[3, 4]]
@@ -106,7 +106,7 @@ $ eu check juxtaposed-def.eu
 
 ### `let-block.eu`
 
-```eu
+```eu,notest
 r: { name: "Ann" age: 30 }
 out: { :let n: r.name a: r.age }.("{n} is {a}")
 ```
@@ -137,7 +137,7 @@ $ eu check let-block.eu
 
 ### `meta-head.eu`
 
-```eu
+```eu,notest
 ` "doc"
 x: 1
 ```
@@ -162,7 +162,7 @@ $ eu check meta-head.eu
 
 ### `monadic-today.eu`
 
-```eu
+```eu,notest
 a: { :for [k, v]: [[1, 2], [3, 4]] }.(k + v)
 ```
 
@@ -199,7 +199,7 @@ $ eu check monadic-today.eu
 
 ### `rename-trap-g.eu`
 
-```eu
+```eu,notest
 g({y: height x}): height
 b: g({ x: 1 y: 5 })
 ```
@@ -236,7 +236,7 @@ $ eu check rename-trap-g.eu
 
 ### `rename-trap.eu`
 
-```eu
+```eu,notest
 f({y: height x}): [y, x]
 a: f({ x: 1 y: 5 })
 ```
@@ -273,7 +273,7 @@ $ eu check rename-trap.eu
 
 ### `s-basic.eu`
 
-```eu
+```eu,notest
 out: {
   r: { name: "Ann" age: 30 email: "a@example.org" }
   {name age}: r
@@ -331,7 +331,7 @@ $ eu check s-basic.eu
 
 ### `s-io.eu`
 
-```eu
+```eu,notest
 { :io
   {stdout}: io.shell("echo hi")
 }.(stdout)
@@ -368,7 +368,7 @@ $ eu check s-io.eu
 
 ### `s-juxt.eu`
 
-```eu
+```eu,notest
 out: {
   a: 1 f[k, v]: k + v
 }
@@ -396,7 +396,7 @@ $ eu check s-juxt.eu
 
 ### `s-monadic-types.eu`
 
-```eu
+```eu,notest
 ` { type: "[(number, string)]" }
 ps: [[1, "a"], [2, "b"]]
 a: { :for [n, s]: ps }.(str.to-upper(n))
@@ -475,7 +475,7 @@ warning: argument type does not match function parameter
 
 ### `s-monadic.eu`
 
-```eu
+```eu,notest
 pairs: [[1, 2], [3, 4]]
 a: { :for [l, r]: pairs }.(l * r)
 b: { :let [k, v]: [1, 2] }.(k + v)
@@ -534,7 +534,7 @@ $ eu check s-monadic.eu
 
 ### `s-nested.eu`
 
-```eu
+```eu,notest
 out: {
   {x: [a, b]}: { x: [5, 6] }
 }
@@ -579,7 +579,7 @@ eu check: error: could not check: unexpected content in block pattern
 
 ### `s-suppress.eu`
 
-```eu
+```eu,notest
 out: {
   ` :suppress
   {name}: { name: "Ann" }
@@ -620,7 +620,7 @@ $ eu check s-suppress.eu
 
 ### `s-types.eu`
 
-```eu
+```eu,notest
 ` { type: "symbol -> {{name: string, age: number}}" }
 get-record(id): { name: "Ann" age: 30 }
 out: {
@@ -733,7 +733,7 @@ warning: argument type does not match function parameter
 
 ### `s-unit.eu`
 
-```eu
+```eu,notest
 r: { name: "Ann" age: 30 }
 {name age}: r
 ```
@@ -770,7 +770,7 @@ eu check: error: could not check: invalid embedding - malformed declaration head
 
 ### `tc-annot-value.eu`
 
-```eu
+```eu,notest
 ` { type: "number" }
 x: "a"
 ` { type: "{{name: string, age: number}}" }
@@ -825,7 +825,7 @@ warning: expression type does not match annotation
 
 ### `tc-annotated.eu`
 
-```eu
+```eu,notest
 ` { type: "!{{name: string, age: number}}" }
 r: { name: "Ann" age: 30 }
 a: r.age
@@ -983,7 +983,7 @@ warning: unknown record key :naem
 
 ### `tc-handdesugar.eu`
 
-```eu
+```eu,notest
 ` { type: "symbol -> {{name: string, age: number}}" }
 get-record(id): { name: "Ann" age: 30 }
 
@@ -1067,7 +1067,7 @@ warning: argument type does not match function parameter
 
 ### `tc-list.eu`
 
-```eu
+```eu,notest
 ` { type: "(number, string)" }
 t: [1, "a"]
 bad1: str.to-upper(t head)
@@ -1214,7 +1214,7 @@ warning: argument type does not match function parameter
 
 ### `tc-lookup.eu`
 
-```eu
+```eu,notest
 r: { name: "Ann" age: 30 }
 n: r.name
 bad1: n + 1
@@ -1260,7 +1260,7 @@ $ eu check tc-lookup.eu
 
 ### `tc-param.eu`
 
-```eu
+```eu,notest
 ` { type: "{{name: string, age: number}} -> string" }
 f({name age}): str.to-upper(age)
 ` { type: "{{name: string, age: number, ..}} -> string" }
@@ -1361,7 +1361,7 @@ warning: argument type does not match function parameter
 
 ### `tc-sanity.eu`
 
-```eu
+```eu,notest
 a: str.to-upper(1)
 r: { name: "Ann" age: 30 }
 b: str.to-upper(r.age)
@@ -1456,7 +1456,7 @@ warning: argument type does not match function parameter
 
 ### `today-inner.eu`
 
-```eu
+```eu,notest
 out: {
   {name age}: { name: "Ann" age: 30 }
   greeting: "{name} is {age}"
@@ -1497,7 +1497,7 @@ $ eu check today-inner.eu
 
 ### `today-list.eu`
 
-```eu
+```eu,notest
 xs: [1, 2]
 [a, b]: xs
 ```
@@ -1534,7 +1534,7 @@ eu check: error: could not check: invalid embedding - malformed declaration head
 
 ### `today-top.eu`
 
-```eu
+```eu,notest
 r: { name: "Ann" age: 30 }
 {name age}: r
 ```
@@ -1571,7 +1571,7 @@ eu check: error: could not check: invalid embedding - malformed declaration head
 
 ### `workarounds.eu`
 
-```eu
+```eu,notest
 r: { name: "Ann" age: 30 email: "a@example.org" }
 # 1. one declaration per field
 ` :suppress
@@ -1612,7 +1612,7 @@ $ eu check workarounds.eu
 
 ### `s-clashes.eu`
 
-```eu
+```eu,notest
 r: { name: "Ann" age: 30 }
 xs: [1, 2]
 m: { {doc: "m"} {name}: r }
@@ -1681,7 +1681,7 @@ $ eu check s-clashes.eu
 
 ### `s-genlookup-head.eu`
 
-```eu
+```eu,notest
 r: { name: "Ann" age: 30 }
 out: { x: r.{name age}: 1 }
 ```
