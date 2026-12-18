@@ -584,8 +584,8 @@ fn every_blob_signature_matches_the_source_analysis() {
 }
 
 /// Source code with the parts that cannot shape the blob removed: comments
-/// (string and character literals are skipped while looking for them, and
-/// blanked, so neither a `//` nor a brace inside one misleads what
+/// (string, raw string and character literals are skipped while looking for
+/// them, and blanked, so neither a `//` nor a brace inside one misleads what
 /// follows), and every item under `#[cfg(test)]` (the attribute up to the
 /// end of the brace-balanced block, or the `;`, that follows it).
 fn non_test_code(source: &str) -> String {
@@ -605,6 +605,32 @@ fn non_test_code(source: &str) -> String {
                 i += 1;
             }
             i += 2;
+        } else if (c == 'r' || (c == 'b' && next == Some('r')))
+            && (i == 0 || !(chars[i - 1].is_ascii_alphanumeric() || chars[i - 1] == '_'))
+            && {
+                let start = if c == 'b' { i + 2 } else { i + 1 };
+                let hashes = chars[start..].iter().take_while(|&&h| h == '#').count();
+                chars.get(start + hashes) == Some(&'"')
+            }
+        {
+            // A raw string, `r"…"` or `r#"…"#`: no escapes, and it ends at
+            // the first `"` followed by as many `#` as it opened with.
+            let start = if c == 'b' { i + 2 } else { i + 1 };
+            let hashes = chars[start..].iter().take_while(|&&h| h == '#').count();
+            code.push_str("\"\"");
+            i = start + hashes + 1;
+            while i < chars.len()
+                && !(chars[i] == '"'
+                    && chars[i + 1..]
+                        .iter()
+                        .take(hashes)
+                        .filter(|&&h| h == '#')
+                        .count()
+                        == hashes)
+            {
+                i += 1;
+            }
+            i += 1 + hashes;
         } else if c == '"' {
             code.push_str("\"\"");
             i += 1;
@@ -748,6 +774,10 @@ fn hashed_bytecode_files_hash_the_code_they_read() {
         }
     }
     let resolve = |file: &str, ident: &str| -> String {
+        if ident == "self" {
+            // `super::{self, …}` names the module root itself.
+            return sibling_path("mod");
+        }
         let sibling = sibling_path(ident);
         if root().join(&sibling).is_file() {
             return sibling;
@@ -774,7 +804,7 @@ fn hashed_bytecode_files_hash_the_code_they_read() {
         for found in reference.find_iter(&code) {
             let before = &code[..found.start()];
             let after = &code[found.end()..];
-            if before.ends_with("super::") || after.starts_with("super") {
+            if before.ends_with("super::") || after.starts_with("super::") {
                 // `super::super` is `crate::eval`, outside the module.
                 continue;
             }
