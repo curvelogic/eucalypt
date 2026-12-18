@@ -25,6 +25,7 @@
 - [Working with Data](guide/working-with-data.md)
 - [The Command Line](guide/command-line.md)
 - [Language Server Protocol](guide/lsp.md)
+- [Eucalypt in the Browser (WASM)](guide/wasm.md)
 - [YAML Embedding](guide/yaml-embedding.md)
 - [Testing with Eucalypt](guide/testing.md)
 - [Date, Time, and Random Numbers](guide/date-time-random.md)
