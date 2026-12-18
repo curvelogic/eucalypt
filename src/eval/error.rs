@@ -907,9 +907,9 @@ fn lone_anaphor_note(
     // A rejected dict key or set element is one argument only: keep the
     // anaphor whose identity function is the rejected value, so another
     // argument that evaluated to a function is not blamed on an anaphor
-    // (eu-fnhjw, eu-sskt1). Each
-    // such identity function carries an annotation of its own, a copy of
-    // the call's location that no other value has.
+    // (eu-fnhjw, eu-sskt1). Each such identity function carries an
+    // annotation of its own, a copy of the call's location that no other
+    // value has.
     let rejected = match inner {
         ExecutionError::BadDictKey(_, _, function) => *function,
         ExecutionError::InvalidElement(_, detail) => detail.2,
