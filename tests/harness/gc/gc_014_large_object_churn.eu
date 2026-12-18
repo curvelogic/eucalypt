@@ -16,8 +16,10 @@ keep: arr.fill([100, 100], 7)
 
 step(a, i): a arr.set([i % 100, 0], i)
 
+# `seq` forces `keep` before the first step, so it is allocated before the
+# churn and must survive every collection the churn triggers
 `{ export: :suppress }
-churned: foldl(step, arr.zeros[100, 100], range(0, 3000))
+churned: foldl(step, seq(keep, arr.zeros[100, 100]), range(0, 3000))
 
 # Column 0 ends holding 2900..2999; everything else stays 0
 t1: (churned arr.get[99, 0]) = 2999
