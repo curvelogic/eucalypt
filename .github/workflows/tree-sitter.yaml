@@ -40,6 +40,12 @@ jobs:
         run: npx tree-sitter generate
         working-directory: editors/tree-sitter-eucalypt
 
+      # The committed parser must be what grammar.js generates, so the
+      # checks below (check-wasm in particular) test the committed sources.
+      - name: Check the committed parser is up to date
+        run: git diff --exit-code -- src/
+        working-directory: editors/tree-sitter-eucalypt
+
       # npm test wraps tree-sitter test (scripts/test-corpus.mjs, eu-2skal):
       # tree-sitter CLI 0.22.6 exits 0 when an :error corpus case parses
       # cleanly, when an :error case is :fail-fast, and when a case has no
@@ -86,14 +92,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # Speed only: the cargo registry and the release build of eu.
-      - name: Cache cargo
+      # Speed only: the cargo registry, as build-rust.yaml caches it. Not
+      # target, which restore-keys would let grow without limit.
+      - name: Cache cargo registry
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
           key: ${{ runner.os }}-ts-highlighting-cargo-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-ts-highlighting-cargo-
