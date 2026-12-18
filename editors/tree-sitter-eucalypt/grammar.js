@@ -32,8 +32,13 @@ const OPER_CHARS = /[.!@£%^&*|><\/\\+\=\-~;?$∸∧∨∘‖✓▶⊝→←⊕�
 const BRACKET_OPEN_RE = /[⟦⟨⟪⌈⌊⦃⦇⦉«‹【〔〖〘〚]/;
 const BRACKET_CLOSE_RE = /[⟧⟩⟫⌉⌋⦄⦈⦊»›】〕〗〙〛]/;
 
-// Identifiers (see the `identifier` rule for the character ranges).
-const IDENTIFIER_RE = /[•$?_a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02AF\u0370-\u03FF\u0400-\u04FF\u1F00-\u1FFF\u2100-\u214F][•$?_!*\-a-zA-Z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02AF\u0370-\u03FF\u0400-\u04FF\u1F00-\u1FFF\u2100-\u214F]*/;
+// Identifiers, as the Rowan lexer reads them (is_normal_start and
+// is_normal_continuation in src/syntax/rowan/lex.rs): a start of • $ ? _ or
+// any alphabetic character, then any of $ ? _ ! - * or any alphanumeric
+// character. Rust's char::is_alphabetic is the Unicode Alphabetic property
+// and is_alphanumeric adds the Numeric categories (N*). • only starts an
+// identifier: x•y is x followed by the anaphor-like name •y.
+const IDENTIFIER_RE = /[•$?_\p{Alphabetic}][$?_!*\-\p{Alphabetic}\p{N}]*/;
 
 module.exports = grammar({
   name: 'eucalypt',
@@ -164,9 +169,9 @@ module.exports = grammar({
     // block keeps the bracket_expr shape an expression has,
     // (bracket_expr (soup (block))).
     _bracket_block_head: $ => seq(
-      BRACKET_OPEN_RE,
+      $.bracket_open,
       alias($._bracket_block_soup, $.soup),
-      BRACKET_CLOSE_RE,
+      $.bracket_close,
     ),
 
     _bracket_block_soup: $ => $.block,
@@ -183,9 +188,9 @@ module.exports = grammar({
     // precedence prefers it to the bracket_expr reading of the same head,
     // as ⟦ x ⟧ and ⟦ [a, b] ⟧ are also expressions.
     _bracket_head: $ => prec.dynamic(1, seq(
-      BRACKET_OPEN_RE,
+      $.bracket_open,
       $._bracket_param,
-      BRACKET_CLOSE_RE,
+      $.bracket_close,
     )),
 
     _bracket_param: $ => choice(
@@ -239,8 +244,8 @@ module.exports = grammar({
         // Idiot bracket operator: (⟦ x ⟧), (⟦ [{m}] ⟧) — declares a
         // bracket-pair function, with the same parameter as an unparenthesised
         // bracket head (_bracket_head); (⟦{}⟧) declares a monadic one
-        seq(BRACKET_OPEN_RE, $._bracket_param, BRACKET_CLOSE_RE),
-        seq(BRACKET_OPEN_RE, '{', '}', BRACKET_CLOSE_RE),
+        seq($.bracket_open, $._bracket_param, $.bracket_close),
+        seq($.bracket_open, '{', '}', $.bracket_close),
         // Binary operator: (l op r); an operand may be quoted, ('l' op 'r')
         seq($._name, $.operator, $._name),
         // Unary prefix operator: (op x)
@@ -426,18 +431,23 @@ module.exports = grammar({
       ']',
     )),
 
+    // The delimiters of a bracket pair, named so that queries can capture
+    // them alone (eu-ioz21.8).
+    bracket_open: $ => BRACKET_OPEN_RE,
+    bracket_close: $ => BRACKET_CLOSE_RE,
+
     // Idiot bracket expression: ⟦ expr ⟧, «expr», ⌈ expr ⌉, etc.
     // The bracket pair determines which bracket-pair function is applied.
     //
     // Monadic blocks use bracket syntax and may contain declarations rather
     // than plain expressions, so we allow either soup or declarations inside.
     bracket_expr: $ => seq(
-      BRACKET_OPEN_RE,
+      $.bracket_open,
       optional(choice(
         $.soup,
         repeat1(seq($.declaration, optional(','))),
       )),
-      BRACKET_CLOSE_RE,
+      $.bracket_close,
     ),
 
     // === Literals ===
@@ -650,7 +660,7 @@ module.exports = grammar({
 
     // Operators: sequences of operator characters.
     // Bracket characters (⟦⟧⟨⟩⟪⟫⌈⌉⌊⌋) are deliberately excluded here;
-    // they are matched by the bracket_expr rule via BRACKET_OPEN_RE/BRACKET_CLOSE_RE.
+    // they are the bracket_open and bracket_close tokens below.
     // ‖ (U+2016 DOUBLE VERTICAL LINE) is included as the cons operator.
     // NB: this rule must stay in sync with OPER_CHARS above (single source of
     // truth) — a hand-duplicated copy previously drifted and silently dropped

@@ -33,8 +33,13 @@ import { fileURLToPath } from "node:url";
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CORPUS_DIR = path.join(PKG_DIR, "test", "corpus");
 
+// The CLI's native binary, which tree-sitter-cli's cli.js wraps. Spawning it
+// directly needs no shell, so no argument is re-parsed by one; the npm shim
+// in node_modules/.bin is a .cmd file on Windows, which only a shell can run
+// (eu-ioz21.18).
 function treeSitterBin() {
-  const local = path.join(PKG_DIR, "node_modules", ".bin", "tree-sitter");
+  const exe = process.platform === "win32" ? "tree-sitter.exe" : "tree-sitter";
+  const local = path.join(PKG_DIR, "node_modules", "tree-sitter-cli", exe);
   return fs.existsSync(local) ? local : "tree-sitter";
 }
 
@@ -125,9 +130,6 @@ function corpusFiles(dir) {
 // no parser directories leaves only this package (the working directory).
 const ISOLATED_CONFIG = { "parser-directories": [] };
 
-// npm resolves a .cmd shim for the CLI on Windows, which needs a shell.
-const SPAWN_SHELL = process.platform === "win32";
-
 function checkCorpus() {
   const problems = [];
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ts-eucalypt-error-cases-"));
@@ -159,7 +161,7 @@ function checkCorpus() {
         const r = spawnSync(
           treeSitterBin(),
           ["parse", "--quiet", "--config-path", config, input],
-          { cwd: PKG_DIR, encoding: "utf8", shell: SPAWN_SHELL },
+          { cwd: PKG_DIR, encoding: "utf8" },
         );
         if (r.error) throw r.error;
         const reported = /\((ERROR|MISSING)\b/.test(r.stdout);
@@ -193,7 +195,6 @@ if (!corpusOnly) {
   const r = spawnSync(treeSitterBin(), ["test", ...args], {
     cwd: PKG_DIR,
     stdio: "inherit",
-    shell: SPAWN_SHELL,
   });
   if (r.error) throw r.error;
   if (r.status !== 0) process.exit(r.status ?? 1);

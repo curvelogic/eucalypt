@@ -353,9 +353,11 @@ result: ⟦ x ⟧
       (identifier))
     (soup
       (bracket_expr
+        (bracket_open)
         (soup
           (name
-            (identifier)))))))
+            (identifier)))
+        (bracket_close)))))
 
 ================================================================================
 Lens bracket expression
@@ -371,6 +373,7 @@ path: ‹ :items 0 :meta ›
       (identifier))
     (soup
       (bracket_expr
+        (bracket_open)
         (soup
           (literal
             (symbol
@@ -379,7 +382,8 @@ path: ‹ :items 0 :meta ›
             (number))
           (literal
             (symbol
-              (identifier))))))))
+              (identifier))))
+        (bracket_close)))))
 
 ================================================================================
 Anaphor underscore
@@ -854,9 +858,11 @@ result: ⌈f⌉(1, 2)
     (soup
       (application
         (bracket_expr
+          (bracket_open)
           (soup
             (name
-              (identifier))))
+              (identifier)))
+          (bracket_close))
         (argument_list
           (soup
             (literal
@@ -880,9 +886,11 @@ result: ⌈f⌉{x: 1}
     (soup
       (block_application
         (bracket_expr
+          (bracket_open)
           (soup
             (name
-              (identifier))))
+              (identifier)))
+          (bracket_close))
         (block_argument
           (declaration
             (declaration_head
@@ -906,9 +914,11 @@ result: ⌈f⌉[1, 2]
     (soup
       (list_application
         (bracket_expr
+          (bracket_open)
           (soup
             (name
-              (identifier))))
+              (identifier)))
+          (bracket_close))
         (list_argument
           (soup
             (literal
@@ -1181,7 +1191,9 @@ report §2.3: bracket_expr was never reachable as a declaration_head)
   (declaration
     (declaration_head
       (bracket_expr
-        (identifier)))
+        (bracket_open)
+        (identifier)
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -1199,8 +1211,10 @@ pass — the ⌈[x]⌉/⌊[x]⌋ ceiling/floor notation declared in lib/prelude.
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (list_pattern
-          (identifier))))
+          (identifier))
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -1573,9 +1587,11 @@ a: x
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (cons_pattern
           (identifier)
-          (identifier))))
+          (identifier))
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -1599,7 +1615,9 @@ a: x
   (declaration
     (declaration_head
       (bracket_expr
-        (identifier)))
+        (bracket_open)
+        (identifier)
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2076,7 +2094,9 @@ Bracket-pair head, plain name parameter (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
-        (identifier)))
+        (bracket_open)
+        (identifier)
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2093,9 +2113,11 @@ Bracket-pair head, list pattern parameter (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (list_pattern
           (identifier)
-          (identifier))))
+          (identifier))
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2112,9 +2134,11 @@ Bracket-pair head, cons pattern parameter (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (cons_pattern
           (identifier)
-          (identifier))))
+          (identifier))
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2131,9 +2155,11 @@ Bracket-pair head, shorthand block pattern in a list (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (list_pattern
           (block_pattern
-            (identifier)))))
+            (identifier)))
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2150,12 +2176,14 @@ Bracket-pair head, renamed and shorthand block pattern fields in a list (eu-jd7l
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (list_pattern
           (block_pattern
             (block_pattern_field
               (identifier)
               (identifier))
-            (identifier)))))
+            (identifier)))
+        (bracket_close)))
     (soup
       (list
         (soup
@@ -2177,6 +2205,7 @@ Bracket-pair head, nested list and block patterns (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (cons_pattern
           (list_pattern
             (identifier)
@@ -2187,7 +2216,8 @@ Bracket-pair head, nested list and block patterns (eu-jd7l4)
               (list_pattern
                 (identifier)
                 (identifier))))
-          (identifier))))
+          (identifier))
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2204,9 +2234,11 @@ Parenthesised bracket-pair head with a block pattern in a list (eu-jd7l4)
   (declaration
     (declaration_head
       (operator_declaration
+        (bracket_open)
         (list_pattern
           (block_pattern
-            (identifier)))))
+            (identifier)))
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2223,8 +2255,10 @@ Monadic bracket-pair head (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (soup
-          (block))))
+          (block))
+        (bracket_close)))
     (soup
       (block
         (block_metadata
@@ -2254,7 +2288,9 @@ Parenthesised monadic bracket-pair head (eu-jd7l4)
 (source_file
   (declaration
     (declaration_head
-      (operator_declaration))
+      (operator_declaration
+        (bracket_open)
+        (bracket_close)))
     (soup
       (block
         (block_metadata
@@ -2287,6 +2323,7 @@ x: ⟦ [{m: 1}] ⟧ ⌈ [a, b] ⌉ ⟦ y ⟧
       (identifier))
     (soup
       (bracket_expr
+        (bracket_open)
         (soup
           (list
             (soup
@@ -2296,8 +2333,10 @@ x: ⟦ [{m: 1}] ⟧ ⌈ [a, b] ⌉ ⟦ y ⟧
                     (identifier))
                   (soup
                     (literal
-                      (number)))))))))
+                      (number))))))))
+        (bracket_close))
       (bracket_expr
+        (bracket_open)
         (soup
           (list
             (soup
@@ -2305,11 +2344,14 @@ x: ⟦ [{m: 1}] ⟧ ⌈ [a, b] ⌉ ⟦ y ⟧
                 (identifier)))
             (soup
               (name
-                (identifier))))))
+                (identifier)))))
+        (bracket_close))
       (bracket_expr
+        (bracket_open)
         (soup
           (name
-            (identifier)))))))
+            (identifier)))
+        (bracket_close)))))
 
 ================================================================================
 Bracket-pair head, quoted name parameter (eu-jd7l4)
@@ -2323,7 +2365,9 @@ Bracket-pair head, quoted name parameter (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
-        (quoted_identifier)))
+        (bracket_open)
+        (quoted_identifier)
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2340,6 +2384,7 @@ Bracket-pair head with a non-empty block parses, as in Rowan (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (soup
           (block
             (declaration
@@ -2347,7 +2392,8 @@ Bracket-pair head with a non-empty block parses, as in Rowan (eu-jd7l4)
                 (identifier))
               (soup
                 (literal
-                  (number))))))))
+                  (number))))))
+        (bracket_close)))
     (soup
       (literal
         (number)))))
@@ -2364,10 +2410,12 @@ Bracket-pair head with a block pattern outside a list is an ERROR node (eu-jd7l4
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (soup
           (block
             (ERROR
-              (identifier))))))
+              (identifier))))
+        (bracket_close)))
     (soup
       (name
         (identifier)))))
@@ -2384,9 +2432,61 @@ Bracket-pair head with two elements is an ERROR node (eu-jd7l4)
   (declaration
     (declaration_head
       (bracket_expr
+        (bracket_open)
         (identifier)
         (ERROR
-          (identifier))))
+          (identifier))
+        (bracket_close)))
+    (soup
+      (literal
+        (number)))))
+
+================================================================================
+A CJK identifier is one identifier, as in rowan (eu-ioz21.11)
+================================================================================
+
+名前: 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (declaration_head
+      (identifier))
+    (soup
+      (literal
+        (number)))))
+
+================================================================================
+A bullet starts an identifier but does not continue one, as in rowan (eu-ioz21.11)
+================================================================================
+
+z: x•y
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (declaration_head
+      (identifier))
+    (soup
+      (name
+        (identifier))
+      (name
+        (identifier)))))
+
+================================================================================
+A Unicode digit continues an identifier, as in rowan (eu-ioz21.11)
+================================================================================
+
+x٣: 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (declaration_head
+      (identifier))
     (soup
       (literal
         (number)))))

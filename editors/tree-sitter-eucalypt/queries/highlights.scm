@@ -23,8 +23,10 @@
 "}" @punctuation.bracket
 "`" @punctuation.special
 
-; Idiot bracket expressions — highlight the bracket delimiters distinctively
-(bracket_expr) @punctuation.special
+; Idiot bracket expressions — the delimiters of a bracket pair are
+; operators, as rowan marks them (eu-ioz21.8)
+(bracket_open) @operator
+(bracket_close) @operator
 
 ; Function application
 (application
