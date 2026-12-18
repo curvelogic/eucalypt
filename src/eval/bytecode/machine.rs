@@ -5470,24 +5470,19 @@ impl BcBifContext<'_, '_> {
             run_result = self.drive_to_whnf(force_site);
         }
         if run_result.is_err() {
-            // The slot still holds the black hole exactly when our `Update`
-            // has not written it. (The `Update` at the bottom of the stack
-            // need not be ours: once ours fires, a metadata body entered
-            // after it pushes its own there.) The restore cannot fail — the
-            // slot was read through this frame before the sub-run — and is
-            // not allowed to skip restoring the caller's stack below, so a
-            // failure is ignored.
+            // Always put the thunk back in the field's own slot, through the
+            // rooted frame (never through whichever `Update` is at the bottom
+            // of the stack: once ours fires, a metadata body entered after it
+            // pushes its own there). Even when our `Update` has already
+            // written the slot — a metadata value whose body then failed —
+            // the memoised value would hold that body's black hole, so the
+            // thunk goes back. The restore cannot fail (the slot was read
+            // through this frame before the sub-run) and must not skip
+            // restoring the caller's stack below, so a failure is ignored.
             if let BcValue::Closure(root) = &self.state.stash[thunk_root + 1] {
                 let frame = root.env();
-                let blackhole = self.state.blackhole;
-                let still_held = matches!(
-                    view.scoped(frame).get(&view, i),
-                    Some(BcValue::Closure(c)) if c.code() == blackhole
-                );
-                if still_held {
-                    let original = self.state.stash[thunk_root].clone();
-                    let _ = view.scoped(frame).update(&view, i, original);
-                }
+                let original = self.state.stash[thunk_root].clone();
+                let _ = view.scoped(frame).update(&view, i, original);
             }
         }
         let result = exit_whnf_subrun(
@@ -8628,37 +8623,39 @@ mod tests {
         assert!(m.state.stash.is_empty(), "the stash is balanced");
     }
 
-    /// eu-14ya9: when the field's thunk evaluates to a metadata-wrapped
-    /// value, its own `Update` fires and the metadata body's slot gets an
-    /// `Update` of its own. A failure in that body must not put the field's
-    /// thunk into the body's slot: the field's slot was already written.
+    /// eu-14ya9: after a failed force of a field whose thunk evaluates to a
+    /// metadata value whose body fails, reading the field again reports the
+    /// same error, not a spurious cycle on the body's black hole.
     ///
-    /// Fault injection: restoring through whichever `Update` is at the
-    /// bottom of the sub-run stack (the first version of the restore) fails
-    /// this test: the body slot ends up holding the field's thunk.
+    /// It also covers the slot the restore writes: the field's thunk goes
+    /// back into the field's own slot, never into the metadata body's.
+    ///
+    /// Fault injection: restoring only while the field's slot still holds
+    /// the black hole fails this test (the slot keeps the metadata value and
+    /// the second read reports a black hole), and so does restoring through
+    /// whichever `Update` is at the bottom of the sub-run stack (the field's
+    /// slot keeps the metadata value).
     #[test]
-    fn failed_metadata_body_is_not_restored_into_the_wrong_slot() {
-        // head = let x = <thunk: 3(1)> in with_meta(9, x)
+    fn failed_metadata_body_reads_the_same_error_again() {
         let head = dsl::let_(
             vec![dsl::thunk(dsl::app(dsl::num(3), vec![dsl::num(1)]))],
             dsl::with_meta(dsl::num(9), dsl::lref(0)),
         );
         let (mut m, cell) = cons_over_thunk(head);
-        let BcValue::Closure(before) = field_slot(&m, &cell, 0) else {
-            panic!("the head starts as a closure")
+        let Err(first) = force_field_in(&mut m, &cell, 0) else {
+            panic!("the first read fails")
         };
-        assert!(force_field_in(&mut m, &cell, 0).is_err());
-        let BcValue::Closure(meta) = field_slot(&m, &cell, 0) else {
-            panic!("the field's slot holds the metadata value")
+        assert!(
+            is_thunk(&field_slot(&m, &cell, 0)),
+            "the field's thunk is back in its slot"
+        );
+        let Err(second) = force_field_in(&mut m, &cell, 0) else {
+            panic!("the second read fails")
         };
-        let view = MutatorHeapView::new(&m.heap);
-        let BcValue::Closure(inner) = view.scoped(meta.env()).get(&view, 0).unwrap() else {
-            panic!("the body slot holds a closure")
-        };
-        assert_ne!(
-            inner.code(),
-            before.code(),
-            "the field's thunk was written into the metadata body's slot"
+        assert_eq!(
+            std::mem::discriminant(&second),
+            std::mem::discriminant(&first),
+            "first read: {first:?}; second read: {second:?}"
         );
     }
 
@@ -8689,7 +8686,7 @@ mod tests {
             "the tail starts unevaluated"
         );
         let second = with_ctx(&mut m, |ctx, view| {
-            crate::eval::stg::list::nth_cell(ctx, view, cell.clone(), 1, Smid::default())
+            crate::eval::stg::list::nth_cell(ctx, view, cell.clone(), 1, Smid::fake(7030))
         })
         .unwrap();
         assert_eq!(
