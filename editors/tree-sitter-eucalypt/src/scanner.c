@@ -532,6 +532,22 @@ static bool is_operator_char(int32_t c) {
     if (c == 0x2713) return true;  // ✓ CHECK MARK (postfix non-nil check)
     if (c == 0x25B3 || c == 0x25B6 || c == 0x25BD) return true;  // △ ▶ ▽
     if (c == 0x2A08) return true;  // ⨈ N-ARY LOGICAL AND WITH DOT (∏-adjacent)
+    // Symbol and punctuation characters of the Greek, Greek Extended and
+    // Letterlike Symbols blocks (℘ ⅀ ℃ № · ͵ ...), which grammar.js's
+    // OPER_CHARS also lists: rowan reads them as operator characters
+    // (eu-ioz21.11).
+    static const int32_t block_symbols[] = {
+        0x0375, 0x037E, 0x0384, 0x0385, 0x0387, 0x03F6, 0x0482, 0x1FBD,
+        0x1FBF, 0x1FC0, 0x1FC1, 0x1FCD, 0x1FCE, 0x1FCF, 0x1FDD, 0x1FDE,
+        0x1FDF, 0x1FED, 0x1FEE, 0x1FEF, 0x1FFD, 0x1FFE, 0x2100, 0x2101,
+        0x2103, 0x2104, 0x2105, 0x2106, 0x2108, 0x2109, 0x2114, 0x2116,
+        0x2117, 0x2118, 0x211E, 0x211F, 0x2120, 0x2121, 0x2122, 0x2123,
+        0x2125, 0x2127, 0x2129, 0x212E, 0x213A, 0x213B, 0x2140, 0x2141,
+        0x2142, 0x2143, 0x2144, 0x214A, 0x214B, 0x214C, 0x214D, 0x214F,
+    };
+    for (size_t i = 0; i < sizeof(block_symbols) / sizeof(block_symbols[0]); i++) {
+        if (c == block_symbols[i]) return true;
+    }
     return false;
 }
 

@@ -1407,12 +1407,16 @@ static TSCharacterRange aux_sym_symbol_token1_character_set_2[] = {
 
 static TSCharacterRange sym_operator_character_set_1[] = {
   {'!', '!'}, {'$', '&'}, {'*', '+'}, {'-', '/'}, {';', '@'}, {'\\', '\\'}, {'^', '^'}, {'|', '|'},
-  {'~', '~'}, {0xa1, 0xa1}, {0xa3, 0xa3}, {0xac, 0xac}, {0xb1, 0xb1}, {0xd7, 0xd7}, {0xf7, 0xf7}, {0x2016, 0x2016},
-  {0x20ac, 0x20ac}, {0x2190, 0x21bb}, {0x21d0, 0x21ea}, {0x2200, 0x2200}, {0x2202, 0x2203}, {0x2205, 0x2205}, {0x2207, 0x2209}, {0x220f, 0x220f},
-  {0x2211, 0x2211}, {0x2216, 0x2216}, {0x2218, 0x2218}, {0x221a, 0x221a}, {0x221e, 0x221e}, {0x2223, 0x2224}, {0x2227, 0x222b}, {0x2238, 0x2238},
-  {0x223c, 0x223c}, {0x2248, 0x2248}, {0x2260, 0x2261}, {0x2264, 0x2265}, {0x226a, 0x226b}, {0x2282, 0x228b}, {0x2295, 0x2295}, {0x2297, 0x2297},
-  {0x2299, 0x2299}, {0x229d, 0x229f}, {0x22a1, 0x22a5}, {0x22a8, 0x22a9}, {0x22b8, 0x22b8}, {0x22ba, 0x22ba}, {0x22c0, 0x22c6}, {0x22c8, 0x22ca},
-  {0x22ee, 0x22f1}, {0x25b3, 0x25b3}, {0x25b6, 0x25b6}, {0x25bd, 0x25bd}, {0x2713, 0x2713}, {0x27f5, 0x27ff}, {0x2a08, 0x2a08},
+  {'~', '~'}, {0xa1, 0xa1}, {0xa3, 0xa3}, {0xac, 0xac}, {0xb1, 0xb1}, {0xd7, 0xd7}, {0xf7, 0xf7}, {0x375, 0x375},
+  {0x37e, 0x37e}, {0x384, 0x385}, {0x387, 0x387}, {0x3f6, 0x3f6}, {0x482, 0x482}, {0x1fbd, 0x1fbd}, {0x1fbf, 0x1fc1}, {0x1fcd, 0x1fcf},
+  {0x1fdd, 0x1fdf}, {0x1fed, 0x1fef}, {0x1ffd, 0x1ffe}, {0x2016, 0x2016}, {0x20ac, 0x20ac}, {0x2100, 0x2101}, {0x2103, 0x2106}, {0x2108, 0x2109},
+  {0x2114, 0x2114}, {0x2116, 0x2118}, {0x211e, 0x2123}, {0x2125, 0x2125}, {0x2127, 0x2127}, {0x2129, 0x2129}, {0x212e, 0x212e}, {0x213a, 0x213b},
+  {0x2140, 0x2144}, {0x214a, 0x214d}, {0x214f, 0x214f}, {0x2190, 0x21bb}, {0x21d0, 0x21ea}, {0x2200, 0x2200}, {0x2202, 0x2203}, {0x2205, 0x2205},
+  {0x2207, 0x2209}, {0x220f, 0x220f}, {0x2211, 0x2211}, {0x2216, 0x2216}, {0x2218, 0x2218}, {0x221a, 0x221a}, {0x221e, 0x221e}, {0x2223, 0x2224},
+  {0x2227, 0x222b}, {0x2238, 0x2238}, {0x223c, 0x223c}, {0x2248, 0x2248}, {0x2260, 0x2261}, {0x2264, 0x2265}, {0x226a, 0x226b}, {0x2282, 0x228b},
+  {0x2295, 0x2295}, {0x2297, 0x2297}, {0x2299, 0x2299}, {0x229d, 0x229f}, {0x22a1, 0x22a5}, {0x22a8, 0x22a9}, {0x22b8, 0x22b8}, {0x22ba, 0x22ba},
+  {0x22c0, 0x22c6}, {0x22c8, 0x22ca}, {0x22ee, 0x22f1}, {0x25b3, 0x25b3}, {0x25b6, 0x25b6}, {0x25bd, 0x25bd}, {0x2713, 0x2713}, {0x27f5, 0x27ff},
+  {0x2a08, 0x2a08},
 };
 
 static bool ts_lex(TSLexer *lexer, TSStateId state) {
@@ -1445,7 +1449,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(59);
       if (set_contains(sym_bracket_open_character_set_1, 15, lookahead)) ADVANCE(57);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       if (set_contains(aux_sym_symbol_token1_character_set_1, 726, lookahead)) ADVANCE(86);
       END_STATE();
     case 1:
@@ -1520,7 +1524,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('\t' <= lookahead && lookahead <= '\r') ||
           lookahead == ' ') SKIP(8);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       END_STATE();
     case 8:
       if (lookahead == '#') ADVANCE(41);
@@ -1531,7 +1535,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('\t' <= lookahead && lookahead <= '\r') ||
           lookahead == ' ') SKIP(8);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       END_STATE();
     case 9:
       if (lookahead == '#') ADVANCE(41);
@@ -1690,7 +1694,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(59);
       if (set_contains(sym_bracket_open_character_set_1, 15, lookahead)) ADVANCE(57);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       if (set_contains(aux_sym_symbol_token1_character_set_1, 726, lookahead)) ADVANCE(97);
       END_STATE();
     case 32:
@@ -1721,7 +1725,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(59);
       if (set_contains(sym_bracket_open_character_set_1, 15, lookahead)) ADVANCE(57);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       if (set_contains(aux_sym_symbol_token1_character_set_1, 726, lookahead)) ADVANCE(97);
       END_STATE();
     case 33:
@@ -1754,7 +1758,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(59);
       if (set_contains(sym_bracket_open_character_set_1, 15, lookahead)) ADVANCE(57);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       if (set_contains(aux_sym_symbol_token1_character_set_1, 726, lookahead)) ADVANCE(97);
       END_STATE();
     case 34:
@@ -1783,7 +1787,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(59);
       if (set_contains(sym_bracket_open_character_set_1, 15, lookahead)) ADVANCE(57);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       if (set_contains(aux_sym_symbol_token1_character_set_1, 726, lookahead)) ADVANCE(97);
       END_STATE();
     case 35:
@@ -1814,7 +1818,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(59);
       if (set_contains(sym_bracket_open_character_set_1, 15, lookahead)) ADVANCE(57);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       if (set_contains(aux_sym_symbol_token1_character_set_1, 726, lookahead)) ADVANCE(97);
       END_STATE();
     case 36:
@@ -1863,7 +1867,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
           lookahead == ' ') SKIP(37);
       if (set_contains(sym_bracket_open_character_set_1, 15, lookahead)) ADVANCE(57);
       if (set_contains(sym_bracket_close_character_set_1, 15, lookahead)) ADVANCE(58);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       if (set_contains(aux_sym_symbol_token1_character_set_1, 726, lookahead)) ADVANCE(97);
       END_STATE();
     case 38:
@@ -2171,11 +2175,11 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
     case 98:
       ACCEPT_TOKEN(sym_operator);
       if (('0' <= lookahead && lookahead <= '9')) ADVANCE(59);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       END_STATE();
     case 99:
       ACCEPT_TOKEN(sym_operator);
-      if (set_contains(sym_operator_character_set_1, 55, lookahead)) ADVANCE(99);
+      if (set_contains(sym_operator_character_set_1, 81, lookahead)) ADVANCE(99);
       END_STATE();
     default:
       return false;

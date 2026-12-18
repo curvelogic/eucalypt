@@ -605,14 +605,16 @@ metadata and its head, to the declaration; it indents as the declaration."
 (defun eucalypt-mode--token-at (bol)
   "Return the smallest node at BOL, anonymous tokens included.
 `treesit-node-at', which the indentation engine starts from, skips some
-anonymous tokens (a leading `,', a bracket-pair opener such as `⟦')."
+anonymous tokens (a leading `,')."
   (treesit-node-on bol bol))
 
 (defun eucalypt-mode--hidden-node (bol)
   "Return the largest node starting at BOL, found from its anonymous token.
-A line beginning with a bracket-pair opener (`⟦{}⟧: ...', `⌈ x ⌉') has
-no node for the indentation engine: `treesit-node-at' skips the opener.
-Return nil when there is none or BOL is not on such a token."
+A line beginning with a token `treesit-node-at' skips has no node for the
+indentation engine.  Bracket-pair openers were such tokens until the
+grammar named them (`bracket_open'); the rule stays as a fallback for any
+anonymous token at a line start.  Return nil when there is none or BOL is
+not on such a token."
   (let ((n (eucalypt-mode--token-at bol)))
     (when (and n (= (treesit-node-start n) bol))
       (while (and (treesit-node-parent n)
@@ -668,8 +670,9 @@ the commas and the closer line up with the opener."
      (eucalypt-mode--in-string-p eucalypt-mode--current-indentation 0)
      ;; A comment outside a declaration's value indents as the declaration
      (eucalypt-mode--declaration-comment-p parent 0)
-     ;; A line starting with an anonymous token the engine does not see,
-     ;; such as `⟦{}⟧:', indents as the node starting there
+     ;; A line starting with an anonymous token the engine does not see
+     ;; indents as the node starting there (a fallback: bracket-pair
+     ;; openers, the case it was written for, are now named nodes)
      (eucalypt-mode--hidden-node-p eucalypt-mode--hidden-anchor
                                    eucalypt-mode--hidden-offset)
      ;; Top-level declarations at column 0
