@@ -1,2 +1,6 @@
+` "Runs echo directly, with no shell, so the fixture behaves the same on every
+platform: Windows has no echo binary, so it goes through cmd.exe."
+echo-args: (eu.os = "windows") then(["cmd.exe", "/C", "echo", "hello", "world"], ["echo", "hello", "world"])
+
 ` { target: :result }
-result: "echo hello world" io.shell io.map(dbg{}) io.checked io.map(.stdout)
+result: echo-args io.exec io.map(dbg{}) io.checked io.map(.stdout)

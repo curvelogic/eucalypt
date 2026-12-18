@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/125_dbg_io_function_wrap.eu:2:28
+primary: user tests/harness/errors/125_dbg_io_function_wrap.eu:6:19
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: IO operations are not permitted; use the --allow-io (-I) flag to enable
-  ┌─ tests/harness/errors/125_dbg_io_function_wrap.eu:2:28
+  ┌─ tests/harness/errors/125_dbg_io_function_wrap.eu:6:19
   │
-2 │ result: "echo hello world" io.shell io.checked io.map(▶(.stdout))
-  │                            ^^
+6 │ result: echo-args io.exec io.checked io.map(▶(.stdout))
+  │                   ^^
