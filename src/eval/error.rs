@@ -880,6 +880,9 @@ fn lone_anaphor_note(
         // A function passed as a dict key: `ks map(dict.get-in-or(d, 0, _))`
         // (eu-fnhjw). Which anaphors it can be is settled below.
         ExecutionError::BadDictKey(_, _, function) => function.is_some(),
+        // A function given as a set or vec element: `xs map(set.add(_, s))`
+        // (eu-sskt1).
+        ExecutionError::InvalidElement(_, detail) => detail.2.is_some(),
         _ => false,
     };
     if !shape {
@@ -901,19 +904,25 @@ fn lone_anaphor_note(
         // kept even when the call spans lines, and comments are dropped.
         Some(crate::common::evidence::one_line(text))
     };
-    // A rejected dict key is one argument only: keep the anaphor whose
-    // identity function is the rejected key, so another argument that
-    // evaluated to a function is not blamed on an anaphor (eu-fnhjw). Each
+    // A rejected dict key or set element is one argument only: keep the
+    // anaphor whose identity function is the rejected value, so another
+    // argument that evaluated to a function is not blamed on an anaphor
+    // (eu-fnhjw, eu-sskt1). Each
     // such identity function carries an annotation of its own, a copy of
     // the call's location that no other value has.
-    let lone: Vec<(usize, Smid)> = match inner {
-        ExecutionError::BadDictKey(_, _, Some(function)) => call
+    let rejected = match inner {
+        ExecutionError::BadDictKey(_, _, function) => *function,
+        ExecutionError::InvalidElement(_, detail) => detail.2,
+        _ => None,
+    };
+    let lone: Vec<(usize, Smid)> = match rejected {
+        Some(function) => call
             .anaphors
             .iter()
-            .filter(|(_, anaphor)| source_map.lone_anaphor_annotation(*anaphor) == Some(*function))
+            .filter(|(_, anaphor)| source_map.lone_anaphor_annotation(*anaphor) == Some(function))
             .copied()
             .collect(),
-        _ => call.anaphors.clone(),
+        None => call.anaphors.clone(),
     };
     if lone.is_empty() {
         return None;
@@ -1267,8 +1276,12 @@ pub enum ExecutionError {
     /// the rejected element, e.g. "a list". The message names the element
     /// as the problem, so a set given as a set element no longer reads as
     /// the contradictory "expected set, found set" (eu-oaz72.74).
+    ///
+    /// `.1.2` is, when the element is a function, the function's own
+    /// annotation: where it was written, so a lone-anaphor note can tell
+    /// which argument it came from (eu-sskt1).
     #[error("{}", format_invalid_element(&.1.0, &.1.1))]
-    InvalidElement(Smid, Box<(IntrinsicType, String)>),
+    InvalidElement(Smid, Box<(IntrinsicType, String, Option<Smid>)>),
     #[error("bad regex: {}\n  help: the pattern '{}' is not a valid regular expression", .1.1, .1.0)]
     BadRegex(Smid, Box<(String, String)>),
     #[error("{}", format_bad_datetime_components(&.1.0, &.1.1, &.1.2, &.1.3, &.1.4, &.1.5, &.1.6))]

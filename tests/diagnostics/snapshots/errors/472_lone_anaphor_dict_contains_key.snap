@@ -1,0 +1,66 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/472_lone_anaphor_dict_contains_key
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/472_lone_anaphor_dict_contains_key.eu
+prelude-modes: divergent
+
+=== blob prelude ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13
+help-lines: 0
+note-lines: 2
+secondary-labels: 1
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling 'map'
+  ┌─ tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13
+  │
+3 │ x: [:a] map(dict.contains?(_, d))
+  │             ^^^^^^^^^^^^^^^^^^^^ expected a → b, found bool
+
+error: invalid dict key: a function cannot be a key
+  ┌─ tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13
+  │
+3 │ x: [:a] map(dict.contains?(_, d))
+  │         ----^^^^^^^^^^^^^^^^^^^^-
+  │         │
+  │         called from here
+  │
+  = note: in 'dict.contains?(_, d)', '_' is the whole of argument 1, so that argument is the identity function: an expression anaphor's scope ends at the commas and parentheses round it
+  = dict keys are numbers, strings, symbols, or lists of those (nested at most 32 deep)
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 1
+code: -
+primary: user tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling 'map'
+  ┌─ tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13
+  │
+3 │ x: [:a] map(dict.contains?(_, d))
+  │             ^^^^^^^^^^^^^^^^^^^^ expected a → b, found bool
+
+error: invalid dict key: a function cannot be a key
+  ┌─ tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13
+  │
+3 │ x: [:a] map(dict.contains?(_, d))
+  │             ^^^^^^^^^^^^^^^^^^^^
+  │
+  = note: in 'dict.contains?(_, d)', '_' is the whole of argument 1, so that argument is the identity function: an expression anaphor's scope ends at the commas and parentheses round it
+  = dict keys are numbers, strings, symbols, or lists of those (nested at most 32 deep)

@@ -1,0 +1,3 @@
+` "A lone anaphor given as a set element gets the lone-anaphor note (eu-sskt1)"
+s: set.of([1])
+x: [1] map(set.add(_, s))

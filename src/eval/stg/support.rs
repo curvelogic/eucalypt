@@ -495,7 +495,7 @@ fn with_article(ty: &IntrinsicType) -> String {
 /// The error for a value that cannot be an element of `collection`
 /// (`IntrinsicType::Set` or `IntrinsicType::Vec`), located at `smid`.
 fn invalid_element(smid: Smid, collection: &IntrinsicType, found: String) -> ExecutionError {
-    ExecutionError::InvalidElement(smid, Box::new((collection.clone(), found)))
+    ExecutionError::InvalidElement(smid, Box::new((collection.clone(), found, None)))
 }
 
 /// Convert a native value to a set/vec element.
@@ -570,8 +570,16 @@ pub fn closure_to_element(
         Some(DataConstructor::BoolTrue | DataConstructor::BoolFalse) => "a boolean".to_string(),
         Some(DataConstructor::Unit) => "null".to_string(),
         Some(_) => "a structured value".to_string(),
-        // No data tag: an unsaturated lambda or partial application.
-        None => "a function".to_string(),
+        // No data tag: an unsaturated lambda or partial application. Its
+        // own annotation says where it was written, so the diagnostic can
+        // tell which argument it came from (eu-sskt1).
+        None => {
+            let function = (item.arity() > 0).then(|| item.annotation());
+            return Err(ExecutionError::InvalidElement(
+                smid,
+                Box::new((collection.clone(), "a function".to_string(), function)),
+            ));
+        }
     };
     Err(invalid_element(smid, collection, found))
 }

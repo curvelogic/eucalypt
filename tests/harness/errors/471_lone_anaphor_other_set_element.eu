@@ -1,0 +1,4 @@
+` "A function set element from another argument is not blamed on a lone anaphor (eu-sskt1)"
+f(a): a
+s: set.of([1])
+x: [s] map(set.add(f, _))

@@ -10,7 +10,7 @@ eu-9wq0s: the same program, the same mistake, two different answers.
 The full text of both renderings is in the fixture's `.snap` file under
 `tests/diagnostics/snapshots/`.
 
-**18 of 515 fixtures diverge.**
+**21 of 518 fixtures diverge.**
 
 | fixture | blob primary | source primary | blob trace | source trace |
 |---|---|---|---|---|
@@ -31,6 +31,9 @@ The full text of both renderings is in the fixture's `.snap` file under
 | `errors/367_function_operand_string_intrinsic` | user tests/harness/errors/367_function_operand_string_intrinsic.eu:3:17 | user tests/harness/errors/367_function_operand_string_intrinsic.eu:3:17 | 1 (1 user) | 1 (1 user) |
 | `errors/372_lone_anaphor_in_map` | user tests/harness/errors/372_lone_anaphor_in_map.eu:3:18 | user tests/harness/errors/372_lone_anaphor_in_map.eu:3:18 | 1 (0 user) | 0 (0 user) |
 | `errors/384_lone_anaphor_primitive_operand` | user tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:15 | user tests/harness/errors/384_lone_anaphor_primitive_operand.eu:2:15 | 0 (0 user) | 1 (1 user) |
+| `errors/470_lone_anaphor_set_element` | user tests/harness/errors/470_lone_anaphor_set_element.eu:3:12 | user tests/harness/errors/470_lone_anaphor_set_element.eu:3:12 | 0 (0 user) | 0 (0 user) |
+| `errors/471_lone_anaphor_other_set_element` | user tests/harness/errors/471_lone_anaphor_other_set_element.eu:4:12 | user tests/harness/errors/471_lone_anaphor_other_set_element.eu:4:12 | 0 (0 user) | 0 (0 user) |
+| `errors/472_lone_anaphor_dict_contains_key` | user tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13 | user tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13 | 0 (0 user) | 0 (0 user) |
 | `errors/error_176` | user tests/harness/errors/error_176.eu:19:32 | user tests/harness/errors/error_176.eu:19:32 | 1 (1 user) | 0 (0 user) |
 
 ## Engine scope

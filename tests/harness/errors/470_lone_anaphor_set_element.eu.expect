@@ -1,0 +1,3 @@
+exit: 1
+stderr: "(?s)a function cannot be a set element.*errors[/\\]470_lone_anaphor_set_element\.eu:3:12.*'_' is the whole of argument 1, so that argument is the identity function"
+location: 3:12
