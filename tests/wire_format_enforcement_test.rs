@@ -583,65 +583,141 @@ fn every_blob_signature_matches_the_source_analysis() {
     );
 }
 
-/// A hashed bytecode file is only as fresh as the siblings it reads: the
-/// encoder sizes pap templates from `PAP_MAX_ARITY` in `program.rs` and
-/// takes `CodeRef` from the module root, so an edit there changes the
-/// blob's code without touching a hashed file (eu-92f0m.1). Every sibling
-/// module a hashed `src/eval/bytecode/` file names through `super::` or
-/// `bytecode::` outside its tests must itself be hashed, and so must
-/// `mod.rs` when it reaches the module root.
-#[test]
-fn hashed_bytecode_files_hash_the_siblings_they_read() {
-    const DIR: &str = "src/eval/bytecode/";
-    let hashed = |path: &str| DEMAND_ANALYSIS_PATHS.contains(&path);
-    let path_re = |name: &str| format!("{DIR}{name}.rs");
-
-    for file in DEMAND_ANALYSIS_PATHS.iter().filter(|p| p.starts_with(DIR)) {
-        let source = read(file);
-        // Unit tests may reach further than the encoder does; they do not
-        // shape the blob.
-        let code = source.split("#[cfg(test)]").next().unwrap_or(&source);
-
-        let mut uses_root = false;
-        for prefix in ["super::", "bytecode::"] {
-            for (at, _) in code.match_indices(prefix) {
-                let rest = &code[at + prefix.len()..];
-                // `super::{a::x, b::y, Z}` names several items at once.
-                let names: Vec<&str> = if let Some(group) = rest.strip_prefix('{') {
-                    group[..group.find('}').unwrap_or(group.len())]
-                        .split(',')
-                        .map(str::trim)
-                        .collect()
-                } else {
-                    vec![rest]
-                };
-                for name in names {
-                    let ident: String = name
-                        .chars()
-                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                        .collect();
-                    if ident.is_empty() {
-                        continue;
-                    }
-                    let sibling = path_re(&ident);
-                    if root().join(&sibling).is_file() {
-                        assert!(
-                            hashed(&sibling),
-                            "{file} reads {sibling}, which is not in DEMAND_ANALYSIS_PATHS: \
-                             an edit there could leave a stale blob reported fresh"
-                        );
-                    } else if prefix == "super::" && ident != "super" {
-                        uses_root = true;
+/// Source code with the parts that cannot shape the blob removed: line and
+/// doc comments, and every item under `#[cfg(test)]` (the attribute up to the
+/// end of the brace-balanced block, or the `;`, that follows it).
+fn non_test_code(source: &str) -> String {
+    let uncommented: String = source
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut out = String::new();
+    let mut rest = uncommented.as_str();
+    while let Some(at) = rest.find("#[cfg(test)]") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at..];
+        let semi = after.find(';');
+        let brace = after.find('{');
+        let end = match (brace, semi) {
+            (Some(b), Some(s)) if s < b => s + 1,
+            (Some(b), _) => {
+                let mut depth = 0usize;
+                let mut end = after.len();
+                for (i, c) in after[b..].char_indices() {
+                    match c {
+                        '{' => depth += 1,
+                        '}' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                end = b + i + 1;
+                                break;
+                            }
+                        }
+                        _ => {}
                     }
                 }
+                end
+            }
+            (None, Some(s)) => s + 1,
+            (None, None) => after.len(),
+        };
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A hashed bytecode file is only as fresh as the code it reads from its
+/// siblings: the encoder sizes pap templates from `PAP_MAX_ARITY` in
+/// `program.rs` and takes `CodeRef` from the module root, so an edit there
+/// changes the blob's code without touching a hashed file (eu-92f0m.1).
+///
+/// For every hashed `src/eval/bytecode/` file other than `mod.rs`, each item
+/// its non-test code names through `super::` or `bytecode::` is resolved to
+/// the file that defines it: a sibling module named directly, or, since
+/// `mod.rs` glob re-exports every sibling, the file that declares the item.
+/// That file must be hashed. A glob import of the module root would hide
+/// what is read, so it is refused. `mod.rs` is not scanned: inside it
+/// `super::` means `crate::eval`, and its own items read nothing the
+/// encoder bakes.
+#[test]
+fn hashed_bytecode_files_hash_the_code_they_read() {
+    const DIR: &str = "src/eval/bytecode/";
+    let sibling_path = |name: &str| format!("{DIR}{name}.rs");
+
+    // Which bytecode file declares each item, so that a read through the
+    // module root's re-exports resolves to its real source.
+    let mut declared_in: Vec<(String, String)> = Vec::new();
+    let declaration = regex::Regex::new(
+        r"(?m)^\s*pub(?:\([^)]*\))?\s+(?:const|static|fn|struct|enum|type|trait|union)\s+([A-Za-z_][A-Za-z0-9_]*)",
+    )
+    .unwrap();
+    for entry in std::fs::read_dir(root().join(DIR)).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "rs") {
+            let relative = format!("{DIR}{}", path.file_name().unwrap().to_string_lossy());
+            let source = std::fs::read_to_string(&path).unwrap();
+            for capture in declaration.captures_iter(&source) {
+                declared_in.push((capture[1].to_string(), relative.clone()));
             }
         }
-        if uses_root {
+    }
+    let resolve = |ident: &str| -> Option<String> {
+        let sibling = sibling_path(ident);
+        if root().join(&sibling).is_file() {
+            return Some(sibling);
+        }
+        declared_in
+            .iter()
+            .find(|(name, _)| name == ident)
+            .map(|(_, file)| file.clone())
+    };
+
+    let reference =
+        regex::Regex::new(r"(?:\bsuper|\bbytecode)::(\{[^}]*\}|\*|[A-Za-z_][A-Za-z0-9_]*)")
+            .unwrap();
+    for file in DEMAND_ANALYSIS_PATHS
+        .iter()
+        .filter(|p| p.starts_with(DIR) && !p.ends_with("/mod.rs"))
+    {
+        let code = non_test_code(&read(file));
+        for capture in reference.captures_iter(&code) {
+            let whole = capture.get(0).unwrap().as_str();
+            let target = &capture[1];
+            if whole.starts_with("super::super") {
+                // `super::super` is `crate::eval`, outside the module.
+                continue;
+            }
             assert!(
-                hashed("src/eval/bytecode/mod.rs"),
-                "{file} reads an item from src/eval/bytecode/mod.rs, which is not \
-                 in DEMAND_ANALYSIS_PATHS"
+                target != "*",
+                "{file} glob-imports the bytecode module root; name the items it \
+                 reads so that this test can check where they come from"
             );
+            let idents: Vec<&str> = match target.strip_prefix('{') {
+                Some(group) => group
+                    .trim_end_matches('}')
+                    .split(',')
+                    .map(|item| item.trim().split("::").next().unwrap_or("").trim())
+                    .filter(|item| !item.is_empty())
+                    .collect(),
+                None => vec![target],
+            };
+            for ident in idents {
+                assert!(
+                    ident != "*",
+                    "{file} glob-imports the bytecode module root; name the items it reads"
+                );
+                let source = resolve(ident).unwrap_or_else(|| {
+                    panic!("{file} reads {ident} from the bytecode module, but no file there declares it")
+                });
+                assert!(
+                    DEMAND_ANALYSIS_PATHS.contains(&source.as_str()),
+                    "{file} reads {ident} from {source}, which is not in \
+                     DEMAND_ANALYSIS_PATHS: an edit there could leave a stale blob \
+                     reported fresh"
+                );
+            }
         }
     }
 }

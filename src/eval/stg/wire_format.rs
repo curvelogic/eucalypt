@@ -143,8 +143,9 @@ pub const INTRINSIC_TABLE_PATH: &str = "src/eval/intrinsics.rs";
 /// the blob's per-slot demand signatures (`PreludeBlob::demand_signatures`,
 /// eu-oaz72.77), and of the bytecode encoder and closedness analysis (with
 /// the opcode table, program layout and module root they read) that decide
-/// the encoded form flags (eu-oaz72.175). The STG compiler, which acts on the signatures, and the
-/// constructor-arity table are covered by [`STG_SOURCE_ROOTS`].
+/// the encoded form flags (eu-oaz72.175). The STG compiler, which acts on
+/// the signatures, and the constructor-arity table are covered by
+/// [`STG_SOURCE_ROOTS`].
 ///
 /// A signature is a claim about which arguments a prelude function forces,
 /// and the STG compiler acts on it by evaluating those arguments early. A
