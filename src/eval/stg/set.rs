@@ -82,7 +82,7 @@ fn closure_to_set_key(
         Some(Ok(key)) => Ok(key),
         Some(Err(found)) => Err(ExecutionError::InvalidElement(
             machine.annotation(),
-            Box::new((IntrinsicType::Set, found)),
+            Box::new((IntrinsicType::Set, found, None)),
         )),
         None => Ok(closure_to_element(machine, view, item, &IntrinsicType::Set)?.to_key()),
     }

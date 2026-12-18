@@ -6603,6 +6603,27 @@ pub fn test_error_418_lone_anaphor_named_function_dict_key() {
     run_error_test(&error_opts("418_lone_anaphor_named_function_dict_key.eu"));
 }
 
+/// A lone anaphor given as a set element gets the lone-anaphor note
+/// (eu-sskt1).
+#[test]
+pub fn test_error_470_lone_anaphor_set_element() {
+    run_error_test(&error_opts("470_lone_anaphor_set_element.eu"));
+}
+
+/// A named function rejected as a set element is not blamed on a lone
+/// anaphor in another argument (eu-sskt1).
+#[test]
+pub fn test_error_471_lone_anaphor_other_set_element() {
+    run_error_test(&error_opts("471_lone_anaphor_other_set_element.eu"));
+}
+
+/// A lone anaphor as the key of `dict.contains?`, an intrinsic alias, gets
+/// the lone-anaphor note (eu-h6bpz).
+#[test]
+pub fn test_error_472_lone_anaphor_dict_contains_key() {
+    run_error_test(&error_opts("472_lone_anaphor_dict_contains_key.eu"));
+}
+
 /// A prelude function rejected as a dict key is not blamed on a lone
 /// anaphor in another argument (eu-fnhjw).
 #[test]

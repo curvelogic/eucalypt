@@ -1,0 +1,48 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/471_lone_anaphor_other_set_element
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/471_lone_anaphor_other_set_element.eu
+prelude-modes: divergent
+
+=== blob prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/471_lone_anaphor_other_set_element.eu:4:12
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: a function cannot be a set element: set elements must be numbers, strings or symbols, or lists of them
+  ┌─ tests/harness/errors/471_lone_anaphor_other_set_element.eu:4:12
+  │
+4 │ x: [s] map(set.add(f, _))
+  │        ----^^^^^^^^^^^^^-
+  │        │
+  │        called from here
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/471_lone_anaphor_other_set_element.eu:4:12
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: a function cannot be a set element: set elements must be numbers, strings or symbols, or lists of them
+  ┌─ tests/harness/errors/471_lone_anaphor_other_set_element.eu:4:12
+  │
+4 │ x: [s] map(set.add(f, _))
+  │            ^^^^^^^^^^^^^

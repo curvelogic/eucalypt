@@ -1,0 +1,52 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/470_lone_anaphor_set_element
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/470_lone_anaphor_set_element.eu
+prelude-modes: divergent
+
+=== blob prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/470_lone_anaphor_set_element.eu:3:12
+help-lines: 0
+note-lines: 1
+secondary-labels: 1
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: a function cannot be a set element: set elements must be numbers, strings or symbols, or lists of them
+  ┌─ tests/harness/errors/470_lone_anaphor_set_element.eu:3:12
+  │
+3 │ x: [1] map(set.add(_, s))
+  │        ----^^^^^^^^^^^^^-
+  │        │
+  │        called from here
+  │
+  = note: in 'set.add(_, s)', '_' is the whole of argument 1, so that argument is the identity function: an expression anaphor's scope ends at the commas and parentheses round it
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/470_lone_anaphor_set_element.eu:3:12
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: a function cannot be a set element: set elements must be numbers, strings or symbols, or lists of them
+  ┌─ tests/harness/errors/470_lone_anaphor_set_element.eu:3:12
+  │
+3 │ x: [1] map(set.add(_, s))
+  │            ^^^^^^^^^^^^^
+  │
+  = note: in 'set.add(_, s)', '_' is the whole of argument 1, so that argument is the identity function: an expression anaphor's scope ends at the commas and parentheses round it

@@ -1,0 +1,5 @@
+exit: 1
+stderr: "(?s)a function cannot be a set element.*errors[/\\]471_lone_anaphor_other_set_element\.eu:4:12"
+# the rejected element is the named function 'f', argument 1; the lone '_' is the set: no note (eu-sskt1)
+stderr-absent: "identity function"
+location: 4:12
