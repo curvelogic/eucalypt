@@ -221,10 +221,11 @@ bindings, keys and symbols, which override, repaint them.")
 `function-call' does not, so a call of a prelude name keeps its keyword
 face.")
 
-(defconst eucalypt-mode--replaced-nodes '("bracket_expr")
+(defconst eucalypt-mode--replaced-nodes '("bracket_open" "bracket_close")
   "Node types whose whole-node patterns in `highlights.scm' are not used.
-The Emacs-specific rule in `eucalypt-mode--extra-queries' replaces them: a
-whole-node capture must not repaint the faces of the node's contents.")
+The Emacs-specific rule in `eucalypt-mode--extra-queries' replaces them, so
+bracket-pair delimiters keep `eucalypt-unicode-bracket-face' rather than the
+operator face `highlights.scm' gives them.")
 
 (defconst eucalypt-mode--font-lock-feature-list
   '((comment string)
@@ -240,8 +241,7 @@ whole-node capture must not repaint the faces of the node's contents.")
 (defun eucalypt-mode--fontify-bracket-delimiters (node override start end
                                                        &rest _)
   "Fontify the opening and closing delimiters of the bracket_expr NODE.
-The delimiters are anonymous regex tokens in the grammar, so no query can
-capture them alone, and capturing the whole node would paint its contents.
+Capturing the whole node instead would paint its contents.
 OVERRIDE, START and END are as for `treesit-fontify-with-override'."
   (let ((open (treesit-node-start node))
         (close (treesit-node-end node)))
@@ -258,8 +258,7 @@ OVERRIDE, START and END are as for `treesit-fontify-with-override'."
   '(:language eucalypt :feature bracket
     ((bracket_expr) @eucalypt-mode--fontify-bracket-delimiters))
   "Emacs-specific addition to `highlights.scm': Unicode idiot brackets.
-Only the delimiters are fontified: `highlights.scm' captures the whole
-node, which would paint its contents.")
+Only the delimiters are fontified, with `eucalypt-unicode-bracket-face'.")
 
 (defconst eucalypt-mode--directory
   (and (or load-file-name buffer-file-name)
@@ -606,14 +605,16 @@ metadata and its head, to the declaration; it indents as the declaration."
 (defun eucalypt-mode--token-at (bol)
   "Return the smallest node at BOL, anonymous tokens included.
 `treesit-node-at', which the indentation engine starts from, skips some
-anonymous tokens (a leading `,', a bracket-pair opener such as `⟦')."
+anonymous tokens (a leading `,')."
   (treesit-node-on bol bol))
 
 (defun eucalypt-mode--hidden-node (bol)
   "Return the largest node starting at BOL, found from its anonymous token.
-A line beginning with a bracket-pair opener (`⟦{}⟧: ...', `⌈ x ⌉') has
-no node for the indentation engine: `treesit-node-at' skips the opener.
-Return nil when there is none or BOL is not on such a token."
+A line beginning with a token `treesit-node-at' skips has no node for the
+indentation engine.  Bracket-pair openers were such tokens until the
+grammar named them (`bracket_open'); the rule stays as a fallback for any
+anonymous token at a line start.  Return nil when there is none or BOL is
+not on such a token."
   (let ((n (eucalypt-mode--token-at bol)))
     (when (and n (= (treesit-node-start n) bol))
       (while (and (treesit-node-parent n)
@@ -669,8 +670,9 @@ the commas and the closer line up with the opener."
      (eucalypt-mode--in-string-p eucalypt-mode--current-indentation 0)
      ;; A comment outside a declaration's value indents as the declaration
      (eucalypt-mode--declaration-comment-p parent 0)
-     ;; A line starting with an anonymous token the engine does not see,
-     ;; such as `⟦{}⟧:', indents as the node starting there
+     ;; A line starting with an anonymous token the engine does not see
+     ;; indents as the node starting there (a fallback: bracket-pair
+     ;; openers, the case it was written for, are now named nodes)
      (eucalypt-mode--hidden-node-p eucalypt-mode--hidden-anchor
                                    eucalypt-mode--hidden-offset)
      ;; Top-level declarations at column 0

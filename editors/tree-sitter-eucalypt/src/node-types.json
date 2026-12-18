@@ -254,8 +254,16 @@
     "fields": {},
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
+        {
+          "type": "bracket_close",
+          "named": true
+        },
+        {
+          "type": "bracket_open",
+          "named": true
+        },
         {
           "type": "cons_pattern",
           "named": true
@@ -717,8 +725,16 @@
     "fields": {},
     "children": {
       "multiple": true,
-      "required": false,
+      "required": true,
       "types": [
+        {
+          "type": "bracket_close",
+          "named": true
+        },
+        {
+          "type": "bracket_open",
+          "named": true
+        },
         {
           "type": "cons_pattern",
           "named": true
@@ -1068,6 +1084,14 @@
   {
     "type": "`",
     "named": false
+  },
+  {
+    "type": "bracket_close",
+    "named": true
+  },
+  {
+    "type": "bracket_open",
+    "named": true
   },
   {
     "type": "c\"",
