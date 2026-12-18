@@ -414,6 +414,35 @@ fn the_desugarer_s_type_renderer_is_hashed() {
     );
 }
 
+/// The driver, shared and import code that prelude-compile runs the front
+/// end through, and `build-meta.yaml` (loaded as the `__build` unit), are
+/// blob inputs too: an edit to any of them can change what is baked, so it
+/// must change the freshness key (eu-j1vpq).
+///
+/// Fault injection: drop `src/import` or `build-meta.yaml` from
+/// `FRONT_END_SOURCE_ROOTS` and this fails.
+#[test]
+fn the_front_end_driver_and_build_meta_are_hashed() {
+    let hashed: Vec<String> = read_front_end_sources(&root())
+        .expect("front-end sources")
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    for path in [
+        "src/driver/source.rs",
+        "src/driver/unit_interface.rs",
+        "src/driver/io.rs",
+        "src/common/sourcemap.rs",
+        "src/import/yaml.rs",
+        "build-meta.yaml",
+    ] {
+        assert!(
+            hashed.iter().any(|p| p == path),
+            "{path} not hashed into the prelude blob's freshness key: {hashed:?}"
+        );
+    }
+}
+
 /// Reading the STG sources is deterministic and keyed by workspace-relative
 /// path, so `build.rs` (run from the package root) and `xtask` (given an
 /// absolute workspace root) compute the same hash.

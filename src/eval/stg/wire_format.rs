@@ -205,7 +205,16 @@ pub const STG_SOURCE_ROOTS: &[&str] = &["src/eval/stg", "src/eval/machine/intrin
 ///   blame and deprecation specs, serialised into the blob;
 /// - `src/core/typecheck/parse.rs` and `types.rs` — the desugarer renders
 ///   every type annotation through `parse_scheme`/`render_scheme` into the
-///   core baked as `desugared_unit_cores`.
+///   core baked as `desugared_unit_cores`;
+/// - the driver code prelude-compile runs the front end through:
+///   `src/driver/source.rs` (`SourceLoader`: load, translate, merge, cook,
+///   hoist, fuse), `src/driver/unit_interface.rs` (the operators and monad
+///   specs baked into the blob) and `src/driver/io.rs` (the `io` and `args`
+///   pseudoblocks baked as units);
+/// - `src/common` (source maps; Smids are baked as spans) and `src/import`
+///   (the YAML importer that reads `build-meta.yaml`);
+/// - `build-meta.yaml` itself, loaded as the `__build` unit. A file root is
+///   read whatever its extension, so it is hashed like a source.
 ///
 /// Left out, as nothing in them can change a generated blob: the rest of
 /// `src/core/typecheck` (prelude-compile type-checks only as a sanity pass;
@@ -242,6 +251,12 @@ pub const FRONT_END_SOURCE_ROOTS: &[&str] = &[
     "src/core/doc.rs",
     "src/core/typecheck/parse.rs",
     "src/core/typecheck/types.rs",
+    "src/driver/source.rs",
+    "src/driver/unit_interface.rs",
+    "src/driver/io.rs",
+    "src/common",
+    "src/import",
+    "build-meta.yaml",
 ];
 
 /// Read every `.rs` file under [`STG_SOURCE_ROOTS`]; see
@@ -260,7 +275,8 @@ pub fn read_front_end_sources(
     read_source_roots(workspace_root, FRONT_END_SOURCE_ROOTS)
 }
 
-/// Read every `.rs` file under `roots`, relative to `workspace_root`, as
+/// Read every `.rs` file under the directories in `roots`, and every file
+/// named in `roots` whatever its extension, relative to `workspace_root`, as
 /// `(path, contents)` pairs sorted by path, the path relative to the
 /// workspace root with `/` separators.
 ///
@@ -402,8 +418,15 @@ pub const BUILD_RERUN_PATHS: &[&str] = &[
     "src/core/doc.rs",
     "src/core/typecheck/parse.rs",
     "src/core/typecheck/types.rs",
+    "src/driver/source.rs",
+    "src/driver/unit_interface.rs",
+    "src/driver/io.rs",
+    "src/common",
+    "src/import",
     // Embedded via `include_bytes!` in `src/driver/resources.rs`; cargo does
-    // not track non-Rust files referenced that way.
+    // not track non-Rust files referenced that way. Also hashed, through
+    // `FRONT_END_SOURCE_ROOTS`: prelude-compile loads it as the `__build`
+    // unit.
     "lib/test.eu",
     "lib/lens.eu",
     "lib/state.eu",
