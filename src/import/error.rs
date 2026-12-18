@@ -65,21 +65,23 @@ impl HasSpan for SourceError {
 }
 
 impl SourceError {
-    pub fn file_id(&self) -> usize {
+    /// The file the error is in, or `None` for an error (such as a
+    /// failure to read the file list) that belongs to no single file.
+    pub fn file_id(&self) -> Option<usize> {
         match *self {
-            SourceError::InvalidYaml(_, f, _) => f,
-            SourceError::InvalidJsonl(_, f, _) => f,
-            SourceError::InvalidXml(_, f, _) => f,
-            SourceError::InvalidToml(_, f) => f,
-            SourceError::CharSetError(_, f) => f,
-            SourceError::InvalidBlockKey(_, f, _) => f,
-            SourceError::InvalidNumber(_, f, _) => f,
-            SourceError::InvalidSource(_, f) => f,
-            SourceError::EmbeddedCoreError(_, f, _) => f,
-            SourceError::EmbeddedParserError(_, f, _) => f,
-            SourceError::Files(_) => unreachable!(),
-            SourceError::UnknownSourceFormat(_, f) => f,
-            SourceError::InvalidEdn(_, f) => f,
+            SourceError::InvalidYaml(_, f, _) => Some(f),
+            SourceError::InvalidJsonl(_, f, _) => Some(f),
+            SourceError::InvalidXml(_, f, _) => Some(f),
+            SourceError::InvalidToml(_, f) => Some(f),
+            SourceError::CharSetError(_, f) => Some(f),
+            SourceError::InvalidBlockKey(_, f, _) => Some(f),
+            SourceError::InvalidNumber(_, f, _) => Some(f),
+            SourceError::InvalidSource(_, f) => Some(f),
+            SourceError::EmbeddedCoreError(_, f, _) => Some(f),
+            SourceError::EmbeddedParserError(_, f, _) => Some(f),
+            SourceError::Files(_) => None,
+            SourceError::UnknownSourceFormat(_, f) => Some(f),
+            SourceError::InvalidEdn(_, f) => Some(f),
         }
     }
 
@@ -89,7 +91,11 @@ impl SourceError {
             SourceError::EmbeddedParserError(e, _, _) => e.to_diagnostic(),
             _ => Diagnostic::error()
                 .with_message(format!("{self}"))
-                .with_labels(vec![Label::primary(self.file_id(), self.span())]),
+                .with_labels(
+                    self.file_id()
+                        .map(|f| vec![Label::primary(f, self.span())])
+                        .unwrap_or_default(),
+                ),
         }
     }
 }

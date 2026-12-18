@@ -1,6 +1,7 @@
 //! Import YAML and transform into core syntax
 use crate::core::{desugar::Desugarer, expr::*};
 use crate::import::error::SourceError;
+use crate::import::saturating_byte_index;
 use crate::{
     common::sourcemap::{Smid, SourceMap},
     syntax::{error::ParserError, parser},
@@ -10,8 +11,8 @@ use codespan::{ByteIndex, ByteOffset, Span};
 use codespan_reporting::files::SimpleFiles;
 use lazy_static::lazy_static;
 use regex::{Regex, RegexSet};
+use std::str::FromStr;
 use std::{collections::HashMap, iter};
-use std::{convert::TryInto, str::FromStr};
 use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
 use yaml_rust::scanner::{Marker, TScalarStyle, TokenType};
 
@@ -33,13 +34,7 @@ pub fn read_yaml<'smap>(
     Parser::new(text.chars())
         .load(&mut receiver, false)
         .map_err(|scan_error| {
-            let i = ByteIndex(
-                scan_error
-                    .marker()
-                    .index()
-                    .try_into()
-                    .expect("YAML error index should fit in ByteIndex"),
-            );
+            let i = saturating_byte_index(scan_error.marker().index());
             SourceError::InvalidYaml(scan_error.to_string(), file_id, Span::new(i, i))
         })?;
 
@@ -109,7 +104,7 @@ impl<'smap> Receiver<'smap> {
             }
             self.feed(expr);
         } else {
-            panic!("unexpected complete_list parse event")
+            self.unbalanced_event("end of sequence", end);
         }
     }
 
@@ -142,8 +137,19 @@ impl<'smap> Receiver<'smap> {
             }
             self.feed(expr);
         } else {
-            panic!("unexpected complete_block parse event")
+            self.unbalanced_event("end of mapping", end);
         }
+    }
+
+    /// Record an error for an event that does not close the construct
+    /// being accumulated. The YAML parser's event stream should never do
+    /// this; if it does, report it rather than abort.
+    fn unbalanced_event(&mut self, what: &str, at: ByteIndex) {
+        self.error = Some(SourceError::InvalidYaml(
+            format!("unexpected {what} in YAML event stream"),
+            self.file_id,
+            Span::new(at, at),
+        ));
     }
 
     /// Feed a converted value into whatever the current expectation is
@@ -363,12 +369,10 @@ impl<'smap> Receiver<'smap> {
         for item in head.items() {
             // Each item in the ApplyTuple should be a single identifier
             let elements: Vec<_> = item.elements().collect();
-            if elements.len() == 1 {
-                if let crate::syntax::rowan::ast::Element::Name(name) = &elements[0] {
-                    if let Some(identifier) = name.identifier() {
-                        if let Some(param_name) = identifier.name() {
-                            param_names.push(param_name.to_string());
-                        }
+            if let [crate::syntax::rowan::ast::Element::Name(name)] = elements.as_slice() {
+                if let Some(identifier) = name.identifier() {
+                    if let Some(param_name) = identifier.name() {
+                        param_names.push(param_name.to_string());
                     }
                 }
             }
@@ -449,7 +453,7 @@ impl Expectation {
 }
 
 pub fn byte_index(m: Marker) -> ByteIndex {
-    ByteIndex(m.index() as u32)
+    saturating_byte_index(m.index())
 }
 
 impl MarkedEventReceiver for Receiver<'_> {
@@ -1385,5 +1389,42 @@ z: !!int 1234232353
             }
             _ => panic!("Expected InvalidNumber error, got: {err:?}"),
         }
+    }
+
+    /// An end-of-sequence or end-of-mapping event with nothing open to
+    /// close must be reported as an error, not abort the process.
+    #[test]
+    pub fn test_unbalanced_end_events_are_errors_not_panics() {
+        for list in [true, false] {
+            let mut sm = SourceMap::new();
+            let mut files = SimpleFiles::new();
+            let file_id = files.add("test.yaml".to_string(), String::new());
+            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, false);
+            if list {
+                receiver.complete_list(ByteIndex(0));
+            } else {
+                receiver.complete_block(ByteIndex(0));
+            }
+            assert!(
+                matches!(receiver.error, Some(SourceError::InvalidYaml(..))),
+                "expected an InvalidYaml error, got {:?}",
+                receiver.error
+            );
+        }
+    }
+
+    /// A mismatched end event (a mapping end while a sequence is open)
+    /// is also an error.
+    #[test]
+    pub fn test_mismatched_end_event_is_an_error() {
+        let mut sm = SourceMap::new();
+        let mut files = SimpleFiles::new();
+        let file_id = files.add("test.yaml".to_string(), String::new());
+        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, false);
+        receiver
+            .stack
+            .push(Expectation::new_list(ByteIndex(0), None));
+        receiver.complete_block(ByteIndex(1));
+        assert!(matches!(receiver.error, Some(SourceError::InvalidYaml(..))));
     }
 }
