@@ -121,3 +121,43 @@ pub fn create_stream_import(format: &str, path: &str) -> Result<RcExpr, SourceEr
         vec![acore::num(handle as i64)],
     ))
 }
+
+/// Convert a byte offset to a `ByteIndex`, saturating at `u32::MAX`
+/// rather than failing, so that locating an error in a very large file
+/// cannot itself abort.
+pub fn saturating_byte_index(offset: usize) -> codespan::ByteIndex {
+    codespan::ByteIndex(u32::try_from(offset).unwrap_or(u32::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codespan_reporting::files::Error as FilesError;
+
+    #[test]
+    fn saturating_byte_index_saturates_beyond_u32() {
+        assert_eq!(saturating_byte_index(7), codespan::ByteIndex(7));
+        assert_eq!(
+            saturating_byte_index(u32::MAX as usize),
+            codespan::ByteIndex(u32::MAX)
+        );
+        assert_eq!(
+            saturating_byte_index(u32::MAX as usize + 1),
+            codespan::ByteIndex(u32::MAX)
+        );
+        assert_eq!(
+            saturating_byte_index(usize::MAX),
+            codespan::ByteIndex(u32::MAX)
+        );
+    }
+
+    /// A file-list error belongs to no file: rendering it gives a
+    /// diagnostic with no label rather than aborting.
+    #[test]
+    fn files_error_renders_without_a_file() {
+        let err = SourceError::Files(FilesError::FileMissing);
+        assert_eq!(err.file_id(), None);
+        let diag = err.to_diagnostic(&SourceMap::new());
+        assert!(diag.labels.is_empty());
+    }
+}
