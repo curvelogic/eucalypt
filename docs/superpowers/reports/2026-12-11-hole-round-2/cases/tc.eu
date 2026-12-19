@@ -1,0 +1,15 @@
+cfg: { host: "h", port: 80 }
+counts: { a: 3, b: 1 }
+` { type: "symbol → any" }
+get: lookup(◇, cfg)
+` { type: "number → string" }
+bad: lookup(◇, cfg)
+` { type: "[number] → [number]" }
+inc-all: map(◇ + 1)
+` { type: "[number] → [string]" }
+wrong: map(◇ + 1)
+deep: [:host] map(str.to-upper(lookup(◇, cfg)))
+iff: [1, -1] map(if(◇ > 0, :pos, :neg))
+notp: [:a] filter((◇ = :a) not)
+pair: [:a] map([◇0, lookup(◇0, counts)])
+twice: [1, 2] map(◇ * ◇)

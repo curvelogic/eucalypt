@@ -1,0 +1,13 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+counts: { a: 3, b: 1 }
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ns: [3, -1, 4]
+names: ["ann", "bob"]
+---
+v1 | ns map(_ + (◇ * 2))
+v2 | ns map(+ (◇ * 2))
+v3 | ns map(cond[◇ > 0 => :pos, :neg])
+v4 | [[3, 4]] map([◇, 1] ++ ◇)
+v5 | ks map((◇))

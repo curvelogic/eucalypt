@@ -1,0 +1,49 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+ns: [3, -1, 4]
+nm: [null, 2]
+neg(x): 0 - x
+f(b): b
+ap(b): b.x(10)
+---
+# f(_): a lone hole as the whole argument
+p1 | ns map(neg(_))
+p2 | ns map(max(_, 0))
+p3 | neg(_)
+# f[_] and f([_]): a list holding only the hole
+q1 | ns map(count[_])
+q2 | ns map(count([_]))
+q3 | ns map([_])
+q4 | count[_]
+q5 | count([_])
+# f[_, x] and f([_, x]): a list holding the hole and more
+s1 | ns map(max-of[_, 0])
+s2 | ns map(max-of([_, 0]))
+s3 | nm map(coalesce[_, 0])
+s4 | nm map(coalesce([_, 0]))
+s5 | ns map(max-of[_ + 1, 0])
+s6 | ns map(max-of[_0, neg(_0)])
+s7 | ns map(cond[_ > 0 => :pos, :neg])
+s8 | ns map(cond([_ > 0 => :pos, :neg]))
+s9 | ns map(cond[_0 > 0 => :pos, _0 < 0 => :neg, :zero])
+# the list literal as a function body (w05)
+w5 | ks map([_0, lookup(_0, cfg)])
+w6 | ks map(dict.of[[_0, 1]])
+# f{_} and f({_}): a block field is a declaration
+b1 | ns map(f{x: _})
+b2 | ns map(f({x: _}))
+b3 | ns map(ap{x: _ + 1})
+b4 | ns map(ap({x: _ + 1}))
+# bracket pairs: another call with a list argument
+k1 | [1.5, 2.2] map(⌈ _ ⌉)
+k2 | [1.5, 2.2] map(⌈ (_ + 1) ⌉)
+# knock-on cases
+x1 | ns map(max-of[_, neg(_)])
+x2 | ns map(neg(sum[_, 1]))
+x3 | ns map(sum[_, 1] neg)
+x4 | [[1, 2]] map([_, 0] ++ _)
+x5 | ns map(count[_] + 0)
+x6 | ns map(max-of[_, 0] * 10)
+x7 | ns map(max(_, sum[_, 1]))
+x8 | ns map([_] ++ [0])
+x9 | ns map([_, 0] max-of)

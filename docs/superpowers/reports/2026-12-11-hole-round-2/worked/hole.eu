@@ -1,0 +1,35 @@
+{ import: "data.eu" }
+r: {
+  w01: pats filter(line str.matches?(◇))
+  w02: defs filter(first(◇) = key)
+  w04: { cross(f, xs, ys): xs mapcat(ys map(f(◇))) }.(cross(+, [1, 2], [10, 20]))
+  w05: [:host, :port] map([◇0, lookup(◇0, cfg)]) block
+  w06: { tongue(ks, v): foldr([[◇, ◇]] block, v, ks) }.(tongue([:a, :b], 1))
+  w07: [:host, :zz] map(d dict.get-or(◇, "?"))
+  w08: [:a, :z] map(counts lookup-or(◇, 0))
+  w09: foldr(lookup-or(:b, ◇1, ◇0), 0, bs)
+  w10: [:host, :port] filter((◇ ∈ spec-keys) not)
+  w11: ts any(lookup-or(:x, null, ◇) = null)
+  w12: frags filter(head(◇) != "#")
+  w13: [1, 2] map(cfg alter-value(:port, ◇)) map(lookup(:port))
+  w14: [5] map([10, 20] update-nth(0, -> ◇))
+  w15: [2, 3, 5] filter(dvsr % ◇ = 0)
+  w16: range(0, 3) filter(vec.nth(◇, op-row) != space)
+  w17: pts take-while(first(◇) - first(h) <= 1)
+  w18: [0, 2] map(vertices !! ◇ first)
+  w19: [0, 1, 2, 3] map(◇ ∈ hit then(1, 0))
+  w20: patterns filter(design str.starts-with?(◇))
+  w21: ([1, 2, 1] foldl(◇ dict.update-strict(◇, + 10, 0), dict.empty)) dict.to-list
+  w22: { via(c): c * 2 dist: dict.of[[1, 1]] }.([1, 2] filter(via(◇0) < (dist dict.get-or(◇0, 100))))
+  w23: [1, 5] map(◇0 + max(◇0, 3))
+  w24: [:quux, :a] map({ tag: • }) filter(lookup(:tag, ◇) = :quux) count
+  w25: foldl(◇0 set.add(◇1), ∅, [3, 1]) set.to-list
+  w26: [10, 20, 30] update-nth(1, ◇ * 100)
+  w27: { with-tags: merge(◇, { tags: [:a] }) }.({ x: 1 } with-tags)
+  w28: lookups map(◇(cfg))
+  w29: [1, 2] map([◇0, beams dict.get-or(◇0, 0)])
+  w30: [1, 4, 9] over-sliding-pairs(◇1 - ◇0)
+  w31: ["a,b", "c"] map(str.split(◇, ","))
+  w32: [1, -1] map(if(◇ > 0, :pos, :neg))
+  w33: [:host] map(lookup(◇, cfg) str.to-upper)
+}

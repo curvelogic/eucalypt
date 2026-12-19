@@ -1,0 +1,47 @@
+### s1: ns map(_ map(+ 1))
+  [eu-spike]   error: head requires a list, found 3  │       ------^^^^^^^^-
+      cooked: map(λ(_e_a[9796]). map(λ(_e_il[9798]). +(_e_il[9798], 1))(_e_a[9796]))(ns)
+### s1b: [ys, ys] map(_ map(+ 1))
+  [eu-spike] [[2,3,4],[2,3,4]]    
+      cooked: map(λ(_e_a[9798]). map(λ(_e_il[9800]). +(_e_il[9800], 1))(_e_a[9798]))([ys, ys])
+### s2: [ys] map(filter(_ > 1, ys) ++)
+  [eu-spike] [[2,3,1,2,3]]    
+      cooked: map(λ(_e_ir[9804]). ++(filter(λ(_e_a[9798]). >(_e_a[9798], 1), ys), _e_ir[9804]))([ys])
+### s3: [[1], [2]] map([0, (+ 1)] ‖) map(count)
+  [eu-spike] [2,2]    
+      cooked: map(count)(map(λ(_e_ir[9805]). ‖([0, λ(_e_il[9801]). +(_e_il[9801], 1)], _e_ir[9805]))([[1], [2]]))
+### s4: ns map(_ + count(filter(> 1, ys)))
+  [eu-spike] [5,1,6]    
+      cooked: map(λ(_e_a[9796]). +(_e_a[9796], count(filter(λ(_e_il[9800]). >(_e_il[9800], 1), ys))))(ns)
+### s5: ns map(+ 1)
+  [eu-spike] [4,0,5]    
+      cooked: map(λ(_e_il[9796]). +(_e_il[9796], 1))(ns)
+### h1: ns map(◇ + 1)
+  [eu-spike] [4,0,5]    
+      cooked: map(λ(_h1). +(_h1, 1))(ns)
+### h2: ns map((◇ + 1))
+  [eu-spike] [4,0,5]    
+      cooked: map(λ(_h1). +(_h1, 1))(ns)
+### h3: ns map((◇ +))
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### h4: ns map((+ ◇))
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### h5: ns map(+ lookup(◇, counts))
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### h6: [ys] map(◇ filter(> 1) count)
+  [eu-spike] [2]    
+      cooked: map(λ(_h1). count(filter(λ(_e_il[9799]). >(_e_il[9799], 1))(_h1)))([ys])
+### h7: ks map(lookup(◇, cfg) (str.of ; str.to-upper))
+  [eu-spike] ["H","80"]    
+      cooked: map(λ(_h1). ;(str.of, str.to-upper)(lookup(_h1, cfg)))(ks)
+### h8: [1, 2] map(take(◇, ys) map(* 10))
+  [eu-spike] [[10],[10,20]]    
+      cooked: map(λ(_h1). map(λ(_e_il[9803]). *(_e_il[9803], 10))(take(_h1, ys)))([1, 2])
+### h9: ns map(+ (◇ * 2))
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### h10: [[1, 2]] map(◇ foldl(+, 0))
+  [eu-spike] [3]    
+      cooked: map(λ(_h1). foldl(^infixl(75)^+, 0)(_h1))([[1, 2]])
+### h11: ns filter(> 0) map(◇ * ◇)
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │                   ^^^^^^^^^^
+      cooked: map(λ(_h1, _h2). *(_h1, _h2))(filter(λ(_e_il[9796]). >(_e_il[9796], 0))(ns))

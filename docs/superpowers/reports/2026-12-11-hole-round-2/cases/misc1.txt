@@ -1,0 +1,25 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+counts: { a: 3, b: 1 }
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ns: [3, -1, 4]
+names: ["ann", "bob"]
+---
+u2b | [:a, :b] map(lookup(◇, counts) + count(filter(_ > 1, ys)))
+b1 | ks map({ k: •, v: lookup(◇, cfg) })
+b2 | ks map({ k: • }.(lookup(k, cfg)))
+b3 | names map("{}!")
+b4 | ks map(lookup(◇, cfg) "<{}>")
+b5 | names map("{◇}!")
+b6 | ks map(◇ "{}={}"(lookup(◇, cfg)))
+b7 | { f: str.join(◇, "-") }.(f(names))
+c1 | ks map(◇ lookup-in(cfg) str.of)
+c2 | [cfg] map(◇.host)
+c3 | ks map(cfg.◇)
+c4 | ks map(cfg lookup(◇))
+c5 | ks map(◇)
+c6 | [[3, 1], [2]] map(◇ sort-nums head)
+c7 | ns map(◇ max(0) min(3))
+c8 | (ks map(lookup(◇, cfg))).0
+c9 | [cfg] map((◇ lookup(:host)) ++ "!")

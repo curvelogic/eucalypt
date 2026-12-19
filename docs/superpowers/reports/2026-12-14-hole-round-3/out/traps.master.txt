@@ -1,0 +1,47 @@
+### t1: ns map(max(_, 0))
+  [eu]   warning: type mismatch calling 'map' | error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │           ^^^^^^^^^ expected a → b, found number | │           ^^^^^^^^^
+      cooked: map(max(λ(_e_a[9797]). _e_a[9797], 0))(ns)
+### t2: zip-with((_0 + _1) / 2, ys, ns)
+  [eu]   error[EU-EVAL-TYPE]: type mismatch: expected number, found a function  
+      cooked: zip-with(/(λ(_e_n0, _e_n1). +(_e_n0, _e_n1), 2), ys, ns)
+### t3: [ys] map(_ ++ filter(_ > 1, ys))
+  [eu]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      cooked: map(λ(_e_a[9797], _e_a[9800]). ++(_e_a[9797], filter(>(_e_a[9800], 1), ys)))([ys])
+### t3b: [ys] map(_ map(_ + 1))
+  [eu]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │         ^^^^^^^^^^^^^^^^^
+      cooked: map(λ(_e_a[9797], _e_a[9799]). map(+(_e_a[9799], 1))(_e_a[9797]))([ys])
+### t3c: [ys] map(count(_) + count(filter(_ > 1, ys)))
+  [eu]   error: tail requires a list, found <function>  │             ^^^^^^^^
+      cooked: map(+(count(λ(_e_a[9798]). _e_a[9798]), count(filter(λ(_e_a[9803]). >(_e_a[9803], 1), ys))))([ys])
+### t4: xs filter(_0✓ && count(_0) >= 4)
+  [eu] [[1,2,3,4],[5,6,7,8,9]]    
+      cooked: filter(λ(_e_n0). &&(✓(_e_n0), >=(count(_e_n0), 4)))(xs)
+### t4b: xs filter(count(_) >= 4)
+  [eu]   error: tail requires a list, found <function>  │              ^^^^^^^^
+      cooked: filter(>=(count(λ(_e_a[9797]). _e_a[9797]), 4))(xs)
+### t5: ns map(_0 + _)
+  [eu]   error: mixed anaphora: cannot use '_', '_0'/'_N', and section expressions in the same expression  
+### t6: [cfg] map(_.host)
+  [eu] ["h"]    
+      cooked: map(λ(_e_a[9797]). _e_a[9797].host)([cfg])
+### t6b: [cfg] map(_ lookup(:host) str.of)
+  [eu] ["h"]    
+      cooked: map(λ(_e_a[9797]). str.of(lookup(:host)(_e_a[9797])))([cfg])
+### t6c: [[1, 2], [3]] map(_ head = 1)
+  [eu]   error: tried to call a false as a function  = note: '_ head = 1' was read as '_ (head = 1)' | = note: the value called here is the result of '='
+      cooked: map(λ(_e_a[9801]). =(head, 1)(_e_a[9801]))([[1, 2], [3]])
+### t7: ns map({ x: _ })
+  [eu]   warning: type mismatch calling 'map' | error: anonymous function parameter ('_') is out of scope  │           ^^^^^^^^ expected a → b, found {x: any, ..} | = note: this error often means '_' was used in a position where its anonymous-function scope does not extend
+      cooked: map(let x = _e_a[9796] in { x: x })(ns)
+### t7b: ns map(_ + { a: _ }.a)
+  [eu]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       ^^^^^^^^^^^^^^^^^^^
+      cooked: map(λ(_e_a[9796], _e_a[9798]). +(_e_a[9796], let a = _e_a[9798] in { a: a }.a))(ns)
+### t8: ns map([_, _ * 2])
+  [eu]   warning: type mismatch calling 'map' | error: tried to call a list as a function  │           ^^^^^^^^^^ expected a → b, found (any, any) | │       ^^^^^^^^^^^^^^^
+      cooked: map([λ(_e_a[9796]). _e_a[9796], λ(_e_a[9797]). *(_e_a[9797], 2)])(ns)
+### t9: ks map(str.to-upper(lookup(_, cfg)))
+  [eu]   warning: type mismatch calling 'map' | error: type mismatch: received a function where symbol was expected  │           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected a → b, found string | │           -------------^^^^^^^^^^^^^^-
+      cooked: map(str.to-upper(lookup(λ(_e_a[9799]). _e_a[9799], cfg)))(ks)
+### t10: ns map(_ * _)
+  [eu]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       ^^^^^^^^^^
+      cooked: map(λ(_e_a[9796], _e_a[9798]). *(_e_a[9796], _e_a[9798]))(ns)

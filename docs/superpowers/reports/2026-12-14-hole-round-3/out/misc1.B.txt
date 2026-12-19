@@ -1,0 +1,51 @@
+### u2b: [:a, :b] map(lookup(◇, counts) + count(filter(_ > 1, ys)))
+  [eu-spike] [5,3]    
+      cooked: map(λ(_h1). +(lookup(_h1, counts), count(filter(λ(_e_a[9805]). >(_e_a[9805], 1), ys))))([:a, :b])
+### b1: ks map({ k: •, v: lookup(◇, cfg) })
+  [eu-spike] [{"k":"host"},{"k":"port"}]    
+      cooked: map(λ(_b_a[9796]). let k = _b_a[9796]; v = λ(_h1). lookup(_h1, cfg) in { k: k, v: v })(ks)
+### b2: ks map({ k: • }.(lookup(k, cfg)))
+  [eu-spike] ["h",80]    
+      cooked: map(λ(k). lookup(k, cfg))(ks)
+### b3: names map("{}!")
+  [eu-spike] ["ann!","bob!"]    
+      cooked: map(λ(_a[9796]). JOIN([STR(_a[9796]), "!"], ""))(names)
+### b4: ks map(lookup(◇, cfg) "<{}>")
+  [eu-spike] ["<h>","<80>"]    
+      cooked: map(λ(_h1). (λ(_a[9801]). JOIN(["<", STR(_a[9801]), ">"], ""))(lookup(_h1, cfg)))(ks)
+### b5: names map("{◇}!")
+  [eu-spike]   warning: type mismatch calling 'map' | error: type mismatch: received a function where empty list or list was expected  │              ^^^^^^ expected a → b, found string | │              ^^^^^^
+      cooked: map(JOIN(λ(_h1). [STR(_h1), "!"], ""))(names)
+### b6: ks map(◇ "{}={}"(lookup(◇, cfg)))
+  [eu-spike]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       ------^^^^^^^^^^^^^^^^^^^^^^^-
+      cooked: map(λ(_h1). (λ(_a[9797], _a[9799]). JOIN([STR(_a[9797]), "=", STR(_a[9799])], ""))(λ(_h2). lookup(_h2, cfg))(_h1))(ks)
+### b7: { f: str.join(◇, "-") }.(f(names))
+  [eu-spike] "ann-bob"    
+      cooked: let f = λ(_h1). str.join(_h1, "-") in f(names)
+### c1: ks map(◇ lookup-in(cfg) str.of)
+  [eu-spike] ["h","80"]    
+      cooked: map(λ(_h1). str.of(lookup-in(cfg)(_h1)))(ks)
+### c2: [cfg] map(◇.host)
+  [eu-spike] ["h"]    
+      cooked: map(λ(_h1). _h1.host)([cfg])
+### c3: ks map(cfg.◇)
+  [eu-spike]   error: unresolved variable '.◇'  
+      cooked: map(.◇(cfg))(ks)
+### c4: ks map(cfg lookup(◇))
+  [eu-spike] ["h",80]    
+      cooked: map(λ(_h1). lookup(_h1)(cfg))(ks)
+### c5: ks map(◇)
+  [eu-spike]   error: tried to call a null as a function  │       ^^^^^^
+      cooked: λ(_h1). map(_h1)(ks)
+### c6: [[3, 1], [2]] map(◇ sort-nums head)
+  [eu-spike] [1.0,2.0]    
+      cooked: map(λ(_h1). head(sort-nums(_h1)))([[3, 1], [2]])
+### c7: ns map(◇ max(0) min(3))
+  [eu-spike] [3,0,3]    
+      cooked: map(λ(_h1). min(3)(max(0)(_h1)))(ns)
+### c8: (ks map(lookup(◇, cfg))).0
+  [eu-spike] 0    
+      cooked: 0
+### c9: [cfg] map((◇ lookup(:host)) ++ "!")
+  [eu-spike]   error: head requires a list, found "h"  
+      cooked: map(λ(_h1). ++(lookup(:host)(_h1), "!"))([cfg])

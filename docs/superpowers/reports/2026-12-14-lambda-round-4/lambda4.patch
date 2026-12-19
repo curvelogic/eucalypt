@@ -1,0 +1,895 @@
+diff --git a/src/core/cook/mod.rs b/src/core/cook/mod.rs
+index ee53803..603f03d 100644
+--- a/src/core/cook/mod.rs
++++ b/src/core/cook/mod.rs
+@@ -42,6 +42,21 @@ pub fn cook_with_prelude(
+     cooker.cook_(prepped)
+ }
+ 
++thread_local! {
++    /// SPIKE (lambda): smids of lambdas written as `\x -> e` or `x ↦ e`.
++    static SOURCE_LAMBDAS: std::cell::RefCell<std::collections::HashSet<Smid>> =
++        std::cell::RefCell::new(std::collections::HashSet::new());
++}
++
++/// SPIKE (lambda): note that the lambda with this smid was written in source.
++pub fn mark_source_lambda(s: Smid) {
++    SOURCE_LAMBDAS.with(|l| l.borrow_mut().insert(s));
++}
++
++fn is_source_lambda(s: Smid) -> bool {
++    SOURCE_LAMBDAS.with(|l| l.borrow().contains(&s))
++}
++
+ /// Cook state
+ ///
+ /// Needs to track whether we are within the scope of an
+@@ -199,6 +214,7 @@ impl<'smap> Cooker<'smap> {
+     fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
+         match &*expr.inner {
+             Expr::Let(_, _, _) => self.cook_let(&expr),
++            Expr::Lam(s, _, _) if is_source_lambda(*s) => self.cook_lambda(&expr),
+             Expr::Soup(_, ref xs, bracket) => self.cook_soup(xs, *bracket),
+             Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
+             Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
+@@ -206,6 +222,37 @@ impl<'smap> Cooker<'smap> {
+         }
+     }
+ 
++    /// SPIKE (lambda): a lambda's body is cooked as if at top level, so
++    /// an `_` in it neither joins nor subsumes an enclosing `_` lambda.
++    fn cook_lambda(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
++        let outer_pending = std::mem::take(&mut self.pending_expr_anaphora);
++        let outer_scope = std::mem::replace(&mut self.in_expr_anaphor_scope, false);
++        let result = expr.try_walk_safe(&mut |e| self.cook_(e.clone()));
++        self.pending_expr_anaphora = outer_pending;
++        self.in_expr_anaphor_scope = outer_scope;
++        let result = result?;
++        // A bare `_` (or `_0`) directly in the body turns the whole body
++        // into a second, hidden lambda: reject it.
++        if let Expr::Lam(s, _, scope) = &*result.inner {
++            if let Expr::Lam(_, _, inner) = &*scope.body.inner {
++                if inner
++                    .pattern
++                    .iter()
++                    .any(|p| p.starts_with("_e_a") || p.starts_with("_e_n"))
++                {
++                    return Err(CoreError::Lambda(
++                        "an expression anaphor ('_') directly in a lambda body makes a \
++                         second, hidden function\n  help: name another parameter instead \
++                         (λx, y. …), or put the '_' inside an argument (λl. l map(_ + 1))"
++                            .to_string(),
++                        *s,
++                    ));
++                }
++            }
++        }
++        Ok(result)
++    }
++
+     /// Record the anaphor and substitute a Var
+     fn cook_expr_anaphor(&mut self, s: Smid, anaphor: &Anaphor<Smid, i32>) -> RcExpr {
+         let var = self
+diff --git a/src/core/desugar/rowan_ast.rs b/src/core/desugar/rowan_ast.rs
+index 1105894..3850a47 100644
+--- a/src/core/desugar/rowan_ast.rs
++++ b/src/core/desugar/rowan_ast.rs
+@@ -363,6 +363,19 @@ fn parse_soup_as_pattern(
+     desugarer: &mut Desugarer,
+ ) -> Result<Option<ParamPattern>, CoreError> {
+     match soup.singleton() {
++        Some(el) => parse_element_as_pattern(&el, desugarer),
++        None => Ok(None),
++    }
++}
++
++/// Parse one element (a name, a list pattern or a block pattern) into a
++/// `ParamPattern`. SPIKE (lambda): shared by declaration heads and lambda
++/// parameters.
++fn parse_element_as_pattern(
++    el: &rowan_ast::Element,
++    desugarer: &mut Desugarer,
++) -> Result<Option<ParamPattern>, CoreError> {
++    match Some(el) {
+         Some(rowan_ast::Element::Name(name)) => {
+             if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
+                 Ok(Some(ParamPattern::Simple(normal.value().to_string())))
+@@ -430,7 +443,7 @@ pub(crate) fn synthetic_param_name(n: usize) -> String {
+ ///
+ /// Returns `(body_expr, lambda_param_names, lambda_param_vars)`.
+ fn desugar_declaration_body_with_patterns(
+-    decl: &rowan_ast::Declaration,
++    body_fn: &mut dyn FnMut(&mut Desugarer) -> Result<RcExpr, CoreError>,
+     desugarer: &mut Desugarer,
+     patterns: &[ParamPattern],
+     span: Span,
+@@ -587,21 +600,7 @@ fn desugar_declaration_body_with_patterns(
+     }
+ 
+     // Desugar body with all names in scope
+-    let mut body = if let Some(body_node) = decl.body() {
+-        if let Some(body_soup) = body_node.soup() {
+-            body_soup.desugar(desugarer)?
+-        } else {
+-            return Err(CoreError::InvalidEmbedding(
+-                "empty declaration body".to_string(),
+-                desugarer.new_smid(span),
+-            ));
+-        }
+-    } else {
+-        return Err(CoreError::InvalidEmbedding(
+-            "missing declaration body".to_string(),
+-            desugarer.new_smid(span),
+-        ));
+-    };
++    let mut body = body_fn(desugarer)?;
+ 
+     // Apply varify to convert Name expressions to Var expressions
+     body = desugarer.varify(body);
+@@ -695,6 +694,111 @@ fn desugar_declaration_body_with_patterns(
+     Ok((body, lambda_param_names, lambda_param_vars))
+ }
+ 
++/// SPIKE (lambda): desugar a declaration's body soup, as
++/// `desugar_declaration_body_with_patterns` used to inline.
++fn decl_body_fn(
++    decl: &rowan_ast::Declaration,
++    span: Span,
++) -> impl FnMut(&mut Desugarer) -> Result<RcExpr, CoreError> + '_ {
++    move |desugarer: &mut Desugarer| {
++        if let Some(body_node) = decl.body() {
++            if let Some(body_soup) = body_node.soup() {
++                body_soup.desugar(desugarer)
++            } else {
++                Err(CoreError::InvalidEmbedding(
++                    "empty declaration body".to_string(),
++                    desugarer.new_smid(span),
++                ))
++            }
++        } else {
++            Err(CoreError::InvalidEmbedding(
++                "missing declaration body".to_string(),
++                desugarer.new_smid(span),
++            ))
++        }
++    }
++}
++
++/// SPIKE (lambda): desugar `λ params . body` to a core lambda, reusing
++/// the declaration-head machinery so that destructuring patterns work.
++fn desugar_lambda(lam: &rowan_ast::Lambda, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
++    let span = text_range_to_span(lam.syntax().text_range());
++    let smid = desugarer.new_smid(span);
++    let head = lam.head().ok_or_else(|| {
++        CoreError::Lambda("a lambda needs parameters: λx. …".to_string(), smid)
++    })?;
++    let params: Vec<rowan_ast::Soup> = head.params().collect();
++    if params.is_empty() {
++        return Err(CoreError::Lambda(
++            "a lambda needs at least one parameter: λx. …".to_string(),
++            smid,
++        ));
++    }
++    let body_soup = match lam.body() {
++        Some(b) if b.elements().next().is_some() => b,
++        _ => {
++            return Err(CoreError::Lambda(
++                "a lambda needs a body after the dot: λx. x + 1".to_string(),
++                smid,
++            ))
++        }
++    };
++    let mut patterns = Vec::new();
++    for p in &params {
++        match parse_soup_as_pattern(p, desugarer)? {
++            Some(pat) => patterns.push(pat),
++            None => {
++                return Err(CoreError::Lambda(
++                    "a lambda parameter must be a name or a destructuring pattern".to_string(),
++                    smid,
++                ))
++            }
++        }
++    }
++    // repeated simple names are rejected as in a declaration head
++    {
++        let mut seen = std::collections::HashSet::new();
++        for p in &patterns {
++            if let ParamPattern::Simple(n) = p {
++                if !seen.insert(n.clone()) {
++                    return Err(CoreError::Lambda(
++                        format!("lambda parameter '{n}' is named twice"),
++                        smid,
++                    ));
++                }
++            }
++        }
++    }
++    let mut body_fn = |d: &mut Desugarer| {
++        let e = body_soup.desugar(d)?;
++        Ok(ensure_anaphor_in_soup(e))
++    };
++    let all_simple = patterns.iter().all(|p| matches!(p, ParamPattern::Simple(_)));
++    let (body, vars) = if all_simple {
++        let names: Vec<String> = patterns
++            .into_iter()
++            .map(|p| match p {
++                ParamPattern::Simple(n) => n,
++                _ => unreachable!(),
++            })
++            .collect();
++        desugarer.env_mut().push_keys(names.iter().cloned());
++        let vars: Vec<String> = names
++            .iter()
++            .map(|n| desugarer.env().get(n).unwrap().clone())
++            .collect();
++        let body = body_fn(desugarer);
++        desugarer.env_mut().pop();
++        (desugarer.varify(body?), vars)
++    } else {
++        let (body, _names, vars) =
++            desugar_declaration_body_with_patterns(&mut body_fn, desugarer, &patterns, span)?;
++        (body, vars)
++    };
++    crate::core::cook::mark_source_lambda(smid);
++    Ok(core::lam(smid, vars, body))
++}
++
+ /// Literals desugar into core Primitives
+ impl Desugarable for rowan_ast::Literal {
+     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
+@@ -1700,6 +1804,7 @@ impl Desugarable for Element {
+                 let mt = lookup_monad_type(&spec, Some(&pair_name), desugarer);
+                 desugar_monadic_block_implicit(smid, bracket_decls, &spec, mt.as_deref(), desugarer)
+             }
++            Element::Lambda(lam) => desugar_lambda(lam, desugarer),
+             Element::ApplyTuple(tuple) => {
+                 let span = text_range_to_span(tuple.syntax().text_range());
+                 let args: Result<Vec<RcExpr>, CoreError> = tuple
+@@ -1875,7 +1980,7 @@ fn extract_rowan_declaration_components(
+                     // At least one destructuring pattern — use pattern-aware
+                     // desugaring which injects synthetic params and let bindings.
+                     let (body, lambda_param_names, lambda_param_vars) =
+-                        desugar_declaration_body_with_patterns(decl, desugarer, &patterns, span)?;
++                        desugar_declaration_body_with_patterns(&mut decl_body_fn(decl, span), desugarer, &patterns, span)?;
+                     Ok(RowanDeclarationComponents {
+                         span,
+                         metadata,
+@@ -1964,7 +2069,7 @@ fn extract_rowan_declaration_components(
+                 })?;
+ 
+                 let (body, args, arg_vars) =
+-                    desugar_declaration_body_with_patterns(decl, desugarer, &[pattern], span)?;
++                    desugar_declaration_body_with_patterns(&mut decl_body_fn(decl, span), desugarer, &[pattern], span)?;
+ 
+                 Ok(RowanDeclarationComponents {
+                     span,
+@@ -2350,6 +2455,16 @@ fn desugar_rowan_soup_inner(
+     elements: Vec<Element>,
+     desugarer: &mut Desugarer,
+     bracket: bool,
++) -> Result<RcExpr, CoreError> {
++    desugar_rowan_soup_elements(span, elements, desugarer, bracket, None)
++}
++
++fn desugar_rowan_soup_elements(
++    span: Span,
++    elements: Vec<Element>,
++    desugarer: &mut Desugarer,
++    bracket: bool,
++    trailing: Option<RcExpr>,
+ ) -> Result<RcExpr, CoreError> {
+     // Define PendingLookup enum locally since we removed the legacy AST module
+     #[derive(Debug, Clone, PartialEq)]
+@@ -2636,6 +2751,11 @@ fn desugar_rowan_soup_inner(
+         }
+     }
+ 
++    // SPIKE (lambda): a lambda after a catenated prefix is one more atom
++    if let Some(t) = trailing {
++        soup.push(t);
++    }
++
+     // Optimise away the soup wrapping in cases where it is definitely
+     // not needed but leave vars for cooking phase (in case of sections).
+     // For bracket content, always wrap so the cook phase produces a List.
+diff --git a/src/core/error.rs b/src/core/error.rs
+index 86a4bb7..21dc76a 100644
+--- a/src/core/error.rs
++++ b/src/core/error.rs
+@@ -100,6 +100,9 @@ pub enum CoreError {
+     /// empty block `⟦{}⟧` marks a monadic bracket pair.
+     #[error("a block in a bracket pair declaration head must be empty")]
+     BracketPairBlockParameter(Smid),
++    /// SPIKE (lambda): a malformed lambda found after parsing
++    #[error("{0}")]
++    Lambda(String, Smid),
+ }
+ 
+ impl HasSmid for CoreError {
+@@ -125,6 +128,7 @@ impl HasSmid for CoreError {
+             AssignmentStyleDeclaration(s, _) => s,
+             InvalidBlockPatternContent(s) => s,
+             BracketPairBlockParameter(s) => s,
++            Lambda(_, s) => s,
+             _ => Smid::default(),
+         }
+     }
+diff --git a/src/driver/lsp/diagnostics.rs b/src/driver/lsp/diagnostics.rs
+index bd71bdf..327e3d8 100644
+--- a/src/driver/lsp/diagnostics.rs
++++ b/src/driver/lsp/diagnostics.rs
+@@ -125,7 +125,8 @@ fn error_range(error: &ParseError) -> TextRange {
+         | ParseError::InvalidZdtLiteral { range, .. }
+         | ParseError::InvalidDoubleColon { range }
+         | ParseError::UnclosedBracketExpr { range }
+-        | ParseError::UnknownBracketPair { range, .. } => *range,
++        | ParseError::UnknownBracketPair { range, .. }
++        | ParseError::InvalidLambda { range, .. } => *range,
+         ParseError::MissingDeclarationColon { head_range } => *head_range,
+         ParseError::MismatchedBrackets { open_range, .. } => *open_range,
+     }
+@@ -173,6 +174,7 @@ fn error_message(error: &ParseError) -> String {
+             actual_close,
+             ..
+         } => format!("mismatched brackets: expected '{expected_close}' but found '{actual_close}'"),
++        ParseError::InvalidLambda { message, .. } => message.clone(),
+         ParseError::UnknownBracketPair { open_char, .. } => {
+             format!("unknown bracket pair starting with '{open_char}'")
+         }
+diff --git a/src/syntax/error.rs b/src/syntax/error.rs
+index 30a8e22..6015f6d 100644
+--- a/src/syntax/error.rs
++++ b/src/syntax/error.rs
+@@ -121,7 +121,8 @@ fn rowan_error_range(error: &RowanParseError) -> Option<rowan::TextRange> {
+         | InvalidZdtLiteral { range, .. }
+         | InvalidDoubleColon { range }
+         | UnclosedBracketExpr { range }
+-        | UnknownBracketPair { range, .. } => Some(*range),
++        | UnknownBracketPair { range, .. }
++        | InvalidLambda { range, .. } => Some(*range),
+         MissingDeclarationColon { head_range } => Some(*head_range),
+         MismatchedBrackets { open_range, .. } => Some(*open_range),
+     }
+diff --git a/src/syntax/export/format.rs b/src/syntax/export/format.rs
+index a12040e..9761c8a 100644
+--- a/src/syntax/export/format.rs
++++ b/src/syntax/export/format.rs
+@@ -622,9 +622,41 @@ impl Formatter {
+                 // Preserve bracket blocks as-is from source text
+                 RcDoc::text(bb.syntax().text().to_string())
+             }
++            rowan_ast::Element::Lambda(l) => self.reformat_lambda(l),
+         }
+     }
+ 
++    /// SPIKE (lambda): normalise to `λa, b. body`, keeping parentheses
++    /// round the parameters if they were written.
++    fn reformat_lambda(&self, l: &rowan_ast::Lambda) -> RcDoc<'static, ()> {
++        if self.contains_comment(l.syntax()) {
++            return self.verbatim_with_comments(l.syntax());
++        }
++        let head = match l.head() {
++            Some(h) => h,
++            None => return RcDoc::text(l.syntax().text().to_string()),
++        };
++        let parens = head
++            .syntax()
++            .children_with_tokens()
++            .any(|t| t.kind() == SyntaxKind::OPEN_PAREN);
++        let params: Vec<_> = head.params().map(|p| self.reformat_soup(&p)).collect();
++        let params = RcDoc::intersperse(params, RcDoc::text(", "));
++        let params = if parens {
++            RcDoc::text("(").append(params).append(RcDoc::text(")"))
++        } else {
++            params
++        };
++        let body = l
++            .body()
++            .map(|b| self.reformat_soup(&b))
++            .unwrap_or_else(RcDoc::nil);
++        RcDoc::text("λ")
++            .append(params)
++            .append(RcDoc::text(". "))
++            .append(body)
++    }
++
+     fn reformat_literal(&self, lit: &rowan_ast::Literal) -> RcDoc<'static, ()> {
+         // Literals are preserved as-is
+         RcDoc::text(lit.syntax().text().to_string())
+diff --git a/src/syntax/rowan/ast.rs b/src/syntax/rowan/ast.rs
+index ddf1232..7f4720a 100644
+--- a/src/syntax/rowan/ast.rs
++++ b/src/syntax/rowan/ast.rs
+@@ -575,6 +575,42 @@ impl ParenExpr {
+ 
+ impl HasSoup for ParenExpr {}
+ 
++// SPIKE (lambda): a lambda `λ params . body`
++//
++// AST embedding syntax:
++// - `[:a-lambda [params...] body]` [proposed]
++ast_node!(Lambda, LAMBDA);
++
++impl Lambda {
++    /// The head: `λ`, the parameters and the dot
++    pub fn head(&self) -> Option<LambdaHead> {
++        support::child::<LambdaHead>(&self.0)
++    }
++
++    /// The body: everything after the dot up to the end of the
++    /// enclosing expression
++    pub fn body(&self) -> Option<Soup> {
++        support::child::<Soup>(&self.0)
++    }
++}
++
++// SPIKE (lambda): `λ p1, p2 .`, each parameter in its own soup
++ast_node!(LambdaHead, LAMBDA_HEAD);
++
++impl LambdaHead {
++    pub fn params(&self) -> AstChildren<Soup> {
++        support::children::<Soup>(&self.0)
++    }
++
++    pub fn mark(&self) -> Option<SyntaxToken> {
++        support::syntax_token(self.syntax(), SyntaxKind::LAMBDA_MARK)
++    }
++
++    pub fn dot(&self) -> Option<SyntaxToken> {
++        support::syntax_token(self.syntax(), SyntaxKind::LAMBDA_DOT)
++    }
++}
++
+ // A bracket expression using a Unicode idiot bracket pair
+ //
+ // AST embedding syntax:
+@@ -1345,6 +1381,8 @@ pub enum Element {
+     RawStringPattern(RawStringPattern),
+     /// Function arguments - Embedding: `[:a-apply-tuple args...]`
+     ApplyTuple(ApplyTuple),
++    /// SPIKE (lambda): `λ params . body`
++    Lambda(Lambda),
+ }
+ 
+ impl AstNode for Element {
+@@ -1367,6 +1405,7 @@ impl AstNode for Element {
+                 | SyntaxKind::C_STRING_PATTERN
+                 | SyntaxKind::RAW_STRING_PATTERN
+                 | SyntaxKind::ARG_TUPLE
++                | SyntaxKind::LAMBDA
+         )
+     }
+ 
+@@ -1382,6 +1421,7 @@ impl AstNode for Element {
+             SyntaxKind::BRACKET_EXPR => BracketExpr::cast(node).map(Element::BracketExpr),
+             SyntaxKind::BRACKET_BLOCK => BracketBlock::cast(node).map(Element::BracketBlock),
+             SyntaxKind::ARG_TUPLE => ApplyTuple::cast(node).map(Element::ApplyTuple),
++            SyntaxKind::LAMBDA => Lambda::cast(node).map(Element::Lambda),
+             SyntaxKind::NAME => Name::cast(node).map(Element::Name),
+             SyntaxKind::STRING_PATTERN => StringPattern::cast(node).map(Element::StringPattern),
+             SyntaxKind::C_STRING_PATTERN => CStringPattern::cast(node).map(Element::CStringPattern),
+@@ -1405,6 +1445,7 @@ impl AstNode for Element {
+             Element::CStringPattern(s) => s.syntax(),
+             Element::RawStringPattern(s) => s.syntax(),
+             Element::ApplyTuple(t) => t.syntax(),
++            Element::Lambda(l) => l.syntax(),
+         }
+     }
+ }
+diff --git a/src/syntax/rowan/error.rs b/src/syntax/rowan/error.rs
+index 6193280..c3866e7 100644
+--- a/src/syntax/rowan/error.rs
++++ b/src/syntax/rowan/error.rs
+@@ -106,6 +106,11 @@ pub enum ParseError {
+         range: TextRange,
+         open_char: char,
+     },
++    /// SPIKE (lambda): a malformed lambda head `λ params .`
++    InvalidLambda {
++        range: TextRange,
++        message: String,
++    },
+ }
+ 
+ /// The reason a `t"..."` date/time literal is invalid
+@@ -207,6 +212,7 @@ impl fmt::Display for ParseError {
+                 "mismatched brackets: expected '{expected_close}' but found '{actual_close}'\n  \
+                  help: bracket pairs must match, e.g. '⟦' must be closed with '⟧'"
+             ),
++            ParseError::InvalidLambda { message, .. } => write!(f, "{message}"),
+             ParseError::UnknownBracketPair { open_char, .. } => write!(
+                 f,
+                 "unknown bracket pair starting with '{open_char}'\n  \
+diff --git a/src/syntax/rowan/kind.rs b/src/syntax/rowan/kind.rs
+index 785830d..8e1b91b 100644
+--- a/src/syntax/rowan/kind.rs
++++ b/src/syntax/rowan/kind.rs
+@@ -118,6 +118,15 @@ pub enum SyntaxKind {
+     /// A bracket block — bracket pair with declarations as content e.g. ⟦ a: x  b: y ⟧
+     BRACKET_BLOCK,
+ 
++    /// SPIKE (lambda): the lambda marker `λ`
++    LAMBDA_MARK,
++    /// SPIKE (lambda): the `.` ending a lambda's parameters
++    LAMBDA_DOT,
++    /// SPIKE (lambda): `λ params .`
++    LAMBDA_HEAD,
++    /// SPIKE (lambda): a lambda: a `LAMBDA_HEAD` and its body `SOUP`
++    LAMBDA,
++
+     /// Extraneous tokens tagging along for the ride
+     ERROR_STOWAWAYS,
+     /// Characters (brackets and quotes) reserved for future use
+diff --git a/src/syntax/rowan/lex.rs b/src/syntax/rowan/lex.rs
+index 21c7d39..0fe797d 100644
+--- a/src/syntax/rowan/lex.rs
++++ b/src/syntax/rowan/lex.rs
+@@ -61,11 +61,17 @@ where
+     token_buffer: VecDeque<(SyntaxKind, Span)>,
+     /// pending string prefix (c or r) to be absorbed by next string
+     pending_string_prefix: Option<(StringPrefix, ByteIndex)>,
++    /// SPIKE (lambda): bracket depth inside a lambda head, from `λ` to
++    /// the `.` that ends its parameters; `None` outside a head
++    lambda_head_depth: Option<usize>,
+ }
+ 
+ /// is c a character which can start a normal identifier?
+ pub fn is_normal_start(c: char) -> bool {
+     match c {
++        // SPIKE (lambda): `λ` is the lambda marker. It still continues
++        // a name (`fooλ`), but no longer starts one.
++        'λ' => false,
+         '•' => true,
+         '$' => true,
+         '?' => true,
+@@ -218,6 +224,7 @@ impl<'text> Lexer<Chars<'text>> {
+             whitespace_since_last_token: false,
+             token_buffer: VecDeque::new(),
+             pending_string_prefix: None,
++            lambda_head_depth: None,
+         }
+     }
+ }
+@@ -477,8 +484,8 @@ where
+             }
+         };
+ 
+-        // symbol literal
+-        if is_normal_start(c) {
++        // symbol literal (SPIKE (lambda): `:λ…` stays a symbol)
++        if is_normal_start(c) || c == 'λ' {
+             if let Some((_, _)) = self.bump() {
+                 let e = self.consume(is_normal_continuation);
+                 return (SYMBOL, Span::new(i, e));
+@@ -633,7 +640,34 @@ where
+             return Some(token);
+         }
+ 
++        // SPIKE (lambda): inside a lambda head, a `.` at depth zero is
++        // the separator, lexed alone so that `λx.-x` is `λx. -x`.
++        if let Some(depth) = self.lambda_head_depth {
++            match self.peek() {
++                Some(&'.') if depth == 0 => {
++                    let (i, _) = self.bump().unwrap();
++                    self.lambda_head_depth = None;
++                    self.last_token = Some(LAMBDA_DOT);
++                    self.whitespace_since_last_token = false;
++                    return Some((LAMBDA_DOT, Span::new(i, i + ONE_BYTE)));
++                }
++                Some(&c) if is_reserved_open(c) => self.lambda_head_depth = Some(depth + 1),
++                Some(&c) if is_reserved_close(c) => {
++                    self.lambda_head_depth = depth.checked_sub(1);
++                }
++                Some(&':') if depth == 0 => self.lambda_head_depth = None,
++                Some(&c) if depth == 0 && is_oper_start(c) => {
++                    self.lambda_head_depth = None
++                }
++                _ => {}
++            }
++        }
++
+         let ret = match self.bump() {
++            Some((i, 'λ')) => {
++                self.lambda_head_depth = Some(0);
++                Some((LAMBDA_MARK, Span::new(i, i + ByteOffset::from_char_len('λ'))))
++            }
+             Some((i, '{')) => Some(self.brace(i)),
+             Some((i, '}')) => Some((CLOSE_BRACE, Span::new(i, i + ONE_BYTE))),
+             Some((i, '[')) => Some(self.square(i)),
+diff --git a/src/syntax/rowan/parse.rs b/src/syntax/rowan/parse.rs
+index 60d19f6..51a4f57 100644
+--- a/src/syntax/rowan/parse.rs
++++ b/src/syntax/rowan/parse.rs
+@@ -45,6 +45,53 @@ fn flatten_events(events: Vec<ParseEvent>) -> Vec<ParseEvent> {
+     out
+ }
+ 
++/// SPIKE (lambda): gather each `LAMBDA_HEAD` and the rest of its soup
++/// into a `LAMBDA` node: `SOUP[a, LAMBDA_HEAD, b, c]` becomes
++/// `SOUP[a, LAMBDA[LAMBDA_HEAD, SOUP[b, c]]]`. Nested heads nest.
++fn wrap_lambdas(events: Vec<ParseEvent>) -> Vec<ParseEvent> {
++    // (kind, synthetic) for each open node
++    let mut stack: Vec<(SyntaxKind, bool)> = vec![];
++    let mut out = Vec::with_capacity(events.len());
++    let mut head_open = false;
++    let mut head_depth = 0usize;
++    for e in events {
++        match e {
++            ParseEvent::StartNode(LAMBDA_HEAD)
++                if !head_open && matches!(stack.last(), Some((SOUP, _))) =>
++            {
++                out.push(ParseEvent::StartNode(LAMBDA));
++                stack.push((LAMBDA, true));
++                out.push(ParseEvent::StartNode(LAMBDA_HEAD));
++                stack.push((LAMBDA_HEAD, false));
++                head_open = true;
++                head_depth = stack.len();
++            }
++            ParseEvent::StartNode(k) => {
++                out.push(ParseEvent::StartNode(k));
++                stack.push((k, false));
++            }
++            ParseEvent::Finish => {
++                if head_open && stack.len() == head_depth {
++                    stack.pop();
++                    out.push(ParseEvent::Finish);
++                    head_open = false;
++                    out.push(ParseEvent::StartNode(SOUP));
++                    stack.push((SOUP, true));
++                } else {
++                    while matches!(stack.last(), Some((_, true))) {
++                        stack.pop();
++                        out.push(ParseEvent::Finish);
++                    }
++                    stack.pop();
++                    out.push(ParseEvent::Finish);
++                }
++            }
++            other => out.push(other),
++        }
++    }
++    out
++}
++
+ /// Parser to consume lexer and product a green tree
+ pub struct Parser<'text> {
+     /// tokens
+@@ -205,7 +252,7 @@ impl<'text> Parser<'text> {
+ 
+     /// Convert the parse events into a GreenNode
+     fn build(&mut self) -> GreenNode {
+-        let mut events = flatten_events(self.finish_sink());
++        let mut events = wrap_lambdas(flatten_events(self.finish_sink()));
+         let mut surplus_events = self.read_surplus();
+ 
+         if !surplus_events.is_empty() {
+@@ -364,11 +411,116 @@ impl<'text> Parser<'text> {
+                 self.parse_reserved_paren_expression();
+                 true
+             }
++            Some((LAMBDA_MARK, _)) => {
++                self.parse_lambda_head();
++                true
++            }
+             Some((_k, _s)) => self.try_parse_atom(),
+             None => false,
+         }
+     }
+ 
++    /// SPIKE (lambda): parse a lambda head `λ p1, p2 .` or `λ(p1, p2).`
++    ///
++    /// Each parameter is one element (a name, a list pattern or a block
++    /// pattern) in its own `SOUP`. The body is not part of the head: it is
++    /// the rest of the enclosing soup, and `wrap_lambdas` gathers it into
++    /// a `LAMBDA` node once the whole parse is done, so that a block's
++    /// declaration splitting sees the next declaration's head as usual.
++    fn parse_lambda_head(&mut self) {
++        let start = self.next_range().start();
++        self.sink().start_node(LAMBDA_HEAD);
++        self.expect(LAMBDA_MARK);
++        self.add_trivia();
++        let parens = self.try_accept(OPEN_PAREN);
++        if parens {
++            self.add_trivia();
++        }
++        let mut count = 0;
++        loop {
++            match self.peek() {
++                Some((LAMBDA_DOT, _)) | Some((CLOSE_PAREN, _)) | Some((COLON, _)) | None => break,
++                Some((COMMA, _)) => {}
++                _ => {
++                    self.sink().start_node(SOUP);
++                    let param_start = self.next_range().start();
++                    let ok = matches!(
++                        self.peek(),
++                        Some((UNQUOTED_IDENTIFIER, _))
++                            | Some((OPEN_SQUARE, _))
++                            | Some((OPEN_BRACE, _))
++                    ) && self.try_parse_element();
++                    if !ok {
++                        // consume one token so the parse moves on
++                        if let Some((k, _)) = self.next() {
++                            let len = self.prev_token_len();
++                            self.sink().start_node(ERROR_STOWAWAYS);
++                            self.sink().token(k, len);
++                            self.sink().finish_node();
++                        }
++                        let end = self.token_start_at(self.next_token);
++                        self.errors.push(ParseError::InvalidLambda {
++                            range: TextRange::new(param_start, end),
++                            message: "a lambda parameter must be a name or a destructuring \
++                                      pattern ([a, b], [h : t] or {x y})"
++                                .to_string(),
++                        });
++                    }
++                    self.add_trivia();
++                    self.sink().finish_node();
++                    count += 1;
++                }
++            }
++            if self.try_accept(COMMA) {
++                self.add_trivia();
++                continue;
++            }
++            match self.peek() {
++                Some((LAMBDA_DOT, _)) | Some((CLOSE_PAREN, _)) | Some((COLON, _)) | None => break,
++                Some((UNQUOTED_IDENTIFIER, _))
++                | Some((OPEN_SQUARE, _))
++                | Some((OPEN_BRACE, _)) => {
++                    let r = self.next_range();
++                    self.errors.push(ParseError::InvalidLambda {
++                        range: r,
++                        message: "lambda parameters are separated by commas: \
++                                  write λa, b. … (or λ(a, b). …)"
++                            .to_string(),
++                    });
++                    // treat as if a comma were there
++                }
++                _ => {
++                    // the next iteration reports the bad parameter
++                }
++            }
++        }
++        if parens {
++            self.add_trivia();
++            self.expect(CLOSE_PAREN);
++            self.add_trivia();
++        }
++        let end = self.token_start_at(self.next_token);
++        if count == 0 && !matches!(self.peek(), Some((COLON, _))) {
++            self.errors.push(ParseError::InvalidLambda {
++                range: TextRange::new(start, end),
++                message: "a lambda needs at least one parameter: λx. …".to_string(),
++            });
++        }
++        if !self.try_accept(LAMBDA_DOT) {
++            let message = if matches!(self.peek(), Some((COLON, _))) {
++                "'λ' is the lambda marker and cannot start a name: \
++                 quote the name instead ('λ': … or 'λx': …)"
++            } else {
++                "a lambda's parameters end with a dot: λx. …"
++            };
++            self.errors.push(ParseError::InvalidLambda {
++                range: TextRange::new(start, end),
++                message: message.to_string(),
++            });
++        }
++        self.sink().finish_node();
++    }
++
+     /// Parse a list expression `[x, y, z]` or a cons pattern `[h : t]`.
+     ///
+     /// A cons pattern has exactly one soup item before a `:` token (with no
+diff --git a/src/syntax/rowan/validate.rs b/src/syntax/rowan/validate.rs
+index eb8f231..d0e4d2d 100644
+--- a/src/syntax/rowan/validate.rs
++++ b/src/syntax/rowan/validate.rs
+@@ -487,6 +487,30 @@ impl Validatable for Element {
+             Element::ApplyTuple(t) => t.validate(errors),
+             Element::BracketExpr(be) => be.validate(errors),
+             Element::BracketBlock(bb) => bb.validate(errors),
++            // SPIKE (lambda)
++            Element::Lambda(l) => {
++                if let Some(h) = l.head() {
++                    let mut seen = std::collections::HashSet::new();
++                    for p in h.params() {
++                        if let Some(Element::Name(n)) = p.elements().next() {
++                            let t = n.syntax().text().to_string();
++                            if !seen.insert(t.clone()) {
++                                errors.push(ParseError::InvalidLambda {
++                                    range: n.syntax().text_range(),
++                                    message: format!("lambda parameter '{t}' is named twice"),
++                                });
++                            }
++                        }
++                    }
++                }
++                match l.body() {
++                    Some(b) if b.elements().next().is_some() => b.validate(errors),
++                    _ => errors.push(ParseError::InvalidLambda {
++                        range: l.syntax().text_range(),
++                        message: "a lambda needs a body after the dot: λx. x + 1".to_string(),
++                    }),
++                }
++            }
+         }
+     }
+ }
+diff --git a/src/wasm_pipeline.rs b/src/wasm_pipeline.rs
+index e9153d3..ed0d84b 100644
+--- a/src/wasm_pipeline.rs
++++ b/src/wasm_pipeline.rs
+@@ -1000,6 +1000,7 @@ fn parse_error_range(error: &rowan::ParseError) -> Option<::rowan::TextRange> {
+         PE::UnclosedBracketExpr { range } => Some(*range),
+         PE::MismatchedBrackets { close_range, .. } => Some(*close_range),
+         PE::UnknownBracketPair { range, .. } => Some(*range),
++        PE::InvalidLambda { range, .. } => Some(*range),
+     }
+ }
+ 
+diff --git a/tests/harness/029_gen_lookup_static.eu b/tests/harness/029_gen_lookup_static.eu
+index a212e05..0292d70 100644
+--- a/tests/harness/029_gen_lookup_static.eu
++++ b/tests/harness/029_gen_lookup_static.eu
+@@ -11,7 +11,7 @@ tests: {
+   θ: { a: 1 }.:a //= :a
+   ι: { a: 1 }.2 //= 2
+   κ: { a: 1 b: 2 }."{a}+{b}" //= "1+2"
+-  λ: { a: 1 }.2.5 //= 2.5
++  'λ': { a: 1 }.2.5 //= 2.5
+   μ: { a: 1 }.{ f(x): a + x y: f(5) }.y //= 6
+   ν: {a: 1}.a //= 1
+ }
+diff --git a/tests/harness/034_letters.eu b/tests/harness/034_letters.eu
+index 5b89e84..4feb6c3 100644
+--- a/tests/harness/034_letters.eu
++++ b/tests/harness/034_letters.eu
+@@ -16,7 +16,7 @@ code-point-tests: {
+   θ: str.from-code-points[233, 8594, 128512] //= "é→😀"
+   ι: "héllo, wörld → 😀" str.code-points str.from-code-points //= "héllo, wörld → 😀"
+   κ: [0, 55295, 57344, 1114111] str.from-code-points str.code-points //= [0, 55295, 57344, 1114111]
+-  λ: ch.code-point("a") //= 97
++  'λ': ch.code-point("a") //= 97
+   μ: ch.code-point("😀") //= 128512
+   ν: ch.code-point("a") str.of //= "97"
+   ξ: ch.of-code-point(97) //= "a"
+diff --git a/tests/harness/036_takes_and_drops.eu b/tests/harness/036_takes_and_drops.eu
+index 61e85b4..9e239c0 100644
+--- a/tests/harness/036_takes_and_drops.eu
++++ b/tests/harness/036_takes_and_drops.eu
+@@ -9,7 +9,7 @@ tests: {
+   θ: [0, 1, 2, 3] take-until(> 2) //= [0, 1, 2]
+   ι: [0, 1, 2, 3] take-until(>= 0) //= []
+   κ: [0, 1] cycle take(5) //= [0, 1, 0, 1, 0]
+-  λ: [] cycle take(10) //= []
++  'λ': [] cycle take(10) //= []
+   μ: ints-from(0) split-at(4) first //= [0, 1, 2, 3]
+   ν: range(0, 10) split-at(5) //= [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+   ξ: ints-from(0) take-while(_ < 5) //= [0, 1, 2, 3, 4]
+diff --git a/tests/harness/043_gen_lookup_dynamic.eu b/tests/harness/043_gen_lookup_dynamic.eu
+index 7fb7b99..7c484eb 100644
+--- a/tests/harness/043_gen_lookup_dynamic.eu
++++ b/tests/harness/043_gen_lookup_dynamic.eu
+@@ -23,7 +23,7 @@ tests: {
+   # Only free vars in the name context are treated dynamically
+   ι: ab.({ a: 3 b: 4}.b) //= 4
+   κ: a1.({ c: a }.c) //= 1
+-  λ: a1.({ c: a b: 1 }.[b, c]) //= [1, 1]
++  'λ': a1.({ c: a b: 1 }.[b, c]) //= [1, 1]
+   μ: abc.4 //= 4
+   ν: abc.:d //= :d
+ 
+diff --git a/tests/harness/044_time.eu b/tests/harness/044_time.eu
+index 8ba711b..cbb75cc 100644
+--- a/tests/harness/044_time.eu
++++ b/tests/harness/044_time.eu
+@@ -13,7 +13,7 @@ tests: {
+   θ: cal.parse("2020-01-01T10:20:00.123") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0.123})
+   ι: cal.parse("2020-01-01T10:20:00.123+01:00") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0.123 Z: "+0100"})
+   κ: cal.parse("2020-01-01T10:20:00.123Z") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0.123 Z: "+0000"})
+-  λ: cal.parse("20200101T102000") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0})
++  'λ': cal.parse("20200101T102000") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20 S: 0})
+   μ: cal.parse("20200101T1020") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20})
+   ν: (cal.parse("20200101T1020") cal.fields)."{d:%02d}/{m:%02d}/{y:%04d}" //= "01/01/2020"
+   ξ: cal.parse("2019-03-30") cal.format //= "2019-03-30T00:00:00+00:00"

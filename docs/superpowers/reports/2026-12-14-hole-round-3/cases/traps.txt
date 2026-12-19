@@ -1,0 +1,33 @@
+ys: [1, 2, 3]
+ns: [3, -1, 4]
+cfg: { host: "h", port: 80 }
+ks: [:host, :port]
+tags: [{ tag: :quux }, { tag: :a }]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9], null]
+---
+# T1 a lone _ in an argument is the identity
+t1 | ns map(max(_, 0))
+# T2 parentheses bound _
+t2 | zip-with((_0 + _1) / 2, ys, ns)
+# T3 subsumption: an outer _ pulls in the inner argument's _
+t3 | [ys] map(_ ++ filter(_ > 1, ys))
+t3b | [ys] map(_ map(_ + 1))
+t3c | [ys] map(count(_) + count(filter(_ > 1, ys)))
+# T4 the not-null trick, and without it
+t4 | xs filter(_0✓ && count(_0) >= 4)
+t4b | xs filter(count(_) >= 4)
+# T5 mixed anaphora
+t5 | ns map(_0 + _)
+# T6 catenation and lookup
+t6 | [cfg] map(_.host)
+t6b | [cfg] map(_ lookup(:host) str.of)
+t6c | [[1, 2], [3]] map(_ head = 1)
+# T7 _ in a block field
+t7 | ns map({ x: _ })
+t7b | ns map(_ + { a: _ }.a)
+# T8 list items are their own scope
+t8 | ns map([_, _ * 2])
+# T9 two calls deep
+t9 | ks map(str.to-upper(lookup(_, cfg)))
+# T10 a hidden extra parameter: each _ is new
+t10 | ns map(_ * _)

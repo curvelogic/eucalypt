@@ -1,0 +1,666 @@
+diff --git a/src/core/cook/mod.rs b/src/core/cook/mod.rs
+index ee53803..136139d 100644
+--- a/src/core/cook/mod.rs
++++ b/src/core/cook/mod.rs
+@@ -42,6 +42,85 @@ pub fn cook_with_prelude(
+     cooker.cook_(prepped)
+ }
+ 
++/// SPIKE: is this the name of a hole? Three spellings are accepted
++/// so the glyph survey can try them: `◇`, `‗`, `␣` and ASCII `__`, each
++/// optionally followed by digits (`◇0`, `‗1`, `␣0`, `__2`).
++fn hole_prefix_len(n: &str) -> Option<usize> {
++    for p in ["◇", "‗", "␣", "__"] {
++        if let Some(rest) = n.strip_prefix(p) {
++            if rest.chars().all(|c| c.is_ascii_digit()) {
++                return Some(p.len());
++            }
++        }
++    }
++    None
++}
++
++fn is_hole_name(n: &str) -> bool {
++    hole_prefix_len(n).is_some()
++}
++
++fn hole_number(n: &str) -> Option<usize> {
++    let k = hole_prefix_len(n)?;
++    n[k..].parse().ok()
++}
++
++thread_local! {
++    /// SPIKE (`jux-call`): smids of list literals written as the argument
++    /// of a juxtaposed call `f[...]`, recorded by the desugarer.
++    static JUX_LISTS: std::cell::RefCell<HashSet<Smid>> = std::cell::RefCell::new(HashSet::new());
++}
++
++/// SPIKE (`jux-call`): note that the list with this smid is `f[...]`'s.
++pub fn mark_juxtaposed_list(s: Smid) {
++    JUX_LISTS.with(|j| j.borrow_mut().insert(s));
++}
++
++fn is_juxtaposed_list(s: Smid) -> bool {
++    JUX_LISTS.with(|j| j.borrow().contains(&s))
++}
++
++/// SPIKE: a bare hole, possibly in a one-element soup
++fn is_hole_expr(e: &RcExpr) -> bool {
++    match &*e.inner {
++        Expr::Var(_, Var::Free(n)) => is_hole_name(n),
++        Expr::Soup(_, xs, false) if xs.len() == 1 => is_hole_expr(&xs[0]),
++        _ => false,
++    }
++}
++
++/// SPIKE: `[␣]`
++fn is_singleton_hole_list(e: &RcExpr) -> bool {
++    matches!(&*e.inner, Expr::List(_, xs) if xs.len() == 1 && is_hole_expr(&xs[0]))
++}
++
++/// SPIKE: rule variants, from `EU_HOLE_RULE` (comma-separated):
++/// `parens-transparent` (a paren group does not bound a hole),
++/// `list-container` (a list literal, not each item, bounds a hole),
++/// `jux-call` (option B: `f[...]` and bracket pairs are call syntax),
++/// `singleton-list` (option C: `[␣]` does not bound its hole) and
++/// `whole-arg-list` (option D: a list that is a whole argument does not).
++fn hole_rule(flag: &str) -> bool {
++    std::env::var("EU_HOLE_RULE")
++        .map(|v| v.split(',').any(|f| f.trim() == flag))
++        .unwrap_or(false)
++}
++
++thread_local! {
++    /// SPIKE (lambda): smids of lambdas written as `\x -> e` or `x ↦ e`.
++    static SOURCE_LAMBDAS: std::cell::RefCell<std::collections::HashSet<Smid>> =
++        std::cell::RefCell::new(std::collections::HashSet::new());
++}
++
++/// SPIKE (lambda): note that the lambda with this smid was written in source.
++pub fn mark_source_lambda(s: Smid) {
++    SOURCE_LAMBDAS.with(|l| l.borrow_mut().insert(s));
++}
++
++fn is_source_lambda(s: Smid) -> bool {
++    SOURCE_LAMBDAS.with(|l| l.borrow().contains(&s))
++}
++
+ /// Cook state
+ ///
+ /// Needs to track whether we are within the scope of an
+@@ -85,6 +164,15 @@ pub struct Cooker<'smap> {
+     /// While in the scope of anaphoric lambda, collect all the
+     /// anaphora for processing at the boundary of the scope
+     pending_block_anaphora: HashMap<Anaphor<Smid, i32>, String>,
++    /// SPIKE: holes pending in the current container, as (source
++    /// name, fresh var), in order of occurrence
++    pending_holes: Vec<(String, String)>,
++    /// SPIKE: counter for fresh hole vars
++    hole_counter: usize,
++    /// SPIKE: the atom about to be cooked is a paren group
++    paren_atom: bool,
++    /// SPIKE: the soup just cooked bound an `_` lambda or a section
++    last_soup_bound_anaphora: bool,
+     /// The map holding the spans the expression's `Smid`s refer to.
+     ///
+     /// Cook is otherwise a pure tree rewrite, but the shunting yard is the
+@@ -157,6 +245,10 @@ impl<'smap> Cooker<'smap> {
+             in_expr_anaphor_scope: false,
+             pending_expr_anaphora: HashMap::new(),
+             pending_block_anaphora: HashMap::new(),
++            pending_holes: Vec::new(),
++            hole_counter: 0,
++            paren_atom: false,
++            last_soup_bound_anaphora: false,
+             source_map,
+         }
+     }
+@@ -199,13 +291,191 @@ impl<'smap> Cooker<'smap> {
+     fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
+         match &*expr.inner {
+             Expr::Let(_, _, _) => self.cook_let(&expr),
+-            Expr::Soup(_, ref xs, bracket) => self.cook_soup(xs, *bracket),
++            Expr::Lam(s, _, _) if is_source_lambda(*s) => self.cook_lambda(&expr),
++            Expr::Soup(_, ref xs, bracket) => self.cook_hole_container(xs, *bracket),
++            Expr::Var(s, Var::Free(n)) if is_hole_name(n) => Ok(self.cook_hole(*s, n)),
++            Expr::List(s, items) if hole_rule("list-container") => self.cook_list_container(*s, items),
++            Expr::List(s, items) => Ok(RcExpr::from(Expr::List(
++                *s,
++                items.iter().map(|e| self.cook_container(e)).collect::<Result<_, _>>()?,
++            ))),
++            Expr::ArgTuple(s, items) => Ok(RcExpr::from(Expr::ArgTuple(
++                *s,
++                items
++                    .iter()
++                    .map(|e| match &*e.inner {
++                        // SPIKE (`jux-call`): the brackets of `f[...]` are
++                        // call syntax: neither the list nor the argument
++                        // bounds a hole, which carries on outward.
++                        Expr::List(ls, xs) if hole_rule("jux-call") && is_juxtaposed_list(*ls) => {
++                            self.cook_list_items(*ls, xs)
++                        }
++                        // SPIKE (`whole-arg-list`, option D): any list literal
++                        // that is a whole call argument is call syntax too.
++                        Expr::List(ls, xs) if hole_rule("whole-arg-list") => {
++                            self.cook_list_items(*ls, xs)
++                        }
++                        _ => self.cook_container(e),
++                    })
++                    .collect::<Result<_, _>>()?,
++            ))),
+             Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
+             Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
+             _ => expr.try_walk_safe(&mut |e| self.cook_(e.clone())),
+         }
+     }
+ 
++    /// SPIKE: record a hole in the current container
++    fn cook_hole(&mut self, s: Smid, name: &str) -> RcExpr {
++        if hole_number(name).is_some() {
++            if let Some((_, v)) = self.pending_holes.iter().find(|(n, _)| n == name) {
++                return core::var(s, v.clone());
++            }
++        }
++        self.hole_counter += 1;
++        let v = format!("_h{}", self.hole_counter);
++        self.pending_holes.push((name.to_string(), v.clone()));
++        core::var(s, v)
++    }
++
++    /// SPIKE: cook one atom of a soup, noting whether it is a paren group
++    fn cook_atom(&mut self, e: &RcExpr) -> Result<RcExpr, CoreError> {
++        self.paren_atom = matches!(&*e.inner, Expr::Soup(..));
++        self.cook_(e.clone())
++    }
++
++    /// SPIKE: wrap the holes bound at this container in a lambda
++    fn bind_holes(
++        &mut self,
++        cooked: RcExpr,
++        mine: Vec<(String, String)>,
++    ) -> Result<RcExpr, CoreError> {
++        if mine.is_empty() {
++            return Ok(cooked);
++        }
++        let anon = mine.iter().any(|(n, _)| hole_number(n).is_none());
++        let named = mine.iter().any(|(n, _)| hole_number(n).is_some());
++        if anon && named {
++            return Err(CoreError::MixedAnaphora(cooked.smid()));
++        }
++        let mut ordered = mine;
++        if named {
++            ordered.sort_by_key(|(n, _)| hole_number(n).unwrap_or(0));
++        }
++        let binders = ordered.into_iter().map(|(_, v)| v).collect();
++        Ok(core::lam(cooked.smid(), binders, cooked))
++    }
++
++    /// SPIKE: a soup is a hole container unless it is nothing but one
++    /// hole, in which case the hole escapes to the enclosing container.
++    /// Under `parens-transparent` a paren group is never a container.
++    fn cook_hole_container(&mut self, xs: &[RcExpr], bracket: bool) -> Result<RcExpr, CoreError> {
++        let is_paren = std::mem::take(&mut self.paren_atom);
++        if let [only] = xs {
++            if let Expr::Var(s, Var::Free(n)) = &*only.inner {
++                if is_hole_name(n) && !bracket {
++                    return Ok(self.cook_hole(*s, n));
++                }
++            }
++        }
++        if is_paren && hole_rule("parens-transparent") {
++            return self.cook_soup(xs, bracket);
++        }
++        // SPIKE (`jux-call`): a bracket pair's soup is its call's argument
++        // list, written by the brackets: it does not bound a hole.
++        if bracket && hole_rule("jux-call") {
++            return self.cook_soup(xs, bracket);
++        }
++        let saved = std::mem::take(&mut self.pending_holes);
++        let cooked = self.cook_soup(xs, bracket);
++        let bound_anaphora = self.last_soup_bound_anaphora;
++        let mine = std::mem::replace(&mut self.pending_holes, saved);
++        let cooked = cooked?;
++        if !mine.is_empty() && bound_anaphora {
++            return Err(CoreError::HoleWithAnaphora(cooked.smid()));
++        }
++        self.bind_holes(cooked, mine)
++    }
++
++    /// SPIKE: a call argument or list item bounds its holes even when
++    /// it is a single atom (a string, a list) rather than a soup; a bare
++    /// hole escapes.
++    fn cook_container(&mut self, e: &RcExpr) -> Result<RcExpr, CoreError> {
++        match &*e.inner {
++            Expr::Soup(..) => self.cook_(e.clone()),
++            // SPIKE (`singleton-list`): `[␣]` as a whole argument is a lone hole
++            Expr::List(..) if hole_rule("singleton-list") && is_singleton_hole_list(e) => {
++                self.cook_(e.clone())
++            }
++            Expr::Var(_, Var::Free(n)) if is_hole_name(n) => self.cook_(e.clone()),
++            _ => {
++                let saved = std::mem::take(&mut self.pending_holes);
++                let cooked = self.cook_(e.clone());
++                let mine = std::mem::replace(&mut self.pending_holes, saved);
++                self.bind_holes(cooked?, mine)
++            }
++        }
++    }
++
++    /// SPIKE (`jux-call`): cook a juxtaposed call's list items as R3 list
++    /// items, without binding: their holes stay pending.
++    fn cook_list_items(&mut self, s: Smid, items: &[RcExpr]) -> Result<RcExpr, CoreError> {
++        let cooked: Result<Vec<RcExpr>, CoreError> = items
++            .iter()
++            .map(|e| match &*e.inner {
++                Expr::Soup(_, xs, b) => self.cook_soup(xs, *b),
++                _ => self.cook_(e.clone()),
++            })
++            .collect();
++        Ok(RcExpr::from(Expr::List(s, cooked?)))
++    }
++
++    /// SPIKE (`list-container`): a list literal bounds its holes; its
++    /// items do not.
++    fn cook_list_container(&mut self, s: Smid, items: &[RcExpr]) -> Result<RcExpr, CoreError> {
++        // SPIKE (`singleton-list`): a list holding only a hole does not bound it
++        if hole_rule("singleton-list") && items.len() == 1 && is_hole_expr(&items[0]) {
++            return self.cook_list_items(s, items);
++        }
++        let saved = std::mem::take(&mut self.pending_holes);
++        let cooked: Result<Vec<RcExpr>, CoreError> = items
++            .iter()
++            .map(|e| match &*e.inner {
++                Expr::Soup(_, xs, b) => self.cook_soup(xs, *b),
++                _ => self.cook_(e.clone()),
++            })
++            .collect();
++        let mine = std::mem::replace(&mut self.pending_holes, saved);
++        let list = RcExpr::from(Expr::List(s, cooked?));
++        self.bind_holes(list, mine)
++    }
++
++    /// SPIKE: a declaration body bounds every hole in it; a hole that
++    /// would escape one (a lone hole as the whole body) is an error.
++    fn cook_decl_part(&mut self, e: RcExpr) -> Result<RcExpr, CoreError> {
++        let saved = std::mem::take(&mut self.pending_holes);
++        let cooked = self.cook_(e);
++        let escaped = std::mem::replace(&mut self.pending_holes, saved);
++        let cooked = cooked?;
++        if !escaped.is_empty() {
++            return Err(CoreError::HoleWithoutScope(cooked.smid()));
++        }
++        Ok(cooked)
++    }
++
++    /// SPIKE (lambda): a lambda's body is cooked as if at top level, so
++    /// an `_` in it neither joins nor subsumes an enclosing `_` lambda.
++    fn cook_lambda(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
++        let outer_pending = std::mem::take(&mut self.pending_expr_anaphora);
++        let outer_scope = std::mem::replace(&mut self.in_expr_anaphor_scope, false);
++        // SPIKE (lambda + hole): a lambda body bounds its holes, as a
++        // declaration body does.
++        let result = expr.try_walk_safe(&mut |e| self.cook_decl_part(e.clone()));
++        self.pending_expr_anaphora = outer_pending;
++        self.in_expr_anaphor_scope = outer_scope;
++        result
++    }
++
+     /// Record the anaphor and substitute a Var
+     fn cook_expr_anaphor(&mut self, s: Smid, anaphor: &Anaphor<Smid, i32>) -> RcExpr {
+         let var = self
+@@ -246,7 +516,9 @@ impl<'smap> Cooker<'smap> {
+         // never joins an enclosing lambda, and never subsumes the paren
+         // groups inside it (eu-cd6vm).
+         if has_section && !wrap_lambda {
+-            return self.cook_section_soup(&filled, exprs, bracket);
++            let r = self.cook_section_soup(&filled, exprs, bracket);
++            self.last_soup_bound_anaphora = true;
++            return r;
+         }
+ 
+         // A new explicit-anaphor lambda starts with no pending anaphora.
+@@ -277,7 +549,7 @@ impl<'smap> Cooker<'smap> {
+             let old_in_expr_anaphor_scope = self.in_expr_anaphor_scope;
+             let subcooked = filled
+                 .iter()
+-                .map(|e| Ok((self.cook_(e.clone())?, written(e))))
++                .map(|e| Ok((self.cook_atom(e)?, written(e))))
+                 .collect::<Result<Vec<shunt::Atom>, CoreError>>();
+             self.in_expr_anaphor_scope = old_in_expr_anaphor_scope;
+             subcooked
+@@ -296,6 +568,7 @@ impl<'smap> Cooker<'smap> {
+             self.in_expr_anaphor_scope = false;
+             self.pending_expr_anaphora = outer_pending;
+         }
++        self.last_soup_bound_anaphora = wrap_lambda;
+         result
+     }
+ 
+@@ -345,7 +618,7 @@ impl<'smap> Cooker<'smap> {
+         let result = (|| {
+             let atoms = filled
+                 .iter()
+-                .map(|e| Ok((self.cook_(e.clone())?, written(e))))
++                .map(|e| Ok((self.cook_atom(e)?, written(e))))
+                 .collect::<Result<Vec<shunt::Atom>, CoreError>>()?;
+             let cooked = self.shunt_atoms(atoms, exprs, bracket)?;
+             self.process_expr_anaphora(cooked)
+@@ -361,7 +634,7 @@ impl<'smap> Cooker<'smap> {
+     fn cook_let(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
+         let inside_anaphoric_block = !self.pending_block_anaphora.is_empty();
+ 
+-        let let_ = expr.try_walk_safe(&mut |e| self.cook_(e.clone()))?;
++        let let_ = expr.try_walk_safe(&mut |e| self.cook_decl_part(e.clone()))?;
+ 
+         let is_anaphoric_block = !self.pending_block_anaphora.is_empty();
+ 
+diff --git a/src/core/desugar/rowan_ast.rs b/src/core/desugar/rowan_ast.rs
+index 1105894..32756fb 100644
+--- a/src/core/desugar/rowan_ast.rs
++++ b/src/core/desugar/rowan_ast.rs
+@@ -363,6 +363,19 @@ fn parse_soup_as_pattern(
+     desugarer: &mut Desugarer,
+ ) -> Result<Option<ParamPattern>, CoreError> {
+     match soup.singleton() {
++        Some(el) => parse_element_as_pattern(&el, desugarer),
++        None => Ok(None),
++    }
++}
++
++/// Parse one element (a name, a list pattern or a block pattern) into a
++/// `ParamPattern`. SPIKE (lambda): shared by declaration heads and lambda
++/// parameters.
++fn parse_element_as_pattern(
++    el: &rowan_ast::Element,
++    desugarer: &mut Desugarer,
++) -> Result<Option<ParamPattern>, CoreError> {
++    match Some(el.clone()) {
+         Some(rowan_ast::Element::Name(name)) => {
+             if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
+                 Ok(Some(ParamPattern::Simple(normal.value().to_string())))
+@@ -430,7 +443,7 @@ pub(crate) fn synthetic_param_name(n: usize) -> String {
+ ///
+ /// Returns `(body_expr, lambda_param_names, lambda_param_vars)`.
+ fn desugar_declaration_body_with_patterns(
+-    decl: &rowan_ast::Declaration,
++    body_fn: &mut dyn FnMut(&mut Desugarer) -> Result<RcExpr, CoreError>,
+     desugarer: &mut Desugarer,
+     patterns: &[ParamPattern],
+     span: Span,
+@@ -587,21 +600,7 @@ fn desugar_declaration_body_with_patterns(
+     }
+ 
+     // Desugar body with all names in scope
+-    let mut body = if let Some(body_node) = decl.body() {
+-        if let Some(body_soup) = body_node.soup() {
+-            body_soup.desugar(desugarer)?
+-        } else {
+-            return Err(CoreError::InvalidEmbedding(
+-                "empty declaration body".to_string(),
+-                desugarer.new_smid(span),
+-            ));
+-        }
+-    } else {
+-        return Err(CoreError::InvalidEmbedding(
+-            "missing declaration body".to_string(),
+-            desugarer.new_smid(span),
+-        ));
+-    };
++    let mut body = body_fn(desugarer)?;
+ 
+     // Apply varify to convert Name expressions to Var expressions
+     body = desugarer.varify(body);
+@@ -695,6 +694,117 @@ fn desugar_declaration_body_with_patterns(
+     Ok((body, lambda_param_names, lambda_param_vars))
+ }
+ 
++/// SPIKE (lambda): desugar a declaration's body soup, as
++/// `desugar_declaration_body_with_patterns` used to inline.
++fn decl_body_fn(
++    decl: &rowan_ast::Declaration,
++    span: Span,
++) -> impl FnMut(&mut Desugarer) -> Result<RcExpr, CoreError> + '_ {
++    move |desugarer: &mut Desugarer| {
++        if let Some(body_node) = decl.body() {
++            if let Some(body_soup) = body_node.soup() {
++                body_soup.desugar(desugarer)
++            } else {
++                Err(CoreError::InvalidEmbedding(
++                    "empty declaration body".to_string(),
++                    desugarer.new_smid(span),
++                ))
++            }
++        } else {
++            Err(CoreError::InvalidEmbedding(
++                "missing declaration body".to_string(),
++                desugarer.new_smid(span),
++            ))
++        }
++    }
++}
++
++/// SPIKE (lambda): find a lambda in a soup's elements.
++///
++/// `\p1 p2 -> body`: the parameters run from `\` to the first `->`, and
++/// the body to the end of the soup; anything before `\` is catenated
++/// with the lambda. `p1 p2 ↦ body`: the parameters run from the start of
++/// the soup to the first `↦`. Returns (prefix length, params, body).
++fn find_lambda(elements: &[Element]) -> Option<(usize, usize, usize)> {
++    let op = |e: &Element, t: &str| {
++        e.as_operator_identifier()
++            .map(|o| o.text() == t)
++            .unwrap_or(false)
++    };
++    if let Some(i) = elements.iter().position(|e| op(e, "\\")) {
++        let j = elements[i + 1..].iter().position(|e| op(e, "->"))? + i + 1;
++        return Some((i, i + 1, j));
++    }
++    let j = elements.iter().position(|e| op(e, "↦"))?;
++    Some((0, 0, j))
++}
++
++/// SPIKE (lambda): desugar `params -> body` to a core lambda, reusing
++/// the declaration-head machinery so that destructuring patterns work.
++fn desugar_lambda(
++    span: Span,
++    params: &[Element],
++    body: &[Element],
++    desugarer: &mut Desugarer,
++) -> Result<RcExpr, CoreError> {
++    let smid = desugarer.new_smid(span);
++    if params.is_empty() {
++        return Err(CoreError::InvalidEmbedding(
++            "a lambda needs at least one parameter".to_string(),
++            smid,
++        ));
++    }
++    if body.is_empty() {
++        return Err(CoreError::InvalidEmbedding(
++            "a lambda needs a body after the arrow".to_string(),
++            smid,
++        ));
++    }
++    let mut patterns = Vec::new();
++    for p in params {
++        match parse_element_as_pattern(p, desugarer)? {
++            Some(pat) => patterns.push(pat),
++            None => {
++                return Err(CoreError::InvalidEmbedding(
++                    "a lambda parameter must be a name or a destructuring pattern".to_string(),
++                    smid,
++                ))
++            }
++        }
++    }
++    let body_elems: Vec<Element> = body.to_vec();
++    let body_span = {
++        let start = body_elems.first().unwrap().syntax().text_range().start();
++        let end = body_elems.last().unwrap().syntax().text_range().end();
++        text_range_to_span(TextRange::new(start, end))
++    };
++    let mut body_fn = |d: &mut Desugarer| desugar_rowan_soup_inner(body_span, body_elems.clone(), d, false);
++    let all_simple = patterns.iter().all(|p| matches!(p, ParamPattern::Simple(_)));
++    let (body, vars) = if all_simple {
++        let names: Vec<String> = patterns
++            .into_iter()
++            .map(|p| match p {
++                ParamPattern::Simple(n) => n,
++                _ => unreachable!(),
++            })
++            .collect();
++        desugarer.env_mut().push_keys(names.iter().cloned());
++        let vars: Vec<String> = names
++            .iter()
++            .map(|n| desugarer.env().get(n).unwrap().clone())
++            .collect();
++        let body = body_fn(desugarer);
++        desugarer.env_mut().pop();
++        (desugarer.varify(body?), vars)
++    } else {
++        let (body, _names, vars) =
++            desugar_declaration_body_with_patterns(&mut body_fn, desugarer, &patterns, span)?;
++        (body, vars)
++    };
++    crate::core::cook::mark_source_lambda(smid);
++    Ok(core::lam(smid, vars, body))
++}
++
+ /// Literals desugar into core Primitives
+ impl Desugarable for rowan_ast::Literal {
+     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
+@@ -1716,6 +1826,12 @@ impl Desugarable for Element {
+                         // Without this, a bare `_` in `f(_)` would bypass cook_soup
+                         // and become an orphaned free variable.
+                         let expr = soup.desugar(desugarer)?;
++                        // SPIKE (`jux-call`): remember which list is `f[...]`'s
++                        if tuple.is_list_apply() {
++                            if let crate::core::expr::Expr::List(ls, _) = &*expr.inner {
++                                crate::core::cook::mark_juxtaposed_list(*ls);
++                            }
++                        }
+                         let expr = ensure_anaphor_in_soup(expr);
+                         // Apply varify to convert Name expressions to Var expressions
+                         Ok(desugarer.varify(expr))
+@@ -1875,7 +1991,7 @@ fn extract_rowan_declaration_components(
+                     // At least one destructuring pattern — use pattern-aware
+                     // desugaring which injects synthetic params and let bindings.
+                     let (body, lambda_param_names, lambda_param_vars) =
+-                        desugar_declaration_body_with_patterns(decl, desugarer, &patterns, span)?;
++                        desugar_declaration_body_with_patterns(&mut decl_body_fn(decl, span), desugarer, &patterns, span)?;
+                     Ok(RowanDeclarationComponents {
+                         span,
+                         metadata,
+@@ -1964,7 +2080,7 @@ fn extract_rowan_declaration_components(
+                 })?;
+ 
+                 let (body, args, arg_vars) =
+-                    desugar_declaration_body_with_patterns(decl, desugarer, &[pattern], span)?;
++                    desugar_declaration_body_with_patterns(&mut decl_body_fn(decl, span), desugarer, &[pattern], span)?;
+ 
+                 Ok(RowanDeclarationComponents {
+                     span,
+@@ -2350,6 +2466,40 @@ fn desugar_rowan_soup_inner(
+     elements: Vec<Element>,
+     desugarer: &mut Desugarer,
+     bracket: bool,
++) -> Result<RcExpr, CoreError> {
++    // SPIKE (lambda): `\x -> e` and `x ↦ e` take the rest of the soup.
++    if !bracket {
++        if let Some((prefix, pstart, arrow)) = find_lambda(&elements) {
++            let start = elements[prefix].syntax().text_range().start();
++            let end = elements.last().unwrap().syntax().text_range().end();
++            let lspan = text_range_to_span(TextRange::new(start, end));
++            let lam = desugar_lambda(
++                lspan,
++                &elements[pstart..arrow],
++                &elements[arrow + 1..],
++                desugarer,
++            )?;
++            if prefix == 0 {
++                return Ok(lam);
++            }
++            return desugar_rowan_soup_elements(
++                span,
++                elements[..prefix].to_vec(),
++                desugarer,
++                bracket,
++                Some(lam),
++            );
++        }
++    }
++    desugar_rowan_soup_elements(span, elements, desugarer, bracket, None)
++}
++
++fn desugar_rowan_soup_elements(
++    span: Span,
++    elements: Vec<Element>,
++    desugarer: &mut Desugarer,
++    bracket: bool,
++    trailing: Option<RcExpr>,
+ ) -> Result<RcExpr, CoreError> {
+     // Define PendingLookup enum locally since we removed the legacy AST module
+     #[derive(Debug, Clone, PartialEq)]
+@@ -2636,6 +2786,11 @@ fn desugar_rowan_soup_inner(
+         }
+     }
+ 
++    // SPIKE (lambda): a lambda after a catenated prefix is one more atom
++    if let Some(t) = trailing {
++        soup.push(t);
++    }
++
+     // Optimise away the soup wrapping in cases where it is definitely
+     // not needed but leave vars for cooking phase (in case of sections).
+     // For bracket content, always wrap so the cook phase produces a List.
+diff --git a/src/core/error.rs b/src/core/error.rs
+index 86a4bb7..ea48724 100644
+--- a/src/core/error.rs
++++ b/src/core/error.rs
+@@ -27,6 +27,12 @@ pub enum CoreError {
+         "mixed anaphora: cannot use '_', '_0'/'_N', and section expressions in the same expression"
+     )]
+     MixedAnaphora(Smid),
++    /// SPIKE: one expression bounds both a hole and an `_` or section gap
++    #[error("a hole and an expression anaphor or section gap in the same expression")]
++    HoleWithAnaphora(Smid),
++    /// SPIKE: a hole is the whole of a declaration body
++    #[error("a hole must be part of a larger expression")]
++    HoleWithoutScope(Smid),
+     #[error("found temporary pseudo-operators remaining in evaluand")]
+     UneliminatedPseudoOperators,
+     #[error("found operator soup within unresolved precedence")]
+@@ -111,6 +117,8 @@ impl HasSmid for CoreError {
+             InvalidEmbedding(_, s) => s,
+             TooFewOperands(s) => s,
+             MixedAnaphora(s) => s,
++            HoleWithAnaphora(s) => s,
++            HoleWithoutScope(s) => s,
+             UnresolvedVariable(s, _) => s,
+             RedeclaredVariable(s, _) => s,
+             NoMonadSpec(_, s) => s,
+diff --git a/src/syntax/rowan/ast.rs b/src/syntax/rowan/ast.rs
+index ddf1232..941b7f6 100644
+--- a/src/syntax/rowan/ast.rs
++++ b/src/syntax/rowan/ast.rs
+@@ -1322,6 +1322,7 @@ impl AstNode for StringChunk {
+ // - `CStringPattern`: `[:a-cstring-pattern chunks...]` - C-string with interpolation
+ // - `RawStringPattern`: `[:a-rstring-pattern chunks...]` - Raw string with interpolation
+ // - `ApplyTuple`: `[:a-apply-tuple args...]` - Function application arguments
++#[derive(Debug, Clone)] // SPIKE (lambda): Clone
+ pub enum Element {
+     /// Literal value - Embedding: `[:a-lit literal]`
+     Lit(Literal),
+diff --git a/src/syntax/rowan/lex.rs b/src/syntax/rowan/lex.rs
+index 21c7d39..1aedb15 100644
+--- a/src/syntax/rowan/lex.rs
++++ b/src/syntax/rowan/lex.rs
+@@ -67,6 +67,9 @@ where
+ pub fn is_normal_start(c: char) -> bool {
+     match c {
+         '•' => true,
++        '◇' => true,
++        '‗' => true,
++        '␣' => true,
+         '$' => true,
+         '?' => true,
+         '_' => true,
