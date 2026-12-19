@@ -328,4 +328,28 @@ mod tests {
         });
         assert!(matches!(result, Err(ForkError::Worker { worker: 1 })));
     }
+
+    /// eu-bq58t — a worker killed by a signal, not exiting, is a failure.
+    ///
+    /// `abort()` bypasses `catch_unwind` and the `_exit` path, so the worker
+    /// dies by `SIGABRT` and the parent sees a signalled wait status. Its low
+    /// byte holds the signal number, so `WEXITSTATUS` alone reads 0: only the
+    /// `WIFEXITED` check in `exited_cleanly` tells it from a clean exit.
+    ///
+    /// Fault-injection verified: reducing `exited_cleanly` to
+    /// `WEXITSTATUS(status) == 0` makes this return `Ok(())`; restored, it
+    /// passes.
+    #[test]
+    fn signal_killed_worker_is_reported() {
+        let result = run_workers(2, |w| {
+            if w == 1 {
+                std::process::abort();
+            }
+            Ok(())
+        });
+        assert!(
+            matches!(result, Err(ForkError::Worker { worker: 1 })),
+            "a signal-killed worker must be reported, got {result:?}"
+        );
+    }
 }

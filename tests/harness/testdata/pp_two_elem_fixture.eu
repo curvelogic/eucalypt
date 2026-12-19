@@ -1,0 +1,7 @@
+# eu-bq58t — fixture for test_pp_default_threshold_boundary in
+# harness_test.rs: exactly DEFAULT_THRESHOLD (2) elements, the smallest
+# par-map that forks under the default configuration.
+
+sq(x): x * x
+
+result: [1, 2] par-map(sq)

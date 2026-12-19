@@ -1,0 +1,7 @@
+# eu-bq58t — fixture for test_pp_default_threshold_boundary in
+# harness_test.rs: one element, below DEFAULT_THRESHOLD (2), so the default
+# configuration takes the sequential path.
+
+sq(x): x * x
+
+result: [3] par-map(sq)
