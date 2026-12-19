@@ -1,4 +1,4 @@
-{ title: "301 inline name capture"
+{ title: "346 inline name capture"
   doc: "eu-oaz72.182: distributing an inlinable lambda that refers to an outer
         name must not copy it under a nested block that rebinds that name.
         `f` is a destructuring lambda (tagged inlinable) whose body uses the

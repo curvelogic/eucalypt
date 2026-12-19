@@ -1,0 +1,3 @@
+` "A zero step to `window` is an error, not a hang (eu-oaz72.49). `take(3)`
+keeps the result finite, so a regression fails on exit code, not memory."
+x: [1, 2, 3] window(2, 0) take(3)
