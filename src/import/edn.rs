@@ -35,8 +35,13 @@ pub fn read_edn<'smap>(
         // just as for the suffixed form.
         Err(e) if matches!(e.error, ParserError::BadInt { .. }) => {
             match suffix_wide_integers(text) {
-                Some(suffixed) => parse_str(&suffixed)
-                    .map_err(|e| SourceError::InvalidEdn(Box::new(e), file_id))?,
+                Some((suffixed, inserted)) => parse_str(&suffixed).map_err(|mut e| {
+                    // Report the position in the text the user wrote, not
+                    // in the rewritten text. edn-format 3.3 fills its `row`
+                    // field with the column and `col` with the line.
+                    e.row = original_col(&inserted, e.col, e.row);
+                    SourceError::InvalidEdn(Box::new(e), file_id)
+                })?,
                 None => return Err(SourceError::InvalidEdn(Box::new(e), file_id)),
             }
         }
@@ -61,13 +66,26 @@ fn is_wide_integer(token: &str) -> bool {
         && token.parse::<i64>().is_err()
 }
 
+/// Map a 1-indexed column `col` on 1-indexed line `row` of the text
+/// [`suffix_wide_integers`] produced back to the text it was given.
+/// `inserted` holds the rewritten `(row, col)` of each `N` it added, in order.
+fn original_col(inserted: &[(usize, usize)], row: usize, col: usize) -> usize {
+    let before = inserted
+        .iter()
+        .filter(|&&(r, c)| r == row && c < col)
+        .count();
+    col - before
+}
+
 /// Rewrite `text` with an `N` after every unsuffixed integer token outside
 /// i64, so edn-format reads it as a BigInt. Strings, comments and character
 /// literals are copied unchanged. Returns `None` if there is no such token,
-/// so the caller keeps the parser's original error.
-fn suffix_wide_integers(text: &str) -> Option<String> {
+/// so the caller keeps the parser's original error. Otherwise returns the
+/// rewritten text and the 1-indexed `(row, col)` of each added `N` in it,
+/// counted in characters as edn-format counts its error positions.
+fn suffix_wide_integers(text: &str) -> Option<(String, Vec<(usize, usize)>)> {
     let mut out = String::with_capacity(text.len() + 8);
-    let mut changed = false;
+    let mut inserted = Vec::new();
     let mut chars = text.char_indices().peekable();
     while let Some((start, c)) = chars.next() {
         match c {
@@ -118,13 +136,16 @@ fn suffix_wide_integers(text: &str) -> Option<String> {
                 // `#_` discards the next form, which the parser still reads.
                 let number = token.strip_prefix("#_").unwrap_or(token);
                 if is_wide_integer(number) {
+                    let line_start = out.rfind('\n').map_or(0, |i| i + 1);
+                    let row = out.matches('\n').count() + 1;
+                    let col = out[line_start..].chars().count() + 1;
+                    inserted.push((row, col));
                     out.push('N');
-                    changed = true;
                 }
             }
         }
     }
-    changed.then_some(out)
+    (!inserted.is_empty()).then_some((out, inserted))
 }
 
 fn value_to_key(edn: &Value, file_id: usize) -> Result<String, SourceError> {
@@ -287,12 +308,38 @@ mod tests {
                  ; 9999999999999999999\n 9999999999999999999 -9999999999999999999 \
                  12 sym9999999999999999999 #_9999999999999999999]"
             )
-            .unwrap(),
+            .unwrap()
+            .0,
             "[\"9999999999999999999 \\\" 9999999999999999999\" \\9 \\( \
              ; 9999999999999999999\n 9999999999999999999N -9999999999999999999N \
              12 sym9999999999999999999 #_9999999999999999999N]"
         );
         assert_eq!(suffix_wide_integers("[1 2 \"99999999999999999999\"]"), None);
+    }
+
+    /// The (column, line) a parse error reports. edn-format 3.3 fills its
+    /// `row` field with the column and `col` with the line.
+    fn error_position(text: &str) -> (usize, usize) {
+        match read(text) {
+            Err(SourceError::InvalidEdn(e, _)) => (e.row, e.col),
+            other => panic!("expected an EDN parse error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn error_after_suffixing_points_into_the_original_text() {
+        // Each added `N` would otherwise push the reported column right.
+        // The positions are those edn-format reports for the same text with
+        // the wide integers replaced by ones of the same length that fit.
+        assert_eq!(
+            error_position("[9999999999999999999 9999999999999999999 :a:b]"),
+            error_position("[1000000000000000000 1000000000000000000 :a:b]"),
+        );
+        assert_eq!(error_position("[9999999999999999999 12abc]"), (26, 1));
+        assert_eq!(
+            error_position("[9999999999999999999\n 9999999999999999999 9999999999999999999 :a:b]"),
+            (45, 2)
+        );
     }
 
     #[test]
