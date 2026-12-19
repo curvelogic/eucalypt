@@ -11,6 +11,11 @@
 //! last collection are (2 when measured). The bound sits well between.
 
 use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+mod common;
+use common::run_with_deadline;
 
 const FIXTURE: &str = "tests/harness/gc/gc_014_large_object_churn.eu";
 const MAX_LOBS_HELD: u64 = 1_000;
@@ -22,18 +27,17 @@ fn large_object_churn_frees_dead_blocks() {
 
     // `output()` drains stdout and stderr, so verbose GC diagnostics under
     // EU_GC_VERIFY / EU_GC_POISON cannot fill a pipe and stall the child.
-    let output = std::process::Command::new(Path::new(env!("CARGO_BIN_EXE_eu")))
-        .args(["run", "--statistics-file"])
+    let mut cmd = Command::new(Path::new(env!("CARGO_BIN_EXE_eu")));
+    cmd.args(["run", "--statistics-file"])
         .arg(&stats_path)
-        .args(["--heap-limit-mib", "64", FIXTURE])
-        .output()
-        .expect("failed to run eu");
+        .args(["--heap-limit-mib", "64", FIXTURE]);
+    let output = run_with_deadline(cmd, Duration::from_secs(600)).expect("eu timed out");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success() && stdout.contains("RESULT: PASS"),
         "eu exited with {:?}\nstdout tail: {}\nstderr: {}",
         output.status.code(),
-        &stdout[stdout.len().saturating_sub(400)..],
+        tail(&stdout, 400),
         String::from_utf8_lossy(&output.stderr)
     );
 
@@ -49,4 +53,18 @@ fn large_object_churn_frees_dead_blocks() {
          of large-object churn (bound {MAX_LOBS_HELD}): dead large objects are \
          not being freed — see HeapState::sweep_large_objects"
     );
+}
+
+/// The last `max_chars` characters of `s`, cut on a character boundary.
+fn tail(s: &str, max_chars: usize) -> &str {
+    let skip = s.chars().count().saturating_sub(max_chars);
+    s.char_indices().nth(skip).map_or("", |(i, _)| &s[i..])
+}
+
+#[test]
+fn tail_cuts_on_a_character_boundary() {
+    // Byte slicing at len - 3 would split the two-byte 'é'.
+    assert_eq!(tail("abcé", 2), "cé");
+    assert_eq!(tail("éé", 5), "éé");
+    assert_eq!(tail("", 3), "");
 }

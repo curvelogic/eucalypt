@@ -428,10 +428,6 @@ impl CollectorHeapView<'_> {
         self.heap.is_marked(obj)
     }
 
-    pub fn sweep(&mut self) {
-        self.heap.sweep();
-    }
-
     pub fn defer_sweep(&mut self) {
         self.heap.defer_sweep();
     }

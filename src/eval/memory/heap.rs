@@ -51,16 +51,6 @@ use super::{
     lob::LargeObjectBlock,
 };
 
-/// Type of garbage collection performed
-#[derive(Debug, Clone, Copy)]
-enum CollectionType {
-    /// Full mark and sweep collection
-    #[allow(dead_code)] // Not yet implemented but planned for future use
-    Full,
-    /// Partial sweep-only collection (e.g., emergency collection)
-    Partial,
-}
-
 /// Collection strategy for adaptive Immix garbage collection
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CollectionStrategy {
@@ -110,9 +100,12 @@ pub struct FragmentationAnalysis {
 }
 #[derive(Debug)]
 pub struct HeapStats {
-    /// Number of standard blocks allocated
+    /// Number of standard blocks held now (not a running total)
     pub blocks_allocated: usize,
-    /// Number of large objects allocated
+    /// Number of large object blocks held now, in use (not a running
+    /// total): since dead large objects are freed (eu-oaz72.55) this
+    /// counts the live ones and those allocated since the last collection,
+    /// as `blocks_allocated` counts standard blocks held
     pub lobs_allocated: usize,
     /// Number of blocks used and not reclaimed
     pub used: usize,
@@ -127,8 +120,6 @@ pub struct HeapStats {
 /// Comprehensive GC performance metrics and telemetry
 #[derive(Debug, Clone)]
 pub struct GCMetrics {
-    /// Collection timing metrics
-    pub collection_stats: CollectionStats,
     /// Memory allocation tracking
     pub allocation_stats: AllocationStats,
     /// Block utilisation and fragmentation metrics
@@ -137,27 +128,6 @@ pub struct GCMetrics {
     pub emergency_stats: EmergencyCollectionStats,
     /// Performance counters since heap creation
     pub performance_counters: PerformanceCounters,
-}
-
-/// Collection timing and frequency metrics
-#[derive(Debug, Clone)]
-pub struct CollectionStats {
-    /// Total number of collections performed
-    pub total_collections: u64,
-    /// Number of full collections (mark and sweep)
-    pub full_collections: u64,
-    /// Number of partial collections (sweep only)
-    pub partial_collections: u64,
-    /// Total time spent in garbage collection
-    pub total_gc_time: Duration,
-    /// Average collection time
-    pub average_collection_time: Duration,
-    /// Last collection time
-    pub last_collection_time: Option<Duration>,
-    /// Time since last collection
-    pub time_since_last_collection: Option<Duration>,
-    /// Last collection timestamp
-    pub last_collection_at: Option<Instant>,
 }
 
 /// Memory allocation rate and pattern tracking
@@ -237,7 +207,9 @@ pub struct PerformanceCounters {
     pub allocation_efficiency: f64,
     /// Memory pressure indicator (0.0 = low, 1.0 = high)
     pub memory_pressure: f64,
-    /// GC overhead percentage (gc_time / total_time)
+    /// GC overhead percentage (gc_time / total_time). Nothing updates it
+    /// yet, so it stays 0 (its only writer was the uncalled eager sweep's
+    /// metrics hook, removed by eu-oaz72.61)
     pub gc_overhead_percent: f64,
     /// Current allocation trend (positive = increasing, negative = decreasing)
     pub allocation_trend: f64,
@@ -249,26 +221,10 @@ impl Default for GCMetrics {
     fn default() -> Self {
         let now = Instant::now();
         GCMetrics {
-            collection_stats: CollectionStats::default(),
             allocation_stats: AllocationStats::default(),
             utilisation_stats: UtilisationStats::default(),
             emergency_stats: EmergencyCollectionStats::default(),
             performance_counters: PerformanceCounters::new(now),
-        }
-    }
-}
-
-impl Default for CollectionStats {
-    fn default() -> Self {
-        CollectionStats {
-            total_collections: 0,
-            full_collections: 0,
-            partial_collections: 0,
-            total_gc_time: Duration::ZERO,
-            average_collection_time: Duration::ZERO,
-            last_collection_time: None,
-            time_since_last_collection: None,
-            last_collection_at: None,
         }
     }
 }
@@ -840,7 +796,9 @@ impl HeapState {
         let mut best_waste: f64 = f64::MAX;
 
         // Reuse a block only if at most half of it would be wasted: a
-        // recycled block is held outside the heap limit's accounting.
+        // large object block counts towards `--heap-limit-mib` at its
+        // full size (`blocks_held`), so reusing a much larger block
+        // charges the limit for space the object does not use.
         const MAX_WASTE_PERCENT: f64 = 50.0;
         for (index, lob) in self.recycled_lobs.iter().enumerate() {
             if lob.can_fit(required_size)
@@ -991,37 +949,6 @@ impl HeapState {
         for block in self.filled_evacuation_blocks.drain(..) {
             self.rest.push_back(block);
         }
-    }
-
-    /// Look for reclaimable blocks and move to recycled list (eager sweep)
-    ///
-    /// This sweeps all blocks in both `rest` and `unswept`. It is sound
-    /// only straight after a mark phase, while every line map reflects
-    /// that mark: a block retired to `rest` since then holds objects its
-    /// line map has never seen (eu-oaz72.59). Use `sweep_unswept` when
-    /// no mark has just run.
-    pub fn sweep(&mut self) {
-        let mut unusable: VecDeque<BumpBlock> = VecDeque::new();
-
-        // Sweep blocks in rest
-        while let Some(mut block) = self.rest.pop_front() {
-            if block.recycle() {
-                self.file_recycled(block);
-            } else {
-                unusable.push_back(block);
-            }
-        }
-
-        // Also sweep any deferred (unswept) blocks
-        while let Some(mut block) = self.unswept.pop_front() {
-            if block.recycle() {
-                self.file_recycled(block);
-            } else {
-                unusable.push_back(block);
-            }
-        }
-
-        self.rest.append(&mut unusable);
     }
 
     /// Defer sweeping: move all blocks from `rest` to `unswept` for
@@ -1910,7 +1837,6 @@ mod oom_tests {
         let initial_metrics = heap.gc_metrics();
         assert_eq!(initial_metrics.allocation_stats.total_objects_allocated, 0);
         assert_eq!(initial_metrics.allocation_stats.total_bytes_allocated, 0);
-        assert_eq!(initial_metrics.collection_stats.total_collections, 0);
         assert_eq!(initial_metrics.emergency_stats.total_attempts, 0);
 
         println!("✅ Initial GC metrics are properly initialized");
@@ -3041,62 +2967,6 @@ impl Heap {
         }
     }
 
-    /// Update collection metrics when a garbage collection occurs (debug-only for performance)
-    fn update_collection_metrics(
-        &self,
-        collection_time: Duration,
-        collection_type: CollectionType,
-    ) {
-        // Only update metrics in debug builds
-        #[cfg(debug_assertions)]
-        {
-            // SAFETY: Mutable access during GC pause. Single-threaded, stop-the-world
-            // collection ensures no concurrent access to metrics.
-            let metrics = unsafe { &mut *self.gc_metrics.get() };
-            let now = Instant::now();
-
-            // Update collection counters
-            metrics.collection_stats.total_collections += 1;
-            match collection_type {
-                CollectionType::Full => metrics.collection_stats.full_collections += 1,
-                CollectionType::Partial => metrics.collection_stats.partial_collections += 1,
-            }
-
-            // Update timing metrics
-            metrics.collection_stats.total_gc_time += collection_time;
-            metrics.collection_stats.last_collection_time = Some(collection_time);
-            metrics.collection_stats.last_collection_at = Some(now);
-
-            // Update average collection time
-            if metrics.collection_stats.total_collections > 0 {
-                metrics.collection_stats.average_collection_time =
-                    metrics.collection_stats.total_gc_time
-                        / metrics.collection_stats.total_collections as u32;
-            }
-
-            // Update time since last collection for next measurement
-            metrics.collection_stats.time_since_last_collection = None; // Reset, will be calculated on next access
-
-            // Update GC overhead percentage
-            let total_time = now.duration_since(metrics.performance_counters.heap_created_at);
-            if total_time.as_secs_f64() > 0.0 {
-                metrics.performance_counters.gc_overhead_percent =
-                    (metrics.collection_stats.total_gc_time.as_secs_f64()
-                        / total_time.as_secs_f64())
-                        * 100.0;
-            }
-
-            // Reset allocation burst after collection
-            metrics.allocation_stats.current_burst_bytes = 0;
-        }
-
-        // In release builds, do nothing
-        #[cfg(not(debug_assertions))]
-        {
-            let _ = (collection_time, collection_type); // Suppress unused warnings
-        }
-    }
-
     /// Update emergency collection metrics (feature-gated for performance)
     fn update_emergency_collection_metrics(
         &self,
@@ -3820,15 +3690,6 @@ impl Heap {
         todo!();
     }
 
-    pub fn sweep(&mut self) {
-        let start_time = Instant::now();
-        self.state.get_mut().sweep();
-        let sweep_time = start_time.elapsed();
-
-        // Record collection metrics for sweep operation (collection is less frequent)
-        self.update_collection_metrics(sweep_time, CollectionType::Partial);
-    }
-
     /// Defer sweeping to allocation time (lazy sweep).
     ///
     /// Moves blocks from `rest` to `unswept` so they can be lazily
@@ -4087,6 +3948,29 @@ pub mod tests {
         let _idarray = view.array(refs.as_slice());
 
         assert_eq!(heap.stats().lobs_allocated, 1);
+    }
+
+    /// An object type too large for a bump block.
+    struct LargeTestObject {
+        _bytes: [u8; 2 * BLOCK_SIZE_BYTES],
+    }
+    impl crate::eval::memory::alloc::StgObject for LargeTestObject {}
+
+    /// eu-oaz72.61: `mark_line` on an object whose type alone makes it a
+    /// large object leaves line maps alone. A large object has none, so a
+    /// line mark for it would search every block list and miss (eu-y6fx).
+    #[test]
+    pub fn test_mark_line_skips_large_object_type() {
+        let mut heap = Heap::new();
+        let ptr = heap
+            .alloc(LargeTestObject {
+                _bytes: [0; 2 * BLOCK_SIZE_BYTES],
+            })
+            .unwrap();
+        assert_eq!(heap.stats().lobs_allocated, 1);
+
+        heap.mark_line(ptr);
+        assert_eq!(heap.mark_misses(), 0, "a line mark found no block");
     }
 
     #[test]
@@ -4852,6 +4736,53 @@ pub mod tests {
         assert!(remaining_sizes.len() == 2);
         assert!(remaining_sizes.contains(&(64 * 1024))); // Small block
         assert!(remaining_sizes.contains(&(256 * 1024))); // Large block
+    }
+
+    /// eu-oaz72.61: a recycled large object block is reused only if at
+    /// most half of it would be wasted; otherwise a fresh block is taken
+    /// and the recycled one is kept.
+    #[test]
+    fn test_large_object_recycling_waste_cap() {
+        let heap = Heap::new();
+        let state = unsafe { &mut *heap.state.get() };
+
+        let block = LargeObjectBlock::try_new(200 * 1024).unwrap();
+        let size = block.allocated_size();
+        let base = block.space();
+        state.recycle_lob(block);
+
+        // Over half wasted: not reused.
+        let too_small = size / 2 - 1024;
+        let fresh = state.lob(too_small).unwrap().space();
+        assert_ne!(fresh, base);
+        assert_eq!(state.recycled_lobs.len(), 1);
+        assert_eq!(state.recycled_lobs[0].space(), base);
+
+        // Under half wasted: reused.
+        let reused = state.lob(size / 2 + 1024).unwrap().space();
+        assert_eq!(reused, base);
+        assert!(state.recycled_lobs.is_empty());
+    }
+
+    /// eu-oaz72.61: large object blocks, in use or kept for reuse, count
+    /// towards the blocks held, which `--heap-limit-mib` bounds.
+    #[test]
+    fn test_large_objects_count_towards_blocks_held() {
+        let heap = Heap::new();
+        let state = unsafe { &mut *heap.state.get() };
+        let before = state.blocks_held();
+
+        state.lob(3 * BLOCK_SIZE_BYTES).unwrap();
+        let size = state.lobs[0].allocated_size();
+        let charged = size.div_ceil(BLOCK_SIZE_BYTES);
+        assert!(charged >= 3);
+        assert_eq!(state.blocks_held(), before + charged);
+
+        // Kept for reuse, it is still held.
+        let lob = state.lobs.pop().unwrap();
+        state.lob_bytes_in_use -= lob.allocated_size();
+        state.recycle_lob(lob);
+        assert_eq!(state.blocks_held(), before + charged);
     }
 
     /// eu-oaz72.4: the trigger is the larger of the floor and the live
