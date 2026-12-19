@@ -4754,6 +4754,120 @@ pub fn test_pp_default_threshold_forks_small_list() {
     }
 }
 
+/// eu-bq58t — the shipped `DEFAULT_THRESHOLD` (2) at its boundary, in both
+/// directions, with no `EU_PP_THRESHOLD` override: a 2-element `par-map`
+/// forks and a 1-element one takes the sequential path. Every other PP test
+/// sets `EU_PP_THRESHOLD`, so without this the default itself is untested.
+/// `EU_PP_WORKERS=4` is set so the result does not depend on the runner's
+/// core count (the worker count is not the threshold).
+///
+/// Fault-injection verified: `DEFAULT_THRESHOLD = 3` fails the 2-element
+/// assertion ("sequential (below threshold)"); letting a 1-element list
+/// through `decide_workers` (dropping its `n < 2` guard and the `w.min(n)`
+/// cap) fails the 1-element assertion ("forked 4 workers"); restored, both
+/// pass.
+#[test]
+pub fn test_pp_default_threshold_boundary() {
+    let run = |fixture: &str| -> String {
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg(fixture)
+            .arg("--heap-limit-mib")
+            .arg("12288")
+            .env("EU_PP_TRACE", "1")
+            .env("EU_PP_WORKERS", "4")
+            .env_remove("EU_PP_THRESHOLD");
+        let out = run_with_deadline(cmd, std::time::Duration::from_secs(120))
+            .expect("eu did not complete within the deadline");
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(
+            out.status.success(),
+            "eu exited non-zero for {fixture}: {stderr}"
+        );
+        stderr
+    };
+
+    // `par-*` forks only on unix; elsewhere there is no trace to assert on.
+    if !cfg!(unix) {
+        return;
+    }
+
+    let at_threshold = run("tests/harness/testdata/pp_two_elem_fixture.eu");
+    assert!(
+        at_threshold.contains("2 elements — forked"),
+        "expected a 2-element par-map to fork under the default threshold, \
+         but the trace says:\n{at_threshold}"
+    );
+
+    let below_threshold = run("tests/harness/testdata/pp_one_elem_fixture.eu");
+    assert!(
+        below_threshold.contains("1 elements — sequential (below threshold)"),
+        "expected a 1-element par-map to stay sequential under the default \
+         threshold, but the trace says:\n{below_threshold}"
+    );
+}
+
+/// eu-bq58t — a worker whose serialised results overflow its arena segment
+/// (the documented `PER_ELEM_CAP` weakness) must make `try_parallel` fall back
+/// to the sequential path, and that path must produce the `map` result.
+///
+/// Each element of the fixture maps to a 1000-number list, far over the 4 KiB
+/// per-element budget. The first run asserts the fork was attempted and
+/// declined, and that the value matches `map`. The second run, under
+/// `EU_PP_STRICT=1`, shows that the decline came from a failed fork path
+/// rather than from a gate before it: strict mode turns the fault into an
+/// error.
+///
+/// Fault-injection verified: raising `PER_ELEM_CAP` to 1 MiB (so nothing
+/// overflows) fails the decline assertion (the trace says "forked"); making
+/// `try_parallel` return an error instead of falling back when a worker fails
+/// fails the first run (non-zero exit); restored, both pass.
+#[test]
+pub fn test_pp_arena_overflow_falls_back_to_sequential() {
+    let fixture = "tests/harness/testdata/pp_arena_overflow_fixture.eu";
+
+    let run = |strict: bool| -> std::process::Output {
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg(fixture)
+            .arg("--heap-limit-mib")
+            .arg("12288")
+            .env("EU_PP_TRACE", "1")
+            .env("EU_PP_THRESHOLD", "1")
+            .env("EU_PP_WORKERS", "4");
+        if strict {
+            cmd.env("EU_PP_STRICT", "1");
+        }
+        run_with_deadline(cmd, std::time::Duration::from_secs(300))
+            .expect("eu did not complete within the deadline")
+    };
+
+    let out = run(false);
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(out.status.success(), "eu exited non-zero: {stderr}");
+    assert!(
+        stdout.contains("map-ok: true"),
+        "the sequential fallback diverged from map:\n{stdout}"
+    );
+
+    // Only unix has a fork path to overflow.
+    if !cfg!(unix) {
+        return;
+    }
+    assert!(
+        stderr.contains("sequential (fork path declined)"),
+        "expected the overflowing fork path to be declined, but the trace says:\n{stderr}"
+    );
+
+    let strict = run(true);
+    let strict_stderr = String::from_utf8_lossy(&strict.stderr).to_string();
+    assert!(
+        !strict.status.success() && strict_stderr.contains("EU_PP_STRICT=1 forbids"),
+        "expected EU_PP_STRICT=1 to turn the overflow into an error, but eu \
+         exited {:?} with:\n{strict_stderr}",
+        strict.status.code()
+    );
+}
+
 /// eu-u9xj.6 (PP) — the parallel driver must survive a collection that
 /// happens *during* the map.
 ///

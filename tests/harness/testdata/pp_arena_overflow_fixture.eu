@@ -1,0 +1,11 @@
+# eu-bq58t — fixture for test_pp_arena_overflow_falls_back_to_sequential in
+# harness_test.rs. Each element maps to a 1000-number list, which serialises
+# to far more than the driver's per-element arena budget (PER_ELEM_CAP, 4 KiB),
+# so every forked worker overflows its arena segment and the driver must fall
+# back to the sequential path. The result is compared with `map` itself.
+
+big(x): range(x, x + 1000)
+
+ns: range(1, 9)
+
+map-ok: (ns par-map(big) render-as(:json)) = (ns map(big) render-as(:json))
