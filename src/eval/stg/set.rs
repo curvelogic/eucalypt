@@ -24,13 +24,12 @@ use crate::{
             set::{set_unit, HeapSet},
             syntax::Ref,
         },
-        stg::tags::DataConstructor,
         types::IntrinsicType,
     },
 };
 
 use super::{
-    dict::{key_value, take_end, End, MAX_KEY_DEPTH},
+    dict::{key_value, list_heads, take_end, End, MAX_KEY_DEPTH},
     force::SeqKey,
     support::{
         closure_to_element, data_list_arg, machine_return_bool, machine_return_num,
@@ -97,29 +96,20 @@ fn list_element_key(
     item: &AbiClosure,
     depth: usize,
 ) -> Result<Option<Result<DictKey, String>>, ExecutionError> {
-    let is_list = |machine: &dyn IntrinsicMachine, v: &AbiClosure| {
-        let tag = machine.data_tag(view, v);
-        tag == Some(DataConstructor::ListCons.tag()) || tag == Some(DataConstructor::ListNil.tag())
-    };
-    if !is_list(machine, item) {
+    let Some(heads) = list_heads(machine, view, item, "set element")? else {
         return Ok(None);
-    }
+    };
     if depth >= MAX_ELEMENT_DEPTH {
         return Ok(Some(Err(format!(
             "a list nested more than {MAX_ELEMENT_DEPTH} deep"
         ))));
     }
-    let smid = machine.annotation();
-    let malformed =
-        || ExecutionError::Panic(smid, "malformed cons cell in set element".to_string());
-    let mut elements = Vec::new();
-    let mut cur = item.clone();
-    while machine.data_tag(view, &cur) == Some(DataConstructor::ListCons.tag()) {
-        let head = machine.data_field(view, &cur, 0).ok_or_else(malformed)?;
-        let key = match list_element_key(machine, view, &head, depth + 1)? {
+    let mut elements = Vec::with_capacity(heads.len());
+    for head in &heads {
+        let key = match list_element_key(machine, view, head, depth + 1)? {
             Some(Ok(key)) => key,
             Some(Err(found)) => return Ok(Some(Err(found))),
-            None => match closure_to_element(machine, view, &head, &IntrinsicType::Set) {
+            None => match closure_to_element(machine, view, head, &IntrinsicType::Set) {
                 Ok(prim) => prim.to_key(),
                 Err(ExecutionError::InvalidElement(_, b)) => {
                     return Ok(Some(Err(format!("a list holding {}", b.1))))
@@ -128,7 +118,6 @@ fn list_element_key(
             },
         };
         elements.push(key);
-        cur = machine.data_field(view, &cur, 1).ok_or_else(malformed)?;
     }
     Ok(Some(Ok(DictKey::List(DictKeyList::alloc(
         &view, &elements,
@@ -268,14 +257,10 @@ impl StgIntrinsic for SetAdd {
     ) -> Result<(), ExecutionError> {
         let key = arg_to_set_key(machine, view, &args[0])?;
         let root = set_arg(machine, view, &args[1])?.root();
-        let d = Dict::new(view, machine.symbol_pool());
-        // A member leaves the tree as it is. The header is always fresh,
-        // even then: set `=` compares by identity, so returning the input
-        // would change it.
-        let root = match d.lookup(root, &key) {
-            Some(_) => root,
-            None => d.insert(root, key, set_unit())?,
-        };
+        // One walk: a member leaves the tree as it is. The header is
+        // always fresh, even then: set `=` compares by identity, so
+        // returning the input would change it.
+        let root = Dict::new(view, machine.symbol_pool()).insert_absent(root, key, set_unit())?;
         machine_return_set(machine, view, root)
     }
 }
