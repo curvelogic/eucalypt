@@ -13,7 +13,11 @@
         eu-1yv37: the importer rejected the `N` form the exporter now
         writes, so eu emitted EDN it could not read back. The round trip
         below re-imports the emitted text and compares it with the
-        original value." }
+        original value.
+
+        eu-oaz72.196: third-party EDN may write such an integer without the
+        `N` suffix, which the EDN parser rejected outright. It now imports
+        exactly, like the suffixed form." }
 
 ` { target: :test }
 test: {
@@ -47,7 +51,13 @@ test: {
   ` "A `N`-suffixed integer within i64 range imports as that integer."
   t-small-bigint: ("5N" parse-as(:edn)) = 5
 
+  ` "An unsuffixed integer above i64::MAX imports exactly (eu-oaz72.196)."
+  t-unsuffixed: ("9999999999999999999" parse-as(:edn)) = 9999999999999999999
+  t-unsuffixed-digits: ("[1 9999999999999999999]" parse-as(:edn) render-as(:json))
+    str.contains?("9999999999999999999")
+
   RESULT: [t-edn-exact, t-edn-not-rounded, t-json, t-text, t-small, t-boundary,
-           t-round-trip, t-round-trip-digits, t-small-bigint]
+           t-round-trip, t-round-trip-digits, t-small-bigint, t-unsuffixed,
+           t-unsuffixed-digits]
     all-true? then(:PASS, :FAIL)
 }

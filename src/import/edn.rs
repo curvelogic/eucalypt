@@ -8,7 +8,7 @@ use crate::{
     core::expr::{acore, RcExpr},
 };
 use codespan::Span;
-use edn_format::{parse_str, Value};
+use edn_format::{parse_str, ParserError, Value};
 use serde_json::Number;
 
 /// Read EDN format data
@@ -25,8 +25,106 @@ pub fn read_edn<'smap>(
     text: &'smap str,
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
-    let edn = parse_str(text).map_err(|e| SourceError::InvalidEdn(Box::new(e), file_id))?;
+    let edn = match parse_str(text) {
+        Ok(edn) => edn,
+        // edn-format reads an unsuffixed integer only as an i64 and rejects
+        // a wider one (`BadInt`) before eucalypt sees it. Third-party EDN can
+        // hold such integers without the `N` suffix eucalypt's exporter
+        // writes, so suffix them and read again: `value_to_core` then keeps
+        // every one a eucalypt number can hold exactly and rejects the rest,
+        // just as for the suffixed form.
+        Err(e) if matches!(e.error, ParserError::BadInt { .. }) => {
+            match suffix_wide_integers(text) {
+                Some(suffixed) => parse_str(&suffixed)
+                    .map_err(|e| SourceError::InvalidEdn(Box::new(e), file_id))?,
+                None => return Err(SourceError::InvalidEdn(Box::new(e), file_id)),
+            }
+        }
+        Err(e) => return Err(SourceError::InvalidEdn(Box::new(e), file_id)),
+    };
     value_to_core(&edn, file_id, data_only)
+}
+
+/// Whether `c` ends an EDN token.
+fn is_delimiter(c: char) -> bool {
+    c.is_whitespace() || matches!(c, ',' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | ';')
+}
+
+/// Whether `token` is an unsuffixed decimal integer outside i64, which
+/// edn-format would reject: an optional sign, then digits with no leading
+/// zero (a leading zero is a different error, left to the parser).
+fn is_wide_integer(token: &str) -> bool {
+    let digits = token.strip_prefix(['+', '-']).unwrap_or(token);
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && !digits.starts_with('0')
+        && token.parse::<i64>().is_err()
+}
+
+/// Rewrite `text` with an `N` after every unsuffixed integer token outside
+/// i64, so edn-format reads it as a BigInt. Strings, comments and character
+/// literals are copied unchanged. Returns `None` if there is no such token,
+/// so the caller keeps the parser's original error.
+fn suffix_wide_integers(text: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut changed = false;
+    let mut chars = text.char_indices().peekable();
+    while let Some((start, c)) = chars.next() {
+        match c {
+            '"' => {
+                // A string runs to the next unescaped quote.
+                out.push(c);
+                let mut escaped = false;
+                for (_, c) in chars.by_ref() {
+                    out.push(c);
+                    if escaped {
+                        escaped = false;
+                    } else if c == '\\' {
+                        escaped = true;
+                    } else if c == '"' {
+                        break;
+                    }
+                }
+            }
+            ';' => {
+                // A comment runs to the end of the line.
+                out.push(c);
+                for (_, c) in chars.by_ref() {
+                    out.push(c);
+                    if c == '\n' {
+                        break;
+                    }
+                }
+            }
+            c if is_delimiter(c) => out.push(c),
+            _ => {
+                // A token. A character literal's first character may be a
+                // delimiter (`\(`, `\"`), so it is taken unconditionally.
+                let mut end = start + c.len_utf8();
+                if c == '\\' {
+                    if let Some((i, c)) = chars.next() {
+                        end = i + c.len_utf8();
+                    }
+                }
+                while let Some(&(i, c)) = chars.peek() {
+                    if is_delimiter(c) {
+                        break;
+                    }
+                    end = i + c.len_utf8();
+                    chars.next();
+                }
+                let token = &text[start..end];
+                out.push_str(token);
+                // `#_` discards the next form, which the parser still reads.
+                let number = token.strip_prefix("#_").unwrap_or(token);
+                if is_wide_integer(number) {
+                    out.push('N');
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed.then_some(out)
 }
 
 fn value_to_key(edn: &Value, file_id: usize) -> Result<String, SourceError> {
@@ -148,6 +246,53 @@ mod tests {
     fn bigint_within_i64_reads_as_ordinary_integer() {
         assert_eq!(read("5N").unwrap(), acore::num(5));
         assert_eq!(read("-5N").unwrap(), acore::num(-5));
+    }
+
+    #[test]
+    fn unsuffixed_integer_above_i64_max_reads_back_exactly() {
+        // Third-party EDN may omit the `N` suffix; edn-format alone rejects
+        // these with BadInt.
+        assert_eq!(
+            read("9999999999999999999").unwrap(),
+            acore::num(9_999_999_999_999_999_999u64)
+        );
+        assert_eq!(read("+18446744073709551615").unwrap(), acore::num(u64::MAX));
+        assert_eq!(
+            read("{:big 9999999999999999999, :small 1}").unwrap(),
+            acore::block([
+                ("big".to_string(), acore::num(9_999_999_999_999_999_999u64)),
+                ("small".to_string(), acore::num(1)),
+            ])
+        );
+    }
+
+    #[test]
+    fn unsuffixed_integer_beyond_number_range_is_rejected() {
+        // As for the suffixed form: no eucalypt number holds these exactly.
+        assert!(matches!(
+            read("18446744073709551616"),
+            Err(SourceError::InvalidNumber(..))
+        ));
+        assert!(matches!(
+            read("-9223372036854775809"),
+            Err(SourceError::InvalidNumber(..))
+        ));
+    }
+
+    #[test]
+    fn suffixing_leaves_strings_comments_and_characters_alone() {
+        assert_eq!(
+            suffix_wide_integers(
+                "[\"9999999999999999999 \\\" 9999999999999999999\" \\9 \\( \
+                 ; 9999999999999999999\n 9999999999999999999 -9999999999999999999 \
+                 12 sym9999999999999999999 #_9999999999999999999]"
+            )
+            .unwrap(),
+            "[\"9999999999999999999 \\\" 9999999999999999999\" \\9 \\( \
+             ; 9999999999999999999\n 9999999999999999999N -9999999999999999999N \
+             12 sym9999999999999999999 #_9999999999999999999N]"
+        );
+        assert_eq!(suffix_wide_integers("[1 2 \"99999999999999999999\"]"), None);
     }
 
     #[test]
