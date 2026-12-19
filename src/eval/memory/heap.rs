@@ -120,8 +120,6 @@ pub struct HeapStats {
 /// Comprehensive GC performance metrics and telemetry
 #[derive(Debug, Clone)]
 pub struct GCMetrics {
-    /// Collection timing metrics
-    pub collection_stats: CollectionStats,
     /// Memory allocation tracking
     pub allocation_stats: AllocationStats,
     /// Block utilisation and fragmentation metrics
@@ -130,27 +128,6 @@ pub struct GCMetrics {
     pub emergency_stats: EmergencyCollectionStats,
     /// Performance counters since heap creation
     pub performance_counters: PerformanceCounters,
-}
-
-/// Collection timing and frequency metrics
-#[derive(Debug, Clone)]
-pub struct CollectionStats {
-    /// Total number of collections performed
-    pub total_collections: u64,
-    /// Number of full collections (mark and sweep)
-    pub full_collections: u64,
-    /// Number of partial collections (sweep only)
-    pub partial_collections: u64,
-    /// Total time spent in garbage collection
-    pub total_gc_time: Duration,
-    /// Average collection time
-    pub average_collection_time: Duration,
-    /// Last collection time
-    pub last_collection_time: Option<Duration>,
-    /// Time since last collection
-    pub time_since_last_collection: Option<Duration>,
-    /// Last collection timestamp
-    pub last_collection_at: Option<Instant>,
 }
 
 /// Memory allocation rate and pattern tracking
@@ -230,7 +207,9 @@ pub struct PerformanceCounters {
     pub allocation_efficiency: f64,
     /// Memory pressure indicator (0.0 = low, 1.0 = high)
     pub memory_pressure: f64,
-    /// GC overhead percentage (gc_time / total_time)
+    /// GC overhead percentage (gc_time / total_time). Nothing updates it
+    /// yet, so it stays 0 (its only writer was the uncalled eager sweep's
+    /// metrics hook, removed by eu-oaz72.61)
     pub gc_overhead_percent: f64,
     /// Current allocation trend (positive = increasing, negative = decreasing)
     pub allocation_trend: f64,
@@ -242,26 +221,10 @@ impl Default for GCMetrics {
     fn default() -> Self {
         let now = Instant::now();
         GCMetrics {
-            collection_stats: CollectionStats::default(),
             allocation_stats: AllocationStats::default(),
             utilisation_stats: UtilisationStats::default(),
             emergency_stats: EmergencyCollectionStats::default(),
             performance_counters: PerformanceCounters::new(now),
-        }
-    }
-}
-
-impl Default for CollectionStats {
-    fn default() -> Self {
-        CollectionStats {
-            total_collections: 0,
-            full_collections: 0,
-            partial_collections: 0,
-            total_gc_time: Duration::ZERO,
-            average_collection_time: Duration::ZERO,
-            last_collection_time: None,
-            time_since_last_collection: None,
-            last_collection_at: None,
         }
     }
 }
@@ -1874,7 +1837,6 @@ mod oom_tests {
         let initial_metrics = heap.gc_metrics();
         assert_eq!(initial_metrics.allocation_stats.total_objects_allocated, 0);
         assert_eq!(initial_metrics.allocation_stats.total_bytes_allocated, 0);
-        assert_eq!(initial_metrics.collection_stats.total_collections, 0);
         assert_eq!(initial_metrics.emergency_stats.total_attempts, 0);
 
         println!("✅ Initial GC metrics are properly initialized");
