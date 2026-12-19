@@ -4756,16 +4756,20 @@ pub fn test_pp_default_threshold_forks_small_list() {
 
 /// eu-bq58t — the shipped `DEFAULT_THRESHOLD` (2) at its boundary, in both
 /// directions, with no `EU_PP_THRESHOLD` override: a 2-element `par-map`
-/// forks and a 1-element one takes the sequential path. Every other PP test
-/// sets `EU_PP_THRESHOLD`, so without this the default itself is untested.
-/// `EU_PP_WORKERS=4` is set so the result does not depend on the runner's
-/// core count (the worker count is not the threshold).
+/// forks and a 1-element one takes the sequential path.
+/// `test_pp_default_threshold_forks_small_list` also runs with no override,
+/// but only well above the boundary (4 elements). `EU_PP_WORKERS=4` is set so
+/// the result does not depend on the runner's core count (the worker count
+/// is not the threshold).
+///
+/// A 1-element list is kept sequential by three things in `decide_workers`:
+/// the threshold, its `n < 2` guard and the `w.min(n)` cap. The 1-element
+/// half therefore fails only when all three let it through.
 ///
 /// Fault-injection verified: `DEFAULT_THRESHOLD = 3` fails the 2-element
-/// assertion ("sequential (below threshold)"); letting a 1-element list
-/// through `decide_workers` (dropping its `n < 2` guard and the `w.min(n)`
-/// cap) fails the 1-element assertion ("forked 4 workers"); restored, both
-/// pass.
+/// assertion ("sequential (below threshold)"); `DEFAULT_THRESHOLD = 1` with
+/// the `n < 2` guard and the `w.min(n)` cap both dropped fails the 1-element
+/// assertion ("forked 4 workers"); restored, both pass.
 #[test]
 pub fn test_pp_default_threshold_boundary() {
     let run = |fixture: &str| -> String {
@@ -4835,6 +4839,8 @@ pub fn test_pp_arena_overflow_falls_back_to_sequential() {
             .env("EU_PP_WORKERS", "4");
         if strict {
             cmd.env("EU_PP_STRICT", "1");
+        } else {
+            cmd.env_remove("EU_PP_STRICT");
         }
         run_with_deadline(cmd, std::time::Duration::from_secs(300))
             .expect("eu did not complete within the deadline")
