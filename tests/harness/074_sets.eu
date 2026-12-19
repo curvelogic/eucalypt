@@ -253,7 +253,19 @@ list-checks: {
   ` "a set mixing scalars, lists, an empty list and a nested list"
   mixed: [[1, [2]], :a, [], 3, [1, 2], "s"] set.from-list
 
+  ` "`x` wrapped in `n` nested lists"
+  nest(n, x): (n = 0) then(x, nest(n - 1, [x]))
+
+  ` "an element at the 32-list nesting limit"
+  deepest: [nest(32, 1)] set.from-list
+
   trues: [
+    (mixed render-as(:json) parse-as(:json)) = [3, "s", "a", [], [1, 2], [1, [2]]],
+    (mixed render-as(:yaml) parse-as(:yaml)) = [3, "s", "a", [], [1, 2], [1, [2]]],
+    (deepest set.size) = 1,
+    deepest set.contains?(nest(32, 1)),
+    (deepest set.add(nest(32, 1)) set.size) = 1,
+    not(deepest set.contains?(nest(33, 1))),
     (points set.size) = 3,
     (points set.to-list) = [[0, 5], [1, 2], [2, 1]],
     points set.contains?([1, 2]),

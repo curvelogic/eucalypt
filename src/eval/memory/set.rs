@@ -1,10 +1,12 @@
 //! Native set type for the eucalypt VM.
 //!
-//! Sets contain only primitive values (numbers, strings, symbols).
+//! A set's elements are numbers, strings and symbols, and lists of
+//! elements (design note OPEN 8), keyed and ordered exactly as dict keys
+//! are.
 //!
 //! A set is a header over the dict's persistent ordered tree (eu-oaz72.21,
-//! design note §6): the elements are the tree's keys and every value is an
-//! inert unit. All storage lives in the GC heap and is traced by the
+//! design note §6): the elements are the tree's keys ([`DictKey`]) and
+//! every value is an inert unit. All storage lives in the GC heap and is traced by the
 //! collector (ADR-002). Add, remove and membership are O(log n), size is
 //! O(1), and union, intersection and difference are join-based.
 //!
@@ -26,7 +28,8 @@ use super::{
 use crate::eval::bytecode::BcValue;
 use crate::eval::error::ExecutionError;
 
-/// A primitive value that can be stored in a set or vec.
+/// A primitive value: a vec element, or a scalar set element on its way
+/// to becoming a [`DictKey`].
 ///
 /// `Copy` and free of Rust-owned storage: a string element points at an
 /// immutable `HeapString` in the GC heap.

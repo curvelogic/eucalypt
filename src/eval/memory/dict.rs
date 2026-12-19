@@ -540,6 +540,38 @@ impl<'a> Dict<'a> {
         }
     }
 
+    /// The tree with `key` mapped to `value` if no equal key is present;
+    /// otherwise `t` itself, unchanged. One walk: a set add needs no
+    /// separate lookup first.
+    pub fn insert_absent(
+        &self,
+        t: Tree,
+        key: DictKey,
+        value: BcValue,
+    ) -> Result<Tree, ExecutionError> {
+        let Some(p) = t else {
+            return self.bin(key, value, None, None);
+        };
+        let n = self.node(p);
+        match self.cmp_keys(&key, &n.key) {
+            Ordering::Less => {
+                let l = self.insert_absent(n.left, key, value)?;
+                if l == n.left {
+                    return Ok(t);
+                }
+                self.balance(n.key, n.value.clone(), l, n.right)
+            }
+            Ordering::Greater => {
+                let r = self.insert_absent(n.right, key, value)?;
+                if r == n.right {
+                    return Ok(t);
+                }
+                self.balance(n.key, n.value.clone(), n.left, r)
+            }
+            Ordering::Equal => Ok(t),
+        }
+    }
+
     /// The tree without `key` (the same tree if it is absent).
     pub fn delete(&self, t: Tree, key: &DictKey) -> Result<Tree, ExecutionError> {
         let Some(p) = t else {
@@ -1205,6 +1237,43 @@ mod tests {
         }
         d.check_invariants(asc).unwrap();
         d.check_invariants(desc).unwrap();
+    }
+
+    #[test]
+    fn insert_absent_adds_once_and_keeps_present_keys() {
+        let heap = Heap::new();
+        let pool = SymbolPool::new();
+        let d = Dict::new(MutatorHeapView::new(&heap), &pool);
+        let n = 500;
+        let mut t: Tree = None;
+        for i in shuffled(n) {
+            t = d.insert_absent(t, int(i), val(i * 10)).unwrap();
+            d.check_invariants(t).unwrap();
+        }
+        assert_eq!(d.size(t), n as u64);
+        let keys: Vec<i64> = d.entries(t).iter().map(|e| int_of(&e.0)).collect();
+        assert_eq!(keys, (0..n).collect::<Vec<_>>());
+        // A present key, even one only numerically equal, returns the very
+        // same tree: neither the stored key nor its value is replaced.
+        for i in [0, 7, n / 2, n - 1] {
+            assert_eq!(d.insert_absent(t, int(i), val(-1)).unwrap(), t);
+            assert_eq!(d.insert_absent(t, float(i as f64), val(-1)).unwrap(), t);
+        }
+        let p = d.lookup(t, &int(7)).unwrap();
+        assert_eq!(val_of(d.node(p).value()), 70);
+        // An absent key is added; the original is untouched.
+        let t2 = d.insert_absent(t, float(0.5), val(-1)).unwrap();
+        assert_ne!(t2, t);
+        d.check_invariants(t2).unwrap();
+        assert_eq!(d.size(t2), n as u64 + 1);
+        assert!(d.lookup(t2, &float(0.5)).is_some());
+        assert!(d.lookup(t, &float(0.5)).is_none());
+        // Ascending insertion stays balanced.
+        let mut asc: Tree = None;
+        for i in 0..n {
+            asc = d.insert_absent(asc, int(i), val(i)).unwrap();
+        }
+        d.check_invariants(asc).unwrap();
     }
 
     #[test]

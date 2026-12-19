@@ -4178,6 +4178,13 @@ pub fn test_error_241_set_of_non_primitive() {
 }
 
 #[test]
+/// A set element nested more than 32 lists deep raises the typed element
+/// error naming the limit, as a dict key does.
+pub fn test_error_478_set_element_depth() {
+    run_error_test(&error_opts("478_set_element_depth.eu"));
+}
+
+#[test]
 /// eu-oaz72.32: a datetime element in set.of raises set.add's type mismatch,
 /// not "empty boxed value" from its unforced inner value.
 pub fn test_error_236_set_of_datetime() {

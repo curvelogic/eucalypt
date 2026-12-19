@@ -91,6 +91,32 @@ fn describe(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, v: &AbiCl
     }
 }
 
+/// The elements of `v` when it is an evaluated list (`None` when it is
+/// not a list), as handles to its heads in order. The one walk shared by
+/// dict keys and set elements, which differ only in how they convert and
+/// report what they find. Never forces; a cell that is not a proper cons
+/// raises a panic naming `what`.
+pub(crate) fn list_heads(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    v: &AbiClosure,
+    what: &str,
+) -> Result<Option<Vec<AbiClosure>>, ExecutionError> {
+    let tag = machine.data_tag(view, v);
+    if tag != Some(DataConstructor::ListCons.tag()) && tag != Some(DataConstructor::ListNil.tag()) {
+        return Ok(None);
+    }
+    let smid = machine.annotation();
+    let malformed = || ExecutionError::Panic(smid, format!("malformed cons cell in {what}"));
+    let mut heads = Vec::new();
+    let mut cur = v.clone();
+    while machine.data_tag(view, &cur) == Some(DataConstructor::ListCons.tag()) {
+        heads.push(machine.data_field(view, &cur, 0).ok_or_else(malformed)?);
+        cur = machine.data_field(view, &cur, 1).ok_or_else(malformed)?;
+    }
+    Ok(Some(heads))
+}
+
 /// Convert a deep-forced key value to a `DictKey`, allocating heap key
 /// lists for list keys. Never forces.
 fn key_of(
@@ -100,10 +126,7 @@ fn key_of(
     depth: usize,
 ) -> Result<DictKey, ExecutionError> {
     let smid = machine.annotation();
-    let tag = machine.data_tag(view, v);
-    let is_list =
-        tag == Some(DataConstructor::ListCons.tag()) || tag == Some(DataConstructor::ListNil.tag());
-    if is_list {
+    if let Some(heads) = list_heads(machine, view, v, "dict key")? {
         if depth >= MAX_KEY_DEPTH {
             return Err(ExecutionError::BadDictKey(
                 smid,
@@ -111,19 +134,13 @@ fn key_of(
                 None,
             ));
         }
-        let mut elements = Vec::new();
-        let mut cur = v.clone();
-        while machine.data_tag(view, &cur) == Some(DataConstructor::ListCons.tag()) {
-            let head = machine.data_field(view, &cur, 0).ok_or_else(|| {
-                ExecutionError::Panic(smid, "malformed cons cell in dict key".to_string())
-            })?;
-            elements.push(key_of(machine, view, &head, depth + 1)?);
-            cur = machine.data_field(view, &cur, 1).ok_or_else(|| {
-                ExecutionError::Panic(smid, "malformed cons cell in dict key".to_string())
-            })?;
+        let mut elements = Vec::with_capacity(heads.len());
+        for head in &heads {
+            elements.push(key_of(machine, view, head, depth + 1)?);
         }
         return Ok(DictKey::List(DictKeyList::alloc(&view, &elements)?));
     }
+    let tag = machine.data_tag(view, v);
     let scalar = tag.is_none()
         || tag == Some(DataConstructor::BoxedNumber.tag())
         || tag == Some(DataConstructor::BoxedString.tag())

@@ -584,20 +584,6 @@ pub fn closure_to_element(
     Err(invalid_element(smid, collection, found))
 }
 
-/// [`closure_to_element`] for an intrinsic argument.
-pub fn arg_to_element(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    arg: &Ref,
-    collection: &IntrinsicType,
-) -> Result<crate::eval::memory::set::Primitive, ExecutionError> {
-    if let Ok(native) = machine.resolve_native(view, arg) {
-        return native_to_element(machine.annotation(), &native, collection);
-    }
-    let closure = machine.resolve_closure(view, arg)?;
-    closure_to_element(machine, view, &closure, collection)
-}
-
 /// Convert a set/vec Primitive back to a Native value
 pub fn set_primitive_to_native(prim: &crate::eval::memory::set::Primitive) -> Native {
     use crate::eval::memory::set::Primitive as SetPrim;
