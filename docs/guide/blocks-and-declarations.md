@@ -64,6 +64,12 @@ These declare names bound to values. The values can be any expression:
 numbers, strings, booleans, `null`, lists, blocks, or computed
 expressions.
 
+A block declares each key once. If the same key (a property, function
+or operator) is declared twice in one block, the first declaration is
+used and the later one is ignored, with a "duplicate key" warning at
+the later one; `--strict` makes the warning fail the run. To replace a
+key's value, merge another block over it (`base << { a: 3 }`) instead.
+
 ### Commas are Optional
 
 Declarations can be separated by commas or simply by whitespace.

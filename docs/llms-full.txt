@@ -1156,6 +1156,12 @@ These declare names bound to values. The values can be any expression:
 numbers, strings, booleans, `null`, lists, blocks, or computed
 expressions.
 
+A block declares each key once. If the same key (a property, function
+or operator) is declared twice in one block, the first declaration is
+used and the later one is ignored, with a "duplicate key" warning at
+the later one; `--strict` makes the warning fail the run. To replace a
+key's value, merge another block over it (`base << { a: 3 }`) instead.
+
 ### Commas are Optional
 
 Declarations can be separated by commas or simply by whitespace.
@@ -8147,6 +8153,10 @@ easy to make and hard to debug:
 - **Composing a number as a function.** `(-1)` is the number -1, not
   a section, so `(+ 1) ; (-1)` composes a number. The checker flags
   the operand and says how to write the section: `(- 1)` or `(_ - 1)`.
+- **A key declared twice in one block.** The first declaration is
+  used and the later one is ignored, so the checker warns at the later
+  one (not in a monadic block such as `{ :let … }`, where a later
+  binding is a new step).
 
 The checker works through inference — it does not require any
 annotations in your code. Annotated prelude functions (like `map`,

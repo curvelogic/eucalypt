@@ -43,6 +43,10 @@ easy to make and hard to debug:
 - **Composing a number as a function.** `(-1)` is the number -1, not
   a section, so `(+ 1) ; (-1)` composes a number. The checker flags
   the operand and says how to write the section: `(- 1)` or `(_ - 1)`.
+- **A key declared twice in one block.** The first declaration is
+  used and the later one is ignored, so the checker warns at the later
+  one (not in a monadic block such as `{ :let … }`, where a later
+  binding is a new step).
 
 The checker works through inference — it does not require any
 annotations in your code. Annotated prelude functions (like `map`,

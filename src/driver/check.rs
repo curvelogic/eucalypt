@@ -679,10 +679,26 @@ fn duplicate_key_warnings(
     use crate::core::typecheck::error::TypeWarning;
     use codespan_reporting::files::Files;
 
-    let mut duplicates = loader.core().duplicate_keys.clone();
-    duplicates.dedup();
-    duplicates
-        .into_iter()
+    // A library imported by several inputs is desugared once per input,
+    // with fresh Smids each time, so the same duplicate can be recorded
+    // more than once: report each source position and key once.
+    let position = |smid| {
+        loader
+            .source_map()
+            .source_info_for_smid(smid)
+            .map(|info| (info.file, info.span.map(|s| s.start().to_usize())))
+    };
+    let mut seen = std::collections::HashSet::new();
+    loader
+        .core()
+        .duplicate_keys
+        .iter()
+        .filter(|duplicate| {
+            seen.insert((
+                position(duplicate.smid).unwrap_or_default(),
+                duplicate.name.clone(),
+            ))
+        })
         .map(|duplicate| {
             let first_at = loader
                 .source_map()
