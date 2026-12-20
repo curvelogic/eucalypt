@@ -6120,7 +6120,11 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         // frame can hold the previous version of the very dict being updated
         // (`acc dict.assoc(k, v)` in a loop), so every version would be
         // retained. Look through aliases to the value they name.
-        let target = self.follow_aliases(view, original.clone(), false)?;
+        // An updatable `Atom` thunk (`thunk ✳i`) is looked through too, as
+        // `detach` does (eu-oaz72.157): the target is used below only when
+        // it is a value or an existing cell; an unevaluated target falls
+        // through to cell the original, keeping its memoisation.
+        let target = self.follow_aliases(view, original.clone(), true)?;
         // One budget for the whole call: `detach`, `share_trimmed_thunk` and
         // `minimal_env` recurse into each other (a stored value that refers
         // back to itself), and the budget is what ends that recursion.
@@ -6609,8 +6613,9 @@ impl BcBifContext<'_, '_> {
     /// Follow `OP_ATOM` alias closures to the value they name (at most a
     /// bounded number of hops; a longer chain is returned where it stops).
     /// An updatable alias (a thunk) is followed only if `through_thunks`:
-    /// the caller must then accept the target only if it is evaluated, since
-    /// otherwise storing the target would bypass the thunk's memoisation.
+    /// the caller must then accept the target only if it is evaluated or
+    /// memoises itself (an existing cell), since otherwise storing the
+    /// target would bypass the thunk's memoisation.
     fn follow_aliases(
         &self,
         view: MutatorHeapView<'_>,
@@ -9253,6 +9258,136 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// eu-oaz72.157: fixtures for the `memo_cell` / `detach` tests: a
+    /// machine whose program has the standard constructor templates, and the
+    /// code of `thunk ✳0` (an updatable `Atom` thunk naming slot 0).
+    mod memo_cell_detach {
+        use super::*;
+
+        fn fixture() -> (BytecodeMachine<'static>, CodeRef) {
+            let syn = dsl::let_(vec![dsl::thunk(dsl::local(0))], dsl::local(0));
+            let (prog, root, globals) = encode(&syn, &[]);
+            let mut pc = root as usize + 1; // skip Op::Let
+            assert_eq!(read_u32(&prog.code, &mut pc), 1);
+            let body = read_form_header(&prog.code, &mut pc).body;
+            let m = bare_machine(prog, root, &globals);
+            let atom = peek_code_ref(&m.decoded, body);
+            (m, atom)
+        }
+
+        fn ctx<'a>(m: &'a mut BytecodeMachine<'static>) -> BcBifContext<'a, 'static> {
+            BcBifContext {
+                state: &mut m.state,
+                program: &m.program,
+                symbol_pool: &mut m.symbol_pool,
+                rcache: &mut m.rcache,
+                test_mode: m.test_mode,
+                heap: &mut m.heap,
+                intrinsics: &m.intrinsics,
+                metrics: &mut m.metrics,
+                clock: &mut m.clock,
+                dump_heap: m.dump_heap,
+                predecode: m.predecode,
+                decoded: &m.decoded,
+            }
+        }
+
+        /// A list of `len` cons cells, each over a fresh (non-root) frame,
+        /// ending in the nullary nil over the root env.
+        fn list(m: &BytecodeMachine<'static>, len: usize) -> BcValue {
+            let mut tail = m.build_data(DataConstructor::ListNil.tag(), &[]).unwrap();
+            for i in 0..len {
+                let head = BcValue::Native(Native::Num(Number::from(i as i64)));
+                tail = m
+                    .build_data(DataConstructor::ListCons.tag(), &[head, tail])
+                    .unwrap();
+            }
+            tail
+        }
+
+        /// The env frame a closure value closes over.
+        fn env_of(v: &BcValue) -> RefPtr<BcEnvFrame> {
+            match v {
+                BcValue::Closure(c) => c.env(),
+                BcValue::Native(_) => panic!("expected a closure"),
+            }
+        }
+
+        /// `thunk ✳0` over a frame whose slot 0 holds `value`.
+        fn atom_thunk(m: &BytecodeMachine<'static>, atom: CodeRef, value: BcValue) -> BcValue {
+            let view = MutatorHeapView::new(&m.heap);
+            let env = view
+                .from_values([value].into_iter(), 1, m.state.root_env, Smid::default())
+                .unwrap();
+            BcValue::Closure(BcClosure::close(&InfoTagged::thunk(atom), env))
+        }
+
+        /// Item 3: `detach` rebuilds a value of exactly `DETACH_BUDGET`
+        /// constructors (the nil over the root env is kept, not counted)
+        /// and refuses one more.
+        ///
+        /// Fault injection: an off-by-one in the budget check (`<= 1`
+        /// instead of `== 0`), or no check, fails this test.
+        #[test]
+        fn detach_budget_boundary() {
+            let (mut m, _) = fixture();
+            let at = list(&m, DETACH_BUDGET);
+            let over = list(&m, DETACH_BUDGET + 1);
+            let ctx = ctx(&mut m);
+            let view = MutatorHeapView::new(ctx.heap);
+            let detached = ctx
+                .detach(view, at.clone(), &mut DetachState::new())
+                .unwrap()
+                .expect("a value of exactly the budget is rebuilt");
+            assert!(
+                env_of(&detached) != env_of(&at),
+                "rebuilt, not returned as it is"
+            );
+            let refused = ctx.detach(view, over, &mut DetachState::new()).unwrap();
+            assert!(
+                refused.is_none(),
+                "one constructor over the budget is refused"
+            );
+        }
+
+        /// Item 4: `memo_cell` looks through an updatable `Atom` thunk at
+        /// its top level, as `detach` does: an alias of a native stores the
+        /// native, and an alias of evaluated data stores the data rebuilt,
+        /// rather than a cell that keeps the alias's frame alive.
+        ///
+        /// Fault injection: `follow_aliases(.., false)` at the top of
+        /// `memo_cell` fails this test (both values come back as cells).
+        #[test]
+        fn memo_cell_looks_through_atom_thunks() {
+            let (mut m, atom) = fixture();
+            let five = BcValue::Native(Native::Num(Number::from(5)));
+            let of_native = atom_thunk(&m, atom, five);
+            let data = list(&m, 2);
+            let of_data = atom_thunk(&m, atom, data.clone());
+            let ctx = ctx(&mut m);
+            let view = MutatorHeapView::new(ctx.heap);
+
+            match ctx.memo_cell(view, AbiClosure::Byte(of_native)).unwrap() {
+                AbiClosure::Byte(BcValue::Native(Native::Num(n))) => {
+                    assert_eq!(n.as_i64(), Some(5))
+                }
+                AbiClosure::Byte(_) => panic!("expected the native 5, got a closure"),
+            }
+
+            let stored = ctx.memo_cell(view, AbiClosure::Byte(of_data)).unwrap();
+            assert_eq!(
+                ctx.data_tag(view, &stored),
+                Some(DataConstructor::ListCons.tag()),
+                "an alias of evaluated data stores the data, not a cell"
+            );
+            let AbiClosure::Byte(stored) = stored;
+            assert!(
+                env_of(&stored) != env_of(&data),
+                "rebuilt over fresh frames"
+            );
         }
     }
 }
