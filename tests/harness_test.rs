@@ -4184,6 +4184,58 @@ pub fn test_error_478_set_element_depth() {
     run_error_test(&error_opts("478_set_element_depth.eu"));
 }
 
+/// Each reachable integer overflow site in arith.rs has a fixture, so the
+/// error each one builds is gated (eu-7n1ss).
+#[test]
+pub fn test_error_479_arith_overflow_add_mixed() {
+    run_error_test(&error_opts("479_arith_overflow_add_mixed.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_div() {
+    run_error_test(&error_opts("479_arith_overflow_div.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_div_mixed() {
+    run_error_test(&error_opts("479_arith_overflow_div_mixed.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_mod() {
+    run_error_test(&error_opts("479_arith_overflow_mod.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_mul() {
+    run_error_test(&error_opts("479_arith_overflow_mul.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_quot() {
+    run_error_test(&error_opts("479_arith_overflow_quot.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_quot_mixed() {
+    run_error_test(&error_opts("479_arith_overflow_quot_mixed.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_rem() {
+    run_error_test(&error_opts("479_arith_overflow_rem.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_sub() {
+    run_error_test(&error_opts("479_arith_overflow_sub.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_sub_mixed() {
+    run_error_test(&error_opts("479_arith_overflow_sub_mixed.eu"));
+}
+
 #[test]
 /// eu-oaz72.32: a datetime element in set.of raises set.add's type mismatch,
 /// not "empty boxed value" from its unforced inner value.

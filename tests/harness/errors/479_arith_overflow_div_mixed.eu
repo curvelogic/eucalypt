@@ -1,0 +1,2 @@
+` "Floor division of a u64-range operand by -1 is exact; a result below i64::MIN is a numeric overflow"
+x: 18446744073709551615 / -1

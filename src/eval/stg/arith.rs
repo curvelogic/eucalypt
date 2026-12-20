@@ -159,21 +159,15 @@ impl StgIntrinsic for Add {
         let y = num_arg(machine, view, &args[1])?;
 
         if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let total = l.checked_add(r).ok_or(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))?;
+            let total = l
+                .checked_add(r)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, Number::from(total))
         } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let total =
-                l.checked_add(r)
-                    .and_then(int_number)
-                    .ok_or(ExecutionError::NumericRangeError(
-                        machine.annotation(),
-                        x,
-                        y,
-                    ))?;
+            let total = l
+                .checked_add(r)
+                .and_then(int_number)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, total)
         } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
             if let Some(ret) = Number::from_f64(l + r) {
@@ -229,21 +223,15 @@ impl StgIntrinsic for Sub {
         let y = num_arg(machine, view, &args[1])?;
 
         if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = l.checked_sub(r).ok_or(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))?;
+            let result = l
+                .checked_sub(r)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, Number::from(result))
         } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result =
-                l.checked_sub(r)
-                    .and_then(int_number)
-                    .ok_or(ExecutionError::NumericRangeError(
-                        machine.annotation(),
-                        x,
-                        y,
-                    ))?;
+            let result = l
+                .checked_sub(r)
+                .and_then(int_number)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, result)
         } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
             if let Some(ret) = Number::from_f64(l - r) {
@@ -299,21 +287,15 @@ impl StgIntrinsic for Mul {
         let y = num_arg(machine, view, &args[1])?;
 
         if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let product = l.checked_mul(r).ok_or(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))?;
+            let product = l
+                .checked_mul(r)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, Number::from(product))
         } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let product =
-                l.checked_mul(r)
-                    .and_then(int_number)
-                    .ok_or(ExecutionError::NumericRangeError(
-                        machine.annotation(),
-                        x,
-                        y,
-                    ))?;
+            let product = l
+                .checked_mul(r)
+                .and_then(int_number)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, product)
         } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
             if let Some(ret) = Number::from_f64(l * r) {
@@ -376,16 +358,13 @@ impl StgIntrinsic for Div {
         }
 
         if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = floor_div_i64(l, r).ok_or(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))?;
+            let result = floor_div_i64(l, r)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, Number::from(result))
         } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result = floor_div_i128(l, r).and_then(int_number).ok_or(
-                ExecutionError::NumericRangeError(machine.annotation(), x, y),
-            )?;
+            let result = floor_div_i128(l, r)
+                .and_then(int_number)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, result)
         } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
             let result = (l / r).floor();
@@ -436,16 +415,15 @@ impl StgIntrinsic for Mod {
         }
 
         if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = floor_mod_i64(l, r).ok_or(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))?;
+            let result = floor_mod_i64(l, r)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, Number::from(result))
         } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result = floor_mod_i128(l, r).and_then(int_number).ok_or(
-                ExecutionError::NumericRangeError(machine.annotation(), x, y),
-            )?;
+            // Unreachable error: a remainder of operands in the i64/u64
+            // range is smaller than the divisor, so it always fits.
+            let result = floor_mod_i128(l, r)
+                .and_then(int_number)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, result)
         } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
             let q = (l / r).floor();
@@ -1046,21 +1024,15 @@ impl StgIntrinsic for Quot {
         }
 
         if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = l.checked_div(r).ok_or(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))?;
+            let result = l
+                .checked_div(r)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, Number::from(result))
         } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result =
-                l.checked_div(r)
-                    .and_then(int_number)
-                    .ok_or(ExecutionError::NumericRangeError(
-                        machine.annotation(),
-                        x,
-                        y,
-                    ))?;
+            let result = l
+                .checked_div(r)
+                .and_then(int_number)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, result)
         } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
             let result = (l / r).trunc();
@@ -1111,21 +1083,16 @@ impl StgIntrinsic for Rem {
         }
 
         if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = l.checked_rem(r).ok_or(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))?;
+            let result = l
+                .checked_rem(r)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, Number::from(result))
         } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result =
-                l.checked_rem(r)
-                    .and_then(int_number)
-                    .ok_or(ExecutionError::NumericRangeError(
-                        machine.annotation(),
-                        x,
-                        y,
-                    ))?;
+            // Unreachable error, as for MOD: the remainder always fits.
+            let result = l
+                .checked_rem(r)
+                .and_then(int_number)
+                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, result)
         } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
             if let Some(ret) = Number::from_f64(l % r) {
