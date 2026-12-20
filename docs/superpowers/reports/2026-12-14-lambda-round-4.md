@@ -1,6 +1,18 @@
 # Explicit lambdas, `λx. e`: design study, round 4
 
-Date: 2026-12-14. Status: **study only, nothing here is a language change.**
+Date: 2026-12-14, revised 2026-12-20. Status: **study only, nothing here is
+a language change.**
+
+> **Revision, 2026-12-20: the owner's answers to §9.** Decisions 1–7 and
+> 9–13 are accepted as recommended. **Decision 8 is reversed:** an
+> expression anaphor directly in a lambda body is legal, and the
+> hidden-lambda error is dropped (§10.1). **Commas between lambda
+> parameters become optional**, as between block entries (§10.2). §10
+> works out both, on the spike with a two-change revision
+> ([`rev1/`](2026-12-14-lambda-round-4/rev1/)), and the sections they
+> touch (§1, §3.1, §3.2, §5.1, §5.8, §5.9, §7.1, §8.2, §9) are updated to
+> match.
+
 This continues [round 3](2026-12-14-hole-round-3.md), which recommended
 explicit lambdas over the hole. Since then the owner has decided:
 
@@ -9,8 +21,10 @@ explicit lambdas over the hole. Since then the owner has decided:
   0.17 feature.
 - **The marker is an explicit `λ`, and the separator is a dot:** `λx. e`.
   Not `\`, and not `->` (already the const operator) or `↦`.
-- **Parameters are comma-separated names, with optional parentheses**, by
-  analogy with function heads: `λx. e`, `λx, y. e`, `λ(x, y). e`.
+- **Parameters are names separated by commas, with optional parentheses**,
+  by analogy with function heads: `λx. e`, `λx, y. e`, `λ(x, y). e`. (The
+  owner has since made the commas optional, as in blocks: `λx y. e`,
+  §10.2.)
 - **Destructuring patterns work as they do in declaration heads.**
 - **The body runs to the end of the expression it is in** (round 3 §8.2).
 - **Lambdas stay discouraged in style.** The guidance must say when one is
@@ -43,6 +57,7 @@ under `cases/` and `out/`.
 7. Style guidance
 8. Implementation plan for 0.18
 9. Decisions for the owner
+10. Revision: anaphora in a body, and optional commas
 - Appendix A: the spike
 - Appendix B: reproducing
 - Appendix C: two existing bugs found on the way
@@ -66,8 +81,9 @@ under `cases/` and `out/`.
   outside brackets, every comma separates parameters, and after the dot the
   next comma outside brackets ends the body. `zip-with(λa, b. a + b, xs,
   ys)` works. It reads less clearly than `zip-with(λ(a, b). a + b, xs,
-  ys)`, so style should recommend the parentheses when a lambda with several
-  parameters is one of several arguments (§3.2).
+  ys)` or, with the revision's optional commas, `zip-with(λa b. a + b, xs,
+  ys)`, so style asks for one of those when a lambda with several
+  parameters is one of several arguments (§3.2, §10.2).
 - **The dot needs one lexer rule:** inside a lambda head, a `.` outside
   brackets is lexed alone as the separator, so `λx.-x` is `λx. -x` and
   `λp.p.x` is `λp. p.x` (§3.3).
@@ -80,9 +96,11 @@ under `cases/` and `out/`.
   0.17's block destructuring should move that code into its own module
   (`src/core/desugar/pattern.rs`) with two entry points: one for parameters,
   one for declarations. 0.18's lambdas then add a caller, not a copy (§4).
-- **One new interaction error is needed:** a bare `_` directly in a lambda
-  body makes a second, hidden function. The spike rejects it, with text
-  suggesting a second parameter (§5.1).
+- **No new interaction error** (revised): a bare `_` directly in a lambda
+  body adds parameters after the named ones, `λx. x + _` being `λx, a. x +
+  a`, just as a section or `•` as the body does. Round 4 proposed rejecting
+  it; the owner chose to keep it legal, and the revision proposes a
+  diagnostic note instead (§5.1, §10.1).
 - **House style would still prefer `_`, a section, composition or a flipped
   prelude function in 11 of the 32 examples**, and a named declaration in
   one. A lambda is the better spelling in the other 20 (§6).
@@ -169,8 +187,8 @@ decision 1).
 ### 3.1 Parameters
 
 > **Lambda head.** `λ` *params* `.`, where *params* is one or more
-> parameters separated by commas, optionally wrapped in one pair of
-> parentheses. A parameter is a name, a list pattern (`[a, b]`,
+> parameters separated by commas or whitespace (revised, §10.2),
+> optionally wrapped in one pair of parentheses. A parameter is a name, a list pattern (`[a, b]`,
 > `[h : t]`, `[a, b : t]`) or a block pattern (`{x y}`, `{x, y}`,
 > `{x: px}`), nested as in a declaration head.
 
@@ -186,6 +204,7 @@ decision 1).
 | `zip-with(λa,b. a + b, ys, ns)` | `[4,1,7]` |
 | `(λa, b, c. [c, b, a])(1, 2, 3)` | `[3,2,1]` |
 | `(λa, b. a - b)(10)(3)` | `7`: curried like a named function |
+| `zip-with(λa b. a + b, ys, ns)` | `[4,1,7]`: commas optional (revision, `rev1/out.txt`) |
 
 Each parameter is parsed as one *element*, in its own `SOUP` (so the
 desugarer can reuse `parse_soup_as_pattern` unchanged). Anything else in a
@@ -217,11 +236,13 @@ dot tells which are which. With parentheses, `foldl(λ(acc, x). acc + x, 0,
 ys)`, the parameter list is closed before the body starts and the
 remaining commas are all the call's.
 
-**Recommendation:** parentheses stay **optional in the grammar** (they are
-the owner's analogy with function heads, where `f(x, y)` has them and a
-one-parameter lambda reads best without), and **recommended in style when
-a lambda with two or more parameters is one of several call arguments**
-(§7.1). `eu fmt --reformat` keeps whichever was written (§5.9); a lint is
+**Recommendation (accepted, decision 4):** parentheses stay **optional in
+the grammar** (they are the owner's analogy with function heads, where
+`f(x, y)` has them and a one-parameter lambda reads best without), and
+**recommended in style when a lambda with two or more parameters is one of
+several call arguments** (§7.1). With the revision's optional commas there
+is a second fix for the same problem: `foldl(λacc x. acc + x, 0, ys)`
+leaves only the call's commas. Style then asks for either (§10.2). `eu fmt --reformat` keeps whichever was written (§5.9); a lint is
 not needed. Requiring them would make `λa, b. …` an error only in some
 positions, which is harder to explain than a style rule.
 
@@ -443,6 +464,11 @@ destructuring declarations, not for lambdas.
 
 ### 5.1 `_` and `_0` in a lambda body
 
+> **Revised (decision 8 reversed):** a bare `_` directly in a body is
+> legal. The error described below is not proposed any more; §10.1 has the
+> revised rule, its evidence and the note that replaces the error. The
+> table's error rows now give the curried function.
+
 The body is a fresh `_` scope: an `_` there neither joins nor subsumes an
 enclosing `_` lambda (round 3 §10.2). **[spike]** (`cases/interact.txt`):
 
@@ -595,10 +621,12 @@ The new errors, as the spike prints them (`cases/errors.txt`,
 | `λ3. x`, `λ"x". 1`, `λ(x + 1). x`, `λf(x). x` | a lambda parameter must be a name or a destructuring pattern ([a, b], [h : t] or {x y}) |
 | `λx, x. x` | lambda parameter 'x' is named twice |
 | `λ: 1`, `λx: 2` (old names) | 'λ' is the lambda marker and cannot start a name: quote the name instead ('λ': … or 'λx': …) |
-| `λx. _ + x` | an expression anaphor ('_') directly in a lambda body makes a second, hidden function (§5.1) |
+| ~~`λx. _ + x`~~ | ~~an expression anaphor ('_') directly in a lambda body makes a second, hidden function~~: dropped by the revision (§10.1) |
 
-All but the last are parse errors with a source range, so the LSP shows
-them as diagnostics too. Proposed for the implementation:
+The revision removes the first row's comma message as well: `λx y. x` is
+now legal, and `λx x + 1` is reported as a missing dot (§10.2). The rest
+are parse errors with a source range, so the LSP shows them as
+diagnostics too. Proposed for the implementation:
 
 - **The 0.13 note for `x -> …` changes** from "eucalypt has no arrow
   functions; '->' is the const operator, not lambda syntax" to "'->' is the
@@ -631,7 +659,7 @@ them as diagnostics too. Proposed for the implementation:
   (`Ͱ-Ͽ`), so today `λx` highlights as one identifier. The grammar
   needs `λ` removed from the identifier *start* class (kept in the
   continuation class), a `lambda` rule (`'λ'`, optional parentheses,
-  comma-separated `_bracket_param`s, `'.'`, then the rest of the
+  `_bracket_param`s each optionally followed by a comma (§10.2), `'.'`, then the rest of the
   expression with lowest precedence), and the queries need the marker as a
   keyword and the parameters as `@variable.parameter`.
 - **Emacs [proposed].** The quail input method (`eucalypt-mode.el`) uses
@@ -739,11 +767,13 @@ lambdas":
 >   λx. x + 1`.
 > - Anything longer than a line, or worth a name, gets a named declaration.
 > - When a lambda with two or more parameters is one of several call
->   arguments, put its parameters in parentheses:
+>   arguments, leave out the commas between its parameters, or put them
+>   in parentheses: `foldl(λacc x. acc + x, 0, xs)` or
 >   `foldl(λ(acc, x). acc + x, 0, xs)`.
 > - Write a space after the dot.
-> - Do not use `_` directly in a lambda body; it is an error. Name a second
->   parameter instead.
+> - Prefer a named parameter to `_` directly in a lambda body:
+>   `λx. x + _` adds a hidden second parameter, so write `λx y. x + y`.
+>   `_` inside an argument is fine: `λl. l map(_ + 1)`.
 > - The pseudo-lambda `{x: •}.(…)` is superseded: use `λx. …`.
 
 ### 7.2 Where the docs state the "no lambdas" stance
@@ -785,7 +815,7 @@ change.
 | # | PR | Content | Size (from the spike) | Depends on |
 |---|---|---|---|---|
 | 1 | **Syntax** | Lexer (`LAMBDA_MARK`, lambda-head mode, `:λ` symbols), the four syntax kinds, `parse_lambda_head` and `wrap_lambdas`, AST types, `Element::Lambda` in the validator, `InvalidLambda` parse errors through diagnostics, WASM and `syntax/error.rs`, `eu fmt --reformat`. Parser unit tests (`verify_expr` cases for each §3 form, including blocks and nested lambdas), and an `ast` dump fixture | about 300 lines of code, 200 of tests | 0.17-b |
-| 2 | **Desugar and errors** | `desugar_lambda` through `bind_params`; cook's fresh `_` scope and the hidden-lambda error; the `->` note rewritten; harness tests for §3–§5 (each gating, fault-injection verified); error fixtures for §5.8 with `.expect` sidecars; fixtures 036, 061, 268 updated; duplicate parameter names rejected in declarations too (Appendix C) | about 150 lines of code, 400 of tests | 1, 0.17-a |
+| 2 | **Desugar and errors** | `desugar_lambda` through `bind_params`; cook's fresh `_` scope, and the note for a function-valued body reaching a value position (§10.1); the `->` note rewritten; harness tests for §3–§5 (each gating, fault-injection verified); error fixtures for §5.8 with `.expect` sidecars; fixtures 036, 061, 268 updated; duplicate parameter names rejected in declarations too (Appendix C) | about 150 lines of code, 400 of tests | 1, 0.17-a |
 | 3 | **Docs** | §7.1 and §7.2; syntax reference; gotchas; cheat sheet; agent reference; `llms*.txt` | docs only | 2 |
 | 4 | **Tooling** | Tree-sitter grammar and queries (regenerated parser and WASM), Emacs quail and font-lock, VS Code grammar, picker and snippet, LSP binding sites for lambda parameters (semantic tokens, hover, definition, references, rename) | medium; the LSP part is the largest | 1 |
 | 5 | *optional:* **`lib/` pseudo-lambdas** | The 13 `{x: •}.(…)` sites in `lib/prelude.eu` and `lib/lens.eu` become lambdas. Same compiled core (§5.3), so no performance risk; the prelude blob is regenerated | small | 2 |
@@ -801,49 +831,239 @@ a second copy of the pattern code: without it, PR 2 makes the spike's
 closure change itself. Nothing in the lambda work blocks 0.17 or needs
 0.17's destructuring to ship first.
 
-**Narrowing `_`.** The hidden-lambda error ships in PR 2 because it only
-touches new syntax. Retiring subsumption (round 3 decision 4) remains a
+**Narrowing `_`.** The revision drops the hidden-lambda error (§10.1), so
+lambdas narrow nothing: a lambda body is a fresh `_` scope, and otherwise
+`_` behaves in it as anywhere. Retiring subsumption (round 3 decision 4) remains a
 separate decision (§9, decision 10). If taken, it is one more PR in 0.18:
 a warning in cook, with errors one release later.
 
 ## 9. Decisions for the owner
 
-Recommended answers in brackets.
+Recommended answers in brackets. **Owner's answers, 2026-12-20:** every
+recommendation accepted except decision 8, reversed (§10.1); and a new
+decision 14, optional commas (§10.2). Each item below carries the answer.
 
-1. **Reserve `λ` with a warning release first?** [yes: warn in 0.17 on
+1. **Owner: accepted.** **Reserve `λ` with a warning release first?** [yes: warn in 0.17 on
    names starting with `λ`, reserve in 0.18]. The only breakage in the
    repository is five harness tests; the warning costs about 30 lines.
-2. **Keep `λ` usable inside names (`fooλ`) and as a symbol (`:λ`)?**
+2. **Owner: accepted.** **Keep `λ` usable inside names (`fooλ`) and as a symbol (`:λ`)?**
    [yes, both]. Only the start of a name is reserved; `'λ'` stays a name.
-3. **The separator: a `.` outside brackets, lexed alone inside the head,
+3. **Owner: accepted.** **The separator: a `.` outside brackets, lexed alone inside the head,
    so `λx.-x` is `λx. -x`?** [yes]. Style asks for a space after the dot;
    the grammar does not.
-4. **Parentheses round parameters: optional, recommended in style when a
+4. **Owner: accepted; the style rule now also allows leaving out the
+   commas (§10.2).** **Parentheses round parameters: optional, recommended in style when a
    multi-parameter lambda is one of several call arguments?** [yes]. The
    parse is unambiguous either way (§3.2); requiring them in some
    positions only would be harder to explain.
-5. **Destructuring and arity exactly as in declaration heads**, sharing
+5. **Owner: accepted.** **Destructuring and arity exactly as in declaration heads**, sharing
    the code (§4)? [yes]. Including today's leniency: short list patterns
    fail only when an element is used, and too few arguments make a partial
    application.
-6. **Move the pattern code into `src/core/desugar/pattern.rs` as part of
+6. **Owner: accepted.** **Move the pattern code into `src/core/desugar/pattern.rs` as part of
    0.17's block destructuring**, so 0.18 lambdas reuse it (§4.3)? [yes].
-7. **Reject duplicate parameter names in lambdas, and in declarations
+7. **Owner: accepted.** **Reject duplicate parameter names in lambdas, and in declarations
    too?** [yes]. Declarations accept `f(x, x)` today (Appendix C).
-8. **Reject a bare `_` or `_0` directly in a lambda body**, with the text
-   in §5.1? [yes]. `•` and `"{}"` directly in a body stay legal.
-9. **A section as a whole body (`λx. + x`, `λx. -x`): legal, with a
+8. **Owner: reversed; a bare `_` is legal.** ~~Reject a bare `_` or `_0`
+   directly in a lambda body, with the text in §5.1? [yes].~~ Revised
+   answer (§10.1): legal, meaning extra parameters after the named ones
+   (`λx. x + _` is `λx, a. x + a`), like a section, `•` or `"{}"` as the
+   body; a diagnostic note when such a function reaches a value position;
+   a style rule preferring a named parameter.
+9. **Owner: accepted.** **A section as a whole body (`λx. + x`, `λx. -x`): legal, with a
    gotcha?** [yes, no error].
-10. **Narrowing `_` beyond decision 8 (retiring subsumption):** [keep it
+10. **Owner: accepted: parked.** **Narrowing `_` beyond decision 8 (retiring subsumption):** [keep it
     parked; decide when 0.18's scope is set, with a warning release first
     if taken]. Decision 8 does not depend on it.
-11. **No typed-parameter syntax in 0.18** (a lambda that needs a type
+11. **Owner: accepted.** **No typed-parameter syntax in 0.18** (a lambda that needs a type
     should be a named function with `type:` metadata)? [yes, deferred].
-12. **The style rules in §7.1**, including "never `f: λx. …`" and "the
+12. **Owner: accepted, with §7.1 as revised in §10.** **The style rules in §7.1**, including "never `f: λx. …`" and "the
     pseudo-lambda is superseded"? [yes]. A lint for `f: λx. …` is not
     needed now.
-13. **Editor input: `\lambda` and `\la` in the Emacs input method, `λ` in
+13. **Owner: accepted.** **Editor input: `\lambda` and `\la` in the Emacs input method, `λ` in
     the VS Code picker**? [yes]; not a bare `\l`.
+14. **Owner: proposed by the owner, recommended (§10.2).** Commas between
+    lambda parameters optional, as between block entries (`λa b. e`,
+    `λa, b. e` and `λa b, c. e` all legal), in the lambda's own parameter
+    list only: not inside a list pattern (`λ[a, b]` keeps its comma) and
+    not in declaration heads (`f(x, y)` keeps its comma). [yes].
+
+## 10. Revision: anaphora in a body, and optional commas
+
+The owner's answers to §9 accept every recommendation except decision 8,
+and add optional commas between parameters. This section works out both.
+**[rev1]** marks a run on the spike with two changes on top of
+`lambda4.patch`: the hidden-lambda check removed from the cooker, and the
+"separated by commas" error removed from the parser
+([`rev1/rev1.patch`](2026-12-14-lambda-round-4/rev1/rev1.patch), 26 lines
+removed, 2 added). Cases and outputs: `rev1/cases.txt`, `rev1/out.txt`,
+`rev1/commas-today.txt`, `rev1/commas-today.out.txt`.
+
+### 10.1 Decision 8: expression anaphora inside a lambda
+
+**What round 4 already allowed.** Decision 8 rejected only one position:
+an `_` or `_0` in the body's *own* expression, so that the whole body
+became an `_` lambda (`λx. x + _`, `λx. (_ + x)`). An `_` inside an
+argument, list item or block within the body was legal and is unchanged:
+`λl. l map(_ + 1)`, `λk. ks filter(_ != k)`, `λl. l ++ filter(_ > 1, l)`
+(`[[1,2,3,2,3]]`, **[rev1]** b1). That covers most uses of `_` inside a
+lambda.
+
+**The revised rule.** An expression anaphor directly in a lambda body
+is legal. It makes the body a function of further parameters, which come
+after the named ones. Because eucalypt curries, `λx. x + _` (that is,
+`λx. λa. x + a`) is the same function as `λx, a. x + a` **[rev1]**:
+
+| Case | Result |
+|---|---|
+| `ns map(λx. x + _) map(λf. f(10))` | `[13,9,14]` |
+| `ns map(λx. _ + x) map(λf. f(1))` | `[4,0,5]` |
+| `ns map(λx. _0 * x + _0) map(λf. f(2))` | `[8,0,10]` |
+| `(λx. x + _)(1, 2)` | `3`: two arguments at once |
+| `zip-with(λx. x * 10 + _, ys, ys)` | `[11,22,33]`: usable as a two-parameter function |
+| `(λx. _0 + _1 + x)(1, 2, 3)` | `6` |
+| `ns map(λx. + x) map(λf. f(1))` | `[4,0,5]`: the section body, the same function as `λx. _ + x` |
+| `ys map(_ + (λy. y * _)(1)(10))` | `[11,12,13]`: the inner `_` belongs to the lambda's body, not to the outer `_` lambda |
+
+**Why legal is consistent.** Decision 9 already makes a section as the
+body legal, and `λx. + x` is the same function as `λx. _ + x`. Round 4
+also left `•` and `"{}"` directly in a body legal. With the revision, all
+three kinds of anaphora and sections follow one rule: *a body that is
+itself a function makes a curried lambda*. The error would have been the
+only exception, and it was triggered by spelling (`_ + x`) rather than by
+meaning (`+ x`).
+
+**What stays.** The body is still a fresh `_` scope: an `_` in it never
+joins an enclosing `_` lambda, and an enclosing `_` never reaches into it
+(the last row above). That part of round 4, not the error, is what keeps
+the subsumption traps T3 and T7b (round 3 §11) away from code that uses
+lambdas to avoid them. The alternative reading, where `_` in a body joins
+an enclosing `_` lambda, would bring them back and is not proposed.
+
+**What it costs.**
+
+- **The mistaken `_`.** Someone who writes `ns map(λx. _ * 2)`, meaning
+  `_` to be `x`, gets a list of functions, and an error only when a value
+  is needed **[rev1]** (a9):
+
+  ```
+  error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function
+    │ r: ns map(λx. _ * 2)
+    │               ^
+    = a function value cannot be used directly here; it must first be called with all of its remaining arguments
+  ```
+
+  The location is right; the reason is missing. **Proposed:** a note in
+  the family the diagnostics already print for `max(_, x)` (b4, "'_' is
+  the whole of argument 1, so that argument is the identity function"):
+  "'_' directly in a lambda body adds a parameter: 'λx. _ * 2' is 'λx, a.
+  a * 2'; to use 'x', write its name" [proposed], and the same for a
+  section body. It needs the cooker to mark a source lambda whose body
+  became a function, which the spike's check already detects.
+- **Subsumption inside such a body.** Where the body's own expression has
+  an `_`, an `_` inside its arguments is pulled into it, exactly as at
+  top level today: `[ys] map(λl. _ ++ filter(_ > 1, l))` cooks to
+  `λ(l). λ(a, b). ++(a, filter(>(b, 1), l))` **[rev1]** (b2, `eu dump
+  cooked`), as `[ys] map(_ ++ filter(_ >
+  1, ys))` does on `master` (b3). Round 4's error would have kept every
+  lambda body free of subsumption; now that holds only for bodies without
+  a top-level `_`, which the style rule below asks for. Retiring
+  subsumption (decision 10, parked) would remove the trap everywhere;
+  this revision neither needs nor blocks it.
+- **Nothing else changes.** The identity trap `λx. max(_, x)` (b4) is
+  about `_` inside an argument, legal in round 4 too, and keeps its
+  existing note.
+
+**Recommendation: legal** (decision 8 reversed), with the note above, a
+gotcha line (beside the one for section bodies, §5.2), and the §7.1 style
+rule "prefer a named parameter to `_` directly in a lambda body". PR 2
+loses the hidden-lambda error and gains the note, which is less code.
+
+### 10.2 Optional commas in the parameter list
+
+**Where commas are optional today.** Only between block entries and in
+block patterns. Everywhere else in an expression a space means
+catenation, so commas are what separate items **[rev1]**
+(`commas-today.out.txt`; the patch does not touch these):
+
+| Case | Result |
+|---|---|
+| `{ a: 1 b: 2 }` | `{"a":1,"b":2}`: optional |
+| `{ f({a b}): a + b }.f({a: 1 b: 2})` | `3`: optional in a block pattern |
+| `[1 2 3]` | error: "tried to call the number 3 as a function", with the catenation note |
+| `f(1 2)` | the same error: an argument list needs its commas |
+| `f(x y): x + y` | error: "invalid formal parameter in function definition" |
+| `f([a b]): a + b` | error: "unresolved variable 'a'" (a list pattern needs its commas) |
+
+Block entries can drop commas because each is self-delimiting (it starts
+with `name:`), and a block pattern holds only names.
+
+**A lambda's parameter list is like a block pattern, not an argument
+list.** From `λ` to the dot the parser reads only parameters, each a
+single element (a name, `[…]` or `{…}`), never an expression, so there is
+no catenation to confuse with. A space separates parameters as clearly as
+a comma does, and the two can be mixed **[rev1]**:
+
+| Case | Result |
+|---|---|
+| `zip-with(λa b. a + b, ys, ns)` | `[4,1,7]` |
+| `foldl(λacc x. acc ++ [x], [], ys)` | `[1,2,3]`: the only commas are the call's |
+| `(λa b c. [c, b, a])(1, 2, 3)` | `[3,2,1]` |
+| `zip-with(λ(a b). a + b, ys, ys)` | `[2,4,6]` |
+| `(λa b, c. [a, b, c])(1, 2, 3)` | `[1,2,3]`: mixed, as blocks allow |
+| `foldl(λacc [k, v]. acc + v, 0, [[:a, 1], [:b, 2]])` | `3` |
+| `zip-with(λ{x} {y}. x + y, ps, ps)` | `[3,7]` |
+| `zip-with(λp q.p.x + q.y, ps, ps)` | `[3,7]`: the dot rule (§3.3) is unchanged |
+| `{ f: λa b. a + b  g: f(1, 2) }.g` | `3`: block splitting is unchanged |
+| `(λa. λb c. [a, b, c])(1)(2, 3)` | `[1,2,3]` |
+| `(λ a  b . a - b)(10, 3)` | `7` |
+
+**No parsing ambiguity.** The head ends at the first `.` outside
+brackets, or at `:`, another operator or an unbalanced closing bracket
+(§3.3), so the parameters are exactly the elements before it. The
+parser change is one deleted error (`rev1.patch`): the spike already
+recovered from a missing comma by treating it as present.
+
+**Where commas stay required.**
+
+- **Inside a list pattern.** `λ[a b]. a` is an error **[rev1]** (c12),
+  as `f([a b])` is in a declaration head: a list pattern's items are
+  list items. Only the lambda's own parameter list changes.
+- **In declaration heads.** `f(x y): …` stays an error. A declaration
+  head mirrors its call, `f(1, 2)`, where a space means catenation;
+  letting the head drop commas while the call cannot would break the
+  analogy. Not recommended.
+
+**What it costs.**
+
+- **A missing dot is reported less well.** `(λa b a + b)(1, 2)` now
+  reads `a b a` as three parameters, and the spike reports four labels:
+  a bad parameter at `+`, `a` and `b` "named twice", the missing dot and
+  the missing body **[rev1]** (c11). With commas required, the first
+  error was "separated by commas" at the second name. **Proposed:** when
+  a token that cannot start a parameter arrives before the dot, report
+  only "a lambda's parameters end with a dot: λx. …" at that token, and
+  suppress the duplicate-name check for that head [proposed].
+- **Two spellings.** As for blocks: the formatter keeps what is written
+  (`eu fmt --reformat` normalises spacing, so `λa  b .` becomes
+  `λa b.`); no lint.
+- **Typed parameters later (decision 11, deferred).** A future
+  annotation could not be `λx: number y. …`, but `:` already ends the
+  head, so that form was never available; any annotation syntax needs
+  its own brackets with or without this change.
+- **Tooling.** The tree-sitter rule takes an optional comma after each
+  parameter; nothing else in §5.9 changes.
+
+**Effect on §3.2.** Leaving the commas out removes the problem decision
+4's style rule addresses: in `foldl(λacc x. acc + x, 0, ys)` every comma
+belongs to the call. The grammar part of decision 4 (parentheses
+optional) stands; the style rule becomes "omit the commas, or
+parenthesise" (§7.1).
+
+**Recommendation: yes.** Commas optional and mixable in a lambda's own
+parameter list, as between block entries; required, as today, inside
+list patterns and in declaration heads; the missing-dot error improved as
+above. Decision 14 in §9.
 
 ## Appendix A: the spike
 
@@ -876,6 +1096,14 @@ spike-quality code (round 3's now-unused `trailing` parameter is left in
 place, and the hidden-lambda check matches the cooker's generated names),
 and is not a basis for the implementation beyond its structure.
 
+**The revision's spike [rev1]** is `lambda4.patch` plus
+[`rev1/rev1.patch`](2026-12-14-lambda-round-4/rev1/rev1.patch): the
+hidden-lambda check in `src/core/cook/mod.rs` and the "separated by
+commas" error in `src/syntax/rowan/parse.rs` removed (§10). On it the
+full harness gives **972 passed, 0 failed**, and `cargo test --release
+--lib syntax` **197 passed, 0 failed**: no existing test depended on
+either check.
+
 Full harness on the spike **[spike]**:
 
 ```sh
@@ -907,6 +1135,16 @@ $R/runworked.sh $R/worked/today.eu /tmp/eu-master
 (cd $R/cases && ../../../../../$L check tc.eu)
 $R/dump.sh $L $R/cases/dump/ast1.eu $R/cases/dump/ast2.eu $R/cases/dump/ast3.eu
 $L fmt --reformat $R/cases/fmt.eu
+cargo test --release --test harness_test
+```
+
+For the revision (§10), on top of the spike:
+
+```sh
+git apply $R/rev1/rev1.patch && cargo build --release
+python3 $R/runcases.py $R/rev1/cases.txt target/release/eu
+python3 $R/runcases.py $R/rev1/commas-today.txt target/release/eu
+cargo test --release --lib syntax
 cargo test --release --test harness_test
 ```
 

@@ -1,0 +1,37 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+ns: [3, -1, 4]
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ps: [{x: 1, y: 2}, {x: 3, y: 4}]
+---
+# expression anaphora directly in a lambda body (legal in round 5)
+a1 | ns map(λx. x + _) map(λf. f(10))
+a2 | ns map(λx. _ + x) map(λf. f(1))
+a3 | ns map(λx. _0 * x + _0) map(λf. f(2))
+a4 | (λx. x + _)(1, 2)
+a5 | zip-with(λx. x * 10 + _, ys, ys)
+a6 | (λx. _0 + _1 + x)(1, 2, 3)
+a7 | ns map(λx. + x) map(λf. f(1))
+a8 | ys map(_ + (λy. y * _)(1)(10))
+a9 | ns map(λx. _ * 2)
+# subsumption inside a body
+b1 | [ys] map(λl. l ++ filter(_ > 1, l))
+b2 | [ys] map(λl. _ ++ filter(_ > 1, l)) map(λf. f([0]))
+b3 | [ys] map(_ ++ filter(_ > 1, ys))
+b4 | ns map(λx. max(_, x))
+# optional commas in the head
+c1 | zip-with(λa b. a + b, ys, ns)
+c2 | foldl(λacc x. acc ++ [x], [], ys)
+c3 | (λa b c. [c, b, a])(1, 2, 3)
+c4 | zip-with(λ(a b). a + b, ys, ys)
+c5 | (λa b, c. [a, b, c])(1, 2, 3)
+c6 | foldl(λacc [k, v]. acc + v, 0, [[:a, 1], [:b, 2]])
+c7 | zip-with(λ{x} {y}. x + y, ps, ps)
+c8 | zip-with(λp q. p.x + q.y, ps, ps)
+c9 | { f: λa b. a + b  g: f(1, 2) }.g
+c10 | (λa. λb c. [a, b, c])(1)(2, 3)
+c11 | (λa b a + b)(1, 2)
+c12 | [[1, 2]] map(λ[a b]. a)
+c13 | zip-with(λp q.p.x + q.y, ps, ps)
+c14 | (λ a  b . a - b)(10, 3)
