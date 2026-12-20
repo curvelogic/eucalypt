@@ -5,7 +5,9 @@
 //! - `EU_GC_POISON=1` — Fill swept (reclaimed) memory with a poison pattern
 //!   (`0xDE`). Before marking, check if the object looks poisoned. This
 //!   detects use-after-free: a live pointer leading to poisoned memory means
-//!   the target was swept while still referenced. Every hole of a
+//!   the target was swept while still referenced. A container's backing
+//!   buffer is checked by its header, since its data may hold poison bytes
+//!   legitimately. Every hole of a
 //!   recycled block is poisoned, and the bump allocator checks that a
 //!   hole is still untouched when it enters it: anything else is a
 //!   write through a stale pointer or a live object in an unmarked line.
@@ -15,9 +17,9 @@
 //!   points to a marked object.  Any unmarked-but-referenced object is
 //!   about to be incorrectly swept.  Marking also panics when it meets a
 //!   forwarded header it may not: any forwarded header in a non-evacuating
-//!   collection, and one this collection did not mark in an evacuating
-//!   collection — an old copy reached through a pointer an update phase
-//!   missed (eu-oaz72.136).
+//!   collection, and one this collection did not mark, or that lies outside
+//!   its candidate blocks, in an evacuating collection — an old copy
+//!   reached through a pointer an update phase missed (eu-oaz72.136).
 //!
 //! - `EU_GC_VERIFY=2` — Full multi-checkpoint structural verification of
 //!   the heap during garbage collection. Includes header validation,
