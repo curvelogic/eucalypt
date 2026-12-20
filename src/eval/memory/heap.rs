@@ -364,6 +364,10 @@ pub struct HeapState {
     /// set from the owning heap's GC verification level (or
     /// `EU_GC_POISON`), so a heap whose level is forced follows it.
     report_mark_misses: bool,
+    /// Mark misses reported on stderr (test-only: what
+    /// `report_mark_misses` decided).
+    #[cfg(test)]
+    mark_misses_reported: usize,
 }
 
 /// The candidate blocks of an evacuating collection and every region
@@ -476,6 +480,8 @@ impl HeapState {
             mark_misses: 0,
             evacuation_record: None,
             report_mark_misses: false,
+            #[cfg(test)]
+            mark_misses_reported: 0,
         }
     }
 
@@ -1093,6 +1099,10 @@ impl HeapState {
         // causing lazy sweep to reclaim live data.
         self.mark_misses += 1;
         if self.report_mark_misses {
+            #[cfg(test)]
+            {
+                self.mark_misses_reported += 1;
+            }
             eprintln!(
                 "GC BUG: mark_region_in_block({:p}, {bytes}) could not find block with base {base:#x}\n\
                  head: {:?}, overflow: {:?}, rest: {}, unswept: {}, recycled: {}, evac_target: {:?}, filled_evac: {}",
@@ -4676,6 +4686,29 @@ pub mod tests {
         // Should create new block when no recycled blocks available
         let _block = state.replace_head_targeted(1024);
         assert!(state.head.is_some());
+    }
+
+    /// A line mark that finds no block is reported at the heap's own
+    /// verification level, not the process-wide `EU_GC_VERIFY`
+    /// (eu-oaz72.142).
+    #[test]
+    fn test_mark_miss_reported_at_heap_verify_level() {
+        let mut heap = Heap::new();
+        let stray = BumpBlock::new();
+        let ptr = NonNull::new(stray.base_address() as *mut u8).unwrap();
+        for level in [1, 0] {
+            heap.set_gc_verify_level(level);
+            let state = heap.state.get_mut();
+            let (misses, reported) = (state.mark_misses, state.mark_misses_reported);
+            state.mark_region_in_block(ptr, 32);
+            assert_eq!(state.mark_misses, misses + 1, "fixture: the mark must miss");
+            let expected = level >= 1 || super::super::gc_debug::poison_enabled();
+            assert_eq!(
+                state.mark_misses_reported - reported,
+                usize::from(expected),
+                "at verify level {level} a mark miss is reported iff the heap's level is 1+"
+            );
+        }
     }
 
     /// Line-map index entries for blocks that no longer exist are pruned

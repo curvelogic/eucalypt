@@ -366,16 +366,20 @@ impl CollectorHeapView<'_> {
     /// Panic if the backing at `ptr` sits in swept memory (`EU_GC_POISON`).
     ///
     /// Tests the backing's header, not its payload: sweeping poisons the
-    /// header with the rest of the allocation, and no live header is all
-    /// poison bytes (its forwarding field is either empty, all zero, or a
-    /// real address).
+    /// header with the rest of the allocation, while element data may hold
+    /// poison bytes legitimately. Only the header's length and forwarding
+    /// fields are read (never its padding). A live header never has both
+    /// all poison: its forwarding field is empty or a real address.
     fn check_backing_not_poisoned(&self, ptr: NonNull<u8>, kind: &'static str) {
-        let header = self.heap.header_ptr_mut(ptr) as *const u8;
-        // SAFETY: every backing marking is given has an AllocHeader prefix,
-        // which is `size_of::<AllocHeader>()` readable bytes; read-only
+        // SAFETY: every backing marking is given has an AllocHeader prefix.
+        // Every bit pattern is a valid value of each of its fields, so a
+        // poisoned header is still readable through a reference; read-only
         // access during stop-the-world collection.
-        let bytes = unsafe { std::slice::from_raw_parts(header, size_of::<AllocHeader>()) };
-        if bytes.iter().all(|&b| b == super::gc_debug::POISON_BYTE) {
+        let header = unsafe { &*self.heap.header_ptr_mut(ptr) };
+        let poison32 = u32::from_ne_bytes([super::gc_debug::POISON_BYTE; 4]);
+        let poison_addr = usize::from_ne_bytes([super::gc_debug::POISON_BYTE; size_of::<usize>()]);
+        let forwarding = header.forwarded_to().map_or(0, |p| p.as_ptr() as usize);
+        if header.length() == poison32 && forwarding == poison_addr {
             panic!(
                 "GC POISON: use-after-free detected!\n\
                  Backing at {:p} (type {kind}) sits in poisoned (swept) memory.\n\
@@ -537,11 +541,16 @@ impl CollectorHeapView<'_> {
         // after this collection has marked it (eu-oaz72.136). Checked in
         // release builds too when verification is on, so the GC-verified
         // harness enforces it.
-        if cfg!(debug_assertions) || self.verify >= 1 {
+        if self.verify >= 1 {
             assert!(
                 header.is_marked_with_state(self.heap.mark_state()),
                 "GC VERIFY: evacuating an object this collection has not marked ({:p})",
                 obj.as_ptr(),
+            );
+        } else {
+            debug_assert!(
+                header.is_marked_with_state(self.heap.mark_state()),
+                "evacuating an object this collection has not marked"
             );
         }
 
@@ -1800,8 +1809,10 @@ pub mod tests {
         collect_with_evacuation(&mut roots, &mut heap, &mut clock, &[], false);
     }
 
-    /// Evacuating an object this collection has not marked panics when
-    /// verification is on, in release builds as well (eu-oaz72.142).
+    /// Evacuating an object this collection has not marked panics with
+    /// the verification message when verification is on: the check that
+    /// runs in release builds, not the debug-build `debug_assert!`, whose
+    /// message lacks the `GC VERIFY` prefix (eu-oaz72.142).
     #[test]
     #[should_panic(expected = "GC VERIFY: evacuating an object this collection has not marked")]
     pub fn test_evacuating_unmarked_object_panics_under_verify() {
