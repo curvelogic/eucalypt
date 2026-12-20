@@ -1,2 +1,2 @@
-# Error: truncation division of min i64 by -1 (two i64 operands stay i64) is a numeric overflow
+` "Truncation division of min i64 by -1 (two i64 operands stay i64) is a numeric overflow"
 x: quot(-9223372036854775808, -1)

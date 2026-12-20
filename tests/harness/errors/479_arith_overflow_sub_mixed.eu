@@ -1,2 +1,2 @@
-# Error: subtracting a u64-range operand computes exactly; a result below i64::MIN is a numeric overflow
+` "Subtracting a u64-range operand computes exactly; a result below i64::MIN is a numeric overflow"
 x: 0 - 18446744073709551615

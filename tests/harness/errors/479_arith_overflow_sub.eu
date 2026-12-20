@@ -1,2 +1,2 @@
-# Error: numeric range overflow - subtracting 1 from min i64
+` "Numeric range overflow - subtracting 1 from min i64"
 x: -9223372036854775808 - 1
