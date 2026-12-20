@@ -6613,8 +6613,9 @@ impl BcBifContext<'_, '_> {
     /// Follow `OP_ATOM` alias closures to the value they name (at most a
     /// bounded number of hops; a longer chain is returned where it stops).
     /// An updatable alias (a thunk) is followed only if `through_thunks`:
-    /// the caller must then accept the target only if it is evaluated, since
-    /// otherwise storing the target would bypass the thunk's memoisation.
+    /// the caller must then accept the target only if it is evaluated or
+    /// memoises itself (an existing cell), since otherwise storing the
+    /// target would bypass the thunk's memoisation.
     fn follow_aliases(
         &self,
         view: MutatorHeapView<'_>,
