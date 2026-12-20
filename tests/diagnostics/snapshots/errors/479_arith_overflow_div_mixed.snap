@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/479_arith_overflow_div_mixed
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/479_arith_overflow_div_mixed.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/479_arith_overflow_div_mixed.eu:2:25
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: numeric overflow: result of operating on 18446744073709551615 and -1 is out of range
+  help: the result exceeds the representable range for this numeric type
+  ┌─ tests/harness/errors/479_arith_overflow_div_mixed.eu:2:25
+  │
+2 │ x: 18446744073709551615 / -1
+  │                         ^
+  │
+  = while evaluating (outermost first):
+    - x at 479_arith_overflow_div_mixed.eu:2:25

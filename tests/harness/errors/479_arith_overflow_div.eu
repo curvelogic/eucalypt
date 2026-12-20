@@ -1,0 +1,2 @@
+# Error: floor division of min i64 by -1 (two i64 operands stay i64) is a numeric overflow
+x: -9223372036854775808 / -1

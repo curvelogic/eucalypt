@@ -1,0 +1,2 @@
+# Error: numeric range overflow - multiplying max i64 by 2
+x: 9223372036854775807 * 2
