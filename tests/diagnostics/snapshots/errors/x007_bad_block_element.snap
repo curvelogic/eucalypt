@@ -4,11 +4,11 @@ argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/x00
 prelude-modes: identical
 
 === both prelude modes ===
-exit: 0
-errors: 0
+exit: 1
+errors: 1
 warnings: 0
 code: -
-primary: none
+primary: user tests/harness/errors/x007_bad_block_element.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -18,4 +18,8 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-<no output>
+error: invalid key-value element in block: a list entry must be a [key, value] pair
+  ┌─ tests/harness/errors/x007_bad_block_element.eu:2:4
+  │
+2 │ x: __BLOCK([[:x, :y, :extra]])
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^

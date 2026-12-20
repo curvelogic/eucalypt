@@ -422,7 +422,7 @@ type-data?: __ISTYPEDATA
     type: s"{..} → [(symbol, any)]" }
 elements: __ELEMENTS
 
-` { doc: "`block(kvs)` - (re)construct block from list `kvs` of elements."
+` { doc: "`block(kvs)` - (re)construct block from list `kvs` of elements, each a block element or a `[key, value]` pair; any other list entry is an error."
     type: s"[(symbol, any)] → {..}" }
 block: __BLOCK
 

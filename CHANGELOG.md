@@ -4,6 +4,14 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Upgrade-visible changes
+
+- **`block` rejects a list entry that is not a `[key, value]` pair** (see *Fixed*): a program that passed `block` (or `__BLOCK`) a list entry of one, three or more elements now stops with an error, where the entry was silently dropped.
+
+### Fixed
+
+- **`block` reports a list entry that is not a `[key, value]` pair** — `block([[:x, :y, :extra]])` rendered `{}`, dropping the entry, though `.x` on the same block found `:y`; a one-element entry was dropped the same way. Such an entry, or an empty one, is now the error `invalid key-value element in block: a list entry must be a [key, value] pair`, located at the `block` call (or, where a later function such as `keys` is the first to read the block, at that call, as for other invalid entries). The entry's elements are not evaluated by the check, only the list's length.
+
 ## [0.16.3] - 2026-12-15
 
 This release continues the Advent of Code 2026 work. N-dimensional arrays gain construction, shape and maths functions (`arr.of`, `arr.put`, `arr.swap`, `arr.dim`, `arr.eye`, `arr.stack`, `arr.concat`, `arr.unstack`, `arr.sum`, `arr.argmax`, `arr.matmul`, `arr.close?` and more), a new and EXPERIMENTAL `linalg` namespace reduces matrices and solves linear systems, sets get `set.min`, `set.max`, `set.pop-min` and `set.pop-max`, and there are new `round` and `trunc` functions. `filter`, `concat`, `uniq` and `group-consecutive` run in constant stack, a lazily built list no longer keeps its walked part alive, and `--heap-limit-mib` is now a hard cap. `update-value` and its relatives are cheaper and merge rather than rebuild, `io.exec` and `io.shell` reject non-scalar arguments, and there are fixes to the inliner, the type checker, diagnostic locations and a parser crash.

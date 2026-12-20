@@ -24,7 +24,7 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 | `datetime?` | True if and only if `v` is a zoned datetime value |
 | `type-data?` | True if and only if v is a type-data literal produced by the s prefix |
 | `elements` | Expose list of elements of block `b` |
-| `block` | (re)construct block from list `kvs` of elements |
+| `block` | (re)construct block from list `kvs` of elements, each a block element or a `[key, value]` pair; any other list entry is an error |
 | `has(s, b)` | True if and only if block `b` has key (symbol) `s` |
 | `lookup(s, b)` | Look up symbol `s` in block `b`, error if not found |
 | `lookup-in(b, s)` | Look up symbol `s` in block `b`, error if not found |
