@@ -1,0 +1,4 @@
+exit: 1
+stderr: "block pattern field 'k' does not bind a name, list or block pattern"
+stderr: "a comma may be missing"
+location: 2:6

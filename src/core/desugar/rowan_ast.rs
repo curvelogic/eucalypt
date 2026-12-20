@@ -218,7 +218,9 @@ fn bracket_block_parameter(bracket: &rowan_ast::BracketExpr) -> Option<rowan_ast
 ///
 /// Only a property declaration (`field: pattern`) is a field.  Any other
 /// declaration (a function `g(x): …`, an operator) is reported as
-/// [`CoreError::InvalidBlockPatternContent`] at its head.
+/// [`CoreError::InvalidBlockPatternContent`] at its head.  The body must
+/// be a single name, list pattern or block pattern; anything else is
+/// reported as [`CoreError::InvalidBlockPatternField`] at the body.
 fn parse_block_pattern_declaration(
     decl: &rowan_ast::Declaration,
     desugarer: &mut Desugarer,
@@ -236,29 +238,47 @@ fn parse_block_pattern_declaration(
     };
     let field_name = prop.value().to_string();
     let value_pattern = if let Some(body_soup) = decl.body().and_then(|b| b.soup()) {
-        match body_soup.singleton() {
-            Some(rowan_ast::Element::Name(name)) => {
-                if let Some(rowan_ast::Identifier::NormalIdentifier(normal)) = name.identifier() {
-                    ParamPattern::Simple(normal.value().to_string())
-                } else {
-                    // Not a normal identifier — use field name as fallback
-                    ParamPattern::Simple(field_name.clone())
+        let pattern = match body_soup.singleton() {
+            Some(rowan_ast::Element::Name(name)) => match name.identifier() {
+                Some(rowan_ast::Identifier::NormalIdentifier(normal)) => {
+                    Some(ParamPattern::Simple(normal.value().to_string()))
                 }
-            }
+                _ => None,
+            },
             Some(rowan_ast::Element::List(list)) => {
                 // Nested list pattern: `{x: [a, b]}`
-                match parse_list_pattern(&list, desugarer)? {
-                    Some((heads, tail)) => ParamPattern::List(heads, tail),
-                    None => ParamPattern::Simple(field_name.clone()),
-                }
+                parse_list_pattern(&list, desugarer)?
+                    .map(|(heads, tail)| ParamPattern::List(heads, tail))
             }
             Some(rowan_ast::Element::Block(nested_block)) => {
                 // Nested block pattern: `{x: {a b}}`
-                ParamPattern::Block(parse_block_pattern(&nested_block, desugarer)?)
+                Some(ParamPattern::Block(parse_block_pattern(
+                    &nested_block,
+                    desugarer,
+                )?))
             }
-            _ => {
-                // Complex expression in body — use field name as fallback
-                ParamPattern::Simple(field_name.clone())
+            _ => None,
+        };
+        match pattern {
+            Some(pattern) => pattern,
+            None => {
+                // Anything else (an expression, a literal, an operator
+                // name, a list that is not a list pattern) cannot bind.
+                // Most often a comma is missing and the next field was
+                // read into this body (`{k: [a, b]  m}`), so report it
+                // rather than silently binding the field's own name.
+                let mut content = body_soup
+                    .syntax()
+                    .children_with_tokens()
+                    .filter(|item| !item.kind().is_trivial())
+                    .map(|item| item.text_range());
+                let range = match (content.next(), content.last()) {
+                    (Some(first), Some(last)) => first.cover(last),
+                    (Some(first), None) => first,
+                    _ => body_soup.syntax().text_range(),
+                };
+                let smid = desugarer.new_smid(text_range_to_span(range));
+                return Err(CoreError::InvalidBlockPatternField(smid, field_name));
             }
         }
     } else {
