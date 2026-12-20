@@ -7,10 +7,12 @@ All notable changes to eucalypt are documented here.
 ### Upgrade-visible changes
 
 - **`block` rejects a list entry that is not a `[key, value]` pair** (see *Fixed*): a program that passed `block` (or `__BLOCK`) a list entry of one, three or more elements now stops with an error, where the entry was silently dropped.
+- **A block-pattern field must bind a name, list pattern or block pattern** (see *Fixed*): a function parameter such as `f{k: [a, b]  m}` (a missing comma) or `f{k: 3}`, which bound `k` to the field and ignored the rest, now stops with an error.
 
 ### Fixed
 
 - **`block` reports a list entry that is not a `[key, value]` pair** — `block([[:x, :y, :extra]])` rendered `{}`, dropping the entry, though `.x` on the same block found `:y`; a one-element entry was dropped the same way. Such an entry, or an empty one, is now the error `invalid key-value element in block: a list entry must be a [key, value] pair`, located at the `block` call (or, where a later function such as `keys` is the first to read the block, at that call, as for other invalid entries). The entry's elements are not evaluated by the check, only the list's length.
+- **A block-pattern field with a body that cannot bind is reported** — in a block pattern, a `field: pattern` declaration whose pattern was not a single name, list pattern or block pattern bound the field under its own name and ignored the body, so `f{k: [a, b]  m}`, with a comma missing, bound `k` and neither `a`, `b` nor `m`. Such a field is now the error `block pattern field 'k' does not bind a name, list or block pattern`, located at the body, with a note that a comma may be missing.
 
 ## [0.16.3] - 2026-12-15
 

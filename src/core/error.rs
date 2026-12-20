@@ -94,6 +94,12 @@ pub enum CoreError {
     /// shorthand field names or declarations (e.g. `{x: a, y}`).
     #[error("unexpected content in block pattern")]
     InvalidBlockPatternContent(Smid),
+    /// A `field: pattern` declaration in a block pattern whose body is not
+    /// a single name, list pattern or block pattern (`{k: [a, b]  m}`,
+    /// `{k: 3}`).  Most often a missing comma has run the next field
+    /// into the body.
+    #[error("block pattern field '{1}' does not bind a name, list or block pattern")]
+    InvalidBlockPatternField(Smid, String),
     /// A non-empty block as the parameter of a bracket pair declaration
     /// (`⟦{m}⟧: m`, `⟦{x}⟧: { :monad … }`).  A bracket pair's argument is
     /// always a list, so a block pattern cannot bind there, and only an
@@ -124,6 +130,7 @@ impl HasSmid for CoreError {
             InvalidVersionConstraint(s, _, _) => s,
             AssignmentStyleDeclaration(s, _) => s,
             InvalidBlockPatternContent(s) => s,
+            InvalidBlockPatternField(s, _) => s,
             BracketPairBlockParameter(s) => s,
             _ => Smid::default(),
         }
@@ -217,6 +224,17 @@ impl CoreError {
                         .to_string(),
                     "literals, other expressions and function or operator declarations \
                      cannot appear in a block pattern"
+                        .to_string(),
+                ])
+            }
+            CoreError::InvalidBlockPatternField(_, name) => {
+                source_map.diagnostic(self).with_notes(vec![
+                    format!(
+                        "after '{name}:' a block pattern expects a name (`{name}: v`), \
+                         a list pattern (`{name}: [a, b]`) or a block pattern (`{name}: {{a b}}`)"
+                    ),
+                    "if the next field ran into this one, a comma may be missing: \
+                     write `{k: [a, b], m}`, not `{k: [a, b]  m}`"
                         .to_string(),
                 ])
             }
