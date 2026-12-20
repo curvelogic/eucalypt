@@ -10,7 +10,7 @@ All notable changes to eucalypt are documented here.
 
 ### Fixed
 
-- **`block` reports a list entry that is not a `[key, value]` pair** — `block([[:x, :y, :extra]])` rendered `{}`, dropping the entry, though `.x` on the same block found `:y`; a one-element entry was dropped the same way. Such an entry is now the error `invalid key-value element in block: a list entry must be a [key, value] pair`, located at the `block` call (or, where a later function such as `keys` is the first to read the block, at that call, as for other invalid entries). The entry's elements are not evaluated by the check, only the list's length.
+- **`block` reports a list entry that is not a `[key, value]` pair** — `block([[:x, :y, :extra]])` rendered `{}`, dropping the entry, though `.x` on the same block found `:y`; a one-element entry was dropped the same way. Such an entry, or an empty one, is now the error `invalid key-value element in block: a list entry must be a [key, value] pair`, located at the `block` call (or, where a later function such as `keys` is the first to read the block, at that call, as for other invalid entries). The entry's elements are not evaluated by the check, only the list's length.
 
 ## [0.16.3] - 2026-12-15
 

@@ -8058,6 +8058,13 @@ pub fn test_error_479_block_short_entry() {
     run_error_test(&error_opts("479_block_short_entry.eu"));
 }
 
+/// An empty list entry gets the same `[key, value]` pair message
+/// (eu-oaz72.199).
+#[test]
+pub fn test_error_480_block_empty_entry() {
+    run_error_test(&error_opts("480_block_empty_entry.eu"));
+}
+
 #[test]
 pub fn test_error_x018_missing_comma() {
     run_error_test(&error_opts("x018_missing_comma.eu"));

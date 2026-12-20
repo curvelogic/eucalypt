@@ -101,6 +101,12 @@ impl StgIntrinsic for Kv {
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         use dsl::*;
 
+        // Any list entry that is not exactly [key, value]: empty, one
+        // element, or three or more.
+        let not_a_pair = call::bif::panic(str(
+            "invalid key-value element in block: a list entry must be a [key, value] pair",
+        ));
+
         lambda(
             1,
             case(
@@ -126,20 +132,17 @@ impl StgIntrinsic for Kv {
                                         DataConstructor::ListNil.tag(), // [h2 t2] [h t] [list]
                                         data(DataConstructor::BlockKvList.tag(), vec![lref(4)]),
                                     )],
-                                    call::bif::panic(str(
-                                        "invalid key-value element in block: a list entry must be a [key, value] pair",
-                                    )),
+                                    not_a_pair.clone(),
                                 ),
                             )],
-                            call::bif::panic(str(
-                                "invalid key-value element in block: a list entry must be a [key, value] pair",
-                            )),
+                            not_a_pair.clone(),
                         ),
                     ),
                     (
                         DataConstructor::BlockKvList.tag(), // [l] [kvl]
                         local(1),
                     ),
+                    (DataConstructor::ListNil.tag(), not_a_pair),
                 ],
                 call::bif::panic(str("invalid key-value element in block")),
             ),

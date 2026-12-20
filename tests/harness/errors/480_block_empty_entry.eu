@@ -1,0 +1,2 @@
+` "an empty list entry given to `block` gets the same [key, value] pair message (eu-oaz72.199)"
+x: block([[:a, 1], []])

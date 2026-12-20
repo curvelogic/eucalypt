@@ -1,3 +1,2 @@
-# A list entry given to __BLOCK must be exactly a [key, value] pair: a
-# three-element entry is a located error, not an entry silently dropped.
+` "a three-element list entry given to __BLOCK is a located error, not an entry silently dropped (eu-oaz72.199)"
 x: __BLOCK([[:x, :y, :extra]])
