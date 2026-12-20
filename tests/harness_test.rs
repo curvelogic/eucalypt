@@ -8117,6 +8117,35 @@ pub fn test_error_481_block_empty_entry() {
     run_error_test(&error_opts("481_block_empty_entry.eu"));
 }
 
+/// A block-pattern field whose pattern is not a name, list pattern or
+/// block pattern is a located error, not a silent binding of the field's
+/// own name: a missing comma, a literal, a list that is not a pattern
+/// (eu-ioz21.16).
+#[test]
+pub fn test_error_482_block_pattern_missing_comma() {
+    run_error_test(&error_opts("482_block_pattern_missing_comma.eu"));
+}
+
+#[test]
+pub fn test_error_483_block_pattern_literal_field() {
+    run_error_test(&error_opts("483_block_pattern_literal_field.eu"));
+}
+
+#[test]
+pub fn test_error_484_block_pattern_non_pattern_list() {
+    run_error_test(&error_opts("484_block_pattern_non_pattern_list.eu"));
+}
+
+#[test]
+pub fn test_error_485_block_pattern_operator_field() {
+    run_error_test(&error_opts("485_block_pattern_operator_field.eu"));
+}
+
+#[test]
+pub fn test_error_486_block_pattern_empty_list_field() {
+    run_error_test(&error_opts("486_block_pattern_empty_list_field.eu"));
+}
+
 #[test]
 pub fn test_error_x018_missing_comma() {
     run_error_test(&error_opts("x018_missing_comma.eu"));

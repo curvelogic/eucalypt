@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/482_block_pattern_missing_comma
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/482_block_pattern_missing_comma.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/482_block_pattern_missing_comma.eu:2:6
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: block pattern field 'k' does not bind a name, list or block pattern
+  ┌─ tests/harness/errors/482_block_pattern_missing_comma.eu:2:6
+  │
+2 │ f{k: [a, b]  m}: a + m
+  │      ^^^^^^^^^
+  │
+  = after 'k:' a block pattern expects a name (`k: v`), a list pattern (`k: [a, b]`) or a block pattern (`k: {a b}`)
+  = if the next field ran into this one, a comma may be missing: write `{k: [a, b], m}`, not `{k: [a, b]  m}`

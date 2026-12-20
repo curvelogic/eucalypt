@@ -1,0 +1,3 @@
+` "a literal as a block-pattern field's pattern is reported, not silently bound under the field's own name (eu-ioz21.16)"
+f{k: 3}: k
+RESULT: f{k: 1}

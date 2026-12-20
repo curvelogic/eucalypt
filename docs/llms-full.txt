@@ -20530,7 +20530,7 @@ until the next comma or declaration. Without a comma, a shorthand field
 written after a rename becomes part of the rename's body:
 
 ```eu,notest
-# WRONG — the body of `y` is `height x`; neither `height` nor `x` is bound
+# WRONG — the body of `y` is `height x`, which is not a pattern: an error
 describe{y: height x}: "x={x} h={height}"
 
 # CORRECT — a comma ends the rename
@@ -20540,14 +20540,14 @@ describe{y: height, x}: "x={x} h={height}"
 Before the first declaration, commas between shorthand fields are
 optional (`{x y}` and `{x, y}` are the same).
 
-### A Field Body That Is Not a Pattern Binds the Field's Own Name
+### A Field Body That Is Not a Pattern Is an Error
 
-The body of a `field: pattern` declaration should be a name, a list
-pattern or a block pattern. Any other body (`height x`, `3`, `[1, b]`)
-is currently ignored without a diagnostic, and the field is bound under
-its own name instead: `f{y: height x}` binds `y`, not `height`, so a
-use of `height` fails as an unresolved variable. This may become an
-error in a future release.
+The body of a `field: pattern` declaration must be a name, a list
+pattern or a block pattern. Any other body (`height x`, `3`, `[1, b]`,
+`[]`, an operator name) is reported as "block pattern field 'y' does
+not bind a name, list or block pattern", located at the body. The
+usual cause is a missing comma, as above: `f{y: height x}` is an error,
+and `f{y: height, x}` binds `height` and `x`.
 
 ### Stray Content in a Block Pattern Is an Error
 
