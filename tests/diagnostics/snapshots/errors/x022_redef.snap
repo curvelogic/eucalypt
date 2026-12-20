@@ -6,11 +6,11 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 0
 errors: 0
-warnings: 0
+warnings: 2
 code: -
-primary: none
+primary: user tests/harness/errors/x022_redef.eu:5:1
 help-lines: 0
-note-lines: 0
+note-lines: 4
 secondary-labels: 0
 trace-frames: 0
 trace-user-frames: 0
@@ -18,4 +18,20 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-<no output>
+warning: duplicate key 'data' in block
+  ┌─ tests/harness/errors/x022_redef.eu:2:1
+  │
+2 │ data: []
+  │ ^^^^
+  │
+  = the first declaration of 'data', at line 1 column 1, is used and this one is ignored
+  = remove or rename one of the declarations
+
+warning: duplicate key 'value' in block
+  ┌─ tests/harness/errors/x022_redef.eu:5:1
+  │
+5 │ value: 9
+  │ ^^^^^
+  │
+  = the first declaration of 'value', at line 4 column 1, is used and this one is ignored
+  = remove or rename one of the declarations

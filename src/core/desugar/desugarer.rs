@@ -12,7 +12,7 @@ use crate::{
         expr::*,
         metadata::{BlameSpec, DeprecationSpec},
         target::*,
-        unit::TranslationUnit,
+        unit::{DuplicateKey, TranslationUnit},
     },
     syntax::input::*,
 };
@@ -66,6 +66,9 @@ pub struct Desugarer<'smap> {
     /// exists (metadata's `blame` key is stripped before it could survive
     /// as runtime `Expr::Meta`).
     blame: HashMap<String, BlameSpec>,
+    /// Declarations whose key an earlier declaration of the same block
+    /// already binds (eu-oaz72.201). See `TranslationUnit::duplicate_keys`.
+    duplicate_keys: Vec<DuplicateKey>,
     /// Stack of names
     stack: Vec<String>,
     /// All parsed content for translation
@@ -141,6 +144,7 @@ impl<'smap> Desugarer<'smap> {
             docs: Vec::new(),
             deprecations: HashMap::new(),
             blame: HashMap::new(),
+            duplicate_keys: Vec::new(),
             stack: vec![],
             contents,
             source_map,
@@ -254,6 +258,7 @@ impl<'smap> Desugarer<'smap> {
                 docs: self.docs.clone(),
                 deprecations: self.deprecations.clone(),
                 blame: self.blame.clone(),
+                duplicate_keys: self.duplicate_keys.clone(),
             };
             self.file.pop();
             Ok(unit)
@@ -554,5 +559,11 @@ impl<'smap> Desugarer<'smap> {
     /// `Expr::Meta`.
     pub fn record_blame(&mut self, name: &str, spec: BlameSpec) {
         self.blame.insert(name.to_string(), spec);
+    }
+
+    /// Record a declaration whose key an earlier declaration of the same
+    /// block already binds (eu-oaz72.201).
+    pub fn record_duplicate_key(&mut self, duplicate: DuplicateKey) {
+        self.duplicate_keys.push(duplicate);
     }
 }

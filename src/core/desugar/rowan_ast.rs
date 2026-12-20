@@ -22,6 +22,7 @@ use crate::{
         typecheck::parse::{
             deprecation_notes, parse_scheme, parse_scheme_inferring, render_scheme,
         },
+        unit::DuplicateKey,
     },
     syntax::rowan::{
         ast::{self as rowan_ast, AstToken, Element, HasSoup},
@@ -31,6 +32,7 @@ use crate::{
 };
 use codespan::{ByteIndex, Span};
 use rowan::{ast::AstNode, TextRange};
+use std::collections::HashMap;
 
 /// Convert a TextRange to a Span
 fn text_range_to_span(range: TextRange) -> Span {
@@ -2993,6 +2995,71 @@ fn rowan_declaration_to_binding(
     Ok(ret)
 }
 
+/// The key a block or unit declaration binds: its property or function
+/// name, its operator symbol or its bracket pair name.  `None` for a
+/// declaration with a malformed head or no head.
+fn declaration_key(decl: &rowan_ast::Declaration) -> Option<String> {
+    let head = decl.head()?;
+    match head.classify_declaration() {
+        rowan_ast::DeclarationKind::Property(prop) => Some(prop.value().to_string()),
+        rowan_ast::DeclarationKind::Function(func, _) => Some(func.value().to_string()),
+        rowan_ast::DeclarationKind::Prefix(_, op, _) => Some(op.text().to_string()),
+        rowan_ast::DeclarationKind::Postfix(_, _, op) => Some(op.text().to_string()),
+        rowan_ast::DeclarationKind::Binary(_, _, op, _) => Some(op.text().to_string()),
+        rowan_ast::DeclarationKind::Nullary(_, op) => Some(op.text().to_string()),
+        rowan_ast::DeclarationKind::BracketPair(_, bracket_expr, _) => {
+            bracket_expr.bracket_pair_name()
+        }
+        rowan_ast::DeclarationKind::BracketBlockDef(_, bracket_expr) => {
+            bracket_expr.bracket_pair_name()
+        }
+        rowan_ast::DeclarationKind::MalformedHead(_) => None,
+    }
+}
+
+/// Record every declaration in one block or unit whose key an earlier
+/// declaration of the same block already binds (eu-oaz72.201).
+///
+/// The first declaration wins: only it is placed in the block, and every
+/// reference resolves to it, so a later one is never evaluated.  Dead-code
+/// pruning then removes it before the type checker runs, so the duplicate
+/// is found here, while both are still in the syntax, and reported as a
+/// warning by `type_check_loaded_core`.  A key overridden by block merge
+/// (`<<`) is in a different block and is not a duplicate.  A monadic
+/// block (`{ :let … }`) is desugared elsewhere, as a sequence of steps in
+/// which a later binding shadows an earlier one, and is not checked.
+fn record_duplicate_keys(
+    declarations: impl Iterator<Item = rowan_ast::Declaration>,
+    desugarer: &mut Desugarer,
+) {
+    // Each key's first head, and its Smid once a duplicate needs one.
+    let mut first_seen: HashMap<String, (TextRange, Option<Smid>)> = HashMap::new();
+    for decl in declarations {
+        let Some(key) = declaration_key(&decl) else {
+            continue;
+        };
+        let range = decl
+            .head()
+            .map(|h| h.syntax().text_range())
+            .unwrap_or_else(|| decl.syntax().text_range());
+        match first_seen.get_mut(&key) {
+            Some((first_range, first_smid)) => {
+                let first = *first_smid
+                    .get_or_insert_with(|| desugarer.new_smid(text_range_to_span(*first_range)));
+                let smid = desugarer.new_smid(text_range_to_span(range));
+                desugarer.record_duplicate_key(DuplicateKey {
+                    name: key,
+                    smid,
+                    first,
+                });
+            }
+            None => {
+                first_seen.insert(key, (range, None));
+            }
+        }
+    }
+}
+
 /// Block desugaring - proper implementation following legacy architecture
 impl Desugarable for rowan_ast::Block {
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
@@ -3031,37 +3098,9 @@ impl Desugarable for rowan_ast::Block {
         // Collect declaration names for environment
         let keys: Vec<_> = self
             .declarations()
-            .filter_map(|decl| {
-                if let Some(head) = decl.head() {
-                    let kind = head.classify_declaration();
-                    match kind {
-                        rowan_ast::DeclarationKind::Property(prop) => {
-                            Some(prop.value().to_string())
-                        }
-                        rowan_ast::DeclarationKind::Function(func, _) => {
-                            Some(func.value().to_string())
-                        }
-                        rowan_ast::DeclarationKind::Prefix(_, op, _) => Some(op.text().to_string()),
-                        rowan_ast::DeclarationKind::Postfix(_, _, op) => {
-                            Some(op.text().to_string())
-                        }
-                        rowan_ast::DeclarationKind::Binary(_, _, op, _) => {
-                            Some(op.text().to_string())
-                        }
-                        rowan_ast::DeclarationKind::Nullary(_, op) => Some(op.text().to_string()),
-                        rowan_ast::DeclarationKind::BracketPair(_, bracket_expr, _) => {
-                            bracket_expr.bracket_pair_name()
-                        }
-                        rowan_ast::DeclarationKind::BracketBlockDef(_, bracket_expr) => {
-                            bracket_expr.bracket_pair_name()
-                        }
-                        rowan_ast::DeclarationKind::MalformedHead(_) => None,
-                    }
-                } else {
-                    None
-                }
-            })
+            .filter_map(|decl| declaration_key(&decl))
             .collect();
+        record_duplicate_keys(self.declarations(), desugarer);
 
         desugarer.env_mut().push_keys(keys);
 
@@ -3200,37 +3239,9 @@ impl Desugarable for rowan_ast::Unit {
         // Collect declaration names for environment
         let keys: Vec<_> = self
             .declarations()
-            .filter_map(|decl| {
-                if let Some(head) = decl.head() {
-                    let kind = head.classify_declaration();
-                    match kind {
-                        rowan_ast::DeclarationKind::Property(prop) => {
-                            Some(prop.value().to_string())
-                        }
-                        rowan_ast::DeclarationKind::Function(func, _) => {
-                            Some(func.value().to_string())
-                        }
-                        rowan_ast::DeclarationKind::Prefix(_, op, _) => Some(op.text().to_string()),
-                        rowan_ast::DeclarationKind::Postfix(_, _, op) => {
-                            Some(op.text().to_string())
-                        }
-                        rowan_ast::DeclarationKind::Binary(_, _, op, _) => {
-                            Some(op.text().to_string())
-                        }
-                        rowan_ast::DeclarationKind::Nullary(_, op) => Some(op.text().to_string()),
-                        rowan_ast::DeclarationKind::BracketPair(_, bracket_expr, _) => {
-                            bracket_expr.bracket_pair_name()
-                        }
-                        rowan_ast::DeclarationKind::BracketBlockDef(_, bracket_expr) => {
-                            bracket_expr.bracket_pair_name()
-                        }
-                        rowan_ast::DeclarationKind::MalformedHead(_) => None,
-                    }
-                } else {
-                    None
-                }
-            })
+            .filter_map(|decl| declaration_key(&decl))
             .collect();
+        record_duplicate_keys(self.declarations(), desugarer);
 
         desugarer.env_mut().push_keys(keys);
 

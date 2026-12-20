@@ -1,4 +1,5 @@
 //! Unit of core syntax with targets and imports extracted
+use crate::common::sourcemap::Smid;
 use crate::core::doc::DeclarationDocumentation;
 use crate::core::error::CoreError;
 use crate::core::expr::RcExpr;
@@ -9,6 +10,19 @@ use crate::syntax::export::pretty;
 use std::collections::{HashMap, HashSet};
 
 use super::expr::acore;
+
+/// A declaration whose key an earlier declaration of the same block or
+/// unit already binds (eu-oaz72.201).  The first declaration wins, so
+/// this one is ignored; `type_check_loaded_core` reports it as a warning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DuplicateKey {
+    /// The repeated key.
+    pub name: String,
+    /// The head of the ignored, later declaration.
+    pub smid: Smid,
+    /// The head of the first declaration, which is used.
+    pub first: Smid,
+}
 
 /// A unit of core syntax (initially corresponding to an input) but
 /// potentially merged from several later in processing.
@@ -44,6 +58,13 @@ pub struct TranslationUnit {
     /// `cargo xtask prelude-compile` (via `loader.core().blame`) to build
     /// `PreludeBlob::blame`; never read at codegen time.
     pub blame: HashMap<String, BlameSpec>,
+    /// Declarations whose key an earlier declaration of the same block
+    /// already binds, found during desugaring (eu-oaz72.201).
+    ///
+    /// Like `deprecations`, a side channel: dead-code pruning removes
+    /// the ignored declaration before the type checker runs, so the
+    /// duplicate is recorded while both are still in the syntax.
+    pub duplicate_keys: Vec<DuplicateKey>,
 }
 
 impl TranslationUnit {
@@ -64,6 +85,8 @@ impl TranslationUnit {
         deprecations.extend(other.deprecations);
         let mut blame = self.blame;
         blame.extend(other.blame);
+        let mut duplicate_keys = self.duplicate_keys;
+        duplicate_keys.extend(other.duplicate_keys);
         Ok(TranslationUnit {
             expr: self.expr.merge_in(other.expr)?,
             targets: self.targets.union(&other.targets).cloned().collect(),
@@ -75,6 +98,7 @@ impl TranslationUnit {
             docs: other.docs, // don't include docs from prior inputs
             deprecations,
             blame,
+            duplicate_keys,
         })
     }
 
@@ -104,6 +128,7 @@ impl TranslationUnit {
         let mut docs = vec![];
         let mut deprecations = HashMap::new();
         let mut blame = HashMap::new();
+        let mut duplicate_keys = vec![];
         let mut entries = vec![];
 
         for (k, u) in keys.iter().zip(units) {
@@ -113,6 +138,7 @@ impl TranslationUnit {
             docs.extend(u.docs.iter().map(|d| d.under(key)));
             deprecations.extend(u.deprecations.clone());
             blame.extend(u.blame.clone());
+            duplicate_keys.extend(u.duplicate_keys.iter().cloned());
             entries.push((key.to_string(), u.expr.clone()));
         }
 
@@ -123,6 +149,7 @@ impl TranslationUnit {
             docs,
             deprecations,
             blame,
+            duplicate_keys,
         })
     }
 
@@ -165,6 +192,7 @@ impl TranslationUnit {
             docs: self.docs.clone(),
             deprecations: self.deprecations.clone(),
             blame: self.blame.clone(),
+            duplicate_keys: self.duplicate_keys.clone(),
         })
     }
 }

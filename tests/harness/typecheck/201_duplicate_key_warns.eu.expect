@@ -1,0 +1,8 @@
+exit: 1
+stderr: "duplicate key 'value' in block"
+stderr: "201_duplicate_key_warns.eu:4:1"
+stderr: "the first declaration of 'value', at line 3 column 1, is used"
+stderr: "duplicate key 'x' in block"
+stderr: "201_duplicate_key_warns.eu:8:3"
+stderr: "duplicate key 'f' in block"
+stderr: "201_duplicate_key_warns.eu:12:1"

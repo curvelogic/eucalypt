@@ -1,0 +1,24 @@
+{
+  title: "348 a duplicate key keeps its first definition"
+  doc: "eu-oaz72.201: a key declared twice in one block warns (see
+        typecheck/201_duplicate_key_warns.eu), and the output does not
+        change: the first definition is placed in the block, every
+        reference resolves to it, and the later one is never evaluated,
+        whether the block is rendered, looked up, listed or merged."
+}
+
+data: {
+  value: 8
+  value: panic("the ignored definition is never evaluated")
+  sibling: value
+}
+
+checks: {
+  looked-up: data.value = 8
+  sibling-ref: data.sibling = 8
+  key-list: (data keys) = [:value, :sibling]
+  value-list: (data values) = [8, 8]
+  merged: (data << { other: 1 }).value = 8
+}
+
+RESULT: (checks values all-true?) then(:PASS, :FAIL)
