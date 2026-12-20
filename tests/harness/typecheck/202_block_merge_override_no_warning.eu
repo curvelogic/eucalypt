@@ -1,0 +1,5 @@
+` "a key overridden by block merge, or repeated in different blocks, is not a duplicate and does not warn (eu-oaz72.201)"
+
+base: { a: 1 b: 2 }
+merged: base << { a: 3 }
+other: { a: 4 }

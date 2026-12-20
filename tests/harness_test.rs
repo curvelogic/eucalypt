@@ -5833,6 +5833,20 @@ pub fn test_typecheck_200_record_field_depth_subtyping_mismatch_warns() {
     run_typecheck_test("200_record_field_depth_subtyping_mismatch_warns.eu");
 }
 
+/// A key declared twice in one block warns at the ignored, later
+/// declaration, in a nested block and for a function too (eu-oaz72.201).
+#[test]
+pub fn test_typecheck_201_duplicate_key_warns() {
+    run_typecheck_test("201_duplicate_key_warns.eu");
+}
+
+/// A key overridden by block merge, or repeated in another block, is not a
+/// duplicate (eu-oaz72.201).
+#[test]
+pub fn test_typecheck_202_block_merge_override_no_warning() {
+    run_typecheck_test("202_block_merge_override_no_warning.eu");
+}
+
 /// `do`'s prelude actions match its declared wrapper, so a `:do` block of
 /// lifted state and random actions checks clean (eu-oaz72.183).
 #[test]
@@ -8096,7 +8110,8 @@ pub fn test_error_334_closed_binding_trace() {
 
 /// Fixtures that had no test, or no sidecar, and so asserted nothing
 /// (eu-oxtcq M4). x018, x021 and x022 are not errors today; their sidecars
-/// pin that so a change in behaviour is seen. x007 is now a located error
+/// pin that so a change in behaviour is seen (x022 now pins its
+/// duplicate-key warnings, eu-oaz72.201). x007 is now a located error
 /// (eu-oaz72.199).
 #[test]
 pub fn test_error_x007_bad_block_element() {
@@ -8264,6 +8279,13 @@ pub fn test_missing_prelude_path_is_an_error() {
 #[test]
 pub fn test_347_list_split_on() {
     run_test(&opts("347_list_split_on.eu"));
+}
+
+/// A duplicate key keeps its first definition and never evaluates the
+/// later one (eu-oaz72.201).
+#[test]
+pub fn test_348_duplicate_key_first_wins() {
+    run_test(&opts("348_duplicate_key_first_wins.eu"));
 }
 
 /// A `:let` binding keeps its value's tag and metadata: the checker's

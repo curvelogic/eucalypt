@@ -1,0 +1,14 @@
+` "a key declared twice in one block warns at the later declaration, which is ignored: the first definition wins (eu-oaz72.201)"
+
+value: 8
+value: panic("the ignored definition is never evaluated")
+
+nested: {
+  x: 1
+  x: 2
+}
+
+f(n): n + 1
+f(n): n + 2
+
+called: f(0)

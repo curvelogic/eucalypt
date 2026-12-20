@@ -264,6 +264,7 @@ fn inject_blob_unit(
         docs: Vec::new(),
         deprecations: unit_deprecations,
         blame: Default::default(),
+        duplicate_keys: Vec::new(),
     };
     loader.inject_prelude_units(vec![(input.clone(), unit)]);
     true
@@ -662,7 +663,56 @@ pub(crate) fn type_check_loaded_core(
     };
     add_negative_literal_hints(&mut result.warnings, loader);
     result.warnings.extend(deprecation_warnings);
+    result.warnings.extend(duplicate_key_warnings(loader));
     result
+}
+
+/// A warning for each declaration whose key an earlier declaration of the
+/// same block already binds (eu-oaz72.201), recorded during desugaring
+/// because pruning has removed the ignored declaration by now.
+///
+/// The warning is at the ignored declaration's head, and a note gives
+/// the line and column of the first, which is used.
+fn duplicate_key_warnings(
+    loader: &SourceLoader,
+) -> Vec<crate::core::typecheck::error::TypeWarning> {
+    use crate::core::typecheck::error::TypeWarning;
+    use codespan_reporting::files::Files;
+
+    let mut duplicates = loader.core().duplicate_keys.clone();
+    duplicates.dedup();
+    duplicates
+        .into_iter()
+        .map(|duplicate| {
+            let first_at = loader
+                .source_map()
+                .source_info_for_smid(duplicate.first)
+                .and_then(|info| info.file.zip(info.span))
+                .and_then(|(file, span)| {
+                    loader
+                        .files()
+                        .location(file, span.start().to_usize())
+                        .ok()
+                });
+            let first_note = match first_at {
+                Some(location) => format!(
+                    "the first declaration of '{}', at line {} column {}, is used and this one is ignored",
+                    duplicate.name, location.line_number, location.column_number
+                ),
+                None => format!(
+                    "the first declaration of '{}' is used and this one is ignored",
+                    duplicate.name
+                ),
+            };
+            TypeWarning::new(format!(
+                "duplicate key '{}' in block",
+                duplicate.name
+            ))
+            .at(duplicate.smid)
+            .with_note(first_note)
+            .with_note("remove or rename one of the declarations")
+        })
+        .collect()
 }
 
 /// Add the section hint to each warning about a parenthesised negative

@@ -7,10 +7,12 @@ All notable changes to eucalypt are documented here.
 ### Upgrade-visible changes
 
 - **`block` rejects a list entry that is not a `[key, value]` pair** (see *Fixed*): a program that passed `block` (or `__BLOCK`) a list entry of one, three or more elements now stops with an error, where the entry was silently dropped.
+- **A key declared twice in one block warns** (see *Fixed*): the new warning can fail `eu check --strict` or a `--strict` run that passed before. Output does not change.
 
 ### Fixed
 
 - **`block` reports a list entry that is not a `[key, value]` pair** — `block([[:x, :y, :extra]])` rendered `{}`, dropping the entry, though `.x` on the same block found `:y`; a one-element entry was dropped the same way. Such an entry, or an empty one, is now the error `invalid key-value element in block: a list entry must be a [key, value] pair`, located at the `block` call (or, where a later function such as `keys` is the first to read the block, at that call, as for other invalid entries). The entry's elements are not evaluated by the check, only the list's length.
+- **A key declared twice in one block warns** — `value: 8` followed by `value: 9` in the same block (or the same function or operator declared twice) silently kept the first definition and ignored the later one. It still does, but the later declaration now gets the warning `duplicate key 'value' in block` at its head, with a note giving the line and column of the first, from `eu check` and every run, as type warnings do, so `--strict` promotes it. A key overridden by block merge (`<<`) or repeated in a different block is not a duplicate.
 
 ## [0.16.3] - 2026-12-15
 
