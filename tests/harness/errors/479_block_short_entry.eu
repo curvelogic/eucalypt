@@ -1,0 +1,3 @@
+# A one-element list entry given to `block` is a located error too, not an
+# entry silently dropped (the other side of x007).
+x: block([[:a, 1], [:b]])

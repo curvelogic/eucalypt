@@ -8043,11 +8043,19 @@ pub fn test_error_334_closed_binding_trace() {
 }
 
 /// Fixtures that had no test, or no sidecar, and so asserted nothing
-/// (eu-oxtcq M4). The four `x0NN` files are not errors today; their
-/// sidecars pin that so a change in behaviour is seen.
+/// (eu-oxtcq M4). x018, x021 and x022 are not errors today; their sidecars
+/// pin that so a change in behaviour is seen. x007 is now a located error
+/// (eu-oaz72.199).
 #[test]
 pub fn test_error_x007_bad_block_element() {
     run_error_test(&error_opts("x007_bad_block_element.eu"));
+}
+
+/// A one-element list entry given to `block` is a located error, as x007's
+/// three-element one is (eu-oaz72.199).
+#[test]
+pub fn test_error_479_block_short_entry() {
+    run_error_test(&error_opts("479_block_short_entry.eu"));
 }
 
 #[test]

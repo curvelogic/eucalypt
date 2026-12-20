@@ -111,8 +111,30 @@ impl StgIntrinsic for Kv {
                         local(2),
                     ),
                     (
+                        // A list entry must be exactly a [key, value]
+                        // pair: check the spine (not the elements) so a
+                        // shorter or longer list is a located error
+                        // rather than an entry the block silently drops.
                         DataConstructor::ListCons.tag(), // [h t] [list]
-                        data(DataConstructor::BlockKvList.tag(), vec![lref(2)]),
+                        case(
+                            local(1),
+                            vec![(
+                                DataConstructor::ListCons.tag(), // [h2 t2] [h t] [list]
+                                case(
+                                    local(1),
+                                    vec![(
+                                        DataConstructor::ListNil.tag(), // [h2 t2] [h t] [list]
+                                        data(DataConstructor::BlockKvList.tag(), vec![lref(4)]),
+                                    )],
+                                    call::bif::panic(str(
+                                        "invalid key-value element in block: a list entry must be a [key, value] pair",
+                                    )),
+                                ),
+                            )],
+                            call::bif::panic(str(
+                                "invalid key-value element in block: a list entry must be a [key, value] pair",
+                            )),
+                        ),
                     ),
                     (
                         DataConstructor::BlockKvList.tag(), // [l] [kvl]

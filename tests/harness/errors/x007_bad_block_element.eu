@@ -1,1 +1,3 @@
+# A list entry given to __BLOCK must be exactly a [key, value] pair: a
+# three-element entry is a located error, not an entry silently dropped.
 x: __BLOCK([[:x, :y, :extra]])
