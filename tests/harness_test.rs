@@ -4184,6 +4184,58 @@ pub fn test_error_478_set_element_depth() {
     run_error_test(&error_opts("478_set_element_depth.eu"));
 }
 
+/// Each reachable integer overflow site in arith.rs has a fixture, so the
+/// error each one builds is gated (eu-7n1ss).
+#[test]
+pub fn test_error_479_arith_overflow_add_mixed() {
+    run_error_test(&error_opts("479_arith_overflow_add_mixed.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_div() {
+    run_error_test(&error_opts("479_arith_overflow_div.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_div_mixed() {
+    run_error_test(&error_opts("479_arith_overflow_div_mixed.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_mod() {
+    run_error_test(&error_opts("479_arith_overflow_mod.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_mul() {
+    run_error_test(&error_opts("479_arith_overflow_mul.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_quot() {
+    run_error_test(&error_opts("479_arith_overflow_quot.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_quot_mixed() {
+    run_error_test(&error_opts("479_arith_overflow_quot_mixed.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_rem() {
+    run_error_test(&error_opts("479_arith_overflow_rem.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_sub() {
+    run_error_test(&error_opts("479_arith_overflow_sub.eu"));
+}
+
+#[test]
+pub fn test_error_479_arith_overflow_sub_mixed() {
+    run_error_test(&error_opts("479_arith_overflow_sub_mixed.eu"));
+}
+
 #[test]
 /// eu-oaz72.32: a datetime element in set.of raises set.add's type mismatch,
 /// not "empty boxed value" from its unforced inner value.
@@ -8054,15 +8106,15 @@ pub fn test_error_x007_bad_block_element() {
 /// A one-element list entry given to `block` is a located error, as x007's
 /// three-element one is (eu-oaz72.199).
 #[test]
-pub fn test_error_479_block_short_entry() {
-    run_error_test(&error_opts("479_block_short_entry.eu"));
+pub fn test_error_480_block_short_entry() {
+    run_error_test(&error_opts("480_block_short_entry.eu"));
 }
 
 /// An empty list entry gets the same `[key, value]` pair message
 /// (eu-oaz72.199).
 #[test]
-pub fn test_error_480_block_empty_entry() {
-    run_error_test(&error_opts("480_block_empty_entry.eu"));
+pub fn test_error_481_block_empty_entry() {
+    run_error_test(&error_opts("481_block_empty_entry.eu"));
 }
 
 #[test]
