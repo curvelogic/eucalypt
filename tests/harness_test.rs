@@ -8137,6 +8137,16 @@ pub fn test_error_484_block_pattern_non_pattern_list() {
 }
 
 #[test]
+pub fn test_error_485_block_pattern_operator_field() {
+    run_error_test(&error_opts("485_block_pattern_operator_field.eu"));
+}
+
+#[test]
+pub fn test_error_486_block_pattern_empty_list_field() {
+    run_error_test(&error_opts("486_block_pattern_empty_list_field.eu"));
+}
+
+#[test]
 pub fn test_error_x018_missing_comma() {
     run_error_test(&error_opts("x018_missing_comma.eu"));
 }
