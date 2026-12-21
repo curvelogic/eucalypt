@@ -752,7 +752,7 @@ fn category_sections(category: &str) -> Option<(&'static str, Vec<SectionConfig<
                 SectionConfig {
                     display: "Assertions",
                     source: SectionSource::Filter(|e| {
-                        e.namespace == "assertions" || e.name.starts_with("//")
+                        outer_ns(&e.namespace) == "assertions" || e.name.starts_with("//")
                     }),
                 },
             ],
@@ -807,11 +807,13 @@ fn generate_category_page(
         candidates.retain(|e| !e.is_suppressed);
 
         // Deduplicate and track usage by index (not pointer)
-        let mut seen_names: HashSet<&str> = HashSet::new();
+        // Keyed by namespace and name, so a nested member is not dropped
+        // for sharing its short name with another namespace's member.
+        let mut seen_names: HashSet<(&str, &str)> = HashSet::new();
         let mut unique: Vec<&FlatEntry> = Vec::new();
         for e in candidates {
             let idx = entry_index(all_entries, e);
-            if !used.contains(&idx) && seen_names.insert(&e.name) {
+            if !used.contains(&idx) && seen_names.insert((&e.namespace, &e.name)) {
                 used.insert(idx);
                 unique.push(e);
             }

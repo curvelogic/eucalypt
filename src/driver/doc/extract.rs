@@ -572,11 +572,7 @@ fn extract_children(decl: &ast::Declaration) -> Vec<DocEntry> {
         None => return vec![],
     };
 
-    // A body that ends in a block literal is a namespace (`ns: { .. }`, or
-    // `io: monad{..} { .. }`). A scoping block, whose body goes on past the
-    // block (`m: { helper: 1  result: helper }.result`), is an
-    // implementation detail and exposes nothing.
-    if !matches!(soup.elements().last(), Some(ast::Element::Block(_))) {
+    if !is_namespace_body(&soup) {
         return vec![];
     }
 
@@ -606,6 +602,27 @@ fn extract_children(decl: &ast::Declaration) -> Vec<DocEntry> {
 /// rendered, so it does not make its block a namespace.
 fn has_docs(entry: &DocEntry) -> bool {
     entry.is_public() && (entry.doc.is_some() || entry.children.iter().any(has_docs))
+}
+
+/// Whether a declaration body defines a namespace: it ends in a block
+/// literal (`ns: { .. }`, or `io: monad{..} { .. }`) that is not the target
+/// of a lookup. A scoping block is an implementation detail and exposes
+/// nothing, whether the body goes on past the block
+/// (`m: { helper: 1  result: helper }.result`) or ends in a block looked up
+/// in it (`m: { helper: 1 }.{ r: helper }`).
+fn is_namespace_body(soup: &ast::Soup) -> bool {
+    let els: Vec<ast::Element> = soup.elements().collect();
+    match els.as_slice() {
+        [.., before, ast::Element::Block(_)] => !is_dot(before),
+        [ast::Element::Block(_)] => true,
+        _ => false,
+    }
+}
+
+/// Whether an element is the lookup operator `.`.
+fn is_dot(el: &ast::Element) -> bool {
+    matches!(el, ast::Element::Name(n)
+        if n.identifier().is_some_and(|id| id.text() == "."))
 }
 
 /// Set `entry`'s namespace to `ns`, and its own children's to `ns.entry`,

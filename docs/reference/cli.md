@@ -760,10 +760,11 @@ deeper than that are rendered at the sixth level under their
 fully-qualified name. A non-public member (`:internal` or `:suppress`) is
 neither rendered nor counted, and neither is anything inside it. At the
 top level, `export: :suppress` keeps a namespace out of rendered output
-but its members can still be imported, so they are documented and counted;
-an `:internal` namespace hides its members. A block used only for scoping
-(`m: { helper: 1 }.result`), at the top level or nested, and any block
-returned by a function, is documented without its contents. The
+but its members can still be imported, so they are documented (in Markdown
+and the JSON Schema) and counted; an `:internal` namespace hides its
+members. A block used only for scoping (`m: { helper: 1 }.result`, or
+`m: { helper: 1 }.{ r: helper }`), at the top level or nested, and any
+block returned by a function, is documented without its contents. The
 `--output-dir` pages list namespace members at every depth.
 The coverage report is informational: it exits 0 whatever the coverage.
 

@@ -163,6 +163,11 @@ pub fn render_json_schema(entries: &[DocEntry], title: &str) -> String {
 
     for entry in entries {
         if !entry.is_public() {
+            // A top-level `export: :suppress` namespace's members are
+            // documented, as in Markdown; the block itself is not.
+            if publishes_members(entry) {
+                collect_child_schemas(&entry.children, &mut properties);
+            }
             continue;
         }
         if let Some(ref ty_str) = entry.type_annotation {
@@ -492,6 +497,30 @@ mod tests {
         let cov = compute_coverage(&entries);
         assert_eq!((cov.total, cov.documented), (2, 1));
         assert_eq!(cov.undocumented_names, vec!["sup.bare".to_string()]);
+    }
+
+    #[test]
+    fn suppressed_namespace_members_are_in_the_json_schema() {
+        let src = "` { doc: \"Sup\" export: :suppress }\nsup: {\n  ` { doc: \"A\" type: \"number\" }\n  a: 1\n}\n\n` { doc: \"Int\" export: :internal }\nint: {\n  ` { doc: \"B\" type: \"number\" }\n  b: 2\n}\n";
+        let unit = parse_unit(src).tree();
+        let json = render_json_schema(&extract_doc_entries(&unit), "t");
+        let v: Value = serde_json::from_str(&json).expect("valid JSON");
+        let props = v["properties"].as_object().expect("properties");
+        assert!(props.contains_key("sup.a"), "{json}");
+        assert!(!props.contains_key("int.b"), "{json}");
+        assert!(!props.contains_key("sup"), "{json}");
+    }
+
+    #[test]
+    fn lookup_block_hides_its_helpers() {
+        let src = "` \"Outer\"\nouter: {\n  ` \"Looked up\"\n  look: { helper: 1 }.{ r: helper }\n}\n\n` \"Top\"\ntop: { h: 1 }.{ r: h }\n";
+        let unit = parse_unit(src).tree();
+        let entries = extract_doc_entries(&unit);
+        assert!(entries[0].children[0].children.is_empty());
+        assert!(entries[1].children.is_empty());
+        let md = render_markdown(&entries, "t", None);
+        assert!(!md.contains("helper") && !md.contains("`r`"), "{md}");
+        assert_eq!(compute_coverage(&entries).total, 3);
     }
 
     #[test]
