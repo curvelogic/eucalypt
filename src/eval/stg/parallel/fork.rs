@@ -352,4 +352,91 @@ mod tests {
             "a signal-killed worker must be reported, got {result:?}"
         );
     }
+
+    /// Deliveries of `SIGUSR1` to [`count_signal`].
+    static SIGNALS_SEEN: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn count_signal(_sig: libc::c_int) {
+        // Async-signal-safe: a lock-free atomic increment only.
+        SIGNALS_SEEN.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// eu-92f0m.3 — a signal arriving while the parent waits is not a wait
+    /// failure: `waitpid_eintr_safe` retries the `EINTR` and the join succeeds.
+    ///
+    /// The handler is installed with `sigaction` and no `SA_RESTART`, so the
+    /// kernel interrupts the blocked `waitpid` with `EINTR` rather than
+    /// restarting it (std's `signal()` would set `SA_RESTART` on glibc). The
+    /// signal is thread-directed (`pthread_kill` at this test's thread), so no
+    /// other libtest thread receives it, and it is sent every few milliseconds
+    /// for the whole of the worker's sleep, so many arrive while the parent is
+    /// blocked in `waitpid`. The previous disposition is restored only after the
+    /// sender has stopped, because `SIGUSR1`'s default action ends the process.
+    ///
+    /// Fault-injection verified: replacing the retry's `continue` with
+    /// `return r` makes this return `Err(WaitFailed { worker: 0 })`; restored,
+    /// it passes.
+    #[test]
+    fn signal_during_wait_is_retried() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        SIGNALS_SEEN.store(0, Ordering::SeqCst);
+
+        // SAFETY: a zeroed `sigaction` is a valid starting value (empty mask,
+        // no flags); `sigemptyset` initialises the mask it is given; the
+        // handler only touches an atomic, so it is async-signal-safe; and
+        // `old` receives the previous disposition so it can be restored.
+        let mut old: libc::sigaction = unsafe { std::mem::zeroed() };
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = count_signal as *const () as libc::sighandler_t;
+            libc::sigemptyset(&mut action.sa_mask);
+            action.sa_flags = 0; // deliberately no SA_RESTART
+            assert_eq!(libc::sigaction(libc::SIGUSR1, &action, &mut old), 0);
+        }
+
+        // SAFETY: `pthread_self` has no preconditions. The id travels as a
+        // `usize` because `pthread_t` is a raw pointer, and not `Send`, on
+        // some platforms; it names this thread, which outlives the sender.
+        let target = unsafe { libc::pthread_self() } as usize;
+        let done = Arc::new(AtomicBool::new(false));
+        let sender = {
+            let done = Arc::clone(&done);
+            std::thread::spawn(move || {
+                while !done.load(Ordering::SeqCst) {
+                    // SAFETY: `target` is the test thread, alive until it
+                    // has joined this sender; `SIGUSR1` has a handler.
+                    let rc =
+                        unsafe { libc::pthread_kill(target as libc::pthread_t, libc::SIGUSR1) };
+                    assert_eq!(rc, 0, "pthread_kill failed");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            })
+        };
+
+        let result = run_workers(1, |_| {
+            std::thread::sleep(Duration::from_millis(400));
+            Ok(())
+        });
+
+        done.store(true, Ordering::SeqCst);
+        let sender_result = sender.join();
+        // SAFETY: restores the disposition saved above; the sender has
+        // stopped, so no further SIGUSR1 can arrive.
+        unsafe {
+            libc::sigaction(libc::SIGUSR1, &old, std::ptr::null_mut());
+        }
+        sender_result.expect("signal sender panicked");
+
+        assert!(
+            SIGNALS_SEEN.load(Ordering::SeqCst) > 0,
+            "the handler never ran, so no wait was interrupted"
+        );
+        assert!(
+            result.is_ok(),
+            "an interrupted wait must be retried, got {result:?}"
+        );
+    }
 }
