@@ -273,7 +273,7 @@ not by heap size, with or without a heap limit:
    released; a second in a row stops evaluation with the same "heap limit
    exceeded" error.
 9. The check runs every 500 execution steps (`gc_poll`), and once more when
-   a drive loop stops (`end_of_run_collect`). Both make the same
+   a drive loop stops (`collect_if_due`). Both make the same
    limit checks after collecting (`collect_within_limit`); an io-run
    program stops and re-enters the machine once per IO action.
 
@@ -284,7 +284,7 @@ collected under the 32 GiB default and thrashed under a small limit.
 `gc_trigger_blocks_for`, `next_gc_growth_factor` and
 `Heap::record_collection`, `footprint_trigger_blocks` and
 `Heap::enforce_footprint_limit` in `src/eval/memory/heap.rs`; `gc_poll`,
-`end_of_run_collect` and `collect_within_limit` in
+`collect_if_due` and `collect_within_limit` in
 `src/eval/bytecode/machine.rs`.
 
 Marking finds an object's line map through a base-address index
@@ -367,7 +367,7 @@ check as well as the forwarding check; no extra pass runs.
 
 - **Check interval**: Every 500 VM execution steps (`gc_poll`)
 - **Default behaviour**: Collection on allocation volume (see above)
-- **Final collection**: When a drive loop stops, only if the policy asks (`policy_requires_collection`), with the same heap-limit checks as a polled collection (`end_of_run_collect`)
+- **Final collection**: When a drive loop stops, only if the policy asks (`policy_requires_collection`), with the same heap-limit checks as a polled collection (`collect_if_due`)
 
 ## Memory Management Integration
 

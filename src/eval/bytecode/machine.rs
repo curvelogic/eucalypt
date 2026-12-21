@@ -927,25 +927,17 @@ fn gc_poll(
     if interrupted() {
         return Err(ExecutionError::Interrupted);
     }
-    // The continuation stacks live off the heap but answer to its limit
-    // (eu-rskpd).
-    state.shrink_continuations();
-    heap.note_machine_bytes(state.continuation_bytes());
-    if heap.policy_requires_collection() {
-        collect_within_limit(state, heap, clock, dump_heap)?;
-    }
-    Ok(())
+    collect_if_due(state, heap, clock, dump_heap)
 }
 
-/// The collection a drive loop makes when it stops (`run`, `drive_whnf`):
-/// the stack has unwound since the last poll, so give back what it no
-/// longer needs and report what it holds now, so the check does not
-/// collect for frames that are gone (eu-rskpd); then collect if the heap
-/// policy asks, holding the heap to its limit as [`gc_poll`] does. An io-run
-/// program stops and re-enters the machine once per IO action, so without
-/// the limit check here its blocks could outgrow the limit unreleased
-/// (eu-oaz72.91).
-fn end_of_run_collect(
+/// Collect if the heap policy asks, holding the heap to its limit: the
+/// body of every [`gc_poll`], and the collection a drive loop makes when it
+/// stops (`run`, `drive_whnf`). The continuation stacks live off the heap
+/// but answer to its limit, so first give back what they no longer need
+/// and report what they hold (eu-rskpd). An io-run program stops and
+/// re-enters the machine once per IO action, so the stop needs the limit
+/// checks as much as a poll does (eu-oaz72.91).
+fn collect_if_due(
     state: &mut BcMachineState,
     heap: &mut Heap,
     clock: &mut Clock,
@@ -4069,7 +4061,14 @@ impl<'a> BytecodeMachine<'a> {
             dispatched?;
         }
 
-        let collected = self.end_of_run_collect();
+        // The stack has unwound since the last poll: collect now if the
+        // policy asks, with the same heap-limit checks (eu-oaz72.91).
+        let collected = collect_if_due(
+            &mut self.state,
+            &mut self.heap,
+            &mut self.clock,
+            self.dump_heap,
+        );
         self.clock.stop();
         collected?;
         Ok(self.exit_code())
@@ -4272,16 +4271,6 @@ impl<'a> BytecodeMachine<'a> {
                 }
             }
         })
-    }
-
-    /// The collection made when a drive loop stops ([`end_of_run_collect`]).
-    fn end_of_run_collect(&mut self) -> Result<(), ExecutionError> {
-        end_of_run_collect(
-            &mut self.state,
-            &mut self.heap,
-            &mut self.clock,
-            self.dump_heap,
-        )
     }
 
     /// Force a collection now (tests: prove the root set survives GC).
@@ -4561,7 +4550,14 @@ impl BytecodeMachine<'_> {
             dispatched?;
         }
 
-        let collected = self.end_of_run_collect();
+        // The stack has unwound since the last poll: collect now if the
+        // policy asks, with the same heap-limit checks (eu-oaz72.91).
+        let collected = collect_if_due(
+            &mut self.state,
+            &mut self.heap,
+            &mut self.clock,
+            self.dump_heap,
+        );
         self.clock.stop();
         collected?;
         Ok(())
@@ -7376,15 +7372,11 @@ mod tests {
         assert_eq!(m.run(Some(10_000)).unwrap(), Some(0));
     }
 
-    #[test]
-    fn end_of_run_collection_holds_heap_to_limit() {
-        // eu-oaz72.91: the collection a drive loop makes when it stops
-        // releases free blocks under a heap limit, as a polled one does,
-        // so an io-run program, which stops once per IO action, cannot
-        // hold more blocks than the limit allows. 1 MiB is 32 blocks.
+    /// `let x = 5 in x` on a machine with a 1 MiB (32-block) heap limit.
+    fn limited_machine() -> BytecodeMachine<'static> {
         let syn = dsl::let_(vec![dsl::value(dsl::atom(dsl::num(5)))], dsl::local(0));
         let (prog, root, gforms) = encode(&syn, &[]);
-        let mut m = BytecodeMachine::new(
+        BytecodeMachine::new(
             prog,
             root,
             &gforms,
@@ -7393,19 +7385,74 @@ mod tests {
             1,
             false,
         )
-        .unwrap();
-        assert_eq!(m.run(Some(10_000)).unwrap(), Some(5));
+        .unwrap()
+    }
+
+    /// Hold a full 1 MiB continuation stack off the heap, as a suspended
+    /// stack: more than the 7/8 of a 1 MiB limit that may be live, and full,
+    /// so `shrink_continuations` keeps it.
+    fn hold_a_mib_of_stack(m: &mut BytecodeMachine<'_>) {
+        let frames = (1 << 20) / std::mem::size_of::<BcContinuation>();
+        let mut stack = Vec::with_capacity(frames);
+        stack.resize_with(frames, || BcContinuation::CaptureEnd);
+        m.state.suspended_stacks.push(stack);
+    }
+
+    #[test]
+    fn run_releases_blocks_at_its_end_under_a_limit() {
+        // eu-oaz72.91: the program ends before the first poll, so only the
+        // collection `run` makes as it stops can release the free blocks.
+        let mut m = limited_machine();
         m.heap.add_free_unswept_blocks(40);
-        assert!(m.heap.blocks_held() > 40);
         assert!(m.heap.policy_requires_collection());
-        m.end_of_run_collect().unwrap();
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(5));
         // Released to 3/4 of the limit, less what is held off the heap.
         assert!(
             m.heap.blocks_held() <= 24,
-            "{} blocks held after the end-of-run collection",
+            "{} blocks held after run",
             m.heap.blocks_held()
         );
         assert!(!m.heap.policy_requires_collection());
+    }
+
+    #[test]
+    fn run_reports_heap_limit_at_its_end() {
+        // eu-oaz72.91: more held than the limit allows, found only by the
+        // collection `run` makes as it stops, is the heap-limit error.
+        let mut m = limited_machine();
+        hold_a_mib_of_stack(&mut m);
+        assert!(matches!(
+            m.run(Some(10_000)),
+            Err(ExecutionError::HeapLimitExceeded(_, 1))
+        ));
+        assert!(!m.clock().is_running(), "run must stop its clock");
+    }
+
+    #[test]
+    fn io_subrun_releases_blocks_at_its_end_under_a_limit() {
+        // eu-oaz72.91: an io-run sub-evaluation (`drive_whnf`), which the
+        // driver makes once per IO action, releases blocks as it stops.
+        let mut m = limited_machine();
+        m.heap.add_free_unswept_blocks(40);
+        let v = m.current();
+        m.evaluate_to_whnf_for_io(v).unwrap();
+        assert!(
+            m.heap.blocks_held() <= 24,
+            "{} blocks held after the sub-evaluation",
+            m.heap.blocks_held()
+        );
+    }
+
+    #[test]
+    fn io_subrun_reports_heap_limit_at_its_end() {
+        let mut m = limited_machine();
+        hold_a_mib_of_stack(&mut m);
+        let v = m.current();
+        assert!(matches!(
+            m.evaluate_to_whnf_for_io(v),
+            Err(ExecutionError::HeapLimitExceeded(_, 1))
+        ));
+        assert!(!m.clock().is_running(), "drive_whnf must stop its clock");
     }
 
     #[test]
