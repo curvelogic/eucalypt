@@ -49,20 +49,25 @@ where
     K: Clone,
     V: Clone,
 {
-    fn feed(&mut self, val: V) {
+    /// Feed a value, returning the next state.
+    ///
+    /// Takes the state by value so the accumulated items move into the
+    /// next state rather than being copied: copying them made rendering
+    /// a block quadratic in its size (eu-oaz72.207).
+    fn fed(self, val: V) -> Self {
         match self {
-            Expectation::Value(_) => *self = Expectation::Value(val),
-            Expectation::ListAccumulation(_, ref mut items) => items.push(val),
-            Expectation::EvenBlockAccumulation(metadata, items) => {
-                *self = Expectation::OddBlockAccumulation(
-                    metadata.clone(),
-                    items.to_vec(),
-                    val.as_key(),
-                )
+            Expectation::Value(_) => Expectation::Value(val),
+            Expectation::ListAccumulation(metadata, mut items) => {
+                items.push(val);
+                Expectation::ListAccumulation(metadata, items)
             }
-            Expectation::OddBlockAccumulation(metadata, items, key) => {
-                items.push((key.clone(), val));
-                *self = Expectation::EvenBlockAccumulation(metadata.clone(), items.to_vec())
+            Expectation::EvenBlockAccumulation(metadata, items) => {
+                let key = val.as_key();
+                Expectation::OddBlockAccumulation(metadata, items, key)
+            }
+            Expectation::OddBlockAccumulation(metadata, mut items, key) => {
+                items.push((key, val));
+                Expectation::EvenBlockAccumulation(metadata, items)
             }
         }
     }
@@ -121,9 +126,8 @@ where
     /// Feed a value to the top expectation on the stack, collapsing
     /// downard if it is complete
     fn feed(&mut self, val: V) {
-        if let Some(mut top) = self.stack.pop() {
-            top.feed(val);
-            self.stack.push(top);
+        if let Some(top) = self.stack.pop() {
+            self.stack.push(top.fed(val));
         } else {
             self.stack.push(Expectation::Value(val))
         }
@@ -192,5 +196,110 @@ where
             self.stack.last(),
             Some(Expectation::EvenBlockAccumulation(_, _))
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        static CLONES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// A rendered value that counts how often it is cloned.
+    #[derive(Debug, PartialEq)]
+    enum Node {
+        Leaf(String),
+        List(Vec<Node>),
+        Map(Vec<(String, Node)>),
+    }
+
+    impl Clone for Node {
+        fn clone(&self) -> Self {
+            CLONES.with(|c| c.set(c.get() + 1));
+            match self {
+                Node::Leaf(s) => Node::Leaf(s.clone()),
+                Node::List(items) => Node::List(items.clone()),
+                Node::Map(pairs) => Node::Map(pairs.clone()),
+            }
+        }
+    }
+
+    impl AsKey<String> for Node {
+        fn as_key(&self) -> String {
+            match self {
+                Node::Leaf(s) => s.clone(),
+                _ => panic!("non-scalar key"),
+            }
+        }
+    }
+
+    impl FromPrimitive for Node {
+        fn from_primitive(_metadata: RenderMetadata, primitive: &Primitive) -> Self {
+            match primitive {
+                Primitive::Sym(s) | Primitive::Str(s) => Node::Leaf(s.clone()),
+                _ => panic!("unexpected primitive"),
+            }
+        }
+    }
+
+    impl FromVec<Node> for Node {
+        fn from_vec(_metadata: RenderMetadata, v: Vec<Node>) -> Self {
+            Node::List(v)
+        }
+    }
+
+    impl FromPairs<String, Node> for Node {
+        fn from_pairs(_metadata: RenderMetadata, pairs: Vec<(String, Node)>) -> Self {
+            Node::Map(pairs)
+        }
+    }
+
+    fn scalar(s: &str) -> Event {
+        Event::OutputScalar(RenderMetadata::empty(), Primitive::Str(s.to_string()))
+    }
+
+    /// Rendering a block moves its entries from state to state and never
+    /// copies them: copying the accumulated entries on every key and value
+    /// made rendering quadratic in the block's size (eu-oaz72.207).
+    #[test]
+    fn block_entries_are_moved_not_copied() {
+        let n = 200;
+        let mut acc: TableAccumulator<String, Node> = TableAccumulator::default();
+        acc.consume(Event::OutputStreamStart);
+        acc.consume(Event::OutputDocumentStart);
+        acc.consume(Event::OutputBlockStart(RenderMetadata::empty()));
+        for i in 0..n {
+            acc.consume(scalar(&format!("k{i}")));
+            // each value is a nested block holding a list
+            acc.consume(Event::OutputBlockStart(RenderMetadata::empty()));
+            acc.consume(scalar("xs"));
+            acc.consume(Event::OutputSequenceStart(RenderMetadata::empty()));
+            acc.consume(scalar(&format!("v{i}")));
+            acc.consume(Event::OutputSequenceEnd);
+            acc.consume(Event::OutputBlockEnd);
+        }
+        acc.consume(Event::OutputBlockEnd);
+        acc.consume(Event::OutputDocumentEnd);
+        acc.consume(Event::OutputStreamEnd);
+
+        assert_eq!(CLONES.with(|c| c.get()), 0, "rendered values were cloned");
+
+        let expected = Node::Map(
+            (0..n)
+                .map(|i| {
+                    (
+                        format!("k{i}"),
+                        Node::Map(vec![(
+                            "xs".to_string(),
+                            Node::List(vec![Node::Leaf(format!("v{i}"))]),
+                        )]),
+                    )
+                })
+                .collect(),
+        );
+        assert_eq!(acc.result(), Some(&expected));
     }
 }
