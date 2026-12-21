@@ -572,17 +572,24 @@ fn extract_children(decl: &ast::Declaration) -> Vec<DocEntry> {
         None => return vec![],
     };
 
+    // A body that ends in a block literal is a namespace (`ns: { .. }`, or
+    // `io: monad{..} { .. }`). A scoping block, whose body goes on past the
+    // block (`m: { helper: 1  result: helper }.result`), is an
+    // implementation detail and exposes nothing.
+    if !matches!(soup.elements().last(), Some(ast::Element::Block(_))) {
+        return vec![];
+    }
+
     let mut children = vec![];
     for element in soup.elements() {
         if let ast::Element::Block(block) = element {
             for inner_decl in block.declarations() {
                 if let Some(mut child) = entry_from_declaration(&inner_decl) {
-                    // A nested member is only a sub-namespace when its body
-                    // is exactly one block literal and it, or some public
-                    // member within it, is documented. Scoping blocks
-                    // (`m: { helper: 1 }.result`) and undocumented plain
+                    // A nested member is only a sub-namespace when it, or
+                    // some public member within it, is documented (scoping
+                    // blocks have no children already). Undocumented plain
                     // data blocks stay opaque.
-                    if !is_bare_block(&inner_decl) || !has_docs(&child) {
+                    if !has_docs(&child) {
                         child.children.clear();
                     }
                     qualify_namespace(&mut child, &namespace);
@@ -599,15 +606,6 @@ fn extract_children(decl: &ast::Declaration) -> Vec<DocEntry> {
 /// rendered, so it does not make its block a namespace.
 fn has_docs(entry: &DocEntry) -> bool {
     entry.is_public() && (entry.doc.is_some() || entry.children.iter().any(has_docs))
-}
-
-/// Whether a declaration's body is exactly one block literal.
-fn is_bare_block(decl: &ast::Declaration) -> bool {
-    let Some(soup) = decl.body().and_then(|b| b.soup()) else {
-        return false;
-    };
-    let mut els = soup.elements();
-    matches!(els.next(), Some(ast::Element::Block(_))) && els.next().is_none()
 }
 
 /// Set `entry`'s namespace to `ns`, and its own children's to `ns.entry`,
