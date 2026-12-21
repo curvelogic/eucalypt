@@ -8,11 +8,11 @@
   "web_tree_sitter": "0.22.6",
   "wasm": {
     "file": "tree-sitter-eucalypt.wasm",
-    "sha256": "7b9cef5329a8de83cff548dc6ddf35111523116dca297e5b35ea74667ef2fae3",
-    "bytes": 75569
+    "sha256": "9356519f7fc62ce72b97d373853b6ae02fb4d4910e75b6a9d8d77df6bee1c7d1",
+    "bytes": 75606
   },
   "sources": {
-    "src/parser.c": "f33172fa4b5d54d90f554fcb0052b0a24d7ea3c1b312e5a4e39c4405358a2739",
+    "src/parser.c": "4cfbfb8740a9c15b1a2797471546a88338cc02af8188dbfedd041ef287084849",
     "src/scanner.c": "dd25889b2736bafdaf6f330bbfae533bb1e9203cfe344439dbfead1ddf604a27",
     "src/tree_sitter/alloc.h": "253b44a7b4313a7afd0c505c2fc6e7ce4b8e78955ebf4be3ea000532ec060673",
     "src/tree_sitter/array.h": "4ff743903dc46f5db6aa54f31c6b4d160a8a9779e5b2ab1ee59ae7ebcd850ea1",

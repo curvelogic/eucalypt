@@ -1,10 +1,5 @@
 [
   {
-    "type": "anaphor",
-    "named": true,
-    "fields": {}
-  },
-  {
     "type": "application",
     "named": true,
     "fields": {},
@@ -1088,6 +1083,10 @@
   {
     "type": "`",
     "named": false
+  },
+  {
+    "type": "anaphor",
+    "named": true
   },
   {
     "type": "bracket_close",

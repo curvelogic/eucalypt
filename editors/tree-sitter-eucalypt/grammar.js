@@ -547,32 +547,27 @@ module.exports = grammar({
       '}',
     ),
 
-    // Interpolation content, as the Rowan parser reads it: an anaphor
-    // ({_}, {•0}), or one target ({name}, {0}) or a dotted path of them
-    // ({foo.bar.baz}). A target is a run of characters up to whitespace,
-    // '.', ':' or '}', as the Rowan string lexer has it. Anything else in
+    // Interpolation content, as the Rowan parser reads it: one target
+    // ({name}, {0}) or anaphor ({_}, {•0}), or a dotted path starting with
+    // either ({foo.bar.baz}, {_.x}). A target is a run of characters up to
+    // whitespace, '.', ':' or '}', as the Rowan string lexer has it.
+    // Anything else in
     // the braces — a second target ({ a b }), a leading or trailing dot
     // ({.x}, {x.}) — is an error there and so an ERROR node here. The
     // type-DSL strings that nest braces ({..r}, { users: [...] }) are
     // s"..." literals (s_string), which are not interpolated.
-    interpolation_content: $ => choice(
-      prec(1, $.anaphor),
-      seq(
-        $.interpolation_target,
-        repeat(seq('.', $.interpolation_target)),
-      ),
+    interpolation_content: $ => seq(
+      choice(alias($._interpolation_anaphor, $.anaphor), $.interpolation_target),
+      repeat(seq('.', $.interpolation_target)),
     ),
-
-    interpolation_target: $ => token(prec(-1, /[^\s}:."]+/)),
 
     // A format spec is ':' followed by everything up to the interpolation's
     // closing '}', as in the Rowan string lexer: {x:%5d}, {x: number}. The
-    // text after the colon is one immediate token. Both readings of
-    // `{x:badfmt}` survive to the closing '}' (the soup may go on with the
-    // symbol `:badfmt`), so a dynamic precedence picks the format spec, as
-    // the Rowan string lexer does (eu-ioz21.7). The type-DSL strings that nest
-    // braces in this position are s"..." literals (s_string), which are not
-    // interpolated.
+    // text after the colon is one immediate token, and the dynamic
+    // precedence that picked it over a soup reading of `{x:badfmt}` (when
+    // interpolation content was a general soup, eu-ioz21.7) is kept as a
+    // guard. The type-DSL strings that nest braces in this position are
+    // s"..." literals (s_string), which are not interpolated.
     format_spec: $ => prec.dynamic(1, seq(
       ':',
       // Trailing whitespace before the '}' is not part of the spec, as in
@@ -668,12 +663,22 @@ module.exports = grammar({
     // lexer cannot use context to disambiguate, anaphors that overlap with
     // identifiers (_, _0, •, •0) will be lexed as identifiers.  Downstream
     // consumers (e.g. the emacs mode) can treat standalone _ / • identifiers as
-    // anaphors for highlighting purposes.  The anaphor rule still exists for use
-    // inside string interpolation where identifier is not an alternative.
+    // anaphors for highlighting purposes.  Inside string
+    // interpolation an anaphor is _interpolation_anaphor, aliased to anaphor.
     anaphor: $ => choice(
       /\u2022[0-9]*/,  // • followed by optional digits
       /_[0-9]*/,       // _ followed by optional digits
     ),
+
+    // An anaphor and a target in an interpolation (see
+    // interpolation_content). The target is defined after the anaphor on
+    // purpose: the two have the same lexical precedence, so the longer
+    // match wins (`{_private}`, `{•x}` and `{_0a}` are targets) and, for a
+    // match of the same length, the rule defined first (`{_}` and `{_0}`
+    // are anaphors). The anaphor is one token, not `anaphor`'s choice of
+    // two, so error recovery cannot read a stray `{.x}` as a zero-width one.
+    _interpolation_anaphor: $ => token(/(_|\u2022)[0-9]*/),
+    interpolation_target: $ => token(/[^\s}:."]+/),
 
     // === Compound structures ===
 

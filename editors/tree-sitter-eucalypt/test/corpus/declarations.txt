@@ -1277,6 +1277,47 @@ x: "{a.b c}"
 --------------------------------------------------------------------------------
 
 ================================================================================
+Anaphor-like interpolation targets, as Rowan reads them (eu-oaz72.139)
+================================================================================
+
+x: "{_private} {•x} {_0a} {_.x} {_0.x} {•0}"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (declaration
+    (declaration_head
+      (identifier))
+    (soup
+      (literal
+        (string
+          (interpolation
+            (interpolation_content
+              (interpolation_target)))
+          (string_content)
+          (interpolation
+            (interpolation_content
+              (interpolation_target)))
+          (string_content)
+          (interpolation
+            (interpolation_content
+              (interpolation_target)))
+          (string_content)
+          (interpolation
+            (interpolation_content
+              (anaphor)
+              (interpolation_target)))
+          (string_content)
+          (interpolation
+            (interpolation_content
+              (anaphor)
+              (interpolation_target)))
+          (string_content)
+          (interpolation
+            (interpolation_content
+              (anaphor))))))))
+
+================================================================================
 Interpolation targets and dotted paths, spaced as Rowan allows (eu-oaz72.139)
 ================================================================================
 
