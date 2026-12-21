@@ -141,8 +141,9 @@ pub enum StgSyn {
     },
     /// Direct exact-arity application to a statically known callee.
     ///
-    /// Emitted by the compiler when the callee has a demand signature and the
-    /// argument count matches the arity exactly.  The `Smid` is carried inline
+    /// Emitted by the compiler when the callee's arity, read from its form, is
+    /// known and matches the argument count exactly (eu-oaz72.80).  The VM
+    /// checks the arity again at run time.  The `Smid` is carried inline
     /// (no wrapping `Ann` node).
     DirectApp {
         smid: Smid,

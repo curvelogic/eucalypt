@@ -32,10 +32,39 @@ ho-test: apply-to-five(_ * 3)
 triple-add(a, b, c): a + b + c
 triple-test: triple-add(10, 20, 30)
 
+# The arity of a local callee is read from its binding's form, not from a
+# demand signature (eu-oaz72.80): a documented lambda is still a lambda,
+# a partial or over-application is not an exact-arity call, and an alias
+# has no arity of its own and is called as a plain App.
+
+` "Add two numbers; documented, so its binding is the lambda under metadata."
+sum2(x, y): x + y
+documented-test: sum2(3, 4)
+
+` "A partial application of a documented lambda, applied to the rest by map."
+partial-test: [1, 2, 3] map(sum2(10))
+
+` "Returns a function, so a two-argument call over-applies it."
+adder(x): sum2(x)
+over-test: adder(1, 2)
+
+` "An alias of a local lambda."
+plus: sum2
+alias-test: plus(5, 6)
+
+` "Counts down by self-recursive exact-arity calls."
+count-up(n, acc): n = 0 then(acc, count-up(n - 1, acc + 1))
+recursive-test: count-up(1000, 0)
+
 RESULT: [sum-test = 7,
          pipeline-test = [2, 4, 6],
          factorial-test = 720,
          mutual-test,
          ho-test = 15,
-         triple-test = 60]
+         triple-test = 60,
+         documented-test = 7,
+         partial-test = [11, 12, 13],
+         over-test = 3,
+         alias-test = 11,
+         recursive-test = 1000]
   all-true? then(:PASS, :FAIL)

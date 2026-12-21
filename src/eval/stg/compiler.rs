@@ -1501,8 +1501,9 @@ impl ProtoSyntax for ProtoAppGroup {
     }
 }
 
-/// A direct-dispatch application: emitted when the callee has a known demand
-/// signature and the argument count matches the arity exactly.
+/// A direct-dispatch application: emitted when the callee's arity, read from
+/// its form (see `ProtoAppGroup::take_syntax`), is known and matches the
+/// argument count exactly (eu-oaz72.80).
 pub struct ProtoDirectApp {
     f: Box<dyn ProtoReference>,
     args: Vec<Box<dyn ProtoReference>>,

@@ -114,6 +114,26 @@ blob's freshness hash covers the analysis sources
 (`DEMAND_ANALYSIS_PATHS` in `src/eval/stg/wire_format.rs`), so a blob whose
 signatures came from an older analysis is stale, not misread.
 
+## Arities (eu-oaz72.80)
+
+The blob also carries the arity of each prelude global, by slot
+(`PreludeBlob::arities`). `cargo xtask prelude-compile` reads it from each
+peeled binding's form (`prelude_arities` in `src/eval/stg/arity.rs`): a
+lambda's parameter count, an intrinsic's catalogue arity, the arity of the
+global an alias names (`zip-with: map2`), or what a partial application
+leaves to supply (`zip: zip-with(pair)`). A block or other value has none.
+
+The STG compiler compiles a call to `DirectApp` (exact-arity dispatch,
+which skips pushing an `ApplyTo` continuation) when the call supplies
+exactly the callee's arity: an intrinsic's catalogue arity, a let-bound
+lambda's parameter count, or a prelude global's arity from this table.
+Arity is kept apart from the demand signatures so that what is known of a
+callee's strictness never changes how a call to it is dispatched. Every
+prelude global is stored as an arity-0 thunk, so the arity cannot be read
+from the global's form at run time; it travels in the blob instead. The VM
+checks the arity again and falls back to an ordinary application on a
+mismatch.
+
 The hash also covers every `.rs` file under `src/eval/stg/` and
 `src/eval/machine/intrinsic.rs` (`STG_SOURCE_ROOTS`), because the blob
 bakes in the encoded intrinsic wrapper globals and the wrapper bodies
