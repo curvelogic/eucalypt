@@ -261,6 +261,11 @@ pub struct Executor<'a> {
     #[cfg(not(target_arch = "wasm32"))]
     prelude_demand_sigs: crate::eval::stg::compiler::PreludeDemandSignatures,
 
+    /// The blob's per-slot arities, moved out of it once by
+    /// `set_prelude_blob` and shared with each compile (eu-oaz72.80).
+    #[cfg(not(target_arch = "wasm32"))]
+    prelude_arities: crate::eval::stg::compiler::PreludeArities,
+
     /// Command-line arguments passed after `--`.
     ///
     /// Used to override the stale `__args` global baked into the blob at
@@ -307,6 +312,8 @@ impl<'a> Executor<'a> {
             prelude_blob: None,
             #[cfg(not(target_arch = "wasm32"))]
             prelude_demand_sigs: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            prelude_arities: Default::default(),
             args: Vec::new(),
             seed: None,
             type_findings: TypeWarningLinks::default(),
@@ -328,6 +335,7 @@ impl<'a> Executor<'a> {
         if let Some(ref mut blob) = blob {
             self.prelude_demand_sigs =
                 std::sync::Arc::new(std::mem::take(&mut blob.demand_signatures));
+            self.prelude_arities = std::sync::Arc::new(std::mem::take(&mut blob.arities));
             self.source_map.extend_blame_table(blob.blame.clone());
             let slot_to_name: std::collections::HashMap<u32, String> = blob
                 .name_to_slot
@@ -520,6 +528,9 @@ impl<'a> Executor<'a> {
                 // The demand signatures derived for each prelude global when
                 // the blob was built, by slot (eu-oaz72.77).
                 stg_settings.prelude_demand_sigs = self.prelude_demand_sigs.clone();
+                // And the arity of each, which decides `DirectApp`
+                // dispatch (eu-oaz72.80).
+                stg_settings.prelude_arities = self.prelude_arities.clone();
             }
 
             // Run demand analysis on the core expression before STG compile.

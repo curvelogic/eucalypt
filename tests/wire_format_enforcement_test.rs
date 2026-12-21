@@ -512,6 +512,49 @@ fn the_embedded_blob_carries_derived_demand_signatures() {
     }
 }
 
+/// The embedded blob carries each prelude global's arity, read from the
+/// binding's form (eu-oaz72.80): the STG compiler chooses `DirectApp` for a
+/// call to a prelude global from it, not from the demand signature. A
+/// lambda, an alias (`zip-with: map2`), a partial application
+/// (`zip: zip-with(pair)`) and an intrinsic alias (`if: __IF`) each have
+/// the arity of the function they denote; a value has none. Wherever a
+/// slot has a demand signature, the arity agrees with its length, so
+/// moving dispatch onto arities changed no prelude call.
+#[test]
+#[cfg(prelude_blob_ok)]
+fn the_embedded_blob_carries_arities() {
+    use eucalypt::eval::stg::blob::PreludeBlob;
+
+    let blob = PreludeBlob::from_bytes(eucalypt::driver::resources::PRELUDE_BLOB_BYTES)
+        .expect("embedded blob decodes");
+    assert_eq!(
+        blob.arities.len(),
+        blob.binding_entries.len(),
+        "one arity per prelude slot"
+    );
+    let arity = |name: &str| blob.arities[blob.name_to_slot[name]];
+    for (name, expected) in [
+        ("map", Some(2)),
+        ("foldl", Some(3)),
+        ("map2", Some(3)),
+        ("zip-with", Some(3)),
+        ("zip", Some(2)),
+        ("if", Some(3)),
+        ("nil", None),
+    ] {
+        assert_eq!(arity(name), expected, "arity of `{name}`");
+    }
+    for (slot, sig) in blob.demand_signatures.iter().enumerate() {
+        if let Some(sig) = sig {
+            assert_eq!(
+                blob.arities[slot],
+                Some(sig.len()),
+                "slot {slot}: arity disagrees with its demand signature"
+            );
+        }
+    }
+}
+
 /// Every signature the embedded blob carries is the one the analysis
 /// derives from the prelude source now, slot by slot, not just the
 /// positions pinned above (eu-oaz72.92). The front-end steps are those

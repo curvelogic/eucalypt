@@ -44,6 +44,8 @@
 //! | `desugared_unit_cores` | Each of the 4 prelude-side units' (`__build`/`__io`/`__args`/prelude) `expr`, exactly as `SourceLoader::translate` produced it | **unit** | **desugared**, pre-merge | `run_type_checker_from_blob_core` (eval-path merged type check, eu-rb5n) | **canonical snapshot** |
 //! | `bytecode` | Pre-encoded `BytecodeProgram` + global forms (BV5) | binding (compiled) | bytecode (post-`stg`) | Bytecode engine loader | derived (compiled, further downstream than `nodes`/`forms_pool`) |
 //! | `foreign_smid_ceiling` | Highest `Smid` any `SourceMap` in the blob build minted | — | — | `SourceLoader::set_prelude_blob` and `run_type_checker_from_blob_core` reserve this range so no baked `Smid` resolves against user source (eu-cq9ne) | — |
+//! | `demand_signatures` | Demand signature of each binding's function, in slot order | binding | merged prelude core (`analyse_demand::derive_top_level_signatures`) | STG compiler (strict-argument evaluation for calls to a prelude global), blob-mode demand analysis of user code (eu-oaz72.77, eu-oaz72.92) | derived |
+//! | `arities` | Arity of the function each binding denotes (lambda, alias, partial application), in slot order | binding | peeled core (`eval::stg::arity::prelude_arities`) | STG compiler (`DirectApp` choice for calls to a prelude global, eu-oaz72.80) | derived |
 //!
 //! ## Global slot numbering
 //!
@@ -285,6 +287,29 @@ pub struct PreludeBlob {
     /// decode; the wire-format version bump (v13) makes it stale instead.
     #[serde(default)]
     pub foreign_smid_ceiling: u32,
+
+    /// Arity of each prelude binding, in slot order (parallel to
+    /// `binding_entries`), read from the binding's form when the blob is
+    /// built (eu-oaz72.80): a lambda's parameter count, an intrinsic's
+    /// catalogue arity, the arity of the global an alias names, or what a
+    /// partial application leaves to supply
+    /// ([`crate::eval::stg::arity::prelude_arities`]).
+    ///
+    /// `arities[i]` is `None` when the binding at slot `i` denotes no
+    /// function of known arity (a block, a value). The STG compiler
+    /// compiles a call whose callee resolves to a prelude global to
+    /// `DirectApp` when it supplies exactly that many arguments. Every
+    /// global is stored as an arity-0 thunk, so the arity cannot be read
+    /// from the global's form at run time; and it is kept apart from
+    /// `demand_signatures` so that how a call is dispatched does not depend
+    /// on what is known of its strictness.
+    ///
+    /// Empty (no prelude call is a `DirectApp`) on a blob that carries no
+    /// arities. Postcard is positional, so a blob from before this field
+    /// does not decode; the wire-format version bump (v15) makes it stale
+    /// instead.
+    #[serde(default)]
+    pub arities: Vec<Option<usize>>,
 }
 
 impl PreludeBlob {
@@ -379,7 +404,18 @@ pub(crate) mod tests {
             bytecode: None,
             demand_signatures: vec![],
             foreign_smid_ceiling: 0,
+            arities: vec![],
         }
+    }
+
+    /// The per-slot arities survive a round trip, unknown slots included
+    /// (eu-oaz72.80).
+    #[test]
+    fn arities_round_trip() {
+        let mut blob = minimal_blob();
+        blob.arities = vec![Some(2), None, Some(1), Some(300)];
+        let decoded = PreludeBlob::from_bytes(&blob.to_bytes().unwrap()).unwrap();
+        assert_eq!(decoded.arities, blob.arities);
     }
 
     /// The per-slot demand signatures survive a round trip, unknown slots

@@ -29,11 +29,31 @@ apply-result: 3 apply-twice(_ + 1)
 # so this checks that Bif inlining and DirectApp coexist correctly.
 add-result: 10 + 20
 
+# A prelude global's arity is read from its binding's form when the blob
+# is built (eu-oaz72.80): an alias takes the arity of the function it
+# names and a partial application what it leaves to supply.
+
+` "map2 called at its exact arity of three."
+map2-test: map2(+, [1, 2], [10, 20])
+
+` "zip-with is an alias of map2, so it has arity three too."
+zip-with-test: zip-with(+, [1, 2], [10, 20])
+
+` "zip is zip-with(pair), a partial application leaving two arguments."
+zip-test: zip([1, 2], [:a, :b])
+
+` "if is an alias of the __IF intrinsic, called at its arity of three."
+if-test: if(true, :yes, :no)
+
 # Boolean short-circuit combinator from prelude.
 all-good: [pipeline-map = [3, 6, 9], direct-map = [15, 16, 17],
            nested = [6, 8],
            apply-result = 5,
-           add-result = 30]
+           add-result = 30,
+           map2-test = [11, 22],
+           zip-with-test = [11, 22],
+           zip-test = [[1, :a], [2, :b]],
+           if-test = :yes]
   all-true?
 
 RESULT: all-good then(:PASS, :FAIL)
