@@ -932,17 +932,52 @@ fn gc_poll(
     state.shrink_continuations();
     heap.note_machine_bytes(state.continuation_bytes());
     if heap.policy_requires_collection() {
-        gc_collect(state, heap, clock, dump_heap);
-        clock.switch(ThreadOccupation::Mutator);
-        // Live data the limit cannot hold is an error, not a reason to
-        // collect on every poll or grow past the limit (eu-oaz72.4).
-        if let Some((live_mib, limit_mib)) = heap.heap_limit_exceeded() {
-            return Err(ExecutionError::HeapLimitExceeded(live_mib, limit_mib));
-        }
-        // Nor may the blocks held outgrow it (eu-oaz72.73).
-        if let Some((held_mib, limit_mib)) = heap.enforce_footprint_limit() {
-            return Err(ExecutionError::HeapLimitExceeded(held_mib, limit_mib));
-        }
+        collect_within_limit(state, heap, clock, dump_heap)?;
+    }
+    Ok(())
+}
+
+/// The collection a drive loop makes when it stops (`run`, `drive_whnf`):
+/// the stack has unwound since the last poll, so give back what it no
+/// longer needs and report what it holds now, so the check does not
+/// collect for frames that are gone (eu-rskpd); then collect if the heap
+/// policy asks, holding the heap to its limit as [`gc_poll`] does. An io-run
+/// program stops and re-enters the machine once per IO action, so without
+/// the limit check here its blocks could outgrow the limit unreleased
+/// (eu-oaz72.91).
+fn end_of_run_collect(
+    state: &mut BcMachineState,
+    heap: &mut Heap,
+    clock: &mut Clock,
+    dump_heap: bool,
+) -> Result<(), ExecutionError> {
+    state.shrink_continuations();
+    heap.note_machine_bytes(state.continuation_bytes());
+    if heap.policy_requires_collection() {
+        collect_within_limit(state, heap, clock, dump_heap)?;
+    }
+    Ok(())
+}
+
+/// Collect, then hold the heap to `--heap-limit-mib`: release the free
+/// blocks the footprint policy asks for, and report live data or blocks
+/// held that the limit cannot accommodate as an error.
+fn collect_within_limit(
+    state: &mut BcMachineState,
+    heap: &mut Heap,
+    clock: &mut Clock,
+    dump_heap: bool,
+) -> Result<(), ExecutionError> {
+    gc_collect(state, heap, clock, dump_heap);
+    clock.switch(ThreadOccupation::Mutator);
+    // Live data the limit cannot hold is an error, not a reason to
+    // collect on every poll or grow past the limit (eu-oaz72.4).
+    if let Some((live_mib, limit_mib)) = heap.heap_limit_exceeded() {
+        return Err(ExecutionError::HeapLimitExceeded(live_mib, limit_mib));
+    }
+    // Nor may the blocks held outgrow it (eu-oaz72.73).
+    if let Some((held_mib, limit_mib)) = heap.enforce_footprint_limit() {
+        return Err(ExecutionError::HeapLimitExceeded(held_mib, limit_mib));
     }
     Ok(())
 }
@@ -4034,21 +4069,9 @@ impl<'a> BytecodeMachine<'a> {
             dispatched?;
         }
 
-        // The stack has unwound since the last poll: give back what it no
-        // longer needs and report what it holds now, so the end-of-run
-        // check does not collect for frames that are gone (eu-rskpd).
-        self.state.shrink_continuations();
-        self.heap
-            .note_machine_bytes(self.state.continuation_bytes());
-        if self.heap.policy_requires_collection() {
-            gc_collect(
-                &mut self.state,
-                &mut self.heap,
-                &mut self.clock,
-                self.dump_heap,
-            );
-        }
+        let collected = self.end_of_run_collect();
         self.clock.stop();
+        collected?;
         Ok(self.exit_code())
     }
 
@@ -4249,6 +4272,16 @@ impl<'a> BytecodeMachine<'a> {
                 }
             }
         })
+    }
+
+    /// The collection made when a drive loop stops ([`end_of_run_collect`]).
+    fn end_of_run_collect(&mut self) -> Result<(), ExecutionError> {
+        end_of_run_collect(
+            &mut self.state,
+            &mut self.heap,
+            &mut self.clock,
+            self.dump_heap,
+        )
     }
 
     /// Force a collection now (tests: prove the root set survives GC).
@@ -4528,21 +4561,9 @@ impl BytecodeMachine<'_> {
             dispatched?;
         }
 
-        // The stack has unwound since the last poll: give back what it no
-        // longer needs and report what it holds now, so the end-of-run
-        // check does not collect for frames that are gone (eu-rskpd).
-        self.state.shrink_continuations();
-        self.heap
-            .note_machine_bytes(self.state.continuation_bytes());
-        if self.heap.policy_requires_collection() {
-            gc_collect(
-                &mut self.state,
-                &mut self.heap,
-                &mut self.clock,
-                self.dump_heap,
-            );
-        }
+        let collected = self.end_of_run_collect();
         self.clock.stop();
+        collected?;
         Ok(())
     }
 
@@ -7353,6 +7374,38 @@ mod tests {
         let (prog, root, gforms) = encode(&dsl::unit(), &[]);
         let mut m = bare_machine(prog, root, &gforms);
         assert_eq!(m.run(Some(10_000)).unwrap(), Some(0));
+    }
+
+    #[test]
+    fn end_of_run_collection_holds_heap_to_limit() {
+        // eu-oaz72.91: the collection a drive loop makes when it stops
+        // releases free blocks under a heap limit, as a polled one does,
+        // so an io-run program, which stops once per IO action, cannot
+        // hold more blocks than the limit allows. 1 MiB is 32 blocks.
+        let syn = dsl::let_(vec![dsl::value(dsl::atom(dsl::num(5)))], dsl::local(0));
+        let (prog, root, gforms) = encode(&syn, &[]);
+        let mut m = BytecodeMachine::new(
+            prog,
+            root,
+            &gforms,
+            Vec::new(),
+            Box::new(NullEmitter),
+            1,
+            false,
+        )
+        .unwrap();
+        assert_eq!(m.run(Some(10_000)).unwrap(), Some(5));
+        m.heap.add_free_unswept_blocks(40);
+        assert!(m.heap.blocks_held() > 40);
+        assert!(m.heap.policy_requires_collection());
+        m.end_of_run_collect().unwrap();
+        // Released to 3/4 of the limit, less what is held off the heap.
+        assert!(
+            m.heap.blocks_held() <= 24,
+            "{} blocks held after the end-of-run collection",
+            m.heap.blocks_held()
+        );
+        assert!(!m.heap.policy_requires_collection());
     }
 
     #[test]

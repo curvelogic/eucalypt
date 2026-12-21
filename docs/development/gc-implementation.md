@@ -93,7 +93,8 @@ next hole below it.
 - **`recycled`**: swept blocks with usable holes — partly used ones at the
   front, fully free ones at the back
 - **`lobs`** and **`recycled_lobs`**: large object blocks in use and
-  available for reuse
+  kept for reuse (at most 16, from the last collection only); both count
+  towards the heap limit at their full size
 - **`evacuation_target`** and **`filled_evacuation_blocks`**: fresh blocks
   receiving evacuated copies during a collection
 
@@ -256,14 +257,34 @@ not by heap size, with or without a heap limit:
    into (`evacuation_budget_lines`). The limit is a hard cap
    (`footprint_limit_tolerated` is the limit itself): fragmentation must
    fit inside it, where it once had half the limit again.
-6. The check runs every 500 execution steps (`gc_poll`).
+6. Under a limit, the blocks held are a second trigger, measured as the
+   footprint (`Heap::footprint_blocks`: the blocks held plus the memory
+   held off the heap, as in 5). A collection runs, whatever the volume
+   allocated, once the footprint passes 7/8 of the limit; if a collection
+   leaves more than that held, the next trigger is halfway from what is
+   held to the limit, at least one block more (`footprint_trigger_blocks`).
+7. After each collection, once the footprint passes 3/4 of the limit,
+   fully free blocks are returned to the system until it is back under
+   (`Heap::enforce_footprint_limit`, `HeapState::release_free_blocks`):
+   large object blocks kept for reuse first, largest first, then free
+   swept blocks, then unswept blocks the last mark left empty.
+8. The limit is tolerated once: a single collection that leaves the
+   footprint over the limit is let pass, since the blocks may yet be
+   released; a second in a row stops evaluation with the same "heap limit
+   exceeded" error.
+9. The check runs every 500 execution steps (`gc_poll`), and once more when
+   a drive loop stops (`end_of_run_collect`). Both make the same
+   limit checks after collecting (`collect_within_limit`); an io-run
+   program stops and re-enters the machine once per IO action.
 
 The previous rule (collect only once allocated blocks reach the limit) never
 collected under the 32 GiB default and thrashed under a small limit.
 
 *Implementation*: `Heap::policy_requires_collection`,
 `gc_trigger_blocks_for`, `next_gc_growth_factor` and
-`Heap::record_collection` in `src/eval/memory/heap.rs`; `gc_poll` in
+`Heap::record_collection`, `footprint_trigger_blocks` and
+`Heap::enforce_footprint_limit` in `src/eval/memory/heap.rs`; `gc_poll`,
+`end_of_run_collect` and `collect_within_limit` in
 `src/eval/bytecode/machine.rs`.
 
 Marking finds an object's line map through a base-address index
@@ -340,7 +361,7 @@ no extra pass runs.
 
 - **Check interval**: Every 500 VM execution steps (`gc_poll`)
 - **Default behaviour**: Collection on allocation volume (see above)
-- **Final collection**: At the end of a run, only if the volume trigger has been reached (`policy_requires_collection`)
+- **Final collection**: When a drive loop stops, only if the policy asks (`policy_requires_collection`), with the same heap-limit checks as a polled collection (`end_of_run_collect`)
 
 ## Memory Management Integration
 
