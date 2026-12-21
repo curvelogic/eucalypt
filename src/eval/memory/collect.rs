@@ -335,13 +335,19 @@ impl CollectorHeapView<'_> {
         if !header.is_forwarded() {
             return;
         }
-        let marked = header.is_marked_with_state(self.heap.mark_state());
-        let legitimate = self.forwarding == ForwardingCheck::Unmarked && marked;
+        // Only an object in one of this collection's candidate blocks can
+        // have been forwarded by it. The mark test alone admits an old copy
+        // forwarded two collections earlier (the mark state alternates), so
+        // the candidate test closes that gap unless its block is a
+        // candidate again.
+        let legitimate = self.forwarding == ForwardingCheck::Unmarked
+            && header.is_marked_with_state(self.heap.mark_state())
+            && self.heap.is_in_evacuation_candidate(ptr);
         if !legitimate {
             let phase = match (self.forwarding, self.visited.is_some()) {
                 (_, true) => "after the update phase",
                 (ForwardingCheck::Unmarked, _) => {
-                    "while marking an evacuating collection, unmarked (forwarded by an earlier collection)"
+                    "while marking an evacuating collection, unmarked or outside its candidate blocks (forwarded by an earlier collection)"
                 }
                 _ => "while marking a non-evacuating collection",
             };
@@ -355,6 +361,40 @@ impl CollectorHeapView<'_> {
                 header.forwarded_to(),
             );
         }
+    }
+
+    /// Panic if the backing at `ptr` sits in swept memory (`EU_GC_POISON`).
+    ///
+    /// Tests the backing's header, not its payload: sweeping poisons the
+    /// header with the rest of the allocation, while element data may hold
+    /// poison bytes legitimately. Only the header's length and forwarding
+    /// fields are read (never its padding). A live header never has both
+    /// all poison: its forwarding field is empty or a real address.
+    fn check_backing_not_poisoned(&self, ptr: NonNull<u8>, kind: &'static str) {
+        // SAFETY: every backing marking is given has an AllocHeader prefix.
+        // Every bit pattern is a valid value of each of its fields, so a
+        // poisoned header is still readable through a reference; read-only
+        // access during stop-the-world collection.
+        let header = unsafe { &*self.heap.header_ptr_mut(ptr) };
+        let poison32 = u32::from_ne_bytes([super::gc_debug::POISON_BYTE; 4]);
+        let poison_addr = usize::from_ne_bytes([super::gc_debug::POISON_BYTE; size_of::<usize>()]);
+        let forwarding = header.forwarded_to().map_or(0, |p| p.as_ptr() as usize);
+        if header.length() == poison32 && forwarding == poison_addr {
+            panic!(
+                "GC POISON: use-after-free detected!\n\
+                 Backing at {:p} (type {kind}) sits in poisoned (swept) memory.\n\
+                 A live GC root references memory that was reclaimed by lazy sweep.",
+                ptr.as_ptr(),
+            );
+        }
+    }
+
+    /// Turn the `EU_GC_POISON` checks on for this view (test-only: the
+    /// variable is read once per process).
+    #[cfg(test)]
+    fn force_poison_check(&mut self) {
+        self.poison = true;
+        self.debug_checks = true;
     }
 
     /// Mark object if not already marked and return whether marked
@@ -407,9 +447,13 @@ impl CollectorHeapView<'_> {
     fn mark_backing(&mut self, ptr: NonNull<u8>, kind: &'static str) -> bool {
         debug_assert!(ptr != NonNull::dangling());
         debug_assert!(ptr.as_ptr() as usize != usize::MAX);
-        // Poison is checked only by `mark`: here only a forwarding check
-        // has anything to do.
-        if self.forwarding != ForwardingCheck::Off {
+        if self.debug_checks {
+            if self.poison {
+                self.check_backing_not_poisoned(ptr, kind);
+            }
+            // `mark`'s poison test reads the payload, which for a backing
+            // is element data that may legitimately be poison bytes, so
+            // `debug_mark` skips it here.
             if let Some(newly) = self.debug_mark(ptr, kind, false) {
                 return newly;
             }
@@ -494,11 +538,21 @@ impl CollectorHeapView<'_> {
         let header = unsafe { &mut *header_ptr };
 
         // The forwarding check relies on this: an object is evacuated only
-        // after this collection has marked it (eu-oaz72.136).
-        debug_assert!(
-            header.is_marked_with_state(self.heap.mark_state()),
-            "evacuating an object this collection has not marked"
-        );
+        // after this collection has marked it (eu-oaz72.136). Checked in
+        // release builds too when verification is on, so the GC-verified
+        // harness enforces it.
+        if self.verify >= 1 {
+            assert!(
+                header.is_marked_with_state(self.heap.mark_state()),
+                "GC VERIFY: evacuating an object this collection has not marked ({:p})",
+                obj.as_ptr(),
+            );
+        } else {
+            debug_assert!(
+                header.is_marked_with_state(self.heap.mark_state()),
+                "evacuating an object this collection has not marked"
+            );
+        }
 
         // Already forwarded — return existing new location
         if header.is_forwarded() {
@@ -1731,6 +1785,91 @@ pub mod tests {
         let mut roots = stale_roots_after_unverified_evacuation(&mut heap, 1);
         let mut clock = Clock::default();
         collect_with_evacuation(&mut roots, &mut heap, &mut clock, &[], false);
+    }
+
+    /// A stale pointer to an old copy forwarded two collections earlier
+    /// trips an evacuating mark even though the alternating mark state
+    /// makes the old copy read as marked: it is outside this collection's
+    /// candidate blocks (eu-oaz72.142).
+    #[test]
+    #[should_panic(expected = "outside its candidate blocks")]
+    pub fn test_forwarding_check_catches_stale_pointer_two_collections_on() {
+        let mut heap = Heap::new();
+        let mut roots = stale_roots_after_unverified_evacuation(&mut heap, 0);
+        let mut clock = Clock::default();
+        // A collection that never reaches the old copies flips the mark
+        // state back to the one they were marked with.
+        collect_mark_in_place_for_test(&mut Vec::<RefPtr<TestObj>>::new(), &mut heap, &mut clock);
+        let header = unsafe { &*heap.header_ptr_mut(roots.0[0]) };
+        assert!(
+            header.is_forwarded() && header.is_marked_with_state(heap.mark_state()),
+            "fixture: the old copy must be forwarded and read as marked by the next collection"
+        );
+        heap.set_gc_verify_level(1);
+        collect_with_evacuation(&mut roots, &mut heap, &mut clock, &[], false);
+    }
+
+    /// Evacuating an object this collection has not marked panics with
+    /// the verification message when verification is on: the check that
+    /// runs in release builds, not the debug-build `debug_assert!`, whose
+    /// message lacks the `GC VERIFY` prefix (eu-oaz72.142).
+    #[test]
+    #[should_panic(expected = "GC VERIFY: evacuating an object this collection has not marked")]
+    pub fn test_evacuating_unmarked_object_panics_under_verify() {
+        let mut heap = Heap::new();
+        heap.set_gc_verify_level(1);
+        let leaf = MutatorHeapView::new(&heap)
+            .alloc(TestObj::Leaf(1))
+            .unwrap()
+            .as_ptr();
+        let mut view = CollectorHeapView::new(&mut heap);
+        let _ = view.evacuate(leaf);
+    }
+
+    /// Under `EU_GC_POISON`, marking a backing whose header has been
+    /// swept (poisoned) panics, as marking a swept object does
+    /// (eu-oaz72.142).
+    #[test]
+    #[should_panic(expected = "(type raw bytes) sits in poisoned (swept) memory")]
+    pub fn test_poison_check_catches_swept_backing() {
+        let mut heap = Heap::new();
+        let bytes = MutatorHeapView::new(&heap).array(&[7u8; 64]);
+        let backing = bytes.allocated_data().unwrap();
+        unsafe {
+            super::super::gc_debug::poison_region(
+                heap.header_ptr_mut(backing) as *mut u8,
+                size_of::<AllocHeader>(),
+            )
+        };
+        let mut view = CollectorHeapView::new(&mut heap);
+        view.force_poison_check();
+        view.mark_raw_bytes(backing);
+    }
+
+    /// The backing poison check reads the header, so a live backing whose
+    /// data is all poison bytes marks normally (eu-oaz72.142).
+    #[test]
+    pub fn test_poison_check_passes_backing_of_poison_bytes() {
+        let mut heap = Heap::new();
+        let bytes = MutatorHeapView::new(&heap).array(&[super::super::gc_debug::POISON_BYTE; 64]);
+        let backing = bytes.allocated_data().unwrap();
+        let mut view = CollectorHeapView::new(&mut heap);
+        view.force_poison_check();
+        assert!(view.mark_raw_bytes(backing));
+    }
+
+    /// Mark misses are reported at the heap's own verification level, not
+    /// the process-wide `EU_GC_VERIFY` (eu-oaz72.142).
+    #[test]
+    pub fn test_mark_miss_reporting_follows_heap_verify_level() {
+        let mut heap = Heap::new();
+        heap.set_gc_verify_level(1);
+        assert!(heap.reports_mark_misses());
+        heap.set_gc_verify_level(0);
+        assert_eq!(
+            heap.reports_mark_misses(),
+            super::super::gc_debug::poison_enabled()
+        );
     }
 
     /// A candidate block's objects that are not evacuated keep their lines
