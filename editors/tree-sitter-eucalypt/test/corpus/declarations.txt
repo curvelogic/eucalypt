@@ -205,9 +205,7 @@ b: c"\{ {n}"
           (c_string_content)
           (interpolation
             content: (interpolation_content
-              (soup
-                (name
-                  (identifier))))))))))
+              (interpolation_target))))))))
 
 ================================================================================
 Raw string literal
@@ -244,9 +242,7 @@ greeting: "Hello {name}!"
           (string_content)
           (interpolation
             (interpolation_content
-              (soup
-                (name
-                  (identifier)))))
+              (interpolation_target)))
           (string_content))))))
 
 ================================================================================
@@ -267,9 +263,7 @@ greeting: c"Hello {name}!\n"
           (c_string_content)
           (interpolation
             (interpolation_content
-              (soup
-                (name
-                  (identifier)))))
+              (interpolation_target)))
           (c_string_content)
           (c_escape_sequence))))))
 
@@ -1238,12 +1232,55 @@ x: s"string → IO({..})"
           (s_string_content))))))
 
 ================================================================================
-Comma-separated interpolation content (eu-2sa6.17 prelude-parsing pass —
-the row-polymorphic type-DSL idiom `{..r, ..s}` in lib/prelude.eu's
-merge() doc; a bare `,` isn't part of `$.soup`'s own grammar)
+Two targets in one interpolation are an error, as in Rowan (eu-oaz72.139)
+:error
+================================================================================
+
+x: "{ a b }"
+
+--------------------------------------------------------------------------------
+
+================================================================================
+A leading dot in an interpolation is an error, as in Rowan (eu-oaz72.139)
+:error
+================================================================================
+
+x: "{.x}"
+
+--------------------------------------------------------------------------------
+
+================================================================================
+A trailing dot in an interpolation is an error, as in Rowan (eu-oaz72.139)
+:error
+================================================================================
+
+x: c"{x.}"
+
+--------------------------------------------------------------------------------
+
+================================================================================
+A comma in an interpolation is an error, as in Rowan (eu-oaz72.139)
+:error
 ================================================================================
 
 x: "{a, b}"
+
+--------------------------------------------------------------------------------
+
+================================================================================
+A target after a dotted path is an error, as in Rowan (eu-oaz72.139)
+:error
+================================================================================
+
+x: "{a.b c}"
+
+--------------------------------------------------------------------------------
+
+================================================================================
+Interpolation targets and dotted paths, spaced as Rowan allows (eu-oaz72.139)
+================================================================================
+
+x: "{ a . b . c : %d } {0} {_} {x?}"
 
 --------------------------------------------------------------------------------
 
@@ -1255,13 +1292,24 @@ x: "{a, b}"
       (literal
         (string
           (interpolation
-            content: (interpolation_content
-              (soup
-                (name
-                  (identifier)))
-              (soup
-                (name
-                  (identifier))))))))))
+            (interpolation_content
+              (interpolation_target)
+              (interpolation_target)
+              (interpolation_target))
+            (format_spec
+              (format_spec_content)))
+          (string_content)
+          (interpolation
+            (interpolation_content
+              (interpolation_target)))
+          (string_content)
+          (interpolation
+            (interpolation_content
+              (anaphor)))
+          (string_content)
+          (interpolation
+            (interpolation_content
+              (interpolation_target))))))))
 
 ================================================================================
 Doubly-nested braces in a type-DSL s-string are text (eu-ioz21.7: the
@@ -1553,17 +1601,13 @@ a: "{x:badfmt} {y: number}"
         (string
           (interpolation
             content: (interpolation_content
-              (soup
-                (name
-                  (identifier))))
+              (interpolation_target))
             (format_spec
               (format_spec_content)))
           (string_content)
           (interpolation
             content: (interpolation_content
-              (soup
-                (name
-                  (identifier))))
+              (interpolation_target))
             (format_spec
               (format_spec_content))))))))
 

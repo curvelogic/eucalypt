@@ -1537,6 +1537,11 @@ error, the line is scanned (`eucalypt--line-text-state')."
       (let ((type (treesit-node-type n))
             (start (treesit-node-start n)))
         (cond ((equal type "interpolation_content") (setq done t))
+              ;; Inside the braces but outside any content node: code the
+              ;; parser rejected (`{a && b}'), still code to the reader.
+              ((and (equal type "interpolation")
+                    (< start pos (1- (treesit-node-end n))))
+               (setq done t))
               ((equal type "format_spec")
                (setq done t found (cons 'format start)))
               ((member type eucalypt-mode--string-types)

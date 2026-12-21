@@ -547,31 +547,23 @@ module.exports = grammar({
       '}',
     ),
 
-    // Interpolation can contain:
-    // - simple references: {foo}, {0}, {_}
-    // - dotted paths: {foo.bar.baz}
-    // - positional args: {0}, {1}, {2}
-    // - arbitrary expressions, including nested braces: row-polymorphic
-    //   type-DSL syntax like s"symbol → Lens({..r}, a)" or doubly-nested
-    //   block/list content like s"{ users: [{ name: string }] }" (audit
-    //   report §2.7). These aren't simple references at all — `..r` isn't
-    //   an identifier or dotted path, and the nested `{...}` needs the
-    //   full `block`/`list` grammar, not a restricted interpolation-target
-    //   mini-language. A general `$.soup` covers all of the above (a bare
-    //   identifier or `foo.bar.baz` dotted path is just a soup of
-    //   catenated names and `.` operators) as well as anything else that's
-    //   a valid expression, so it replaces the narrower
-    //   identifier/dotted_reference/number alternatives entirely.
-    // Comma-separated, matching the row-polymorphic type-DSL idiom
-    // `{..r, ..s}` (multiple row variables in one type expression, e.g.
-    // s"{..r} → {..s} → {..r, ..s}" in lib/prelude.eu's merge() doc). A
-    // bare `,` isn't part of `$.soup`'s own grammar (it's always used in
-    // an explicit comma-separated-list context elsewhere, e.g.
-    // argument_list), so it has to be threaded through here explicitly.
+    // Interpolation content, as the Rowan parser reads it: an anaphor
+    // ({_}, {•0}), or one target ({name}, {0}) or a dotted path of them
+    // ({foo.bar.baz}). A target is a run of characters up to whitespace,
+    // '.', ':' or '}', as the Rowan string lexer has it. Anything else in
+    // the braces — a second target ({ a b }), a leading or trailing dot
+    // ({.x}, {x.}) — is an error there and so an ERROR node here. The
+    // type-DSL strings that nest braces ({..r}, { users: [...] }) are
+    // s"..." literals (s_string), which are not interpolated.
     interpolation_content: $ => choice(
       prec(1, $.anaphor),
-      seq($.soup, repeat(seq(',', $.soup))),
+      seq(
+        $.interpolation_target,
+        repeat(seq('.', $.interpolation_target)),
+      ),
     ),
+
+    interpolation_target: $ => token(prec(-1, /[^\s}:."]+/)),
 
     // A format spec is ':' followed by everything up to the interpolation's
     // closing '}', as in the Rowan string lexer: {x:%5d}, {x: number}. The

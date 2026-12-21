@@ -501,7 +501,7 @@
           "named": true
         },
         {
-          "type": "soup",
+          "type": "interpolation_target",
           "named": true
         }
       ]
@@ -1070,6 +1070,10 @@
     "named": false
   },
   {
+    "type": ".",
+    "named": false
+  },
+  {
     "type": ":",
     "named": false
   },
@@ -1111,6 +1115,10 @@
   },
   {
     "type": "identifier",
+    "named": true
+  },
+  {
+    "type": "interpolation_target",
     "named": true
   },
   {

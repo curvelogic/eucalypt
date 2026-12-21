@@ -1654,7 +1654,7 @@
           "members": [
             {
               "type": "SYMBOL",
-              "name": "soup"
+              "name": "interpolation_target"
             },
             {
               "type": "REPEAT",
@@ -1663,11 +1663,11 @@
                 "members": [
                   {
                     "type": "STRING",
-                    "value": ","
+                    "value": "."
                   },
                   {
                     "type": "SYMBOL",
-                    "name": "soup"
+                    "name": "interpolation_target"
                   }
                 ]
               }
@@ -1675,6 +1675,17 @@
           ]
         }
       ]
+    },
+    "interpolation_target": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": -1,
+        "content": {
+          "type": "PATTERN",
+          "value": "[^\\s}:.\"]+"
+        }
+      }
     },
     "format_spec": {
       "type": "PREC_DYNAMIC",
