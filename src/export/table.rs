@@ -30,8 +30,6 @@ pub trait FromPairs<K, V> {
 pub enum Expectation<K, V>
 where
     V: AsKey<K>,
-    K: Clone,
-    V: Clone,
 {
     /// Holding a value a ready to feed it
     Value(V),
@@ -46,8 +44,6 @@ where
 impl<K, V> Expectation<K, V>
 where
     V: AsKey<K>,
-    K: Clone,
-    V: Clone,
 {
     /// Feed a value, returning the next state.
     ///
@@ -80,8 +76,6 @@ where
     V: FromPrimitive,
     V: FromVec<V>,
     V: FromPairs<K, V>,
-    K: Clone,
-    V: Clone,
 {
     stack: Vec<Expectation<K, V>>,
     result: Option<V>,
@@ -102,8 +96,6 @@ where
     V: FromPrimitive,
     V: FromVec<V>,
     V: FromPairs<K, V>,
-    K: Clone,
-    V: Clone,
 {
     fn default() -> Self {
         Self {
@@ -120,8 +112,6 @@ where
     V: FromPrimitive,
     V: FromVec<V>,
     V: FromPairs<K, V>,
-    K: Clone,
-    V: Clone,
 {
     /// Feed a value to the top expectation on the stack, collapsing
     /// downard if it is complete

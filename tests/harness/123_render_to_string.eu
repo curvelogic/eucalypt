@@ -80,4 +80,36 @@ tests: {
 
 }
 
+` { doc: "eu-oaz72.207: render a 5,000-key block of nested values in every
+         table-based format and read it back. Rendering copied the entries
+         so far on every key and value, which took minutes in a debug
+         build. `test_harness_123` in `tests/harness_test.rs` runs this
+         target under a deadline; it is not a `test-` target, so the
+         in-process run skips it (`export: :suppress` keeps it out of
+         the default output, so it is never evaluated there)."
+    target: :large-block-render
+    export: :suppress }
+large-block-render: {
+  ` :suppress
+  n: 5000
+  kv(i): ["k{i}" sym, {v: i, xs: [i]}]
+  ` :suppress
+  big: range(0, n) map(kv) block
+  ` :suppress
+  top: n - 1
+  ` :suppress
+  last-key: "k{top}"
+  round-trip(fmt): big render-as(fmt) parse-as(fmt)
+  intact?(p): ((p keys count) = n) ∧ ((p lookup(last-key sym)).v = top)
+  ` :suppress
+  checks: {
+    json: round-trip(:json) intact?
+    yaml: round-trip(:yaml) intact?
+    toml: round-trip(:toml) intact?
+    edn: round-trip(:edn) intact?
+    eu: big render-as(:eu) str.contains?(last-key)
+  }
+  verdict: checks values all-true? then("PASS", "FAIL")
+}
+
 RESULT: tests values map(_.pass) all-true? then(:PASS, :FAIL)

@@ -933,8 +933,39 @@ pub fn test_harness_122() {
     run_test(&opts("122_str_replace.eu"));
 }
 
+/// 123_render_to_string.eu's `large-block-render` target renders a
+/// 5,000-key block in json, yaml, toml, edn and eu and reads it back.
+/// Rendering a block once copied its entries so far on every key and
+/// value (eu-oaz72.207), which takes minutes here instead of seconds, so
+/// the target runs under a deadline and must print its PASS verdict; the
+/// in-process run then applies the file's own verdict.
 #[test]
 pub fn test_harness_123() {
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args([
+        "--heap-limit-mib",
+        "2048",
+        "-t",
+        "large-block-render",
+        "-j",
+        "tests/harness/123_render_to_string.eu",
+    ]);
+    let deadline = std::time::Duration::from_secs(60);
+    let output = run_with_deadline(cmd, deadline).unwrap_or_else(|| {
+        panic!(
+            "123_render_to_string.eu target large-block-render did not complete \
+             within {}s — rendering a large block is no longer linear in its \
+             size (TableAccumulator in src/export/table.rs)",
+            deadline.as_secs()
+        )
+    });
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("\"verdict\": \"PASS\""),
+        "large-block-render did not pass: status {:?}\nstdout:\n{stdout}\nstderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
     run_test(&opts("123_render_to_string.eu"));
 }
 
