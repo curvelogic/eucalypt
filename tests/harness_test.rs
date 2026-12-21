@@ -8559,6 +8559,21 @@ pub fn test_error_439_off_heap_memory_heap_limit() {
     assert_eq!(exit_code, 0);
 }
 
+/// An io loop whose steps never reach a 500-tick poll: each io sub-run's
+/// end-of-run collection must make the heap-limit check (eu-oaz72.91).
+/// Without it the run collects at every step and never stops, so the
+/// deadline fails it.
+#[test]
+pub fn test_error_487_io_loop_heap_limit_at_run_end() {
+    let limits = tester::ErrorTestLimits {
+        heap_limit_mib: 1,
+        deadline: std::time::Duration::from_secs(60),
+    };
+    let opt = error_opts("487_io_loop_heap_limit_at_run_end.eu");
+    let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();
+    assert_eq!(exit_code, 0);
+}
+
 /// Linear algebra: rref, rref-tol and solve on known systems (eu-zgpj0).
 #[test]
 pub fn test_344_linalg() {
