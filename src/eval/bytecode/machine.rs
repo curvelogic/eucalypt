@@ -5676,12 +5676,16 @@ const DETACH_BUDGET: usize = 64;
 
 /// What `plan_detach`, `plan_share` and `plan_env` share for one
 /// `memo_cell` call: the constructor budget, the constructors (code and
-/// environment) whose rebuild is in progress, and the plan built so far.
+/// environment) whose rebuild is in progress, the slots whose sharing is in
+/// progress, and the plan built so far.
 ///
 /// A value that refers back to itself reaches its own constructor again
 /// through a stored thunk; that re-entry is refused at once, so the thunk is
 /// shared through one cell instead of being trimmed afresh at every level
-/// until the budget runs out.
+/// until the budget runs out. A thunk that reads a constructor holding that
+/// same thunk reaches its own slot again the same way; that too is refused
+/// (`active_slots`), so the slot is never planned a second cell while its
+/// first is being planned.
 ///
 /// The walk only plans (eu-oaz72.157): it allocates and writes nothing, so a
 /// value refused anywhere in it costs no copies, and `build_plan` allocates
@@ -5691,6 +5695,7 @@ const DETACH_BUDGET: usize = 64;
 struct DetachState {
     budget: usize,
     active: SmallVec<[ConsKey; 8]>,
+    active_slots: SmallVec<[SlotKey; 8]>,
     steps: Vec<DetachStep>,
     cons_memo: SmallVec<[(ConsKey, usize); 8]>,
     slot_memo: SmallVec<[(SlotKey, usize); 8]>,
@@ -5711,6 +5716,7 @@ impl DetachState {
         DetachState {
             budget: DETACH_BUDGET,
             active: SmallVec::new(),
+            active_slots: SmallVec::new(),
             steps: Vec::new(),
             cons_memo: SmallVec::new(),
             slot_memo: SmallVec::new(),
@@ -6678,7 +6684,10 @@ impl BcBifContext<'_, '_> {
     /// enters `T` and yields the same value.
     ///
     /// A slot already shared in this call reuses its cell's step, so two
-    /// fields naming one thunk store one cell (eu-oaz72.157).
+    /// fields naming one thunk store one cell (eu-oaz72.157). A slot whose
+    /// sharing is still being planned (its thunk reads a constructor that
+    /// holds the thunk) is refused, for the same reason: that constructor is
+    /// then kept as it is, and reads the cell through the slot's write-back.
     ///
     /// `None`, leaving `st.steps` as it found them, unless the walk ends at a thunk that is a
     /// plain unevaluated one: not a function, an existing cell, a black hole
@@ -6733,6 +6742,9 @@ impl BcBifContext<'_, '_> {
         if let Some(&(_, i)) = st.slot_memo.iter().find(|(k, _)| *k == slot_key) {
             return Ok(Some(i));
         }
+        if st.active_slots.contains(&slot_key) {
+            return Ok(None);
+        }
         if cur.arity() > 0
             || self
                 .cons_of(&AbiClosure::Byte(BcValue::Closure(cur)))
@@ -6740,7 +6752,10 @@ impl BcBifContext<'_, '_> {
         {
             return Ok(None);
         }
-        let Some(env) = self.plan_env(view, &cur, st)? else {
+        st.active_slots.push(slot_key);
+        let env = self.plan_env(view, &cur, st);
+        st.active_slots.pop();
+        let Some(env) = env? else {
             return Ok(None);
         };
         let cell = st.push(DetachStep::Cell {
@@ -9812,6 +9827,69 @@ mod tests {
                 .detach(view, v, &mut DetachState::new())
                 .unwrap()
                 .expect("two constructors sharing a slot are rebuilt");
+            let field = |v: &BcValue, i: usize| {
+                let AbiClosure::Byte(f) = ctx
+                    .data_field(view, &AbiClosure::Byte(v.clone()), i)
+                    .unwrap();
+                f
+            };
+            let a2 = field(&detached, 0);
+            let b2 = field(&field(&detached, 1), 0);
+            let (BcValue::Closure(ta), BcValue::Closure(tb)) = (field(&a2, 1), field(&b2, 1))
+            else {
+                panic!("expected cells");
+            };
+            assert_eq!(ta.code(), ctx.program.cell_template);
+            assert!(ta.env() == tb.env(), "one cell for the shared slot");
+            let BcValue::Closure(written) = view.scoped(e).get(&view, 0).unwrap() else {
+                panic!("expected a cell");
+            };
+            assert!(
+                written.env() == ta.env(),
+                "the cell is written back into E[0]"
+            );
+        }
+
+        /// Item 1, for a slot reached again while its cell is being planned:
+        /// `E = [t]`, where `t` reads `c`, an evaluated `Cons(1, E[0])` that
+        /// holds `t` itself. The stored value names `E[0]` twice more, from
+        /// `Cons(2, E[0])` and `Cons(3, E[0])`. Both get one cell, the one
+        /// written back into `E[0]` (which `c` reads), so `t` is evaluated
+        /// once.
+        ///
+        /// Fault injection: with the `active_slots` check in `plan_share`
+        /// removed, planning `t`'s environment plans a second cell for
+        /// `E[0]`, the two stored tails name different cells, and this test
+        /// fails.
+        #[test]
+        fn detach_shares_a_slot_its_own_thunk_reaches() {
+            let (mut m, _, seq) = fixture_with_seq();
+            let cons = m.program.templates[DataConstructor::ListCons.tag() as usize];
+            let (a, b, e) = {
+                let view = MutatorHeapView::new(&m.heap);
+                let root = m.state.root_env;
+                let num = |n: i64| BcValue::Native(Native::Num(Number::from(n)));
+                let e = view
+                    .from_values([num(0)].into_iter(), 1, root, Smid::default())
+                    .unwrap();
+                let over = |n: i64| {
+                    let env = view
+                        .from_values([num(n)].into_iter(), 1, e, Smid::default())
+                        .unwrap();
+                    BcValue::Closure(BcClosure::new(cons, env))
+                };
+                // `t` reads `c`, and `c`'s tail is `E[0]`, which is `t`.
+                let t = atom_thunk(&m, seq, over(1));
+                view.scoped(e).update(&view, 0, t).unwrap();
+                (over(2), over(3), e)
+            };
+            let v = two(&m, a, b);
+            let ctx = ctx(&mut m);
+            let view = MutatorHeapView::new(ctx.heap);
+            let detached = ctx
+                .detach(view, v, &mut DetachState::new())
+                .unwrap()
+                .expect("constructors sharing a self-reaching slot are rebuilt");
             let field = |v: &BcValue, i: usize| {
                 let AbiClosure::Byte(f) = ctx
                     .data_field(view, &AbiClosure::Byte(v.clone()), i)
