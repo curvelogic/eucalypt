@@ -1,0 +1,12 @@
+` { doc: "eu-oaz72.91: an io loop whose every step runs well under 500 ticks,
+so no in-run poll ever fires and each io sub-run's end-of-run collection is the
+only collection. That collection must make the heap-limit check, so the run
+stops with a heap-limit error instead of collecting at every step without end.
+Run under a 1 MiB limit and a 60 s deadline by
+`test_error_487_io_loop_heap_limit_at_run_end` (tests/harness_test.rs)."
+    target: :main
+    requires-io: true }
+main: step(0, [])
+
+step(n, acc):
+  (n = 30000) then(io.return(acc count), io.bind(io.return(cons(n, acc)), step(n + 1)))

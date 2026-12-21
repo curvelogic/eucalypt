@@ -1,0 +1,21 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/487_io_loop_heap_limit_at_run_end
+argv: run -L tests/harness/errors tests/harness/errors/487_io_loop_heap_limit_at_run_end.eu --heap-limit-mib 1
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: none
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: heap limit exceeded: N MiB is needed after garbage collection, against a heap limit of 1 MiB (raise --heap-limit-mib, or use 0 for no limit)

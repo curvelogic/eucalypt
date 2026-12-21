@@ -1,0 +1,3 @@
+exit: 1
+stderr: "heap limit exceeded"
+no-location: a heap-limit error is raised by the collector, not at a source location

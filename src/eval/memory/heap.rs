@@ -1172,10 +1172,26 @@ impl HeapState {
     /// nothing has been allocated into an unswept block since the mark
     /// that drew its line map. The other unswept blocks are left for
     /// lazy sweep, so that `recycled` stays short.
+    ///
+    /// Large object blocks kept for reuse (`recycle_lob`) go first,
+    /// largest first: they are dead memory that `blocks_held` counts in
+    /// full, and a later large allocation of about the same size is all
+    /// that could use them (eu-oaz72.91). They count towards the blocks
+    /// released in block-sized units, as `blocks_held` counts them.
     pub fn release_free_blocks(&mut self, target: usize) -> usize {
         let is_free = |b: &BumpBlock| b.free_lines() == LINE_COUNT;
         let mut held = self.blocks_held();
         let mut released = 0;
+        if held > target && !self.recycled_lobs.is_empty() {
+            self.recycled_lobs
+                .sort_by_key(|lob| std::cmp::Reverse(lob.allocated_size()));
+            while held > target && !self.recycled_lobs.is_empty() {
+                self.recycled_lobs.remove(0);
+                let now = self.blocks_held();
+                released += held - now;
+                held = now;
+            }
+        }
         while held > target && self.recycled.back().is_some_and(is_free) {
             self.recycled.pop_back();
             held -= 1;
@@ -2240,6 +2256,38 @@ mod oom_tests {
         assert_eq!(heap.blocks_held(), 80);
         assert_eq!(heap.footprint_blocks(), 90);
         assert_eq!(heap.enforce_footprint_limit(), Some((3, 1)));
+    }
+
+    #[test]
+    fn test_footprint_limit_releases_recycled_lobs() {
+        // eu-oaz72.91: large object blocks kept for reuse count towards
+        // the limit, so they are released with the free bump blocks;
+        // otherwise two collections that leave them held would report a
+        // heap-limit error that releasing them avoids. 1 MiB is 32 blocks.
+        let heap = Heap::with_limit(1);
+        let state = unsafe { &mut *heap.state.get() };
+        for blocks in [10, 12, 8] {
+            let lob = LargeObjectBlock::try_new(blocks * BLOCK_SIZE_BYTES).unwrap();
+            assert_eq!(lob.allocated_size(), blocks * BLOCK_SIZE_BYTES);
+            state.recycle_lob(lob);
+        }
+        // 30 blocks held, with a reserve of 4: over the limit of 32.
+        assert_eq!(heap.blocks_held(), 30);
+        assert_eq!(heap.footprint_blocks(), 34);
+        // Released, largest first, down to 3/4 of the limit less the
+        // reserve: 24 - 4 = 20, which dropping the 12-block one meets.
+        assert_eq!(heap.enforce_footprint_limit(), None);
+        assert_eq!(heap.blocks_held(), 18);
+        let state = unsafe { &mut *heap.state.get() };
+        let mut kept: Vec<usize> = state
+            .recycled_lobs
+            .iter()
+            .map(|lob| lob.allocated_size() / BLOCK_SIZE_BYTES)
+            .collect();
+        kept.sort_unstable();
+        assert_eq!(kept, vec![8, 10]);
+        // Under the limit now, so a second collection is no error.
+        assert_eq!(heap.enforce_footprint_limit(), None);
     }
 
     #[test]
@@ -3790,6 +3838,16 @@ impl Heap {
     pub fn reports_mark_misses(&self) -> bool {
         // SAFETY: Read-only access to heap state. Single-threaded.
         unsafe { (*self.state.get()).report_mark_misses }
+    }
+
+    /// Add `count` wholly free blocks to the unswept list, as a
+    /// collection leaves the blocks it found empty (test-only).
+    #[cfg(test)]
+    pub fn add_free_unswept_blocks(&self, count: usize) {
+        let heap_state = unsafe { &mut *self.state.get() };
+        for _ in 0..count {
+            heap_state.unswept.push_back(BumpBlock::new());
+        }
     }
 
     /// Return the number of unswept blocks (for test diagnostics)

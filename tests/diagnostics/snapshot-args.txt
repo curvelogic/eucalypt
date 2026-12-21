@@ -35,3 +35,4 @@ errors/125_dbg_io_function_wrap = -t result
 # heap (eu-rskpd) needs a limit the fold's continuation stack and collector
 # memory exceed; its heap blocks alone fit, so it passed before the fix.
 errors/439_off_heap_memory_heap_limit = --heap-limit-mib 180
+errors/487_io_loop_heap_limit_at_run_end = --heap-limit-mib 1
