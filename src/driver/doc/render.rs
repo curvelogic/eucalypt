@@ -1,6 +1,6 @@
 //! Rendering documentation entries as Markdown, JSON Schema, and coverage reports.
 
-use super::extract::{DocEntry, DocKind};
+use super::extract::{DocEntry, DocKind, DocVisibility};
 use crate::core::typecheck::{parse::parse_type, types::Type};
 
 // ── Markdown rendering ────────────────────────────────────────────────────────
@@ -21,8 +21,9 @@ pub fn render_markdown(entries: &[DocEntry], title: &str, unit_doc: Option<&str>
     let mut current_section: Option<String> = None;
 
     for entry in entries {
-        // Only render public entries
-        if !entry.is_public() {
+        // Only render public entries, and namespaces whose members are
+        // published (see `publishes_members`).
+        if !entry.is_public() && !publishes_members(entry) {
             continue;
         }
 
@@ -48,6 +49,14 @@ pub fn render_markdown(entries: &[DocEntry], title: &str, unit_doc: Option<&str>
     }
 
     out
+}
+
+/// Whether `entry` is a top-level namespace whose members are documented
+/// although the namespace itself is not public. `export: :suppress` keeps a
+/// block out of rendered output, but its members are still importable, so
+/// they are documented; `:internal` hides the namespace and its members.
+fn publishes_members(entry: &DocEntry) -> bool {
+    entry.visibility == DocVisibility::Suppress && !entry.children.is_empty()
 }
 
 /// Render namespace members; a member that is itself a namespace block is
@@ -154,6 +163,11 @@ pub fn render_json_schema(entries: &[DocEntry], title: &str) -> String {
 
     for entry in entries {
         if !entry.is_public() {
+            // A top-level `export: :suppress` namespace's members are
+            // documented, as in Markdown; the block itself is not.
+            if publishes_members(entry) {
+                collect_child_schemas(&entry.children, &mut properties);
+            }
             continue;
         }
         if let Some(ref ty_str) = entry.type_annotation {
@@ -327,10 +341,9 @@ pub fn compute_coverage(entries: &[DocEntry]) -> Coverage {
 
     // Coverage counts public bindings at every depth that is rendered. A
     // non-public namespace member is not rendered, nor is anything inside
-    // it, so neither is counted. At the top level, as before nested members
-    // were counted, the members of a non-public namespace still count: the
-    // prelude reference pages publish members of namespaces marked
-    // `export: :suppress`.
+    // it, so neither is counted. At the top level, the members of a
+    // namespace marked `export: :suppress` are rendered and so counted;
+    // an `:internal` namespace hides its members.
     fn check(
         entry: &DocEntry,
         documented: &mut usize,
@@ -359,7 +372,7 @@ pub fn compute_coverage(entries: &[DocEntry]) -> Coverage {
                 &mut undocumented,
                 &mut undocumented_names,
             );
-        } else {
+        } else if publishes_members(entry) {
             for child in &entry.children {
                 check(
                     child,
@@ -456,6 +469,58 @@ mod tests {
         assert!(!md.contains("`p`"), "{md}");
         let cov = compute_coverage(&entries);
         assert_eq!(cov.undocumented_names, vec!["outer.data".to_string()]);
+    }
+
+    #[test]
+    fn top_level_scoping_block_hides_its_helpers() {
+        let src =
+            "` \"Scoped\"\nm: {\n  ` \"Helper doc\"\n  helper: 1\n  result: helper\n}.result\n";
+        let unit = parse_unit(src).tree();
+        let entries = extract_doc_entries(&unit);
+        assert!(entries[0].children.is_empty());
+        let md = render_markdown(&entries, "t", None);
+        assert!(md.contains("### `m`\n\nScoped"), "{md}");
+        assert!(!md.contains("helper") && !md.contains("Helper"), "{md}");
+        let cov = compute_coverage(&entries);
+        assert_eq!((cov.total, cov.documented), (1, 1));
+    }
+
+    #[test]
+    fn suppressed_namespace_members_are_documented_internal_are_not() {
+        let src = "` { doc: \"Sup ns\" export: :suppress }\nsup: {\n  ` \"Sup member\"\n  s(x): x\n  bare: 1\n}\n\n` { doc: \"Int ns\" export: :internal }\nint: {\n  ` \"Int member\"\n  i(x): x\n  hidden: 2\n}\n";
+        let unit = parse_unit(src).tree();
+        let entries = extract_doc_entries(&unit);
+        let md = render_markdown(&entries, "t", None);
+        assert!(md.contains("## `sup`\n\nSup ns"), "{md}");
+        assert!(md.contains("### `s(x)`\n\nSup member"), "{md}");
+        assert!(!md.contains("int") && !md.contains("Int"), "{md}");
+        let cov = compute_coverage(&entries);
+        assert_eq!((cov.total, cov.documented), (2, 1));
+        assert_eq!(cov.undocumented_names, vec!["sup.bare".to_string()]);
+    }
+
+    #[test]
+    fn suppressed_namespace_members_are_in_the_json_schema() {
+        let src = "` { doc: \"Sup\" export: :suppress }\nsup: {\n  ` { doc: \"A\" type: \"number\" }\n  a: 1\n}\n\n` { doc: \"Int\" export: :internal }\nint: {\n  ` { doc: \"B\" type: \"number\" }\n  b: 2\n}\n";
+        let unit = parse_unit(src).tree();
+        let json = render_json_schema(&extract_doc_entries(&unit), "t");
+        let v: Value = serde_json::from_str(&json).expect("valid JSON");
+        let props = v["properties"].as_object().expect("properties");
+        assert!(props.contains_key("sup.a"), "{json}");
+        assert!(!props.contains_key("int.b"), "{json}");
+        assert!(!props.contains_key("sup"), "{json}");
+    }
+
+    #[test]
+    fn lookup_block_hides_its_helpers() {
+        let src = "` \"Outer\"\nouter: {\n  ` \"Looked up\"\n  look: { helper: 1 }.{ r: helper }\n}\n\n` \"Top\"\ntop: { h: 1 }.{ r: h }\n";
+        let unit = parse_unit(src).tree();
+        let entries = extract_doc_entries(&unit);
+        assert!(entries[0].children[0].children.is_empty());
+        assert!(entries[1].children.is_empty());
+        let md = render_markdown(&entries, "t", None);
+        assert!(!md.contains("helper") && !md.contains("`r`"), "{md}");
+        assert_eq!(compute_coverage(&entries).total, 3);
     }
 
     #[test]
