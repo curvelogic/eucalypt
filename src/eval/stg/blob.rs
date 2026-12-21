@@ -44,6 +44,7 @@
 //! | `desugared_unit_cores` | Each of the 4 prelude-side units' (`__build`/`__io`/`__args`/prelude) `expr`, exactly as `SourceLoader::translate` produced it | **unit** | **desugared**, pre-merge | `run_type_checker_from_blob_core` (eval-path merged type check, eu-rb5n) | **canonical snapshot** |
 //! | `bytecode` | Pre-encoded `BytecodeProgram` + global forms (BV5) | binding (compiled) | bytecode (post-`stg`) | Bytecode engine loader | derived (compiled, further downstream than `nodes`/`forms_pool`) |
 //! | `foreign_smid_ceiling` | Highest `Smid` any `SourceMap` in the blob build minted | — | — | `SourceLoader::set_prelude_blob` and `run_type_checker_from_blob_core` reserve this range so no baked `Smid` resolves against user source (eu-cq9ne) | — |
+//! | `demand_signatures` | Demand signature of each binding's function, in slot order | binding | merged prelude core (`analyse_demand::derive_top_level_signatures`) | STG compiler (strict-argument evaluation for calls to a prelude global), blob-mode demand analysis of user code (eu-oaz72.77, eu-oaz72.92) | derived |
 //! | `arities` | Arity of the function each binding denotes (lambda, alias, partial application), in slot order | binding | peeled core (`eval::stg::arity::prelude_arities`) | STG compiler (`DirectApp` choice for calls to a prelude global, eu-oaz72.80) | derived |
 //!
 //! ## Global slot numbering

@@ -48,8 +48,17 @@ calls to local lambdas still are. Blob prelude, ticks:
 | 019_list_scale | 1,014,670 | 1,014,670 |
 | 022_hof_fold | 46,400,640 | 46,000,641 |
 
-A 10,000-step self-recursive loop (`count(n, acc)` at exact arity) goes
-from 380,261 to 370,260 ticks: one tick per call.
+A 10,000-step self-recursive loop goes from 380,261 to 370,260 ticks: one
+tick per call. The program, `loop.eu`:
+
+```eu
+count(n, acc): if(n = 0, acc, count(n - 1, acc + 1))
+direct: { result: count(10000, 0) }
+```
+
+measured with `eu run --suppress-demand-analysis -S loop.eu` (the `Ticks`
+line). The totals depend on the exact program text, so a different
+rendering of the same loop gives different totals with the same saving.
 
 ## Conclusion
 
