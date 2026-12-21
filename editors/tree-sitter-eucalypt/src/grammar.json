@@ -1639,40 +1639,41 @@
       ]
     },
     "interpolation_content": {
-      "type": "CHOICE",
+      "type": "SEQ",
       "members": [
         {
-          "type": "PREC",
-          "value": 1,
-          "content": {
-            "type": "SYMBOL",
-            "name": "anaphor"
-          }
-        },
-        {
-          "type": "SEQ",
+          "type": "CHOICE",
           "members": [
             {
-              "type": "SYMBOL",
-              "name": "soup"
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_interpolation_anaphor"
+              },
+              "named": true,
+              "value": "anaphor"
             },
             {
-              "type": "REPEAT",
-              "content": {
-                "type": "SEQ",
-                "members": [
-                  {
-                    "type": "STRING",
-                    "value": ","
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "soup"
-                  }
-                ]
-              }
+              "type": "SYMBOL",
+              "name": "interpolation_target"
             }
           ]
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "."
+              },
+              {
+                "type": "SYMBOL",
+                "name": "interpolation_target"
+              }
+            ]
+          }
         }
       ]
     },
@@ -1886,6 +1887,20 @@
           "value": "_[0-9]*"
         }
       ]
+    },
+    "_interpolation_anaphor": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "(_|\\u2022)[0-9]*"
+      }
+    },
+    "interpolation_target": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "[^\\s}:.\"]+"
+      }
     },
     "block": {
       "type": "SEQ",

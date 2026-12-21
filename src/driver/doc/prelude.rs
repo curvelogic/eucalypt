@@ -113,22 +113,19 @@ fn flatten_entries(entries: &[DocEntry]) -> (Vec<FlatEntry>, NamespaceDocs) {
         let is_ns_block = !entry.children.is_empty();
 
         if is_ns_block {
+            // An `:internal` namespace is hidden with everything in it. A
+            // `:suppress` one only keeps its block out of rendered output;
+            // its members are importable, so they are published.
+            if entry.visibility == DocVisibility::Internal {
+                continue;
+            }
             // Preserve the namespace's own docstring
             if let Some(ref doc) = entry.doc {
                 if !doc.is_empty() {
                     ns_docs.insert(entry.name.clone(), doc.clone());
                 }
             }
-            // Expand namespace children
-            for child in &entry.children {
-                let child_ns = child
-                    .namespace
-                    .as_deref()
-                    .unwrap_or(&entry.name)
-                    .to_string();
-                let fe = flat_entry_from_doc_entry(child, &child_ns);
-                flat.push(fe);
-            }
+            flatten_members(&entry.children, &entry.name, &mut flat, &mut ns_docs);
         } else {
             let fe = flat_entry_from_doc_entry(entry, &ns);
             flat.push(fe);
@@ -136,6 +133,31 @@ fn flatten_entries(entries: &[DocEntry]) -> (Vec<FlatEntry>, NamespaceDocs) {
     }
 
     (flat, ns_docs)
+}
+
+/// Flatten the members of namespace `ns`, at every depth. A member that is
+/// itself a namespace block gets its own row, and its public members follow
+/// under its dotted path; a non-public member hides everything inside it.
+fn flatten_members(
+    children: &[DocEntry],
+    ns: &str,
+    flat: &mut Vec<FlatEntry>,
+    ns_docs: &mut NamespaceDocs,
+) {
+    for child in children {
+        let child_ns = child.namespace.as_deref().unwrap_or(ns).to_string();
+        flat.push(flat_entry_from_doc_entry(child, &child_ns));
+        if child.children.is_empty() || !child.is_public() {
+            continue;
+        }
+        let inner = child.qualified_name();
+        if let Some(ref doc) = child.doc {
+            if !doc.is_empty() {
+                ns_docs.insert(inner.clone(), doc.clone());
+            }
+        }
+        flatten_members(&child.children, &inner, flat, ns_docs);
+    }
 }
 
 /// Build a `FlatEntry` from a `DocEntry` with resolved namespace.
@@ -342,10 +364,16 @@ fn regex_strip_plain_prefix(s: &str) -> String {
 
 // ── Category / section configuration ─────────────────────────────────────────
 
+/// The outermost namespace of a dotted path (`eu` for `eu.prelude`). A
+/// nested namespace files with, and is sectioned with, its outermost one.
+fn outer_ns(ns: &str) -> &str {
+    ns.split('.').next().unwrap_or_default()
+}
+
 /// Determine the category slug for a flat entry.
 fn entry_category(entry: &FlatEntry) -> &'static str {
     if !entry.namespace.is_empty() {
-        namespace_to_category(&entry.namespace)
+        namespace_to_category(outer_ns(&entry.namespace))
     } else if entry.name.starts_with("par-") {
         // The par-* block's `##` heading comment spans many lines, so the
         // section heading is not a reliable key; match by name instead.
@@ -590,11 +618,11 @@ fn category_sections(category: &str) -> Option<(&'static str, Vec<SectionConfig<
             vec![
                 SectionConfig {
                     display: "String Processing",
-                    source: SectionSource::Filter(|e| e.namespace == "str"),
+                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "str"),
                 },
                 SectionConfig {
                     display: "Character Constants",
-                    source: SectionSource::Filter(|e| e.namespace == "ch"),
+                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "ch"),
                 },
             ],
         ),
@@ -664,7 +692,7 @@ fn category_sections(category: &str) -> Option<(&'static str, Vec<SectionConfig<
             vec![
                 SectionConfig {
                     display: "Vecs",
-                    source: SectionSource::Filter(|e| e.namespace == "vec"),
+                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "vec"),
                 },
                 SectionConfig {
                     display: "N-dimensional Arrays",
@@ -724,7 +752,7 @@ fn category_sections(category: &str) -> Option<(&'static str, Vec<SectionConfig<
                 SectionConfig {
                     display: "Assertions",
                     source: SectionSource::Filter(|e| {
-                        e.namespace == "assertions" || e.name.starts_with("//")
+                        outer_ns(&e.namespace) == "assertions" || e.name.starts_with("//")
                     }),
                 },
             ],
@@ -734,11 +762,11 @@ fn category_sections(category: &str) -> Option<(&'static str, Vec<SectionConfig<
             vec![
                 SectionConfig {
                     display: "Prelude Versioning",
-                    source: SectionSource::Filter(|e| e.namespace == "eu"),
+                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "eu"),
                 },
                 SectionConfig {
                     display: "IO Functions",
-                    source: SectionSource::Filter(|e| e.namespace == "io"),
+                    source: SectionSource::Filter(|e| outer_ns(&e.namespace) == "io"),
                 },
             ],
         ),
@@ -779,11 +807,13 @@ fn generate_category_page(
         candidates.retain(|e| !e.is_suppressed);
 
         // Deduplicate and track usage by index (not pointer)
-        let mut seen_names: HashSet<&str> = HashSet::new();
+        // Keyed by namespace and name, so a nested member is not dropped
+        // for sharing its short name with another namespace's member.
+        let mut seen_names: HashSet<(&str, &str)> = HashSet::new();
         let mut unique: Vec<&FlatEntry> = Vec::new();
         for e in candidates {
             let idx = entry_index(all_entries, e);
-            if !used.contains(&idx) && seen_names.insert(&e.name) {
+            if !used.contains(&idx) && seen_names.insert((&e.namespace, &e.name)) {
                 used.insert(idx);
                 unique.push(e);
             }
@@ -803,9 +833,9 @@ fn generate_category_page(
         // If all entries in this section share a single namespace that has
         // a docstring, render it as a section introduction.
         if !unique.is_empty() {
-            let first_ns = &unique[0].namespace;
-            if !first_ns.is_empty() && unique.iter().all(|e| &e.namespace == first_ns) {
-                if let Some(ns_doc) = ns_docs.get(first_ns.as_str()) {
+            let first_ns = outer_ns(&unique[0].namespace);
+            if !first_ns.is_empty() && unique.iter().all(|e| outer_ns(&e.namespace) == first_ns) {
+                if let Some(ns_doc) = ns_docs.get(first_ns) {
                     parts.push(format!("> {ns_doc}"));
                     parts.push(String::new());
                 }
@@ -1108,6 +1138,48 @@ mod category_tests {
             "linalg"
         );
         assert_eq!(entry_category(&entry("and", "bit", "")), "bits");
+    }
+
+    #[test]
+    fn nested_namespaces_file_with_their_outermost() {
+        assert_eq!(entry_category(&entry("version", "eu.prelude", "")), "io");
+        assert_eq!(entry_category(&entry("x", "set.inner", "")), "sets");
+    }
+
+    fn flat_from(src: &str) -> (Vec<FlatEntry>, NamespaceDocs) {
+        let unit = crate::syntax::rowan::parse_unit(src).tree();
+        flatten_entries(&super::super::extract::extract_doc_entries(&unit))
+    }
+
+    #[test]
+    fn flattening_expands_every_namespace_level() {
+        let (flat, ns_docs) = flat_from(
+            "` \"Top\"\ntop: {\n  ` \"Mid\"\n  mid: {\n    ` \"Low\"\n    low: {\n      ` \"Leaf\"\n      leaf(x): x\n    }\n  }\n  ` { doc: \"Hid\" export: :internal }\n  hid: {\n    ` \"Gone\"\n    gone: 1\n  }\n}\n",
+        );
+        let sigs: Vec<(&str, bool)> = flat
+            .iter()
+            .map(|e| (e.signature.as_str(), e.is_suppressed))
+            .collect();
+        assert_eq!(
+            sigs,
+            vec![
+                ("top.mid", false),
+                ("top.mid.low", false),
+                ("top.mid.low.leaf(x)", false),
+                ("top.hid", true),
+            ]
+        );
+        assert_eq!(ns_docs.get("top.mid").map(String::as_str), Some("Mid"));
+        assert_eq!(ns_docs.get("top.mid.low").map(String::as_str), Some("Low"));
+    }
+
+    #[test]
+    fn suppressed_namespace_is_published_internal_is_not() {
+        let (flat, _) = flat_from(
+            "` { doc: \"Sup\" export: :suppress }\nsup: {\n  ` \"A\"\n  a: 1\n}\n\n` { doc: \"Int\" export: :internal }\nint: {\n  ` \"B\"\n  b: 2\n}\n",
+        );
+        let sigs: Vec<&str> = flat.iter().map(|e| e.signature.as_str()).collect();
+        assert_eq!(sigs, vec!["sup.a"]);
     }
 
     #[test]

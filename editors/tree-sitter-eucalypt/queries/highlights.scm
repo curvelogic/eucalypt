@@ -138,6 +138,7 @@
   "{" @punctuation.special
   "}" @punctuation.special)
 (interpolation_content) @variable
+(interpolation_content "." @operator)
 (format_spec) @string.special
 
 ; Brace escapes in plain and raw strings

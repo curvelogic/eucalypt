@@ -7,6 +7,7 @@
 | Function | Description |
 |----------|-------------|
 | `eu.prelude` | Metadata about this version of the standard prelude |
+| `eu.prelude.version` | The version of the standard prelude, as a semver string |
 | `eu.build` | Metadata about this version of the eucalypt executable |
 | `eu.requires` | Assert that the eucalypt version satisfies the given semver constraint (e.g. '>=0.2.0') |
 | `eu.os` | Operating system: linux, macos, windows, etc |

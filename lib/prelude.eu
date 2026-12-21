@@ -11,6 +11,7 @@
 eu: {
   ` "Metadata about this version of the standard prelude"
   prelude: {
+    ` "The version of the standard prelude, as a semver string"
     version: "0.1.0"
   }
 
