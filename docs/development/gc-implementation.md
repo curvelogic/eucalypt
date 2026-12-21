@@ -332,7 +332,7 @@ pointer.
 | Level | Where | Panics when marking meets |
 |---|---|---|
 | 1 | Mark phase and post-mark re-traversal of a non-evacuating collection | any forwarded header |
-| 1 | Mark phase and post-mark re-traversal of an evacuating collection | a forwarded header not marked by this collection (forwarded by an earlier one) |
+| 1 | Mark phase and post-mark re-traversal of an evacuating collection | a forwarded header not marked by this collection, or outside its candidate blocks (forwarded by an earlier one) |
 | 2 | After the update phase, before `release_evacuated_lines` frees the old copies: a traversal from the roots with a private visited set (heap marks, line maps and live bytes untouched) | any forwarded header |
 
 The panic names the pointer, its type and the forwarding target.
@@ -341,8 +341,14 @@ Level 2 is the real gate: its traversal catches the miss in the collection
 that makes it, while the old copy is intact. The level-1 checks are a
 cheaper backstop with known gaps. They catch a stale pointer in a later
 collection only while its old copy's header survives (a freed line is soon
-reused), and since the mark state alternates, an old copy forwarded two
-collections earlier reads as marked, so an evacuating mark accepts it.
+reused). Since the mark state alternates, an old copy forwarded two
+collections earlier reads as marked, so an evacuating mark also requires a
+forwarded header to lie in one of its own candidate blocks; it accepts such
+an old copy only when that block is a candidate again.
+
+Evacuation itself asserts that the object is marked by this collection,
+which the checks above rely on. The assertion runs in debug builds and, at
+level 1 or more, in release builds, so the GC-verified harness enforces it.
 
 No check sees a pointer `scan` never reports, a pointer the mutator holds
 outside the roots, or an update that writes a wrong but unforwarded address.
@@ -351,8 +357,8 @@ With `EU_GC_VERIFY` unset (and no `EU_GC_POISON`), the cost is nil beyond a
 flag test: each `CollectorHeapView` computes once whether any debug check
 is on, `mark` tests that flag where it used to test `EU_GC_POISON`, and the
 check bodies are out of line. `mark_raw_bytes` and `scan_backing` (both
-through `mark_backing`) gain one test of whether a forwarding check is on;
-no extra pass runs.
+through `mark_backing`) test the same flag, which covers the backing poison
+check as well as the forwarding check; no extra pass runs.
 
 *Implementation*: `ForwardingCheck`, `CollectorHeapView::debug_mark` and
 `verify_no_forwarded_references` in `src/eval/memory/collect.rs`.
