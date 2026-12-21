@@ -4460,6 +4460,15 @@ pub fn test_180_direct_app_local() {
     run_test(&opts("180_direct_app_local.eu"));
 }
 
+#[test]
+/// DirectApp chosen from the callee's arity, not its demand signature
+/// (eu-oaz72.80): documented, partially applied, over-applied, aliased and
+/// self-recursive local lambdas, and prelude lambdas, aliases and partial
+/// applications called at exact arity, all give their results.
+pub fn test_349_direct_app_arity() {
+    run_test(&opts("349_direct_app_arity.eu"));
+}
+
 /// Target `test-prelude-types` (eu-porum): inferred aliases whose fields
 /// come from prelude calls resolve to concrete types in both prelude modes
 /// (blob mode via `scripts/blob-mode-tests.sh`).

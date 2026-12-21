@@ -3,6 +3,7 @@
 //!
 pub mod arena;
 pub mod arith;
+pub mod arity;
 pub mod array;
 pub mod assert;
 #[cfg(not(target_arch = "wasm32"))]
@@ -424,6 +425,11 @@ pub struct StgSettings {
     /// `PreludeBlob::demand_signatures` (eu-oaz72.77). Used with
     /// `prelude_globals` for calls whose callee resolves to a prelude global.
     pub prelude_demand_sigs: compiler::PreludeDemandSignatures,
+    /// Arities of the prelude globals, by prelude slot, from
+    /// `PreludeBlob::arities` (eu-oaz72.80). Used with `prelude_globals` to
+    /// choose `DirectApp` for calls whose callee resolves to a prelude
+    /// global.
+    pub prelude_arities: compiler::PreludeArities,
     /// Run-time annotations for the identity functions cook made of lone
     /// anaphors, by the lambda's own `Smid`
     /// (`SourceMap::lone_anaphor_annotations`, eu-fnhjw).
@@ -448,6 +454,7 @@ pub fn compile(
         settings.prelude_globals.clone(),
     )
     .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone())
+    .with_prelude_arities(settings.prelude_arities.clone())
     .with_lambda_annotations(settings.lambda_annotations.clone());
     compiler.compile(expr)
 }
@@ -479,6 +486,7 @@ pub fn compile_named(
         settings.prelude_globals.clone(),
     )
     .with_prelude_demand_sigs(settings.prelude_demand_sigs.clone())
+    .with_prelude_arities(settings.prelude_arities.clone())
     .with_lambda_annotations(settings.lambda_annotations.clone());
     compiler.compile_with_self_recurse(expr, self_recurse)
 }
@@ -507,5 +515,40 @@ mod tests {
             Ok(_) => panic!("an oversize catalogue must not build a runtime"),
             Err(e) => panic!("expected IntrinsicCatalogueTooLarge, found {e}"),
         }
+    }
+
+    /// `compile`, the entry point the driver calls, takes the prelude
+    /// globals' arities from `StgSettings::prelude_arities`: a saturated
+    /// call to a prelude global is a `DirectApp` with no demand signature
+    /// for it, and a plain `App` with a signature but no arity
+    /// (eu-oaz72.80).
+    #[test]
+    fn compile_takes_prelude_arities_from_settings() {
+        use crate::common::sourcemap::Smid;
+        use crate::core::demand::Demand;
+        use crate::core::expr::{acore, core};
+
+        let mut source_map = SourceMap::new();
+        let runtime = make_standard_runtime(&mut source_map).unwrap();
+        let call = core::app(
+            Smid::fake(3),
+            acore::var("pair".to_string()),
+            vec![acore::num(1), acore::num(2)],
+        );
+        let compile_with = |arities: Vec<Option<usize>>, sigs: Vec<Option<Vec<Demand>>>| {
+            let settings = StgSettings {
+                prelude_globals: Some([("pair".to_string(), 0)].into_iter().collect()),
+                prelude_arities: std::sync::Arc::new(arities),
+                prelude_demand_sigs: std::sync::Arc::new(sigs),
+                ..Default::default()
+            };
+            let stg = compile(&settings, call.clone(), runtime.as_ref()).unwrap();
+            format!("{stg:?}").contains("DirectApp")
+        };
+        assert!(compile_with(vec![Some(2)], vec![]));
+        assert!(!compile_with(
+            vec![],
+            vec![Some(vec![Demand::lazy_multi(), Demand::lazy_multi()])]
+        ));
     }
 }

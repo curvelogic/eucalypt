@@ -426,6 +426,17 @@ fn compile_prelude_in(workspace_root: &Path) -> Result<()> {
         demand_signatures.len()
     );
 
+    // ── 5c. Read each binding's arity from its form (eu-oaz72.80) ────────────
+    // The STG compiler chooses `DirectApp` for a call to a prelude global
+    // from this, not from the length of the slot's demand signature, so
+    // dispatch does not depend on strictness.
+    let arities = eucalypt::eval::stg::arity::prelude_arities(&binding_bodies, &name_to_slot);
+    println!(
+        "  arities read: {}/{} slots",
+        arities.iter().filter(|a| a.is_some()).count(),
+        arities.len()
+    );
+
     // ── 6. Compile each binding body independently with Ref::G for peers ─────
     let mut source_map = eucalypt::common::sourcemap::SourceMap::new();
     let runtime = make_standard_runtime(&mut source_map)
@@ -442,6 +453,7 @@ fn compile_prelude_in(workspace_root: &Path) -> Result<()> {
         // Resolve Var::Free references to prelude names as Ref::G.
         prelude_globals: Some(name_to_slot.clone()),
         prelude_demand_sigs: std::sync::Arc::new(demand_signatures.clone()),
+        prelude_arities: std::sync::Arc::new(arities.clone()),
         ..Default::default()
     };
 
@@ -666,6 +678,7 @@ fn compile_prelude_in(workspace_root: &Path) -> Result<()> {
         bytecode,
         demand_signatures,
         foreign_smid_ceiling,
+        arities,
     };
 
     let bytes = blob.to_bytes().context("serialise PreludeBlob")?;

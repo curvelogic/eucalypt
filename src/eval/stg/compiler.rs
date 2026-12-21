@@ -523,6 +523,30 @@ impl Context<'_> {
         }
     }
 
+    /// The arity of the core let binding `bound_var` refers to, read from
+    /// the binding's form (a lambda's parameter count), found by the same
+    /// walk as [`Context::lookup`]. A lambda parameter, or a binding that
+    /// is not a lambda, has none. Independent of the binding's demand
+    /// signature, so dispatch does not depend on strictness (eu-oaz72.80).
+    pub fn arity(&self, bound_var: &BoundVar) -> Option<usize> {
+        self.arity_at(bound_var.scope, bound_var.binder)
+    }
+
+    fn arity_at(&self, scope: u32, binder: u32) -> Option<usize> {
+        if self.is_synthetic() {
+            self.next?.arity_at(scope, binder)
+        } else if scope == 0 {
+            match &*self.scope.as_ref()?.inner {
+                Expr::Let(_, let_scope, _) => {
+                    super::arity::lambda_arity(&let_scope.pattern.get(binder as usize)?.expr)
+                }
+                _ => None,
+            }
+        } else {
+            self.next?.arity_at(scope - 1, binder)
+        }
+    }
+
     pub fn local(&self, bound_var: &BoundVar) -> Result<Rc<StgSyn>, CompileError> {
         Ok(dsl::atom(self.lookup(bound_var)?))
     }
@@ -589,6 +613,12 @@ pub struct Compiler<'rt> {
     /// takes the signature of that global's slot, so the signature follows
     /// the binding the name refers to rather than the name.
     prelude_demand_sigs: PreludeDemandSignatures,
+    /// Arities of the prelude globals, by prelude slot: the arity of the
+    /// function each slot's binding denotes, read from its form when the
+    /// blob was built (`PreludeBlob::arities`, eu-oaz72.80). A call whose
+    /// callee resolves to a prelude global is compiled to `DirectApp` when
+    /// it supplies exactly that many arguments.
+    prelude_arities: PreludeArities,
     /// Annotations for particular lambdas, by the lambda's own `Smid`,
     /// used in place of the enclosing binding's annotation: the identity
     /// functions cook made of lone anaphors, so a diagnostic can tell one
@@ -606,6 +636,11 @@ pub type LambdaAnnotations = std::sync::Arc<HashMap<Smid, Smid>>;
 /// unknown. Shared, since every compile in a run uses the same table.
 pub type PreludeDemandSignatures =
     std::sync::Arc<Vec<Option<crate::core::analyse_demand::DemandSignature>>>;
+
+/// Arities of the prelude globals, indexed by prelude slot (relative to
+/// `INTRINSIC_COUNT`); `None` where a slot's binding denotes no function of
+/// known arity. Shared, since every compile in a run uses the same table.
+pub type PreludeArities = std::sync::Arc<Vec<Option<usize>>>;
 
 /// An item which can be converted to STG syntax once the context in known
 ///
@@ -1249,6 +1284,7 @@ impl ProtoSyntax for ProtoAppGroup {
         let mut intrinsic_name: Option<&str> = None;
         let mut callee_name: Option<&str> = None;
         let mut callee_signature: Option<&[crate::core::demand::Demand]> = None;
+        let mut callee_arity: Option<usize> = None;
         let mut prelude_slot: Option<usize> = None;
         let mut local_binder = LetBinder::synthetic_let(context);
 
@@ -1260,11 +1296,13 @@ impl ProtoSyntax for ProtoAppGroup {
                     // signature is the one on the binding `bv` refers to.
                     callee_name = bv.name.as_deref();
                     callee_signature = context.signature(bv);
+                    callee_arity = context.arity(bv);
                     Box::new(ProtoVar::new(bv.clone()))
                 }
                 Var::Free(name) => {
                     callee_name = Some(name.as_str());
                     prelude_slot = compiler.prelude_slot(name);
+                    callee_arity = prelude_slot.and_then(|slot| compiler.prelude_arity(slot));
                     let r = compiler.resolve_free_var(*s, name)?;
                     Box::new(ProtoRef::new(r))
                 }
@@ -1274,6 +1312,7 @@ impl ProtoSyntax for ProtoAppGroup {
                 let n =
                     intrinsic_index.ok_or_else(|| CompileError::UnknownIntrinsic(bif.clone()))?;
                 intrinsic_name = Some(intrinsics::intrinsic(n).name());
+                callee_arity = Some(intrinsics::intrinsic(n).arity());
                 Box::new(ProtoRef::new(gref(n)))
             }
             _ => Box::new(ProtoRef::new(compiler.compile_binding(
@@ -1388,23 +1427,23 @@ impl ProtoSyntax for ProtoAppGroup {
                 }
             }
             _ => {
-                // Check conditions for DirectApp (exact-arity known-callee dispatch).
-                // Conditions:
-                // 1. A demand signature was found (arg_demands is Some)
-                // 2. Arity > 0 and matches arg count exactly
+                // DirectApp (exact-arity known-callee dispatch) when the
+                // callee's arity is known, non-zero and equal to the number
+                // of arguments supplied. The arity is read from the
+                // callee's form, not from its demand signature, so dropping
+                // or deriving a signature never changes how a call is
+                // dispatched (eu-oaz72.80):
                 //
-                // Demand signatures are only recorded for let-bound lambdas
-                // (`CoreBinding::signature`), prelude lambdas (derived per slot at
-                // blob build) and intrinsics, so their presence reliably
-                // indicates a lambda whose arity is correct at resolution
-                // time.  The VM also
-                // guards with a runtime arity check, falling back to normal
-                // App semantics on mismatch.
-                let direct = if let Some(sigs) = arg_demands {
-                    !sigs.is_empty() && sigs.len() == arg_indexes.len()
-                } else {
-                    false
-                };
+                // - an intrinsic: its catalogue arity;
+                // - a bound variable: the parameter count of the let-bound
+                //   lambda it names (`Context::arity`);
+                // - a prelude global: the arity of the function its slot's
+                //   binding denotes, derived when the blob was built
+                //   (`PreludeBlob::arities`).
+                //
+                // The VM also guards with a runtime arity check, falling
+                // back to normal App semantics on mismatch.
+                let direct = callee_arity.is_some_and(|n| n > 0 && n == arg_indexes.len());
                 if direct && self.smid.is_valid() {
                     local_binder.set_body(ProtoDirectApp::boxed(
                         f_index,
@@ -1781,6 +1820,7 @@ impl<'rt> Compiler<'rt> {
             intrinsic_demand_sigs,
             prelude_globals,
             prelude_demand_sigs: Default::default(),
+            prelude_arities: Default::default(),
             lambda_annotations: Default::default(),
         }
     }
@@ -1789,6 +1829,17 @@ impl<'rt> Compiler<'rt> {
     pub fn with_prelude_demand_sigs(mut self, sigs: PreludeDemandSignatures) -> Self {
         self.prelude_demand_sigs = sigs;
         self
+    }
+
+    /// Set the prelude globals' arities, by prelude slot.
+    pub fn with_prelude_arities(mut self, arities: PreludeArities) -> Self {
+        self.prelude_arities = arities;
+        self
+    }
+
+    /// The arity of the prelude global at `slot`, if known.
+    fn prelude_arity(&self, slot: usize) -> Option<usize> {
+        self.prelude_arities.get(slot).copied().flatten()
     }
 
     /// Set the annotations for particular lambdas, by the lambda's own
@@ -2697,5 +2748,131 @@ pub mod tests {
             "with AtMostOnce demand, nested-let binding should be Value \
              (update elision enabled after rendered-block fixup); got:\n{at_most_once:?}"
         );
+    }
+
+    /// Whether `syn` contains a `DirectApp` node anywhere.
+    fn contains_direct_app(syn: &Rc<StgSyn>) -> bool {
+        format!("{syn:?}").contains("DirectApp")
+    }
+
+    /// A call with a valid source location, as the desugarer leaves one
+    /// (`DirectApp` needs a call site to carry).
+    fn located_app(f: RcExpr, args: Vec<RcExpr>) -> RcExpr {
+        crate::core::expr::core::app(Smid::fake(7), f, args)
+    }
+
+    /// A call to a let-bound lambda is a `DirectApp` exactly when it
+    /// supplies the lambda's arity, read from the lambda's form: no demand
+    /// analysis runs here, so the binding carries no signature
+    /// (eu-oaz72.80). Before, a call through a binding with no signature
+    /// was always a plain `App`.
+    #[test]
+    pub fn test_direct_app_from_let_bound_lambda_arity() {
+        let call = |n: usize| {
+            let x = free("x");
+            let y = free("y");
+            let f = free("f");
+            let z = free("z");
+            let args = (0..n).map(|i| acore::num(i as i64)).collect();
+            let documented = acore::meta(
+                acore::lam(vec![x.clone(), y], acore::var(x)),
+                acore::block([("doc".to_string(), acore::str("two"))]),
+            );
+            let core = acore::let_(
+                vec![
+                    (f.clone(), documented),
+                    (z.clone(), located_app(acore::var(f), args)),
+                ],
+                acore::var(z),
+            );
+            compile(core).unwrap()
+        };
+        assert!(contains_direct_app(&call(2)), "saturated: {:?}", call(2));
+        assert!(!contains_direct_app(&call(1)), "partial: {:?}", call(1));
+        assert!(
+            !contains_direct_app(&call(3)),
+            "over-applied: {:?}",
+            call(3)
+        );
+    }
+
+    /// A call through a binding that is not a lambda (here an alias of one)
+    /// has no known arity and stays a plain `App`.
+    #[test]
+    pub fn test_no_direct_app_through_non_lambda_binding() {
+        let x = free("x");
+        let f = free("f");
+        let g = free("g");
+        let z = free("z");
+        let core = acore::let_(
+            vec![
+                (f.clone(), acore::lam(vec![x.clone()], acore::var(x))),
+                (g.clone(), acore::var(f)),
+                (z.clone(), located_app(acore::var(g), vec![acore::num(1)])),
+            ],
+            acore::var(z),
+        );
+        let stg = compile(core).unwrap();
+        assert!(!contains_direct_app(&stg), "{stg:?}");
+    }
+
+    /// A call to a prelude global is a `DirectApp` when it supplies the
+    /// slot's arity, whatever its demand signature says: an arity with no
+    /// signature dispatches directly, and a signature with no arity does
+    /// not (eu-oaz72.80).
+    #[test]
+    pub fn test_direct_app_to_prelude_global_follows_arity_not_signature() {
+        use crate::core::demand::Demand;
+        let compile_call =
+            |arities: Vec<Option<usize>>, sigs: Vec<Option<Vec<Demand>>>, n: usize| {
+                let globals: HashMap<String, usize> = [("g".to_string(), 0)].into_iter().collect();
+                let args = (0..n).map(|i| acore::num(i as i64)).collect();
+                Compiler::new(
+                    true,
+                    RenderType::Headless,
+                    false,
+                    false,
+                    false,
+                    vec![],
+                    Some(globals),
+                )
+                .with_prelude_arities(std::sync::Arc::new(arities))
+                .with_prelude_demand_sigs(std::sync::Arc::new(sigs))
+                .compile(located_app(acore::var("g".to_string()), args))
+                .unwrap()
+            };
+        let lazy2 = || Some(vec![Demand::lazy_multi(), Demand::lazy_multi()]);
+
+        assert!(contains_direct_app(&compile_call(vec![Some(2)], vec![], 2)));
+        assert!(contains_direct_app(&compile_call(
+            vec![Some(2)],
+            vec![None],
+            2
+        )));
+        assert!(contains_direct_app(&compile_call(
+            vec![Some(2)],
+            vec![lazy2()],
+            2
+        )));
+        assert!(!contains_direct_app(&compile_call(
+            vec![],
+            vec![lazy2()],
+            2
+        )));
+        assert!(!contains_direct_app(&compile_call(
+            vec![None],
+            vec![lazy2()],
+            2
+        )));
+        assert!(!contains_direct_app(&compile_call(
+            vec![Some(2)],
+            vec![lazy2()],
+            1
+        )));
+        assert!(!contains_direct_app(&compile_call(
+            vec![Some(2)],
+            vec![lazy2()],
+            3
+        )));
     }
 }

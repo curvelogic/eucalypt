@@ -1,0 +1,50 @@
+#!/usr/bin/env eu
+# DirectApp chosen from the callee's arity (eu-oaz72.80).
+#
+# A call that supplies exactly as many arguments as its callee takes is
+# compiled to DirectApp. The arity comes from the callee's form: a let-bound
+# lambda's parameter count, an intrinsic's catalogue arity, or, for a
+# prelude global, the arity of the function its binding denotes (a lambda,
+# an alias or a partial application). Each call below must give the same
+# result whichever dispatch it gets.
+
+# A documented local lambda: its binding is the lambda under metadata.
+` "Add two numbers."
+add(x, y): x + y
+documented-test: add(3, 4)
+
+# The same lambda partially applied, then applied to the rest.
+partial-test: [1, 2, 3] map(add(10))
+
+# Over-application: the result of a saturated call is itself called.
+adder(x): add(x)
+over-test: adder(1, 2)
+
+# A local alias has no arity of its own and is called as a plain App.
+plus: add
+alias-test: plus(5, 6)
+
+# A self-recursive exact-arity call.
+count(n, acc): if(n = 0, acc, count(n - 1, acc + 1))
+recursive-test: count(1000, 0)
+
+# Prelude globals called at exact arity: a lambda, an alias of one
+# (`zip-with: map2`) and a partial application of the alias
+# (`zip: zip-with(pair)`).
+map2-test: map2(add, [1, 2], [10, 20])
+zip-with-test: zip-with(add, [1, 2], [10, 20])
+zip-test: zip([1, 2], [:a, :b])
+
+# A prelude alias of an intrinsic (`if: __IF`).
+if-test: if(true, :yes, :no)
+
+RESULT: [documented-test = 7,
+         partial-test = [11, 12, 13],
+         over-test = 3,
+         alias-test = 11,
+         recursive-test = 1000,
+         map2-test = [11, 22],
+         zip-with-test = [11, 22],
+         zip-test = [[1, :a], [2, :b]],
+         if-test = :yes]
+  all-true? then(:PASS, :FAIL)

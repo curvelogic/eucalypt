@@ -285,6 +285,29 @@ pub struct PreludeBlob {
     /// decode; the wire-format version bump (v13) makes it stale instead.
     #[serde(default)]
     pub foreign_smid_ceiling: u32,
+
+    /// Arity of each prelude binding, in slot order (parallel to
+    /// `binding_entries`), read from the binding's form when the blob is
+    /// built (eu-oaz72.80): a lambda's parameter count, an intrinsic's
+    /// catalogue arity, the arity of the global an alias names, or what a
+    /// partial application leaves to supply
+    /// ([`crate::eval::stg::arity::prelude_arities`]).
+    ///
+    /// `arities[i]` is `None` when the binding at slot `i` denotes no
+    /// function of known arity (a block, a value). The STG compiler
+    /// compiles a call whose callee resolves to a prelude global to
+    /// `DirectApp` when it supplies exactly that many arguments. Every
+    /// global is stored as an arity-0 thunk, so the arity cannot be read
+    /// from the global's form at run time; and it is kept apart from
+    /// `demand_signatures` so that how a call is dispatched does not depend
+    /// on what is known of its strictness.
+    ///
+    /// Empty (no prelude call is a `DirectApp`) on a blob that carries no
+    /// arities. Postcard is positional, so a blob from before this field
+    /// does not decode; the wire-format version bump (v15) makes it stale
+    /// instead.
+    #[serde(default)]
+    pub arities: Vec<Option<usize>>,
 }
 
 impl PreludeBlob {
@@ -379,7 +402,18 @@ pub(crate) mod tests {
             bytecode: None,
             demand_signatures: vec![],
             foreign_smid_ceiling: 0,
+            arities: vec![],
         }
+    }
+
+    /// The per-slot arities survive a round trip, unknown slots included
+    /// (eu-oaz72.80).
+    #[test]
+    fn arities_round_trip() {
+        let mut blob = minimal_blob();
+        blob.arities = vec![Some(2), None, Some(1), Some(300)];
+        let decoded = PreludeBlob::from_bytes(&blob.to_bytes().unwrap()).unwrap();
+        assert_eq!(decoded.arities, blob.arities);
     }
 
     /// The per-slot demand signatures survive a round trip, unknown slots
