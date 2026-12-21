@@ -11,7 +11,8 @@ a language change.**
 > works out both, on the spike with a two-change revision
 > ([`rev1/`](2026-12-14-lambda-round-4/rev1/)), and the sections they
 > touch (§1, §3.1, §3.2, §5.1, §5.8, §5.9, §7.1, §8.2, §9) are updated to
-> match.
+> match. On 2026-12-21 the owner confirmed §10's recommendations for both,
+> so all 14 decisions are settled.
 
 This continues [round 3](2026-12-14-hole-round-3.md), which recommended
 explicit lambdas over the hole. Since then the owner has decided:
@@ -841,7 +842,8 @@ a warning in cook, with errors one release later.
 
 Recommended answers in brackets. **Owner's answers, 2026-12-20:** every
 recommendation accepted except decision 8, reversed (§10.1); and a new
-decision 14, optional commas (§10.2). Each item below carries the answer.
+decision 14, optional commas (§10.2). On 2026-12-21 the owner confirmed §10's
+recommendations for both. Each item below carries the answer.
 
 1. **Owner: accepted.** **Reserve `λ` with a warning release first?** [yes: warn in 0.17 on
    names starting with `λ`, reserve in 0.18]. The only breakage in the
@@ -864,7 +866,7 @@ decision 14, optional commas (§10.2). Each item below carries the answer.
    0.17's block destructuring**, so 0.18 lambdas reuse it (§4.3)? [yes].
 7. **Owner: accepted.** **Reject duplicate parameter names in lambdas, and in declarations
    too?** [yes]. Declarations accept `f(x, x)` today (Appendix C).
-8. **Owner: reversed; a bare `_` is legal.** ~~Reject a bare `_` or `_0`
+8. **Owner: reversed; a bare `_` is legal (confirmed 2026-12-21).** ~~Reject a bare `_` or `_0`
    directly in a lambda body, with the text in §5.1? [yes].~~ Revised
    answer (§10.1): legal, meaning extra parameters after the named ones
    (`λx. x + _` is `λx, a. x + a`), like a section, `•` or `"{}"` as the
@@ -882,7 +884,8 @@ decision 14, optional commas (§10.2). Each item below carries the answer.
     needed now.
 13. **Owner: accepted.** **Editor input: `\lambda` and `\la` in the Emacs input method, `λ` in
     the VS Code picker**? [yes]; not a bare `\l`.
-14. **Owner: proposed by the owner, recommended (§10.2).** Commas between
+14. **Owner: proposed by the owner; accepted as recommended in §10.2
+    (2026-12-21).** Commas between
     lambda parameters optional, as between block entries (`λa b. e`,
     `λa, b. e` and `λa b, c. e` all legal), in the lambda's own parameter
     list only: not inside a list pattern (`λ[a, b]` keeps its comma) and
