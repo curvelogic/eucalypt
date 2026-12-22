@@ -97,6 +97,28 @@ pub struct Cooker<'smap> {
     /// reset, so an expression's own is found by resetting this, cooking
     /// its children, and reading it.
     height: usize,
+    /// Where to report that expression as too high: its location or, if it
+    /// has none, that of the highest expression inside it that does, following
+    /// the tallest child down.
+    tallest_at: Smid,
+    /// Whether the expression about to be cooked is on the spine: the scopes
+    /// and metadata around the program, which merging its units nests, rather
+    /// than anything written in it.
+    on_spine: bool,
+}
+
+/// How much higher than [`MAX_EXPRESSION_DEPTH`] the whole program may be, for
+/// the spine. A spine is a few levels, and how many depends on whether the
+/// prelude is compiled in, so it does not count against the limit.
+const SPINE_ALLOWANCE: usize = 500;
+
+/// Where to report `expr`. A scope has no location of its own, but its body
+/// is the block that made it.
+fn location(expr: &RcExpr) -> Smid {
+    match &*expr.inner {
+        Expr::Let(_, scope, _) if !expr.smid().is_source_location() => location(&scope.body),
+        _ => expr.smid(),
+    }
 }
 
 /// Split a list of cooked atoms at catenation operator boundaries.
@@ -166,6 +188,8 @@ impl<'smap> Cooker<'smap> {
             pending_block_anaphora: HashMap::new(),
             source_map,
             height: 0,
+            tallest_at: Smid::default(),
+            on_spine: true,
         }
     }
 
@@ -209,15 +233,32 @@ impl<'smap> Cooker<'smap> {
     /// [`MAX_EXPRESSION_DEPTH`]: every later pass recurses over it.
     fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
         let siblings = std::mem::take(&mut self.height);
-        let cooked = self.cook_node(&expr)?;
+        let siblings_at = std::mem::take(&mut self.tallest_at);
+        let on_spine = std::mem::take(&mut self.on_spine)
+            && matches!(&*expr.inner, Expr::Let(..) | Expr::Meta(..));
+        let cooked = match self.cook_node(&expr, on_spine) {
+            // An operator with no location: report the soup it is in.
+            Err(CoreError::NestedTooDeeply(s)) if !s.is_source_location() => {
+                return Err(CoreError::NestedTooDeeply(location(&expr)));
+            }
+            result => result?,
+        };
         // A soup or argument tuple leaves no node of its own.
         if !matches!(&*expr.inner, Expr::Soup(..) | Expr::ArgTuple(..)) {
             self.height += 1;
         }
-        if self.height > MAX_EXPRESSION_DEPTH {
-            return Err(CoreError::NestedTooDeeply(expr.smid()));
+        let at = location(&expr);
+        if at.is_source_location() {
+            self.tallest_at = at;
         }
-        self.height = self.height.max(siblings);
+        let allowance = if on_spine { SPINE_ALLOWANCE } else { 0 };
+        if self.height > MAX_EXPRESSION_DEPTH + allowance {
+            return Err(CoreError::NestedTooDeeply(self.tallest_at));
+        }
+        if siblings > self.height {
+            self.height = siblings;
+            self.tallest_at = siblings_at;
+        }
         Ok(cooked)
     }
 
@@ -230,9 +271,13 @@ impl<'smap> Cooker<'smap> {
 
     /// Cook one node, leaving in `self.height` the height of its tallest
     /// child or, for a soup, of the result.
-    fn cook_node(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
+    fn cook_node(&mut self, expr: &RcExpr, on_spine: bool) -> Result<RcExpr, CoreError> {
         match &*expr.inner {
-            Expr::Let(_, _, _) => self.cook_let(expr),
+            Expr::Let(_, _, _) => self.cook_let(expr, on_spine),
+            Expr::Meta(_, inner, _) if on_spine => expr.try_walk_safe(&mut |e| {
+                self.on_spine = std::ptr::eq(e, inner);
+                self.cook_(e.clone())
+            }),
             Expr::Soup(_, ref xs, bracket) => self.cook_soup(xs, *bracket),
             Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
             Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
@@ -398,10 +443,14 @@ impl<'smap> Cooker<'smap> {
 
     /// Handle block anaphora.
     /// Uses optimized try_walk_safe to avoid unnecessary allocations.
-    fn cook_let(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
+    fn cook_let(&mut self, expr: &RcExpr, on_spine: bool) -> Result<RcExpr, CoreError> {
         let inside_anaphoric_block = !self.pending_block_anaphora.is_empty();
 
-        let let_ = expr.try_walk_safe(&mut |e| self.cook_(e.clone()))?;
+        let let_ = expr.try_walk_safe(&mut |e| {
+            self.on_spine = on_spine
+                && matches!(&*expr.inner, Expr::Let(_, scope, _) if std::ptr::eq(e, &scope.body));
+            self.cook_(e.clone())
+        })?;
 
         let is_anaphoric_block = !self.pending_block_anaphora.is_empty();
 
@@ -1090,6 +1139,42 @@ pub mod tests {
                 xs.extend([plus.clone(), num(1)]);
             }
             assert!(!cooks(soup(xs)));
+        });
+    }
+
+    /// eu-92f0m.7: the scopes and metadata that merging units puts around a
+    /// program do not count, so the limit is the same whether or not the
+    /// prelude is compiled in, and never reported at one of them.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn test_depth_limit_ignores_what_wraps_the_program() {
+        fn program(value: RcExpr, wrappers: usize) -> RcExpr {
+            let unit = let_(vec![("r".to_string(), value)], var(free("r")));
+            (0..wrappers).fold(unit, |e, _| {
+                let scope = let_(vec![("p".to_string(), num(1))], e);
+                core::meta(Smid::fake(9), scope, num(2))
+            })
+        }
+        fn refused_at(expr: RcExpr) -> Smid {
+            match cook(expr, &mut SourceMap::new()) {
+                Err(CoreError::NestedTooDeeply(s)) => s,
+                _ => panic!("expected it to be nested too deeply"),
+            }
+        }
+        on_large_stack(|| {
+            let nested =
+                |levels| (1..levels).fold(num(1), |e, _| core::list(Smid::fake(3), vec![e]));
+            for wrappers in [0, 1, 20] {
+                assert!(cooks(program(sum(MAX_EXPRESSION_DEPTH), wrappers)));
+                assert!(cooks(program(nested(MAX_EXPRESSION_DEPTH), wrappers)));
+                let too_deep = program(nested(MAX_EXPRESSION_DEPTH + 1), wrappers);
+                assert_eq!(refused_at(too_deep), Smid::fake(3));
+            }
+
+            // Collected inputs are in a list with no location, so the error is
+            // at the highest expression in it that has one.
+            let collected = list(vec![num(1), nested(MAX_EXPRESSION_DEPTH), num(2)]);
+            assert_eq!(refused_at(program(collected, 1)), Smid::fake(3));
         });
     }
 }

@@ -14683,11 +14683,13 @@ error: unterminated block (missing '}')
 
 An expression may nest at most 10,000 levels deep, counting brackets, and
 counting each operator in a chain without parentheses (`1 + 1 + …`) as a
-level. Each step of a monadic block is nested inside the one before and
-counts as two, so a block may have a little under 5,000. Deeper than that is
-`expression nested too deeply`, pointing at the bracket, operator, operand or
-declaration where the limit is passed. Generated source is the usual cause:
-put the values in a list, or in a data file, and fold over them instead.
+level, and what is inside the innermost of them as one more. Each step of a
+monadic block is nested inside the one before and counts as two, so a block
+may have a little under 5,000. Deeper than that is `expression nested too
+deeply`, pointing at the bracket, operator, operand or declaration where the
+limit is passed, or at the start of an expression that is only just too
+deep. Generated source is the usual cause: put the values in a list, or in a
+data file, and fold over them instead.
 
 ### Binding errors (unresolved and self-referential names)
 
