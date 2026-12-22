@@ -223,10 +223,15 @@ environment variable needed). On SIGSEGV or SIGBUS, it prints a
 diagnostic to stderr showing the signal and the faulting address
 before the process dies of the signal. It runs on the alternate
 signal stack, so it can still report when the thread's own stack is
-full. On Linux and macOS, a stack overflow of the main evaluation
-thread is named as the cause; one on another thread, such as those the
-language server evaluates on, is reported by address only. The handler
-is gated with `cfg(unix)` — not available on Windows.
+full. On Linux and macOS, a stack overflow is named as the cause, on the
+main evaluation thread and on those the language server evaluates on.
+
+After that come the VM's ticks and heap counters and the last garbage
+collections, each with the stage it reached, so a crash inside a
+collection shows as one that has not ended. They are recorded at each GC
+poll, so a crash before the first poll says there are none, and ticks may
+be a little behind. The handler is gated with `cfg(unix)` — not available
+on Windows.
 
 ## Dump Commands
 
