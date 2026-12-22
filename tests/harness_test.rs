@@ -1144,7 +1144,7 @@ pub fn test_harness_135() {
     run_test(&opts("135_dynamic_key_merge.eu"));
 }
 
-/// Runs on a 4 MiB stack, against the 64 MiB `eu` itself has, so that a
+/// Runs on a 4 MiB stack, against the 256 MiB `eu` itself has, so that a
 /// document nested once per list element overflows on a 60,000-element list
 /// rather than needing about a million (eu-sll1u).
 #[test]
@@ -8646,4 +8646,68 @@ pub fn test_error_487_io_loop_heap_limit_at_run_end() {
 #[test]
 pub fn test_344_linalg() {
     run_test(&opts("344_linalg.eu"));
+}
+
+/// A sum of 10,001 terms: `test_nested_too_deeply` has the other shapes.
+#[test]
+pub fn test_error_488_nested_too_deeply() {
+    run_error_test(&error_opts("488_nested_too_deeply.eu"));
+}
+
+/// An expression nested past the depth limit is a located error, not a stack
+/// overflow (eu-92f0m.7). The programs are generated, as each would be tens of
+/// kilobytes of one repeated term.
+#[test]
+pub fn test_nested_too_deeply() {
+    const LEVELS: usize = 30_000;
+    // Each program declares `r` as `open` repeated, `1`, then `close`
+    // repeated, and must report the given line and column: the operator,
+    // operand or bracket at which the limit is passed.
+    let cases = [
+        ("sum", "1 + ", "", "1:40002"),
+        ("right-associative", "true && ", "", "1:80001"),
+        ("prefix", "∸ ", "", "1:20004"),
+        ("pipeline", "", " inc", "1:40002"),
+        ("parens", "(", ")", "1:10004"),
+        ("unclosed parens", "(", "", "1:10004"),
+        ("lists", "[", "]", "1:10004"),
+        ("blocks", "{a: ", "}", "1:40004"),
+        ("calls", "inc(", ")", "1:40007"),
+    ];
+    for (name, open, close, location) in cases {
+        let source = format!("r: {}1{}\n", open.repeat(LEVELS), close.repeat(LEVELS));
+        assert_nested_too_deeply(name, &source, location);
+    }
+
+    // Each step of a monadic block is nested inside the one before.
+    let steps: String = (0..LEVELS).map(|i| format!("a{i}: 1\n")).collect();
+    let source = format!("r: {{ :let\n{steps}}}.a0\n");
+    assert_nested_too_deeply("monadic block", &source, "5002:1");
+}
+
+fn assert_nested_too_deeply(name: &str, source: &str, location: &str) {
+    let slug = name.replace(' ', "-");
+    let file = format!("eu-nested-{}-{slug}.eu", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    std::fs::write(&path, source).unwrap();
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.arg(&path);
+    let output = run_with_deadline(cmd, std::time::Duration::from_secs(120));
+    std::fs::remove_file(&path).unwrap();
+    let output = output.unwrap_or_else(|| panic!("{name}: no result within 120 s"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // A line is tens of kilobytes long, so show only the start of each.
+    let shown: Vec<String> = stderr
+        .lines()
+        .map(|l| l.chars().take(200).collect())
+        .collect();
+    assert_eq!(output.status.code(), Some(1), "{name}: {shown:#?}");
+    assert!(
+        stderr.contains("expression nested too deeply: more than 10000 levels"),
+        "{name}: {shown:#?}"
+    );
+    assert!(
+        stderr.contains(&format!(".eu:{location}\n")),
+        "{name}: expected {location} in {shown:#?}"
+    );
 }

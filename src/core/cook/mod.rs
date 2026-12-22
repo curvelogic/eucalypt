@@ -1,5 +1,6 @@
 //! Cooking is the process of resolving operator fixities and
 //! precedence to turn operator soup into hierarchical expressions.
+use crate::common::depth::MAX_EXPRESSION_DEPTH;
 use crate::common::sourcemap::{HasSmid, Smid, SourceMap};
 use crate::core::anaphora;
 use crate::core::binding::{Scope, Var};
@@ -92,6 +93,10 @@ pub struct Cooker<'smap> {
     /// to one expression, so it is the only place that can mint the `Smid`
     /// spanning both (eu-1tkk.7.38).
     source_map: &'smap mut SourceMap,
+    /// The height of the tallest expression cooked since this was last
+    /// reset, so an expression's own is found by resetting this, cooking
+    /// its children, and reading it.
+    height: usize,
 }
 
 /// Split a list of cooked atoms at catenation operator boundaries.
@@ -120,8 +125,9 @@ fn split_at_cat_operators(atoms: Vec<shunt::Atom>) -> Vec<Vec<shunt::Atom>> {
 }
 
 /// An atom as written (see `shunt::shunt`). `HasSmid` gives an anaphor no
-/// location, but each anaphor carries the `Smid` of its token.
-fn written(expr: &RcExpr) -> shunt::Written {
+/// location, but each anaphor carries the `Smid` of its token. `height` is
+/// the height of `expr` once cooked.
+fn written(expr: &RcExpr, height: usize) -> shunt::Written {
     let (smid, anaphor) = match &*expr.inner {
         Expr::ExprAnaphor(s, _) => (*s, true),
         Expr::BlockAnaphor(s, _) => (*s, false),
@@ -138,6 +144,7 @@ fn written(expr: &RcExpr) -> shunt::Written {
         smid,
         anaphor,
         shape,
+        height,
     }
 }
 
@@ -158,6 +165,7 @@ impl<'smap> Cooker<'smap> {
             pending_expr_anaphora: HashMap::new(),
             pending_block_anaphora: HashMap::new(),
             source_map,
+            height: 0,
         }
     }
 
@@ -196,9 +204,35 @@ impl<'smap> Cooker<'smap> {
 
     /// Internal walk function for recursing down.
     /// Uses optimized try_walk_safe to avoid unnecessary allocations.
+    ///
+    /// It is an error for the cooked expression to be higher than
+    /// [`MAX_EXPRESSION_DEPTH`]: every later pass recurses over it.
     fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
+        let siblings = std::mem::take(&mut self.height);
+        let cooked = self.cook_node(&expr)?;
+        // A soup or argument tuple leaves no node of its own.
+        if !matches!(&*expr.inner, Expr::Soup(..) | Expr::ArgTuple(..)) {
+            self.height += 1;
+        }
+        if self.height > MAX_EXPRESSION_DEPTH {
+            return Err(CoreError::NestedTooDeeply(expr.smid()));
+        }
+        self.height = self.height.max(siblings);
+        Ok(cooked)
+    }
+
+    /// Cook an atom of a soup, with its extent as written.
+    fn cook_atom(&mut self, expr: &RcExpr) -> Result<shunt::Atom, CoreError> {
+        self.height = 0;
+        let cooked = self.cook_(expr.clone())?;
+        Ok((cooked, written(expr, self.height)))
+    }
+
+    /// Cook one node, leaving in `self.height` the height of its tallest
+    /// child or, for a soup, of the result.
+    fn cook_node(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
         match &*expr.inner {
-            Expr::Let(_, _, _) => self.cook_let(&expr),
+            Expr::Let(_, _, _) => self.cook_let(expr),
             Expr::Soup(_, ref xs, bracket) => self.cook_soup(xs, *bracket),
             Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
             Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
@@ -277,7 +311,7 @@ impl<'smap> Cooker<'smap> {
             let old_in_expr_anaphor_scope = self.in_expr_anaphor_scope;
             let subcooked = filled
                 .iter()
-                .map(|e| Ok((self.cook_(e.clone())?, written(e))))
+                .map(|e| self.cook_atom(e))
                 .collect::<Result<Vec<shunt::Atom>, CoreError>>();
             self.in_expr_anaphor_scope = old_in_expr_anaphor_scope;
             subcooked
@@ -312,13 +346,19 @@ impl<'smap> Cooker<'smap> {
             // Split at catenation operators, shunt each group, collect as List
             let groups = split_at_cat_operators(atoms);
             let mut items = Vec::new();
+            let mut tallest = 0;
             for group in groups {
-                items.push(shunt::shunt(group, self.source_map)?);
+                let (item, height) = shunt::shunt(group, self.source_map)?;
+                tallest = tallest.max(height);
+                items.push(item);
             }
+            self.height = tallest + 1;
             let smid = exprs.first().map(|e| e.smid()).unwrap_or_default();
             Ok(RcExpr::from(Expr::List(smid, items)))
         } else {
-            shunt::shunt(atoms, self.source_map)
+            let (cooked, height) = shunt::shunt(atoms, self.source_map)?;
+            self.height = height;
+            Ok(cooked)
         }
     }
 
@@ -345,7 +385,7 @@ impl<'smap> Cooker<'smap> {
         let result = (|| {
             let atoms = filled
                 .iter()
-                .map(|e| Ok((self.cook_(e.clone())?, written(e))))
+                .map(|e| self.cook_atom(e))
                 .collect::<Result<Vec<shunt::Atom>, CoreError>>()?;
             let cooked = self.shunt_atoms(atoms, exprs, bracket)?;
             self.process_expr_anaphora(cooked)
@@ -376,6 +416,7 @@ impl<'smap> Cooker<'smap> {
     fn process_expr_anaphora(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
         let binders = anaphora::to_binding_pattern(&self.pending_expr_anaphora)?;
         self.pending_expr_anaphora.clear();
+        self.height += 1;
         // Do NOT call succ: close_lam_scope (inside core::lam) uses close_expr_vars
         // which already increments outer BV scope indices to account for the new lambda
         // scope. Calling succ first would double-increment them.
@@ -397,6 +438,7 @@ impl<'smap> Cooker<'smap> {
         let anaphora_vars: HashSet<String> =
             self.pending_block_anaphora.values().cloned().collect();
         self.pending_block_anaphora.clear();
+        self.height += 1;
 
         // Try to collapse: if the expression is a Let with a single
         // binding whose value is our anaphor var, eliminate the let
@@ -963,5 +1005,91 @@ pub mod tests {
             source_map.source_info_for_smid(outer_smid).unwrap().span,
             Some(Span::new(0u32, 7u32))
         );
+    }
+
+    /// Run `test` on a stack as large as `eu` has: a tree as high as the
+    /// limit is dropped recursively, which overflows a debug build's 2 MiB
+    /// test thread.
+    fn on_large_stack(test: fn()) {
+        std::thread::Builder::new()
+            .stack_size(crate::common::depth::STACK_SIZE)
+            .spawn(test)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    /// `1 + 1 + … + 1`, with `terms` terms: `terms` levels high.
+    fn sum(terms: usize) -> RcExpr {
+        let plus = core::infixl(Smid::fake(1), 50, bif("ADD"));
+        let mut xs = vec![num(1)];
+        for _ in 1..terms {
+            xs.extend([plus.clone(), num(1)]);
+        }
+        soup(xs)
+    }
+
+    fn cooks(expr: RcExpr) -> bool {
+        match cook(expr, &mut SourceMap::new()) {
+            Ok(_) => true,
+            Err(CoreError::NestedTooDeeply(_)) => false,
+            Err(e) => panic!("unexpected error {e}"),
+        }
+    }
+
+    /// eu-92f0m.7: the limit on the height of the cooked tree is exact for
+    /// chains of left- and right-associative operators and of prefixes.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn test_operator_chain_depth_limit() {
+        on_large_stack(|| {
+            assert!(cooks(sum(MAX_EXPRESSION_DEPTH)));
+            assert!(!cooks(sum(MAX_EXPRESSION_DEPTH + 1)));
+
+            let right = |terms: usize| {
+                let cons = core::infixr(Smid::fake(1), 50, bif("CONS"));
+                let mut xs = vec![num(1)];
+                for _ in 1..terms {
+                    xs.extend([cons.clone(), num(1)]);
+                }
+                soup(xs)
+            };
+            assert!(cooks(right(MAX_EXPRESSION_DEPTH)));
+            assert!(!cooks(right(MAX_EXPRESSION_DEPTH + 1)));
+
+            let prefixes = |n: usize| {
+                let neg = core::prefix(Smid::fake(1), 88, bif("NEG"));
+                let mut xs = vec![neg; n];
+                xs.push(num(1));
+                soup(xs)
+            };
+            assert!(cooks(prefixes(MAX_EXPRESSION_DEPTH - 1)));
+            assert!(!cooks(prefixes(MAX_EXPRESSION_DEPTH)));
+        });
+    }
+
+    /// eu-92f0m.7: height adds up through nesting, but not across siblings.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn test_depth_limit_counts_nesting_not_size() {
+        on_large_stack(|| {
+            let half = MAX_EXPRESSION_DEPTH / 2 + 1;
+            let list = core::list(Smid::fake(1), vec![sum(half), sum(half), sum(half)]);
+            assert!(cooks(list.clone()));
+
+            // Lists nested directly in each other, with no operators.
+            let nested =
+                |levels| (1..levels).fold(num(1), |e, _| core::list(Smid::fake(1), vec![e]));
+            assert!(cooks(nested(MAX_EXPRESSION_DEPTH)));
+            assert!(!cooks(nested(MAX_EXPRESSION_DEPTH + 1)));
+
+            // The parenthesised list is the first term of another chain.
+            let plus = core::infixl(Smid::fake(1), 50, bif("ADD"));
+            let mut xs = vec![soup(vec![list])];
+            for _ in 1..half {
+                xs.extend([plus.clone(), num(1)]);
+            }
+            assert!(!cooks(soup(xs)));
+        });
     }
 }

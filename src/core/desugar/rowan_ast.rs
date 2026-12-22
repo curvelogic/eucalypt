@@ -11,7 +11,10 @@ use crate::core::metadata::{
     DesugarPhaseDeclarationMetadata, ReadMetadata, TraceSpec,
 };
 use crate::{
-    common::sourcemap::{HasSmid, Smid},
+    common::{
+        depth::MAX_EXPRESSION_DEPTH,
+        sourcemap::{HasSmid, Smid},
+    },
     core::{
         anaphora::{BLOCK_ANAPHORA, EXPR_ANAPHORA},
         binding::{BoundVar, Scope, Var},
@@ -1230,6 +1233,21 @@ fn lookup_monad_type(
     }
 }
 
+/// Check that the chain of binds a monadic block desugars to, each nested in
+/// a lambda inside the one before, stays within [`MAX_EXPRESSION_DEPTH`].
+fn check_bind_chain_depth(
+    decls: &[rowan_ast::Declaration],
+    desugarer: &mut Desugarer,
+) -> Result<(), CoreError> {
+    match decls.get(MAX_EXPRESSION_DEPTH / 2) {
+        Some(decl) => {
+            let span = declaration_span_excluding_metadata(decl);
+            Err(CoreError::NestedTooDeeply(desugarer.new_smid(span)))
+        }
+        None => Ok(()),
+    }
+}
+
 /// Desugar a monadic block using a monad spec.
 ///
 /// Given a list of declarations `a: ma  b: mb`, a return element slice, and a
@@ -1256,6 +1274,7 @@ fn desugar_monadic_block(
     if decls.is_empty() {
         return Err(CoreError::EmptyMonadicBlock(smid));
     }
+    check_bind_chain_depth(&decls, desugarer)?;
 
     // We need to push all bind-names into the environment before desugaring
     // any bodies, so that later bodies can reference earlier names.
@@ -1388,6 +1407,7 @@ fn desugar_monadic_block_implicit(
     if decls.is_empty() {
         return Err(CoreError::EmptyMonadicBlock(smid));
     }
+    check_bind_chain_depth(&decls, desugarer)?;
 
     // Push all bind names into scope first.
     let bind_names: Vec<String> = decls

@@ -112,6 +112,13 @@ error: unterminated block (missing '}')
   │ ╰^
 ```
 
+An expression may nest at most 10,000 levels deep, counting brackets, and
+counting each operator in a chain without parentheses (`1 + 1 + …`) as a
+level. Deeper than that is `expression nested too deeply`, pointing at the
+bracket, operator or operand where the limit is passed. Generated source is
+the usual cause: put the values in a list, or in a data file, and fold over
+them instead.
+
 ### Binding errors (unresolved and self-referential names)
 
 Once the syntax is valid, eucalypt resolves every name to a binding. A

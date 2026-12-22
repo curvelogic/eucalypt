@@ -1,3 +1,4 @@
+pub mod depth;
 pub mod diagnostic_json;
 pub mod environment;
 pub mod evidence;
