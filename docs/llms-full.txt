@@ -14538,6 +14538,18 @@ eu input.eu -o output.json  # infers JSON format
 eu input.eu -o output.toml  # infers TOML format
 ```
 
+## TOML
+
+A list of blocks renders as `[[key]]` sections. TOML has no such form for a
+list that holds a block beside anything else, or for a list of lists of
+blocks, so there each block renders as an inline table:
+
+```toml
+servers = ["localhost", { host = "example.com", port = 80 }]
+```
+
+TOML has no null, so a null anywhere in the output is an error.
+
 ## Dicts
 
 A [dict](../guide/dicts.md) renders in every format as a mapping of its
