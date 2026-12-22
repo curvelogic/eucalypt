@@ -100,7 +100,10 @@ where
 {
     /// Validate the tree if required, adding to `errors`
     pub fn validate(&mut self) {
-        self.tree().validate(&mut self.errors);
+        // Nesting past the limit is reported alone: see `Parser::take_errors`.
+        if !matches!(self.errors[..], [ParseError::NestedTooDeeply { .. }]) {
+            self.tree().validate(&mut self.errors);
+        }
     }
 }
 
@@ -451,13 +454,12 @@ pub(crate) mod scaling {
 
     /// For a pass whose output is linear in depth, as a parse tree is.
     /// The deeper the input, the larger a quadratic term is against the
-    /// linear one: summing the lengths of all earlier tokens at each block
-    /// (the shape of the parser's defect before eu-oaz72.150) measures 7
-    /// here in a release build and 12 in a debug one, but under 3 at an
-    /// eighth of this depth.
+    /// linear one, so the deep input is as deep as the parser accepts
+    /// (`MAX_EXPRESSION_DEPTH`). Summing the lengths of all earlier tokens
+    /// for each token position measures 29 here in a debug build.
     pub(crate) const LINEAR_OUTPUT: Depths = Depths {
-        shallow: 500,
-        spread: 32,
+        shallow: 250,
+        spread: 40,
     };
 
     /// For formatting, whose output is quadratic in depth (each level is

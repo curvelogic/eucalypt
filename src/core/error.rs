@@ -1,4 +1,5 @@
 //! Errors encountered during desugaring to and processing core
+use crate::common::depth::MAX_EXPRESSION_DEPTH;
 use crate::common::sourcemap::SourceMap;
 use crate::common::sourcemap::{HasSmid, Smid};
 use crate::syntax::input::Input;
@@ -15,6 +16,10 @@ pub enum CoreError {
     InvalidEmbedding(String, Smid),
     #[error("no parsed AST found for input {0}")]
     NoParsedAstFor(Box<Input>),
+    /// Operators and brackets build a tree higher than
+    /// [`MAX_EXPRESSION_DEPTH`].
+    #[error("expression nested too deeply: more than {MAX_EXPRESSION_DEPTH} levels")]
+    NestedTooDeeply(Smid),
     #[error("too few operands available for operator")]
     TooFewOperands(Smid),
     /// Anaphora of different kinds ('_', '_0', sections) were mixed in one expression.
@@ -115,6 +120,7 @@ impl HasSmid for CoreError {
         match *self {
             InvalidMetadataDesugarPhase(s) => s,
             InvalidEmbedding(_, s) => s,
+            NestedTooDeeply(s) => s,
             TooFewOperands(s) => s,
             MixedAnaphora(s) => s,
             UnresolvedVariable(s, _) => s,

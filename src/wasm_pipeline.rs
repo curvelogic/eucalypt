@@ -1001,6 +1001,7 @@ fn parse_error_range(error: &rowan::ParseError) -> Option<::rowan::TextRange> {
         PE::DoubledBraceInCString { range } => Some(*range),
         PE::InvalidZdtLiteral { range, .. } => Some(*range),
         PE::InvalidDoubleColon { range } => Some(*range),
+        PE::NestedTooDeeply { range } => Some(*range),
         PE::UnclosedBracketExpr { range } => Some(*range),
         PE::MismatchedBrackets { close_range, .. } => Some(*close_range),
         PE::UnknownBracketPair { range, .. } => Some(*range),

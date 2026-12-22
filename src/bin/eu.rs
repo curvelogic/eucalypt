@@ -5,6 +5,7 @@ use std::thread;
 
 use std::io::{IsTerminal, Write};
 
+use eucalypt::common::depth::STACK_SIZE;
 use eucalypt::driver::check;
 use eucalypt::driver::doc;
 use eucalypt::driver::error::EucalyptError;
@@ -17,17 +18,6 @@ use eucalypt::driver::source::SourceLoader;
 use eucalypt::driver::tester;
 use eucalypt::driver::{eval, statistics::Statistics};
 
-/// Stack size for the main execution thread (64 MiB).
-///
-/// The OS default (8 MiB on macOS, 2–8 MiB on Linux) is too small for
-/// the in-process test runner, which accumulates significant stack depth
-/// across 100+ tests in a single process. Spawning on a larger stack
-/// prevents the SIGSEGV that otherwise occurs on macOS after test 115.
-///
-/// This is the standard Rust pattern for programs with deep call stacks
-/// (rustc itself uses it).
-const STACK_SIZE: usize = 64 * 1024 * 1024;
-
 pub fn main() {
     eucalypt::eval::machine::crash::install_crash_handler();
 
@@ -36,6 +26,9 @@ pub fn main() {
     })
     .expect("failed to set Ctrl-C handler");
 
+    // The OS default stack (8 MiB on macOS, 2–8 MiB on Linux) is too small
+    // for deeply nested expressions, and for the in-process test runner,
+    // which accumulates stack depth across 100+ tests.
     let exit_code = thread::Builder::new()
         .stack_size(STACK_SIZE)
         .spawn(run)

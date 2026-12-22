@@ -1234,7 +1234,7 @@ fn start_pipeline(job: PipelineJob) {
         return;
     }
     let spawned = std::thread::Builder::new()
-        .stack_size(64 * 1024 * 1024) // 64 MiB, matching the main thread
+        .stack_size(crate::common::depth::STACK_SIZE)
         .spawn(move || {
             let result = run_pipeline(&uri, &text, path.as_deref());
             if cancel.load(Ordering::SeqCst) {

@@ -120,6 +120,7 @@ fn rowan_error_range(error: &RowanParseError) -> Option<rowan::TextRange> {
         | DoubledBraceInCString { range }
         | InvalidZdtLiteral { range, .. }
         | InvalidDoubleColon { range }
+        | NestedTooDeeply { range }
         | UnclosedBracketExpr { range }
         | UnknownBracketPair { range, .. } => Some(*range),
         MissingDeclarationColon { head_range } => Some(*head_range),
