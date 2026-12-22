@@ -4,9 +4,29 @@
 toml-str: render-as(:toml, {x: 7, y: 8})
 data: toml-str parse-as(:toml)
 
+` "`v` rendered as TOML and read back"
+round-trip(v): render-as(:toml, v) parse-as(:toml)
+
+intact?(v): (v round-trip) = v
+
+` "a list holding a block beside anything else has no `[[key]]` form, so the
+   block is an inline table; it panicked or wrote text that is not TOML
+   (eu-agmfe)"
+mixed: {
+  scalar-first: { a: [1, {b: 1}] }
+  block-first: { a: [{b: 1}, 1] }
+  in-a-list: { a: [[], {b: 1}] }
+  nested: { a: [[{b: 1}, {c: [2, {d: "x y"}]}]] }
+  empty-block: { a: [{}, 1] }
+  quoted-key: { a: [1, {'b c': 1}] }
+  then-a-table: { a: [1, {b: 1}]  z: 2  t: {x: 1} }
+}
+
 tests: {
   key-x: data.x //= 7
   key-y: data.y //= 8
+  mixed-lists: mixed values all(intact?)
+  inline-table: (render-as(:toml, mixed.scalar-first) str.trim) = "a = [1, {{ b = 1 }}]"
 }
 
 RESULT: tests values all-true? then(:PASS, :FAIL)
