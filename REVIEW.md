@@ -158,8 +158,9 @@ even where two reviewed it. It reads only the changed lines: CI on the new
 head stands in for *The check*, and the code-review skill is not run
 again. A small push after a pass, such as a merge of `master`, gets the
 same check. A push that changes what the code does beyond the listed
-findings gets a re-review instead. A fixes check is not a review round
-(*Review rounds*).
+findings gets a re-review instead, or the confirm review if round 2 has
+run; after a confirm review it goes to the owner. A fixes check is not a
+review round (*Review rounds*).
 
 **Follow-up beads are for separate work only.** A finding becomes a new
 bead only when it cannot reasonably be done in this PR: it lies in another
@@ -243,10 +244,13 @@ A second independent review is one by a separately dispatched `rig-review`
 that formed its verdict without reading the first, recorded as a comment on
 the PR. Two reviewers are for the first round only: one `rig-review` does
 each later re-review, confirm review or fixes check, and its pass stands
-for both once every finding either reviewer raised is resolved. The owner
-sees these changes at release rather than per PR. Where release machinery
-is a workflow holding write access or a secret, or a script such a workflow
-runs, the owner-merges row above applies.
+for both once every finding either reviewer raised is resolved. If the
+second review had not run when the first sent the PR back, or the fixes
+bring the PR into one of these areas, it is still due, on the fixed head,
+and nothing merges until it has passed or its findings are resolved. The
+owner sees these changes at release rather than per PR. Where release
+machinery is a workflow holding write access or a secret, or a script such
+a workflow runs, the owner-merges row above applies.
 
 ## Review rounds
 
@@ -259,11 +263,12 @@ round 1 and posts no owner hold. Once the author has pushed fixes, a fresh
 `rig-review` runs the confirm review on the new head; its verdict line reads
 `rig-review round 3 (confirm): <verdict> at <head SHA>`:
 
-- **Scope.** It checks that each blocking finding raised in round 2 is
-  fixed. It also reviews the diff between round 2's head and the new head;
-  if that head is no longer an ancestor (a rebase, a force-push), it
-  compares the PR's own changes at the two heads (as `git range-diff`
-  does), and anything master brought in is out of scope. It
+- **Scope.** It checks that each blocking finding raised in round 2, or
+  by a second independent review still open, is fixed: "round-2 blocker"
+  below means either. It also reviews the diff between round 2's head and
+  the new head; if that head is no longer an ancestor (a rebase, a
+  force-push), it compares the PR's own changes at the two heads (as `git
+  range-diff` does), and anything master brought in is out of scope. It
   is not a new open-ended review: anything else is out of scope this
   round. CI on the new head is read first, as in every round.
 - **One reviewer**, as for every review after the first round, also where
