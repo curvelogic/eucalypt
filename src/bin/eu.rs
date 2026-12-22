@@ -43,6 +43,8 @@ pub fn main() {
 }
 
 fn run() -> i32 {
+    eucalypt::eval::machine::crash::record_stack_guard();
+
     let opt = EucalyptOptions::from_args();
 
     // LSP mode runs the language server and exits

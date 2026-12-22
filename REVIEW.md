@@ -54,15 +54,16 @@ why no harness test is possible.
 `tests/harness/` (a new target, or new checks in an existing one) wherever
 one fits. A new file is only for a new topic: it is named by topic, uses a
 number no other file in its directory uses, and is never named after a bead
-or plan phase. Cite the bead in doc metadata instead. A bead-named or
-duplicate-numbered file is a send-back.
+or plan phase. Cite the bead in doc metadata instead. A misplaced,
+bead-named or duplicate-numbered file is a presentation finding (*Findings
+are finished in the PR*).
 
 **Eucalypt style.** Every `.eu` file in the diff, harness tests and error
 fixtures included, follows `docs/eucalypt-style.md`. In particular: `then`
 rather than `if` (or a two-way `cond`) for a simple two-way test;
 juxtaposed `f[…]` and `g{…}` calls rather than `f([…])` and `g({…})`; and
 backtick doc metadata rather than `#` comments to document a declaration.
-A violation is a send-back.
+A violation is a presentation finding (*Findings are finished in the PR*).
 
 **No clippy suppression.** A new `#[allow(...)]`, `#![allow(...)]` or
 `#[expect(...)]` for a clippy lint, or a lint relaxed in configuration, is a
@@ -125,7 +126,8 @@ non-blocking items for later, this section is the stricter rule.
 the PR adds or changes or in behaviour its tests exercise:
 
 - a correctness defect: a wrong result; behaviour that contradicts its
-  doc string or docs; a hang, abort or panic; a result that differs
+  doc string or docs, unless the reviewer has established that the code is
+  right and the text wrong; a hang, abort or panic; a result that differs
   between source and blob prelude modes; a diagnostic that points at the
   wrong place;
 - a test that can pass without exercising what it claims to: it does not
@@ -133,14 +135,32 @@ the PR adds or changes or in behaviour its tests exercise:
 
 When in doubt whether a finding is one of these, it is.
 
+**Presentation findings never send a PR back.** A finding is presentation
+when the code and tests are right, and fixing it changes neither what any
+program does nor what any test checks: style, naming, wording, where a
+test or a figure lives, a missing confidence label on a figure the reviewer
+reproduced, the PR body, or a doc, comment or example that misdescribes
+code the reviewer has confirmed is right. It is non-blocking even where
+*Blocking* above asks for the thing it breaks; this rule wins over that
+section and over the reviewer's definition. A missing test, missing docs
+for a new feature and a figure the reviewer cannot reproduce are not
+presentation.
+
 **Non-blocking findings are fixed before merge.** Every other finding
-(style, wording, a small refactor, an edge case worth a check) is fixed in
+(presentation, a small refactor, an edge case worth a check) is fixed in
 this PR, or answered on the PR with the reason it does not apply. A review
 that finds no blocking items but some non-blocking ones posts the verdict
-`pass after fixes` and does not merge. Once the author has pushed, a
+`pass after fixes` and does not merge. Once the author has pushed, one
 **fixes check** by a fresh `rig-review` confirms each item is fixed or
 answered and that the new commits add nothing blocking, then merges under
-this file as usual. A fixes check is not a review round (*Review rounds*).
+this file as usual. There is one check for the PR, not one per reviewer,
+even where two reviewed it. It reads only the changed lines: CI on the new
+head stands in for *The check*, and the code-review skill is not run
+again. A small push after a pass, such as a merge of `master`, gets the
+same check. A push that changes what the code does beyond the listed
+findings gets a re-review instead, or the confirm review if round 2 has
+run; after a confirm review it goes to the owner. A fixes check is not a
+review round (*Review rounds*).
 
 **Follow-up beads are for separate work only.** A finding becomes a new
 bead only when it cannot reasonably be done in this PR: it lies in another
@@ -222,12 +242,15 @@ dispatching session; do not hold by default.
 
 A second independent review is one by a separately dispatched `rig-review`
 that formed its verdict without reading the first, recorded as a comment on
-the PR. Both must pass, and every finding raised by either reviewer must be
-resolved, before
-the PR is merged. The owner sees these changes at release rather than per
-PR. Where release machinery is a workflow holding write access or a
-secret, or a script such a workflow runs, the owner-merges row above
-applies.
+the PR. Two reviewers are for the first round only: one `rig-review` does
+each later re-review, confirm review or fixes check, and its pass stands
+for both once every finding either reviewer raised is resolved. If the
+second review had not run when the first sent the PR back, or the fixes
+bring the PR into one of these areas, it is still due, on the fixed head,
+and nothing merges until it has passed or its findings are resolved. The
+owner sees these changes at release rather than per PR. Where release
+machinery is a workflow holding write access or a secret, or a script such
+a workflow runs, the owner-merges row above applies.
 
 ## Review rounds
 
@@ -240,26 +263,24 @@ round 1 and posts no owner hold. Once the author has pushed fixes, a fresh
 `rig-review` runs the confirm review on the new head; its verdict line reads
 `rig-review round 3 (confirm): <verdict> at <head SHA>`:
 
-- **Scope.** It checks that each blocking finding raised in round 2 is
-  fixed, in round 2's verdict and, where a second independent review ran,
-  in that review too. It also reviews the diff between round 2's head and
+- **Scope.** It checks that each blocking finding raised in round 2, or
+  by a second independent review still open, is fixed: "round-2 blocker"
+  below means either. It also reviews the diff between round 2's head and
   the new head; if that head is no longer an ancestor (a rebase, a
   force-push), it compares the PR's own changes at the two heads (as `git
   range-diff` does), and anything master brought in is out of scope. It
   is not a new open-ended review: anything else is out of scope this
   round. CI on the new head is read first, as in every round.
-- **Two reviewers where two are required.** Where this file requires a
-  second independent review (the *Sensitive areas* rows that say so, and
-  an API specified in advance), the confirm round is two fresh `rig-review`s,
-  each forming its verdict without reading the other's.
+- **One reviewer**, as for every review after the first round, also where
+  this file requires a second independent review (*Sensitive areas*).
 - **Pass.** If every round-2 blocker is fixed, nothing the fix commits
   changed is blocking, and CI on the new head is green, an agent may merge
   under this file as usual.
 - **Escalate.** If a round-2 blocker is still open (unfixed, or disputed
   rather than fixed), or the confirm review finds a new blocking item, the
-  confirm reviewer (each of them, where there are two) posts one comment
-  listing each open blocker for the owner, with the hold "Do not merge —
-  owner review", and leaves the PR open. No further round runs.
+  confirm reviewer posts one comment listing each open blocker for the
+  owner, with the hold "Do not merge — owner review", and leaves the PR
+  open. No further round runs.
 
 Unchanged: a PR this file reserves for the owner still goes to the owner
 after any pass, and an explicit hold still binds every agent and is

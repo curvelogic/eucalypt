@@ -220,9 +220,13 @@ embedder), so it prints a warning to stderr the first time it takes effect.
 
 The crash signal handler installs unconditionally in `main()` (no
 environment variable needed). On SIGSEGV or SIGBUS, it prints a
-diagnostic to stderr showing the faulting address and a stack
-backtrace before aborting. This is gated with `cfg(unix)` — not
-available on Windows.
+diagnostic to stderr showing the signal and the faulting address
+before the process dies of the signal. It runs on the alternate
+signal stack, so it can still report when the thread's own stack is
+full. On Linux and macOS, a stack overflow of the main evaluation
+thread is named as the cause; one on another thread, such as those the
+language server evaluates on, is reported by address only. The handler
+is gated with `cfg(unix)` — not available on Windows.
 
 ## Dump Commands
 
