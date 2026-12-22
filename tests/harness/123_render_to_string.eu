@@ -81,15 +81,16 @@ tests: {
 }
 
 ` { doc: "eu-oaz72.207: render a 5,000-key block of nested values in every
-         table-based format and read it back. Rendering copied the entries
-         so far on every key and value, which took minutes in a debug
-         build. `test_harness_123` in `tests/harness_test.rs` runs this
-         target under a deadline; it is not a `test-` target, so the
-         in-process run skips it (`export: :suppress` keeps it out of
-         the default output, so it is never evaluated there)."
-    target: :large-block-render
+         table-based format. The json, yaml, toml and edn output is read
+         back; the eu output is searched for the last key, as `parse-as`
+         does not read eu. Rendering copied the entries so far on every
+         key and value, which took minutes in a debug build, so
+         `test_harness_123` in `tests/harness_test.rs` runs this target
+         under a deadline first (`export: :suppress` keeps it out of the
+         file's default output)."
+    target: :test-large-block-render
     export: :suppress }
-large-block-render: {
+test-large-block-render: {
   ` :suppress
   n: 5000
   kv(i): ["k{i}" sym, {v: i, xs: [i]}]
@@ -109,7 +110,13 @@ large-block-render: {
     edn: round-trip(:edn) intact?
     eu: big render-as(:eu) str.contains?(last-key)
   }
-  verdict: checks values all-true? then("PASS", "FAIL")
+  RESULT: checks values all-true? then(:PASS, :FAIL)
 }
 
-RESULT: tests values map(_.pass) all-true? then(:PASS, :FAIL)
+` { doc: "Every check in `tests`. A file with a `test-` target runs only its
+         targets, so these need one too."
+    target: :test-render-as }
+test-render-as: {
+  checks: tests
+  RESULT: checks values map(_.pass) all-true? then(:PASS, :FAIL)
+}
