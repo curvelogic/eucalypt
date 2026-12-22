@@ -276,6 +276,86 @@ pub fn unregister_crash_diagnostics() {
 }
 
 // ---------------------------------------------------------------------------
+// Evaluation thread's stack guard (signal-safe)
+// ---------------------------------------------------------------------------
+
+/// Lowest address of the region a stack overflow of the evaluation thread
+/// faults in, or 0 if unknown.
+static STACK_GUARD_START: AtomicUsize = AtomicUsize::new(0);
+/// End (exclusive) of that region.
+static STACK_GUARD_END: AtomicUsize = AtomicUsize::new(0);
+
+/// Record where the calling thread's stack ends, so that the crash handler can
+/// name a stack overflow.
+///
+/// Call it at the start of the thread that evaluates. The bounds are looked up
+/// here because the lookup is not async-signal-safe. Where they cannot be
+/// found, the handler reports the fault without naming its cause.
+pub fn record_stack_guard() {
+    if let Some((start, end)) = current_stack_guard() {
+        STACK_GUARD_START.store(start, Ordering::Relaxed);
+        STACK_GUARD_END.store(end, Ordering::Relaxed);
+    }
+}
+
+/// The region an overflow of the calling thread's stack faults in.
+#[cfg(target_os = "linux")]
+fn current_stack_guard() -> Option<(usize, usize)> {
+    let mut low: *mut libc::c_void = std::ptr::null_mut();
+    let mut size: libc::size_t = 0;
+    let mut guard: libc::size_t = 0;
+    // SAFETY: `attr` is initialised by `pthread_getattr_np` before it is read,
+    // is read only if that succeeded, and is destroyed once.
+    unsafe {
+        let mut attr: libc::pthread_attr_t = std::mem::zeroed();
+        if libc::pthread_getattr_np(libc::pthread_self(), &mut attr) != 0 {
+            return None;
+        }
+        let found = libc::pthread_attr_getstack(&attr, &mut low, &mut size) == 0
+            && libc::pthread_attr_getguardsize(&attr, &mut guard) == 0;
+        libc::pthread_attr_destroy(&mut attr);
+        if !found {
+            return None;
+        }
+    }
+    // glibc before 2.27 counts the guard as part of the stack and later
+    // versions put it below, so take both sides, as the Rust runtime does.
+    let low = low as usize;
+    Some((low.checked_sub(guard)?, low.checked_add(guard)?))
+}
+
+/// The region an overflow of the calling thread's stack faults in.
+#[cfg(target_os = "macos")]
+fn current_stack_guard() -> Option<(usize, usize)> {
+    // SAFETY: these only read attributes of the calling thread, and `sysconf`
+    // only reads a system constant.
+    let (top, size, page) = unsafe {
+        let this = libc::pthread_self();
+        (
+            libc::pthread_get_stackaddr_np(this) as usize,
+            libc::pthread_get_stacksize_np(this),
+            libc::sysconf(libc::_SC_PAGESIZE),
+        )
+    };
+    // The guard is the page below the stack's lowest address.
+    let low = top.checked_sub(size)?;
+    Some((low.checked_sub(usize::try_from(page).ok()?)?, low))
+}
+
+/// Stack bounds are not looked up on other platforms.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn current_stack_guard() -> Option<(usize, usize)> {
+    None
+}
+
+/// Whether a fault at `addr` is an overflow of the recorded stack.
+#[cfg(any(unix, test))]
+fn in_stack_guard(addr: usize) -> bool {
+    (STACK_GUARD_START.load(Ordering::Relaxed)..STACK_GUARD_END.load(Ordering::Relaxed))
+        .contains(&addr)
+}
+
+// ---------------------------------------------------------------------------
 // Signal handler (native platforms only)
 // ---------------------------------------------------------------------------
 
@@ -283,12 +363,17 @@ pub fn unregister_crash_diagnostics() {
 ///
 /// This should be called once, early in `main()`, before any
 /// evaluation begins. On WASM and Windows this is a no-op.
+///
+/// The handler runs on the alternate signal stack (`SA_ONSTACK`), because
+/// after a stack overflow the thread's own stack has no room for it. The Rust
+/// runtime gives the original thread and every `std::thread` one; a thread
+/// without one still takes the signal on its own stack.
 #[cfg(unix)]
 pub fn install_crash_handler() {
     unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = crash_signal_handler as *const () as usize;
-        action.sa_flags = libc::SA_SIGINFO;
+        action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
         libc::sigemptyset(&mut action.sa_mask);
 
         libc::sigaction(libc::SIGSEGV, &action, std::ptr::null_mut());
@@ -419,6 +504,9 @@ unsafe extern "C" fn crash_signal_handler(
         write_stderr(b"Faulting address: ");
         write_stderr(&buf[..len]);
         write_stderr(b"\n");
+        if in_stack_guard(addr as usize) {
+            write_stderr(b"Cause: stack overflow (the evaluation thread ran out of stack)\n");
+        }
     }
 
     // Read diagnostics from global atomic pointer
