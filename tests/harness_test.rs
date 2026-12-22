@@ -8679,22 +8679,52 @@ pub fn test_nested_too_deeply() {
         assert_nested_too_deeply(name, &source, location);
     }
 
+    // At the limit, and one level past it. When that level is the expression
+    // as a whole, the error is at its start, not at something wrapped around
+    // it. Long sums make up the depth: 10,000 brackets or steps take too long
+    // here.
+    let sum = |terms: usize| format!("{}1", "1 + ".repeat(terms - 1));
+    let list = |terms| format!("r: {}{}{}\n", "[".repeat(100), sum(terms), "]".repeat(100));
+    let steps: String = (0..49).map(|i| format!("a{i}: 1\n")).collect();
+    let monadic = |terms| format!("r: {{ :let\n{steps}a49: {}\n}}.a0\n", sum(terms));
+    assert_not_nested_too_deeply("sum at the limit", &format!("r: {}\n", sum(10_000)));
+    assert_not_nested_too_deeply("list at the limit", &list(9_900));
+    assert_not_nested_too_deeply("monadic block at the limit", &monadic(9_900));
+    let source = format!("r: {}\n", sum(10_001));
+    assert_nested_too_deeply("sum just too deep", &source, "1:40002");
+    assert_nested_too_deeply("list just too deep", &list(9_901), "1:4");
+    assert_nested_too_deeply("monadic block just too deep", &monadic(9_901), "1:4");
+
     // Each step of a monadic block is nested inside the one before.
     let steps: String = (0..LEVELS).map(|i| format!("a{i}: 1\n")).collect();
     let source = format!("r: {{ :let\n{steps}}}.a0\n");
     assert_nested_too_deeply("monadic block", &source, "5002:1");
 }
 
-fn assert_nested_too_deeply(name: &str, source: &str, location: &str) {
+/// Run `eu` with `args` on a file holding `source`.
+fn run_on_generated_source(name: &str, source: &str, args: &[&str]) -> std::process::Output {
     let slug = name.replace(' ', "-");
     let file = format!("eu-nested-{}-{slug}.eu", std::process::id());
     let path = std::env::temp_dir().join(file);
     std::fs::write(&path, source).unwrap();
     let mut cmd = std::process::Command::new(eu_binary());
-    cmd.arg(&path);
+    cmd.args(args).arg(&path);
     let output = run_with_deadline(cmd, std::time::Duration::from_secs(120));
     std::fs::remove_file(&path).unwrap();
-    let output = output.unwrap_or_else(|| panic!("{name}: no result within 120 s"));
+    output.unwrap_or_else(|| panic!("{name}: no result within 120 s"))
+}
+
+/// `source` gets through the pass that applies the limit. It is not run, as
+/// the passes after that take too long on it.
+fn assert_not_nested_too_deeply(name: &str, source: &str) {
+    let output = run_on_generated_source(name, source, &["dump", "cooked"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let shown: String = stderr.chars().take(400).collect();
+    assert_eq!(output.status.code(), Some(0), "{name}: {shown}");
+}
+
+fn assert_nested_too_deeply(name: &str, source: &str, location: &str) {
+    let output = run_on_generated_source(name, source, &[]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     // A line is tens of kilobytes long, so show only the start of each.
     let shown: Vec<String> = stderr
