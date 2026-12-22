@@ -12,6 +12,7 @@
 //!   from scratch using the pretty printer. Uses `line_width` for breaking
 //!   decisions and applies consistent formatting rules.
 
+use crate::common::prettify::{concat_rc, intersperse_rc};
 use crate::syntax::rowan::ast::{self as rowan_ast, AstToken, HasSoup};
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use pretty::RcDoc;
@@ -555,7 +556,7 @@ impl Formatter {
             docs.push(self.reformat_element(elem));
         }
 
-        RcDoc::concat(docs)
+        concat_rc(docs)
     }
 
     /// Check if an element at a given position is likely a prefix operator.
@@ -672,7 +673,7 @@ impl Formatter {
             }
             docs.push(RcDoc::text(" }"));
             let multi = self.multi_line_block(meta, parts);
-            return self.fit_or_break(RcDoc::concat(docs), multi);
+            return self.fit_or_break(concat_rc(docs), multi);
         }
 
         self.multi_line_block(meta, parts)
@@ -692,7 +693,7 @@ impl Formatter {
         }
         inner_docs.extend(parts.into_iter().map(DeclParts::into_multi_line));
 
-        let inner = RcDoc::intersperse(inner_docs, RcDoc::hardline());
+        let inner = intersperse_rc(inner_docs, RcDoc::hardline());
 
         // Nest includes the leading hardline so first line gets indented too
         RcDoc::text("{")
@@ -761,7 +762,7 @@ impl Formatter {
             let tail = &tail_slice[0];
             let head_docs: Vec<_> = heads.iter().map(|s| self.reformat_soup(s)).collect();
             return RcDoc::text("[")
-                .append(RcDoc::intersperse(head_docs, RcDoc::text(", ")))
+                .append(intersperse_rc(head_docs, RcDoc::text(", ")))
                 .append(RcDoc::text(" : "))
                 .append(self.reformat_soup(tail))
                 .append(RcDoc::text("]"));
@@ -771,12 +772,12 @@ impl Formatter {
 
         // Single line: [a, b, c]
         let flat = RcDoc::text("[")
-            .append(RcDoc::intersperse(docs.iter().cloned(), RcDoc::text(", ")))
+            .append(intersperse_rc(docs.iter().cloned(), RcDoc::text(", ")))
             .append(RcDoc::text("]"));
 
         // Multi-line - same pattern as blocks for consistent indentation
         let indent = self.config.indent_size;
-        let inner = RcDoc::intersperse(docs, RcDoc::text(",").append(RcDoc::hardline()));
+        let inner = intersperse_rc(docs, RcDoc::text(",").append(RcDoc::hardline()));
         let multi = RcDoc::text("[")
             .append(RcDoc::hardline().append(inner).nest(indent as isize))
             .append(RcDoc::hardline())
@@ -817,7 +818,7 @@ impl Formatter {
 
         let docs: Vec<_> = items.iter().map(|s| self.reformat_soup(s)).collect();
         RcDoc::text("(")
-            .append(RcDoc::intersperse(docs, RcDoc::text(", ")))
+            .append(intersperse_rc(docs, RcDoc::text(", ")))
             .append(RcDoc::text(")"))
     }
 
@@ -1652,6 +1653,21 @@ mod correctness_tests {
         // Past the width, breaking would not help, so the innermost list
         // stays on one line.
         assert!(out.contains("a39: [1]"), "{out}");
+    }
+
+    /// Freeing the document recursed once per element (eu-sll1u).
+    #[test]
+    fn test_long_list_reformats_on_a_small_stack() {
+        std::thread::Builder::new()
+            .stack_size(4 * 1024 * 1024)
+            .spawn(|| {
+                let items: Vec<String> = (0..60_000).map(|i| i.to_string()).collect();
+                let out = reformat(&format!("xs: [{}]\n", items.join(", ")));
+                assert!(out.ends_with("59999\n]\n"));
+            })
+            .expect("spawn")
+            .join()
+            .expect("a long list prints on a small stack");
     }
 
     #[test]

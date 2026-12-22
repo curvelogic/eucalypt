@@ -51,6 +51,16 @@ tests: {
     pass: result str.contains?(":ok")
   }
 
+  ` "render-as(:eu) on a long list does not nest per element: freeing the
+     laid-out document recursed once per element. test_harness_136 runs this
+     file on a small stack, so a regression overflows it (eu-sll1u)"
+  eu-long-list: {
+    n: 60000
+    last: str.of(n - 1)
+    result: range(0, n) render-as(:eu)
+    pass: result str.contains?(last)
+  }
+
 }
 
 RESULT: tests values map(_.pass) all-true? then(:PASS, :FAIL)

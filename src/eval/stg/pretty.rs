@@ -6,7 +6,7 @@ use pretty::{DocAllocator, DocBuilder};
 
 use super::syntax::{LambdaForm, StgSyn};
 use super::tags::DataConstructor;
-use crate::common::prettify::ToPretty;
+use crate::common::prettify::{intersperse, ToPretty};
 use crate::eval::intrinsics;
 
 /// Format a data constructor tag as a readable name where possible.
@@ -99,7 +99,7 @@ impl ToPretty for StgSyn {
                     .append(
                         allocator
                             .line()
-                            .append(allocator.intersperse(branch_docs, allocator.line()).align())
+                            .append(intersperse(allocator, branch_docs, allocator.line()).align())
                             .nest(2),
                     )
                     .group()
@@ -110,39 +110,29 @@ impl ToPretty for StgSyn {
                     return allocator.text(name);
                 }
                 let args_docs = args.iter().map(|r| allocator.text(format!("{r}")));
-                allocator.text(name).append(
-                    allocator
-                        .intersperse(args_docs, allocator.text(", "))
-                        .parens(),
-                )
+                allocator
+                    .text(name)
+                    .append(intersperse(allocator, args_docs, allocator.text(", ")).parens())
             }
             StgSyn::App { callable, args, .. } => {
                 let args_docs = args.iter().map(|r| allocator.text(format!("{r}")));
-                allocator.text(format!("{callable}")).append(
-                    allocator
-                        .intersperse(args_docs, allocator.text(", "))
-                        .parens(),
-                )
+                allocator
+                    .text(format!("{callable}"))
+                    .append(intersperse(allocator, args_docs, allocator.text(", ")).parens())
             }
             StgSyn::DirectApp { callable, args, .. } => {
                 let args_docs = args.iter().map(|r| allocator.text(format!("{r}")));
                 allocator
                     .text("→")
                     .append(allocator.text(format!("{callable}")))
-                    .append(
-                        allocator
-                            .intersperse(args_docs, allocator.text(", "))
-                            .parens(),
-                    )
+                    .append(intersperse(allocator, args_docs, allocator.text(", ")).parens())
             }
             StgSyn::Bif { intrinsic, args } => {
                 let name = intrinsics::intrinsic(*intrinsic as usize).name();
                 let args_docs = args.iter().map(|r| allocator.text(format!("{r}")));
-                allocator.text(name).append(
-                    allocator
-                        .intersperse(args_docs, allocator.text(", "))
-                        .parens(),
-                )
+                allocator
+                    .text(name)
+                    .append(intersperse(allocator, args_docs, allocator.text(", ")).parens())
             }
             StgSyn::Let { bindings, body } => {
                 let binding_docs = bindings.iter().enumerate().map(|(i, d)| {
@@ -154,9 +144,12 @@ impl ToPretty for StgSyn {
                 allocator
                     .text("let ")
                     .append(
-                        allocator
-                            .intersperse(binding_docs, allocator.text(";").append(allocator.line()))
-                            .align(),
+                        intersperse(
+                            allocator,
+                            binding_docs,
+                            allocator.text(";").append(allocator.line()),
+                        )
+                        .align(),
                     )
                     .append(allocator.line())
                     .append(allocator.text("in "))
@@ -173,9 +166,12 @@ impl ToPretty for StgSyn {
                 allocator
                     .text("letrec ")
                     .append(
-                        allocator
-                            .intersperse(binding_docs, allocator.text(";").append(allocator.line()))
-                            .align(),
+                        intersperse(
+                            allocator,
+                            binding_docs,
+                            allocator.text(";").append(allocator.line()),
+                        )
+                        .align(),
                     )
                     .append(allocator.line())
                     .append(allocator.text("in "))

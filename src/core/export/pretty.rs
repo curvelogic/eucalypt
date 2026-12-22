@@ -1,5 +1,8 @@
 //! Export pretty printed version of core.
-use crate::common::{prettify::ToPretty, truncate::Truncated};
+use crate::common::{
+    prettify::{intersperse, ToPretty},
+    truncate::Truncated,
+};
 use crate::core::binding::Var;
 use crate::core::expr::*;
 use pretty::{DocAllocator, DocBuilder};
@@ -81,9 +84,12 @@ impl ToPretty for RcExpr {
                 allocator
                     .text("let ")
                     .append(
-                        allocator
-                            .intersperse(binding_docs, allocator.text(";").append(allocator.line()))
-                            .align(),
+                        intersperse(
+                            allocator,
+                            binding_docs,
+                            allocator.text(";").append(allocator.line()),
+                        )
+                        .align(),
                     )
                     .append(allocator.line())
                     .append(allocator.text("in "))
@@ -121,12 +127,12 @@ impl ToPretty for RcExpr {
                         allocator
                             .line()
                             .append(
-                                allocator
-                                    .intersperse(
-                                        decl_docs,
-                                        allocator.text(",").append(allocator.line()),
-                                    )
-                                    .align(),
+                                intersperse(
+                                    allocator,
+                                    decl_docs,
+                                    allocator.text(",").append(allocator.line()),
+                                )
+                                .align(),
                             )
                             .nest(2),
                     )
@@ -142,13 +148,13 @@ impl ToPretty for RcExpr {
                 allocator
                     .text("[")
                     .append(
-                        allocator
-                            .intersperse(
-                                elements_docs,
-                                allocator.text(",").append(allocator.space()),
-                            )
-                            .group()
-                            .nest(1),
+                        intersperse(
+                            allocator,
+                            elements_docs,
+                            allocator.text(",").append(allocator.space()),
+                        )
+                        .group()
+                        .nest(1),
                     )
                     .append(allocator.text("]"))
                     .group()
@@ -168,13 +174,13 @@ impl ToPretty for RcExpr {
                 allocator
                     .text("(")
                     .append(
-                        allocator
-                            .intersperse(
-                                elements_docs,
-                                allocator.text(",").append(allocator.space()),
-                            )
-                            .group()
-                            .nest(1),
+                        intersperse(
+                            allocator,
+                            elements_docs,
+                            allocator.text(",").append(allocator.space()),
+                        )
+                        .group()
+                        .nest(1),
                     )
                     .append(allocator.text(")"))
             }
@@ -186,7 +192,7 @@ impl ToPretty for RcExpr {
 
                 allocator
                     .text("\u{03bb}(")
-                    .append(allocator.intersperse(parameter_docs, allocator.text(", ")))
+                    .append(intersperse(allocator, parameter_docs, allocator.text(", ")))
                     .append(allocator.text(")."))
                     .append(allocator.line())
                     .append(scope.body.pretty(allocator).nest(2))
@@ -208,8 +214,7 @@ impl ToPretty for RcExpr {
                 target
                     .append(allocator.text("("))
                     .append(
-                        allocator
-                            .intersperse(args_docs, allocator.text(", "))
+                        intersperse(allocator, args_docs, allocator.text(", "))
                             .group()
                             .nest(2),
                     )
@@ -221,8 +226,7 @@ impl ToPretty for RcExpr {
                 allocator
                     .text("(")
                     .append(
-                        allocator
-                            .intersperse(elements_docs, allocator.space())
+                        intersperse(allocator, elements_docs, allocator.space())
                             .group()
                             .nest(2),
                     )
@@ -259,6 +263,20 @@ pub mod tests {
     pub fn test_primitives() {
         assert_eq!(prettify(&Primitive::Str("blah".to_string())), "\"blah\"\n");
         assert_eq!(prettify(&Primitive::Sym("foo".to_string())), ":foo\n");
+    }
+
+    /// Freeing the document recursed once per element (eu-sll1u).
+    #[test]
+    pub fn test_long_list_prints_on_a_small_stack() {
+        std::thread::Builder::new()
+            .stack_size(4 * 1024 * 1024)
+            .spawn(|| {
+                let out = prettify(&list((0..100_000).map(num).collect()));
+                assert!(out.ends_with("99999]\n"));
+            })
+            .expect("spawn")
+            .join()
+            .expect("a long list prints on a small stack");
     }
 
     #[test]
