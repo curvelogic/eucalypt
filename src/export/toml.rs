@@ -292,7 +292,7 @@ impl Emitter for TomlEmitter<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))] // proptest is not built for WASM
 mod tests {
     use super::*;
     use proptest::prelude::*;
