@@ -98,15 +98,15 @@ Every regression test must be **fault-injection verified**: break the code under
 
 ### Memory Management
 
-Generational GC with multiple generations: bump allocation for the young generation, mark-and-sweep for older ones, over a custom memory layout for eucalypt values.
+Single-generation, stop-the-world, Immix-style mark-region GC over a custom memory layout: bump allocation into 32 KiB blocks of 128-byte lines, marking of live lines as well as live objects, lazy sweeping, and evacuation of sparse or fragmented blocks when a collection chooses it. There is no generational or concurrent collection. See `docs/development/gc-implementation.md`.
 
 ### Debug Environment Variables
 
 | Variable | Effect |
 |----------|--------|
 | `EU_GC_POISON=1` | Fill swept memory with `0xDE` poison pattern. Detects use-after-free by checking for poison in `mark()`. Also enables hole verification in the bump allocator. |
-| `EU_GC_VERIFY=1` | After each GC mark phase, re-traverse from roots and verify no reachable objects were missed. Panics if any unmarked-but-reachable objects are found. |
-| `EU_GC_VERIFY=2` | Full multi-checkpoint structural verification: header validity, pointer validity, line consistency (post-mark), forwarding pointer lifecycle (post-evacuate/update), and block list integrity (post-sweep). Level 2 implies level 1. |
+| `EU_GC_VERIFY=1` | After each GC mark phase, re-traverse from roots and verify no reachable objects were missed. Panics if any unmarked-but-reachable objects are found, or if marking meets a stale forwarded pointer: any forwarded header in a non-evacuating collection; in an evacuating one, a header this collection did not mark, or one outside its candidate blocks. |
+| `EU_GC_VERIFY=2` | Full multi-checkpoint structural verification: header validity, pointer validity, line consistency (post-mark), forwarding pointer lifecycle (post-evacuate/update), and block list integrity (post-sweep). After the update phase of an evacuating collection it also traverses from the roots and panics on any reference still pointing at a forwarded (old) copy; this is the full check for missed updates, and level 1 is a cheaper backstop (`docs/development/gc-implementation.md`, "Verifying forwarding"). Level 2 implies level 1. |
 | `EU_GC_SAFEPOINT_COLLECT=1` | Collect (retiring the head and overflow blocks first, sweeping every block after) at each intrinsic allocation safepoint, where an intrinsic declares all its live handles rooted (`IntrinsicMachine::gc_alloc_safepoint`). Allocation never collects otherwise, so this is how a test forces a collection into a run of intrinsic allocations. Combine with `EU_GC_STRESS=1 EU_GC_POISON=1`. |
 | `EU_STACK_DIAG=1` | Log continuation stack composition to stderr whenever a new max stack depth is reached. |
 | `EU_ERROR_TRACE_DUMP=1` | Dump full env trace and stack trace Smid details as diagnostic notes on every execution error. Useful for debugging which source locations are available at error time. |
