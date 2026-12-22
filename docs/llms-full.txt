@@ -2196,7 +2196,13 @@ Entries come out — from `to-list`, `keys`, `values` and in rendered output —
 in key order. Numbers order numerically, strings by their text, symbols by
 name and lists element by element, and across kinds numbers come before
 strings, strings before symbols, and symbols before lists. `1` and `1.0` are
-the same key.
+the same key, and where both forms meet, in one list of pairs, an update or
+a merge, the integer form is kept, whatever the order:
+
+```eu
+both: dict.of[[1.0, :a], [1, :b]] dict.to-list //=> [[1, :b]]
+shown: dict.of[[1.0, :a], [1, :b]] dict.keys map(str.of) //=> ["1"]
+```
 
 ```eu
 ` :suppress
@@ -10682,6 +10688,20 @@ eu -e '[1, 2, 2, 3, 3, 3] set.of set.to-list'
 Duplicates are removed and elements are sorted. `set.from-list` is an
 alias of `set.of` — the same function, pairing with `set.to-list`.
 
+`1` and `1.0` are one element. Where both forms meet, in `set.of`,
+`set.add`, `set.union` or `set.intersect`, the integer form is kept,
+whatever the order:
+
+```sh
+eu -e '[1.0, 2] set.of set.add(1) set.union([2.0, 3.0] set.of) set.to-list'
+```
+
+```yaml
+- 1
+- 2
+- 3.0
+```
+
 The empty set is written as `∅`:
 
 ```sh
@@ -12564,10 +12584,10 @@ character.
 
 | Function | Description |
 |----------|-------------|
-| `set.of` | Create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed) |
+| `set.of` | Create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed; of `1` and `1.0`, which are equal, the integer form is kept) |
 | `set.from-list` | Alias of `set.of`: create a set from list `xs` of primitive values or lists of them |
 | `set.to-list` | Return sorted list of elements in set `s`: numbers, then strings, then symbols, then lists |
-| `set.add` | Add element `e` to set `s` |
+| `set.add` | Add element `e` to set `s`. If `s` holds an equal element, the integer form of the two is kept (`1` over `1.0`) |
 | `set.remove` | Remove element `e` from set `s` |
 | `set.contains?` | True if set `s` contains element `e` |
 | `set.size` | Return number of elements in set `s` |
@@ -12576,8 +12596,8 @@ character.
 | `set.pop-min` | Return `[elem, rest]` for the least element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n): use it to take from a worklist set |
 | `set.pop-max` | Return `[elem, rest]` for the greatest element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n) |
 | `set.empty?(s)` | True if set `s` has no elements |
-| `set.union` | Return union of sets `a` and `b` |
-| `set.intersect` | Return intersection of sets `a` and `b` |
+| `set.union` | Return union of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`) |
+| `set.intersect` | Return intersection of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`) |
 | `set.diff` | Return elements in set `a` that are not in set `b`. Pipeline form: `a set.diff(b)` is `a` minus `b` |
 | `set.subset?(b, a)` | True if every element of set `a` is in set `b`. Pipeline form: `a set.subset?(b)` is true when `a` is a subset of `b` |
 | `set.sample(k, s, stream)` | Random monad action: pick `n` random elements from set `s`. Returns value/rest block; a negative `n` samples nothing; a non-integer `n` is an error |
@@ -12630,7 +12650,7 @@ q: s set.pop-max first                    //=> 9
 
 | Function | Description |
 |----------|-------------|
-| `dict.of` | Create a dict from list `pairs` of `[key, value]` pairs. Keys are evaluated fully; values stay lazy. Where keys are equal (`1` and `1.0` are equal keys), the first key and the last value are kept |
+| `dict.of` | Create a dict from list `pairs` of `[key, value]` pairs. Keys are evaluated fully; values stay lazy. Where keys are equal (`1` and `1.0` are equal keys), the integer form of the key and the last value are kept |
 | `dict.from-list` | Alias of `dict.of` |
 | `dict.empty` | The empty dict |
 | `dict.to-list` | Return the entries of dict `d` as `[key, value]` pairs in key order |
@@ -12638,7 +12658,7 @@ q: s set.pop-max first                    //=> 9
 | `dict.get-or` | Return the value at key `k` in dict `d`, or `default` if `d` does not hold it |
 | `dict.get-in(d, k)` | As `dict.get`, with the dict first: return the value at key `k` in dict `d`; an error naming the key if `d` does not hold it. `ks map(dict.get-in(d))` looks up each key of `ks` in `d` |
 | `dict.get-in-or(d, z, k)` | As `dict.get-or`, with the dict and then the default first: return the value at key `k` in dict `d`, or `z` if `d` does not hold it. `ks map(dict.get-in-or(d, 0))` looks up each key of `ks` in `d`, with 0 for absent keys |
-| `dict.assoc` | Return dict `d` with key `k` mapped to the lazy value `v`. If `d` holds an equal key, that key is kept and only its value replaced |
+| `dict.assoc` | Return dict `d` with key `k` mapped to the lazy value `v`. If `d` holds an equal key, its value is replaced, and the integer form of the key is kept (`1` over `1.0`) |
 | `dict.dissoc` | Return dict `d` without key `k` |
 | `dict.contains?` | True if dict `d` holds key `k` |
 | `dict.size` | Return the number of entries in dict `d` |
@@ -12652,7 +12672,7 @@ q: s set.pop-max first                    //=> 9
 | `dict.range` | Return the dict of the entries of dict `d` whose keys `k` satisfy `lo ≤ k < hi` |
 | `dict.update` | Return dict `d` with key `k` mapped to the lazy value `f(old)`, where `old` is the value at `k`, or `default` if `d` does not hold `k` |
 | `dict.update-strict` | As `dict.update`, but `f(old)` is evaluated before it is stored, so repeated updates (such as counting) do not build up unevaluated values |
-| `dict.merge-with` | Return the union of dicts `a` and `b`. Where both hold a key, the value is the lazy `f(va, vb)`, with `a`'s value first, and `a`'s key is kept |
+| `dict.merge-with` | Return the union of dicts `a` and `b`. Where both hold a key, the value is the lazy `f(va, vb)`, with `a`'s value first, and the integer form of the key is kept (`1` over `1.0`) |
 | `dict.merge-with-strict` | As `dict.merge-with`, but each combined value `f(va, vb)` is evaluated before the dict is returned, in constant stack however large `b` is |
 | `dict.from-block(b)` | Create a dict from block `b`, keyed by its symbol keys. Values stay lazy |
 | `dict.to-block` | Return a block of the entries of dict `d` in key order. Symbol keys are kept, string keys become symbols, and number keys become symbols of their rendered text. A list key, or two keys that become the same symbol (a string and a symbol with the same text, say), is an error |
@@ -15999,7 +16019,9 @@ counting loop use `update-strict` or `merge-with-strict`, which evaluate each
 new value, so no chain of unevaluated additions builds up.
 
 Order across types: numbers < strings < symbols (by name) < lists
-(lexicographic). `dict.of` keeps the first of equal keys and the last value.
+(lexicographic). Where `1` and `1.0` meet as keys of a dict or elements of a
+set, the integer form is kept, whatever the order; `dict.of` keeps the last
+value.
 A dict renders as a mapping in key order (number keys as their rendered
 text, string keys as their text, symbol keys as their name); a list key, or
 two keys with the same text (`1` and `"1"`), is an error, so render
@@ -19406,7 +19428,7 @@ and each is computed at most once.
 
 | Expression | Description |
 |---|---|
-| `pairs dict.of` / `pairs dict.from-list` | Dict from `[key, value]` pairs (aliases); equal keys keep the first key and the last value |
+| `pairs dict.of` / `pairs dict.from-list` | Dict from `[key, value]` pairs (aliases); equal keys keep the last value |
 | `dict.empty` / `d dict.empty?` | The empty dict / has no entries? |
 | `d dict.get(k)` | Value at `k`; an error if absent |
 | `d dict.get-or(k, default)` | Value at `k`, or `default` |
@@ -19423,7 +19445,7 @@ and each is computed at most once.
 | `b dict.from-block` / `d dict.to-block` | Block to dict (symbol keys) / dict to block (string, symbol and number keys) |
 
 Keys order numbers < strings < symbols < lists; `1` and `1.0` are the same
-key. A dict renders as a mapping in key order, each key as its text; a list
+key, and the integer is kept where both meet. A dict renders as a mapping in key order, each key as its text; a list
 key, or two keys with the same text (`1` and `"1"`), is an error — render
 `dict.to-list` instead. Typed `dict(k, v)` (bare `dict` is `dict(any, any)`).
 See the [Dicts guide](../guide/dicts.md).

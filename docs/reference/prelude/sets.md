@@ -4,10 +4,10 @@
 
 | Function | Description |
 |----------|-------------|
-| `set.of` | Create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed) |
+| `set.of` | Create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed; of `1` and `1.0`, which are equal, the integer form is kept) |
 | `set.from-list` | Alias of `set.of`: create a set from list `xs` of primitive values or lists of them |
 | `set.to-list` | Return sorted list of elements in set `s`: numbers, then strings, then symbols, then lists |
-| `set.add` | Add element `e` to set `s` |
+| `set.add` | Add element `e` to set `s`. If `s` holds an equal element, the integer form of the two is kept (`1` over `1.0`) |
 | `set.remove` | Remove element `e` from set `s` |
 | `set.contains?` | True if set `s` contains element `e` |
 | `set.size` | Return number of elements in set `s` |
@@ -16,8 +16,8 @@
 | `set.pop-min` | Return `[elem, rest]` for the least element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n): use it to take from a worklist set |
 | `set.pop-max` | Return `[elem, rest]` for the greatest element of set `s`, where `rest` is `s` without it; an error if `s` is empty. O(log n) |
 | `set.empty?(s)` | True if set `s` has no elements |
-| `set.union` | Return union of sets `a` and `b` |
-| `set.intersect` | Return intersection of sets `a` and `b` |
+| `set.union` | Return union of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`) |
+| `set.intersect` | Return intersection of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`) |
 | `set.diff` | Return elements in set `a` that are not in set `b`. Pipeline form: `a set.diff(b)` is `a` minus `b` |
 | `set.subset?(b, a)` | True if every element of set `a` is in set `b`. Pipeline form: `a set.subset?(b)` is true when `a` is a subset of `b` |
 | `set.sample(k, s, stream)` | Random monad action: pick `n` random elements from set `s`. Returns value/rest block; a negative `n` samples nothing; a non-integer `n` is an error |

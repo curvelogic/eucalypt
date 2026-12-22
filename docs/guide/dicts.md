@@ -53,7 +53,13 @@ Entries come out — from `to-list`, `keys`, `values` and in rendered output —
 in key order. Numbers order numerically, strings by their text, symbols by
 name and lists element by element, and across kinds numbers come before
 strings, strings before symbols, and symbols before lists. `1` and `1.0` are
-the same key.
+the same key, and where both forms meet, in one list of pairs, an update or
+a merge, the integer form is kept, whatever the order:
+
+```eu
+both: dict.of[[1.0, :a], [1, :b]] dict.to-list //=> [[1, :b]]
+shown: dict.of[[1.0, :a], [1, :b]] dict.keys map(str.of) //=> ["1"]
+```
 
 ```eu
 ` :suppress
