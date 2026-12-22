@@ -11,10 +11,14 @@
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+mod common;
+
+use common::run_with_deadline;
 use eucalypt::eval::machine::crash;
 use std::hint::black_box;
 use std::os::unix::process::ExitStatusExt;
 use std::process::Command;
+use std::time::Duration;
 
 const MODE: &str = "EU_CRASH_HANDLER_TEST_MODE";
 const CAUSE: &str = "Cause: stack overflow";
@@ -99,11 +103,11 @@ fn another_fault_is_not_called_a_stack_overflow() {
 fn eu_names_a_stack_overflow() {
     let path = std::env::temp_dir().join(format!("eu-crash-handler-{}.eu", std::process::id()));
     std::fs::write(&path, format!("r: {}1\n", "1 + ".repeat(100_000))).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_eu"))
-        .arg(&path)
-        .output()
-        .unwrap();
+    let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
+    eu.arg(&path);
+    let output = run_with_deadline(eu, Duration::from_secs(120));
     std::fs::remove_file(&path).unwrap();
+    let output = output.expect("eu neither crashed nor finished within 120 s");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains(CAUSE),

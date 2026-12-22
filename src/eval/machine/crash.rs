@@ -513,7 +513,7 @@ unsafe extern "C" fn crash_signal_handler(
     let diag_ptr = CRASH_DIAG_PTR.load(Ordering::Acquire);
 
     if diag_ptr.is_null() {
-        write_stderr(b"(no VM diagnostics available - crash outside VM execution)\n");
+        write_stderr(b"(no VM diagnostics available)\n");
     } else {
         let diag = &*diag_ptr;
 
