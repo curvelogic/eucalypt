@@ -15004,7 +15004,7 @@ type, so that what you export matches what you evaluated.
 
 **What it means:** the output format needs the document to have a
 particular structure, and the value being rendered does not have it.
-Two cases raise it.
+Three cases raise it.
 
 **Whole-document shape.** `html` output renders *hiccup* markup — a list
 whose first item is the tag, optionally followed by an attribute block
@@ -15021,6 +15021,10 @@ cannot render. `yaml` and `edn` both represent such keys (`1: a` and
 warns on such a key too (`type mismatch calling 'kv-block'`), so this
 diagnostic confirms a mistake already flagged rather than refusing
 something idiomatic.
+
+**Nesting.** Every format but `text` accepts at most 10,000 levels of
+lists and blocks, one inside another. A list or block that contains
+itself has no end to its nesting, so it always passes the limit.
 
 **Example (document shape):**
 
@@ -15049,6 +15053,18 @@ error[EU-RENDER-SHAPE]: cannot render this document as JSON: a block key is the 
   = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged
 ```
 
+**Example (nesting):**
+
+```eucalypt
+main: { name: "loop" self: main }
+```
+
+```text
+error[EU-RENDER-SHAPE]: cannot render this document as YAML: the value is nested too deeply: more than 10000 levels of lists and blocks
+  = a list or block that contains itself nests without end
+  = a chain built as nested pairs renders as one level when it is made a flat list instead
+```
+
 **How to fix it:** for a shape mismatch, build the value as hiccup
 markup, e.g. `[:div, { id: "top" }, "hello"]`, and select it with a
 target or `-e` so that html is given the markup itself rather than the
@@ -15056,7 +15072,9 @@ enclosing unit's block. For a block key, give the block symbol keys —
 e.g. `kv-block(:one, "a")` — or convert the key to text with `str`
 before rendering. In either case you can instead choose a format that
 accepts the document as it stands: `yaml`, `json` or `text` for
-arbitrary shapes, and `yaml` or `edn` for keys that are not text.
+arbitrary shapes, and `yaml` or `edn` for keys that are not text. For
+nesting, render the part you need rather than the value that contains
+itself, or build a flat list in place of nested pairs.
 
 eucalypt reports this rather than coercing the value — a key rendered as
 `"1"` is not the key that was evaluated, and the difference survives into

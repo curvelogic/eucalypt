@@ -277,6 +277,7 @@ impl Emitter for TomlEmitter<'_> {
 
     fn unacceptable(&self, event: &Event) -> Option<Rejection> {
         super::unrepresentable_key("TOML", self.accum.expecting_key(), event)
+            .or_else(|| super::nested_too_deeply(self.accum.depth(), event))
     }
 
     fn unrepresentable(&self, primitive: &Primitive) -> Option<Rejection> {

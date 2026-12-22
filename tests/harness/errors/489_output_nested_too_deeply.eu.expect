@@ -1,0 +1,3 @@
+exit: 1
+stderr: "(?s)error\[EU-RENDER-SHAPE\].*cannot render this document as EDN: the value is nested too deeply: more than 10000 levels of lists and blocks"
+location: 3:23

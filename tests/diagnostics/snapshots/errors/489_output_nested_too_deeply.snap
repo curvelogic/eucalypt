@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/489_output_nested_too_deeply
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/489_output_nested_too_deeply.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-RENDER-SHAPE
+primary: user tests/harness/errors/489_output_nested_too_deeply.eu:3:23
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-RENDER-SHAPE]: cannot render this document as EDN: the value is nested too deeply: more than 10000 levels of lists and blocks
+  ┌─ tests/harness/errors/489_output_nested_too_deeply.eu:3:23
+  │
+3 │ nest(n, acc): (n = 0) then(acc, nest(n - 1, [acc]))
+  │                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = a list or block that contains itself nests without end
+  = a chain built as nested pairs renders as one level when it is made a flat list instead
+  = while evaluating (outermost first):
+    - nest at 489_output_nested_too_deeply.eu:3:23

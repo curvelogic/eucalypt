@@ -12,6 +12,7 @@ pub mod yaml;
 use self::html::HtmlMarkupSerialiser;
 
 use super::export::toml::TomlEmitter;
+use crate::common::depth::MAX_OUTPUT_DEPTH;
 use crate::eval::emit::Emitter;
 use edn::EdnEmitter;
 use eu::EuEmitter;
@@ -81,6 +82,38 @@ pub(crate) fn unrepresentable_key(
             "'yaml' and 'edn' output both support keys that are not text, \
              and render this block unchanged"
                 .to_string(),
+        ]),
+    )
+}
+
+/// Reject a list or block that would nest too deeply to render.
+///
+/// `open` is how many lists and blocks are open already. Checked as each one
+/// starts, so a value that contains itself is refused too, rather than
+/// followed until memory runs out (eu-92f0m.10).
+pub(crate) fn nested_too_deeply(
+    open: usize,
+    event: &crate::eval::emit::Event,
+) -> Option<crate::eval::emit::Rejection> {
+    use crate::eval::emit::{Event, Rejection};
+
+    if open < MAX_OUTPUT_DEPTH
+        || !matches!(
+            event,
+            Event::OutputSequenceStart(_) | Event::OutputBlockStart(_)
+        )
+    {
+        return None;
+    }
+    Some(
+        Rejection::new(format!(
+            "the value is nested too deeply: more than {MAX_OUTPUT_DEPTH} levels of lists \
+             and blocks"
+        ))
+        .with_notes([
+            "a list or block that contains itself nests without end",
+            "a chain built as nested pairs renders as one level when it is made a \
+             flat list instead",
         ]),
     )
 }

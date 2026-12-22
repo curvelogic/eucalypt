@@ -122,6 +122,10 @@ impl Emitter for YamlEmitter<'_> {
         }
     }
 
+    fn unacceptable(&self, event: &Event) -> Option<Rejection> {
+        super::nested_too_deeply(self.accum.depth(), event)
+    }
+
     fn emit(&mut self, event: Event) -> Result<(), RenderError> {
         self.accum.consume(event);
         if let Some(result) = self.accum.result() {

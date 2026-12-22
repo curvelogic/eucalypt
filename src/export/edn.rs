@@ -2,7 +2,7 @@
 
 use super::error::RenderError;
 use super::table::{AsKey, FromPairs, FromPrimitive, FromVec, TableAccumulator};
-use crate::eval::emit::{Emitter, Event, RenderMetadata};
+use crate::eval::emit::{Emitter, Event, Rejection, RenderMetadata};
 use crate::eval::primitive::Primitive;
 use edn_format::{emit_str, Keyword, Value};
 use num_bigint::BigInt;
@@ -74,6 +74,14 @@ impl<'a> EdnEmitter<'a> {
 }
 
 impl Emitter for EdnEmitter<'_> {
+    fn format_name(&self) -> &'static str {
+        "EDN"
+    }
+
+    fn unacceptable(&self, event: &Event) -> Option<Rejection> {
+        super::nested_too_deeply(self.accum.depth(), event)
+    }
+
     fn emit(&mut self, event: Event) -> Result<(), RenderError> {
         self.accum.consume(event);
         if let Some(result) = self.accum.result() {

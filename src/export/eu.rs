@@ -152,6 +152,7 @@ impl Emitter for EuEmitter<'_> {
         // eucalypt block keys are names, so anything that is not a symbol or
         // a string cannot be written back as eucalypt source that re-parses.
         super::unrepresentable_key("eucalypt block", self.accum.expecting_key(), event)
+            .or_else(|| super::nested_too_deeply(self.accum.depth(), event))
     }
 
     fn emit(&mut self, event: Event) -> Result<(), RenderError> {

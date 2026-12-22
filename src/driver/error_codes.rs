@@ -92,7 +92,7 @@ const CATALOGUE: &[(&str, &str)] = &[
         "EU-RENDER-SHAPE: document shape not accepted by the output format\n\
      \n\
      The output format needs the document to have a particular structure,\n\
-     and the value being rendered does not have it. Two cases raise it.\n\
+     and the value being rendered does not have it. Three cases raise it.\n\
      \n\
      Whole-document shape. html output renders hiccup markup - a list\n\
      whose first item is the tag, optionally followed by an attribute\n\
@@ -106,6 +106,10 @@ const CATALOGUE: &[(&str, &str)] = &[
      - or a boolean, list or block key - produces a block those three\n\
      formats cannot render. yaml and edn both represent such keys (1: a\n\
      and {1 \"a\"} respectively) and render the block unchanged.\n\
+     \n\
+     Nesting. Every format but text accepts at most 10,000 levels of\n\
+     lists and blocks, one inside another. A list or block that contains\n\
+     itself has no end to its nesting, so it always passes the limit.\n\
      \n\
      Example (document shape):\n\
      \n\
@@ -124,6 +128,14 @@ const CATALOGUE: &[(&str, &str)] = &[
      \x20   error[EU-RENDER-SHAPE]: cannot render this document as JSON:\n\
      \x20   a block key is the number 1, but JSON object keys must be text\n\
      \n\
+     Example (nesting):\n\
+     \n\
+     \x20   main: { name: \"loop\" self: main }\n\
+     \n\
+     \x20   error[EU-RENDER-SHAPE]: cannot render this document as YAML:\n\
+     \x20   the value is nested too deeply: more than 10000 levels of lists\n\
+     \x20   and blocks\n\
+     \n\
      How to fix it: for a shape mismatch, build the value as hiccup\n\
      markup, e.g. [:div, { id: \"top\" }, \"hello\"], and select it with a\n\
      target or -e so that html is given the markup itself rather than\n\
@@ -132,6 +144,8 @@ const CATALOGUE: &[(&str, &str)] = &[
      str before rendering. In either case you can instead choose a\n\
      format that accepts the document as it stands: yaml, json or text\n\
      for arbitrary shapes, and yaml or edn for keys that are not text.\n\
+     For nesting, render the part you need rather than the value that\n\
+     contains itself, or build a flat list in place of nested pairs.\n\
      \n\
      eucalypt reports this rather than coercing the value - a key\n\
      rendered as \"1\" is not the key that was evaluated, and the\n\

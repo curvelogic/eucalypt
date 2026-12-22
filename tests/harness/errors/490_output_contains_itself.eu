@@ -1,0 +1,3 @@
+` "eu-92f0m.10: a block that contains itself nests without end. It is refused
+at the output limit rather than followed until memory runs out."
+main: { name: "loop" self: main }
