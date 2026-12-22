@@ -8665,7 +8665,7 @@ pub fn test_nested_too_deeply() {
     // operand or bracket at which the limit is passed.
     let cases = [
         ("sum", "1 + ", "", "1:40002"),
-        ("right-associative", "true && ", "", "1:80001"),
+        ("right-associative", "1 ‖ ", "", "1:40006"),
         ("prefix", "∸ ", "", "1:20004"),
         ("pipeline", "", " inc", "1:40002"),
         ("parens", "(", ")", "1:10004"),
