@@ -10690,16 +10690,19 @@ alias of `set.of` — the same function, pairing with `set.to-list`.
 
 `1` and `1.0` are one element. Where both forms meet, in `set.of`,
 `set.add`, `set.union` or `set.intersect`, the integer form is kept,
-whatever the order:
+whatever the order. JSON output shows the form of each element (YAML output
+writes `3.0` as `3`):
 
 ```sh
-eu -e '[1.0, 2] set.of set.add(1) set.union([2.0, 3.0] set.of) set.to-list'
+eu -j -e '[1.0, 2] set.of set.add(1) set.union([2.0, 3.0] set.of) set.to-list'
 ```
 
-```yaml
-- 1
-- 2
-- 3.0
+```json
+[
+  1,
+  2,
+  3.0
+]
 ```
 
 The empty set is written as `∅`:
