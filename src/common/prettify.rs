@@ -82,6 +82,18 @@ pub fn intersperse_rc<'a>(
     intersperse(&RcAllocator, docs, separator).into_doc()
 }
 
+/// Run `f` on a 1 MiB stack, so that printing or freeing a document nested
+/// once per item overflows within some tens of thousands of items (eu-sll1u).
+#[cfg(test)]
+pub fn on_small_stack(f: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(f)
+        .expect("spawn the small-stack thread")
+        .join()
+        .expect("runs on a small stack");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,17 +129,11 @@ mod tests {
         }
     }
 
-    /// 100,000 levels of drop need several times this stack.
     #[test]
-    fn long_joins_drop_in_a_small_stack() {
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                drop(concat_rc(items(100_000)));
-                drop(intersperse_rc(items(100_000), RcDoc::text(", ")));
-            })
-            .expect("spawn")
-            .join()
-            .expect("joins drop without overflowing the stack");
+    fn long_joins_drop_on_a_small_stack() {
+        on_small_stack(|| {
+            drop(concat_rc(items(100_000)));
+            drop(intersperse_rc(items(100_000), RcDoc::text(", ")));
+        });
     }
 }

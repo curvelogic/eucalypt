@@ -162,3 +162,31 @@ impl Emitter for EuEmitter<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::prettify::on_small_stack;
+
+    /// A document nested once per item overflowed the stack when freed
+    /// (eu-sll1u).
+    #[test]
+    fn long_list_on_a_small_stack() {
+        on_small_stack(|| {
+            let items = (0..40_000).map(|i: i32| EuValue::Num(i.into())).collect();
+            let out = render_eu_value(&EuValue::Array(items)).expect("renders");
+            assert!(out.ends_with("39999\n]"));
+        });
+    }
+
+    #[test]
+    fn long_block_on_a_small_stack() {
+        on_small_stack(|| {
+            let pairs = (0..40_000)
+                .map(|i: i32| (format!("k{i}"), EuValue::Num(i.into())))
+                .collect();
+            let out = render_eu_value(&EuValue::Block(pairs)).expect("renders");
+            assert!(out.ends_with("k39999: 39999\n}"));
+        });
+    }
+}

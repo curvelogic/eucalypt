@@ -265,18 +265,37 @@ pub mod tests {
         assert_eq!(prettify(&Primitive::Sym("foo".to_string())), ":foo\n");
     }
 
-    /// Freeing the document recursed once per element (eu-sll1u).
-    #[test]
-    pub fn test_long_list_prints_on_a_small_stack() {
-        std::thread::Builder::new()
-            .stack_size(4 * 1024 * 1024)
-            .spawn(|| {
-                let out = prettify(&list((0..100_000).map(num).collect()));
-                assert!(out.ends_with("99999]\n"));
-            })
-            .expect("spawn")
-            .join()
-            .expect("a long list prints on a small stack");
+    /// One test per expression that can hold any number of parts: each must
+    /// print and free its document without nesting once per part (eu-sll1u).
+    macro_rules! small_stack_tests {
+        ($($name:ident: $expr:expr, $ending:literal;)*) => {$(
+            #[test]
+            pub fn $name() {
+                crate::common::prettify::on_small_stack(|| {
+                    let out = prettify(&$expr);
+                    assert!(out.ends_with($ending), "{}", &out[out.len() - 40..]);
+                });
+            }
+        )*};
+    }
+
+    fn nums() -> Vec<RcExpr> {
+        (0..40_000).map(num).collect()
+    }
+
+    fn named_nums() -> Vec<(String, RcExpr)> {
+        (0..40_000).map(|i| (format!("k{i}"), num(i))).collect()
+    }
+
+    small_stack_tests! {
+        test_long_list_on_a_small_stack: list(nums()), "39999]\n";
+        test_long_block_on_a_small_stack: block(named_nums()), "}\n";
+        test_long_arg_tuple_on_a_small_stack: arg_tuple(nums()), "39999)\n";
+        test_long_call_on_a_small_stack: app(bif("F"), nums()), "39999)\n";
+        test_long_soup_on_a_small_stack: soup(nums()), "39999)\n";
+        test_long_let_on_a_small_stack: let_(named_nums(), num(0)), "in 0\n";
+        test_long_lambda_on_a_small_stack:
+            lam((0..40_000).map(|i| format!("p{i}")).collect(), num(0)), "0\n";
     }
 
     #[test]
