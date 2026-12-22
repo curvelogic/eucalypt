@@ -5,6 +5,7 @@
 //! rather than `"name"`.  Output is pretty-printed with the `pretty`
 //! crate.
 
+use crate::common::prettify::intersperse_rc;
 use crate::eval::emit::{Emitter, Event, Rejection, RenderMetadata};
 use crate::eval::primitive::Primitive;
 use pretty::RcDoc;
@@ -85,7 +86,7 @@ fn eu_to_doc(val: &EuValue) -> RcDoc<'static> {
                 return RcDoc::text("[]");
             }
             let docs: Vec<RcDoc<'static>> = items.iter().map(eu_to_doc).collect();
-            let body = RcDoc::intersperse(docs, RcDoc::text(",").append(RcDoc::line()));
+            let body = intersperse_rc(docs, RcDoc::text(",").append(RcDoc::line()));
             RcDoc::text("[")
                 .append(RcDoc::line_().append(body).append(RcDoc::line_()).nest(2))
                 .append(RcDoc::text("]"))
@@ -103,7 +104,7 @@ fn eu_to_doc(val: &EuValue) -> RcDoc<'static> {
                         .append(eu_to_doc(v))
                 })
                 .collect();
-            let body = RcDoc::intersperse(docs, RcDoc::text(",").append(RcDoc::line()));
+            let body = intersperse_rc(docs, RcDoc::text(",").append(RcDoc::line()));
             // In flat mode: `{ k: v, ... }` (spaces inside braces).
             // In break mode: `{\n  k: v,\n  ...\n}` (indented entries).
             RcDoc::text("{")
@@ -159,5 +160,33 @@ impl Emitter for EuEmitter<'_> {
             writeln!(self.out, "{}", render_eu_value(result)?)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::prettify::on_small_stack;
+
+    /// A document nested once per item overflowed the stack when freed
+    /// (eu-sll1u).
+    #[test]
+    fn long_list_on_a_small_stack() {
+        on_small_stack(|| {
+            let items = (0..40_000).map(|i: i32| EuValue::Num(i.into())).collect();
+            let out = render_eu_value(&EuValue::Array(items)).expect("renders");
+            assert!(out.ends_with("39999\n]"));
+        });
+    }
+
+    #[test]
+    fn long_block_on_a_small_stack() {
+        on_small_stack(|| {
+            let pairs = (0..40_000)
+                .map(|i: i32| (format!("k{i}"), EuValue::Num(i.into())))
+                .collect();
+            let out = render_eu_value(&EuValue::Block(pairs)).expect("renders");
+            assert!(out.ends_with("k39999: 39999\n}"));
+        });
     }
 }

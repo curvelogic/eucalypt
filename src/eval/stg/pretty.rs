@@ -6,7 +6,7 @@ use pretty::{DocAllocator, DocBuilder};
 
 use super::syntax::{LambdaForm, StgSyn};
 use super::tags::DataConstructor;
-use crate::common::prettify::ToPretty;
+use crate::common::prettify::{intersperse, ToPretty};
 use crate::eval::intrinsics;
 
 /// Format a data constructor tag as a readable name where possible.
@@ -99,7 +99,7 @@ impl ToPretty for StgSyn {
                     .append(
                         allocator
                             .line()
-                            .append(allocator.intersperse(branch_docs, allocator.line()).align())
+                            .append(intersperse(allocator, branch_docs, allocator.line()).align())
                             .nest(2),
                     )
                     .group()
@@ -110,39 +110,29 @@ impl ToPretty for StgSyn {
                     return allocator.text(name);
                 }
                 let args_docs = args.iter().map(|r| allocator.text(format!("{r}")));
-                allocator.text(name).append(
-                    allocator
-                        .intersperse(args_docs, allocator.text(", "))
-                        .parens(),
-                )
+                allocator
+                    .text(name)
+                    .append(intersperse(allocator, args_docs, allocator.text(", ")).parens())
             }
             StgSyn::App { callable, args, .. } => {
                 let args_docs = args.iter().map(|r| allocator.text(format!("{r}")));
-                allocator.text(format!("{callable}")).append(
-                    allocator
-                        .intersperse(args_docs, allocator.text(", "))
-                        .parens(),
-                )
+                allocator
+                    .text(format!("{callable}"))
+                    .append(intersperse(allocator, args_docs, allocator.text(", ")).parens())
             }
             StgSyn::DirectApp { callable, args, .. } => {
                 let args_docs = args.iter().map(|r| allocator.text(format!("{r}")));
                 allocator
                     .text("→")
                     .append(allocator.text(format!("{callable}")))
-                    .append(
-                        allocator
-                            .intersperse(args_docs, allocator.text(", "))
-                            .parens(),
-                    )
+                    .append(intersperse(allocator, args_docs, allocator.text(", ")).parens())
             }
             StgSyn::Bif { intrinsic, args } => {
                 let name = intrinsics::intrinsic(*intrinsic as usize).name();
                 let args_docs = args.iter().map(|r| allocator.text(format!("{r}")));
-                allocator.text(name).append(
-                    allocator
-                        .intersperse(args_docs, allocator.text(", "))
-                        .parens(),
-                )
+                allocator
+                    .text(name)
+                    .append(intersperse(allocator, args_docs, allocator.text(", ")).parens())
             }
             StgSyn::Let { bindings, body } => {
                 let binding_docs = bindings.iter().enumerate().map(|(i, d)| {
@@ -154,9 +144,12 @@ impl ToPretty for StgSyn {
                 allocator
                     .text("let ")
                     .append(
-                        allocator
-                            .intersperse(binding_docs, allocator.text(";").append(allocator.line()))
-                            .align(),
+                        intersperse(
+                            allocator,
+                            binding_docs,
+                            allocator.text(";").append(allocator.line()),
+                        )
+                        .align(),
                     )
                     .append(allocator.line())
                     .append(allocator.text("in "))
@@ -173,9 +166,12 @@ impl ToPretty for StgSyn {
                 allocator
                     .text("letrec ")
                     .append(
-                        allocator
-                            .intersperse(binding_docs, allocator.text(";").append(allocator.line()))
-                            .align(),
+                        intersperse(
+                            allocator,
+                            binding_docs,
+                            allocator.text(";").append(allocator.line()),
+                        )
+                        .align(),
                     )
                     .append(allocator.line())
                     .append(allocator.text("in "))
@@ -246,5 +242,58 @@ impl ToPretty for StgSyn {
                 .group(),
             StgSyn::BlackHole => allocator.text("HOLE"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::syntax::dsl::*;
+    use super::*;
+    use crate::common::prettify::{on_small_stack, prettify};
+    use crate::common::sourcemap::Smid;
+    use crate::eval::stg::syntax::Ref;
+    use std::rc::Rc;
+
+    /// One test per form that can hold any number of parts: each must print
+    /// and free its document without nesting once per part (eu-sll1u).
+    macro_rules! small_stack_tests {
+        ($($name:ident: $syn:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                on_small_stack(|| {
+                    let syn: Rc<StgSyn> = $syn;
+                    assert!(prettify(&*syn).len() > 80_000);
+                });
+            }
+        )*};
+    }
+
+    fn refs() -> Vec<Ref> {
+        (0..40_000).map(lref).collect()
+    }
+
+    fn values() -> Vec<LambdaForm> {
+        (0..40_000).map(|i| value(local(i))).collect()
+    }
+
+    small_stack_tests! {
+        long_call_on_a_small_stack: app(lref(0), refs());
+        long_direct_call_on_a_small_stack: Rc::new(StgSyn::DirectApp {
+            smid: Smid::default(),
+            callable: lref(0),
+            args: refs(),
+            eager_args: false,
+        });
+        long_bif_on_a_small_stack: app_bif(0, refs());
+        long_data_on_a_small_stack: Rc::new(StgSyn::Cons {
+            tag: DataConstructor::ListCons.tag(),
+            args: refs(),
+        });
+        long_let_on_a_small_stack: let_(values(), local(0));
+        long_letrec_on_a_small_stack: letrec_(values(), local(0));
+        long_case_on_a_small_stack: switch(
+            local(0),
+            (0..40_000).map(|i| (DataConstructor::ListCons.tag(), local(i))).collect(),
+        );
     }
 }

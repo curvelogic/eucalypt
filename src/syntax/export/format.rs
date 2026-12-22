@@ -12,6 +12,7 @@
 //!   from scratch using the pretty printer. Uses `line_width` for breaking
 //!   decisions and applies consistent formatting rules.
 
+use crate::common::prettify::{concat_rc, intersperse_rc};
 use crate::syntax::rowan::ast::{self as rowan_ast, AstToken, HasSoup};
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use pretty::RcDoc;
@@ -268,18 +269,19 @@ impl Formatter {
     }
 
     fn reformat_unit(&self, unit: &rowan_ast::Unit) -> RcDoc<'static, ()> {
-        let mut result = RcDoc::nil();
+        // Joined as a balanced tree at the end: a unit can hold any number of
+        // declarations and comments (eu-sll1u).
+        let mut docs = Vec::new();
 
         // Preserve leading comments (including shebang) as a single header block
         let leading_comments = self.extract_leading_comments(unit.syntax());
         if !leading_comments.is_empty() {
             for comment in &leading_comments {
-                result = result
-                    .append(RcDoc::text(comment.clone()))
-                    .append(RcDoc::hardline());
+                docs.push(RcDoc::text(comment.clone()));
+                docs.push(RcDoc::hardline());
             }
             // Add blank line after leading comments section
-            result = result.append(RcDoc::hardline());
+            docs.push(RcDoc::hardline());
         }
 
         // Handle metadata if present
@@ -288,14 +290,14 @@ impl Formatter {
             // first declaration) inside the metadata soup. Emit them as
             // comments of the declaration, not as part of the metadata.
             let (meta_doc, trailing) = self.split_meta_trailing_comments(&meta);
-            result = result.append(meta_doc);
-            result = result.append(RcDoc::hardline()).append(RcDoc::hardline());
+            docs.push(meta_doc);
+            docs.push(RcDoc::hardline());
+            docs.push(RcDoc::hardline());
             for (comment, blank_after) in trailing {
-                result = result
-                    .append(RcDoc::text(comment))
-                    .append(RcDoc::hardline());
+                docs.push(RcDoc::text(comment));
+                docs.push(RcDoc::hardline());
                 if blank_after {
-                    result = result.append(RcDoc::hardline());
+                    docs.push(RcDoc::hardline());
                 }
             }
         }
@@ -305,38 +307,36 @@ impl Formatter {
         for (i, decl) in declarations.iter().enumerate() {
             if i > 0 {
                 // Blank line between declarations
-                result = result.append(RcDoc::hardline());
+                docs.push(RcDoc::hardline());
             }
             // Comments before the first declaration are already emitted:
             // as the header by extract_leading_comments, or, after unit
             // metadata, by split_meta_trailing_comments.
             if i > 0 {
                 for (comment, blank_after) in self.extract_declaration_leading_comments(decl) {
-                    result = result
-                        .append(RcDoc::text(comment))
-                        .append(RcDoc::hardline());
+                    docs.push(RcDoc::text(comment));
+                    docs.push(RcDoc::hardline());
                     if blank_after {
-                        result = result.append(RcDoc::hardline());
+                        docs.push(RcDoc::hardline());
                     }
                 }
             }
 
-            result = result.append(self.reformat_declaration(decl));
+            docs.push(self.reformat_declaration(decl));
             if i < declarations.len() - 1 {
-                result = result.append(RcDoc::hardline());
+                docs.push(RcDoc::hardline());
             }
         }
 
         // Comments after the last declaration belong to no declaration.
         if !declarations.is_empty() {
             for comment in self.extract_trailing_comments(unit.syntax()) {
-                result = result
-                    .append(RcDoc::hardline())
-                    .append(RcDoc::text(comment));
+                docs.push(RcDoc::hardline());
+                docs.push(RcDoc::text(comment));
             }
         }
 
-        result
+        concat_rc(docs)
     }
 
     /// Unit metadata, split from the comments that trail it inside its
@@ -555,7 +555,7 @@ impl Formatter {
             docs.push(self.reformat_element(elem));
         }
 
-        RcDoc::concat(docs)
+        concat_rc(docs)
     }
 
     /// Check if an element at a given position is likely a prefix operator.
@@ -672,7 +672,7 @@ impl Formatter {
             }
             docs.push(RcDoc::text(" }"));
             let multi = self.multi_line_block(meta, parts);
-            return self.fit_or_break(RcDoc::concat(docs), multi);
+            return self.fit_or_break(concat_rc(docs), multi);
         }
 
         self.multi_line_block(meta, parts)
@@ -692,7 +692,7 @@ impl Formatter {
         }
         inner_docs.extend(parts.into_iter().map(DeclParts::into_multi_line));
 
-        let inner = RcDoc::intersperse(inner_docs, RcDoc::hardline());
+        let inner = intersperse_rc(inner_docs, RcDoc::hardline());
 
         // Nest includes the leading hardline so first line gets indented too
         RcDoc::text("{")
@@ -761,7 +761,7 @@ impl Formatter {
             let tail = &tail_slice[0];
             let head_docs: Vec<_> = heads.iter().map(|s| self.reformat_soup(s)).collect();
             return RcDoc::text("[")
-                .append(RcDoc::intersperse(head_docs, RcDoc::text(", ")))
+                .append(intersperse_rc(head_docs, RcDoc::text(", ")))
                 .append(RcDoc::text(" : "))
                 .append(self.reformat_soup(tail))
                 .append(RcDoc::text("]"));
@@ -771,12 +771,12 @@ impl Formatter {
 
         // Single line: [a, b, c]
         let flat = RcDoc::text("[")
-            .append(RcDoc::intersperse(docs.iter().cloned(), RcDoc::text(", ")))
+            .append(intersperse_rc(docs.iter().cloned(), RcDoc::text(", ")))
             .append(RcDoc::text("]"));
 
         // Multi-line - same pattern as blocks for consistent indentation
         let indent = self.config.indent_size;
-        let inner = RcDoc::intersperse(docs, RcDoc::text(",").append(RcDoc::hardline()));
+        let inner = intersperse_rc(docs, RcDoc::text(",").append(RcDoc::hardline()));
         let multi = RcDoc::text("[")
             .append(RcDoc::hardline().append(inner).nest(indent as isize))
             .append(RcDoc::hardline())
@@ -817,7 +817,7 @@ impl Formatter {
 
         let docs: Vec<_> = items.iter().map(|s| self.reformat_soup(s)).collect();
         RcDoc::text("(")
-            .append(RcDoc::intersperse(docs, RcDoc::text(", ")))
+            .append(intersperse_rc(docs, RcDoc::text(", ")))
             .append(RcDoc::text(")"))
     }
 
@@ -1652,6 +1652,43 @@ mod correctness_tests {
         // Past the width, breaking would not help, so the innermost list
         // stays on one line.
         assert!(out.contains("a39: [1]"), "{out}");
+    }
+
+    /// Reformats a list, block, comment run or unit of many items without
+    /// nesting once per item (eu-sll1u).
+    fn reformats_on_a_small_stack(source: String, ending: &'static str) {
+        crate::common::prettify::on_small_stack(move || {
+            let out = reformat(&source);
+            assert!(
+                out.ends_with(ending),
+                "{}",
+                &out[out.len().saturating_sub(40)..]
+            );
+        });
+    }
+
+    #[test]
+    fn test_long_list_on_a_small_stack() {
+        let items: Vec<String> = (0..40_000).map(|i| i.to_string()).collect();
+        reformats_on_a_small_stack(format!("xs: [{}]\n", items.join(", ")), "39999\n]\n");
+    }
+
+    #[test]
+    fn test_long_block_on_a_small_stack() {
+        let decls: String = (0..40_000).map(|i| format!("k{i}: {i}\n")).collect();
+        reformats_on_a_small_stack(format!("b: {{\n{decls}}}\n"), "k39999: 39999\n}\n");
+    }
+
+    #[test]
+    fn test_many_declarations_on_a_small_stack() {
+        let decls = (0..40_000).map(|i| format!("k{i}: {i}\n")).collect();
+        reformats_on_a_small_stack(decls, "k39999: 39999\n");
+    }
+
+    #[test]
+    fn test_many_comments_on_a_small_stack() {
+        let comments: String = (0..40_000).map(|i| format!("# c{i}\n")).collect();
+        reformats_on_a_small_stack(format!("{comments}\nx: 1\n"), "# c39999\n\nx: 1\n");
     }
 
     #[test]

@@ -1,5 +1,8 @@
 //! Export pretty printed version of core.
-use crate::common::{prettify::ToPretty, truncate::Truncated};
+use crate::common::{
+    prettify::{intersperse, ToPretty},
+    truncate::Truncated,
+};
 use crate::core::binding::Var;
 use crate::core::expr::*;
 use pretty::{DocAllocator, DocBuilder};
@@ -81,9 +84,12 @@ impl ToPretty for RcExpr {
                 allocator
                     .text("let ")
                     .append(
-                        allocator
-                            .intersperse(binding_docs, allocator.text(";").append(allocator.line()))
-                            .align(),
+                        intersperse(
+                            allocator,
+                            binding_docs,
+                            allocator.text(";").append(allocator.line()),
+                        )
+                        .align(),
                     )
                     .append(allocator.line())
                     .append(allocator.text("in "))
@@ -121,12 +127,12 @@ impl ToPretty for RcExpr {
                         allocator
                             .line()
                             .append(
-                                allocator
-                                    .intersperse(
-                                        decl_docs,
-                                        allocator.text(",").append(allocator.line()),
-                                    )
-                                    .align(),
+                                intersperse(
+                                    allocator,
+                                    decl_docs,
+                                    allocator.text(",").append(allocator.line()),
+                                )
+                                .align(),
                             )
                             .nest(2),
                     )
@@ -142,13 +148,13 @@ impl ToPretty for RcExpr {
                 allocator
                     .text("[")
                     .append(
-                        allocator
-                            .intersperse(
-                                elements_docs,
-                                allocator.text(",").append(allocator.space()),
-                            )
-                            .group()
-                            .nest(1),
+                        intersperse(
+                            allocator,
+                            elements_docs,
+                            allocator.text(",").append(allocator.space()),
+                        )
+                        .group()
+                        .nest(1),
                     )
                     .append(allocator.text("]"))
                     .group()
@@ -168,13 +174,13 @@ impl ToPretty for RcExpr {
                 allocator
                     .text("(")
                     .append(
-                        allocator
-                            .intersperse(
-                                elements_docs,
-                                allocator.text(",").append(allocator.space()),
-                            )
-                            .group()
-                            .nest(1),
+                        intersperse(
+                            allocator,
+                            elements_docs,
+                            allocator.text(",").append(allocator.space()),
+                        )
+                        .group()
+                        .nest(1),
                     )
                     .append(allocator.text(")"))
             }
@@ -186,7 +192,7 @@ impl ToPretty for RcExpr {
 
                 allocator
                     .text("\u{03bb}(")
-                    .append(allocator.intersperse(parameter_docs, allocator.text(", ")))
+                    .append(intersperse(allocator, parameter_docs, allocator.text(", ")))
                     .append(allocator.text(")."))
                     .append(allocator.line())
                     .append(scope.body.pretty(allocator).nest(2))
@@ -208,8 +214,7 @@ impl ToPretty for RcExpr {
                 target
                     .append(allocator.text("("))
                     .append(
-                        allocator
-                            .intersperse(args_docs, allocator.text(", "))
+                        intersperse(allocator, args_docs, allocator.text(", "))
                             .group()
                             .nest(2),
                     )
@@ -221,8 +226,7 @@ impl ToPretty for RcExpr {
                 allocator
                     .text("(")
                     .append(
-                        allocator
-                            .intersperse(elements_docs, allocator.space())
+                        intersperse(allocator, elements_docs, allocator.space())
                             .group()
                             .nest(2),
                     )
@@ -259,6 +263,39 @@ pub mod tests {
     pub fn test_primitives() {
         assert_eq!(prettify(&Primitive::Str("blah".to_string())), "\"blah\"\n");
         assert_eq!(prettify(&Primitive::Sym("foo".to_string())), ":foo\n");
+    }
+
+    /// One test per expression that can hold any number of parts: each must
+    /// print and free its document without nesting once per part (eu-sll1u).
+    macro_rules! small_stack_tests {
+        ($($name:ident: $expr:expr, $ending:literal;)*) => {$(
+            #[test]
+            pub fn $name() {
+                crate::common::prettify::on_small_stack(|| {
+                    let out = prettify(&$expr);
+                    assert!(out.ends_with($ending), "{}", &out[out.len() - 40..]);
+                });
+            }
+        )*};
+    }
+
+    fn nums() -> Vec<RcExpr> {
+        (0..40_000).map(num).collect()
+    }
+
+    fn named_nums() -> Vec<(String, RcExpr)> {
+        (0..40_000).map(|i| (format!("k{i}"), num(i))).collect()
+    }
+
+    small_stack_tests! {
+        test_long_list_on_a_small_stack: list(nums()), "39999]\n";
+        test_long_block_on_a_small_stack: block(named_nums()), "}\n";
+        test_long_arg_tuple_on_a_small_stack: arg_tuple(nums()), "39999)\n";
+        test_long_call_on_a_small_stack: app(bif("F"), nums()), "39999)\n";
+        test_long_soup_on_a_small_stack: soup(nums()), "39999)\n";
+        test_long_let_on_a_small_stack: let_(named_nums(), num(0)), "in 0\n";
+        test_long_lambda_on_a_small_stack:
+            lam((0..40_000).map(|i| format!("p{i}")).collect(), num(0)), "0\n";
     }
 
     #[test]

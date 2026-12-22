@@ -1144,9 +1144,17 @@ pub fn test_harness_135() {
     run_test(&opts("135_dynamic_key_merge.eu"));
 }
 
+/// Runs on a 4 MiB stack, against the 64 MiB `eu` itself has, so that a
+/// document nested once per list element overflows on a 60,000-element list
+/// rather than needing about a million (eu-sll1u).
 #[test]
 pub fn test_harness_136() {
-    run_test(&opts("136_eu_format.eu"));
+    std::thread::Builder::new()
+        .stack_size(4 * 1024 * 1024)
+        .spawn(|| run_test(&opts("136_eu_format.eu")))
+        .expect("spawn the small-stack thread")
+        .join()
+        .expect("136_eu_format.eu passes on a small stack");
 }
 
 #[test]
