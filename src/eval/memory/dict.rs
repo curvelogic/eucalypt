@@ -414,6 +414,44 @@ impl<'a> Dict<'a> {
         }
     }
 
+    /// Which of two equal keys to keep: the integer form.
+    ///
+    /// `1` and `1.0` are one key. When both forms meet (an insert over a
+    /// stored key, a union, an intersection, a bulk build) the integer is
+    /// kept, whatever the order. Of two equal list keys, the one kept has
+    /// the integer at the first place where one holds an integer and the
+    /// other a float. Otherwise (`0.0` and `-0.0` included) `stored` is kept.
+    fn canonical_key(&self, stored: DictKey, new: DictKey) -> DictKey {
+        if self.integer_form_cmp(&new, &stored) == Ordering::Greater {
+            new
+        } else {
+            stored
+        }
+    }
+
+    /// Compare two equal keys by form: an integer is `Greater` than a
+    /// float, and lists compare by their first elements that differ in
+    /// form.
+    fn integer_form_cmp(&self, a: &DictKey, b: &DictKey) -> Ordering {
+        use DictKey::*;
+        match (a, b) {
+            (Num(x), Num(y)) => {
+                let is_integer = |n: &ExactNum| !matches!(n, ExactNum::Float(_));
+                is_integer(x).cmp(&is_integer(y))
+            }
+            (List(x), List(y)) if x != y => {
+                let xs = a.list_in(&self.view).unwrap_or_default();
+                let ys = b.list_in(&self.view).unwrap_or_default();
+                xs.iter()
+                    .zip(ys)
+                    .map(|(p, q)| self.integer_form_cmp(p, q))
+                    .find(|o| *o != Ordering::Equal)
+                    .unwrap_or(Ordering::Equal)
+            }
+            _ => Ordering::Equal,
+        }
+    }
+
     /// Allocate a node over `l` and `r` (no rebalancing).
     fn bin(&self, key: DictKey, value: BcValue, l: Tree, r: Tree) -> Result<Tree, ExecutionError> {
         let size = self.size(l) + self.size(r) + 1;
@@ -521,7 +559,8 @@ impl<'a> Dict<'a> {
     }
 
     /// The tree with `key` mapped to `value`. If an equal key is present,
-    /// the stored key is kept and only the value replaced.
+    /// its value is replaced, and the key kept is the integer form of the
+    /// two ([`Dict::canonical_key`]).
     pub fn insert(&self, t: Tree, key: DictKey, value: BcValue) -> Result<Tree, ExecutionError> {
         let Some(p) = t else {
             return self.bin(key, value, None, None);
@@ -536,13 +575,15 @@ impl<'a> Dict<'a> {
                 let r = self.insert(n.right, key, value)?;
                 self.balance(n.key, n.value.clone(), n.left, r)
             }
-            Ordering::Equal => self.bin(n.key, value, n.left, n.right),
+            Ordering::Equal => self.bin(self.canonical_key(n.key, key), value, n.left, n.right),
         }
     }
 
     /// The tree with `key` mapped to `value` if no equal key is present;
-    /// otherwise `t` itself, unchanged. One walk: a set add needs no
-    /// separate lookup first.
+    /// otherwise `t` itself, unchanged, unless `key` is the integer form of
+    /// a stored float key, which it then replaces, the value staying
+    /// ([`Dict::canonical_key`]). One walk: a set add needs no separate
+    /// lookup first.
     pub fn insert_absent(
         &self,
         t: Tree,
@@ -568,7 +609,14 @@ impl<'a> Dict<'a> {
                 }
                 self.balance(n.key, n.value.clone(), n.left, r)
             }
-            Ordering::Equal => Ok(t),
+            Ordering::Equal => {
+                let kept = self.canonical_key(n.key, key);
+                if self.same_stored_key(&kept, &n.key) {
+                    Ok(t)
+                } else {
+                    self.bin(kept, n.value.clone(), n.left, n.right)
+                }
+            }
         }
     }
 
@@ -794,11 +842,12 @@ impl<'a> Dict<'a> {
         Ok(below_hi)
     }
 
-    /// The union of `a` and `b`. Where both hold equal keys, `a`'s key is
-    /// kept (an equal key keeps the stored key, as [`Dict::insert`]) and the
-    /// value is `combine(a_value, b_value)`. `combine` returns `None` when
-    /// the two values are interchangeable (a set's units): `a`'s key is
-    /// still kept, and either side's node may be used for it.
+    /// The union of `a` and `b`. Where both hold equal keys, the key kept
+    /// is the integer form of the two, else `a`'s ([`Dict::canonical_key`],
+    /// as [`Dict::insert`]), and the value is `combine(a_value, b_value)`.
+    /// `combine` returns `None` when the two values are interchangeable (a
+    /// set's units): the key is chosen the same way, and either side's node
+    /// may be used for it.
     ///
     /// Join-based: split the smaller tree at the larger one's root,
     /// recurse, link. The recursion follows the larger tree, so every part
@@ -815,23 +864,32 @@ impl<'a> Dict<'a> {
         F: FnMut(&BcValue, &BcValue) -> Result<Option<BcValue>, ExecutionError>,
     {
         if self.size(a) >= self.size(b) {
-            // Following `a`: on a collision the entry is `a`'s key with the
-            // combined value, or `a`'s node itself.
-            self.union_following(a, b, &mut |an, bn| {
-                Ok(combine(&an.value, &bn.value)?.map(|v| (an.key, v)))
-            })
+            self.union_following(a, b, &mut |an, bn| self.union_entry(an, bn, an, combine))
         } else {
-            // Following `b`: on a collision the entry is still `a`'s key.
-            // `b`'s node serves only when its key is stored exactly as
-            // `a`'s and the values are interchangeable.
-            self.union_following(b, a, &mut |bn, an| {
-                Ok(match combine(&an.value, &bn.value)? {
-                    None if self.same_stored_key(&an.key, &bn.key) => None,
-                    None => Some((an.key, an.value.clone())),
-                    Some(v) => Some((an.key, v)),
-                })
-            })
+            self.union_following(b, a, &mut |bn, an| self.union_entry(an, bn, bn, combine))
         }
+    }
+
+    /// The entry of a union where `a`'s node `an` and `b`'s node `bn` hold
+    /// equal keys, or `None` when `base` (one of the two) can serve as it
+    /// is: the values are interchangeable and its key is stored exactly as
+    /// the key kept.
+    fn union_entry<F>(
+        &self,
+        an: &DictNode,
+        bn: &DictNode,
+        base: &DictNode,
+        combine: &mut F,
+    ) -> Result<Option<Entry>, ExecutionError>
+    where
+        F: FnMut(&BcValue, &BcValue) -> Result<Option<BcValue>, ExecutionError>,
+    {
+        let key = self.canonical_key(an.key, bn.key);
+        Ok(match combine(&an.value, &bn.value)? {
+            None if self.same_stored_key(&key, &base.key) => None,
+            None => Some((key, an.value.clone())),
+            Some(v) => Some((key, v)),
+        })
     }
 
     /// The union of `base` and `other`, recursing over `base` and splitting
@@ -882,6 +940,7 @@ impl<'a> Dict<'a> {
                 }
                 _ => false,
             },
+            (DictKey::List(p), DictKey::List(q)) if p == q => true,
             (DictKey::List(_), DictKey::List(_)) => {
                 let xs = x.list_in(&self.view).unwrap_or_default();
                 let ys = y.list_in(&self.view).unwrap_or_default();
@@ -892,7 +951,8 @@ impl<'a> Dict<'a> {
     }
 
     /// The intersection of `a` and `b`: the entries of `a` whose keys `b`
-    /// also holds (`a`'s key and value kept). Join-based: split `a` at
+    /// also holds, with `a`'s value and the integer form of the two keys,
+    /// else `a`'s ([`Dict::canonical_key`]). Join-based: split `a` at
     /// `b`'s root, recurse, then link (or merge where `a` lacks the key);
     /// the recursion depth is bounded by `b`'s height.
     pub fn intersect(&self, a: Tree, b: Tree) -> Result<Tree, ExecutionError> {
@@ -906,7 +966,8 @@ impl<'a> Dict<'a> {
         match found {
             Some(f) => {
                 let fnode = self.node(f);
-                self.link(left, fnode.key, fnode.value.clone(), right)
+                let key = self.canonical_key(fnode.key, bn.key);
+                self.link(left, key, fnode.value.clone(), right)
             }
             None => self.merge(left, right),
         }
@@ -962,15 +1023,17 @@ impl<'a> Dict<'a> {
     }
 
     /// Sort entries by key (stably) and keep, for each run of equal keys,
-    /// the last value under the first key — the result repeated
-    /// [`Dict::insert`]s would give (an equal key keeps the stored key and
-    /// replaces the value) — ready for [`Dict::build_sorted`].
+    /// the last value under the integer form of the key, else the first
+    /// ([`Dict::canonical_key`]) — the result repeated [`Dict::insert`]s
+    /// would give — ready for [`Dict::build_sorted`].
     pub fn sort_last_wins(&self, mut entries: Vec<Entry>) -> Vec<Entry> {
         entries.sort_by(|a, b| self.cmp_keys(&a.0, &b.0));
         let mut out: Vec<Entry> = Vec::with_capacity(entries.len());
         for (k, v) in entries {
             match out.last_mut() {
-                Some(last) if self.cmp_keys(&last.0, &k) == Ordering::Equal => last.1 = v,
+                Some(last) if self.cmp_keys(&last.0, &k) == Ordering::Equal => {
+                    *last = (self.canonical_key(last.0, k), v);
+                }
                 _ => out.push((k, v)),
             }
         }
@@ -1203,7 +1266,8 @@ mod tests {
         let keys: Vec<i64> = d.entries(t).iter().map(|e| int_of(&e.0)).collect();
         assert_eq!(keys, (0..n).collect::<Vec<_>>());
 
-        // Replacing keeps the stored key and size; old version unchanged.
+        // Replacing keeps the integer key and the size; old version
+        // unchanged.
         let t2 = d.insert(t, float(5.0), val(-1)).unwrap();
         assert_eq!(d.size(t2), n as u64);
         let p = d.lookup(t2, &int(5)).unwrap();
@@ -1253,8 +1317,8 @@ mod tests {
         assert_eq!(d.size(t), n as u64);
         let keys: Vec<i64> = d.entries(t).iter().map(|e| int_of(&e.0)).collect();
         assert_eq!(keys, (0..n).collect::<Vec<_>>());
-        // A present key, even one only numerically equal, returns the very
-        // same tree: neither the stored key nor its value is replaced.
+        // A present key, even its float form, returns the very same tree:
+        // neither the stored key nor its value is replaced.
         for i in [0, 7, n / 2, n - 1] {
             assert_eq!(d.insert_absent(t, int(i), val(-1)).unwrap(), t);
             assert_eq!(d.insert_absent(t, float(i as f64), val(-1)).unwrap(), t);
@@ -1400,7 +1464,7 @@ mod tests {
                 d.entries(t)
                     .iter()
                     .map(|(k, v)| {
-                        // a's keys are kept: ints, never b's floats.
+                        // The integer keys are kept, never b's floats.
                         assert!(matches!(k, DictKey::Num(ExactNum::Int(_))));
                         (int_of(k), val_of(v))
                     })
@@ -1416,8 +1480,8 @@ mod tests {
         }
     }
 
-    /// `union_with` keeps every key once, keeps `a`'s key where keys are
-    /// equal, combines `a`'s value with `b`'s (in that order) only on
+    /// `union_with` keeps every key once, keeps the integer key where keys
+    /// are equal, combines `a`'s value with `b`'s (in that order) only on
     /// collisions, and keeps the balance invariant for unequal sizes.
     #[test]
     fn union_with_combines_collisions() {
@@ -1471,7 +1535,7 @@ mod tests {
                 .collect();
             assert_eq!(got, expected, "union of {na} and {nb}");
             assert_eq!(calls, collisions);
-            // On a collision the stored key is a's (an int, not b's float).
+            // On a collision the integer key (a's) is kept, not b's float.
             for (k, _) in d.entries(u) {
                 let n = k.to_number().unwrap().as_f64().unwrap() as i64;
                 if n % 2 == 0 && n < 2 * na {
@@ -1566,33 +1630,50 @@ mod tests {
              rebuilds {by_insert}"
         );
         // The other argument order follows the larger tree too: a small
-        // left operand stored with the same keys gives back the large tree
-        // itself, and one stored differently (floats for ints) keeps its own
-        // keys at the collisions, as the left operand always has, sharing
-        // the rest.
+        // left operand gives back the large tree itself, whether its keys
+        // are stored alike or as the floats equal to the large tree's ints.
         let mut sub_ints: Tree = None;
         for i in [3, 400, 401, 999, 0, 250, 77, 512, 640] {
             sub_ints = d.insert(sub_ints, int(i * 2), val(-1)).unwrap();
         }
         assert_eq!(d.union_with(sub_ints, a, keep).unwrap(), a);
-        let flipped = d.union_with(sub, a, keep).unwrap();
-        d.check_invariants(flipped).unwrap();
-        assert_eq!(d.size(flipped), 1000);
-        let floats: Vec<i64> = d
-            .entries(flipped)
-            .iter()
-            .filter(|(k, _)| matches!(k, DictKey::Num(ExactNum::Float(_))))
-            .map(|(k, v)| {
-                assert_eq!(val_of(v), -1, "the left operand's value is kept");
-                k.to_number().unwrap().as_f64().unwrap() as i64
-            })
-            .collect();
-        assert_eq!(floats, vec![0, 6, 154, 500, 800, 802, 1024, 1280, 1998]);
-        assert!(
-            fresh(flipped) <= 9 * by_insert + 2,
-            "the flipped union rebuilt {} nodes for nine re-keyed entries",
-            fresh(flipped)
-        );
+        assert_eq!(d.union_with(sub, a, keep).unwrap(), a);
+        // Integers in the small operand replace the floats they meet in a
+        // large one, sharing the rest, in either argument order.
+        let mut large_floats: Tree = None;
+        for i in shuffled(1000) {
+            large_floats = d
+                .insert(large_floats, float((i * 2) as f64), val(i * 2))
+                .unwrap();
+        }
+        let mut old_floats = std::collections::HashSet::new();
+        d.for_each(large_floats, |n| {
+            old_floats.insert(n as *const DictNode as usize);
+        });
+        for u in [
+            d.union_with(sub_ints, large_floats, keep).unwrap(),
+            d.union_with(large_floats, sub_ints, keep).unwrap(),
+        ] {
+            d.check_invariants(u).unwrap();
+            assert_eq!(d.size(u), 1000);
+            let ints: Vec<i64> = d
+                .entries(u)
+                .iter()
+                .filter(|(k, _)| matches!(k, DictKey::Num(ExactNum::Int(_))))
+                .map(|(k, _)| int_of(k))
+                .collect();
+            assert_eq!(ints, vec![0, 6, 154, 500, 800, 802, 1024, 1280, 1998]);
+            let mut rebuilt = 0;
+            d.for_each(u, |n| {
+                if !old_floats.contains(&(n as *const DictNode as usize)) {
+                    rebuilt += 1;
+                }
+            });
+            assert!(
+                rebuilt <= 9 * by_insert + 2,
+                "the union rebuilt {rebuilt} nodes for nine re-keyed entries"
+            );
+        }
         // `a`'s values are kept, and its keys (ints, not b's floats).
         for (k, v) in d.entries(u) {
             let n = k.to_number().unwrap().as_f64().unwrap() as i64;
@@ -1656,7 +1737,7 @@ mod tests {
         d.check_invariants(t).unwrap();
         assert_eq!(d.size(t), 1000);
         assert_eq!(val_of(d.node(d.lookup(t, &int(7)).unwrap()).value()), -7);
-        // The first key of an equal run is kept, as repeated inserts keep it.
+        // The integer key of an equal run is kept, as repeated inserts keep it.
         assert!(matches!(
             d.node(d.lookup(t, &int(7)).unwrap()).key(),
             DictKey::Num(ExactNum::Int(7))
@@ -1664,6 +1745,60 @@ mod tests {
         assert_eq!(val_of(d.node(d.lookup(t, &int(3)).unwrap()).value()), -3);
         assert_eq!(val_of(d.node(d.lookup(t, &int(4)).unwrap()).value()), 4);
         assert!(d.build_sorted(&[]).unwrap().is_none());
+    }
+
+    /// Where the integer and float forms of a key meet, the integer is
+    /// kept, whatever the order of insertion, union, intersection or bulk
+    /// build (eu-oaz72.117); the value rules do not change.
+    #[test]
+    fn integer_form_is_kept_whatever_the_order() {
+        let heap = Heap::new();
+        let pool = SymbolPool::new();
+        let d = Dict::new(MutatorHeapView::new(&heap), &pool);
+        let big = u64::MAX - 2047; // exactly representable as a float
+        let pairs = [
+            (int(1), float(1.0)),
+            (int(0), float(-0.0)),
+            (
+                DictKey::Num(ExactNum::UInt(big)),
+                DictKey::Num(ExactNum::from(big as f64)),
+            ),
+        ];
+        for (i, f) in pairs {
+            // The value under the only key, which must be the integer.
+            let held = |t: Tree| {
+                let n = d.node(t.expect("one entry"));
+                assert_eq!(n.size(), 1);
+                assert!(d.same_stored_key(&n.key(), &i), "{:?} kept", n.key());
+                val_of(n.value())
+            };
+            let ints = d.insert(None, i, val(1)).unwrap();
+            let floats = d.insert(None, f, val(2)).unwrap();
+
+            assert_eq!(held(d.insert(ints, f, val(3)).unwrap()), 3);
+            assert_eq!(held(d.insert(floats, i, val(3)).unwrap()), 3);
+
+            assert_eq!(d.insert_absent(ints, f, val(3)).unwrap(), ints);
+            assert_eq!(held(d.insert_absent(floats, i, val(3)).unwrap()), 2);
+
+            let mut keep = |_: &BcValue, _: &BcValue| Ok(None);
+            held(d.union_with(ints, floats, &mut keep).unwrap());
+            held(d.union_with(floats, ints, &mut keep).unwrap());
+            let mut second = |_: &BcValue, b: &BcValue| Ok(Some(b.clone()));
+            assert_eq!(held(d.union_with(ints, floats, &mut second).unwrap()), 2);
+            assert_eq!(held(d.union_with(floats, ints, &mut second).unwrap()), 1);
+
+            assert_eq!(held(d.intersect(ints, floats).unwrap()), 1);
+            assert_eq!(held(d.intersect(floats, ints).unwrap()), 2);
+
+            for entries in [
+                vec![(f, val(1)), (i, val(2))],
+                vec![(i, val(1)), (f, val(2))],
+            ] {
+                let sorted = d.sort_last_wins(entries);
+                assert_eq!(held(d.build_sorted(&sorted).unwrap()), 2);
+            }
+        }
     }
 
     /// Addresses of every key string, including strings inside key lists.

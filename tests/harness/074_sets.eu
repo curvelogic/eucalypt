@@ -370,26 +370,38 @@ set-operator-checks: {
   ]
 }
 
-` "Unions keep the stored key of the operand they always kept on a
-collision (`1` or `1.0`), whichever operand is the larger (eu-kco8y).
-Equal keys compare equal, so the checks compare the rendered elements."
+` "Where `1` and `1.0` meet the integer form is kept, whichever operand holds
+it and whichever is the larger (eu-kco8y, eu-oaz72.117). The two compare
+equal, so the checks compare the rendered elements."
 
 union-key-checks: {
   shown(n): "{n}"
   rendered(s): s set.to-list map(shown)
+  rendered-lists(s): s set.to-list map(map(shown))
   ints: [1, 2] set.of
   floats: [1.0, 2.0, 3.0, 4.0, 5.0] set.of
   fewer-floats: [1.0, 2.0] set.of
   more-ints: [1, 2, 3, 4, 5] set.of
   trues: [
     rendered(ints set.union(floats)) = ["1", "2", "3.0", "4.0", "5.0"],
-    rendered(ints ∪ floats) = ["1.0", "2.0", "3.0", "4.0", "5.0"],
-    rendered(floats set.union(ints)) = ["1.0", "2.0", "3.0", "4.0", "5.0"],
+    rendered(ints ∪ floats) = ["1", "2", "3.0", "4.0", "5.0"],
+    rendered(floats set.union(ints)) = ["1", "2", "3.0", "4.0", "5.0"],
     rendered(floats ∪ ints) = ["1", "2", "3.0", "4.0", "5.0"],
-    rendered(fewer-floats set.union(more-ints)) = ["1.0", "2.0", "3", "4", "5"],
+    rendered(fewer-floats set.union(more-ints)) = ["1", "2", "3", "4", "5"],
     rendered(fewer-floats ∪ more-ints) = ["1", "2", "3", "4", "5"],
     rendered(more-ints set.union(fewer-floats)) = ["1", "2", "3", "4", "5"],
-    rendered(more-ints ∪ fewer-floats) = ["1.0", "2.0", "3", "4", "5"]
+    rendered(more-ints ∪ fewer-floats) = ["1", "2", "3", "4", "5"],
+    rendered(ints ∩ floats) = ["1", "2"],
+    rendered(floats ∩ ints) = ["1", "2"],
+    rendered([1.0, 1, 2, 2.0] set.of) = ["1", "2"],
+    rendered(fewer-floats set.add(1)) = ["1", "2.0"],
+    rendered(ints set.add(1.0)) = ["1", "2"],
+    # a difference keeps the left operand's own elements
+    rendered(floats ∖ ints) = ["3.0", "4.0", "5.0"],
+    # in list elements, the integer at the first place where the forms differ
+    rendered-lists([[1.0, 2], [1, 2.0]] set.of) = [["1", "2.0"]],
+    rendered-lists([[1.0, 2]] set.of set.add([1, 2.0])) = [["1", "2.0"]],
+    rendered-lists([[1, 2.0]] set.of set.add([1.0, 2])) = [["1", "2.0"]]
   ]
 }
 

@@ -530,7 +530,7 @@ and each is computed at most once.
 
 | Expression | Description |
 |---|---|
-| `pairs dict.of` / `pairs dict.from-list` | Dict from `[key, value]` pairs (aliases); equal keys keep the first key and the last value |
+| `pairs dict.of` / `pairs dict.from-list` | Dict from `[key, value]` pairs (aliases); equal keys keep the last value |
 | `dict.empty` / `d dict.empty?` | The empty dict / has no entries? |
 | `d dict.get(k)` | Value at `k`; an error if absent |
 | `d dict.get-or(k, default)` | Value at `k`, or `default` |
@@ -547,7 +547,7 @@ and each is computed at most once.
 | `b dict.from-block` / `d dict.to-block` | Block to dict (symbol keys) / dict to block (string, symbol and number keys) |
 
 Keys order numbers < strings < symbols < lists; `1` and `1.0` are the same
-key. A dict renders as a mapping in key order, each key as its text; a list
+key, and the integer is kept where both meet. A dict renders as a mapping in key order, each key as its text; a list
 key, or two keys with the same text (`1` and `"1"`), is an error — render
 `dict.to-list` instead. Typed `dict(k, v)` (bare `dict` is `dict(any, any)`).
 See the [Dicts guide](../guide/dicts.md).

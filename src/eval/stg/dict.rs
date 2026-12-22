@@ -257,7 +257,7 @@ fn key_dict_wrapper(index: usize, arity: usize) -> LambdaForm {
 }
 
 /// DICT.OF(pairs) — build a dict from `[key, value]` pairs. Equal keys:
-/// the first key and the last value are kept.
+/// the integer form of the key (`1` over `1.0`) and the last value are kept.
 pub struct DictOf;
 
 impl StgIntrinsic for DictOf {
@@ -434,8 +434,9 @@ impl StgIntrinsic for DictGetOr {
 
 impl CallGlobal3 for DictGetOr {}
 
-/// DICT.ASSOC(k, v, d) — `d` with `k` mapped to the (lazy) value `v`. An
-/// equal key already present is kept; only its value is replaced.
+/// DICT.ASSOC(k, v, d) — `d` with `k` mapped to the (lazy) value `v`. Of an
+/// equal key already present and `k`, the integer form (`1` over `1.0`) is
+/// kept, else the key present.
 pub struct DictAssoc;
 
 impl StgIntrinsic for DictAssoc {
@@ -955,7 +956,8 @@ impl StgIntrinsic for DictUpdateStrict {
 impl CallGlobal4 for DictUpdateStrict {}
 
 /// DICT.MERGE_WITH(f, a, b) — the union of `a` and `b`; where both hold a
-/// key, `a`'s key is kept and the value is the lazy `f(a_value, b_value)`,
+/// key, the integer form of the key is kept (`1` over `1.0`), else `a`'s,
+/// and the value is the lazy `f(a_value, b_value)`,
 /// built over a fresh frame and stored in a memoising cell.
 pub struct DictMergeWith;
 

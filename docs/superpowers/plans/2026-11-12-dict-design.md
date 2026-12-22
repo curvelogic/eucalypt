@@ -186,7 +186,8 @@ document them; the exact-integer rule is what eu-oaz72.10 asks for.
 
 On `assoc` of an equal key the stored key is kept
 and only the value replaced (**OPEN 6**, minor: affects only whether `1.0`
-or `1` renders).
+or `1` renders). Superseded in 0.16.4: where `1` and `1.0` meet, in a dict
+or a set, the integer form is kept, whatever the order (eu-oaz72.117).
 
 **Strings** compare by UTF-8 bytes (= code point order), as sets do today.
 
@@ -455,7 +456,7 @@ the new `dict.*` names.
 | 3 | Bool/null placement | null < false < true < numbers < … |
 | 4 | Edge behaviour | half-open `range`; error on empty `min`/`pop-*`; `update` takes a default; block conversion rules as §7 |
 | 5 | List keys / key collisions on render | error in all formats for now |
-| 6 | Key kept on re-`assoc` of an equal key (`1` vs `1.0`) | keep the existing key |
+| 6 | Key kept on re-`assoc` of an equal key (`1` vs `1.0`) | keep the existing key (superseded in 0.16.4: keep the integer form, eu-oaz72.117) |
 | 7 | Strict variants | add `update-strict`, `merge-with-strict` after the benchmark |
 | 8 | List elements in sets | allow |
 | 9 | Clash with block type `Dict(T)` | rename block type to `Block(T)`, deprecate `Dict(T)` |
@@ -519,7 +520,8 @@ Recorded as built; none changes an agreed choice.
 
 - **Merge** is `Dict::union_with`, the join-based union of §2 (split `a`
   at `b`'s root, recurse, `link`). Where both dicts hold equal keys, `a`'s
-  key is kept (choice 6, `a` being the dict merged into) and the value is
+  key is kept (choice 6, `a` being the dict merged into; since 0.16.4 the
+  integer form of the key) and the value is
   `f(va, vb)`.
 - **Lazy combined values.** `update` and `merge-with` build `f(old)` and
   `f(va, vb)` with `apply1_thunk`/`apply2_thunk` (a fresh frame `[f, args]`
