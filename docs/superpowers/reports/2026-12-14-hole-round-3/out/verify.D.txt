@@ -1,0 +1,13 @@
+### v1: ns map(_ + (◇ * 2))
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### v2: ns map(+ (◇ * 2))
+  [eu-spike]   error: a hole and an expression anaphor or section gap in the same expression  
+### v3: ns map(cond[◇ > 0 => :pos, :neg])
+  [eu-spike] ["pos","neg","pos"]    
+      cooked: map(λ(_h1). cond([=>(>(_h1, 0), :pos), :neg]))(ns)
+### v4: [[3, 4]] map([◇, 1] ++ ◇)
+  [eu-spike]   error: head requires a list, found <function>  
+      cooked: map(λ(_h2). ++(λ(_h1). [_h1, 1], _h2))([[3, 4]])
+### v5: ks map((◇))
+  [eu-spike]   error: tried to call a null as a function  │       ^^^^^^^^
+      cooked: λ(_h1). map(_h1)(ks)

@@ -1,0 +1,12 @@
+### t1: { a: 1 b: 2 }
+  [eu-r5] {"a":1,"b":2}    
+### t2: { f({a b}): a + b }.f({a: 1 b: 2})
+  [eu-r5] 3    
+### t3: [1 2 3]
+  [eu-r5]   error: tried to call the number 3 as a function  = note: '3' follows another expression with no operator between them, so it is called with that expression as its argument (catenation: 'x f' means 'f(x)')
+### t4: { f(x, y): x + y }.f(1 2)
+  [eu-r5]   error: tried to call the number 2 as a function  = note: '2' follows another expression with no operator between them, so it is called with that expression as its argument (catenation: 'x f' means 'f(x)')
+### t5: { f(x y): x + y }.f(1, 2)
+  [eu-r5]   error: invalid formal parameter in function definition  
+### t6: { f([a b]): a + b }.f([1, 2])
+  [eu-r5]   error: unresolved variable 'a'  

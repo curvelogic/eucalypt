@@ -1,0 +1,51 @@
+### t1: ns map(\n -> max(n, 0))
+  [eu-lambda] [3,0,4]    
+      cooked: map(λ(n). max(n, 0))(ns)
+### t2: zip-with(\a b -> (a + b) / 2, ys, ns)
+  [eu-lambda] [2,0,3]    
+      cooked: zip-with(λ(a, b). /(+(a, b), 2), ys, ns)
+### t3: [ys] map(\l -> l ++ filter(_ > 1, ys))
+  [eu-lambda] [[1,2,3,2,3]]    
+      cooked: map(λ(l). ++(l, filter(λ(_e_a[9801]). >(_e_a[9801], 1), ys)))([ys])
+### t3b: [ys] map(\l -> l map(_ + 1))
+  [eu-lambda] [[2,3,4]]    
+      cooked: map(λ(l). map(λ(_e_a[9800]). +(_e_a[9800], 1))(l))([ys])
+### t3c: [ys] map(\l -> count(l) + count(filter(_ > 1, ys)))
+  [eu-lambda] [5]    
+      cooked: map(λ(l). +(count(l), count(filter(λ(_e_a[9804]). >(_e_a[9804], 1), ys))))([ys])
+### t4b: xs filter(\l -> count(l) >= 4)
+  [eu-lambda]   error: tail requires a list, found null  │                    ^^^^^^^^
+      cooked: filter(λ(l). >=(count(l), 4))(xs)
+### t4: xs filter(\l -> l✓ && count(l) >= 4)
+  [eu-lambda] [[1,2,3,4],[5,6,7,8,9]]    
+      cooked: filter(λ(l). &&(✓(l), >=(count(l), 4)))(xs)
+### t5: ns map(\n -> n + _)
+  [eu-lambda]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  
+      cooked: map(λ(n). λ(_e_a[9799]). +(n, _e_a[9799]))(ns)
+### t6: [cfg] map(\c -> c.host)
+  [eu-lambda] ["h"]    
+      cooked: map(λ(c). c.host)([cfg])
+### t6c: [[1, 2], [3]] map(\l -> l head = 1)
+  [eu-lambda]   error: tried to call a false as a function  = note: 'l head = 1' was read as 'l (head = 1)'; parenthesise the pipeline: '(l head) = 1' | = note: the value called here is the result of '='
+      cooked: map(λ(l). =(head, 1)(l))([[1, 2], [3]])
+### t6d: [[1, 2], [3]] map(\l -> (l head) = 1)
+  [eu-lambda] [true,false]    
+      cooked: map(λ(l). =(head(l), 1))([[1, 2], [3]])
+### t7: ns map(\n -> { x: n })
+  [eu-lambda] [{"x":3},{"x":-1},{"x":4}]    
+      cooked: map(λ(n). let x = n in { x: x })(ns)
+### t7b: ns map(\n -> n + { a: n }.a)
+  [eu-lambda] [6,-2,8]    
+      cooked: map(λ(n). +(n, let a = n in { a: a }.a))(ns)
+### t7c: ns map(\x -> { x: x })
+  [eu-lambda]   error: binding 'x' refers to itself — this will always diverge  
+      cooked: map(λ(x). let x = x in { x: x })(ns)
+### t8: ns map(\n -> [n, n * 2])
+  [eu-lambda] [[3,6],[-1,-2],[4,8]]    
+      cooked: map(λ(n). [n, *(n, 2)])(ns)
+### t9: ks map(\k -> str.to-upper(lookup(k, cfg)))
+  [eu-lambda]   error[EU-EVAL-TYPE]: type mismatch: expected string, found number  │                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      cooked: map(λ(k). str.to-upper(lookup(k, cfg)))(ks)
+### t10: ns map(\n -> n * n)
+  [eu-lambda] [9,1,16]    
+      cooked: map(λ(n). *(n, n))(ns)

@@ -1,0 +1,38 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+ns: [3, -1, 4]
+ys: [1, 2, 3]
+---
+# holes and lambdas
+i1 | ks map(\c -> lookup(␣, cfg))
+i2 | ks map(\k -> ␣)
+i3 | [ys] map(␣ map(\y -> y * 10))
+i4 | ns map(\x -> max(x, ␣))
+i5 | ns map(\x -> max(x, ␣)) map(\f -> f(0))
+# _ and lambdas
+i6 | ns map(\x -> x + _) map(\f -> f(1))
+i7 | ys map(_ + (\y -> y * 10)(1))
+i8 | [ys] map(\l -> l map(_ * 10))
+# sections
+i9 | ns map(\x -> (+ x)) map(\f -> f(1))
+i10 | ns map(\x -> x) map(+ 1)
+i11 | ns map(\x -> + x)
+# block anaphora and blocks
+i12 | ns map(\n -> { v: n }.(v * 2))
+i13 | { f: \x -> x + 1  g: f(2) }.g
+i14 | ns map(\n -> { a: • b: n }) map(\f -> f(0))
+# catenation and pipelines
+i15 | ns \l -> l count
+i16 | ns map(inc) (\l -> l count) inc
+i17 | ns map(inc) \l -> l count inc
+i18 | (\x -> x + 1) ∘ (\x -> x * 2) apply(5)
+i19 | ((\x -> x + 1) ∘ (\x -> x * 2))(5)
+i20 | [\x -> x + 1, \x -> x * 2] map(\f -> f(10))
+# conditionals, const and strings
+i21 | ns map(\x -> cond[x > 0 => :pos, :neg])
+i22 | ns map(\x -> -> x) map(\f -> f(:ignored))
+i23 | ns map(\n -> "<{n}>")
+i24 | (\x -> \y -> x - y)(10)(3)
+i25 | ns map(x ↦ x + 1)
+i26 | zip-with(\a b -> [a, b], ys, ns)
+i27 | ns map(\x -> x ␣)

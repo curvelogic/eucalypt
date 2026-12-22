@@ -1,0 +1,6 @@
+cfg: { host: "h", port: 80 }
+` "Look a key up in `cfg`."
+get: lookup(◇, cfg)
+shout: ◇ str.of str.to-upper
+avg2: (◇0 + ◇1) / 2
+r: [:host, :port] map(get ; shout)

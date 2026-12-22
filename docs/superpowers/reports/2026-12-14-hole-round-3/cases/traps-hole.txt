@@ -1,0 +1,25 @@
+ys: [1, 2, 3]
+ns: [3, -1, 4]
+cfg: { host: "h", port: 80 }
+ks: [:host, :port]
+tags: [{ tag: :quux }, { tag: :a }]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9], null]
+---
+t1 | ns map(max(␣, 0))
+t2 | zip-with((␣0 + ␣1) / 2, ys, ns)
+t3 | [ys] map(␣ ++ filter(␣ > 1, ys))
+t3x | [ys] map(␣0 ++ filter(> 1, ␣0))
+t3b | [ys] map(␣ map(␣ + 1))
+t3bx | [ys] map(␣ map(_ + 1))
+t3c | [ys] map(count(␣) + count(filter(_ > 1, ys)))
+t4b | xs filter(count(␣) >= 4)
+t4 | xs filter(␣0✓ && count(␣0) >= 4)
+t5 | ns map(␣0 + ␣)
+t6 | [cfg] map(␣.host)
+t6c | [[1, 2], [3]] map(␣ head = 1)
+t7 | ns map({ x: ␣ })
+t7b | ns map(␣ + { a: ␣ }.a)
+t8 | ns map([␣, ␣ * 2])
+t9 | ks map(str.to-upper(lookup(␣, cfg)))
+t9x | ks map(lookup(␣, cfg) str.to-upper)
+t10 | ns map(␣ * ␣)

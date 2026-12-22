@@ -1,0 +1,54 @@
+### a1: ns map(λx. x + _) map(λf. f(10))
+  [eu-r5] [13,9,14]    
+### a2: ns map(λx. _ + x) map(λf. f(1))
+  [eu-r5] [4,0,5]    
+### a3: ns map(λx. _0 * x + _0) map(λf. f(2))
+  [eu-r5] [8,0,10]    
+### a4: (λx. x + _)(1, 2)
+  [eu-r5] 3    
+### a5: zip-with(λx. x * 10 + _, ys, ys)
+  [eu-r5] [11,22,33]    
+### a6: (λx. _0 + _1 + x)(1, 2, 3)
+  [eu-r5] 6    
+### a7: ns map(λx. + x) map(λf. f(1))
+  [eu-r5] [4,0,5]    
+### a8: ys map(_ + (λy. y * _)(1)(10))
+  [eu-r5] [11,12,13]    
+### a9: ns map(λx. _ * 2)
+  [eu-r5]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  
+### b1: [ys] map(λl. l ++ filter(_ > 1, l))
+  [eu-r5] [[1,2,3,2,3]]    
+### b2: [ys] map(λl. _ ++ filter(_ > 1, l)) map(λf. f([0]))
+  [eu-r5]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  
+### b3: [ys] map(_ ++ filter(_ > 1, ys))
+  [eu-r5]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### b4: ns map(λx. max(_, x))
+  [eu-r5]   error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function  │       --------^^^^^^^^^- | = note: in 'max(_, x)', '_' is the whole of argument 1, so that argument is the identity function: an expression anaphor's scope ends at the commas and parentheses round it
+### c1: zip-with(λa b. a + b, ys, ns)
+  [eu-r5] [4,1,7]    
+### c2: foldl(λacc x. acc ++ [x], [], ys)
+  [eu-r5] [1,2,3]    
+### c3: (λa b c. [c, b, a])(1, 2, 3)
+  [eu-r5] [3,2,1]    
+### c4: zip-with(λ(a b). a + b, ys, ys)
+  [eu-r5] [2,4,6]    
+### c5: (λa b, c. [a, b, c])(1, 2, 3)
+  [eu-r5] [1,2,3]    
+### c6: foldl(λacc [k, v]. acc + v, 0, [[:a, 1], [:b, 2]])
+  [eu-r5] 3    
+### c7: zip-with(λ{x} {y}. x + y, ps, ps)
+  [eu-r5] [3,7]    
+### c8: zip-with(λp q. p.x + q.y, ps, ps)
+  [eu-r5] [3,7]    
+### c9: { f: λa b. a + b  g: f(1, 2) }.g
+  [eu-r5] 3    
+### c10: (λa. λb c. [a, b, c])(1)(2, 3)
+  [eu-r5] [1,2,3]    
+### c11: (λa b a + b)(1, 2)
+  [eu-r5]   error: a lambda parameter must be a name or a destructuring pattern ([a, b], [h : t] or {x y})  
+### c12: [[1, 2]] map(λ[a b]. a)
+  [eu-r5]   error: a lambda parameter must be a name or a destructuring pattern  │                 ^^^^^^^^^
+### c13: zip-with(λp q.p.x + q.y, ps, ps)
+  [eu-r5] [3,7]    
+### c14: (λ a  b . a - b)(10, 3)
+  [eu-r5] 7    

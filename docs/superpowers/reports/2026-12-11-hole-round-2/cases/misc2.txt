@@ -1,0 +1,24 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+counts: { a: 3, b: 1 }
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ns: [3, -1, 4]
+names: ["ann", "bob"]
+mixed: [[1, 2, 3, 4], null, [1]]
+---
+n1 | mixed filter(◇0✓ && count(◇0) >= 4)
+n2 | xs filter(count(◇) >= 4)
+n3 | ns map(◇0 * 0 + min(3, ◇0))
+n4 | ns map(min(3, ◇))
+t1 | ns map(◇ > 0 then(:pos, :neg))
+t2 | ns map(if(◇ > 0, :pos, :neg))
+t3 | ns map(◇ when(> 0, * 10))
+t4 | ns map(when(◇ > 0, * 10))
+t5 | ns map(cond[◇ > 0 => :pos, :neg])
+t6 | ns map(◇0 > 0 then(◇0, 0))
+l1 | ks map([◇0, lookup(◇0, cfg)])
+l2 | ks map([◇, ◇])
+l3 | ns map([◇ + 1, ◇ * 2])
+l4 | ks map([◇0, ◇0 lookup-in(cfg)])
+l5 | [[3, 4]] map([◇, 1] ++ ◇)

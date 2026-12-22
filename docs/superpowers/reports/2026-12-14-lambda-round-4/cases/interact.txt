@@ -1,0 +1,38 @@
+cfg: { host: "h", port: 80, user: "u" }
+ks: [:host, :port]
+ns: [3, -1, 4]
+ys: [1, 2, 3]
+xs: [[1, 2, 3, 4], [1], [5, 6, 7, 8, 9]]
+ps: [{x: 1, y: 2}, {x: 3, y: 4}]
+---
+# _ and _0 in a lambda body
+u1 | [ys] map(λl. l map(_ * 10))
+u2 | ys map(_ + (λy. y * 10)(1))
+u3 | ns map(λx. x + _)
+u4 | ns map(λx. _ + x) map(λf. f(1))
+u5 | ns map(λx. _0 + x) map(λf. f(1))
+u6 | [ys] map(λl. l map(_0 * _0))
+u7 | ns map(λx. (_ + x)) map(λf. f(1))
+u8 | ns map(λx. x) map(_ * 2)
+# sections
+s1 | ns map(λx. + x) map(λf. f(1))
+s2 | ns map(λx. (+ x)) map(λf. f(1))
+s3 | ns map(λx. x) map(+ 1)
+s4 | [ys] map(λl. l map(+ 1))
+# blocks and •
+b1 | ns map(λn. { v: n }.(v * 2))
+b2 | ns map(λn. { a: • b: n }) map(λf. f(0))
+b3 | ns map(λx. { x: x })
+b4 | ns map(λn. { m: n })
+b5 | ns map({ v: • }.(v * 2))
+# string anaphora
+q1 | ns map(λn. "n={n}")
+q2 | ns map(λn. "{}" ++ "{n}")
+q3 | ["a", "b"] map(λs. s str.to-upper ++ "!")
+q4 | ns map(λn. ns map("{}:{n}"))
+q5 | ns map(λn. "{}") map(λf. f(1))
+# catenation precedence
+k1 | xs map(λl. l head = 1)
+k2 | xs map(λl. (l head) = 1)
+k3 | xs map(λl. l count + 1)
+k4 | ns map(λx. x abs + 1)

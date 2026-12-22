@@ -1,0 +1,15 @@
+### m1: ns map(neg1) map(λf. f(10))
+  [eu-lambda] [7,11,6]    
+  [eu-master]   error: unresolved variable 'λf'  
+### m2: ys.[0, 1]
+  [eu-lambda] [0,1]    
+  [eu-master] [0,1]    
+### m3: ps map(λp. p.[x, y])
+  [eu-lambda] [[1,2],[3,4]]    
+  [eu-master]   warning: type mismatch calling 'map' | error: unresolved variable 'λp'  
+### m4: ns map(λx. ∸x)
+  [eu-lambda] [-3,1,-4]    
+  [eu-master]   error: unresolved variable 'x'  
+### m5: ns map(λx. negate(x))
+  [eu-lambda] [-3,1,-4]    
+  [eu-master]   error: unresolved variable 'λx'  
