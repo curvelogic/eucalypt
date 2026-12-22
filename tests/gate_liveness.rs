@@ -80,6 +80,9 @@ enum Supplier {
     /// Active on every native target; only a `wasm32` build compiles these
     /// out, and no `wasm32` job runs a test *target*, so nothing is lost.
     NativeTargetsOnly,
+    /// Active on Linux and macOS only. Every `cargo test` job on Ubuntu runs
+    /// it; only the Windows jobs compile it out.
+    LinuxAndMacos,
 }
 
 struct Gate {
@@ -98,6 +101,15 @@ struct Gate {
 /// Adding a gate without adding an entry here fails
 /// `every_conditionally_compiled_test_file_is_registered`.
 const REGISTRY: &[Gate] = &[
+    Gate {
+        path: "tests/crash_handler_test.rs",
+        cfg: "any(target_os = \"linux\", target_os = \"macos\")",
+        supplier: Supplier::LinuxAndMacos,
+        rationale: "crashes child processes and reads the report of the \
+                    SIGSEGV/SIGBUS handler, which is not installed on \
+                    Windows, and the stack bounds behind its overflow line \
+                    are looked up only on these two (eu-lmij5)",
+    },
     Gate {
         path: "tests/diagnostics_blame_plumbing_test.rs",
         cfg: "prelude_blob_ok",
