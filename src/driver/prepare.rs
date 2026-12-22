@@ -77,6 +77,7 @@ pub fn prepare(
     stats: &mut Timings,
 ) -> Result<Command, EucalyptError> {
     let inputs = opt.inputs();
+    let prologue_inputs = opt.prologue_inputs().to_vec();
 
     // When the pre-compiled prelude blob is active, skip loading the prelude
     // source entirely.  The blob provides operators (for cook seeding), type
@@ -84,14 +85,15 @@ pub fn prepare(
     // resolution).  Removing the prelude from the input list means it is not
     // loaded, translated, or merged — the dominant latency saving.
     #[cfg(not(target_arch = "wasm32"))]
-    let inputs = if loader.has_prelude_blob() {
+    let (inputs, prologue_inputs) = if loader.has_prelude_blob() {
         let default_prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
-        inputs
-            .into_iter()
-            .filter(|i| i != &default_prelude)
-            .collect()
+        let without_prelude = |mut inputs: Vec<Input>| {
+            inputs.retain(|i| i != &default_prelude);
+            inputs
+        };
+        (without_prelude(inputs), without_prelude(prologue_inputs))
     } else {
-        inputs
+        (inputs, prologue_inputs)
     };
 
     // Before the main load loop, check the explicit inputs for a `prelude:`
@@ -197,9 +199,8 @@ pub fn prepare(
         let t = Instant::now();
 
         if let Some(collection_name) = opt.collection() {
-            // For collection mode, substitute prelude in each segment.
             let eff_prologue =
-                apply_prelude_override(opt.prologue_inputs(), loader.prelude_override());
+                substitute_prelude_override(&prologue_inputs, loader.prelude_override(), true);
             loader.collect_and_merge_units(
                 collection_name,
                 opt.name_inputs(),
@@ -552,12 +553,6 @@ fn diagnose_additional(loader: &SourceLoader, errors: &[EucalyptError]) {
         let diag = e.to_diagnostic_with_source(loader.source_map(), loader.files());
         loader.diagnose_to_stderr(&diag);
     }
-}
-
-/// Apply a prelude override to a slice of inputs, replacing the default
-/// `Resource("prelude")` entry if present.
-fn apply_prelude_override(inputs: &[Input], override_input: Option<&Input>) -> Vec<Input> {
-    substitute_prelude_override(inputs, override_input, false)
 }
 
 /// Substitute a prelude override for the default `Resource("prelude")` entry.
