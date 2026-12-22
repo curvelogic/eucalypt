@@ -2358,7 +2358,7 @@ cal: {
     doc: "Functions for working with sets of primitive values (numbers, strings, symbols) and lists of them." }
 set: {
 
-  ` { doc: "`set.of(xs)` - create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed)."
+  ` { doc: "`set.of(xs)` - create a set from list `xs` of primitive values or lists of them, in one pass (duplicates removed; of `1` and `1.0`, which are equal, the integer form is kept)."
       type: s"[a] → any" }
   of: '__SET.OF'
 
@@ -2370,7 +2370,7 @@ set: {
       type: s"any → [a]" }
   to-list: '__SET.TO_LIST'
 
-  ` { doc: "`set.add(e, s)` - add element `e` to set `s`."
+  ` { doc: "`set.add(e, s)` - add element `e` to set `s`. If `s` holds an equal element, the integer form of the two is kept (`1` over `1.0`)."
       type: s"a → any → any" }
   add: '__SET.ADD'
 
@@ -2406,11 +2406,11 @@ set: {
       type: s"any → bool" }
   empty?(s): (s size) = 0
 
-  ` { doc: "`set.union(a, b)` - return union of sets `a` and `b`."
+  ` { doc: "`set.union(a, b)` - return union of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`)."
       type: s"any → any → any" }
   union: '__SET.UNION'
 
-  ` { doc: "`set.intersect(a, b)` - return intersection of sets `a` and `b`."
+  ` { doc: "`set.intersect(a, b)` - return intersection of sets `a` and `b`. Of equal elements the integer form is kept (`1` over `1.0`)."
       type: s"any → any → any" }
   intersect: '__SET.INTERSECT'
 
@@ -2487,7 +2487,7 @@ set: {
     doc: "Functions for working with dicts — persistent dictionaries ordered by key. Keys are numbers, strings, symbols or lists of those; values are arbitrary and lazy." }
 dict: {
 
-  ` { doc: "`dict.of(pairs)` - create a dict from list `pairs` of `[key, value]` pairs. Keys are evaluated fully; values stay lazy. Where keys are equal (`1` and `1.0` are equal keys), the first key and the last value are kept."
+  ` { doc: "`dict.of(pairs)` - create a dict from list `pairs` of `[key, value]` pairs. Keys are evaluated fully; values stay lazy. Where keys are equal (`1` and `1.0` are equal keys), the integer form of the key and the last value are kept."
       type: s"[(k, v)] → dict(k, v)" }
   of: '__DICT.OF'
 
@@ -2519,7 +2519,7 @@ dict: {
       type: s"dict(k, v) → d → any → (v | d)" }
   get-in-or(d, z, k): d get-or(k, z)
 
-  ` { doc: "`dict.assoc(k, v, d)` - return dict `d` with key `k` mapped to the lazy value `v`. If `d` holds an equal key, that key is kept and only its value replaced."
+  ` { doc: "`dict.assoc(k, v, d)` - return dict `d` with key `k` mapped to the lazy value `v`. If `d` holds an equal key, its value is replaced, and the integer form of the key is kept (`1` over `1.0`)."
       type: s"j → w → dict(k, v) → dict(k | j, v | w)" }
   assoc: '__DICT.ASSOC'
 
@@ -2575,7 +2575,7 @@ dict: {
       type: s"j → ((v | d) → w) → d → dict(k, v) → dict(k | j, v | w)" }
   update-strict: '__DICT.UPDATE_STRICT'
 
-  ` { doc: "`dict.merge-with(f, a, b)` - return the union of dicts `a` and `b`. Where both hold a key, the value is the lazy `f(va, vb)`, with `a`'s value first, and `a`'s key is kept."
+  ` { doc: "`dict.merge-with(f, a, b)` - return the union of dicts `a` and `b`. Where both hold a key, the value is the lazy `f(va, vb)`, with `a`'s value first, and the integer form of the key is kept (`1` over `1.0`)."
       type: s"(v → v → v) → dict(k, v) → dict(k, v) → dict(k, v)" }
   merge-with: '__DICT.MERGE_WITH'
 
