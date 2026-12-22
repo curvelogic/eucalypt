@@ -3505,6 +3505,35 @@ pub fn test_250_dict() {
         "assoc-chain-lazy peaked at {peak} heap blocks: earlier dict versions are \
          being retained by stored unevaluated values (eu-oaz72.84)"
     );
+    // The same for an evaluated value that reaches one part twice (`[p, p]`,
+    // `p` a let-bound pair with an unevaluated field): the part is rebuilt
+    // once and shared, so the second visit does not find its field already
+    // replaced by a cell and refuse the whole value, which then pinned the
+    // caller's frame (eu-oaz72.157). Unfixed, the run outgrows the heap
+    // limit.
+    let peak = stat(
+        file,
+        "assoc-chain-dag",
+        &["--heap-limit-mib", "64"],
+        "Peak Blocks",
+    );
+    assert!(
+        peak < 2500,
+        "assoc-chain-dag peaked at {peak} heap blocks: a stored value that shares a part \
+         is refused and retains earlier dict versions (eu-oaz72.157)"
+    );
+    // A value `memo_cell` refuses (it holds a function) is refused before
+    // anything is copied (eu-oaz72.157): storing twenty pairs then a function
+    // allocates no more than storing the function first, which is refused at
+    // its first field. Unfixed, the pairs were copied and dropped at every
+    // store, about a third more heap.
+    let last = stat(file, "refuse-last", &[], "Blocks Allocated");
+    let first = stat(file, "refuse-first", &[], "Blocks Allocated");
+    assert!(
+        last * 100 <= first * 105,
+        "refuse-last allocated {last} heap blocks against {first} for refuse-first: a \
+         refused value's parts are copied before it is refused (eu-oaz72.157)"
+    );
     // The same for `dict.update`: the new value's application is built over
     // a fresh frame `[f, old]`, not the caller's frame, which holds the
     // previous version.
