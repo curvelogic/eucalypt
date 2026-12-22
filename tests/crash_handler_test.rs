@@ -6,8 +6,8 @@
 //!
 //! No harness test can check this, because a crash would take the harness
 //! down with it. Most tests here run this test binary again as a child that
-//! installs the real handler and crashes in a chosen way; the last runs `eu`
-//! on a program that overflows its stack.
+//! installs the real handler and crashes in a chosen way; the last ones crash
+//! `eu` itself.
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
@@ -17,7 +17,7 @@ use common::run_with_deadline;
 use eucalypt::eval::machine::crash;
 use std::hint::black_box;
 use std::os::unix::process::ExitStatusExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 const MODE: &str = "EU_CRASH_HANDLER_TEST_MODE";
@@ -42,7 +42,7 @@ fn crash_child() {
     std::thread::Builder::new()
         .stack_size(1024 * 1024)
         .spawn(move || {
-            crash::record_stack_guard();
+            let _stack_guard = crash::record_stack_guard();
             match mode.as_str() {
                 "overflow" => {
                     black_box(overflow(0));
@@ -121,5 +121,87 @@ fn eu_names_a_stack_overflow() {
         stderr.contains(CAUSE),
         "expected a stack overflow report, got {:?}:\n{stderr}",
         output.status
+    );
+}
+
+/// A crash during evaluation reports the state of the VM and the collector
+/// (eu-92f0m.8: nothing recorded either, so no report ever showed them).
+///
+/// The program never finishes and `eu` has no fault to provoke in it, so the
+/// signal is sent.
+fn crash_while_evaluating(stress: bool) -> String {
+    let name = format!("eu-crash-state-{}-{stress}.eu", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    std::fs::write(&path, "spin(n): spin(([n] count) + n)\nr: spin(1)\n").unwrap();
+    // How soon it collects depends on the build and the machine, so wait for
+    // longer until a report shows that it has.
+    let mut report = String::new();
+    for seconds in [2, 4, 8, 16, 32] {
+        let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
+        eu.arg(&path).stdout(Stdio::null()).stderr(Stdio::piped());
+        if stress {
+            eu.env("EU_GC_STRESS", "1");
+        } else {
+            eu.env_remove("EU_GC_STRESS");
+        }
+        let child = eu.spawn().unwrap();
+        std::thread::sleep(Duration::from_secs(seconds));
+        // SAFETY: only sends a signal, to a child not yet waited for.
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGSEGV) };
+        let output = child.wait_with_output().unwrap();
+        report = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.signal(), Some(libc::SIGSEGV), "{report}");
+        if report.contains("gc end") {
+            break;
+        }
+    }
+    std::fs::remove_file(&path).unwrap();
+    report
+}
+
+/// The number after `label` where it first appears in `report`.
+fn reported(report: &str, label: &str) -> u64 {
+    let (_, rest) = report
+        .split_once(label)
+        .unwrap_or_else(|| panic!("no {label:?} in:\n{report}"));
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits
+        .parse()
+        .unwrap_or_else(|_| panic!("no number after {label:?} in:\n{report}"))
+}
+
+fn assert_vm_state_reported(report: &str) {
+    for label in [
+        "ticks: ",
+        "allocs: ",
+        "max stack: ",
+        "collections: ",
+        "  blocks: ",
+        "peak blocks: ",
+        "[tick ",
+        "gc marked, live objects: ",
+        "gc end, blocks: ",
+    ] {
+        assert!(reported(report, label) > 0, "{label}: {report}");
+    }
+}
+
+#[test]
+fn a_crash_report_shows_vm_and_gc_state() {
+    let report = crash_while_evaluating(false);
+    assert_vm_state_reported(&report);
+    assert_eq!(reported(&report, "gc start, blocks to evacuate: "), 0);
+}
+
+#[test]
+fn a_crash_report_shows_evacuating_collections() {
+    let report = crash_while_evaluating(true);
+    assert_vm_state_reported(&report);
+    assert!(
+        report
+            .lines()
+            .filter(|l| l.contains("gc start"))
+            .any(|l| reported(l, "blocks to evacuate: ") > 0),
+        "{report}"
     );
 }

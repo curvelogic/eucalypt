@@ -2621,6 +2621,11 @@ impl Heap {
         unsafe { (*self.state.get()).record_collection() }
     }
 
+    /// Objects the last mark phase found live.
+    pub fn live_objects(&self) -> usize {
+        self.live_objects.get()
+    }
+
     /// Count an object of `bytes` as live in the current collection's
     /// mark phase.
     pub fn note_live_bytes(&self, bytes: usize) {

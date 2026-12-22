@@ -20,6 +20,7 @@ use crate::common::sourcemap::Smid;
 use crate::eval::emit::{Emitter, NullEmitter};
 use crate::eval::error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION};
 use crate::eval::intrinsics::IntrinsicIndex;
+use crate::eval::machine::crash;
 use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, StgIntrinsic};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
 use crate::eval::machine::vm::interrupted;
@@ -922,12 +923,13 @@ fn gc_poll(
     state: &mut BcMachineState,
     heap: &mut Heap,
     clock: &mut Clock,
+    metrics: &Metrics,
     dump_heap: bool,
 ) -> Result<(), ExecutionError> {
     if interrupted() {
         return Err(ExecutionError::Interrupted);
     }
-    collect_if_due(state, heap, clock, dump_heap)
+    collect_if_due(state, heap, clock, metrics, dump_heap)
 }
 
 /// Collect if the heap policy asks, holding the heap to its limit: the
@@ -937,12 +939,23 @@ fn gc_poll(
 /// and report what they hold (eu-rskpd). An io-run program stops and
 /// re-enters the machine once per IO action, so the stop needs the limit
 /// checks as much as a poll does (eu-oaz72.91).
+///
+/// A crash report shows the counters recorded here, first, so that they
+/// describe a crash in the collection too (eu-92f0m.8).
 fn collect_if_due(
     state: &mut BcMachineState,
     heap: &mut Heap,
     clock: &mut Clock,
+    metrics: &Metrics,
     dump_heap: bool,
 ) -> Result<(), ExecutionError> {
+    crash::record_vm(
+        metrics.ticks(),
+        state.allocs,
+        metrics.max_stack(),
+        state.stack.len(),
+        &heap.stats(),
+    );
     state.shrink_continuations();
     heap.note_machine_bytes(state.continuation_bytes());
     if heap.policy_requires_collection() {
@@ -4051,6 +4064,7 @@ impl<'a> BytecodeMachine<'a> {
                     &mut self.state,
                     &mut self.heap,
                     &mut self.clock,
+                    &self.metrics,
                     self.dump_heap,
                 )?;
             }
@@ -4067,6 +4081,7 @@ impl<'a> BytecodeMachine<'a> {
             &mut self.state,
             &mut self.heap,
             &mut self.clock,
+            &self.metrics,
             self.dump_heap,
         );
         self.clock.stop();
@@ -4540,6 +4555,7 @@ impl BytecodeMachine<'_> {
                     &mut self.state,
                     &mut self.heap,
                     &mut self.clock,
+                    &self.metrics,
                     self.dump_heap,
                 )?;
             }
@@ -4556,6 +4572,7 @@ impl BytecodeMachine<'_> {
             &mut self.state,
             &mut self.heap,
             &mut self.clock,
+            &self.metrics,
             self.dump_heap,
         );
         self.clock.stop();
@@ -5560,7 +5577,13 @@ impl BcBifContext<'_, '_> {
             gc_countdown -= 1;
             if gc_countdown == 0 {
                 gc_countdown = gc_check_freq;
-                gc_poll(self.state, self.heap, self.clock, self.dump_heap)?;
+                gc_poll(
+                    self.state,
+                    self.heap,
+                    self.clock,
+                    self.metrics,
+                    self.dump_heap,
+                )?;
             }
             self.metrics.tick();
             self.metrics.stack(self.state.stack.len());

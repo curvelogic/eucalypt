@@ -6,7 +6,10 @@
 
 use std::{collections::VecDeque, mem::size_of, ptr::NonNull};
 
-use crate::eval::machine::metrics::{Clock, ThreadOccupation};
+use crate::eval::machine::{
+    crash,
+    metrics::{Clock, ThreadOccupation},
+};
 
 use super::{
     array::HeapBacked,
@@ -688,6 +691,7 @@ fn collect_mark_in_place(
         eprintln!("GC!");
     }
 
+    crash::record_gc_start(0);
     clock.switch(ThreadOccupation::CollectorMark);
 
     {
@@ -713,6 +717,7 @@ fn collect_mark_in_place(
         heap_view
             .heap
             .note_collector_bytes(mark_working_bytes(&queue, scan_buffer.capacity()));
+        crash::record_gc_marked(heap_view.heap.live_objects());
     }
 
     // Marking is complete: clear weak references to unmarked objects.
@@ -747,6 +752,7 @@ fn collect_mark_in_place(
 
     // Record collection count and update peak blocks
     heap_view.heap.record_collection();
+    crash::record_gc_end(&heap_view.heap.stats());
 
     // After collection, flip mark state ready for next collection
     heap_view.heap.flip_mark_state();
@@ -808,6 +814,7 @@ pub fn collect_with_evacuation(
         eprintln!("GC (evacuating)!");
     }
 
+    crash::record_gc_start(candidates.len());
     clock.switch(ThreadOccupation::CollectorMark);
 
     // --- Mark phase ---
@@ -856,6 +863,7 @@ pub fn collect_with_evacuation(
         heap_view
             .heap
             .note_collector_bytes(mark_working_bytes(&queue, scan_buffer.capacity()));
+        crash::record_gc_marked(heap_view.heap.live_objects());
 
         if dump_heap {
             eprintln!("Heap after mark:\n\n{:?}", heap_view.heap)
@@ -966,6 +974,7 @@ pub fn collect_with_evacuation(
     }
 
     heap.record_collection();
+    crash::record_gc_end(&heap.stats());
     heap.flip_mark_state();
 }
 

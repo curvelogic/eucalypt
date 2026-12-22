@@ -1236,6 +1236,7 @@ fn start_pipeline(job: PipelineJob) {
     let spawned = std::thread::Builder::new()
         .stack_size(crate::common::depth::STACK_SIZE)
         .spawn(move || {
+            let _stack_guard = crate::eval::machine::crash::record_stack_guard();
             let result = run_pipeline(&uri, &text, path.as_deref());
             if cancel.load(Ordering::SeqCst) {
                 return;

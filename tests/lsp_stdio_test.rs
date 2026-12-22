@@ -431,6 +431,30 @@ fn invalid_params_answered_with_invalid_params_error() {
     assert_eq!(symbols[0]["name"], "x", "unexpected symbols: {symbols}");
 }
 
+// ── Crashes ──────────────────────────────────────────────────────────────────
+
+/// A document checked on a pipeline thread overflows that thread's stack, and
+/// the crash report names the cause (eu-92f0m.8). The type annotation nested
+/// too deeply is itself a defect (eu-92f0m.11): if this fails because it no
+/// longer crashes, use another program that does.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn pipeline_stack_overflow_is_named_in_the_crash_report() {
+    let mut client = StdioClient::start(json!({}));
+    let (open, close) = ("[".repeat(200_000), "]".repeat(200_000));
+    let source = format!("` {{ type: \"{open}number{close}\" }}\nr: 1\n");
+    client.open(&doc_uri("deep-type.eu"), &source);
+    loop {
+        match client.recv(PIPELINE_TIMEOUT) {
+            Ok(_) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("the server did not crash"),
+        }
+    }
+    let report = client.closed_report();
+    assert!(report.contains("Cause: stack overflow"), "{report}");
+}
+
 // ── Refresh requests ─────────────────────────────────────────────────────────
 
 /// Open a document, wait for its type diagnostics, then shut down,
