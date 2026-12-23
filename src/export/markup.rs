@@ -191,7 +191,7 @@ where
                      markup",
                 ))
             }
-            _ => None,
+            _ => super::nested_too_deeply(self.stack.len(), event),
         }
     }
 

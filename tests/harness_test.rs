@@ -8837,3 +8837,78 @@ fn assert_nested_too_deeply(name: &str, source: &str, location: &str) {
         "{name}: expected {location} in {shown:#?}"
     );
 }
+
+/// A list nested past the output limit when it is evaluated:
+/// `test_output_nested_too_deeply` has the other formats.
+#[test]
+pub fn test_error_489_output_nested_too_deeply() {
+    run_error_test(&error_opts("489_output_nested_too_deeply.eu"));
+}
+
+/// A block that contains itself, in the default format.
+#[test]
+pub fn test_error_490_output_contains_itself() {
+    run_error_test(&error_opts("490_output_contains_itself.eu"));
+}
+
+/// The same, with no target selected: no unrelated declaration is blamed.
+#[test]
+pub fn test_error_491_output_nested_no_target() {
+    run_error_test(&error_opts("491_output_nested_no_target.eu"));
+}
+
+/// Every format that builds the value before writing it takes 10,000 levels of
+/// lists and blocks and refuses one more, where unlimited nesting overflowed
+/// the stack or ran out of memory (eu-92f0m.10).
+#[test]
+pub fn test_output_nested_too_deeply() {
+    // Besides those `nest` makes there is one more level: the unit's own
+    // block, or in html, which renders `r`, the innermost attribute block.
+    const LEVELS: usize = 9_999;
+    let list = "[acc]";
+    let cases: [(&str, &[&str], &str); 7] = [
+        ("yaml", &[], list),
+        ("json", &[], list),
+        ("toml", &[], list),
+        ("edn", &[], list),
+        ("eu", &[], list),
+        ("edn", &[], "{a: acc}"),
+        ("html", &["-e", "r"], "[:b, {}, acc]"),
+    ];
+    std::thread::scope(|scope| {
+        for (format, args, wrap) in cases {
+            scope.spawn(move || {
+                let at_limit = render_nested(format, args, wrap, LEVELS);
+                assert_eq!(at_limit.0, Some(0), "{format} {wrap}: {}", at_limit.1);
+                let past_limit = render_nested(format, args, wrap, LEVELS + 1);
+                assert_eq!(past_limit.0, Some(1), "{format} {wrap}: {}", past_limit.1);
+                assert!(
+                    past_limit.1.contains("the value is nested too deeply"),
+                    "{format} {wrap}: {}",
+                    past_limit.1
+                );
+            });
+        }
+    });
+}
+
+/// Render `1` wrapped `levels` times, returning the exit code and stderr.
+fn render_nested(format: &str, args: &[&str], wrap: &str, levels: usize) -> (Option<i32>, String) {
+    let slug = if wrap.starts_with('{') {
+        "block"
+    } else {
+        "list"
+    };
+    let file = format!("eu-out-{}-{format}-{slug}-{levels}.eu", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    let source =
+        format!("nest(n, acc): (n = 0) then(acc, nest(n - 1, {wrap}))\nr: nest({levels}, 1)\n");
+    std::fs::write(&path, source).unwrap();
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args(["-x", format]).args(args).arg(&path);
+    let output = run_with_deadline(cmd, std::time::Duration::from_secs(120));
+    std::fs::remove_file(&path).unwrap();
+    let output = output.unwrap_or_else(|| panic!("{format} {wrap}: no result within 120 s"));
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code(), stderr)
+}

@@ -96,23 +96,17 @@ fn another_fault_is_not_called_a_stack_overflow() {
 
 /// `eu` records its evaluation thread's stack, so it names the cause too.
 ///
-/// The program renders a list nested too deeply for the EDN exporter, which is
-/// itself a defect (eu-92f0m.10). If this fails because `eu` no longer crashes
-/// on it, use another program that does.
+/// The program has a type annotation nested too deeply for the type parser,
+/// which is itself a defect (eu-92f0m.11). If this fails because `eu` no longer
+/// crashes on it, use another program that does.
 #[test]
 fn eu_names_a_stack_overflow() {
     let path = std::env::temp_dir().join(format!("eu-crash-handler-{}.eu", std::process::id()));
-    // A debug build takes more stack for each level, and longer to build it.
-    let levels = if cfg!(debug_assertions) {
-        200_000
-    } else {
-        1_000_000
-    };
-    let program =
-        format!("nest(n, acc): (n = 0) then(acc, nest(n - 1, [acc]))\nr: nest({levels}, 1)\n");
+    let (open, close) = ("[".repeat(200_000), "]".repeat(200_000));
+    let program = format!("` {{ type: \"{open}number{close}\" }}\nr: 1\n");
     std::fs::write(&path, program).unwrap();
     let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
-    eu.args(["-x", "edn"]).arg(&path);
+    eu.arg(&path);
     let output = run_with_deadline(eu, Duration::from_secs(120));
     std::fs::remove_file(&path).unwrap();
     let output = output.expect("eu neither crashed nor finished within 120 s");
