@@ -72,6 +72,10 @@ impl ParseError {
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // No one place in the string is where a type is too deep.
+        if self.too_deep {
+            return write!(f, "type annotation parse error: {}", self.message);
+        }
         write!(
             f,
             "type annotation parse error at position {}: {}",
@@ -2767,6 +2771,11 @@ mod tests {
             assert!(parse_type(&kind(2_000)).is_ok());
             assert!(parse_type(&grouped(200_000)).unwrap_err().too_deep);
             assert!(parse_type(&kind(200_000)).unwrap_err().too_deep);
+            // The higher limit must still stop short of the stack's end.
+            let most = MAX_EXPANDED_TYPE_DEPTH * TYPE_PARSER_STEPS_PER_LEVEL;
+            assert!(parse_expanded_type(&grouped(most - 1)).is_ok());
+            assert!(parse_expanded_type(&grouped(most)).unwrap_err().too_deep);
+            assert!(parse_expanded_type(&grouped(200_000)).unwrap_err().too_deep);
         });
     }
 

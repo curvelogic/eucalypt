@@ -30,13 +30,14 @@ pub const MAX_TYPE_DEPTH: usize = 1_000;
 /// Aliases put one annotation inside another, so this is higher than
 /// [`MAX_TYPE_DEPTH`]. Such a type is read only when the program runs, not
 /// from inside the checker's recursion.
-pub const MAX_EXPANDED_TYPE_DEPTH: usize = 3_000;
+pub const MAX_EXPANDED_TYPE_DEPTH: usize = 2_000;
 
 /// How far the type parser may recurse for each level of the type allowed.
 ///
 /// Brackets that only group, such as those rendered in `a → (b?)`, take the
 /// parser down without making the type deeper. Rendering adds at most two such
-/// steps to a level.
+/// steps to a level. The deepest type allowed takes 8,000 steps, and an
+/// unoptimised build overflows [`STACK_SIZE`] at about 11,000.
 pub const TYPE_PARSER_STEPS_PER_LEVEL: usize = 4;
 
 /// The most lists and blocks a rendered value may have open at one point.

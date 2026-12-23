@@ -8685,11 +8685,19 @@ pub fn test_types_near_the_nesting_limit() {
     );
     file(
         "round-trip.eu",
-        &(aliases(3).replacen('{', "{ import: \"reflect.eu\"", 1)
-            + "t: s\"A2\"\nr: (t to-data from-data) = t\n"),
+        &(aliases(2).replacen('{', "{ import: \"reflect.eu\"", 1)
+            + "t: s\"A1\"\nr: (t to-data from-data) = t\n"),
     );
-    file("expanded.eu", &(aliases(3) + &spec("A2")));
-    file("too-deep-expanded.eu", &(aliases(4) + &spec("A3")));
+    file("expanded.eu", &(aliases(2) + &spec("A1")));
+    // Brackets that only group, in a string made at run time.
+    file(
+        "from-data.eu",
+        "{ import: \"reflect.eu\" }\n\n\
+         brackets(c): repeat(c) take(200000) str.join-on(\"\")\n\
+         open: brackets(\"(\")\nclose: brackets(\")\")\n\
+         r: from-data([:t-var, \"{open}a{close}\"])\n",
+    );
+    file("too-deep-expanded.eu", &(aliases(3) + &spec("A2")));
     file(
         "too-deep-alias.eu",
         &format!(
@@ -8699,7 +8707,7 @@ pub fn test_types_near_the_nesting_limit() {
     );
 
     // Arguments, exit code, stdout, and parts of stderr (none: no stderr).
-    let cases: [(&[&str], i32, &str, &[&str]); 7] = [
+    let cases: [(&[&str], i32, &str, &[&str]); 8] = [
         (&["arrows.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (&["partials.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (
@@ -8711,11 +8719,17 @@ pub fn test_types_near_the_nesting_limit() {
         (&["round-trip.eu", "-e", "r"], 0, "---\ntrue\n", &[]),
         (&["expanded.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (
+            &["from-data.eu", "-e", "r"],
+            1,
+            "",
+            &["from-data: invalid type string", "type nested too deeply"],
+        ),
+        (
             &["too-deep-expanded.eu", "-e", "r"],
             1,
             "",
             &[
-                "more than 3000 levels, once its aliases are expanded",
+                "more than 2000 levels, once its aliases are expanded",
                 "too-deep-expanded.eu:3:4",
             ],
         ),

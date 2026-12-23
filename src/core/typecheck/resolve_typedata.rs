@@ -223,25 +223,26 @@ mod tests {
                 let lists = |n: usize, of: &str| "[".repeat(n) + of + &"]".repeat(n);
                 let foo = parse_scheme(&lists(999, "a → b?")).unwrap_err();
                 assert!(foo.too_deep);
-                // `Foo` has 999 levels, `Bar` 1,998 and `Baz` 2,997.
-                let alias = |of: &str| parse_scheme(&lists(999, of)).unwrap().0;
+                // `Foo` has 999 levels and `Bar` 1,998.
                 let aliases = HashMap::from([
                     ("Foo".to_string(), parse_scheme(&lists(998, "a")).unwrap().0),
-                    ("Bar".to_string(), alias("Foo")),
-                    ("Baz".to_string(), alias("Bar")),
+                    (
+                        "Bar".to_string(),
+                        parse_scheme(&lists(999, "Foo")).unwrap().0,
+                    ),
                 ]);
                 let resolve = |s: String| {
                     let literal = Expr::Literal(Smid::default(), Primitive::TypeData(s));
                     resolve_typedata_aliases(&RcExpr::from(literal), &aliases)
                 };
-                let deepest = resolve(lists(3, "Baz")).unwrap();
+                let deepest = resolve(lists(2, "Bar")).unwrap();
                 let Expr::Literal(_, Primitive::TypeData(s)) = &*deepest.inner else {
                     panic!("expected Literal(TypeData(...))");
                 };
                 let ty = crate::core::typecheck::parse::parse_expanded_type(s).unwrap();
                 assert_eq!(ty.levels(), MAX_EXPANDED_TYPE_DEPTH);
-                let e = resolve(lists(4, "Baz")).unwrap_err().to_string();
-                assert!(e.contains("more than 3000 levels"), "{e}");
+                let e = resolve(lists(3, "Bar")).unwrap_err().to_string();
+                assert!(e.contains("more than 2000 levels"), "{e}");
             })
             .unwrap()
             .join()
