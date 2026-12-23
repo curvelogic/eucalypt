@@ -5,6 +5,7 @@ use crate::common::sourcemap::HasSmid;
 use crate::common::sourcemap::*;
 use crate::core::binding::{BoundVar, Scope, Var};
 use crate::core::error::CoreError;
+use crate::core::simplify::prune;
 use crate::syntax::input::*;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -29,7 +30,7 @@ mod number_serde {
         Number::from_str(&text).map_err(serde::de::Error::custom)
     }
 }
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fmt::Display;
 use std::hash::Hash;
@@ -1323,9 +1324,63 @@ impl RcExpr {
 
         let mut expr = self.rebody(other_let);
         if let Some(m) = other_meta {
-            expr = RcExpr::from(Expr::Meta(m.smid(), expr, m.clone()));
+            let scoped = self.scope_unit_metadata(m);
+            expr = RcExpr::from(Expr::Meta(m.smid(), expr, scoped));
         }
         Ok(expr)
+    }
+
+    /// Put this unit's bindings in scope of a later unit's metadata, which
+    /// stays outside the merged lets.
+    ///
+    /// Each metadata value that uses one of the bindings gets its own copy
+    /// of the lets it needs, so the block itself, and every value that uses none, is
+    /// still there for readers of static metadata such as `types:`.
+    fn scope_unit_metadata(&self, meta: &RcExpr) -> RcExpr {
+        let free = free_vars(meta);
+        if free.is_empty() {
+            return meta.clone();
+        }
+        let mut used = HashSet::new();
+        let mut unit = self.clone();
+        loop {
+            let next = match &*unit.inner {
+                Expr::Let(_, scope, _) => {
+                    used.extend(
+                        scope
+                            .pattern
+                            .iter()
+                            .map(|b| &b.name)
+                            .filter(|name| free.contains(*name))
+                            .cloned(),
+                    );
+                    scope.body.clone()
+                }
+                Expr::Meta(_, inner, _) => inner.clone(),
+                _ => break,
+            };
+            unit = next;
+        }
+        if used.is_empty() {
+            return meta.clone();
+        }
+        self.scope_metadata_value(&used, meta)
+    }
+
+    fn scope_metadata_value(&self, used: &HashSet<String>, value: &RcExpr) -> RcExpr {
+        match &*value.inner {
+            Expr::Block(smid, entries) => {
+                let scoped = entries
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.scope_metadata_value(used, v)))
+                    .collect();
+                RcExpr::from(Expr::Block(*smid, scoped))
+            }
+            _ if free_vars(value).is_disjoint(used) => value.clone(),
+            // Drop what the value does not use now, so that the later passes
+            // do not process the whole of the prelude again for each value.
+            _ => prune::prune(&self.rebody(value.clone())),
+        }
     }
 
     /// Merge several core expressions together, provided they have
@@ -2880,5 +2935,41 @@ pub mod tests {
             core::var(Smid::default(), "x".to_string()).max_smid(),
             Smid::default()
         );
+    }
+
+    /// A later unit's metadata sees the earlier unit's bindings, and stays
+    /// a block outside the lets, with the values that use none unchanged.
+    #[test]
+    fn merge_in_puts_earlier_bindings_in_scope_of_unit_metadata() {
+        let num = |n| core::num(Smid::default(), n);
+        let var = |n: &str| core::var(Smid::default(), n.to_string());
+        let lib = core::let_(
+            Smid::default(),
+            vec![("used".to_string(), num(1)), ("unused".to_string(), num(2))],
+            num(0),
+        );
+        let types = core::block(Smid::default(), vec![("Foo".to_string(), num(3))]);
+        let meta = core::block(
+            Smid::default(),
+            vec![
+                ("types".to_string(), types.clone()),
+                ("n".to_string(), var("used")),
+                ("other".to_string(), var("elsewhere")),
+            ],
+        );
+        let unit = core::meta(Smid::default(), num(4), meta);
+
+        let merged = lib.merge_in(unit).unwrap();
+        let Expr::Meta(_, _, scoped) = &*merged.inner else {
+            panic!("metadata should be outermost: {merged:?}");
+        };
+        let Expr::Block(_, entries) = &*scoped.inner else {
+            panic!("metadata should still be a block: {scoped:?}");
+        };
+        assert_eq!(entries.get("types"), Some(&types));
+        assert_eq!(entries.get("other"), Some(&var("elsewhere")));
+        let used = entries.get("n").unwrap();
+        assert!(free_vars(used).is_empty(), "still free: {used:?}");
+        assert!(matches!(&*used.inner, Expr::Let(..)), "no let: {used:?}");
     }
 }
