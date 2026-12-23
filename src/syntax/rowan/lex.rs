@@ -88,13 +88,17 @@ pub fn is_normal_continuation(c: char) -> bool {
 }
 
 /// is c a character which can start an operator identifier?
-fn is_oper_start(c: char) -> bool {
+///
+/// The lexer asks this only once [`is_normal_start`] has said no: `$`, `?`
+/// and `•` start a name.
+pub fn is_oper_start(c: char) -> bool {
     // Fast path for ASCII characters (most common case)
     if c.is_ascii() {
         match c {
             '.' | '!' | '@' | '£' | '%' | '^' | '&' | '*' | '|' | '>' | '<' | '/' | '+' | '='
             | '-' | '~' | ';' => true,
-            '"' | '\'' => false,
+            // The lexer reads these as tokens of their own before it asks
+            '"' | '\'' | '#' | '`' => false,
             // Fast rejection for common ASCII non-operators
             'a'..='z'
             | 'A'..='Z'
@@ -137,7 +141,7 @@ fn is_oper_start(c: char) -> bool {
 }
 
 /// is c a character which can continue an operator identifier?
-fn is_oper_continuation(c: char) -> bool {
+pub fn is_oper_continuation(c: char) -> bool {
     // Fast path for ASCII characters (most common case)
     if c.is_ascii() {
         match c {
