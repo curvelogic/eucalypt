@@ -1679,7 +1679,9 @@ impl ExecutionError {
     fn raised_by_internal_machinery(&self) -> bool {
         matches!(
             self,
-            ExecutionError::DictKeyNotRenderable(..) | ExecutionError::DictRenderKeyCollision(..)
+            ExecutionError::DictKeyNotRenderable(..)
+                | ExecutionError::DictRenderKeyCollision(..)
+                | ExecutionError::UnrenderableShape(..)
         )
     }
 

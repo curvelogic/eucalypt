@@ -65,6 +65,7 @@ impl Emitter for JsonEmitter<'_> {
 
     fn unacceptable(&self, event: &Event) -> Option<Rejection> {
         super::unrepresentable_key("JSON object", self.accum.expecting_key(), event)
+            .or_else(|| super::nested_too_deeply(self.accum.depth(), event))
     }
 
     fn emit(&mut self, event: Event) -> Result<(), RenderError> {

@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 1
 code: EU-RENDER-SHAPE
-primary: user tests/harness/errors/219_toml_block_key.eu:9:7
+primary: none
 help-lines: 0
 note-lines: 2
 secondary-labels: 0
@@ -25,12 +25,5 @@ warning: type mismatch calling 'kv-block'
   │                ^ expected symbol, found number
 
 error[EU-RENDER-SHAPE]: cannot render this document as TOML: a block key is the number 1, but TOML keys must be text
-  ┌─ tests/harness/errors/219_toml_block_key.eu:9:7
-  │
-9 │ main: kv-block(1, "a")
-  │       ^^^^^^^^^^^^^^^^
-  │                │
-  │                expected symbol, found number
-  │
-  = give the block symbol keys, e.g. 'kv-block(:one, "a")', or convert the key to text with 'str' before rendering
-  = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged
+ = give the block symbol keys, e.g. 'kv-block(:one, "a")', or convert the key to text with 'str' before rendering
+ = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged

@@ -3,7 +3,8 @@
 //! The parser and the passes over core expressions recurse once or more for
 //! each level of nesting, so a deep enough expression would exhaust the
 //! native stack and kill the process. Nesting past a fixed limit is reported
-//! as an error at its source location instead.
+//! as an error at its source location instead. A value nested too deeply to
+//! render is likewise an error.
 
 /// The most levels an expression may nest.
 ///
@@ -11,6 +12,13 @@
 /// height of the expression tree cooking builds, where each operator of an
 /// unparenthesised chain (`1 + 1 + …`) adds a level.
 pub const MAX_EXPRESSION_DEPTH: usize = 10_000;
+
+/// The most lists and blocks a rendered value may have open at one point.
+///
+/// A value built at run time can nest deeper than any source expression, or
+/// without end, and the exporters recurse over what they render. It also
+/// bounds the memory a format that indents by depth can take.
+pub const MAX_OUTPUT_DEPTH: usize = 10_000;
 
 /// Stack size for a thread that parses and compiles eucalypt source
 /// (256 MiB).

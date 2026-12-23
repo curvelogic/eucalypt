@@ -175,6 +175,13 @@ where
         self.result.as_ref()
     }
 
+    /// How many lists and blocks are open.
+    pub fn depth(&self) -> usize {
+        // Only the bottom of the stack can hold a completed value.
+        let value = matches!(self.stack.first(), Some(Expectation::Value(_)));
+        self.stack.len() - usize::from(value)
+    }
+
     /// Whether the next scalar consumed will become a block key.
     ///
     /// Formats whose keys are restricted — JSON and TOML have string keys

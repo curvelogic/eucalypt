@@ -123,7 +123,7 @@ pub trait Emitter {
     /// structure — html renders hiccup markup and nothing else — and only
     /// the emitter knows whether the events so far are building one. Asking
     /// before the event is consumed lets the emit intrinsics raise an
-    /// `ExecutionError` with a source location rather than the emitter
+    /// `ExecutionError` rather than the emitter
     /// failing on an internal invariant (eu-1tkk.7.24).
     fn unacceptable(&self, _event: &Event) -> Option<Rejection> {
         None

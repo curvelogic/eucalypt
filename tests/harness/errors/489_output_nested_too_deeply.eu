@@ -1,0 +1,6 @@
+` "eu-92f0m.10: a list built nested past the output limit is an error at the
+expression that builds it, not a stack overflow."
+nest(n, acc): (n = 0) then(acc, nest(n - 1, [acc]))
+
+` { target: :main format: :edn }
+main: nest(20000, :core)
