@@ -8422,6 +8422,11 @@ pub fn test_348_duplicate_key_first_wins() {
     run_test(&opts("348_duplicate_key_first_wins.eu"));
 }
 
+#[test]
+pub fn test_349_unit_metadata_uses_prelude() {
+    run_test(&opts("349_unit_metadata_uses_prelude.eu"));
+}
+
 /// A `:let` binding keeps its value's tag and metadata: the checker's
 /// `__type_hint` never reaches run time (eu-oaz72.183).
 #[test]
@@ -8733,6 +8738,123 @@ pub fn test_types_near_the_nesting_limit() {
         assert_eq!(err.is_empty(), stderr.is_empty(), "{args:?}:\n{err}");
         for part in stderr {
             assert!(err.contains(part), "{args:?}: no {part:?} in:\n{err}");
+        }
+    }
+}
+
+/// Unit metadata is in scope of the prelude and of the inputs before it, and
+/// a prelude named as an input only supplies names, whether the prelude is
+/// compiled in or loaded from source (eu-onsdr, eu-92f0m.14).
+///
+/// From source, metadata using `+` stopped with "unresolved variable", and a
+/// prelude named last was rendered. The type check merges the prelude in
+/// both configurations, so it read `+` in metadata as an ordinary name and
+/// counted a sum of 6,000 terms as nested over 10,000 levels deep.
+#[test]
+pub fn test_unit_metadata_and_named_prelude_in_both_prelude_modes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    let sum = |terms: usize| format!("{}\n", vec!["1"; terms].join(" + "));
+    file("bare.eu", "1 + 2\n");
+    file("long.eu", &sum(6_000));
+    file("too-long.eu", &sum(10_100));
+    file("meta.eu", "{ title: \"t\" num: 1 + 2 }\nx: 1\n");
+    file("lib.eu", "base: 5\n");
+    file("uses-lib.eu", "{ num: base }\nx: 1\n");
+    file("sum.eu", "x: 1 + 2\n");
+    file("k.yaml", "k: 1\n");
+    // The literal alias holds beside a computed entry, so `total` mismatches.
+    file(
+        "alias.eu",
+        "{ types: { Count: \"number\" Doc: \"a\" str.of } }\n\
+         ` { type: \"Count\" }\ntotal: \"nope\"\n",
+    );
+    // `Tag` is a string the metadata uses, not an alias it declares.
+    file("tag.eu", "Tag: \"number\"\n");
+    file(
+        "uses-tag.eu",
+        "{ types: { Count: \"number\" Doc: Tag } }\n\
+         ` { type: \"Tag\" }\ntotal: \"nope\"\n",
+    );
+    // An import inside `types:` declares aliases, beside a computed entry or
+    // not, and also when the file is an input as well.
+    file("shared.eu", "Count: \"number\"\n");
+    let import = |entry: &str| {
+        format!(
+            "{{ types: {{ {{ import: \"shared.eu\" }} {entry} }} }}\n\
+             ` {{ type: \"Count\" }}\ntotal: \"nope\"\n"
+        )
+    };
+    file("import.eu", &import("Other: Count"));
+    file("import-computed.eu", &import("Doc: Count str.of"));
+    // So does a block that another is applied to.
+    file(
+        "applied.eu",
+        "{ types: { Count: \"number\" }.{ Doc: Count str.of } }\n\
+         ` { type: \"Count\" }\ntotal: \"nope\"\n",
+    );
+    let mismatch = "expected number, found \"nope\"";
+    // A deprecated name is reported in metadata as it is elsewhere.
+    file("old.eu", "` { deprecated: \"use new\" }\nold(x): x\n");
+    file("uses-old.eu", "{ n: { m: old(3) } }\nx: 1\n");
+
+    // Arguments, exit code, stdout, and a part of stderr (empty: no stderr).
+    let cases: [(&[&str], i32, &str, &str); 17] = [
+        (&["bare.eu"], 0, "---\n{}\n", ""),
+        (&["check", "--strict", "long.eu"], 0, "", ""),
+        (&["too-long.eu"], 1, "", "expression nested too deeply"),
+        (&["meta.eu"], 0, "---\nx: 1\n", ""),
+        (&["check", "--strict", "alias.eu"], 1, "", mismatch),
+        (&["check", "--strict", "import.eu"], 1, "", mismatch),
+        (
+            &["check", "--strict", "import-computed.eu"],
+            1,
+            "",
+            mismatch,
+        ),
+        (
+            &["check", "--strict", "shared.eu", "import-computed.eu"],
+            1,
+            "",
+            mismatch,
+        ),
+        (&["check", "--strict", "applied.eu"], 1, "", mismatch),
+        (
+            &["check", "--strict", "old.eu", "uses-old.eu"],
+            1,
+            "",
+            "'old' is deprecated: use new",
+        ),
+        (&["check", "--strict", "tag.eu", "uses-tag.eu"], 0, "", ""),
+        (&["lib.eu", "uses-lib.eu"], 0, "---\nx: 1\n", ""),
+        (&["k.yaml", "resource:prelude"], 0, "---\nk: 1\n", ""),
+        (&["sum.eu", "resource:prelude"], 0, "---\nx: 3\n", ""),
+        (&["resource:prelude", "k.yaml"], 0, "---\nk: 1\n", ""),
+        (
+            &["sum.eu", "resource:prelude", "-e", "x + 1"],
+            0,
+            "---\n4\n",
+            "",
+        ),
+        (&["-Q", "sum.eu", "resource:prelude"], 0, "---\nx: 3\n", ""),
+    ];
+    for (args, code, stdout, stderr) in cases {
+        for source_prelude in ["0", "1"] {
+            let output = std::process::Command::new(eu_binary())
+                .current_dir(dir.path())
+                .env("EU_SOURCE_PRELUDE", source_prelude)
+                .args(args)
+                .output()
+                .expect("failed to run eu");
+            let err = String::from_utf8_lossy(&output.stderr);
+            let case = format!("{args:?} with EU_SOURCE_PRELUDE={source_prelude}");
+            assert_eq!(output.status.code(), Some(code), "{case}:\n{err}");
+            assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "{case}");
+            if stderr.is_empty() {
+                assert!(err.is_empty(), "{case}:\n{err}");
+            } else {
+                assert!(err.contains(stderr), "{case}:\n{err}");
+            }
         }
     }
 }

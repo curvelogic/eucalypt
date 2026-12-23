@@ -1149,11 +1149,24 @@ impl EucalyptOptions {
         &self.epilogue_inputs
     }
 
+    /// Every input, in the order they are merged.
+    ///
+    /// A prelude named among the explicit inputs is merged before the rest
+    /// of them: it only supplies names, as it does when it is compiled in,
+    /// and the inputs named before it use them too.
     pub fn inputs(&self) -> Vec<Input> {
-        let mut inputs = vec![];
-        inputs.extend_from_slice(self.prologue_inputs.as_slice());
-        inputs.extend_from_slice(self.explicit_inputs.as_slice());
-        inputs.extend_from_slice(self.epilogue_inputs.as_slice());
+        let prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
+        let mut inputs = self.prologue_inputs.clone();
+        if self.explicit_inputs.contains(&prelude) && !inputs.contains(&prelude) {
+            inputs.push(prelude.clone());
+        }
+        inputs.extend(
+            self.explicit_inputs
+                .iter()
+                .filter(|i| **i != prelude)
+                .cloned(),
+        );
+        inputs.extend_from_slice(&self.epilogue_inputs);
         inputs
     }
 
@@ -1710,6 +1723,29 @@ mod tests {
     fn options_from_run_has_correct_inputs() {
         let opts = parse_opts(&["run", "file.eu"]);
         assert_eq!(opts.explicit_inputs.len(), 1);
+    }
+
+    /// The order of the inputs, by locator.
+    fn merge_order(args: &[&str]) -> Vec<String> {
+        let mut opts = parse_opts(args);
+        opts.process_defaults().unwrap();
+        opts.inputs()
+            .iter()
+            .map(|i| i.locator().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_named_prelude_is_merged_before_the_other_explicit_inputs() {
+        let default_order = merge_order(&["run", "a.eu", "b.eu"]);
+        assert!(default_order[3].contains("prelude"), "{default_order:?}");
+        for named in [
+            merge_order(&["run", "a.eu", "b.eu", "resource:prelude"]),
+            merge_order(&["run", "a.eu", "resource:prelude", "b.eu"]),
+            merge_order(&["run", "-Q", "a.eu", "b.eu", "resource:prelude"]),
+        ] {
+            assert_eq!(named, default_order);
+        }
     }
 
     #[test]

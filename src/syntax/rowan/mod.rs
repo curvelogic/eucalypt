@@ -472,8 +472,8 @@ pub(crate) mod scaling {
 
     /// Interleaved samples taken of each side.
     const SAMPLES: usize = 7;
-    /// The least CPU time one sample of the deep side takes: passes are
-    /// repeated until it does. A coarse thread clock (Windows counts in
+    /// The least CPU time any sample of either side takes: passes are
+    /// repeated until every one does. A coarse thread clock (Windows counts in
     /// ~16 ms steps) can then misread a sample by up to about a third,
     /// which can double a ratio: a linear pass measuring up to 1.6 reads
     /// at worst about 3.2, still inside the bound of 4.
@@ -519,14 +519,20 @@ pub(crate) mod scaling {
         let (shallow_depth, shallow) = (shallow, prepare(&nested_blocks(shallow)));
         let deep = prepare(&nested_blocks(deep_depth));
         let mut reps = 1;
-        while cpu_time(&deep, reps, &pass) < MIN_SAMPLE && reps < 1 << 12 {
+        let (best_shallow, best_deep) = loop {
+            let (mut best_shallow, mut best_deep) = (Duration::MAX, Duration::MAX);
+            for _ in 0..SAMPLES {
+                best_shallow = best_shallow.min(cpu_time(&shallow, spread * reps, &pass));
+                best_deep = best_deep.min(cpu_time(&deep, reps, &pass));
+                if best_shallow.min(best_deep) < MIN_SAMPLE && reps < 1 << 12 {
+                    break;
+                }
+            }
+            if best_shallow.min(best_deep) >= MIN_SAMPLE || reps >= 1 << 12 {
+                break (best_shallow, best_deep);
+            }
             reps *= 2;
-        }
-        let (mut best_shallow, mut best_deep) = (Duration::MAX, Duration::MAX);
-        for _ in 0..SAMPLES {
-            best_shallow = best_shallow.min(cpu_time(&shallow, spread * reps, &pass));
-            best_deep = best_deep.min(cpu_time(&deep, reps, &pass));
-        }
+        };
         assert!(
             best_deep < best_shallow * BOUND,
             "{what}: {reps} passes at depth {deep_depth} took {best_deep:?} of CPU time \

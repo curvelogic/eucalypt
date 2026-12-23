@@ -169,7 +169,8 @@ fn check_expr(
 /// `OtherLet` because its body is the projected expression rather than the
 /// block.  Requiring the *whole* chain from the outside down to the binding
 /// frame to be `DefaultBlockLet` therefore admits exactly the unit/namespace
-/// nesting and rejects the rest.
+/// nesting and rejects the rest.  Around a value of a unit's metadata, the
+/// copies of the earlier units' scopes are `UnitScopeLet`s, admitted too.
 ///
 /// Residual limitation, deliberate rather than forced: a declaration that
 /// genuinely is at a unit's top level and merely shares a name with a
@@ -184,9 +185,12 @@ fn binds_unit_top_level(frames: &[Frame], scope: u32) -> bool {
         // Resolves outside anything we walked through — treat as top level.
         return true;
     };
-    frames[..=idx]
-        .iter()
-        .all(|f| matches!(f, Frame::Let(LetType::DefaultBlockLet)))
+    frames[..=idx].iter().all(|f| {
+        matches!(
+            f,
+            Frame::Let(LetType::DefaultBlockLet | LetType::UnitScopeLet)
+        )
+    })
 }
 
 /// The dotted source path of a lookup base, if it is a unit top-level variable
