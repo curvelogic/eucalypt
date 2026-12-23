@@ -122,6 +122,12 @@ limit is passed, or at the start of an expression that is only just too
 deep. Generated source is the usual cause: put the values in a list, or in a
 data file, and fold over them instead.
 
+A type may nest at most 1,000 levels deep, counting brackets, and counting
+each arrow, `?`, `forall` and argument of a type constructor as a level.
+Deeper than that is `invalid type annotation: … type nested too deeply`: a
+warning on a `type:` annotation, which is then ignored, and an error on an
+`s"…"` type string.
+
 ### Binding errors (unresolved and self-referential names)
 
 Once the syntax is valid, eucalypt resolves every name to a binding. A

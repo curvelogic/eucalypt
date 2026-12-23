@@ -1,0 +1,3 @@
+exit: 1
+stderr: "type nested too deeply: more than 1000 levels"
+location: 2:4

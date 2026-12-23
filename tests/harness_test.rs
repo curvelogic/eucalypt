@@ -5908,6 +5908,13 @@ pub fn test_typecheck_201_duplicate_key_warns() {
     run_typecheck_test("201_duplicate_key_warns.eu");
 }
 
+/// An annotation nested too deeply is ignored with a warning; one exactly at
+/// the limit is still checked (eu-92f0m.11).
+#[test]
+pub fn test_typecheck_203_type_nested_too_deeply_warns() {
+    run_typecheck_test("203_type_nested_too_deeply_warns.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]
@@ -8855,6 +8862,13 @@ pub fn test_error_490_output_contains_itself() {
 #[test]
 pub fn test_error_491_output_nested_no_target() {
     run_error_test(&error_opts("491_output_nested_no_target.eu"));
+}
+
+/// A type more than 1,000 levels deep is refused: one of 200,000 overflowed
+/// the native stack (eu-92f0m.11).
+#[test]
+pub fn test_error_492_type_nested_too_deeply() {
+    run_error_test(&error_opts("492_type_nested_too_deeply.eu"));
 }
 
 /// Every format that builds the value before writing it takes 10,000 levels of
