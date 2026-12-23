@@ -12,7 +12,7 @@ use eucalypt::driver::error::EucalyptError;
 use eucalypt::driver::error_codes;
 use eucalypt::driver::format;
 use eucalypt::driver::lsp;
-use eucalypt::driver::options::EucalyptOptions;
+use eucalypt::driver::options::{ErrorFormat, EucalyptOptions};
 use eucalypt::driver::prepare::{self, Command};
 use eucalypt::driver::source::SourceLoader;
 use eucalypt::driver::tester;
@@ -147,7 +147,8 @@ fn run() -> i32 {
         // a sanitised `__io` (empty env) so the real process environment, and
         // any secrets held in env vars, are never printed.  Eval/run keeps the
         // real environment.
-        .with_deterministic_io(opt.inspects_ir());
+        .with_deterministic_io(opt.inspects_ir())
+        .with_json_diagnostics(*opt.error_format() == ErrorFormat::Json);
 
     // Load the pre-compiled prelude blob once and store it in the loader.
     // cook() will seed the Distributor with blob.operators; after prepare(),

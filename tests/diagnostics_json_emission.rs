@@ -1,14 +1,10 @@
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Extract the last parseable JSON *object* from a stream, scanning bottom-up.
-///
-/// Why: `eu --error-format json` emits exactly one JSON diagnostic line, but
-/// some inputs also trigger non-fatal type-checker WARNINGS, which are
-/// rendered human-readable to stderr and printed BEFORE the JSON diagnostic
-/// line (bead eu-6q1f). Naively parsing the whole trimmed stream therefore
-/// fails for those cases. This mirrors `last_json_object` in
-/// `tests/diagnostics_invariants.rs`, which gates the same emitter.
+/// Extract the last JSON *object* from a stream: the error, which `eu
+/// --error-format json` writes after any warnings. Mirrors
+/// `last_json_object` in `tests/diagnostics_invariants.rs`, which gates the
+/// same emitter.
 fn last_json_object(stream: &str) -> Option<serde_json::Value> {
     for line in stream.lines().rev() {
         let trimmed = line.trim();
@@ -29,17 +25,41 @@ fn last_json_object(stream: &str) -> Option<serde_json::Value> {
 /// shared) each get their own temp directory.
 static CASE_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-fn run_json(src: &str) -> serde_json::Value {
+/// Run `src` with `--error-format json` and any `extra` arguments.
+fn run_case(src: &str, extra: &[&str]) -> std::process::Output {
     let n = CASE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("eu-diag-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("case.eu");
     std::fs::write(&path, src).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_eu"))
+    Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["--error-format", "json", "--heap-limit-mib", "2048"])
+        .args(extra)
         .arg(&path)
         .output()
-        .expect("run eu");
+        .expect("run eu")
+}
+
+/// Every line `eu` wrote to stderr, each of which must be a JSON object, as
+/// its `(level, message, primary line)`.
+fn diagnostics(out: &std::process::Output) -> Vec<(String, String, Option<u64>)> {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    stderr
+        .lines()
+        .map(|line| {
+            let v: serde_json::Value = serde_json::from_str(line)
+                .unwrap_or_else(|e| panic!("not a JSON line ({e}): {line:?}\nstderr={stderr}"));
+            (
+                v["level"].as_str().expect("level").to_string(),
+                v["message"].as_str().expect("message").to_string(),
+                v["primary"]["line"].as_u64(),
+            )
+        })
+        .collect()
+}
+
+fn run_json(src: &str) -> serde_json::Value {
+    let out = run_case(src, &[]);
     // JSON diagnostic may land on stdout or stderr depending on wiring; check
     // both, taking the LAST parseable JSON object from each (see
     // `last_json_object` doc above).
@@ -71,6 +91,75 @@ fn type_error_carries_a_stable_code() {
         serde_json::json!("EU-EVAL-TYPE"),
         "type mismatch must carry the stable EU-EVAL-TYPE code, got {v}"
     );
+}
+
+/// Two arguments the checker flags, on lines 3 and 4, and nothing else.
+const TWO_WARNINGS: &str = "` { type: \"number -> number\" }\nf(x): 1\na: f(\"p\")\nb: f(\"q\")\n";
+
+#[test]
+fn each_type_warning_is_a_json_line_before_the_error() {
+    let out = run_case(&format!("{TWO_WARNINGS}c: panic(\"stop\")\n"), &[]);
+    let found = diagnostics(&out);
+    let levels: Vec<&str> = found.iter().map(|d| d.0.as_str()).collect();
+    assert_eq!(levels, ["warning", "warning", "error"], "{found:?}");
+    let lines: Vec<Option<u64>> = found.iter().map(|d| d.2).collect();
+    assert_eq!(lines, [Some(3), Some(4), Some(5)], "{found:?}");
+    assert_eq!(out.status.code(), Some(1));
+}
+
+#[test]
+fn type_warnings_are_json_lines_when_the_run_succeeds() {
+    let out = run_case(TWO_WARNINGS, &[]);
+    let found = diagnostics(&out);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|d| d.0 == "warning"), "{found:?}");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "---\na: 1\nb: 1\n");
+}
+
+#[test]
+fn type_warnings_are_json_lines_when_strict_stops_the_run() {
+    let out = run_case(TWO_WARNINGS, &["--strict"]);
+    let found = diagnostics(&out);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|d| d.0 == "warning"), "{found:?}");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn errors_before_evaluation_are_json_lines() {
+    // A syntax error in each of two files, reported by two routes: the
+    // second while the inputs load, then the first by `eu` itself.
+    let dir = tempfile::tempdir().expect("temp dir");
+    for name in ["one.eu", "two.eu"] {
+        std::fs::write(dir.path().join(name), "a: )\n").expect("write case");
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_eu"))
+        .args(["--error-format", "json", "one.eu", "two.eu"])
+        .current_dir(dir.path())
+        .output()
+        .expect("run eu");
+    let found = diagnostics(&out);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|d| d.0 == "error"), "{found:?}");
+    assert_eq!(out.status.code(), Some(1));
+
+    // An error in the core, found after parsing.
+    let found = diagnostics(&run_case("a: no-such-name\n", &[]));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "error");
+    assert_eq!(found[0].2, Some(1));
+
+    // One with no location: a file that is not there.
+    let out = Command::new(env!("CARGO_BIN_EXE_eu"))
+        .args(["--error-format", "json", "no-such-file.eu"])
+        .output()
+        .expect("run eu");
+    let found = diagnostics(&out);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "error");
+    assert_eq!(found[0].2, None);
 }
 
 #[test]

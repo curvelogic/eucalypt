@@ -211,17 +211,12 @@ fn verdict(is_xfail_on_this_engine: bool, violates: bool) -> Verdict {
     }
 }
 
-/// Extract the JSON diagnostic from a process's combined output.
+/// Extract the JSON error from a process's combined output.
 ///
-/// Why this is needed: `eu --error-format json` emits exactly one JSON diagnostic
-/// line, but some fixtures (e.g. `swap_args`) *also* trigger non-fatal type-checker
-/// WARNINGS, which are rendered HUMAN-readable to stderr and printed BEFORE the JSON
-/// diagnostic line. That means `stderr.trim()` as a whole is not valid JSON for those
-/// fixtures — naively parsing the entire stream fails. The one line that IS the JSON
-/// diagnostic is always the last thing eu prints (a single `eprintln!` of one object),
-/// on stdout or stderr depending on wiring. So: scan candidate streams from the bottom
-/// and return the first line that parses as a JSON *object* — that is the diagnostic,
-/// regardless of how much human-rendered warning noise precedes it.
+/// `eu --error-format json` writes one JSON object per line, any type
+/// warnings (e.g. for `swap_args`) first and the error last, and a program
+/// may write lines of its own to stderr. So scan each stream from the bottom
+/// and return the first line that parses as a JSON *object*.
 fn last_json_object(streams: &[&str]) -> Option<serde_json::Value> {
     for stream in streams {
         for line in stream.lines().rev() {
