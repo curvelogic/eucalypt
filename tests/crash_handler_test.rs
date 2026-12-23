@@ -12,6 +12,8 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod common;
+#[path = "common/overflow.rs"]
+mod overflow_program;
 
 use common::run_with_deadline;
 use eucalypt::eval::machine::crash;
@@ -95,16 +97,10 @@ fn another_fault_is_not_called_a_stack_overflow() {
 }
 
 /// `eu` records its evaluation thread's stack, so it names the cause too.
-///
-/// The program has a type annotation nested too deeply for the type parser,
-/// which is itself a defect (eu-92f0m.11). If this fails because `eu` no longer
-/// crashes on it, use another program that does.
 #[test]
 fn eu_names_a_stack_overflow() {
     let path = std::env::temp_dir().join(format!("eu-crash-handler-{}.eu", std::process::id()));
-    let (open, close) = ("[".repeat(200_000), "]".repeat(200_000));
-    let program = format!("` {{ type: \"{open}number{close}\" }}\nr: 1\n");
-    std::fs::write(&path, program).unwrap();
+    std::fs::write(&path, overflow_program::stack_overflow_program()).unwrap();
     let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
     eu.arg(&path);
     let output = run_with_deadline(eu, Duration::from_secs(120));

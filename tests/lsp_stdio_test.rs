@@ -12,6 +12,10 @@ use std::time::{Duration, Instant};
 use lsp_server::{Message, Notification, Request, RequestId, Response};
 use serde_json::{json, Value};
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "common/overflow.rs"]
+mod overflow_program;
+
 /// How long to wait for the server to exit once it should. Exiting joins
 /// the server's threads, which may be part-way through a type check, so
 /// this is as generous as [`PIPELINE_TIMEOUT`]: the 15 s it used to be ran
@@ -434,15 +438,12 @@ fn invalid_params_answered_with_invalid_params_error() {
 // ── Crashes ──────────────────────────────────────────────────────────────────
 
 /// A document checked on a pipeline thread overflows that thread's stack, and
-/// the crash report names the cause (eu-92f0m.8). The type annotation nested
-/// too deeply is itself a defect (eu-92f0m.11): if this fails because it no
-/// longer crashes, use another program that does.
+/// the crash report names the cause (eu-92f0m.8).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn pipeline_stack_overflow_is_named_in_the_crash_report() {
     let mut client = StdioClient::start(json!({}));
-    let (open, close) = ("[".repeat(200_000), "]".repeat(200_000));
-    let source = format!("` {{ type: \"{open}number{close}\" }}\nr: 1\n");
+    let source = overflow_program::stack_overflow_program();
     client.open(&doc_uri("deep-type.eu"), &source);
     loop {
         match client.recv(PIPELINE_TIMEOUT) {
