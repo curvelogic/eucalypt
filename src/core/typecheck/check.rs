@@ -31,7 +31,7 @@ use crate::{
     common::sourcemap::{intrinsic_display_name, HasSmid, Smid},
     core::{
         binding::{BoundVar, Var},
-        expr::{BlockMap, Expr, Primitive, RcExpr},
+        expr::{BlockMap, Expr, LetType, Primitive, RcExpr},
         typecheck::{
             error::{CallSite, TypeWarning, UncallableOperand},
             parse,
@@ -870,13 +870,13 @@ impl Checker {
     /// - Direct block form: `{ Name: "type" }` (unit-test core construction)
     fn register_aliases_from_types_expr(&mut self, expr: &RcExpr) {
         match &*expr.inner {
+            // A `types:` block that computes an entry is wrapped in the earlier
+            // units' lets that the entry uses (`RcExpr::merge_in`). What they
+            // bind are not aliases.
+            Expr::Let(_, scope, LetType::UnitScopeLet) => {
+                self.register_aliases_from_types_expr(&scope.body);
+            }
             Expr::Let(_, scope, _) => {
-                // A `types:` block that computes an entry is wrapped in the lets
-                // the entry uses (`RcExpr::merge_in`): the aliases are in the
-                // innermost.
-                if matches!(&*scope.body.inner, Expr::Let(..)) {
-                    return self.register_aliases_from_types_expr(&scope.body);
-                }
                 // Each binding in the scope corresponds to one alias declaration.
                 for b in &scope.pattern {
                     if let Some(type_str) = extract_string_literal(&b.expr) {
@@ -886,6 +886,7 @@ impl Checker {
                         }
                     }
                 }
+                // Continue into the body in case of nested let-chains.
                 self.register_aliases_from_types_expr(&scope.body);
             }
             Expr::Block(_, b) => {

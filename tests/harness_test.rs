@@ -8681,18 +8681,54 @@ pub fn test_unit_metadata_and_named_prelude_in_both_prelude_modes() {
         "{ types: { Count: \"number\" Doc: Tag } }\n\
          ` { type: \"Tag\" }\ntotal: \"nope\"\n",
     );
+    // An import inside `types:` declares aliases, beside a computed entry or
+    // not, and also when the file is an input as well.
+    file("shared.eu", "Count: \"number\"\n");
+    let import = |entry: &str| {
+        format!(
+            "{{ types: {{ {{ import: \"shared.eu\" }} {entry} }} }}\n\
+             ` {{ type: \"Count\" }}\ntotal: \"nope\"\n"
+        )
+    };
+    file("import.eu", &import("Other: Count"));
+    file("import-computed.eu", &import("Doc: Count str.of"));
+    // So does a block that another is applied to.
+    file(
+        "applied.eu",
+        "{ types: { Count: \"number\" }.{ Doc: Count str.of } }\n\
+         ` { type: \"Count\" }\ntotal: \"nope\"\n",
+    );
+    let mismatch = "expected number, found \"nope\"";
+    // A deprecated name is reported in metadata as it is elsewhere.
+    file("old.eu", "` { deprecated: \"use new\" }\nold(x): x\n");
+    file("uses-old.eu", "{ n: { m: old(3) } }\nx: 1\n");
 
     // Arguments, exit code, stdout, and a part of stderr (empty: no stderr).
-    let cases: [(&[&str], i32, &str, &str); 12] = [
+    let cases: [(&[&str], i32, &str, &str); 17] = [
         (&["bare.eu"], 0, "---\n{}\n", ""),
         (&["check", "--strict", "long.eu"], 0, "", ""),
         (&["too-long.eu"], 1, "", "expression nested too deeply"),
         (&["meta.eu"], 0, "---\nx: 1\n", ""),
+        (&["check", "--strict", "alias.eu"], 1, "", mismatch),
+        (&["check", "--strict", "import.eu"], 1, "", mismatch),
         (
-            &["check", "--strict", "alias.eu"],
+            &["check", "--strict", "import-computed.eu"],
             1,
             "",
-            "expected number, found \"nope\"",
+            mismatch,
+        ),
+        (
+            &["check", "--strict", "shared.eu", "import-computed.eu"],
+            1,
+            "",
+            mismatch,
+        ),
+        (&["check", "--strict", "applied.eu"], 1, "", mismatch),
+        (
+            &["check", "--strict", "old.eu", "uses-old.eu"],
+            1,
+            "",
+            "'old' is deprecated: use new",
         ),
         (&["check", "--strict", "tag.eu", "uses-tag.eu"], 0, "", ""),
         (&["lib.eu", "uses-lib.eu"], 0, "---\nx: 1\n", ""),

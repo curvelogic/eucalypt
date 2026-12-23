@@ -171,6 +171,9 @@ pub enum LetType {
     DestructureBlockLet,
     /// Let generated from a list destructuring parameter `[a, b, c]`
     DestructureListLet,
+    /// Copy of an earlier unit's let around a value of a later unit's
+    /// metadata that uses it (see [`RcExpr::merge_in`])
+    UnitScopeLet,
 }
 
 /// Which side of a source item are we inserting an implicit anaphor
@@ -1353,14 +1356,14 @@ impl RcExpr {
         lets.scope_metadata_value(&used, meta)
     }
 
-    /// The nested lets of merged units without the units' metadata, calling
-    /// `visit` with each name they bind.
+    /// The nested lets of merged units, as [`LetType::UnitScopeLet`]s and
+    /// without the units' metadata, calling `visit` with each name they bind.
     ///
     /// Metadata scoped by an earlier merge holds copies of the lets before
     /// it, so copying it again would multiply the size with every unit.
     fn unit_lets(&self, visit: &mut impl FnMut(&str)) -> RcExpr {
         match &*self.inner {
-            Expr::Let(s, scope, let_type) => {
+            Expr::Let(s, scope, _) => {
                 scope.pattern.iter().for_each(|b| visit(&b.name));
                 RcExpr::from(Expr::Let(
                     *s,
@@ -1368,7 +1371,7 @@ impl RcExpr {
                         pattern: scope.pattern.clone(),
                         body: scope.body.unit_lets(visit),
                     },
-                    *let_type,
+                    LetType::UnitScopeLet,
                 ))
             }
             Expr::Meta(_, inner, _) => inner.unit_lets(visit),
