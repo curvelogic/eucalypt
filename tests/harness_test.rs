@@ -8653,7 +8653,7 @@ pub fn test_collect_as() {
     file("mini.eu", "twice(n): __MUL(n, 2)\n");
     file("c.eu", "{ prelude: \"mini.eu\" }\nz: twice(4)\n");
 
-    let cases: [(&str, &[&str], &str); 5] = [
+    let cases: [(&str, &[&str], &str); 8] = [
         (
             "list",
             &["-c", "in", "a.eu", "b.yaml"],
@@ -8685,6 +8685,44 @@ pub fn test_collect_as() {
             "prelude selection with no default",
             &["-Q", "-c", "in", "c.eu"],
             "---\nin:\n  - z: 8\n",
+        ),
+        (
+            "the prelude itself collected",
+            &[
+                "-c",
+                "in",
+                "b.yaml",
+                "resource:prelude",
+                "-e",
+                "6 (in second lookup(:inc))",
+            ],
+            "---\n7\n",
+        ),
+        (
+            "the prelude itself collected with no default",
+            &[
+                "-Q",
+                "-c",
+                "in",
+                "b.yaml",
+                "resource:prelude",
+                "-e",
+                "__LOOKUP(:y, __HEAD(in))",
+            ],
+            "---\n8\n",
+        ),
+        (
+            "the prelude itself collected beside a prelude selection",
+            &[
+                "-Q",
+                "-c",
+                "in",
+                "c.eu",
+                "resource:prelude",
+                "-e",
+                "__LOOKUP(:z, __HEAD(in))",
+            ],
+            "---\n8\n",
         ),
     ];
     for (name, args, expected) in cases {

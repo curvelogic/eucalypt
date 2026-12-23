@@ -76,25 +76,33 @@ pub fn prepare(
     loader: &mut SourceLoader,
     stats: &mut Timings,
 ) -> Result<Command, EucalyptError> {
-    let inputs = opt.inputs();
-    let prologue_inputs = opt.prologue_inputs().to_vec();
+    // `--collect-as` keeps these apart from the inputs it collects; otherwise
+    // every input is merged alike.
+    let (prologue_inputs, other_inputs) = if opt.collection().is_some() {
+        let collected = [opt.explicit_inputs(), opt.epilogue_inputs()].concat();
+        (opt.prologue_inputs().to_vec(), collected)
+    } else {
+        (opt.inputs(), Vec::new())
+    };
 
     // When the pre-compiled prelude blob is active, skip loading the prelude
     // source entirely.  The blob provides operators (for cook seeding), type
     // summary (for type checking), and compiled globals (for STG Ref::G
     // resolution).  Removing the prelude from the input list means it is not
-    // loaded, translated, or merged — the dominant latency saving.
+    // loaded, translated, or merged — the dominant latency saving.  A prelude
+    // that `--collect-as` collects is wanted as data, so it is still loaded.
     #[cfg(not(target_arch = "wasm32"))]
-    let (inputs, prologue_inputs) = if loader.has_prelude_blob() {
+    let prologue_inputs = if loader.has_prelude_blob() {
         let default_prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
-        let without_prelude = |mut inputs: Vec<Input>| {
-            inputs.retain(|i| i != &default_prelude);
-            inputs
-        };
-        (without_prelude(inputs), without_prelude(prologue_inputs))
+        prologue_inputs
+            .into_iter()
+            .filter(|i| i != &default_prelude)
+            .collect()
     } else {
-        (inputs, prologue_inputs)
+        prologue_inputs
     };
+
+    let inputs = [prologue_inputs.as_slice(), other_inputs.as_slice()].concat();
 
     // Before the main load loop, check the explicit inputs for a `prelude:`
     // metadata key.  If found, the alternative prelude is loaded and stored
@@ -162,8 +170,9 @@ pub fn prepare(
     // (`Resource("prelude")`) is replaced by the user-specified prelude.
     // If no default prelude was present (--no-prelude mode), the override is
     // prepended so it is still available for merging.
-    let effective_inputs: Vec<Input> =
-        substitute_prelude_override(&inputs, loader.prelude_override(), true);
+    let effective_prologue =
+        substitute_prelude_override(&prologue_inputs, loader.prelude_override(), true);
+    let effective_inputs = [effective_prologue.as_slice(), other_inputs.as_slice()].concat();
 
     // If we're dumping parses, dump every file read during the load
     if opt.parse_only() {
@@ -199,12 +208,10 @@ pub fn prepare(
         let t = Instant::now();
 
         if let Some(collection_name) = opt.collection() {
-            let eff_prologue =
-                substitute_prelude_override(&prologue_inputs, loader.prelude_override(), true);
             loader.collect_and_merge_units(
                 collection_name,
                 opt.name_inputs(),
-                &eff_prologue,
+                &effective_prologue,
                 opt.explicit_inputs(),
                 opt.epilogue_inputs(),
             )?;
