@@ -12,6 +12,10 @@ use std::time::{Duration, Instant};
 use lsp_server::{Message, Notification, Request, RequestId, Response};
 use serde_json::{json, Value};
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "common/overflow.rs"]
+mod overflow_program;
+
 /// How long to wait for the server to exit once it should. Exiting joins
 /// the server's threads, which may be part-way through a type check, so
 /// this is as generous as [`PIPELINE_TIMEOUT`]: the 15 s it used to be ran
@@ -429,6 +433,27 @@ fn invalid_params_answered_with_invalid_params_error() {
     assert!(resp.error.is_none(), "server failed after bad params");
     let symbols = resp.result.expect("documentSymbol result");
     assert_eq!(symbols[0]["name"], "x", "unexpected symbols: {symbols}");
+}
+
+// ── Crashes ──────────────────────────────────────────────────────────────────
+
+/// A document checked on a pipeline thread overflows that thread's stack, and
+/// the crash report names the cause (eu-92f0m.8).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn pipeline_stack_overflow_is_named_in_the_crash_report() {
+    let mut client = StdioClient::start(json!({}));
+    let source = overflow_program::stack_overflow_program();
+    client.open(&doc_uri("deep-type.eu"), &source);
+    loop {
+        match client.recv(PIPELINE_TIMEOUT) {
+            Ok(_) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("the server did not crash"),
+        }
+    }
+    let report = client.closed_report();
+    assert!(report.contains("Cause: stack overflow"), "{report}");
 }
 
 // ── Refresh requests ─────────────────────────────────────────────────────────
