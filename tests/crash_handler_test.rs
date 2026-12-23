@@ -17,6 +17,11 @@ mod overflow_program;
 
 use common::run_with_deadline;
 use eucalypt::eval::machine::crash;
+use eucalypt::eval::machine::metrics::{Clock, ThreadOccupation};
+use eucalypt::eval::memory::collect::{
+    collect, collect_with_evacuation, CollectorHeapView, CollectorScope, GcScannable, ScanPtr,
+};
+use eucalypt::eval::memory::heap::Heap;
 use std::hint::black_box;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
@@ -34,6 +39,38 @@ fn overflow(depth: u64) -> u64 {
     overflow(depth + 1) + black_box(frame)[0]
 }
 
+fn wild_read() {
+    // SAFETY: none: the point is to fault, away from the stack.
+    unsafe { black_box(std::ptr::read_volatile(black_box(16 as *const u8))) };
+}
+
+/// A root that faults when a collection marks from it.
+struct FaultingRoot;
+
+impl GcScannable for FaultingRoot {
+    fn scan<'a>(
+        &'a self,
+        _scope: &'a dyn CollectorScope,
+        _marker: &mut CollectorHeapView<'a>,
+        _out: &mut Vec<ScanPtr<'a>>,
+    ) {
+        wild_read();
+    }
+}
+
+/// Collect, in place or evacuating one block, from a root that faults.
+fn crash_marking(evacuate: bool) {
+    let mut heap = Heap::new();
+    let mut clock = Clock::default();
+    clock.switch(ThreadOccupation::Mutator);
+    crash::record_vm(1234, 1, 1, 1, &heap.stats());
+    if evacuate {
+        collect_with_evacuation(&mut FaultingRoot, &mut heap, &mut clock, &[0], false);
+    } else {
+        collect(&mut FaultingRoot, &mut heap, &mut clock, false);
+    }
+}
+
 /// The child: does nothing unless a test below started it.
 #[test]
 fn crash_child() {
@@ -49,10 +86,9 @@ fn crash_child() {
                 "overflow" => {
                     black_box(overflow(0));
                 }
-                // SAFETY: none: the point is to fault, away from the stack.
-                "wild-read" => unsafe {
-                    black_box(std::ptr::read_volatile(black_box(16 as *const u8)));
-                },
+                "wild-read" => wild_read(),
+                "mark-in-place" => crash_marking(false),
+                "mark-evacuating" => crash_marking(true),
                 other => panic!("unknown mode {other}"),
             }
         })
@@ -65,6 +101,8 @@ fn crash_in_child(mode: &str) -> String {
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "crash_child", "--nocapture"])
         .env(MODE, mode)
+        // Stress mode would make every collection an evacuating one.
+        .env_remove("EU_GC_STRESS")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -94,6 +132,27 @@ fn another_fault_is_not_called_a_stack_overflow() {
     assert!(stderr.contains("Faulting address: 0x10\n"), "{stderr}");
     assert!(!stderr.contains(CAUSE), "{stderr}");
     assert!(stderr.contains("=== END CRASH DIAGNOSTICS ==="), "{stderr}");
+}
+
+/// A crash while a collection marks shows it as started and not ended.
+#[test]
+fn a_crash_while_marking_shows_an_unfinished_collection() {
+    for (mode, candidates) in [("mark-in-place", 0), ("mark-evacuating", 1)] {
+        let stderr = crash_in_child(mode);
+        let events: Vec<&str> = stderr
+            .lines()
+            .skip_while(|line| !line.starts_with("Recent GC events"))
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            events,
+            [format!(
+                "  [tick 1234] gc start, blocks to evacuate: {candidates}"
+            )],
+            "{mode}: {stderr}"
+        );
+    }
 }
 
 /// `eu` records its evaluation thread's stack, so it names the cause too.
