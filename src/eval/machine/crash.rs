@@ -6,11 +6,9 @@
 //! reading it is always sound.
 
 use crate::eval::memory::heap::HeapStats;
-#[cfg(any(unix, test))]
-use std::sync::atomic::Ordering::Acquire;
 use std::sync::atomic::{
     AtomicBool, AtomicU64, AtomicUsize,
-    Ordering::{Relaxed, Release},
+    Ordering::{Acquire, Relaxed, Release},
 };
 
 // ---------------------------------------------------------------------------
@@ -179,7 +177,10 @@ pub fn record_gc_end(heap: &HeapStats) {
     record_gc_event(GcEventKind::End, heap.blocks_allocated);
 }
 
-/// The tick given to an event is the last recorded: collections follow a poll.
+/// The tick given to an event is the last recorded. A collection normally
+/// follows a poll, which has just recorded it; one forced at an allocation
+/// safepoint (`EU_GC_SAFEPOINT_COLLECT`) does not, so its tick may be a poll
+/// interval old, and before the first poll its events are not reported.
 fn record_gc_event(kind: GcEventKind, detail: usize) {
     let d = &DIAGNOSTICS;
     d.gc_events
@@ -234,9 +235,11 @@ pub fn record_stack_guard() -> StackGuardRecord {
     let Some((start, end)) = current_stack_guard() else {
         return StackGuardRecord(None);
     };
+    // Acquire pairs with the release in `drop`, so that the slot's last owner
+    // cannot clear the `end` stored below.
     let slot = GUARD_SLOTS.iter().find(|slot| {
         slot.start
-            .compare_exchange(0, start, Relaxed, Relaxed)
+            .compare_exchange(0, start, Acquire, Relaxed)
             .is_ok()
     });
     if let Some(slot) = slot {
