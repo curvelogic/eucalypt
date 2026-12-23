@@ -1337,9 +1337,11 @@ impl EucalyptOptions {
 
     /// Prepend an input if it is not already in the input list
     fn prepend_input(&mut self, input: Input) {
-        if !self.explicit_inputs.iter().any(|i| i == &input)
-            && !self.prologue_inputs.iter().any(|i| i == &input)
-        {
+        // An explicit input stands in for the default one, except that one
+        // `--collect-as` collects does not leave its names in scope.
+        let in_scope =
+            self.collection().is_none() && self.explicit_inputs.iter().any(|i| i == &input);
+        if !in_scope && !self.prologue_inputs.iter().any(|i| i == &input) {
             self.prologue_inputs.insert(0, input);
         }
     }
