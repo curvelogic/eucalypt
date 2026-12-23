@@ -1142,11 +1142,23 @@ impl Tester for InProcessTester {
                     let aliases = loader.type_aliases();
                     if !aliases.is_empty() {
                         let core_expr = loader.core().expr.clone();
-                        let resolved =
-                            crate::core::typecheck::resolve_typedata::resolve_typedata_aliases(
-                                &core_expr, aliases,
-                            );
-                        loader.set_core_expr(resolved);
+                        match crate::core::typecheck::resolve_typedata::resolve_typedata_aliases(
+                            &core_expr, aliases,
+                        ) {
+                            Ok(resolved) => loader.set_core_expr(resolved),
+                            Err(e) if plan.is_error_test() => {
+                                results.push(TestResult {
+                                    target: t,
+                                    format: f.to_string(),
+                                    exit_code: None,
+                                    stdout: String::new(),
+                                    stderr: format!("{e}"),
+                                    statistics,
+                                });
+                                continue;
+                            }
+                            Err(e) => return Err(e.into()),
+                        }
                     }
                 }
 

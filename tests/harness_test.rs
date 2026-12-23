@@ -5908,6 +5908,13 @@ pub fn test_typecheck_201_duplicate_key_warns() {
     run_typecheck_test("201_duplicate_key_warns.eu");
 }
 
+/// An annotation nested too deeply is ignored with a warning; one exactly at
+/// the limit is still checked (eu-92f0m.11).
+#[test]
+pub fn test_typecheck_203_type_nested_too_deeply_warns() {
+    run_typecheck_test("203_type_nested_too_deeply_warns.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]
@@ -8647,6 +8654,108 @@ pub fn test_error_487_io_loop_heap_limit_at_run_end() {
     assert_eq!(exit_code, 0);
 }
 
+/// The limit on how deeply a type nests holds for the type as written, not for
+/// what `eu` makes of it: a type rendered with more brackets, or with its
+/// aliases expanded, is still read. Past the limit an alias is reported, as an
+/// annotation is (eu-92f0m.11).
+#[test]
+pub fn test_types_near_the_nesting_limit() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    let lists = |n: usize, of: &str| format!("{}{of}{}", "[".repeat(n), "]".repeat(n));
+    // `A0` is 999 lists deep, and each alias after it 999 more.
+    let aliases = |n: usize| {
+        let entries: Vec<_> = (0..n)
+            .map(|i| match i {
+                0 => format!("A0: \"{}\"", lists(999, "number")),
+                _ => format!("A{i}: \"{}\"", lists(999, &format!("A{}", i - 1))),
+            })
+            .collect();
+        format!("{{ types: {{ {} }} }}\n\n", entries.join(" "))
+    };
+    let spec = |ty: &str| format!("t: s\"{ty}\"\nr: 1 match?(t as-spec)\n");
+    // Rendered with brackets round each `any?`.
+    let partials = format!("{}any{}", "[any → ".repeat(320), "?]".repeat(320));
+
+    file("arrows.eu", &spec(&format!("{}a?", "a → ".repeat(998))));
+    file("partials.eu", &spec(&partials));
+    file(
+        "annotation.eu",
+        &format!("` {{ type: s\"{partials}\" }}\nx: \"no list\"\n"),
+    );
+    file(
+        "round-trip.eu",
+        &(aliases(2).replacen('{', "{ import: \"reflect.eu\"", 1)
+            + "t: s\"A1\"\nr: (t to-data from-data) = t\n"),
+    );
+    file("expanded.eu", &(aliases(2) + &spec("A1")));
+    // Brackets that only group, in a string made at run time.
+    file(
+        "from-data.eu",
+        "{ import: \"reflect.eu\" }\n\n\
+         brackets(c): repeat(c) take(200000) str.join-on(\"\")\n\
+         open: brackets(\"(\")\nclose: brackets(\")\")\n\
+         r: from-data([:t-var, \"{open}a{close}\"])\n",
+    );
+    file("too-deep-expanded.eu", &(aliases(3) + &spec("A2")));
+    file(
+        "too-deep-alias.eu",
+        &format!(
+            "{{ types: {{ Foo: \"{}\" }} }}\n\n` {{ type: \"Foo\" }}\nx: 1\n",
+            lists(1_000, "number")
+        ),
+    );
+
+    // Arguments, exit code, stdout, and parts of stderr (none: no stderr).
+    let cases: [(&[&str], i32, &str, &[&str]); 8] = [
+        (&["arrows.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
+        (&["partials.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
+        (
+            &["check", "--strict", "annotation.eu"],
+            1,
+            "",
+            &["expression type does not match annotation"],
+        ),
+        (&["round-trip.eu", "-e", "r"], 0, "---\ntrue\n", &[]),
+        (&["expanded.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
+        (
+            &["from-data.eu", "-e", "r"],
+            1,
+            "",
+            &["from-data: invalid type string", "type nested too deeply"],
+        ),
+        (
+            &["too-deep-expanded.eu", "-e", "r"],
+            1,
+            "",
+            &[
+                "more than 2000 levels, once its aliases are expanded",
+                "too-deep-expanded.eu:3:4",
+            ],
+        ),
+        (
+            &["check", "--strict", "too-deep-alias.eu"],
+            1,
+            "",
+            &["more than 1000 levels", "too-deep-alias.eu:1:17"],
+        ),
+    ];
+    for (args, code, stdout, stderr) in cases {
+        let output = std::process::Command::new(eu_binary())
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .expect("failed to run eu");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{args:?}:\n{err}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "{args:?}");
+        assert_eq!(err.is_empty(), stderr.is_empty(), "{args:?}:\n{err}");
+        for part in stderr {
+            assert!(err.contains(part), "{args:?}: no {part:?} in:\n{err}");
+        }
+    }
+}
+
 /// Unit metadata is in scope of the prelude and of the inputs before it, and
 /// a prelude named as an input only supplies names, whether the prelude is
 /// compiled in or loaded from source (eu-onsdr, eu-92f0m.14).
@@ -8977,6 +9086,13 @@ pub fn test_error_490_output_contains_itself() {
 #[test]
 pub fn test_error_491_output_nested_no_target() {
     run_error_test(&error_opts("491_output_nested_no_target.eu"));
+}
+
+/// A type more than 1,000 levels deep is refused: one of 200,000 overflowed
+/// the native stack (eu-92f0m.11).
+#[test]
+pub fn test_error_492_type_nested_too_deeply() {
+    run_error_test(&error_opts("492_type_nested_too_deeply.eu"));
 }
 
 /// Every format that builds the value before writing it takes 10,000 levels of

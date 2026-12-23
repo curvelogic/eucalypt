@@ -37,6 +37,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::types::{Constraint, Kind, Type, TypeVarId};
+use crate::common::depth::{MAX_EXPANDED_TYPE_DEPTH, MAX_TYPE_DEPTH, TYPE_PARSER_STEPS_PER_LEVEL};
 
 // ── Error type ──────────────────────────────────────────────────────────────
 
@@ -46,6 +47,8 @@ pub struct ParseError {
     /// Byte offset in the source string where the error was detected.
     pub position: usize,
     pub message: String,
+    /// Whether the type is refused only for how deeply it nests.
+    pub too_deep: bool,
 }
 
 impl ParseError {
@@ -53,12 +56,26 @@ impl ParseError {
         ParseError {
             position,
             message: message.into(),
+            too_deep: false,
+        }
+    }
+
+    /// The error for a type of more than `limit` levels.
+    pub fn too_deep(position: usize, limit: usize) -> Self {
+        ParseError {
+            position,
+            message: format!("type nested too deeply: more than {limit} levels"),
+            too_deep: true,
         }
     }
 }
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // No one place in the string is where a type is too deep.
+        if self.too_deep {
+            return write!(f, "type annotation parse error: {}", self.message);
+        }
         write!(
             f,
             "type annotation parse error at position {}: {}",
@@ -372,6 +389,14 @@ struct Parser<'a> {
     infer_used: bool,
     /// Where `_` was, for an error found only once the type is complete.
     infer_pos: usize,
+    /// The most levels the type may have.
+    max_levels: usize,
+    /// How many steps down the part being parsed is: a step for each level of
+    /// the type, and for each bracket that only groups.
+    depth: usize,
+    /// The lowest step reached so far in the application being parsed, or
+    /// in the whole type outside one (see [`Parser::parse_application`]).
+    deepest: usize,
 }
 
 /// The error for a `_` that is not the final return type of a `result-def`
@@ -380,7 +405,7 @@ const INFER_MISPLACED: &str = "`_` stands for an inferred return type and is onl
      the final return type (after the last `→`) in the `type:` of a `result-def` binding";
 
 impl<'a> Parser<'a> {
-    fn new(input: &'a str) -> Self {
+    fn new(input: &'a str, max_levels: usize) -> Self {
         Parser {
             lexer: Lexer::new(input),
             peeked: None,
@@ -388,7 +413,35 @@ impl<'a> Parser<'a> {
             allow_infer: false,
             infer_used: false,
             infer_pos: 0,
+            max_levels,
+            depth: 0,
+            deepest: 0,
         }
+    }
+
+    /// Note that the type parsed so far reaches down to `step`, failing if
+    /// that is further than a type within the limit needs.
+    ///
+    /// This bounds the parser's recursion, and the height of the type it
+    /// builds, so that [`Type::levels`] can then recurse over it.
+    fn reach(&mut self, step: usize) -> Result<(), ParseError> {
+        if step > self.max_levels * TYPE_PARSER_STEPS_PER_LEVEL {
+            return Err(ParseError::too_deep(self.pos(), self.max_levels));
+        }
+        self.deepest = self.deepest.max(step);
+        Ok(())
+    }
+
+    /// Parse a part of the type one step down.
+    fn nested<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        self.depth += 1;
+        self.reach(self.depth)?;
+        let parsed = parse(self)?;
+        self.depth -= 1;
+        Ok(parsed)
     }
 
     /// Current byte position in the source string.
@@ -440,6 +493,9 @@ impl<'a> Parser<'a> {
                 format!("unexpected trailing input: {tok:?}"),
             ));
         }
+        if ty.levels() > self.max_levels {
+            return Err(ParseError::too_deep(0, self.max_levels));
+        }
         // `_` must be the return of the outermost function type: not, for
         // instance, of one alternative of a union.
         if self.infer_used {
@@ -456,11 +512,13 @@ impl<'a> Parser<'a> {
 
     /// `type ::= forall | union`
     fn parse_type(&mut self) -> Result<Type, ParseError> {
-        if self.peek()? == &Token::Forall {
-            self.parse_forall()
-        } else {
-            self.parse_union()
-        }
+        self.nested(|parser| {
+            if parser.peek()? == &Token::Forall {
+                parser.parse_forall()
+            } else {
+                parser.parse_union()
+            }
+        })
     }
 
     /// `forall ::= 'forall' binder+ '.' type`
@@ -526,7 +584,7 @@ impl<'a> Parser<'a> {
         let lhs = self.parse_kind_atom()?;
         if self.peek()? == &Token::Arrow {
             self.advance()?;
-            let rhs = self.parse_kind()?;
+            let rhs = self.nested(Self::parse_kind)?;
             Ok(Kind::Arrow(Box::new(lhs), Box::new(rhs)))
         } else {
             Ok(lhs)
@@ -539,7 +597,7 @@ impl<'a> Parser<'a> {
         match tok {
             Token::Star => Ok(Kind::Star),
             Token::LParen => {
-                let k = self.parse_kind()?;
+                let k = self.nested(Self::parse_kind)?;
                 self.expect(&Token::RParen)?;
                 Ok(k)
             }
@@ -586,7 +644,7 @@ impl<'a> Parser<'a> {
                 return Ok(Type::Function(Box::new(lhs), Box::new(Type::Any)));
             }
             // Right-associative: recurse via parse_arrow
-            let rhs = self.parse_arrow()?;
+            let rhs = self.nested(Self::parse_arrow)?;
             Ok(Type::Function(Box::new(lhs), Box::new(rhs)))
         } else {
             Ok(lhs)
@@ -601,19 +659,25 @@ impl<'a> Parser<'a> {
     /// A trailing `?` desugars to `| ExecutionError`:
     /// `T?` → `T | ExecutionError`.
     fn parse_application(&mut self) -> Result<Type, ParseError> {
-        let head = self.parse_primary()?;
-        let mut result = head;
+        // Each argument or `?` puts what came before it one step further down,
+        // without any recursion here, so that is counted from the lowest step
+        // that part reached.
+        let outside = std::mem::replace(&mut self.deepest, self.depth);
+        let mut result = self.parse_primary()?;
         loop {
             if self.peek()? == &Token::Question {
+                self.reach(self.deepest + 1)?;
                 self.advance()?;
                 result = Type::partial(result);
             } else if self.can_start_primary()? {
-                let arg = self.parse_primary()?;
+                self.reach(self.deepest + 1)?;
+                let arg = self.nested(Self::parse_primary)?;
                 result = Type::App(Box::new(result), Box::new(arg));
             } else {
                 break;
             }
         }
+        self.deepest = self.deepest.max(outside);
         Ok(result)
     }
 
@@ -1301,8 +1365,17 @@ fn parse_constraint_list(input: &str, base_offset: usize) -> Result<Vec<Constrai
 /// );
 /// ```
 pub fn parse_type(input: &str) -> Result<Type, ParseError> {
-    let mut parser = Parser::new(input);
-    parser.parse_type_toplevel()
+    parse_type_within(input, MAX_TYPE_DEPTH)
+}
+
+/// [`parse_type`] for a type string `eu` made, in which aliases may have been
+/// expanded: it may have up to [`MAX_EXPANDED_TYPE_DEPTH`] levels.
+pub fn parse_expanded_type(input: &str) -> Result<Type, ParseError> {
+    parse_type_within(input, MAX_EXPANDED_TYPE_DEPTH)
+}
+
+fn parse_type_within(input: &str, max_levels: usize) -> Result<Type, ParseError> {
+    Parser::new(input, max_levels).parse_type_toplevel()
 }
 
 /// Parse a type-annotation string that may include an operator constraint prefix.
@@ -1372,7 +1445,7 @@ fn parse_scheme_with(
         }
         None => (Vec::new(), input),
     };
-    let mut parser = Parser::new(body_part);
+    let mut parser = Parser::new(body_part, MAX_TYPE_DEPTH);
     parser.allow_infer = allow_infer;
     let ty = parser.parse_type_toplevel()?;
     Ok((ty, constraints, parser.infer_used))
@@ -1420,7 +1493,7 @@ pub fn render_scheme(ty: &Type, constraints: &[Constraint]) -> String {
 /// assert_eq!(refs[1].span, (10, 14));
 /// ```
 pub fn parse_type_with_refs(input: &str) -> Result<(Type, Vec<AliasRef>), ParseError> {
-    let mut parser = Parser::new(input);
+    let mut parser = Parser::new(input, MAX_TYPE_DEPTH);
     // Alias references are indexed for any string that may be an
     // annotation, including a `result-def` one ending in `→ _`.
     parser.allow_infer = true;
@@ -2578,5 +2651,147 @@ mod tests {
             super::parse_scheme("forall (m :: * -> *) a b. (a -> b) -> m a -> m b").unwrap();
         let rendered = super::render_scheme(&ty, &cs);
         assert_eq!(rendered, "forall (m :: * → *) a b. (a → b) → m a → m b");
+    }
+
+    // ── Nesting limit ────────────────────────────────────────────────────────
+
+    /// Types nested `levels` deep, each in its own way, as (name, annotation).
+    fn nested_types(levels: usize) -> Vec<(&'static str, String)> {
+        let n = levels - 1;
+        let half = n / 2;
+        let around = |times: usize, open: &str, of: &str, close: &str| {
+            open.repeat(times) + of + &close.repeat(times)
+        };
+        // As `around`, with `per` levels each time, and lists for the rest.
+        let spread = |per: usize, open: &str, of: &str, close: &str| {
+            around(n % per, "[", &around(n / per, open, of, close), "]")
+        };
+        vec![
+            ("lists", around(n, "[", "a", "]")),
+            ("functions", around(n, "a → ", "a", "")),
+            ("functions on the left", around(n, "(", "a", " → a)")),
+            ("foralls", around(n, "forall a. ", "a", "")),
+            ("applications", around(n, "", "m", " a")),
+            ("applications in arguments", around(n, "m (", "a", ")")),
+            ("partials", around(n, "", "a", "?")),
+            ("tuples", around(n, "(", "a", ",)")),
+            ("records", around(n, "{k: ", "a", "}")),
+            ("non-empty lists", around(n, "NonEmpty([", "a", "])")),
+            (
+                "kind arrows",
+                format!("forall (m :: {}). m", around(n - 1, "* → ", "*", "")),
+            ),
+            // Rendered with brackets the source does not have.
+            ("a partial last", around(n - 1, "a → ", "a?", "")),
+            ("partials in lists", spread(3, "[any → ", "any", "?]")),
+            ("unions in functions", spread(2, "a → (b | ", "a", ")")),
+            ("unions in arguments", spread(2, "m (b | ", "a", ")")),
+            // What comes before the chain goes down with it.
+            (
+                "an application of a list",
+                around(n - half, "", &around(half, "[", "a", "]"), " a"),
+            ),
+            (
+                "an application within an application",
+                format!("(m{}){}", " a".repeat(half), " a".repeat(n - half)),
+            ),
+            (
+                "an application of a function of a list",
+                format!(
+                    "({} → a){}",
+                    around(half, "[", "a", "]"),
+                    " a".repeat(n - 1 - half)
+                ),
+            ),
+            (
+                "a list in the last argument",
+                format!(
+                    "{}m {}",
+                    "a → ".repeat(half),
+                    around(n - half - 1, "[", "a", "]")
+                ),
+            ),
+        ]
+    }
+
+    /// Run `test` on a stack as big as `eu`'s.
+    fn on_a_big_stack(test: fn()) {
+        std::thread::Builder::new()
+            .stack_size(crate::common::depth::STACK_SIZE)
+            .spawn(test)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    /// An annotation of 200,000 nested lists overflowed the native stack
+    /// (eu-92f0m.11).
+    #[test]
+    fn parse_refuses_types_nested_too_deeply() {
+        on_a_big_stack(|| {
+            for levels in [MAX_TYPE_DEPTH + 1, 200_000] {
+                for (name, annotation) in nested_types(levels) {
+                    let e = parse_type(&annotation).expect_err(name);
+                    assert!(e.too_deep, "{name}: {e}");
+                }
+            }
+        });
+    }
+
+    /// `eu` stores a type string as rendered, and reads it again: whatever
+    /// brackets that adds, a type within the limit stays within it.
+    #[test]
+    fn parse_accepts_types_at_the_limit_as_written_and_as_rendered() {
+        on_a_big_stack(|| {
+            for (name, annotation) in nested_types(MAX_TYPE_DEPTH) {
+                let ty = parse_type(&annotation).unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert_eq!(ty.levels(), MAX_TYPE_DEPTH, "{name}");
+                let again = parse_type(&ty.to_string())
+                    .unwrap_or_else(|e| panic!("{name} rendered and read again: {e}"));
+                assert!(again.levels() <= MAX_TYPE_DEPTH, "{name}");
+            }
+            for (name, annotation) in nested_types(MAX_EXPANDED_TYPE_DEPTH) {
+                let ty = parse_expanded_type(&annotation).unwrap_or_else(|e| panic!("{name}: {e}"));
+                parse_expanded_type(&ty.to_string())
+                    .unwrap_or_else(|e| panic!("{name} rendered and read again: {e}"));
+            }
+        });
+    }
+
+    /// Brackets that only group are no level of the type, but are limited too.
+    #[test]
+    fn parse_limits_brackets_that_only_group() {
+        on_a_big_stack(|| {
+            let grouped = |n: usize| "(".repeat(n) + "a" + &")".repeat(n);
+            let kind = |n: usize| {
+                let (open, close) = ("(".repeat(n), ")".repeat(n));
+                format!("forall (m :: {open}*{close}). m")
+            };
+            assert_eq!(parse_type(&grouped(2_000)).unwrap(), var("a"));
+            assert!(parse_type(&kind(2_000)).is_ok());
+            assert!(parse_type(&grouped(200_000)).unwrap_err().too_deep);
+            assert!(parse_type(&kind(200_000)).unwrap_err().too_deep);
+            // The higher limit must still stop short of the stack's end.
+            let most = MAX_EXPANDED_TYPE_DEPTH * TYPE_PARSER_STEPS_PER_LEVEL;
+            assert!(parse_expanded_type(&grouped(most - 1)).is_ok());
+            assert!(parse_expanded_type(&grouped(most)).unwrap_err().too_deep);
+            assert!(parse_expanded_type(&grouped(200_000)).unwrap_err().too_deep);
+        });
+    }
+
+    /// Only depth counts: neither how many parts a type has nor how deep
+    /// other parts of it went.
+    #[test]
+    fn parse_accepts_wide_types() {
+        let deep = "[".repeat(600) + "a" + &"]".repeat(600);
+        for wide in [
+            "a | ".repeat(5_000) + "a",
+            format!("({}a)", "a?, ".repeat(5_000)),
+            format!("({deep}, {deep}, m a a a)"),
+            format!("{deep} → {deep} → {deep}?"),
+            format!("m {deep} {deep}"),
+        ] {
+            assert!(parse_type(&wide).is_ok(), "{}", &wide[..40]);
+        }
     }
 }

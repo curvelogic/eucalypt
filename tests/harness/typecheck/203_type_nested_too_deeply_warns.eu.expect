@@ -1,0 +1,6 @@
+exit: 1
+stderr: "type nested too deeply: more than 1000 levels"
+stderr: "203_type_nested_too_deeply_warns.eu:4:3"
+stderr: "expression type does not match annotation"
+stderr: "203_type_nested_too_deeply_warns.eu:44:1"
+stderr: "203_type_nested_too_deeply_warns.eu:46:20"
