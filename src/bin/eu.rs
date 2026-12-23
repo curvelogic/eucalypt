@@ -198,10 +198,17 @@ fn run() -> i32 {
         let core_expr = loader.core().expr.clone();
         let aliases = loader.type_aliases();
         if !aliases.is_empty() {
-            let resolved = eucalypt::core::typecheck::resolve_typedata::resolve_typedata_aliases(
+            match eucalypt::core::typecheck::resolve_typedata::resolve_typedata_aliases(
                 &core_expr, aliases,
-            );
-            loader.set_core_expr(resolved);
+            ) {
+                Ok(resolved) => loader.set_core_expr(resolved),
+                Err(e) => {
+                    let diag = EucalyptError::from(e)
+                        .to_diagnostic_with_source(loader.source_map(), loader.files());
+                    loader.diagnose_to_stderr(&diag);
+                    return exit_code(&opt, 1, &statistics);
+                }
+            }
         }
     }
 

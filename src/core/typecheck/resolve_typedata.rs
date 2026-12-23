@@ -12,8 +12,10 @@
 
 use std::collections::HashMap;
 
+use crate::common::depth::MAX_EXPANDED_TYPE_DEPTH;
+use crate::core::error::CoreError;
 use crate::core::expr::{Expr, Primitive, RcExpr};
-use crate::core::typecheck::parse::{parse_scheme, render_scheme};
+use crate::core::typecheck::parse::{parse_scheme, render_scheme, ParseError};
 use crate::core::typecheck::types::Type;
 
 use super::check::contains_var_named;
@@ -22,17 +24,28 @@ use super::check::contains_var_named;
 /// map with its registered concrete type.
 ///
 /// This is a standalone version of `Checker::resolve_aliases_in_type` that
-/// operates on an externally provided alias map.
-fn resolve_aliases(ty: Type, aliases: &HashMap<String, Type>, resolving: &mut Vec<String>) -> Type {
-    match ty {
+/// operates on an externally provided alias map. `level` is that of `ty` in
+/// the whole type: past [`MAX_EXPANDED_TYPE_DEPTH`] it is an error, since the
+/// type would be too deep to read again.
+fn resolve_aliases(
+    ty: Type,
+    aliases: &HashMap<String, Type>,
+    resolving: &mut Vec<String>,
+    level: usize,
+) -> Result<Type, ParseError> {
+    if level > MAX_EXPANDED_TYPE_DEPTH {
+        return Err(ParseError::too_deep(0, MAX_EXPANDED_TYPE_DEPTH));
+    }
+    let mut below = |part: Type| resolve_aliases(part, aliases, resolving, level + 1);
+    Ok(match ty {
         Type::Var(ref v, _) => {
             if let Some(alias_ty) = aliases.get(&v.0) {
                 if resolving.contains(&v.0) {
                     // Cycle detected: return the bare Var as a back-reference.
-                    return ty;
+                    return Ok(ty);
                 }
                 resolving.push(v.0.clone());
-                let resolved = resolve_aliases(alias_ty.clone(), aliases, resolving);
+                let resolved = resolve_aliases(alias_ty.clone(), aliases, resolving, level)?;
                 resolving.pop();
                 if contains_var_named(&resolved, &v.0) {
                     Type::Mu(v.clone(), Box::new(resolved))
@@ -43,50 +56,36 @@ fn resolve_aliases(ty: Type, aliases: &HashMap<String, Type>, resolving: &mut Ve
                 ty
             }
         }
-        Type::App(f, x) => Type::App(
-            Box::new(resolve_aliases(*f, aliases, resolving)),
-            Box::new(resolve_aliases(*x, aliases, resolving)),
-        ),
+        Type::App(f, x) => Type::App(Box::new(below(*f)?), Box::new(below(*x)?)),
         Type::Con(_) => ty,
-        Type::Forall(binders, body) => Type::Forall(
-            binders,
-            Box::new(resolve_aliases(*body, aliases, resolving)),
-        ),
-        Type::Tuple(elems) => Type::Tuple(
-            elems
+        Type::Forall(binders, body) => Type::Forall(binders, Box::new(below(*body)?)),
+        Type::Tuple(elems) => Type::Tuple(elems.into_iter().map(below).collect::<Result<_, _>>()?),
+        Type::PrefixList { prefix, tail } => {
+            let prefix = prefix
                 .into_iter()
-                .map(|e| resolve_aliases(e, aliases, resolving))
-                .collect(),
-        ),
-        Type::PrefixList { prefix, tail } => Type::prefix_list(
-            prefix
-                .into_iter()
-                .map(|p| resolve_aliases(p, aliases, resolving))
-                .collect(),
-            resolve_aliases(*tail, aliases, resolving),
-        ),
-        Type::Function(a, b) => Type::Function(
-            Box::new(resolve_aliases(*a, aliases, resolving)),
-            Box::new(resolve_aliases(*b, aliases, resolving)),
-        ),
+                .map(&mut below)
+                .collect::<Result<_, _>>()?;
+            Type::prefix_list(prefix, below(*tail)?)
+        }
+        Type::Function(a, b) => Type::Function(Box::new(below(*a)?), Box::new(below(*b)?)),
         Type::Record { fields, open, rows } => Type::Record {
             fields: fields
                 .into_iter()
-                .map(|(k, fp)| (k, fp.map_type(|v| resolve_aliases(v, aliases, resolving))))
-                .collect(),
+                .map(|(k, fp)| {
+                    let resolved = below(fp.ty().clone())?;
+                    Ok((k, fp.map_type(|_| resolved)))
+                })
+                .collect::<Result<_, _>>()?,
             open,
             rows,
         },
-        Type::Union(variants) => Type::Union(
-            variants
-                .into_iter()
-                .map(|v| resolve_aliases(v, aliases, resolving))
-                .collect(),
-        ),
-        Type::Mu(x, body) => Type::Mu(x, Box::new(resolve_aliases(*body, aliases, resolving))),
-        Type::Lam(x, body) => Type::Lam(x, Box::new(resolve_aliases(*body, aliases, resolving))),
+        Type::Union(variants) => {
+            Type::Union(variants.into_iter().map(below).collect::<Result<_, _>>()?)
+        }
+        Type::Mu(x, body) => Type::Mu(x, Box::new(below(*body)?)),
+        Type::Lam(x, body) => Type::Lam(x, Box::new(below(*body)?)),
         other => other,
-    }
+    })
 }
 
 /// Walk the core expression tree, resolving aliases inside every
@@ -98,33 +97,42 @@ fn resolve_aliases(ty: Type, aliases: &HashMap<String, Type>, resolving: &mut Ve
 /// 3. Re-render and replace with the resolved string
 ///
 /// Nodes without `TypeData` are returned unchanged (sharing the `Rc`).
-pub fn resolve_typedata_aliases(expr: &RcExpr, aliases: &HashMap<String, Type>) -> RcExpr {
+///
+/// A type nested past [`MAX_EXPANDED_TYPE_DEPTH`] levels once resolved is an
+/// error at its literal.
+pub fn resolve_typedata_aliases(
+    expr: &RcExpr,
+    aliases: &HashMap<String, Type>,
+) -> Result<RcExpr, CoreError> {
     if aliases.is_empty() {
-        return expr.clone();
+        return Ok(expr.clone());
     }
     resolve_inner(expr, aliases)
 }
 
-fn resolve_inner(expr: &RcExpr, aliases: &HashMap<String, Type>) -> RcExpr {
+fn resolve_inner(expr: &RcExpr, aliases: &HashMap<String, Type>) -> Result<RcExpr, CoreError> {
     match &*expr.inner {
         Expr::Literal(smid, Primitive::TypeData(s)) => {
-            if let Ok((ty, constraints)) = parse_scheme(s) {
-                let resolved = resolve_aliases(ty, aliases, &mut Vec::new());
-                let new_s = render_scheme(&resolved, &constraints);
-                if new_s != *s {
-                    RcExpr::from(Expr::Literal(*smid, Primitive::TypeData(new_s)))
-                } else {
-                    expr.clone()
-                }
+            let Ok((ty, constraints)) = parse_scheme(s) else {
+                return Ok(expr.clone());
+            };
+            let resolved = resolve_aliases(ty, aliases, &mut Vec::new(), 1).map_err(|e| {
+                CoreError::InvalidEmbedding(
+                    format!(
+                        "invalid type annotation: {}, once its aliases are expanded",
+                        e.message
+                    ),
+                    *smid,
+                )
+            })?;
+            let new_s = render_scheme(&resolved, &constraints);
+            Ok(if new_s != *s {
+                RcExpr::from(Expr::Literal(*smid, Primitive::TypeData(new_s)))
             } else {
                 expr.clone()
-            }
+            })
         }
-        _ => {
-            // walk_safe expects Result; use infallible Ok
-            expr.walk_safe(&mut |e| Ok::<_, std::convert::Infallible>(resolve_inner(&e, aliases)))
-                .unwrap_or_else(|e| match e {})
-        }
+        _ => expr.walk_safe(&mut |e| resolve_inner(&e, aliases)),
     }
 }
 
@@ -162,7 +170,7 @@ mod tests {
             Primitive::TypeData("Shape".to_string()),
         ));
 
-        let resolved = resolve_typedata_aliases(&expr, &aliases);
+        let resolved = resolve_typedata_aliases(&expr, &aliases).unwrap();
 
         // The resolved TypeData should no longer be "Shape"
         if let Expr::Literal(_, Primitive::TypeData(s)) = &*resolved.inner {
@@ -185,7 +193,7 @@ mod tests {
             Primitive::TypeData("a".to_string()),
         ));
 
-        let resolved = resolve_typedata_aliases(&expr, &aliases);
+        let resolved = resolve_typedata_aliases(&expr, &aliases).unwrap();
         if let Expr::Literal(_, Primitive::TypeData(s)) = &*resolved.inner {
             assert_eq!(s, "a");
         } else {
@@ -201,7 +209,42 @@ mod tests {
             Primitive::TypeData("Shape".to_string()),
         ));
 
-        let resolved = resolve_typedata_aliases(&expr, &aliases);
+        let resolved = resolve_typedata_aliases(&expr, &aliases).unwrap();
         assert!(std::rc::Rc::ptr_eq(&resolved.inner, &expr.inner));
+    }
+
+    /// A type may go deeper than an annotation once its aliases are expanded,
+    /// up to a limit that what reads it again allows for (eu-92f0m.11).
+    #[test]
+    fn refuses_a_type_too_deep_once_expanded() {
+        std::thread::Builder::new()
+            .stack_size(crate::common::depth::STACK_SIZE)
+            .spawn(|| {
+                let lists = |n: usize, of: &str| "[".repeat(n) + of + &"]".repeat(n);
+                let foo = parse_scheme(&lists(999, "a → b?")).unwrap_err();
+                assert!(foo.too_deep);
+                // `Foo` has 999 levels, `Bar` 1,998 and `Baz` 2,997.
+                let alias = |of: &str| parse_scheme(&lists(999, of)).unwrap().0;
+                let aliases = HashMap::from([
+                    ("Foo".to_string(), parse_scheme(&lists(998, "a")).unwrap().0),
+                    ("Bar".to_string(), alias("Foo")),
+                    ("Baz".to_string(), alias("Bar")),
+                ]);
+                let resolve = |s: String| {
+                    let literal = Expr::Literal(Smid::default(), Primitive::TypeData(s));
+                    resolve_typedata_aliases(&RcExpr::from(literal), &aliases)
+                };
+                let deepest = resolve(lists(3, "Baz")).unwrap();
+                let Expr::Literal(_, Primitive::TypeData(s)) = &*deepest.inner else {
+                    panic!("expected Literal(TypeData(...))");
+                };
+                let ty = crate::core::typecheck::parse::parse_expanded_type(s).unwrap();
+                assert_eq!(ty.levels(), MAX_EXPANDED_TYPE_DEPTH);
+                let e = resolve(lists(4, "Baz")).unwrap_err().to_string();
+                assert!(e.contains("more than 3000 levels"), "{e}");
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

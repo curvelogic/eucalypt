@@ -354,6 +354,36 @@ pub enum Type {
 // ── Smart constructors ────────────────────────────────────────────────────────
 
 impl Type {
+    /// How many levels deep the type nests: one for a type without parts.
+    pub fn levels(&self) -> usize {
+        fn kind_levels(kind: &Kind) -> usize {
+            match kind {
+                Kind::Star => 1,
+                Kind::Arrow(a, b) => 1 + kind_levels(a).max(kind_levels(b)),
+            }
+        }
+        let below = match self {
+            Type::App(a, b) | Type::Function(a, b) => a.levels().max(b.levels()),
+            Type::Tuple(parts) | Type::Union(parts) => {
+                parts.iter().map(Type::levels).max().unwrap_or(0)
+            }
+            Type::PrefixList { prefix, tail } => prefix
+                .iter()
+                .map(Type::levels)
+                .fold(tail.levels(), usize::max),
+            Type::Record { fields, .. } => {
+                fields.values().map(|f| f.ty().levels()).max().unwrap_or(0)
+            }
+            Type::Mu(_, body) | Type::Lam(_, body) => body.levels(),
+            Type::Forall(binders, body) => binders
+                .iter()
+                .map(|(_, kind)| kind_levels(kind))
+                .fold(body.levels(), usize::max),
+            _ => 0,
+        };
+        1 + below
+    }
+
     /// `[inner]` — homogeneous list.
     pub fn list(inner: Type) -> Self {
         Type::App(Box::new(Type::Con("List".into())), Box::new(inner))

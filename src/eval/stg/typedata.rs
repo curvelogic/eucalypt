@@ -13,7 +13,7 @@ use crate::{
     common::sourcemap::Smid,
     core::{
         expr::{self, RcExpr},
-        typecheck::{parse::parse_type, types::Type},
+        typecheck::{parse::parse_expanded_type, types::Type},
     },
     eval::{
         emit::Emitter,
@@ -174,7 +174,7 @@ fn type_to_rcexpr(ty: &Type) -> RcExpr {
 /// `TYPE_TO_DATA(type_data_val)` — project a `BoxedTypeData` to a `t-*` tagged list.
 ///
 /// 1. Extracts the canonical type-DSL string from the `BoxedTypeData` wrapper.
-/// 2. Parses it via `parse_type`.
+/// 2. Parses it via `parse_expanded_type`.
 /// 3. Converts the resulting `Type` to the `t-*` vocabulary using `type_to_rcexpr`.
 /// 4. Compiles the resulting core expression to STG and loads it onto the heap.
 pub struct TypeToData;
@@ -205,8 +205,9 @@ impl StgIntrinsic for TypeToData {
             }
         };
 
-        // Parse — always valid since the desugarer validates at compile time.
-        let ty = parse_type(&type_str)
+        // Parse — always valid: the desugarer validates the literal, and
+        // `resolve_typedata_aliases` what its aliases expand to.
+        let ty = parse_expanded_type(&type_str)
             .map_err(|e| ExecutionError::Panic(smid, format!("TYPE_TO_DATA: parse error: {e}")))?;
 
         // Convert to t-* core expression.
@@ -248,7 +249,7 @@ impl CallGlobal1 for TypeToData {}
 
 /// `TYPE_FROM_STRING(str)` — wrap a type-DSL string as a validated `BoxedTypeData`.
 ///
-/// 1. Validates the input string via `parse_type`.
+/// 1. Validates the input string via `parse_expanded_type`.
 /// 2. Normalises to canonical form via the `Type` `Display` impl.
 /// 3. Returns a `BoxedTypeData` (tag 17) wrapping the canonical string.
 ///
@@ -271,7 +272,7 @@ impl StgIntrinsic for TypeFromString {
         let input = str_arg(machine, view, &args[0])?;
 
         // Validate and canonicalise.
-        let ty = parse_type(&input).map_err(|e| {
+        let ty = parse_expanded_type(&input).map_err(|e| {
             ExecutionError::Panic(smid, format!("from-data: invalid type string: {e}"))
         })?;
         let canonical = format!("{ty}");

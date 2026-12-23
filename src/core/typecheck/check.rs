@@ -843,8 +843,8 @@ impl Checker {
     ///
     /// Looks for a `types: { Name: "type string", … }` entry in `meta`.
     /// Each key becomes an alias name; each value is parsed as a type string
-    /// and registered.  Entries with unparseable type strings are silently
-    /// skipped.
+    /// and registered.  Entries with unparseable type strings are skipped
+    /// (see [`Checker::register_alias_string`]).
     fn register_aliases_from_meta(&mut self, meta: &RcExpr) {
         let meta_block = match &*meta.inner {
             Expr::Block(_, b) => b,
@@ -874,10 +874,7 @@ impl Checker {
                 // Each binding in the scope corresponds to one alias declaration.
                 for b in &scope.pattern {
                     if let Some(type_str) = extract_string_literal(&b.expr) {
-                        if let Ok(ty) = parse::parse_type(&type_str) {
-                            self.warn_deprecated_syntax(b.expr.smid(), &type_str);
-                            self.register_alias(b.name.clone(), ty);
-                        }
+                        self.register_alias_string(&b.name, &type_str, b.expr.smid());
                     }
                 }
                 // Continue into the body in case of nested let-chains.
@@ -887,14 +884,27 @@ impl Checker {
                 // Direct block form (unit tests / hand-built core expressions).
                 for (alias_name, type_str_expr) in b.iter() {
                     if let Some(type_str) = extract_string_literal(type_str_expr) {
-                        if let Ok(ty) = parse::parse_type(&type_str) {
-                            self.warn_deprecated_syntax(type_str_expr.smid(), &type_str);
-                            self.register_alias(alias_name.clone(), ty);
-                        }
+                        self.register_alias_string(alias_name, &type_str, type_str_expr.smid());
                     }
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Register the alias `name` for the type string at `smid`.
+    ///
+    /// A string that is no type at all is skipped, since a `types:` block may
+    /// hold other strings. One refused only for its depth is a type, so
+    /// skipping it in silence would turn off the checks that use the alias.
+    fn register_alias_string(&mut self, name: &str, type_str: &str, smid: Smid) {
+        match parse::parse_type(type_str) {
+            Ok(ty) => {
+                self.warn_deprecated_syntax(smid, type_str);
+                self.register_alias(name.to_string(), ty);
+            }
+            Err(e) if e.too_deep => self.warn_invalid_annotation(smid, &e),
+            Err(_) => {}
         }
     }
 

@@ -19,7 +19,25 @@ pub const MAX_EXPRESSION_DEPTH: usize = 10_000;
 /// it builds, which the passes over types recurse on. An annotation is read
 /// from inside the checker's recursion over the expression it belongs to, so
 /// the two share a stack: the limit is a tenth of [`MAX_EXPRESSION_DEPTH`].
+///
+/// The levels are those of the type, not of its text, so a type within the
+/// limit stays within it when `eu` renders it, with brackets the source did
+/// not have, and reads it again.
 pub const MAX_TYPE_DEPTH: usize = 1_000;
+
+/// The most levels an `s"…"` type may have once its aliases are expanded.
+///
+/// Aliases put one annotation inside another, so this is higher than
+/// [`MAX_TYPE_DEPTH`]. Such a type is read only when the program runs, not
+/// from inside the checker's recursion.
+pub const MAX_EXPANDED_TYPE_DEPTH: usize = 3_000;
+
+/// How far the type parser may recurse for each level of the type allowed.
+///
+/// Brackets that only group, such as those rendered in `a → (b?)`, take the
+/// parser down without making the type deeper. Rendering adds at most two such
+/// steps to a level.
+pub const TYPE_PARSER_STEPS_PER_LEVEL: usize = 4;
 
 /// The most lists and blocks a rendered value may have open at one point.
 ///
