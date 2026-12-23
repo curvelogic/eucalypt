@@ -6,9 +6,9 @@
 //!   are flushed by a child) and never touching stdout.
 //! - A child resets `SIGINT` — and the inherited `SIGSEGV`/`SIGBUS` crash
 //!   diagnostics handler — to `SIG_DFL` immediately after fork, so a foreground
-//!   Ctrl-C terminates workers by default, a faulting worker dies rather than
-//!   running a non-async-signal-safe reporter in a forked child, and in both
-//!   cases the parent drives cleanup.
+//!   Ctrl-C terminates workers by default, a faulting worker dies without
+//!   mixing a report of its own into the parent's output, and in both cases the
+//!   parent drives cleanup.
 //! - The driver forks only where a host has explicitly vouched for the
 //!   process ([`declare_fork_safe_host`] / [`process_is_fork_safe`]);
 //!   elsewhere `par-map` stays sequential.
@@ -58,10 +58,9 @@ impl std::fmt::Display for ForkError {
 /// - `SIGINT`: so a foreground Ctrl-C terminates workers by default and the
 ///   parent's handler drives cleanup.
 /// - `SIGSEGV`/`SIGBUS`: the crash-diagnostics handler installs unconditionally
-///   in `main()` (see `eval::machine::crash`) and is inherited by children. It
-///   walks machine state and formats a report — work that is not
-///   async-signal-safe and, run in a forked child, could hang or garble the
-///   parent's terminal. A faulting worker should simply die; the parent sees a
+///   in `main()` (see `eval::machine::crash`) and is inherited by children. Its
+///   report from a worker would be one too many, mixed into the parent's
+///   output. A faulting worker should simply die; the parent sees a
 ///   non-zero wait status and re-runs sequentially, where a genuine fault is
 ///   reported once, properly, with the handler intact.
 fn reset_signals_to_default() {

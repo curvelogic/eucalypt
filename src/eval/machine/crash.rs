@@ -1,206 +1,131 @@
 //! Crash diagnostics for SIGSEGV / SIGBUS signal handling.
 //!
-//! Provides a fixed-size, signal-safe diagnostic snapshot that is
-//! updated during VM execution and read from the signal handler.
-//! All data structures avoid heap allocation so they can be safely
-//! read from an async-signal context.
+//! One static snapshot of the VM and the collector, updated as evaluation
+//! goes and read from the signal handler. It is made wholly of atomics, which
+//! are async-signal-safe: a report may mix values from two updates, but
+//! reading it is always sound.
 
-use std::cell::UnsafeCell;
-use std::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
+use crate::eval::memory::heap::HeapStats;
+use std::sync::atomic::{
+    AtomicBool, AtomicU64, AtomicUsize,
+    Ordering::{Acquire, Relaxed, Release},
+};
 
 // ---------------------------------------------------------------------------
-// GC Event Ring Buffer
+// GC event ring buffer
 // ---------------------------------------------------------------------------
 
-/// Ring buffer capacity — must be a power of 2.
+/// Ring buffer capacity: the last 21 collections or so.
 const GC_EVENT_RING_SIZE: usize = 64;
-const GC_EVENT_RING_MASK: usize = GC_EVENT_RING_SIZE - 1;
 
-/// Kinds of GC events we track.
+/// A stage of a collection. What the detail recorded with it counts is part
+/// of its label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum GcEventKind {
-    /// Placeholder for uninitialised slots.
-    Empty = 0,
-    /// Start of a GC collection cycle.
-    CollectionStart = 1,
-    /// End of a GC collection cycle.
-    CollectionEnd = 2,
-    /// A block was chosen for evacuation.
-    EvacuateBlock = 3,
-    /// A block was swept by the lazy sweeper.
-    SweepBlock = 4,
-    /// A new block was allocated from the OS.
-    AllocBlock = 5,
-    /// An emergency collection was triggered.
-    EmergencyCollection = 6,
-    /// Mark phase started.
-    MarkStart = 7,
-    /// Mark phase ended.
-    MarkEnd = 8,
+    /// Marking starts; the detail counts the blocks to be evacuated.
+    Start = 1,
+    /// Marking is complete; the detail counts live objects.
+    Marked = 2,
+    /// The collection is complete; the detail counts blocks held.
+    End = 3,
 }
 
+#[cfg(any(unix, test))]
 impl GcEventKind {
-    #[cfg(unix)]
     fn label(self) -> &'static [u8] {
         match self {
-            Self::Empty => b"empty",
-            Self::CollectionStart => b"gc-start",
-            Self::CollectionEnd => b"gc-end",
-            Self::EvacuateBlock => b"evacuate",
-            Self::SweepBlock => b"sweep",
-            Self::AllocBlock => b"alloc-block",
-            Self::EmergencyCollection => b"emergency",
-            Self::MarkStart => b"mark-start",
-            Self::MarkEnd => b"mark-end",
+            Self::Start => b"gc start, blocks to evacuate: ",
+            Self::Marked => b"gc marked, live objects: ",
+            Self::End => b"gc end, blocks: ",
         }
     }
 
-    #[cfg(unix)]
-    fn from_u8(v: u8) -> Self {
-        match v {
-            1 => Self::CollectionStart,
-            2 => Self::CollectionEnd,
-            3 => Self::EvacuateBlock,
-            4 => Self::SweepBlock,
-            5 => Self::AllocBlock,
-            6 => Self::EmergencyCollection,
-            7 => Self::MarkStart,
-            8 => Self::MarkEnd,
-            _ => Self::Empty,
-        }
+    fn from_u64(v: u64) -> Option<Self> {
+        [Self::Start, Self::Marked, Self::End]
+            .into_iter()
+            .find(|kind| *kind as u64 == v)
     }
 }
 
-/// A single GC event record — fixed size, no allocations.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct GcEvent {
-    /// Event kind (discriminant of [`GcEventKind`]).
-    pub kind: u8,
-    /// Event-specific detail (e.g. block count, bytes freed).
-    pub detail: u32,
-    /// VM tick at the time of the event.
-    pub tick: u64,
+/// One recorded GC event; `kind` is 0 in a slot never written.
+struct GcEventSlot {
+    kind: AtomicU64,
+    detail: AtomicU64,
+    tick: AtomicU64,
 }
 
-impl GcEvent {
-    const EMPTY: Self = GcEvent {
-        kind: 0,
-        detail: 0,
-        tick: 0,
-    };
-}
-
-/// Fixed-size, lock-free ring buffer for GC events.
-///
-/// Uses relaxed atomics for the write position — this is fine because
-/// we only need a best-effort snapshot from the signal handler, and
-/// the buffer is only written from the mutator thread.
-pub struct GcEventRing {
-    events: UnsafeCell<[GcEvent; GC_EVENT_RING_SIZE]>,
-    pos: AtomicUsize,
-}
-
-impl Default for GcEventRing {
-    fn default() -> Self {
-        Self::new()
-    }
+/// Fixed-size ring buffer of GC events.
+struct GcEventRing {
+    events: [GcEventSlot; GC_EVENT_RING_SIZE],
+    /// How many events have ever been recorded.
+    pushed: AtomicUsize,
 }
 
 impl GcEventRing {
-    pub const fn new() -> Self {
+    const fn new() -> Self {
         GcEventRing {
-            events: UnsafeCell::new([GcEvent::EMPTY; GC_EVENT_RING_SIZE]),
-            pos: AtomicUsize::new(0),
+            events: [const {
+                GcEventSlot {
+                    kind: AtomicU64::new(0),
+                    detail: AtomicU64::new(0),
+                    tick: AtomicU64::new(0),
+                }
+            }; GC_EVENT_RING_SIZE],
+            pushed: AtomicUsize::new(0),
         }
     }
 
-    /// Record a GC event. Called from the mutator thread only.
-    ///
-    /// # Safety
-    ///
-    /// Uses `UnsafeCell` for interior mutability. Safe because:
-    /// (1) the ring is only ever written from the single mutator thread,
-    /// (2) signal handler reads are best-effort snapshots that tolerate
-    /// torn entries.
-    pub fn push(&self, kind: GcEventKind, detail: u32, tick: u64) {
-        let idx = self.pos.load(Ordering::Relaxed) & GC_EVENT_RING_MASK;
-        // SAFETY: single-writer (mutator thread), readers (signal handler)
-        // tolerate partially-written entries.
-        unsafe {
-            let events = &mut *self.events.get();
-            events[idx] = GcEvent {
-                kind: kind as u8,
-                detail,
-                tick,
-            };
-        }
-        self.pos.fetch_add(1, Ordering::Relaxed);
+    fn push(&self, kind: GcEventKind, detail: u64, tick: u64) {
+        let slot = &self.events[self.pushed.fetch_add(1, Relaxed) % GC_EVENT_RING_SIZE];
+        slot.detail.store(detail, Relaxed);
+        slot.tick.store(tick, Relaxed);
+        slot.kind.store(kind as u64, Relaxed);
     }
 
-    /// Return events in chronological order (oldest first).
-    ///
-    /// # Safety
-    ///
-    /// Safe to call from a signal handler because it only reads
-    /// fixed-size arrays and an atomic counter — no allocations.
+    /// The events held, oldest first, as (kind, detail, tick).
     #[cfg(any(unix, test))]
-    fn iter_raw(&self) -> impl Iterator<Item = GcEvent> + '_ {
-        let total = self.pos.load(Ordering::Relaxed);
-        let count = total.min(GC_EVENT_RING_SIZE);
-        let start = if total <= GC_EVENT_RING_SIZE {
-            0
-        } else {
-            total & GC_EVENT_RING_MASK
-        };
-        (0..count).map(move |i| {
-            // SAFETY: reading fixed-size array, tolerant of torn reads
-            unsafe { (*self.events.get())[(start + i) & GC_EVENT_RING_MASK] }
+    fn iter(&self) -> impl Iterator<Item = (GcEventKind, u64, u64)> + '_ {
+        let pushed = self.pushed.load(Relaxed);
+        (pushed.saturating_sub(GC_EVENT_RING_SIZE)..pushed).filter_map(|i| {
+            let slot = &self.events[i % GC_EVENT_RING_SIZE];
+            let kind = GcEventKind::from_u64(slot.kind.load(Relaxed))?;
+            Some((kind, slot.detail.load(Relaxed), slot.tick.load(Relaxed)))
         })
     }
 }
 
 // ---------------------------------------------------------------------------
-// Crash Diagnostics Snapshot
+// Crash diagnostics snapshot
 // ---------------------------------------------------------------------------
 
-/// VM and GC state snapshot for crash diagnostics.
-///
-/// This struct is owned by the `Machine` and updated at key points
-/// during execution. A thread-local raw pointer allows the signal
-/// handler to read it without any locking.
-///
-/// All fields use atomics so that partial writes from the mutator
-/// are not torn reads in the signal handler (on platforms where
-/// atomic loads are signal-safe, which includes x86_64 and aarch64).
-pub struct CrashDiagnostics {
-    // VM state
-    pub vm_ticks: AtomicU64,
-    pub vm_allocs: AtomicU64,
-    pub vm_max_stack: AtomicUsize,
-    pub vm_stack_depth: AtomicUsize,
+/// VM and GC state as last recorded.
+struct CrashDiagnostics {
+    /// Whether anything has been recorded.
+    recorded: AtomicBool,
 
-    // GC state
-    pub gc_collections: AtomicU64,
-    pub gc_blocks: AtomicUsize,
-    pub gc_peak_blocks: AtomicUsize,
-    pub gc_lobs: AtomicUsize,
-    pub gc_mark_state: AtomicUsize,
+    vm_ticks: AtomicU64,
+    vm_allocs: AtomicU64,
+    vm_max_stack: AtomicUsize,
+    vm_stack_depth: AtomicUsize,
 
-    // GC event history
-    pub gc_event_ring: GcEventRing,
+    gc_collections: AtomicU64,
+    gc_blocks: AtomicUsize,
+    gc_peak_blocks: AtomicUsize,
+    gc_lobs: AtomicUsize,
+
+    gc_events: GcEventRing,
 }
 
-impl Default for CrashDiagnostics {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+/// The process's snapshot. Static, so there is nothing to register and no
+/// machine whose lifetime it depends on. Evaluation is single-threaded; where
+/// a test process runs several machines it holds a mixture of them.
+static DIAGNOSTICS: CrashDiagnostics = CrashDiagnostics::new();
 
 impl CrashDiagnostics {
-    pub const fn new() -> Self {
+    const fn new() -> Self {
         CrashDiagnostics {
+            recorded: AtomicBool::new(false),
             vm_ticks: AtomicU64::new(0),
             vm_allocs: AtomicU64::new(0),
             vm_max_stack: AtomicUsize::new(0),
@@ -209,93 +134,118 @@ impl CrashDiagnostics {
             gc_blocks: AtomicUsize::new(0),
             gc_peak_blocks: AtomicUsize::new(0),
             gc_lobs: AtomicUsize::new(0),
-            gc_mark_state: AtomicUsize::new(0),
-            gc_event_ring: GcEventRing::new(),
+            gc_events: GcEventRing::new(),
         }
     }
+}
 
-    /// Update VM counters from current metrics.
-    pub fn update_vm(&self, ticks: u64, allocs: u64, max_stack: usize, stack_depth: usize) {
-        self.vm_ticks.store(ticks, Ordering::Relaxed);
-        self.vm_allocs.store(allocs, Ordering::Relaxed);
-        self.vm_max_stack.store(max_stack, Ordering::Relaxed);
-        self.vm_stack_depth.store(stack_depth, Ordering::Relaxed);
-    }
+/// Record the VM's counters and the heap's, for a crash report.
+///
+/// The drive loops call it at each GC poll, so a report is at most one poll
+/// interval out of date.
+pub fn record_vm(ticks: u64, allocs: u64, max_stack: usize, stack_depth: usize, heap: &HeapStats) {
+    let d = &DIAGNOSTICS;
+    d.vm_ticks.store(ticks, Relaxed);
+    d.vm_allocs.store(allocs, Relaxed);
+    d.vm_max_stack.store(max_stack, Relaxed);
+    d.vm_stack_depth.store(stack_depth, Relaxed);
+    record_heap(heap);
+    d.recorded.store(true, Release);
+}
 
-    /// Update GC counters from current heap state.
-    pub fn update_gc(
-        &self,
-        collections: u64,
-        blocks: usize,
-        peak_blocks: usize,
-        lobs: usize,
-        mark_state: bool,
-    ) {
-        self.gc_collections.store(collections, Ordering::Relaxed);
-        self.gc_blocks.store(blocks, Ordering::Relaxed);
-        self.gc_peak_blocks.store(peak_blocks, Ordering::Relaxed);
-        self.gc_lobs.store(lobs, Ordering::Relaxed);
-        self.gc_mark_state
-            .store(mark_state as usize, Ordering::Relaxed);
-    }
+fn record_heap(heap: &HeapStats) {
+    let d = &DIAGNOSTICS;
+    d.gc_collections.store(heap.collections_count, Relaxed);
+    d.gc_blocks.store(heap.blocks_allocated, Relaxed);
+    d.gc_peak_blocks.store(heap.peak_heap_blocks, Relaxed);
+    d.gc_lobs.store(heap.lobs_allocated, Relaxed);
+}
 
-    /// Record a GC event in the ring buffer.
-    pub fn record_gc_event(&self, kind: GcEventKind, detail: u32, tick: u64) {
-        self.gc_event_ring.push(kind, detail, tick);
-    }
+/// Record that a collection is about to mark, evacuating `candidates` blocks.
+pub fn record_gc_start(candidates: usize) {
+    record_gc_event(GcEventKind::Start, candidates);
+}
+
+/// Record that a collection has marked `live_objects`.
+pub fn record_gc_marked(live_objects: usize) {
+    record_gc_event(GcEventKind::Marked, live_objects);
+}
+
+/// Record that a collection is complete, leaving the heap as `heap`.
+pub fn record_gc_end(heap: &HeapStats) {
+    record_heap(heap);
+    record_gc_event(GcEventKind::End, heap.blocks_allocated);
+}
+
+/// The tick given to an event is the last recorded. A collection normally
+/// follows a poll, which has just recorded it; one forced at an allocation
+/// safepoint (`EU_GC_SAFEPOINT_COLLECT`) does not, so its tick may be a poll
+/// interval old, and before the first poll its events are not reported.
+fn record_gc_event(kind: GcEventKind, detail: usize) {
+    let d = &DIAGNOSTICS;
+    d.gc_events
+        .push(kind, detail as u64, d.vm_ticks.load(Relaxed));
 }
 
 // ---------------------------------------------------------------------------
-// Global crash state pointer (signal-safe)
+// Stack guards of the threads that run eucalypt (signal-safe)
 // ---------------------------------------------------------------------------
 
-/// Global atomic pointer to the active crash diagnostics.
-///
-/// Using a plain `static AtomicPtr` rather than `thread_local!` because
-/// atomic loads are guaranteed async-signal-safe on all supported platforms.
-/// Thread-local access via `Cell` may not be signal-safe in all cases.
-///
-/// Since eucalypt runs one Machine at a time (single-threaded evaluation),
-/// a global pointer is sufficient.
-static CRASH_DIAG_PTR: AtomicPtr<CrashDiagnostics> = AtomicPtr::new(std::ptr::null_mut());
+/// How many threads can have their stack guard recorded at once. The command
+/// line needs one; the language server also runs a thread for each document it
+/// is checking.
+const STACK_GUARDS: usize = 32;
 
-/// Register the crash diagnostics for the active Machine.
-///
-/// Called at the start of `Machine::run()`. The pointer must remain
-/// valid for the lifetime of the `Machine`.
-pub fn register_crash_diagnostics(diag: &CrashDiagnostics) {
-    CRASH_DIAG_PTR.store(
-        diag as *const CrashDiagnostics as *mut CrashDiagnostics,
-        Ordering::Release,
-    );
+/// The region a stack overflow of one thread faults in. `start` is 0 in a slot
+/// not in use, and `end` (exclusive) is 0 in one not filled in.
+struct GuardSlot {
+    start: AtomicUsize,
+    end: AtomicUsize,
 }
 
-/// Unregister crash diagnostics.
-pub fn unregister_crash_diagnostics() {
-    CRASH_DIAG_PTR.store(std::ptr::null_mut(), Ordering::Release);
+static GUARD_SLOTS: [GuardSlot; STACK_GUARDS] = [const {
+    GuardSlot {
+        start: AtomicUsize::new(0),
+        end: AtomicUsize::new(0),
+    }
+}; STACK_GUARDS];
+
+/// Keeps a thread's stack guard on record until dropped, as the thread ends:
+/// its addresses may then be used for something else.
+#[must_use = "the stack guard is forgotten when this is dropped"]
+pub struct StackGuardRecord(Option<&'static GuardSlot>);
+
+impl Drop for StackGuardRecord {
+    fn drop(&mut self) {
+        if let Some(slot) = self.0 {
+            slot.end.store(0, Release);
+            slot.start.store(0, Release);
+        }
+    }
 }
-
-// ---------------------------------------------------------------------------
-// Evaluation thread's stack guard (signal-safe)
-// ---------------------------------------------------------------------------
-
-/// Lowest address of the region a stack overflow of the evaluation thread
-/// faults in, or 0 if unknown.
-static STACK_GUARD_START: AtomicUsize = AtomicUsize::new(0);
-/// End (exclusive) of that region.
-static STACK_GUARD_END: AtomicUsize = AtomicUsize::new(0);
 
 /// Record where the calling thread's stack ends, so that the crash handler can
 /// name a stack overflow.
 ///
-/// Call it at the start of the thread that evaluates. The bounds are looked up
-/// here because the lookup is not async-signal-safe. Where they cannot be
-/// found, the handler reports the fault without naming its cause.
-pub fn record_stack_guard() {
-    if let Some((start, end)) = current_stack_guard() {
-        STACK_GUARD_START.store(start, Ordering::Relaxed);
-        STACK_GUARD_END.store(end, Ordering::Relaxed);
+/// Call it at the start of a thread that runs eucalypt, and keep the result
+/// for as long as the thread runs. The bounds are looked up here because the
+/// lookup is not async-signal-safe. Where they cannot be found, or every slot
+/// is taken, the handler reports the fault without naming its cause.
+pub fn record_stack_guard() -> StackGuardRecord {
+    let Some((start, end)) = current_stack_guard() else {
+        return StackGuardRecord(None);
+    };
+    // Acquire pairs with the release in `drop`, so that the slot's last owner
+    // cannot clear the `end` stored below.
+    let slot = GUARD_SLOTS.iter().find(|slot| {
+        slot.start
+            .compare_exchange(0, start, Acquire, Relaxed)
+            .is_ok()
+    });
+    if let Some(slot) = slot {
+        slot.end.store(end, Release);
     }
+    StackGuardRecord(slot)
 }
 
 /// The region an overflow of the calling thread's stack faults in.
@@ -348,11 +298,12 @@ fn current_stack_guard() -> Option<(usize, usize)> {
     None
 }
 
-/// Whether a fault at `addr` is an overflow of the recorded stack.
+/// Whether a fault at `addr` is an overflow of a recorded stack.
 #[cfg(any(unix, test))]
 fn in_stack_guard(addr: usize) -> bool {
-    (STACK_GUARD_START.load(Ordering::Relaxed)..STACK_GUARD_END.load(Ordering::Relaxed))
-        .contains(&addr)
+    GUARD_SLOTS
+        .iter()
+        .any(|slot| (slot.start.load(Acquire)..slot.end.load(Acquire)).contains(&addr))
 }
 
 // ---------------------------------------------------------------------------
@@ -505,69 +456,43 @@ unsafe extern "C" fn crash_signal_handler(
         write_stderr(&buf[..len]);
         write_stderr(b"\n");
         if in_stack_guard(addr as usize) {
-            write_stderr(b"Cause: stack overflow (the evaluation thread ran out of stack)\n");
+            write_stderr(b"Cause: stack overflow (the thread ran out of stack)\n");
         }
     }
 
-    // Read diagnostics from global atomic pointer
-    let diag_ptr = CRASH_DIAG_PTR.load(Ordering::Acquire);
+    let diag = &DIAGNOSTICS;
+    if diag.recorded.load(Acquire) {
+        write_stderr(b"\nVM state (at the last GC poll):\n");
+        write_field(b"ticks", diag.vm_ticks.load(Relaxed));
+        write_field(b"allocs", diag.vm_allocs.load(Relaxed));
+        write_field(b"max stack", diag.vm_max_stack.load(Relaxed) as u64);
+        write_field(b"stack depth", diag.vm_stack_depth.load(Relaxed) as u64);
 
-    if diag_ptr.is_null() {
-        write_stderr(b"(no VM diagnostics available)\n");
-    } else {
-        let diag = &*diag_ptr;
+        write_stderr(b"\nGC state:\n");
+        write_field(b"collections", diag.gc_collections.load(Relaxed));
+        write_field(b"blocks", diag.gc_blocks.load(Relaxed) as u64);
+        write_field(b"peak blocks", diag.gc_peak_blocks.load(Relaxed) as u64);
+        write_field(b"large objects", diag.gc_lobs.load(Relaxed) as u64);
 
-        write_stderr(b"\nVM State:\n");
-        write_field(b"ticks", diag.vm_ticks.load(Ordering::Relaxed));
-        write_field(b"allocs", diag.vm_allocs.load(Ordering::Relaxed));
-        write_field(
-            b"max stack",
-            diag.vm_max_stack.load(Ordering::Relaxed) as u64,
-        );
-        write_field(
-            b"current stack depth",
-            diag.vm_stack_depth.load(Ordering::Relaxed) as u64,
-        );
-
-        write_stderr(b"\nGC State:\n");
-        write_field(b"collections", diag.gc_collections.load(Ordering::Relaxed));
-        write_field(b"blocks", diag.gc_blocks.load(Ordering::Relaxed) as u64);
-        write_field(
-            b"peak blocks",
-            diag.gc_peak_blocks.load(Ordering::Relaxed) as u64,
-        );
-        write_field(b"LOBs", diag.gc_lobs.load(Ordering::Relaxed) as u64);
-        write_field(
-            b"mark state",
-            diag.gc_mark_state.load(Ordering::Relaxed) as u64,
-        );
-
-        // GC event ring
         write_stderr(b"\nRecent GC events (oldest first):\n");
-        let mut event_count = 0u32;
-        for event in diag.gc_event_ring.iter_raw() {
-            let kind = GcEventKind::from_u8(event.kind);
-            if kind == GcEventKind::Empty {
-                continue;
-            }
-            write_stderr(b"  [tick=");
+        let mut none = true;
+        for (kind, detail, tick) in diag.gc_events.iter() {
             let mut buf = [0u8; 20];
-            let len = format_u64(event.tick, &mut buf);
+            write_stderr(b"  [tick ");
+            let len = format_u64(tick, &mut buf);
             write_stderr(&buf[..len]);
             write_stderr(b"] ");
             write_stderr(kind.label());
-
-            if event.detail > 0 {
-                write_stderr(b" detail=");
-                let len = format_u64(event.detail as u64, &mut buf);
-                write_stderr(&buf[..len]);
-            }
+            let len = format_u64(detail, &mut buf);
+            write_stderr(&buf[..len]);
             write_stderr(b"\n");
-            event_count += 1;
+            none = false;
         }
-        if event_count == 0 {
+        if none {
             write_stderr(b"  (none)\n");
         }
+    } else {
+        write_stderr(b"(no VM diagnostics: evaluation had not reached its first GC poll)\n");
     }
 
     write_stderr(b"\n=== END CRASH DIAGNOSTICS ===\n");
@@ -613,44 +538,56 @@ mod tests {
     }
 
     #[test]
-    fn gc_event_ring_push_and_iterate() {
+    fn gc_events_are_read_oldest_first() {
         let ring = GcEventRing::new();
-        ring.push(GcEventKind::CollectionStart, 0, 100);
-        ring.push(GcEventKind::MarkStart, 5, 101);
-        ring.push(GcEventKind::CollectionEnd, 3, 102);
+        assert_eq!(ring.iter().count(), 0);
+        ring.push(GcEventKind::Start, 0, 100);
+        ring.push(GcEventKind::Marked, 5, 101);
+        ring.push(GcEventKind::End, 3, 102);
 
-        let events: Vec<_> = ring.iter_raw().collect();
-        assert_eq!(events.len(), 3);
-        assert_eq!(events[0].kind, GcEventKind::CollectionStart as u8);
-        assert_eq!(events[0].tick, 100);
-        assert_eq!(events[1].kind, GcEventKind::MarkStart as u8);
-        assert_eq!(events[2].kind, GcEventKind::CollectionEnd as u8);
+        let events: Vec<_> = ring.iter().collect();
+        assert_eq!(
+            events,
+            [
+                (GcEventKind::Start, 0, 100),
+                (GcEventKind::Marked, 5, 101),
+                (GcEventKind::End, 3, 102),
+            ]
+        );
     }
 
     #[test]
-    fn gc_event_ring_wraps() {
+    fn gc_event_ring_keeps_the_newest() {
         let ring = GcEventRing::new();
-        // Fill past capacity
-        for i in 0..100u64 {
-            ring.push(GcEventKind::SweepBlock, i as u32, i);
+        for i in 0..100 {
+            ring.push(GcEventKind::End, i, i);
         }
-        let events: Vec<_> = ring.iter_raw().collect();
-        assert_eq!(events.len(), GC_EVENT_RING_SIZE);
-        // Oldest should be tick 36 (100 - 64)
-        assert_eq!(events[0].tick, 36);
-        // Newest should be tick 99
-        assert_eq!(events[GC_EVENT_RING_SIZE - 1].tick, 99);
+        let ticks: Vec<_> = ring.iter().map(|(_, _, tick)| tick).collect();
+        assert_eq!(ticks, (36..100).collect::<Vec<_>>());
     }
 
+    /// Each thread's guard is on record while its record is held, and no
+    /// longer: the address may be ordinary memory once the thread is gone.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn crash_diagnostics_update() {
-        let diag = CrashDiagnostics::new();
-        diag.update_vm(1000, 500, 32, 16);
-        diag.update_gc(5, 10, 12, 2, true);
-
-        assert_eq!(diag.vm_ticks.load(Ordering::Relaxed), 1000);
-        assert_eq!(diag.vm_allocs.load(Ordering::Relaxed), 500);
-        assert_eq!(diag.gc_collections.load(Ordering::Relaxed), 5);
-        assert_eq!(diag.gc_blocks.load(Ordering::Relaxed), 10);
+    fn stack_guards_are_recorded_per_thread() {
+        fn record() -> (usize, StackGuardRecord) {
+            let (start, _) = current_stack_guard().expect("the stack's bounds");
+            (start, record_stack_guard())
+        }
+        let (here, record_here) = record();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let (there, record_there) = record();
+                assert_ne!(here, there);
+                assert!(in_stack_guard(here));
+                assert!(in_stack_guard(there));
+                drop(record_there);
+                assert!(!in_stack_guard(there));
+            });
+        });
+        assert!(in_stack_guard(here));
+        drop(record_here);
+        assert!(!in_stack_guard(here));
     }
 }

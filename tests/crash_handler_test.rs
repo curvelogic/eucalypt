@@ -6,18 +6,25 @@
 //!
 //! No harness test can check this, because a crash would take the harness
 //! down with it. Most tests here run this test binary again as a child that
-//! installs the real handler and crashes in a chosen way; the last runs `eu`
-//! on a program that overflows its stack.
+//! installs the real handler and crashes in a chosen way; the last ones crash
+//! `eu` itself.
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod common;
+#[path = "common/overflow.rs"]
+mod overflow_program;
 
 use common::run_with_deadline;
 use eucalypt::eval::machine::crash;
+use eucalypt::eval::machine::metrics::{Clock, ThreadOccupation};
+use eucalypt::eval::memory::collect::{
+    collect, collect_with_evacuation, CollectorHeapView, CollectorScope, GcScannable, ScanPtr,
+};
+use eucalypt::eval::memory::heap::Heap;
 use std::hint::black_box;
 use std::os::unix::process::ExitStatusExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 const MODE: &str = "EU_CRASH_HANDLER_TEST_MODE";
@@ -32,6 +39,38 @@ fn overflow(depth: u64) -> u64 {
     overflow(depth + 1) + black_box(frame)[0]
 }
 
+fn wild_read() {
+    // SAFETY: none: the point is to fault, away from the stack.
+    unsafe { black_box(std::ptr::read_volatile(black_box(16 as *const u8))) };
+}
+
+/// A root that faults when a collection marks from it.
+struct FaultingRoot;
+
+impl GcScannable for FaultingRoot {
+    fn scan<'a>(
+        &'a self,
+        _scope: &'a dyn CollectorScope,
+        _marker: &mut CollectorHeapView<'a>,
+        _out: &mut Vec<ScanPtr<'a>>,
+    ) {
+        wild_read();
+    }
+}
+
+/// Collect, in place or evacuating one block, from a root that faults.
+fn crash_marking(evacuate: bool) {
+    let mut heap = Heap::new();
+    let mut clock = Clock::default();
+    clock.switch(ThreadOccupation::Mutator);
+    crash::record_vm(1234, 1, 1, 1, &heap.stats());
+    if evacuate {
+        collect_with_evacuation(&mut FaultingRoot, &mut heap, &mut clock, &[0], false);
+    } else {
+        collect(&mut FaultingRoot, &mut heap, &mut clock, false);
+    }
+}
+
 /// The child: does nothing unless a test below started it.
 #[test]
 fn crash_child() {
@@ -42,15 +81,14 @@ fn crash_child() {
     std::thread::Builder::new()
         .stack_size(1024 * 1024)
         .spawn(move || {
-            crash::record_stack_guard();
+            let _stack_guard = crash::record_stack_guard();
             match mode.as_str() {
                 "overflow" => {
                     black_box(overflow(0));
                 }
-                // SAFETY: none: the point is to fault, away from the stack.
-                "wild-read" => unsafe {
-                    black_box(std::ptr::read_volatile(black_box(16 as *const u8)));
-                },
+                "wild-read" => wild_read(),
+                "mark-in-place" => crash_marking(false),
+                "mark-evacuating" => crash_marking(true),
                 other => panic!("unknown mode {other}"),
             }
         })
@@ -63,6 +101,8 @@ fn crash_in_child(mode: &str) -> String {
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "crash_child", "--nocapture"])
         .env(MODE, mode)
+        // Stress mode would make every collection an evacuating one.
+        .env_remove("EU_GC_STRESS")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -94,17 +134,32 @@ fn another_fault_is_not_called_a_stack_overflow() {
     assert!(stderr.contains("=== END CRASH DIAGNOSTICS ==="), "{stderr}");
 }
 
+/// A crash while a collection marks shows it as started and not ended.
+#[test]
+fn a_crash_while_marking_shows_an_unfinished_collection() {
+    for (mode, candidates) in [("mark-in-place", 0), ("mark-evacuating", 1)] {
+        let stderr = crash_in_child(mode);
+        let events: Vec<&str> = stderr
+            .lines()
+            .skip_while(|line| !line.starts_with("Recent GC events"))
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            events,
+            [format!(
+                "  [tick 1234] gc start, blocks to evacuate: {candidates}"
+            )],
+            "{mode}: {stderr}"
+        );
+    }
+}
+
 /// `eu` records its evaluation thread's stack, so it names the cause too.
-///
-/// The program has a type annotation nested too deeply for the type parser,
-/// which is itself a defect (eu-92f0m.11). If this fails because `eu` no longer
-/// crashes on it, use another program that does.
 #[test]
 fn eu_names_a_stack_overflow() {
     let path = std::env::temp_dir().join(format!("eu-crash-handler-{}.eu", std::process::id()));
-    let (open, close) = ("[".repeat(200_000), "]".repeat(200_000));
-    let program = format!("` {{ type: \"{open}number{close}\" }}\nr: 1\n");
-    std::fs::write(&path, program).unwrap();
+    std::fs::write(&path, overflow_program::stack_overflow_program()).unwrap();
     let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
     eu.arg(&path);
     let output = run_with_deadline(eu, Duration::from_secs(120));
@@ -115,5 +170,87 @@ fn eu_names_a_stack_overflow() {
         stderr.contains(CAUSE),
         "expected a stack overflow report, got {:?}:\n{stderr}",
         output.status
+    );
+}
+
+/// A crash during evaluation reports the state of the VM and the collector
+/// (eu-92f0m.8: nothing recorded either, so no report ever showed them).
+///
+/// The program never finishes and `eu` has no fault to provoke in it, so the
+/// signal is sent.
+fn crash_while_evaluating(stress: bool) -> String {
+    let name = format!("eu-crash-state-{}-{stress}.eu", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    std::fs::write(&path, "spin(n): spin(([n] count) + n)\nr: spin(1)\n").unwrap();
+    // How soon it collects depends on the build and the machine, so wait for
+    // longer until a report shows that it has.
+    let mut report = String::new();
+    for seconds in [2, 4, 8, 16, 32] {
+        let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
+        eu.arg(&path).stdout(Stdio::null()).stderr(Stdio::piped());
+        if stress {
+            eu.env("EU_GC_STRESS", "1");
+        } else {
+            eu.env_remove("EU_GC_STRESS");
+        }
+        let child = eu.spawn().unwrap();
+        std::thread::sleep(Duration::from_secs(seconds));
+        // SAFETY: only sends a signal, to a child not yet waited for.
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGSEGV) };
+        let output = child.wait_with_output().unwrap();
+        report = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.signal(), Some(libc::SIGSEGV), "{report}");
+        if report.contains("gc end") {
+            break;
+        }
+    }
+    std::fs::remove_file(&path).unwrap();
+    report
+}
+
+/// The number after `label` where it first appears in `report`.
+fn reported(report: &str, label: &str) -> u64 {
+    let (_, rest) = report
+        .split_once(label)
+        .unwrap_or_else(|| panic!("no {label:?} in:\n{report}"));
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits
+        .parse()
+        .unwrap_or_else(|_| panic!("no number after {label:?} in:\n{report}"))
+}
+
+fn assert_vm_state_reported(report: &str) {
+    for label in [
+        "ticks: ",
+        "allocs: ",
+        "max stack: ",
+        "collections: ",
+        "  blocks: ",
+        "peak blocks: ",
+        "[tick ",
+        "gc marked, live objects: ",
+        "gc end, blocks: ",
+    ] {
+        assert!(reported(report, label) > 0, "{label}: {report}");
+    }
+}
+
+#[test]
+fn a_crash_report_shows_vm_and_gc_state() {
+    let report = crash_while_evaluating(false);
+    assert_vm_state_reported(&report);
+    assert_eq!(reported(&report, "gc start, blocks to evacuate: "), 0);
+}
+
+#[test]
+fn a_crash_report_shows_evacuating_collections() {
+    let report = crash_while_evaluating(true);
+    assert_vm_state_reported(&report);
+    assert!(
+        report
+            .lines()
+            .filter(|l| l.contains("gc start"))
+            .any(|l| reported(l, "blocks to evacuate: ") > 0),
+        "{report}"
     );
 }
