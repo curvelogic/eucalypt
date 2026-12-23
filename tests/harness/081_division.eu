@@ -57,6 +57,14 @@ tests: {
     d: rem(-7, -3) //= -1
   }
 
+  ` "The remainder of the least integer by -1 is 0, though the quotient is out of range (eu-47xzz)."
+  min-by-minus-one: {
+    a: -9223372036854775808 % -1 //= 0
+    b: rem(-9223372036854775808, -1) //= 0
+    c: -9223372036854775808 % -2 //= 0
+    d: rem(-9223372036854775807, -1) //= 0
+  }
+
   div-mod-identity: {
     ` "a = (a / b) * b + (a % b) for all these (a, b) cases"
     a: 7 = (7 / 3) * 3 + (7 % 3)

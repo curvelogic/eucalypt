@@ -25,7 +25,17 @@ type-str(td):
 
     prim-str(name-sym): prim-names lookup-or(name-sym, str.of(name-sym))
 
-    needs-parens: set.from-list[:t-fn, :t-union, :t-partial]
+    # The forms that need parentheses as a function's argument or result, or
+    # as either side of an application.
+    needs-parens: set.from-list[:t-fn, :t-union, :t-partial, :t-forall, :t-lam]
+
+    # Those that need them before `?`, which binds tighter than `→`.
+    partial-needs-parens: set.from-list[:t-fn, :t-union, :t-forall, :t-lam]
+
+    # Those that need them in a union.
+    union-needs-parens: set.from-list[:t-forall, :t-lam]
+
+    wrap-in(tags, td): { s: to-str(td) }.((td first) ∈ tags then("({s})", s))
 
     wrap(td, s): (td first) ∈ needs-parens then("({s})", s)
 
@@ -55,27 +65,53 @@ type-str(td):
         inner: (rec elements nil?) ∧ open? then("..", "{body}{tail}")
       }."{lbrace}{inner}{rbrace}"
 
-    ` "The key type `k` if `f` is the applied `dict(k)` of a `dict(k, v)`,
-    which projects to `[:t-app, [:t-app, [:t-con, :dict], k], v]`; else `null`."
-    dict-key-of(f): ((f first) = :t-app) ∧ ((f second) = [:t-con, :dict]) then(f !! 2, null)
+    # Constructors written with their arguments in brackets, `IO(a)` and
+    # `dict(k, v)`. Any other application is written `m a`.
+    one-arg-cons: set.from-list[:IO, :block, :Dict, :NonEmpty]
+    two-arg-cons: set.from-list[:Lens, :Traversal, :dict]
+
+    ` "The name of the constructor `td`, `:none` if it is not one."
+    con-name(td): ((td first) = :t-con) then(td second, :none)
+
+    ` "Is `f` a two-argument constructor applied to its first argument?
+    `dict(k, v)` projects to `[:t-app, [:t-app, [:t-con, :dict], k], v]`."
+    two-arg-head?(f): ((f first) = :t-app) ∧ (con-name(f second) ∈ two-arg-cons)
+
+    bracketed?(f): (con-name(f) ∈ one-arg-cons) ∨ two-arg-head?(f)
+
+    # `m a` is left-associative, so as an argument it needs parentheses.
+    app-arg-str(td):
+      { juxtaposed: ((td first) = :t-app) ∧ not(bracketed?(td second))
+        s: wrap(td, to-str(td))
+      }.(juxtaposed then("({s})", s))
 
     app-str(f, x):
       { x-str: to-str(x)
-        f-str: to-str(f)
-        k: dict-key-of(f)
-        k-str: to-str(k)
+        name: con-name(f)
+        head-name: con-name(f second)
+        a-str: to-str(f !! 2)
+        f-str: wrap(f, to-str(f))
+        arg-str: app-arg-str(x)
       }.(cond[
-          f = [:t-con, :IO]       => "IO({x-str})"
-        , f = [:t-con, :block]    => "block({x-str})"
-        # `:Dict` is the block type's old name, accepted for one release
-        # (eu-oaz72.129); it renders in the new spelling.
-        , f = [:t-con, :Dict]     => "block({x-str})"
-        , f = [:t-con, :NonEmpty] => "NonEmpty([{x-str}])"
-        , k != null               => "dict({k-str}, {x-str})"
-        , "{f-str} {x-str}"
+          # `:Dict` is the block type's old name, accepted for one release
+          # (eu-oaz72.129); it renders in the new spelling.
+          name = :Dict         => "block({x-str})"
+        , name = :NonEmpty     => "NonEmpty([{x-str}])"
+        , name ∈ one-arg-cons  => "{name}({x-str})"
+        , two-arg-head?(f)     => "{head-name}({a-str}, {x-str})"
+        , "{f-str} {arg-str}"
         ])
 
-    tuple-str(ts): ts map(to-str) str.join-on(", ") "({})"
+    # A one-element tuple has a trailing comma: `(a)` is just `a`.
+    tuple-str(ts):
+      { items: ts map(to-str) str.join-on(", ")
+        comma: (ts tail nil?) then(",", "")
+      }."({items}{comma})"
+
+    # `forall` over one variable holds its name, over several a list of them.
+    binder-str(vars): (vars list?) then(vars map(str.of) str.join-on(" "), str.of(vars))
+
+    escape(s): s str.replace(c"\\\\", c"\\\\") str.replace(c"\"", c"\\\"")
 
     prefix-list-str(prefix, tail):
       { tail-str: to-str(tail)
@@ -86,22 +122,25 @@ type-str(td):
         r1: rest second
         s0: to-str(r0)
         s1: to-str(r1)
+        partial-s: wrap-in(partial-needs-parens, r0)
+        binders: binder-str(r0)
+        lit: escape(r0)
       }.(cond[
           tag = :t-prim    => prim-str(r0)
         , tag = :t-list    => "[{s0}]"
         , tag = :t-fn      => fn-str(r0, r1)
         , tag = :t-con     => "{r0}"
         , tag = :t-app     => app-str(r0, r1)
-        , tag = :t-union   => rest map(to-str) str.join-on(" | ")
-        , tag = :t-partial => "{s0}?"
+        , tag = :t-union   => rest map(wrap-in(union-needs-parens)) str.join-on(" | ")
+        , tag = :t-partial => "{partial-s}?"
         , tag = :t-tuple   => tuple-str(rest)
         , tag = :t-prefix-list => prefix-list-str(r0, r1)
         , tag = :t-record  => record-str(r0, open-flag(rest))
         , tag = :t-var     => "{r0}"
         , tag = :t-lit-sym => ":{r0}"
-        , tag = :t-lit-str => c"\"{r0}\""
+        , tag = :t-lit-str => c"\"{lit}\""
         , tag = :t-mu      => "{r0}"
-        , tag = :t-forall  => "forall {r0}. {s1}"
+        , tag = :t-forall  => "forall {binders}. {s1}"
         , tag = :t-lam     => "λ{r0}. {s1}"
         , "any"
         ])

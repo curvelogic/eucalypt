@@ -38,8 +38,9 @@ fn is_zero(n: &Number) -> bool {
 
 /// Define floor division and floor modulus for one signed integer type,
 /// so the i64 path and the exact mixed i64/u64 (i128) path share one
-/// definition. Each is `None` on division by zero or overflow (as
-/// `checked_div` / `checked_rem` are, so `MIN % -1` is `None` too).
+/// definition. Each is `None` on division by zero. Division is `None` on
+/// overflow too (`MIN / -1`), but a modulus always fits: `MIN % -1` is 0,
+/// though `checked_rem`, which divides as well, calls it an overflow.
 macro_rules! floor_div_mod {
     ($div:ident, $rem:ident, $t:ty) => {
         /// Floor division for signed integers (rounds toward negative
@@ -66,7 +67,10 @@ macro_rules! floor_div_mod {
         /// Differs from Rust's truncating `%` for negative dividends:
         /// `-7 floor_mod 3 = 2` vs `-7 % 3 = -1`.
         fn $rem(a: $t, b: $t) -> Option<$t> {
-            let r = a.checked_rem(b)?;
+            if b == 0 {
+                return None;
+            }
+            let r = a.wrapping_rem(b);
             if r != 0 && ((r ^ b) < 0) {
                 Some(r + b)
             } else {
@@ -1083,10 +1087,9 @@ impl StgIntrinsic for Rem {
         }
 
         if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = l
-                .checked_rem(r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
+            // `r` is not zero, and the remainder always fits: MIN rem -1 is 0,
+            // which `checked_rem` would call an overflow.
+            machine_return_num(machine, view, Number::from(l.wrapping_rem(r)))
         } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
             // Unreachable error, as for MOD: the remainder always fits.
             let result = l

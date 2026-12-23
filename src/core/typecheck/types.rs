@@ -711,8 +711,9 @@ impl fmt::Display for Type {
             // Recursive type: print just the alias name — never unfold.
             Type::Mu(x, _) => write!(f, "{x}"),
             Type::Function(a, b) => {
-                let lhs_needs_parens = matches!(a.as_ref(), Type::Function(_, _) | Type::Union(_));
-                let rhs_needs_parens = matches!(b.as_ref(), Type::Union(_));
+                let lhs_needs_parens =
+                    matches!(a.as_ref(), Type::Function(_, _) | Type::Union(_)) || is_binder(a);
+                let rhs_needs_parens = matches!(b.as_ref(), Type::Union(_)) || is_binder(b);
                 match (lhs_needs_parens, rhs_needs_parens) {
                     (true, true) => write!(f, "({a}) → ({b})"),
                     (true, false) => write!(f, "({a}) → {b}"),
@@ -722,19 +723,22 @@ impl fmt::Display for Type {
             }
             Type::Union(variants) => {
                 // Re-sugar `T | ExecutionError` or `ExecutionError | T` → `T?`.
-                if variants.len() == 2 {
-                    if variants[1] == Type::ExecutionError {
-                        return write!(f, "{}?", variants[0]);
-                    }
-                    if variants[0] == Type::ExecutionError {
-                        return write!(f, "{}?", variants[1]);
-                    }
+                // `?` binds tighter than `→`: `(a → b)?`, not `a → b?`.
+                if let [t, Type::ExecutionError] | [Type::ExecutionError, t] = variants.as_slice() {
+                    return if matches!(t, Type::Function(_, _)) || is_binder(t) {
+                        write!(f, "({t})?")
+                    } else {
+                        write!(f, "{t}?")
+                    };
                 }
-                let mut iter = variants.iter();
-                if let Some(first) = iter.next() {
-                    write!(f, "{first}")?;
-                    for t in iter {
-                        write!(f, " | {t}")?;
+                for (i, t) in variants.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, " | ")?;
+                    }
+                    if is_binder(t) {
+                        write!(f, "({t})")?;
+                    } else {
+                        write!(f, "{t}")?;
                     }
                 }
                 Ok(())
@@ -786,6 +790,13 @@ fn fmt_app(f: &mut fmt::Formatter<'_>, head: &Type, arg: &Type) -> fmt::Result {
     } else {
         write!(f, " {arg}")
     }
+}
+
+/// Whether `ty` renders with a leading binder (`forall a. …`, `λx. …`),
+/// whose body extends as far right as it can, so that it needs parentheses
+/// inside any other infix or postfix form.
+fn is_binder(ty: &Type) -> bool {
+    matches!(ty, Type::Forall(_, _) | Type::Lam(_, _))
 }
 
 /// Whether `ty` must be parenthesised when rendered as the head
@@ -1599,9 +1610,10 @@ mod tests {
         }
     }
 
-    /// A juxtaposed application whose argument is itself an application, a
-    /// function or a union renders with parentheses, so the rendering parses
-    /// back to the same type (eu-oaz72.183).
+    /// A type inside another that would capture part of it, such as an
+    /// application, function or union as the argument of a juxtaposed
+    /// application, renders with parentheses, so the rendering parses back
+    /// to the same type (eu-oaz72.183).
     #[test]
     fn display_nested_application_round_trips() {
         use crate::core::typecheck::parse::parse_type;
@@ -1614,6 +1626,15 @@ mod tests {
             "m IO(a)",
             "[m (m a)]",
             "m (n (m a))",
+            // A `?` or `→` beside a function or a `forall` (eu-h3y8w)
+            "(a → b)?",
+            "a → b?",
+            "(forall a. a)?",
+            "(forall a. a) → b",
+            "a → (forall b. b)",
+            "(forall a. a) | b",
+            "a | (forall b. b)",
+            "forall a. a | b",
         ] {
             let parsed = parse_type(src).unwrap();
             let rendered = parsed.to_string();
