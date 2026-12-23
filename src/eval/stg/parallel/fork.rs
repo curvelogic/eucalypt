@@ -6,9 +6,9 @@
 //!   are flushed by a child) and never touching stdout.
 //! - A child resets `SIGINT` — and the inherited `SIGSEGV`/`SIGBUS` crash
 //!   diagnostics handler — to `SIG_DFL` immediately after fork, so a foreground
-//!   Ctrl-C terminates workers by default, a faulting worker dies rather than
-//!   running a non-async-signal-safe reporter in a forked child, and in both
-//!   cases the parent drives cleanup.
+//!   Ctrl-C terminates workers by default, a faulting worker dies without
+//!   mixing a report of its own into the parent's output, and in both cases the
+//!   parent drives cleanup.
 //! - The driver forks only where a host has explicitly vouched for the
 //!   process ([`declare_fork_safe_host`] / [`process_is_fork_safe`]);
 //!   elsewhere `par-map` stays sequential.
