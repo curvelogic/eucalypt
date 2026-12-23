@@ -35,6 +35,7 @@ use crate::{
         typecheck::{
             error::{CallSite, TypeWarning, UncallableOperand},
             parse,
+            resolve_typedata::resolve_aliases,
             subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent, is_subtype},
             types::{unfold_mu, Constraint, Kind, Type, TypeScheme, TypeVarId},
             unify::{
@@ -747,96 +748,14 @@ impl Checker {
         self.aliases.insert(name, ty);
     }
 
-    /// Walk `ty`, replacing every `Type::Var(name)` that appears in the alias
-    /// map with its registered concrete type.
+    /// Replace every `Type::Var(name)` in `ty` that names an alias with the
+    /// alias's type, as [`resolve_aliases`] does.
     ///
     /// Lowercase type-variable names (e.g. `a`, `b`) are left untouched if they
-    /// are not in the alias map, so `erase_type_vars` still handles them.
-    fn resolve_aliases_in_type(&self, ty: Type) -> Type {
-        self.resolve_aliases_inner(ty, &mut Vec::new())
-    }
-
-    /// Inner alias resolution with cycle detection via a `resolving` stack.
-    ///
-    /// When we encounter an alias name that is already on the stack, we return
-    /// `Type::Var(name)` as a back-reference.  After resolving the alias body,
-    /// if the back-reference is still free in the result we wrap it in
-    /// `Type::Mu(name, body)` to form an equirecursive type.
-    fn resolve_aliases_inner(&self, ty: Type, resolving: &mut Vec<String>) -> Type {
-        match ty {
-            Type::Var(ref v, _) => {
-                if let Some(alias_ty) = self.aliases.get(&v.0) {
-                    if resolving.contains(&v.0) {
-                        // Cycle detected: return the bare Var as a back-reference.
-                        // The caller that pushed this name will wrap it in Mu.
-                        return ty;
-                    }
-                    resolving.push(v.0.clone());
-                    let resolved = self.resolve_aliases_inner(alias_ty.clone(), resolving);
-                    resolving.pop();
-                    // If the alias name still appears free in the resolved body,
-                    // the alias is self-referential — wrap in Mu for an
-                    // equirecursive type.
-                    if contains_var_named(&resolved, &v.0) {
-                        Type::Mu(v.clone(), Box::new(resolved))
-                    } else {
-                        resolved
-                    }
-                } else {
-                    ty
-                }
-            }
-            Type::App(f, x) => Type::App(
-                Box::new(self.resolve_aliases_inner(*f, resolving)),
-                Box::new(self.resolve_aliases_inner(*x, resolving)),
-            ),
-            Type::Con(_) => ty,
-            Type::Forall(binders, body) => Type::Forall(
-                binders,
-                Box::new(self.resolve_aliases_inner(*body, resolving)),
-            ),
-            Type::Tuple(elems) => Type::Tuple(
-                elems
-                    .into_iter()
-                    .map(|e| self.resolve_aliases_inner(e, resolving))
-                    .collect(),
-            ),
-            Type::PrefixList { prefix, tail } => Type::prefix_list(
-                prefix
-                    .into_iter()
-                    .map(|p| self.resolve_aliases_inner(p, resolving))
-                    .collect(),
-                self.resolve_aliases_inner(*tail, resolving),
-            ),
-            Type::Function(a, b) => Type::Function(
-                Box::new(self.resolve_aliases_inner(*a, resolving)),
-                Box::new(self.resolve_aliases_inner(*b, resolving)),
-            ),
-            Type::Record { fields, open, rows } => Type::Record {
-                fields: fields
-                    .into_iter()
-                    .map(|(k, fp)| (k, fp.map_type(|v| self.resolve_aliases_inner(v, resolving))))
-                    .collect(),
-                open,
-                rows,
-            },
-            Type::Union(variants) => Type::Union(
-                variants
-                    .into_iter()
-                    .map(|v| self.resolve_aliases_inner(v, resolving))
-                    .collect(),
-            ),
-            // Mu: pass through, resolving inside the body without pushing
-            // the binder (it is not an alias name).
-            Type::Mu(x, body) => {
-                Type::Mu(x, Box::new(self.resolve_aliases_inner(*body, resolving)))
-            }
-            // Lam: pass through, resolving inside the body.
-            Type::Lam(x, body) => {
-                Type::Lam(x, Box::new(self.resolve_aliases_inner(*body, resolving)))
-            }
-            other => other,
-        }
+    /// are not in the alias map, so `erase_type_vars` still handles them. It is
+    /// an error for the result to be too deep for the checker's recursion.
+    fn resolve_aliases_in_type(&self, ty: Type) -> Result<Type, parse::ParseError> {
+        resolve_aliases(ty, &self.aliases, &mut Vec::new(), 1)
     }
 
     /// Register aliases from a `types:` sub-block in a metadata expression.
@@ -876,6 +795,9 @@ impl Checker {
             Expr::Let(_, scope, LetType::UnitScopeLet) => {
                 self.register_aliases_from_types_expr(&scope.body);
             }
+            // An imported file with metadata of its own, such as a doc string,
+            // gives it to the block.
+            Expr::Meta(_, e, _) => self.register_aliases_from_types_expr(e),
             Expr::Let(_, scope, _) => {
                 // Each binding in the scope corresponds to one alias declaration.
                 for b in &scope.pattern {
@@ -1012,16 +934,12 @@ impl Checker {
         } else {
             parse::parse_scheme(&type_str)
         };
-        match parsed {
-            Ok((parsed, constraints)) => {
-                self.warn_deprecated_syntax(meta.smid(), &type_str);
-                Some((
-                    self.resolve_aliases_in_type(parsed),
-                    constraints,
-                    asserted,
-                    is_hint,
-                ))
-            }
+        let resolved = parsed.and_then(|(parsed, constraints)| {
+            self.warn_deprecated_syntax(meta.smid(), &type_str);
+            Ok((self.resolve_aliases_in_type(parsed)?, constraints))
+        });
+        match resolved {
+            Ok((ty, constraints)) => Some((ty, constraints, asserted, is_hint)),
             Err(e) => {
                 self.warn_invalid_annotation(meta.smid(), &e);
                 None
@@ -1366,7 +1284,7 @@ impl Checker {
         // parse here leaves the monad gradual rather than raising a second,
         // differently worded diagnostic.
         let parsed = parse::parse_type(&type_str).ok()?;
-        let wrapper = self.resolve_aliases_in_type(parsed);
+        let wrapper = self.resolve_aliases_in_type(parsed).ok()?;
         let mut free = infer_scheme(wrapper.clone()).vars;
         let mut seen = HashSet::new();
         free.retain(|v| seen.insert(v.clone()));
@@ -1941,8 +1859,8 @@ impl Checker {
 
         // ── Uncallable argument to an operator's function parameter ─────────
         //
-        // Cook strips an operator's `Meta`, so its `type:` never reaches the
-        // scope and its applications are otherwise unchecked (eu-cro39).
+        // Cook strips a library operator's `Meta`, so its `type:` never reaches
+        // the scope and its applications are otherwise unchecked (eu-cro39).
         self.check_uncallable_operator_args(head, &spine_args, func_name.as_deref(), call_site);
 
         // ── §A10: Monadic bind element-type pre-pass ─────────────────────────
@@ -2081,7 +1999,7 @@ impl Checker {
     /// the unification fails (e.g. `val_type = string` vs wrapper `[a]`).
     fn infer_elem_type_from_hint_str(&mut self, hint_str: &str, val_type: &Type) -> Option<Type> {
         let parsed = parse::parse_type(hint_str).ok()?;
-        let resolved = self.resolve_aliases_in_type(parsed);
+        let resolved = self.resolve_aliases_in_type(parsed).ok()?;
         let scheme = infer_scheme(resolved);
         let freshened = freshen(&scheme, &mut self.var_counter);
 
@@ -3486,9 +3404,10 @@ impl Checker {
     /// number, string, symbol, boolean, null or date-time — as in
     /// `(+ 1) ; (-1)`, where `(-1)` is the number -1 (eu-cro39).
     ///
-    /// Cook strips an operator definition's `Meta`, so the operator is `any`
-    /// in scope and its declared type survives only in
-    /// [`Checker::operator_overloads`].  Only this one mismatch is reported
+    /// Cook strips a library operator's `Meta`, so the operator is `any` in
+    /// scope and its declared type survives only in
+    /// [`Checker::operator_overloads`]. (An operator defined in a user's file
+    /// keeps its `Meta` and is checked as any other function is.)  Only this one mismatch is reported
     /// against it: checking operator applications in full against those
     /// annotations is a wider change (it trips, among others, on lenses
     /// composed with `∘`, which the annotations do not type as functions).
@@ -4215,7 +4134,7 @@ fn is_clause_intrinsic(func: &RcExpr) -> bool {
 
 /// Return `true` if `ty` contains a free `Type::Var` whose name matches `name`.
 ///
-/// Used by `resolve_aliases_inner` to detect self-referential aliases and
+/// Used by `resolve_aliases` to detect self-referential aliases and
 /// decide whether to wrap the resolved body in `Type::Mu`.
 pub fn contains_var_named(ty: &Type, name: &str) -> bool {
     match ty {
@@ -4737,9 +4656,9 @@ pub fn type_check_with_operator_overloads(
 /// gradual for that operator. Operator annotations are captured from the
 /// pre-cook expression (see `UnitInterface::extract_operators_from_expr`)
 /// because cook's `distribute_fixities` strips the `Meta` wrapper that
-/// carries `type:`, so this is the only call site that ever sees an
-/// operator's annotation — unlike `extract_annotation`, there is no
-/// duplicate-visit risk here, so no `Smid` dedup is needed.
+/// carries `type:` from a library operator. One in a user's file keeps it, so
+/// the checker warns about the same annotation, and the caller drops the
+/// second copy.
 pub fn parse_operator_overloads(
     raw: &HashMap<String, (String, Smid)>,
 ) -> (HashMap<String, TypeScheme>, Vec<TypeWarning>) {

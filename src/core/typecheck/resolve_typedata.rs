@@ -23,18 +23,19 @@ use super::check::contains_var_named;
 /// Walk `ty`, replacing every `Type::Var(name)` that appears in the alias
 /// map with its registered concrete type.
 ///
-/// This is a standalone version of `Checker::resolve_aliases_in_type` that
-/// operates on an externally provided alias map. `level` is that of `ty` in
-/// the whole type: past [`MAX_EXPANDED_TYPE_DEPTH`] it is an error, since the
-/// type would be too deep to read again.
-fn resolve_aliases(
+/// An alias that names itself becomes a recursive `Type::Mu`: `resolving` holds
+/// the aliases being replaced, and one met again stays a back-reference.
+///
+/// `level` is that of `ty` in the whole type: past [`MAX_EXPANDED_TYPE_DEPTH`]
+/// it is an error, since the type would be too deep to check or to read again.
+pub(super) fn resolve_aliases(
     ty: Type,
     aliases: &HashMap<String, Type>,
     resolving: &mut Vec<String>,
     level: usize,
 ) -> Result<Type, ParseError> {
     if level > MAX_EXPANDED_TYPE_DEPTH {
-        return Err(ParseError::too_deep(0, MAX_EXPANDED_TYPE_DEPTH));
+        return Err(ParseError::expanded_too_deep());
     }
     let mut below = |part: Type| resolve_aliases(part, aliases, resolving, level + 1);
     Ok(match ty {
@@ -118,10 +119,7 @@ fn resolve_inner(expr: &RcExpr, aliases: &HashMap<String, Type>) -> Result<RcExp
             };
             let resolved = resolve_aliases(ty, aliases, &mut Vec::new(), 1).map_err(|e| {
                 CoreError::InvalidEmbedding(
-                    format!(
-                        "invalid type annotation: {}, once its aliases are expanded",
-                        e.message
-                    ),
+                    format!("invalid type annotation: {}", e.message),
                     *smid,
                 )
             })?;

@@ -443,8 +443,9 @@ fn invalid_params_answered_with_invalid_params_error() {
 #[test]
 fn pipeline_stack_overflow_is_named_in_the_crash_report() {
     let mut client = StdioClient::start(json!({}));
-    let source = overflow_program::stack_overflow_program();
-    client.open(&doc_uri("deep-type.eu"), &source);
+    let dir = tempfile::tempdir().unwrap();
+    let source = overflow_program::stack_overflow_program(dir.path());
+    client.open(&doc_uri("overflow.eu"), &source);
     loop {
         match client.recv(PIPELINE_TIMEOUT) {
             Ok(_) => {}

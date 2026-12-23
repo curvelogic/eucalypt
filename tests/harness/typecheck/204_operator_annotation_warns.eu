@@ -1,0 +1,19 @@
+"The metadata on an operator's declaration reaches the type checker (eu-nlrpu)."
+
+` { doc: "The annotation says `string`, the body gives a number."
+    type: "string -> number -> string" }
+(s <#> n): n num
+
+` { doc: "Correct in itself: only the call below is wrong."
+    type: "string -> string -> string" }
+(a <+> b): "{a}{b}"
+
+` { doc: "An operator has no name to give an alias."
+    result-def: true }
+(a <-> b): a
+
+` { doc: "Not a type, and reported once."
+    type: "number -> [" }
+(a <*> b): a
+
+joined: "a" <+> 5

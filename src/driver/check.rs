@@ -114,7 +114,8 @@ fn build_prelude_interface_for(prelude_key: &str) -> Result<UnitInterface, Eucal
 /// [`build_blob_prelude_summary`] (the blob's baked prelude core), so both
 /// summarise the prelude the same way.
 fn summarise_merged_prelude(mut loader: SourceLoader) -> Result<UnitInterface, EucalyptError> {
-    // Extract operator metadata and visibility BEFORE cook strips Meta wrappers.
+    // Extract operator metadata and visibility BEFORE cook strips the
+    // library operators' Meta wrappers.
     loader.extract_operators();
     loader.extract_visibility();
 
@@ -657,7 +658,13 @@ pub(crate) fn type_check_loaded_core(
             } else {
                 type_check_with_operator_overloads(core_expr, operator_overloads)
             };
-            warnings.extend(operator_annotation_warnings);
+            // The checker reads the annotation of an operator in a user's file
+            // itself, so leave out what it has already said, once each.
+            let mut said: Vec<String> = warnings.iter().map(|w| w.message.clone()).collect();
+            warnings.extend(operator_annotation_warnings.into_iter().filter(|w| {
+                let earlier = said.iter().position(|m| *m == w.message);
+                earlier.map(|i| said.swap_remove(i)).is_none()
+            }));
             warnings_only(warnings)
         }
     };

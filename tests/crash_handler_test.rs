@@ -158,12 +158,12 @@ fn a_crash_while_marking_shows_an_unfinished_collection() {
 /// `eu` records its evaluation thread's stack, so it names the cause too.
 #[test]
 fn eu_names_a_stack_overflow() {
-    let path = std::env::temp_dir().join(format!("eu-crash-handler-{}.eu", std::process::id()));
-    std::fs::write(&path, overflow_program::stack_overflow_program()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("overflow.eu");
+    std::fs::write(&path, overflow_program::stack_overflow_program(dir.path())).unwrap();
     let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
     eu.arg(&path);
     let output = run_with_deadline(eu, Duration::from_secs(120));
-    std::fs::remove_file(&path).unwrap();
     let output = output.expect("eu neither crashed nor finished within 120 s");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(

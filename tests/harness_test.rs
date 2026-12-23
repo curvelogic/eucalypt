@@ -5915,6 +5915,26 @@ pub fn test_typecheck_203_type_nested_too_deeply_warns() {
     run_typecheck_test("203_type_nested_too_deeply_warns.eu");
 }
 
+/// The metadata on an operator's declaration reaches the type checker, for the
+/// operator and its callers; a malformed `type:` is reported once (eu-nlrpu).
+#[test]
+pub fn test_typecheck_204_operator_annotation_warns() {
+    run_typecheck_test("204_operator_annotation_warns.eu");
+}
+
+/// An annotated operator used as its type says gives no warning (eu-nlrpu).
+#[test]
+pub fn test_typecheck_205_operator_annotation_no_warning() {
+    run_typecheck_test("205_operator_annotation_no_warning.eu");
+}
+
+/// An alias imported inside `types:` is registered though no entry of the
+/// block names it (eu-92f0m.16).
+#[test]
+pub fn test_typecheck_206_imported_aliases_registered() {
+    run_typecheck_test("206_imported_aliases_registered.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]
@@ -8705,9 +8725,14 @@ pub fn test_types_near_the_nesting_limit() {
             lists(1_000, "number")
         ),
     );
+    // Aliases expanded in a `type:` annotation: within the limit the type is
+    // still checked, past it the annotation is ignored with a warning.
+    let annotated = |n: usize| aliases(n) + &format!("` {{ type: \"A{}\" }}\nx: 1\n", n - 1);
+    file("annotated.eu", &annotated(2));
+    file("too-deep-annotated.eu", &annotated(2_000));
 
     // Arguments, exit code, stdout, and parts of stderr (none: no stderr).
-    let cases: [(&[&str], i32, &str, &[&str]); 8] = [
+    let cases: [(&[&str], i32, &str, &[&str]); 10] = [
         (&["arrows.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (&["partials.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (
@@ -8738,6 +8763,21 @@ pub fn test_types_near_the_nesting_limit() {
             1,
             "",
             &["more than 1000 levels", "too-deep-alias.eu:1:17"],
+        ),
+        (
+            &["check", "--strict", "annotated.eu"],
+            1,
+            "",
+            &["expression type does not match annotation"],
+        ),
+        (
+            &["too-deep-annotated.eu", "-e", "x"],
+            0,
+            "---\n1\n",
+            &[
+                "more than 2000 levels, once its aliases are expanded",
+                "too-deep-annotated.eu:3:3",
+            ],
         ),
     ];
     for (args, code, stdout, stderr) in cases {

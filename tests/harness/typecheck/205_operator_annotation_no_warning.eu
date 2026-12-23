@@ -1,0 +1,19 @@
+"An annotated operator used as its type says gives no warning (eu-nlrpu)."
+
+` { doc: "Joins two strings, left to right."
+    type: "string -> string -> string"
+    associates: :left
+    precedence: 50 }
+(a <+> b): "{a}{b}"
+
+` { doc: "The type every caller of `<!>` sees."
+    type: "a -> [a] -> [a]"
+    associates: :right
+    precedence: 40 }
+(x <!> xs): cons(x, xs)
+
+joined: "a" <+> "b" <+> "c"
+sections: ["b", "c"] map("a" <+>)
+right: 1 <!> 2 <!> [3]
+folded: ["a", "b"] foldl(<+>, "")
+documented: meta(<+>).doc

@@ -1,0 +1,10 @@
+exit: 1
+stderr: "expression type does not match annotation"
+stderr: "204_operator_annotation_warns.eu:5:14"
+stderr: "`result-def: true` requires a normal-identifier binding name"
+stderr: "204_operator_annotation_warns.eu:13:1"
+stderr: "type mismatch calling '<+>'"
+stderr: "204_operator_annotation_warns.eu:19:17"
+stderr: "invalid type annotation: type annotation parse error at position 11"
+stderr: "204_operator_annotation_warns.eu:15:3"
+stderr-absent: "204_operator_annotation_warns.eu:17:1"

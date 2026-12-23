@@ -1,0 +1,4 @@
+exit: 1
+stderr: "206_imported_aliases_registered.eu:7:1"
+stderr: "206_imported_aliases_registered.eu:10:1"
+stderr-absent: "206_imported_aliases_registered.eu:13:1"

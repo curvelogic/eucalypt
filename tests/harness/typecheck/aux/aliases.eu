@@ -1,0 +1,6 @@
+"Type aliases for 206_imported_aliases_registered.eu to import."
+
+` "Named by nothing in the block that imports it."
+Count: "number"
+
+Name: s"string"
