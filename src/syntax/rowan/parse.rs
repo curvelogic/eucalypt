@@ -8,6 +8,7 @@ use super::kind::SyntaxKind::{self, *};
 
 use super::lex::Lexer;
 use super::{ast, Parse, ParseError};
+use crate::common::depth::MAX_EXPRESSION_DEPTH;
 
 use rowan::{GreenNode, GreenNodeBuilder};
 use rowan::{TextRange, TextSize};
@@ -59,6 +60,12 @@ pub struct Parser<'text> {
     sink_stack: Vec<Box<dyn EventSink>>,
     /// accumulated errors
     errors: Vec<ParseError>,
+    /// brackets open around the next token
+    nesting: usize,
+    /// the most brackets that may be: [`MAX_EXPRESSION_DEPTH`], but for tests
+    max_nesting: usize,
+    /// the first bracket nested past the limit, if any
+    too_deep: Option<TextRange>,
 }
 
 impl<'text> Parser<'text> {
@@ -84,6 +91,9 @@ impl<'text> Parser<'text> {
             next_token: 0,
             sink_stack: vec![Box::new(SimpleEventSink::default())],
             errors: vec![],
+            nesting: 0,
+            max_nesting: MAX_EXPRESSION_DEPTH,
+            too_deep: None,
         }
     }
 
@@ -99,7 +109,7 @@ impl<'text> Parser<'text> {
 
         Parse {
             green_node: self.build(),
-            errors: self.errors.split_off(0),
+            errors: self.take_errors(),
             _ty: PhantomData,
         }
     }
@@ -109,8 +119,19 @@ impl<'text> Parser<'text> {
         self.parse_soup();
         Parse {
             green_node: self.build(),
-            errors: self.errors.split_off(0),
+            errors: self.take_errors(),
             _ty: PhantomData,
+        }
+    }
+
+    /// Take the accumulated errors. Nesting past the limit is reported
+    /// alone: with the brackets past it unparsed, any other error may be a
+    /// consequence of it, and there can be one for each open bracket.
+    fn take_errors(&mut self) -> Vec<ParseError> {
+        let errors = std::mem::take(&mut self.errors);
+        match self.too_deep.take() {
+            Some(range) => vec![ParseError::NestedTooDeeply { range }],
+            None => errors,
         }
     }
 
@@ -331,7 +352,46 @@ impl<'text> Parser<'text> {
     }
 
     /// Parse a self contained element
+    ///
+    /// Every bracket is parsed through here, so this is where nesting is
+    /// limited (see [`MAX_EXPRESSION_DEPTH`]).
     fn try_parse_element(&mut self) -> bool {
+        if !self.peek().is_some_and(|(k, _)| k.is_open_bracket()) {
+            return self.try_parse_atom();
+        }
+        if self.nesting >= self.max_nesting {
+            self.skip_nested_too_deeply();
+            return true;
+        }
+        self.nesting += 1;
+        let parsed = self.try_parse_bracketed();
+        self.nesting -= 1;
+        parsed
+    }
+
+    /// Record that the bracket at the next token is nested too deeply and
+    /// consume it, up to its matching close bracket, without recursing.
+    fn skip_nested_too_deeply(&mut self) {
+        let range = self.next_range();
+        self.too_deep.get_or_insert(range);
+        self.sink().start_node(ERROR_STOWAWAYS);
+        let mut open: usize = 0;
+        while let Some((k, text)) = self.next() {
+            self.sink().token(k, TextSize::of(text));
+            if k.is_open_bracket() {
+                open += 1;
+            } else if k.is_close_bracket() {
+                open -= 1;
+                if open == 0 {
+                    break;
+                }
+            }
+        }
+        self.sink().finish_node();
+    }
+
+    /// Parse an element that starts with an opening bracket
+    fn try_parse_bracketed(&mut self) -> bool {
         match self.peek() {
             Some((OPEN_PAREN, _)) => {
                 self.parse_paren_expression();
@@ -364,8 +424,7 @@ impl<'text> Parser<'text> {
                 self.parse_reserved_paren_expression();
                 true
             }
-            Some((_k, _s)) => self.try_parse_atom(),
-            None => false,
+            _ => false,
         }
     }
 
@@ -872,24 +931,9 @@ impl<'text> Parser<'text> {
                 }
                 Some((k, _)) => {
                     // Track nesting.
-                    let is_open = matches!(
-                        k,
-                        OPEN_BRACE
-                            | OPEN_BRACE_APPLY
-                            | OPEN_SQUARE
-                            | OPEN_SQUARE_APPLY
-                            | OPEN_PAREN
-                            | OPEN_PAREN_APPLY
-                            | BRACKET_OPEN
-                            | RESERVED_OPEN
-                    );
-                    let is_close = matches!(
-                        k,
-                        CLOSE_BRACE | CLOSE_SQUARE | CLOSE_PAREN | BRACKET_CLOSE | RESERVED_CLOSE
-                    );
-                    if k == open || is_open {
+                    if k == open || k.is_open_bracket() {
                         depth += 1;
-                    } else if is_close && depth > 0 {
+                    } else if k.is_close_bracket() && depth > 0 {
                         depth -= 1;
                     }
 
@@ -3474,5 +3518,60 @@ SOUP@0..8
             let _ = p.prev_and_next_range();
             let _ = p.next_range();
         }
+    }
+
+    /// eu-92f0m.7: brackets nested past the limit are one error, at the first
+    /// bracket past it, whether or not they are closed; the tree is lossless.
+    ///
+    /// The limit is lowered here, as building a tree of the real one takes a
+    /// debug build many seconds. `test_nested_too_deeply` in the harness tests
+    /// covers the real one.
+    #[test]
+    pub fn test_nesting_limit() {
+        use crate::syntax::rowan::ParseError;
+        use rowan::{TextRange, TextSize};
+
+        const LIMIT: usize = 20;
+        let parse = |text: &str| {
+            let mut parser = super::Parser::new(text);
+            parser.max_nesting = LIMIT;
+            let mut parse = parser.parse_expression();
+            parse.validate();
+            parse
+        };
+        let brackets = [
+            ("(", ")"),
+            ("[", "]"),
+            ("{a: ", "}"),
+            ("f(", ")"),
+            ("f[", "]"),
+            ("f{a: ", "}"),
+            ("⟦", "⟧"),
+            ("⟦a: ", "⟧"),
+        ];
+        for (open, close) in brackets {
+            let nest = |levels: usize, close: &str| {
+                format!("{}1{}", open.repeat(levels), close.repeat(levels))
+            };
+            assert_eq!(parse(&nest(LIMIT, close)).errors(), &vec![], "{open}");
+
+            let bracket = open.trim_start_matches('f').chars().next().unwrap();
+            let at = LIMIT * open.len() + open.find(bracket).unwrap();
+            let range = TextRange::at(TextSize::from(at as u32), TextSize::of(bracket));
+            for (levels, close) in [(LIMIT + 1, close), (LIMIT + 1, ""), (LIMIT + 9, close)] {
+                let text = nest(levels, close);
+                let parse = parse(&text);
+                let expected = vec![ParseError::NestedTooDeeply { range }];
+                assert_eq!(parse.errors(), &expected, "{text}");
+                assert_eq!(parse.syntax_node().text().to_string(), text);
+            }
+        }
+    }
+
+    /// eu-92f0m.7: any number of brackets may stand side by side.
+    #[test]
+    pub fn test_nesting_limit_ignores_siblings() {
+        let text = format!("[{}]", "(1), ".repeat(20_000));
+        assert_eq!(parse_expr(&text).errors(), &vec![]);
     }
 }

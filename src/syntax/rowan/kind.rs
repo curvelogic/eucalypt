@@ -160,6 +160,29 @@ impl SyntaxKind {
         *self == COMMENT || *self == WHITESPACE
     }
 
+    /// Whether this token opens a bracketed element
+    pub fn is_open_bracket(&self) -> bool {
+        matches!(
+            self,
+            OPEN_BRACE
+                | OPEN_BRACE_APPLY
+                | OPEN_SQUARE
+                | OPEN_SQUARE_APPLY
+                | OPEN_PAREN
+                | OPEN_PAREN_APPLY
+                | BRACKET_OPEN
+                | RESERVED_OPEN
+        )
+    }
+
+    /// Whether this token closes a bracketed element
+    pub fn is_close_bracket(&self) -> bool {
+        matches!(
+            self,
+            CLOSE_BRACE | CLOSE_SQUARE | CLOSE_PAREN | BRACKET_CLOSE | RESERVED_CLOSE
+        )
+    }
+
     pub fn from_raw(raw: rowan::SyntaxKind) -> Self {
         assert!(raw.0 <= SyntaxKind::ERROR as u16);
         unsafe { std::mem::transmute::<u16, SyntaxKind>(raw.0) }

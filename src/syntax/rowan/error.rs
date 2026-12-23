@@ -3,6 +3,7 @@ use std::fmt;
 use rowan::TextRange;
 
 use super::kind::SyntaxKind;
+use crate::common::depth::MAX_EXPRESSION_DEPTH;
 
 /// The message for [`ParseError::DoubledBraceInCString`], shared by the
 /// command-line rendering and the LSP so the two cannot drift apart.
@@ -86,6 +87,11 @@ pub enum ParseError {
         reason: ZdtInvalidReason,
     },
     InvalidDoubleColon {
+        range: TextRange,
+    },
+    /// Brackets nest more than [`MAX_EXPRESSION_DEPTH`] deep; the range is
+    /// the first bracket past the limit
+    NestedTooDeeply {
         range: TextRange,
     },
     /// A bracket expression was opened but not closed
@@ -194,6 +200,10 @@ impl fmt::Display for ParseError {
                  help: use ':' for declarations (e.g. `name: value`)\n  \
                  help: '::' is used in Haskell/Rust for type annotations, \
                  but eucalypt does not have type annotations"
+            ),
+            ParseError::NestedTooDeeply { .. } => write!(
+                f,
+                "expression nested too deeply: more than {MAX_EXPRESSION_DEPTH} levels"
             ),
             ParseError::UnclosedBracketExpr { .. } => {
                 write!(f, "unclosed bracket expression (missing closing bracket)")

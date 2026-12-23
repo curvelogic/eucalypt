@@ -124,6 +124,7 @@ fn error_range(error: &ParseError) -> TextRange {
         | ParseError::DoubledBraceInCString { range }
         | ParseError::InvalidZdtLiteral { range, .. }
         | ParseError::InvalidDoubleColon { range }
+        | ParseError::NestedTooDeeply { range }
         | ParseError::UnclosedBracketExpr { range }
         | ParseError::UnknownBracketPair { range, .. } => *range,
         ParseError::MissingDeclarationColon { head_range } => *head_range,
@@ -165,6 +166,7 @@ fn error_message(error: &ParseError) -> String {
         ParseError::InvalidDoubleColon { .. } => {
             "'::' is not valid syntax; use ':' for declarations".to_string()
         }
+        ParseError::NestedTooDeeply { .. } => error.to_string(),
         ParseError::UnclosedBracketExpr { .. } => {
             "unclosed bracket expression (missing closing bracket)".to_string()
         }

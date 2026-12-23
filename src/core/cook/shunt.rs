@@ -1,4 +1,5 @@
 //! Logic for resolving operator precedences
+use crate::common::depth::MAX_EXPRESSION_DEPTH;
 use crate::common::sourcemap::{CatenationOperand, HasSmid, LoneAnaphorCall, Smid, SourceMap};
 use crate::core::error::CoreError;
 use crate::core::expr::*;
@@ -16,7 +17,10 @@ use crate::core::expr::*;
 /// the whole group. Extents are used only to record catenations whose
 /// function operand is an unparenthesised operator expression
 /// (eu-oaz72.29).
-pub fn shunt(atoms: Vec<Atom>, source_map: &mut SourceMap) -> Result<RcExpr, CoreError> {
+///
+/// Returns the height of the expression too. It is an error for that to
+/// exceed [`MAX_EXPRESSION_DEPTH`].
+pub fn shunt(atoms: Vec<Atom>, source_map: &mut SourceMap) -> Result<(RcExpr, usize), CoreError> {
     Shunter::new(atoms, source_map).shunt()
 }
 
@@ -44,6 +48,8 @@ pub struct Written {
     pub anaphor: bool,
     /// What the atom can evaluate to.
     pub shape: Shape,
+    /// The height of the atom's expression, once cooked.
+    pub height: usize,
 }
 
 /// The source extent of an expression on the shunter's output stack, as
@@ -87,6 +93,8 @@ struct Extent {
     /// The shape of the expression when it is a single atom; `Other`
     /// otherwise.
     shape: Shape,
+    /// The height of the expression.
+    height: usize,
 }
 
 impl Written {
@@ -95,6 +103,7 @@ impl Written {
             smid,
             anaphor: false,
             shape: Shape::Other,
+            height: 1,
         }
     }
 }
@@ -115,6 +124,7 @@ impl Extent {
             spine_open: true,
             head_shape: written.shape,
             shape: written.shape,
+            height: written.height,
         }
     }
 
@@ -131,6 +141,7 @@ impl Extent {
             spine_open: true,
             head_shape: Shape::Other,
             shape: Shape::Other,
+            height: left.height.max(right.height) + 1,
         }
     }
 }
@@ -162,20 +173,21 @@ impl<'smap> Shunter<'smap> {
         self.input.is_empty() && self.ops.is_empty()
     }
 
-    pub fn shunt(mut self) -> Result<RcExpr, CoreError> {
+    pub fn shunt(mut self) -> Result<(RcExpr, usize), CoreError> {
         if !self.is_complete() {
             self.insert_initial_fill();
         }
 
-        while !self.is_complete() {
+        // Stop at once if nested too deeply, before the tree grows further.
+        while !self.is_complete() && !matches!(self.error, Some(CoreError::NestedTooDeeply(_))) {
             self.shunt1();
         }
 
         match self.error {
             Some(e) => Err(e),
             None => {
-                if let Some((result, _)) = self.output.pop() {
-                    Ok(result)
+                if let Some((result, extent)) = self.output.pop() {
+                    Ok((result, extent.height))
                 } else {
                     panic!("shunting ended with empty output")
                 }
@@ -198,7 +210,12 @@ impl<'smap> Shunter<'smap> {
         self.input.push((expr, written));
     }
 
+    /// Stack an operator. Each stacked operator is applied inside the ones
+    /// below it, so a stack higher than the limit makes a tree that is too.
     fn push_op(&mut self, op: RcExpr) {
+        if self.ops.len() >= MAX_EXPRESSION_DEPTH {
+            self.error = Some(CoreError::NestedTooDeeply(op.smid()));
+        }
         self.ops.push(op)
     }
 
@@ -225,6 +242,9 @@ impl<'smap> Shunter<'smap> {
     }
 
     fn push_output(&mut self, expr: RcExpr, extent: Extent) {
+        if extent.height > MAX_EXPRESSION_DEPTH {
+            self.error = Some(CoreError::NestedTooDeeply(expr.smid()));
+        }
         self.output.push((expr, extent))
     }
 
@@ -388,6 +408,7 @@ impl<'smap> Shunter<'smap> {
                     spine_open,
                     head_shape,
                     shape: Shape::Other,
+                    height: lext.height.max(rext.height) + 1,
                 }
             } else {
                 Extent::span(&lext, &rext)
