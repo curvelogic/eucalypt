@@ -1,0 +1,21 @@
+{
+  title: "349 unit metadata can use the prelude"
+  doc: "eu-onsdr: a value in the unit metadata that uses an operator or a
+        prelude function is resolved whether the prelude is compiled in or
+        loaded from source, where it was an unresolved variable. That the
+        `types:` beside it still apply, and more, is checked by
+        test_unit_metadata_and_named_prelude_in_both_prelude_modes."
+  computed: 1 + 2
+  joined: ["a", "b"] str.join-on("-")
+  nested: { deeper: 3 inc }
+  types: { Count: "number" }
+}
+
+` { type: "Count" }
+total: 3 inc
+
+checks: {
+  evaluates: total = 4
+}
+
+RESULT: (checks values all-true?) then(:PASS, :FAIL)

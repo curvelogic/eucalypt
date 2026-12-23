@@ -254,6 +254,9 @@ host: "localhost"
 port: 8080
 ```
 
+Unit metadata can use the prelude and the names of any inputs before the
+file, but not the file's own declarations.
+
 ## Scope and Visibility
 
 Names declared in a block are visible within that block and in any
