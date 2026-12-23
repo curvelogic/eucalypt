@@ -8642,6 +8642,102 @@ pub fn test_error_487_io_loop_heap_limit_at_run_end() {
     assert_eq!(exit_code, 0);
 }
 
+/// `--collect-as` works with the prelude compiled in, where it is not among
+/// the units to merge; it panicked (eu-92f0m.12).
+#[test]
+pub fn test_collect_as() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    file("a.eu", "x: 1 inc\n");
+    file("b.yaml", "y: 8\n");
+    file("mini.eu", "twice(n): __MUL(n, 2)\n");
+    file("c.eu", "{ prelude: \"mini.eu\" }\nz: twice(4)\n");
+
+    let cases: [(&str, &[&str], &str); 8] = [
+        (
+            "list",
+            &["-c", "in", "a.eu", "b.yaml"],
+            "---\nin:\n  - x: 2\n  - y: 8\n",
+        ),
+        (
+            "with an evaluand",
+            &[
+                "--collect-as",
+                "in",
+                "a.eu",
+                "b.yaml",
+                "-e",
+                "in map(keys) count",
+            ],
+            "---\n2\n",
+        ),
+        (
+            "named",
+            &["-c", "in", "--name-inputs", "a.eu", "b.yaml"],
+            "---\nin:\n  a.eu:\n    x: 2\n  b.yaml:\n    y: 8\n",
+        ),
+        (
+            "prelude selection",
+            &["-c", "in", "c.eu"],
+            "---\nin:\n  - z: 8\n",
+        ),
+        (
+            "prelude selection with no default",
+            &["-Q", "-c", "in", "c.eu"],
+            "---\nin:\n  - z: 8\n",
+        ),
+        (
+            "the prelude itself collected",
+            &[
+                "-c",
+                "in",
+                "b.yaml",
+                "resource:prelude",
+                "-e",
+                "6 (in second lookup(:inc))",
+            ],
+            "---\n7\n",
+        ),
+        (
+            "the prelude itself collected with no default",
+            &[
+                "-Q",
+                "-c",
+                "in",
+                "b.yaml",
+                "resource:prelude",
+                "-e",
+                "__LOOKUP(:y, __HEAD(in))",
+            ],
+            "---\n8\n",
+        ),
+        (
+            "the prelude itself collected beside a prelude selection",
+            &[
+                "-Q",
+                "-c",
+                "in",
+                "c.eu",
+                "resource:prelude",
+                "-e",
+                "__LOOKUP(:z, __HEAD(in))",
+            ],
+            "---\n8\n",
+        ),
+    ];
+    for (name, args, expected) in cases {
+        let output = std::process::Command::new(eu_binary())
+            .args(args)
+            .current_dir(dir.path())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{name}: {stderr}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{name}");
+    }
+}
+
 /// Linear algebra: rref, rref-tol and solve on known systems (eu-zgpj0).
 #[test]
 pub fn test_344_linalg() {
