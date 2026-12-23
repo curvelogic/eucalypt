@@ -2,7 +2,7 @@
 
 ` { doc: "The annotation says `string`, the body gives a number."
     type: "string -> number -> string" }
-(s <#> n): n num
+(s <%> n): n num
 
 ` { doc: "Correct in itself: only the call below is wrong."
     type: "string -> string -> string" }
