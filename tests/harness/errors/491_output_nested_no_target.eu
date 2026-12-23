@@ -1,0 +1,7 @@
+` "eu-92f0m.10: with no target selected, the error for a list nested past the
+output limit does not point at `area`, which has nothing to do with it."
+nest(n, acc): (n = 0) then(acc, nest(n - 1, [acc]))
+
+area(x): { w: x h: x }
+
+deep: nest(20000, :core)

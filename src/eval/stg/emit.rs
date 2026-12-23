@@ -53,8 +53,9 @@ fn emit_scalar(
 /// A format may demand a particular document shape rather than merely
 /// limiting individual values — html renders hiccup markup and nothing
 /// else. Asking the emitter before the event is consumed turns a shape
-/// mismatch into an `ExecutionError` with the source location of the value
-/// being rendered (eu-1tkk.7.24).
+/// mismatch into an `ExecutionError` (eu-1tkk.7.24). The render pipeline has
+/// no annotation of its own, so the error is located only by a user frame in
+/// the traces (`ExecutionError::raised_by_internal_machinery`).
 fn emit_event(
     machine: &dyn IntrinsicMachine,
     emitter: &mut dyn Emitter,

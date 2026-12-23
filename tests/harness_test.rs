@@ -8755,6 +8755,12 @@ pub fn test_error_490_output_contains_itself() {
     run_error_test(&error_opts("490_output_contains_itself.eu"));
 }
 
+/// The same, with no target selected: no unrelated declaration is blamed.
+#[test]
+pub fn test_error_491_output_nested_no_target() {
+    run_error_test(&error_opts("491_output_nested_no_target.eu"));
+}
+
 /// Every format that builds the value before writing it takes 10,000 levels of
 /// lists and blocks and refuses one more, where unlimited nesting overflowed
 /// the stack or ran out of memory (eu-92f0m.10).
