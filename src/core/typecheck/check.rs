@@ -871,6 +871,12 @@ impl Checker {
     fn register_aliases_from_types_expr(&mut self, expr: &RcExpr) {
         match &*expr.inner {
             Expr::Let(_, scope, _) => {
+                // A `types:` block that computes an entry is wrapped in the lets
+                // the entry uses (`RcExpr::merge_in`): the aliases are in the
+                // innermost.
+                if matches!(&*scope.body.inner, Expr::Let(..)) {
+                    return self.register_aliases_from_types_expr(&scope.body);
+                }
                 // Each binding in the scope corresponds to one alias declaration.
                 for b in &scope.pattern {
                     if let Some(type_str) = extract_string_literal(&b.expr) {
@@ -880,7 +886,6 @@ impl Checker {
                         }
                     }
                 }
-                // Continue into the body in case of nested let-chains.
                 self.register_aliases_from_types_expr(&scope.body);
             }
             Expr::Block(_, b) => {

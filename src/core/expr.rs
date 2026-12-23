@@ -1334,37 +1334,46 @@ impl RcExpr {
     /// stays outside the merged lets.
     ///
     /// Each metadata value that uses one of the bindings gets its own copy
-    /// of the lets it needs, so the block itself, and every value that uses none, is
-    /// still there for readers of static metadata such as `types:`.
+    /// of the lets it needs. The block itself, and every value that uses
+    /// none, is still there for readers of static metadata such as `types:`.
     fn scope_unit_metadata(&self, meta: &RcExpr) -> RcExpr {
         let free = free_vars(meta);
         if free.is_empty() {
             return meta.clone();
         }
         let mut used = HashSet::new();
-        let mut unit = self.clone();
-        loop {
-            let next = match &*unit.inner {
-                Expr::Let(_, scope, _) => {
-                    used.extend(
-                        scope
-                            .pattern
-                            .iter()
-                            .map(|b| &b.name)
-                            .filter(|name| free.contains(*name))
-                            .cloned(),
-                    );
-                    scope.body.clone()
-                }
-                Expr::Meta(_, inner, _) => inner.clone(),
-                _ => break,
-            };
-            unit = next;
-        }
+        let lets = self.unit_lets(&mut |name| {
+            if free.contains(name) {
+                used.insert(name.to_string());
+            }
+        });
         if used.is_empty() {
             return meta.clone();
         }
-        self.scope_metadata_value(&used, meta)
+        lets.scope_metadata_value(&used, meta)
+    }
+
+    /// The nested lets of merged units without the units' metadata, calling
+    /// `visit` with each name they bind.
+    ///
+    /// Metadata scoped by an earlier merge holds copies of the lets before
+    /// it, so copying it again would multiply the size with every unit.
+    fn unit_lets(&self, visit: &mut impl FnMut(&str)) -> RcExpr {
+        match &*self.inner {
+            Expr::Let(s, scope, let_type) => {
+                scope.pattern.iter().for_each(|b| visit(&b.name));
+                RcExpr::from(Expr::Let(
+                    *s,
+                    Scope {
+                        pattern: scope.pattern.clone(),
+                        body: scope.body.unit_lets(visit),
+                    },
+                    *let_type,
+                ))
+            }
+            Expr::Meta(_, inner, _) => inner.unit_lets(visit),
+            _ => self.clone(),
+        }
     }
 
     fn scope_metadata_value(&self, used: &HashSet<String>, value: &RcExpr) -> RcExpr {
@@ -2971,5 +2980,44 @@ pub mod tests {
         let used = entries.get("n").unwrap();
         assert!(free_vars(used).is_empty(), "still free: {used:?}");
         assert!(matches!(&*used.inner, Expr::Let(..)), "no let: {used:?}");
+    }
+
+    /// Metadata scoped by one merge is not copied into that of the next, or
+    /// its size would multiply with every unit merged.
+    #[test]
+    fn merge_in_does_not_copy_earlier_metadata_into_later() {
+        let unit = |i: usize| {
+            let name = format!("x{i}");
+            let entry = |k: &str| {
+                let earlier = format!("x{}", i.saturating_sub(1));
+                (k.to_string(), core::var(Smid::default(), earlier))
+            };
+            core::meta(
+                Smid::default(),
+                core::let_(
+                    Smid::default(),
+                    vec![(name.clone(), core::num(Smid::default(), 1))],
+                    core::var(Smid::default(), name),
+                ),
+                core::block(Smid::default(), vec![entry("a"), entry("b"), entry("c")]),
+            )
+        };
+        let merged = RcExpr::merge((0..8).map(unit)).unwrap();
+        let Expr::Meta(_, _, last) = &*merged.inner else {
+            panic!("metadata should be outermost: {merged:?}");
+        };
+        fn holds_metadata(expr: &RcExpr) -> bool {
+            match &*expr.inner {
+                Expr::Meta(..) => true,
+                Expr::Let(_, scope, _) => {
+                    scope.pattern.iter().any(|b| holds_metadata(&b.expr))
+                        || holds_metadata(&scope.body)
+                }
+                Expr::Block(_, entries) => entries.iter().any(|(_, v)| holds_metadata(v)),
+                _ => false,
+            }
+        }
+        assert!(free_vars(last).is_empty(), "still free: {last:?}");
+        assert!(!holds_metadata(last), "earlier metadata copied: {last:?}");
     }
 }

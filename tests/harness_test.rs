@@ -8668,13 +8668,33 @@ pub fn test_unit_metadata_and_named_prelude_in_both_prelude_modes() {
     file("uses-lib.eu", "{ num: base }\nx: 1\n");
     file("sum.eu", "x: 1 + 2\n");
     file("k.yaml", "k: 1\n");
+    // The literal alias holds beside a computed entry, so `total` mismatches.
+    file(
+        "alias.eu",
+        "{ types: { Count: \"number\" Doc: \"a\" str.of } }\n\
+         ` { type: \"Count\" }\ntotal: \"nope\"\n",
+    );
+    // `Tag` is a string the metadata uses, not an alias it declares.
+    file("tag.eu", "Tag: \"number\"\n");
+    file(
+        "uses-tag.eu",
+        "{ types: { Count: \"number\" Doc: Tag } }\n\
+         ` { type: \"Tag\" }\ntotal: \"nope\"\n",
+    );
 
     // Arguments, exit code, stdout, and a part of stderr (empty: no stderr).
-    let cases: [(&[&str], i32, &str, &str); 10] = [
+    let cases: [(&[&str], i32, &str, &str); 12] = [
         (&["bare.eu"], 0, "---\n{}\n", ""),
         (&["check", "--strict", "long.eu"], 0, "", ""),
         (&["too-long.eu"], 1, "", "expression nested too deeply"),
         (&["meta.eu"], 0, "---\nx: 1\n", ""),
+        (
+            &["check", "--strict", "alias.eu"],
+            1,
+            "",
+            "expected number, found \"nope\"",
+        ),
+        (&["check", "--strict", "tag.eu", "uses-tag.eu"], 0, "", ""),
         (&["lib.eu", "uses-lib.eu"], 0, "---\nx: 1\n", ""),
         (&["k.yaml", "resource:prelude"], 0, "---\nk: 1\n", ""),
         (&["sum.eu", "resource:prelude"], 0, "---\nx: 3\n", ""),
