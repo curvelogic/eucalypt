@@ -815,7 +815,7 @@ impl InProcessTester {
                 } else {
                     "{ RESULT: :FAIL }".to_string()
                 },
-                expectations.as_slice().join(","),
+                expectations.join(","),
                 stats_to_eu(&result.statistics)
             );
 
