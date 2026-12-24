@@ -344,6 +344,13 @@ mod wasm_tests {
     /// reported in the file.
     #[wasm_bindgen_test]
     fn test_file_nested_too_deeply_is_an_error_not_a_trap() {
+        // Each block holds the one before, by an alias.
+        let aliases = |n: usize| {
+            let blocks: Vec<String> = (1..n)
+                .map(|i| format!("a{i}: &a{i} {{x: *a{}}}\n", i - 1))
+                .collect();
+            format!("a0: &a0 {{x: 1}}\n{}", blocks.concat())
+        };
         let yaml = |n: usize| {
             let keys: Vec<String> = (0..n).map(|i| format!("{}a:", " ".repeat(i))).collect();
             format!("{} 1", keys.join("\n"))
@@ -355,6 +362,7 @@ mod wasm_tests {
                 ("d.eu", format!("a: {}", nest("[", "]", n))),
                 ("d.yaml", yaml(n)),
                 ("s.yaml", nest("- ", "", n)),
+                ("a.yaml", aliases(n)),
                 ("d.toml", format!("a = {}", nest("[", "]", n))),
                 ("k.toml", format!("{}a = 1", "a.".repeat(n))),
                 ("d.edn", nest("[", "]", n)),

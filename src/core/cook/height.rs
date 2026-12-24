@@ -113,7 +113,10 @@ pub(super) fn check(expr: &RcExpr) -> Result<(), CoreError> {
 mod tests {
     use super::*;
     use crate::common::depth::STACK_SIZE;
+    use crate::common::sourcemap::SourceMap;
+    use crate::core::cook::{cook, cook_with_prelude};
     use crate::core::expr::core::{self, *};
+    use std::collections::HashMap;
 
     fn nested(levels: usize) -> RcExpr {
         (1..levels).fold(num(Smid::fake(1), 1), |e, _| list(Smid::fake(1), vec![e]))
@@ -123,15 +126,22 @@ mod tests {
         check(expr).is_ok()
     }
 
-    /// eu-szq54: checking must not recurse, whatever is passed in.
+    /// eu-szq54: nothing recurses over an expression before its height is
+    /// checked, whichever way cooking is entered.
     #[test]
-    fn checks_on_a_small_stack() {
+    fn cooking_refuses_any_height_on_a_small_stack() {
         std::thread::Builder::new()
             .stack_size(256 * 1024)
             .spawn(|| {
                 // Dropping it would recurse, so do not.
                 let deep = std::mem::ManuallyDrop::new(nested(200_000));
-                assert!(!within(&deep));
+                let source_map = &mut SourceMap::new();
+                for cooked in [
+                    cook(RcExpr::clone(&deep), source_map),
+                    cook_with_prelude(RcExpr::clone(&deep), &HashMap::new(), source_map),
+                ] {
+                    assert!(matches!(cooked, Err(CoreError::NestedTooDeeply(_))));
+                }
             })
             .unwrap()
             .join()
