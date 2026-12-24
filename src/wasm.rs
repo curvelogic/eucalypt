@@ -372,7 +372,8 @@ mod wasm_tests {
                 let mut files = serde_json::Map::new();
                 files.insert(name.to_string(), text.into());
                 let options = serde_json::json!({ "files": files }).to_string();
-                let source = format!("{{ import: \"d={name}\" }}\nx: 1");
+                let format = name.rsplit_once('.').unwrap().1;
+                let source = format!("{{ import: \"d={format}@{name}\" }}\nx: 1");
                 let result = evaluate_with_options(&source, "json", &options);
                 let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
                 assert_eq!(parsed["success"], false, "{n} levels of {name}");
