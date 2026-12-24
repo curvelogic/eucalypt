@@ -4604,8 +4604,36 @@ pub fn test_205_inline_annotated_block() {
 /// end-to-end coverage of any kind before this. Asserts the exact
 /// serialised html for four hiccup shapes, via `render-as(:html)` so the
 /// assertion can be an ordinary string equality inside the harness.
+///
+/// eu-0r3d6 — the target with many attributes runs first, under a deadline:
+/// rendering them was quadratic in their number.
 #[test]
 pub fn test_212_html_export() {
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args([
+        "--heap-limit-mib",
+        "2048",
+        "-t",
+        "test-many-attributes",
+        "-j",
+        "tests/harness/212_html_export.eu",
+    ]);
+    let deadline = std::time::Duration::from_secs(60);
+    let output = run_with_deadline(cmd, deadline).unwrap_or_else(|| {
+        panic!(
+            "212_html_export.eu target test-many-attributes did not complete \
+             within {}s — rendering an element is no longer linear in its \
+             attributes (Expectation::feed_str in src/export/markup.rs)",
+            deadline.as_secs()
+        )
+    });
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("\"RESULT\": \"PASS\""),
+        "test-many-attributes did not pass: status {:?}\nstdout:\n{stdout}\nstderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
     run_test(&opts("212_html_export.eu"));
 }
 

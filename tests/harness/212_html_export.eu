@@ -27,3 +27,24 @@ test: {
 
   RESULT: [t-element, t-empty, t-nested, t-escaping] all-true? then(:PASS, :FAIL)
 }
+
+` { doc: "eu-0r3d6: an element with many attributes keeps them all, in order.
+         Rendering copied the attributes so far on every key and value,
+         so `test_212_html_export` in `tests/harness_test.rs` runs this
+         target under a deadline first (`export: :suppress` keeps it out of
+         the file's default output)."
+    target: :test-many-attributes
+    export: :suppress }
+test-many-attributes: {
+  ` :suppress
+  n: 16000
+  ` :suppress
+  indices: range(0, n)
+  kv(i): ["k{i}" sym, i]
+  attr(i): c" k{i}=\"{i}\""
+  ` :suppress
+  html: [:div, indices map(kv) block, "x"] render-as(:html)
+  ` :suppress
+  attrs: indices map(attr) str.join-on("")
+  RESULT: (html = c"<!DOCTYPE html><div{attrs}>x</div>\n") then(:PASS, :FAIL)
+}
