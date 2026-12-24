@@ -1081,6 +1081,27 @@ impl RcExpr {
         }
     }
 
+    /// The expressions directly inside this one, in the order that
+    /// [`Self::try_walk_safe`] visits them.
+    pub fn children(&self) -> Vec<&RcExpr> {
+        match &*self.inner {
+            Expr::Lookup(_, e, _, fallback) => std::iter::once(e).chain(fallback).collect(),
+            Expr::List(_, xs) | Expr::ArgTuple(_, xs) | Expr::Soup(_, xs, _) => xs.iter().collect(),
+            Expr::Block(_, block_map) => block_map.iter().map(|(_, v)| v).collect(),
+            Expr::Meta(_, e, m) => vec![e, m],
+            Expr::App(_, f, xs) => std::iter::once(f).chain(xs).collect(),
+            Expr::Operator(_, _, _, e) => vec![e],
+            Expr::Let(_, scope, _) => scope
+                .pattern
+                .iter()
+                .map(|b| &b.expr)
+                .chain([&scope.body])
+                .collect(),
+            Expr::Lam(_, _, scope) => vec![&scope.body],
+            _ => vec![],
+        }
+    }
+
     /// Optimized fallible walk that only rebuilds when children actually change.
     /// Uses pointer equality to detect unchanged subtrees, avoiding
     /// unnecessary allocations during tree transformations.

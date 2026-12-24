@@ -12,10 +12,6 @@ use std::time::{Duration, Instant};
 use lsp_server::{Message, Notification, Request, RequestId, Response};
 use serde_json::{json, Value};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[path = "common/overflow.rs"]
-mod overflow_program;
-
 /// How long to wait for the server to exit once it should. Exiting joins
 /// the server's threads, which may be part-way through a type check, so
 /// this is as generous as [`PIPELINE_TIMEOUT`]: the 15 s it used to be ran
@@ -59,7 +55,12 @@ impl StdioClient {
     /// Spawn `eu lsp` and complete the initialise handshake, advertising
     /// `capabilities` as the client capabilities.
     fn start(capabilities: Value) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_eu"))
+        Self::start_with(Command::new(env!("CARGO_BIN_EXE_eu")), capabilities)
+    }
+
+    /// As [`Self::start`], with an `eu` whose environment is already set.
+    fn start_with(mut eu: Command, capabilities: Value) -> Self {
+        let mut child = eu
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -439,12 +440,16 @@ fn invalid_params_answered_with_invalid_params_error() {
 
 /// A document checked on a pipeline thread overflows that thread's stack, and
 /// the crash report names the cause (eu-92f0m.8).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+///
+/// Nesting is limited to what the stack holds, so the thread is given a much
+/// smaller one, which only a debug build allows.
+#[cfg(all(any(target_os = "linux", target_os = "macos"), debug_assertions))]
 #[test]
 fn pipeline_stack_overflow_is_named_in_the_crash_report() {
-    let mut client = StdioClient::start(json!({}));
-    let dir = tempfile::tempdir().unwrap();
-    let source = overflow_program::stack_overflow_program(dir.path());
+    let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
+    eu.env("EU_TEST_LSP_STACK_KIB", "1024");
+    let mut client = StdioClient::start_with(eu, json!({}));
+    let source = format!("r: {}1{}\n", "[".repeat(2_000), "]".repeat(2_000));
     client.open(&doc_uri("overflow.eu"), &source);
     loop {
         match client.recv(PIPELINE_TIMEOUT) {

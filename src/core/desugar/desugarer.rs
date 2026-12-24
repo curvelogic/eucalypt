@@ -127,6 +127,9 @@ pub struct Desugarer<'smap> {
     /// imports are "namespaced" — their bindings won't be visible at the
     /// top level, so they must not suppress later unnamed encounters.
     named_import_depth: usize,
+    /// How many levels the binds of the monadic blocks around the current
+    /// expression nest it.
+    bind_levels: usize,
 }
 
 impl<'smap> Desugarer<'smap> {
@@ -157,7 +160,19 @@ impl<'smap> Desugarer<'smap> {
             import_seen_nested: HashSet::new(),
             import_first_direct: HashMap::new(),
             named_import_depth: 0,
+            bind_levels: 0,
         }
+    }
+
+    /// How many levels the binds of the monadic blocks around the current
+    /// expression nest it.
+    pub fn bind_levels(&self) -> usize {
+        self.bind_levels
+    }
+
+    /// Set [`Self::bind_levels`], on entering or leaving a bind.
+    pub fn set_bind_levels(&mut self, levels: usize) {
+        self.bind_levels = levels;
     }
 
     /// Register a monad spec for a bracket pair.

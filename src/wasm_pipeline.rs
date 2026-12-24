@@ -300,18 +300,22 @@ fn run_pipeline(
     // node survives to STG compilation a `CompileError` is returned.  Parse errors are collected
     // and included as notes on any downstream `PipelineError` so the caller
     // sees the full diagnostic picture.  Unlike the prelude (Step 1), a broken
-    // user input is not fatal — the partial tree is always used.
+    // user input is not fatal — the partial tree is always used, unless its
+    // brackets nest past the limit: what is left of it is as deep as the
+    // limit, and its errors would hide the reason.
     let source_file_id = files.add(SOURCE_NAME.to_string(), source.to_string());
     let (source_ast, source_imports, parse_notes): (Box<dyn Desugarable>, _, Vec<String>) =
         match mode {
             ParseMode::Unit => {
                 let (tree, errors) = rowan::parse_unit(source).into_parts();
+                check_nesting(&errors, source_file_id, &files)?;
                 let notes = format_parse_error_notes(&errors, source_file_id, &files);
                 let imports = scrape_unit_imports(&tree);
                 (Box::new(tree), imports, notes)
             }
             ParseMode::Expr => {
                 let (tree, errors) = rowan::parse_expr(source).into_parts();
+                check_nesting(&errors, source_file_id, &files)?;
                 let notes = format_parse_error_notes(&errors, source_file_id, &files);
                 let imports = scrape_soup_imports(&tree);
                 (Box::new(tree), imports, notes)
@@ -357,7 +361,7 @@ fn run_pipeline(
         );
         let mut d = Desugarer::new(&contents, &mut source_map);
         d.translate_unit(&prelude_input)
-            .map_err(|e| core_error_to_pipeline_error(e, &source_map))?
+            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?
     };
 
     // 5. Desugar user source, with the libraries it imports
@@ -382,7 +386,7 @@ fn run_pipeline(
         }
         let mut d = Desugarer::new(&contents, &mut source_map);
         d.translate_unit(&source_input)
-            .map_err(|e| core_error_to_pipeline_error(e, &source_map))?
+            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?
     };
 
     // 6. Create TranslationUnits for pseudo-inputs.
@@ -422,30 +426,30 @@ fn run_pipeline(
     let merged = TranslationUnit::merge(
         [args_unit, io_unit, build_unit, prelude_unit, source_unit].into_iter(),
     )
-    .map_err(|e| core_error_to_pipeline_error(e, &source_map))?;
+    .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
 
     let mut expr = merged.expr;
 
     // 8. Cook — operator precedence and expression anaphora
     let cooked = cook::cook(expr, &mut source_map);
-    expr = cooked.map_err(|e| core_error_to_pipeline_error(e, &source_map))?;
+    expr = cooked.map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
 
     // 9. Inline (2 passes)
     for _ in 0..2 {
         expr = tag::tag_combinators(&expr)
-            .map_err(|e| core_error_to_pipeline_error(e, &source_map))?;
-        expr =
-            reduce::inline_pass(&expr).map_err(|e| core_error_to_pipeline_error(e, &source_map))?;
+            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
+        expr = reduce::inline_pass(&expr)
+            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
     }
 
     // 10. Fuse destructure patterns
-    expr = fuse::fuse(&expr).map_err(|e| core_error_to_pipeline_error(e, &source_map))?;
+    expr = fuse::fuse(&expr).map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
 
     // 11. Prune unused bindings (2 passes)
     for _ in 0..2 {
         expr = prune::prune(&expr);
-        expr =
-            compress::compress(&expr).map_err(|e| core_error_to_pipeline_error(e, &source_map))?;
+        expr = compress::compress(&expr)
+            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
     }
 
     // 12. Compile to STG.
@@ -770,6 +774,7 @@ fn load_libraries(
             let parsed = match &origin {
                 _ if format == "eu" => {
                     let (ast, errors) = rowan::parse_unit(text).into_parts();
+                    check_nesting(&errors, file_id, files)?;
                     if !errors.is_empty() {
                         let message = match &origin {
                             Origin::Library(name) => {
@@ -888,12 +893,13 @@ fn cannot_import(import: &Input, supplied: &BTreeMap<String, String>) -> Pipelin
 
 fn core_error_to_pipeline_error(
     e: crate::core::error::CoreError,
+    files: &SimpleFiles<String, String>,
     source_map: &SourceMap,
 ) -> PipelineError {
     let diag = e.to_diagnostic(source_map);
     PipelineError {
         message: diag.message.clone(),
-        location: None,
+        location: extract_diagnostic_location(&diag, files),
         notes: if diag.notes.is_empty() {
             None
         } else {
@@ -956,6 +962,25 @@ fn format_parse_error_notes(
             }
         })
         .collect()
+}
+
+/// Fail if the brackets of a file nest past the limit.
+fn check_nesting(
+    errors: &[rowan::ParseError],
+    file_id: usize,
+    files: &SimpleFiles<String, String>,
+) -> Result<(), PipelineError> {
+    match errors
+        .iter()
+        .find(|e| matches!(e, rowan::ParseError::NestedTooDeeply { .. }))
+    {
+        Some(e) => Err(PipelineError {
+            message: e.to_string(),
+            location: extract_parse_error_location(e, file_id, files),
+            notes: None,
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Extract source location from a rowan parse error's text range.
@@ -1024,6 +1049,46 @@ mod tests {
             .location
             .unwrap_or_else(|| panic!("no location for: {}", err.message));
         assert_eq!(loc.line, 1, "error was: {}", err.message);
+    }
+
+    /// eu-szq54: brackets nested past the limit stop the evaluation, with
+    /// the error at the first one too deep, in either mode. What is left of
+    /// the source is not evaluated.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn test_brackets_past_the_limit_are_the_error() {
+        use crate::common::depth::{MAX_EXPRESSION_DEPTH, STACK_SIZE};
+        std::thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn(|| {
+                let brackets = "[".repeat(MAX_EXPRESSION_DEPTH + 1);
+                for (outcome, before) in [
+                    (evaluate_unit(&format!("y: 1\nx: {brackets}"), "json"), 3),
+                    (evaluate_expr(&format!("\n{brackets}"), "json"), 0),
+                ] {
+                    let err = outcome.unwrap_err();
+                    let expected = format!(
+                        "expression nested too deeply: more than {MAX_EXPRESSION_DEPTH} levels"
+                    );
+                    assert_eq!(err.message, expected);
+                    let loc = err.location.expect("the error has a location");
+                    let column = before + MAX_EXPRESSION_DEPTH + 1;
+                    assert_eq!((loc.line, loc.column), (2, column));
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    /// eu-szq54: an error found before evaluation has its location.
+    #[test]
+    fn test_core_error_has_a_location() {
+        let err = evaluate_unit("y: 1\nx: s\"[[\"", "json").unwrap_err();
+        let loc = err
+            .location
+            .unwrap_or_else(|| panic!("no location for: {}", err.message));
+        assert_eq!((loc.line, loc.column), (2, 4), "error was: {}", err.message);
     }
 
     // ── Unit mode (declaration-style, like a .eu file) ──────────────

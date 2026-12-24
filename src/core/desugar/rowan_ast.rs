@@ -1233,13 +1233,22 @@ fn lookup_monad_type(
     }
 }
 
+/// The levels each bind of a monadic block adds: a call, and the lambda that
+/// holds the rest of the block.
+const LEVELS_PER_BIND: usize = 2;
+
 /// Check that the chain of binds a monadic block desugars to, each nested in
-/// a lambda inside the one before, stays within [`MAX_EXPRESSION_DEPTH`].
+/// a lambda inside the one before, stays within [`MAX_EXPRESSION_DEPTH`],
+/// counting those of the monadic blocks it is in.
+///
+/// This cannot wait for the check on the whole expression before cooking:
+/// building the chain recurses over what is inside it.
 fn check_bind_chain_depth(
     decls: &[rowan_ast::Declaration],
     desugarer: &mut Desugarer,
 ) -> Result<(), CoreError> {
-    match decls.get(MAX_EXPRESSION_DEPTH / 2) {
+    let left = MAX_EXPRESSION_DEPTH.saturating_sub(desugarer.bind_levels());
+    match decls.get(left / LEVELS_PER_BIND) {
         Some(decl) => {
             let span = declaration_span_excluding_metadata(decl);
             Err(CoreError::NestedTooDeeply(desugarer.new_smid(span)))
@@ -1275,6 +1284,7 @@ fn desugar_monadic_block(
         return Err(CoreError::EmptyMonadicBlock(smid));
     }
     check_bind_chain_depth(&decls, desugarer)?;
+    let outer_levels = desugarer.bind_levels();
 
     // We need to push all bind-names into the environment before desugaring
     // any bodies, so that later bodies can reference earlier names.
@@ -1303,6 +1313,7 @@ fn desugar_monadic_block(
     let mut name_value_pairs: Vec<(String, RcExpr, Smid)> = Vec::with_capacity(decls.len());
     for (i, decl) in decls.iter().enumerate() {
         let decl_name = bind_names[i].clone();
+        desugarer.set_bind_levels(outer_levels + LEVELS_PER_BIND * i);
         let span =
             name_identifier_span(decl).unwrap_or_else(|| declaration_span_excluding_metadata(decl));
         let value = if let Some(body) = decl.body() {
@@ -1334,7 +1345,9 @@ fn desugar_monadic_block(
 
     // Desugar the return expression (potentially a dot chain) now that
     // bind names are in scope.
+    desugarer.set_bind_levels(outer_levels + LEVELS_PER_BIND * decls.len());
     let return_expr = desugar_return_chain(return_elems, smid, desugarer)?;
+    desugarer.set_bind_levels(outer_levels);
 
     // Pop bind names from environment
     if !bind_names.is_empty() {
@@ -1408,6 +1421,7 @@ fn desugar_monadic_block_implicit(
         return Err(CoreError::EmptyMonadicBlock(smid));
     }
     check_bind_chain_depth(&decls, desugarer)?;
+    let outer_levels = desugarer.bind_levels();
 
     // Push all bind names into scope first.
     let bind_names: Vec<String> = decls
@@ -1429,6 +1443,7 @@ fn desugar_monadic_block_implicit(
     let mut name_value_pairs: Vec<(String, RcExpr, Smid)> = Vec::with_capacity(decls.len());
     for (i, decl) in decls.iter().enumerate() {
         let decl_name = bind_names[i].clone();
+        desugarer.set_bind_levels(outer_levels + LEVELS_PER_BIND * i);
         let span =
             name_identifier_span(decl).unwrap_or_else(|| declaration_span_excluding_metadata(decl));
         let value = if let Some(body) = decl.body() {
@@ -1457,6 +1472,8 @@ fn desugar_monadic_block_implicit(
         let value = wrap_with_type_hint(value, monad_type, decl_smid);
         name_value_pairs.push((decl_name, value, decl_smid));
     }
+
+    desugarer.set_bind_levels(outer_levels);
 
     // Synthesise the implicit return block from all non-underscore bind names.
     //

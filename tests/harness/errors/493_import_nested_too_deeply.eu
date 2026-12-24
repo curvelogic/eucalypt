@@ -1,0 +1,5 @@
+` "eu-szq54: data nested one level too many is an error in the data file, found
+before the parser recurses over it."
+{ import: "data=testdata/nested_too_deeply.toml" }
+
+main: data

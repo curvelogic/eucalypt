@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use crate::common::sourcemap::SourceMap;
 use crate::core::expr::*;
 use crate::import::error::SourceError;
-use crate::import::saturating_byte_index;
+use crate::import::{nesting, saturating_byte_index};
 use codespan::Span;
 use quick_xml::{
     events::{BytesStart, Event},
@@ -49,8 +49,9 @@ pub fn read_xml<'src>(
     _source_map: &'src mut SourceMap,
     file_id: usize,
     text: &'src str,
+    data_only: bool,
 ) -> Result<RcExpr, SourceError> {
-    XmlImporter::new(file_id, text).parse()
+    XmlImporter::new(file_id, text).parse(nesting::limit(data_only))
 }
 
 struct XmlImporter<'src> {
@@ -75,7 +76,9 @@ impl<'src> XmlImporter<'src> {
         XmlImporter { file_id, reader }
     }
 
-    pub fn parse(&mut self) -> Result<RcExpr, SourceError> {
+    /// Read the document, which is an error if its elements nest more than
+    /// `limit` deep.
+    pub fn parse(&mut self, limit: Option<usize>) -> Result<RcExpr, SourceError> {
         let mut buf = Vec::new();
         let mut stack: VecDeque<ProtoElement> = VecDeque::new();
         let mut text_buf = String::new();
@@ -84,6 +87,7 @@ impl<'src> XmlImporter<'src> {
             match self.reader.read_event_into(&mut buf) {
                 Ok(Event::Start(ref event)) => {
                     self.flush_text(&mut text_buf, &mut stack)?;
+                    self.check_nesting(stack.len(), limit)?;
                     stack.push_back(self.to_proto_element(event)?);
                 }
                 Ok(Event::End(_)) => {
@@ -99,6 +103,7 @@ impl<'src> XmlImporter<'src> {
                 }
                 Ok(Event::Empty(ref event)) => {
                     self.flush_text(&mut text_buf, &mut stack)?;
+                    self.check_nesting(stack.len(), limit)?;
                     let n = self.to_proto_element(event)?.complete();
                     if let Some(top) = stack.back_mut() {
                         top.add(n);
@@ -142,6 +147,18 @@ impl<'src> XmlImporter<'src> {
                 Err(e) => return Err(self.to_source_error(e)),
                 _ => (),
             }
+        }
+    }
+
+    /// Fail if an element inside `open` others is past `limit`.
+    fn check_nesting(&self, open: usize, limit: Option<usize>) -> Result<(), SourceError> {
+        match limit {
+            Some(limit) if open >= limit => Err(SourceError::NestedTooDeeply(
+                limit,
+                self.file_id,
+                self.span(),
+            )),
+            _ => Ok(()),
         }
     }
 
@@ -242,7 +259,7 @@ mod tests {
     /// hiccup import `[:root {a: "..."} ...]`.
     fn import_attr_a(xml: &str) -> String {
         let mut sm = SourceMap::new();
-        let expr = read_xml(&mut sm, 0, xml).expect("xml import should succeed");
+        let expr = read_xml(&mut sm, 0, xml, false).expect("xml import should succeed");
         let attrs = match &*expr.inner {
             Expr::List(_, xs) => xs.get(1).cloned().expect("attrs block present"),
             other => panic!("expected a hiccup list, got {other:?}"),
@@ -254,6 +271,18 @@ mod tests {
         match &*value.inner {
             Expr::Literal(_, Primitive::Str(s)) => s.clone(),
             other => panic!("expected a string literal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_kind_of_element_counts_towards_nesting() {
+        for (xml, levels) in [("<a/>", 1), ("<a><b/></a>", 2), ("<a><b>x</b><c/></a>", 2)] {
+            let parse = |limit| XmlImporter::new(0, xml).parse(Some(limit));
+            assert!(parse(levels).is_ok(), "{xml}");
+            assert!(
+                matches!(parse(levels - 1), Err(SourceError::NestedTooDeeply(..))),
+                "{xml}"
+            );
         }
     }
 

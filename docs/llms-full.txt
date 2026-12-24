@@ -6320,6 +6320,29 @@ would reach two different files is an error, as is an import cycle.
   gets the embedded one.
 - An absolute import never reaches a supplied file.
 
+### Nesting limits
+
+The WASM build runs on the stack the browser or Node.js gives it, which is
+much smaller than the one `eu` uses, so source and output may nest less
+deeply than the CLI allows:
+
+| | `eu` | WASM |
+|---|---|---|
+| Levels of an expression | 10,000 | 500 |
+| Levels of a type | 1,000 | 50 |
+| Levels of a type once its aliases are expanded | 2,000 | 100 |
+| Lists and blocks open at once in rendered output | 10,000 | 1,500 |
+
+What counts as a level is the same: [Error Messages](../reference/error-messages.md)
+describes it. In particular each operator of a chain without parentheses
+(`1 + 1 + …`) is one, so a generated sum of more than 500 terms is refused;
+fold over a list instead. Past a limit the call fails with a `nested too
+deeply` error.
+
+The limit on expressions applies to supplied files too, of every format. In
+the WASM build it also applies to data read with `parse-as`, which `eu` does
+not limit.
+
 ## An example
 
 In Node.js, after `wasm-pack build --target nodejs`:
@@ -14708,11 +14731,14 @@ An expression may nest at most 10,000 levels deep, counting brackets, and
 counting each operator in a chain without parentheses (`1 + 1 + …`) as a
 level, and what is inside the innermost of them as one more. Each step of a
 monadic block is nested inside the one before and counts as two, so a block
-may have a little under 5,000. Deeper than that is `expression nested too
-deeply`, pointing at the bracket, operator, operand or declaration where the
-limit is passed, or at the start of an expression that is only just too
-deep. Generated source is the usual cause: put the values in a list, or in a
-data file, and fold over them instead.
+may have a little under 5,000, and the steps of blocks inside each other add
+up. Deeper than that is `expression nested too deeply`, pointing at the
+bracket, operator, operand or declaration where the limit is passed, or at
+the start of an expression that is only just too deep. An imported data file
+has the same limit: past it the error is `nested too deeply` or `expression
+nested too deeply`, pointing into the file where it can. Generated source is the usual cause: put the values in a list, or in a
+data file, and fold over them instead. The limits here are those of `eu`;
+[in the browser](../guide/wasm.md#nesting-limits) they are lower.
 
 A type may nest at most 1,000 levels deep. Each list, tuple, record, arrow,
 `?`, `forall` and argument of a type constructor is a level; brackets that
@@ -15058,7 +15084,8 @@ diagnostic confirms a mistake already flagged rather than refusing
 something idiomatic.
 
 **Nesting.** Every format but `text` accepts at most 10,000 levels of
-lists and blocks, one inside another. A list or block that contains
+lists and blocks, one inside another ([1,500 in the
+browser](../guide/wasm.md#nesting-limits)). A list or block that contains
 itself has no end to its nesting, so it always passes the limit.
 
 **Example (document shape):**

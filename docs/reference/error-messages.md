@@ -116,11 +116,14 @@ An expression may nest at most 10,000 levels deep, counting brackets, and
 counting each operator in a chain without parentheses (`1 + 1 + …`) as a
 level, and what is inside the innermost of them as one more. Each step of a
 monadic block is nested inside the one before and counts as two, so a block
-may have a little under 5,000. Deeper than that is `expression nested too
-deeply`, pointing at the bracket, operator, operand or declaration where the
-limit is passed, or at the start of an expression that is only just too
-deep. Generated source is the usual cause: put the values in a list, or in a
-data file, and fold over them instead.
+may have a little under 5,000, and the steps of blocks inside each other add
+up. Deeper than that is `expression nested too deeply`, pointing at the
+bracket, operator, operand or declaration where the limit is passed, or at
+the start of an expression that is only just too deep. An imported data file
+has the same limit: past it the error is `nested too deeply` or `expression
+nested too deeply`, pointing into the file where it can. Generated source is the usual cause: put the values in a list, or in a
+data file, and fold over them instead. The limits here are those of `eu`;
+[in the browser](../guide/wasm.md#nesting-limits) they are lower.
 
 A type may nest at most 1,000 levels deep. Each list, tuple, record, arrow,
 `?`, `forall` and argument of a type constructor is a level; brackets that

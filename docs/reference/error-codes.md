@@ -148,7 +148,8 @@ diagnostic confirms a mistake already flagged rather than refusing
 something idiomatic.
 
 **Nesting.** Every format but `text` accepts at most 10,000 levels of
-lists and blocks, one inside another. A list or block that contains
+lists and blocks, one inside another ([1,500 in the
+browser](../guide/wasm.md#nesting-limits)). A list or block that contains
 itself has no end to its nesting, so it always passes the limit.
 
 **Example (document shape):**

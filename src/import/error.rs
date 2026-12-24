@@ -38,6 +38,8 @@ pub enum SourceError {
     EmbeddedCoreError(CoreError, usize, Span),
     #[error("embedded eucalypt parse error {0}")]
     EmbeddedParserError(ParserError, usize, Span),
+    #[error("nested too deeply: more than {0} levels")]
+    NestedTooDeeply(usize, usize, Span),
     #[error("unknown source format {0}")]
     UnknownSourceFormat(String, usize),
     #[error(transparent)]
@@ -57,6 +59,7 @@ impl HasSpan for SourceError {
             SourceError::InvalidSource(_, _) => Span::default(),
             SourceError::EmbeddedCoreError(_, _, s) => s,
             SourceError::EmbeddedParserError(_, _, s) => s,
+            SourceError::NestedTooDeeply(_, _, s) => s,
             SourceError::Files(_) => Span::default(),
             SourceError::UnknownSourceFormat(_, _) => Span::default(),
             SourceError::InvalidEdn(_, _) => Span::default(),
@@ -79,6 +82,7 @@ impl SourceError {
             SourceError::InvalidSource(_, f) => Some(f),
             SourceError::EmbeddedCoreError(_, f, _) => Some(f),
             SourceError::EmbeddedParserError(_, f, _) => Some(f),
+            SourceError::NestedTooDeeply(_, f, _) => Some(f),
             SourceError::Files(_) => None,
             SourceError::UnknownSourceFormat(_, f) => Some(f),
             SourceError::InvalidEdn(_, f) => Some(f),

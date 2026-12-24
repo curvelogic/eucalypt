@@ -1220,6 +1220,19 @@ fn schedule_pipeline(
     );
 }
 
+/// The stack size for a pipeline thread. A test of the crash report needs an
+/// overflow, so a debug build takes a smaller size from the environment.
+fn pipeline_stack_size() -> usize {
+    let for_test = if cfg!(debug_assertions) {
+        std::env::var("EU_TEST_LSP_STACK_KIB").ok()
+    } else {
+        None
+    };
+    for_test
+        .and_then(|kib| kib.parse::<usize>().ok())
+        .map_or(crate::common::depth::STACK_SIZE, |kib| kib * 1024)
+}
+
 /// Run a debounced pipeline job on a worker thread, unless it was
 /// cancelled while it waited. Called on the debounce thread.
 fn start_pipeline(job: PipelineJob) {
@@ -1234,7 +1247,7 @@ fn start_pipeline(job: PipelineJob) {
         return;
     }
     let spawned = std::thread::Builder::new()
-        .stack_size(crate::common::depth::STACK_SIZE)
+        .stack_size(pipeline_stack_size())
         .spawn(move || {
             let _stack_guard = crate::eval::machine::crash::record_stack_guard();
             let result = run_pipeline(&uri, &text, path.as_deref());

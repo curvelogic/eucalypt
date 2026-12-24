@@ -1,7 +1,7 @@
 //! Import YAML and transform into core syntax
 use crate::core::{desugar::Desugarer, expr::*};
 use crate::import::error::SourceError;
-use crate::import::saturating_byte_index;
+use crate::import::{nesting, saturating_byte_index};
 use crate::{
     common::sourcemap::{Smid, SourceMap},
     syntax::{error::ParserError, parser},
@@ -31,12 +31,20 @@ pub fn read_yaml<'smap>(
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
     let mut receiver = Receiver::new(files, source_map, file_id, data_only);
-    Parser::new(text.chars())
-        .load(&mut receiver, false)
-        .map_err(|scan_error| {
+    let mut parser = Parser::new(text.chars());
+    // Take events up to the end of the first document one by one, as
+    // `Parser::load` recurses for each level of nesting.
+    loop {
+        let (event, marker) = parser.next().map_err(|scan_error| {
             let i = saturating_byte_index(scan_error.marker().index());
             SourceError::InvalidYaml(scan_error.to_string(), file_id, Span::new(i, i))
         })?;
+        let ended = matches!(event, Event::DocumentEnd | Event::StreamEnd);
+        receiver.on_event(event, marker);
+        if ended {
+            break;
+        }
+    }
 
     // Check for deferred errors (e.g., undefined alias)
     if let Some(err) = receiver.error {
@@ -49,11 +57,14 @@ pub fn read_yaml<'smap>(
 /// Parse event handler for accumulating core expression
 struct Receiver<'smap> {
     stack: Vec<Expectation>,
+    /// For each list or block in `stack`, how deep what it holds so far nests
+    depths: Vec<usize>,
     files: &'smap mut SimpleFiles<String, String>,
     file_id: usize,
     source_map: &'smap mut SourceMap,
-    /// Map from anchor IDs to their resolved expressions (for alias support)
-    anchors: HashMap<usize, RcExpr>,
+    /// Map from anchor IDs to their resolved expressions, and how deep those
+    /// nest (for alias support)
+    anchors: HashMap<usize, (RcExpr, usize)>,
     /// Error encountered during parsing (deferred because on_event can't return Result)
     error: Option<SourceError>,
     /// When true, suppress all code-execution paths (`!eu` tags, timestamps as ZDT)
@@ -71,6 +82,7 @@ impl<'smap> Receiver<'smap> {
         Receiver {
             files,
             stack: Vec::new(),
+            depths: Vec::new(),
             file_id,
             source_map,
             anchors: HashMap::new(),
@@ -93,16 +105,68 @@ impl<'smap> Receiver<'smap> {
         self.source_map.add(self.file_id, span)
     }
 
+    /// Start accumulating a list or block, unless it nests too deeply:
+    /// completing a block recurses over all that is in it.
+    fn open(&mut self, accumulation: Expectation, marker: Marker) {
+        if self.check_depth(1, marker) {
+            self.stack.push(accumulation);
+            self.depths.push(0);
+        }
+    }
+
+    /// Whether a value that nests `depth` deep may come next. If not, record
+    /// the error.
+    fn check_depth(&mut self, depth: usize, marker: Marker) -> bool {
+        match nesting::limit(self.data_only) {
+            Some(limit) if self.stack.len() + depth > limit => {
+                let i = byte_index(marker);
+                self.error = Some(SourceError::NestedTooDeeply(
+                    limit,
+                    self.file_id,
+                    Span::new(i, i),
+                ));
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// How much deeper the block or list being accumulated is for taking in
+    /// `expr`, which nests `depth` deep. A merge takes in only the entries of
+    /// a block, or of each block in a list.
+    fn depth_added(&self, expr: &RcExpr, depth: usize) -> usize {
+        match self.stack.last() {
+            Some(Expectation::OddBlockAccumulation(_, _, key, _)) if key == "<<" => {
+                let outside_entries = match &*expr.inner {
+                    Expr::List(..) => 2,
+                    _ => 1,
+                };
+                depth.saturating_sub(outside_entries)
+            }
+            _ => depth,
+        }
+    }
+
+    /// Feed a value that nests `depth` deep.
+    fn feed_nested(&mut self, expr: RcExpr, depth: usize) {
+        let depth = self.depth_added(&expr, depth);
+        if let Some(deepest) = self.depths.last_mut() {
+            *deepest = depth.max(*deepest);
+        }
+        self.feed(expr);
+    }
+
     /// Complete the currently accumulating list
     fn complete_list(&mut self, end: ByteIndex) {
         if let Some(Expectation::ListAccumulation(start, items, anchor_id)) = self.stack.pop() {
             let smid = self.new_smid(Span::new(start, end));
             let expr = core::list(smid, items);
+            let depth = 1 + self.depths.pop().unwrap_or(0);
             // Store in anchors map if this list was anchored
             if let Some(id) = anchor_id {
-                self.anchors.insert(id, expr.clone());
+                self.anchors.insert(id, (expr.clone(), depth));
             }
-            self.feed(expr);
+            self.feed_nested(expr, depth);
         } else {
             self.unbalanced_event("end of sequence", end);
         }
@@ -131,11 +195,12 @@ impl<'smap> Receiver<'smap> {
                 })
                 .collect();
             let expr = core::default_let(smid, kvs);
+            let depth = 1 + self.depths.pop().unwrap_or(0);
             // Store in anchors map if this block was anchored
             if let Some(id) = anchor_id {
-                self.anchors.insert(id, expr.clone());
+                self.anchors.insert(id, (expr.clone(), depth));
             }
-            self.feed(expr);
+            self.feed_nested(expr, depth);
         } else {
             self.unbalanced_event("end of mapping", end);
         }
@@ -471,8 +536,10 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::DocumentEnd => {}
             Event::Alias(anchor_id) => {
                 // Look up the anchored expression and feed it
-                if let Some(expr) = self.anchors.get(&anchor_id) {
-                    self.feed(expr.clone());
+                if let Some((expr, depth)) = self.anchors.get(&anchor_id).cloned() {
+                    if self.check_depth(self.depth_added(&expr, depth), marker) {
+                        self.feed_nested(expr, depth);
+                    }
                 } else {
                     // Record error for undefined alias
                     let i = byte_index(marker);
@@ -506,7 +573,7 @@ impl MarkedEventReceiver for Receiver<'_> {
                             // Store in anchors map if this scalar was anchored.
                             // yaml-rust uses anchor_id > 0 to indicate an anchored element; 0 means not anchored.
                             if anchor_id > 0 {
-                                self.anchors.insert(anchor_id, value.clone());
+                                self.anchors.insert(anchor_id, (value.clone(), 0));
                             }
                             self.feed(value);
                         }
@@ -519,8 +586,7 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::SequenceStart(anchor_id) => {
                 // anchor_id > 0 indicates an anchored element (yaml-rust convention)
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
-                self.stack
-                    .push(Expectation::new_list(byte_index(marker), anchor));
+                self.open(Expectation::new_list(byte_index(marker), anchor), marker);
             }
             Event::SequenceEnd => {
                 self.complete_list(byte_index(marker));
@@ -528,8 +594,7 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::MappingStart(anchor_id) => {
                 // anchor_id > 0 indicates an anchored element (yaml-rust convention)
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
-                self.stack
-                    .push(Expectation::new_block(byte_index(marker), anchor));
+                self.open(Expectation::new_block(byte_index(marker), anchor), marker);
             }
             Event::MappingEnd => {
                 self.complete_block(byte_index(marker));
@@ -1426,5 +1491,36 @@ z: !!int 1234232353
             .push(Expectation::new_list(ByteIndex(0), None));
         receiver.complete_block(ByteIndex(1));
         assert!(matches!(receiver.error, Some(SourceError::InvalidYaml(..))));
+    }
+
+    /// eu-szq54: an alias nests what its anchor names, however shallow the
+    /// text is, so it counts towards the limit.
+    #[test]
+    pub fn test_aliases_count_towards_nesting() {
+        let limit = nesting::limit(false).unwrap();
+        let lists = |links: usize| {
+            let mut text = "- &a0 []\n".to_string();
+            for i in 1..links {
+                text.push_str(&format!("- &a{i} [*a{}]\n", i - 1));
+            }
+            text
+        };
+        // The outer list is a level too.
+        assert!(try_parse(&lists(limit - 1)).is_ok());
+        assert!(matches!(
+            try_parse(&lists(limit)),
+            Err(SourceError::NestedTooDeeply(..))
+        ));
+
+        // A merge takes in the entries, not the block that holds them.
+        for list in [false, true] {
+            let mut text = "- &b {y: 1}\n- &a0 {x: 1}\n".to_string();
+            for i in 1..=limit {
+                let last = format!("*a{}", i - 1);
+                let merged = if list { format!("[{last}, *b]") } else { last };
+                text.push_str(&format!("- &a{i} {{<<: {merged}}}\n"));
+            }
+            assert!(try_parse(&text).is_ok(), "list: {list}");
+        }
     }
 }

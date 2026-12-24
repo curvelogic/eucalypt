@@ -12,8 +12,6 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod common;
-#[path = "common/overflow.rs"]
-mod overflow_program;
 
 use common::run_with_deadline;
 use eucalypt::eval::machine::crash;
@@ -156,11 +154,18 @@ fn a_crash_while_marking_shows_an_unfinished_collection() {
 }
 
 /// `eu` records its evaluation thread's stack, so it names the cause too.
+///
+/// The program parses very deeply nested EDN as it runs, which the EDN reader
+/// follows by recursion. That is itself a defect. If this fails because it no
+/// longer crashes, use another program that does.
 #[test]
 fn eu_names_a_stack_overflow() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("overflow.eu");
-    std::fs::write(&path, overflow_program::stack_overflow_program(dir.path())).unwrap();
+    let program = r#"twice(s): "{s}{s}"
+r: iterate(twice, "[") nth(21) parse-as(:edn)
+"#;
+    std::fs::write(&path, program).unwrap();
     let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
     eu.arg(&path);
     let output = run_with_deadline(eu, Duration::from_secs(120));

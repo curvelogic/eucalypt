@@ -1102,7 +1102,7 @@ impl SourceMap {
         // Compress repeated cycles (e.g. mutual recursion between foldl and +)
         let elements = compress_trace_cycles(elements);
 
-        elements.as_slice().join("\n")
+        elements.join("\n")
     }
 
     /// Format a curated trace (design spec §4.3, eu-1tkk.7.12): like
