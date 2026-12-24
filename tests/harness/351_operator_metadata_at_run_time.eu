@@ -1,15 +1,23 @@
 {
   title: "351 an operator's metadata at run time"
   doc: "eu-nlrpu: the type checker reads the `type:` of an operator you define,
-        but a running program sees no more of its metadata than it did. A
-        prelude operator has none either, whether the prelude is compiled in
+        and `meta` shows it as it does a function's, but the rest of the
+        operator's metadata is not seen at run time. A prelude operator has
+        none, whether the prelude is compiled in
         or loaded from source."
 }
 
 ` { doc: "The name in `note:` is not looked up."
     type: "number -> number -> number"
     note: no-such-name }
-(a <+> b): a + b
+(a <+> b): a + b + offset
+
+` :suppress
+offset: 0
+
+` { doc: "The function that `<+>` should match."
+    type: "number -> number -> number" }
+add(a, b): a + b + offset
 
 shown: {
   ` { type: "number" export: :suppress tag: "answer" }
@@ -19,7 +27,8 @@ shown: {
 
 checks: {
   prelude: meta(∘) = {}
-  own: meta(<+>) = {}
+  own: meta(<+>) = { type: "number -> number -> number" }
+  as-function: (meta(add) lookup(:type)) = (meta(<+>) lookup(:type))
   still-works: (1 <+> 2) = 3
   unhidden: (shown render-as(:yaml)) = c"---\n∅∅: 42\nuses: 43\n"
 }

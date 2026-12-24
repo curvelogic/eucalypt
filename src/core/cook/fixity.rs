@@ -170,8 +170,10 @@ impl<'smap> Distributor<'smap> {
     ///
     /// An operator defined in a user's file keeps the part of its metadata
     /// that the type checker reads (see [`typing_metadata`]), so the checker
-    /// treats it as any other declaration. The rest goes, as it always has:
-    /// evaluation must not see an `export:` or `tag:` it ignored before. A
+    /// treats it as any other declaration. `meta` shows that part at run time
+    /// unless the operator is inlined, as for a function. The rest goes, as it
+    /// always has: evaluation must not see an `export:` or `tag:` it ignored
+    /// before. A
     /// library operator loses it all: the checker does not hold calls to the
     /// prelude's operators to their annotations, which are too narrow for
     /// some correct uses (`∘` between lenses, for one).
