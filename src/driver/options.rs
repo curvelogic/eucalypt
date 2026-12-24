@@ -1,10 +1,11 @@
 //! Command line argument handling with clap v4 and subcommands.
 
-use crate::{driver::error::EucalyptError, eval::stg::StgSettings};
 use crate::{
+    common::diagnostic_json::{JsonDiagnostic, JsonLevel},
     eval::stg::RenderType,
     syntax::input::{Input, Locator},
 };
+use crate::{driver::error::EucalyptError, eval::stg::StgSettings};
 use clap::{Args, Parser, Subcommand};
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -21,6 +22,36 @@ pub enum ErrorFormat {
     Human,
     /// Structured JSON output for tooling integration
     Json,
+}
+
+impl ErrorFormat {
+    /// The line that reports a diagnostic with no source position, such as
+    /// a file that could not be written.
+    pub fn unlocated_line(&self, level: JsonLevel, message: &str) -> String {
+        self.unlocated_with_help(level, message, &[])
+    }
+
+    /// As [`unlocated_line`](Self::unlocated_line), with hints: a `help:`
+    /// line for each in the human form, the `notes` in the JSON one.
+    fn unlocated_with_help(&self, level: JsonLevel, message: &str, help: &[&str]) -> String {
+        let hints = help.iter().map(|h| format!("help: {h}"));
+        match self {
+            ErrorFormat::Human => {
+                let level = match level {
+                    JsonLevel::Error => "error",
+                    JsonLevel::Warning => "warning",
+                };
+                hints.fold(format!("{level}: {message}"), |text, hint| {
+                    format!("{text}\n  {hint}")
+                })
+            }
+            ErrorFormat::Json => JsonDiagnostic {
+                notes: hints.collect(),
+                ..JsonDiagnostic::unlocated(level, message)
+            }
+            .to_line(),
+        }
+    }
 }
 
 impl std::str::FromStr for ErrorFormat {
@@ -1396,14 +1427,15 @@ impl EucalyptOptions {
             Ok(cwd) => self.lib_path.insert(0, cwd),
             Err(e) => {
                 eprintln!(
-                    "warning: cannot access current directory ({}); file imports may fail",
-                    e
-                );
-                eprintln!(
-                    "  help: this often happens after a git operation deletes and recreates a directory"
-                );
-                eprintln!(
-                    "  help: try `cd .` or `cd $PWD` to refresh your shell's directory handle"
+                    "{}",
+                    self.error_format.unlocated_with_help(
+                        JsonLevel::Warning,
+                        &format!("cannot access current directory ({e}); file imports may fail"),
+                        &[
+                            "this often happens after a git operation deletes and recreates a directory",
+                            "try `cd .` or `cd $PWD` to refresh your shell's directory handle",
+                        ],
+                    )
                 );
             }
         }

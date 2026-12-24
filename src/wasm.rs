@@ -18,9 +18,11 @@
 //!   `files` are files that `import` resolves against, by relative path
 //!   (`.` and `..` resolved; an absolute path, and the names embedded code
 //!   uses in error locations — `<input>`, `prelude`, `build-meta.yaml`,
-//!   `resource:...` — are refused), before the embedded libraries
-//!   (`lens.eu`, `state.eu`, ...); as in the CLI, a supplied `lens.eu` also
-//!   replaces it where another embedded library imports it. An absolute
+//!   `resource:...` — are refused). They are found before the embedded
+//!   libraries, so a supplied `reflect.eu` replaces the embedded one, also
+//!   where an embedded library imports it by that name (as `contract.eu`
+//!   does); an embedded library that imports another as `resource:<name>`
+//!   (as `state.eu` imports lens) always gets the embedded one. An absolute
 //!   import never reaches a supplied file. As in the CLI, an import
 //!   resolves as written, then relative to the directory of each importing
 //!   file, outermost first. One written import that would

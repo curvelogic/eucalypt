@@ -831,7 +831,8 @@ pub enum EvalPathCheck {
 }
 
 /// The type check every evaluating invocation runs before evaluation, with
-/// its warnings rendered to `sink`.
+/// its warnings rendered to `sink`, as JSON Lines under
+/// `--error-format json`.
 ///
 /// This is the one place that decides *which* checker the eval path uses,
 /// shared by `src/bin/eu.rs` and the in-process test runner
@@ -859,7 +860,10 @@ pub fn eval_path_type_check(
     loader: &SourceLoader,
     sink: &mut dyn codespan_reporting::term::termcolor::WriteColor,
 ) -> EvalPathCheck {
+    use crate::common::diagnostic_json::JsonDiagnostic;
     use crate::driver::warning_link::TypeWarningLinks;
+
+    let json = *opt.error_format() == crate::driver::options::ErrorFormat::Json;
 
     if opt.suppress_type_warnings() {
         return EvalPathCheck::Proceed(TypeWarningLinks::default());
@@ -916,7 +920,14 @@ pub fn eval_path_type_check(
             let config = codespan_reporting::term::Config::default();
             for w in &result.warnings {
                 let diag = w.to_diagnostic(&result.source_map);
-                let _ = codespan_reporting::term::emit(sink, &config, &result.files, &diag);
+                let _ = if json {
+                    let json =
+                        JsonDiagnostic::from_diagnostic(&diag, &result.files, &result.source_map);
+                    writeln!(sink, "{}", json.to_line())
+                } else {
+                    codespan_reporting::term::emit(sink, &config, &result.files, &diag)
+                        .map_err(std::io::Error::other)
+                };
             }
             if opt.check_strict() && !result.warnings.is_empty() {
                 return EvalPathCheck::StrictFailure;
@@ -928,7 +939,15 @@ pub fn eval_path_type_check(
             ))
         }
         Err(e) => {
-            let _ = writeln!(sink, "eu: type-check pipeline warning: {e}");
+            let _ = if json {
+                let diag = codespan_reporting::diagnostic::Diagnostic::warning()
+                    .with_message(format!("type-check pipeline warning: {e}"));
+                let files = codespan_reporting::files::SimpleFiles::new();
+                let json = JsonDiagnostic::from_diagnostic(&diag, &files, loader.source_map());
+                writeln!(sink, "{}", json.to_line())
+            } else {
+                writeln!(sink, "eu: type-check pipeline warning: {e}")
+            };
             EvalPathCheck::Proceed(TypeWarningLinks::default())
         }
     }
@@ -1331,6 +1350,29 @@ fn declaration_name(decl: &Declaration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A checker pipeline that fails (here, on a file that is not there) is
+    /// noted in the form `--error-format` asks for.
+    #[test]
+    fn a_failed_check_is_noted_in_the_chosen_format() {
+        use crate::driver::options::ErrorFormat;
+
+        let note = |error_format| {
+            let mut opt = EucalyptOptions::default()
+                .with_explicit_inputs(vec!["no-such-file.eu".parse().expect("input")]);
+            opt.error_format = error_format;
+            let mut sink = codespan_reporting::term::termcolor::NoColor::new(Vec::new());
+            let verdict = eval_path_type_check(&opt, &SourceLoader::default(), &mut sink);
+            assert!(matches!(verdict, EvalPathCheck::Proceed(_)));
+            String::from_utf8(sink.into_inner()).expect("UTF-8")
+        };
+
+        assert!(note(ErrorFormat::Human).starts_with("eu: type-check pipeline warning: "));
+        let json: serde_json::Value =
+            serde_json::from_str(&note(ErrorFormat::Json)).expect("one JSON object");
+        assert_eq!(json["level"], "warning");
+        assert_eq!(json["primary"]["file"], serde_json::Value::Null);
+    }
 
     #[test]
     fn no_errors_for_valid_annotations() {

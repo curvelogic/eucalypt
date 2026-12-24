@@ -18,8 +18,9 @@ states the one rule that keeps the gate tightening rather than loosening.
 
 ## 1. The five invariants
 
-Every diagnostic the gate checks is run through `eu --error-format json` and
-parsed as a JSON object with a `primary` location and a `trace` (an array of
+Every diagnostic the gate checks is run through `eu --error-format json`
+(one JSON object per line, any warnings first and the error last) and the
+error is parsed as a JSON object with a `primary` location and a `trace` (an array of
 frames, each tagged with a `kind`). Against a fixture's declared mutated
 region (`region_start_line`..`region_end_line` in its `.meta.toml` sidecar),
 the diagnostic must satisfy:

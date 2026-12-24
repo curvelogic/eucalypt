@@ -6,13 +6,14 @@ use std::thread;
 use std::io::{IsTerminal, Write};
 
 use eucalypt::common::depth::STACK_SIZE;
+use eucalypt::common::diagnostic_json::JsonLevel;
 use eucalypt::driver::check;
 use eucalypt::driver::doc;
 use eucalypt::driver::error::EucalyptError;
 use eucalypt::driver::error_codes;
 use eucalypt::driver::format;
 use eucalypt::driver::lsp;
-use eucalypt::driver::options::EucalyptOptions;
+use eucalypt::driver::options::{ErrorFormat, EucalyptOptions};
 use eucalypt::driver::prepare::{self, Command};
 use eucalypt::driver::source::SourceLoader;
 use eucalypt::driver::tester;
@@ -147,7 +148,8 @@ fn run() -> i32 {
         // a sanitised `__io` (empty env) so the real process environment, and
         // any secrets held in env vars, are never printed.  Eval/run keeps the
         // real environment.
-        .with_deterministic_io(opt.inspects_ir());
+        .with_deterministic_io(opt.inspects_ir())
+        .with_json_diagnostics(*opt.error_format() == ErrorFormat::Json);
 
     // Load the pre-compiled prelude blob once and store it in the loader.
     // cook() will seed the Distributor with blob.operators; after prepare(),
@@ -274,8 +276,11 @@ pub fn exit_code(opts: &EucalyptOptions, code: i32, stats: &Statistics) -> i32 {
         let json = serde_json::to_string_pretty(&stats.to_json()).unwrap_or_default();
         if let Err(e) = std::fs::write(path, json) {
             eprintln!(
-                "error: could not write statistics file {}: {e}",
-                path.display()
+                "{}",
+                opts.error_format().unlocated_line(
+                    JsonLevel::Error,
+                    &format!("could not write statistics file {}: {e}", path.display())
+                )
             );
             if code == 0 {
                 return 2;
