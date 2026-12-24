@@ -37,7 +37,7 @@ test: {
     export: :suppress }
 test-many-attributes: {
   ` :suppress
-  n: 16000
+  n: 32000
   ` :suppress
   indices: range(0, n)
   kv(i): ["k{i}" sym, i]

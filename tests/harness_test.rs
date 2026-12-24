@@ -4618,7 +4618,7 @@ pub fn test_212_html_export() {
         "-j",
         "tests/harness/212_html_export.eu",
     ]);
-    let deadline = std::time::Duration::from_secs(60);
+    let deadline = std::time::Duration::from_secs(75);
     let output = run_with_deadline(cmd, deadline).unwrap_or_else(|| {
         panic!(
             "212_html_export.eu target test-many-attributes did not complete \
