@@ -30,8 +30,9 @@ rowan tree `eu dump ast` prints, and any difference also exits 1: a file can
 parse without an error and still be misread. Without it, only the tree-sitter
 side is exercised.
 
-Either way the script assumes every corpus file is valid eucalypt (accepted by the Rowan parser) — that invariant is
-enforced separately by the main `cargo test` / `eu test` harness run.
+Either way the script assumes every corpus file is valid eucalypt (accepted by
+the Rowan parser) — that invariant is enforced separately by the main
+`cargo test` / `eu test` harness run.
 """
 import argparse
 import os

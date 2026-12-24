@@ -829,10 +829,8 @@ module.exports = grammar({
     // Cyrillic, and Letterlike Symbols (ℕ, ℝ, ℤ etc. — used as identifiers
     // in lib/prelude.eu itself, e.g. `ℕ: iota(0)`, and in examples/aoc25/;
     // audit report §2.9, a companion gap to eu-fbyk). The Latin Extended
-    // range U+00C0-U+02AF is split to exclude × (U+00D7) and ÷ (U+00F7)
-    // which are operator characters; Letterlike Symbols U+2100-U+214F
-    // doesn't overlap OPER_CHARS (nearest operator range starts at
-    // U+2190), so no such split is needed there.
+    // letters exclude × (U+00D7) and ÷ (U+00F7), which are operator
+    // characters.
     identifier: $ => IDENTIFIER_RE,
 
     quoted_identifier: $ => seq(
@@ -845,9 +843,8 @@ module.exports = grammar({
     // Bracket characters (⟦⟧⟨⟩⟪⟫⌈⌉⌊⌋) are deliberately excluded here;
     // they are the bracket_open and bracket_close tokens below.
     // ‖ (U+2016 DOUBLE VERTICAL LINE) is included as the cons operator.
-    // NB: this rule must stay in sync with OPER_CHARS above (single source of
-    // truth) — a hand-duplicated copy previously drifted and silently dropped
-    // ✓ ▶ ⊝, breaking real prelude syntax (eu-wrf7).
+    // The characters are the generated classes OPERATOR_START and
+    // OPERATOR_CONT above, which a test keeps in step with the parser's lexer.
     operator: $ => token(prec(-1, OPERATOR_RE)),
 
     // Anaphora: _ or _0, _1, etc., or • or •0, •1, etc.
