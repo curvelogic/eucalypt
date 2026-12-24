@@ -65,7 +65,8 @@ pub(super) fn toml_past_limit(text: &str, limit: usize) -> Option<usize> {
     // How many `[[a]]` headers there have been. A dotted header goes through
     // the last item of each array of tables it names, which is a level more.
     let mut arrays = 0usize;
-    let mut i = 0;
+    // The parser skips a byte order mark.
+    let mut i = if text.starts_with('\u{feff}') { 3 } else { 0 };
     while i < bytes.len() {
         let at_line_start = line_start;
         line_start = line_start && matches!(bytes[i], b' ' | b'\t' | b'\r');
@@ -219,11 +220,7 @@ pub(super) fn edn_past_limit(text: &str, limit: usize) -> Option<usize> {
             }
             '\\' => {
                 i = skip_edn_comment(text, i);
-                i += peek(i)?.len_utf8();
-                // The rest of a name such as `newline`, or of `u0041`.
-                while let Some(c) = peek(i).filter(|c| c.is_alphanumeric()) {
-                    i += c.len_utf8();
-                }
+                i += edn_character(&text[i..])?;
                 true
             }
             c if c == ',' || c.is_whitespace() => false,
@@ -277,6 +274,26 @@ fn skip_edn_comment(text: &str, i: usize) -> usize {
     }
 }
 
+/// The length of the character that `edn_format` reads at the start of `text`,
+/// which follows a `\`, or `None` if it would reject it.
+fn edn_character(text: &str) -> Option<usize> {
+    if let Some(name) = ["newline", "return", "space", "tab"]
+        .iter()
+        .find(|name| text.starts_with(**name))
+    {
+        return Some(name.len());
+    }
+    if text.starts_with('u') && text.len() >= 5 {
+        // This takes a sign, as `edn_format` does: `\u+041` is an `A`.
+        let code = u16::from_str_radix(text.get(1..5)?, 16).ok()?;
+        return char::from_u32(code.into()).map(|_| 5);
+    }
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    let rejected = chars.next().is_some_and(is_edn_atom);
+    (!rejected).then(|| first.len_utf8())
+}
+
 /// Whether `edn_format` takes `c` as part of a number, symbol or keyword.
 fn is_edn_atom(c: char) -> bool {
     ".*+!-_?$%&=<>/:".contains(c) || c.is_alphabetic() || c.is_numeric()
@@ -300,6 +317,7 @@ mod tests {
             ("a = {b.c = [{d.e = 1}]}\nf.g = [1]", 5),
             ("a.b = [[1], [1]]\nc.d = 1", 3),
             ("[a.b]\nc.d = {e = [1]}\n[f]\ng = {h = 1}", 5),
+            ("\u{feff}[a.b]\nc = [[1]]", 4),
             ("  [a.b] # x\n  c = [[1]]", 4),
             ("[[a]]\n[[a.b]]\n[a.b.c]\nd = 1", 5),
             ("a = [\n[1],\n[2]\n]\nb = [1]", 2),
@@ -347,7 +365,12 @@ mod tests {
             ("[\"[[ \\\" [[\" ; [[[\n 1]", 1),
             ("[\\[ \\( \\{ \\\" [1]]", 2),
             ("[\\newline [1]]", 2),
-            ("[\\aé [1]]", 2),
+            ("[\\é [1]]", 2),
+            // A character's name or code ends where the parser says it does.
+            ("#a #_ \\u+001 #a #_ \\u+001 2", 3),
+            ("#_\\u+041 [[1]]", 2),
+            ("[[#a #_ \\tabx] [[[1]]]]", 4),
+            ("[[#a #_ \\u0041x] [[[1]]]]", 4),
             ("[a;[[[\nb [1]]", 2),
             ("[1 ; ]\n;; [[\n [2]]", 2),
         ] {

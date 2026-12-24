@@ -394,7 +394,7 @@ mod wasm_tests {
         for (format, text) in [
             ("yaml", format!("{}1", "- ".repeat(n))),
             ("toml", format!("a = {}1{}", "[".repeat(n), "]".repeat(n))),
-            // Forty tables, each inside the ten that its key's dots make.
+            // Sixty tables, each inside the ten that its key's dots make.
             // (`{{` is a brace in a eucalypt string.)
             (
                 "toml",
@@ -407,6 +407,11 @@ mod wasm_tests {
             ("edn", format!("{}1{}", "[".repeat(n), "]".repeat(n))),
             // A discarded form leaves the tag before it waiting.
             ("edn", format!("{}2", "#a #_ 1 ".repeat(n))),
+            // Only `\tab` is the character here, and `x` ends the tag.
+            (
+                "edn",
+                format!("[[#a #_ \\tabx] {}1{}]", "[".repeat(n), "]".repeat(n)),
+            ),
             ("xml", format!("{}{}", "<a>".repeat(n), "</a>".repeat(n))),
         ] {
             let (message, _) = error_of(&format!("x: \"{text}\" parse-as(:{format}) nil?"));
