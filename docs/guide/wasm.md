@@ -114,6 +114,28 @@ would reach two different files is an error, as is an import cycle.
   gets the embedded one.
 - An absolute import never reaches a supplied file.
 
+### Nesting limits
+
+The WASM build runs on the stack the browser or Node.js gives it, which is
+much smaller than the one `eu` uses, so source and output may nest less
+deeply than the CLI allows:
+
+| | `eu` | WASM |
+|---|---|---|
+| Levels of an expression | 10,000 | 500 |
+| Levels of a type | 1,000 | 50 |
+| Levels of a type once its aliases are expanded | 2,000 | 100 |
+| Lists and blocks open at once in rendered output | 10,000 | 1,500 |
+
+What counts as a level is the same: [Error Messages](../reference/error-messages.md)
+describes it. In particular each operator of a chain without parentheses
+(`1 + 1 + …`) is one, so a generated sum of more than 500 terms is refused;
+fold over a list instead. Past a limit the call fails with a `nested too
+deeply` error. The limits on expressions apply to supplied files too, but a
+YAML, TOML or EDN file nested thousands deep can still exhaust the stack
+while it is read, which JavaScript sees as a thrown `RuntimeError` or
+`RangeError`.
+
 ## An example
 
 In Node.js, after `wasm-pack build --target nodejs`:

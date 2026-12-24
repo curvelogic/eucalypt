@@ -120,7 +120,8 @@ may have a little under 5,000. Deeper than that is `expression nested too
 deeply`, pointing at the bracket, operator, operand or declaration where the
 limit is passed, or at the start of an expression that is only just too
 deep. Generated source is the usual cause: put the values in a list, or in a
-data file, and fold over them instead.
+data file, and fold over them instead. The limits here are those of `eu`;
+[in the browser](../guide/wasm.md#nesting-limits) they are lower.
 
 A type may nest at most 1,000 levels deep. Each list, tuple, record, arrow,
 `?`, `forall` and argument of a type constructor is a level; brackets that

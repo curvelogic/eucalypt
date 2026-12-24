@@ -5,25 +5,46 @@
 //! native stack and kill the process. Nesting past a fixed limit is reported
 //! as an error at its source location instead. A value nested too deeply to
 //! render is likewise an error.
+//!
+//! The limits are sized for [`STACK_SIZE`], the stack `eu` gives its threads.
+//! The WASM build cannot choose its stack: it runs on the host's, which is
+//! about 1 MiB in a browser or Node.js, so its limits are lower. An unoptimised
+//! WASM build, which only its tests use, takes several times the stack for a
+//! level, so its limits on expressions and types are lower again.
+
+/// The limit for this build: one that has [`STACK_SIZE`], a WASM build, or an
+/// unoptimised WASM build.
+const fn limit(native: usize, wasm: usize, unoptimised_wasm: usize) -> usize {
+    if !cfg!(target_arch = "wasm32") {
+        native
+    } else if cfg!(debug_assertions) {
+        unoptimised_wasm
+    } else {
+        wasm
+    }
+}
 
 /// The most levels an expression may nest.
 ///
 /// It bounds both the brackets open at one point of the source and the
 /// height of the expression tree cooking builds, where each operator of an
 /// unparenthesised chain (`1 + 1 + …`) adds a level.
-pub const MAX_EXPRESSION_DEPTH: usize = 10_000;
+///
+/// Under Node.js, a release WASM build first overflowed at 666 levels of
+/// `{a: … }.a`, and an unoptimised one at 68.
+pub const MAX_EXPRESSION_DEPTH: usize = limit(10_000, 500, 50);
 
 /// The most levels a type annotation may nest.
 ///
 /// It bounds both the recursion of the type parser and the height of the type
 /// it builds, which the passes over types recurse on. An annotation is read
 /// from inside the checker's recursion over the expression it belongs to, so
-/// the two share a stack: the limit is a tenth of [`MAX_EXPRESSION_DEPTH`].
+/// the two share a stack: the limit is lower than [`MAX_EXPRESSION_DEPTH`].
 ///
 /// The levels are those of the type, not of its text, so a type within the
 /// limit stays within it when `eu` renders it, with brackets the source did
 /// not have, and reads it again.
-pub const MAX_TYPE_DEPTH: usize = 1_000;
+pub const MAX_TYPE_DEPTH: usize = limit(1_000, 50, 25);
 
 /// The most levels a type may have once its aliases are expanded.
 ///
@@ -31,13 +52,13 @@ pub const MAX_TYPE_DEPTH: usize = 1_000;
 /// [`MAX_TYPE_DEPTH`]. The checker still has the stack for such a type inside
 /// the deepest expression it takes, and so does the parser when an `s"…"`
 /// type is read again at run time.
-pub const MAX_EXPANDED_TYPE_DEPTH: usize = 2_000;
+pub const MAX_EXPANDED_TYPE_DEPTH: usize = limit(2_000, 100, 50);
 
 /// How far the type parser may recurse for each level of the type allowed.
 ///
 /// Brackets that only group, such as those rendered in `a → (b?)`, take the
 /// parser down without making the type deeper. Rendering adds at most two such
-/// steps to a level. The deepest type allowed takes 8,000 steps, and an
+/// steps to a level. The deepest type `eu` allows takes 8,000 steps, and an
 /// unoptimised build overflows [`STACK_SIZE`] at about 11,000.
 pub const TYPE_PARSER_STEPS_PER_LEVEL: usize = 4;
 
@@ -46,7 +67,7 @@ pub const TYPE_PARSER_STEPS_PER_LEVEL: usize = 4;
 /// A value built at run time can nest deeper than any source expression, or
 /// without end, and the exporters recurse over what they render. It also
 /// bounds the memory a format that indents by depth can take.
-pub const MAX_OUTPUT_DEPTH: usize = 10_000;
+pub const MAX_OUTPUT_DEPTH: usize = limit(10_000, 1_500, 1_500);
 
 /// Stack size for a thread that parses and compiles eucalypt source
 /// (256 MiB).

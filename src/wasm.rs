@@ -164,6 +164,7 @@ pub fn formats() -> String {
 #[cfg(target_arch = "wasm32")]
 mod wasm_tests {
     use super::*;
+    use crate::common::depth::{MAX_EXPRESSION_DEPTH, MAX_OUTPUT_DEPTH, MAX_TYPE_DEPTH};
     use wasm_bindgen_test::*;
 
     #[wasm_bindgen_test]
@@ -259,6 +260,91 @@ mod wasm_tests {
         assert_eq!(parsed["success"], false, "got: {parsed}");
         let message = parsed["error"]["message"].as_str().unwrap_or("");
         assert!(message.starts_with("invalid options"), "got: {parsed}");
+    }
+
+    /// The message and location of the error evaluating `source` gives.
+    fn error_of(source: &str) -> (String, serde_json::Value) {
+        let result = evaluate_with_options(source, "json", r#"{"max_steps": 50000000}"#);
+        let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(parsed["success"], false, "got: {parsed}");
+        let message = parsed["error"]["message"].as_str().unwrap();
+        (message.to_string(), parsed["error"]["location"].clone())
+    }
+
+    /// Source nested past the limit is an error with a location. The host's
+    /// stack is much smaller than the one `eu` gives itself, and overflowing
+    /// it is a trap that takes the whole module down (eu-szq54).
+    #[wasm_bindgen_test]
+    fn test_source_nested_too_deeply_is_an_error_not_a_trap() {
+        let nest = |open: &str, close: &str, n: usize| {
+            format!("f(x): x\nx: {}1{}", open.repeat(n), close.repeat(n))
+        };
+        for n in [MAX_EXPRESSION_DEPTH + 1, 3_000, 100_000] {
+            for (open, close) in [
+                ("", " + 1"),
+                ("", " f"),
+                ("∸ ", ""),
+                ("[", "]"),
+                ("[", ""),
+                ("(", ")"),
+                ("f(", ")"),
+                ("{a: ", "}"),
+                ("{a: ", "}.a"),
+                ("{g(x): ", "}"),
+            ] {
+                let (message, location) = error_of(&nest(open, close, n));
+                assert_eq!(
+                    message,
+                    format!(
+                        "expression nested too deeply: more than {MAX_EXPRESSION_DEPTH} levels"
+                    ),
+                    "{n} of {open:?} {close:?}"
+                );
+                assert_eq!(location["file"], "<input>", "{n} of {open:?} {close:?}");
+                assert_eq!(location["line"], 2, "{n} of {open:?} {close:?}");
+            }
+        }
+    }
+
+    /// Source at the limit fits the stack.
+    #[wasm_bindgen_test]
+    fn test_source_nested_to_the_limit_evaluates() {
+        let n = MAX_EXPRESSION_DEPTH - 1;
+        for source in [
+            format!("x: 1{}", " + 1".repeat(n)),
+            format!("f(x): x\nx: {}1{}", "f(".repeat(n), ")".repeat(n)),
+            format!("x: {}1{}", "[".repeat(n), "]".repeat(n)),
+        ] {
+            let result = evaluate_with_options(&source, "json", r#"{"max_steps": 50000000}"#);
+            let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+            assert_eq!(parsed["success"], true, "{source}: {}", parsed["error"]);
+        }
+    }
+
+    /// So is a type string, which is read inside the expression it is in.
+    #[wasm_bindgen_test]
+    fn test_type_nested_too_deeply_is_an_error_not_a_trap() {
+        for n in [MAX_TYPE_DEPTH + 1, 3_000, 100_000] {
+            for (open, close) in [("[", "]"), ("a → ", "")] {
+                let ty = format!("{}a{}", open.repeat(n), close.repeat(n));
+                let (message, _) = error_of(&format!("x: s\"{ty}\""));
+                let expected = format!("type nested too deeply: more than {MAX_TYPE_DEPTH} levels");
+                assert!(message.contains(&expected), "{n} of {open:?}: {message}");
+            }
+        }
+    }
+
+    /// So is a value that nests too deeply to render, built at run time.
+    #[wasm_bindgen_test]
+    fn test_output_nested_too_deeply_is_an_error_not_a_trap() {
+        for source in [
+            format!("w(l): [l]\nx: iterate(w, 1) nth({MAX_OUTPUT_DEPTH})"),
+            "x: { self: x }".to_string(),
+        ] {
+            let (message, _) = error_of(&source);
+            let expected = format!("nested too deeply: more than {MAX_OUTPUT_DEPTH} levels");
+            assert!(message.contains(&expected), "{source}: {message}");
+        }
     }
 
     #[wasm_bindgen_test]
