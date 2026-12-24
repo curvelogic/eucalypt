@@ -597,6 +597,23 @@ eu --error-format json file.eu      # structured JSON errors
 eu --error-format human file.eu     # default human-readable (explicit)
 ```
 
+With `json`, each diagnostic is one JSON object on a line of its own on
+stderr ([JSON Lines](https://jsonlines.org/)): any type warnings first, then
+the error that stopped the run, if there is one. `level` is `"warning"` or
+`"error"`, and the other fields are the same for both: `code`, `message`,
+`primary` (the main position), `labels`, `notes` and `trace`, which is empty
+for anything but an execution error. Syntax errors and the others found
+before evaluation have the same form; there can be more than one. If the
+file named by `--statistics-file` cannot be written, that is an `error` line
+of its own, after the one for the run.
+
+Only diagnostics are JSON. Output you ask for on stderr, such as `-S`
+statistics, a `--profile` report, the `dbg` functions' traces or anything an
+`EU_…` environment variable turns on, is written there as usual. So is a
+usage error, such as an unknown option, and the note that Ctrl-C stopped the
+run. A failed expectation (`//=>` and the like) is reported once, as the
+error, without the `EXPECT FAILED` line that precedes it in the human form.
+
 ### Error Traces
 
 The `while evaluating (outermost first):` note an execution error carries is

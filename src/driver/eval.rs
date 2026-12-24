@@ -4,11 +4,11 @@
 //! another implementation or interpreting core directly
 use crate::{
     common::{
-        diagnostic_json::{FrameKind, JsonDiagnostic, JsonFrame, JsonLabel, JsonLevel, JsonPos},
+        diagnostic_json::{FrameKind, JsonDiagnostic, JsonFrame, JsonLevel, JsonPos},
         prettify,
         sourcemap::*,
     },
-    core::{expr::*, typecheck::error::TypeWarning},
+    core::expr::*,
     driver::{
         bytecode_io_run::{inject_world_and_run, io_run_and_render, render_headless_result},
         error::EucalyptError,
@@ -45,7 +45,13 @@ pub fn maybe_load_prelude_blob(
         match crate::eval::stg::blob::PreludeBlob::from_bytes(bytes) {
             Ok(blob) => Some(blob),
             Err(e) => {
-                eprintln!("warning: failed to load prelude blob, falling back to source: {e}");
+                eprintln!(
+                    "{}",
+                    opt.error_format().unlocated_line(
+                        JsonLevel::Warning,
+                        &format!("failed to load prelude blob, falling back to source: {e}")
+                    )
+                );
                 None
             }
         }
@@ -55,7 +61,7 @@ pub fn maybe_load_prelude_blob(
     None
 }
 use codespan_reporting::{
-    diagnostic::{Diagnostic, LabelStyle},
+    diagnostic::Diagnostic,
     files::{Files, SimpleFiles},
     term::{
         self,
@@ -696,6 +702,12 @@ impl<'a> Executor<'a> {
                 collect_bytecode_stats(&m, stats);
 
                 let mut diagnostics = m.take_diagnostics();
+                // Outside test mode a recorded message is always followed by
+                // the assertion error that says the same, so the JSON form
+                // leaves the plain-text line out.
+                if *opt.error_format() == ErrorFormat::Json && !stg_settings.test_mode {
+                    diagnostics.clear();
+                }
 
                 // `--profile` (eu-oaz72.37): report even on error, like -S,
                 // so an interrupted or failing run still shows where its
@@ -714,9 +726,12 @@ impl<'a> Executor<'a> {
                     if let Some(path) = opt.profile_folded() {
                         let folded = profiler.folded_report(&self.source_map, &self.files);
                         if let Err(e) = std::fs::write(path, folded) {
-                            diagnostics.push(format!(
-                                "warning: could not write folded stacks to {}: {e}",
-                                path.display()
+                            diagnostics.push(opt.error_format().unlocated_line(
+                                JsonLevel::Warning,
+                                &format!(
+                                    "could not write folded stacks to {}: {e}",
+                                    path.display()
+                                ),
                             ));
                         }
                     }
@@ -848,23 +863,6 @@ impl<'a> Executor<'a> {
             let file_id = files.add(name, text.clone());
             source_map.set_prelude_file(file_id);
         }
-    }
-
-    /// Emit type warnings to stderr and return whether any were emitted.
-    ///
-    /// When `strict` is `true`, the caller should treat the presence of warnings
-    /// as an error (non-zero exit).  This method always renders warnings as
-    /// `Diagnostic::warning()` regardless of the strict flag — the caller is
-    /// responsible for propagating the exit code.
-    pub fn emit_warnings(&mut self, warnings: &[TypeWarning]) -> bool {
-        if warnings.is_empty() {
-            return false;
-        }
-        for warning in warnings {
-            let diag = warning.to_diagnostic(&self.source_map);
-            self.diagnose_to_stderr(&diag);
-        }
-        true
     }
 
     /// Add the type checker's argument-level findings for the call this error
@@ -1029,33 +1027,6 @@ impl<'a> Executor<'a> {
         }
     }
 
-    /// Resolve a `(file_id, byte_offset)` pair to a [`JsonPos`], setting
-    /// `in_user_file` via the same [`SourceMap::is_user_file`] the human path
-    /// uses (never re-derived).
-    fn json_pos_for(&self, file_id: usize, start: usize) -> JsonPos {
-        let file = self.files.name(file_id).ok().map(|n| n.to_string());
-        let (line, column) = match self.files.location(file_id, start) {
-            Ok(loc) => (Some(loc.line_number as u32), Some(loc.column_number as u32)),
-            Err(_) => (None, None),
-        };
-        JsonPos {
-            file,
-            line,
-            column,
-            in_user_file: self.source_map.is_user_file(file_id),
-        }
-    }
-
-    /// A locationless position (synthetic Smid / no source span).
-    fn synthetic_pos() -> JsonPos {
-        JsonPos {
-            file: None,
-            line: None,
-            column: None,
-            in_user_file: false,
-        }
-    }
-
     /// Build the curated, outermost-first frame trace from a stack trace,
     /// mirroring the filtering in [`SourceMap::format_trace`]: a frame is kept
     /// only when it has a user-visible name (intrinsic display name or
@@ -1088,8 +1059,13 @@ impl<'a> Executor<'a> {
                 let name = SourceMap::trace_frame_name(&info, &self.files)?;
 
                 let pos = match (info.file, info.span) {
-                    (Some(file), Some(span)) => self.json_pos_for(file, span.start().to_usize()),
-                    _ => Self::synthetic_pos(),
+                    (Some(file), Some(span)) => JsonPos::resolve(
+                        file,
+                        span.start().to_usize(),
+                        &self.files,
+                        &self.source_map,
+                    ),
+                    _ => JsonPos::synthetic(),
                 };
 
                 Some(JsonFrame {
@@ -1114,36 +1090,12 @@ impl<'a> Executor<'a> {
     /// then the stack trace) — rather than resolving `source_info(error)` alone.
     /// The two paths converge so that a plausible-but-wrong location cannot
     /// diverge between them.
-    fn error_to_json(&self, error: &ExecutionError, debug_trace: bool) -> serde_json::Value {
+    fn error_to_json(&self, error: &ExecutionError, debug_trace: bool) -> JsonDiagnostic {
         // Reuse the human path's diagnostic wholesale so that message, primary
         // label, and secondary labels come from exactly the same selection —
         // including the type checker's promoted argument findings (eu-1tkk.7.40).
         let mut diagnostic = error.to_diagnostic_with_source(&self.source_map, &self.files);
         self.promote_type_findings(error, &mut diagnostic);
-
-        // Map each codespan label to a JsonLabel, resolving in_user_file via
-        // the shared is_user_file predicate.
-        let labels: Vec<JsonLabel> = diagnostic
-            .labels
-            .iter()
-            .map(|label| {
-                let pos = self.json_pos_for(label.file_id, label.range.start);
-                JsonLabel {
-                    pos,
-                    message: label.message.clone(),
-                    primary: label.style == LabelStyle::Primary,
-                }
-            })
-            .collect();
-
-        // The primary position is the primary label's position, or a synthetic
-        // position when the human path cleared all labels (e.g. a suppressed
-        // non-user-file assertion primary).
-        let primary = labels
-            .iter()
-            .find(|l| l.primary)
-            .map(|l| l.pos.clone())
-            .unwrap_or_else(Self::synthetic_pos);
 
         // Structured trace from the same stack trace the human note renders.
         let trace = error
@@ -1151,25 +1103,19 @@ impl<'a> Executor<'a> {
             .map(|t| self.json_trace(t, error.env_trace().unwrap_or_default(), debug_trace))
             .unwrap_or_default();
 
-        // `code` comes straight from the diagnostic's `code` field (Task 4:
-        // `ExecutionError::code()` sets it via `with_code` in `to_diagnostic`),
-        // so the JSON path and the human header are always in sync.
-        let diag = JsonDiagnostic {
-            level: JsonLevel::Error,
-            code: diagnostic.code.clone(),
-            message: diagnostic.message.clone(),
-            primary,
-            labels,
-            notes: diagnostic.notes.clone(),
+        // `code` comes straight from the diagnostic's `code` field
+        // (`ExecutionError::code()` sets it via `with_code` in
+        // `to_diagnostic`), so the JSON path and the human header are always
+        // in sync.
+        JsonDiagnostic {
             trace,
-        };
-
-        serde_json::to_value(&diag).expect("failed to serialise diagnostic as JSON")
+            ..JsonDiagnostic::from_diagnostic(&diagnostic, &self.files, &self.source_map)
+        }
     }
 
     /// Write JSON error to stderr
-    fn write_json_to_stderr(&mut self, json: &serde_json::Value) {
-        let output = serde_json::to_string(json).expect("failed to serialise error as JSON");
+    fn write_json_to_stderr(&mut self, json: &JsonDiagnostic) {
+        let output = json.to_line();
         match self.err {
             None => {
                 eprintln!("{output}");

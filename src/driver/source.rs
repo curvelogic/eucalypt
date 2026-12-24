@@ -1,3 +1,4 @@
+use crate::common::diagnostic_json::JsonDiagnostic;
 use crate::common::sourcemap::*;
 use crate::core::binding::CoreBinding;
 use crate::core::binding::Scope;
@@ -199,6 +200,9 @@ pub struct SourceLoader {
     /// push/pop of the importing file's directory — see [`GitContext`].
     #[cfg(not(target_arch = "wasm32"))]
     current_git_context: Option<GitContext>,
+    /// Whether [`Self::diagnose_to_stderr`] writes JSON Lines
+    /// (`--error-format json`) rather than the human-readable form.
+    json_diagnostics: bool,
 }
 
 impl Default for SourceLoader {
@@ -227,6 +231,7 @@ impl Default for SourceLoader {
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
             current_git_context: None,
+            json_diagnostics: false,
         }
     }
 }
@@ -258,6 +263,7 @@ impl SourceLoader {
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
             current_git_context: None,
+            json_diagnostics: false,
         }
     }
 
@@ -281,6 +287,13 @@ impl SourceLoader {
     /// overrides the `__io` slot with real values, so behaviour is unchanged.
     pub fn with_deterministic_io(mut self, deterministic: bool) -> Self {
         self.deterministic_io = deterministic;
+        self
+    }
+
+    /// Write diagnostics to stderr as JSON Lines, one object per diagnostic
+    /// (`--error-format json`), rather than in the human-readable form.
+    pub fn with_json_diagnostics(mut self, json: bool) -> Self {
+        self.json_diagnostics = json;
         self
     }
 
@@ -1428,8 +1441,14 @@ impl SourceLoader {
         &self.files
     }
 
-    /// Print a diagnostic to stderr
+    /// Print a diagnostic to stderr, in the form
+    /// [`Self::with_json_diagnostics`] chose
     pub fn diagnose_to_stderr(&self, diag: &Diagnostic<usize>) {
+        if self.json_diagnostics {
+            let json = JsonDiagnostic::from_diagnostic(diag, &self.files, &self.source_map);
+            eprintln!("{}", json.to_line());
+            return;
+        }
         let writer = StandardStream::stderr(ColorChoice::Auto);
         let config = codespan_reporting::term::Config::default();
         emit(&mut writer.lock(), &config, &self.files, diag)

@@ -15,11 +15,10 @@
 //! secondary — ever lands on the metadata line.
 use std::process::Command;
 
-/// Extract the JSON diagnostic object from combined stdout/stderr, scanning
-/// from the bottom (mirrors `tests/diagnostics_invariants.rs`'s
-/// `last_json_object`, since human-readable warnings may precede the JSON
-/// diagnostic line).
-fn last_json_object(streams: &[&str]) -> Option<serde_json::Value> {
+/// Extract the JSON error from combined stdout/stderr, scanning from the
+/// bottom (mirrors `tests/diagnostics_invariants.rs`'s `last_json_error`,
+/// since the JSON lines of any warnings precede the error's).
+fn last_json_error(streams: &[&str]) -> Option<serde_json::Value> {
     for stream in streams {
         for line in stream.lines().rev() {
             let trimmed = line.trim();
@@ -27,7 +26,7 @@ fn last_json_object(streams: &[&str]) -> Option<serde_json::Value> {
                 continue;
             }
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                if v.is_object() {
+                if v["level"] == "error" {
                     return Some(v);
                 }
             }
@@ -49,7 +48,7 @@ fn declaration_label_span_excludes_leading_metadata() {
         .expect("run eu");
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
-    let v = last_json_object(&[&stderr, &stdout])
+    let v = last_json_error(&[&stderr, &stdout])
         .unwrap_or_else(|| panic!("no JSON diagnostic parsed; stdout={stdout} stderr={stderr}"));
 
     // Line 1 of the fixture is the backtick doc comment attached to `scale`

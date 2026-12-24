@@ -2,9 +2,16 @@
 //!
 //! This is the serde-serialisable contract for a structured JSON diagnostic:
 //! level, code, message, primary position, labels, notes, and curated trace.
-//! Task 3's `--error-format json` emitter fills this schema; Task 5's
-//! invariant gate reads it back.
+//! Under `--error-format json` every diagnostic `eu` reports, a warning as
+//! well as an error, is one [`JsonDiagnostic`] on a line of its own (JSON
+//! Lines), built by [`JsonDiagnostic::from_diagnostic`]. The invariant gate
+//! reads the schema back.
 
+use crate::common::sourcemap::SourceMap;
+use codespan_reporting::{
+    diagnostic::{Diagnostic, LabelStyle, Severity},
+    files::{Files, SimpleFiles},
+};
 use serde::{Deserialize, Serialize};
 
 /// A source position resolved for user-facing output. `in_user_file` is the
@@ -18,6 +25,39 @@ pub struct JsonPos {
     pub column: Option<u32>,
     /// True iff `file` resolves to a user (non-resource) source. False for prelude/synthetic.
     pub in_user_file: bool,
+}
+
+impl JsonPos {
+    /// Resolve a `(file_id, byte_offset)` pair, setting `in_user_file` via
+    /// the same [`SourceMap::is_user_file`] the human path uses (never
+    /// re-derived).
+    pub fn resolve(
+        file_id: usize,
+        start: usize,
+        files: &SimpleFiles<String, String>,
+        source_map: &SourceMap,
+    ) -> Self {
+        let (line, column) = match files.location(file_id, start) {
+            Ok(loc) => (Some(loc.line_number as u32), Some(loc.column_number as u32)),
+            Err(_) => (None, None),
+        };
+        JsonPos {
+            file: files.name(file_id).ok(),
+            line,
+            column,
+            in_user_file: source_map.is_user_file(file_id),
+        }
+    }
+
+    /// A locationless position (synthetic Smid / no source span).
+    pub fn synthetic() -> Self {
+        JsonPos {
+            file: None,
+            line: None,
+            column: None,
+            in_user_file: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -95,6 +135,70 @@ pub struct JsonDiagnostic {
     pub notes: Vec<String>,
     /// Curated, outermost-first. Empty is legal (some errors have no trace).
     pub trace: Vec<JsonFrame>,
+}
+
+impl JsonDiagnostic {
+    /// The JSON form of a diagnostic, with the message, code, labels and
+    /// notes the human renderer would print. `trace` starts empty: only an
+    /// execution error has one.
+    pub fn from_diagnostic(
+        diagnostic: &Diagnostic<usize>,
+        files: &SimpleFiles<String, String>,
+        source_map: &SourceMap,
+    ) -> Self {
+        let labels: Vec<JsonLabel> = diagnostic
+            .labels
+            .iter()
+            .map(|label| JsonLabel {
+                pos: JsonPos::resolve(label.file_id, label.range.start, files, source_map),
+                message: label.message.clone(),
+                primary: label.style == LabelStyle::Primary,
+            })
+            .collect();
+
+        // Synthetic when there is no primary label, e.g. a suppressed
+        // non-user-file assertion primary.
+        let primary = labels
+            .iter()
+            .find(|l| l.primary)
+            .map(|l| l.pos.clone())
+            .unwrap_or_else(JsonPos::synthetic);
+
+        JsonDiagnostic {
+            level: match diagnostic.severity {
+                Severity::Bug | Severity::Error => JsonLevel::Error,
+                Severity::Warning | Severity::Note | Severity::Help => JsonLevel::Warning,
+            },
+            code: diagnostic.code.clone(),
+            message: diagnostic.message.clone(),
+            primary,
+            labels,
+            notes: diagnostic.notes.clone(),
+            trace: vec![],
+        }
+    }
+
+    /// A diagnostic with no position in any source.
+    pub fn unlocated(level: JsonLevel, message: impl Into<String>) -> Self {
+        JsonDiagnostic {
+            level,
+            code: None,
+            message: message.into(),
+            primary: JsonPos::synthetic(),
+            labels: vec![],
+            notes: vec![],
+            trace: vec![],
+        }
+    }
+
+    /// The diagnostic as one line of JSON, without the newline.
+    pub fn to_line(&self) -> String {
+        // Through `Value`, so that keys are in the same (sorted) order in
+        // every line.
+        serde_json::to_value(self)
+            .expect("failed to serialise diagnostic as JSON")
+            .to_string()
+    }
 }
 
 #[cfg(test)]

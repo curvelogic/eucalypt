@@ -11,6 +11,7 @@ All notable changes to eucalypt are documented here.
 - **A block-pattern field must bind a name, list pattern or block pattern** (see *Fixed*): a function parameter such as `f{k: [a, b]  m}` (a missing comma) or `f{k: 3}`, which bound `k` to the field and ignored the rest, now stops with an error.
 - **A key declared twice in one block warns** (see *Fixed*): the new warning can fail `eu check --strict` or a `--strict` run that passed before. Output does not change.
 - **`--heap-limit-mib` is checked when evaluation stops as well as while it runs** (see *Fixed*): a program whose heap passes the limit only in the collection made as evaluation (or an IO action) ends now stops with `heap limit exceeded`, as it would have had the collection come earlier.
+- **`--error-format json` can write several JSON lines** (see *Fixed*): a run with type warnings writes one object for each before the error's, so a consumer that takes the first JSON object as the error should check `level`.
 
 ### Fixed
 
@@ -32,6 +33,7 @@ All notable changes to eucalypt are documented here.
 - **A type nested too deeply is reported, not a crash** — a `type:` annotation or `s"…"` type string of 200,000 nested lists, brackets, function arrows, arguments or `?` marks overflowed the native stack and killed `eu`. A type more than 1,000 levels deep now gives the usual `invalid type annotation` diagnostic, with `type nested too deeply`: a warning for `type:` and for an alias in `types:`, which is then ignored, and an error for `s"…"`. An `s"…"` type may reach 2,000 levels once its aliases are expanded.
 - **Rendering a very long list or block as eucalypt no longer crashes** — `eu -x eu`, `render-as(:eu)`, `eu dump` and `eu fmt --reformat` laid their output out in a document nested one level per element, and freeing it overflowed the stack, so a list of about a million elements ended in a segmentation fault with no message. The nesting now grows with the logarithm of the length; output is unchanged.
 - **A stack overflow prints crash diagnostics** — on Linux and macOS, `eu` writes a report to stderr when it dies of a segmentation fault, but after a stack overflow the report had no stack to run on, so `eu` ended with no message. It is now written, and names a stack overflow as the cause, in the language server too. A crash during evaluation also shows the state of the VM and the garbage collector, and the last collections, where the report always said there were none available.
+- **`--error-format json` writes every diagnostic as a JSON line** — type warnings, syntax errors and other errors found before evaluation were still printed in the human-readable form, so stderr as a whole was not JSON. Each diagnostic is now one JSON object on its own line, with `level` `"warning"` or `"error"`: any warnings first, then the error that stopped the run.
 
 ## [0.16.3] - 2026-12-15
 
