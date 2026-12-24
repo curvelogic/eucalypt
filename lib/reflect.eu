@@ -29,7 +29,7 @@ type-str(td):
     # as either side of an application.
     needs-parens: set.from-list[:t-fn, :t-union, :t-partial, :t-forall, :t-lam]
 
-    # Those that need them before `?`, which binds tighter than `→`.
+    # Those that need them before `?`, which binds tighter than `→` and `|`.
     partial-needs-parens: set.from-list[:t-fn, :t-union, :t-forall, :t-lam]
 
     # Those that need them in a union.
@@ -105,7 +105,7 @@ type-str(td):
     # A one-element tuple has a trailing comma: `(a)` is just `a`.
     tuple-str(ts):
       { items: ts map(to-str) str.join-on(", ")
-        comma: (ts tail nil?) then(",", "")
+        comma: ((ts count) = 1) then(",", "")
       }."({items}{comma})"
 
     # `forall` over one variable holds its name, over several a list of them.

@@ -16,6 +16,8 @@ cases: [
   [s"(number,)", "(number,)"],
   [s"(a, b)", "(a, b)"],
   [s"(a → b)?", "(a → b)?"],
+  [s"(a | b → c)?", "(a | b → c)?"],
+  [s"a | b → c?", "a | b → (c?)"],
   [s"(a | b) → c", "(a | b) → c"],
   [s"(forall a. a) → b", "(forall a. a) → b"],
   [s"a → (forall b. b)", "a → (forall b. b)"],
@@ -47,6 +49,12 @@ test-renders: {
 test-round-trips: {
   wrong: cases filter(round-trips? ; not) map(second)
   RESULT: wrong nil? then(:PASS, :FAIL)
+}
+
+` { target: :test-empty-tuple
+    doc: "`type-str` is total, so a tuple with no elements renders too." }
+test-empty-tuple: {
+  RESULT: ([:t-tuple] type-str) = "()" then(:PASS, :FAIL)
 }
 
 ` { target: :test-literal-strings

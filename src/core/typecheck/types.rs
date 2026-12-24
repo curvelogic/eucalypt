@@ -723,9 +723,9 @@ impl fmt::Display for Type {
             }
             Type::Union(variants) => {
                 // Re-sugar `T | ExecutionError` or `ExecutionError | T` → `T?`.
-                // `?` binds tighter than `→`: `(a → b)?`, not `a → b?`.
+                // `?` binds tighter than `→` and `|`: `(a → b)?`, not `a → b?`.
                 if let [t, Type::ExecutionError] | [Type::ExecutionError, t] = variants.as_slice() {
-                    return if matches!(t, Type::Function(_, _)) || is_binder(t) {
+                    return if matches!(t, Type::Function(_, _) | Type::Union(_)) || is_binder(t) {
                         write!(f, "({t})?")
                     } else {
                         write!(f, "{t}?")
@@ -1629,6 +1629,8 @@ mod tests {
             // A `?` or `→` beside a function or a `forall` (eu-h3y8w)
             "(a → b)?",
             "a → b?",
+            "(a | b → c)?",
+            "a | b → c?",
             "(forall a. a)?",
             "(forall a. a) → b",
             "a → (forall b. b)",
