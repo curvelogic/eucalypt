@@ -216,8 +216,10 @@ fn verdict(is_xfail_on_this_engine: bool, violates: bool) -> Verdict {
 /// `eu --error-format json` writes one JSON object per line, any type
 /// warnings (e.g. for `swap_args`) first and the error last, and a program
 /// may write lines of its own to stderr. So scan each stream from the bottom
-/// and return the first line that parses as a JSON *object*.
-fn last_json_object(streams: &[&str]) -> Option<serde_json::Value> {
+/// and return the first line that parses as an object whose `level` is
+/// `"error"`. A run that only warns has no error, so it cannot satisfy the
+/// invariants in place of the error a fixture is there to check.
+fn last_json_error(streams: &[&str]) -> Option<serde_json::Value> {
     for stream in streams {
         for line in stream.lines().rev() {
             let trimmed = line.trim();
@@ -225,7 +227,7 @@ fn last_json_object(streams: &[&str]) -> Option<serde_json::Value> {
                 continue;
             }
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                if v.is_object() {
+                if v["level"] == "error" {
                     return Some(v);
                 }
             }
@@ -243,8 +245,8 @@ fn run(path: &std::path::Path) -> (serde_json::Value, String, Option<i32>) {
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     // JSON diagnostic may land on stdout or stderr depending on wiring; check both,
-    // taking the LAST parseable JSON object from each (see last_json_object doc).
-    let v = last_json_object(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null);
+    // taking the LAST JSON error from each (see last_json_error doc).
+    let v = last_json_error(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null);
     (v, format!("{stdout}{stderr}"), out.status.code())
 }
 
@@ -271,7 +273,7 @@ fn run_debug_trace_with(path: &std::path::Path, extra: &[&str]) -> serde_json::V
         .expect("run eu --debug-trace");
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
-    last_json_object(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null)
+    last_json_error(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null)
 }
 
 /// Does a JSON frame `kind` name a location in source the user wrote?
@@ -539,6 +541,26 @@ fn violations(v: &serde_json::Value, all_output: &str, code: Option<i32>, m: &Me
 /// `xfail_engines = ["bytecode"]` now expresses precisely, instead of
 /// switching the whole ratchet off under HeapSyn.
 #[test]
+fn a_run_that_only_warns_violates_the_invariants() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("case.eu");
+    std::fs::write(
+        &path,
+        "` { type: \"number -> number\" }\nf(x): 1\na: f(\"p\")\n",
+    )
+    .expect("write case");
+    let (v, out, code) = run(&path);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(out.contains("\"level\":\"warning\""), "{out}");
+    let m = parse_meta("case.eu", "region_start_line = 1\nregion_end_line = 3\n");
+    assert_eq!(
+        violations(&v, &out, code, &m),
+        ["no JSON diagnostic parsed"],
+        "{out}"
+    );
+}
+
+#[test]
 fn corpus_satisfies_invariants() {
     let engine = Engine::current();
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/diagnostics/corpus");
@@ -751,7 +773,7 @@ fn json_and_human_traces_name_the_same_frames() {
         let out = eu(true);
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
-        let v = last_json_object(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null);
+        let v = last_json_error(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null);
         let json: Vec<String> = frames(&v).into_iter().map(|(_, name)| name).collect();
         assert_eq!(
             json,

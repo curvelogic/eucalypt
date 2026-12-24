@@ -178,6 +178,19 @@ impl JsonDiagnostic {
         }
     }
 
+    /// A diagnostic with no position in any source.
+    pub fn unlocated(level: JsonLevel, message: impl Into<String>) -> Self {
+        JsonDiagnostic {
+            level,
+            code: None,
+            message: message.into(),
+            primary: JsonPos::synthetic(),
+            labels: vec![],
+            notes: vec![],
+            trace: vec![],
+        }
+    }
+
     /// The diagnostic as one line of JSON, without the newline.
     pub fn to_line(&self) -> String {
         // Through `Value`, so that keys are in the same (sorted) order in

@@ -4,7 +4,7 @@
 //! another implementation or interpreting core directly
 use crate::{
     common::{
-        diagnostic_json::{FrameKind, JsonDiagnostic, JsonFrame, JsonPos},
+        diagnostic_json::{FrameKind, JsonDiagnostic, JsonFrame, JsonLevel, JsonPos},
         prettify,
         sourcemap::*,
     },
@@ -45,7 +45,13 @@ pub fn maybe_load_prelude_blob(
         match crate::eval::stg::blob::PreludeBlob::from_bytes(bytes) {
             Ok(blob) => Some(blob),
             Err(e) => {
-                eprintln!("warning: failed to load prelude blob, falling back to source: {e}");
+                eprintln!(
+                    "{}",
+                    opt.error_format().unlocated_line(
+                        JsonLevel::Warning,
+                        &format!("failed to load prelude blob, falling back to source: {e}")
+                    )
+                );
                 None
             }
         }
@@ -696,6 +702,12 @@ impl<'a> Executor<'a> {
                 collect_bytecode_stats(&m, stats);
 
                 let mut diagnostics = m.take_diagnostics();
+                // Outside test mode a recorded message is always followed by
+                // the assertion error that says the same, so the JSON form
+                // leaves the plain-text line out.
+                if *opt.error_format() == ErrorFormat::Json && !stg_settings.test_mode {
+                    diagnostics.clear();
+                }
 
                 // `--profile` (eu-oaz72.37): report even on error, like -S,
                 // so an interrupted or failing run still shows where its
@@ -714,9 +726,12 @@ impl<'a> Executor<'a> {
                     if let Some(path) = opt.profile_folded() {
                         let folded = profiler.folded_report(&self.source_map, &self.files);
                         if let Err(e) = std::fs::write(path, folded) {
-                            diagnostics.push(format!(
-                                "warning: could not write folded stacks to {}: {e}",
-                                path.display()
+                            diagnostics.push(opt.error_format().unlocated_line(
+                                JsonLevel::Warning,
+                                &format!(
+                                    "could not write folded stacks to {}: {e}",
+                                    path.display()
+                                ),
                             ));
                         }
                     }

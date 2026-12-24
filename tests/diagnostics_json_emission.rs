@@ -1,18 +1,18 @@
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Extract the last JSON *object* from a stream: the error, which `eu
+/// Extract the last JSON error from a stream: the diagnostic, which `eu
 /// --error-format json` writes after any warnings. Mirrors
-/// `last_json_object` in `tests/diagnostics_invariants.rs`, which gates the
+/// `last_json_error` in `tests/diagnostics_invariants.rs`, which gates the
 /// same emitter.
-fn last_json_object(stream: &str) -> Option<serde_json::Value> {
+fn last_json_error(stream: &str) -> Option<serde_json::Value> {
     for line in stream.lines().rev() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-            if v.is_object() {
+            if v["level"] == "error" {
                 return Some(v);
             }
         }
@@ -61,12 +61,12 @@ fn diagnostics(out: &std::process::Output) -> Vec<(String, String, Option<u64>)>
 fn run_json(src: &str) -> serde_json::Value {
     let out = run_case(src, &[]);
     // JSON diagnostic may land on stdout or stderr depending on wiring; check
-    // both, taking the LAST parseable JSON object from each (see
-    // `last_json_object` doc above).
+    // both, taking the LAST JSON error from each (see
+    // `last_json_error` doc above).
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    last_json_object(&stderr)
-        .or_else(|| last_json_object(&stdout))
+    last_json_error(&stderr)
+        .or_else(|| last_json_error(&stdout))
         .unwrap_or_else(|| panic!("no JSON diagnostic parsed\nstdout={stdout}\nstderr={stderr}"))
 }
 
@@ -160,6 +160,40 @@ fn errors_before_evaluation_are_json_lines() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "error");
     assert_eq!(found[0].2, None);
+}
+
+#[test]
+fn a_failed_expectation_is_one_json_line() {
+    for op in ["//=> 3", "//= 3", "//!"] {
+        let found = diagnostics(&run_case(&format!("x: (1 + 1) {op}\n"), &[]));
+        assert_eq!(found.len(), 1, "{op}: {found:?}");
+        assert_eq!(found[0].0, "error", "{op}");
+        assert_eq!(found[0].2, Some(1), "{op}");
+    }
+}
+
+#[test]
+fn files_that_cannot_be_written_are_reported_as_json_lines() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("missing").join("out");
+    let path = path.to_str().expect("UTF-8 path");
+
+    let out = run_case("a: 1\n", &["--statistics-file", path]);
+    let found = diagnostics(&out);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "error");
+    assert!(found[0].1.contains("statistics file"), "{found:?}");
+    assert_eq!(out.status.code(), Some(2));
+
+    // `--profile` prints the report asked for, so only its last line is a
+    // diagnostic.
+    let out = run_case("a: 1\n", &["--profile", "--profile-folded", path]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let last = stderr.lines().last().expect("a warning");
+    let v: serde_json::Value =
+        serde_json::from_str(last).unwrap_or_else(|e| panic!("not a JSON line ({e}): {last:?}"));
+    assert_eq!(v["level"], "warning");
+    assert!(v["message"].as_str().unwrap().contains("folded stacks"));
 }
 
 #[test]

@@ -13912,8 +13912,11 @@ for anything but an execution error. Syntax errors and the others found
 before evaluation have the same form; there can be more than one.
 
 Only diagnostics are JSON. Output you ask for on stderr, such as `-S`
-statistics and the `dbg` functions' traces, is written there as usual. So is
-a usage error, such as an unknown option.
+statistics, a `--profile` report, the `dbg` functions' traces or anything an
+`EU_…` environment variable turns on, is written there as usual. So is a
+usage error, such as an unknown option, and the note that Ctrl-C stopped the
+run. A failed expectation (`//=>` and the like) is reported once, as the
+error, without the `EXPECT FAILED` line that precedes it in the human form.
 
 ### Error Traces
 

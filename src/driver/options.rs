@@ -1,10 +1,11 @@
 //! Command line argument handling with clap v4 and subcommands.
 
-use crate::{driver::error::EucalyptError, eval::stg::StgSettings};
 use crate::{
+    common::diagnostic_json::{JsonDiagnostic, JsonLevel},
     eval::stg::RenderType,
     syntax::input::{Input, Locator},
 };
+use crate::{driver::error::EucalyptError, eval::stg::StgSettings};
 use clap::{Args, Parser, Subcommand};
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -21,6 +22,23 @@ pub enum ErrorFormat {
     Human,
     /// Structured JSON output for tooling integration
     Json,
+}
+
+impl ErrorFormat {
+    /// The line that reports a diagnostic with no source position, such as
+    /// a file that could not be written.
+    pub fn unlocated_line(&self, level: JsonLevel, message: &str) -> String {
+        match self {
+            ErrorFormat::Human => {
+                let level = match level {
+                    JsonLevel::Error => "error",
+                    JsonLevel::Warning => "warning",
+                };
+                format!("{level}: {message}")
+            }
+            ErrorFormat::Json => JsonDiagnostic::unlocated(level, message).to_line(),
+        }
+    }
 }
 
 impl std::str::FromStr for ErrorFormat {
@@ -1396,15 +1414,20 @@ impl EucalyptOptions {
             Ok(cwd) => self.lib_path.insert(0, cwd),
             Err(e) => {
                 eprintln!(
-                    "warning: cannot access current directory ({}); file imports may fail",
-                    e
+                    "{}",
+                    self.error_format.unlocated_line(
+                        JsonLevel::Warning,
+                        &format!("cannot access current directory ({e}); file imports may fail")
+                    )
                 );
-                eprintln!(
-                    "  help: this often happens after a git operation deletes and recreates a directory"
-                );
-                eprintln!(
-                    "  help: try `cd .` or `cd $PWD` to refresh your shell's directory handle"
-                );
+                if self.error_format == ErrorFormat::Human {
+                    eprintln!(
+                        "  help: this often happens after a git operation deletes and recreates a directory"
+                    );
+                    eprintln!(
+                        "  help: try `cd .` or `cd $PWD` to refresh your shell's directory handle"
+                    );
+                }
             }
         }
 

@@ -6,6 +6,7 @@ use std::thread;
 use std::io::{IsTerminal, Write};
 
 use eucalypt::common::depth::STACK_SIZE;
+use eucalypt::common::diagnostic_json::JsonLevel;
 use eucalypt::driver::check;
 use eucalypt::driver::doc;
 use eucalypt::driver::error::EucalyptError;
@@ -275,8 +276,11 @@ pub fn exit_code(opts: &EucalyptOptions, code: i32, stats: &Statistics) -> i32 {
         let json = serde_json::to_string_pretty(&stats.to_json()).unwrap_or_default();
         if let Err(e) = std::fs::write(path, json) {
             eprintln!(
-                "error: could not write statistics file {}: {e}",
-                path.display()
+                "{}",
+                opts.error_format().unlocated_line(
+                    JsonLevel::Error,
+                    &format!("could not write statistics file {}: {e}", path.display())
+                )
             );
             if code == 0 {
                 return 2;
