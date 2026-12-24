@@ -213,3 +213,28 @@ fn error_command_prints_catalogue_entry() {
         "catalogue entry should mention 'type', got: {stdout}"
     );
 }
+
+/// A working directory that has gone keeps its hints in the JSON form.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_working_directory_is_a_json_line_with_its_hints() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let gone = dir.path().join("gone");
+    std::fs::create_dir(&gone).expect("create directory");
+    let out = Command::new("sh")
+        .args([
+            "-c",
+            "cd \"$1\" && rmdir \"$1\" && exec \"$2\" --error-format json -e '1 + 1'",
+            "sh",
+        ])
+        .arg(&gone)
+        .arg(env!("CARGO_BIN_EXE_eu"))
+        .output()
+        .expect("run eu");
+    let found = diagnostics(&out);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "warning");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(stderr.matches("\"help: ").count(), 2, "{stderr}");
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+}

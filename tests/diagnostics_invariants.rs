@@ -519,6 +519,26 @@ fn violations(v: &serde_json::Value, all_output: &str, code: Option<i32>, m: &Me
     errs
 }
 
+#[test]
+fn a_run_that_only_warns_violates_the_invariants() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("case.eu");
+    std::fs::write(
+        &path,
+        "` { type: \"number -> number\" }\nf(x): 1\na: f(\"p\")\n",
+    )
+    .expect("write case");
+    let (v, out, code) = run(&path);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(out.contains("\"level\":\"warning\""), "{out}");
+    let m = parse_meta("case.eu", "region_start_line = 1\nregion_end_line = 3\n");
+    assert_eq!(
+        violations(&v, &out, code, &m),
+        ["no JSON diagnostic parsed"],
+        "{out}"
+    );
+}
+
 /// Sweep the corpus on whichever engine this process was launched under.
 ///
 /// Both arms bind on both engines. `hard_failures` always did; `unexpected_pass`
@@ -540,26 +560,6 @@ fn violations(v: &serde_json::Value, all_output: &str, code: Option<i32>, m: &Me
 /// that value by its caller. Fixed by eu-gvci. That is exactly the shape
 /// `xfail_engines = ["bytecode"]` now expresses precisely, instead of
 /// switching the whole ratchet off under HeapSyn.
-#[test]
-fn a_run_that_only_warns_violates_the_invariants() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("case.eu");
-    std::fs::write(
-        &path,
-        "` { type: \"number -> number\" }\nf(x): 1\na: f(\"p\")\n",
-    )
-    .expect("write case");
-    let (v, out, code) = run(&path);
-    assert_eq!(code, Some(0), "{out}");
-    assert!(out.contains("\"level\":\"warning\""), "{out}");
-    let m = parse_meta("case.eu", "region_start_line = 1\nregion_end_line = 3\n");
-    assert_eq!(
-        violations(&v, &out, code, &m),
-        ["no JSON diagnostic parsed"],
-        "{out}"
-    );
-}
-
 #[test]
 fn corpus_satisfies_invariants() {
     let engine = Engine::current();

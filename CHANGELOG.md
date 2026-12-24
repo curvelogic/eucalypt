@@ -11,7 +11,7 @@ All notable changes to eucalypt are documented here.
 - **A block-pattern field must bind a name, list pattern or block pattern** (see *Fixed*): a function parameter such as `f{k: [a, b]  m}` (a missing comma) or `f{k: 3}`, which bound `k` to the field and ignored the rest, now stops with an error.
 - **A key declared twice in one block warns** (see *Fixed*): the new warning can fail `eu check --strict` or a `--strict` run that passed before. Output does not change.
 - **`--heap-limit-mib` is checked when evaluation stops as well as while it runs** (see *Fixed*): a program whose heap passes the limit only in the collection made as evaluation (or an IO action) ends now stops with `heap limit exceeded`, as it would have had the collection come earlier.
-- **`--error-format json` can write several JSON lines** (see *Fixed*): a run with type warnings writes one object for each before the error's, so a consumer that takes the first JSON object as the error should check `level`, or take the last.
+- **`--error-format json` can write several JSON lines** (see *Fixed*): a run with type warnings writes one object for each before the error's, so a consumer that takes the first JSON object as the error should check `level`.
 
 ### Fixed
 

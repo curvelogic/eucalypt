@@ -603,7 +603,9 @@ the error that stopped the run, if there is one. `level` is `"warning"` or
 `"error"`, and the other fields are the same for both: `code`, `message`,
 `primary` (the main position), `labels`, `notes` and `trace`, which is empty
 for anything but an execution error. Syntax errors and the others found
-before evaluation have the same form; there can be more than one.
+before evaluation have the same form; there can be more than one. If the
+file named by `--statistics-file` cannot be written, that is an `error` line
+of its own, after the one for the run.
 
 Only diagnostics are JSON. Output you ask for on stderr, such as `-S`
 statistics, a `--profile` report, the `dbg` functions' traces or anything an
