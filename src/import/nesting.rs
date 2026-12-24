@@ -48,14 +48,27 @@ pub(super) fn check(
 /// The byte offset at which TOML `text` first nests more than `limit` deep.
 ///
 /// Arrays and inline tables nest by their brackets, and tables by the dots of
-/// a key, whether it is in a header (`[a.b.c]`) or an entry (`a.b.c = 1`).
-/// Only a key has more than one dot with no separator between them.
+/// a key, whether it is in a header (`[a.b.c]`) or an entry (`a.b.c = 1`). An
+/// entry's value is inside the tables of its key, and an entry is inside the
+/// table of the header above it.
 pub(super) fn toml_past_limit(text: &str, limit: usize) -> Option<usize> {
     let bytes = text.as_bytes();
-    let mut brackets = 0usize;
+    // The levels of the last header's table.
+    let mut table = 0usize;
+    // The levels around each open bracket.
+    let mut open: Vec<usize> = Vec::new();
+    // The levels around this point, but for the dots of the key it is in.
+    let mut level = 0usize;
     let mut dots = 0usize;
+    let mut line_start = true;
+    let mut in_header = false;
+    // How many `[[a]]` headers there have been. A dotted header goes through
+    // the last item of each array of tables it names, which is a level more.
+    let mut arrays = 0usize;
     let mut i = 0;
     while i < bytes.len() {
+        let at_line_start = line_start;
+        line_start = line_start && matches!(bytes[i], b' ' | b'\t' | b'\r');
         match bytes[i] {
             quote @ (b'"' | b'\'') => {
                 i = toml_string_end(bytes, i, quote);
@@ -67,19 +80,46 @@ pub(super) fn toml_past_limit(text: &str, limit: usize) -> Option<usize> {
                 }
                 continue;
             }
+            b'[' if at_line_start && open.is_empty() => {
+                in_header = true;
+                level = 1;
+                dots = 0;
+            }
+            b'[' if in_header => level += 1,
+            b']' if in_header => {}
+            b'\n' if in_header => {
+                table = level + dots + dots.min(arrays);
+                if level > 1 {
+                    arrays += 1;
+                }
+                level = table;
+                dots = 0;
+                in_header = false;
+                line_start = true;
+            }
             b'[' | b'{' => {
-                brackets += 1;
+                open.push(level);
+                level += 1;
                 dots = 0;
             }
             b']' | b'}' => {
-                brackets = brackets.saturating_sub(1);
+                level = open.pop().unwrap_or(table);
                 dots = 0;
             }
             b'.' => dots += 1,
-            b',' | b'=' | b'\n' => dots = 0,
+            b'=' => {
+                level += dots;
+                dots = 0;
+            }
+            b',' | b'\n' => {
+                level = open.last().map_or(table, |around| around + 1);
+                dots = 0;
+                line_start = bytes[i] == b'\n';
+            }
             _ => {}
         }
-        if brackets + dots > limit {
+        let through_arrays = if in_header { dots.min(arrays) } else { 0 };
+        if level + dots + through_arrays > limit {
             return Some(i);
         }
         i += 1;
@@ -111,67 +151,135 @@ fn toml_string_end(bytes: &[u8], start: usize, quote: u8) -> usize {
     bytes.len()
 }
 
+/// A form of EDN whose end has not been reached.
+enum EdnForm {
+    /// A list, vector, map or set.
+    Collection,
+    /// `#_`, waiting for the form it discards.
+    Discard,
+    /// `#`, waiting for the form that is its tag.
+    Tag,
+    /// `#tag`, waiting for the form it tags.
+    Tagged,
+}
+
 /// The byte offset at which EDN `text` first nests more than `limit` deep.
 ///
-/// Collections nest by their brackets. A tag or a discard (`#_`) nests the
-/// form after it.
+/// This follows `edn_format`'s parser, which recurses for each item of a
+/// collection, each discarded form, and each tag and what it tags. It reads
+/// one form, so what comes after that does not count. Text it would reject is
+/// followed only as far as it would read.
 pub(super) fn edn_past_limit(text: &str, limit: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let is_token = |b: u8| !b.is_ascii_whitespace() && !b",()[]{}\";".contains(&b);
-    // The levels each open bracket adds: itself, and the tags before it.
-    let mut open: Vec<usize> = Vec::new();
-    let mut depth = 0usize;
-    let mut tags = 0usize;
+    let mut open: Vec<EdnForm> = Vec::new();
     let mut i = 0;
-    while i < bytes.len() {
+    let peek = |i: usize| text[i..].chars().next();
+    loop {
+        i = skip_edn_comment(text, i);
         let start = i;
-        i += 1;
-        match bytes[start] {
-            b'"' => {
-                while i < bytes.len() && bytes[i] != b'"' {
-                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+        let c = peek(i)?;
+        i += c.len_utf8();
+        let complete = match c {
+            '(' | '[' | '{' => {
+                open.push(EdnForm::Collection);
+                false
+            }
+            ')' | ']' | '}' => {
+                if !matches!(open.pop(), Some(EdnForm::Collection)) {
+                    return None;
                 }
-                i += 1;
-                tags = 0;
+                true
             }
-            b';' => {
-                while i < bytes.len() && bytes[i] != b'\n' {
-                    i += 1;
+            '#' => {
+                i = skip_edn_comment(text, i);
+                let form = match peek(i)? {
+                    '_' => {
+                        i += 1;
+                        EdnForm::Discard
+                    }
+                    '{' => {
+                        i += 1;
+                        EdnForm::Collection
+                    }
+                    _ => EdnForm::Tag,
+                };
+                open.push(form);
+                false
+            }
+            '"' => {
+                loop {
+                    let c = peek(i)?;
+                    i += c.len_utf8();
+                    match c {
+                        '"' => break,
+                        '\\' => i += peek(i)?.len_utf8(),
+                        _ => {}
+                    }
                 }
+                true
             }
-            b'(' | b'[' | b'{' => {
-                open.push(tags + 1);
-                depth += tags + 1;
-                tags = 0;
-            }
-            b')' | b']' | b'}' => {
-                depth -= open.pop().unwrap_or(0);
-                tags = 0;
-            }
-            // `#_` ends its token, so `#_#_ a b` is two.
-            b'#' if bytes.get(i) == Some(&b'_') => {
-                i += 1;
-                tags += 1;
-            }
-            // `#{` is one bracket.
-            b'#' if bytes.get(i) == Some(&b'{') => {}
-            first if is_token(first) => {
-                // The character of a literal such as `\[` is part of it.
-                if first == b'\\' {
-                    i += 1;
+            '\\' => {
+                i = skip_edn_comment(text, i);
+                i += peek(i)?.len_utf8();
+                // The rest of a name such as `newline`, or of `u0041`.
+                while let Some(c) = peek(i).filter(|c| c.is_alphanumeric()) {
+                    i += c.len_utf8();
                 }
-                while i < bytes.len() && is_token(bytes[i]) {
-                    i += 1;
-                }
-                tags = if first == b'#' { tags + 1 } else { 0 };
+                true
             }
-            _ => {}
-        }
-        if depth + tags > limit {
+            c if c == ',' || c.is_whitespace() => false,
+            c if is_edn_atom(c) => {
+                loop {
+                    i = skip_edn_comment(text, i);
+                    match peek(i) {
+                        Some(c) if is_edn_atom(c) => i += c.len_utf8(),
+                        _ => break,
+                    }
+                }
+                true
+            }
+            // A comment straight after another.
+            ';' => {
+                i = start;
+                false
+            }
+            _ => return None,
+        };
+        if open.len() > limit {
             return Some(start);
         }
+        if complete {
+            // What was waiting only for this form is complete too, but for a
+            // discard, which leaves whatever it is in still waiting.
+            loop {
+                match open.pop() {
+                    None => return None,
+                    Some(EdnForm::Tagged) => {}
+                    Some(EdnForm::Discard) => break,
+                    Some(EdnForm::Tag) => {
+                        open.push(EdnForm::Tagged);
+                        break;
+                    }
+                    Some(EdnForm::Collection) => {
+                        open.push(EdnForm::Collection);
+                        break;
+                    }
+                }
+            }
+        }
     }
-    None
+}
+
+/// The offset past the comment at `i` in EDN `text`, or `i` if there is none.
+fn skip_edn_comment(text: &str, i: usize) -> usize {
+    match &text[i..] {
+        rest if rest.starts_with(';') => rest.find('\n').map_or(text.len(), |n| i + n + 1),
+        _ => i,
+    }
+}
+
+/// Whether `edn_format` takes `c` as part of a number, symbol or keyword.
+fn is_edn_atom(c: char) -> bool {
+    ".*+!-_?$%&=<>/:".contains(c) || c.is_alphabetic() || c.is_numeric()
 }
 
 #[cfg(test)]
@@ -188,6 +296,13 @@ mod tests {
             ("a.b.c.d = 1", 3),
             ("[a.b.c]\nd = 1", 3),
             ("[[a.b]]\nc = 1", 3),
+            ("a = {b.c = {d.e = 1}, f = 1}", 4),
+            ("a = {b.c = [{d.e = 1}]}\nf.g = [1]", 5),
+            ("a.b = [[1], [1]]\nc.d = 1", 3),
+            ("[a.b]\nc.d = {e = [1]}\n[f]\ng = {h = 1}", 5),
+            ("  [a.b] # x\n  c = [[1]]", 4),
+            ("[[a]]\n[[a.b]]\n[a.b.c]\nd = 1", 5),
+            ("a = [\n[1],\n[2]\n]\nb = [1]", 2),
             ("a = [1.5, 2.5, 3.5, 4.5]", 2),
             ("a = 1979-05-27T07:32:00.5Z", 1),
             // Brackets in strings, keys and comments are not nesting.
@@ -217,10 +332,24 @@ mod tests {
             ("[#a 1 #b 2 #c 3]", 2),
             ("#_#_ 1 2", 2),
             ("[#a [1] [[2]]]", 3),
+            // A discarded form leaves the tags before it waiting.
+            ("#a #_ 1 #a #_ \"x\" #a #_ [1] 2", 5),
+            ("#a #_ \\x #a #_ :k #a #_ #b 1 2", 5),
+            ("[#_ 1 #_ 2 #_ 3 4]", 2),
+            // Whatever follows `#` is its tag, though only a symbol is valid.
+            ("# a # b # c 1", 3),
+            ("####a 1", 4),
+            ("#;x\n;y\na #\u{2003}b\u{2003}[1]", 3),
+            ("#a#b[1]", 3),
+            // Only the first form is read.
+            ("1 [[[1]]]", 0),
             // Brackets in strings, characters and comments are not nesting.
             ("[\"[[ \\\" [[\" ; [[[\n 1]", 1),
             ("[\\[ \\( \\{ \\\" [1]]", 2),
-            ("a#[1]", 1),
+            ("[\\newline [1]]", 2),
+            ("[\\aé [1]]", 2),
+            ("[a;[[[\nb [1]]", 2),
+            ("[1 ; ]\n;; [[\n [2]]", 2),
         ] {
             assert_eq!(edn_past_limit(text, depth), None, "{text}");
             if depth > 0 {
