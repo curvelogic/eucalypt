@@ -58,7 +58,7 @@ fn read_to_core_impl<'smap>(
         }
         "jsonl" => {
             let text = files.source(file_id)?.to_string();
-            jsonl::read_jsonl(files, source_map, file_id, &text)
+            jsonl::read_jsonl(files, source_map, file_id, &text, data_only)
         }
         "toml" => toml::read_toml(source_map, file_id, files.source(file_id)?, data_only),
         "text" => text::read_text(source_map, file_id, files.source(file_id)?),

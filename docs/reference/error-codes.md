@@ -129,12 +129,17 @@ type, so that what you export matches what you evaluated.
 
 **What it means:** the output format needs the document to have a
 particular structure, and the value being rendered does not have it.
-Three cases raise it.
+Four cases raise it.
 
 **Whole-document shape.** `html` output renders *hiccup* markup — a list
 whose first item is the tag, optionally followed by an attribute block
 and then contents — so rendering a block, or a bare scalar, has no
 meaning as html.
+
+**Names in html.** HTML can escape a character in text or in an attribute's
+value, but not in a tag or attribute name. A name that contains white space,
+a control character, a quote, `<`, `>`, `/` or `=` is refused, as are an empty
+name and a tag that does not start with a letter from a to z.
 
 **Block keys.** `json`, `toml` and `eu` output all need block keys to be
 text: JSON object keys and TOML keys are strings, and eucalypt's own
@@ -166,6 +171,19 @@ error[EU-RENDER-SHAPE]: cannot render this document as html: the value to render
   = to render arbitrary data instead, choose a format that accepts any shape, such as 'yaml', 'json' or 'text'
 ```
 
+**Example (name in html):**
+
+```eucalypt
+` { target: :main format: :html }
+main: [:p, { 'data id': 1 }, "text"]
+```
+
+```text
+error[EU-RENDER-SHAPE]: cannot render this document as html: "data id" cannot be the name of an attribute
+  = the name of an attribute must not be empty and must not contain white space, control characters, quotes, '<', '>', '/' or '='
+  = html has no way to escape a character in a name, only in text and attribute values
+```
+
 **Example (block key):**
 
 ```eucalypt
@@ -194,7 +212,9 @@ error[EU-RENDER-SHAPE]: cannot render this document as YAML: the value is nested
 **How to fix it:** for a shape mismatch, build the value as hiccup
 markup, e.g. `[:div, { id: "top" }, "hello"]`, and select it with a
 target or `-e` so that html is given the markup itself rather than the
-enclosing unit's block. For a block key, give the block symbol keys —
+enclosing unit's block. For a name html cannot hold, correct the name, or
+drop it if it comes from data you do not control. For a block key, give
+the block symbol keys —
 e.g. `kv-block(:one, "a")` — or convert the key to text with `str`
 before rendering. In either case you can instead choose a format that
 accepts the document as it stands: `yaml`, `json` or `text` for

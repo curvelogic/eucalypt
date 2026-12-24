@@ -3056,6 +3056,18 @@ pub fn test_error_215() {
     run_error_test(&error_opts("215_html_scalar_shape.eu"));
 }
 
+/// HTML has no way to escape a tag or attribute name, so one it cannot hold
+/// was written as it was, and what was in it was read as markup.
+#[test]
+pub fn test_error_495_html_attribute_name() {
+    run_error_test(&error_opts("495_html_attribute_name.eu"));
+}
+
+#[test]
+pub fn test_error_496_html_tag_name() {
+    run_error_test(&error_opts("496_html_tag_name.eu"));
+}
+
 #[test]
 /// eu-1z503 — a non-text block key aborted the process inside
 /// `AsKey::as_key`. Reachable from ordinary source via `kv-block(1, "a")`,

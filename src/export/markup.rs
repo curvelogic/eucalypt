@@ -26,6 +26,46 @@ fn markup_rejection(reason: &str) -> Rejection {
     ])
 }
 
+/// Whether `c` may be in a tag or attribute name.
+///
+/// HTML cannot escape a character in a name, so one that would end the name,
+/// or the tag it is in, cannot be written.
+fn is_name_char(c: char) -> bool {
+    !(c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '<' | '>' | '/' | '='))
+}
+
+/// Refuse `name` as a tag unless HTML reads it back as one.
+///
+/// A tag starts with an ASCII letter: `<` before anything else is text, or
+/// the start of a comment.
+fn check_tag(name: &str) -> Option<Rejection> {
+    (!name.starts_with(|c: char| c.is_ascii_alphabetic()) || !name.chars().all(is_name_char))
+        .then(|| name_rejection("a tag", name, "must start with a letter from a to z and "))
+}
+
+/// Refuse `name` as an attribute unless HTML reads it back as one.
+fn check_attribute(name: &str) -> Option<Rejection> {
+    (name.is_empty() || !name.chars().all(is_name_char))
+        .then(|| name_rejection("an attribute", name, "must not be empty and "))
+}
+
+fn name_rejection(what: &str, name: &str, rule: &str) -> Rejection {
+    const SHOWN: usize = 40;
+    let mut shown: String = name.chars().take(SHOWN).collect();
+    if name.chars().nth(SHOWN).is_some() {
+        shown.push('…');
+    }
+    Rejection::new(format!("{shown:?} cannot be the name of {what}")).with_notes([
+        format!(
+            "the name of {what} {rule}must not contain white space, control \
+             characters, quotes, '<', '>', '/' or '='"
+        ),
+        "html has no way to escape a character in a name, only in text and \
+         attribute values"
+            .to_string(),
+    ])
+}
+
 /// A markup element together with its content
 #[derive(PartialEq, Eq, Debug)]
 pub struct Element {
@@ -168,6 +208,11 @@ where
                 "the value to render is a single scalar, but markup output \
                  needs a hiccup element — a list whose first item is the tag",
             )),
+            Event::OutputScalar(_, name) => match self.stack.last() {
+                Some(Expectation::EmptyElement) => check_tag(&as_text(name)),
+                Some(Expectation::EvenAttrAccumulation(_)) => check_attribute(&as_text(name)),
+                _ => None,
+            },
             // Guards for the two shapes that previously reached a panic!
             // inside `emit`. Both mean an attribute block was left open
             // where an element was expected.
@@ -436,5 +481,47 @@ pub mod tests {
                 vec![],
             ))
         );
+    }
+
+    /// The rejection, if any, of `name` as a tag and as an attribute.
+    fn refused(name: &str) -> (bool, bool) {
+        let scalar = || Event::OutputScalar(RenderMetadata::empty(), Primitive::Str(name.into()));
+        let mut emitter = MarkupEmitterInternal::new(TestSerialiser::default());
+        emitter
+            .emit(Event::OutputSequenceStart(RenderMetadata::empty()))
+            .expect("test sink cannot fail");
+        let tag = emitter.unacceptable(&scalar()).is_some();
+        let mut emit = |event: Event| emitter.emit(event).expect("test sink cannot fail");
+        emit(Event::OutputScalar(
+            RenderMetadata::empty(),
+            Primitive::Str("p".into()),
+        ));
+        emit(Event::OutputBlockStart(RenderMetadata::empty()));
+        let attribute = emitter.unacceptable(&scalar()).is_some();
+        // The same text is always fine as an attribute's value.
+        emitter
+            .emit(Event::OutputScalar(
+                RenderMetadata::empty(),
+                Primitive::Str("title".into()),
+            ))
+            .expect("test sink cannot fail");
+        assert_eq!(emitter.unacceptable(&scalar()), None);
+        (tag, attribute)
+    }
+
+    #[test]
+    pub fn test_names_html_cannot_hold_are_refused() {
+        for name in ["div", "h1", "my-element", "svg:rect", "x.y", "p\u{e9}"] {
+            assert_eq!(refused(name), (false, false), "{name:?}");
+        }
+        // Names that frameworks give attributes, but that no tag can have.
+        for name in ["@click", ":class", "#ref", "[value]", "(input)", "1", "!--"] {
+            assert_eq!(refused(name), (true, false), "{name:?}");
+        }
+        for name in [
+            "", "a b", "a\tb", "a\nb", "a\u{c}b", "a\0", "a/b", "a>b", "a<b", "a=b", "a\"b", "a'b",
+        ] {
+            assert_eq!(refused(name), (true, true), "{name:?}");
+        }
     }
 }
