@@ -290,6 +290,16 @@ impl SourceLoader {
         self
     }
 
+    /// Treat the loaded file at `locator` as a library that comes with `eu`,
+    /// though it was read by path: `cargo xtask prelude-compile` loads the
+    /// prelude's source so, and its operators must be cooked as the embedded
+    /// prelude's are.
+    pub fn mark_library(&mut self, locator: &Locator) {
+        if let Some(id) = self.locators.get(locator) {
+            self.source_map.mark_resource_file(*id);
+        }
+    }
+
     /// Write diagnostics to stderr as JSON Lines, one object per diagnostic
     /// (`--error-format json`), rather than in the human-readable form.
     pub fn with_json_diagnostics(mut self, json: bool) -> Self {

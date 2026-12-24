@@ -25,11 +25,12 @@ pub const MAX_EXPRESSION_DEPTH: usize = 10_000;
 /// not have, and reads it again.
 pub const MAX_TYPE_DEPTH: usize = 1_000;
 
-/// The most levels an `s"…"` type may have once its aliases are expanded.
+/// The most levels a type may have once its aliases are expanded.
 ///
 /// Aliases put one annotation inside another, so this is higher than
-/// [`MAX_TYPE_DEPTH`]. Such a type is read only when the program runs, not
-/// from inside the checker's recursion.
+/// [`MAX_TYPE_DEPTH`]. The checker still has the stack for such a type inside
+/// the deepest expression it takes, and so does the parser when an `s"…"`
+/// type is read again at run time.
 pub const MAX_EXPANDED_TYPE_DEPTH: usize = 2_000;
 
 /// How far the type parser may recurse for each level of the type allowed.

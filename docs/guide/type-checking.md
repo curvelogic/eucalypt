@@ -64,10 +64,10 @@ your pipelines automatically.
   rather than guessing.
 - **Dynamic block construction.** `block(kvs)` constructs a block
   from a list of pairs at runtime; the checker cannot know its shape.
-- **Most mismatches at operator call sites.** An operator's `type:`
-  is checked at a call site only for a value that can never be
-  called — a number, string, symbol, boolean, null or date-time —
-  passed where the operator's type takes a function (see
+- **Most mismatches at calls to the prelude's operators.** The `type:`
+  of `+`, `;` and the like is checked at a call site only for a value
+  that can never be called — a number, string, symbol, boolean, null or
+  date-time — passed where the operator's type takes a function (see
   [Operators](#operators)).
 
 ---
@@ -111,13 +111,16 @@ Operators use the same metadata syntax:
 (x |> f): f(x)
 ```
 
-At a call site, the checker uses an operator's type for one check: a
-value that can never be called — a number, string, symbol, boolean,
-null or date-time — passed where the type takes a function is a
-warning. `inc ; 5` warns, since `;` composes two functions; `5 + "a"`
-does not. When such a value is later called, the runtime error names
-it and points back at the operand it came from, however far away the
-call is:
+An operator you define is checked as a function is: its body against its
+`type:`, and the operands at each call.
+
+At a call to one of the prelude's operators, the checker uses its type
+for one check only: a value that can never be called — a number, string,
+symbol, boolean, null or date-time — passed where the type takes a
+function is a warning. `inc ; 5` warns, since `;` composes two
+functions; `5 + "a"` does not. When such a value is later called, the
+runtime error names it and points back at the operand it came from,
+however far away the call is:
 
 ```
 error: tried to call the number -1 as a function

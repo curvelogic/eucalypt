@@ -68,6 +68,13 @@ impl ParseError {
             too_deep: true,
         }
     }
+
+    /// The error for a type that its aliases, once expanded, make too deep.
+    pub fn expanded_too_deep() -> Self {
+        let mut error = Self::too_deep(0, MAX_EXPANDED_TYPE_DEPTH);
+        error.message.push_str(", once its aliases are expanded");
+        error
+    }
 }
 
 impl fmt::Display for ParseError {

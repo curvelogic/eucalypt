@@ -127,9 +127,10 @@ A type may nest at most 1,000 levels deep. Each list, tuple, record, arrow,
 only group are not, though a type with thousands of them, one inside another,
 is refused too. Deeper than that is `invalid type annotation: … type
 nested too deeply`: a warning on a `type:` annotation or a `types:` alias,
-which is then ignored, and an error on an `s"…"` type string. An `s"…"` type
-may reach 2,000 levels once its aliases are expanded, and is an error when
-evaluated if it goes deeper.
+which is then ignored, and an error on an `s"…"` type string. A type may
+reach 2,000 levels once its aliases are expanded: past that the same
+warning or error adds `once its aliases are expanded`, and an `s"…"` type
+fails when evaluated.
 
 ### Binding errors (unresolved and self-referential names)
 

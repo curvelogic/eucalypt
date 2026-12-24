@@ -590,6 +590,7 @@ fn every_blob_signature_matches_the_source_analysis() {
     for input in &inputs {
         loader.load(input).expect("load");
     }
+    loader.mark_library(&Locator::Fs(root().join(PRELUDE_SOURCE_PATH)));
     for input in &inputs {
         loader.translate(input).expect("translate");
     }

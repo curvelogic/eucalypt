@@ -173,6 +173,7 @@ fn compile_prelude_in(workspace_root: &Path) -> Result<()> {
     for inp in &all_inputs {
         loader.load(inp).with_context(|| format!("load {inp}"))?;
     }
+    loader.mark_library(&locator);
     // Tags match `all_inputs`' fixed order (build-meta, io, args, prelude) and
     // must match `tag_for_prelude_side_input` in `src/driver/check.rs`, which
     // re-keys these by `Input` identity (locator/name/format), not position.

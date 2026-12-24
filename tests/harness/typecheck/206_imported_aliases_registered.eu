@@ -1,0 +1,13 @@
+{
+  doc: "Aliases imported inside `types:` are registered, used by another entry or not (eu-92f0m.16)."
+  types: { { import: "../testdata/type_aliases.eu" } Doc: "string" }
+}
+
+` { type: "Count" }
+n: "x"
+
+` { type: "Name" }
+s: 5
+
+` { type: "Count" }
+right: 3

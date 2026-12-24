@@ -289,6 +289,40 @@ impl<'expr> ScopeTracker<'expr> {
         }
     }
 
+    /// Mark the entries an import brings into the `types:` block of the
+    /// metadata `meta`.
+    ///
+    /// The type checker reads them as aliases wherever a type string names
+    /// one, which is no reference to the binding, so they look unused here.
+    /// Only strings are kept: they have nothing else to keep alive.
+    fn keep_type_aliases(&mut self, meta: &RcMarkExpr) {
+        fn is_string(expr: &RcMarkExpr) -> bool {
+            match &*expr.inner {
+                Expr::Meta(_, e, _) => is_string(e),
+                Expr::Literal(_, Primitive::Str(_) | Primitive::TypeData(_)) => true,
+                _ => false,
+            }
+        }
+        let Expr::Block(_, block) = &*meta.inner else {
+            return;
+        };
+        let mut types = block.get("types");
+        while let Some(expr) = types {
+            types = match &*expr.inner {
+                Expr::Let(_, scope, _) => {
+                    for b in &scope.pattern {
+                        if is_string(&b.expr) && b.expr.mark() {
+                            self.marked_count += 1;
+                        }
+                    }
+                    Some(&scope.body)
+                }
+                Expr::Meta(_, e, _) => Some(e),
+                _ => None,
+            };
+        }
+    }
+
     /// When usage of one expression implies usage of another higher
     /// up the tree (e.g. its metadata), we
     /// propagate seen flags using this.
@@ -391,6 +425,9 @@ impl<'expr> ScopeTracker<'expr> {
             }
             Expr::Meta(_, e, m) => {
                 self.depend(e, m);
+                if self.reachable || m.state() == SeenState::Seen {
+                    self.keep_type_aliases(m);
+                }
                 self.traverse(e);
                 self.traverse(m);
             }
