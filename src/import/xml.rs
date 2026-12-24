@@ -49,9 +49,9 @@ pub fn read_xml<'src>(
     _source_map: &'src mut SourceMap,
     file_id: usize,
     text: &'src str,
-    data_only: bool,
+    _data_only: bool,
 ) -> Result<RcExpr, SourceError> {
-    XmlImporter::new(file_id, text).parse(nesting::limit(data_only))
+    XmlImporter::new(file_id, text).parse(nesting::LIMIT)
 }
 
 struct XmlImporter<'src> {
@@ -78,7 +78,7 @@ impl<'src> XmlImporter<'src> {
 
     /// Read the document, which is an error if its elements nest more than
     /// `limit` deep.
-    pub fn parse(&mut self, limit: Option<usize>) -> Result<RcExpr, SourceError> {
+    pub fn parse(&mut self, limit: usize) -> Result<RcExpr, SourceError> {
         let mut buf = Vec::new();
         let mut stack: VecDeque<ProtoElement> = VecDeque::new();
         let mut text_buf = String::new();
@@ -151,15 +151,15 @@ impl<'src> XmlImporter<'src> {
     }
 
     /// Fail if an element inside `open` others is past `limit`.
-    fn check_nesting(&self, open: usize, limit: Option<usize>) -> Result<(), SourceError> {
-        match limit {
-            Some(limit) if open >= limit => Err(SourceError::NestedTooDeeply(
-                limit,
-                self.file_id,
-                self.span(),
-            )),
-            _ => Ok(()),
+    fn check_nesting(&self, open: usize, limit: usize) -> Result<(), SourceError> {
+        if open < limit {
+            return Ok(());
         }
+        Err(SourceError::NestedTooDeeply(
+            limit,
+            self.file_id,
+            self.span(),
+        ))
     }
 
     /// Flush the accumulated text run (literal text plus resolved
@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn every_kind_of_element_counts_towards_nesting() {
         for (xml, levels) in [("<a/>", 1), ("<a><b/></a>", 2), ("<a><b>x</b><c/></a>", 2)] {
-            let parse = |limit| XmlImporter::new(0, xml).parse(Some(limit));
+            let parse = |limit| XmlImporter::new(0, xml).parse(limit);
             assert!(parse(levels).is_ok(), "{xml}");
             assert!(
                 matches!(parse(levels - 1), Err(SourceError::NestedTooDeeply(..))),

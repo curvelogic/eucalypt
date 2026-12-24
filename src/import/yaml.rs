@@ -117,18 +117,16 @@ impl<'smap> Receiver<'smap> {
     /// Whether a value that nests `depth` deep may come next. If not, record
     /// the error.
     fn check_depth(&mut self, depth: usize, marker: Marker) -> bool {
-        match nesting::limit(self.data_only) {
-            Some(limit) if self.stack.len() + depth > limit => {
-                let i = byte_index(marker);
-                self.error = Some(SourceError::NestedTooDeeply(
-                    limit,
-                    self.file_id,
-                    Span::new(i, i),
-                ));
-                false
-            }
-            _ => true,
+        let fits = self.stack.len() + depth <= nesting::LIMIT;
+        if !fits {
+            let i = byte_index(marker);
+            self.error = Some(SourceError::NestedTooDeeply(
+                nesting::LIMIT,
+                self.file_id,
+                Span::new(i, i),
+            ));
         }
+        fits
     }
 
     /// How much deeper the block or list being accumulated is for taking in
@@ -1497,7 +1495,7 @@ z: !!int 1234232353
     /// text is, so it counts towards the limit.
     #[test]
     pub fn test_aliases_count_towards_nesting() {
-        let limit = nesting::limit(false).unwrap();
+        let limit = nesting::LIMIT;
         let lists = |links: usize| {
             let mut text = "- &a0 []\n".to_string();
             for i in 1..links {

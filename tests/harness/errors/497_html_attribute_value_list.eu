@@ -1,0 +1,2 @@
+` "A list as an attribute value is refused. Read as an element, it put names and values out of step, and `title`'s value was written as an attribute's name."
+page: [:p, { class: ["a"], title: "onclick", alt: ["b"] }, "text"] render-as(:html)

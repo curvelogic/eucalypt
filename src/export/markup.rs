@@ -49,13 +49,38 @@ fn check_attribute(name: &str) -> Option<Rejection> {
         .then(|| name_rejection("an attribute", name, "must not be empty and "))
 }
 
-fn name_rejection(what: &str, name: &str, rule: &str) -> Rejection {
+/// Refuse the list or block that `event` opens inside an attribute block.
+fn attribute_shape_rejection(event: &Event, inside: Option<&Expectation>) -> Rejection {
+    let found = match event {
+        Event::OutputSequenceStart(_) => "a list",
+        _ => "a block",
+    };
+    let place = match inside {
+        Some(Expectation::OddAttrAccumulation(_, name)) => {
+            format!("the value of the attribute {}", shown(name))
+        }
+        _ => "the name of an attribute".to_string(),
+    };
+    Rejection::new(format!("{place} is {found}")).with_notes([
+        "the name and the value of an attribute must each be a single scalar, such as text \
+         or a number"
+            .to_string(),
+    ])
+}
+
+/// `name` quoted, and cut short if it is long.
+fn shown(name: &str) -> String {
     const SHOWN: usize = 40;
     let mut shown: String = name.chars().take(SHOWN).collect();
     if name.chars().nth(SHOWN).is_some() {
         shown.push('…');
     }
-    Rejection::new(format!("{shown:?} cannot be the name of {what}")).with_notes([
+    format!("{shown:?}")
+}
+
+fn name_rejection(what: &str, name: &str, rule: &str) -> Rejection {
+    let name = shown(name);
+    Rejection::new(format!("{name} cannot be the name of {what}")).with_notes([
         format!(
             "the name of {what} {rule}must not contain white space, control \
              characters, quotes, '<', '>', '/' or '='"
@@ -208,6 +233,18 @@ where
                 "the value to render is a single scalar, but markup output \
                  needs a hiccup element — a list whose first item is the tag",
             )),
+            // HTML has no list or block to write there. Taken as one, it
+            // would put the attribute's name and value out of step, and what
+            // is a value in the program would become a name.
+            Event::OutputSequenceStart(_) | Event::OutputBlockStart(_)
+                if matches!(
+                    self.stack.last(),
+                    Some(Expectation::EvenAttrAccumulation(_))
+                        | Some(Expectation::OddAttrAccumulation(_, _))
+                ) =>
+            {
+                Some(attribute_shape_rejection(event, self.stack.last()))
+            }
             Event::OutputScalar(_, name) => match self.stack.last() {
                 Some(Expectation::EmptyElement) => check_tag(&as_text(name)),
                 Some(Expectation::EvenAttrAccumulation(_)) => check_attribute(&as_text(name)),

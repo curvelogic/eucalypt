@@ -25,7 +25,7 @@ pub fn read_toml<'smap>(
     text: &'smap str,
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
-    nesting::check(text, file_id, data_only, nesting::toml_past_limit)?;
+    nesting::check(text, file_id, nesting::toml_past_limit)?;
     let value = text
         .parse::<Value>()
         .map_err(|e| SourceError::InvalidToml(e.to_string(), file_id))?;

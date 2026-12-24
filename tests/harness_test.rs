@@ -3068,6 +3068,25 @@ pub fn test_error_496_html_tag_name() {
     run_error_test(&error_opts("496_html_tag_name.eu"));
 }
 
+/// A list as an attribute's value put the names and values after it out of
+/// step, so that a value was written as a name.
+#[test]
+pub fn test_error_497_html_attribute_value_list() {
+    run_error_test(&error_opts("497_html_attribute_value_list.eu"));
+}
+
+/// eu-92f0m.18 — `edn-format` panics on such a character.
+#[test]
+pub fn test_error_498_edn_character_cut() {
+    run_error_test(&error_opts("498_edn_character_cut.eu"));
+}
+
+/// Text read at run time has the nesting limit that an imported file has.
+#[test]
+pub fn test_error_499_parse_as_nested_too_deeply() {
+    run_error_test(&error_opts("499_parse_as_nested_too_deeply.eu"));
+}
+
 #[test]
 /// eu-1z503 — a non-text block key aborted the process inside
 /// `AsKey::as_key`. Reachable from ordinary source via `kv-block(1, "a")`,

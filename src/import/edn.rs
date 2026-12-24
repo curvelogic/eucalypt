@@ -25,7 +25,7 @@ pub fn read_edn<'smap>(
     text: &'smap str,
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
-    nesting::check(text, file_id, data_only, nesting::edn_past_limit)?;
+    nesting::check(text, file_id, nesting::edn_past_limit)?;
     // edn-format panics on a character such as `\uaaaé`. Give it a wrong code
     // that it can read there, and it reports the error and its position.
     let cut = nesting::edn_cut_character(text)

@@ -10,8 +10,8 @@ data: yaml-with-eu-tag parse-as(:yaml)
 
 result-val: data.result
 
-# Each line of JSONL is read in the same mode (here one line of each kind of
-# expression: an operator, a list, and a constant).
+` "Each line of JSONL is read in the same mode (here one line of each kind of
+expression: an operator, a list, and a constant)."
 jsonl-with-eu-tags: c"!eu '6 * 7'\n!eu '[1, 2]'\n!eu '__NULL'"
 
 tests: {

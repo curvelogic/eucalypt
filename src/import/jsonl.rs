@@ -126,4 +126,27 @@ null"#;
         let expected = acore::list(vec![acore::num(1), acore::num(2)]);
         assert_eq!(result, expected);
     }
+
+    /// Aliases nest what they name, however shallow the text is. Text read as
+    /// data was once not limited, so a short line could overflow the stack.
+    #[test]
+    fn test_chained_aliases_are_limited_in_data() {
+        let read = |links: usize| {
+            let mut line = "[&a0 []".to_string();
+            for i in 1..links {
+                line.push_str(&format!(", &a{i} [*a{}]", i - 1));
+            }
+            line.push(']');
+            let mut sm = SourceMap::new();
+            let mut files = SimpleFiles::new();
+            let file_id = files.add("test.jsonl".to_string(), line.clone());
+            read_jsonl(&mut files, &mut sm, file_id, &line, true).map(|_| ())
+        };
+        // The outer list is a level too.
+        assert!(read(super::super::nesting::LIMIT - 1).is_ok());
+        assert!(matches!(
+            read(super::super::nesting::LIMIT),
+            Err(SourceError::InvalidJsonl(..))
+        ));
+    }
 }

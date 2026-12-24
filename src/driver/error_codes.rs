@@ -92,12 +92,19 @@ const CATALOGUE: &[(&str, &str)] = &[
         "EU-RENDER-SHAPE: document shape not accepted by the output format\n\
      \n\
      The output format needs the document to have a particular structure,\n\
-     and the value being rendered does not have it. Three cases raise it.\n\
+     and the value being rendered does not have it. Four cases raise it.\n\
      \n\
      Whole-document shape. html output renders hiccup markup - a list\n\
      whose first item is the tag, optionally followed by an attribute\n\
      block and then contents - so rendering a block, or a bare scalar,\n\
      has no meaning as html.\n\
+     \n\
+     Names and attributes in html. HTML can escape a character in text or\n\
+     in an attribute's value, but not in a tag or attribute name. A name\n\
+     that contains white space, a control character, a quote, <, >, / or =\n\
+     is refused, as are an empty name and a tag that does not start with a\n\
+     letter from a to z. An attribute's name and value must each be a\n\
+     single scalar, so a list or block in either place is refused too.\n\
      \n\
      Block keys. json, toml and eu output all need block keys to be\n\
      text: JSON object keys and TOML keys are strings, and eucalypt's\n\
@@ -120,6 +127,14 @@ const CATALOGUE: &[(&str, &str)] = &[
      \x20   the value to render is a block, but markup output needs a\n\
      \x20   hiccup element - a list whose first item is the tag\n\
      \n\
+     Example (name in html):\n\
+     \n\
+     \x20   ` { target: :main format: :html }\n\
+     \x20   main: [:p, { 'data id': 1 }, \"text\"]\n\
+     \n\
+     \x20   error[EU-RENDER-SHAPE]: cannot render this document as html:\n\
+     \x20   \"data id\" cannot be the name of an attribute\n\
+     \n\
      Example (block key):\n\
      \n\
      \x20   ` { target: :main format: :json }\n\
@@ -139,7 +154,10 @@ const CATALOGUE: &[(&str, &str)] = &[
      How to fix it: for a shape mismatch, build the value as hiccup\n\
      markup, e.g. [:div, { id: \"top\" }, \"hello\"], and select it with a\n\
      target or -e so that html is given the markup itself rather than\n\
-     the enclosing unit's block. For a block key, give the block symbol\n\
+     the enclosing unit's block. For a name html cannot hold, correct\n\
+     the name, or drop it if it comes from data you do not control. For\n\
+     a list as an attribute's value, join it into one string. For a\n\
+     block key, give the block symbol\n\
      keys - e.g. kv-block(:one, \"a\") - or convert the key to text with\n\
      str before rendering. In either case you can instead choose a\n\
      format that accepts the document as it stands: yaml, json or text\n\

@@ -7,39 +7,26 @@
 use codespan::{ByteIndex, ByteOffset, Span};
 
 use super::error::SourceError;
-use crate::common::depth::{MAX_EXPRESSION_DEPTH, MAX_OUTPUT_DEPTH};
+use crate::common::depth::MAX_EXPRESSION_DEPTH;
 
-/// The most levels data may nest, or `None` for no limit.
+/// The most levels data may nest.
 ///
 /// An imported file becomes part of the program's expression, where every
-/// list or block is at least one level. Data parsed at run time
-/// (`data_only`) does not, but in the WASM build it needs a limit too, as the
-/// stack is small there.
-pub(super) fn limit(data_only: bool) -> Option<usize> {
-    if !data_only {
-        Some(MAX_EXPRESSION_DEPTH)
-    } else if cfg!(target_arch = "wasm32") {
-        Some(MAX_EXPRESSION_DEPTH.min(MAX_OUTPUT_DEPTH))
-    } else {
-        None
-    }
-}
+/// list or block is at least one level. Text parsed at run time by `parse-as`
+/// does not, but it is read by the same recursive parsers.
+pub(super) const LIMIT: usize = MAX_EXPRESSION_DEPTH;
 
 /// Fail if `past_limit` finds a place where `text` nests past the limit.
 pub(super) fn check(
     text: &str,
     file_id: usize,
-    data_only: bool,
     past_limit: fn(&str, usize) -> Option<usize>,
 ) -> Result<(), SourceError> {
-    let Some(limit) = limit(data_only) else {
-        return Ok(());
-    };
-    match past_limit(text, limit) {
+    match past_limit(text, LIMIT) {
         Some(offset) => {
             let start = ByteIndex(offset as u32);
             let span = Span::new(start, start + ByteOffset(1));
-            Err(SourceError::NestedTooDeeply(limit, file_id, span))
+            Err(SourceError::NestedTooDeeply(LIMIT, file_id, span))
         }
         None => Ok(()),
     }

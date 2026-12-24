@@ -136,10 +136,13 @@ whose first item is the tag, optionally followed by an attribute block
 and then contents — so rendering a block, or a bare scalar, has no
 meaning as html.
 
-**Names in html.** HTML can escape a character in text or in an attribute's
+**Names and attributes in html.** HTML can escape a character in text or in an attribute's
 value, but not in a tag or attribute name. A name that contains white space,
 a control character, a quote, `<`, `>`, `/` or `=` is refused, as are an empty
 name and a tag that does not start with a letter from a to z.
+An attribute's name and value must each be a single scalar, so a list or
+block in either place is refused too: join a list of classes with `str.join-on`,
+for example.
 
 **Block keys.** `json`, `toml` and `eu` output all need block keys to be
 text: JSON object keys and TOML keys are strings, and eucalypt's own
@@ -213,7 +216,8 @@ error[EU-RENDER-SHAPE]: cannot render this document as YAML: the value is nested
 markup, e.g. `[:div, { id: "top" }, "hello"]`, and select it with a
 target or `-e` so that html is given the markup itself rather than the
 enclosing unit's block. For a name html cannot hold, correct the name, or
-drop it if it comes from data you do not control. For a block key, give
+drop it if it comes from data you do not control. For a list as an attribute's
+value, join it into one string. For a block key, give
 the block symbol keys —
 e.g. `kv-block(:one, "a")` — or convert the key to text with `str`
 before rendering. In either case you can instead choose a format that
