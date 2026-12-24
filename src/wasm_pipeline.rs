@@ -774,6 +774,7 @@ fn load_libraries(
             let parsed = match &origin {
                 _ if format == "eu" => {
                     let (ast, errors) = rowan::parse_unit(text).into_parts();
+                    check_nesting(&errors, file_id, files)?;
                     if !errors.is_empty() {
                         let message = match &origin {
                             Origin::Library(name) => {
@@ -963,7 +964,7 @@ fn format_parse_error_notes(
         .collect()
 }
 
-/// Fail if the source's brackets nest past the limit.
+/// Fail if the brackets of a file nest past the limit.
 fn check_nesting(
     errors: &[rowan::ParseError],
     file_id: usize,

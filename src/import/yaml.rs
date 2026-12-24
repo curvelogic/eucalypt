@@ -1,7 +1,7 @@
 //! Import YAML and transform into core syntax
 use crate::core::{desugar::Desugarer, expr::*};
 use crate::import::error::SourceError;
-use crate::import::saturating_byte_index;
+use crate::import::{nesting, saturating_byte_index};
 use crate::{
     common::sourcemap::{Smid, SourceMap},
     syntax::{error::ParserError, parser},
@@ -31,12 +31,20 @@ pub fn read_yaml<'smap>(
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
     let mut receiver = Receiver::new(files, source_map, file_id, data_only);
-    Parser::new(text.chars())
-        .load(&mut receiver, false)
-        .map_err(|scan_error| {
+    let mut parser = Parser::new(text.chars());
+    // Take events up to the end of the first document one by one, as
+    // `Parser::load` recurses for each level of nesting.
+    loop {
+        let (event, marker) = parser.next().map_err(|scan_error| {
             let i = saturating_byte_index(scan_error.marker().index());
             SourceError::InvalidYaml(scan_error.to_string(), file_id, Span::new(i, i))
         })?;
+        let ended = matches!(event, Event::DocumentEnd | Event::StreamEnd);
+        receiver.on_event(event, marker);
+        if ended {
+            break;
+        }
+    }
 
     // Check for deferred errors (e.g., undefined alias)
     if let Some(err) = receiver.error {
@@ -91,6 +99,22 @@ impl<'smap> Receiver<'smap> {
     /// Mint a new smid for the specified span
     pub fn new_smid(&mut self, span: Span) -> Smid {
         self.source_map.add(self.file_id, span)
+    }
+
+    /// Start accumulating a list or block, unless it nests too deeply:
+    /// completing a block recurses over all that is in it.
+    fn open(&mut self, accumulation: Expectation, marker: Marker) {
+        match nesting::limit(self.data_only) {
+            Some(limit) if self.stack.len() >= limit => {
+                let i = byte_index(marker);
+                self.error = Some(SourceError::NestedTooDeeply(
+                    limit,
+                    self.file_id,
+                    Span::new(i, i),
+                ));
+            }
+            _ => self.stack.push(accumulation),
+        }
     }
 
     /// Complete the currently accumulating list
@@ -519,8 +543,7 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::SequenceStart(anchor_id) => {
                 // anchor_id > 0 indicates an anchored element (yaml-rust convention)
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
-                self.stack
-                    .push(Expectation::new_list(byte_index(marker), anchor));
+                self.open(Expectation::new_list(byte_index(marker), anchor), marker);
             }
             Event::SequenceEnd => {
                 self.complete_list(byte_index(marker));
@@ -528,8 +551,7 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::MappingStart(anchor_id) => {
                 // anchor_id > 0 indicates an anchored element (yaml-rust convention)
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
-                self.stack
-                    .push(Expectation::new_block(byte_index(marker), anchor));
+                self.open(Expectation::new_block(byte_index(marker), anchor), marker);
             }
             Event::MappingEnd => {
                 self.complete_block(byte_index(marker));

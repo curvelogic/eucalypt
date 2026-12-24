@@ -131,10 +131,11 @@ What counts as a level is the same: [Error Messages](../reference/error-messages
 describes it. In particular each operator of a chain without parentheses
 (`1 + 1 + …`) is one, so a generated sum of more than 500 terms is refused;
 fold over a list instead. Past a limit the call fails with a `nested too
-deeply` error. The limits on expressions apply to supplied files too, but a
-YAML, TOML or EDN file nested thousands deep can still exhaust the stack
-while it is read, which JavaScript sees as a thrown `RuntimeError` or
-`RangeError`.
+deeply` error.
+
+The limit on expressions applies to supplied files too, of every format. In
+the WASM build it also applies to data read with `parse-as`, which `eu` does
+not limit.
 
 ## An example
 

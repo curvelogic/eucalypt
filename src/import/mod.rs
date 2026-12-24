@@ -11,6 +11,7 @@ pub mod error;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod git;
 pub mod jsonl;
+mod nesting;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stream;
 pub mod text;
@@ -62,7 +63,7 @@ fn read_to_core_impl<'smap>(
         "toml" => toml::read_toml(source_map, file_id, files.source(file_id)?, data_only),
         "text" => text::read_text(source_map, file_id, files.source(file_id)?),
         "csv" => csv::read_csv(source_map, file_id, files.source(file_id)?),
-        "xml" => xml::read_xml(source_map, file_id, files.source(file_id)?),
+        "xml" => xml::read_xml(source_map, file_id, files.source(file_id)?, data_only),
         "edn" => edn::read_edn(source_map, file_id, files.source(file_id)?, data_only),
         _ => Err(SourceError::UnknownSourceFormat(
             format.to_string(),

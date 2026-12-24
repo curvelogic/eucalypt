@@ -9179,6 +9179,21 @@ pub fn test_error_492_type_nested_too_deeply() {
     run_error_test(&error_opts("492_type_nested_too_deeply.eu"));
 }
 
+/// Imported data more than 10,000 levels deep is refused at the place in its
+/// file, not by a parser that has overflowed the stack (eu-szq54).
+#[test]
+pub fn test_error_493_import_nested_too_deeply() {
+    run_error_test(&error_opts("493_import_nested_too_deeply.eu"));
+}
+
+/// The binds of monadic blocks inside each other count together. Each block
+/// was limited alone, so what they made was built before it was refused, which
+/// was slow here and overflowed the stack of the WASM build (eu-szq54).
+#[test]
+pub fn test_error_494_nested_binds_too_deep() {
+    run_error_test(&error_opts("494_nested_binds_too_deep.eu"));
+}
+
 /// Every format that builds the value before writing it takes 10,000 levels of
 /// lists and blocks and refuses one more, where unlimited nesting overflowed
 /// the stack or ran out of memory (eu-92f0m.10).

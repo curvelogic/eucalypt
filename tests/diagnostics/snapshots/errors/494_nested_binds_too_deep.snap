@@ -1,0 +1,25 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/494_nested_binds_too_deep
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/494_nested_binds_too_deep.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/494_nested_binds_too_deep.eu:255:3
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: expression nested too deeply: more than 10000 levels
+    ┌─ tests/harness/errors/494_nested_binds_too_deep.eu:255:3
+    │
+255 │   _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1 _: 1
+    │   ^^^^

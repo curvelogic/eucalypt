@@ -1,0 +1,25 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/493_import_nested_too_deeply
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/493_import_nested_too_deeply.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user testdata/nested_too_deeply.toml:103:1
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: nested too deeply: more than 10000 levels
+    ┌─ testdata/nested_too_deeply.toml:103:1
+    │
+103 │ [1]
+    │ ^

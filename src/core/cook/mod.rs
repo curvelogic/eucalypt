@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 pub mod fill;
 pub mod fixity;
+mod height;
 pub mod shunt;
 
 /// Cook an expression, minting whole-construct spans in `source_map`.
@@ -38,6 +39,7 @@ pub fn cook_with_prelude(
     >,
     source_map: &mut SourceMap,
 ) -> Result<RcExpr, CoreError> {
+    height::check(&expr)?;
     let prepped = fixity::distribute_with_prelude(expr, prelude_operators, source_map)?;
     Cooker::new(source_map).cook_(prepped)
 }
@@ -200,6 +202,7 @@ impl<'smap> Cooker<'smap> {
     /// as using the shunting yard algo to properly handle the
     /// resolved precedences.
     pub fn cook(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
+        height::check(&expr)?;
         let prepped = self.distribute_fixities(expr)?;
         self.cook_(prepped)
     }
@@ -229,7 +232,9 @@ impl<'smap> Cooker<'smap> {
     /// Uses optimized try_walk_safe to avoid unnecessary allocations.
     ///
     /// It is an error for the cooked expression to be higher than
-    /// [`MAX_EXPRESSION_DEPTH`]: every later pass recurses over it.
+    /// [`MAX_EXPRESSION_DEPTH`]: every later pass recurses over it. What is
+    /// passed in is within the limit (see [`height::check`]), so this can
+    /// recurse over it; resolving chains of operators is what adds height.
     fn cook_(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
         let siblings = std::mem::take(&mut self.height);
         let siblings_at = std::mem::take(&mut self.tallest_at);

@@ -306,6 +306,93 @@ mod wasm_tests {
         }
     }
 
+    /// Levels that one pair of brackets adds are counted before anything
+    /// recurses over them: the binds of monadic blocks, which add up when the
+    /// blocks nest, and functions defined in blocks.
+    #[wasm_bindgen_test]
+    fn test_nested_blocks_of_many_levels_are_an_error_not_a_trap() {
+        let binds = "a: 1 ".repeat(MAX_EXPRESSION_DEPTH / 2 - 10);
+        let monadic = format!("{{ :let {binds} z: ");
+        let returned = format!("{{ :let {binds} }}.(");
+        let implicit = format!("{{ :m {binds} z: ");
+        for (open, close) in [
+            (monadic.as_str(), " }.(z)"),
+            (returned.as_str(), ")"),
+            (implicit.as_str(), " }"),
+            ("{ ` \"d\" g(y): y + ", " }.g(1)"),
+            (
+                "{ ` \"d\" g([a, b], {c d: e}): a + ",
+                " }.g([1, 2], {c: 1 d: 2})",
+            ),
+        ] {
+            for n in [MAX_EXPRESSION_DEPTH / 2, MAX_EXPRESSION_DEPTH - 1] {
+                let (message, location) = error_of(&format!(
+                    "` {{ monad: true }}\nm: {{ bind(v, f): f(v) return(v): v }}\nx: {}1{}",
+                    open.repeat(n),
+                    close.repeat(n)
+                ));
+                let expected = format!(
+                    "expression nested too deeply: more than {MAX_EXPRESSION_DEPTH} levels"
+                );
+                assert_eq!(message, expected, "{n} of {open:.40}");
+                assert_eq!(location["line"], 3, "{n} of {open:.40}");
+            }
+        }
+    }
+
+    /// The limit holds for supplied files, whatever their format, and is
+    /// reported in the file.
+    #[wasm_bindgen_test]
+    fn test_file_nested_too_deeply_is_an_error_not_a_trap() {
+        let yaml = |n: usize| {
+            let keys: Vec<String> = (0..n).map(|i| format!("{}a:", " ".repeat(i))).collect();
+            format!("{} 1", keys.join("\n"))
+        };
+        let nest =
+            |open: &str, close: &str, n: usize| format!("{}1{}", open.repeat(n), close.repeat(n));
+        for n in [MAX_EXPRESSION_DEPTH + 1, 3_000] {
+            for (name, text) in [
+                ("d.eu", format!("a: {}", nest("[", "]", n))),
+                ("d.yaml", yaml(n)),
+                ("s.yaml", nest("- ", "", n)),
+                ("d.toml", format!("a = {}", nest("[", "]", n))),
+                ("k.toml", format!("{}a = 1", "a.".repeat(n))),
+                ("d.edn", nest("[", "]", n)),
+                ("t.edn", nest("#a ", "", n)),
+                ("d.xml", nest("<a>", "</a>", n)),
+            ] {
+                let mut files = serde_json::Map::new();
+                files.insert(name.to_string(), text.into());
+                let options = serde_json::json!({ "files": files }).to_string();
+                let source = format!("{{ import: \"d={name}\" }}\nx: 1");
+                let result = evaluate_with_options(&source, "json", &options);
+                let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+                assert_eq!(parsed["success"], false, "{n} levels of {name}");
+                let error = &parsed["error"];
+                let expected =
+                    format!("nested too deeply: more than {MAX_EXPRESSION_DEPTH} levels");
+                let message = error["message"].as_str().unwrap();
+                assert!(message.contains(&expected), "{n} levels of {name}: {error}");
+                assert_eq!(error["location"]["file"], name, "{n} levels of {name}");
+            }
+        }
+    }
+
+    /// So is data parsed at run time.
+    #[wasm_bindgen_test]
+    fn test_parsed_data_nested_too_deeply_is_an_error_not_a_trap() {
+        let n = 20_000;
+        for (format, text) in [
+            ("yaml", format!("{}1", "- ".repeat(n))),
+            ("toml", format!("a = {}1{}", "[".repeat(n), "]".repeat(n))),
+            ("edn", format!("{}1{}", "[".repeat(n), "]".repeat(n))),
+            ("xml", format!("{}{}", "<a>".repeat(n), "</a>".repeat(n))),
+        ] {
+            let (message, _) = error_of(&format!("x: \"{text}\" parse-as(:{format}) nil?"));
+            assert!(message.contains("nested too deeply"), "{format}: {message}");
+        }
+    }
+
     /// Source at the limit fits the stack.
     #[wasm_bindgen_test]
     fn test_source_nested_to_the_limit_evaluates() {

@@ -2,7 +2,7 @@
 
 use std::iter;
 
-use super::error::SourceError;
+use super::{error::SourceError, nesting};
 use crate::{
     common::sourcemap::SourceMap,
     core::expr::{acore, RcExpr},
@@ -25,6 +25,7 @@ pub fn read_edn<'smap>(
     text: &'smap str,
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
+    nesting::check(text, file_id, data_only, nesting::edn_past_limit)?;
     let edn = match parse_str(text) {
         Ok(edn) => edn,
         // edn-format reads an unsuffixed integer only as an i64 and rejects
