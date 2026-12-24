@@ -85,27 +85,31 @@ pub enum Expectation {
 
 impl Expectation {
     /// Feed a string value to the current expectation
+    ///
+    /// Attributes read so far are moved into the next state, not copied, so
+    /// that rendering an element is linear in how many it has (eu-0r3d6).
     pub fn feed_str(&mut self, value: String) {
-        match self {
-            Expectation::EmptyElement => *self = Expectation::TaggedElement(value),
-            Expectation::OpenElement(e) => e.content.push(Item::Content(value)),
+        *self = match std::mem::replace(self, Expectation::EmptyElement) {
+            Expectation::EmptyElement => Expectation::TaggedElement(value),
+            Expectation::OpenElement(mut e) => {
+                e.content.push(Item::Content(value));
+                Expectation::OpenElement(e)
+            }
             Expectation::EvenAttrAccumulation(attrs) => {
-                *self = Expectation::OddAttrAccumulation(attrs.clone(), value)
+                Expectation::OddAttrAccumulation(attrs, value)
             }
-            Expectation::OddAttrAccumulation(attrs, k) => {
-                *self = {
-                    attrs.push((k.clone(), value));
-                    Expectation::EvenAttrAccumulation(attrs.to_vec())
-                }
+            Expectation::OddAttrAccumulation(mut attrs, k) => {
+                attrs.push((k, value));
+                Expectation::EvenAttrAccumulation(attrs)
             }
-            _ => {}
+            tagged @ Expectation::TaggedElement(_) => tagged,
         }
     }
 
     /// Feed an attribute block to the current expectation
     pub fn feed_block(&mut self, block: Vec<(String, String)>) {
         if let Expectation::TaggedElement(tag) = self {
-            *self = Expectation::OpenElement(Element::new(tag.clone(), block, vec![]))
+            *self = Expectation::OpenElement(Element::new(std::mem::take(tag), block, vec![]))
         }
     }
 
