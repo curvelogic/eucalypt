@@ -16,4 +16,3 @@ joined: "a" <+> "b" <+> "c"
 sections: ["b", "c"] map("a" <+>)
 right: 1 <!> 2 <!> [3]
 folded: ["a", "b"] foldl(<+>, "")
-documented: meta(<+>).doc

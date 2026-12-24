@@ -4,6 +4,7 @@ use crate::common::sourcemap::{Smid, SourceMap};
 use crate::core::binding::Var;
 use crate::core::error::CoreError;
 use crate::core::expr::*;
+use crate::core::typecheck::check::{extract_string_literal, is_bool_true};
 use std::collections::HashMap;
 
 pub fn distribute(expr: RcExpr, source_map: &SourceMap) -> Result<RcExpr, CoreError> {
@@ -119,6 +120,26 @@ type OpMeta = (Smid, Fixity, Precedence);
 type Frame = HashMap<String, OpMeta>;
 type Env = SimpleEnvironment<String, OpMeta>;
 
+/// The entries of a declaration's metadata that the type checker reads, or
+/// `None` if it has none.
+///
+/// Only an entry written as a string or `true` counts, since the checker
+/// ignores any other. So what is kept names nothing that could be unresolved.
+fn typing_metadata(meta: &RcExpr) -> Option<RcExpr> {
+    let Expr::Block(smid, block) = &*meta.inner else {
+        return None;
+    };
+    let typing: BlockMap<RcExpr> = block
+        .iter()
+        .filter(|(key, value)| {
+            matches!(key.as_str(), "type" | "type-def" | "result-def")
+                && (extract_string_literal(value).is_some() || is_bool_true(value))
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    (!typing.is_empty()).then(|| RcExpr::from(Expr::Block(*smid, typing)))
+}
+
 /// Distribute maintains state as we traverse through the tree
 /// accumulating correspondence between names and operator metadata
 pub struct Distributor<'smap> {
@@ -147,21 +168,23 @@ impl<'smap> Distributor<'smap> {
     /// If an expression defines an operator, strip off (and return)
     /// the operator metadata and expose the operator callable.
     ///
-    /// An operator defined in a user's file keeps the metadata written on
-    /// its declaration, so the type checker reads `type:` and `result-def:`
-    /// there as on any other declaration. A library operator loses it: the
-    /// checker does not hold calls to the prelude's operators to their
-    /// annotations, which are too narrow for some correct uses (`∘` between
-    /// lenses, for one).
+    /// An operator defined in a user's file keeps the part of its metadata
+    /// that the type checker reads (see [`typing_metadata`]), so the checker
+    /// treats it as any other declaration. The rest goes, as it always has:
+    /// evaluation must not see an `export:` or `tag:` it ignored before. A
+    /// library operator loses it all: the checker does not hold calls to the
+    /// prelude's operators to their annotations, which are too narrow for
+    /// some correct uses (`∘` between lenses, for one).
     fn expose_definition(&self, expr: RcExpr) -> (RcExpr, Option<OpMeta>) {
         match &*expr.inner {
             Expr::Meta(s, e, meta) => {
                 let (e, m) = self.expose_definition(e.clone());
                 if let Some((op_smid, _, _)) = m {
-                    if self.in_user_file(op_smid) {
-                        (RcExpr::from(Expr::Meta(*s, e, meta.clone())), m)
-                    } else {
-                        (e, m)
+                    match typing_metadata(meta) {
+                        Some(typing) if self.in_user_file(op_smid) => {
+                            (RcExpr::from(Expr::Meta(*s, e, typing)), m)
+                        }
+                        _ => (e, m),
                     }
                 } else {
                     (expr, None)

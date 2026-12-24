@@ -115,9 +115,9 @@ An operator you define is checked as a function is: its body against its
 `type:`, and the operands at each call.
 
 At a call to one of the prelude's operators, the checker uses its type
-for one check only: a value that can never be called — a number, string, symbol, boolean,
-null or date-time — passed where the type takes a function is a
-warning. `inc ; 5` warns, since `;` composes two functions; `5 + "a"`
+for one check only: a value that can never be called — a number,
+string, symbol, boolean, null or date-time — passed where the type
+takes a function is a warning. `inc ; 5` warns, since `;` composes two functions; `5 + "a"`
 does not. When such a value is later called, the runtime error names
 it and points back at the operand it came from, however far away the
 call is:

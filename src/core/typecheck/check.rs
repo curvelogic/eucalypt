@@ -935,11 +935,13 @@ impl Checker {
             parse::parse_scheme(&type_str)
         };
         let resolved = parsed.and_then(|(parsed, constraints)| {
-            self.warn_deprecated_syntax(meta.smid(), &type_str);
             Ok((self.resolve_aliases_in_type(parsed)?, constraints))
         });
         match resolved {
-            Ok((ty, constraints)) => Some((ty, constraints, asserted, is_hint)),
+            Ok((ty, constraints)) => {
+                self.warn_deprecated_syntax(meta.smid(), &type_str);
+                Some((ty, constraints, asserted, is_hint))
+            }
             Err(e) => {
                 self.warn_invalid_annotation(meta.smid(), &e);
                 None
@@ -970,8 +972,8 @@ impl Checker {
     /// Emit a warning for each deprecated construct in a successfully
     /// parsed annotation or alias string, such as the block type's old
     /// spelling `Dict(T)` (eu-oaz72.129). Deduplicated by `Smid` like
-    /// [`Self::warn_invalid_annotation`]: a string either fails to parse or
-    /// parses, so the two never compete for the same `Smid`.
+    /// [`Self::warn_invalid_annotation`], so call it only for an annotation
+    /// that is used: the warning that one is dropped must not lose to this.
     fn warn_deprecated_syntax(&mut self, smid: Smid, type_str: &str) {
         let notes = parse::deprecation_notes(type_str);
         if !notes.is_empty() && self.warned_annotation_smids.insert(smid) {
@@ -3407,10 +3409,11 @@ impl Checker {
     /// Cook strips a library operator's `Meta`, so the operator is `any` in
     /// scope and its declared type survives only in
     /// [`Checker::operator_overloads`]. (An operator defined in a user's file
-    /// keeps its `Meta` and is checked as any other function is.)  Only this one mismatch is reported
-    /// against it: checking operator applications in full against those
-    /// annotations is a wider change (it trips, among others, on lenses
-    /// composed with `∘`, which the annotations do not type as functions).
+    /// keeps its `Meta` and is checked as any other function is.) Only this
+    /// one mismatch is reported against it: checking operator applications in
+    /// full against those annotations is a wider change (it trips, among
+    /// others, on lenses composed with `∘`, which the annotations do not type
+    /// as functions).
     /// The arguments' types are recorded so the generic path reuses them.
     fn check_uncallable_operator_args(
         &mut self,
@@ -4218,7 +4221,7 @@ fn synthesise_list_literal(elem_types: Vec<Type>) -> Type {
 ///    string with `{{…}}` escapes (e.g. `"{{x: number}} -> number"`).
 ///    When every list element and the separator are string literals, the join
 ///    is evaluated at compile time and the result is returned.
-fn extract_string_literal(expr: &RcExpr) -> Option<String> {
+pub(crate) fn extract_string_literal(expr: &RcExpr) -> Option<String> {
     // Unwrap any metadata wrapper (e.g. a docstring on a `types:` alias
     // entry) so that `Meta(_, Literal(Str(…)), _)` is treated the same as
     // a bare `Literal(Str(…))`.
@@ -4276,7 +4279,7 @@ fn extract_plain_str(expr: &RcExpr) -> Option<String> {
 /// - A bound/free variable named `"true"` — the desugared form of `{ key: true }` written
 ///   in source, where eucalypt resolves `true` as the prelude binding.
 /// - `Intrinsic("TRUE")` — the inlined form when the prelude blob is active.
-fn is_bool_true(expr: &RcExpr) -> bool {
+pub(crate) fn is_bool_true(expr: &RcExpr) -> bool {
     match &*expr.inner {
         Expr::Literal(_, Primitive::Bool(true)) => true,
         Expr::Var(_, Var::Bound(BoundVar { name: Some(n), .. })) if n == "true" => true,
@@ -4656,9 +4659,8 @@ pub fn type_check_with_operator_overloads(
 /// gradual for that operator. Operator annotations are captured from the
 /// pre-cook expression (see `UnitInterface::extract_operators_from_expr`)
 /// because cook's `distribute_fixities` strips the `Meta` wrapper that
-/// carries `type:` from a library operator. One in a user's file keeps it, so
-/// the checker warns about the same annotation, and the caller drops the
-/// second copy.
+/// carries `type:` from a library operator. One in a user's file keeps it and
+/// is checked in place, so the caller leaves out the warnings for those.
 pub fn parse_operator_overloads(
     raw: &HashMap<String, (String, Smid)>,
 ) -> (HashMap<String, TypeScheme>, Vec<TypeWarning>) {

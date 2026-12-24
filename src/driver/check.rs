@@ -18,14 +18,14 @@
 //! (eu-3621) — because they are more fundamental than a type-annotation
 //! mismatch and the plain `eu` eval path already treats them as fatal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::core::error::CoreError;
-use crate::core::expr::RcExpr;
+use crate::core::expr::{Expr, RcExpr};
 use crate::core::typecheck::{
     check::{
         parse_operator_overloads, type_check, type_check_for_prelude, type_check_full,
@@ -651,20 +651,24 @@ pub(crate) fn type_check_loaded_core(
         CoreCheckMode::Seeded(summary) => warnings_only(type_check_with_seed(core_expr, summary)),
         CoreCheckMode::Operators => {
             let operator_type_strings = loader.unit_interface().operator_type_strings();
-            let (operator_overloads, operator_annotation_warnings) =
-                parse_operator_overloads(&operator_type_strings);
+            // The checker reads the annotation of an operator in a user's file
+            // itself, unless pruning has removed the operator. Take only the
+            // others' warnings from here.
+            let mut annotated = HashSet::new();
+            collect_annotated_bindings(core_expr, &mut annotated);
+            let (read, unread): (HashMap<_, _>, HashMap<_, _>) = operator_type_strings
+                .into_iter()
+                .partition(|(name, _)| annotated.contains(name.as_str()));
+            let (mut operator_overloads, _) = parse_operator_overloads(&read);
+            let (unread_overloads, operator_annotation_warnings) =
+                parse_operator_overloads(&unread);
+            operator_overloads.extend(unread_overloads);
             let mut warnings = if operator_overloads.is_empty() {
                 type_check(core_expr).0
             } else {
                 type_check_with_operator_overloads(core_expr, operator_overloads)
             };
-            // The checker reads the annotation of an operator in a user's file
-            // itself, so leave out what it has already said, once each.
-            let mut said: Vec<String> = warnings.iter().map(|w| w.message.clone()).collect();
-            warnings.extend(operator_annotation_warnings.into_iter().filter(|w| {
-                let earlier = said.iter().position(|m| *m == w.message);
-                earlier.map(|i| said.swap_remove(i)).is_none()
-            }));
+            warnings.extend(operator_annotation_warnings);
             warnings_only(warnings)
         }
     };
@@ -672,6 +676,25 @@ pub(crate) fn type_check_loaded_core(
     result.warnings.extend(deprecation_warnings);
     result.warnings.extend(duplicate_key_warnings(loader));
     result
+}
+
+/// Collect the names of the top-level bindings in `expr` whose metadata has a
+/// `type:` entry.
+fn collect_annotated_bindings<'a>(expr: &'a RcExpr, out: &mut HashSet<&'a str>) {
+    match &*expr.inner {
+        Expr::Let(_, scope, _) => {
+            for b in &scope.pattern {
+                if let Expr::Meta(_, _, meta) = &*b.expr.inner {
+                    if matches!(&*meta.inner, Expr::Block(_, m) if m.get("type").is_some()) {
+                        out.insert(b.name.as_str());
+                    }
+                }
+            }
+            collect_annotated_bindings(&scope.body, out);
+        }
+        Expr::Meta(_, inner, _) => collect_annotated_bindings(inner, out),
+        _ => {}
+    }
 }
 
 /// A warning for each declaration whose key an earlier declaration of the

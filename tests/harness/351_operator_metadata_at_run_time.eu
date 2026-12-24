@@ -1,0 +1,27 @@
+{
+  title: "351 an operator's metadata at run time"
+  doc: "eu-nlrpu: the type checker reads the `type:` of an operator you define,
+        but a running program sees no more of its metadata than it did. A
+        prelude operator has none either, whether the prelude is compiled in
+        or loaded from source."
+}
+
+` { doc: "The name in `note:` is not looked up."
+    type: "number -> number -> number"
+    note: no-such-name }
+(a <+> b): a + b
+
+shown: {
+  ` { type: "number" export: :suppress tag: "answer" }
+  (∅∅): 42
+  uses: ∅∅ + 1
+}
+
+checks: {
+  prelude: meta(∘) = {}
+  own: meta(<+>) = {}
+  still-works: (1 <+> 2) = 3
+  unhidden: (shown render-as(:yaml)) = c"---\n∅∅: 42\nuses: 43\n"
+}
+
+RESULT: (checks values all-true?) then(:PASS, :FAIL)

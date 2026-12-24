@@ -8447,6 +8447,40 @@ pub fn test_349_unit_metadata_uses_prelude() {
     run_test(&opts("349_unit_metadata_uses_prelude.eu"));
 }
 
+#[test]
+pub fn test_351_operator_metadata_at_run_time() {
+    run_test(&opts("351_operator_metadata_at_run_time.eu"));
+}
+
+/// An operator's malformed `type:` is reported once, whether the operator is
+/// used or pruned, and though another declaration has the same mistake
+/// (eu-nlrpu).
+#[test]
+pub fn test_malformed_operator_annotation_reported_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(
+        dir.path().join("case.eu"),
+        "` { type: \"number -> [\" }\nf(x): x\n\n\
+         ` { type: \"number -> [\" }\n(a <+> b): a\n\n\
+         pruned: f(3)\nused: f(3) <+> 4\n",
+    )
+    .expect("write case");
+    for name in ["pruned", "used"] {
+        let output = std::process::Command::new(eu_binary())
+            .current_dir(dir.path())
+            .args(["case.eu", "-e", name])
+            .output()
+            .expect("failed to run eu");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{name}:\n{err}");
+        assert_eq!(
+            err.matches("invalid type annotation").count(),
+            2,
+            "{name}:\n{err}"
+        );
+    }
+}
+
 /// A `:let` binding keeps its value's tag and metadata: the checker's
 /// `__type_hint` never reaches run time (eu-oaz72.183).
 #[test]
@@ -8730,9 +8764,15 @@ pub fn test_types_near_the_nesting_limit() {
     let annotated = |n: usize| aliases(n) + &format!("` {{ type: \"A{}\" }}\nx: 1\n", n - 1);
     file("annotated.eu", &annotated(2));
     file("too-deep-annotated.eu", &annotated(2_000));
+    // The old spelling `Dict(T)` has a warning of its own, which must not
+    // take the place of the one that says the annotation is ignored.
+    file(
+        "too-deep-dict.eu",
+        &(aliases(2_000) + "` { type: \"Dict(A1999)\" }\nx: {}\n"),
+    );
 
     // Arguments, exit code, stdout, and parts of stderr (none: no stderr).
-    let cases: [(&[&str], i32, &str, &[&str]); 10] = [
+    let cases: [(&[&str], i32, &str, &[&str]); 11] = [
         (&["arrows.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (&["partials.eu", "-e", "r"], 0, "---\nfalse\n", &[]),
         (
@@ -8777,6 +8817,15 @@ pub fn test_types_near_the_nesting_limit() {
             &[
                 "more than 2000 levels, once its aliases are expanded",
                 "too-deep-annotated.eu:3:3",
+            ],
+        ),
+        (
+            &["too-deep-dict.eu", "-e", "x"],
+            0,
+            "---\n{}\n",
+            &[
+                "more than 2000 levels, once its aliases are expanded",
+                "too-deep-dict.eu:3:3",
             ],
         ),
     ];
