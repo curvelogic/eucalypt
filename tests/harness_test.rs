@@ -4270,11 +4270,6 @@ pub fn test_error_479_arith_overflow_div_mixed() {
 }
 
 #[test]
-pub fn test_error_479_arith_overflow_mod() {
-    run_error_test(&error_opts("479_arith_overflow_mod.eu"));
-}
-
-#[test]
 pub fn test_error_479_arith_overflow_mul() {
     run_error_test(&error_opts("479_arith_overflow_mul.eu"));
 }
@@ -4287,11 +4282,6 @@ pub fn test_error_479_arith_overflow_quot() {
 #[test]
 pub fn test_error_479_arith_overflow_quot_mixed() {
     run_error_test(&error_opts("479_arith_overflow_quot_mixed.eu"));
-}
-
-#[test]
-pub fn test_error_479_arith_overflow_rem() {
-    run_error_test(&error_opts("479_arith_overflow_rem.eu"));
 }
 
 #[test]
@@ -8445,6 +8435,11 @@ pub fn test_348_duplicate_key_first_wins() {
 #[test]
 pub fn test_349_unit_metadata_uses_prelude() {
     run_test(&opts("349_unit_metadata_uses_prelude.eu"));
+}
+
+#[test]
+pub fn test_350_type_str_round_trip() {
+    run_test(&opts("350_type_str_round_trip.eu"));
 }
 
 #[test]

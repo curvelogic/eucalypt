@@ -1,0 +1,65 @@
+{ import: "reflect.eu"
+  doc: "`type-str` writes a type that reads back as the same type (eu-h3y8w)." }
+
+` "Each type with its rendering. `s` is given by hand, so that a wrong reading of the type string cannot hide a wrong rendering."
+cases: [
+  [s"m (b | a)", "m (b | a)"],
+  [s"m (a → b)", "m (a → b)"],
+  [s"m (a?)", "m (a?)"],
+  [s"m (m a)", "m (m a)"],
+  [s"m a b", "m a b"],
+  [s"(m a)?", "m a?"],
+  [s"m [a]", "m [a]"],
+  [s"m IO(a)", "m IO(a)"],
+  [s"m dict(a, b)", "m dict(a, b)"],
+  [s"m (forall a. a)", "m (forall a. a)"],
+  [s"(number,)", "(number,)"],
+  [s"(a, b)", "(a, b)"],
+  [s"(a → b)?", "(a → b)?"],
+  [s"(a | b → c)?", "(a | b → c)?"],
+  [s"a | b → c?", "a | b → (c?)"],
+  [s"(a | b) → c", "(a | b) → c"],
+  [s"(forall a. a) → b", "(forall a. a) → b"],
+  [s"a → (forall b. b)", "a → (forall b. b)"],
+  [s"(forall a. a) | b", "(forall a. a) | b"],
+  [s"(forall a. a)?", "(forall a. a)?"],
+  [s"forall a b. a → b", "forall a b. a → b"],
+  [s"Lens(a | b, c)", "Lens(a | b, c)"],
+  [s"Traversal(a, b → c)", "Traversal(a, b → c)"],
+  [s"State(a)", "State a"],
+  [s"block(a)", "block(a)"],
+  [s"NonEmpty([a])", "NonEmpty([a])"]
+]
+
+renders?([t, s]): (t to-data type-str) = s
+
+` "`from-data` gives the type back, and its tags are the same too."
+round-trips?([t, s]): {
+  data: t to-data
+  back: data from-data
+}.((back = t) ∧ ((back to-data) = data))
+
+` { target: :test-renders }
+test-renders: {
+  wrong: cases filter(renders? ; not) map(second)
+  RESULT: wrong nil? then(:PASS, :FAIL)
+}
+
+` { target: :test-round-trips }
+test-round-trips: {
+  wrong: cases filter(round-trips? ; not) map(second)
+  RESULT: wrong nil? then(:PASS, :FAIL)
+}
+
+` { target: :test-empty-tuple
+    doc: "`type-str` is total, so a tuple with no elements renders too." }
+test-empty-tuple: {
+  RESULT: ([:t-tuple] type-str) = "()" then(:PASS, :FAIL)
+}
+
+` { target: :test-literal-strings
+    doc: "A quote or backslash in a literal string type is escaped." }
+test-literal-strings: {
+  literals: [[:t-lit-str, c"say \"hi\""], [:t-lit-str, c"a\\b"], [:t-lit-str, "plain"]]
+  RESULT: (literals map(from-data) map(to-data)) = literals then(:PASS, :FAIL)
+}
