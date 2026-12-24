@@ -165,12 +165,39 @@ enum EdnForm {
 }
 
 /// The byte offset at which EDN `text` first nests more than `limit` deep.
+pub(super) fn edn_past_limit(text: &str, limit: usize) -> Option<usize> {
+    match scan_edn(text, limit)? {
+        EdnStop::PastLimit(offset) => Some(offset),
+        EdnStop::CutCharacter(_) => None,
+    }
+}
+
+/// The byte offset of the first character in EDN `text`, after its `\`, that
+/// `edn_format` panics on.
+///
+/// It takes the four bytes after a `u` as a code, and panics if they end
+/// inside a character, as in `\uaaaé`.
+pub(super) fn edn_cut_character(text: &str) -> Option<usize> {
+    match scan_edn(text, usize::MAX)? {
+        EdnStop::CutCharacter(offset) => Some(offset),
+        EdnStop::PastLimit(_) => None,
+    }
+}
+
+/// Why, and at which byte offset, [`scan_edn`] stopped before the end.
+enum EdnStop {
+    PastLimit(usize),
+    CutCharacter(usize),
+}
+
+/// Find what in EDN `text` must not reach `edn_format`: nesting more than
+/// `limit` deep, or a character it panics on.
 ///
 /// This follows `edn_format`'s parser, which recurses for each item of a
 /// collection, each discarded form, and each tag and what it tags. It reads
 /// one form, so what comes after that does not count. Text it would reject is
 /// followed only as far as it would read.
-pub(super) fn edn_past_limit(text: &str, limit: usize) -> Option<usize> {
+fn scan_edn(text: &str, limit: usize) -> Option<EdnStop> {
     let mut open: Vec<EdnForm> = Vec::new();
     let mut i = 0;
     let peek = |i: usize| text[i..].chars().next();
@@ -220,6 +247,9 @@ pub(super) fn edn_past_limit(text: &str, limit: usize) -> Option<usize> {
             }
             '\\' => {
                 i = skip_edn_comment(text, i);
+                if edn_character_is_cut(&text[i..]) {
+                    return Some(EdnStop::CutCharacter(i));
+                }
                 i += edn_character(&text[i..])?;
                 true
             }
@@ -242,7 +272,7 @@ pub(super) fn edn_past_limit(text: &str, limit: usize) -> Option<usize> {
             _ => return None,
         };
         if open.len() > limit {
-            return Some(start);
+            return Some(EdnStop::PastLimit(start));
         }
         if complete {
             // What was waiting only for this form is complete too, but for a
@@ -294,6 +324,12 @@ fn edn_character(text: &str) -> Option<usize> {
     (!rejected).then(|| first.len_utf8())
 }
 
+/// Whether the code of a `\u` character, which starts `text`, ends inside a
+/// character.
+fn edn_character_is_cut(text: &str) -> bool {
+    text.starts_with('u') && text.len() >= 5 && !text.is_char_boundary(5)
+}
+
 /// Whether `edn_format` takes `c` as part of a number, symbol or keyword.
 fn is_edn_atom(c: char) -> bool {
     ".*+!-_?$%&=<>/:".contains(c) || c.is_alphabetic() || c.is_numeric()
@@ -336,6 +372,29 @@ mod tests {
             }
         }
         assert_eq!(toml_past_limit("a = [[é, [", 2), Some(10));
+    }
+
+    #[test]
+    fn edn_characters_that_end_inside_another_are_found() {
+        for (text, offset) in [
+            ("\\uaaaé", 1),
+            ("\\ué€", 1),
+            ("[1 #_ \\u004€ 2]", 7),
+            ("#a #_ \\u+001 \\u00😀", 14),
+        ] {
+            assert_eq!(edn_cut_character(text), Some(offset), "{text}");
+        }
+        for text in [
+            "\\u00e9é",
+            "\\ué",
+            "\\uéé",
+            "\\é",
+            "[1 ; \\uaaaé\n 2]",
+            "\"\\\\uaaaé\"",
+            "1 \\uaaaé",
+        ] {
+            assert_eq!(edn_cut_character(text), None, "{text}");
+        }
     }
 
     #[test]

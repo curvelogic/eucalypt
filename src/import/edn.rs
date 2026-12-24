@@ -26,6 +26,11 @@ pub fn read_edn<'smap>(
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
     nesting::check(text, file_id, data_only, nesting::edn_past_limit)?;
+    // edn-format panics on a character such as `\uaaaé`. Give it a wrong code
+    // that it can read there, and it reports the error and its position.
+    let cut = nesting::edn_cut_character(text)
+        .map(|offset| format!("{}uzzzz{}", &text[..offset], &text[offset + 1..]));
+    let text = cut.as_deref().unwrap_or(text);
     let edn = match parse_str(text) {
         Ok(edn) => edn,
         // edn-format reads an unsuffixed integer only as an i64 and rejects
@@ -324,6 +329,20 @@ mod tests {
         match read(text) {
             Err(SourceError::InvalidEdn(e, _)) => (e.row, e.col),
             other => panic!("expected an EDN parse error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_character_code_that_ends_inside_a_character_is_an_error() {
+        for (text, alike) in [
+            ("\\uaaaé", "\\uaaaz"),
+            ("[1\n #_ \\u004€]", "[1\n #_ \\u004z]"),
+            (
+                "[9999999999999999999 \\u00😀]",
+                "[9999999999999999999 \\u00zz]",
+            ),
+        ] {
+            assert_eq!(error_position(text), error_position(alike), "{text}");
         }
     }
 
