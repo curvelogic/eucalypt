@@ -15,9 +15,10 @@
 #
 # As of eu-2sa6.17's prelude-parsing pass (fix/tree-sitter-prelude-parsing):
 # lib/prelude.eu and lib/lens.eu — the original owner-level goal — now parse
-# with ZERO error nodes. Verified structurally, not just by exit code (see
-# eu-2dxe: a corpus-parse exit code alone cannot rule out a silent
-# zero-error-node misparse): tree-sitter's lib/prelude.eu parse has exactly
+# with ZERO error nodes. Verified structurally, not just by exit code (a
+# corpus-parse exit code alone cannot rule out a silent zero-error-node
+# misparse; with `--eu PATH` the script compares the trees too, eu-2dxe):
+# tree-sitter's lib/prelude.eu parse has exactly
 # 295 top-level `declaration` nodes and 1 top-level `unit_metadata` block,
 # matching `eu dump ast lib/prelude.eu`'s 295 top-level DECLARATION nodes
 # and 1 top-level BLOCK_META exactly; several individual newly-parsing

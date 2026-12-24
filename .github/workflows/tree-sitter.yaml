@@ -126,6 +126,14 @@ jobs:
       - name: Run highlighting consistency check
         run: node scripts/check-highlighting-consistency.js --eu target/release/eu
 
+      # The corpus-parse job counts parse errors only, which a misparse need
+      # not have (eu-2dxe). This job has an eu binary, so it compares the
+      # trees themselves with rowan's.
+      - name: Compare tree-sitter's trees with rowan's
+        run: |
+          PATH="$PWD/editors/tree-sitter-eucalypt/node_modules/.bin:$PATH" \
+            python3 scripts/check-tree-sitter-corpus.py --eu target/release/eu
+
   emacs-mode:
     # eucalypt-mode's tree-sitter queries compile against the grammar and
     # fontify the corpus at every font-lock level (eu-oaz72.7, PR #1188).
