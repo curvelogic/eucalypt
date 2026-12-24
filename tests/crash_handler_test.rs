@@ -155,19 +155,20 @@ fn a_crash_while_marking_shows_an_unfinished_collection() {
 
 /// `eu` records its evaluation thread's stack, so it names the cause too.
 ///
-/// The program parses very deeply nested EDN as it runs, which the EDN reader
-/// follows by recursion. That is itself a defect. If this fails because it no
-/// longer crashes, use another program that does.
+/// Nesting is limited to what the stack holds, so the thread is given a much
+/// smaller one, which only a debug build allows.
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "only a debug build takes a smaller stack"
+)]
 #[test]
 fn eu_names_a_stack_overflow() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("overflow.eu");
-    let program = r#"twice(s): "{s}{s}"
-r: iterate(twice, "[") nth(21) parse-as(:edn)
-"#;
+    let program = format!("r: {}1{}\n", "[".repeat(2_000), "]".repeat(2_000));
     std::fs::write(&path, program).unwrap();
     let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
-    eu.arg(&path);
+    eu.env("EU_TEST_STACK_KIB", "1024").arg(&path);
     let output = run_with_deadline(eu, Duration::from_secs(120));
     let output = output.expect("eu neither crashed nor finished within 120 s");
     let stderr = String::from_utf8_lossy(&output.stderr);

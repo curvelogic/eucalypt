@@ -5,7 +5,7 @@ use std::thread;
 
 use std::io::{IsTerminal, Write};
 
-use eucalypt::common::depth::STACK_SIZE;
+use eucalypt::common::depth::stack_size;
 use eucalypt::common::diagnostic_json::JsonLevel;
 use eucalypt::driver::check;
 use eucalypt::driver::doc;
@@ -31,7 +31,7 @@ pub fn main() {
     // for deeply nested expressions, and for the in-process test runner,
     // which accumulates stack depth across 100+ tests.
     let exit_code = thread::Builder::new()
-        .stack_size(STACK_SIZE)
+        .stack_size(stack_size("EU_TEST_STACK_KIB"))
         .spawn(run)
         .expect("failed to spawn main thread")
         .join()
