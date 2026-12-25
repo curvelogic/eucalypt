@@ -1,0 +1,3 @@
+exit: 1
+stderr: "nested too deeply: more than 10000 levels"
+location: 2:49

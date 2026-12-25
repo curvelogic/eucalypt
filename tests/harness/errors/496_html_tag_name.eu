@@ -1,0 +1,4 @@
+` { doc: "A tag name HTML cannot hold, as it has a space in it, is refused rather than written as a tag and an attribute."
+    target: :main
+    format: :html }
+main: [:div, {}, [:'p hidden', {}, "text"]]

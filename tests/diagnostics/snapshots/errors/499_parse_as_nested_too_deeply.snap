@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/499_parse_as_nested_too_deeply
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/499_parse_as_nested_too_deeply.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/499_parse_as_nested_too_deeply.eu:2:49
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: parse-as(edn): nested too deeply: more than 10000 levels
+  ┌─ tests/harness/errors/499_parse_as_nested_too_deeply.eu:2:49
+  │
+2 │ main: (repeat("[") take(10001) str.join-on("")) parse-as(:edn)
+  │                                                 ^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - main at 499_parse_as_nested_too_deeply.eu:2:49

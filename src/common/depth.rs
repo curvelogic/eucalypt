@@ -77,3 +77,18 @@ pub const MAX_OUTPUT_DEPTH: usize = limit(10_000, 1_500, 1_500);
 /// a release build and 24 KiB in a debug build. The memory is reserved, not
 /// used, until the recursion reaches it.
 pub const STACK_SIZE: usize = 256 * 1024 * 1024;
+
+/// The stack size for a thread that evaluates or checks: [`STACK_SIZE`].
+///
+/// A test of the crash report needs an overflow, so a debug build takes a
+/// smaller size, in KiB, from the environment variable `test_var`.
+pub fn stack_size(test_var: &str) -> usize {
+    let for_test = if cfg!(debug_assertions) {
+        std::env::var(test_var).ok()
+    } else {
+        None
+    };
+    for_test
+        .and_then(|kib| kib.parse::<usize>().ok())
+        .map_or(STACK_SIZE, |kib| kib * 1024)
+}

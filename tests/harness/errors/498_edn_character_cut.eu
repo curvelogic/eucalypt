@@ -1,0 +1,2 @@
+` "eu-92f0m.18: an EDN character code that ends inside a longer character is an error, where the parser panicked."
+main: "[1 \uaaaé]" parse-as(:edn)

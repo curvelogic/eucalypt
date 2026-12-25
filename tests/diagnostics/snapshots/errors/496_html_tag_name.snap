@@ -1,0 +1,23 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/496_html_tag_name
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/496_html_tag_name.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-RENDER-SHAPE
+primary: none
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-RENDER-SHAPE]: cannot render this document as html: "p hidden" cannot be the name of a tag
+ = the name of a tag must start with a letter from a to z and must not contain white space, control characters, quotes, '<', '>', '/' or '='
+ = html has no way to escape a character in a name, only in text and attribute values

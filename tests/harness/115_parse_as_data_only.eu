@@ -10,9 +10,14 @@ data: yaml-with-eu-tag parse-as(:yaml)
 
 result-val: data.result
 
+` "Each line of JSONL is read in the same mode (here one line of each kind of
+expression: an operator, a list, and a constant)."
+jsonl-with-eu-tags: c"!eu '6 * 7'\n!eu '[1, 2]'\n!eu '__NULL'"
+
 tests: {
   # The string content must be preserved as-is (not evaluated to 42)
   content: result-val //= "6 * 7"
+  jsonl: (jsonl-with-eu-tags parse-as(:jsonl)) //= ["6 * 7", "[1, 2]", "__NULL"]
 }
 
 RESULT: tests values all-true? then(:PASS, :FAIL)

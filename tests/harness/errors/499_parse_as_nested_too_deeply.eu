@@ -1,0 +1,2 @@
+` "Text nested one level too many for `parse-as` is an error, where deeper text overflowed the stack."
+main: (repeat("[") take(10001) str.join-on("")) parse-as(:edn)
