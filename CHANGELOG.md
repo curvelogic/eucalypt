@@ -4,7 +4,13 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-25
+
+Eucalypt 0.16.4 is a patch release that clears a backlog of bugs and follow-ups; it adds no new functions or syntax. Input or output that is nested very deeply, or is very long, now gives a normal error or renders, where it crashed `eu`, and large blocks render in linear time. HTML output refuses names that could inject markup, and `parse-as(:jsonl)` reads its text as plain data. TOML output writes blocks in mixed lists, sets and dicts treat `1` and `1.0` the same in any order, and mistakes that were silently ignored (a duplicate key, a malformed `block` entry, a block pattern with a missing comma) are reported. `--error-format json` writes only JSON, `--heap-limit-mib` holds through IO, and `eu -c` works in released builds.
+
 ### Upgrade-visible changes
+
+Each of these can change the output of, or fail, a program that ran under 0.16.3.
 
 - **A set or dict that meets both `1` and `1.0` keeps the integer** (see *Fixed*): it kept the first one stored, or the left operand's in a union, so output that showed `1.0` for such an element or key now shows `1`. The difference shows in dict keys in every format, and in set elements in formats that write whole floats with `.0`, such as JSON and TOML, and in `str.of`; YAML output already wrote a whole float element as `1`.
 - **`block` rejects a list entry that is not a `[key, value]` pair** (see *Fixed*): a program that passed `block` (or `__BLOCK`) a list entry of one, three or more elements now stops with an error, where the entry was silently dropped.
@@ -13,7 +19,8 @@ All notable changes to eucalypt are documented here.
 - **Annotations on your own operators, and aliases imported inside `types:`, are checked** (see *Fixed*): the new warnings can fail `eu check --strict` or a `--strict` run that passed before. `meta` of such an operator can now show its `type:`, `type-def:` or `result-def:`, as it does for a function; other output does not change.
 - **`--heap-limit-mib` is checked when evaluation stops as well as while it runs** (see *Fixed*): a program whose heap passes the limit only in the collection made as evaluation (or an IO action) ends now stops with `heap limit exceeded`, as it would have had the collection come earlier.
 - **HTML output refuses a tag or attribute name HTML cannot hold** (see *Fixed*): a program that rendered such a name, for example an attribute called `data id`, or had a list or block as a tag or an attribute's value, now stops with an error.
-- **`parse-as` refuses text nested more than 10,000 levels deep** (see *Fixed*), the limit an imported file already has.
+- **Nesting has limits** (see *Fixed*): an expression, a value written out, a data file or text given to `parse-as` may be at most 10,000 levels deep, and a type 1,000, or 2,000 once its aliases are expanded. Something deeper that ran before now stops with an error, or, for a `type:` annotation or an alias in `types:`, gives a warning and is ignored. The browser build's limits are lower: 500 for an expression, 50 for a type and 1,500 for rendered output.
+- **`parse-as(:jsonl)` reads a value tagged `!eu` as text** (see *Fixed*): `!eu "[1, 2]"`, which became a list, is now the string `[1, 2]`, with no error.
 - **`--error-format json` can write several JSON lines** (see *Fixed*): a run with type warnings writes one object for each before the error's, so a consumer that takes the first JSON object as the error should check `level`.
 
 ### Fixed
@@ -24,9 +31,12 @@ All notable changes to eucalypt are documented here.
 - **`parse-as` with text nested too deeply is an error, not a crash** — YAML or EDN nested deeply enough overflowed the native stack and killed `eu`, a small YAML text with chained aliases among them. `parse-as` now has the limit of 10,000 levels that imported files have, in every format.
 - **`parse-as(:jsonl)` reads its text as plain data** — as in the other formats, a value with a `!eu` tag is now the text after the tag. It was compiled as eucalypt, which could make it a list, block or constant, or stop with a compile error; calls and operators in it never ran.
 - **An EDN character code cut short by a longer character is an error, not a crash** — importing EDN such as `\uaaaé`, or giving it to `parse-as(:edn)`, stopped with an internal panic. It is now `invalid edn`, with its position, as for any other wrong code.
+- **EDN integers above the 64-bit signed range are read without an `N`** — importing EDN holding `9999999999999999999` stopped with `Invalid int`, though the number is in range and `9999999999999999999N` was read. Such an integer is now read exactly up to 18446744073709551615, and a larger one is rejected as with the suffix.
+- **A lone `_` given as a set element gets the lone-anaphor note** — as in `xs map(set.add(_, s))`, where the error now explains that `_` is a function there, as it already did for a dict key.
 - **Sets and dicts keep the integer form of `1` and `1.0`** — the two are one set element or dict key, but which form was kept depended on the order of insertion or the order of a union's operands, so the element of `[1.0, 1] set.of` was `1.0` and that of `[1, 1.0] set.of` was `1`. Where both forms meet the integer is now kept, whatever the order, in `set.of`, `set.add`, `set.union`, `set.intersect`, `dict.of`, `dict.assoc`, `dict.update` and `dict.merge-with` (and the `-strict` forms). Of two equal list keys, such as `[1, 2.0]` and `[1.0, 2]`, the one kept has the integer at the first place where their forms differ. A float that meets no equal integer stays a float.
 - **Dict values that share a part no longer keep earlier dict versions alive** — a value stored in a dict is rebuilt over fresh frames so that it does not pin the frame it was built in. A value that reached one part twice (`[p, p]`, with `p` a let-bound list holding an unevaluated element) was refused, and stored as it was, so a dict threaded through a loop kept every earlier version and could exceed the heap limit. The part is now rebuilt once and shared by both places. A value that cannot be rebuilt is now refused before anything is copied, where parts of it were copied and then dropped on every store.
 - **The tree-sitter grammar reads every operator the parser does** — the grammar had its own list of operator characters, so an operator using any other symbol, such as `⟐` or an emoji, was marked as an error in editors that use it, and `+#` was read as `+` and a comment. Both the grammar and its scanner now carry the parser's own classes, which a test keeps in step.
+- **The tree-sitter grammar reads identifiers as the parser does, and names bracket delimiters** — identifiers in Chinese, Japanese and most other scripts now lex whole, and `x•y` is `x` then `•y`. In editors that use `highlights.scm`, and in the web build, brackets such as `⟦ ⟧` and `« »` now take the operator colour, and names inside them no longer take the brackets' colour. Emacs keeps its own bracket face.
 - **The tree-sitter grammar rejects interpolations the parser rejects** — the grammar read any expression between an interpolation's braces, so `"{ a b }"`, `"{.x}"`, `"{x.}"` and `"{a, b}"`, all errors to `eu`, highlighted as valid code in editors that use it. It now accepts what `eu` does — an anaphor, or a name or number, or a dotted path of them, with an optional format spec — and marks the rest as an error. The Emacs mode still treats the inside of such braces as code.
 - **Unit metadata can use the prelude in every check and build** — a file's opening metadata was merged outside the prelude's scope wherever the prelude is loaded from source, which `eu check` and the check made before evaluation always do. A file holding only a sum of more than 5,000 terms (its metadata) made `eu check` fail, and `eu` warn, that the expression was nested too deeply. With `EU_SOURCE_PRELUDE=1`, any metadata using an operator or prelude function was an "unresolved variable" error. Metadata can now also use the names of the inputs before the file, as its declarations can.
 - **`resource:prelude` named among the inputs means the same in every build** — `eu b.yaml resource:prelude` renders `b.yaml` when the prelude is compiled in, but with `EU_SOURCE_PRELUDE=1` it rendered the prelude and failed. The prelude now only supplies names there too, to every input, wherever it is named.
@@ -49,6 +59,20 @@ All notable changes to eucalypt are documented here.
 - **`--error-format json` writes every diagnostic as a JSON line** — type warnings, syntax errors and other errors found before evaluation were still printed in the human-readable form, so stderr as a whole was not JSON. Each diagnostic is now one JSON object on its own line, with `level` `"warning"` or `"error"`: any warnings first, then the error that stopped the run.
 - **A data file nested too deeply is an error, not a crash** — an imported EDN file nested a million lists deep overflowed the native stack and killed `eu`. A TOML, EDN, YAML or XML file nested past the 10,000 levels an expression may have is now refused as it is read, with the place in the file; for TOML and EDN the error used to point at the prelude. Monadic blocks inside each other that pass the limit together are also refused at once, where 5,000 binds in two blocks took most of a minute.
 - **Deep nesting is an error in the browser too** — the WASM build runs on the host's stack, which is much smaller than the one `eu` gives itself, so source within `eu`'s limits, such as a sum of 1,500 terms, crashed the module (`memory access out of bounds` or `Maximum call stack size exceeded`), which could not be used again. The WASM build now has limits of its own, and past them gives the same `nested too deeply` errors as `eu`: 500 levels for an expression, 50 for a type, and 1,500 for rendered output. Some source between those limits and the crash, such as a sum of 600 terms, ran before and is now refused. The limit on expressions also covers supplied files, and data read with `parse-as`. Errors found before evaluation, such as these, now have a `location` in the result.
+
+### Changed
+
+- **VS Code extension: `semver` updated to 7.8.6.**
+
+### Security
+
+- **HTML names and `parse-as(:jsonl)`**: see *HTML output refuses a tag or attribute name HTML cannot hold* and *`parse-as(:jsonl)` reads its text as plain data* under *Fixed*. Both matter to a program that handles text it does not control.
+
+### Known limits
+
+- YAML whose aliases multiply can still use up memory, in an import or in `parse-as`, so do not give `eu` YAML from an untrusted source without limiting the memory of the process.
+- The compile time and memory of an expression grow with the square of its nesting depth, so one near the 10,000-level limit is slow to compile, and blocks nested thousands of levels deep can use up memory.
+- With several inputs, the type checker can miss a mistake in any but the last when nothing uses the declaration.
 
 ## [0.16.3] - 2026-12-15
 
