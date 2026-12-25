@@ -19,7 +19,8 @@ Each of these can change the output of, or fail, a program that ran under 0.16.3
 - **Annotations on your own operators, and aliases imported inside `types:`, are checked** (see *Fixed*): the new warnings can fail `eu check --strict` or a `--strict` run that passed before. `meta` of such an operator can now show its `type:`, `type-def:` or `result-def:`, as it does for a function; other output does not change.
 - **`--heap-limit-mib` is checked when evaluation stops as well as while it runs** (see *Fixed*): a program whose heap passes the limit only in the collection made as evaluation (or an IO action) ends now stops with `heap limit exceeded`, as it would have had the collection come earlier.
 - **HTML output refuses a tag or attribute name HTML cannot hold** (see *Fixed*): a program that rendered such a name, for example an attribute called `data id`, or had a list or block as a tag or an attribute's value, now stops with an error.
-- **`parse-as` refuses text nested more than 10,000 levels deep** (see *Fixed*), the limit an imported file already has.
+- **Nesting has limits** (see *Fixed*): an expression, a value written out, a data file or text given to `parse-as` may be at most 10,000 levels deep, and a type 1,000, or 2,000 once its aliases are expanded. Something deeper that ran before now stops with an error, or, for a `type:` annotation or an alias in `types:`, gives a warning and is ignored. The browser build's limits are lower: 500 for an expression, 50 for a type and 1,500 for rendered output.
+- **`parse-as(:jsonl)` reads a value tagged `!eu` as text** (see *Fixed*): `!eu "[1, 2]"`, which became a list, is now the string `[1, 2]`, with no error.
 - **`--error-format json` can write several JSON lines** (see *Fixed*): a run with type warnings writes one object for each before the error's, so a consumer that takes the first JSON object as the error should check `level`.
 
 ### Fixed
