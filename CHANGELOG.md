@@ -4,7 +4,13 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-25
+
+Eucalypt 0.16.4 is a patch release that clears a backlog of bugs and follow-ups; it adds no new functions or syntax. Input or output that is nested very deeply, or is very long, now gives a normal error or renders, where it crashed `eu`, and large blocks render in linear time. HTML output refuses names that could inject markup, and `parse-as(:jsonl)` reads its text as plain data. TOML output writes blocks in mixed lists, sets and dicts treat `1` and `1.0` the same in any order, and mistakes that were silently ignored (a duplicate key, a malformed `block` entry, a block pattern with a missing comma) are reported. `--error-format json` writes only JSON, `--heap-limit-mib` holds through IO, and `eu -c` works in released builds.
+
 ### Upgrade-visible changes
+
+Each of these can change the output of, or fail, a program that ran under 0.16.3.
 
 - **A set or dict that meets both `1` and `1.0` keeps the integer** (see *Fixed*): it kept the first one stored, or the left operand's in a union, so output that showed `1.0` for such an element or key now shows `1`. The difference shows in dict keys in every format, and in set elements in formats that write whole floats with `.0`, such as JSON and TOML, and in `str.of`; YAML output already wrote a whole float element as `1`.
 - **`block` rejects a list entry that is not a `[key, value]` pair** (see *Fixed*): a program that passed `block` (or `__BLOCK`) a list entry of one, three or more elements now stops with an error, where the entry was silently dropped.
@@ -49,6 +55,20 @@ All notable changes to eucalypt are documented here.
 - **`--error-format json` writes every diagnostic as a JSON line** — type warnings, syntax errors and other errors found before evaluation were still printed in the human-readable form, so stderr as a whole was not JSON. Each diagnostic is now one JSON object on its own line, with `level` `"warning"` or `"error"`: any warnings first, then the error that stopped the run.
 - **A data file nested too deeply is an error, not a crash** — an imported EDN file nested a million lists deep overflowed the native stack and killed `eu`. A TOML, EDN, YAML or XML file nested past the 10,000 levels an expression may have is now refused as it is read, with the place in the file; for TOML and EDN the error used to point at the prelude. Monadic blocks inside each other that pass the limit together are also refused at once, where 5,000 binds in two blocks took most of a minute.
 - **Deep nesting is an error in the browser too** — the WASM build runs on the host's stack, which is much smaller than the one `eu` gives itself, so source within `eu`'s limits, such as a sum of 1,500 terms, crashed the module (`memory access out of bounds` or `Maximum call stack size exceeded`), which could not be used again. The WASM build now has limits of its own, and past them gives the same `nested too deeply` errors as `eu`: 500 levels for an expression, 50 for a type, and 1,500 for rendered output. Some source between those limits and the crash, such as a sum of 600 terms, ran before and is now refused. The limit on expressions also covers supplied files, and data read with `parse-as`. Errors found before evaluation, such as these, now have a `location` in the result.
+
+### Changed
+
+- **VS Code extension: `semver` updated to 7.8.6.**
+
+### Security
+
+- **HTML names and `parse-as(:jsonl)`**: see *HTML output refuses a tag or attribute name HTML cannot hold* and *`parse-as(:jsonl)` reads its text as plain data* under *Fixed*. Both matter to a program that handles text it does not control.
+
+### Known limits
+
+- YAML whose aliases multiply can still use up memory, in an import or in `parse-as`, so do not give `eu` YAML from an untrusted source without limiting the memory of the process.
+- The compile time and memory of an expression grow with the square of its nesting depth, so one near the 10,000-level limit is slow to compile, and blocks nested thousands of levels deep can use up memory.
+- With several inputs, the type checker can miss a mistake in any but the last when nothing uses the declaration.
 
 ## [0.16.3] - 2026-12-15
 
