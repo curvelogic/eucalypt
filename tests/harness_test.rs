@@ -3075,6 +3075,18 @@ pub fn test_error_497_html_attribute_value_list() {
     run_error_test(&error_opts("497_html_attribute_value_list.eu"));
 }
 
+/// A list or block as the tag was passed over, and the text after it became
+/// the tag.
+#[test]
+pub fn test_error_500_html_tag_list() {
+    run_error_test(&error_opts("500_html_tag_list.eu"));
+}
+
+#[test]
+pub fn test_error_501_html_tag_block() {
+    run_error_test(&error_opts("501_html_tag_block.eu"));
+}
+
 /// eu-92f0m.18 — `edn-format` panics on such a character.
 #[test]
 pub fn test_error_498_edn_character_cut() {

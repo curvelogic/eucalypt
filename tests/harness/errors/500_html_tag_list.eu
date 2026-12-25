@@ -1,0 +1,2 @@
+` "A list where the tag should be is refused. It was passed over, and the text after it became the tag."
+page: [["b", {}, "x"], "script", { src: "x.js" }, "text"] render-as(:html)

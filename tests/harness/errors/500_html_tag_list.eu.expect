@@ -1,0 +1,3 @@
+exit: 1
+stderr: "(?s)error\[EU-RENDER-SHAPE\].*cannot render this document as html: the tag of an element is a list.*must each be a single scalar"
+no-location: the error is reported without a source label

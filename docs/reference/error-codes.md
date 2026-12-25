@@ -140,8 +140,8 @@ meaning as html.
 value, but not in a tag or attribute name. A name that contains white space,
 a control character, a quote, `<`, `>`, `/` or `=` is refused, as are an empty
 name and a tag that does not start with a letter from a to z.
-An attribute's name and value must each be a single scalar, so a list or
-block in either place is refused too: join a list of classes with `str.join-on`,
+A tag, and an attribute's name and value, must each be a single scalar, so a
+list or block in any of those places is refused too: join a list of classes with `str.join-on`,
 for example.
 
 **Block keys.** `json`, `toml` and `eu` output all need block keys to be

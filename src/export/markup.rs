@@ -49,23 +49,28 @@ fn check_attribute(name: &str) -> Option<Rejection> {
         .then(|| name_rejection("an attribute", name, "must not be empty and "))
 }
 
-/// Refuse the list or block that `event` opens inside an attribute block.
-fn attribute_shape_rejection(event: &Event, inside: Option<&Expectation>) -> Rejection {
+/// Refuse the list or block that `event` opens where `expected` is a tag, or
+/// the name or value of an attribute, and describe it.
+fn name_shape_rejection(event: &Event, expected: &Expectation) -> Option<Rejection> {
     let found = match event {
         Event::OutputSequenceStart(_) => "a list",
         _ => "a block",
     };
-    let place = match inside {
-        Some(Expectation::OddAttrAccumulation(_, name)) => {
+    let place = match expected {
+        Expectation::EmptyElement => "the tag of an element".to_string(),
+        Expectation::EvenAttrAccumulation(_) => "the name of an attribute".to_string(),
+        Expectation::OddAttrAccumulation(_, name) => {
             format!("the value of the attribute {}", shown(name))
         }
-        _ => "the name of an attribute".to_string(),
+        Expectation::TaggedElement(_) | Expectation::OpenElement(_) => return None,
     };
-    Rejection::new(format!("{place} is {found}")).with_notes([
-        "the name and the value of an attribute must each be a single scalar, such as text \
-         or a number"
-            .to_string(),
-    ])
+    Some(
+        Rejection::new(format!("{place} is {found}")).with_notes([
+            "a tag, and the name and the value of an attribute, must each be a single \
+             scalar, such as text or a number"
+                .to_string(),
+        ]),
+    )
 }
 
 /// `name` quoted, and cut short if it is long.
@@ -233,18 +238,14 @@ where
                 "the value to render is a single scalar, but markup output \
                  needs a hiccup element — a list whose first item is the tag",
             )),
-            // HTML has no list or block to write there. Taken as one, it
-            // would put the attribute's name and value out of step, and what
-            // is a value in the program would become a name.
-            Event::OutputSequenceStart(_) | Event::OutputBlockStart(_)
-                if matches!(
-                    self.stack.last(),
-                    Some(Expectation::EvenAttrAccumulation(_))
-                        | Some(Expectation::OddAttrAccumulation(_, _))
-                ) =>
-            {
-                Some(attribute_shape_rejection(event, self.stack.last()))
-            }
+            // HTML has no list or block to write as a name or an attribute's
+            // value. Passed over, it would put what follows out of step, and
+            // text in the program would become a name.
+            Event::OutputSequenceStart(_) | Event::OutputBlockStart(_) => self
+                .stack
+                .last()
+                .and_then(|expected| name_shape_rejection(event, expected))
+                .or_else(|| super::nested_too_deeply(self.stack.len(), event)),
             Event::OutputScalar(_, name) => match self.stack.last() {
                 Some(Expectation::EmptyElement) => check_tag(&as_text(name)),
                 Some(Expectation::EvenAttrAccumulation(_)) => check_attribute(&as_text(name)),

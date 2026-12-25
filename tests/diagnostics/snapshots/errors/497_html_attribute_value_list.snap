@@ -19,4 +19,4 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error[EU-RENDER-SHAPE]: cannot render this document as html: the value of the attribute "class" is a list
- = the name and the value of an attribute must each be a single scalar, such as text or a number
+ = a tag, and the name and the value of an attribute, must each be a single scalar, such as text or a number

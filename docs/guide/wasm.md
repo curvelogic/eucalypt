@@ -133,9 +133,8 @@ describes it. In particular each operator of a chain without parentheses
 fold over a list instead. Past a limit the call fails with a `nested too
 deeply` error.
 
-The limit on expressions applies to supplied files too, of every format. In
-the WASM build it also applies to data read with `parse-as`, which `eu` does
-not limit.
+The limit on expressions applies to supplied files too, of every format, and
+to text read with `parse-as`.
 
 ## An example
 

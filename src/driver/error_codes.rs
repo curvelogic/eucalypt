@@ -103,8 +103,9 @@ const CATALOGUE: &[(&str, &str)] = &[
      in an attribute's value, but not in a tag or attribute name. A name\n\
      that contains white space, a control character, a quote, <, >, / or =\n\
      is refused, as are an empty name and a tag that does not start with a\n\
-     letter from a to z. An attribute's name and value must each be a\n\
-     single scalar, so a list or block in either place is refused too.\n\
+     letter from a to z. A tag, and an attribute's name and value, must\n\
+     each be a single scalar, so a list or block in any of those places\n\
+     is refused too.\n\
      \n\
      Block keys. json, toml and eu output all need block keys to be\n\
      text: JSON object keys and TOML keys are strings, and eucalypt's\n\
