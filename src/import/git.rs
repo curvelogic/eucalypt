@@ -72,10 +72,13 @@ pub fn cached_file_path(url: &str, commit: &str, path: &str) -> Result<PathBuf, 
 /// Check the parts of a git import, which come from the importing file and
 /// are handed to `git` and used as cache paths.
 ///
-/// - `url` may not begin with `-`, which `git` would read as an option.
-/// - `commit` must be a SHA, whole or abbreviated. That rules out an option,
-///   a path, the cache's own `bare` directory (a branch could have that name)
-///   and a branch or tag, whose cached content would never be refreshed.
+/// - `url` may not begin with `-`, which `git` would read as an option, nor
+///   name the `ext` or `fd` transport, which run a command and read a
+///   descriptor of the caller's. The user's git configuration may allow those,
+///   but that is not consent for a URL from a file.
+/// - `commit` may be any revision `git show` takes, a tag or branch included,
+///   as long as it is neither an option nor a cache path outside its own
+///   directory: not absolute, no `..`, and not in the cached clone, `bare`.
 /// - `path` must stay inside the repository, and so inside the cache.
 fn check_git_import(url: &str, commit: &str, path: &str) -> Result<(), SourceError> {
     let invalid = |message: String| Err(SourceError::InvalidSource(message, 0));
@@ -83,11 +86,33 @@ fn check_git_import(url: &str, commit: &str, path: &str) -> Result<(), SourceErr
     if url.starts_with('-') {
         return invalid(format!("invalid git repository URL: {url:?}"));
     }
-    if !(4..=64).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return invalid(format!(
-            "invalid git commit {commit:?}: a git import needs a commit SHA, \
-             not a branch, tag or other reference"
-        ));
+    // Both `ext::address` and `ext://address` start the helper. Its name is
+    // that of a program, which some file systems find in any case.
+    let transport = url.split(':').next().unwrap_or("");
+    if url[transport.len()..].starts_with("::") || url[transport.len()..].starts_with("://") {
+        for refused in ["ext", "fd"] {
+            if transport.eq_ignore_ascii_case(refused) {
+                return invalid(format!(
+                    "invalid git repository URL: the {refused} transport is not allowed: {url:?}"
+                ));
+            }
+        }
+    }
+    let commit_path = Path::new(commit);
+    // Windows ignores dots and spaces at the end of a file name.
+    let first = commit.split('/').next().unwrap_or("");
+    if commit.is_empty()
+        || commit.starts_with('-')
+        || commit.contains("..")
+        || commit.contains(['\\', ':'])
+        || !commit_path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+        || first
+            .trim_end_matches(['.', ' '])
+            .eq_ignore_ascii_case("bare")
+    {
+        return invalid(format!("invalid git commit: {commit:?}"));
     }
     if path.contains("..") {
         return invalid(format!("git import path must not contain '..': {path:?}"));
@@ -133,12 +158,7 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
         })?;
 
         let output = Command::new("git")
-            // `ext::` and `fd::` URLs run commands and read descriptors of the
-            // caller's. Git refuses `ext::` unless configured otherwise; the
-            // user's configuration is not consent for a URL from a file.
-            .args(["-c", "protocol.ext.allow=never"])
-            .args(["-c", "protocol.fd.allow=never"])
-            // Give up on a server that sends nothing for a minute.
+            // Give up on an HTTP server that sends nothing for a minute.
             .args(["-c", "http.lowSpeedLimit=1"])
             .args(["-c", "http.lowSpeedTime=60"])
             .args(["clone", "--bare", "--", url, "."])
@@ -201,36 +221,61 @@ mod tests {
     const SHA: &str = "0140232cf882a922bdd67b520ed56f0cddbd0637";
 
     #[test]
-    fn whole_and_abbreviated_shas_are_accepted() {
-        for commit in [SHA, "abc123", "ABCDEF12", &"a1".repeat(32)] {
+    fn shas_tags_and_branches_are_accepted() {
+        for commit in [
+            SHA,
+            "abc123",
+            "main",
+            "v1.0",
+            "20241225",
+            "HEAD~1",
+            "release/1.0",
+            "bareback",
+            "x/bare",
+        ] {
             check_git_import(URL, commit, "lib/helpers.eu").unwrap();
         }
         check_git_import("git@example.com:lib.git", SHA, "./helpers.eu").unwrap();
     }
 
     #[test]
-    fn a_commit_that_is_not_a_sha_is_refused() {
+    fn a_commit_that_is_an_option_or_leaves_its_cache_directory_is_refused() {
         for commit in [
             "",
-            "abc",
+            ".",
             "--output=x",
             "bare",
-            "main",
-            "v1.0",
-            "HEAD",
+            "Bare",
+            "bare.",
+            "bare/refs",
+            "./bare",
             "../abcdef",
+            "x/../bare",
+            "/tmp",
+            "..\\x",
+            "x\\y",
+            "C:x",
             "abcdef:x",
-            &"a".repeat(65),
         ] {
             let err = check_git_import(URL, commit, "a.eu").unwrap_err();
-            assert!(err.to_string().contains("commit SHA"), "{commit:?}: {err}");
+            assert!(err.to_string().contains("git commit"), "{commit:?}: {err}");
         }
     }
 
     #[test]
-    fn a_url_that_is_an_option_is_refused() {
-        for url in ["-u", "--upload-pack=true"] {
+    fn a_url_that_is_an_option_or_runs_a_command_is_refused() {
+        for url in [
+            "-u",
+            "--upload-pack=true",
+            "ext::sh -c true",
+            "EXT::sh -c true",
+            "ext://sh",
+            "fd::17",
+        ] {
             assert!(check_git_import(url, SHA, "a.eu").is_err(), "{url}");
+        }
+        for url in ["ext:lib.git", "https://example.com/ext::lib", "next::x"] {
+            check_git_import(url, SHA, "a.eu").unwrap();
         }
     }
 

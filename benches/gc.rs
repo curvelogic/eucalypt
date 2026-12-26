@@ -81,7 +81,7 @@ fn allocate_let_exprs(heap: &Heap, n: usize) -> Vec<NonNull<Node>> {
 
     repeat_with(|| {
         let binding = view.alloc(Node::Leaf).unwrap().as_ptr();
-        let bindings = view.array(&[binding]);
+        let bindings = view.array(&[binding]).unwrap();
         let body = view.alloc(Node::Leaf).unwrap().as_ptr();
         view.alloc(Node::Compound(bindings, body)).unwrap().as_ptr()
     })

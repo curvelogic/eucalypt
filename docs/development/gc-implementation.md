@@ -472,11 +472,15 @@ Allocation-heavy benchmark programs in `tests/harness/bench/` include
   free chunk is kept mapped so that a heap at a chunk boundary does not
   map and unmap every cycle. A continuation stack that falls to a quarter
   of a capacity over 1 MiB is shrunk at the next GC poll. No poll comes
-  while an intrinsic runs, so each value one builds checks
-  `Heap::intrinsic_growth_exceeded`, which stops it at twice the limit
-  (what was held at the call, garbage included, and what it built since
-  may each be up to the limit), and `try_allocate` refuses one object
-  larger than the limit
+  while an intrinsic runs, so every allocation goes through
+  `Heap::check_limit`. It refuses one object larger than the limit, and
+  stops an intrinsic call that has itself allocated more than the limit
+  once the heap holds twice the limit. What earlier calls left, and what
+  the call evaluates meanwhile, is not counted against it
+  (`enter_call`, `suspend_call`); instead, a call or evaluation that
+  leaves the footprint past the trigger asks for a poll at once. So a
+  result that fits the limit is refused only if the call also makes
+  garbage of its own, enough to take the two past twice the limit
 
 ### Algorithm Differences from Full Immix
 - **No generations**: every collection traces the whole live heap

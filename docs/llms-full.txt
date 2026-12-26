@@ -5410,9 +5410,8 @@ for sharing libraries without manually managing local copies:
 result: lib-function(42)
 ```
 
-The `commit` field is mandatory and must be a SHA, preferably a full
-one; a tag or branch name is an error. This ensures the import is
-repeatable and cacheable.
+The `commit` field is mandatory and should be a full SHA. This ensures
+the import is repeatable and cacheable.
 
 A relative import declared *inside* the fetched file (e.g. `{ import:
 "other.eu" }`) is itself fetched from the same repository and commit,
@@ -13921,8 +13920,10 @@ for fragmentation.
 
 Nothing is collected while a built-in function runs, so within one call,
 such as `str.letters` of a very long string, the heap may pass the limit.
-A call that takes it to twice the limit, or that asks for a single object
-larger than the limit, stops with a `heap limit exceeded` error.
+A call that itself allocates more than the limit, and takes the heap to
+twice the limit, stops with a `heap limit exceeded` error, as does one that
+asks for a single object larger than the limit. A smaller result that is
+still over the limit when the call returns stops the program then.
 
 Whatever the limit, the storage of a single vec or n-dimensional array is
 one heap allocation, which holds at most 4 GiB (2³² − 1 bytes). (Sets are
@@ -14306,11 +14307,13 @@ the keys "git", "commit" and "import", all of which are mandatory:
 The `git` URL may be any format that the git command line expects.
 
 The URL must not begin with `-`, and git's `ext::` and `fd::` transports
-are switched off.
+are refused.
 
-`commit` is required and must be a SHA, whole or abbreviated to at least
-four digits. A tag or branch name is an error: it could name a different
-commit tomorrow, and the import has to be repeatable and cacheable.
+`commit` is required and should be a SHA. It is intended to ensure the
+import is repeatable and cacheable. A tag or branch name works, but the
+file is fetched once and then served from the cache, even if the tag or
+branch moves. The value cannot begin with `-`, contain `..`, `\` or `:`,
+or be `bare`.
 
 `import` identifies the file within the repository to import. It is
 relative to the root of the repository and cannot contain `..`.

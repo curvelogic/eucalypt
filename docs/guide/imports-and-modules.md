@@ -206,9 +206,8 @@ for sharing libraries without manually managing local copies:
 result: lib-function(42)
 ```
 
-The `commit` field is mandatory and must be a SHA, preferably a full
-one; a tag or branch name is an error. This ensures the import is
-repeatable and cacheable.
+The `commit` field is mandatory and should be a full SHA. This ensures
+the import is repeatable and cacheable.
 
 A relative import declared *inside* the fetched file (e.g. `{ import:
 "other.eu" }`) is itself fetched from the same repository and commit,

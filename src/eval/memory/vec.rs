@@ -48,7 +48,7 @@ impl HeapVec {
         elements: &[Primitive],
     ) -> Result<Self, ExecutionError> {
         Ok(HeapVec {
-            elements: Array::try_from_slice(mem, elements)?,
+            elements: Array::from_slice(mem, elements)?,
             has_strings: elements.iter().any(|p| matches!(p, Primitive::Str(_))),
         })
     }

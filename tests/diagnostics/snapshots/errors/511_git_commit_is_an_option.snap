@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/511_git_commit_not_a_sha
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/511_git_commit_not_a_sha.eu
+fixture: errors/511_git_commit_is_an_option
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/511_git_commit_is_an_option.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: bad source format: invalid git commit "main": a git import needs a commit SHA, not a branch, tag or other reference
+error: bad source format: invalid git commit: "--output=x"
   ┌─ «args»:1:1
   │
 1 │ (no source)

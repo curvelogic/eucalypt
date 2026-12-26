@@ -277,24 +277,63 @@ fn a_git_import_cannot_pass_options_or_name_the_cache() {
     let (repo, sha) = make_git_fixture();
     run_git(&["branch", "bare"], repo.path());
     let url = format!("file://{}", repo.path().display());
-    let not_sha = "needs a commit SHA";
+    let bad_commit = "invalid git commit";
     assert_refused("--upload-pack=x", &sha, "lib/xml.eu", "invalid git");
-    assert_refused(&url, "--output=x", "lib/xml.eu", not_sha);
-    assert_refused(&url, "bare", "lib/xml.eu", not_sha);
+    assert_refused(&url, "--output=x", "lib/xml.eu", bad_commit);
+    assert_refused(&url, "bare", "lib/xml.eu", bad_commit);
 }
 
-/// An abbreviated SHA still works, as the guide's examples have it.
+/// An `ext::` URL runs a command, which the user's git configuration may
+/// allow for their own use; one from a file is refused all the same
+/// (eu-tdelk).
 #[test]
-fn an_abbreviated_sha_is_accepted() {
-    let (repo, sha) = make_git_fixture();
+fn a_git_import_cannot_run_a_command() {
     let home = tempfile::tempdir().expect("create home tempdir");
+    let config = "[protocol \"ext\"]\n\tallow = always\n";
+    std::fs::write(home.path().join(".gitconfig"), config).expect("write .gitconfig");
     let subject = home.path().join("repro.eu");
-    let text = format!(
-        "{{ import: {{ git: \"file://{}\" commit: \"{}\" import: \"x=lib/xml.eu\" }} }}\nr: 1\n",
-        repo.path().display(),
-        &sha[..8]
-    );
-    std::fs::write(&subject, text).expect("write repro.eu");
-    let output = run_eu_with_isolated_home(&subject, home.path());
-    assert_success(&output, "abbreviated SHA");
+    for scheme in ["ext::", "EXT::", "ext://"] {
+        let text = format!(
+            "{{ import: {{ git: \"{scheme}touch ran\" commit: \"main\" import: \"a.eu\" }} }}\nr: 1\n"
+        );
+        std::fs::write(&subject, text).expect("write repro.eu");
+        // Either of these switches the transport on.
+        let output = Command::new(eu_binary())
+            .arg(&subject)
+            .env("HOME", home.path())
+            .env("EU_CACHE_HOME", home.path())
+            .env("GIT_ALLOW_PROTOCOL", "ext:https:file")
+            .output()
+            .expect("failed to run eu binary");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{scheme}: {stderr}");
+        assert!(
+            stderr.contains("the ext transport is not allowed"),
+            "{scheme}: {stderr}"
+        );
+        assert!(
+            !home.path().join(".eu").exists(),
+            "{scheme}: git was run, or the cache written"
+        );
+    }
+}
+
+/// An abbreviated SHA, a tag and a branch all name a commit, a tag that
+/// looks like a SHA and a branch with a `/` included.
+#[test]
+fn a_commit_may_be_an_abbreviated_sha_a_tag_or_a_branch() {
+    let (repo, sha) = make_git_fixture();
+    run_git(&["tag", "20241225"], repo.path());
+    run_git(&["branch", "release/1.0"], repo.path());
+    for commit in [&sha[..8], "20241225", "release/1.0"] {
+        let home = tempfile::tempdir().expect("create home tempdir");
+        let subject = home.path().join("repro.eu");
+        let text = format!(
+            "{{ import: {{ git: \"file://{}\" commit: \"{commit}\" import: \"x=lib/xml.eu\" }} }}\nr: 1\n",
+            repo.path().display(),
+        );
+        std::fs::write(&subject, text).expect("write repro.eu");
+        let output = run_eu_with_isolated_home(&subject, home.path());
+        assert_success(&output, commit);
+    }
 }

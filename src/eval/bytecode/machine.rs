@@ -1335,7 +1335,7 @@ fn env_from_data_args_copy(
         None => v,
     };
 
-    let mut array = Array::with_capacity(&view, args.len());
+    let mut array = Array::with_capacity(&view, args.len())?;
     for (j, a) in args.iter().enumerate() {
         let v = match a {
             DecodedRef::Local(i) => share(
@@ -1360,7 +1360,7 @@ fn env_from_data_args_copy(
                 }
             },
         };
-        array.push(&view, v);
+        array.push(&view, v)?;
     }
     Ok(view
         .alloc(BcEnvFrame::new(array, state.annotation, Some(next)))?
@@ -1667,7 +1667,7 @@ pub fn return_data(
                 let mut merged: Vec<BcValue> = apply_args.as_slice().to_vec();
                 merged.push(block_val);
                 state.stack.push(BcContinuation::ApplyTo {
-                    args: Array::from_slice(&view, &merged),
+                    args: Array::from_slice(&view, &merged)?,
                     annotation,
                 });
                 // Restore the application-site annotation so any type-mismatch
@@ -1886,9 +1886,9 @@ fn finish_fused_primop(
     right: BcValue,
     environment: RefPtr<BcEnvFrame>,
 ) -> Result<(), ExecutionError> {
-    let mut backing = Array::with_capacity(&view, 2);
-    backing.push(&view, left);
-    backing.push(&view, right);
+    let mut backing = Array::with_capacity(&view, 2)?;
+    backing.push(&view, left)?;
+    backing.push(&view, right)?;
     let scratch_env = view
         .alloc(BcEnvFrame::new(
             backing,
@@ -2116,7 +2116,7 @@ pub fn return_fun(
                     let (quorum, surplus) = args.as_slice().split_at(args.len() - excess as usize);
                     state.current = BcValue::Closure(view.saturate(&fun, quorum)?);
                     state.stack.push(BcContinuation::ApplyTo {
-                        args: Array::from_slice(&view, surplus),
+                        args: Array::from_slice(&view, surplus)?,
                         annotation,
                     });
                 }
@@ -2564,7 +2564,7 @@ fn make_arg_array(
     eager: bool,
 ) -> Result<Array<BcValue>, ExecutionError> {
     let code = prog.code.as_slice();
-    let mut array = Array::with_capacity(&view, arg_offs.len());
+    let mut array = Array::with_capacity(&view, arg_offs.len())?;
     for off in arg_offs {
         let v = match arg_ref(code, *off)? {
             DecodedRef::Local(i) => {
@@ -2586,7 +2586,7 @@ fn make_arg_array(
             }
             _ => BcValue::Closure(BcClosure::new(*off, root_env)),
         };
-        array.push(&view, v);
+        array.push(&view, v)?;
     }
     Ok(array)
 }
@@ -2644,7 +2644,7 @@ fn closed_env(
     }
     let mut next = frames.get(shared).map(|f| f.1);
     let mk = |smid: Smid, next: Option<RefPtr<BcEnvFrame>>| {
-        view.alloc(BcEnvFrame::new(Array::with_capacity(&view, 0), smid, next))
+        view.alloc(BcEnvFrame::new(Array::with_capacity(&view, 0)?, smid, next))
             .map(|p| p.as_ptr())
     };
     // The head frame (read directly by the `DeMeta` continuation trace and
@@ -2872,10 +2872,10 @@ pub fn handle_op(
             // or overflow an inline buffer — reading directly avoids both.
             let min_tag = read_u8(code, &mut pc);
             let len = read_u8(code, &mut pc) as usize;
-            let mut branch_table = Array::with_capacity(&view, len);
+            let mut branch_table = Array::with_capacity(&view, len)?;
             for _ in 0..len {
                 let e = read_u32(code, &mut pc);
-                branch_table.push(&view, if e == NO_BRANCH { None } else { Some(e) });
+                branch_table.push(&view, if e == NO_BRANCH { None } else { Some(e) })?;
             }
             let has_fb = read_u8(code, &mut pc);
             let fallback = if has_fb == 1 {
@@ -2948,7 +2948,7 @@ pub fn handle_op(
             // per-op cost, eu-cj1h.3).
             let count = read_u32(code, &mut pc) as usize;
             state.allocs += count as u64;
-            let mut array = Array::with_capacity(&view, count);
+            let mut array = Array::with_capacity(&view, count)?;
             let mut closed_cache: Option<RefPtr<BcEnvFrame>> = None;
             for _ in 0..count {
                 let h = read_form_header(code, &mut pc);
@@ -2960,7 +2960,7 @@ pub fn handle_op(
                 array.push(
                     &view,
                     BcValue::Closure(BcClosure::close(&bc_info(&h), close_env)),
-                );
+                )?;
             }
             let body_off = read_u32(code, &mut pc);
             let new_env = view
@@ -2982,12 +2982,12 @@ pub fn handle_op(
             }
             let body_off = read_u32(code, &mut pc);
             state.allocs += count as u64;
-            let mut array = Array::with_capacity(&view, count);
+            let mut array = Array::with_capacity(&view, count)?;
             for _ in 0..count {
                 array.push(
                     &view,
                     BcValue::Closure(BcClosure::new(0, RefPtr::dangling())),
-                );
+                )?;
             }
             let frame = view
                 .alloc(BcEnvFrame::new(array.clone(), state.annotation, Some(env)))?
@@ -3293,7 +3293,7 @@ fn make_arg_array_pd(
     arg_ords: &[CodeRef],
     eager: bool,
 ) -> Result<Array<BcValue>, ExecutionError> {
-    let mut array = Array::with_capacity(&view, arg_ords.len());
+    let mut array = Array::with_capacity(&view, arg_ords.len())?;
     for ord in arg_ords {
         let v = match decoded.instrs[*ord as usize].atom_ref() {
             DecodedRef::Local(i) => {
@@ -3315,7 +3315,7 @@ fn make_arg_array_pd(
             }
             _ => BcValue::Closure(BcClosure::new(*ord, root_env)),
         };
-        array.push(&view, v);
+        array.push(&view, v)?;
     }
     Ok(array)
 }
@@ -3491,7 +3491,7 @@ pub fn handle_op_predecoded(
         Op::Let => {
             let (start, len) = instr.header_pool();
             state.allocs += len as u64;
-            let mut array = Array::with_capacity(&view, len);
+            let mut array = Array::with_capacity(&view, len)?;
             let mut closed_cache: Option<RefPtr<BcEnvFrame>> = None;
             for h in &decoded.headers[start..start + len] {
                 let close_env = if h.closed {
@@ -3502,7 +3502,7 @@ pub fn handle_op_predecoded(
                 array.push(
                     &view,
                     BcValue::Closure(BcClosure::close(&bc_info(h), close_env)),
-                );
+                )?;
             }
             let new_env = view
                 .alloc(BcEnvFrame::new(array, state.annotation, Some(env)))?
@@ -3512,12 +3512,12 @@ pub fn handle_op_predecoded(
         Op::LetRec => {
             let (start, len) = instr.header_pool();
             state.allocs += len as u64;
-            let mut array = Array::with_capacity(&view, len);
+            let mut array = Array::with_capacity(&view, len)?;
             for _ in 0..len {
                 array.push(
                     &view,
                     BcValue::Closure(BcClosure::new(0, RefPtr::dangling())),
-                );
+                )?;
             }
             let frame = view
                 .alloc(BcEnvFrame::new(array.clone(), state.annotation, Some(env)))?
@@ -3977,7 +3977,7 @@ impl<'a> BytecodeMachine<'a> {
 
         let (constants, root_env, globals) = {
             let view = MutatorHeapView::new(&heap);
-            let constants = program.prepare_constants(view, &mut pool);
+            let constants = program.prepare_constants(view, &mut pool)?;
             let root_env = view.alloc(BcEnvFrame::default())?.as_ptr();
             // The globals frame holds one closure per encoded global form.
             // Cross-global references compile to `Ref::G(i)` (resolved against
@@ -4073,6 +4073,9 @@ impl<'a> BytecodeMachine<'a> {
                 profile_tick(&mut self.state, &self.heap);
             }
             dispatched?;
+            if self.heap.take_poll_request() {
+                gc_countdown = 1;
+            }
         }
 
         // The stack has unwound since the last poll: collect now if the
@@ -4185,6 +4188,7 @@ impl<'a> BytecodeMachine<'a> {
                 .expect("bif frame just pushed")
                 .args
                 .as_slice();
+            let call = self.heap.enter_call();
             // Scope `ctx`/`emitter` so their `&mut self` borrows are released
             // before we build the error trace (which reborrows `self.state`).
             let bif_result = {
@@ -4212,12 +4216,14 @@ impl<'a> BytecodeMachine<'a> {
                 // `execute`; GC updates it in place.
                 bif.execute(&mut ctx, view, emitter, unsafe { &*args_ptr })
             };
+            self.heap.leave_call(call);
             if let Some(frame) = self.state.bif_frames.pop() {
                 recycle_bif_args(&mut self.state, frame);
             }
             // Mirror the HeapSyn BIF-result map_err (vm.rs): the Bif closure is
             // still `current`, so its env yields the trace at the raise point.
             if let Err(e) = bif_result {
+                let e = e.locate_heap_limit(self.state.annotation);
                 let view = MutatorHeapView::new(&self.heap);
                 return Err(attach_trace(&self.state, view, e));
             }
@@ -4243,7 +4249,7 @@ impl<'a> BytecodeMachine<'a> {
             capture.stream_end();
             let result = capture.into_string(self.state.annotation)?;
             let view = MutatorHeapView::new(&self.heap);
-            let ptr = view.alloc(HeapString::from_str(&view, &result))?.as_ptr();
+            let ptr = view.alloc(HeapString::from_str(&view, &result)?)?.as_ptr();
             self.state.current = BcValue::Native(Native::Str(ptr));
         }
         Ok(())
@@ -4564,6 +4570,9 @@ impl BytecodeMachine<'_> {
                 profile_tick(&mut self.state, &self.heap);
             }
             dispatched?;
+            if self.heap.take_poll_request() {
+                gc_countdown = 1;
+            }
         }
 
         // The stack has unwound since the last poll: collect now if the
@@ -4850,8 +4859,8 @@ impl BytecodeMachine<'_> {
         let exitcode_sym = self.symbol_pool.intern("exit-code");
 
         let view = MutatorHeapView::new(&self.heap);
-        let stdout_ptr = view.alloc(HeapString::from_str(&view, stdout))?.as_ptr();
-        let stderr_ptr = view.alloc(HeapString::from_str(&view, stderr))?.as_ptr();
+        let stdout_ptr = view.alloc(HeapString::from_str(&view, stdout)?)?.as_ptr();
+        let stderr_ptr = view.alloc(HeapString::from_str(&view, stderr)?)?.as_ptr();
 
         let stdout_box = self.build_data(
             DataConstructor::BoxedString.tag(),
@@ -5556,7 +5565,17 @@ impl BcBifContext<'_, '_> {
     /// terminates. Mirrors `evaluate_to_whnf_impl` (`vm.rs`).
     /// `force_site` is `Some` exactly when profiling: the location of the
     /// intrinsic's dispatch that is forcing.
+    ///
+    /// The heap limit's count of what the forcing intrinsic has itself
+    /// allocated is suspended meanwhile ([`Heap::suspend_call`]).
     fn drive_to_whnf(&mut self, force_site: Option<Smid>) -> Result<(), ExecutionError> {
+        let call = self.heap.suspend_call();
+        let result = self.drive_to_whnf_profiled(force_site);
+        self.heap.resume_call(call);
+        result
+    }
+
+    fn drive_to_whnf_profiled(&mut self, force_site: Option<Smid>) -> Result<(), ExecutionError> {
         if let Some(site) = force_site {
             profile_enter_force(self.state, self.heap, site);
             let result = self.drive_to_whnf_loop::<true>();
@@ -5572,7 +5591,11 @@ impl BcBifContext<'_, '_> {
     fn drive_to_whnf_loop<const PROFILE: bool>(&mut self) -> Result<(), ExecutionError> {
         let mut null = NullEmitter;
         let gc_check_freq: u32 = 500;
-        let mut gc_countdown: u32 = gc_check_freq;
+        let mut gc_countdown: u32 = if self.heap.take_poll_request() {
+            1
+        } else {
+            gc_check_freq
+        };
         while !self.state.terminated {
             gc_countdown -= 1;
             if gc_countdown == 0 {
@@ -5595,6 +5618,9 @@ impl BcBifContext<'_, '_> {
                 profile_tick(self.state, self.heap);
             }
             dispatched?;
+            if self.heap.take_poll_request() {
+                gc_countdown = 1;
+            }
         }
         Ok(())
     }
@@ -5683,11 +5709,13 @@ impl BcBifContext<'_, '_> {
             .args
             .as_slice();
         // SAFETY: the slice aliases the rooted frame, only read during execute.
+        let call = self.heap.enter_call();
         let result = bif.execute(self, view, emitter, unsafe { &*args_ptr });
+        self.heap.leave_call(call);
         if let Some(frame) = self.state.bif_frames.pop() {
             recycle_bif_args(self.state, frame);
         }
-        result
+        result.map_err(|e| e.locate_heap_limit(self.state.annotation))
     }
 }
 
@@ -5821,21 +5849,6 @@ const MINIMAL_ENV_SLOTS: usize = 64;
 /// stored value.
 const FREE_VAR_SCAN_NODES: usize = 1024;
 
-impl BcBifContext<'_, '_> {
-    /// Stop an intrinsic whose result is outgrowing the heap limit. Every
-    /// value an intrinsic builds in a loop comes through here.
-    fn check_growth(&self) -> Result<(), ExecutionError> {
-        match self.heap.intrinsic_growth_exceeded() {
-            None => Ok(()),
-            Some((held, limit)) => Err(ExecutionError::HeapLimitExceededInCall(
-                self.state.annotation,
-                held,
-                limit,
-            )),
-        }
-    }
-}
-
 impl IntrinsicMachine for BcBifContext<'_, '_> {
     fn rcache(&mut self) -> &mut LruCache<String, Regex> {
         self.rcache
@@ -5958,7 +5971,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
                 .map(|r| self.resolve_value(view, r))
                 .collect::<Result<_, _>>()?;
             self.state.stack.push(BcContinuation::ApplyTo {
-                args: Array::from_slice(&view, &args),
+                args: Array::from_slice(&view, &args)?,
                 annotation: self.state.annotation,
             });
         }
@@ -6134,7 +6147,6 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         tag: Tag,
         fields: &[AbiClosure],
     ) -> Result<AbiClosure, ExecutionError> {
-        self.check_growth()?;
         let bc_fields: Vec<BcValue> = fields
             .iter()
             .map(|c| {
@@ -6177,7 +6189,6 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         let mut acc = self.build_data(view, DataConstructor::ListNil.tag(), &[])?;
         for item in items.into_iter().rev() {
             let AbiClosure::Byte(head) = item;
-            self.check_growth()?;
             acc = self.build_data(view, DataConstructor::ListCons.tag(), &[head, acc])?;
         }
         self.state.current = acc;
@@ -6996,7 +7007,8 @@ mod tests {
         // A frame with one closure slot (code offset 3) over root.
         let frame = view
             .from_saturation(
-                view.array(&[BcValue::Closure(BcClosure::new(3, root))]),
+                view.array(&[BcValue::Closure(BcClosure::new(3, root))])
+                    .unwrap(),
                 root,
                 Default::default(),
             )
@@ -7195,7 +7207,7 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]);
+        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
         state.stack.push(BcContinuation::Branch {
             min_tag: 0,
             branch_table: bt,
@@ -7261,7 +7273,7 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]);
+        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
         state.stack.push(BcContinuation::Branch {
             min_tag: 0,
             branch_table: bt,
@@ -7283,7 +7295,7 @@ mod tests {
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
 
-        let bt: Array<Option<CodeRef>> = view.array(&[]);
+        let bt: Array<Option<CodeRef>> = view.array(&[]).unwrap();
         state.stack.push(BcContinuation::Branch {
             min_tag: 0,
             branch_table: bt,
@@ -7321,7 +7333,7 @@ mod tests {
         assert_eq!(state.annotation, Smid::from(11));
 
         let fun_env = view
-            .from_saturation(view.array(&[]), root, Default::default())
+            .from_saturation(view.array(&[]).unwrap(), root, Default::default())
             .unwrap();
         let mut state = BcMachineState::new(
             BcValue::Closure(BcClosure::new(0, fun_env)),
@@ -7349,7 +7361,7 @@ mod tests {
         // Constructor env holding one field: native 5.
         let cons_env = view
             .from_saturation(
-                view.array(&[BcValue::Native(num(5))]),
+                view.array(&[BcValue::Native(num(5))]).unwrap(),
                 root,
                 Default::default(),
             )
@@ -7362,7 +7374,7 @@ mod tests {
         );
 
         // Branch matching tag 7 → body offset 42.
-        let bt: Array<Option<CodeRef>> = view.array(&[Some(42u32)]);
+        let bt: Array<Option<CodeRef>> = view.array(&[Some(42u32)]).unwrap();
         state.stack.push(BcContinuation::Branch {
             min_tag: 7,
             branch_table: bt,
@@ -7403,7 +7415,7 @@ mod tests {
             vec![],
         );
 
-        let bt: Array<Option<CodeRef>> = view.array(&[Some(1u32)]);
+        let bt: Array<Option<CodeRef>> = view.array(&[Some(1u32)]).unwrap();
         state.stack.push(BcContinuation::Branch {
             min_tag: 7,
             branch_table: bt,
@@ -7434,7 +7446,7 @@ mod tests {
         let mut state = BcMachineState::new(BcValue::Closure(fun), root, root, vec![]);
         let arg = BcValue::Closure(BcClosure::new(55, root));
         state.stack.push(BcContinuation::ApplyTo {
-            args: view.array(&[arg]),
+            args: view.array(&[arg]).unwrap(),
             annotation: Default::default(),
         });
 
@@ -7467,7 +7479,7 @@ mod tests {
         let a = BcValue::Closure(BcClosure::new(55, root));
         let b = BcValue::Closure(BcClosure::new(66, root));
         state.stack.push(BcContinuation::ApplyTo {
-            args: view.array(&[a, b]),
+            args: view.array(&[a, b]).unwrap(),
             annotation: Default::default(),
         });
 
@@ -7497,7 +7509,7 @@ mod tests {
         let heap = Heap::new();
         let view = MutatorHeapView::new(&heap);
         let mut pool = SymbolPool::new();
-        let constants = prog.prepare_constants(view, &mut pool);
+        let constants = prog.prepare_constants(view, &mut pool).unwrap();
         let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(
             BcValue::Closure(BcClosure::new(root, root_env)),
@@ -7570,7 +7582,7 @@ mod tests {
         let heap = Heap::new();
         let view = MutatorHeapView::new(&heap);
         let mut pool = SymbolPool::new();
-        let constants = prog.prepare_constants(view, &mut pool);
+        let constants = prog.prepare_constants(view, &mut pool).unwrap();
         let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(
             BcValue::Closure(BcClosure::new(root, root_env)),
@@ -8285,14 +8297,13 @@ mod tests {
             // unrooted fillers so its block fills up and becomes a `rest`
             // (evacuation candidate) block whose surrounding lines are dead.
             let str_ptr = view
-                .alloc(HeapString::from_str(&view, "furnace-canary"))
+                .alloc(HeapString::from_str(&view, "furnace-canary").unwrap())
                 .unwrap()
                 .as_ptr();
             let _fillers: Vec<_> = repeat_with(|| {
-                view.alloc(HeapString::from_str(
-                    &view,
-                    "filler-0123456789abcdef0123456789",
-                ))
+                view.alloc(
+                    HeapString::from_str(&view, "filler-0123456789abcdef0123456789").unwrap(),
+                )
                 .unwrap()
                 .as_ptr()
             })
@@ -8302,7 +8313,8 @@ mod tests {
             // closure slot (code offset 3 over root).
             let env = view
                 .from_saturation(
-                    view.array(&[BcValue::Closure(BcClosure::new(3, root))]),
+                    view.array(&[BcValue::Closure(BcClosure::new(3, root))])
+                        .unwrap(),
                     root,
                     Smid::default(),
                 )
@@ -8358,7 +8370,8 @@ mod tests {
                 view.array(&[
                     BcValue::Closure(BcClosure::new(3, root)),
                     BcValue::Closure(BcClosure::new(4, root)),
-                ]),
+                ])
+                .unwrap(),
                 root,
                 Smid::default(),
             )
@@ -8512,13 +8525,13 @@ mod tests {
         let mut elems = Vec::new();
         for i in 0..64 {
             let s = view
-                .alloc(HeapString::from_str(&view, &format!("elem-{i:03}")))
+                .alloc(HeapString::from_str(&view, &format!("elem-{i:03}")).unwrap())
                 .unwrap()
                 .as_ptr();
             elems.push(Primitive::Str(s));
             elems.push(Primitive::Num(fixture_num(i)));
             for _ in 0..128 {
-                view.alloc(HeapString::from_str(&view, "filler-0123456789abcdef"))
+                view.alloc(HeapString::from_str(&view, "filler-0123456789abcdef").unwrap())
                     .unwrap();
             }
         }
@@ -8745,7 +8758,8 @@ mod tests {
                     view.array(&[
                         BcValue::Native(Native::Vec(vec)),
                         BcValue::Native(Native::NdArray(arr)),
-                    ]),
+                    ])
+                    .unwrap(),
                     root,
                     Smid::default(),
                 )
@@ -8923,7 +8937,7 @@ mod tests {
         let bytes_start = m.heap.bytes_allocated();
 
         // A caller frame suspended under the force.
-        let args = MutatorHeapView::new(&m.heap).array(&[]);
+        let args = MutatorHeapView::new(&m.heap).array(&[]).unwrap();
         m.state.stack.push(BcContinuation::ApplyTo {
             args,
             annotation: caller_site,
@@ -9004,7 +9018,8 @@ mod tests {
     /// allocation, so the profiler sees real bytes.
     fn intrinsic_alloc(m: &BytecodeMachine<'static>, text: &str) {
         let view = MutatorHeapView::new(&m.heap);
-        view.alloc(HeapString::from_str(&view, text)).unwrap();
+        view.alloc(HeapString::from_str(&view, text).unwrap())
+            .unwrap();
     }
 
     /// Force `thunk` as an intrinsic would (`BcBifContext::force`).
@@ -9561,7 +9576,7 @@ mod tests {
             let mut pool = SymbolPool::new();
             let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
 
-            let constants = prog.prepare_constants(view, &mut pool);
+            let constants = prog.prepare_constants(view, &mut pool).unwrap();
             let mut byte = BcMachineState::new(
                 BcValue::Closure(BcClosure::new(root, root_env)),
                 root_env,
@@ -9571,7 +9586,7 @@ mod tests {
             handle_op(&mut byte, view, &prog, &DecodedProgram::default()).unwrap();
 
             let decoded = decode_program(&prog, root, &gforms).unwrap();
-            let constants = prog.prepare_constants(view, &mut pool);
+            let constants = prog.prepare_constants(view, &mut pool).unwrap();
             let mut pre = BcMachineState::new(
                 BcValue::Closure(BcClosure::new(decoded.root, root_env)),
                 root_env,

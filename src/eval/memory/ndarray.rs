@@ -56,7 +56,7 @@ impl HeapNdArray {
         iter: I,
     ) -> Result<Self, ExecutionError> {
         let len: usize = shape.iter().product();
-        let shape = Array::try_from_slice(mem, shape)?;
+        let shape = Array::from_slice(mem, shape)?;
         let data = Array::try_from_exact_iter(mem, len, iter)?;
         Ok(HeapNdArray { shape, data })
     }
@@ -186,7 +186,7 @@ impl HeapNdArray {
             return Ok(None);
         }
         Ok(Some(HeapNdArray {
-            shape: Array::try_from_slice(mem, new_shape)?,
+            shape: Array::from_slice(mem, new_shape)?,
             data: self.data.clone(),
         }))
     }

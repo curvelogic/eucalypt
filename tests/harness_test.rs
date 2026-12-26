@@ -8823,10 +8823,11 @@ pub fn test_par_map_value_at_the_nesting_limit() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "---\nr: 2\n");
 }
 
-/// A git import by branch is refused before anything runs (eu-tdelk).
+/// A git import whose commit `git` would read as an option is refused before
+/// anything runs (eu-tdelk).
 #[test]
-pub fn test_error_511_git_commit_not_a_sha() {
-    run_error_test(&error_opts("511_git_commit_not_a_sha.eu"));
+pub fn test_error_511_git_commit_is_an_option() {
+    run_error_test(&error_opts("511_git_commit_is_an_option.eu"));
 }
 
 /// A list built in one intrinsic call stops soon after it outgrows the heap
@@ -8853,6 +8854,108 @@ pub fn test_error_509_array_over_heap_limit() {
     let opt = error_opts("509_array_over_heap_limit.eu");
     let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();
     assert_eq!(exit_code, 0);
+}
+
+/// An intrinsic that allocates each part of its result itself, not through
+/// the list builder, stops at the limit too (eu-tdelk).
+#[test]
+pub fn test_error_524_unstack_over_heap_limit() {
+    let limits = tester::ErrorTestLimits {
+        heap_limit_mib: 16,
+        deadline: std::time::Duration::from_secs(60),
+    };
+    let opt = error_opts("524_unstack_over_heap_limit.eu");
+    let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();
+    assert_eq!(exit_code, 0);
+}
+
+/// Run `source` in a process of its own under a heap limit, with `files`
+/// beside it: `(exit code, stdout, stderr)`.
+fn run_with_heap_limit(
+    limit_mib: usize,
+    source: &str,
+    files: &[(&str, &str)],
+    envs: &[(&str, &str)],
+) -> (Option<i32>, String, String) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (name, text) in files.iter().chain(&[("limited.eu", source)]) {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    let output = std::process::Command::new(eu_binary())
+        .args(["--heap-limit-mib", &limit_mib.to_string(), "limited.eu"])
+        .current_dir(dir.path())
+        .envs(envs.iter().copied())
+        .output()
+        .expect("run eu");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// Many calls whose results each fit the heap limit, and are dropped at once,
+/// fit it together: garbage left by earlier calls is not counted against a
+/// later one, but collected (eu-tdelk). The calls are too few in ticks to
+/// reach a poll between them.
+#[test]
+pub fn test_garbage_of_earlier_calls_fits_the_heap_limit() {
+    let calls = vec!["f(s)"; 40].join(", ");
+    let letters = format!(
+        "s: \"{}\"\nf(t): (t str.letters nil?) then(1, 0)\nr: [{calls}] foldl(+, 0)\n",
+        "abcde".repeat(3000)
+    );
+    let indices: String = ["a", "b", "c", "d", "e"]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            format!(
+                "{name}: arr.zeros[{}, 1] arr.indices head head\n",
+                60_000 + i
+            )
+        })
+        .collect::<String>()
+        + "r: a + b + c + d + e\n";
+    let par_map = "mk(n): range(0, 3000)\nr: range(0, 40) par-map(mk) map(head) foldl(+, 0)\n";
+    for (limit, source) in [
+        (48, letters.as_str()),
+        (72, indices.as_str()),
+        (100, par_map),
+    ] {
+        let (code, stdout, stderr) = run_with_heap_limit(limit, source, &[], &[]);
+        assert_eq!(code, Some(0), "{limit} MiB, {source:.40}: {stderr}");
+        assert!(stdout.contains("r: 0"), "{limit} MiB: {stdout}");
+    }
+}
+
+/// A string larger than the heap limit is an error, not a panic (eu-tdelk).
+#[test]
+pub fn test_string_over_heap_limit_is_an_error() {
+    let big = "x".repeat(17 << 20);
+    let source = "{ import: \"t=text@big.txt\" }\nr: t = \"x\"\n";
+    let (code, _, stderr) = run_with_heap_limit(16, source, &[("big.txt", &big)], &[]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("heap limit exceeded: a single value needs 18 MiB"),
+        "{stderr}"
+    );
+}
+
+/// `par-map` results that do not fit the parent's heap limit are reported as
+/// that, not as a damaged arena, and the map is not run again (eu-tdelk).
+/// `EU_PP_STRICT` makes any fault in the parallel path an error of its own.
+#[cfg(unix)]
+#[test]
+pub fn test_par_map_result_over_heap_limit_says_so() {
+    let source = "mk(n): \"{n}\" repeat take(300)\n\
+                  r: range(0, 400) par-map(mk) map(head) count\n";
+    let envs = [("EU_PP_STRICT", "1"), ("EU_PP_WORKERS", "3")];
+    let (code, _, stderr) = run_with_heap_limit(16, source, &[], &envs);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("heap limit exceeded: 33 MiB is held while one function"),
+        "{stderr}"
+    );
 }
 
 /// An io loop whose steps never reach a 500-tick poll: each io sub-run's

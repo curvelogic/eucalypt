@@ -1,0 +1,3 @@
+exit: 1
+stderr: "heap limit exceeded: 33 MiB is held while one function builds its result, against a heap limit of 16 MiB"
+location: 2:25

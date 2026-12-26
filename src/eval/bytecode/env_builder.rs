@@ -80,8 +80,8 @@ impl BcEnvBuilder for MutatorHeapView<'_> {
         next: RefPtr<BcEnvFrame>,
         annotation: Smid,
     ) -> Result<RefPtr<BcEnvFrame>, ExecutionError> {
-        let mut array = Array::with_capacity(self, 1);
-        array.push(self, value);
+        let mut array = Array::with_capacity(self, 1)?;
+        array.push(self, value)?;
         self.from_saturation(array, next, annotation)
     }
 
@@ -92,15 +92,15 @@ impl BcEnvBuilder for MutatorHeapView<'_> {
         next: RefPtr<BcEnvFrame>,
         annotation: Smid,
     ) -> Result<RefPtr<BcEnvFrame>, ExecutionError> {
-        let mut array = Array::with_capacity(self, len);
+        let mut array = Array::with_capacity(self, len)?;
         for v in values {
-            array.push(self, v);
+            array.push(self, v)?;
         }
         self.from_saturation(array, next, annotation)
     }
 
     fn saturate(&self, closure: &BcClosure, args: &[BcValue]) -> Result<BcClosure, ExecutionError> {
-        let arg_array: Array<BcValue> = Array::from_slice(self, args);
+        let arg_array: Array<BcValue> = Array::from_slice(self, args)?;
         Ok(BcClosure::new_annotated(
             closure.code(),
             self.from_saturation(arg_array, closure.env(), closure.annotation())?,
@@ -135,7 +135,7 @@ mod tests {
         let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let sentinel = BcValue::Closure(BcClosure::new(7777u32, root_env));
         let callee_env = view
-            .from_saturation(view.array(&[sentinel]), root_env, Smid::default())
+            .from_saturation(view.array(&[sentinel]).unwrap(), root_env, Smid::default())
             .unwrap();
 
         // Callee: arity 1, code offset 42, closed over callee_env.
@@ -144,7 +144,7 @@ mod tests {
         // Saturate with a single arg value (a closure of code offset 55).
         let arg = BcValue::Closure(BcClosure::new(55u32, root_env));
         let result = view
-            .saturate_with_array(&callee, view.array(&[arg]))
+            .saturate_with_array(&callee, view.array(&[arg]).unwrap())
             .unwrap();
 
         // Code is reused; the env is a fresh frame.

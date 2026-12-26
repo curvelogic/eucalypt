@@ -2262,6 +2262,14 @@ fn desugar_rowan_string_pattern(
                             let fv =
                                 desugarer.add_pending_string_anaphor(numbered_anaphor(smid, num)?);
                             core::var(smid, fv)
+                        } else if !target_text.is_empty()
+                            && target_text.bytes().all(|b| b.is_ascii_digit())
+                        {
+                            // An index too large even for an `i32`
+                            return Err(CoreError::AnaphorNumberOutOfRange(
+                                desugarer.new_smid(chunk_span),
+                                target_text.to_string(),
+                            ));
                         } else {
                             // Variable reference like {name}
                             core::var(desugarer.new_smid(chunk_span), desugarer.var(&target_text))

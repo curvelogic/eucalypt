@@ -38,3 +38,4 @@ errors/439_off_heap_memory_heap_limit = --heap-limit-mib 180
 errors/487_io_loop_heap_limit_at_run_end = --heap-limit-mib 1
 errors/508_list_result_over_heap_limit = --heap-limit-mib 16
 errors/509_array_over_heap_limit = --heap-limit-mib 16
+errors/524_unstack_over_heap_limit = --heap-limit-mib 16

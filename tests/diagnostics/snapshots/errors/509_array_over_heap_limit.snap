@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: heap limit exceeded: N MiB is needed after garbage collection, against a heap limit of 16 MiB (raise --heap-limit-mib, or use 0 for no limit)
+error: heap limit exceeded: a single value needs 23 MiB, against a heap limit of 16 MiB (raise --heap-limit-mib, or use 0 for no limit)
   ┌─ tests/harness/errors/509_array_over_heap_limit.eu:2:4
   │
 2 │ r: arr.zeros[3000000] arr.shape

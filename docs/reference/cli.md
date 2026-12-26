@@ -581,8 +581,10 @@ for fragmentation.
 
 Nothing is collected while a built-in function runs, so within one call,
 such as `str.letters` of a very long string, the heap may pass the limit.
-A call that takes it to twice the limit, or that asks for a single object
-larger than the limit, stops with a `heap limit exceeded` error.
+A call that itself allocates more than the limit, and takes the heap to
+twice the limit, stops with a `heap limit exceeded` error, as does one that
+asks for a single object larger than the limit. A smaller result that is
+still over the limit when the call returns stops the program then.
 
 Whatever the limit, the storage of a single vec or n-dimensional array is
 one heap allocation, which holds at most 4 GiB (2³² − 1 bytes). (Sets are

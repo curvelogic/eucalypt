@@ -1,0 +1,4 @@
+{ import: { git: "https://example.invalid/lib" commit: "--output=x" import: "lib.eu" } }
+
+` "eu-tdelk: a git import's commit may not be an option for git; refused before anything is fetched"
+r: 1
