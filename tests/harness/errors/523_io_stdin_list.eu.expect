@@ -1,0 +1,3 @@
+exit: 1
+stderr: "io.shell: 'stdin' must be a string, number, symbol, boolean or null, found a list"
+location: 2:10

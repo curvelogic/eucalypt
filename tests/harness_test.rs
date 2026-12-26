@@ -3137,6 +3137,16 @@ pub fn test_error_522_io_timeout_not_whole() {
     run_error_test(&io_error_opts("522_io_timeout_not_whole.eu"));
 }
 
+#[test]
+pub fn test_error_523_io_stdin_list() {
+    run_error_test(&io_error_opts("523_io_stdin_list.eu"));
+}
+
+#[test]
+pub fn test_error_524_io_timeout_list() {
+    run_error_test(&io_error_opts("524_io_timeout_list.eu"));
+}
+
 /// Run `eu` on `source`, saved as `name`, with `args` and `env`.
 #[cfg(unix)]
 fn run_source(
@@ -3179,6 +3189,23 @@ pub fn test_environment_variable_that_is_not_unicode() {
     let out = run_source("env.eu", "x: io.env.BAD\n", &["-j"], &[("BAD", bad)]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("\"x\": \"a\u{fffd}b\""), "{stdout}");
+}
+
+/// eu-ewvw2 — a command-line argument that is not Unicode panicked. It
+/// is a usage error.
+#[test]
+#[cfg(target_os = "linux")]
+pub fn test_argument_that_is_not_unicode() {
+    use std::os::unix::ffi::OsStrExt;
+    let bad = std::ffi::OsStr::from_bytes(b"a\xffb.eu");
+    let deadline = std::time::Duration::from_secs(300);
+
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args(["-e", "1"]).arg("-t").arg(bad);
+    let out = run_with_deadline(cmd, deadline).expect("eu did not finish");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("invalid UTF-8"), "{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
 }
 
 /// eu-ewvw2 — each bind nested in another's action took a native stack frame.

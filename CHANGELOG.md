@@ -8,7 +8,8 @@ All notable changes to eucalypt are documented here.
 
 Each of these can change, or fail, something that worked under 0.16.4.
 
-- **A `timeout` for an IO command must be a whole number of seconds** (see *Fixed*): any other text, such as `1.5`, was ignored and 30 used; it is now an error.
+- **A `timeout` for an IO command must be a whole number of seconds** (see *Fixed*): any other text, such as `1.5`, was ignored and 30 used; it is now an error. A calculated whole number, such as `20 ÷ 2`, is accepted.
+- **A list given as the `stdin`, `timeout` or command of `io.shell-with` or `io.exec-with` is an `EU-EVAL-TYPE` error**, as a block or a function is: a list of one element was taken as that element.
 - **A command's output counts against `--heap-limit-mib`** (see *Fixed*): a run that sets a limit and reads more than that from one command now stops with an error. The default limit is 32 GiB.
 - **`graph.union-find`, `graph.topo-sort` and `graph.kruskal-edges` check the number of nodes** (see *Fixed*): it must be a whole number up to 16,777,216. A fraction was rounded down and a negative number taken as 0.
 - **VS Code reads `eucalypt.euCommand` and `eucalypt.globalOptions` from user settings only** (see *Fixed*): values in a workspace's settings no longer apply.
@@ -27,7 +28,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`graph` functions check the number of nodes** — a very large one stopped with an internal panic or used memory the heap limit does not count.
 - **`meta` takes time in proportion to the layers of metadata** — it doubled with each layer.
 - **An array of very many dimensions is refused quickly** — rendering one took memory in the square of their number before it reached the limit on nesting.
-- **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
+- **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic. So did a command-line argument that is not Unicode.
 - **An environment variable that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`.
 - **Long lists of errors are cut short** — only the first 21 syntax errors and the first 20 contract violations are shown, with the number left out. Hundreds of syntax errors on one line took minutes to print.
 

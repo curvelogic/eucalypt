@@ -82,14 +82,14 @@ pub enum SpecField {
     List(Vec<String>),
 }
 
-impl SpecField {
-    /// The text of a scalar that is not `null` or empty.
-    fn non_empty_text(&self) -> Option<&str> {
-        match self {
-            SpecField::Text(s) if !s.is_empty() => Some(s),
-            _ => None,
-        }
-    }
+/// The seconds in `text`, if it is a whole number of them. A number that was
+/// calculated may be in floating-point form, such as `10.0`.
+fn whole_seconds(text: &str) -> Option<u64> {
+    text.parse::<u64>().ok().or_else(|| {
+        let seconds = text.parse::<f64>().ok()?;
+        let in_range = (0.0..u64::MAX as f64).contains(&seconds);
+        (in_range && seconds.fract() == 0.0).then_some(seconds as u64)
+    })
 }
 
 // ─── Action-spec policy (shared by both engine drivers) ──────────────────────
@@ -108,6 +108,7 @@ impl SpecField {
 /// - `timeout` defaults to 30 seconds when absent or `null`, and is an error
 ///   when it is not a whole number of seconds;
 /// - `stdin` is dropped when empty or `null`;
+/// - a list given as `timeout`, `stdin` or `cmd` is an error;
 /// - the action is chosen by the meta **tag** when present, falling back to
 ///   field inference only when the tag is genuinely unavailable (App-thunk spec
 ///   blocks — `io.shell-with` / `io.exec-with` — whose `Meta` wrapper is
@@ -121,20 +122,36 @@ pub fn action_spec_from_fields(
     fields: &HashMap<String, SpecField>,
     call_smid: Smid,
 ) -> Result<ActionSpec, IoRunError> {
-    let text = |field: &str| fields.get(field).and_then(SpecField::non_empty_text);
-    let timeout_secs = match text("timeout") {
+    // Prefer the meta tag; fall back to field inference only when unavailable.
+    let resolved = tag.map(str::to_string).or_else(|| infer_action_tag(fields));
+
+    // The text of a scalar field that is not `null` or empty.
+    let text = |field: &str, what: &str| match fields.get(field) {
+        Some(SpecField::Text(s)) if !s.is_empty() => Ok(Some(s.as_str())),
+        Some(SpecField::List(_)) => {
+            let action = match resolved.as_deref() {
+                Some("io-exec") => "io.exec",
+                Some("io-shell") => "io.shell",
+                _ => "io",
+            };
+            Err(IoRunError::from(ExecutionError::IoSpecNotScalar(
+                call_smid,
+                Box::new((action.to_string(), what.to_string(), "a list".to_string())),
+            )))
+        }
+        _ => Ok(None),
+    };
+    text("cmd", "the command")?;
+    let timeout_secs = match text("timeout", "'timeout'")? {
         None => 30,
-        Some(s) => s.parse::<u64>().map_err(|_| {
+        Some(s) => whole_seconds(s).ok_or_else(|| {
             IoRunError::from(ExecutionError::IoFail(
                 call_smid,
                 format!("'timeout' must be a whole number of seconds, found {s}"),
             ))
         })?,
     };
-    let stdin = text("stdin").map(str::to_string);
-
-    // Prefer the meta tag; fall back to field inference only when unavailable.
-    let resolved = tag.map(str::to_string).or_else(|| infer_action_tag(fields));
+    let stdin = text("stdin", "'stdin'")?.map(str::to_string);
 
     match resolved.as_deref() {
         Some("io-exec") => {
@@ -587,13 +604,37 @@ mod tests {
 
     #[test]
     fn a_timeout_is_a_whole_number_of_seconds() {
-        for (given, expected) in [("5", Some(5)), ("", Some(30)), ("1.5", None), ("-1", None)] {
+        for (given, expected) in [
+            ("5", Some(5)),
+            ("", Some(30)),
+            ("10.0", Some(10)),
+            ("0", Some(0)),
+            ("1.5", None),
+            ("-1", None),
+            ("inf", None),
+            ("NaN", None),
+            ("1e30", None),
+            ("soon", None),
+        ] {
             let spec = exec_spec(&[("cmd", text("c")), ("timeout", text(given))]);
             let timeout = spec.ok().map(|spec| match spec {
                 ActionSpec::Exec { timeout_secs, .. } => timeout_secs,
                 other => panic!("expected exec, got {other:?}"),
             });
             assert_eq!(timeout, expected, "timeout: {given}");
+        }
+    }
+
+    #[test]
+    fn a_list_is_no_command_stdin_or_timeout() {
+        for field in ["cmd", "stdin", "timeout"] {
+            for list in [vec![], vec!["5".to_string()]] {
+                let mut fields = vec![("cmd", text("c")), ("args", SpecField::List(vec![]))];
+                fields.retain(|(name, _)| *name != field);
+                fields.push((field, SpecField::List(list)));
+                let error = exec_spec(&fields).expect_err(field).to_string();
+                assert!(error.contains("found a list"), "{field}: {error}");
+            }
         }
     }
 }

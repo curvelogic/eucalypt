@@ -316,7 +316,7 @@ struct ServerState {
 
 impl ServerState {
     fn new(refresh: RefreshSupport) -> std::io::Result<(Self, Receiver<PipelineResult>)> {
-        // Write the embedded prelude to a temp file so go-to-definition
+        // Write the embedded prelude to the user's cache so go-to-definition
         // can navigate to real source locations instead of the non-existent
         // resource:prelude URI.
         let prelude_uri = Self::write_prelude_to_cache().unwrap_or_else(|| {
@@ -1561,8 +1561,6 @@ fn run_pipeline(
 
 #[cfg(test)]
 mod tests {
-    /// A deprecated reference inside an imported file must not be reported
-    /// against the open document (eu-oaz72.162, review round 1).
     /// The prelude the editor opens is in the user's own cache, where no other
     /// user can put a link in its place.
     #[test]
@@ -1576,6 +1574,8 @@ mod tests {
         assert_eq!(Some(&written), resources.get("prelude"));
     }
 
+    /// A deprecated reference inside an imported file must not be reported
+    /// against the open document (eu-oaz72.162, review round 1).
     #[test]
     fn run_pipeline_ignores_deprecations_in_imports() {
         let dir = std::env::temp_dir().join(format!("eu_lsp_dep_import_{}", std::process::id()));

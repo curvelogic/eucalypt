@@ -387,8 +387,10 @@ order: graph.topo-sort(3, [[2, 0], [0, 1]]) //=> [2, 0, 1]
 
 The results are numbers in floating-point form (`2.0`), which compare equal
 to integers. When the graph has a cycle, `topo-sort` returns only the
-nodes it could order: check `order count = n`. To use names rather than numbers, number
-them first, for instance with a dict from name to index.
+nodes it could order: check `order count = n`. The number of nodes must be a
+whole number from 0 to 16,777,216; anything else is an error. To use names
+rather than numbers, number them first, for instance with a dict from name
+to index.
 
 ## Memoisation and dynamic programming
 

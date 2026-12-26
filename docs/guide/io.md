@@ -173,9 +173,10 @@ Available options:
 The pipeline style reads naturally: the command string flows into
 `shell-with` which receives the options.
 
-A block or a function given as `stdin` or `timeout` is an
+A block, a list or a function given as `stdin` or `timeout` is an
 `EU-EVAL-TYPE` error rather than being ignored. A `timeout` that is not a
-whole number of seconds is an error too.
+whole number of seconds is an error too; a calculated one, such as `20 ÷ 2`,
+is accepted.
 
 The timeout counts from the start of the command, and includes the time it
 takes to read its input. A command that passes it is killed before the error

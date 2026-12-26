@@ -7035,9 +7035,10 @@ Available options:
 The pipeline style reads naturally: the command string flows into
 `shell-with` which receives the options.
 
-A block or a function given as `stdin` or `timeout` is an
+A block, a list or a function given as `stdin` or `timeout` is an
 `EU-EVAL-TYPE` error rather than being ignored. A `timeout` that is not a
-whole number of seconds is an error too.
+whole number of seconds is an error too; a calculated one, such as `20 ÷ 2`,
+is accepted.
 
 The timeout counts from the start of the command, and includes the time it
 takes to read its input. A command that passes it is killed before the error
@@ -10118,8 +10119,10 @@ order: graph.topo-sort(3, [[2, 0], [0, 1]]) //=> [2, 0, 1]
 
 The results are numbers in floating-point form (`2.0`), which compare equal
 to integers. When the graph has a cycle, `topo-sort` returns only the
-nodes it could order: check `order count = n`. To use names rather than numbers, number
-them first, for instance with a dict from name to index.
+nodes it could order: check `order count = n`. The number of nodes must be a
+whole number from 0 to 16,777,216; anything else is an error. To use names
+rather than numbers, number them first, for instance with a dict from name
+to index.
 
 ## Memoisation and dynamic programming
 
@@ -13151,9 +13154,9 @@ verdict: off.status              //=> :inconsistent
 
 | Function | Description |
 |----------|-------------|
-| `graph.union-find(n, edges)` | Connected components via union-find. Given `n` nodes and `edges` as `[[i,j],...]`, return list of n component labels |
-| `graph.topo-sort(n, edges)` | Topological ordering via Kahn's algorithm. Given `n` nodes and directed `edges` as `[[from,to],...]`, return node ordering. Partial result if cycle exists (check count(result) = n) |
-| `graph.kruskal-edges(n, edges)` | Kruskal-order merge history. Process `edges` in order via union-find. Return flat list of `[edge-index, remaining-components, ...]` for each edge that merges two distinct components |
+| `graph.union-find(n, edges)` | Connected components via union-find. Given `n` nodes and `edges` as `[[i,j],...]`, return list of n component labels. `n` must be a whole number from 0 to 16,777,216 |
+| `graph.topo-sort(n, edges)` | Topological ordering via Kahn's algorithm. Given `n` nodes and directed `edges` as `[[from,to],...]`, return node ordering. Partial result if cycle exists (check count(result) = n). `n` must be a whole number from 0 to 16,777,216 |
+| `graph.kruskal-edges(n, edges)` | Kruskal-order merge history. Process `edges` in order via union-find. Return flat list of `[edge-index, remaining-components, ...]` for each edge that merges two distinct components. `n` must be a whole number from 0 to 16,777,216 |
 
 ---
 
@@ -13923,6 +13926,10 @@ cannot always compact away, must fit inside the limit too: a program that
 fragments its heap needs a higher limit than its live data alone
 suggests. Earlier versions let the heap hold up to half the limit again
 for fragmentation.
+
+The limit also applies to a command run by an [IO action](../guide/io.md):
+its standard output and its standard error may each be at most that large. A
+command that writes more is stopped, and evaluation ends with an error.
 
 Whatever the limit, the storage of a single vec or n-dimensional array is
 one heap allocation, which holds at most 4 GiB (2³² − 1 bytes). (Sets are

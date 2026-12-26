@@ -9,3 +9,11 @@ test:
     if(r.stdout str.matches?("hello.*"),
       { RESULT: :PASS },
       { RESULT: :FAIL }))
+
+` { target: :test-calculated-timeout requires-io: true
+    doc: "a whole number that division gives is in floating-point form" }
+test-calculated-timeout:
+  { :io r: io.shell-with({timeout: 240 ÷ 2}, echo-cmd) }.(
+    if(r.stdout str.matches?("hello.*"),
+      { RESULT: :PASS },
+      { RESULT: :FAIL }))

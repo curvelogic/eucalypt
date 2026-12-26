@@ -7,6 +7,7 @@ use crate::{
 };
 use crate::{driver::error::EucalyptError, eval::stg::StgSettings};
 use clap::{Args, Parser, Subcommand};
+use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -896,7 +897,9 @@ impl From<EucalyptCli> for EucalyptOptions {
 // Parsing logic to handle default subcommand
 impl EucalyptCli {
     pub fn parse_with_fallback() -> Self {
-        let args: Vec<String> = std::env::args().collect();
+        // An argument need not be Unicode: clap reports one that is not, where
+        // `std::env::args` panics.
+        let args: Vec<OsString> = std::env::args_os().collect();
 
         // If no args after program name, just parse normally
         if args.len() <= 1 {
@@ -929,7 +932,7 @@ impl EucalyptCli {
         // rich build banner from build-meta.yaml is shown instead
         // of clap's bare CARGO_PKG_VERSION.
         if args[1] == "--version" || args[1] == "-V" {
-            let modified_args = vec![args[0].clone(), "version".to_string()];
+            let modified_args = vec![args[0].clone(), "version".into()];
             return Self::try_parse_from(modified_args).unwrap_or_else(|e| e.exit());
         }
 
@@ -937,10 +940,11 @@ impl EucalyptCli {
         // positional argument (which may be a subcommand name or a file).
         let first_positional = args[1..]
             .iter()
-            .find(|a| !GLOBAL_FLAGS.contains(&a.as_str()));
+            .map(|a| a.to_string_lossy())
+            .find(|a| !GLOBAL_FLAGS.contains(&a.as_ref()));
 
         if let Some(first) = first_positional {
-            if SUBCOMMANDS.contains(&first.as_str()) || first == "--help" || first == "-h" {
+            if SUBCOMMANDS.contains(&first.as_ref()) || first == "--help" || first == "-h" {
                 // A known subcommand (possibly preceded by global flags) —
                 // let clap parse the full args as-is.
                 return Self::parse();
@@ -950,7 +954,7 @@ impl EucalyptCli {
         // If the first positional is absent, starts with '-' (unknown flag), or
         // doesn't match a subcommand, assume the implicit `run` subcommand.
         // Inject `run` after the program name but before any flags or files.
-        let mut modified_args = vec![args[0].clone(), "run".to_string()];
+        let mut modified_args = vec![args[0].clone(), "run".into()];
         modified_args.extend_from_slice(&args[1..]);
 
         Self::try_parse_from(modified_args).unwrap_or_else(|e| {
