@@ -3559,15 +3559,21 @@ impl Heap {
     /// and alignment, or an error for a region too large to allocate.
     ///
     /// The header records the size in 32 bits. Where `usize` has only 32 bits
-    /// (WASM) every size passes that test, and the header could take the sum
-    /// past the end, to a small allocation for a large region: so the sum is
-    /// checked too.
+    /// (WASM) every size fits that, but the header could take the sum past
+    /// the end, to a small allocation for a large region: so the largest size
+    /// there is one that leaves room for it.
     fn byte_region_size(size_bytes: usize) -> Result<usize, HeapError> {
+        /// The most that is added to a size: a header and alignment
         const OVERHEAD: usize = size_of::<AllocHeader>() + 15;
-        if size_bytes > bump::MAX_ALLOC_SIZE || size_bytes.checked_add(OVERHEAD).is_none() {
+        const LARGEST: usize = if MAX_ALLOC_SIZE > usize::MAX - OVERHEAD {
+            usize::MAX - OVERHEAD
+        } else {
+            MAX_ALLOC_SIZE
+        };
+        if size_bytes > LARGEST {
             return Err(HeapError::InvalidAllocationSize {
                 requested_size: size_bytes,
-                max_size: bump::MAX_ALLOC_SIZE.min(usize::MAX - OVERHEAD),
+                max_size: LARGEST,
             });
         }
         Ok(Self::alloc_size_of(size_of::<AllocHeader>() + size_bytes))
