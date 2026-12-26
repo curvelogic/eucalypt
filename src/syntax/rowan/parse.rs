@@ -1158,12 +1158,22 @@ impl<'text> Parser<'text> {
         // The first dot not between two names (`{.x}`, `{x.}`), if any.
         let mut stray_dot: Option<TextRange> = None;
 
-        // Check if we have dotted references by looking ahead
+        // Check if we have dotted references by looking ahead, no further
+        // than the string: the rest of the text is not this lookup's
         let has_dots = self
             .tokens
             .iter()
             .skip(self.next_token)
-            .take_while(|(kind, _)| *kind != CLOSE_BRACE && *kind != COLON)
+            .take_while(|(kind, _)| {
+                !matches!(
+                    kind,
+                    CLOSE_BRACE
+                        | COLON
+                        | STRING_PATTERN_END
+                        | C_STRING_PATTERN_END
+                        | RAW_STRING_PATTERN_END
+                )
+            })
             .any(|(kind, _)| *kind == OPERATOR_IDENTIFIER);
 
         if has_dots {
@@ -3573,5 +3583,27 @@ SOUP@0..8
     pub fn test_nesting_limit_ignores_siblings() {
         let text = format!("[{}]", "(1), ".repeat(20_000));
         assert_eq!(parse_expr(&text).errors(), &vec![]);
+    }
+}
+
+#[cfg(test)]
+mod interpolation_tests {
+    use crate::syntax::rowan::parse_unit;
+
+    /// Interpolations left open parse in time linear in the length of the
+    /// text, as closed ones do. A lookahead past the end of each string takes
+    /// hundreds of times as long.
+    #[test]
+    fn open_interpolations_do_not_each_scan_the_rest_of_the_text() {
+        let time = |item: &str| {
+            let text = format!("x: [{}]", format!("{item}\n").repeat(20_000));
+            let start = std::time::Instant::now();
+            let errors = parse_unit(&text).errors().len();
+            (start.elapsed(), errors)
+        };
+        let (closed, no_errors) = time("\"{a}\"");
+        let (open, errors) = time("\"{a\"");
+        assert_eq!((no_errors, errors), (0, 20_000));
+        assert!(open < closed * 10, "open {open:?}, closed {closed:?}");
     }
 }

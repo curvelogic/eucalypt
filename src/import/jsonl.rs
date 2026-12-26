@@ -131,12 +131,9 @@ null"#;
     /// data was once not limited, so a short line could overflow the stack.
     #[test]
     fn test_chained_aliases_are_limited_in_data() {
-        let read = |links: usize| {
-            let mut line = "[&a0 []".to_string();
-            for i in 1..links {
-                line.push_str(&format!(", &a{i} [*a{}]", i - 1));
-            }
-            line.push(']');
+        let read = |depth: usize| {
+            let steps = super::super::nesting::steps_of_aliases(depth);
+            let line = format!("[{}]", steps.join(", "));
             let mut sm = SourceMap::new();
             let mut files = SimpleFiles::new();
             let file_id = files.add("test.jsonl".to_string(), line.clone());

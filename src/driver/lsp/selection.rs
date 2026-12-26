@@ -8,7 +8,7 @@ use crate::syntax::rowan::kind::SyntaxNode;
 use lsp_types::{Position, SelectionRange};
 use rowan::TextSize;
 
-use super::diagnostics::text_range_to_lsp_range;
+use super::diagnostics::LineIndex;
 
 /// Compute selection ranges for the given cursor positions.
 ///
@@ -19,15 +19,16 @@ pub fn selection_ranges(
     root: &SyntaxNode,
     positions: &[Position],
 ) -> Vec<SelectionRange> {
+    let lines = &LineIndex::new(source);
     positions
         .iter()
-        .map(|pos| selection_range_at(source, root, pos))
+        .map(|pos| selection_range_at(lines, root, pos))
         .collect()
 }
 
 /// Build the selection range chain for a single cursor position.
-fn selection_range_at(source: &str, root: &SyntaxNode, position: &Position) -> SelectionRange {
-    let offset = position_to_tree_offset(source, root, position);
+fn selection_range_at(lines: &LineIndex, root: &SyntaxNode, position: &Position) -> SelectionRange {
+    let offset = position_to_tree_offset(lines.source, root, position);
 
     // Find the deepest node containing this offset
     let mut node = root.clone();
@@ -42,16 +43,16 @@ fn selection_range_at(source: &str, root: &SyntaxNode, position: &Position) -> S
     }
 
     // Build the selection range chain from deepest to root
-    build_selection_chain(source, &node)
+    build_selection_chain(lines, &node)
 }
 
 /// Build a chain of selection ranges from a node up to the root.
-fn build_selection_chain(source: &str, node: &SyntaxNode) -> SelectionRange {
-    let range = text_range_to_lsp_range(source, node.text_range());
+fn build_selection_chain(lines: &LineIndex, node: &SyntaxNode) -> SelectionRange {
+    let range = lines.range(node.text_range());
 
     let parent = node
         .parent()
-        .map(|p| Box::new(build_selection_chain(source, &p)));
+        .map(|p| Box::new(build_selection_chain(lines, &p)));
 
     SelectionRange { range, parent }
 }
@@ -62,7 +63,7 @@ fn build_selection_chain(source: &str, node: &SyntaxNode) -> SelectionRange {
 /// units. This function walks the source counting UTF-16 units to
 /// find the correct byte offset.
 pub(super) fn position_to_offset(source: &str, position: &Position) -> TextSize {
-    let line_index = super::diagnostics::LineIndex::new(source);
+    let line_index = LineIndex::new(source);
     line_index.utf16_position_to_byte_offset(position)
 }
 

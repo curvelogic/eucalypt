@@ -28,7 +28,7 @@ use crate::syntax::rowan::ast::{
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode};
 use rowan::ast::AstNode;
 
-use super::diagnostics::text_range_to_lsp_range;
+use super::diagnostics::LineIndex;
 use super::selection::position_to_offset;
 
 // ── AliasIndex ───────────────────────────────────────────────────────────────
@@ -73,13 +73,14 @@ impl AliasIndex {
 /// - `types: { Name: "...", ... }` inside any metadata block → each
 ///   `Name` key's token range is the definition site of `Name`.
 pub fn build_alias_index(source: &str, root: &SyntaxNode, uri: &Url) -> AliasIndex {
+    let lines = &LineIndex::new(source);
     let _ = uri; // reserved for multi-file support
     let mut index = AliasIndex::default();
 
     // Walk all top-level and nested declarations via the Unit node.
     if let Some(unit) = Unit::cast(root.clone()) {
         for decl in unit.declarations() {
-            collect_from_declaration(source, &decl, &mut index);
+            collect_from_declaration(lines, &decl, &mut index);
         }
     }
 
@@ -87,7 +88,7 @@ pub fn build_alias_index(source: &str, root: &SyntaxNode, uri: &Url) -> AliasInd
 }
 
 /// Recursively collect alias definitions from a declaration and its children.
-fn collect_from_declaration(source: &str, decl: &Declaration, index: &mut AliasIndex) {
+fn collect_from_declaration(lines: &LineIndex, decl: &Declaration, index: &mut AliasIndex) {
     // ── type-def: "Name" ────────────────────────────────────────────────
     //
     // When a binding carries `type-def: "Name"`, the definition site is
@@ -99,16 +100,12 @@ fn collect_from_declaration(source: &str, decl: &Declaration, index: &mut AliasI
             .and_then(|h| {
                 let kind = h.classify_declaration();
                 match kind {
-                    DeclarationKind::Property(id) => {
-                        Some(text_range_to_lsp_range(source, normal_id_range(&id)))
-                    }
-                    DeclarationKind::Function(id, _) => {
-                        Some(text_range_to_lsp_range(source, normal_id_range(&id)))
-                    }
+                    DeclarationKind::Property(id) => Some(lines.range(normal_id_range(&id))),
+                    DeclarationKind::Function(id, _) => Some(lines.range(normal_id_range(&id))),
                     _ => None,
                 }
             })
-            .unwrap_or_else(|| text_range_to_lsp_range(source, decl.syntax().text_range()));
+            .unwrap_or_else(|| lines.range(decl.syntax().text_range()));
         index.add(name, def_range);
     }
 
@@ -135,7 +132,7 @@ fn collect_from_declaration(source: &str, decl: &Declaration, index: &mut AliasI
                                                 {
                                                     for alias_decl in types_block.declarations() {
                                                         collect_from_types_block_decl(
-                                                            source,
+                                                            lines,
                                                             &alias_decl,
                                                             index,
                                                         );
@@ -159,7 +156,7 @@ fn collect_from_declaration(source: &str, decl: &Declaration, index: &mut AliasI
             for element in soup.elements() {
                 if let crate::syntax::rowan::ast::Element::Block(block) = element {
                     for child_decl in block.declarations() {
-                        collect_from_declaration(source, &child_decl, index);
+                        collect_from_declaration(lines, &child_decl, index);
                     }
                 }
             }
@@ -171,13 +168,13 @@ fn collect_from_declaration(source: &str, decl: &Declaration, index: &mut AliasI
 ///
 /// `decl` has the form `Name: "type string"`.  The definition site is the
 /// range of the `Name` identifier token.
-fn collect_from_types_block_decl(source: &str, decl: &Declaration, index: &mut AliasIndex) {
+fn collect_from_types_block_decl(lines: &LineIndex, decl: &Declaration, index: &mut AliasIndex) {
     let Some(head) = decl.head() else { return };
     let DeclarationKind::Property(id) = head.classify_declaration() else {
         return;
     };
     let alias_name = normal_id_name(&id);
-    let def_range = text_range_to_lsp_range(source, normal_id_range(&id));
+    let def_range = lines.range(normal_id_range(&id));
     index.add(alias_name, def_range);
 }
 
@@ -230,6 +227,7 @@ pub fn alias_at_position(
     root: &SyntaxNode,
     position: &Position,
 ) -> Option<TypeStringAlias> {
+    let lines = &LineIndex::new(source);
     let cursor_offset = usize::from(position_to_offset(source, position));
 
     // Walk every STRING token in the tree.
@@ -281,7 +279,7 @@ pub fn alias_at_position(
         // the source document.
         let ref_start = content_start + alias_ref.span.0;
         let ref_end = content_start + alias_ref.span.1;
-        let reference_range = byte_range_to_lsp_range(source, ref_start, ref_end);
+        let reference_range = byte_range_to_lsp_range(lines, ref_start, ref_end);
 
         return Some(TypeStringAlias {
             alias_name: alias_ref.name.clone(),
@@ -352,35 +350,15 @@ fn find_alias_at_offset(refs: &[AliasRef], offset: usize) -> Option<&AliasRef> {
         .find(|r| offset >= r.span.0 && offset < r.span.1)
 }
 
-/// Convert a byte range in `source` to an LSP `Range`.
-///
-/// Walks the source line by line to find line/column for start and end.
-fn byte_range_to_lsp_range(source: &str, start: usize, end: usize) -> Range {
-    use lsp_types::Position as LspPos;
-
-    let pos_for = |byte: usize| -> LspPos {
-        let mut line: u32 = 0;
-        let mut col: u32 = 0;
-        for (i, ch) in source.char_indices() {
-            if i >= byte {
-                break;
-            }
-            if ch == '\n' {
-                line += 1;
-                col = 0;
-            } else {
-                col += ch.len_utf16() as u32;
-            }
-        }
-        LspPos {
-            line,
-            character: col,
-        }
+/// Convert a byte range in the source `lines` indexes to an LSP `Range`.
+fn byte_range_to_lsp_range(lines: &LineIndex, start: usize, end: usize) -> Range {
+    let position = |byte: usize| {
+        let (line, character) = lines.offset_to_line_col(byte as u32);
+        lsp_types::Position { line, character }
     };
-
     Range {
-        start: pos_for(start),
-        end: pos_for(end),
+        start: position(start),
+        end: position(end),
     }
 }
 
@@ -536,6 +514,7 @@ fn collect_alias_references_in_type_strings(
     root: &SyntaxNode,
     alias_name: &str,
 ) -> Vec<Range> {
+    let lines = &LineIndex::new(source);
     let mut ranges = Vec::new();
 
     for tok in root.descendants_with_tokens() {
@@ -567,7 +546,7 @@ fn collect_alias_references_in_type_strings(
             if alias_ref.name == alias_name {
                 let start = content_start + alias_ref.span.0;
                 let end = content_start + alias_ref.span.1;
-                ranges.push(byte_range_to_lsp_range(source, start, end));
+                ranges.push(byte_range_to_lsp_range(lines, start, end));
             }
         }
     }
@@ -753,7 +732,7 @@ mod tests {
         let source = "number \u{2192} MyType";
         let start = source.find("MyType").unwrap();
         let end = start + "MyType".len();
-        let range = byte_range_to_lsp_range(source, start, end);
+        let range = byte_range_to_lsp_range(&LineIndex::new(source), start, end);
         assert_eq!(range.start.line, 0);
         assert_eq!(
             range.start.character, 9,

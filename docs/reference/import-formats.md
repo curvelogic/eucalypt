@@ -7,6 +7,9 @@ Imported names can be scoped to specific declarations, they may be
 made accessible under a specific namespace, and they may be imported
 from disk or direct from git repositories.
 
+A file, or standard input, may hold at most 1 GiB. The formats that read
+a [stream](#streaming-imports) have no such limit.
+
 ## Import scopes
 
 Imports are specified in declaration metadata and make the names in
@@ -112,6 +115,9 @@ operations. `<home>` is the user's home directory, unless the
 `EU_CACHE_HOME` environment variable is set, in which case it is used
 instead — useful for isolating the cache (e.g. in tests).
 
+The language server reads git imports from this cache only. To have it
+see one that has not been fetched, run `eu check` on the file.
+
 Just as with simple imports, several git imports may be listed:
 
 ```eu
@@ -209,6 +215,10 @@ If you reference an undefined alias, eucalypt reports an error:
 # This will fail: *undefined is not defined
 value: *undefined
 ```
+
+The aliases in one file may stand for at most 1,000,000 values in all,
+counting everything in a list or block. Aliases to values that hold
+aliases multiply, so a very short file could pass any larger number.
 
 ### Merge keys
 

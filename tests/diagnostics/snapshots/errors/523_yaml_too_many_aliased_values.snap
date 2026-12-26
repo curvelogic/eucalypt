@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/523_yaml_too_many_aliased_values
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/523_yaml_too_many_aliased_values.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/523_yaml_too_many_aliased_values.eu:9:58
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: parse-as(yaml): invalid yaml or json syntax aliases stand for more than 1000000 values
+  ┌─ tests/harness/errors/523_yaml_too_many_aliased_values.eu:9:58
+  │
+9 │ a7: &a7 [*a6, *a6, *a6, *a6, *a6, *a6, *a6, *a6, *a6]\n" parse-as(:yaml)
+  │                                                          ^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - main at 523_yaml_too_many_aliased_values.eu:9:58

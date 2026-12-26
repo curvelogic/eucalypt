@@ -6049,7 +6049,7 @@ eu dump stg file.eu         # compiled STG
 ### Explaining Execution
 
 ```sh
-eu explain file.eu          # show what would be executed
+eu explain file.eu          # show what would be run, without running it
 ```
 
 ### Statistics
@@ -6135,6 +6135,11 @@ language server automatically.
   (300ms after the last keystroke)
 - Pipeline errors (e.g. invalid monad spec) surface as warnings
   with source locations
+
+Opening a file loads its imports, but does not fetch a
+[git import](../reference/import-formats.md#git-imports) from its
+repository. If one is not in the cache, a diagnostic says so: run
+`eu check` on the file to fetch it.
 
 ### Hover
 
@@ -12165,7 +12170,7 @@ Repeated `!!` over the same list in a loop is quadratic.
 | Function | Description |
 |----------|-------------|
 | `group-by(k, xs)` | Group xs by key function returning block of key to subgroups, maintains order |
-| `qsort(lt, xs)` | Sort `xs` using 'less-than' function `lt` |
+| `qsort(lt, xs)` | Sort `xs` using 'less-than' function `lt`. Elements that compare equal keep their order |
 | `sort-nums` | Sort list of numbers ascending (Rust-level intrinsic) |
 | `sort-strs(xs)` | Sort list of strings or symbols ascending |
 | `sort-zdts(xs)` | Sort list of zoned date-times ascending |
@@ -13373,7 +13378,7 @@ eu [GLOBAL_OPTIONS] [SUBCOMMAND] [SUBCOMMAND_OPTIONS] [FILES...]
 - `error <CODE>` - Print the catalogue entry for a stable error code (e.g.
   `eu error EU-EVAL-TYPE`); see the [error-code catalogue](error-codes.md)
 - `version` - Show version information
-- `explain` - Explain what would be executed
+- `explain` - Explain what would be executed, without evaluating anything
 - `list-targets` - List targets defined in the source
 - `fmt` - Format eucalypt source files
 - `lsp` - Start the Language Server Protocol server
@@ -14198,6 +14203,9 @@ Imported names can be scoped to specific declarations, they may be
 made accessible under a specific namespace, and they may be imported
 from disk or direct from git repositories.
 
+A file, or standard input, may hold at most 1 GiB. The formats that read
+a [stream](#streaming-imports) have no such limit.
+
 ## Import scopes
 
 Imports are specified in declaration metadata and make the names in
@@ -14303,6 +14311,9 @@ operations. `<home>` is the user's home directory, unless the
 `EU_CACHE_HOME` environment variable is set, in which case it is used
 instead — useful for isolating the cache (e.g. in tests).
 
+The language server reads git imports from this cache only. To have it
+see one that has not been fetched, run `eu check` on the file.
+
 Just as with simple imports, several git imports may be listed:
 
 ```eu
@@ -14400,6 +14411,10 @@ If you reference an undefined alias, eucalypt reports an error:
 # This will fail: *undefined is not defined
 value: *undefined
 ```
+
+The aliases in one file may stand for at most 1,000,000 values in all,
+counting everything in a list or block. Aliases to values that hold
+aliases multiply, so a very short file could pass any larger number.
 
 ### Merge keys
 
@@ -14574,6 +14589,9 @@ Eucalypt can export to the following formats:
 | Text | `-x text` | Plain text output |
 | HTML | `-x html` | HTML output |
 | Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
+
+EDN output writes a symbol as a keyword (`:name`), or as a string if it
+holds something a keyword cannot, such as a space.
 
 The output format can also be inferred from the output file extension
 when using `-o`:

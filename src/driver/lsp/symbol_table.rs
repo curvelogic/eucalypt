@@ -16,7 +16,7 @@ use lsp_types::Url;
 use rowan::ast::AstNode;
 use std::collections::HashMap;
 
-use super::diagnostics::text_range_to_lsp_range;
+use super::diagnostics::LineIndex;
 
 /// The kind of a symbol declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,8 +177,9 @@ impl SymbolTable {
         uri: &Url,
         source: SymbolSource,
     ) {
+        let lines = &LineIndex::new(source_text);
         for decl in unit.declarations() {
-            if let Some(sym) = symbol_from_declaration(&decl, source_text, uri, &source) {
+            if let Some(sym) = symbol_from_declaration(&decl, lines, uri, &source) {
                 self.add(sym);
             }
         }
@@ -192,8 +193,9 @@ impl SymbolTable {
         uri: &Url,
         source: SymbolSource,
     ) {
+        let lines = &LineIndex::new(source_text);
         for decl in block.declarations() {
-            if let Some(sym) = symbol_from_declaration(&decl, source_text, uri, &source) {
+            if let Some(sym) = symbol_from_declaration(&decl, lines, uri, &source) {
                 self.add(sym);
             }
         }
@@ -241,7 +243,7 @@ fn parameter_label(soup: &crate::syntax::rowan::ast::Soup) -> String {
 /// Extract a symbol from a declaration.
 fn symbol_from_declaration(
     decl: &Declaration,
-    source_text: &str,
+    lines: &LineIndex,
     uri: &Url,
     source: &SymbolSource,
 ) -> Option<SymbolInfo> {
@@ -328,13 +330,13 @@ fn symbol_from_declaration(
         DeclarationKind::MalformedHead(_) => return None,
     };
 
-    let range = text_range_to_lsp_range(source_text, decl.syntax().text_range());
-    let selection_range = text_range_to_lsp_range(source_text, head.syntax().text_range());
+    let range = lines.range(decl.syntax().text_range());
+    let selection_range = lines.range(head.syntax().text_range());
     let documentation = extract_documentation(decl);
     let type_annotation = extract_type_annotation(decl);
     let type_def = extract_meta_string(decl, "type-def");
     let (is_monad, monad_type) = extract_monad_metadata(decl);
-    let children = extract_children(decl, source_text, uri, source);
+    let children = extract_children(decl, lines, uri, source);
 
     Some(SymbolInfo {
         name,
@@ -539,7 +541,7 @@ fn extract_monad_metadata(decl: &Declaration) -> (bool, Option<String>) {
 /// as child symbols (used for namespace blocks like `str.` or `io.`).
 fn extract_children(
     decl: &Declaration,
-    source_text: &str,
+    lines: &LineIndex,
     uri: &Url,
     source: &SymbolSource,
 ) -> Vec<SymbolInfo> {
@@ -556,7 +558,7 @@ fn extract_children(
     for element in soup.elements() {
         if let crate::syntax::rowan::ast::Element::Block(block) = element {
             for inner_decl in block.declarations() {
-                if let Some(sym) = symbol_from_declaration(&inner_decl, source_text, uri, source) {
+                if let Some(sym) = symbol_from_declaration(&inner_decl, lines, uri, source) {
                     children.push(sym);
                 }
             }

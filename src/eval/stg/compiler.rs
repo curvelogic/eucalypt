@@ -2704,7 +2704,8 @@ pub mod tests {
 
         // Build scope manually so we can set demand.
         let names = [x.clone()];
-        let name_refs: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+        let name_refs =
+            crate::core::expr::BinderNames::new(names.iter().map(|n| n.as_str()).collect());
         let closed_inner = crate::core::expr::close_expr_vars(&name_refs, 0, &inner);
         let closed_body = crate::core::expr::close_expr_vars(&name_refs, 0, &outer_body);
 

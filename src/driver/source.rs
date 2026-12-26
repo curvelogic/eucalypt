@@ -125,6 +125,39 @@ impl FsInput {
     }
 }
 
+/// The most text read from one input. A device or pipe can supply text without
+/// end, and no heap limit covers what is read here.
+const MAX_INPUT_BYTES: u64 = 1 << 30;
+
+fn input_too_long(path: &Path) -> EucalyptError {
+    EucalyptError::FileCouldNotBeRead(
+        path.to_string_lossy().to_string(),
+        Some(format!("it is longer than {} MiB", MAX_INPUT_BYTES >> 20)),
+    )
+}
+
+/// Read all of `input`, or `None` if it is longer than `limit` bytes.
+fn read_text(input: impl Read, limit: u64) -> io::Result<Option<String>> {
+    let mut bytes = Vec::new();
+    input.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Ok(None);
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Read the file at `path`: `None` if it cannot be read as text, an error if
+/// it is too long.
+fn read_file(path: &Path) -> Result<Option<String>, EucalyptError> {
+    match fs::File::open(path).and_then(|file| read_text(file, MAX_INPUT_BYTES)) {
+        Ok(Some(text)) => Ok(Some(text)),
+        Ok(None) => Err(input_too_long(path)),
+        Err(_) => Ok(None),
+    }
+}
+
 /// A loader for source code that stores the bytes for error reporting
 /// and manages the evolution of code through parse, translation to
 /// core and manipulation as the final core expression syntax which
@@ -200,6 +233,10 @@ pub struct SourceLoader {
     /// push/pop of the importing file's directory — see [`GitContext`].
     #[cfg(not(target_arch = "wasm32"))]
     current_git_context: Option<GitContext>,
+    /// Whether a git import may be fetched, rather than only read from the
+    /// cache: see [`Self::without_git_fetch`].
+    #[cfg(not(target_arch = "wasm32"))]
+    fetch_git_imports: bool,
     /// Whether [`Self::diagnose_to_stderr`] writes JSON Lines
     /// (`--error-format json`) rather than the human-readable form.
     json_diagnostics: bool,
@@ -231,6 +268,8 @@ impl Default for SourceLoader {
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
             current_git_context: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            fetch_git_imports: true,
             json_diagnostics: false,
         }
     }
@@ -263,6 +302,8 @@ impl SourceLoader {
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
             current_git_context: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            fetch_git_imports: true,
             json_diagnostics: false,
         }
     }
@@ -270,6 +311,15 @@ impl SourceLoader {
     /// Set the command-line arguments for the __ARGS pseudoblock
     pub fn with_args(mut self, args: Vec<String>) -> Self {
         self.args = args;
+        self
+    }
+
+    /// Read git imports from the cache only, and make one that is not there an
+    /// error rather than fetch it. For a caller such as the language server,
+    /// which loads a file because it was opened, not because it was run.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn without_git_fetch(mut self) -> Self {
+        self.fetch_git_imports = false;
         self
     }
 
@@ -406,6 +456,17 @@ impl SourceLoader {
         format: &str,
         alias_locator: Locator,
     ) -> Result<usize, EucalyptError> {
+        if !self.fetch_git_imports && !crate::import::git::is_fetched(url, commit, path) {
+            return Err(EucalyptError::Source(Box::new(
+                crate::import::error::SourceError::InvalidSource(
+                    format!(
+                        "git import {url} has not been fetched: \
+                     run `eu check` on this file to fetch it"
+                    ),
+                    0,
+                ),
+            )));
+        }
         let cached_path = crate::import::git::resolve_git_import(url, commit, path)
             .map_err(|e| EucalyptError::Source(Box::new(e)))?;
 
@@ -1371,13 +1432,13 @@ impl SourceLoader {
         for libdir in &self.lib_path {
             let mut filename = libdir.to_path_buf();
             filename.push(path);
-            if let Ok(text) = fs::read_to_string(&filename) {
+            if let Some(text) = read_file(&filename)? {
                 return Ok(FsInput::UserFile(text));
             }
         }
 
         // Try as absolute/relative from working directory
-        if let Ok(text) = fs::read_to_string(path) {
+        if let Some(text) = read_file(path)? {
             return Ok(FsInput::UserFile(text));
         }
 
@@ -1403,9 +1464,8 @@ impl SourceLoader {
 
     /// Read source from stdin
     fn read_stdin(&mut self) -> Result<String, EucalyptError> {
-        let mut buffer = String::new();
-        io::stdin().read_to_string(&mut buffer)?;
-        Ok(buffer)
+        read_text(io::stdin(), MAX_INPUT_BYTES)?
+            .ok_or_else(|| input_too_long(Path::new("standard input")))
     }
 
     /// Access to source map for creating diagnostics
@@ -1580,6 +1640,14 @@ pub mod tests {
     /// to whatever this loader's own source occupies at that index
     /// (eu-cq9ne).
     #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_input_without_end_is_not_read_for_ever() {
+        assert_eq!(read_text(io::repeat(b'a'), 100).unwrap(), None);
+        assert_eq!(read_text(&b"abcd"[..], 3).unwrap(), None);
+        assert_eq!(read_text(&b"abcd"[..], 4).unwrap().unwrap(), "abcd");
+        assert!(read_text(&b"\xff"[..], 4).is_err());
+    }
+
     #[test]
     fn set_prelude_blob_reserves_the_blob_smid_range() {
         let mut blob = crate::eval::stg::blob::tests::minimal_blob();

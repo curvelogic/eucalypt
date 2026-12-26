@@ -42,7 +42,7 @@ eu [GLOBAL_OPTIONS] [SUBCOMMAND] [SUBCOMMAND_OPTIONS] [FILES...]
 - `error <CODE>` - Print the catalogue entry for a stable error code (e.g.
   `eu error EU-EVAL-TYPE`); see the [error-code catalogue](error-codes.md)
 - `version` - Show version information
-- `explain` - Explain what would be executed
+- `explain` - Explain what would be executed, without evaluating anything
 - `list-targets` - List targets defined in the source
 - `fmt` - Format eucalypt source files
 - `lsp` - Start the Language Server Protocol server

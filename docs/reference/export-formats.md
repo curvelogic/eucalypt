@@ -14,6 +14,9 @@ Eucalypt can export to the following formats:
 | HTML | `-x html` | HTML output |
 | Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
 
+EDN output writes a symbol as a keyword (`:name`), or as a string if it
+holds something a keyword cannot, such as a space.
+
 The output format can also be inferred from the output file extension
 when using `-o`:
 

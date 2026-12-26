@@ -11,17 +11,18 @@ use crate::syntax::rowan::ast::{
 use lsp_types::{DocumentSymbol, SymbolKind};
 use rowan::ast::AstNode;
 
-use super::diagnostics::text_range_to_lsp_range;
+use super::diagnostics::LineIndex;
 
 /// Extract document symbols from a parsed unit.
 pub fn document_symbols(source: &str, unit: &Unit) -> Vec<DocumentSymbol> {
+    let lines = &LineIndex::new(source);
     unit.declarations()
-        .filter_map(|decl| declaration_symbol(source, &decl))
+        .filter_map(|decl| declaration_symbol(lines, &decl))
         .collect()
 }
 
 /// Convert a declaration to a document symbol, recursing into nested blocks.
-fn declaration_symbol(source: &str, decl: &Declaration) -> Option<DocumentSymbol> {
+fn declaration_symbol(lines: &LineIndex, decl: &Declaration) -> Option<DocumentSymbol> {
     let head = decl.head()?;
     let kind = head.classify_declaration();
 
@@ -74,11 +75,11 @@ fn declaration_symbol(source: &str, decl: &Declaration) -> Option<DocumentSymbol
         DeclarationKind::MalformedHead(_) => return None,
     };
 
-    let range = text_range_to_lsp_range(source, decl.syntax().text_range());
-    let selection_range = text_range_to_lsp_range(source, head.syntax().text_range());
+    let range = lines.range(decl.syntax().text_range());
+    let selection_range = lines.range(head.syntax().text_range());
 
     // Recurse into nested blocks in the declaration body
-    let children = nested_block_symbols(source, decl);
+    let children = nested_block_symbols(lines, decl);
 
     #[allow(deprecated)]
     Some(DocumentSymbol {
@@ -113,7 +114,7 @@ fn normal_id_name(id: &NormalIdentifier) -> String {
 }
 
 /// Find nested block symbols within a declaration's body.
-fn nested_block_symbols(source: &str, decl: &Declaration) -> Vec<DocumentSymbol> {
+fn nested_block_symbols(lines: &LineIndex, decl: &Declaration) -> Vec<DocumentSymbol> {
     let body = match decl.body() {
         Some(b) => b,
         None => return vec![],
@@ -128,17 +129,17 @@ fn nested_block_symbols(source: &str, decl: &Declaration) -> Vec<DocumentSymbol>
     let mut symbols = vec![];
     for element in soup.elements() {
         if let crate::syntax::rowan::ast::Element::Block(block) = element {
-            symbols.extend(block_symbols(source, &block));
+            symbols.extend(block_symbols(lines, &block));
         }
     }
     symbols
 }
 
 /// Extract symbols from a block's declarations.
-fn block_symbols(source: &str, block: &Block) -> Vec<DocumentSymbol> {
+fn block_symbols(lines: &LineIndex, block: &Block) -> Vec<DocumentSymbol> {
     block
         .declarations()
-        .filter_map(|decl| declaration_symbol(source, &decl))
+        .filter_map(|decl| declaration_symbol(lines, &decl))
         .collect()
 }
 
@@ -146,6 +147,18 @@ fn block_symbols(source: &str, block: &Block) -> Vec<DocumentSymbol> {
 mod tests {
     use super::*;
     use crate::syntax::rowan::parse_unit;
+
+    /// Positions come from one line index for the whole document, in well
+    /// under a second. An index for each symbol takes about half a minute.
+    #[test]
+    fn symbols_of_a_long_document_are_quick() {
+        let source: String = (0..8_000).map(|i| format!("a{i}: 1\n")).collect();
+        let unit = parse_unit(&source).tree();
+        let start = std::time::Instant::now();
+        assert_eq!(document_symbols(&source, &unit).len(), 8_000);
+        let taken = start.elapsed();
+        assert!(taken.as_secs() < 5, "{taken:?}");
+    }
 
     #[test]
     fn simple_properties() {

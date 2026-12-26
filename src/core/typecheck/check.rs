@@ -1661,6 +1661,9 @@ impl Checker {
         let (_, prefix_args) = flatten_app_spine(func);
         for arg in prefix_args.into_iter().chain(args.iter()) {
             self.presynthesised.remove(&expr_key(arg));
+            if let Some((_, inner)) = extract_monad_hint_inner(arg) {
+                self.presynthesised.remove(&expr_key(inner));
+            }
         }
         ty
     }
@@ -1891,7 +1894,9 @@ impl Checker {
         if args.len() == 2 {
             if let Some((hint_str, inner_val)) = extract_monad_hint_inner(&args[0]) {
                 if let Expr::Lam(lam_smid, _, scope) = &*args[1].inner {
-                    let raw_val_type = self.synthesise(inner_val);
+                    // Once, for this and the application loop below: twice
+                    // would double the work for each bind nested in it.
+                    let raw_val_type = self.synthesise_once(inner_val);
                     let val_type = normalise_tuple_to_list(raw_val_type);
                     if let Some(elem_type) =
                         self.infer_elem_type_from_hint_str(&hint_str, &val_type)

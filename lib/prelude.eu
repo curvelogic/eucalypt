@@ -2037,18 +2037,33 @@ split-on(pred, xs): {
   ]
 }.aux(xs, [], [])
 
-` { doc: "`qsort(lt, xs)` - sort `xs` using 'less-than' function `lt`."
+` { doc: "`__merge(lt, l, r)` - internal: merge the sorted lists `l` and `r`, taking from `l` first where neither head is less."
+    type: s"(a → a → bool) → [a] → [a] → [a]"
+    export: :suppress }
+__merge(lt, l, r): if(l nil?, r, if(r nil?, l,
+  if(lt(r head, l head),
+     cons(r head, __merge(lt, l, r tail)),
+     cons(l head, __merge(lt, l tail, r)))))
+
+` { doc: "`__merge-pairs(lt, ls)` - internal: merge the sorted lists in `ls` two by two, halving their number."
+    type: s"(a → a → bool) → [[a]] → [[a]]"
+    export: :suppress }
+__merge-pairs(lt, ls): if(ls nil?, ls, if(ls tail nil?, ls,
+  cons(__merge(lt, ls head, ls tail head), __merge-pairs(lt, ls tail tail))))
+
+` { doc: "`__merge-all(lt, ls)` - internal: merge the sorted lists in `ls`, of which there is at least one, into one."
+    type: s"(a → a → bool) → [[a]] → [a]"
+    export: :suppress }
+__merge-all(lt, ls): if(ls tail nil?, ls head, __merge-all(lt, __merge-pairs(lt, ls)))
+
+` { doc: "`__singleton(x)` - internal: the list of `x` alone."
+    type: s"a → [a]"
+    export: :suppress }
+__singleton(x): [x]
+
+` { doc: "`qsort(lt, xs)` - sort `xs` using 'less-than' function `lt`. Elements that compare equal keep their order."
     type: s"(a → a → bool) → [a] → [a]" }
-qsort(lt, xs): if(xs nil?,
-                  xs,
-                  {
-                    h: xs head
-                    t: xs tail
-                    less(x): lt(x, h)
-                    partitions: t discriminate(less)
-                    smaller: partitions first qsort(lt)
-                    bigger: partitions second qsort(lt)
-                  }.(smaller ++ [h] ++ bigger))
+qsort(lt, xs): if(xs nil?, xs, __merge-all(lt, xs map(__singleton)))
 
 ` { doc: "`sort-nums(xs)` - sort list of numbers ascending (Rust-level intrinsic)."
     type: s"[number] → [number]" }

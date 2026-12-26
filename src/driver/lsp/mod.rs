@@ -1317,7 +1317,7 @@ fn run_pipeline(
     };
 
     let mut inputs = vec![prelude, doc_input];
-    let mut loader = SourceLoader::new(vec![]);
+    let mut loader = SourceLoader::new(vec![]).without_git_fetch();
 
     // Per-stage content hashes.
     //
@@ -1351,7 +1351,7 @@ fn run_pipeline(
         // not resolve from the server's working directory) must not cost
         // the document all its diagnostics: discard the half-set override
         // and check against the default prelude, as before.
-        loader = SourceLoader::new(vec![]);
+        loader = SourceLoader::new(vec![]).without_git_fetch();
     }
     for input in &inputs {
         match loader.load(input) {

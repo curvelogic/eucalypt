@@ -4,6 +4,28 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Upgrade-visible changes
+
+Each of these can change, or fail, something that worked under 0.16.4.
+
+- **The language server does not fetch git imports** (see *Fixed*): for one that is not in the cache it shows a diagnostic, and the rest of the file is not type-checked until `eu check` or a run has fetched it.
+- **`eu explain` does not evaluate its input** (see *Fixed*): it printed the result, as `eu run` does.
+- **EDN output writes a symbol that cannot be a keyword as a string** (see *Fixed*): the key `hello world` was written `:hello world` and is now `"hello world"`.
+- **YAML aliases and the size of an input have limits** (see *Fixed*): a file's aliases may stand for at most 1,000,000 values, and a file or standard input may hold at most 1 GiB, unless it is read as a stream.
+
+### Fixed
+
+- **Opening a file in an editor does not fetch its git imports** — the language server ran `git clone` for them, so opening a file was enough to contact any address in it. It now reads them from the cache only.
+- **`eu explain` explains** — it evaluated its input, where the documentation says that it shows what would be executed.
+- **Sorting a list that is already in order is not slow** — `qsort`, `sort-by`, `sort-strs`, `sort-keys` and the other sorts, all but `sort-nums`, slowed down so steeply on sorted input that a few thousand elements took minutes. Equal elements still keep their order.
+- **A large JSON or YAML mapping is read in time proportional to its keys** — each key was compared with every one before it.
+- **YAML aliases cannot use up memory** — aliases to lists of aliases multiply, so a file of 300 bytes could take gigabytes, in an import or `parse-as(:yaml)`. Past 1,000,000 values it is now an error.
+- **An input that never ends is an error** — importing a device such as `/dev/zero` read until memory ran out, whatever `--heap-limit-mib` said.
+- **EDN output of a symbol with a space, bracket, quote or colon in it reads back as one value** — it was written as a keyword followed by whatever the rest made.
+- **Type checking monadic blocks nested in each other's values does not double with each level** — 18 levels took over 20 seconds (`docs/superpowers/reports/2026-12-26-inputs-out-of-proportion.md`).
+- **Editors stay responsive in a large file** — each request took time in the square of the file's length.
+- **Strings with unclosed interpolations do not slow the parser** — each one looked ahead through the rest of the file.
+
 ## [0.16.4] - 2026-12-25
 
 Eucalypt 0.16.4 is a patch release that clears a backlog of bugs and follow-ups; it adds no new functions or syntax. Input or output that is nested very deeply, or is very long, now gives a normal error or renders, where it crashed `eu`, and large blocks render in linear time. HTML output refuses names that could inject markup, and `parse-as(:jsonl)` reads its text as plain data. TOML output writes blocks in mixed lists, sets and dicts treat `1` and `1.0` the same in any order, and mistakes that were silently ignored (a duplicate key, a malformed `block` entry, a block pattern with a missing comma) are reported. `--error-format json` writes only JSON, `--heap-limit-mib` holds through IO, and `eu -c` works in released builds.

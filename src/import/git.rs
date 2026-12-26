@@ -69,6 +69,14 @@ pub fn cached_file_path(url: &str, commit: &str, path: &str) -> Result<PathBuf, 
         .join(path))
 }
 
+/// Whether [`resolve_git_import`] would find what it needs in the cache,
+/// without fetching the repository.
+pub fn is_fetched(url: &str, commit: &str, path: &str) -> bool {
+    let repository = git_cache_base().map(|base| base.join(url_hash(url)).join("bare"));
+    let file = cached_file_path(url, commit, path.trim_start_matches('/'));
+    [repository, file].into_iter().flatten().any(|p| p.exists())
+}
+
 /// Ensure the git import is cached and return the path to the local file.
 ///
 /// 1. Validates `commit` and `path` to prevent directory traversal.
