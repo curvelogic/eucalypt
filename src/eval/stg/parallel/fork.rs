@@ -24,7 +24,7 @@
 //!   user-facing error with a proper source location.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::eval::error::ExecutionError;
 
@@ -51,6 +51,16 @@ impl std::fmt::Display for ForkError {
             }
         }
     }
+}
+
+/// Whether this process is itself a worker, set in each child on forking.
+static IN_WORKER: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process is a `par-map` worker. A worker never forks: every
+/// level of a function that calls `par-map` on itself would multiply the
+/// processes alive at once, and the first level already uses the cores.
+pub fn in_worker() -> bool {
+    IN_WORKER.load(Ordering::SeqCst)
 }
 
 /// Reset inherited signal dispositions in the just-forked child.
@@ -213,6 +223,7 @@ where
         }
         if pid == 0 {
             // ── CHILD ──────────────────────────────────────────────────
+            IN_WORKER.store(true, Ordering::SeqCst);
             reset_signals_to_default();
             silence_panic_output();
             let ok = matches!(catch_unwind(AssertUnwindSafe(|| worker(w))), Ok(Ok(())));

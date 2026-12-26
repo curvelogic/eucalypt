@@ -1,0 +1,2 @@
+` "A graph cannot have fewer than no nodes."
+history: graph.kruskal-edges(-1, [])

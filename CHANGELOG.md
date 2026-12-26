@@ -4,6 +4,33 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Upgrade-visible changes
+
+Each of these can change, or fail, something that worked under 0.16.4.
+
+- **A `timeout` for an IO command must be a whole number of seconds** (see *Fixed*): any other text, such as `1.5`, was ignored and 30 used; it is now an error.
+- **A command's output counts against `--heap-limit-mib`** (see *Fixed*): a run that sets a limit and reads more than that from one command now stops with an error. The default limit is 32 GiB.
+- **`graph.union-find`, `graph.topo-sort` and `graph.kruskal-edges` check the number of nodes** (see *Fixed*): it must be a whole number up to 16,777,216. A fraction was rounded down and a negative number taken as 0.
+- **VS Code reads `eucalypt.euCommand` and `eucalypt.globalOptions` from user settings only** (see *Fixed*): values in a workspace's settings no longer apply.
+- **Emacs asks before a file sets some options for itself** (see *Fixed*): `eucalypt-eu-file-opts` in a file's local variables is accepted unasked only with inputs and `-j`, `-x`, `-t`, `-e` or `-L`.
+
+### Fixed
+
+- **`io.exec` passes every argument** — a command list built with `++`, `map` and the like was read only as far as it had been evaluated, so `io.exec(["echo", "a"] ++ ["b"])` ran `echo a`, with no error. Empty arguments at the end of a list were dropped as well, and `stdin` with the text `null` was taken as no input.
+- **An IO command that times out is killed** — it was left running, so steps after the timeout still happened. The time taken to write its `stdin` now counts too, a command that does not read its input no longer fails with `Broken pipe`, and one that writes a lot while it still has input to read no longer hangs. Output is limited to `--heap-limit-mib`; it was read without limit.
+- **A long chain of `io.bind` is not a crash** — binds nested in the first argument, as built by a fold over a list, overflowed the native stack at some 100,000 steps.
+- **Editors do not run what a file or folder chooses** — a file's local variables could give Emacs any `eu` option without a question, and a workspace's settings could give VS Code any command to run.
+- **The language server keeps the prelude in the user's cache** — it wrote the copy that editors open to a fixed path in the shared temporary directory. It is now `~/.eu/cache/lsp/prelude.eu`. An indent width of more than 16 in a formatting request is taken as 16; a very large one used up memory.
+- **XML that ends too soon is an error, and CDATA is read** — a document with an element left open, or with no element, never finished loading, in an import or `parse-as(:xml)`. The text of a CDATA section was dropped.
+- **Two recursive type aliases of the same shape no longer crash `eu`** — with `A: "[A]"` and `B: "[B]"`, giving a value of one where the other is expected overflowed the stack. Aliases that double a type at each step, which used up memory, are now ignored past 100,000 parts with the warning `type too large`.
+- **`par-map` within `par-map` runs in the same worker** — each level started more processes, so a function that used `par-map` on itself could start any number.
+- **`graph` functions check the number of nodes** — a very large one stopped with an internal panic or used memory the heap limit does not count.
+- **`meta` takes time in proportion to the layers of metadata** — it doubled with each layer.
+- **An array of very many dimensions is refused quickly** — rendering one took memory in the square of their number before it reached the limit on nesting.
+- **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
+- **An environment variable that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`.
+- **Long lists of errors are cut short** — only the first 21 syntax errors and the first 20 contract violations are shown, with the number left out. Hundreds of syntax errors on one line took minutes to print.
+
 ## [0.16.4] - 2026-12-25
 
 Eucalypt 0.16.4 is a patch release that clears a backlog of bugs and follow-ups; it adds no new functions or syntax. Input or output that is nested very deeply, or is very long, now gives a normal error or renders, where it crashed `eu`, and large blocks render in linear time. HTML output refuses names that could inject markup, and `parse-as(:jsonl)` reads its text as plain data. TOML output writes blocks in mixed lists, sets and dicts treat `1` and `1.0` the same in any order, and mistakes that were silently ignored (a duplicate key, a malformed `block` entry, a block pattern with a missing comma) are reported. `--error-format json` writes only JSON, `--heap-limit-mib` holds through IO, and `eu -c` works in released builds.

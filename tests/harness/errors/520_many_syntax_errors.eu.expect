@@ -1,0 +1,3 @@
+exit: 1
+stderr: "and 9 more syntax errors"
+location: 2:6

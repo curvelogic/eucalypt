@@ -145,6 +145,9 @@ pub enum ParserError {
     ParseErrors(usize, Vec<RowanParseError>),
 }
 
+/// The most errors shown after the first when source has several.
+const MAX_FURTHER_ERRORS: usize = 20;
+
 impl ParserError {
     /// Convert to a diagnostic
     pub fn to_diagnostic(&self) -> Diagnostic<usize> {
@@ -159,10 +162,12 @@ impl ParserError {
                         diag = diag
                             .with_labels(vec![Label::primary(*file_id, text_range_to_span(range))]);
                     }
-                    // Add secondary labels for additional errors if any
+                    // Add secondary labels for additional errors if any, up to a
+                    // limit: rendering many on one line takes a very long time
                     let secondary_labels: Vec<Label<usize>> = errors
                         .iter()
                         .skip(1)
+                        .take(MAX_FURTHER_ERRORS)
                         .filter_map(|e| {
                             rowan_error_range(e).map(|r| {
                                 Label::secondary(*file_id, text_range_to_span(r))
@@ -172,6 +177,13 @@ impl ParserError {
                         .collect();
                     if !secondary_labels.is_empty() {
                         diag = diag.with_labels(secondary_labels);
+                    }
+                    let unlisted = errors.len().saturating_sub(1 + MAX_FURTHER_ERRORS);
+                    if unlisted > 0 {
+                        diag = diag.with_notes(vec![format!(
+                            "and {unlisted} more syntax error{}",
+                            if unlisted == 1 { "" } else { "s" }
+                        )]);
                     }
                     diag
                 } else {

@@ -6,6 +6,9 @@ data: "<root><item>hello</item></root>" parse-as(:xml)
 tests: {
   # Root element name is the symbol :root (first element of the hiccup list)
   root-tag: (data head) //= :root
+
+  ` "CDATA is text, and runs on into the text beside it (eu-ewvw2)"
+  cdata: ("<a>x <![CDATA[<b> & c]]> y</a>" parse-as(:xml) last) //= "x <b> & c y"
 }
 
 RESULT: tests values all-true? then(:PASS, :FAIL)

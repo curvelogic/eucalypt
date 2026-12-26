@@ -77,16 +77,44 @@
   :type 'string
   :group 'eucalypt)
 
+(defconst eucalypt--safe-file-opt-regexp
+  (rx string-start
+      (or (seq "-" (+ "j"))
+          ;; These take a value, which is the rest of the cluster.
+          (seq "-" (* "j") (any "xteL") (* anything))
+          (seq "--" (or "json" "export" "target" "eval" "lib-path")
+               (? "=" (* anything))))
+      string-end)
+  "Matches the `eu' options that a file may set for itself unasked.
+They choose what is evaluated and how it is shown.  Others can do more:
+`-I' lets the program run commands and `-o' writes to a file.")
+
+(defun eucalypt--safe-file-opts-p (opts)
+  "Return non-nil if OPTS is safe as a file-local `eucalypt-eu-file-opts'.
+Anyone can write the file that sets it, so it must be a list of inputs
+and of options that match `eucalypt--safe-file-opt-regexp'.  Emacs asks
+the user about any other value."
+  (and (proper-list-p opts)
+       (cl-every (lambda (opt)
+                   (and (stringp opt)
+                        (or (not (string-prefix-p "-" opt))
+                            (string-match-p eucalypt--safe-file-opt-regexp
+                                            opt))))
+                 opts)))
+
 (defcustom eucalypt-eu-file-opts nil
   "Per-file options to pass to `eu'.
 Set via file-local variables, e.g.:
 
   ;; Local Variables:
   ;; eucalypt-eu-file-opts: (\"data.yaml\" \"-x\" \"json\")
-  ;; End:"
+  ;; End:
+
+Emacs asks before it accepts a file's own value with an option other than
+`-j', `-x', `-t', `-e' or `-L' (or its long form)."
   :type '(repeat string)
   :group 'eucalypt
-  :safe #'listp)
+  :safe #'eucalypt--safe-file-opts-p)
 
 (defcustom eucalypt-fmt-args nil
   "Extra arguments for `eu fmt' in `eucalypt-format-buffer'.

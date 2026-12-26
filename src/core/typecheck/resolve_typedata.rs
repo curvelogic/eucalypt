@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use crate::common::depth::MAX_EXPANDED_TYPE_DEPTH;
+use crate::common::depth::{MAX_EXPANDED_TYPE_DEPTH, MAX_EXPANDED_TYPE_SIZE};
 use crate::core::error::CoreError;
 use crate::core::expr::{Expr, Primitive, RcExpr};
 use crate::core::typecheck::parse::{parse_scheme, render_scheme, ParseError};
@@ -23,31 +23,53 @@ use super::check::contains_var_named;
 /// Walk `ty`, replacing every `Type::Var(name)` that appears in the alias
 /// map with its registered concrete type.
 ///
-/// An alias that names itself becomes a recursive `Type::Mu`: `resolving` holds
-/// the aliases being replaced, and one met again stays a back-reference.
+/// An alias that names itself becomes a recursive `Type::Mu`.
 ///
-/// `level` is that of `ty` in the whole type: past [`MAX_EXPANDED_TYPE_DEPTH`]
-/// it is an error, since the type would be too deep to check or to read again.
+/// It is an error for the result to be nested past [`MAX_EXPANDED_TYPE_DEPTH`],
+/// too deep to check or to read again, or to have more than
+/// [`MAX_EXPANDED_TYPE_SIZE`] parts: aliases that each name the next one twice
+/// double the type at every step.
 pub(super) fn resolve_aliases(
     ty: Type,
     aliases: &HashMap<String, Type>,
-    resolving: &mut Vec<String>,
+) -> Result<Type, ParseError> {
+    resolve_part(ty, aliases, &mut Expansion::default(), 1)
+}
+
+/// How far the expansion of one type has got.
+#[derive(Default)]
+struct Expansion {
+    /// The aliases being replaced: one met again stays a back-reference.
+    resolving: Vec<String>,
+    /// The parts of the type visited so far.
+    size: usize,
+}
+
+/// Expand `ty`, which is at `level` in the whole type.
+fn resolve_part(
+    ty: Type,
+    aliases: &HashMap<String, Type>,
+    expansion: &mut Expansion,
     level: usize,
 ) -> Result<Type, ParseError> {
+    expansion.size += 1;
+    if expansion.size > MAX_EXPANDED_TYPE_SIZE {
+        return Err(ParseError::expanded_too_large());
+    }
     if level > MAX_EXPANDED_TYPE_DEPTH {
         return Err(ParseError::expanded_too_deep());
     }
-    let mut below = |part: Type| resolve_aliases(part, aliases, resolving, level + 1);
+    let mut below = |part: Type| resolve_part(part, aliases, expansion, level + 1);
     Ok(match ty {
         Type::Var(ref v, _) => {
             if let Some(alias_ty) = aliases.get(&v.0) {
-                if resolving.contains(&v.0) {
+                if expansion.resolving.contains(&v.0) {
                     // Cycle detected: return the bare Var as a back-reference.
                     return Ok(ty);
                 }
-                resolving.push(v.0.clone());
-                let resolved = resolve_aliases(alias_ty.clone(), aliases, resolving, level)?;
-                resolving.pop();
+                expansion.resolving.push(v.0.clone());
+                let resolved = resolve_part(alias_ty.clone(), aliases, expansion, level)?;
+                expansion.resolving.pop();
                 if contains_var_named(&resolved, &v.0) {
                     Type::Mu(v.clone(), Box::new(resolved))
                 } else {
@@ -117,7 +139,7 @@ fn resolve_inner(expr: &RcExpr, aliases: &HashMap<String, Type>) -> Result<RcExp
             let Ok((ty, constraints)) = parse_scheme(s) else {
                 return Ok(expr.clone());
             };
-            let resolved = resolve_aliases(ty, aliases, &mut Vec::new(), 1).map_err(|e| {
+            let resolved = resolve_aliases(ty, aliases).map_err(|e| {
                 CoreError::InvalidEmbedding(
                     format!("invalid type annotation: {}", e.message),
                     *smid,
@@ -139,6 +161,26 @@ mod tests {
     use super::*;
     use crate::common::sourcemap::Smid;
     use crate::core::typecheck::types::FieldPresence;
+
+    /// `A0: "(A1, A1)"` and so on down to `A<steps>: "number"`.
+    fn doubling_aliases(steps: usize) -> HashMap<String, Type> {
+        let mut aliases: HashMap<String, Type> = (0..steps)
+            .map(|i| {
+                let next = format!("(A{0}, A{0})", i + 1);
+                (format!("A{i}"), parse_scheme(&next).unwrap().0)
+            })
+            .collect();
+        aliases.insert(format!("A{steps}"), Type::Number);
+        aliases
+    }
+
+    #[test]
+    fn aliases_that_double_the_type_have_a_limit() {
+        let first = || parse_scheme("A0").unwrap().0;
+        assert!(resolve_aliases(first(), &doubling_aliases(10)).is_ok());
+        let error = resolve_aliases(first(), &doubling_aliases(20)).unwrap_err();
+        assert!(error.message.contains("type too large"), "{error}");
+    }
 
     #[test]
     fn resolves_alias_in_typedata() {

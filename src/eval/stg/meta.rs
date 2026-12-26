@@ -9,7 +9,7 @@ use super::{
     block::Merge,
     constant::KEmptyBlock,
     syntax::{
-        dsl::{case, demeta, lambda, let_, local, lref, value, with_meta},
+        dsl::{case, demeta, lambda, let_, local, lref, thunk, with_meta},
         LambdaForm,
     },
     tags::DataConstructor,
@@ -52,7 +52,9 @@ impl StgIntrinsic for Meta {
                 // careful: body itself may have more metadata so merge...
                 let_(
                     // [meta body] [...]
-                    vec![value(Meta.global(lref(1)))],
+                    // a thunk, since it is read twice below: evaluated each
+                    // time, it would double the work at every layer
+                    vec![thunk(Meta.global(lref(1)))],
                     // [inner-meta meta body] [...]
                     case(
                         // scrutinise the outer metadata layer

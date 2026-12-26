@@ -1,0 +1,49 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/521_contract_many_violations
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/521_contract_many_violations.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-CONTRACT
+primary: user tests/harness/errors/521_contract_many_violations.eu:4:33
+help-lines: 0
+note-lines: 21
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-CONTRACT]: contract violation: 25 violations against [number]
+  ┌─ tests/harness/errors/521_contract_many_violations.eu:4:33
+  │
+4 │ names: range(0, 25) map(str.of) ensure(s"[number]")
+  │                                 ^^^^^^^^^^^^^^^^^^^
+  │
+  = [0]: expected number, found string
+  = [1]: expected number, found string
+  = [2]: expected number, found string
+  = [3]: expected number, found string
+  = [4]: expected number, found string
+  = [5]: expected number, found string
+  = [6]: expected number, found string
+  = [7]: expected number, found string
+  = [8]: expected number, found string
+  = [9]: expected number, found string
+  = [10]: expected number, found string
+  = [11]: expected number, found string
+  = [12]: expected number, found string
+  = [13]: expected number, found string
+  = [14]: expected number, found string
+  = [15]: expected number, found string
+  = [16]: expected number, found string
+  = [17]: expected number, found string
+  = [18]: expected number, found string
+  = [19]: expected number, found string
+  = and 5 more
+  = while evaluating (outermost first):
+    - names at 521_contract_many_violations.eu:4:33

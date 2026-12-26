@@ -1,0 +1,3 @@
+exit: 1
+stderr: "unterminated single-quoted string"
+location: 1:4

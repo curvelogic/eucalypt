@@ -168,13 +168,23 @@ Available options:
 | Option | Default | Description |
 |--------|---------|-------------|
 | `stdin` | (none) | String to pipe to the command's standard input |
-| `timeout` | 30 | Maximum seconds before the command is killed |
+| `timeout` | 30 | Maximum seconds before the command is killed: a whole number |
 
 The pipeline style reads naturally: the command string flows into
 `shell-with` which receives the options.
 
 A block or a function given as `stdin` or `timeout` is an
-`EU-EVAL-TYPE` error rather than being ignored.
+`EU-EVAL-TYPE` error rather than being ignored. A `timeout` that is not a
+whole number of seconds is an error too.
+
+The timeout counts from the start of the command, and includes the time it
+takes to read its input. A command that passes it is killed before the error
+is reported, so its later steps do not run; a process that it had started in
+the background is not killed. A command need not read its `stdin`.
+
+A command's standard output and standard error may each be as large as
+[`--heap-limit-mib`](../reference/cli.md#heap-limit). One that writes more
+is killed, and the run stops with an error.
 
 ---
 

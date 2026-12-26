@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/514_graph_too_many_nodes
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/514_graph_too_many_nodes.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/514_graph_too_many_nodes.eu:2:13
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: graph.union-find: the number of nodes must be a whole number from 0 to 16777216, found 100000000000
+  ┌─ tests/harness/errors/514_graph_too_many_nodes.eu:2:13
+  │
+2 │ components: graph.union-find(100000000000, [[0, 1]])
+  │             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │             │
+  │             called from here
+  │
+  = while evaluating (outermost first):
+    - components at 514_graph_too_many_nodes.eu:2:13
