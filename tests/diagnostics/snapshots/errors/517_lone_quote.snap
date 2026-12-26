@@ -21,7 +21,5 @@ rust-panic: no
 error: unterminated single-quoted string
   ┌─ tests/harness/errors/517_lone_quote.eu:1:4
   │
-1 │   x: '
-  │ ╭────^
-2 │ │
-  │ ╰^
+1 │ x: '
+  │    ^
