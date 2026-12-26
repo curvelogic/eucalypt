@@ -28,8 +28,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`graph` functions check the number of nodes** — a very large one stopped with an internal panic or used memory the heap limit does not count.
 - **`meta` takes time in proportion to the layers of metadata** — it doubled with each layer.
 - **An array of very many dimensions is refused quickly** — rendering one took memory in the square of their number before it reached the limit on nesting.
-- **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic. So did a command-line argument that is not Unicode.
-- **An environment variable that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`.
+- **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
+- **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.
 - **Long lists of errors are cut short** — only the first 21 syntax errors and the first 20 contract violations are shown, with the number left out. Hundreds of syntax errors on one line took minutes to print.
 
 ## [0.16.4] - 2026-12-25
