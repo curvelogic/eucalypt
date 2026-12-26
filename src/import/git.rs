@@ -77,8 +77,9 @@ pub fn cached_file_path(url: &str, commit: &str, path: &str) -> Result<PathBuf, 
 ///   descriptor of the caller's. The user's git configuration may allow those,
 ///   but that is not consent for a URL from a file.
 /// - `commit` may be any revision `git show` takes, a tag or branch included,
-///   as long as it is neither an option nor a cache path outside its own
-///   directory: not absolute, no `..`, and not in the cached clone, `bare`.
+///   as long as it is not an option and names one cache directory, which is
+///   its own: no `/` (`a/b` and `x` would share a file with `a` and `b/x`),
+///   no `..`, and not the cached clone, `bare`.
 /// - `path` must stay inside the repository, and so inside the cache.
 fn check_git_import(url: &str, commit: &str, path: &str) -> Result<(), SourceError> {
     let invalid = |message: String| Err(SourceError::InvalidSource(message, 0));
@@ -98,19 +99,13 @@ fn check_git_import(url: &str, commit: &str, path: &str) -> Result<(), SourceErr
             }
         }
     }
-    let commit_path = Path::new(commit);
     // Windows ignores dots and spaces at the end of a file name.
-    let first = commit.split('/').next().unwrap_or("");
-    if commit.is_empty()
+    let directory = commit.trim_end_matches(['.', ' ']);
+    if directory.is_empty()
+        || directory.eq_ignore_ascii_case("bare")
         || commit.starts_with('-')
         || commit.contains("..")
-        || commit.contains(['\\', ':'])
-        || !commit_path
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
-        || first
-            .trim_end_matches(['.', ' '])
-            .eq_ignore_ascii_case("bare")
+        || commit.contains(['/', '\\', ':'])
     {
         return invalid(format!("invalid git commit: {commit:?}"));
     }
@@ -158,6 +153,10 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
         })?;
 
         let output = Command::new("git")
+            // The URL's own transport is checked above, but the user's
+            // configuration may rewrite the URL to one of these.
+            .args(["-c", "protocol.ext.allow=never"])
+            .args(["-c", "protocol.fd.allow=never"])
             // Give up on an HTTP server that sends nothing for a minute.
             .args(["-c", "http.lowSpeedLimit=1"])
             .args(["-c", "http.lowSpeedTime=60"])
@@ -223,15 +222,7 @@ mod tests {
     #[test]
     fn shas_tags_and_branches_are_accepted() {
         for commit in [
-            SHA,
-            "abc123",
-            "main",
-            "v1.0",
-            "20241225",
-            "HEAD~1",
-            "release/1.0",
-            "bareback",
-            "x/bare",
+            SHA, "abc123", "main", "v1.0", "20241225", "HEAD~1", "bareback",
         ] {
             check_git_import(URL, commit, "lib/helpers.eu").unwrap();
         }
@@ -248,6 +239,7 @@ mod tests {
             "Bare",
             "bare.",
             "bare/refs",
+            "release/1.0",
             "./bare",
             "../abcdef",
             "x/../bare",

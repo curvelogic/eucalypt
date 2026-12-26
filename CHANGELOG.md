@@ -8,7 +8,7 @@ All notable changes to eucalypt are documented here.
 
 Each of these can fail a program that ran under 0.16.4.
 
-- **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` such as `bare` that is not safe to use as a directory name. SHAs, tags and other branches work as before.
+- **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` that begins with `-`, contains `:` or is `bare`. SHAs, tags and other branches work as before; one with a `/` in its name is still refused.
 - **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
 - **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
 

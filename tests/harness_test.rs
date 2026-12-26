@@ -8772,6 +8772,12 @@ pub fn test_error_503_string_anaphor_number_out_of_range() {
     run_error_test(&error_opts("503_string_anaphor_number_out_of_range.eu"));
 }
 
+/// So does it for a number too large for an integer (eu-tdelk).
+#[test]
+pub fn test_error_525_string_anaphor_number_past_integer() {
+    run_error_test(&error_opts("525_string_anaphor_number_past_integer.eu"));
+}
+
 /// A negative anaphor in a string is an error, not a panic (eu-tdelk).
 #[test]
 pub fn test_error_504_string_anaphor_number_negative() {

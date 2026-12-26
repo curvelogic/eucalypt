@@ -318,14 +318,42 @@ fn a_git_import_cannot_run_a_command() {
     }
 }
 
+/// Nor may a URL that the user's git configuration rewrites to an `ext::`
+/// one (eu-tdelk).
+#[test]
+fn a_rewritten_git_import_url_cannot_run_a_command() {
+    let home = tempfile::tempdir().expect("create home tempdir");
+    let config = "[protocol \"ext\"]\n\tallow = always\n\
+                  [url \"ext::touch \"]\n\tinsteadOf = corp:\n";
+    std::fs::write(home.path().join(".gitconfig"), config).expect("write .gitconfig");
+    let subject = home.path().join("repro.eu");
+    let text = "{ import: { git: \"corp:ran\" commit: \"main\" import: \"a.eu\" } }\nr: 1\n";
+    std::fs::write(&subject, text).expect("write repro.eu");
+    let output = run_eu_with_isolated_home(&subject, home.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("transport 'ext' not allowed"), "{stderr}");
+}
+
+/// Commit `a/b` with file `x` and commit `a` with file `b/x` would share a
+/// file in the cache, and one import would get the other's content, so a
+/// commit may not contain `/` (eu-tdelk).
+#[test]
+fn a_commit_with_a_slash_is_refused() {
+    let (repo, _) = make_git_fixture();
+    run_git(&["tag", "release/1.0"], repo.path());
+    let url = format!("file://{}", repo.path().display());
+    assert_refused(&url, "release/1.0", "lib/xml.eu", "invalid git commit");
+}
+
 /// An abbreviated SHA, a tag and a branch all name a commit, a tag that
-/// looks like a SHA and a branch with a `/` included.
+/// looks like a SHA included.
 #[test]
 fn a_commit_may_be_an_abbreviated_sha_a_tag_or_a_branch() {
     let (repo, sha) = make_git_fixture();
     run_git(&["tag", "20241225"], repo.path());
-    run_git(&["branch", "release/1.0"], repo.path());
-    for commit in [&sha[..8], "20241225", "release/1.0"] {
+    run_git(&["branch", "stable"], repo.path());
+    for commit in [&sha[..8], "20241225", "stable"] {
         let home = tempfile::tempdir().expect("create home tempdir");
         let subject = home.path().join("repro.eu");
         let text = format!(
