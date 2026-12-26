@@ -1383,6 +1383,11 @@ pub enum HeapError {
         requested_size: usize,
         max_size: usize,
     },
+    /// One object larger than the whole heap limit
+    LargerThanLimit {
+        requested_size: usize,
+        limit_bytes: usize,
+    },
     /// Heap fragmentation prevents allocation despite available memory
     FragmentationError { context: HeapContext },
     /// Block allocation failure from underlying allocator
@@ -1441,6 +1446,15 @@ impl std::fmt::Display for HeapError {
                 write!(
                     f,
                     "invalid allocation size: requested {requested_size} bytes exceeds maximum {max_size} bytes"
+                )
+            }
+            HeapError::LargerThanLimit {
+                requested_size,
+                limit_bytes,
+            } => {
+                write!(
+                    f,
+                    "allocation of {requested_size} bytes exceeds the heap limit of {limit_bytes} bytes"
                 )
             }
             HeapError::FragmentationError { context } => {
@@ -2737,6 +2751,34 @@ impl Heap {
         }
     }
 
+    /// Whether the allocation of one intrinsic call has outgrown the heap
+    /// limit: `(held MiB, limit MiB)` if so.
+    ///
+    /// Nothing is collected inside an intrinsic, so the limit's own checks
+    /// wait for its return, and a call that builds a long list could take all
+    /// the memory there is first. What it builds joins what was held at the
+    /// call, garbage included, and neither passes the limit alone in a
+    /// program that keeps to it. So the heap may reach twice the limit here:
+    /// a result that a collection would find within the limit is never
+    /// refused.
+    ///
+    /// Called for each value an intrinsic builds, so it first tests the
+    /// volume allocated since the last collection, which costs a load and a
+    /// compare: the blocks held cannot double before that passes the limit.
+    pub fn intrinsic_growth_exceeded(&self) -> Option<(usize, usize)> {
+        let limit = self.limit?;
+        // SAFETY: Read-only access to heap state. Single-threaded, Heap owns state.
+        let state = unsafe { &*self.state.get() };
+        if state.blocks_since_gc() <= limit {
+            return None;
+        }
+        let held = state.blocks_held();
+        (held > limit.saturating_mul(2)).then(|| {
+            let mib = |blocks: usize| blocks.saturating_mul(BLOCK_SIZE_BYTES).div_ceil(1_048_576);
+            (mib(held), mib(limit))
+        })
+    }
+
     /// Get the current mark state for this heap
     pub fn mark_state(&self) -> bool {
         self.mark_state
@@ -3258,15 +3300,8 @@ impl Allocator for Heap {
 
     /// Allocate a region of bytes (for array / vector implementations)
     fn alloc_bytes(&self, size_bytes: usize) -> Result<NonNull<u8>, HeapError> {
-        if size_bytes > u32::MAX as usize {
-            return Err(HeapError::InvalidAllocationSize {
-                requested_size: size_bytes,
-                max_size: u32::MAX as usize,
-            });
-        }
-
         let header_size = size_of::<AllocHeader>();
-        let alloc_size = Self::alloc_size_of(header_size + size_bytes);
+        let alloc_size = Self::byte_region_size(size_bytes)?;
         let size_class = SizeClass::for_size(alloc_size);
 
         let space = self.find_space(alloc_size)?;
@@ -3301,15 +3336,8 @@ impl Allocator for Heap {
     /// so capacity bytes beyond `length` are never traversed, making it safe to
     /// leave them uninitialised.
     fn alloc_bytes_uninit(&self, size_bytes: usize) -> Result<NonNull<u8>, HeapError> {
-        if size_bytes > u32::MAX as usize {
-            return Err(HeapError::InvalidAllocationSize {
-                requested_size: size_bytes,
-                max_size: u32::MAX as usize,
-            });
-        }
-
         let header_size = size_of::<AllocHeader>();
-        let alloc_size = Self::alloc_size_of(header_size + size_bytes);
+        let alloc_size = Self::byte_region_size(size_bytes)?;
         let size_class = SizeClass::for_size(alloc_size);
 
         let space = self.find_space(alloc_size)?;
@@ -3362,6 +3390,8 @@ impl Heap {
             // cannot make that request succeed. Report the refusal as it
             // is (eu-oaz72.99, eu-oaz72.101).
             Err(e @ HeapError::BlockAllocationFailed { .. }) => return Err(e),
+            // Nor can it make room for an object larger than the limit.
+            Err(e @ HeapError::LargerThanLimit { .. }) => return Err(e),
             Err(_) => {}
         }
 
@@ -3388,6 +3418,16 @@ impl Heap {
 
     /// Try to allocate without emergency collection
     fn try_allocate(&self, size_bytes: usize) -> Result<*const u8, HeapError> {
+        // One object larger than the limit can never be within it, and has
+        // to be written before a collection could say so.
+        if let Some(limit) = self.limit {
+            if size_bytes.div_ceil(BLOCK_SIZE_BYTES) > limit {
+                return Err(HeapError::LargerThanLimit {
+                    requested_size: size_bytes,
+                    limit_bytes: limit.saturating_mul(BLOCK_SIZE_BYTES),
+                });
+            }
+        }
         // SAFETY: Mutable access to heap state for allocation.
         // Single-threaded, only one allocation can occur at a time.
         // The borrow does not escape this function.
@@ -3512,7 +3552,25 @@ impl Heap {
         const DOUBLE_WORD_ALIGN: usize = 16; // Double-word boundary
 
         // Align to 16-byte boundary
-        (total_size + DOUBLE_WORD_ALIGN - 1) & !(DOUBLE_WORD_ALIGN - 1)
+        (total_size + (DOUBLE_WORD_ALIGN - 1)) & !(DOUBLE_WORD_ALIGN - 1)
+    }
+
+    /// The whole size of an allocation of `size_bytes` bytes, with its header
+    /// and alignment, or an error for a region too large to allocate.
+    ///
+    /// The header records the size in 32 bits. Where `usize` has only 32 bits
+    /// (WASM) every size passes that test, and the header could take the sum
+    /// past the end, to a small allocation for a large region: so the sum is
+    /// checked too.
+    fn byte_region_size(size_bytes: usize) -> Result<usize, HeapError> {
+        const OVERHEAD: usize = size_of::<AllocHeader>() + 15;
+        if size_bytes > bump::MAX_ALLOC_SIZE || size_bytes.checked_add(OVERHEAD).is_none() {
+            return Err(HeapError::InvalidAllocationSize {
+                requested_size: size_bytes,
+                max_size: bump::MAX_ALLOC_SIZE.min(usize::MAX - OVERHEAD),
+            });
+        }
+        Ok(Self::alloc_size_of(size_of::<AllocHeader>() + size_bytes))
     }
 
     // Error context creation methods
@@ -5086,6 +5144,60 @@ pub mod tests {
         ));
         // The heap still allocates afterwards.
         assert!(heap.find_space(64).is_ok());
+    }
+
+    #[test]
+    fn a_byte_region_near_the_top_of_the_address_space_is_refused() {
+        // The header and alignment would take the sum past `usize::MAX`. On
+        // a 64-bit build the 32-bit size test refuses these first; the WASM
+        // tests repeat this where only the sum's check can.
+        let heap = Heap::new();
+        for size in [usize::MAX, usize::MAX - 15, usize::MAX - 30] {
+            assert!(matches!(
+                heap.alloc_bytes(size),
+                Err(HeapError::InvalidAllocationSize { .. })
+            ));
+            assert!(matches!(
+                heap.alloc_bytes_uninit(size),
+                Err(HeapError::InvalidAllocationSize { .. })
+            ));
+        }
+        assert_eq!(
+            Heap::byte_region_size(100).unwrap(),
+            Heap::alloc_size_of(size_of::<AllocHeader>() + 100)
+        );
+    }
+
+    #[test]
+    fn an_object_larger_than_the_limit_is_refused() {
+        let heap = Heap::with_limit(1);
+        assert!(matches!(
+            heap.alloc_bytes_uninit(1_048_576),
+            Err(HeapError::LargerThanLimit { .. })
+        ));
+        assert_eq!(heap.blocks_held(), 0, "nothing was taken from the system");
+        heap.alloc_bytes_uninit(1_000_000).unwrap();
+        Heap::new().alloc_bytes_uninit(1_048_576).unwrap();
+    }
+
+    #[test]
+    fn growth_between_collections_is_held_to_twice_the_limit() {
+        let heap = Heap::with_limit(1); // 32 blocks
+        let grow_to = |blocks: usize| {
+            while heap.blocks_held() < blocks {
+                heap.alloc(Ref::num(0)).unwrap();
+            }
+        };
+        grow_to(64);
+        assert_eq!(heap.intrinsic_growth_exceeded(), None);
+        grow_to(65);
+        assert_eq!(heap.intrinsic_growth_exceeded(), Some((3, 1)));
+
+        let unlimited = Heap::new();
+        while unlimited.blocks_held() < 65 {
+            unlimited.alloc(Ref::num(0)).unwrap();
+        }
+        assert_eq!(unlimited.intrinsic_growth_exceeded(), None);
     }
 
     #[test]

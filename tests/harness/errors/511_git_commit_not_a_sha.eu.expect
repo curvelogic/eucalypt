@@ -1,0 +1,3 @@
+exit: 1
+stderr: "invalid git commit "main": a git import needs a commit SHA, not a branch, tag or other reference"
+no-location: an import that cannot be fetched is reported without a source location

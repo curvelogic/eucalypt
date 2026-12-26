@@ -100,10 +100,15 @@ the keys "git", "commit" and "import", all of which are mandatory:
 
 The `git` URL may be any format that the git command line expects.
 
-`commit` is required and should be a SHA. It is intended to ensure the
-import is repeatable and cacheable.
+The URL must not begin with `-`, and git's `ext::` and `fd::` transports
+are switched off.
 
-`import` identifies the file within the repository to import.
+`commit` is required and must be a SHA, whole or abbreviated to at least
+four digits. A tag or branch name is an error: it could name a different
+commit tomorrow, and the import has to be repeatable and cacheable.
+
+`import` identifies the file within the repository to import. It is
+relative to the root of the repository and cannot contain `..`.
 
 Fetched files are cached under `<home>/.eu/cache/git/`, keyed by
 repository URL and commit, so repeat imports of the same file at the

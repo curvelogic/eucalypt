@@ -4,6 +4,24 @@ All notable changes to eucalypt are documented here.
 
 ## [Unreleased]
 
+### Upgrade-visible changes
+
+Each of these can fail a program that ran under 0.16.4.
+
+- **A git import's `commit` must be a SHA** (see *Fixed*): a tag or branch name, which worked on the first fetch, now stops with an error. Give the commit's SHA, whole or abbreviated.
+- **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
+- **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, within one call, can now stop with `heap limit exceeded`.
+
+### Fixed
+
+- **Git imports check what they pass to `git`** — a `git` URL or `commit` that began with `-` was read by the `git` command as an option, and a `commit` could name a file or branch in the cached clone. The URL must now not begin with `-`, the commit must be a SHA of 4 to 64 hexadecimal digits, and the path must stay within the repository. The `ext::` and `fd::` transports, which run a command or read a descriptor, are switched off, and a clone that stalls for a minute is given up.
+- **An anaphor numbered too high is an error, not a crash** — `_4000000000` or `"{4000000000}"` made a function of that many parameters, and `eu` ran out of memory. The highest number is now 254, the most parameters a function can have. A negative number, as in `"{-1}{2}"`, was an internal panic and is now an error too.
+- **A long string or a large width in a format spec no longer panics** — `%s` of a string longer than 65,535 characters stopped with an internal panic, as did a width or precision above 65,535. The string is now written, and the width is an error.
+- **A timestamp out of range is an error, not a panic** — a number of seconds too large for a date, in a conversion from an epoch time, stopped with an internal panic. It is now `bad timestamp`.
+- **The heap limit holds within one built-in call** — nothing is collected while a built-in function runs, so one that builds a long list, such as `str.letters` of a long string or `arr.indices` of a large array, could take all the machine's memory whatever `--heap-limit-mib` said. A call that takes the heap to twice the limit now stops with `heap limit exceeded`, as does one that asks for a single object larger than the limit.
+- **Nested brackets parse in linear time** — at each bracket such as `⟦` the parser read ahead to its close, to tell a block from an expression, so nested ones cost their depth times the length of the text: 9,000 around a 2 MB file took over half a minute. One pass over the text now settles them all.
+- **`par-map` of a value nested too deeply is an error, not a crash** — copying the value to or from a worker overflowed the native stack. More than 10,000 levels of lists and blocks now stops with `the value is nested too deeply`, located at the call.
+
 ## [0.16.4] - 2026-12-25
 
 Eucalypt 0.16.4 is a patch release that clears a backlog of bugs and follow-ups; it adds no new functions or syntax. Input or output that is nested very deeply, or is very long, now gives a normal error or renders, where it crashed `eu`, and large blocks render in linear time. HTML output refuses names that could inject markup, and `parse-as(:jsonl)` reads its text as plain data. TOML output writes blocks in mixed lists, sets and dicts treat `1` and `1.0` the same in any order, and mistakes that were silently ignored (a duplicate key, a malformed `block` entry, a block pattern with a missing comma) are reported. `--error-format json` writes only JSON, `--heap-limit-mib` holds through IO, and `eu -c` works in released builds.

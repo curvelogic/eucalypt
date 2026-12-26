@@ -33,6 +33,13 @@ impl LargeObjectBlock {
         Some(LargeObjectBlock { ptr, size })
     }
 
+    /// The alignment of a block of `size` bytes: its size rounded up to a
+    /// power of two, within 8 to 4096 (page alignment). Clamped before it is
+    /// rounded, as a size over half the address space has no such power.
+    fn align_for(size: usize) -> usize {
+        size.clamp(8, 4096).next_power_of_two()
+    }
+
     /// Allocate a block directly from the system allocator
     fn alloc_block(size: usize) -> Result<NonNull<u8>, ()> {
         // SAFETY: The allocation is valid because:
@@ -43,7 +50,7 @@ impl LargeObjectBlock {
         // - Debug fill is within bounds (0..size)
         unsafe {
             // Use page alignment for better performance
-            let align = std::cmp::max(size.next_power_of_two().min(4096), 8);
+            let align = Self::align_for(size);
             let layout = Layout::from_size_align(size, align).map_err(|_| ())?;
             let ptr = alloc(layout);
             if ptr.is_null() {
@@ -119,7 +126,7 @@ impl Drop for LargeObjectBlock {
         // - LargeObjectBlock owns this memory exclusively
         // - This is called exactly once during drop
         unsafe {
-            let align = std::cmp::max(self.size.next_power_of_two().min(4096), 8);
+            let align = Self::align_for(self.size);
             let layout = Layout::from_size_align_unchecked(self.size, align);
             dealloc(self.ptr.as_ptr(), layout);
         }
@@ -231,6 +238,13 @@ mod tests {
         assert!(LargeObjectBlock::try_new(isize::MAX as usize).is_none());
         assert!(LargeObjectBlock::try_new(usize::MAX).is_none());
         assert!(LargeObjectBlock::efficient_size_for(usize::MAX).is_none());
+    }
+
+    #[test]
+    fn alignment_is_a_power_of_two_for_any_size() {
+        for (size, align) in [(1, 8), (100, 128), (4096, 4096), (usize::MAX, 4096)] {
+            assert_eq!(LargeObjectBlock::align_for(size), align, "{size}");
+        }
     }
 
     #[test]

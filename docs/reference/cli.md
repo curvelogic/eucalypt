@@ -579,6 +579,11 @@ fragments its heap needs a higher limit than its live data alone
 suggests. Earlier versions let the heap hold up to half the limit again
 for fragmentation.
 
+Nothing is collected while a built-in function runs, so within one call,
+such as `str.letters` of a very long string, the heap may pass the limit.
+A call that takes it to twice the limit, or that asks for a single object
+larger than the limit, stops with a `heap limit exceeded` error.
+
 Whatever the limit, the storage of a single vec or n-dimensional array is
 one heap allocation, which holds at most 4 GiB (2³² − 1 bytes). (Sets are
 trees of small nodes, so the cap does not apply to them.)

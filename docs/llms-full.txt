@@ -2565,6 +2565,8 @@ formatted: '3.14'
 padded: '000042'
 ```
 
+A width or precision can be at most 65,535.
+
 Bind the value to a name first, as above — a bare numeral inside the
 braces (e.g. `"{42:%06d}"`) is parsed as numbered string anaphora
 (`{0}`, `{1}`, ...), not a literal value, and silently produces an
@@ -3917,6 +3919,9 @@ and `_0 * _1 + x * _2` can be written `_ * _ + x * _`.
 Each `_` represents a *different* implicit parameter, which is why we
 had to write `_0 * _0` in our squares example - it was important that
 the same parameter was referenced twice.
+
+The number can be at most 254, the most parameters a function can have.
+The same goes for the block and string anaphora below.
 
 Sometimes you need explicit parentheses to clarify the scope of
 expression anaphora:
@@ -5405,8 +5410,9 @@ for sharing libraries without manually managing local copies:
 result: lib-function(42)
 ```
 
-The `commit` field is mandatory and should be a full SHA. This ensures
-the import is repeatable and cacheable.
+The `commit` field is mandatory and must be a SHA, preferably a full
+one; a tag or branch name is an error. This ensures the import is
+repeatable and cacheable.
 
 A relative import declared *inside* the fetched file (e.g. `{ import:
 "other.eu" }`) is itself fetched from the same repository and commit,
@@ -7268,6 +7274,9 @@ par-map: cannot serialise a function across the parallel boundary
 That is a programmer error at the boundary and it is reported as one, on the
 sequential fallback path too, so a program cannot pass in testing and fail
 only when it grows large enough to fork.
+
+The same goes for a value with more than 10,000 levels of lists and blocks
+(400 in the browser build), which is nested too deeply to copy.
 
 Metadata travels with its value, so a `:suppress` or `:doc` annotation on a
 result still applies after a `par-map` exactly as it does after a `map`. The
@@ -13910,6 +13919,11 @@ fragments its heap needs a higher limit than its live data alone
 suggests. Earlier versions let the heap hold up to half the limit again
 for fragmentation.
 
+Nothing is collected while a built-in function runs, so within one call,
+such as `str.letters` of a very long string, the heap may pass the limit.
+A call that takes it to twice the limit, or that asks for a single object
+larger than the limit, stops with a `heap limit exceeded` error.
+
 Whatever the limit, the storage of a single vec or n-dimensional array is
 one heap allocation, which holds at most 4 GiB (2³² − 1 bytes). (Sets are
 trees of small nodes, so the cap does not apply to them.)
@@ -14291,10 +14305,15 @@ the keys "git", "commit" and "import", all of which are mandatory:
 
 The `git` URL may be any format that the git command line expects.
 
-`commit` is required and should be a SHA. It is intended to ensure the
-import is repeatable and cacheable.
+The URL must not begin with `-`, and git's `ext::` and `fd::` transports
+are switched off.
 
-`import` identifies the file within the repository to import.
+`commit` is required and must be a SHA, whole or abbreviated to at least
+four digits. A tag or branch name is an error: it could name a different
+commit tomorrow, and the import has to be repeatable and cacheable.
+
+`import` identifies the file within the repository to import. It is
+relative to the root of the repository and cannot contain `..`.
 
 Fetched files are cached under `<home>/.eu/cache/git/`, keyed by
 repository URL and commit, so repeat imports of the same file at the

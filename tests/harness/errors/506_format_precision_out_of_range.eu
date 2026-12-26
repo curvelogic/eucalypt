@@ -1,0 +1,2 @@
+` "eu-tdelk: a precision past the most a format may have"
+r: str.format("%.99999999999999999999f", 4.2)

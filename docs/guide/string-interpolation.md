@@ -183,6 +183,8 @@ formatted: '3.14'
 padded: '000042'
 ```
 
+A width or precision can be at most 65,535.
+
 Bind the value to a name first, as above — a bare numeral inside the
 braces (e.g. `"{42:%06d}"`) is parsed as numbered string anaphora
 (`{0}`, `{1}`, ...), not a literal value, and silently produces an

@@ -8759,6 +8759,102 @@ pub fn test_error_439_off_heap_memory_heap_limit() {
     assert_eq!(exit_code, 0);
 }
 
+/// A numbered anaphor makes a function of that many parameters, so a large
+/// number is an error, not an allocation of its size (eu-tdelk).
+#[test]
+pub fn test_error_502_anaphor_number_out_of_range() {
+    run_error_test(&error_opts("502_anaphor_number_out_of_range.eu"));
+}
+
+/// The limit on an anaphor's number holds in a string (eu-tdelk).
+#[test]
+pub fn test_error_503_string_anaphor_number_out_of_range() {
+    run_error_test(&error_opts("503_string_anaphor_number_out_of_range.eu"));
+}
+
+/// A negative anaphor in a string is an error, not a panic (eu-tdelk).
+#[test]
+pub fn test_error_504_string_anaphor_number_negative() {
+    run_error_test(&error_opts("504_string_anaphor_number_negative.eu"));
+}
+
+/// A format width past the most Rust's formatting takes is an error, not a
+/// panic (eu-tdelk).
+#[test]
+pub fn test_error_505_format_width_out_of_range() {
+    run_error_test(&error_opts("505_format_width_out_of_range.eu"));
+}
+
+/// So is a precision, even one too large for an integer (eu-tdelk).
+#[test]
+pub fn test_error_506_format_precision_out_of_range() {
+    run_error_test(&error_opts("506_format_precision_out_of_range.eu"));
+}
+
+/// An epoch time past the last year is an error, not a panic (eu-tdelk).
+#[test]
+pub fn test_error_507_epoch_timestamp_out_of_range() {
+    run_error_test(&error_opts("507_epoch_timestamp_out_of_range.eu"));
+}
+
+/// A value nested too deeply to copy from a worker is an error
+/// (eu-tdelk).
+#[test]
+pub fn test_error_510_par_map_value_too_deep() {
+    run_error_test(&error_opts("510_par_map_value_too_deep.eu"));
+}
+
+/// One level less than 510 is copied. In a process of its own, for the stack
+/// `eu` gives itself.
+#[test]
+pub fn test_par_map_value_at_the_nesting_limit() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let file = dir.path().join("deep.eu");
+    let text = "list(x): [x]\nblock(x): { a: x }\ndeep(w): iterate(w, 1) nth(10000)\n\
+                r: [list, block] par-map(deep) count\n";
+    std::fs::write(&file, text).unwrap();
+    let output = std::process::Command::new(eu_binary())
+        .args(["--heap-limit-mib", "2048"])
+        .arg(&file)
+        .output()
+        .expect("run eu");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "---\nr: 2\n");
+}
+
+/// A git import by branch is refused before anything runs (eu-tdelk).
+#[test]
+pub fn test_error_511_git_commit_not_a_sha() {
+    run_error_test(&error_opts("511_git_commit_not_a_sha.eu"));
+}
+
+/// A list built in one intrinsic call stops soon after it outgrows the heap
+/// limit, though nothing collects until the call returns (eu-tdelk).
+#[test]
+pub fn test_error_508_list_result_over_heap_limit() {
+    let limits = tester::ErrorTestLimits {
+        heap_limit_mib: 16,
+        deadline: std::time::Duration::from_secs(60),
+    };
+    let opt = error_opts("508_list_result_over_heap_limit.eu");
+    let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();
+    assert_eq!(exit_code, 0);
+}
+
+/// An array larger than the whole heap limit is refused before it is
+/// allocated (eu-tdelk).
+#[test]
+pub fn test_error_509_array_over_heap_limit() {
+    let limits = tester::ErrorTestLimits {
+        heap_limit_mib: 16,
+        deadline: std::time::Duration::from_secs(60),
+    };
+    let opt = error_opts("509_array_over_heap_limit.eu");
+    let exit_code = tester::error_test_with_binary_and_limits(eu_binary(), &opt, &limits).unwrap();
+    assert_eq!(exit_code, 0);
+}
+
 /// An io loop whose steps never reach a 500-tick poll: each io sub-run's
 /// end-of-run collection must make the heap-limit check (eu-oaz72.91).
 /// Without it the run collects at every step and never stops, so the

@@ -112,6 +112,9 @@ Each `_` represents a *different* implicit parameter, which is why we
 had to write `_0 * _0` in our squares example - it was important that
 the same parameter was referenced twice.
 
+The number can be at most 254, the most parameters a function can have.
+The same goes for the block and string anaphora below.
+
 Sometimes you need explicit parentheses to clarify the scope of
 expression anaphora:
 

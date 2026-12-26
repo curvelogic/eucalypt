@@ -120,6 +120,10 @@ struct Argument {
     pub specifier: Specifier,
 }
 
+/// The largest width or precision a format may give. Rust's own formatting,
+/// which does the work here, panics on a larger one.
+const MAX_WIDTH: usize = u16::MAX as usize;
+
 fn next_char(sub: &[u8]) -> &[u8] {
     sub.get(1..).unwrap_or(&[])
 }
@@ -145,13 +149,20 @@ fn parse_flags(mut sub: &[u8]) -> (Flags, &[u8]) {
 /// Parse the [Width
 /// field](https://en.wikipedia.org/wiki/Printf_format_string#Width_field).
 ///
-/// Does not support the dynamic argument '*' specifier
+/// Does not support the dynamic argument '*' specifier.
+///
+/// A width too large for a `usize` stays at its largest value, past
+/// [`MAX_WIDTH`].
 fn parse_width(mut sub: &[u8]) -> (usize, &[u8]) {
     let mut width: usize = 0;
     while let Some(&ch) = sub.first() {
         match ch {
             // https://rust-malaysia.github.io/code/2020/07/11/faster-integer-parsing.html#the-bytes-solution
-            b'0'..=b'9' => width = width * 10 + (ch & 0x0f) as usize,
+            b'0'..=b'9' => {
+                width = width
+                    .saturating_mul(10)
+                    .saturating_add((ch & 0x0f) as usize)
+            }
             _ => break,
         }
         sub = next_char(sub);
@@ -285,12 +296,15 @@ fn write_str(
     precision: Option<usize>,
     string: &str,
 ) -> Result<(), PrintfError> {
-    let precision = precision.unwrap_or(string.len());
-    if flags.contains(Flags::LEFT_ALIGN) {
-        write!(w, "{string:width$.precision$}").map_err(PrintfError::FmtError)
-    } else {
-        write!(w, "{string:>width$.precision$}").map_err(PrintfError::FmtError)
+    // The string's own length is no default for the precision: it may be past
+    // `MAX_WIDTH`.
+    match (flags.contains(Flags::LEFT_ALIGN), precision) {
+        (true, Some(precision)) => write!(w, "{string:width$.precision$}"),
+        (true, None) => write!(w, "{string:width$}"),
+        (false, Some(precision)) => write!(w, "{string:>width$.precision$}"),
+        (false, None) => write!(w, "{string:>width$}"),
     }
+    .map_err(PrintfError::FmtError)
 }
 
 fn write_numeric(
@@ -417,6 +431,11 @@ pub fn fmt(
 ) -> Result<String, PrintfError> {
     let mut output = String::new();
     if let Some(printf_spec) = parse_format(fmt_string) {
+        if printf_spec.width.max(printf_spec.precision.unwrap_or(0)) > MAX_WIDTH {
+            return Err(PrintfError::InvalidFormatString(format!(
+                "'{fmt_string}' has a width or precision over {MAX_WIDTH}"
+            )));
+        }
         match nat {
             Native::Sym(id) => {
                 let string = pool.resolve(*id);
@@ -509,6 +528,18 @@ mod tests {
         )
         .expect("write should succeed");
         out
+    }
+
+    #[test]
+    fn huge_width_does_not_wrap() {
+        for spec in ["%18446744073709551617d", "%.99999999999999999999999f"] {
+            let parsed = parse_format(spec).expect("spec should parse");
+            assert_eq!(
+                parsed.width.max(parsed.precision.unwrap_or(0)),
+                usize::MAX,
+                "{spec}"
+            );
+        }
     }
 
     #[test]

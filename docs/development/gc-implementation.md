@@ -471,7 +471,12 @@ Allocation-heavy benchmark programs in `tests/harness/bench/` include
   advice, and the kernel reclaims them when memory is short. One wholly
   free chunk is kept mapped so that a heap at a chunk boundary does not
   map and unmap every cycle. A continuation stack that falls to a quarter
-  of a capacity over 1 MiB is shrunk at the next GC poll
+  of a capacity over 1 MiB is shrunk at the next GC poll. No poll comes
+  while an intrinsic runs, so each value one builds checks
+  `Heap::intrinsic_growth_exceeded`, which stops it at twice the limit
+  (what was held at the call, garbage included, and what it built since
+  may each be up to the limit), and `try_allocate` refuses one object
+  larger than the limit
 
 ### Algorithm Differences from Full Immix
 - **No generations**: every collection traces the whole live heap

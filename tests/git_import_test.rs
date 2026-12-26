@@ -249,3 +249,52 @@ fn find_cached_file(home_dir: &Path, name: &str) -> Option<PathBuf> {
     }
     walk(&home_dir.join(".eu").join("cache").join("git"), name)
 }
+
+/// Run an importer of `import` from `url` at `commit`, expecting it to be
+/// refused with `message` and nothing to be written under the cache.
+fn assert_refused(url: &str, commit: &str, import: &str, message: &str) {
+    let home = tempfile::tempdir().expect("create home tempdir");
+    let subject = home.path().join("repro.eu");
+    let text = format!(
+        "{{ import: {{ git: \"{url}\" commit: \"{commit}\" import: \"{import}\" }} }}\nr: 1\n"
+    );
+    std::fs::write(&subject, text).expect("write repro.eu");
+    let output = run_eu_with_isolated_home(&subject, home.path());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{commit}: {stderr}");
+    assert!(stderr.contains(message), "{commit}: {stderr}");
+    assert!(
+        !home.path().join(".eu").exists(),
+        "{url} {commit}: git was run, or the cache written"
+    );
+}
+
+/// A URL or commit from a file must not reach `git` as an option, nor a
+/// commit name the cache's own directory: a branch may be called `bare`
+/// (eu-tdelk).
+#[test]
+fn a_git_import_cannot_pass_options_or_name_the_cache() {
+    let (repo, sha) = make_git_fixture();
+    run_git(&["branch", "bare"], repo.path());
+    let url = format!("file://{}", repo.path().display());
+    let not_sha = "needs a commit SHA";
+    assert_refused("--upload-pack=x", &sha, "lib/xml.eu", "invalid git");
+    assert_refused(&url, "--output=x", "lib/xml.eu", not_sha);
+    assert_refused(&url, "bare", "lib/xml.eu", not_sha);
+}
+
+/// An abbreviated SHA still works, as the guide's examples have it.
+#[test]
+fn an_abbreviated_sha_is_accepted() {
+    let (repo, sha) = make_git_fixture();
+    let home = tempfile::tempdir().expect("create home tempdir");
+    let subject = home.path().join("repro.eu");
+    let text = format!(
+        "{{ import: {{ git: \"file://{}\" commit: \"{}\" import: \"x=lib/xml.eu\" }} }}\nr: 1\n",
+        repo.path().display(),
+        &sha[..8]
+    );
+    std::fs::write(&subject, text).expect("write repro.eu");
+    let output = run_eu_with_isolated_home(&subject, home.path());
+    assert_success(&output, "abbreviated SHA");
+}

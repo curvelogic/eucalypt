@@ -5821,6 +5821,21 @@ const MINIMAL_ENV_SLOTS: usize = 64;
 /// stored value.
 const FREE_VAR_SCAN_NODES: usize = 1024;
 
+impl BcBifContext<'_, '_> {
+    /// Stop an intrinsic whose result is outgrowing the heap limit. Every
+    /// value an intrinsic builds in a loop comes through here.
+    fn check_growth(&self) -> Result<(), ExecutionError> {
+        match self.heap.intrinsic_growth_exceeded() {
+            None => Ok(()),
+            Some((held, limit)) => Err(ExecutionError::HeapLimitExceededInCall(
+                self.state.annotation,
+                held,
+                limit,
+            )),
+        }
+    }
+}
+
 impl IntrinsicMachine for BcBifContext<'_, '_> {
     fn rcache(&mut self) -> &mut LruCache<String, Regex> {
         self.rcache
@@ -6119,6 +6134,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         tag: Tag,
         fields: &[AbiClosure],
     ) -> Result<AbiClosure, ExecutionError> {
+        self.check_growth()?;
         let bc_fields: Vec<BcValue> = fields
             .iter()
             .map(|c| {
@@ -6161,6 +6177,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         let mut acc = self.build_data(view, DataConstructor::ListNil.tag(), &[])?;
         for item in items.into_iter().rev() {
             let AbiClosure::Byte(head) = item;
+            self.check_growth()?;
             acc = self.build_data(view, DataConstructor::ListCons.tag(), &[head, acc])?;
         }
         self.state.current = acc;

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "heap limit exceeded: 23 MiB is needed after garbage collection, against a heap limit of 16 MiB"
+location: 2:4

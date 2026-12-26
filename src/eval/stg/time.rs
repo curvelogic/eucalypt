@@ -248,15 +248,14 @@ impl StgIntrinsic for ZdtFromEpoch {
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
         let unix = num_arg(machine, view, &args[0])?;
-        if let Some(ts) = unix.as_i64() {
-            let zdt = DateTime::from(
-                Utc.timestamp_opt(ts, 0)
-                    .single()
-                    .expect("timestamp with zero nanoseconds is always valid"),
-            );
-            machine_return_zdt(machine, view, zdt)
-        } else {
-            Err(ExecutionError::BadTimestamp(machine.annotation(), unix))
+        // Not every whole number of seconds is a date: chrono's years stop
+        // short of 263,000 either side of zero.
+        match unix
+            .as_i64()
+            .and_then(|ts| Utc.timestamp_opt(ts, 0).single())
+        {
+            Some(utc) => machine_return_zdt(machine, view, DateTime::from(utc)),
+            None => Err(ExecutionError::BadTimestamp(machine.annotation(), unix)),
         }
     }
 }
@@ -396,5 +395,14 @@ pub mod tests {
             offset_from_tz_str(Smid::default(), "Z").unwrap(),
             FixedOffset::east_opt(0).unwrap()
         );
+    }
+
+    /// `offset_from_tz_str` reads a zone's offset at the start of 2000, and
+    /// expects every zone to have exactly one there.
+    #[test]
+    fn every_named_zone_has_an_offset_at_y2k() {
+        for zone in chrono_tz::TZ_VARIANTS {
+            offset_from_tz_str(Smid::default(), zone.name()).unwrap();
+        }
     }
 }

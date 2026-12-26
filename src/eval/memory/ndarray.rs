@@ -351,32 +351,6 @@ impl HeapNdArray {
         self.data.as_slice().to_vec()
     }
 
-    /// Return all coordinate lists in row-major order.
-    ///
-    /// For an array of shape [d0, d1, ..., dn], returns a Vec of Vec<usize>
-    /// where each inner Vec has length n.
-    pub fn indices(&self) -> Vec<Vec<usize>> {
-        let shape = self.shape();
-        if shape.is_empty() {
-            return vec![vec![]];
-        }
-        let n = self.len();
-        // Compute strides: stride[k] = product(shape[k+1..])
-        let mut strides = vec![1usize; shape.len()];
-        for k in (0..shape.len().saturating_sub(1)).rev() {
-            strides[k] = strides[k + 1] * shape[k + 1];
-        }
-        (0..n)
-            .map(|flat| {
-                shape
-                    .iter()
-                    .zip(strides.iter())
-                    .map(|(&dim, &stride)| (flat / stride) % dim)
-                    .collect()
-            })
-            .collect()
-    }
-
     /// Return values at valid neighbouring coordinates.
     ///
     /// Given a coordinate list and a list of offset lists, adds each offset

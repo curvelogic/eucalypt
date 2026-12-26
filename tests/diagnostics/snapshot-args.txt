@@ -36,3 +36,5 @@ errors/125_dbg_io_function_wrap = -t result
 # memory exceed; its heap blocks alone fit, so it passed before the fix.
 errors/439_off_heap_memory_heap_limit = --heap-limit-mib 180
 errors/487_io_loop_heap_limit_at_run_end = --heap-limit-mib 1
+errors/508_list_result_over_heap_limit = --heap-limit-mib 16
+errors/509_array_over_heap_limit = --heap-limit-mib 16

@@ -1,0 +1,27 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/502_anaphor_number_out_of_range
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/502_anaphor_number_out_of_range.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/502_anaphor_number_out_of_range.eu:2:9
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: anaphor number 300000000 is out of range: the highest is 254
+  ┌─ tests/harness/errors/502_anaphor_number_out_of_range.eu:2:9
+  │
+2 │ f: _0 + _300000000
+  │         ^^^^^^^^^^
+  │
+  = a numbered anaphor makes a function with a parameter for every number up to its own, so `_2` alone makes a function of three parameters

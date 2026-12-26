@@ -627,6 +627,29 @@ impl CallGlobal2 for ArrayDiv {}
 // Higher-order support
 // ---------------------------------------------------------------------------
 
+/// The coordinates of every element of an array of `shape`, in row-major (C)
+/// order: one empty list for a rank-0 array, none for an empty one.
+///
+/// Made one at a time, since the list of them all is far larger than the
+/// array.
+fn row_major_coordinates(shape: Vec<usize>) -> impl Iterator<Item = Vec<f64>> {
+    let len: usize = shape.iter().product();
+    (0..len).map(move |flat| {
+        let mut rest = flat;
+        let mut coords: Vec<f64> = shape
+            .iter()
+            .rev()
+            .map(|&extent| {
+                let c = rest % extent;
+                rest /= extent;
+                c as f64
+            })
+            .collect();
+        coords.reverse();
+        coords
+    })
+}
+
 /// ARRAY.INDICES(array) — return list of coordinate lists in row-major order
 ///
 /// For an array of shape [d0, d1, ..., dn], returns a eucalypt list of
@@ -647,12 +670,8 @@ impl StgIntrinsic for ArrayIndices {
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
         let arr = ndarray_arg(machine, view, &args[0])?;
-        let indices: Vec<Vec<f64>> = arr
-            .indices()
-            .into_iter()
-            .map(|coords| coords.into_iter().map(|c| c as f64).collect())
-            .collect();
-        machine_return_num_list_of_lists(machine, view, indices)
+        let coordinates = row_major_coordinates(arr.shape().to_vec());
+        machine_return_num_list_of_lists(machine, view, coordinates)
     }
 }
 

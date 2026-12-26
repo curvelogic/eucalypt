@@ -1,0 +1,4 @@
+{ import: { git: "https://example.invalid/lib" commit: "main" import: "lib.eu" } }
+
+` "eu-tdelk: a git import's commit must be a SHA; refused before anything is fetched"
+r: 1

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "has a width or precision over 65535"
+location: 2:4
