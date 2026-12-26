@@ -1,10 +1,11 @@
 //! Format command handler for `eu fmt`
 
+use crate::common::input;
 use crate::common::pipe::ignore_broken_pipe;
 use crate::driver::options::EucalyptOptions;
 use crate::syntax::export::format::{format_source, needs_formatting, FormatterConfig};
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::Path;
 
 /// Run the format command
@@ -65,7 +66,7 @@ fn format_file(
     config: &FormatterConfig,
     opt: &EucalyptOptions,
 ) -> Result<i32, String> {
-    let source = fs::read_to_string(path).map_err(|e| format!("Failed to read file: {}", e))?;
+    let source = input::read_file(path).map_err(|e| format!("Failed to read file: {}", e))?;
 
     if opt.format_check() {
         // Check mode: exit with 1 if file would change
@@ -95,10 +96,7 @@ fn format_file(
 
 /// Format from stdin
 fn format_stdin(config: &FormatterConfig, opt: &EucalyptOptions) -> Result<i32, String> {
-    let mut source = String::new();
-    io::stdin()
-        .read_to_string(&mut source)
-        .map_err(|e| format!("Failed to read stdin: {}", e))?;
+    let source = input::read_stdin().map_err(|e| format!("Failed to read stdin: {}", e))?;
 
     if opt.format_check() {
         let needs_fmt = needs_formatting(&source, config)?;

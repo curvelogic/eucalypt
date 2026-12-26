@@ -14,8 +14,10 @@ Eucalypt can export to the following formats:
 | HTML | `-x html` | HTML output |
 | Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
 
-EDN output writes a symbol as a keyword (`:name`), or as a string if it
-holds something a keyword cannot, such as a space.
+EDN output writes a symbol as a keyword (`:name`), or as a string if that
+could not be read back. A keyword cannot hold a space, for example. EDN
+allows a `:` or `#` inside one, but eucalypt's own EDN import does not, so
+the key `xmlns:foo` is written `"xmlns:foo"`.
 
 The output format can also be inferred from the output file extension
 when using `-o`:

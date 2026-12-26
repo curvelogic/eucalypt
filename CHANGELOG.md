@@ -10,8 +10,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 - **The language server does not fetch git imports** (see *Fixed*): for one that is not in the cache it shows a diagnostic, and the rest of the file is not type-checked until `eu check` or a run has fetched it.
 - **`eu explain` does not evaluate its input** (see *Fixed*): it printed the result, as `eu run` does.
-- **EDN output writes a symbol that cannot be a keyword as a string** (see *Fixed*): the key `hello world` was written `:hello world` and is now `"hello world"`.
-- **YAML aliases and the size of an input have limits** (see *Fixed*): a file's aliases may stand for at most 1,000,000 values, and a file or standard input may hold at most 1 GiB, unless it is read as a stream.
+- **EDN output writes a symbol that cannot be a keyword as a string** (see *Fixed*): the key `hello world` was written `:hello world` and is now `"hello world"`. The key `xmlns:foo` changes in the same way: EDN allows it as a keyword, but eucalypt's own EDN import does not.
+- **YAML aliases and the size of an input have limits** (see *Fixed*): a file's aliases and merges may stand for at most 1,000,000 values, and a file, standard input or a line of a stream may hold at most 1 GiB.
 
 ### Fixed
 
@@ -19,9 +19,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu explain` explains** — it evaluated its input, where the documentation says that it shows what would be executed.
 - **Sorting a list that is already in order is not slow** — `qsort`, `sort-by`, `sort-strs`, `sort-keys` and the other sorts, all but `sort-nums`, slowed down so steeply on sorted input that a few thousand elements took minutes. Equal elements still keep their order.
 - **A large JSON or YAML mapping is read in time proportional to its keys** — each key was compared with every one before it.
-- **YAML aliases cannot use up memory** — aliases to lists of aliases multiply, so a file of 300 bytes could take gigabytes, in an import or `parse-as(:yaml)`. Past 1,000,000 values it is now an error.
-- **An input that never ends is an error** — importing a device such as `/dev/zero` read until memory ran out, whatever `--heap-limit-mib` said.
-- **EDN output of a symbol with a space, bracket, quote or colon in it reads back as one value** — it was written as a keyword followed by whatever the rest made.
+- **YAML aliases cannot use up memory** — aliases to lists of aliases multiply, so a file of 300 bytes could take gigabytes, in an import or `parse-as`, as YAML or JSON Lines. Past 1,000,000 values it is now an error.
+- **An input that never ends is an error** — importing a device such as `/dev/zero`, or giving one to `eu check`, `eu fmt` or `eu doc`, read until memory ran out, whatever `--heap-limit-mib` said.
+- **EDN output of a symbol with a space, bracket, quote or colon in it, or such as `3/4`, reads back as one value** — it was written as a keyword followed by whatever the rest made.
 - **Type checking monadic blocks nested in each other's values does not double with each level** — 18 levels took over 20 seconds (`docs/superpowers/reports/2026-12-26-inputs-out-of-proportion.md`).
 - **Editors stay responsive in a large file** — each request took time in the square of the file's length.
 - **Strings with unclosed interpolations do not slow the parser** — each one looked ahead through the rest of the file.

@@ -19,11 +19,11 @@
 //! mismatch and the plain `eu` eval path already treats them as fatal.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use crate::common::input;
 use crate::core::error::CoreError;
 use crate::core::expr::{Expr, RcExpr};
 use crate::core::typecheck::{
@@ -323,8 +323,8 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
             continue;
         }
 
-        let source = fs::read_to_string(path)
-            .map_err(|e| format!("Failed to read '{}': {}", path_str, e))?;
+        let source =
+            input::read_file(path).map_err(|e| format!("Failed to read '{}': {}", path_str, e))?;
 
         let (ann_errors, file_parse_errors) =
             check_annotation_syntax(&path_str, &source, opt.check_strict());
@@ -496,7 +496,7 @@ pub fn type_check_path_full(path: &Path) -> PathCheckResult {
 fn detect_prelude_key(path: &Path) -> Option<String> {
     use crate::syntax::rowan::ast::{AstToken, DeclarationKind, HasSoup};
 
-    let source = fs::read_to_string(path).ok()?;
+    let source = input::read_file(path).ok()?;
     let parse_result = parse_unit(&source);
     let unit = parse_result.tree();
 

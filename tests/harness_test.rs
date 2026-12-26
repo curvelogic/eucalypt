@@ -9366,6 +9366,28 @@ pub fn test_check_nested_binds_in_time() {
     assert!(output.status.success(), "{output:?}");
 }
 
+/// Every command that reads a file refuses one that is too long, before
+/// reading it. The file has a length but no contents.
+#[cfg(unix)]
+#[test]
+pub fn test_a_file_that_is_too_long_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.eu");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len((1 << 30) + 1).unwrap();
+    for command in ["run", "check", "fmt", "doc"] {
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg(command).arg(&path);
+        let output = run_with_deadline(cmd, std::time::Duration::from_secs(120)).unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{command}");
+        assert!(
+            stderr.contains("longer than 1024 MiB"),
+            "{command}: {stderr}"
+        );
+    }
+}
+
 /// `eu explain` says what a run would do and evaluates nothing.
 #[test]
 pub fn test_explain_does_not_evaluate() {

@@ -61,14 +61,20 @@ impl FromPairs<Value, Value> for Value {
     }
 }
 
-/// Whether an EDN reader takes `:` and then `name` for one keyword.
+/// Whether `:` and then `name` is a keyword to every EDN reader. EDN allows a
+/// `:` or `#` in one too, but the reader that eucalypt uses does not.
 fn is_keyword_name(name: &str) -> bool {
     let is_part = |part: &str| {
         let constituent = |c: char| c.is_alphanumeric() || ".*+!-_?$%&=<>".contains(c);
         !part.is_empty() && part.chars().all(constituent)
     };
+    // What is either side of a `/` must be a symbol, not a number.
+    let is_symbol = |part: &str| {
+        let unsigned = part.trim_start_matches(['+', '-', '.']);
+        is_part(part) && !unsigned.starts_with(char::is_numeric)
+    };
     match name.split_once('/') {
-        Some((prefix, rest)) => is_part(prefix) && is_part(rest),
+        Some((prefix, rest)) => is_symbol(prefix) && is_symbol(rest),
         None => is_part(name),
     }
 }
@@ -119,21 +125,24 @@ mod tests {
     #[test]
     fn a_symbol_reads_back_as_one_value() {
         let units = [
-            "a", "é", "/", ":", " ", "}", "\"", ";", ",", "-", "#", "\\", "\n",
+            "a", "é", "1", "+", ".", "/", ":", " ", "}", "\"", ";", ",", "-", "#", "\\", "\n",
         ];
         for a in units {
             for b in units {
                 for c in units {
-                    let symbol = format!("a{a}{b}{c}");
-                    let text = written(&symbol);
-                    let read = parse_str(&format!("[{text} 1]")).unwrap();
-                    let Value::Vector(items) = &read else {
-                        panic!("{text} read as {read:?}");
-                    };
-                    assert_eq!(items.len(), 2, "{text}");
-                    match &items[0] {
-                        Value::Keyword(_) => assert_eq!(emit_str(&items[0]), format!(":{symbol}")),
-                        item => assert_eq!(item, &Value::String(symbol.clone())),
+                    for symbol in [format!("{a}{b}{c}"), format!("a{a}{b}{c}")] {
+                        let text = written(&symbol);
+                        let read = parse_str(&format!("[{text} 1]")).unwrap();
+                        let Value::Vector(items) = &read else {
+                            panic!("{text} read as {read:?}");
+                        };
+                        assert_eq!(items.len(), 2, "{text}");
+                        match &items[0] {
+                            Value::Keyword(_) => {
+                                assert_eq!(emit_str(&items[0]), format!(":{symbol}"))
+                            }
+                            item => assert_eq!(item, &Value::String(symbol.clone())),
+                        }
                     }
                 }
             }

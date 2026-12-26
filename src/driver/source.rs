@@ -1,4 +1,5 @@
 use crate::common::diagnostic_json::JsonDiagnostic;
+use crate::common::input;
 use crate::common::sourcemap::*;
 use crate::core::binding::CoreBinding;
 use crate::core::binding::Scope;
@@ -76,10 +77,10 @@ use codespan_reporting::diagnostic::Diagnostic;
 use codespan_reporting::files::SimpleFiles;
 use codespan_reporting::term::emit;
 use codespan_reporting::term::termcolor::{ColorChoice, NoColor, StandardStream};
-use std::io::{self, Read};
+use std::io;
+use std::iter;
 use std::path::PathBuf;
 use std::{collections::HashMap, path::Path};
-use std::{fs, iter};
 
 use super::io::{
     create_args_pseudoblock, create_io_pseudoblock, create_io_pseudoblock_deterministic,
@@ -125,35 +126,16 @@ impl FsInput {
     }
 }
 
-/// The most text read from one input. A device or pipe can supply text without
-/// end, and no heap limit covers what is read here.
-const MAX_INPUT_BYTES: u64 = 1 << 30;
-
-fn input_too_long(path: &Path) -> EucalyptError {
-    EucalyptError::FileCouldNotBeRead(
-        path.to_string_lossy().to_string(),
-        Some(format!("it is longer than {} MiB", MAX_INPUT_BYTES >> 20)),
-    )
-}
-
-/// Read all of `input`, or `None` if it is longer than `limit` bytes.
-fn read_text(input: impl Read, limit: u64) -> io::Result<Option<String>> {
-    let mut bytes = Vec::new();
-    input.take(limit + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > limit {
-        return Ok(None);
-    }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+fn could_not_be_read(name: &str, error: io::Error) -> EucalyptError {
+    EucalyptError::FileCouldNotBeRead(name.to_string(), Some(error.to_string()))
 }
 
 /// Read the file at `path`: `None` if it cannot be read as text, an error if
 /// it is too long.
 fn read_file(path: &Path) -> Result<Option<String>, EucalyptError> {
-    match fs::File::open(path).and_then(|file| read_text(file, MAX_INPUT_BYTES)) {
-        Ok(Some(text)) => Ok(Some(text)),
-        Ok(None) => Err(input_too_long(path)),
+    match input::read_file(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == input::TOO_LONG => Err(could_not_be_read(&path.to_string_lossy(), e)),
         Err(_) => Ok(None),
     }
 }
@@ -1464,8 +1446,10 @@ impl SourceLoader {
 
     /// Read source from stdin
     fn read_stdin(&mut self) -> Result<String, EucalyptError> {
-        read_text(io::stdin(), MAX_INPUT_BYTES)?
-            .ok_or_else(|| input_too_long(Path::new("standard input")))
+        input::read_stdin().map_err(|e| match e.kind() {
+            input::TOO_LONG => could_not_be_read("standard input", e),
+            _ => e.into(),
+        })
     }
 
     /// Access to source map for creating diagnostics
@@ -1640,14 +1624,6 @@ pub mod tests {
     /// to whatever this loader's own source occupies at that index
     /// (eu-cq9ne).
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn an_input_without_end_is_not_read_for_ever() {
-        assert_eq!(read_text(io::repeat(b'a'), 100).unwrap(), None);
-        assert_eq!(read_text(&b"abcd"[..], 3).unwrap(), None);
-        assert_eq!(read_text(&b"abcd"[..], 4).unwrap().unwrap(), "abcd");
-        assert!(read_text(&b"\xff"[..], 4).is_err());
-    }
-
     #[test]
     fn set_prelude_blob_reserves_the_blob_smid_range() {
         let mut blob = crate::eval::stg::blob::tests::minimal_blob();

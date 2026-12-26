@@ -2,6 +2,7 @@
 use crate::common::sourcemap::SourceMap;
 use crate::core::expr::*;
 use crate::import::error::SourceError;
+use crate::import::yaml::{read_yaml_part, MAX_ALIASED_VALUES};
 use codespan::Span;
 use codespan_reporting::files::SimpleFiles;
 
@@ -20,6 +21,8 @@ pub fn read_jsonl<'smap>(
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
     let mut items = Vec::new();
+    // The limit on what aliases stand for is for the file, not each line.
+    let mut aliased = 0;
 
     for (line_num, line) in text.lines().enumerate() {
         let trimmed = line.trim();
@@ -28,14 +31,22 @@ pub fn read_jsonl<'smap>(
         }
 
         let line_file_id = files.add(format!("jsonl:line:{}", line_num + 1), trimmed.to_string());
-        match super::yaml::read_yaml(files, source_map, line_file_id, trimmed, data_only) {
+        match read_yaml_part(
+            files,
+            source_map,
+            line_file_id,
+            trimmed,
+            data_only,
+            &mut aliased,
+        ) {
             Ok(expr) => items.push(expr),
-            Err(_) => {
-                return Err(SourceError::InvalidJsonl(
-                    format!("invalid JSON on line {}", line_num + 1),
-                    file_id,
-                    Span::default(),
-                ));
+            Err(e) => {
+                let mut message = format!("invalid JSON on line {}", line_num + 1);
+                if let (SourceError::InvalidYaml(why, ..), true) = (e, aliased > MAX_ALIASED_VALUES)
+                {
+                    message = format!("{message}: {why}");
+                }
+                return Err(SourceError::InvalidJsonl(message, file_id, Span::default()));
             }
         }
     }
@@ -125,6 +136,27 @@ null"#;
         let result = parse(input);
         let expected = acore::list(vec![acore::num(1), acore::num(2)]);
         assert_eq!(result, expected);
+    }
+
+    /// The limit on what aliases stand for is for all the lines together.
+    #[test]
+    fn test_aliases_are_limited_across_lines() {
+        let read = |lines: usize| {
+            // The alias stands for 100,000 values.
+            let text = format!("[&a [{}], *a]\n", "1, ".repeat(99_999)).repeat(lines);
+            let mut sm = SourceMap::new();
+            let mut files = SimpleFiles::new();
+            let file_id = files.add("test.jsonl".to_string(), text.clone());
+            read_jsonl(&mut files, &mut sm, file_id, &text, true).map(|_| ())
+        };
+        assert!(read(10).is_ok());
+        let Err(SourceError::InvalidJsonl(message, ..)) = read(11) else {
+            panic!("no error");
+        };
+        assert_eq!(
+            message,
+            "invalid JSON on line 11: aliases and merges stand for more than 1000000 values"
+        );
     }
 
     /// Aliases nest what they name, however shallow the text is. Text read as

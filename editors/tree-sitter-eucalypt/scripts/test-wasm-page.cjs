@@ -46,7 +46,7 @@ function serve() {
   const server = http.createServer((req, res) => {
     const rel = decodeURIComponent(new URL(req.url, "http://x").pathname);
     const file = path.join(repoRoot, path.normalize(rel));
-    if (!file.startsWith(repoRoot + path.sep) || !existsSync(file) || !statSync(file).isFile()) {
+    if (!file.startsWith(repoRoot) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404).end();
       return;
     }

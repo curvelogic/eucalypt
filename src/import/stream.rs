@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::rc::Rc;
 
+use crate::common::input::LimitedLines;
 use crate::common::sourcemap::Smid;
 use crate::eval::error::ExecutionError;
 use crate::eval::stg::json_to_stg::json_to_stg;
@@ -18,7 +19,7 @@ use crate::eval::stg::syntax::StgSyn;
 /// Streams JSON Lines (JSONL) files, yielding one parsed JSON value
 /// per line.
 pub struct JsonlProducer {
-    reader: BufReader<File>,
+    reader: BufReader<LimitedLines<File>>,
     line_buf: String,
 }
 
@@ -27,7 +28,7 @@ impl JsonlProducer {
     pub fn open(path: &str) -> std::io::Result<Self> {
         let file = File::open(path)?;
         Ok(JsonlProducer {
-            reader: BufReader::new(file),
+            reader: BufReader::new(LimitedLines::new(file)),
             line_buf: String::new(),
         })
     }
@@ -70,7 +71,7 @@ impl LazyProducer for JsonlProducer {
 
 /// Streams CSV files, yielding one block per row with column-name keys.
 pub struct CsvProducer {
-    reader: csv::Reader<File>,
+    reader: csv::Reader<LimitedLines<File>>,
     headers: csv::StringRecord,
 }
 
@@ -79,7 +80,7 @@ impl CsvProducer {
     pub fn open(path: &str) -> std::io::Result<Self> {
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(true)
-            .from_path(path)?;
+            .from_reader(LimitedLines::new(File::open(path)?));
         let headers = reader
             .headers()
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
@@ -122,7 +123,7 @@ impl LazyProducer for CsvProducer {
 
 /// Streams text files line by line, yielding one string per line.
 pub struct TextProducer {
-    reader: BufReader<Box<dyn std::io::Read>>,
+    reader: BufReader<LimitedLines<Box<dyn std::io::Read>>>,
     line_buf: String,
 }
 
@@ -135,7 +136,7 @@ impl TextProducer {
             Box::new(File::open(path)?)
         };
         Ok(TextProducer {
-            reader: BufReader::new(reader),
+            reader: BufReader::new(LimitedLines::new(reader)),
             line_buf: String::new(),
         })
     }

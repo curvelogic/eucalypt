@@ -30,7 +30,22 @@ pub fn read_yaml<'smap>(
     text: &'smap str,
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
+    read_yaml_part(files, source_map, file_id, text, data_only, &mut 0)
+}
+
+/// Read one of several YAML texts that make up a file. `aliased` is how many
+/// values the aliases of the file have stood for so far, and is brought up to
+/// date.
+pub fn read_yaml_part<'smap>(
+    files: &'smap mut SimpleFiles<String, String>,
+    source_map: &'smap mut SourceMap,
+    file_id: usize,
+    text: &'smap str,
+    data_only: bool,
+    aliased: &mut usize,
+) -> Result<RcExpr, SourceError> {
     let mut receiver = Receiver::new(files, source_map, file_id, data_only);
+    receiver.aliased = *aliased;
     let mut parser = Parser::new(text.chars());
     // Take events up to the end of the first document one by one, as
     // `Parser::load` recurses for each level of nesting.
@@ -45,6 +60,7 @@ pub fn read_yaml<'smap>(
             break;
         }
     }
+    *aliased = receiver.aliased;
 
     // Check for deferred errors (e.g., undefined alias)
     if let Some(err) = receiver.error {
@@ -54,10 +70,10 @@ pub fn read_yaml<'smap>(
     Ok(receiver.core())
 }
 
-/// The most values a document's aliases may stand for. An alias costs what
+/// The most values a file's aliases and merges may stand for. An alias costs what
 /// its anchor holds, so aliases of aliases multiply: a few hundred bytes can
 /// stand for more values than any machine could hold.
-const MAX_ALIASED_VALUES: usize = 1_000_000;
+pub const MAX_ALIASED_VALUES: usize = 1_000_000;
 
 /// The entries of a block being accumulated: in order, with a position for
 /// each key, so that a key costs the same however many came before it.
@@ -136,7 +152,7 @@ struct Receiver<'smap> {
     /// For each list or block in `stack`, how many values it holds so far,
     /// itself included and an alias counted as all that its anchor holds
     sizes: Vec<usize>,
-    /// How many values the document's aliases have stood for so far
+    /// How many values the file's aliases and merges have stood for so far
     aliased: usize,
     files: &'smap mut SimpleFiles<String, String>,
     file_id: usize,
@@ -210,14 +226,14 @@ impl<'smap> Receiver<'smap> {
         fits
     }
 
-    /// Count `size` more values that aliases stand for. If there are now too
+    /// Count `size` more values that aliases or merges stand for. If there are now too
     /// many, record the error.
     fn check_aliased(&mut self, size: usize, at: ByteIndex) -> bool {
         self.aliased = self.aliased.saturating_add(size);
         let fits = self.aliased <= MAX_ALIASED_VALUES;
         if !fits {
             self.error = Some(SourceError::InvalidYaml(
-                format!("aliases stand for more than {MAX_ALIASED_VALUES} values"),
+                format!("aliases and merges stand for more than {MAX_ALIASED_VALUES} values"),
                 self.file_id,
                 Span::new(at, at),
             ));

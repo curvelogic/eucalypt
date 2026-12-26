@@ -16,6 +16,10 @@ three runs.
 
 Start-up is about 0.1 s of each figure.
 
+The merge in `qsort` nests `if` where the style guide asks for `cond`.
+With `cond` there, `range(0,20000) qsort(<) last` takes 20,673,806 ticks
+and 3,588,494 allocations, against 13,416,222 and 2,681,362.
+
 Causes: `qsort` took the first element as its pivot, so a sorted list split
 into nothing and the rest at every step; the YAML and JSON importer, and
 the pass that binds names to a block's declarations, searched all the names
