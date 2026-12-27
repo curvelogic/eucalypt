@@ -6,17 +6,141 @@
 //!   (e.g., tabs to spaces, trailing whitespace) while preserving the overall
 //!   structure and formatting decisions of the original code. Note that this
 //!   mode does not break long lines - the `line_width` setting is not used.
-//!   Line endings are normalized to LF.
+//!   Line endings are normalized to LF, except inside strings, where they are
+//!   part of the value.
 //!
 //! - **Full reformat mode** (`reformat: true`): Generates canonical output
 //!   from scratch using the pretty printer. Uses `line_width` for breaking
 //!   decisions and applies consistent formatting rules.
+//!
+//! In either mode the result is parsed again and compared with the original
+//! before it is returned: see [`FormatError::WouldChange`].
 
 use crate::common::prettify::{concat_rc, intersperse_rc};
 use crate::syntax::rowan::ast::{self as rowan_ast, AstToken, HasSoup};
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
+use crate::syntax::rowan::{parse_expr, parse_unit, ParseError};
 use pretty::RcDoc;
 use rowan::ast::AstNode;
+use rowan::{NodeOrToken, TextRange, WalkEvent};
+use thiserror::Error;
+
+/// Why source could not be formatted
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum FormatError {
+    /// The source does not parse
+    #[error("{}", .0.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(", "))]
+    Parse(Vec<ParseError>),
+    /// The formatted text would not be the same program with the same
+    /// comments, so it is withheld. This is a fault in the formatter. The
+    /// range is the first place in the source that would change.
+    #[error("formatting would change more than the layout here, so nothing was changed")]
+    WouldChange { range: TextRange },
+    /// The formatted text could not be rendered
+    #[error("cannot render the formatted text: {0}")]
+    Render(String),
+}
+
+/// Something formatting must keep, as listed by [`content`].
+#[derive(Debug, PartialEq, Eq)]
+enum Content {
+    Start(SyntaxKind),
+    Finish(SyntaxKind),
+    Token(SyntaxKind, String),
+}
+
+/// What formatting `root` must keep, each with its range in the source: the
+/// nodes and tokens in order, then the comments in order.
+///
+/// Nodes count as well as tokens, so that a token cannot move from one
+/// expression to another unnoticed. Three things are left out:
+///
+/// - whitespace, and any node that holds nothing else;
+/// - a comma directly between the declarations of a block or unit, which is an
+///   optional separator (reformatting adds it to a one-line block and drops it
+///   elsewhere). Where such a comma has a meaning, as before a shorthand field
+///   in a block pattern, losing it changes the nodes around it;
+/// - the unit itself, so a declaration can be compared on its own.
+fn content(root: &SyntaxNode) -> Vec<(Content, TextRange)> {
+    let mut code: Vec<(Content, TextRange)> = Vec::new();
+    let mut comments = Vec::new();
+    for event in root.preorder_with_tokens() {
+        match event {
+            WalkEvent::Enter(NodeOrToken::Node(n)) if n.kind() != SyntaxKind::UNIT => {
+                code.push((Content::Start(n.kind()), n.text_range()));
+            }
+            WalkEvent::Leave(NodeOrToken::Node(n)) if n.kind() != SyntaxKind::UNIT => {
+                if matches!(code.last(), Some((Content::Start(_), _))) {
+                    code.pop();
+                } else {
+                    let end = TextRange::empty(n.text_range().end());
+                    code.push((Content::Finish(n.kind()), end));
+                }
+            }
+            WalkEvent::Enter(NodeOrToken::Token(t)) => match t.kind() {
+                SyntaxKind::WHITESPACE => {}
+                SyntaxKind::COMMENT => {
+                    comments.push((Content::Token(t.kind(), comment_text(&t)), t.text_range()))
+                }
+                SyntaxKind::COMMA if separates_declarations(&t) => {}
+                kind => code.push((Content::Token(kind, t.text().to_string()), t.text_range())),
+            },
+            _ => {}
+        }
+    }
+    code.append(&mut comments);
+    code
+}
+
+fn separates_declarations(comma: &SyntaxToken) -> bool {
+    comma.parent().is_some_and(|p| {
+        matches!(
+            p.kind(),
+            SyntaxKind::UNIT | SyntaxKind::BLOCK | SyntaxKind::BRACKET_BLOCK
+        )
+    })
+}
+
+/// Check that `formatted`, the tree of the formatted text, has the content of
+/// `original`.
+fn check_unchanged(original: &SyntaxNode, formatted: &SyntaxNode) -> Result<(), FormatError> {
+    let before = content(original);
+    let after = content(formatted);
+    let same = before
+        .iter()
+        .zip(&after)
+        .take_while(|((a, _), (b, _))| a == b)
+        .count();
+    if same == before.len() && same == after.len() {
+        return Ok(());
+    }
+    let range = before.get(same).map_or_else(
+        || TextRange::empty(original.text_range().end()),
+        |(_, range)| *range,
+    );
+    Err(FormatError::WouldChange { range })
+}
+
+/// The text of a comment, without the whitespace at its end (a carriage return
+/// in a file with CRLF line endings, for one).
+fn comment_text(comment: &SyntaxToken) -> String {
+    comment.text().trim_end().to_string()
+}
+
+/// Whether `comment` is on the line where the declaration or metadata before
+/// it ends, and so belongs there.
+fn ends_a_line(comment: &SyntaxToken) -> bool {
+    let mut prev = comment.prev_sibling_or_token();
+    while let Some(sibling) = prev {
+        match &sibling {
+            NodeOrToken::Node(_) => return true,
+            NodeOrToken::Token(t) if t.text().contains('\n') => return false,
+            _ => {}
+        }
+        prev = sibling.prev_sibling_or_token();
+    }
+    false
+}
 
 /// The formatted parts of a declaration, each formatted once and shared
 /// between the single-line and multi-line layouts.
@@ -50,6 +174,9 @@ impl DeclParts {
         }
     }
 }
+
+/// An expression in a list or argument tuple, with the comma or colon after it.
+type SeparatedItem = (RcDoc<'static, ()>, Option<SyntaxKind>);
 
 /// Configuration for the formatter
 #[derive(Debug, Clone)]
@@ -143,7 +270,14 @@ impl Formatter {
     }
 
     /// Format a Unit (top-level file)
-    pub fn format_unit(&self, unit: &rowan_ast::Unit) -> Result<String, String> {
+    pub fn format_unit(&self, unit: &rowan_ast::Unit) -> Result<String, FormatError> {
+        let result = self.lay_out_unit(unit)?;
+        check_unchanged(unit.syntax(), &parse_unit(&result).syntax_node())?;
+        Ok(result)
+    }
+
+    /// The text of [`Self::format_unit`], not yet checked against the original
+    fn lay_out_unit(&self, unit: &rowan_ast::Unit) -> Result<String, FormatError> {
         self.index_comments(unit.syntax());
         let doc = self.format_unit_doc(unit);
         let mut result = self.render_doc(doc)?;
@@ -159,21 +293,25 @@ impl Formatter {
     /// Returns the formatted text for the declaration (without trailing
     /// newline). Used by range formatting to reformat individual
     /// declarations rather than the entire file.
-    pub fn format_declaration(&self, decl: &rowan_ast::Declaration) -> Result<String, String> {
+    pub fn format_declaration(&self, decl: &rowan_ast::Declaration) -> Result<String, FormatError> {
         self.index_comments(&Self::root_of(decl.syntax()));
         let doc = if self.config.reformat {
             self.reformat_declaration(decl)
         } else {
             self.fix_whitespace_violations(decl.syntax())
         };
-        self.render_doc(doc)
+        let result = self.render_doc(doc)?;
+        check_unchanged(decl.syntax(), &parse_unit(&result).syntax_node())?;
+        Ok(result)
     }
 
     /// Format a Soup (expression)
-    pub fn format_soup(&self, soup: &rowan_ast::Soup) -> Result<String, String> {
+    pub fn format_soup(&self, soup: &rowan_ast::Soup) -> Result<String, FormatError> {
         self.index_comments(&Self::root_of(soup.syntax()));
         let doc = self.format_soup_doc(soup);
-        self.render_doc(doc)
+        let result = self.render_doc(doc)?;
+        check_unchanged(soup.syntax(), &parse_expr(&result).syntax_node())?;
+        Ok(result)
     }
 
     fn root_of(node: &SyntaxNode) -> SyntaxNode {
@@ -181,11 +319,11 @@ impl Formatter {
     }
 
     /// Render a document to string
-    fn render_doc(&self, doc: RcDoc<'static, ()>) -> Result<String, String> {
+    fn render_doc(&self, doc: RcDoc<'static, ()>) -> Result<String, FormatError> {
         let mut w = Vec::new();
         doc.render(self.config.line_width, &mut w)
-            .map_err(|e| format!("Render error: {e}"))?;
-        String::from_utf8(w).map_err(|e| format!("UTF-8 error: {e}"))
+            .map_err(|e| FormatError::Render(e.to_string()))?;
+        String::from_utf8(w).map_err(|e| FormatError::Render(e.to_string()))
     }
 
     /// Format a Unit to a Doc
@@ -217,7 +355,7 @@ impl Formatter {
             match child {
                 rowan::NodeOrToken::Token(t) => {
                     if t.kind() == SyntaxKind::COMMENT {
-                        comments.push(t.text().to_string());
+                        comments.push(comment_text(&t));
                     } else if t.kind() != SyntaxKind::WHITESPACE {
                         // Stop at first non-trivia token
                         break;
@@ -237,6 +375,8 @@ impl Formatter {
     /// line separates it from what follows it in the source. A blank line
     /// no longer discards the comments above it: those are standalone
     /// comments, not documentation of `decl`, but they are still content.
+    /// One on the line where the previous declaration ends is left out: see
+    /// [`Self::end_of_line_comment`].
     fn extract_declaration_leading_comments(
         &self,
         decl: &rowan_ast::Declaration,
@@ -248,8 +388,9 @@ impl Formatter {
         while let Some(sibling) = prev {
             match &sibling {
                 rowan::NodeOrToken::Token(t) => match t.kind() {
+                    SyntaxKind::COMMENT if ends_a_line(t) => break,
                     SyntaxKind::COMMENT => {
-                        found.push((t.text().to_string(), blank_after));
+                        found.push((comment_text(t), blank_after));
                         blank_after = false;
                     }
                     SyntaxKind::WHITESPACE => {
@@ -257,6 +398,7 @@ impl Formatter {
                             blank_after = true;
                         }
                     }
+                    SyntaxKind::COMMA => {}
                     _ => break,
                 },
                 rowan::NodeOrToken::Node(_) => break,
@@ -268,7 +410,39 @@ impl Formatter {
         found
     }
 
+    /// The comment on the line where `decl` ends, if there is one, with the
+    /// space before it.
+    fn end_of_line_comment(&self, decl: &SyntaxNode) -> RcDoc<'static, ()> {
+        let mut gap = String::new();
+        let mut next = decl.next_sibling_or_token();
+        while let Some(NodeOrToken::Token(t)) = &next {
+            match t.kind() {
+                SyntaxKind::COMMENT => return self.line_end(&gap, t),
+                SyntaxKind::WHITESPACE if t.text().contains('\n') => break,
+                SyntaxKind::WHITESPACE => gap = t.text().to_string(),
+                SyntaxKind::COMMA => {}
+                _ => break,
+            }
+            next = t.next_sibling_or_token();
+        }
+        RcDoc::nil()
+    }
+
+    /// `comment` at the end of a line, `gap` (or one space) after the code.
+    fn line_end(&self, gap: &str, comment: &SyntaxToken) -> RcDoc<'static, ()> {
+        let mut text = self.normalize_whitespace(gap, 0);
+        if text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&comment_text(comment));
+        RcDoc::text(text)
+    }
+
     fn reformat_unit(&self, unit: &rowan_ast::Unit) -> RcDoc<'static, ()> {
+        if Self::holds_unknown_child(unit.syntax()) {
+            return self.verbatim_with_comments(unit.syntax());
+        }
+
         // Joined as a balanced tree at the end: a unit can hold any number of
         // declarations and comments (eu-sll1u).
         let mut docs = Vec::new();
@@ -289,8 +463,9 @@ impl Formatter {
             // The parser puts comments that follow the metadata (up to the
             // first declaration) inside the metadata soup. Emit them as
             // comments of the declaration, not as part of the metadata.
-            let (meta_doc, trailing) = self.split_meta_trailing_comments(&meta);
+            let (meta_doc, line_end, trailing) = self.split_meta_trailing_comments(&meta);
             docs.push(meta_doc);
+            docs.push(line_end);
             docs.push(RcDoc::hardline());
             docs.push(RcDoc::hardline());
             for (comment, blank_after) in trailing {
@@ -323,6 +498,7 @@ impl Formatter {
             }
 
             docs.push(self.reformat_declaration(decl));
+            docs.push(self.end_of_line_comment(decl.syntax()));
             if i < declarations.len() - 1 {
                 docs.push(RcDoc::hardline());
             }
@@ -340,13 +516,14 @@ impl Formatter {
     }
 
     /// Unit metadata, split from the comments that trail it inside its
-    /// soup. Each trailing comment carries whether a blank line follows it.
+    /// soup: the one on the line where the metadata ends, then the rest, each
+    /// with whether a blank line follows it.
     fn split_meta_trailing_comments(
         &self,
         meta: &rowan_ast::BlockMetadata,
-    ) -> (RcDoc<'static, ()>, Vec<(String, bool)>) {
+    ) -> (RcDoc<'static, ()>, RcDoc<'static, ()>, Vec<(String, bool)>) {
         let Some(soup) = meta.soup() else {
-            return (RcDoc::nil(), Vec::new());
+            return (RcDoc::nil(), RcDoc::nil(), Vec::new());
         };
         let children: Vec<_> = soup.syntax().children_with_tokens().collect();
         // Index of the first comment of the trailing run of comments and
@@ -365,14 +542,24 @@ impl Formatter {
             }
         }
         if first == children.len() {
-            return (self.reformat_block_metadata(meta), Vec::new());
+            return (self.reformat_block_metadata(meta), RcDoc::nil(), Vec::new());
         }
 
+        let mut line_end = RcDoc::nil();
         let mut trailing: Vec<(String, bool)> = Vec::new();
         for c in &children[first..] {
             if let rowan::NodeOrToken::Token(t) = c {
                 match t.kind() {
-                    SyntaxKind::COMMENT => trailing.push((t.text().to_string(), false)),
+                    SyntaxKind::COMMENT if ends_a_line(t) => {
+                        let gap = match t.prev_sibling_or_token() {
+                            Some(NodeOrToken::Token(ws)) if ws.kind() == SyntaxKind::WHITESPACE => {
+                                ws.text().to_string()
+                            }
+                            _ => String::new(),
+                        };
+                        line_end = self.line_end(&gap, t);
+                    }
+                    SyntaxKind::COMMENT => trailing.push((comment_text(t), false)),
                     _ if t.text().matches('\n').count() > 1 => {
                         if let Some(last) = trailing.last_mut() {
                             last.1 = true;
@@ -395,11 +582,12 @@ impl Formatter {
                 }
             }
         }
-        (RcDoc::text(text.trim().to_string()), trailing)
+        (RcDoc::text(text.trim().to_string()), line_end, trailing)
     }
 
     /// Comments that follow the last declaration of `node`, as direct
-    /// children, with the blank line separating them kept.
+    /// children, with the blank line separating them kept. One on the line
+    /// where that declaration ends is left out.
     fn extract_trailing_comments(&self, node: &SyntaxNode) -> Vec<String> {
         let mut out = Vec::new();
         for child in node
@@ -410,9 +598,13 @@ impl Formatter {
         {
             match child {
                 rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::COMMENT => {
-                    out.push(t.text().to_string());
+                    if ends_a_line(&t) {
+                        break;
+                    }
+                    out.push(comment_text(&t));
                 }
-                rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::WHITESPACE => {}
+                rowan::NodeOrToken::Token(t)
+                    if matches!(t.kind(), SyntaxKind::WHITESPACE | SyntaxKind::COMMA) => {}
                 _ => break,
             }
         }
@@ -445,156 +637,104 @@ impl Formatter {
     }
 
     fn reformat_decl_head(&self, head: &rowan_ast::DeclarationHead) -> RcDoc<'static, ()> {
-        match head.classify_declaration() {
-            rowan_ast::DeclarationKind::Property(id) => RcDoc::text(id.syntax().text().to_string()),
-            rowan_ast::DeclarationKind::Function(name, args) => {
-                let name_doc = RcDoc::text(name.syntax().text().to_string());
-                let args_doc = self.reformat_apply_tuple(&args);
-                name_doc.append(args_doc)
+        let docs = head.syntax().children().map(|child| {
+            // `(x + y)` and the like. A bracket pair is written as it stands.
+            if let Some(pe) = rowan_ast::ParenExpr::cast(child.clone()) {
+                self.reformat_paren_expr(&pe)
+            } else if let Some(at) = rowan_ast::ApplyTuple::cast(child.clone()) {
+                self.reformat_apply_tuple(&at)
+            } else {
+                self.verbatim_with_comments(&child)
             }
-            rowan_ast::DeclarationKind::Nullary(_, op) => {
-                // Format: (op)
-                RcDoc::text("(")
-                    .append(RcDoc::text(op.syntax().text().to_string()))
-                    .append(RcDoc::text(")"))
-            }
-            rowan_ast::DeclarationKind::Prefix(_, op, operand) => {
-                // Format: (op operand) - no space between operator and operand
-                RcDoc::text("(")
-                    .append(RcDoc::text(op.syntax().text().to_string()))
-                    .append(RcDoc::text(operand.syntax().text().to_string()))
-                    .append(RcDoc::text(")"))
-            }
-            rowan_ast::DeclarationKind::Postfix(_, operand, op) => {
-                // Format: (operand op) - no space between operand and operator
-                RcDoc::text("(")
-                    .append(RcDoc::text(operand.syntax().text().to_string()))
-                    .append(RcDoc::text(op.syntax().text().to_string()))
-                    .append(RcDoc::text(")"))
-            }
-            rowan_ast::DeclarationKind::Binary(_, x, op, y) => {
-                // Format: (x op y) - spaces around operator
-                RcDoc::text("(")
-                    .append(RcDoc::text(x.syntax().text().to_string()))
-                    .append(RcDoc::space())
-                    .append(RcDoc::text(op.syntax().text().to_string()))
-                    .append(RcDoc::space())
-                    .append(RcDoc::text(y.syntax().text().to_string()))
-                    .append(RcDoc::text(")"))
-            }
-            rowan_ast::DeclarationKind::BracketPair(paren, bracket, _) => {
-                // Format: preserve source text (with or without surrounding parens)
-                if let Some(p) = paren {
-                    RcDoc::text(p.syntax().text().to_string())
-                } else {
-                    RcDoc::text(bracket.syntax().text().to_string())
-                }
-            }
-            rowan_ast::DeclarationKind::BracketBlockDef(paren, bracket) => {
-                // Format: preserve source text (with or without surrounding parens)
-                if let Some(p) = paren {
-                    RcDoc::text(p.syntax().text().to_string())
-                } else {
-                    RcDoc::text(bracket.syntax().text().to_string())
-                }
-            }
-            rowan_ast::DeclarationKind::MalformedHead(_) => {
-                // Preserve original for malformed heads
-                RcDoc::text(head.syntax().text().to_string())
-            }
-        }
+        });
+        concat_rc(docs)
     }
 
+    /// Lay out an expression on one line, with the spacing of the source.
+    ///
+    /// What an operator is (prefix, postfix, binary) is not known here, and the
+    /// spacing is what tells a reader. So a gap is always kept, as one space:
+    /// two operators, or an operator and a name, may not be the same tokens
+    /// without it. A gap is only added, and never beside a dot or inside a
+    /// call, nor on the tight side of an operator that has a gap on its other
+    /// side (`x + -y`).
     fn reformat_soup(&self, soup: &rowan_ast::Soup) -> RcDoc<'static, ()> {
         if self.contains_comment(soup.syntax()) {
             return self.verbatim_with_comments(soup.syntax());
         }
-        let elements: Vec<_> = soup.elements().collect();
-        if elements.is_empty() {
-            return RcDoc::nil();
+
+        /// What decides the space beside an item
+        #[derive(Clone, Copy, PartialEq)]
+        enum Item {
+            Dot,
+            Operator,
+            Call,
+            Comma,
+            Operand,
         }
+        // Each item with whether whitespace comes before it
+        let mut items: Vec<(Item, bool, RcDoc<'static, ()>)> = Vec::new();
+        let mut gap = false;
+        for child in soup.syntax().children_with_tokens() {
+            let (item, doc) = match child {
+                NodeOrToken::Token(t) => match t.kind() {
+                    SyntaxKind::WHITESPACE => {
+                        gap = true;
+                        continue;
+                    }
+                    // Written by `reformat_decl_metadata`
+                    SyntaxKind::BACKTICK => continue,
+                    // Between the names of a `{x, y}` block pattern
+                    SyntaxKind::COMMA => (Item::Comma, RcDoc::text(",")),
+                    _ => return self.verbatim_with_comments(soup.syntax()),
+                },
+                NodeOrToken::Node(n) => {
+                    let Some(elem) = rowan_ast::Element::cast(n) else {
+                        return self.verbatim_with_comments(soup.syntax());
+                    };
+                    let item = match elem.as_operator_identifier() {
+                        Some(op) if op.syntax().text() == "." => Item::Dot,
+                        Some(_) => Item::Operator,
+                        None if matches!(elem, rowan_ast::Element::ApplyTuple(_)) => Item::Call,
+                        None => Item::Operand,
+                    };
+                    (item, self.reformat_element(&elem))
+                }
+            };
+            items.push((item, gap && !items.is_empty(), doc));
+            gap = false;
+        }
+
+        // An operator with an operand written tight on each side: `1+2`
+        let tight_binary = |i: usize| {
+            let operand = |i: usize| matches!(items[i].0, Item::Operand | Item::Call);
+            items[i].0 == Item::Operator
+                && i > 0
+                && i + 1 < items.len()
+                && !items[i].1
+                && !items[i + 1].1
+                && operand(i - 1)
+                && operand(i + 1)
+        };
 
         let mut docs = Vec::new();
-
-        for (i, elem) in elements.iter().enumerate() {
-            // Check spacing between elements
-            if i > 0 {
-                // ApplyTuple is a function call - no space before it (tight binding)
-                let is_apply_tuple = matches!(elem, rowan_ast::Element::ApplyTuple(_));
-
-                // Check if this is a dot-connected expression (lookup)
-                let is_dot_op = elem
-                    .as_operator_identifier()
-                    .is_some_and(|op| op.syntax().text() == ".");
-
-                let prev_was_dot = elements[i - 1]
-                    .as_operator_identifier()
-                    .is_some_and(|op| op.syntax().text() == ".");
-
-                // Check for unary operators - no space after prefix ops, no space before postfix ops
-                let prev_is_prefix_op = self.is_prefix_operator(&elements, i - 1);
-
-                let is_postfix_op = self.is_postfix_operator(&elements, i);
-
-                // Add space unless:
-                // - This is an ApplyTuple (function call, no space before)
-                // - This or previous element is a dot operator
-                // - Previous element is a prefix operator (tight binding)
-                // - This element is a postfix operator (tight binding)
-                let need_space = !is_apply_tuple
-                    && !is_dot_op
-                    && !prev_was_dot
-                    && !prev_is_prefix_op
-                    && !is_postfix_op;
-
-                if need_space {
-                    docs.push(RcDoc::space());
-                }
+        for (i, (item, gap, doc)) in items.iter().enumerate() {
+            let space = i > 0
+                && match (items[i - 1].0, *item) {
+                    (_, Item::Comma) => false,
+                    (Item::Comma, _) => true,
+                    _ if *gap => true,
+                    (_, Item::Call) | (Item::Dot, _) | (_, Item::Dot) => false,
+                    (Item::Operator, _) => tight_binary(i - 1),
+                    (_, Item::Operator) => tight_binary(i),
+                    _ => true,
+                };
+            if space {
+                docs.push(RcDoc::space());
             }
-
-            docs.push(self.reformat_element(elem));
+            docs.push(doc.clone());
         }
-
         concat_rc(docs)
-    }
-
-    /// Check if an element at a given position is likely a prefix operator.
-    ///
-    /// Uses positional heuristics since we don't have operator metadata at this phase.
-    /// This works for common cases but may misclassify edge cases like chained unary
-    /// operators (`--x`) or mixed fixity sequences. A more robust approach would use
-    /// operator fixity metadata from the core desugar phase.
-    fn is_prefix_operator(&self, elements: &[rowan_ast::Element], idx: usize) -> bool {
-        // Must be an operator
-        if elements[idx].as_operator_identifier().is_none() {
-            return false;
-        }
-        // An operator at position 0 is NOT necessarily prefix — it may be the
-        // operator in a section like `(+ 1)`. Returning true here would suppress
-        // the space between `+` and `1`, producing `(+1)` which is wrong.
-        if idx == 0 {
-            return false;
-        }
-        // If the previous element is also an operator, this could be a prefix op
-        // (e.g., in "x + -y", the "-" after "+" is a prefix operator)
-        elements[idx - 1].as_operator_identifier().is_some()
-    }
-
-    /// Check if an element at a given position is likely a postfix operator.
-    ///
-    /// See `is_prefix_operator` for limitations of this heuristic approach.
-    fn is_postfix_operator(&self, elements: &[rowan_ast::Element], idx: usize) -> bool {
-        // Must be an operator
-        if elements[idx].as_operator_identifier().is_none() {
-            return false;
-        }
-        // Postfix operator is at the end, or followed by another operator
-        if idx == elements.len() - 1 {
-            return true;
-        }
-        // If the next element is also an operator, this could be a postfix op
-        // (e.g., in "x! + y", the "!" before "+" is a postfix operator)
-        elements[idx + 1].as_operator_identifier().is_some()
     }
 
     fn reformat_element(&self, elem: &rowan_ast::Element) -> RcDoc<'static, ()> {
@@ -616,11 +756,11 @@ impl Formatter {
             rowan_ast::Element::ApplyTuple(at) => self.reformat_apply_tuple(at),
             rowan_ast::Element::BracketExpr(be) => {
                 // Preserve bracket expressions as-is from source text
-                RcDoc::text(be.syntax().text().to_string())
+                self.verbatim_with_comments(be.syntax())
             }
             rowan_ast::Element::BracketBlock(bb) => {
                 // Preserve bracket blocks as-is from source text
-                RcDoc::text(bb.syntax().text().to_string())
+                self.verbatim_with_comments(bb.syntax())
             }
         }
     }
@@ -634,8 +774,16 @@ impl Formatter {
         RcDoc::text(name.syntax().text().to_string())
     }
 
+    /// Whether a block or unit holds something other than metadata and
+    /// declarations, such as the shorthand field `m` in the block pattern
+    /// `{k: kk, m}`, which laying out only those would lose.
+    fn holds_unknown_child(node: &SyntaxNode) -> bool {
+        node.children()
+            .any(|n| !matches!(n.kind(), SyntaxKind::BLOCK_META | SyntaxKind::DECLARATION))
+    }
+
     fn reformat_block(&self, block: &rowan_ast::Block) -> RcDoc<'static, ()> {
-        if self.contains_comment(block.syntax()) {
+        if self.contains_comment(block.syntax()) || Self::holds_unknown_child(block.syntax()) {
             return self.verbatim_with_comments(block.syntax());
         }
         let decls: Vec<_> = block.declarations().collect();
@@ -747,42 +895,79 @@ impl Formatter {
         if self.contains_comment(list.syntax()) {
             return self.verbatim_with_comments(list.syntax());
         }
-        let items: Vec<_> = list.items().collect();
+        let Some(items) = self.separated_items(list.syntax()) else {
+            return self.verbatim_with_comments(list.syntax());
+        };
 
         if items.is_empty() {
             return RcDoc::text("[]");
         }
 
-        // Preserve cons patterns: `[x : xs]` or `[a, b : rest]`.
-        // These have different semantics from fixed-length lists and must NOT be
-        // reformatted as `[x, xs]`.
-        if list.is_cons_pattern() && items.len() >= 2 {
-            let (heads, tail_slice) = items.split_at(items.len() - 1);
-            let tail = &tail_slice[0];
-            let head_docs: Vec<_> = heads.iter().map(|s| self.reformat_soup(s)).collect();
-            return RcDoc::text("[")
-                .append(intersperse_rc(head_docs, RcDoc::text(", ")))
-                .append(RcDoc::text(" : "))
-                .append(self.reformat_soup(tail))
-                .append(RcDoc::text("]"));
-        }
-
-        let docs: Vec<_> = items.iter().map(|s| self.reformat_soup(s)).collect();
-
         // Single line: [a, b, c]
         let flat = RcDoc::text("[")
-            .append(intersperse_rc(docs.iter().cloned(), RcDoc::text(", ")))
+            .append(Self::on_one_line(&items))
             .append(RcDoc::text("]"));
+
+        // Cons patterns, `[x : xs]` or `[a, b : rest]`, stay on one line.
+        if list.is_cons_pattern() {
+            return flat;
+        }
 
         // Multi-line - same pattern as blocks for consistent indentation
         let indent = self.config.indent_size;
-        let inner = intersperse_rc(docs, RcDoc::text(",").append(RcDoc::hardline()));
+        let docs = items.into_iter().map(|(doc, sep)| match sep {
+            Some(_) => doc.append(RcDoc::text(",")),
+            None => doc,
+        });
+        let inner = intersperse_rc(docs, RcDoc::hardline());
         let multi = RcDoc::text("[")
             .append(RcDoc::hardline().append(inner).nest(indent as isize))
             .append(RcDoc::hardline())
             .append(RcDoc::text("]"));
 
         self.fit_or_break(flat, multi)
+    }
+
+    /// The expressions in a list or argument tuple, each with the comma or
+    /// colon after it. `None` if it holds anything else, or an empty
+    /// expression.
+    fn separated_items(&self, node: &SyntaxNode) -> Option<Vec<SeparatedItem>> {
+        let mut items: Vec<SeparatedItem> = Vec::new();
+        for child in node.children_with_tokens() {
+            match child {
+                NodeOrToken::Node(n) => {
+                    let soup = rowan_ast::Soup::cast(n)?;
+                    soup.elements().next()?;
+                    items.push((self.reformat_soup(&soup), None));
+                }
+                NodeOrToken::Token(t)
+                    if matches!(t.kind(), SyntaxKind::COMMA | SyntaxKind::COLON) =>
+                {
+                    let (_, sep) = items.last_mut()?;
+                    if sep.replace(t.kind()).is_some() {
+                        return None;
+                    }
+                }
+                NodeOrToken::Token(_) => {}
+            }
+        }
+        Some(items)
+    }
+
+    /// `a, b : c`
+    fn on_one_line(items: &[SeparatedItem]) -> RcDoc<'static, ()> {
+        let mut docs = Vec::new();
+        for (i, (doc, sep)) in items.iter().enumerate() {
+            docs.push(doc.clone());
+            let last = i + 1 == items.len();
+            docs.push(match sep {
+                Some(SyntaxKind::COLON) => RcDoc::text(" : "),
+                Some(_) if last => RcDoc::text(","),
+                Some(_) => RcDoc::text(", "),
+                None => RcDoc::nil(),
+            });
+        }
+        concat_rc(docs)
     }
 
     fn reformat_paren_expr(&self, pe: &rowan_ast::ParenExpr) -> RcDoc<'static, ()> {
@@ -800,25 +985,18 @@ impl Formatter {
         if self.contains_comment(at.syntax()) {
             return self.verbatim_with_comments(at.syntax());
         }
-        let items: Vec<_> = at.items().collect();
-
-        if items.is_empty() {
-            return RcDoc::text("()");
-        }
-
-        // Juxtaposed apply sugar: `f{...}` and `f[...]` must be preserved as such.
-        // The ApplyTuple wraps the block/list content — emit with the appropriate
-        // brackets rather than canonical parentheses.
+        // Juxtaposed apply sugar: `f{...}` and `f[...]` must be preserved as such,
+        // as must shorthand patterns like `{x y}` in it.
         if at.is_block_apply() || at.is_list_apply() {
-            // Preserve the original source text to avoid losing shorthand patterns
-            // like `{x y}` (which have no declarations, only block meta).
-            return RcDoc::text(at.syntax().text().to_string());
+            return self.verbatim_with_comments(at.syntax());
         }
 
-        let docs: Vec<_> = items.iter().map(|s| self.reformat_soup(s)).collect();
-        RcDoc::text("(")
-            .append(intersperse_rc(docs, RcDoc::text(", ")))
-            .append(RcDoc::text(")"))
+        match self.separated_items(at.syntax()) {
+            Some(items) => RcDoc::text("(")
+                .append(Self::on_one_line(&items))
+                .append(RcDoc::text(")")),
+            None => self.verbatim_with_comments(at.syntax()),
+        }
     }
 
     fn reformat_string_pattern(&self, sp: &rowan_ast::StringPattern) -> RcDoc<'static, ()> {
@@ -906,9 +1084,18 @@ impl Formatter {
                 }
                 result.push_str(text);
             }
+            SyntaxKind::COMMENT => {
+                let comment = comment_text(token);
+                *line_col += comment.chars().count();
+                result.push_str(&comment);
+            }
             SyntaxKind::WHITESPACE => {
-                // Convert tabs to spaces and normalize excessive whitespace
-                let normalized = self.normalize_whitespace(text, *line_col);
+                // Convert tabs to spaces and strip whitespace at line ends
+                let mut normalized = self.normalize_whitespace(text, *line_col);
+                if token.next_token().is_none() {
+                    // The end of the text is the end of its last line
+                    trim_line_end(&mut normalized);
+                }
                 // Update line_col based on normalized output
                 for c in normalized.chars() {
                     if c == '\n' {
@@ -949,7 +1136,8 @@ impl Formatter {
             .any(|n| n.kind() == SyntaxKind::STRING_INTERPOLATION)
     }
 
-    /// Normalize whitespace: convert tabs to spaces while preserving alignment
+    /// Normalize whitespace: convert tabs to spaces while preserving alignment,
+    /// and drop whitespace at the end of a line
     /// line_col is the column position at the start of this whitespace token
     fn normalize_whitespace(&self, ws: &str, line_col: usize) -> String {
         let mut result = String::new();
@@ -958,9 +1146,14 @@ impl Formatter {
         // Standard tab width for alignment preservation
         const TAB_WIDTH: usize = 8;
 
-        for c in ws.chars() {
+        let mut chars = ws.chars().peekable();
+        while let Some(c) = chars.next() {
             match c {
-                '\n' => {
+                // Line endings become LF: CR LF, and a CR on its own, which
+                // may be all that separates two declarations
+                '\r' if chars.peek() == Some(&'\n') => {}
+                '\n' | '\r' => {
+                    trim_line_end(&mut result);
                     result.push('\n');
                     col = 0;
                 }
@@ -978,10 +1171,6 @@ impl Formatter {
                     result.push(' ');
                     col += 1;
                 }
-                '\r' => {
-                    // Normalize line endings to LF by discarding CR characters.
-                    // This standardizes output regardless of input line ending style.
-                }
                 _ => {
                     result.push(c);
                     col += 1;
@@ -990,7 +1179,7 @@ impl Formatter {
         }
 
         // In conservative mode, we preserve whitespace structure to maintain alignment.
-        // Only tabs are converted to spaces, keeping the overall spacing intent.
+        // Within a line only tabs are converted, keeping the overall spacing intent.
 
         result
     }
@@ -1067,24 +1256,22 @@ impl Formatter {
     }
 }
 
-/// Format a source file
-pub fn format_source(source: &str, config: &FormatterConfig) -> Result<String, String> {
-    use crate::syntax::rowan::parse_unit;
+/// Remove the whitespace at the end of the last line of `text`.
+fn trim_line_end(text: &mut String) {
+    let end = text.trim_end_matches(|c: char| c != '\n' && c.is_whitespace());
+    text.truncate(end.len());
+}
 
+/// Format a source file
+pub fn format_source(source: &str, config: &FormatterConfig) -> Result<String, FormatError> {
     let parsed = parse_unit(source);
     if !parsed.errors().is_empty() {
-        return Err(format!("Parse errors: {:?}", parsed.errors()));
+        return Err(FormatError::Parse(parsed.errors().clone()));
     }
 
     let unit = parsed.tree();
     let formatter = Formatter::new(config.clone());
     formatter.format_unit(&unit)
-}
-
-/// Check if a source file needs formatting
-pub fn needs_formatting(source: &str, config: &FormatterConfig) -> Result<bool, String> {
-    let formatted = format_source(source, config)?;
-    Ok(formatted != source)
 }
 
 #[cfg(test)]
@@ -1131,443 +1318,266 @@ mod tests {
         assert_eq!(result, "            "); // 8 (from tab) + 4 spaces = 12 spaces
     }
 
-    // ========================================================================
-    // Idempotency Tests (eu-bdj)
-    // Format twice, verify identical output
-    // ========================================================================
-
-    #[test]
-    fn test_idempotency_conservative_simple() {
-        let source = "x: 1\ny: 2\n";
-        let config = FormatterConfig::default();
-
-        let first = format_source(source, &config).unwrap();
-        let second = format_source(&first, &config).unwrap();
-
-        assert_eq!(first, second, "Conservative mode should be idempotent");
+    /// Format `source` and check that the result is `expected`, and that
+    /// formatting it again changes nothing.
+    fn assert_formats(reformat: bool, source: &str, expected: &str) {
+        let config = FormatterConfig::new(80, 2, reformat);
+        assert_eq!(
+            format_source(source, &config).as_deref(),
+            Ok(expected),
+            "formatting {source:?}"
+        );
+        assert_eq!(
+            format_source(expected, &config).as_deref(),
+            Ok(expected),
+            "formatting {source:?} a second time"
+        );
     }
 
-    #[test]
-    fn test_idempotency_conservative_block() {
-        let source = "obj: {\n  a: 1\n  b: 2\n}\n";
-        let config = FormatterConfig::default();
-
-        let first = format_source(source, &config).unwrap();
-        let second = format_source(&first, &config).unwrap();
-
-        assert_eq!(first, second, "Block formatting should be idempotent");
+    fn assert_reformats(cases: &[(&str, &str)]) {
+        for (source, expected) in cases {
+            assert_formats(true, source, expected);
+        }
     }
 
-    #[test]
-    fn test_idempotency_reformat_simple() {
-        let source = "x: 1\ny: 2\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let first = format_source(source, &config).unwrap();
-        let second = format_source(&first, &config).unwrap();
-
-        assert_eq!(first, second, "Reformat mode should be idempotent");
+    fn assert_kept(sources: &[&str]) {
+        for source in sources {
+            assert_formats(true, source, source);
+        }
     }
 
-    #[test]
-    fn test_idempotency_reformat_block() {
-        let source = "obj: {\n  a: 1\n  b: 2\n}\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let first = format_source(source, &config).unwrap();
-        let second = format_source(&first, &config).unwrap();
-
-        assert_eq!(first, second, "Reformat block should be idempotent");
-    }
+    // ---- Conservative mode ----
 
     #[test]
-    fn test_idempotency_with_comments() {
-        let source = "# Comment\nx: 1\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let first = format_source(source, &config).unwrap();
-        let second = format_source(&first, &config).unwrap();
-
-        assert_eq!(first, second, "Comments should be preserved idempotently");
-    }
-
-    // ========================================================================
-    // Round-trip Tests (eu-ybn)
-    // Format then parse, verify no parse errors
-    // ========================================================================
-
-    #[test]
-    fn test_roundtrip_conservative_simple() {
-        use crate::syntax::rowan::parse_unit;
-
-        let source = "x: 1\ny: 2\n";
-        let config = FormatterConfig::default();
-
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Formatted output should parse without errors: {:?}",
-            reparsed.errors()
+    fn conservative_mode_keeps_the_layout() {
+        for source in [
+            "x:  1\ny:2\n",
+            "obj: {\n    a: 1, b: 2\n}\n",
+            "x: 1\n\n\n\ny: 2\n",
+            "a: x ! - - y # c\n# d\n",
+            "f({k: kk, m}): [kk, m]\n",
+        ] {
+            assert_formats(false, source, source);
+        }
+        assert_formats(
+            false,
+            "obj: {\n\ta:\t1\n}",
+            "obj: {\n        a:      1\n}\n",
         );
     }
 
     #[test]
-    fn test_roundtrip_reformat_block() {
-        use crate::syntax::rowan::parse_unit;
-
-        let source = "obj: { a: 1, b: 2 }\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Reformatted block should parse: {:?}",
-            reparsed.errors()
+    fn conservative_mode_strips_trailing_whitespace() {
+        assert_formats(
+            false,
+            "a: 1  \n  \nb: 2 # c \t\nc: {  \n  d: 1\t\n}  \n  ",
+            "a: 1\n\nb: 2 # c\nc: {\n  d: 1\n}\n",
         );
+        // In a string it is part of the value.
+        assert_formats(false, "a: \"x  \ny\"\n", "a: \"x  \ny\"\n");
     }
 
     #[test]
-    fn test_roundtrip_reformat_list() {
-        use crate::syntax::rowan::parse_unit;
+    fn line_endings_become_lf_outside_strings() {
+        for reformat in [false, true] {
+            assert_formats(
+                reformat,
+                "a: \"x\r\ny\" # c\r\n\r\n# d\r\nb: 2\r\n",
+                "a: \"x\r\ny\" # c\n\n# d\nb: 2\n",
+            );
+            // A carriage return alone may be all that parts two declarations.
+            assert_formats(reformat, "a: x\r\rb: 2\n", "a: x\n\nb: 2\n");
+        }
+    }
 
-        let source = "items: [1, 2, 3]\n";
-        let config = FormatterConfig::new(80, 2, true);
+    // ---- Reformat mode ----
 
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Reformatted list should parse: {:?}",
-            reparsed.errors()
-        );
+    #[test]
+    fn layout_of_blocks_and_lists() {
+        assert_reformats(&[
+            ("x:1\n", "x: 1\n"),
+            ("e: {}\n", "e: { }\n"),
+            ("e: [ ]\n", "e: []\n"),
+            ("xs: [1,2 , 3]\n", "xs: [1, 2, 3]\n"),
+            ("o: {a:1}\n", "o: { a: 1 }\n"),
+            ("données: { é : 42 }\n", "données: { é: 42 }\n"),
+            ("a: { b: { c: 1 } }\n", "a: {\n  b: { c: 1 }\n}\n"),
+            // The commas between declarations are optional, and follow the
+            // layout.
+            ("a: 1, b: 2\n\n\n\nc: 3   \n", "a: 1\n\nb: 2\n\nc: 3\n"),
+            ("x: { a: 1 b: 2, }\n", "x: { a: 1, b: 2 }\n"),
+            (
+                "x: { a: 1, b: 2, c: 3, d: 4 }\n",
+                "x: {\n  a: 1\n  b: 2\n  c: 3\n  d: 4\n}\n",
+            ),
+        ]);
     }
 
     #[test]
-    fn test_roundtrip_nested_structures() {
-        use crate::syntax::rowan::parse_unit;
-
-        let source = "outer: { inner: { deep: [1, 2, { x: 3 }] } }\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Nested structures should round-trip: {:?}",
-            reparsed.errors()
-        );
+    fn trailing_commas_are_kept() {
+        assert_reformats(&[
+            ("xs: [1,2,]\n", "xs: [1, 2,]\n"),
+            ("y: f(1,2,)\n", "y: f(1, 2,)\n"),
+            (
+                "xs: [\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",]\n",
+                "xs: [\n  \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n]\n",
+            ),
+        ]);
     }
 
     #[test]
-    fn test_roundtrip_with_operators() {
-        use crate::syntax::rowan::parse_unit;
-
-        let source = "result: 1 + 2 * 3\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Operators should round-trip: {:?}",
-            reparsed.errors()
-        );
-    }
-
-    // ========================================================================
-    // Tab Handling Test Fixtures (eu-i32)
-    // ========================================================================
-
-    #[test]
-    fn test_tab_detection_and_conversion() {
-        // Input with tabs
-        let source = "x:\t1\ny:\t2\n";
-        let config = FormatterConfig::default();
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Should not contain tabs after formatting
-        assert!(
-            !formatted.contains('\t'),
-            "Tabs should be converted to spaces"
-        );
+    fn operators_keep_the_spaces_beside_them() {
+        // Without the space, neighbours can become one token: `!--`, `∅+∅`,
+        // the number `1.`.
+        assert_kept(&[
+            "a: x ! - - y\n",
+            "a: ∅ + ∅\n",
+            "a: 99 ∈ ∅\n",
+            "a: x + ∅\n",
+            "a: 1 . b\n",
+            "a: x . y\n",
+            "a: x ! + y\n",
+            "a: x !\n",
+            "f: (+ 1)\n",
+            "f: (1 +)\n",
+        ]);
+        assert_reformats(&[("a: x  !   -\n  - y\n", "a: x ! - - y\n")]);
     }
 
     #[test]
-    fn test_tab_alignment_preservation() {
-        // Tabs used for alignment
-        let source = "short:\t\t1\nlonger_name:\t2\n";
-        let config = FormatterConfig::default();
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Should convert tabs but preserve relative alignment intent
-        assert!(!formatted.contains('\t'), "Tabs should be converted");
-
-        // Verify it still parses
-        use crate::syntax::rowan::parse_unit;
-        let reparsed = parse_unit(&formatted);
-        assert!(reparsed.errors().is_empty());
+    fn unary_operators_stay_beside_their_operand() {
+        assert_kept(&[
+            "a: b - -c\n",
+            "a: -b\n",
+            "a: x ✓ + ¬y\n",
+            "a: (x)! + y\n",
+            "a: f(¬x, ¬y)\n",
+        ]);
     }
 
     #[test]
-    fn test_mixed_tabs_and_spaces() {
-        let source = "x: \t 1\n";
-        let config = FormatterConfig::default();
-
-        let formatted = format_source(source, &config).unwrap();
-
-        assert!(
-            !formatted.contains('\t'),
-            "Mixed tabs/spaces should convert tabs"
-        );
-    }
-
-    // ========================================================================
-    // Line Breaking Test Fixtures (eu-evs)
-    // ========================================================================
-
-    #[test]
-    fn test_line_break_short_block() {
-        let source = "obj: { a: 1 }\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Short blocks can stay on one line
-        assert!(formatted.contains("{ a: 1 }") || formatted.contains("{\n"));
+    fn tight_binary_operators_gain_spaces() {
+        assert_reformats(&[
+            ("a: 1+2*3\n", "a: 1 + 2 * 3\n"),
+            ("a: f(x)+g(y)\n", "a: f(x) + g(y)\n"),
+            ("a: x.y+z.w\n", "a: x.y + z.w\n"),
+            ("a: !x+y\n", "a: !x + y\n"),
+        ]);
     }
 
     #[test]
-    fn test_line_break_long_block() {
-        let source = "obj: { very_long_name_a: 1, very_long_name_b: 2, very_long_name_c: 3 }\n";
-        let config = FormatterConfig::new(40, 2, true); // Narrow width forces breaks
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Long content should break across lines
-        let line_count = formatted.lines().count();
-        assert!(line_count > 1, "Long blocks should break across lines");
+    fn operator_heads_keep_their_spacing() {
+        assert_kept(&[
+            "(- x): x\n",
+            "(¬x): x\n",
+            "(x !): x\n",
+            "(x✓): x\n",
+            "(∅): 1\n",
+            "(⟦ x ⟧): x\n",
+            "⟦ x ⟧: x\n",
+        ]);
+        assert_reformats(&[("( x+y ): 1\n", "(x + y): 1\n")]);
     }
 
     #[test]
-    fn test_line_break_preserves_blank_lines() {
-        let source = "x: 1\n\ny: 2\n";
-        let config = FormatterConfig::default();
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Conservative mode should preserve blank line separation
-        assert!(
-            formatted.contains("\n\n") || formatted == source,
-            "Blank lines should be preserved in conservative mode"
-        );
+    fn block_patterns_keep_their_shorthand_names() {
+        assert_kept(&[
+            "f({k: kk, m}): [kk, m]\n",
+            "f({a, b: c, d}): [a, c, d]\n",
+            "f{k: kk, m}: [kk, m]\n",
+            "f({ x, y }): x\n",
+            "f({ x y }): x\n",
+        ]);
     }
 
     #[test]
-    fn test_line_break_nested_indent() {
-        let source = "outer: {\n  inner: {\n    deep: 1\n  }\n}\n";
-        let config = FormatterConfig::new(80, 2, true);
+    fn comments_stay_on_their_line() {
+        assert_kept(&[
+            "a: 1 # trailing\n\nb: 2\n",
+            "a: 1  # one\n\n# about b\nb: 2 # two\n# last\n",
+            "{ :m } # meta\n\n# about a\na: 1\n",
+        ]);
+        assert_reformats(&[
+            ("a: 1, # one\nb: 2\n", "a: 1 # one\n\nb: 2\n"),
+            ("a: 1 # one\n, b: 2\n", "a: 1 # one\n\nb: 2\n"),
+            ("a: 1\n# about b\n, b: 2\n", "a: 1\n\n# about b\nb: 2\n"),
+            ("a: 1# one\nb: 2\n", "a: 1 # one\n\nb: 2\n"),
+            ("a: 1\t# one \nb: 2\n", "a: 1        # one\n\nb: 2\n"),
+            ("a: 1\n# b, \nb: 2\n", "a: 1\n\n# b,\nb: 2\n"),
+        ]);
+    }
 
-        let formatted = format_source(source, &config).unwrap();
+    // ---- Refusing to change more than the layout ----
 
-        // Verify indentation is consistent
-        for line in formatted.lines() {
-            if line.starts_with(' ') {
-                let indent = line.len() - line.trim_start().len();
-                assert_eq!(indent % 2, 0, "Indent should be multiple of 2: {:?}", line);
+    /// Drive the check on a formatted text altered by hand.
+    fn check(source: &str, altered: &str) -> Result<(), FormatError> {
+        check_unchanged(
+            &parse_unit(source).syntax_node(),
+            &parse_unit(altered).syntax_node(),
+        )
+    }
+
+    #[test]
+    fn a_change_to_more_than_layout_is_refused() {
+        for (source, altered, at) in [
+            // Tokens merged, lost, added, changed or put in another place
+            ("a: x ! - - y\n", "a: x!--y\n", "x"),
+            ("a: 1 b: 2\n", "a: 1\n", "b: 2"),
+            ("a: 1\n", "a: 1 b: 2\n", ""),
+            ("a: [1, 2]\n", "a: [1, 3]\n", "2"),
+            ("a: f(x)\n", "a: f (x)\n", "(x)"),
+            // The same tokens, with a name in another expression
+            ("a: b `c d: 1\n", "a: b c `d: 1\n", ""),
+            // A comma that is more than a separator
+            ("f({k: kk, m}): 1\n", "f({k: kk m}): 1\n", ""),
+            // Comments lost, changed or out of order
+            ("a: 1 # c\nb: 2\n", "a: 1\nb: 2\n", "# c"),
+            ("# c\na: 1\n", "# d\na: 1\n", "# c"),
+            ("# c\n# d\na: 1\n", "# d\n# c\na: 1\n", "# c"),
+        ] {
+            match check(source, altered) {
+                Err(FormatError::WouldChange { range }) => {
+                    assert_eq!(&source[std::ops::Range::from(range)], at, "{source:?}")
+                }
+                other => panic!("{source:?} to {altered:?}: {other:?}"),
             }
         }
     }
 
-    // ========================================================================
-    // Spacing Normalisation Test Fixtures (eu-2n5)
-    // ========================================================================
-
     #[test]
-    fn test_spacing_colon() {
-        let source = "x:1\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Colon should have space after
-        assert!(
-            formatted.contains(": "),
-            "Colon should have space after: {}",
-            formatted
-        );
-    }
-
-    #[test]
-    fn test_spacing_comma_in_list() {
-        let source = "items: [1,2,3]\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Commas should have space after
-        assert!(
-            formatted.contains(", ") || formatted.contains(",\n"),
-            "Commas should have proper spacing: {}",
-            formatted
-        );
-    }
-
-    #[test]
-    fn test_spacing_braces() {
-        let source = "obj: {a:1}\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Braces should have proper spacing
-        assert!(
-            formatted.contains("{ ") || formatted.contains("{\n"),
-            "Opening brace should have space: {}",
-            formatted
-        );
-    }
-
-    #[test]
-    fn test_spacing_operators() {
-        let source = "result: 1+2*3\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Binary operators should have spaces
-        assert!(
-            formatted.contains(" + ") || formatted.contains(" * "),
-            "Operators should have spaces: {}",
-            formatted
-        );
-    }
-
-    #[test]
-    fn test_spacing_dot_access() {
-        let source = "result: obj . field\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Dot access should not have extra spaces
-        // Note: This depends on the language's style preferences
-        use crate::syntax::rowan::parse_unit;
-        let reparsed = parse_unit(&formatted);
-        assert!(reparsed.errors().is_empty(), "Dot access should parse");
-    }
-
-    #[test]
-    fn test_spacing_no_trailing_whitespace() {
-        let source = "x: 1   \ny: 2\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // No trailing whitespace on lines
-        for line in formatted.lines() {
-            assert!(
-                !line.ends_with(' ') && !line.ends_with('\t'),
-                "No trailing whitespace: {:?}",
-                line
-            );
+    fn a_change_of_layout_alone_is_allowed() {
+        for (source, altered) in [
+            ("a: 1+2 # c \r\n", "\na:\n  1 + 2\n\n# c"),
+            ("a: { b: 1, c: 2 }\n", "a: { b: 1 c: 2, }\n"),
+            ("a: 1, b: 2\n", "a: 1\nb: 2\n"),
+        ] {
+            assert_eq!(check(source, altered), Ok(()), "{source:?}");
         }
     }
 
-    // ========================================================================
-    // Edge Case Test Fixtures (eu-2261)
-    // ========================================================================
-
     #[test]
-    fn test_edge_case_empty_block() {
-        let source = "empty: {}\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = crate::syntax::rowan::parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Empty block should parse: {:?}",
-            reparsed.errors()
-        );
+    fn a_declaration_is_checked_on_its_own() {
+        // As the language server formats a range
+        let unit = parse_unit("a: 1\nb: x ! - - y # c\nc: 3\n").tree();
+        let decl = unit.declarations().nth(1).unwrap();
+        for reformat in [false, true] {
+            let formatter = Formatter::new(FormatterConfig::new(80, 2, reformat));
+            assert_eq!(
+                formatter.format_declaration(&decl).as_deref(),
+                Ok("b: x ! - - y")
+            );
+        }
+        let changed = parse_unit("b: x!--y").syntax_node();
+        assert!(check_unchanged(decl.syntax(), &changed).is_err());
     }
 
     #[test]
-    fn test_edge_case_empty_list() {
-        let source = "items: []\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = crate::syntax::rowan::parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Empty list should parse: {:?}",
-            reparsed.errors()
-        );
-    }
-
-    #[test]
-    fn test_edge_case_comment_only() {
-        let source = "# Just a comment\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let result = format_source(source, &config);
-        // Comment-only files should either format successfully or gracefully handle
-        assert!(result.is_ok(), "Comment-only file should not error");
-    }
-
-    #[test]
-    fn test_edge_case_deeply_nested() {
-        let source = "a: { b: { c: { d: { e: 1 } } } }\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = crate::syntax::rowan::parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Deeply nested should parse: {:?}",
-            reparsed.errors()
-        );
-    }
-
-    #[test]
-    fn test_edge_case_unicode_identifier() {
-        let source = "données: 42\n";
-        let config = FormatterConfig::new(80, 2, true);
-
-        let formatted = format_source(source, &config).unwrap();
-        let reparsed = crate::syntax::rowan::parse_unit(&formatted);
-
-        assert!(
-            reparsed.errors().is_empty(),
-            "Unicode identifier should parse: {:?}",
-            reparsed.errors()
-        );
-    }
-
-    #[test]
-    fn test_edge_case_multiple_blank_lines() {
-        let source = "x: 1\n\n\n\ny: 2\n";
+    fn source_that_does_not_parse_gives_its_errors() {
         let config = FormatterConfig::default();
-
-        let formatted = format_source(source, &config).unwrap();
-
-        // Conservative mode should preserve some blank lines
-        assert!(
-            formatted.contains("\n\n"),
-            "Multiple blank lines should preserve separation"
-        );
+        let Err(FormatError::Parse(errors)) = format_source("a:\n", &config) else {
+            panic!("`a:` was formatted");
+        };
+        assert_eq!(errors, *parse_unit("a:\n").errors());
     }
 }
 
@@ -1845,11 +1855,11 @@ mod correctness_tests {
         // Formatting alone, over trees parsed beforehand.
         let formatter = Formatter::new(FormatterConfig::new(80, 2, true));
         crate::syntax::rowan::scaling::assert_prepared_linear_in_depth(
-            "format_unit",
+            "lay_out_unit",
             crate::syntax::rowan::scaling::FORMATTED,
             |src| crate::syntax::rowan::parse_unit(src).tree(),
             |unit| {
-                formatter.format_unit(unit).unwrap();
+                formatter.lay_out_unit(unit).unwrap();
             },
         );
     }
@@ -1934,7 +1944,14 @@ mod correctness_tests {
         // block's events into every enclosing block, so it was quadratic
         // in depth.
         let config = FormatterConfig::new(80, 2, true);
-        let scaling = crate::syntax::rowan::scaling::FORMATTED;
+        //
+        // The formatted text is parsed again to check it, and its indentation
+        // is quadratic in depth, so the depths are closer than for the layout
+        // alone (this measures about 2, and a quadratic pass up to 8).
+        let scaling = crate::syntax::rowan::scaling::Depths {
+            shallow: 125,
+            spread: 8,
+        };
         crate::syntax::rowan::scaling::assert_linear_in_depth("format_source", scaling, |src| {
             format_source(src, &config).unwrap();
         });

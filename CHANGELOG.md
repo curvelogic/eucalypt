@@ -21,6 +21,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` that begins with `-`, contains `:` or is `bare`. SHAs, tags and other branches work as before; one with a `/` in its name is still refused.
 - **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
 - **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
+- **`eu fmt` exits with 2 for an error, and `--write` needs a file** (see *Fixed*): a file that could not be read or parsed gave 1, as a file that `--check` would reformat does. `eu fmt --write` with standard input printed the result; it is now an error.
 
 ### Fixed
 
@@ -37,6 +38,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An array of very many dimensions is refused quickly** — rendering one took memory in the square of their number before it reached the limit on nesting.
 - **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
 - **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.
+- **`eu fmt` never changes what a program means** — `--reformat` ran neighbouring operators together (`x ! - - y` became `x!--y`), dropped a shorthand name after a rename in a block pattern (`{k: kk, m}`) and moved a comment at the end of a line to the next declaration. Both modes now parse their result again and refuse it, with an error, if more than the layout would change. Parse errors are shown with their place in the source, and the default mode strips whitespace at the ends of lines, as it promised to.
 - **Long lists of errors are cut short** — only the first 21 syntax errors and the first 20 contract violations are shown, with the number left out. Hundreds of syntax errors on one line took minutes to print.
 - **Opening a file in an editor does not fetch its git imports** — the language server ran `git clone` for them, so opening a file was enough to contact any address in it. It now reads them from the cache only.
 - **`eu explain` explains** — it evaluated its input, where the documentation says that it shows what would be executed.

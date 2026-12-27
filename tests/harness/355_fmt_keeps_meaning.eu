@@ -1,0 +1,25 @@
+"`eu fmt --reformat` keeps what a program means (eu-xind0.2). The formatter
+removed the space between neighbouring operators, so `∅ ∪ ∅` read as one
+operator, and lost a shorthand name after a rename in a block pattern.
+tests/fmt_test.rs reformats this file and runs the result, so each check
+below must survive formatting."
+
+` { doc: "Double a number, before its operand" precedence: :prod }
+(⊛ x): x * 2
+
+` { doc: "Add one to a number, after its operand" precedence: :prod }
+(x ⊕): x + 1
+
+pick({first: a, second, third}): [a, second, third]
+
+` { target: :test-fmt-keeps-meaning }
+test: {
+  checks: {
+    prefix-after-binary: (10 - ⊛ 3) = 4
+    postfix-before-binary: (3 ⊕ - 1) = 3
+    postfix-binary-prefix: (3 ⊕ - ⊛ 1) = 2
+    nullary-operands: (99 ∈ ∅) not
+    shorthand-kept: pick{first: 1, second: 2, third: 3} = [1, 2, 3] # a trailing comment
+  }
+  RESULT: checks values all-true? then(:PASS, :FAIL)
+}
