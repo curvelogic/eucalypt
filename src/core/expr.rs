@@ -1601,7 +1601,7 @@ pub fn free(n: &str) -> String {
 /// Existing bound variable scope indices are incremented to account for the new scope.
 pub fn close_let_scope(bindings: Vec<(String, RcExpr)>, body: RcExpr) -> LetScope<RcExpr> {
     let names: Vec<String> = bindings.iter().map(|(n, _)| n.clone()).collect();
-    let name_refs: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+    let name_refs = BinderNames::new(names.iter().map(|n| n.as_str()).collect());
     let closed_bindings: Vec<CoreBinding<RcExpr>> = bindings
         .into_iter()
         .map(|(n, v)| CoreBinding::new(n, close_expr_vars(&name_refs, 0, &v)))
@@ -1615,7 +1615,7 @@ pub fn close_let_scope(bindings: Vec<(String, RcExpr)>, body: RcExpr) -> LetScop
 
 /// Close a lam scope: convert free variables matching parameter names to bound variables.
 pub fn close_lam_scope(params: Vec<String>, body: RcExpr) -> LamScope<RcExpr> {
-    let names: Vec<&str> = params.iter().map(|n| n.as_str()).collect();
+    let names = BinderNames::new(params.iter().map(|n| n.as_str()).collect());
     let closed_body = close_expr_vars(&names, 0, &body);
     Scope {
         pattern: params,
@@ -1717,18 +1717,45 @@ pub fn bind_free_vars(names: &[&str], depth: u32, expr: &RcExpr) -> RcExpr {
     }
 }
 
+/// The names a scope binds, with the position of each. Looking one up costs the
+/// same however many there are.
+pub struct BinderNames<'a> {
+    names: Vec<&'a str>,
+    /// Positions by name, for a scope of more than a few
+    positions: Option<HashMap<&'a str, u32>>,
+}
+
+impl<'a> BinderNames<'a> {
+    pub fn new(names: Vec<&'a str>) -> Self {
+        const FEW: usize = 16;
+        let positions = (names.len() > FEW).then(|| {
+            // Of two bindings with one name, the first is meant.
+            let last_to_first = names.iter().enumerate().rev();
+            last_to_first.map(|(i, name)| (*name, i as u32)).collect()
+        });
+        BinderNames { names, positions }
+    }
+
+    fn position(&self, name: &str) -> Option<u32> {
+        match &self.positions {
+            Some(positions) => positions.get(name).copied(),
+            None => self.names.iter().position(|n| *n == name).map(|i| i as u32),
+        }
+    }
+}
+
 /// Walk an expression, converting `Var::Free(name)` where `name` matches any of `names`
 /// into `Var::Bound(BoundVar { scope: depth, binder: i, name: Some(name) })`.
 /// Also increments `scope` of any existing `Var::Bound` with `scope >= depth`.
-pub fn close_expr_vars(names: &[&str], depth: u32, expr: &RcExpr) -> RcExpr {
+pub fn close_expr_vars(names: &BinderNames, depth: u32, expr: &RcExpr) -> RcExpr {
     match &*expr.inner {
         Expr::Var(s, Var::Free(name)) => {
-            if let Some(i) = names.iter().position(|&n| n == name.as_str()) {
+            if let Some(i) = names.position(name) {
                 RcExpr::from(Expr::Var(
                     *s,
                     Var::Bound(BoundVar {
                         scope: depth,
-                        binder: i as u32,
+                        binder: i,
                         name: Some(name.clone()),
                     }),
                 ))

@@ -8,7 +8,7 @@ use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
 use std::collections::HashMap;
 
-use super::diagnostics::text_range_to_lsp_range;
+use super::diagnostics::LineIndex;
 use super::navigation::find_identifier_at;
 use super::selection::position_to_tree_offset;
 
@@ -19,9 +19,10 @@ pub fn prepare_rename(
     root: &SyntaxNode,
     position: &Position,
 ) -> Option<PrepareRenameResponse> {
+    let lines = &LineIndex::new(source);
     let offset = position_to_tree_offset(source, root, position);
     let token = find_identifier_at(root, offset)?;
-    let range = text_range_to_lsp_range(source, token.text_range());
+    let range = lines.range(token.text_range());
     let placeholder = identifier_text(&token);
     Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder })
 }
@@ -35,6 +36,7 @@ pub fn rename(
     new_name: &str,
     uri: &Url,
 ) -> Option<WorkspaceEdit> {
+    let lines = &LineIndex::new(source);
     let offset = position_to_tree_offset(source, root, position);
     let token = find_identifier_at(root, offset)?;
     let name = identifier_text(&token);
@@ -51,7 +53,7 @@ pub fn rename(
                 continue;
             }
 
-            let range = text_range_to_lsp_range(source, tok.text_range());
+            let range = lines.range(tok.text_range());
             // For single-quoted identifiers, preserve the quotes
             let replacement = if tok.kind() == SyntaxKind::SINGLE_QUOTE_IDENTIFIER {
                 format!("'{new_name}'")

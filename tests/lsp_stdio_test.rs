@@ -636,3 +636,71 @@ fn reader_thread_failure_exits_two() {
     let status = client.wait_exit(EXIT_TIMEOUT).expect("server did not exit");
     assert_eq!(status.code(), Some(2));
 }
+
+/// Opening a file does not fetch its git imports: the diagnostics say that
+/// one has not been fetched. Once a run has fetched it, it is read.
+#[test]
+fn opening_a_file_does_not_fetch_its_git_imports() {
+    let git = |args: &[&str], dir: &std::path::Path| {
+        let output = Command::new("git")
+            .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    let repository = tempfile::tempdir().unwrap();
+    std::fs::write(repository.path().join("lib.eu"), "helper(x): x\n").unwrap();
+    git(&["init", "-q"], repository.path());
+    git(&["add", "lib.eu"], repository.path());
+    git(&["commit", "-q", "-m", "add lib"], repository.path());
+    let commit = git(&["rev-parse", "HEAD"], repository.path());
+    let source = format!(
+        "{{ import: {{ git: \"file://{}\" commit: \"{commit}\" import: \"lib.eu\" }} }}\n\
+         ` {{ type: \"number\" }}\nx: \"a\"\ny: helper(1)\n",
+        repository.path().display().to_string().replace('\\', "/")
+    );
+
+    let home = tempfile::tempdir().unwrap();
+    let eu = || {
+        let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
+        eu.env("EU_CACHE_HOME", home.path())
+            .env("HOME", home.path());
+        eu
+    };
+    // The diagnostics from the pipeline, which come after an empty set from
+    // the parser.
+    let diagnostics = || {
+        let mut client = StdioClient::start_with(eu(), json!({}));
+        let uri = doc_uri("git-import.eu");
+        client.open(&uri, &source);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let message = client.recv(left).expect("diagnostics from the pipeline");
+            if let Message::Notification(n) = message {
+                let found = &n.params["diagnostics"];
+                if n.params["uri"] == uri.as_str()
+                    && found.as_array().is_some_and(|d| !d.is_empty())
+                {
+                    return found.to_string();
+                }
+            }
+        }
+    };
+
+    let before = diagnostics();
+    assert!(before.contains("has not been fetched"), "{before}");
+    assert!(!home.path().join(".eu/cache/git").exists());
+
+    let subject = home.path().join("subject.eu");
+    std::fs::write(&subject, &source).unwrap();
+    let output = eu().arg(&subject).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+
+    let after = diagnostics();
+    assert!(after.contains("eucalypt-types"), "{after}");
+    assert!(!after.contains("fetched"), "{after}");
+}

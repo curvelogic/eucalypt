@@ -9681,3 +9681,93 @@ fn render_nested(format: &str, args: &[&str], wrap: &str, levels: usize) -> (Opt
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     (output.status.code(), stderr)
 }
+
+/// The values YAML aliases stand for are counted, not only the text.
+#[test]
+pub fn test_error_531_yaml_too_many_aliased_values() {
+    run_error_test(&error_opts("531_yaml_too_many_aliased_values.eu"));
+}
+
+/// Sorting does not depend on the order of its input: a list already in order,
+/// or in reverse, takes no more than a few times the ticks of a shuffled one.
+/// Taking the first element as a pivot made each cost the square or more.
+#[test]
+pub fn test_071_sorted_input_is_not_slow() {
+    let ticks = |binding| ticks_for_binding("071_sorting_lists.eu", binding);
+    let shuffled = ticks("sort-shuffled");
+    for binding in ["sort-ascending", "sort-descending"] {
+        let sorted = ticks(binding);
+        assert!(
+            sorted < shuffled * 2,
+            "{binding} took {sorted} ticks, a shuffled list {shuffled}"
+        );
+    }
+    let double = ticks("sort-twice-as-many");
+    assert!(
+        double < shuffled * 3,
+        "twice the list took {double} ticks, against {shuffled}"
+    );
+}
+
+/// The checker types the value of a bind once, so binds nested in the value
+/// of a bind do not each double the time.
+#[test]
+pub fn test_check_nested_binds_in_time() {
+    let mut source = "io.return(1)".to_string();
+    for i in 0..60 {
+        source = format!("{{ :io r{i}: {source} }}.r{i}");
+    }
+    let path = std::env::temp_dir().join(format!("eu-binds-{}.eu", std::process::id()));
+    std::fs::write(&path, format!("x: {source}\n")).unwrap();
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args(["check", "--strict"]).arg(&path);
+    let output = run_with_deadline(cmd, std::time::Duration::from_secs(120));
+    std::fs::remove_file(&path).unwrap();
+    let output = output.expect("eu check finishes within 120 s");
+    assert!(output.status.success(), "{output:?}");
+}
+
+/// Every command that reads a file refuses one that is too long, before
+/// reading it. The file has a length but no contents.
+#[cfg(unix)]
+#[test]
+pub fn test_a_file_that_is_too_long_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.eu");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len((1 << 30) + 1).unwrap();
+    for command in ["run", "check", "fmt", "doc"] {
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.arg(command).arg(&path);
+        let output = run_with_deadline(cmd, std::time::Duration::from_secs(120)).unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{command}");
+        assert!(
+            stderr.contains("longer than 1024 MiB"),
+            "{command}: {stderr}"
+        );
+    }
+}
+
+/// `eu explain` says what a run would do and evaluates nothing.
+#[test]
+pub fn test_explain_does_not_evaluate() {
+    let path = "tests/harness/errors/009_panic.eu";
+    let run = |args: &[&str]| {
+        let mut cmd = std::process::Command::new(eu_binary());
+        cmd.args(args).arg(path);
+        run_with_deadline(cmd, std::time::Duration::from_secs(120)).expect("eu finishes")
+    };
+    assert!(
+        !run(&["run"]).status.success(),
+        "the fixture fails when run"
+    );
+    let explained = run(&["explain"]);
+    let stdout = String::from_utf8_lossy(&explained.stdout);
+    assert!(explained.status.success(), "{explained:?}");
+    assert!(
+        stdout.contains("Eucalypt will evaluate the inputs"),
+        "{stdout}"
+    );
+    assert!(stdout.contains(path), "{stdout}");
+}

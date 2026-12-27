@@ -7,7 +7,7 @@
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode};
 use lsp_types::{DocumentHighlight, DocumentHighlightKind, Position};
 
-use super::diagnostics::text_range_to_lsp_range;
+use super::diagnostics::LineIndex;
 use super::selection::position_to_tree_offset;
 
 /// Compute document highlights for the given cursor position.
@@ -20,6 +20,7 @@ pub fn document_highlights(
     root: &SyntaxNode,
     position: &Position,
 ) -> Vec<DocumentHighlight> {
+    let lines = &LineIndex::new(source);
     let offset = position_to_tree_offset(source, root, position);
 
     // Try right-biased first so a cursor at the very start of a multi-byte
@@ -74,13 +75,13 @@ pub fn document_highlights(
     let mut highlights = Vec::new();
     if let Some(r) = open_range {
         highlights.push(DocumentHighlight {
-            range: text_range_to_lsp_range(source, r),
+            range: lines.range(r),
             kind: Some(DocumentHighlightKind::TEXT),
         });
     }
     if let Some(r) = close_range {
         highlights.push(DocumentHighlight {
-            range: text_range_to_lsp_range(source, r),
+            range: lines.range(r),
             kind: Some(DocumentHighlightKind::TEXT),
         });
     }

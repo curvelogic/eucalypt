@@ -23,7 +23,7 @@ use rowan::ast::AstNode;
 use rowan::WalkEvent;
 use std::collections::HashMap;
 
-use super::diagnostics::{debug_assert_lossless, text_range_to_lsp_range};
+use super::diagnostics::{debug_assert_lossless, LineIndex};
 use super::symbol_table::SymbolTable;
 
 /// Compute code actions for the given range of a document.
@@ -36,11 +36,12 @@ pub fn code_actions(
     warnings: &[TypeWarning],
     source_map: &SourceMap,
 ) -> Vec<CodeAction> {
+    let lines = &LineIndex::new(source);
     debug_assert_lossless(source, root);
     let mut actions = Vec::new();
 
     // Deprecation quick-fix actions (driven by type warnings, not tokens)
-    collect_deprecation_fix_actions(source, range, uri, warnings, source_map, &mut actions);
+    collect_deprecation_fix_actions(lines, range, uri, warnings, source_map, &mut actions);
 
     // Find identifier tokens within the requested range
     for event in root.preorder_with_tokens() {
@@ -53,7 +54,7 @@ pub fn code_actions(
             continue;
         }
 
-        let token_range = text_range_to_lsp_range(source, token.text_range());
+        let token_range = lines.range(token.text_range());
         if !ranges_overlap(&token_range, range) {
             continue;
         }
@@ -62,10 +63,10 @@ pub fn code_actions(
     }
 
     // Structural editing actions: walk AST nodes
-    collect_structural_actions(source, root, range, uri, &mut actions);
+    collect_structural_actions(lines, root, range, uri, &mut actions);
 
     // Multi-declaration wrapping (selection spanning multiple decls)
-    collect_wrap_selection_into_namespace(source, root, range, uri, &mut actions);
+    collect_wrap_selection_into_namespace(lines, root, range, uri, &mut actions);
 
     actions
 }
@@ -73,7 +74,7 @@ pub fn code_actions(
 /// Collect structural editing code actions (wrap-as-namespace,
 /// metadata promotion/demotion, add-metadata, let-block toggle).
 fn collect_structural_actions(
-    source: &str,
+    lines: &LineIndex,
     root: &SyntaxNode,
     range: &Range,
     uri: &Url,
@@ -85,21 +86,21 @@ fn collect_structural_actions(
             _ => continue,
         };
 
-        let node_range = text_range_to_lsp_range(source, node.text_range());
+        let node_range = lines.range(node.text_range());
         if !ranges_overlap(&node_range, range) {
             continue;
         }
 
         // Declaration-level actions
         if let Some(decl) = Declaration::cast(node.clone()) {
-            collect_promote_metadata_actions(source, &decl, uri, actions);
-            collect_demote_metadata_actions(source, &decl, uri, actions);
-            collect_add_metadata_actions(source, &decl, uri, actions);
+            collect_promote_metadata_actions(lines, &decl, uri, actions);
+            collect_demote_metadata_actions(lines, &decl, uri, actions);
+            collect_add_metadata_actions(lines, &decl, uri, actions);
         }
 
         // Block-level actions (let-block toggle)
         if let Some(block) = Block::cast(node.clone()) {
-            collect_let_block_toggle_actions(source, &block, uri, actions);
+            collect_let_block_toggle_actions(lines, &block, uri, actions);
         }
     }
 }
@@ -109,7 +110,7 @@ fn collect_structural_actions(
 /// If the cursor is on a property declaration, offer to wrap the value
 /// into a namespace block.
 fn collect_wrap_as_namespace_actions(
-    source: &str,
+    lines: &LineIndex,
     decl: &Declaration,
     uri: &Url,
     actions: &mut Vec<CodeAction>,
@@ -132,7 +133,7 @@ fn collect_wrap_as_namespace_actions(
     // Determine the indentation of the declaration for formatting the block
     let decl_start = decl.syntax().text_range().start();
     let decl_offset: usize = decl_start.into();
-    let indent = leading_indent(source, decl_offset);
+    let indent = leading_indent(lines.source, decl_offset);
     let inner_indent = format!("{indent}  ");
 
     let body = decl.body();
@@ -155,7 +156,7 @@ fn collect_wrap_as_namespace_actions(
         format!(" {{\n{inner_indent}{body_trimmed}\n{indent}}}")
     };
 
-    let edit_range = text_range_to_lsp_range(source, rowan::TextRange::new(edit_start, edit_end));
+    let edit_range = lines.range(rowan::TextRange::new(edit_start, edit_end));
 
     let edit = TextEdit {
         range: edit_range,
@@ -183,7 +184,7 @@ fn collect_wrap_as_namespace_actions(
 /// - Multiple declarations: wraps them into `my-ns: { ... }` with
 ///   reference prefixing
 fn collect_wrap_selection_into_namespace(
-    source: &str,
+    lines: &LineIndex,
     root: &SyntaxNode,
     range: &Range,
     uri: &Url,
@@ -198,7 +199,7 @@ fn collect_wrap_selection_into_namespace(
     let selected: Vec<Declaration> = unit
         .declarations()
         .filter(|decl| {
-            let decl_range = text_range_to_lsp_range(source, decl.syntax().text_range());
+            let decl_range = lines.range(decl.syntax().text_range());
             ranges_overlap(&decl_range, range)
         })
         .collect();
@@ -209,7 +210,7 @@ fn collect_wrap_selection_into_namespace(
 
     // Single declaration — wrap value into block
     if selected.len() == 1 {
-        collect_wrap_as_namespace_actions(source, &selected[0], uri, actions);
+        collect_wrap_as_namespace_actions(lines, &selected[0], uri, actions);
         return;
     }
 
@@ -226,12 +227,12 @@ fn collect_wrap_selection_into_namespace(
     let end = last.syntax().text_range().end();
     let full_range = rowan::TextRange::new(start, end);
 
-    let edit_range = text_range_to_lsp_range(source, full_range);
+    let edit_range = lines.range(full_range);
 
     // Extract the selected text and re-indent it.
     let start_offset: usize = start.into();
     let end_offset: usize = end.into();
-    let selected_text = &source[start_offset..end_offset];
+    let selected_text = &lines.source[start_offset..end_offset];
 
     // Indent each line by 2 spaces.
     let indented: String = selected_text
@@ -300,7 +301,7 @@ fn collect_wrap_selection_into_namespace(
         }
 
         // Prefix this reference with `my-ns.`
-        let ref_range = text_range_to_lsp_range(source, tok_range);
+        let ref_range = lines.range(tok_range);
         edits.push(TextEdit {
             range: ref_range,
             new_text: format!("my-ns.{tok_text}"),
@@ -360,7 +361,7 @@ fn classify_shortcut_meta(meta: &DeclarationMetadata) -> Option<MetadataShortcut
 /// If the declaration has shortcut metadata, offer to promote it to
 /// block form.
 fn collect_promote_metadata_actions(
-    source: &str,
+    lines: &LineIndex,
     decl: &Declaration,
     uri: &Url,
     actions: &mut Vec<CodeAction>,
@@ -412,10 +413,7 @@ fn collect_promote_metadata_actions(
 
     let trailing_ws = compute_trailing_whitespace(&meta);
 
-    let edit_range = text_range_to_lsp_range(
-        source,
-        rowan::TextRange::new(after_backtick, meta_range.end()),
-    );
+    let edit_range = lines.range(rowan::TextRange::new(after_backtick, meta_range.end()));
 
     let new_text = format!(" {promoted}{trailing_ws}");
 
@@ -445,7 +443,7 @@ fn collect_promote_metadata_actions(
 /// If the declaration has single-field block metadata that can be
 /// expressed as a shortcut, offer to demote it.
 fn collect_demote_metadata_actions(
-    source: &str,
+    lines: &LineIndex,
     decl: &Declaration,
     uri: &Url,
     actions: &mut Vec<CodeAction>,
@@ -553,10 +551,7 @@ fn collect_demote_metadata_actions(
 
     let trailing_ws = compute_trailing_whitespace(&meta);
 
-    let edit_range = text_range_to_lsp_range(
-        source,
-        rowan::TextRange::new(after_backtick, meta_range.end()),
-    );
+    let edit_range = lines.range(rowan::TextRange::new(after_backtick, meta_range.end()));
 
     let new_text = format!(" {shortcut}{trailing_ws}");
 
@@ -585,7 +580,7 @@ fn collect_demote_metadata_actions(
 
 /// Offer to add a metadata field to a declaration.
 fn collect_add_metadata_actions(
-    source: &str,
+    lines: &LineIndex,
     decl: &Declaration,
     uri: &Url,
     actions: &mut Vec<CodeAction>,
@@ -600,7 +595,7 @@ fn collect_add_metadata_actions(
     ];
 
     for field in &fields {
-        let (edit_range, new_text) = compute_add_metadata_edit(source, decl, field);
+        let (edit_range, new_text) = compute_add_metadata_edit(lines, decl, field);
         let edit = TextEdit {
             range: edit_range,
             new_text,
@@ -628,7 +623,11 @@ fn collect_add_metadata_actions(
 /// 1. No existing metadata → insert new backtick + block before head
 /// 2. Shortcut metadata → promote and add the field
 /// 3. Block metadata → append the field to the existing block
-fn compute_add_metadata_edit(source: &str, decl: &Declaration, field: &str) -> (Range, String) {
+fn compute_add_metadata_edit(
+    lines: &LineIndex,
+    decl: &Declaration,
+    field: &str,
+) -> (Range, String) {
     let default_value = match field {
         "type" => "\"<type>\"",
         "doc" => "\"<documentation>\"",
@@ -646,10 +645,9 @@ fn compute_add_metadata_edit(source: &str, decl: &Declaration, field: &str) -> (
             let head = decl.head().expect("checked above");
             let head_start = head.syntax().text_range().start();
             let head_offset: usize = head_start.into();
-            let indent = leading_indent(source, head_offset);
+            let indent = leading_indent(lines.source, head_offset);
 
-            let insert_pos =
-                text_range_to_lsp_range(source, rowan::TextRange::new(head_start, head_start));
+            let insert_pos = lines.range(rowan::TextRange::new(head_start, head_start));
 
             let shortcut = match field {
                 "doc" => Some("\"<documentation>\"".to_string()),
@@ -680,20 +678,12 @@ fn compute_add_metadata_edit(source: &str, decl: &Declaration, field: &str) -> (
                         Some(b) => b,
                         None => {
                             // Malformed: fall back to inserting before head
-                            return compute_add_metadata_no_meta(
-                                source,
-                                decl,
-                                field,
-                                default_value,
-                            );
+                            return compute_add_metadata_no_meta(lines, decl, field, default_value);
                         }
                     };
 
                     let close_start = close_brace.text_range().start();
-                    let insert_pos = text_range_to_lsp_range(
-                        source,
-                        rowan::TextRange::new(close_start, close_start),
-                    );
+                    let insert_pos = lines.range(rowan::TextRange::new(close_start, close_start));
 
                     let new_text = format!(", {field}: {default_value} ");
                     (insert_pos, new_text)
@@ -711,12 +701,7 @@ fn compute_add_metadata_edit(source: &str, decl: &Declaration, field: &str) -> (
                     let backtick_token = match find_backtick_in_meta(&meta) {
                         Some(t) => t,
                         None => {
-                            return compute_add_metadata_no_meta(
-                                source,
-                                decl,
-                                field,
-                                default_value,
-                            );
+                            return compute_add_metadata_no_meta(lines, decl, field, default_value);
                         }
                     };
 
@@ -725,19 +710,17 @@ fn compute_add_metadata_edit(source: &str, decl: &Declaration, field: &str) -> (
 
                     let trailing_ws = compute_trailing_whitespace(&meta);
 
-                    let edit_range = text_range_to_lsp_range(
-                        source,
-                        rowan::TextRange::new(after_backtick, meta_range.end()),
-                    );
+                    let edit_range =
+                        lines.range(rowan::TextRange::new(after_backtick, meta_range.end()));
 
                     let new_text =
                         format!(" {{ {promoted_field}, {field}: {default_value} }}{trailing_ws}");
                     (edit_range, new_text)
                 } else {
-                    compute_add_metadata_no_meta(source, decl, field, default_value)
+                    compute_add_metadata_no_meta(lines, decl, field, default_value)
                 }
             } else {
-                compute_add_metadata_no_meta(source, decl, field, default_value)
+                compute_add_metadata_no_meta(lines, decl, field, default_value)
             }
         }
     }
@@ -745,7 +728,7 @@ fn compute_add_metadata_edit(source: &str, decl: &Declaration, field: &str) -> (
 
 /// Fallback: insert metadata before the declaration head.
 fn compute_add_metadata_no_meta(
-    source: &str,
+    lines: &LineIndex,
     decl: &Declaration,
     field: &str,
     default_value: &str,
@@ -753,9 +736,9 @@ fn compute_add_metadata_no_meta(
     let head = decl.head().expect("checked by caller");
     let head_start = head.syntax().text_range().start();
     let head_offset: usize = head_start.into();
-    let indent = leading_indent(source, head_offset);
+    let indent = leading_indent(lines.source, head_offset);
 
-    let insert_pos = text_range_to_lsp_range(source, rowan::TextRange::new(head_start, head_start));
+    let insert_pos = lines.range(rowan::TextRange::new(head_start, head_start));
 
     let new_text = format!("` {{ {field}: {default_value} }}\n{indent}");
     (insert_pos, new_text)
@@ -766,7 +749,7 @@ fn compute_add_metadata_no_meta(
 /// If the cursor is on a block, offer to toggle between plain block
 /// and `:let` sequential block.
 fn collect_let_block_toggle_actions(
-    source: &str,
+    lines: &LineIndex,
     block: &Block,
     uri: &Url,
     actions: &mut Vec<CodeAction>,
@@ -802,7 +785,7 @@ fn collect_let_block_toggle_actions(
         let bm = block_meta.expect("checked above");
         let bm_range = bm.syntax().text_range();
 
-        let edit_range = text_range_to_lsp_range(source, bm_range);
+        let edit_range = lines.range(bm_range);
         let edit = TextEdit {
             range: edit_range,
             new_text: String::new(),
@@ -825,8 +808,7 @@ fn collect_let_block_toggle_actions(
     } else {
         // Add :let — insert after the open brace
         let after_brace = open_brace.text_range().end();
-        let insert_pos =
-            text_range_to_lsp_range(source, rowan::TextRange::new(after_brace, after_brace));
+        let insert_pos = lines.range(rowan::TextRange::new(after_brace, after_brace));
 
         let edit = TextEdit {
             range: insert_pos,
@@ -866,7 +848,7 @@ fn is_actionable_identifier(token: &SyntaxToken) -> bool {
 /// location overlaps `range`, emit a QUICKFIX action that substitutes the
 /// deprecated name with the replacement.
 fn collect_deprecation_fix_actions(
-    source: &str,
+    lines: &LineIndex,
     range: &Range,
     uri: &Url,
     warnings: &[TypeWarning],
@@ -893,7 +875,7 @@ fn collect_deprecation_fix_actions(
                 let end = u32::from(span.end());
                 let text_range =
                     rowan::TextRange::new(rowan::TextSize::from(start), rowan::TextSize::from(end));
-                text_range_to_lsp_range(source, text_range)
+                lines.range(text_range)
             }) {
             Some(r) => r,
             None => continue, // No source location — cannot offer a targeted fix

@@ -30,7 +30,22 @@ pub fn read_yaml<'smap>(
     text: &'smap str,
     data_only: bool,
 ) -> Result<RcExpr, SourceError> {
+    read_yaml_part(files, source_map, file_id, text, data_only, &mut 0)
+}
+
+/// Read one of several YAML texts that make up a file. `aliased` is how many
+/// values the aliases of the file have stood for so far, and is brought up to
+/// date.
+pub fn read_yaml_part<'smap>(
+    files: &'smap mut SimpleFiles<String, String>,
+    source_map: &'smap mut SourceMap,
+    file_id: usize,
+    text: &'smap str,
+    data_only: bool,
+    aliased: &mut usize,
+) -> Result<RcExpr, SourceError> {
     let mut receiver = Receiver::new(files, source_map, file_id, data_only);
+    receiver.aliased = *aliased;
     let mut parser = Parser::new(text.chars());
     // Take events up to the end of the first document one by one, as
     // `Parser::load` recurses for each level of nesting.
@@ -45,6 +60,7 @@ pub fn read_yaml<'smap>(
             break;
         }
     }
+    *aliased = receiver.aliased;
 
     // Check for deferred errors (e.g., undefined alias)
     if let Some(err) = receiver.error {
@@ -54,17 +70,95 @@ pub fn read_yaml<'smap>(
     Ok(receiver.core())
 }
 
+/// The most values a file's aliases and merges may stand for. An alias costs what
+/// its anchor holds, so aliases of aliases multiply: a few hundred bytes can
+/// stand for more values than any machine could hold.
+pub const MAX_ALIASED_VALUES: usize = 1_000_000;
+
+/// The entries of a block being accumulated: in order, with a position for
+/// each key, so that a key costs the same however many came before it.
+#[derive(Default)]
+pub struct Entries {
+    /// An entry that a later one replaced is `None`.
+    slots: Vec<Option<(String, RcExpr)>>,
+    positions: HashMap<String, usize>,
+}
+
+impl Entries {
+    /// Add an entry at the end, in place of any with the same key.
+    fn insert(&mut self, key: String, value: RcExpr) {
+        if let Some(replaced) = self.positions.insert(key.clone(), self.slots.len()) {
+            self.slots[replaced] = None;
+        }
+        self.slots.push(Some((key, value)));
+    }
+
+    fn contains(&self, key: &str) -> bool {
+        self.positions.contains_key(key)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &(String, RcExpr)> {
+        self.slots.iter().flatten()
+    }
+
+    fn into_vec(self) -> Vec<(String, RcExpr)> {
+        self.slots.into_iter().flatten().collect()
+    }
+}
+
+/// How many values the entries of the block `expr` hold, or those of each block
+/// if it is a list of them, as a merge takes them in. Stops counting at
+/// `enough`.
+fn entries_size(expr: &RcExpr, enough: usize) -> usize {
+    fn sum<'a>(values: impl Iterator<Item = &'a RcExpr>, enough: usize) -> usize {
+        values.fold(0, |total, value| match total < enough {
+            true => total + size(value, enough - total),
+            false => total,
+        })
+    }
+    fn size(value: &RcExpr, enough: usize) -> usize {
+        match &*value.inner {
+            Expr::List(_, items) => 1 + sum(items.iter(), enough),
+            _ => 1 + entries_size(value, enough),
+        }
+    }
+    match &*expr.inner {
+        Expr::Let(_, scope, LetType::DefaultBlockLet) => {
+            sum(scope.pattern.iter().map(|b| &b.expr), enough)
+        }
+        Expr::List(_, blocks) => blocks.iter().fold(0, |total, block| match total < enough {
+            true => total + 1 + entries_size(block, enough - total),
+            false => total,
+        }),
+        _ => 0,
+    }
+}
+
+/// An anchored value.
+#[derive(Clone)]
+struct Anchor {
+    expr: RcExpr,
+    /// How deep it nests
+    depth: usize,
+    /// How many values it holds, itself included
+    size: usize,
+}
+
 /// Parse event handler for accumulating core expression
 struct Receiver<'smap> {
     stack: Vec<Expectation>,
     /// For each list or block in `stack`, how deep what it holds so far nests
     depths: Vec<usize>,
+    /// For each list or block in `stack`, how many values it holds so far,
+    /// itself included and an alias counted as all that its anchor holds
+    sizes: Vec<usize>,
+    /// How many values the file's aliases and merges have stood for so far
+    aliased: usize,
     files: &'smap mut SimpleFiles<String, String>,
     file_id: usize,
     source_map: &'smap mut SourceMap,
-    /// Map from anchor IDs to their resolved expressions, and how deep those
-    /// nest (for alias support)
-    anchors: HashMap<usize, (RcExpr, usize)>,
+    /// Map from anchor IDs to what they name (for alias support)
+    anchors: HashMap<usize, Anchor>,
     /// Error encountered during parsing (deferred because on_event can't return Result)
     error: Option<SourceError>,
     /// When true, suppress all code-execution paths (`!eu` tags, timestamps as ZDT)
@@ -83,6 +177,8 @@ impl<'smap> Receiver<'smap> {
             files,
             stack: Vec::new(),
             depths: Vec::new(),
+            sizes: Vec::new(),
+            aliased: 0,
             file_id,
             source_map,
             anchors: HashMap::new(),
@@ -111,6 +207,7 @@ impl<'smap> Receiver<'smap> {
         if self.check_depth(1, marker) {
             self.stack.push(accumulation);
             self.depths.push(0);
+            self.sizes.push(1);
         }
     }
 
@@ -129,24 +226,61 @@ impl<'smap> Receiver<'smap> {
         fits
     }
 
+    /// Count `size` more values that aliases or merges stand for. If there are now too
+    /// many, record the error.
+    fn check_aliased(&mut self, size: usize, at: ByteIndex) -> bool {
+        self.aliased = self.aliased.saturating_add(size);
+        let fits = self.aliased <= MAX_ALIASED_VALUES;
+        if !fits {
+            self.error = Some(SourceError::InvalidYaml(
+                format!("aliases and merges stand for more than {MAX_ALIASED_VALUES} values"),
+                self.file_id,
+                Span::new(at, at),
+            ));
+        }
+        fits
+    }
+
+    /// The block being accumulated, if what comes next is merged into it.
+    fn merging(&self) -> Option<ByteIndex> {
+        match self.stack.last() {
+            Some(Expectation::OddBlockAccumulation(off, _, key, _)) if key == "<<" => Some(*off),
+            _ => None,
+        }
+    }
+
     /// How much deeper the block or list being accumulated is for taking in
     /// `expr`, which nests `depth` deep. A merge takes in only the entries of
     /// a block, or of each block in a list.
     fn depth_added(&self, expr: &RcExpr, depth: usize) -> usize {
-        match self.stack.last() {
-            Some(Expectation::OddBlockAccumulation(_, _, key, _)) if key == "<<" => {
+        match self.merging() {
+            Some(_) => {
                 let outside_entries = match &*expr.inner {
                     Expr::List(..) => 2,
                     _ => 1,
                 };
                 depth.saturating_sub(outside_entries)
             }
-            _ => depth,
+            None => depth,
         }
     }
 
-    /// Feed a value that nests `depth` deep.
-    fn feed_nested(&mut self, expr: RcExpr, depth: usize) {
+    /// Feed a value that nests `depth` deep and holds `size` values.
+    fn feed_nested(&mut self, expr: RcExpr, depth: usize, size: usize) {
+        // A merge copies the entries, whether or not it names an alias.
+        let size = match self.merging() {
+            Some(block) => {
+                let size = entries_size(&expr, MAX_ALIASED_VALUES + 1);
+                if !self.check_aliased(size, block) {
+                    return;
+                }
+                size
+            }
+            None => size,
+        };
+        if let Some(total) = self.sizes.last_mut() {
+            *total += size;
+        }
         let depth = self.depth_added(&expr, depth);
         if let Some(deepest) = self.depths.last_mut() {
             *deepest = depth.max(*deepest);
@@ -160,11 +294,13 @@ impl<'smap> Receiver<'smap> {
             let smid = self.new_smid(Span::new(start, end));
             let expr = core::list(smid, items);
             let depth = 1 + self.depths.pop().unwrap_or(0);
-            // Store in anchors map if this list was anchored
+            let size = self.sizes.pop().unwrap_or(1);
+            // Store in anchors map if it was anchored
             if let Some(id) = anchor_id {
-                self.anchors.insert(id, (expr.clone(), depth));
+                let expr = expr.clone();
+                self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_nested(expr, depth);
+            self.feed_nested(expr, depth, size);
         } else {
             self.unbalanced_event("end of sequence", end);
         }
@@ -183,7 +319,7 @@ impl<'smap> Receiver<'smap> {
                     (
                         k.clone(),
                         v.substs_free(&|n| {
-                            if entries.iter().any(|(entry_k, _)| entry_k == n) {
+                            if entries.contains(n) {
                                 Some(core::var(Smid::default(), n.to_string()))
                             } else {
                                 None
@@ -194,11 +330,13 @@ impl<'smap> Receiver<'smap> {
                 .collect();
             let expr = core::default_let(smid, kvs);
             let depth = 1 + self.depths.pop().unwrap_or(0);
-            // Store in anchors map if this block was anchored
+            let size = self.sizes.pop().unwrap_or(1);
+            // Store in anchors map if it was anchored
             if let Some(id) = anchor_id {
-                self.anchors.insert(id, (expr.clone(), depth));
+                let expr = expr.clone();
+                self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_nested(expr, depth);
+            self.feed_nested(expr, depth, size);
         } else {
             self.unbalanced_event("end of mapping", end);
         }
@@ -249,7 +387,7 @@ impl<'smap> Receiver<'smap> {
         &self,
         expr: RcExpr,
         off: ByteIndex,
-        mut entries: Vec<(String, RcExpr)>,
+        mut entries: Entries,
         anchor_id: Option<usize>,
     ) -> Result<Expectation, SourceError> {
         // Extract entries to merge, using block offset for error reporting
@@ -258,8 +396,8 @@ impl<'smap> Receiver<'smap> {
 
         // Merge: add entries that don't already exist (explicit keys override merged ones)
         for (key, value) in merge_entries {
-            if !entries.iter().any(|(k, _)| k == &key) {
-                entries.push((key, value));
+            if !entries.contains(&key) {
+                entries.insert(key, value);
             }
         }
 
@@ -288,16 +426,14 @@ impl<'smap> Receiver<'smap> {
             Expr::List(_, items) => {
                 // For multiple merge (<<: [*a, *b]), merge in order
                 // Later items in the list override earlier ones
-                let mut all_entries: Vec<(String, RcExpr)> = Vec::new();
+                let mut all_entries = Entries::default();
                 for item in items {
                     let item_entries = self.extract_merge_entries(item, error_span)?;
                     for (key, value) in item_entries {
-                        // Remove any existing entry with this key (later overrides earlier)
-                        all_entries.retain(|(k, _)| k != &key);
-                        all_entries.push((key, value));
+                        all_entries.insert(key, value);
                     }
                 }
-                Ok(all_entries)
+                Ok(all_entries.into_vec())
             }
             _ => {
                 // Invalid merge target - must be a mapping or list of mappings
@@ -460,9 +596,9 @@ pub enum Expectation {
     /// List accumulation: (start_index, items, optional_anchor_id)
     ListAccumulation(ByteIndex, Vec<RcExpr>, Option<usize>),
     /// Block accumulation (even state = waiting for key): (start_index, entries, optional_anchor_id)
-    EvenBlockAccumulation(ByteIndex, Vec<(String, RcExpr)>, Option<usize>),
+    EvenBlockAccumulation(ByteIndex, Entries, Option<usize>),
     /// Block accumulation (odd state = waiting for value): (start_index, entries, key, optional_anchor_id)
-    OddBlockAccumulation(ByteIndex, Vec<(String, RcExpr)>, String, Option<usize>),
+    OddBlockAccumulation(ByteIndex, Entries, String, Option<usize>),
 }
 
 impl Expectation {
@@ -471,7 +607,7 @@ impl Expectation {
     }
 
     pub fn new_block(i: ByteIndex, anchor_id: Option<usize>) -> Self {
-        Expectation::EvenBlockAccumulation(i, Vec::new(), anchor_id)
+        Expectation::EvenBlockAccumulation(i, Entries::default(), anchor_id)
     }
 
     pub fn feed(self, expr: RcExpr, file_id: usize) -> Result<Expectation, SourceError> {
@@ -505,9 +641,8 @@ impl Expectation {
                 ))
             }
             Expectation::OddBlockAccumulation(off, mut entries, key, anchor_id) => {
-                // Remove any existing entry with this key (allows later keys to override merged ones)
-                entries.retain(|(k, _)| k != &key);
-                entries.push((key, expr));
+                // A later key overrides an earlier or merged one
+                entries.insert(key, expr);
                 Ok(Expectation::EvenBlockAccumulation(off, entries, anchor_id))
             }
             _ => Ok(Expectation::Value(expr)),
@@ -534,9 +669,12 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::DocumentEnd => {}
             Event::Alias(anchor_id) => {
                 // Look up the anchored expression and feed it
-                if let Some((expr, depth)) = self.anchors.get(&anchor_id).cloned() {
-                    if self.check_depth(self.depth_added(&expr, depth), marker) {
-                        self.feed_nested(expr, depth);
+                if let Some(Anchor { expr, depth, size }) = self.anchors.get(&anchor_id).cloned() {
+                    if self.check_depth(self.depth_added(&expr, depth), marker)
+                        && (self.merging().is_some()
+                            || self.check_aliased(size, byte_index(marker)))
+                    {
+                        self.feed_nested(expr, depth, size);
                     }
                 } else {
                     // Record error for undefined alias
@@ -571,9 +709,14 @@ impl MarkedEventReceiver for Receiver<'_> {
                             // Store in anchors map if this scalar was anchored.
                             // yaml-rust uses anchor_id > 0 to indicate an anchored element; 0 means not anchored.
                             if anchor_id > 0 {
-                                self.anchors.insert(anchor_id, (value.clone(), 0));
+                                let anchor = Anchor {
+                                    expr: value.clone(),
+                                    depth: 0,
+                                    size: 1,
+                                };
+                                self.anchors.insert(anchor_id, anchor);
                             }
-                            self.feed(value);
+                            self.feed_nested(value, 0, 1);
                         }
                         Err(err) => {
                             self.error = Some(err);
@@ -905,6 +1048,83 @@ pub mod tests {
         let mut files = SimpleFiles::new();
         let file_id = files.add("test.yaml".to_string(), text.to_string());
         read_yaml(&mut files, &mut sm, file_id, text, false)
+    }
+
+    /// `levels` anchored lists, each of nine aliases to the one before.
+    fn nested_aliases(levels: usize) -> String {
+        let mut text = "a0: &a0 x\n".to_string();
+        for i in 1..=levels {
+            let items = vec![format!("*a{}", i - 1); 9].join(", ");
+            text += &format!("a{i}: &a{i} [{items}]\n");
+        }
+        text
+    }
+
+    #[test]
+    fn aliases_of_aliases_have_a_limit() {
+        // The last list of five levels stands for 66,430 values.
+        try_parse(&nested_aliases(5)).unwrap();
+        for levels in [7, 60] {
+            let err = try_parse(&nested_aliases(levels)).unwrap_err();
+            assert!(
+                err.to_string().contains("more than 1000000 values"),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_alias_limit_counts_every_value_an_alias_stands_for() {
+        // Each alias stands for 1,000 values: a list of a block of a key's
+        // value, and 997 more.
+        let text = |aliases: usize| {
+            let items = "1, ".repeat(997);
+            let aliases = "*a, ".repeat(aliases);
+            format!("a: &a [{items}{{b: 1}}]\nc: [{aliases}]\n")
+        };
+        try_parse(&text(1_000)).unwrap();
+        assert!(try_parse(&text(1_001)).is_err());
+        // A merge stands for the values of the entries it takes in.
+        let merges = |merges: usize| {
+            let items = "1, ".repeat(999);
+            let merges = "{<<: *a}, ".repeat(merges);
+            format!("a: &a {{b: [{items}]}}\nc: [{merges}]\n")
+        };
+        try_parse(&merges(1_000)).unwrap();
+        assert!(try_parse(&merges(1_001)).is_err());
+        // Values with no alias are not limited.
+        try_parse(&format!("[{}]", "1, ".repeat(1_000_001))).unwrap();
+    }
+
+    #[test]
+    fn a_repeated_key_moves_to_the_end() {
+        let block = |kvs: &[(&str, i64)]| {
+            acore::default_let((kvs.iter().map(|(k, v)| (k.to_string(), acore::num(*v)))).collect())
+        };
+        assert_eq!(parse("{a: 1, b: 2, a: 3}"), block(&[("b", 2), ("a", 3)]));
+        assert_eq!(
+            parse("{a: 1, <<: {a: 5, c: 6}, b: 2}"),
+            block(&[("a", 1), ("c", 6), ("b", 2)])
+        );
+        assert_eq!(
+            parse("<<: [{a: 1, b: 2}, {a: 3}]"),
+            block(&[("b", 2), ("a", 3)])
+        );
+    }
+
+    /// Eight times the keys take about eight times as long. A search of the
+    /// keys before for each one makes that 64.
+    #[test]
+    fn a_mapping_takes_time_in_proportion_to_its_keys() {
+        let time = |keys: usize| {
+            let entries: Vec<String> = (0..keys).map(|i| format!("\"key{i}\": {i}")).collect();
+            let text = format!("{{{}}}", entries.join(", "));
+            let start = std::time::Instant::now();
+            try_parse(&text).unwrap();
+            start.elapsed()
+        };
+        let (few, many) = (time(4_000), time(32_000));
+        assert!(many < few * 24, "4,000: {few:?}, 32,000: {many:?}");
     }
 
     const SAMPLE1: &str = "
@@ -1496,12 +1716,10 @@ z: !!int 1234232353
     #[test]
     pub fn test_aliases_count_towards_nesting() {
         let limit = nesting::LIMIT;
-        let lists = |links: usize| {
-            let mut text = "- &a0 []\n".to_string();
-            for i in 1..links {
-                text.push_str(&format!("- &a{i} [*a{}]\n", i - 1));
-            }
-            text
+        let lists = |depth: usize| {
+            let steps = nesting::steps_of_aliases(depth);
+            let lines = steps.iter().map(|step| format!("- {step}\n"));
+            lines.collect::<String>()
         };
         // The outer list is a level too.
         assert!(try_parse(&lists(limit - 1)).is_ok());

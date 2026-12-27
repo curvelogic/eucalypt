@@ -181,13 +181,6 @@ fn error_message(error: &ParseError) -> String {
     }
 }
 
-/// Convert a Rowan `TextRange` to an LSP `Range` using the source text
-/// for line/column mapping.
-pub fn text_range_to_lsp_range(source: &str, range: TextRange) -> Range {
-    let line_index = LineIndex::new(source);
-    line_index.range(range)
-}
-
 /// Check that a syntax tree is lossless for `source`: its text length must
 /// equal the source length, or slicing the source with tree ranges is
 /// wrong (or panics) — a debug-build guard on the parser's invariant.
@@ -206,7 +199,7 @@ pub(super) fn debug_assert_lossless(source: &str, root: &SyntaxNode) {
 /// returned as UTF-16 code units, as required by the LSP protocol.
 pub(super) struct LineIndex<'a> {
     /// The source text, retained for UTF-16 column conversion.
-    source: &'a str,
+    pub(super) source: &'a str,
     /// Byte offset of the start of each line (line 0 starts at 0).
     line_starts: Vec<u32>,
 }

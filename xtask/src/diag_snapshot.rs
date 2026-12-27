@@ -221,6 +221,10 @@ fn cmd_capture(
 /// caches belong) so a repeat capture does not pay for a full release build.
 /// Remove it with `git worktree remove target/diag-baseline/<ref>` when done.
 fn build_ref(root: &Path, git_ref: &str) -> Result<PathBuf> {
+    // The ref names a directory below, and is an argument to git.
+    if git_ref.starts_with('-') || git_ref.contains("..") || git_ref.starts_with('/') {
+        bail!("not a git ref: {git_ref}");
+    }
     let wt = root.join("target/diag-baseline").join(git_ref);
     if !wt.exists() {
         // `cargo clean` deletes anything under `target/`, including a worktree

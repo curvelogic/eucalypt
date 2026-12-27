@@ -183,10 +183,11 @@ run_benchmarks() {
 pct_change() {
     local baseline="$1"
     local current="$2"
-    if awk "BEGIN { exit !($baseline == 0) }"; then
+    if awk -v b="$baseline" 'BEGIN { exit !(b + 0 == 0) }'; then
         echo "0.0"
     else
-        awk "BEGIN { printf \"%.1f\", (($current - $baseline) / $baseline) * 100 }"
+        awk -v b="$baseline" -v c="$current" \
+            'BEGIN { printf "%.1f", ((c - b) / b) * 100 }'
     fi
 }
 
@@ -239,7 +240,7 @@ case "$MODE" in
 
                 change=$(pct_change "$base_val" "$cur_val")
                 flag=""
-                if awk "BEGIN { exit !($change > $THRESHOLD) }"; then
+                if awk -v c="$change" -v t="$THRESHOLD" 'BEGIN { exit !(c + 0 > t + 0) }'; then
                     flag=" ** REGRESSION **"
                     REGRESSIONS=$((REGRESSIONS + 1))
                 fi

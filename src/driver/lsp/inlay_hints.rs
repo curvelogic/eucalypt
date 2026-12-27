@@ -12,7 +12,7 @@ use crate::syntax::rowan::kind::SyntaxNode;
 use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Range};
 use rowan::ast::AstNode;
 
-use super::diagnostics::text_range_to_lsp_range;
+use super::diagnostics::LineIndex;
 use super::symbol_table::SymbolTable;
 
 /// Compute inlay hints for the given range of a document.
@@ -27,12 +27,13 @@ pub fn inlay_hints(
     type_env: Option<&HashMap<String, Type>>,
     lambda_params: Option<&HashMap<(u32, u32, String), Type>>,
 ) -> Vec<InlayHint> {
+    let lines = &LineIndex::new(source);
     let mut hints = Vec::new();
 
     // Walk declarations for operator fixity hints and parameter hints in call sites
     if let Some(unit) = ast::Unit::cast(root.clone()) {
         collect_hints_from_unit(
-            source,
+            lines,
             &unit,
             range,
             table,
@@ -47,7 +48,7 @@ pub fn inlay_hints(
 
 /// Collect hints from a unit's declarations.
 fn collect_hints_from_unit(
-    source: &str,
+    lines: &LineIndex,
     unit: &ast::Unit,
     range: &Range,
     table: &SymbolTable,
@@ -56,7 +57,7 @@ fn collect_hints_from_unit(
     hints: &mut Vec<InlayHint>,
 ) {
     for decl in unit.declarations() {
-        let decl_range = text_range_to_lsp_range(source, decl.syntax().text_range());
+        let decl_range = lines.range(decl.syntax().text_range());
         if !ranges_overlap(&decl_range, range) {
             continue;
         }
@@ -64,18 +65,18 @@ fn collect_hints_from_unit(
         // Operator fixity hints
         if let Some(head) = decl.head() {
             let kind = head.classify_declaration();
-            collect_operator_fixity_hint(source, &kind, hints);
+            collect_operator_fixity_hint(lines, &kind, hints);
 
             // Type hints from the type environment
             if let Some(env) = type_env {
-                collect_type_hint_for_decl(source, &kind, env, hints);
+                collect_type_hint_for_decl(lines, &kind, env, hints);
             }
         }
 
         // Parameter name hints in declaration bodies
         if let Some(body) = decl.body() {
             if let Some(soup) = body.soup() {
-                collect_parameter_hints_from_soup(source, &soup, range, table, hints);
+                collect_parameter_hints_from_soup(lines, &soup, range, table, hints);
             }
         }
 
@@ -86,7 +87,7 @@ fn collect_hints_from_unit(
                     match element {
                         ast::Element::Block(block) => {
                             collect_monadic_binding_hints(
-                                source,
+                                lines,
                                 &block,
                                 range,
                                 table,
@@ -96,7 +97,7 @@ fn collect_hints_from_unit(
                         }
                         ast::Element::BracketBlock(block) => {
                             collect_bracket_block_binding_hints(
-                                source,
+                                lines,
                                 &block,
                                 range,
                                 table,
@@ -116,14 +117,14 @@ fn collect_hints_from_unit(
 ///
 /// For `{ :for x: [1,2,3] }`, shows `[a]` as a type hint on `x`.
 fn collect_monadic_binding_hints(
-    source: &str,
+    lines: &LineIndex,
     block: &ast::Block,
     range: &Range,
     table: &SymbolTable,
     lambda_params: Option<&HashMap<(u32, u32, String), Type>>,
     hints: &mut Vec<InlayHint>,
 ) {
-    let block_range = text_range_to_lsp_range(source, block.syntax().text_range());
+    let block_range = lines.range(block.syntax().text_range());
     if !ranges_overlap(&block_range, range) {
         return;
     }
@@ -157,7 +158,7 @@ fn collect_monadic_binding_hints(
                 DeclarationKind::Function(id, _) => (id.syntax().clone(), id.text().to_string()),
                 _ => continue,
             };
-            let token_range = text_range_to_lsp_range(source, name_token.text_range());
+            let token_range = lines.range(name_token.text_range());
 
             // Show the inferred element type from the pipeline's
             // lambda_params (e.g. x: number).  If the pipeline hasn't
@@ -195,14 +196,14 @@ fn collect_monadic_binding_hints(
 /// For `⟦ x: val ⟧` where the `⟦⟧` pair has `monad: "[a]"` metadata, shows
 /// `[a]` as a type hint on each binding declaration name.
 fn collect_bracket_block_binding_hints(
-    source: &str,
+    lines: &LineIndex,
     block: &ast::BracketBlock,
     range: &Range,
     table: &SymbolTable,
     lambda_params: Option<&HashMap<(u32, u32, String), Type>>,
     hints: &mut Vec<InlayHint>,
 ) {
-    let block_range = text_range_to_lsp_range(source, block.syntax().text_range());
+    let block_range = lines.range(block.syntax().text_range());
     if !ranges_overlap(&block_range, range) {
         return;
     }
@@ -232,7 +233,7 @@ fn collect_bracket_block_binding_hints(
                 DeclarationKind::Function(id, _) => (id.syntax().clone(), id.text().to_string()),
                 _ => continue,
             };
-            let token_range = text_range_to_lsp_range(source, name_token.text_range());
+            let token_range = lines.range(name_token.text_range());
 
             let hint_type = lambda_params.and_then(|params| {
                 let line = token_range.start.line;
@@ -283,7 +284,11 @@ fn extract_monad_tag_from_block(block: &ast::Block) -> Option<String> {
 }
 
 /// Add an inlay hint showing operator fixity for operator declarations.
-fn collect_operator_fixity_hint(source: &str, kind: &DeclarationKind, hints: &mut Vec<InlayHint>) {
+fn collect_operator_fixity_hint(
+    lines: &LineIndex,
+    kind: &DeclarationKind,
+    hints: &mut Vec<InlayHint>,
+) {
     let (op_token, fixity) = match kind {
         DeclarationKind::Nullary(_, op) => (op.syntax().clone(), "nullary"),
         DeclarationKind::Prefix(_, op, _) => (op.syntax().clone(), "prefix"),
@@ -292,7 +297,7 @@ fn collect_operator_fixity_hint(source: &str, kind: &DeclarationKind, hints: &mu
         _ => return,
     };
 
-    let op_range = text_range_to_lsp_range(source, op_token.text_range());
+    let op_range = lines.range(op_token.text_range());
     hints.push(InlayHint {
         position: op_range.end,
         label: InlayHintLabel::String(format!(": {fixity}")),
@@ -310,7 +315,7 @@ fn collect_operator_fixity_hint(source: &str, kind: &DeclarationKind, hints: &mu
 /// Skips `any` types (uninformative) and declarations that already have
 /// explicit type annotations (those are shown via hover instead).
 fn collect_type_hint_for_decl(
-    source: &str,
+    lines: &LineIndex,
     kind: &DeclarationKind,
     type_env: &HashMap<String, Type>,
     hints: &mut Vec<InlayHint>,
@@ -325,7 +330,7 @@ fn collect_type_hint_for_decl(
         if matches!(ty, Type::Any) {
             return;
         }
-        let token_range = text_range_to_lsp_range(source, name_token.text_range());
+        let token_range = lines.range(name_token.text_range());
         hints.push(InlayHint {
             position: token_range.end,
             label: InlayHintLabel::String(format!(": {ty}")),
@@ -341,7 +346,7 @@ fn collect_type_hint_for_decl(
 
 /// Collect parameter name hints from a soup (expression sequence).
 fn collect_parameter_hints_from_soup(
-    source: &str,
+    lines: &LineIndex,
     soup: &ast::Soup,
     range: &Range,
     table: &SymbolTable,
@@ -353,7 +358,7 @@ fn collect_parameter_hints_from_soup(
         // Look for Name followed by ApplyTuple: f(x, y, z)
         if let ast::Element::Name(name) = element {
             if let Some(ast::Element::ApplyTuple(args)) = elements.get(i + 1) {
-                let tuple_range = text_range_to_lsp_range(source, args.syntax().text_range());
+                let tuple_range = lines.range(args.syntax().text_range());
                 if !ranges_overlap(&tuple_range, range) {
                     continue;
                 }
@@ -381,8 +386,7 @@ fn collect_parameter_hints_from_soup(
                 // Generate hints for each argument
                 for (arg_idx, arg_soup) in args.items().enumerate() {
                     if let Some(param_name) = sym.parameters.get(arg_idx) {
-                        let arg_range =
-                            text_range_to_lsp_range(source, arg_soup.syntax().text_range());
+                        let arg_range = lines.range(arg_soup.syntax().text_range());
                         hints.push(InlayHint {
                             position: arg_range.start,
                             label: InlayHintLabel::String(format!("{param_name}: ")),
@@ -403,7 +407,7 @@ fn collect_parameter_hints_from_soup(
             for inner_decl in block.declarations() {
                 if let Some(body) = inner_decl.body() {
                     if let Some(inner_soup) = body.soup() {
-                        collect_parameter_hints_from_soup(source, &inner_soup, range, table, hints);
+                        collect_parameter_hints_from_soup(lines, &inner_soup, range, table, hints);
                     }
                 }
             }

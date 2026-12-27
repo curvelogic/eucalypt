@@ -13,10 +13,10 @@ mod extract;
 mod prelude;
 mod render;
 
-use std::fs;
 use std::io::Write;
 use std::path::Path;
 
+use crate::common::input;
 use crate::driver::error::EucalyptError;
 use crate::driver::options::{DocFormat, EucalyptOptions};
 use crate::driver::resources::Resources;
@@ -63,7 +63,7 @@ pub fn doc(opt: &EucalyptOptions) -> Result<i32, EucalyptError> {
 
 /// Process a single file.
 fn doc_file(path: &Path, opt: &EucalyptOptions) -> Result<i32, EucalyptError> {
-    let source = fs::read_to_string(path).map_err(|e| {
+    let source = input::read_file(path).map_err(|e| {
         EucalyptError::FileCouldNotBeRead(path.display().to_string(), Some(e.to_string()))
     })?;
 

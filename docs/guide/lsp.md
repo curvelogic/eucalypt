@@ -28,6 +28,11 @@ language server automatically.
 - Pipeline errors (e.g. invalid monad spec) surface as warnings
   with source locations
 
+Opening a file loads its imports, but does not fetch a
+[git import](../reference/import-formats.md#git-imports) from its
+repository. If one is not in the cache, a diagnostic says so: run
+`eu check` on the file to fetch it.
+
 ### Hover
 
 - Declaration names show documentation and type annotations

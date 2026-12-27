@@ -7,25 +7,26 @@ use crate::syntax::rowan::kind::SyntaxKind;
 use lsp_types::{FoldingRange, FoldingRangeKind};
 use rowan::ast::AstNode;
 
-use super::diagnostics::text_range_to_lsp_range;
+use super::diagnostics::LineIndex;
 
 /// Compute folding ranges for the given source text and syntax tree.
 pub fn folding_ranges(source: &str, unit: &crate::syntax::rowan::ast::Unit) -> Vec<FoldingRange> {
+    let lines = &LineIndex::new(source);
     let mut ranges = vec![];
-    collect_folding_ranges(source, unit.syntax(), &mut ranges);
+    collect_folding_ranges(lines, unit.syntax(), &mut ranges);
     ranges
 }
 
 /// Recursively walk the syntax tree collecting foldable nodes.
 fn collect_folding_ranges(
-    source: &str,
+    lines: &LineIndex,
     node: &crate::syntax::rowan::kind::SyntaxNode,
     ranges: &mut Vec<FoldingRange>,
 ) {
     let kind = node.kind();
 
     if is_foldable(kind) {
-        let lsp_range = text_range_to_lsp_range(source, node.text_range());
+        let lsp_range = lines.range(node.text_range());
 
         // Only fold nodes spanning multiple lines
         if lsp_range.start.line < lsp_range.end.line {
@@ -41,7 +42,7 @@ fn collect_folding_ranges(
     }
 
     for child in node.children() {
-        collect_folding_ranges(source, &child, ranges);
+        collect_folding_ranges(lines, &child, ranges);
     }
 }
 

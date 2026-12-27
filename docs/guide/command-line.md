@@ -276,7 +276,7 @@ eu dump stg file.eu         # compiled STG
 ### Explaining Execution
 
 ```sh
-eu explain file.eu          # show what would be executed
+eu explain file.eu          # show what would be run, without running it
 ```
 
 ### Statistics

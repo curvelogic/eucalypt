@@ -71,6 +71,14 @@ pub fn cached_file_path(url: &str, commit: &str, path: &str) -> Result<PathBuf, 
         .join(path))
 }
 
+/// Whether [`resolve_git_import`] would find what it needs in the cache,
+/// without fetching the repository.
+pub fn is_fetched(url: &str, commit: &str, path: &str) -> bool {
+    let repository = git_cache_base().map(|base| base.join(url_hash(url)).join("bare"));
+    let file = cached_file_path(url, commit, path.trim_start_matches('/'));
+    [repository, file].into_iter().flatten().any(|p| p.exists())
+}
+
 /// Check the parts of a git import, which come from the importing file and
 /// are handed to `git` and used as cache paths.
 ///

@@ -15,7 +15,7 @@
 
 use crate::core::binding::{CoreBinding, Scope};
 use crate::core::demand::Demand;
-use crate::core::expr::{close_expr_vars, open_let_scope_full, Expr, LetType, RcExpr};
+use crate::core::expr::{close_expr_vars, open_let_scope_full, BinderNames, Expr, LetType, RcExpr};
 
 /// Run the re-flatten pass over an entire expression tree.
 pub fn reflatten(expr: &RcExpr) -> RcExpr {
@@ -190,7 +190,7 @@ fn close_let_scope_with_demand(
     let_type: LetType,
 ) -> RcExpr {
     let names: Vec<String> = bindings.iter().map(|b| b.name.clone()).collect();
-    let name_refs: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+    let name_refs = BinderNames::new(names.iter().map(|n| n.as_str()).collect());
 
     let closed_bindings: Vec<CoreBinding<RcExpr>> = bindings
         .into_iter()

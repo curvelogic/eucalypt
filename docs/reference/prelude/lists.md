@@ -110,7 +110,7 @@ Repeated `!!` over the same list in a loop is quadratic.
 | Function | Description |
 |----------|-------------|
 | `group-by(k, xs)` | Group xs by key function returning block of key to subgroups, maintains order |
-| `qsort(lt, xs)` | Sort `xs` using 'less-than' function `lt` |
+| `qsort(lt, xs)` | Sort `xs` using 'less-than' function `lt`. Elements that compare equal keep their order |
 | `sort-nums` | Sort list of numbers ascending (Rust-level intrinsic) |
 | `sort-strs(xs)` | Sort list of strings or symbols ascending |
 | `sort-zdts(xs)` | Sort list of zoned date-times ascending |

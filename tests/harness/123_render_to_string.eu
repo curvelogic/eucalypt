@@ -44,6 +44,14 @@ tests: {
     pass: result str.contains?("a: 1")
   }
 
+  ` "render-as(:edn) writes a symbol as a keyword, or as a string if it cannot be one"
+  edn-symbols: {
+    symbols: [:a, sym("ns/name"), sym("hello world"), sym("a]"), sym("a;b"), sym("3/4")]
+    result: symbols render-as(:edn) str.trim
+    pass: (result = c"[:a :ns/name \"hello world\" \"a]\" \"a;b\" \"3/4\"]")
+      ∧ ((result parse-as(:edn) count) = 6)
+  }
+
   ` "render-as(:json, ...) on nested structure"
   json-nested: {
     result: {items: [1, 2]} render-as(:json)

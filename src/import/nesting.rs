@@ -322,6 +322,24 @@ fn is_edn_atom(c: char) -> bool {
     ".*+!-_?$%&=<>/:".contains(c) || c.is_alphabetic() || c.is_numeric()
 }
 
+/// YAML values that nest `depth` deep between them, each but the first holding
+/// an alias of the one before. Each adds many levels, so that the aliases stand
+/// for few enough values.
+#[cfg(test)]
+pub(super) fn steps_of_aliases(depth: usize) -> Vec<String> {
+    const LEVELS: usize = 100;
+    let brackets = |levels: usize, inner: &str| {
+        let (open, close) = ("[".repeat(levels), "]".repeat(levels));
+        format!("{open}{inner}{close}")
+    };
+    let mut steps = vec![format!("&a0 {}", brackets((depth - 1) % LEVELS + 1, ""))];
+    for i in 1..depth.div_ceil(LEVELS) {
+        let step = brackets(LEVELS, &format!("*a{}", i - 1));
+        steps.push(format!("&a{i} {step}"));
+    }
+    steps
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

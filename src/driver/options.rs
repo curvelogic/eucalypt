@@ -656,7 +656,7 @@ impl From<EucalyptCli> for EucalyptOptions {
                 false, false,
             ),
             Some(Commands::Explain(_)) => (
-                false, false, false, false, false, false, false, false, false, false, false, false,
+                true, false, false, false, false, false, false, false, false, false, false, false,
                 false, false,
             ),
             Some(Commands::Test(_)) => (
