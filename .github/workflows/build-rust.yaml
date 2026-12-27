@@ -25,8 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           components: rustfmt, clippy
       - name: Check
         run: cargo check
@@ -51,7 +52,9 @@ jobs:
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Run xtask tests
         run: cargo test -p xtask
       - name: Run tree-sitter grammar binding tests
@@ -62,7 +65,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.23.0 --locked
       - name: Run cargo audit
@@ -99,7 +104,9 @@ jobs:
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Generate prelude blob
         run: cargo run --package xtask -- prelude-compile
       - name: Run tests
@@ -140,7 +147,9 @@ jobs:
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Assert there is no prelude blob
         run: |
           if [ -e lib/prelude.blob ]; then
@@ -156,7 +165,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build release binary
         run: cargo build --release
       - name: Regenerate prelude docs
@@ -176,7 +187,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build release binary
         run: cargo build --release
       - name: Run harness under GC verification
@@ -195,7 +208,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       # Generate the prelude blob so the *release-shaped* bytecode + blob path
       # is exercised (bytecode is the default engine post eu-enyv). Without
       # this step the binary falls back to the source prelude and the blob
@@ -215,7 +230,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       # This test (tests/tick_parity_test.rs) compares default vs
       # --source-prelude tick counts on a fused, strict-recursion fixture
       # and only has teeth when the eu binary it spawns embeds a prelude
@@ -254,7 +271,9 @@ jobs:
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       # `lib/prelude.blob` is gitignored, so a plain checkout has none and the
       # binary falls back to the source prelude. That fallback is a genuinely
       # different pipeline — blob-mode prelude globals carry
@@ -330,7 +349,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       # The released binary embeds `lib/prelude.blob`, so its generation must
       # be byte-for-byte reproducible: otherwise builds are non-reproducible
       # and blob-path perf is unstable (eu-c2ue). Regenerate the blob twice
@@ -359,7 +380,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build release binary
         run: cargo build --release
       - name: Run harness with source prelude
@@ -372,7 +395,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       # Generate the prelude blob first so the debug binary `cargo test`
       # spawns embeds it and compiles the prelude once (not from source on
       # every spawn) — otherwise the fork test's three spawns under
@@ -410,7 +435,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build release binary
         run: cargo build --release
       # Pre-decoded dispatch is the default within the bytecode engine as of
@@ -434,7 +461,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Generate prelude blob
         run: cargo run --package xtask -- prelude-compile
       - name: Build release binary
@@ -457,7 +486,9 @@ jobs:
           key: aarch64-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             aarch64-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build release binary
         run: cargo build --release
       - name: Run sequential harness with release binary (GC stress)
@@ -471,8 +502,9 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: nightly
           components: rust-src
       - name: Build with ASAN
         run: RUSTFLAGS="-Zsanitizer=address" cargo +nightly build --release --target x86_64-unknown-linux-gnu -Zbuild-std
@@ -486,8 +518,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
           components: clippy
       - name: Install wasm-pack
@@ -520,7 +553,9 @@ jobs:
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: build and install temporary eu
         run: cargo install --locked --path . --target-dir /tmp/eu-install
       - name: prepare build files for new version
@@ -531,11 +566,11 @@ jobs:
           eu build.eu -t build-meta > build-meta.yaml.new
           mv -f build-meta.yaml.new build-meta.yaml
 
-          cargo run --package xtask -- prelude-compile
+          cargo run --locked --package xtask -- prelude-compile
 
           echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
       - name: Build release
-        run: cargo build --all --release
+        run: cargo build --locked --all --release
       - run: |
           strip target/release/eu
           mv target/release/eu target/release/eu_amd64
@@ -565,7 +600,9 @@ jobs:
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build and install temporary eu
         run: cargo install --locked --path . --target-dir /tmp/eu-install
       - name: Prepare build files for new version
@@ -576,11 +613,11 @@ jobs:
           eu build.eu -t build-meta > build-meta.yaml.new
           mv -f build-meta.yaml.new build-meta.yaml
 
-          cargo run --package xtask -- prelude-compile
+          cargo run --locked --package xtask -- prelude-compile
 
           echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
       - name: Build release
-        run: cargo build --all --release
+        run: cargo build --locked --all --release
       - run: |
           strip target/release/eu
           mv target/release/eu target/release/eu_darwin
@@ -611,7 +648,9 @@ jobs:
           key: ${{ runner.os }}-arm-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-arm-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build and install temporary eu
         run: cargo install --locked --path . --target-dir /tmp/eu-install
       - name: Prepare build files for new version
@@ -622,11 +661,11 @@ jobs:
           eu build.eu -t build-meta > build-meta.yaml.new
           mv -f build-meta.yaml.new build-meta.yaml
 
-          cargo run --package xtask -- prelude-compile
+          cargo run --locked --package xtask -- prelude-compile
 
           echo "TAG_NAME=$(eu build.eu -t version)" >> $GITHUB_ENV
       - name: Build release
-        run: cargo build --all --release
+        run: cargo build --locked --all --release
       - run: |
           strip target/release/eu
           mv target/release/eu target/release/eu_aarch64
@@ -655,7 +694,9 @@ jobs:
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build and install temporary eu
         run: cargo install --locked --path . --target-dir C:\eu-install
       - name: Prepare build files for new version
@@ -666,11 +707,11 @@ jobs:
           $env:EU_RUSTC_VERSION = $rustcVersion
           eu build.eu -t build-meta > build-meta.yaml.new
           Move-Item -Force build-meta.yaml.new build-meta.yaml
-          cargo run --package xtask -- prelude-compile
+          cargo run --locked --package xtask -- prelude-compile
           $tag = eu build.eu -t version
           echo "TAG_NAME=$tag" >> $env:GITHUB_ENV
       - name: Build release
-        run: cargo build --all --release
+        run: cargo build --locked --all --release
       - name: Rename binary
         run: |
           copy target\release\eu.exe target\release\eu_windows_amd64.exe

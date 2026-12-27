@@ -26,7 +26,9 @@ cargo test
 For a PR from outside (from a fork, or opened by another account, Dependabot
 included), CI's result on the current head stands in for the check, and
 nothing of the PR is built, tested or run in the session: it holds the
-session's credentials.
+session's credentials. This wins over every section below that has you run
+something yourself, fault injection and the evidence for engine fixes
+included: say in the verdict that such evidence is unproven.
 
 **Panics are P1.** A panic, failed assertion or `expect()` reachable from a
 user program is a P1 defect. A fix converts it to an `ExecutionError` or
