@@ -16,7 +16,9 @@
 
 use crate::core::binding::CoreBinding;
 use crate::core::binding::Scope;
-use crate::core::expr::{close_let_scope, open_let_scope_full, Expr, LetType, RcExpr};
+use crate::core::expr::{renumber_bound_vars, Expr, LetType, RcExpr};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 /// Run the SCC splitting pass over an entire expression tree.
 pub fn split_letrecs(expr: &RcExpr) -> RcExpr {
@@ -108,30 +110,15 @@ fn split_scope(
 ) -> RcExpr {
     let n = scope.pattern.len();
 
-    // Open the scope: convert Bound(scope=0) back to Free so we can
-    // inspect inter-binding references.
-    let (open_bindings, open_body) = open_let_scope_full(&scope);
-
-    // Build name → index map.
-    let name_to_idx: std::collections::HashMap<&str, usize> = open_bindings
+    // Build dependency graph: deps[i] = the sibling bindings that binding
+    // i's RHS refers to, in order, so that the output is the same from run
+    // to run. References are followed by position: two bindings may share a
+    // name.
+    let deps: Vec<Vec<usize>> = scope
+        .pattern
         .iter()
-        .enumerate()
-        .map(|(i, (name, _))| (name.as_str(), i))
+        .map(|b| siblings_used(&b.expr))
         .collect();
-
-    // Build dependency graph: deps[i] = set of sibling indices that
-    // binding i's RHS references as free variables.
-    let mut deps: Vec<Vec<usize>> = Vec::with_capacity(n);
-    for (_, rhs) in &open_bindings {
-        let fvs = crate::core::expr::free_vars(rhs);
-        let mut binding_deps: Vec<usize> = Vec::new();
-        for fv in &fvs {
-            if let Some(&j) = name_to_idx.get(fv.as_str()) {
-                binding_deps.push(j);
-            }
-        }
-        deps.push(binding_deps);
-    }
 
     // Compute SCCs via Tarjan's algorithm.
     let sccs = tarjan_scc(n, &deps);
@@ -159,17 +146,62 @@ fn split_scope(
     // processed = innermost), so we iterate in REVERSE to place sinks
     // outermost and sources innermost.
 
-    let mut result = open_body;
+    // Where each binding goes: the depth of its new scope in the chain
+    // (0 = outermost) and its position there.
+    let mut places = vec![(0u32, 0u32); n];
+    for (level, scc) in sccs.iter().enumerate() {
+        for (position, &i) in scc.iter().enumerate() {
+            places[i] = (level as u32, position as u32);
+        }
+    }
+    // Carry an expression from the original scope to within the scope at
+    // `level` of the chain.
+    let place = |level: usize, expr: &RcExpr| {
+        let level = level as u32;
+        let renumber = |scope: u32, binder: u32| match scope {
+            0 => {
+                let (target, position) = places[binder as usize];
+                (level - target, position)
+            }
+            _ => (scope + level, binder),
+        };
+        renumber_bound_vars(&renumber, 0, expr)
+    };
 
-    for scc in sccs.iter().rev() {
-        let scc_bindings: Vec<(String, RcExpr)> =
-            scc.iter().map(|&i| open_bindings[i].clone()).collect();
+    let mut result = place(sccs.len() - 1, &scope.body);
 
-        let new_scope = close_let_scope(scc_bindings, result);
+    for (level, scc) in sccs.iter().enumerate().rev() {
+        let new_scope = Scope {
+            pattern: scc
+                .iter()
+                .map(|&i| {
+                    let b = &scope.pattern[i];
+                    b.with_expr(place(level, &b.expr))
+                })
+                .collect(),
+            body: result,
+        };
         result = RcExpr::from(Expr::Let(smid, new_scope, LetType::OtherLet));
     }
 
     result
+}
+
+/// The bindings of the directly enclosing scope that `expr` refers to, by
+/// position and in ascending order.
+fn siblings_used(expr: &RcExpr) -> Vec<usize> {
+    let used = RefCell::new(BTreeSet::new());
+    renumber_bound_vars(
+        &|scope, binder| {
+            if scope == 0 {
+                used.borrow_mut().insert(binder as usize);
+            }
+            (scope, binder)
+        },
+        0,
+        expr,
+    );
+    used.into_inner().into_iter().collect()
 }
 
 // --- Tarjan's SCC algorithm ---

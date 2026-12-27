@@ -16,9 +16,12 @@ first-host: config deep-find-first(:host, "unknown")  # "localhost"
 
 Queries using dot-separated patterns with wildcards:
 
-- Bare name `foo` is sugar for `**.foo` (find at any depth)
 - `*` matches one level
 - `**` matches any depth
+- A pattern that does not start with `**` still matches at any depth, as if
+  it did: `foo` is `**.foo` and `a.b` is `**.a.b`
+
+It searches nested blocks only. `deep-find` searches lists as well.
 
 ```eu
 data: {

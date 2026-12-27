@@ -373,3 +373,116 @@ impl StgIntrinsic for Unimplemented {
         panic!("executing unimplemented intrinsic {}", self.name())
     }
 }
+
+#[cfg(test)]
+mod catalogue_tests {
+    use super::*;
+    use crate::eval::stg::{
+        make_standard_runtime,
+        syntax::{Reference, StgSyn},
+        tags::DataConstructor,
+    };
+    use std::{convert::TryFrom, rc::Rc};
+
+    /// Arguments the catalogue calls strict though their wrapper can return
+    /// without evaluating them. A caller may evaluate one early, which shows
+    /// only when that argument is itself an error.
+    const EVALUATED_ON_DEMAND: [(&str, usize); 10] = [
+        // The key, which an empty block is not searched for.
+        ("LOOKUP", 1),
+        ("LOOKUPOR", 1),
+        ("LOOKUPOR#", 1),
+        ("SAFE_LOOKUP", 1),
+        ("MATCHES_KEY", 1),
+        // The right-hand side, when the left is not a block.
+        ("DEEPMERGE", 1),
+        // Evaluated when the string these return is.
+        ("STR", 0),
+        ("FMT", 0),
+        ("FMT", 1),
+        // Evaluated by a function local to the wrapper, which `forces` does
+        // not follow.
+        ("RENDER", 0),
+    ];
+
+    /// Whether evaluating `body` is certain to evaluate the variable at
+    /// `index` in its environment, or to fail. A wrapper that calls another
+    /// intrinsic takes that one's word for it.
+    fn forces(body: &StgSyn, index: usize) -> bool {
+        let is_arg = |r: &Reference<_>| matches!(r, Reference::L(i) if *i == index);
+        let calls = |callee: usize, args: &[Reference<_>]| {
+            let callee = intrinsics::intrinsic(callee);
+            callee.name() == "PANIC" || callee.strict_indices().iter().any(|i| is_arg(&args[*i]))
+        };
+        match body {
+            StgSyn::Atom { evaluand } => is_arg(evaluand),
+            StgSyn::Case {
+                scrutinee,
+                branches,
+                fallback,
+            } => {
+                let in_branch = |(tag, branch): &(u8, Rc<StgSyn>)| {
+                    let fields = DataConstructor::try_from(*tag).unwrap().arity();
+                    forces(branch, index + fields)
+                };
+                forces(scrutinee, index)
+                    || (branches.iter().all(in_branch)
+                        && fallback.iter().all(|body| forces(body, index + 1)))
+            }
+            StgSyn::App { callable, args, .. } | StgSyn::DirectApp { callable, args, .. } => {
+                is_arg(callable) || matches!(callable, Reference::G(i) if calls(*i, args))
+            }
+            StgSyn::Bif { intrinsic, args } => calls(usize::from(*intrinsic), args),
+            StgSyn::Let { bindings, body } | StgSyn::LetRec { bindings, body } => {
+                forces(body, index + bindings.len())
+            }
+            StgSyn::Ann { body, .. } => forces(body, index),
+            StgSyn::DeMeta { scrutinee, .. } => forces(scrutinee, index),
+            StgSyn::Seq { scrutinee, body } => forces(scrutinee, index) || forces(body, index),
+            StgSyn::LookupLit { obj, .. } => is_arg(obj),
+            StgSyn::FusedPrimop { inner, .. } => forces(inner, index),
+            StgSyn::Meta { .. } | StgSyn::Cons { .. } | StgSyn::BlackHole => false,
+        }
+    }
+
+    /// The compiler reads an intrinsic's arity and strict arguments from the
+    /// catalogue, so an entry that disagrees with the wrapper miscompiles its
+    /// calls (eu-xind0.1).
+    ///
+    /// Fault injection: restoring the types `NIL` and `MATCHES_KEY` had, or
+    /// adding `1` to the strict arguments of `CONS`, fails this test.
+    #[test]
+    fn wrappers_agree_with_the_catalogue() {
+        let runtime = make_standard_runtime(&mut SourceMap::new()).unwrap();
+        let mut faults = vec![];
+        for (info, imp) in intrinsics::catalogue().iter().zip(runtime.intrinsics()) {
+            let (name, arity) = (info.name(), info.arity());
+            for i in info.strict_indices() {
+                if *i >= arity {
+                    faults.push(format!("{name}: no argument {i} to be strict in"));
+                }
+            }
+            let wrapper = imp.wrapper(Smid::default());
+            if format!("{wrapper:?}").contains("unimplemented intrinsic wrapper") {
+                continue;
+            }
+            if usize::from(wrapper.arity()) != arity {
+                faults.push(format!(
+                    "{name}: catalogue arity {arity}, wrapper {}",
+                    wrapper.arity()
+                ));
+                continue;
+            }
+            for i in info.strict_indices() {
+                let on_demand = EVALUATED_ON_DEMAND.contains(&(name, *i));
+                if forces(wrapper.body(), *i) == on_demand {
+                    faults.push(format!(
+                        "{name}: argument {i} is {}certain to be evaluated",
+                        if on_demand { "" } else { "not " }
+                    ));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+}

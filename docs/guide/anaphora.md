@@ -93,9 +93,8 @@ xs: zip-with(_0 + 2 * _1, [1, 2, 3], [1, 2, 3]) //=> [3, 6, 9]
 
 > **Warning:** Anaphora are intended for use in simple cases where
 > they are readable and readily understood. The scope of the implicit
-> parameters is not easy to work out in complicated contexts. (It does
-> not extend past catenation or commas in lists or function application
-> tuples.) Anaphoric expressions are not, and not intended to be, a
+> parameters is not easy to work out in complicated contexts: see
+> [below](#the-scope-of-_). Anaphoric expressions are not, and not intended to be, a
 > fully general lambda syntax. Unlike explicit lambda constructions,
 > you cannot nest anaphoric expressions.
 
@@ -115,8 +114,24 @@ the same parameter was referenced twice.
 The number can be at most 254, the most parameters a function can have.
 The same goes for the block and string anaphora below.
 
-Sometimes you need explicit parentheses to clarify the scope of
-expression anaphora:
+### The scope of `_`
+
+An anaphor turns the whole of the expression it stands in into a function.
+That expression is the nearest of these around it:
+
+- a group in parentheses
+- one argument of a function call
+- one element of a list
+- the whole right-hand side of a declaration
+
+Everything inside it is included, operators and pipeline steps alike:
+
+```eu
+a: [1, 2] map(_ inc str.of) //=> ["2", "3"]
+b: [[1, 2], [3, 4]] map(_ head inc) //=> [2, 4]
+```
+
+So parentheses choose the scope:
 
 ```eu
 block: { a: 1 b: 2 }
@@ -125,8 +140,21 @@ x: block (_.a) //=> 1
 y: block lookup(:a) //=> 1
 #
 # BUT NOT: block _.a
+# which is a function of one parameter
 #
 ```
+
+There is one exception. When the outer expression has an anaphor of its own,
+the anaphora in groups, arguments and list elements inside it belong to the outer function
+too:
+
+```eu
+f: _0 + max(_1, 2)
+x: f(3, 4) //=> 7
+```
+
+A `_` that is alone in its group, argument or list element is the identity
+function, so `xs nth(_)` passes `nth` a function and not an index.
 
 ## Sections
 
@@ -172,10 +200,11 @@ f(x, y): {a: x b: y }
 ```
 
 An attempt to define this using expression anaphora would fail. This
-defines a block with two identity functions:
+is an error, because each `_` is alone as the value of a declaration inside
+the block, which is not a function of its own:
 
 ```eu,notest
-f: {x: _ y: _ }
+f: {x: _ y: _ }   # error: anonymous function parameter ('_') is out of scope
 ```
 
 Instead, you can use *block anaphora* which are scoped by the block

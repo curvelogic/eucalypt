@@ -157,7 +157,8 @@ impl Encoder {
 
     /// Emit an arg-offset list: `u8` count then that many `u32` offsets.
     fn emit_arg_offsets(&mut self, offs: &[CodeRef]) {
-        self.emit_u8(offs.len() as u8);
+        let count = u8::try_from(offs.len()).expect("argument count checked by the STG compiler");
+        self.emit_u8(count);
         for off in offs {
             self.emit_u32(*off);
         }
@@ -633,9 +634,11 @@ fn build_program(enc: Encoder, f: &Fixtures) -> BytecodeProgram {
 /// that residual hard limit into an explicit, actionable diagnostic *before* the
 /// corrupt program can reach the machine (eu-2sa6.11).
 ///
-/// Every other bounded field is already guarded upstream: App/Cons/Bif arg
-/// counts (`u8`) cannot exceed the `u8` lambda-arity cap
-/// (`CompileError::MaxLambdaArgs`), `Case` branch-table spans are bounded by the
+/// Every other bounded field is already guarded upstream: the STG compiler
+/// refuses a function or call of more than `MAX_ARGS` arguments
+/// (`CompileError::TooManyParameters`, `CompileError::TooManyArguments`), which
+/// bounds App and Bif arg counts and lambda arities (`u8`); a Cons has the
+/// arity of its data constructor, `Case` branch-table spans are bounded by the
 /// `u8` data-constructor tag range, and Let/LetRec binding counts are `u32`
 /// (this fix). All of those overflow only *after* the code buffer would already
 /// exceed `u32::MAX`, so this single check backstops them too.

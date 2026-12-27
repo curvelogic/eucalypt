@@ -15,8 +15,6 @@ that: it is total with respect to shape, not with respect to evaluation.
 ensure(spec, data) returns the data unchanged when it conforms, and raises a
 contract violation listing every non-conforming position otherwise." }
 
-_ : eu.requires(">=0.14")
-
 ##
 ## Runtime type names
 ##

@@ -6,11 +6,25 @@ identifiers, like `x`, `y`, `α`, `א`, `ziggety-zaggety`, `zoom?`, and
 so on.
 
 It is entirely a matter of the component characters which category an
-identifier falls into. Normal identifiers contain letters (including
-non-ASCII characters), numbers, "-", "?", "$". Operator identifiers
-contain the usual suspects and anything identified as an operator or
-symbol in unicode. Neither can contain ":" or "," or brackets which
-are special in eucalypt.
+identifier falls into.
+
+## Which characters make a name
+
+A **normal identifier**:
+
+- starts with a letter of any script, or `_`, `$`, `?` or `•`
+- continues with letters and digits of any script, and `_`, `$`, `?`, `!`,
+  `-` and `*`
+
+So `x-2`, `x*2` and `done!` are each one name, and `2x` is not a name.
+
+An **operator identifier** is made of any of `. ! @ % ^ & * | > < / + = - ~ ;`
+and `\`, and any other Unicode symbol or punctuation character that is not a
+bracket or a quotation mark. `$` and `?` can appear in one, but not first. It
+holds no letters, digits or `_`.
+
+Neither can contain `:`, `,`, `"`, `'`, or brackets, which are special in
+eucalypt. A `#` starts a comment and a backtick starts metadata.
 
 Any sequence of characters at all can be treated as a normal
 identifier by surrounding them in single quotes. This is the only use
@@ -72,7 +86,7 @@ But beware trying to access the outer value:
 
 ```eu,notest
 name: "foo"
-x: { name: name } //=> infinite recursion
+x: { name: name }   # error: binding 'name' refers to itself
 ```
 
 Accessing shadowed values is not yet easily possible unless you can
@@ -150,15 +164,16 @@ table is verified against `named_precedence` in
 | 90 | call | left | (built-in) | Function call |
 | 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
 | 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | -- | `∘`, `;` | Composition |
+| 88 | -- | right/left | `∘`, `;` | Composition (right-to-left, left-to-right) |
 | 85 | exp | right | `^` | Power |
-| 85 | exp | -- | `!!` (nth) | Indexing |
+| 85 | exp | left | `!!` (nth) | Indexing |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
 | 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
 | 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
-| 60 | shift | -- | (shift ops) | Reserved |
-| 55 | bitwise | -- | (bitwise ops) | Reserved — `‖` (cons) also uses this numeric level, `precedence: 55` in `lib/prelude.eu` |
+| 60 | shift | left | `≪`, `≫` | Shift left, shift right |
+| 55 | bitwise | left | `&`, `\|`, `⊕` | Bitwise AND, OR, exclusive OR |
+| 55 | -- | right | `‖` | List cons (prepend element) |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
 | 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | left | `++` | List concatenation |

@@ -14,39 +14,30 @@
 //! values, not function bindings.
 
 use crate::core::binding::{CoreBinding, Scope};
-use crate::core::demand::Demand;
-use crate::core::expr::{close_expr_vars, open_let_scope_full, BinderNames, Expr, LetType, RcExpr};
+use crate::core::expr::{renumber_bound_vars, Expr, LetScope, LetType, RcExpr};
 
 /// Run the re-flatten pass over an entire expression tree.
 pub fn reflatten(expr: &RcExpr) -> RcExpr {
     walk(expr)
 }
 
-/// Recursive walk: process children first (bottom-up), then flatten
-/// the current node if it heads a chain of mergeable Let scopes.
+/// Recursive walk: a chain of mergeable Let scopes becomes one scope, and
+/// everything within it is walked in turn.
 fn walk(expr: &RcExpr) -> RcExpr {
     match &*expr.inner {
+        Expr::Let(s, scope, LetType::OtherLet) => {
+            RcExpr::from(Expr::Let(*s, merge_chain(scope), LetType::OtherLet))
+        }
         Expr::Let(s, scope, let_type) => {
-            // Recurse into binding RHSs and body first.
-            let new_bindings: Vec<CoreBinding<RcExpr>> = scope
-                .pattern
-                .iter()
-                .map(|b| b.with_expr(walk(&b.expr)))
-                .collect();
-            let new_body = walk(&scope.body);
             let new_scope = Scope {
-                pattern: new_bindings,
-                body: new_body,
+                pattern: scope
+                    .pattern
+                    .iter()
+                    .map(|b| b.with_expr(walk(&b.expr)))
+                    .collect(),
+                body: walk(&scope.body),
             };
-            let rebuilt = RcExpr::from(Expr::Let(*s, new_scope, *let_type));
-
-            // Only flatten OtherLet scopes.
-            if *let_type != LetType::OtherLet {
-                return rebuilt;
-            }
-
-            // Check if this heads a chain of mergeable scopes.
-            flatten_chain(&rebuilt)
+            RcExpr::from(Expr::Let(*s, new_scope, *let_type))
         }
         Expr::Lam(s, inl, scope) => {
             let new_body = walk(&scope.body);
@@ -99,116 +90,56 @@ fn walk(expr: &RcExpr) -> RcExpr {
     }
 }
 
-/// A binding with its demand annotation and signature, in opened
-/// (free-variable) form.
-struct OpenBinding {
-    name: String,
-    expr: RcExpr,
-    demand: Demand,
-    signature: Option<Vec<Demand>>,
-}
-
-/// Check if `expr` heads a chain of mergeable Let/LetRec scopes.
-/// If so, collect all bindings and merge into a single scope.
-/// Otherwise return the expression unchanged.
-fn flatten_chain(expr: &RcExpr) -> RcExpr {
-    let (smid, scope, let_type) = match &*expr.inner {
-        Expr::Let(s, scope, lt) => (*s, scope, *lt),
-        _ => return expr.clone(),
-    };
-
-    // Only flatten OtherLet scopes.
-    if let_type != LetType::OtherLet {
-        return expr.clone();
-    }
-
-    // Check if body is also a mergeable Let scope.
-    if !is_mergeable_let(&scope.body) {
-        return expr.clone();
-    }
-
-    // Collect the chain of nested scopes.
-    // We open each scope to convert bound vars to free, collecting
-    // bindings with their demand annotations.
-    let mut all_bindings: Vec<OpenBinding> = Vec::new();
-    let innermost_body = collect_chain(scope, &mut all_bindings);
-
-    // If only one scope was collected, no flattening needed.
-    if all_bindings.len() == scope.pattern.len() {
-        return expr.clone();
-    }
-
-    // Close all bindings into a single scope, preserving demand.
-    // All merged scopes use OtherLet — the STG compiler determines
-    // recursiveness from the binding graph, not the LetType.
-    close_let_scope_with_demand(smid, all_bindings, innermost_body, LetType::OtherLet)
-}
-
-/// Check whether an expression is a Let/LetRec scope that can be
-/// merged (i.e. OtherLet, not DefaultBlockLet or destructure lets).
-fn is_mergeable_let(expr: &RcExpr) -> bool {
-    matches!(&*expr.inner, Expr::Let(_, _, LetType::OtherLet))
-}
-
-/// Recursively collect bindings from a chain of nested Let/LetRec scopes.
+/// Merge the chain of directly nested `OtherLet` scopes that `head` begins
+/// into a single scope, keeping each binding's demand annotation and
+/// signature. The merged scope is recursive as `head` was: the STG compiler
+/// determines recursiveness from the binding graph, not the `LetType`.
 ///
-/// Opens each scope, appending bindings to `all_bindings` with their
-/// demand annotations preserved.  Returns the innermost non-Let body.
-fn collect_chain(
-    scope: &Scope<Vec<CoreBinding<RcExpr>>, RcExpr>,
-    all_bindings: &mut Vec<OpenBinding>,
-) -> RcExpr {
-    // Open this scope: Bound(scope=0) → Free(name)
-    let (open_bindings, open_body) = open_let_scope_full(scope);
-
-    // Preserve demand and signature from the original CoreBindings.
-    for ((name, expr), b) in open_bindings.into_iter().zip(&scope.pattern) {
-        all_bindings.push(OpenBinding {
-            name,
-            expr,
-            demand: b.demand,
-            signature: b.signature.clone(),
-        });
+/// Scopes in the chain may bind the same name, so a reference is carried over
+/// by position, never by name: the binding it means keeps its own slot, and
+/// the shadowed one stays reachable from the scopes that saw it.
+fn merge_chain(head: &LetScope<RcExpr>) -> LetScope<RcExpr> {
+    let mut chain = vec![head];
+    let mut body = &head.body;
+    while let Expr::Let(_, inner, LetType::OtherLet) = &*body.inner {
+        chain.push(inner);
+        body = &inner.body;
     }
 
-    // If the opened body is another mergeable Let, recurse.
-    if let Expr::Let(_, inner_scope, inner_lt) = &*open_body.inner {
-        if *inner_lt == LetType::OtherLet {
-            return collect_chain(inner_scope, all_bindings);
-        }
-    }
-
-    open_body
-}
-
-/// Close a set of opened bindings back into a single Let scope,
-/// preserving the demand annotation on each binding.
-fn close_let_scope_with_demand(
-    smid: crate::common::sourcemap::Smid,
-    bindings: Vec<OpenBinding>,
-    body: RcExpr,
-    let_type: LetType,
-) -> RcExpr {
-    let names: Vec<String> = bindings.iter().map(|b| b.name.clone()).collect();
-    let name_refs = BinderNames::new(names.iter().map(|n| n.as_str()).collect());
-
-    let closed_bindings: Vec<CoreBinding<RcExpr>> = bindings
-        .into_iter()
-        .map(|b| CoreBinding {
-            expr: close_expr_vars(&name_refs, 0, &b.expr),
-            name: b.name,
-            demand: b.demand,
-            signature: b.signature,
+    // Where each scope's bindings start in the merged scope.
+    let offsets: Vec<u32> = chain
+        .iter()
+        .scan(0, |next, scope| {
+            let offset = *next;
+            *next += scope.pattern.len() as u32;
+            Some(offset)
         })
         .collect();
-    let closed_body = close_expr_vars(&name_refs, 0, &body);
 
-    let scope = Scope {
-        pattern: closed_bindings,
-        body: closed_body,
+    // An expression directly within `chain[level]` sees that scope as 0, and
+    // the head of the chain as `level`.
+    let merge = |level: usize, expr: &RcExpr| -> RcExpr {
+        let renumber = |scope: u32, binder: u32| match level.checked_sub(scope as usize) {
+            Some(target) => (0, offsets[target] + binder),
+            None => (scope - level as u32, binder),
+        };
+        renumber_bound_vars(&renumber, 0, &walk(expr))
     };
 
-    RcExpr::from(Expr::Let(smid, scope, let_type))
+    Scope {
+        pattern: chain
+            .iter()
+            .enumerate()
+            .flat_map(|(level, scope)| {
+                let merge = &merge;
+                scope
+                    .pattern
+                    .iter()
+                    .map(move |b| b.with_expr(merge(level, &b.expr)))
+            })
+            .collect::<Vec<CoreBinding<RcExpr>>>(),
+        body: merge(chain.len() - 1, body),
+    }
 }
 
 #[cfg(test)]

@@ -9694,6 +9694,28 @@ pub fn test_error_531_yaml_too_many_aliased_values() {
     run_error_test(&error_opts("531_yaml_too_many_aliased_values.eu"));
 }
 
+/// More arguments than the engine can count are refused, with the limit
+/// stated. `173_direct_app_dispatch.eu` tests calls that just fit.
+#[test]
+pub fn test_error_540_too_many_call_arguments() {
+    run_error_test(&error_opts("540_too_many_call_arguments.eu"));
+}
+
+#[test]
+pub fn test_error_541_too_many_parameters() {
+    run_error_test(&error_opts("541_too_many_parameters.eu"));
+}
+
+#[test]
+pub fn test_error_542_partial_application_too_many_pending() {
+    run_error_test(&error_opts("542_partial_application_too_many_pending.eu"));
+}
+
+#[test]
+pub fn test_error_543_partial_application_too_many_supplied() {
+    run_error_test(&error_opts("543_partial_application_too_many_supplied.eu"));
+}
+
 /// Sorting does not depend on the order of its input: a list already in order,
 /// or in reverse, takes no more than a few times the ticks of a shuffled one.
 /// Taking the first element as a pivot made each cost the square or more.

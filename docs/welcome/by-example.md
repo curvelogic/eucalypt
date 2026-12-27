@@ -192,7 +192,7 @@ debug: true
 ```
 
 ```sh
-eu defaults.yaml overrides.yaml
+eu d=defaults.yaml o=overrides.yaml -e 'd << o'
 ```
 
 **Output:**
@@ -203,12 +203,12 @@ retries: 3
 debug: true
 ```
 
-Later inputs override earlier ones. For a merged view with both
-available, use named inputs:
+`d=` and `o=` name the inputs, and `<<` merges them deeply, with values on
+the right overriding those on the left.
 
-```sh
-eu d=defaults.yaml o=overrides.yaml -e 'd << o'
-```
+Listing the files without names does not merge them. `eu defaults.yaml
+overrides.yaml` renders only the last one: earlier inputs are there to
+supply names to later ones.
 
 ## 8. Data Aggregation Pipeline
 
@@ -273,9 +273,9 @@ eu -e '{
 - 6379
 ```
 
-`deep-query` recursively searches nested blocks. You can also use
-wildcards: `deep-query("*.port", data)` matches ports one level deep,
-while `deep-query("**.port", data)` matches at any depth.
+`deep-query` recursively searches nested blocks, and a pattern matches at
+any depth. Give more of the path to narrow it: `data deep-query("db.port")`
+finds only a `port` directly inside a `db`. `*` stands for any one key.
 
 ## 10. String Processing: Parsing Log Lines
 
