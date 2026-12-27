@@ -131,6 +131,21 @@ fn num_from_floored(val: f64) -> Option<Number> {
     Number::from_f64(val)
 }
 
+/// The sum of two numbers: exact for integers, which may not leave their
+/// range (see [`exact_int`]), and an f64 when either is a float.
+pub(super) fn add_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    let total = if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
+        l.checked_add(r).map(Number::from)
+    } else if let (Some(l), Some(r)) = (exact_int(x), exact_int(y)) {
+        l.checked_add(r).and_then(int_number)
+    } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
+        Number::from_f64(l + r)
+    } else {
+        None
+    };
+    total.ok_or_else(|| ExecutionError::NumericRangeError(smid, x.clone(), y.clone()))
+}
+
 /// ADD(l, r) - add l to r
 pub struct Add;
 
@@ -162,34 +177,8 @@ impl StgIntrinsic for Add {
         let x = num_arg(machine, view, &args[0])?;
         let y = num_arg(machine, view, &args[1])?;
 
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let total = l
-                .checked_add(r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(total))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let total = l
-                .checked_add(r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, total)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            if let Some(ret) = Number::from_f64(l + r) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericDomainError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericDomainError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+        let total = add_numbers(machine.annotation(), &x, &y)?;
+        machine_return_num(machine, view, total)
     }
 }
 
@@ -241,14 +230,14 @@ impl StgIntrinsic for Sub {
             if let Some(ret) = Number::from_f64(l - r) {
                 machine_return_num(machine, view, ret)
             } else {
-                Err(ExecutionError::NumericDomainError(
+                Err(ExecutionError::NumericRangeError(
                     machine.annotation(),
                     x,
                     y,
                 ))
             }
         } else {
-            Err(ExecutionError::NumericDomainError(
+            Err(ExecutionError::NumericRangeError(
                 machine.annotation(),
                 x,
                 y,
@@ -305,14 +294,14 @@ impl StgIntrinsic for Mul {
             if let Some(ret) = Number::from_f64(l * r) {
                 machine_return_num(machine, view, ret)
             } else {
-                Err(ExecutionError::NumericDomainError(
+                Err(ExecutionError::NumericRangeError(
                     machine.annotation(),
                     x,
                     y,
                 ))
             }
         } else {
-            Err(ExecutionError::NumericDomainError(
+            Err(ExecutionError::NumericRangeError(
                 machine.annotation(),
                 x,
                 y,
@@ -375,14 +364,14 @@ impl StgIntrinsic for Div {
             if let Some(n) = num_from_floored(result) {
                 machine_return_num(machine, view, n)
             } else {
-                Err(ExecutionError::NumericDomainError(
+                Err(ExecutionError::NumericRangeError(
                     machine.annotation(),
                     x,
                     y,
                 ))
             }
         } else {
-            Err(ExecutionError::NumericDomainError(
+            Err(ExecutionError::NumericRangeError(
                 machine.annotation(),
                 x,
                 y,
@@ -430,19 +419,26 @@ impl StgIntrinsic for Mod {
                 .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
             machine_return_num(machine, view, result)
         } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            let q = (l / r).floor();
-            let result = l - r * q;
+            // The remainder of f64s is exact, where a quotient is not.
+            let rem = l % r;
+            let result = if rem == 0.0 {
+                0.0_f64.copysign(r)
+            } else if (rem < 0.0) != (r < 0.0) {
+                rem + r
+            } else {
+                rem
+            };
             if let Some(ret) = Number::from_f64(result) {
                 machine_return_num(machine, view, ret)
             } else {
-                Err(ExecutionError::NumericDomainError(
+                Err(ExecutionError::NumericRangeError(
                     machine.annotation(),
                     x,
                     y,
                 ))
             }
         } else {
-            Err(ExecutionError::NumericDomainError(
+            Err(ExecutionError::NumericRangeError(
                 machine.annotation(),
                 x,
                 y,
@@ -921,8 +917,13 @@ impl StgIntrinsic for Pow {
                     base,
                     exp,
                 ))
+            } else if b == 0.0 {
+                Err(ExecutionError::DivisionByZero(
+                    machine.annotation(),
+                    "a negative power (^) of zero".to_string(),
+                ))
             } else {
-                Err(ExecutionError::NumericDomainError(
+                Err(ExecutionError::NumericRangeError(
                     machine.annotation(),
                     base,
                     exp,
@@ -984,14 +985,14 @@ impl StgIntrinsic for PreciseDiv {
             if let Some(ret) = Number::from_f64(l / r) {
                 machine_return_num(machine, view, ret)
             } else {
-                Err(ExecutionError::NumericDomainError(
+                Err(ExecutionError::NumericRangeError(
                     machine.annotation(),
                     x,
                     y,
                 ))
             }
         } else {
-            Err(ExecutionError::NumericDomainError(
+            Err(ExecutionError::NumericRangeError(
                 machine.annotation(),
                 x,
                 y,
@@ -1043,14 +1044,14 @@ impl StgIntrinsic for Quot {
             if let Some(n) = num_from_floored(result) {
                 machine_return_num(machine, view, n)
             } else {
-                Err(ExecutionError::NumericDomainError(
+                Err(ExecutionError::NumericRangeError(
                     machine.annotation(),
                     x,
                     y,
                 ))
             }
         } else {
-            Err(ExecutionError::NumericDomainError(
+            Err(ExecutionError::NumericRangeError(
                 machine.annotation(),
                 x,
                 y,
@@ -1101,14 +1102,14 @@ impl StgIntrinsic for Rem {
             if let Some(ret) = Number::from_f64(l % r) {
                 machine_return_num(machine, view, ret)
             } else {
-                Err(ExecutionError::NumericDomainError(
+                Err(ExecutionError::NumericRangeError(
                     machine.annotation(),
                     x,
                     y,
                 ))
             }
         } else {
-            Err(ExecutionError::NumericDomainError(
+            Err(ExecutionError::NumericRangeError(
                 machine.annotation(),
                 x,
                 y,

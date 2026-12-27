@@ -17,6 +17,14 @@ tests: {
   μ: cal.parse("20200101T1020") cal.fields matches({y: 2020 m: 1 d: 1 H: 10 M: 20})
   ν: (cal.parse("20200101T1020") cal.fields)."{d:%02d}/{m:%02d}/{y:%04d}" //= "01/01/2020"
   ξ: cal.parse("2019-03-30") cal.format //= "2019-03-30T00:00:00+00:00"
+
+  ` "eu-xind0.1: a named zone has the offset of the date, not of 1 January 2000."
+  ο: cal.zdt(2024, 7, 1, 12, 0, 0, "Europe/London") cal.format //= "2024-07-01T12:00:00+01:00"
+  π: cal.zdt(2024, 1, 1, 12, 0, 0, "Europe/London") cal.format //= "2024-01-01T12:00:00+00:00"
+  ` "Of a time that the clocks repeat, the first is meant."
+  ρ: cal.zdt(2024, 10, 27, 1, 30, 0, "Europe/London") cal.format //= "2024-10-27T01:30:00+01:00"
+  ` "eu-xind0.1: the fields of a time make the same time."
+  σ: cal.parse("2020-01-01T10:20:30.123+01:00") cal.fields cal.datetime cal.format //= "2020-01-01T10:20:30.123+01:00"
 }
 
 RESULT: tests values all-true? then(:PASS, :FAIL)

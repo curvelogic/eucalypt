@@ -409,12 +409,16 @@ fn encode_scalar(
             write_len_bytes(out, dt.to_rfc3339().as_bytes());
             Ok(())
         }
-        Native::Set(_)
-        | Native::Dict(_)
-        | Native::NdArray(_)
-        | Native::Vec(_)
-        | Native::Prng(_)
-        | Native::Producer(_) => Err(not_serialisable(smid, combinator, "opaque value")),
+        Native::Set(_) => Err(not_serialisable(smid, combinator, "set")),
+        Native::Dict(_) => Err(not_serialisable(smid, combinator, "dict")),
+        Native::NdArray(_) => Err(not_serialisable(smid, combinator, "array")),
+        Native::Vec(_) => Err(not_serialisable(smid, combinator, "vec")),
+        Native::Prng(_) => Err(not_serialisable(
+            smid,
+            combinator,
+            "random number generator",
+        )),
+        Native::Producer(_) => Err(not_serialisable(smid, combinator, "stream")),
     }
 }
 

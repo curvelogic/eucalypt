@@ -7314,9 +7314,9 @@ worker raises a boundary error rather than corrupting the stream — but it
 cannot detect every impurity, so keep `f` pure.
 
 **Results must be data.** Only the serialisable subset crosses between
-processes: numbers, strings, symbols, booleans, null, lists of those, and
-blocks of those. A function, an IO action or an opaque value (a set, a vector,
-a PRNG, a producer handle) is a boundary error naming the value's kind and the
+processes: numbers, strings, symbols, booleans, null, dates, types, lists of
+those, and blocks of those. A function, an IO action or an opaque value (an
+array, a vec, a set, a dict, a PRNG, a producer handle) is a boundary error naming the value's kind and the
 combinator, not a silent misinterpretation:
 
 ```

@@ -46,6 +46,15 @@ tests: {
     ` "Handles negative numbers"
     a: [1, -2, 3, -4] running-sum //= [1, -1, 2, -2]
   }
+
+  running-exact: {
+    json: render-as(:json)
+    ` "eu-xind0.1: integers stay integers, and exact above 2^53"
+    a: [9007199254740993, 1] running-sum json //= ([9007199254740993, 9007199254740994] json)
+    b: [3, 9007199254740993, 1.5] running-max json //= ([3, 9007199254740993, 9007199254740993] json)
+    c: [3, 1, 4.5] running-min json //= ([3, 1, 1] json)
+    d: [1, 0.5, 2] running-sum json //= ([1, 1.5, 3.5] json)
+  }
 }
 
 RESULT: tests values map(values) map(all-true?) all-true? then(:PASS, :FAIL)

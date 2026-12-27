@@ -1093,6 +1093,15 @@ fn format_bad_timezone(tz: &str) -> String {
     )
 }
 
+/// The indefinite article for a kind of value.
+fn article(kind: &str) -> &'static str {
+    if kind.starts_with(['a', 'e', 'i', 'o', 'I']) {
+        "an"
+    } else {
+        "a"
+    }
+}
+
 /// Format a bad datetime components error with a hint about valid ranges
 fn format_bad_datetime_components(
     y: &Number,
@@ -1112,8 +1121,8 @@ fn format_bad_datetime_components(
         format!("hour {h} is out of range; valid hours are 0–23")
     } else if min.as_u64().is_some_and(|v| v > 59) {
         format!("minute {min} is out of range; valid minutes are 0–59")
-    } else if s.as_u64().is_some_and(|v| v > 59) {
-        format!("second {s} is out of range; valid seconds are 0–59")
+    } else if s.as_f64().is_some_and(|v| !(0.0..60.0).contains(&v)) {
+        format!("second {s} is out of range; valid seconds are from 0 up to, but not including, 60")
     } else {
         format!(
             "the combination ({y}, {m}, {d}) does not form a valid calendar date \
@@ -1309,6 +1318,9 @@ pub enum ExecutionError {
         Smid,
         Box<(Number, Number, Number, Number, Number, Number, String)>,
     ),
+    /// A local time that a named zone's clocks skip: `(local time, zone)`.
+    #[error("the time {} does not exist in {}: the clocks go forward past it\n  help: give a time after the change, or an offset such as '+0100' in place of the zone", .1.0, .1.1)]
+    SkippedLocalTime(Smid, Box<(String, String)>),
     #[error("{}", format_bad_timezone(.1))]
     BadTimeZone(Smid, String),
     #[error("bad timestamp ({1})")]
@@ -1378,7 +1390,7 @@ pub enum ExecutionError {
     /// serialisable data (a function, IO action, or an opaque value), or a
     /// live impure streaming import is in flight at the `par-*` call site.
     /// The boxed tuple is `(combinator_name, value_kind)`.
-    #[error("{}: cannot serialise a {} across the parallel boundary", .1.0, .1.1)]
+    #[error("{}: cannot serialise {} {} across the parallel boundary", .1.0, article(&.1.1), .1.1)]
     NotSerialisable(Smid, Box<(String, String)>),
     /// A value handed to or from a `par-*` combinator (named) has more levels
     /// of lists, blocks and metadata than the codec takes.
@@ -1747,6 +1759,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::NumericRangeError(s, _, _) => *s,
             ExecutionError::DivisionByZero(s, _) => *s,
             ExecutionError::BadDateTimeComponents(s, _) => *s,
+            ExecutionError::SkippedLocalTime(s, _) => *s,
             ExecutionError::BitwiseIntegerRequired(s, _) => *s,
             ExecutionError::ModularArithmetic(s, _) => *s,
             ExecutionError::MathFunction(s, _) => *s,
@@ -2352,10 +2365,15 @@ impl ExecutionError {
                 }
                 notes
             }
+            ExecutionError::NotSerialisable(..) => vec![
+                "only numbers, strings, symbols, booleans, null, dates and types, and lists and \
+                 blocks of these, can be passed to or from a worker"
+                    .to_string(),
+            ],
             ExecutionError::BadDateTimeComponents(_, _) => {
                 vec![
                     "valid ranges: year (any integer), month (1–12), day (1–28/29/30/31 \
-                     depending on month), hour (0–23), minute (0–59), second (0–59)"
+                     depending on month), hour (0–23), minute (0–59), second (0 up to 60)"
                         .to_string(),
                 ]
             }

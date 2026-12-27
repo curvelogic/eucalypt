@@ -140,7 +140,18 @@ shuffle-card: {
   ]
 }.ok
 
+` "eu-xind0.1: the remainder of floats is exact, and has the sign of the divisor."
+float-remainders: [
+  (10.0 ^ 22) % 7 = 4,
+  (-1 * (10.0 ^ 22)) % 7 = 3,
+  -7.5 % 2 = 0.5,
+  7.5 % -2 = -0.5,
+  -7.0 % 7 = 0,
+  7.5 % 2 = 1.5
+]
+
 RESULT: [
+  float-remainders,
   mulmod-basic,
   mulmod-boundary,
   normalised,

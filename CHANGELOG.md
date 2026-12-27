@@ -23,12 +23,23 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
 - **A name defined in two nested scopes can give a different, correct result** (see *Fixed*): code in the outer scope that used the outer definition was sometimes given the inner one.
 - **A call with more than 255 arguments is an error** (see *Fixed*): it was left out of the output, or failed with an unrelated message.
+- **`sort-nums`, `running-sum`, `running-max` and `running-min` keep integers as integers** (see *Fixed*): `[3, 1, 2] sort-nums` was `[1.0, 2.0, 3.0]` in JSON. A running sum that overflows is an error, where it gave 0.
+- **`cal.zdt` with a named zone uses the offset at the time given** (see *Fixed*): it used the zone's offset on 1 January 2000, so summer times were an hour out. A time that the clocks skip is an error.
+- **`transpose` of rows with different lengths is an error** (see *Fixed*): when the first row was the shortest, the rest of the others was dropped.
+- **`str.starts-with?` and `str.ends-with?` anchor the whole pattern** (see *Fixed*): `"xb" str.starts-with?("a|b")` was true.
 
 ### Fixed
 
 - **A name keeps the definition it was written against** — when a scope redefined a name from the scope around it, values in the outer scope could be given the inner definition: with `f(n): n * 10`, `{ a: f(1) b: a }.({ a: f(2) c: b }.[a, b, c])` gave `[10, 10, 10]` where it should give `[20, 10, 10]`.
 - **`eu dump split` and `eu dump stg` give the same output from run to run** — bindings that depend on each other could change order.
 - **Too many arguments is a clear error** — a call with more than 255 arguments could vanish from the output with exit code 0. That, a function of more than 255 parameters, and a partial application that supplies or leaves more than 16 arguments now stop with a message that states the limit and shows the place.
+- **Sorted and running numbers are exact** — `sort-nums`, `running-sum`, `running-max` and `running-min` turned integers into floats, and rounded those above 2^53.
+- **`%` of a large float is exact** — `(10.0 ^ 22) % 7` was 0 and is 4.
+- **A date in a named zone has the right offset** — noon on 1 July 2024 in `Europe/London` is now `+01:00`. Of a time that happens twice when the clocks go back, the first is meant; give an offset such as `+0000` for the second. `cal.zdt` and `cal.datetime` also take fractions of a second, as `cal.fields` gives.
+- **`transpose([])` is `[]`** — it failed with `head of empty list`.
+- **`str.starts-with?` and `str.ends-with?` with alternatives** — in a pattern such as `a|b`, only one alternative was tied to the start or the end.
+- **Overflow and division by zero say so** — a float result too large, and zero to a negative power, were reported as mixing integers and floats.
+- **`par-map` names what it cannot pass to a worker** — an array, vec, set or dict was `a opaque value`, and the message now lists what can be passed.
 - **`io.exec` passes every argument** — a command list built with `++`, `map` and the like was read only as far as it had been evaluated, so `io.exec(["echo", "a"] ++ ["b"])` ran `echo a`, with no error. Empty arguments at the end of a list were dropped as well, and `stdin` with the text `null` was taken as no input.
 - **An IO command that times out is killed** — it was left running, so steps after the timeout still happened. The time taken to write its `stdin` now counts too, a command that does not read its input no longer fails with `Broken pipe`, and one that writes a lot while it still has input to read no longer hangs. Output is limited to `--heap-limit-mib`; it was read without limit.
 - **A long chain of `io.bind` is not a crash** — binds nested in the first argument, as built by a fold over a list, overflowed the native stack at some 100,000 steps.

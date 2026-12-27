@@ -33,11 +33,19 @@ use super::{
     tags::DataConstructor,
 };
 
-/// Convert a TZ representation to a FixedOffset
+/// The offset a TZ representation stands for at a given local time.
 ///
 /// Accepts: numeric offsets (+02:00, -0500, +01:00:00), "Z" for UTC,
 /// and IANA timezone names (e.g. "UTC", "Europe/London") via chrono-tz.
-fn offset_from_tz_str(smid: Smid, tz_str: &str) -> Result<FixedOffset, ExecutionError> {
+///
+/// When a named zone's clocks go back, some local times happen twice: the
+/// first is meant, before the change. When they go forward some never happen,
+/// which is an error. A numeric offset says exactly which time is meant.
+fn offset_at(
+    smid: Smid,
+    tz_str: &str,
+    local: &NaiveDateTime,
+) -> Result<FixedOffset, ExecutionError> {
     // Try "Z" for UTC
     if tz_str == "Z" {
         return FixedOffset::east_opt(0)
@@ -66,15 +74,26 @@ fn offset_from_tz_str(smid: Smid, tz_str: &str) -> Result<FixedOffset, Execution
 
     // Try IANA timezone names via chrono-tz
     if let Ok(zone) = tz_str.parse::<Tz>() {
-        return Ok(zone
-            .with_ymd_and_hms(2000, 1, 1, 0, 0, 0)
-            .single()
-            .expect("Y2K date is always valid in any timezone")
-            .offset()
-            .fix());
+        return match zone.offset_from_local_datetime(local) {
+            LocalResult::Single(offset) | LocalResult::Ambiguous(offset, _) => Ok(offset.fix()),
+            LocalResult::None => Err(ExecutionError::SkippedLocalTime(
+                smid,
+                Box::new((local.to_string(), tz_str.to_string())),
+            )),
+        };
     }
 
     Err(ExecutionError::BadTimeZone(smid, tz_str.to_string()))
+}
+
+/// Split a number of seconds, such as `ZDT.FIELDS` gives, into whole seconds
+/// and nanoseconds. `None` if it is not within a minute.
+fn seconds_and_nanos(sec: &Number) -> Option<(u32, u32)> {
+    const NANOS: f64 = 1e9;
+    let value = sec.as_f64().filter(|s| (0.0..60.0).contains(s))?;
+    // A fraction that rounds up to the next second stays within this one.
+    let nanos = ((value.fract() * NANOS).round() as u32).min(999_999_999);
+    Some((value.trunc() as u32, nanos))
 }
 
 /// ZDT(y, m, d, h, M, s, Z) - create a zoned date time
@@ -116,13 +135,13 @@ impl StgIntrinsic for Zdt {
             )
         };
 
-        if let (Some(yy), Some(mm), Some(dd), Some(hours), Some(mins), Some(secs)) = (
+        if let (Some(yy), Some(mm), Some(dd), Some(hours), Some(mins), Some((secs, nanos))) = (
             y.as_i64(),
             m.as_u64(),
             d.as_u64(),
             hour.as_u64(),
             min.as_u64(),
-            sec.as_u64(),
+            seconds_and_nanos(&sec),
         ) {
             let date = NaiveDate::from_ymd_opt(
                 yy.try_into().ok().ok_or_else(err)?,
@@ -131,15 +150,16 @@ impl StgIntrinsic for Zdt {
             )
             .ok_or_else(err)?;
 
-            let time = NaiveTime::from_hms_opt(
+            let time = NaiveTime::from_hms_nano_opt(
                 hours.try_into().ok().ok_or_else(err)?,
                 mins.try_into().ok().ok_or_else(err)?,
-                secs.try_into().ok().ok_or_else(err)?,
+                secs,
+                nanos,
             )
             .ok_or_else(err)?;
 
             let datetime = NaiveDateTime::new(date, time);
-            let offset = offset_from_tz_str(smid, &tz)?;
+            let offset = offset_at(smid, &tz, &datetime)?;
             if let LocalResult::Single(zdt) = offset.from_local_datetime(&datetime) {
                 machine_return_zdt(machine, view, zdt)
             } else {
@@ -377,32 +397,52 @@ pub mod tests {
     use super::*;
     use chrono::FixedOffset;
 
-    #[test]
-    pub fn test_tz_parse() {
-        assert_eq!(
-            offset_from_tz_str(Smid::default(), "-02:00").unwrap(),
-            FixedOffset::west_opt(2 * 60 * 60).unwrap()
-        );
-        assert_eq!(
-            offset_from_tz_str(Smid::default(), "+02:00").unwrap(),
-            FixedOffset::east_opt(2 * 60 * 60).unwrap()
-        );
-        assert_eq!(
-            offset_from_tz_str(Smid::default(), "UTC").unwrap(),
-            FixedOffset::east_opt(0).unwrap()
-        );
-        assert_eq!(
-            offset_from_tz_str(Smid::default(), "Z").unwrap(),
-            FixedOffset::east_opt(0).unwrap()
-        );
+    fn local(y: i32, m: u32, d: u32, hour: u32, min: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(y, m, d)
+            .and_then(|date| date.and_hms_opt(hour, min, 0))
+            .unwrap()
     }
 
-    /// `offset_from_tz_str` reads a zone's offset at the start of 2000, and
-    /// expects every zone to have exactly one there.
+    fn offset_hours(tz: &str, at: NaiveDateTime) -> Option<i32> {
+        let offset = offset_at(Smid::default(), tz, &at).ok()?;
+        Some(offset.local_minus_utc() / (60 * 60))
+    }
+
     #[test]
-    fn every_named_zone_has_an_offset_at_y2k() {
-        for zone in chrono_tz::TZ_VARIANTS {
-            offset_from_tz_str(Smid::default(), zone.name()).unwrap();
-        }
+    pub fn test_tz_parse() {
+        let at = local(2000, 1, 1, 0, 0);
+        assert_eq!(offset_hours("-02:00", at), Some(-2));
+        assert_eq!(offset_hours("+02:00", at), Some(2));
+        assert_eq!(offset_hours("UTC", at), Some(0));
+        assert_eq!(offset_hours("Z", at), Some(0));
+        assert_eq!(offset_hours("Nowhere", at), None);
+    }
+
+    /// A named zone's offset is the one in force at the local time, on
+    /// either side of the equator and of both clock changes (eu-xind0.1).
+    #[test]
+    fn a_named_zone_has_the_offset_of_the_local_time() {
+        let london = |m, d, hour, min| offset_hours("Europe/London", local(2024, m, d, hour, min));
+        assert_eq!(london(1, 1, 12, 0), Some(0));
+        assert_eq!(london(7, 1, 12, 0), Some(1));
+        // The clocks go forward from 01:00 to 02:00 ...
+        assert_eq!(london(3, 31, 0, 59), Some(0));
+        assert_eq!(london(3, 31, 1, 30), None);
+        assert_eq!(london(3, 31, 2, 0), Some(1));
+        // ... and back from 02:00 to 01:00: the first 01:30 is meant.
+        assert_eq!(london(10, 27, 1, 30), Some(1));
+        assert_eq!(london(10, 27, 2, 0), Some(0));
+        let sydney = |m| offset_hours("Australia/Sydney", local(2024, m, 1, 12, 0));
+        assert_eq!((sydney(1), sydney(7)), (Some(11), Some(10)));
+    }
+
+    #[test]
+    fn seconds_split_into_whole_and_nanos() {
+        let split = |s: f64| seconds_and_nanos(&Number::from_f64(s).unwrap());
+        assert_eq!(split(30.0), Some((30, 0)));
+        assert_eq!(split(30.123), Some((30, 123_000_000)));
+        assert_eq!(split(59.999_999_999_9), Some((59, 999_999_999)));
+        assert_eq!(split(60.0), None);
+        assert_eq!(split(-0.5), None);
     }
 }

@@ -91,6 +91,14 @@ computed-args: {
   i: computed-str(1) str.len //= 1
 }
 
-RESULT: (checks.trues ++ checks2.trues ++ checks3.trues ++ checks4.trues ++ checks5.trues ++ (case-tests values) ++ (computed-args values))
+` "eu-xind0.1: the anchor applies to every alternative of the pattern."
+anchored: [
+  "xb" str.starts-with?("a|b") not,
+  "bx" str.starts-with?("a|b"),
+  "ax" str.ends-with?("a|b") not,
+  "xa" str.ends-with?("a|b")
+]
+
+RESULT: (anchored ++ checks.trues ++ checks2.trues ++ checks3.trues ++ checks4.trues ++ checks5.trues ++ (case-tests values) ++ (computed-args values))
         all-true?
         then(:PASS, :FAIL)

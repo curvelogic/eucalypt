@@ -1274,11 +1274,11 @@ str: {
 
   ` { doc: "`starts-with?(re, s)` - true if string `s` starts with a match for regex `re`."
       type: s"string → string → bool" }
-  starts-with?(re, s): __STR_CONTAINS(["^", re] join-on(""), s)
+  starts-with?(re, s): __STR_CONTAINS(["^(?:", re, ")"] join-on(""), s)
 
   ` { doc: "`ends-with?(re, s)` - true if string `s` ends with a match for regex `re`."
       type: s"string → string → bool" }
-  ends-with?(re, s): __STR_CONTAINS([re, "$"] join-on(""), s)
+  ends-with?(re, s): __STR_CONTAINS(["(?:", re, ")$"] join-on(""), s)
 
   ` { doc: "`shell-escape(s)` - wrap string in single quotes for safe shell use. Embedded single quotes are escaped."
       type: s"string → string" }
@@ -1558,7 +1558,9 @@ __split-at(n, l): {
 ` { doc: "`transpose(rows)` - transpose a matrix (list of lists)."
     type: s"[[a]] → [[a]]" }
 transpose(rows): {
-  aux(rs): if(rs head nil?, [], cons(rs map(head), aux(rs map(tail))))
+  aux(rs): cond[rs all(nil?) => [],
+                rs any(nil?) => panic("transpose: the rows are not all the same length"),
+                cons(rs map(head), aux(rs map(tail)))]
 }.aux(rows)
 
 ` { doc: "`take-while(p?, l)` - initial elements of list `l` while `p?` is true."

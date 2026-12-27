@@ -9710,6 +9710,41 @@ pub fn test_error_543_partial_application_too_many_supplied() {
     run_error_test(&error_opts("543_partial_application_too_many_supplied.eu"));
 }
 
+#[test]
+pub fn test_error_544_running_sum_overflow() {
+    run_error_test(&error_opts("544_running_sum_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_545_float_overflow() {
+    run_error_test(&error_opts("545_float_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_546_negative_power_of_zero() {
+    run_error_test(&error_opts("546_negative_power_of_zero.eu"));
+}
+
+#[test]
+pub fn test_error_547_transpose_ragged_rows() {
+    run_error_test(&error_opts("547_transpose_ragged_rows.eu"));
+}
+
+#[test]
+pub fn test_error_548_local_time_skipped() {
+    run_error_test(&error_opts("548_local_time_skipped.eu"));
+}
+
+#[test]
+pub fn test_error_549_date_seconds_out_of_range() {
+    run_error_test(&error_opts("549_date_seconds_out_of_range.eu"));
+}
+
+#[test]
+pub fn test_error_550_pp_array_not_serialisable() {
+    run_error_test(&error_opts("550_pp_array_not_serialisable.eu"));
+}
+
 /// Sorting does not depend on the order of its input: a list already in order,
 /// or in reverse, takes no more than a few times the ticks of a shuffled one.
 /// Taking the first element as a pivot made each cost the square or more.
