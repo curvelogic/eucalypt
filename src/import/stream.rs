@@ -80,7 +80,7 @@ impl CsvProducer {
     pub fn open(path: &str) -> std::io::Result<Self> {
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(true)
-            .from_reader(LimitedLines::new(File::open(path)?));
+            .from_reader(LimitedLines::of_csv(File::open(path)?));
         let headers = reader
             .headers()
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?

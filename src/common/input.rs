@@ -44,18 +44,32 @@ fn read_text(input: impl Read, limit: u64) -> io::Result<String> {
 }
 
 /// A stream whose lines have a limit: a stream may go on for ever, but each
-/// line is held whole.
+/// line is held whole. A newline inside a quoted CSV field ends a line here,
+/// so a field that is never closed has no limit.
 pub struct LimitedLines<R> {
     inner: R,
+    /// The bytes that end a line
+    ends: &'static [u8],
     limit: u64,
     /// The length so far of the line being read
     line: u64,
 }
 
 impl<R: Read> LimitedLines<R> {
+    /// Lines that end in `\n`.
     pub fn new(inner: R) -> Self {
+        Self::ending_in(b"\n", inner)
+    }
+
+    /// Lines that end in `\n`, `\r` or both, as the rows of a CSV file may.
+    pub fn of_csv(inner: R) -> Self {
+        Self::ending_in(b"\n\r", inner)
+    }
+
+    fn ending_in(ends: &'static [u8], inner: R) -> Self {
         LimitedLines {
             inner,
+            ends,
             limit: MAX_BYTES,
             line: 0,
         }
@@ -65,8 +79,8 @@ impl<R: Read> LimitedLines<R> {
 impl<R: Read> Read for LimitedLines<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
-        self.line = match buf[..n].iter().rposition(|b| *b == b'\n') {
-            Some(newline) => (n - newline - 1) as u64,
+        self.line = match buf[..n].iter().rposition(|b| self.ends.contains(b)) {
+            Some(end) => (n - end - 1) as u64,
             None => self.line + n as u64,
         };
         if self.line > self.limit {
@@ -92,8 +106,7 @@ mod tests {
 
     #[test]
     fn a_line_without_end_is_not_read_for_ever() {
-        let read = |input: &mut dyn Read| {
-            let mut lines = LimitedLines::new(input);
+        fn read<R: Read>(mut lines: LimitedLines<R>) -> Result<usize, io::ErrorKind> {
             lines.limit = 10;
             let mut buf = [0; 7];
             let mut total = 0;
@@ -104,9 +117,16 @@ mod tests {
                     Err(e) => return Err(e.kind()),
                 }
             }
-        };
-        assert_eq!(read(&mut io::repeat(b'a')), Err(TOO_LONG));
-        assert_eq!(read(&mut "0123456789\n".repeat(50).as_bytes()), Ok(550));
-        assert_eq!(read(&mut &b"0\n0123456789a"[..]), Err(TOO_LONG));
+        }
+        let (lines, rows) = ("0123456789\n".repeat(50), "0123456789\r".repeat(50));
+        assert_eq!(read(LimitedLines::new(io::repeat(b'a'))), Err(TOO_LONG));
+        assert_eq!(read(LimitedLines::new(lines.as_bytes())), Ok(550));
+        assert_eq!(read(LimitedLines::new(rows.as_bytes())), Err(TOO_LONG));
+        let last = &b"0\n0123456789a"[..];
+        assert_eq!(read(LimitedLines::new(last)), Err(TOO_LONG));
+        // Any of the ends that a CSV row may have starts a new line.
+        assert_eq!(read(LimitedLines::of_csv(io::repeat(b'a'))), Err(TOO_LONG));
+        assert_eq!(read(LimitedLines::of_csv(lines.as_bytes())), Ok(550));
+        assert_eq!(read(LimitedLines::of_csv(rows.as_bytes())), Ok(550));
     }
 }

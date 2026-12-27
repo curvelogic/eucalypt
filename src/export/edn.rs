@@ -61,8 +61,10 @@ impl FromPairs<Value, Value> for Value {
     }
 }
 
-/// Whether `:` and then `name` is a keyword to every EDN reader. EDN allows a
-/// `:` or `#` in one too, but the reader that eucalypt uses does not.
+/// Whether `:` and then `name` reads back as one keyword in the reader that
+/// eucalypt uses. EDN also allows a `:` or `#` inside a keyword, which that
+/// reader does not, and does not allow one to start with a number, which that
+/// reader does.
 fn is_keyword_name(name: &str) -> bool {
     let is_part = |part: &str| {
         let constituent = |c: char| c.is_alphanumeric() || ".*+!-_?$%&=<>".contains(c);
