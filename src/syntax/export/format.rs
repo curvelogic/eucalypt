@@ -373,9 +373,9 @@ impl Formatter {
 
     /// Sort the comments among `siblings`, up to the next node.
     ///
-    /// `indent` is the indentation of the line the thing before them starts on.
     /// A comment directly below one at the end of a line continues it if it is
-    /// indented further than that:
+    /// indented further than the line that `element`, the thing before them,
+    /// starts on:
     ///
     /// ```text
     /// a: 1  # a note on a
@@ -386,7 +386,7 @@ impl Formatter {
     fn sort_comments(
         &self,
         siblings: impl Iterator<Item = SyntaxElement>,
-        indent: usize,
+        element: &SyntaxElement,
     ) -> Comments {
         let mut found = Comments {
             before: String::new(),
@@ -396,6 +396,9 @@ impl Formatter {
         // breaks in all of it
         let mut gap = String::new();
         let mut breaks = 0;
+        // Found only once a comment needs it: a line can hold any number of
+        // declarations, but only its last has a comment at its end.
+        let mut indent = None;
         for token in siblings.map_while(|s| s.into_token()) {
             match token.kind() {
                 SyntaxKind::WHITESPACE => {
@@ -412,7 +415,7 @@ impl Formatter {
                     let continues = !found.before.is_empty()
                         && breaks == 1
                         && gap.starts_with('\n')
-                        && gap.len() - 1 > indent;
+                        && gap.len() - 1 > *indent.get_or_insert_with(|| self.line_indent(element));
                     if found.after.is_empty() && (breaks == 0 || continues) {
                         if gap.is_empty() {
                             gap.push(' ');
@@ -444,6 +447,10 @@ impl Formatter {
             if t.kind() == SyntaxKind::WHITESPACE && (line_breaks(t.text()) > 0 || prev.is_none()) {
                 let ws = self.normalize_whitespace(t.text(), 0);
                 return ws.rsplit('\n').next().map_or(0, str::len);
+            }
+            // The line starts inside a string
+            if t.kind() != SyntaxKind::WHITESPACE && line_breaks(t.text()) > 0 {
+                return 0;
             }
         }
         0
@@ -513,7 +520,7 @@ impl Formatter {
             let siblings = std::iter::successors(decl.syntax().next_sibling_or_token(), |s| {
                 s.next_sibling_or_token()
             });
-            let comments = self.sort_comments(siblings, self.line_indent(&element));
+            let comments = self.sort_comments(siblings, &element);
             docs.push(RcDoc::text(comments.before));
             leading = comments.after;
         }
@@ -549,8 +556,7 @@ impl Formatter {
         if end == 0 || trailing.iter().all(|c| c.kind() != SyntaxKind::COMMENT) {
             return (self.reformat_block_metadata(meta), none);
         }
-        let indent = self.line_indent(&children[end - 1]);
-        let comments = self.sort_comments(trailing.iter().cloned(), indent);
+        let comments = self.sort_comments(trailing.iter().cloned(), &children[end - 1]);
 
         let mut text = String::new();
         let mut col = 0;
@@ -1480,6 +1486,11 @@ mod tests {
                 "a: 1 # one\n   # two\n\nb: 2\n",
             ),
             ("{ :m } # m\n# a\na: 1\n", "{ :m } # m\n\n# a\na: 1\n"),
+            // The line of `b` starts inside a string, not four spaces in
+            (
+                "    a: \"x\ny\" b: 2 # b\n  # more\n",
+                "a: \"x\ny\"\n\nb: 2 # b\n  # more\n",
+            ),
             // Nothing to continue
             ("a: 1\n  # b\nb: 2\n", "a: 1\n\n# b\nb: 2\n"),
         ]);
@@ -1923,6 +1934,22 @@ mod correctness_tests {
         let src = "x: [\"a\nb\", 1]\n";
         let out = reformat_checked(src);
         assert_eq!(out, "x: [\n  \"a\nb\",\n  1\n]\n");
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn many_declarations_on_a_line_take_linear_time() {
+        // The start of the line was looked for from each of them.
+        let formatter = Formatter::new(FormatterConfig::new(80, 2, true));
+        crate::syntax::rowan::scaling::assert_prepared_linear_in_depth(
+            "declarations on a line",
+            crate::syntax::rowan::scaling::FORMATTED,
+            // As many declarations as the source has blocks
+            |src| parse_unit(&"k: 1 ".repeat(src.matches('{').count())).tree(),
+            |unit| {
+                formatter.lay_out_unit(unit).unwrap();
+            },
+        );
     }
 
     #[test]
