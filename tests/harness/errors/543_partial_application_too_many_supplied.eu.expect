@@ -1,0 +1,4 @@
+exit: 1
+stderr: "this partial application supplies 17 and leaves 1 of 18 arguments, but the limit is 16 of each"
+stderr-absent: "PAP"
+location: 4:10

@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/543_partial_application_too_many_supplied
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/543_partial_application_too_many_supplied.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/543_partial_application_too_many_supplied.eu:4:10
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: this partial application supplies 17 and leaves 1 of 18 arguments, but the limit is 16 of each
+  ┌─ tests/harness/errors/543_partial_application_too_many_supplied.eu:4:10
+  │
+4 │ partial: last(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+  │          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = pass the remaining arguments in the same call, or take some of them together in a list or block
+  = while evaluating (outermost first):
+    - partial at 543_partial_application_too_many_supplied.eu:4:10

@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/542_partial_application_too_many_pending
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/542_partial_application_too_many_pending.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/542_partial_application_too_many_pending.eu:4:10
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: this partial application supplies 1 and leaves 17 of 18 arguments, but the limit is 16 of each
+  ┌─ tests/harness/errors/542_partial_application_too_many_pending.eu:4:10
+  │
+4 │ partial: last(0)
+  │          ^^^^^^^
+  │
+  = pass the remaining arguments in the same call, or take some of them together in a list or block
+  = while evaluating (outermost first):
+    - partial at 542_partial_application_too_many_pending.eu:4:10

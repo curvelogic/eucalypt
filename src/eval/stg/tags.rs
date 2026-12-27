@@ -87,7 +87,7 @@ impl DataConstructor {
             DataConstructor::ListCons => 2,
             DataConstructor::Block => 2,
             DataConstructor::BlockPair => 2,
-            DataConstructor::BlockKvList => 2,
+            DataConstructor::BlockKvList => 1,
             DataConstructor::BoxedZdt => 1,
             DataConstructor::IoReturn => 2,
             DataConstructor::IoBind => 3,

@@ -1859,6 +1859,56 @@ pub fn open_expr_vars(names: &[Option<&str>], depth: u32, expr: &RcExpr) -> RcEx
     }
 }
 
+/// Walk an expression, renumbering every `Var::Bound` that refers to a scope
+/// outside `expr` itself. `renumber(scope, binder)` is given the scope index as
+/// seen from the root of `expr` (0 = the scope directly enclosing it) and
+/// returns the new pair, on the same footing. Free variables and variables
+/// bound within `expr` are untouched.
+///
+/// A pass that rearranges scopes uses this rather than opening and re-closing
+/// them: closing goes by name, and two scopes may bind the same one.
+pub fn renumber_bound_vars<F: Fn(u32, u32) -> (u32, u32)>(
+    renumber: &F,
+    depth: u32,
+    expr: &RcExpr,
+) -> RcExpr {
+    match &*expr.inner {
+        Expr::Var(s, Var::Bound(bv)) if bv.scope >= depth => {
+            let (scope, binder) = renumber(bv.scope - depth, bv.binder);
+            RcExpr::from(Expr::Var(
+                *s,
+                Var::Bound(BoundVar {
+                    scope: scope + depth,
+                    binder,
+                    name: bv.name.clone(),
+                }),
+            ))
+        }
+        Expr::Var(_, _) => expr.clone(),
+        Expr::Let(s, scope, t) => RcExpr::from(Expr::Let(
+            *s,
+            Scope {
+                pattern: scope
+                    .pattern
+                    .iter()
+                    .map(|b| b.with_expr(renumber_bound_vars(renumber, depth + 1, &b.expr)))
+                    .collect(),
+                body: renumber_bound_vars(renumber, depth + 1, &scope.body),
+            },
+            *t,
+        )),
+        Expr::Lam(s, inl, scope) => RcExpr::from(Expr::Lam(
+            *s,
+            *inl,
+            Scope {
+                pattern: scope.pattern.clone(),
+                body: renumber_bound_vars(renumber, depth + 1, &scope.body),
+            },
+        )),
+        _ => expr.walk(&|e| renumber_bound_vars(renumber, depth, &e)),
+    }
+}
+
 /// Return `true` if `expr` has `export: :internal` in its outermost `Meta` wrapper.
 ///
 /// Used by:

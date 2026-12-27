@@ -20270,7 +20270,7 @@ other: 1
 '"{42}"'`) turns the silence into a crash instead:
 
 ```text
-error: bytecode: PAP arity out of range (supplied 1, pending 42, max 16)
+error: this partial application supplies 1 and leaves 42 of 43 arguments, but the limit is 16 of each
 ```
 
 **Fixes**:

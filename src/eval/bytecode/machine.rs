@@ -1560,8 +1560,7 @@ pub fn return_data(
     // analysis) sizes a case branch's frame by the constructor's arity; the
     // frame built here is `args.len()` wide. They must agree.
     debug_assert!(
-        tag == DataConstructor::BlockKvList.tag()
-            || DataConstructor::try_from(tag).map_or(true, |c| c.arity() == args.len()),
+        DataConstructor::try_from(tag).map_or(true, |c| c.arity() == args.len()),
         "constructor arity differs from the node's argument count (tag {tag})"
     );
     let Some(cont) = state.pop_continuation() else {
@@ -2418,13 +2417,7 @@ pub fn partially_apply(
     let supplied = args.len();
     let pending = fun.arity() as usize - supplied;
     let tmpl = prog.pap_offset(supplied, pending).ok_or_else(|| {
-        ExecutionError::Panic(
-            fun.annotation(),
-            format!(
-                "bytecode: PAP arity out of range (supplied {supplied}, pending {pending}, max {})",
-                super::PAP_MAX_ARITY
-            ),
-        )
+        ExecutionError::PartialApplicationTooLarge(fun.annotation(), supplied, pending)
     })?;
     let env = view.from_values(
         std::iter::once(BcValue::Closure(*fun)).chain(args.as_slice().iter().cloned()),
@@ -6627,11 +6620,6 @@ impl BcBifContext<'_, '_> {
                         let entry = read_u32(code, &mut pc);
                         if entry != NO_BRANCH {
                             let tag = min_tag.checked_add(i)?;
-                            // `BlockKvList` is built with one field though its
-                            // arity is 2, so the arity cannot size its frame.
-                            if tag == DataConstructor::BlockKvList.tag() {
-                                return None;
-                            }
                             let arity = super::closed::branch_frame_size(tag)?;
                             work.push((entry as usize, depth + arity));
                         }
