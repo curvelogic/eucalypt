@@ -1713,15 +1713,14 @@ from it.
 ### 5.21 Cons Pattern Only Valid in Function Parameters
 
 The `[h : t]` destructuring pattern is only valid in a **function
-parameter position**. In a list expression the colon is ignored, with no
-error or warning, so the list is not the one you meant:
+parameter position**. In a list expression the colon is an error:
 
 ```eu,notest
 # VALID — cons pattern in function parameter
 first([h : t]): h
 
 # INVALID — colon is not a list separator in expressions
-bad: [1 : [2, 3]]   # => [1, [2, 3]], not [1, 2, 3]
+bad: [1 : [2, 3]]   # error: a list cannot contain ':'
 ```
 
 In expressions, use the `‖` cons operator or `cons` prelude function:

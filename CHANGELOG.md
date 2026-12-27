@@ -32,6 +32,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`floor`, `ceiling`, `⌊n⌋` and `⌈n⌉` give an integer** (see *Fixed*): `floor(2.7)` was `2.0` in JSON.
 - **A left shift that overflows is an error** (see *Fixed*): bits shifted past the 64th were lost, so `1 ≪ 63` was negative and `2 ≪ 63` was 0.
 - **An array has at most 32 dimensions** (see *Fixed*): one with more is an error when it is created.
+- **A `:` in a list is an error, except in a parameter** (see *Fixed*): `[1 : [2, 3]]` was read as `[1, [2, 3]]`.
+- **A list left open at the end of the input is an error** (see *Fixed*): it was read as if it were closed.
+- **An operator before its operand can follow any other operator** (see *Fixed*): `3 * ∸ 2` is `-6`, where it was an error or a different result.
 
 ### Fixed
 
@@ -58,6 +61,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An array of very many dimensions is refused at once** — `arr.zeros`, `arr.of`, `arr.reshape` and the other functions that create one accept at most 32. Rendering one with thousands used up memory before it failed.
 - **Sets and dicts with the same contents are equal** — `=` asked whether they were the same object, so `([1, 2] set.of) = ([2, 1] set.of)` was false. The values of a dict are compared as `=` compares them. Two blocks are still equal only when their keys are in the same order.
 - **`floor` and `ceiling` return integers** — as `round` and `trunc` do, when the result fits in 64 bits.
+- **A mistake in a list is reported** — a list with no `]` before the end of the input was accepted, and the `:` of a `[head : tail]` pattern was ignored in a list that is not a pattern.
+- **An operator before its operand can follow one that binds more tightly** — `3 * ∸ 2` and `1 + ▶y`, where `▶` is a prefix operator of low precedence, applied the first operator before its right operand was read.
+- **A string, symbol or number that is not finished says so** — a string of one quote, or one that ends in an escaped quote, and `1.` were reported as something else or not at the right place.
 - **A left shift does not lose bits** — `≪` and `bit.shl` stop with the overflow error that `*` gives.
 - **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
 - **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.

@@ -9770,6 +9770,41 @@ pub fn test_error_555_dict_equality_evaluates_values() {
     run_error_test(&error_opts("555_dict_equality_evaluates_values.eu"));
 }
 
+#[test]
+pub fn test_error_566_colon_in_list() {
+    run_error_test(&error_opts("566_colon_in_list.eu"));
+}
+
+#[test]
+pub fn test_error_567_unterminated_list() {
+    run_error_test(&error_opts("567_unterminated_list.eu"));
+}
+
+#[test]
+pub fn test_error_568_unterminated_list_argument() {
+    run_error_test(&error_opts("568_unterminated_list_argument.eu"));
+}
+
+#[test]
+pub fn test_error_569_unterminated_string_quote_only() {
+    run_error_test(&error_opts("569_unterminated_string_quote_only.eu"));
+}
+
+#[test]
+pub fn test_error_570_unterminated_symbol() {
+    run_error_test(&error_opts("570_unterminated_symbol.eu"));
+}
+
+#[test]
+pub fn test_error_571_unterminated_cstring_escaped_quote() {
+    run_error_test(&error_opts("571_unterminated_cstring_escaped_quote.eu"));
+}
+
+#[test]
+pub fn test_error_572_number_without_decimals() {
+    run_error_test(&error_opts("572_number_without_decimals.eu"));
+}
+
 /// Sorting does not depend on the order of its input: a list already in order,
 /// or in reverse, takes no more than a few times the ticks of a shuffled one.
 /// Taking the first element as a pivot made each cost the square or more.

@@ -1,0 +1,2 @@
+` "eu-xind0.1: an escaped quote does not close a c-string"
+result: c"a\"

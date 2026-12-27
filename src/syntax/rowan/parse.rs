@@ -104,9 +104,19 @@ impl<'text> Parser<'text> {
     /// A pre-scan of the token stream is performed to populate the bracket
     /// registry before the main parse begins.
     pub fn new(text: &'text str) -> Self {
-        let tokens: Vec<_> = Lexer::from_text(text)
+        let mut lexer = Lexer::from_text(text);
+        let tokens: Vec<_> = lexer
+            .by_ref()
             .map(|(tok, span)| (tok, &text[(span.start().into())..span.end().into()]))
             .collect();
+        let errors = lexer.unterminated().map(|(kind, span)| {
+            let range =
+                TextRange::new(u32::from(span.start()).into(), u32::from(span.end()).into());
+            match kind {
+                SYMBOL | SINGLE_QUOTE_IDENTIFIER => ParseError::UnclosedSingleQuote { range },
+                _ => ParseError::UnclosedDoubleQuote { range },
+            }
+        });
         let mut starts = Vec::with_capacity(tokens.len() + 1);
         let mut offset = TextSize::from(0);
         starts.push(offset);
@@ -121,7 +131,7 @@ impl<'text> Parser<'text> {
             starts,
             next_token: 0,
             sink_stack: vec![Box::new(SimpleEventSink::default())],
-            errors: vec![],
+            errors: errors.into_iter().collect(),
             nesting: 0,
             max_nesting: MAX_EXPRESSION_DEPTH,
             too_deep: None,
@@ -465,6 +475,7 @@ impl<'text> Parser<'text> {
     /// preceding comma), and one soup item after the `:`.  Everything else is
     /// a normal comma-separated list.
     fn try_parse_list_expression(&mut self) -> bool {
+        let open_token = self.next_token;
         if let Some((k, text)) = self.next() {
             if k == OPEN_SQUARE {
                 // Speculatively parse the first soup item, then decide
@@ -487,6 +498,7 @@ impl<'text> Parser<'text> {
                 }
                 self.add_trivia();
                 if !self.expect(CLOSE_SQUARE) {
+                    self.report_list_open_at_end(open_token);
                     // Recovery: consume to matching ']' or a block boundary.
                     self.recover_to(
                         CLOSE_SQUARE,
@@ -501,6 +513,15 @@ impl<'text> Parser<'text> {
             }
         } else {
             false
+        }
+    }
+
+    /// Report the list opened by the token at `open_token` if the input ends
+    /// before its `]`. `expect` reports any other token found in its place.
+    fn report_list_open_at_end(&mut self, open_token: usize) {
+        if self.peek().is_none() {
+            let range = self.token_range_at(open_token);
+            self.errors.push(ParseError::UnclosedList { range });
         }
     }
 
@@ -748,6 +769,7 @@ impl<'text> Parser<'text> {
     ///
     /// This desugars `f[1, 2]` to the same AST as `f([1, 2])`.
     fn parse_list_apply_tuple(&mut self) {
+        let open_token = self.next_token;
         self.sink().start_node(ARG_TUPLE);
         self.sink().start_node(SOUP);
         self.sink().start_node(LIST);
@@ -767,7 +789,9 @@ impl<'text> Parser<'text> {
             }
         }
         self.add_trivia();
-        self.expect(CLOSE_SQUARE);
+        if !self.expect(CLOSE_SQUARE) {
+            self.report_list_open_at_end(open_token);
+        }
         self.sink().finish_node(); // LIST
         self.sink().finish_node(); // SOUP
         self.sink().finish_node(); // ARG_TUPLE
