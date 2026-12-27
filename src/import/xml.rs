@@ -144,8 +144,25 @@ impl<'src> XmlImporter<'src> {
                         }
                     }
                 }
+                Ok(Event::CData(event)) => {
+                    let decoded = event.decode().map_err(|e| self.to_source_error(e))?;
+                    text_buf.push_str(&decoded);
+                }
+                Ok(Event::Eof) => {
+                    self.flush_text(&mut text_buf, &mut stack)?;
+                    let problem = if stack.is_empty() {
+                        "No top-level element"
+                    } else {
+                        "The document ends inside an element that is not closed"
+                    };
+                    return Err(SourceError::InvalidXml(
+                        problem.to_string(),
+                        self.file_id,
+                        self.span(),
+                    ));
+                }
                 Err(e) => return Err(self.to_source_error(e)),
-                _ => (),
+                Ok(Event::Comment(_) | Event::Decl(_) | Event::PI(_) | Event::DocType(_)) => (),
             }
         }
     }

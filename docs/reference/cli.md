@@ -579,6 +579,10 @@ fragments its heap needs a higher limit than its live data alone
 suggests. Earlier versions let the heap hold up to half the limit again
 for fragmentation.
 
+The limit also applies to a command run by an [IO action](../guide/io.md):
+its standard output and its standard error may each be at most that large. A
+command that writes more is stopped, and evaluation ends with an error.
+
 Whatever the limit, the storage of a single vec or n-dimensional array is
 one heap allocation, which holds at most 4 GiB (2³² − 1 bytes). (Sets are
 trees of small nodes, so the cap does not apply to them.)

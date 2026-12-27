@@ -105,6 +105,9 @@ represented as `[tag, attributes, ...children]`:
 eu -e 'root' root=xml@data.xml
 ```
 
+A CDATA section is read as text. A document with no element, or that ends
+before its elements are closed, is an error.
+
 Use list functions to navigate the structure:
 
 ```eu,notest

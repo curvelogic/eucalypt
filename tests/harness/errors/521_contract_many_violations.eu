@@ -1,0 +1,4 @@
+{ import: "contract.eu" }
+
+` "Only the first 20 violations are listed."
+names: range(0, 25) map(str.of) ensure(s"[number]")

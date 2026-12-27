@@ -65,8 +65,12 @@ t3: (ys map(_ + x-plain) sum) = expected
 t4: (x0 meta).export = :suppress
 t5: (x1 meta).doc = "a documented binding"
 
+` "`meta` reads each layer of metadata once (eu-ewvw2). It read the layers beneath twice at every layer, so sixty of them would never finish."
+layered(n, x): (n = 0) then(x, layered(n - 1, x // { k: n }))
+t6: (layered(60, 1) meta) = { k: 1 }
+
 ` { target: :main
     doc: "eu-bc34x regression: a metadata-annotated binding's RHS must memoise once and be shared across every reader, and its metadata must still be readable afterwards" }
 main: {
-  RESULT: [t1, t2, t3, t4, t5] all-true? then(:PASS, :FAIL)
+  RESULT: [t1, t2, t3, t4, t5, t6] all-true? then(:PASS, :FAIL)
 }

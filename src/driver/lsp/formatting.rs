@@ -144,14 +144,14 @@ fn offset_to_lsp_position(source: &str, offset: usize) -> Position {
     Position { line, character }
 }
 
+/// The widest indent the server formats with, whatever a client asks for: each
+/// line's indent takes memory, and the output is laid out for 80 columns.
+const MAX_INDENT: u32 = 16;
+
 /// Build a `FormatterConfig` from LSP `FormattingOptions`.
 fn options_to_config(options: &lsp_types::FormattingOptions) -> FormatterConfig {
-    let indent_size = if options.insert_spaces {
-        options.tab_size as usize
-    } else {
-        // Tabs requested — use tab_size as the visual width.
-        options.tab_size as usize
-    };
+    // If tabs were requested, this is still their visual width.
+    let indent_size = options.tab_size.clamp(1, MAX_INDENT) as usize;
     FormatterConfig::new(80, indent_size, true)
 }
 
@@ -206,6 +206,31 @@ mod tests {
         let source = "x: 1\n";
         let edits = format_document(source, &default_options());
         assert!(edits.is_empty(), "no edits for already-formatted source");
+    }
+
+    #[test]
+    fn indent_from_the_client_has_a_limit() {
+        let item = |name: &str| format!("{name}: {}", "1".repeat(50));
+        let source = &format!("x: {{ {}, {} }}\n", item("a"), item("b"));
+        for (asked, used) in [(0, 1), (4, 4), (16, 16), (4_000_000_000, 16)] {
+            let edits = format_document(
+                source,
+                &FormattingOptions {
+                    tab_size: asked,
+                    ..default_options()
+                },
+            );
+            assert_eq!(
+                edits[0].new_text,
+                format!(
+                    "x: {{\n{indent}{}\n{indent}{}\n}}\n",
+                    item("a"),
+                    item("b"),
+                    indent = " ".repeat(used)
+                ),
+                "tab size {asked}"
+            );
+        }
     }
 
     #[test]

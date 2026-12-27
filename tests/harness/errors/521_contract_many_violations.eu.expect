@@ -1,0 +1,4 @@
+exit: 1
+stderr: "(?s)25 violations.*\[19\]: expected number, found string\n[^\n]*and 5 more"
+stderr-absent: "\[20\]: expected"
+location: 4:33

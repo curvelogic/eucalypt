@@ -1,0 +1,2 @@
+` "XML text that ends before its elements are closed is an error, as is text with no element."
+page: "<a><b>text" parse-as(:xml)

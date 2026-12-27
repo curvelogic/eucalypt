@@ -1,0 +1,3 @@
+exit: 1
+stderr: "graph\.kruskal-edges: the number of nodes must be a whole number from 0 to 16777216, found -1"
+location: 2:10

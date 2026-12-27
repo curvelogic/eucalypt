@@ -152,6 +152,17 @@ impl std::fmt::Display for UnifyError {
 
 /// Attempt to unify `t1` with `t2`, updating `subst` in place.
 pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), UnifyError> {
+    unify_co(t1, t2, subst, &mut Vec::new())
+}
+
+/// [`unify`], given the pairs with a recursive type that are assumed to unify
+/// because they are being, or have been, unified.
+fn unify_co(
+    t1: &Type,
+    t2: &Type,
+    subst: &mut Substitution,
+    assumed: &mut Vec<(Type, Type)>,
+) -> Result<(), UnifyError> {
     let t1 = apply_subst(t1, subst);
     let t2 = apply_subst(t2, subst);
 
@@ -255,26 +266,26 @@ pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), Unify
         {
             let e1 = t1.as_applied_single().unwrap().1.clone();
             let e2 = t2.as_applied_single().unwrap().1.clone();
-            unify(&e1, &e2, subst)
+            unify_co(&e1, &e2, subst, assumed)
         }
 
         // Constructor application — generic decomposition.
         (Type::App(f1, x1), Type::App(f2, x2)) => {
             let (f1, x1, f2, x2) = (f1.clone(), x1.clone(), f2.clone(), x2.clone());
-            unify(&f1, &f2, subst)?;
+            unify_co(&f1, &f2, subst, assumed)?;
             let x1 = apply_subst(&x1, subst);
             let x2 = apply_subst(&x2, subst);
-            unify(&x1, &x2, subst)
+            unify_co(&x1, &x2, subst, assumed)
         }
 
         // Forall: instantiate (freshen) both and unify the bodies.
         (Type::Forall(binders, body), other) => {
             let freshened = freshen_forall(binders, body, &mut 0);
-            unify(&freshened, other, subst)
+            unify_co(&freshened, other, subst, assumed)
         }
         (other, Type::Forall(binders, body)) => {
             let freshened = freshen_forall(binders, body, &mut 0);
-            unify(other, &freshened, subst)
+            unify_co(other, &freshened, subst, assumed)
         }
 
         // Structural: function types.
@@ -283,10 +294,10 @@ pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), Unify
             // Parameters are contravariant: swap, so the union rule below
             // (which fires only for a union on the right, the argument side)
             // sees the callback's expected parameter on the right.
-            unify(&a2, &a1, subst)?;
+            unify_co(&a2, &a1, subst, assumed)?;
             let b1 = apply_subst(&b1, subst);
             let b2 = apply_subst(&b2, subst);
-            unify(&b1, &b2, subst)
+            unify_co(&b1, &b2, subst, assumed)
         }
 
         // Structural: tuple types.
@@ -297,7 +308,7 @@ pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), Unify
                 .map(|(a, b)| (a.clone(), b.clone()))
                 .collect();
             for (a, b) in pairs {
-                unify(&a, &b, subst)?;
+                unify_co(&a, &b, subst, assumed)?;
             }
             Ok(())
         }
@@ -320,10 +331,10 @@ pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), Unify
                 .map(|(a, b)| (a.clone(), b.clone()))
                 .collect();
             for (a, b) in pairs {
-                unify(&a, &b, subst)?;
+                unify_co(&a, &b, subst, assumed)?;
             }
             let (t1, t2) = (t1.as_ref().clone(), t2.as_ref().clone());
-            unify(&t1, &t2, subst)
+            unify_co(&t1, &t2, subst, assumed)
         }
 
         // Structural: record types.
@@ -348,7 +359,7 @@ pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), Unify
             for k in &common_keys {
                 let v1 = apply_subst(f1.get(k).unwrap().ty(), subst);
                 let v2 = apply_subst(f2.get(k).unwrap().ty(), subst);
-                unify(&v1, &v2, subst)?;
+                unify_co(&v1, &v2, subst, assumed)?;
             }
 
             let f1_only: Vec<&String> = f1.keys().filter(|k| !f2.contains_key(*k)).collect();
@@ -476,7 +487,7 @@ pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), Unify
             let t = t.clone();
             let fields = fields.clone();
             let value_union = Type::union(fields.values().map(|fp| fp.ty().clone()));
-            unify(&t, &value_union, subst)
+            unify_co(&t, &value_union, subst, assumed)
         }
         (
             Type::Record {
@@ -489,18 +500,18 @@ pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), Unify
             let t = t.clone();
             let fields = fields.clone();
             let value_union = Type::union(fields.values().map(|fp| fp.ty().clone()));
-            unify(&value_union, &t, subst)
+            unify_co(&value_union, &t, subst, assumed)
         }
         // block unified with an open/row-variable record: bind to `any`.
         (Type::App(block_head, t), Type::Record { .. }) if matches!(block_head.as_ref(), Type::Con(n) if n == "block") =>
         {
             let t = t.clone();
-            unify(&t, &Type::Any, subst)
+            unify_co(&t, &Type::Any, subst, assumed)
         }
         (Type::Record { .. }, Type::App(block_head, t)) if matches!(block_head.as_ref(), Type::Con(n) if n == "block") =>
         {
             let t = t.clone();
-            unify(&Type::Any, &t, subst)
+            unify_co(&Type::Any, &t, subst, assumed)
         }
 
         // A union on the argument (right) side against a concrete non-union
@@ -514,18 +525,30 @@ pub fn unify(t1: &Type, t2: &Type, subst: &mut Substitution) -> Result<(), Unify
             let mut trial = subst.clone();
             variants
                 .iter()
-                .try_for_each(|v| unify(other, v, &mut trial))?;
+                .try_for_each(|v| unify_co(other, v, &mut trial, assumed))?;
             *subst = trial;
             Ok(())
         }
 
-        // Recursive type (Mu): unfold once and unify.
+        // Recursive type (Mu): unfold once and unify, assuming that this pair
+        // unifies. Two recursive types unfold for ever, so a pair met again
+        // holds. A pair that fails takes back what was assumed beneath it.
         (Type::Mu(x, body), other) | (other, Type::Mu(x, body)) => {
+            let pair = (t1.clone(), t2.clone());
+            if assumed.contains(&pair) {
+                return Ok(());
+            }
+            let mark = assumed.len();
+            assumed.push(pair);
             let (x, body) = (x.clone(), body.clone());
             let mu = Type::Mu(x.clone(), body.clone());
             let unfolded = unfold_mu(&x, &body, &mu);
             let other = other.clone();
-            unify(&unfolded, &other, subst)
+            let result = unify_co(&unfolded, &other, subst, assumed);
+            if result.is_err() {
+                assumed.truncate(mark);
+            }
+            result
         }
 
         // Everything else is a structural mismatch.
@@ -1471,5 +1494,31 @@ mod tests {
                 (vid("n"), Kind::star_to_star())
             ]
         );
+    }
+
+    /// `Mu(x, [x])`, or with `element`, `Mu(x, (element, x))`.
+    fn recursive(name: &str, element: Option<Type>) -> Type {
+        let var = Type::var(TypeVarId(name.to_string()));
+        let body = match element {
+            None => Type::list(var),
+            Some(element) => Type::Tuple(vec![element, var]),
+        };
+        Type::Mu(TypeVarId(name.to_string()), Box::new(body))
+    }
+
+    #[test]
+    fn unify_recursive_types_of_one_shape() {
+        let mut s = Substitution::new();
+        assert!(unify(&recursive("A", None), &recursive("B", None), &mut s).is_ok());
+    }
+
+    #[test]
+    fn unify_recursive_types_of_different_shapes() {
+        let numbers = recursive("A", Some(Type::Number));
+        let strings = recursive("B", Some(Type::String));
+        assert!(unify(&numbers, &strings, &mut Substitution::new()).is_err());
+        let mut s = Substitution::new();
+        assert!(unify(&recursive("A", Some(var("a"))), &strings, &mut s).is_ok());
+        assert_eq!(s.get(&TypeVarId("a".to_string())), Some(&Type::String));
     }
 }

@@ -1,0 +1,2 @@
+` "A dot after a monadic block needs an expression after it."
+x: { :io r: io.return(1) }.

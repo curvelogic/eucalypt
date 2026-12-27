@@ -366,7 +366,8 @@ impl ContainsName for SingleQuoteIdentifier {
         let lquote = text.find('\'');
         let rquote = text.rfind('\'');
         match (lquote, rquote) {
-            (Some(0), Some(n)) if n == text.len() - 1 => {
+            // A lone quote mark opens a name and does not close it.
+            (Some(0), Some(n)) if n > 0 && n == text.len() - 1 => {
                 Some(TextRange::new(1.into(), TextSize::try_from(n).unwrap()))
             }
             _ => None,

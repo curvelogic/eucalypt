@@ -81,11 +81,13 @@
       "properties": {
         "eucalypt.euCommand": {
           "type": "string",
+          "scope": "machine",
           "default": "eu",
           "description": "Path to the eucalypt `eu` binary. Defaults to `eu` on the PATH."
         },
         "eucalypt.globalOptions": {
           "type": "string",
+          "scope": "machine",
           "default": "",
           "description": "Default options to pass to `eu` for all invocations."
         },

@@ -23,6 +23,33 @@ use super::{
     },
 };
 
+/// The most nodes a graph may have. The algorithms work in tables with a row
+/// for each node, which the heap limit does not count, and `n` is only a number
+/// in the program: this keeps them under 1 GiB.
+const MAX_NODES: usize = 1 << 24;
+
+/// Read the number of nodes from `n_list`, the list `[n]`, for `function`.
+fn node_count(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    n_list: Ref,
+    function: &str,
+) -> Result<usize, ExecutionError> {
+    let smid = machine.annotation();
+    let n = collect_num_list(machine, view, n_list)?
+        .first()
+        .copied()
+        .ok_or_else(|| ExecutionError::Panic(smid, format!("{function}: n list empty")))?;
+    if n.fract() == 0.0 && (0.0..=MAX_NODES as f64).contains(&n) {
+        Ok(n as usize)
+    } else {
+        Err(ExecutionError::GraphNodeCount(
+            smid,
+            Box::new((function.to_string(), n, MAX_NODES)),
+        ))
+    }
+}
+
 /// Graph union-find: takes (flat_edges, n_list) where flat_edges is
 /// [i0, j0, i1, j1, ...] and n_list is [n].
 /// Returns a list of n component labels.
@@ -57,13 +84,7 @@ impl StgIntrinsic for GraphUnionFind {
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
         let edges = collect_num_list(machine, view, args[0].clone())?;
-        let n_list = collect_num_list(machine, view, args[1].clone())?;
-        let n = n_list.first().copied().ok_or_else(|| {
-            ExecutionError::Panic(
-                Smid::default(),
-                "graph.union-find: n list empty".to_string(),
-            )
-        })? as usize;
+        let n = node_count(machine, view, args[1].clone(), "graph.union-find")?;
 
         // Union-Find with path compression and union by rank
         let mut parent: Vec<usize> = (0..n).collect();
@@ -146,13 +167,7 @@ impl StgIntrinsic for GraphTopoSort {
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
         let edges = collect_num_list(machine, view, args[0].clone())?;
-        let n_list = collect_num_list(machine, view, args[1].clone())?;
-        let n = n_list.first().copied().ok_or_else(|| {
-            ExecutionError::Panic(
-                machine.annotation(),
-                "graph.topo-sort: n list empty".to_string(),
-            )
-        })? as usize;
+        let n = node_count(machine, view, args[1].clone(), "graph.topo-sort")?;
 
         // Build adjacency list and in-degree counts
         let mut adj: Vec<Vec<usize>> = vec![vec![]; n];
@@ -230,13 +245,7 @@ impl StgIntrinsic for GraphKruskalEdges {
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
         let edges = collect_num_list(machine, view, args[0].clone())?;
-        let n_list = collect_num_list(machine, view, args[1].clone())?;
-        let n = n_list.first().copied().ok_or_else(|| {
-            ExecutionError::Panic(
-                Smid::default(),
-                "graph.kruskal-edges: n list empty".to_string(),
-            )
-        })? as usize;
+        let n = node_count(machine, view, args[1].clone(), "graph.kruskal-edges")?;
 
         let mut parent: Vec<usize> = (0..n).collect();
         let mut rank: Vec<usize> = vec![0; n];
