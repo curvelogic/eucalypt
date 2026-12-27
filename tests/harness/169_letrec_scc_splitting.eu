@@ -42,6 +42,15 @@ double(x): x * 2
 mapped: [1, 2, 3] map(double)
 mapped-ok: mapped = [2, 4, 6]
 
-RESULT: [ independent-ok, chain-ok, even-ok, odd-ok,
+# Nested scopes that bind the same name each keep their own (eu-xind0.1)
+times-ten(n): n * 10
+shadow-inner: { a: times-ten(1) b: a }.({ a: times-ten(2) c: b }.[a, b, c])
+shadow-inner-ok: shadow-inner = [20, 10, 10]
+shadow-twice: { a: times-ten(1) b: a }.(
+  { a: times-ten(2) c: [a, b] }.(
+    { a: times-ten(3) d: [a, c] }.[a, b, c, d]))
+shadow-twice-ok: shadow-twice = [30, 10, [20, 10], [30, [20, 10]]]
+
+RESULT: [ shadow-inner-ok, shadow-twice-ok, independent-ok, chain-ok, even-ok, odd-ok,
           factorial-ok, mix-ok, block-ok, mapped-ok ] all-true?
   then(:PASS, :FAIL)
