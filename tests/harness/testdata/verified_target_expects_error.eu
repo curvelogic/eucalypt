@@ -1,0 +1,13 @@
+{ title: "verified target expects an error" }
+
+# Fixture for `test_tester_passes_target_that_expects_an_error`.
+
+failed(context): (context.exit = 0) then(:FAIL, :PASS)
+
+printed(context): (context.stderr any(str.contains?("not a number"))) then(:PASS, :FAIL)
+
+` { target: :test-error verify: [:failed] }
+error: "not a number" num
+
+` { target: :test-error-output verify: [:printed, :failed] }
+error-output: "not a number" num

@@ -1,0 +1,6 @@
+{ title: "target without checks" }
+
+# Fixture for `test_tester_fails_target_without_checks`.
+
+` { target: :test-nothing }
+nothing: {}

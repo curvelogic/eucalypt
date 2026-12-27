@@ -6858,6 +6858,30 @@ pub fn test_tester_fails_unrun_checked_target() {
     assert_eq!(exit_code, 1);
 }
 
+/// A target with nothing in it checks nothing, so it must not pass
+/// (eu-xind0.1).
+#[test]
+pub fn test_tester_fails_target_without_checks() {
+    let exit_code = tester::test(&opts("testdata/target_without_checks.eu")).unwrap();
+    assert_eq!(exit_code, 1);
+}
+
+/// A `verify` function that does not look at `exit` cannot pass a target
+/// that stopped with an error (eu-xind0.1).
+#[test]
+pub fn test_tester_fails_verified_target_that_crashed() {
+    let exit_code = tester::test(&opts("testdata/verified_target_crashes.eu")).unwrap();
+    assert_eq!(exit_code, 1);
+}
+
+/// One that does can, on its own or with others that do not: a test may
+/// expect an error.
+#[test]
+pub fn test_tester_passes_target_that_expects_an_error() {
+    let exit_code = tester::test(&opts("testdata/verified_target_expects_error.eu")).unwrap();
+    assert_eq!(exit_code, 0);
+}
+
 /// A checked target nested inside a target that runs is still reported:
 /// its failing `RESULT` does not decide the outer verdict, so it would
 /// otherwise pass silently (eu-oaz72.69).

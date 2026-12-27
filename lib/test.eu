@@ -60,7 +60,8 @@ validation: {
   `unguarded-expectation`: if `result` is a block containing a RESULT
   key, the verdict is that key's value (true/false mapped to
   :PASS/:FAIL, anything else used directly); otherwise if `result` is
-  a block, the verdict is whether every value in it is true;
+  a block, the verdict is whether it has any values and every one is
+  true, so a target with no checks fails;
   otherwise `result` is treated as a bare boolean. Uses only
   `verdict-kernel` and intrinsics (eu-v52oy)."
   compute-verdict(r): {
@@ -70,7 +71,8 @@ validation: {
     has-result: __IF(is-block, k.has-key?(:RESULT, r), __FALSE)
     explicit: as-verdict(__LOOKUPOR(:RESULT, __NULL, r))
     is-true?(v): __EQ(v, __TRUE)
-    auto: __IF(k.every?(is-true?, k.values-of(r)), :PASS, :FAIL)
+    values: k.values-of(r)
+    auto: __IF(__NILP(values), :FAIL, __IF(k.every?(is-true?, values), :PASS, :FAIL))
     bare: __IF(__EQ(r, __TRUE), :PASS, __IF(__EQ(r, __FALSE), :FAIL, __NULL))
     verdict: __IF(has-result, explicit, __IF(is-block, auto, bare))
   }.verdict
@@ -102,6 +104,11 @@ validation: {
   assertion mechanism itself reports failure correctly — see
   125_expectations.eu."
   unguarded-expectation(context): compute-verdict(context.result)
+
+  ` "Added to the validations of a target that did not complete, unless
+  one of them checks `exit` for itself — see
+  `verification.expects-failure?`."
+  clean-exit(context): __IF(__EQ(context.exit, 0), :PASS, :FAIL)
 
   ` "Benchmark targets without explicit validations are report-only and always pass"
   bench-expectation(context): :PASS
@@ -138,14 +145,27 @@ verification: {
   }.out
 
   ` "validate a single test (a key / value element of the evidence
-  `tests` block) by applying its expectations to its content"
+  `tests` block) by applying its expectations to its content. A target
+  that did not complete fails, whatever its expectations make of the
+  evidence, unless one of them expects the failure."
   validate-test(el): {
     k: verdict-kernel.key-of(el)
     content: verdict-kernel.value-of(el)
     applied: verdict-kernel.each(apply-to-content(content), content.expectations)
-    v: __MERGE(content, { validation: applied })
+    clean-exit: apply-to-content(content, { name: "clean-exit" function-key: "clean-exit" })
+    accounted?: __IF(__EQ(content.exit, 0), __TRUE, verdict-kernel.some?(expects-failure?(content), content.expectations))
+    all-applied: __IF(accounted?, applied, __CONS(clean-exit, applied))
+    v: __MERGE(content, { validation: all-applied })
     pair: [k, v]
   }.pair
+
+  ` "true when `expectation` passes `content` because of its `exit`: it
+  would not pass the same evidence from a run that completed"
+  expects-failure?(content, expectation): {
+    passes?(c): is-pass?(apply-to-content(c, expectation).result)
+    completed: __MERGE(content, { exit: 0 })
+    verdict: __IF(passes?(content), __IF(passes?(completed), __FALSE, __TRUE), __FALSE)
+  }.verdict
 
   ` "on a validation key found in neither the library nor the subject"
   unknown-validation(content): :FAIL
