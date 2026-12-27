@@ -18,7 +18,7 @@
 
 use crate::common::prettify::{concat_rc, intersperse_rc};
 use crate::syntax::rowan::ast::{self as rowan_ast, AstToken, HasSoup};
-use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
+use crate::syntax::rowan::kind::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::syntax::rowan::{parse_expr, parse_unit, ParseError};
 use pretty::RcDoc;
 use rowan::ast::AstNode;
@@ -127,19 +127,20 @@ fn comment_text(comment: &SyntaxToken) -> String {
     comment.text().trim_end().to_string()
 }
 
-/// Whether `comment` is on the line where the declaration or metadata before
-/// it ends, and so belongs there.
-fn ends_a_line(comment: &SyntaxToken) -> bool {
-    let mut prev = comment.prev_sibling_or_token();
-    while let Some(sibling) = prev {
-        match &sibling {
-            NodeOrToken::Node(_) => return true,
-            NodeOrToken::Token(t) if t.text().contains('\n') => return false,
-            _ => {}
-        }
-        prev = sibling.prev_sibling_or_token();
-    }
-    false
+/// The line breaks in whitespace. A carriage return on its own is one, as it
+/// is for `normalize_whitespace`.
+fn line_breaks(ws: &str) -> usize {
+    ws.matches('\n').count() + ws.matches('\r').count() - ws.matches("\r\n").count()
+}
+
+/// The comments between a declaration (or unit metadata) and the next one.
+struct Comments {
+    /// Those that belong to what comes before them, as text to add to its end:
+    /// one on the line where it ends, and lines that continue that one
+    before: String,
+    /// The others, each with whether a blank line follows it. They may be about
+    /// what comes next, or stand alone.
+    after: Vec<(String, bool)>,
 }
 
 /// The formatted parts of a declaration, each formatted once and shared
@@ -370,72 +371,82 @@ impl Formatter {
         comments
     }
 
-    /// Extract every comment in the gap between the previous declaration
-    /// (or the start of the unit) and `decl`, each with whether a blank
-    /// line separates it from what follows it in the source. A blank line
-    /// no longer discards the comments above it: those are standalone
-    /// comments, not documentation of `decl`, but they are still content.
-    /// One on the line where the previous declaration ends is left out: see
-    /// [`Self::end_of_line_comment`].
-    fn extract_declaration_leading_comments(
+    /// Sort the comments among `siblings`, up to the next node.
+    ///
+    /// `indent` is the indentation of the line the thing before them starts on.
+    /// A comment directly below one at the end of a line continues it if it is
+    /// indented further than that:
+    ///
+    /// ```text
+    /// a: 1  # a note on a
+    ///       # and the rest of it
+    /// # about b
+    /// b: 2
+    /// ```
+    fn sort_comments(
         &self,
-        decl: &rowan_ast::Declaration,
-    ) -> Vec<(String, bool)> {
-        let mut found: Vec<(String, bool)> = Vec::new();
-        let mut blank_after = false;
-        let mut prev = decl.syntax().prev_sibling_or_token();
-
-        while let Some(sibling) = prev {
-            match &sibling {
-                rowan::NodeOrToken::Token(t) => match t.kind() {
-                    SyntaxKind::COMMENT if ends_a_line(t) => break,
-                    SyntaxKind::COMMENT => {
-                        found.push((comment_text(t), blank_after));
-                        blank_after = false;
-                    }
-                    SyntaxKind::WHITESPACE => {
-                        if t.text().chars().filter(|&c| c == '\n').count() > 1 {
-                            blank_after = true;
+        siblings: impl Iterator<Item = SyntaxElement>,
+        indent: usize,
+    ) -> Comments {
+        let mut found = Comments {
+            before: String::new(),
+            after: Vec::new(),
+        };
+        // Since the last comment, if any: the last whitespace, and the line
+        // breaks in all of it
+        let mut gap = String::new();
+        let mut breaks = 0;
+        for token in siblings.map_while(|s| s.into_token()) {
+            match token.kind() {
+                SyntaxKind::WHITESPACE => {
+                    let n = line_breaks(token.text());
+                    breaks += n;
+                    if n > 1 {
+                        if let Some(last) = found.after.last_mut() {
+                            last.1 = true;
                         }
                     }
-                    SyntaxKind::COMMA => {}
-                    _ => break,
-                },
-                rowan::NodeOrToken::Node(_) => break,
+                    gap = self.normalize_whitespace(token.text(), 0);
+                }
+                SyntaxKind::COMMENT => {
+                    let continues = !found.before.is_empty()
+                        && breaks == 1
+                        && gap.starts_with('\n')
+                        && gap.len() - 1 > indent;
+                    if found.after.is_empty() && (breaks == 0 || continues) {
+                        if gap.is_empty() {
+                            gap.push(' ');
+                        }
+                        found.before.push_str(&gap);
+                        found.before.push_str(&comment_text(&token));
+                    } else {
+                        found.after.push((comment_text(&token), false));
+                    }
+                    gap.clear();
+                    breaks = 0;
+                }
+                // A comma between declarations
+                _ => {}
             }
-            prev = sibling.prev_sibling_or_token();
         }
-
-        found.reverse();
         found
     }
 
-    /// The comment on the line where `decl` ends, if there is one, with the
-    /// space before it.
-    fn end_of_line_comment(&self, decl: &SyntaxNode) -> RcDoc<'static, ()> {
-        let mut gap = String::new();
-        let mut next = decl.next_sibling_or_token();
-        while let Some(NodeOrToken::Token(t)) = &next {
-            match t.kind() {
-                SyntaxKind::COMMENT => return self.line_end(&gap, t),
-                SyntaxKind::WHITESPACE if t.text().contains('\n') => break,
-                SyntaxKind::WHITESPACE => gap = t.text().to_string(),
-                SyntaxKind::COMMA => {}
-                _ => break,
+    /// The indentation of the line that `element` starts on.
+    fn line_indent(&self, element: &SyntaxElement) -> usize {
+        let first = match element {
+            NodeOrToken::Node(n) => n.first_token(),
+            NodeOrToken::Token(t) => Some(t.clone()),
+        };
+        let mut prev = first.and_then(|t| t.prev_token());
+        while let Some(t) = prev {
+            prev = t.prev_token();
+            if t.kind() == SyntaxKind::WHITESPACE && (line_breaks(t.text()) > 0 || prev.is_none()) {
+                let ws = self.normalize_whitespace(t.text(), 0);
+                return ws.rsplit('\n').next().map_or(0, str::len);
             }
-            next = t.next_sibling_or_token();
         }
-        RcDoc::nil()
-    }
-
-    /// `comment` at the end of a line, `gap` (or one space) after the code.
-    fn line_end(&self, gap: &str, comment: &SyntaxToken) -> RcDoc<'static, ()> {
-        let mut text = self.normalize_whitespace(gap, 0);
-        if text.is_empty() {
-            text.push(' ');
-        }
-        text.push_str(&comment_text(comment));
-        RcDoc::text(text)
+        0
     }
 
     fn reformat_unit(&self, unit: &rowan_ast::Unit) -> RcDoc<'static, ()> {
@@ -463,12 +474,12 @@ impl Formatter {
             // The parser puts comments that follow the metadata (up to the
             // first declaration) inside the metadata soup. Emit them as
             // comments of the declaration, not as part of the metadata.
-            let (meta_doc, line_end, trailing) = self.split_meta_trailing_comments(&meta);
+            let (meta_doc, comments) = self.split_meta_trailing_comments(&meta);
             docs.push(meta_doc);
-            docs.push(line_end);
+            docs.push(RcDoc::text(comments.before));
             docs.push(RcDoc::hardline());
             docs.push(RcDoc::hardline());
-            for (comment, blank_after) in trailing {
+            for (comment, blank_after) in comments.after {
                 docs.push(RcDoc::text(comment));
                 docs.push(RcDoc::hardline());
                 if blank_after {
@@ -477,102 +488,73 @@ impl Formatter {
             }
         }
 
-        // Format each declaration with its leading comments
-        let declarations: Vec<_> = unit.declarations().collect();
-        for (i, decl) in declarations.iter().enumerate() {
+        // Format each declaration with the comments that belong to it.
+        //
+        // Comments before the first declaration are already emitted: as the
+        // header by extract_leading_comments, or, after unit metadata, by
+        // split_meta_trailing_comments.
+        let mut leading: Vec<(String, bool)> = Vec::new();
+        for (i, decl) in unit.declarations().enumerate() {
             if i > 0 {
                 // Blank line between declarations
                 docs.push(RcDoc::hardline());
+                docs.push(RcDoc::hardline());
             }
-            // Comments before the first declaration are already emitted:
-            // as the header by extract_leading_comments, or, after unit
-            // metadata, by split_meta_trailing_comments.
-            if i > 0 {
-                for (comment, blank_after) in self.extract_declaration_leading_comments(decl) {
-                    docs.push(RcDoc::text(comment));
+            for (comment, blank_after) in leading {
+                docs.push(RcDoc::text(comment));
+                docs.push(RcDoc::hardline());
+                if blank_after {
                     docs.push(RcDoc::hardline());
-                    if blank_after {
-                        docs.push(RcDoc::hardline());
-                    }
                 }
             }
 
-            docs.push(self.reformat_declaration(decl));
-            docs.push(self.end_of_line_comment(decl.syntax()));
-            if i < declarations.len() - 1 {
-                docs.push(RcDoc::hardline());
-            }
+            docs.push(self.reformat_declaration(&decl));
+            let element = NodeOrToken::Node(decl.syntax().clone());
+            let siblings = std::iter::successors(decl.syntax().next_sibling_or_token(), |s| {
+                s.next_sibling_or_token()
+            });
+            let comments = self.sort_comments(siblings, self.line_indent(&element));
+            docs.push(RcDoc::text(comments.before));
+            leading = comments.after;
         }
 
         // Comments after the last declaration belong to no declaration.
-        if !declarations.is_empty() {
-            for comment in self.extract_trailing_comments(unit.syntax()) {
-                docs.push(RcDoc::hardline());
-                docs.push(RcDoc::text(comment));
-            }
+        for (comment, _) in leading {
+            docs.push(RcDoc::hardline());
+            docs.push(RcDoc::text(comment));
         }
 
         concat_rc(docs)
     }
 
-    /// Unit metadata, split from the comments that trail it inside its
-    /// soup: the one on the line where the metadata ends, then the rest, each
-    /// with whether a blank line follows it.
+    /// Unit metadata, split from the comments that trail it inside its soup.
     fn split_meta_trailing_comments(
         &self,
         meta: &rowan_ast::BlockMetadata,
-    ) -> (RcDoc<'static, ()>, RcDoc<'static, ()>, Vec<(String, bool)>) {
+    ) -> (RcDoc<'static, ()>, Comments) {
+        let none = Comments {
+            before: String::new(),
+            after: Vec::new(),
+        };
         let Some(soup) = meta.soup() else {
-            return (RcDoc::nil(), RcDoc::nil(), Vec::new());
+            return (RcDoc::nil(), none);
         };
         let children: Vec<_> = soup.syntax().children_with_tokens().collect();
-        // Index of the first comment of the trailing run of comments and
-        // whitespace.
-        let mut first = children.len();
-        for (i, c) in children.iter().enumerate().rev() {
-            match c {
-                rowan::NodeOrToken::Token(t)
-                    if matches!(t.kind(), SyntaxKind::COMMENT | SyntaxKind::WHITESPACE) =>
-                {
-                    if t.kind() == SyntaxKind::COMMENT {
-                        first = i;
-                    }
-                }
-                _ => break,
-            }
+        // The metadata itself ends at the last child that is not trivia
+        let end = children
+            .iter()
+            .rposition(|c| !c.kind().is_trivial())
+            .map_or(0, |last| last + 1);
+        let trailing = &children[end..];
+        if end == 0 || trailing.iter().all(|c| c.kind() != SyntaxKind::COMMENT) {
+            return (self.reformat_block_metadata(meta), none);
         }
-        if first == children.len() {
-            return (self.reformat_block_metadata(meta), RcDoc::nil(), Vec::new());
-        }
-
-        let mut line_end = RcDoc::nil();
-        let mut trailing: Vec<(String, bool)> = Vec::new();
-        for c in &children[first..] {
-            if let rowan::NodeOrToken::Token(t) = c {
-                match t.kind() {
-                    SyntaxKind::COMMENT if ends_a_line(t) => {
-                        let gap = match t.prev_sibling_or_token() {
-                            Some(NodeOrToken::Token(ws)) if ws.kind() == SyntaxKind::WHITESPACE => {
-                                ws.text().to_string()
-                            }
-                            _ => String::new(),
-                        };
-                        line_end = self.line_end(&gap, t);
-                    }
-                    SyntaxKind::COMMENT => trailing.push((comment_text(t), false)),
-                    _ if t.text().matches('\n').count() > 1 => {
-                        if let Some(last) = trailing.last_mut() {
-                            last.1 = true;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
+        let indent = self.line_indent(&children[end - 1]);
+        let comments = self.sort_comments(trailing.iter().cloned(), indent);
 
         let mut text = String::new();
         let mut col = 0;
-        for c in &children[..first] {
+        for c in &children[..end] {
             match c {
                 rowan::NodeOrToken::Node(n) => {
                     self.process_node_conservative(n, &mut text, &mut col)
@@ -582,34 +564,7 @@ impl Formatter {
                 }
             }
         }
-        (RcDoc::text(text.trim().to_string()), line_end, trailing)
-    }
-
-    /// Comments that follow the last declaration of `node`, as direct
-    /// children, with the blank line separating them kept. One on the line
-    /// where that declaration ends is left out.
-    fn extract_trailing_comments(&self, node: &SyntaxNode) -> Vec<String> {
-        let mut out = Vec::new();
-        for child in node
-            .children_with_tokens()
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-        {
-            match child {
-                rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::COMMENT => {
-                    if ends_a_line(&t) {
-                        break;
-                    }
-                    out.push(comment_text(&t));
-                }
-                rowan::NodeOrToken::Token(t)
-                    if matches!(t.kind(), SyntaxKind::WHITESPACE | SyntaxKind::COMMA) => {}
-                _ => break,
-            }
-        }
-        out.reverse();
-        out
+        (RcDoc::text(text.trim().to_string()), comments)
     }
 
     fn reformat_declaration(&self, decl: &rowan_ast::Declaration) -> RcDoc<'static, ()> {
@@ -1504,6 +1459,39 @@ mod tests {
             ("a: 1# one\nb: 2\n", "a: 1 # one\n\nb: 2\n"),
             ("a: 1\t# one \nb: 2\n", "a: 1        # one\n\nb: 2\n"),
             ("a: 1\n# b, \nb: 2\n", "a: 1\n\n# b,\nb: 2\n"),
+        ]);
+    }
+
+    #[test]
+    fn a_comment_continued_below_stays_whole() {
+        assert_kept(&[
+            "a: 1  # a note\n      # and the rest\n      # of it\n\n# about b\nb: 2\n",
+            "a: 1 # a note\n  # and the rest\n",
+            "{ :m } # a note\n       # and the rest\n\n# about a\na: 1\n",
+        ]);
+        assert_reformats(&[
+            // Not indented, after a blank line, or level with an indented
+            // declaration: about what comes next
+            ("a: 1 # one\n# b\nb: 2\n", "a: 1 # one\n\n# b\nb: 2\n"),
+            ("a: 1 # one\n\n  # b\nb: 2\n", "a: 1 # one\n\n# b\nb: 2\n"),
+            ("  a: 1 # one\n  # b\n  b: 2\n", "a: 1 # one\n\n# b\nb: 2\n"),
+            (
+                "  a: 1 # one\n   # two\n  b: 2\n",
+                "a: 1 # one\n   # two\n\nb: 2\n",
+            ),
+            ("{ :m } # m\n# a\na: 1\n", "{ :m } # m\n\n# a\na: 1\n"),
+            // Nothing to continue
+            ("a: 1\n  # b\nb: 2\n", "a: 1\n\n# b\nb: 2\n"),
+        ]);
+    }
+
+    #[test]
+    fn a_lone_carriage_return_ends_a_line() {
+        assert_reformats(&[
+            ("a: x\r# about b\nb: 2\n", "a: x\n\n# about b\nb: 2\n"),
+            ("{ a: 1 }\r# d\nb: 2\n", "{ a: 1 }\n\n# d\nb: 2\n"),
+            ("a: 1\n# c\n\r# b\nb: 2\n", "a: 1\n\n# c\n\n# b\nb: 2\n"),
+            ("a: 1 # c\n\r  # b\nb: 2\n", "a: 1 # c\n\n# b\nb: 2\n"),
         ]);
     }
 
