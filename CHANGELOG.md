@@ -18,6 +18,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu explain` does not evaluate its input** (see *Fixed*): it printed the result, as `eu run` does.
 - **EDN output writes a symbol that cannot be a keyword as a string** (see *Fixed*): the key `hello world` was written `:hello world` and is now `"hello world"`. The key `xmlns:foo` changes in the same way: EDN allows it as a keyword, but eucalypt's own EDN import does not.
 - **YAML aliases and the size of an input have limits** (see *Fixed*): a file's aliases and merges may stand for at most 1,000,000 values, and a file, standard input or a line of a stream may hold at most 1 GiB.
+- **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` that begins with `-`, contains `:` or is `bare`. SHAs, tags and other branches work as before; one with a `/` in its name is still refused.
+- **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
+- **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
 
 ### Fixed
 
@@ -45,6 +48,13 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **Type checking monadic blocks nested in each other's values does not double with each level** — 18 levels took over 20 seconds (`docs/superpowers/reports/2026-12-26-inputs-out-of-proportion.md`).
 - **Editors stay responsive in a large file** — each request took time in the square of the file's length.
 - **Strings with unclosed interpolations do not slow the parser** — each one looked ahead through the rest of the file.
+- **Git imports check what they pass to `git`** — a `git` URL or `commit` that began with `-` was read by the `git` command as an option, and a `commit` could name a file or branch in the cached clone. The URL and commit may now not begin with `-`, a commit may not name a place in the cache outside its own directory, and the path must stay within the repository. An `ext::` or `fd::` URL, which runs a command or reads a descriptor, is refused whatever git's own configuration says, and an HTTP or HTTPS clone that stalls for a minute is given up.
+- **An anaphor numbered too high is an error, not a crash** — `_300000000` or `"{300000000}"` made a function of that many parameters, and `eu` ran out of memory. The highest number is now 254, the most parameters a function can have. A negative number, as in `"{-1}{2}"`, was an internal panic and is now an error too.
+- **A long string or a large width in a format spec no longer panics** — `%s` of a string longer than 65,535 characters stopped with an internal panic, as did a width or precision above 65,535. The string is now written, and the width is an error.
+- **A timestamp out of range is an error, not a panic** — a number of seconds too large for a date, in a conversion from an epoch time, stopped with an internal panic. It is now `bad timestamp`.
+- **The heap limit holds within one built-in call** — nothing is collected while a built-in function runs, so one that builds a long list, such as `str.letters` of a long string or `arr.indices` of a large array, could take all the machine's memory whatever `--heap-limit-mib` said. A call that itself allocates more than the limit, and takes the heap to twice the limit, now stops with `heap limit exceeded`, as does one that asks for a single object larger than the limit. Garbage left by earlier calls, or by what a call evaluates, is now collected as soon as it presses on the limit rather than some steps later.
+- **Nested brackets parse in linear time** — at each bracket such as `⟦` the parser read ahead to its close, to tell a block from an expression, so nested ones cost their depth times the length of the text: 9,000 around a 2 MB file took over half a minute. One pass over the text now settles them all.
+- **`par-map` of a value nested too deeply is an error, not a crash** — copying the value to or from a worker overflowed the native stack. More than 10,000 levels of lists and blocks now stops with `the value is nested too deeply`, located at the call.
 
 ## [0.16.4] - 2026-12-25
 

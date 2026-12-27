@@ -491,7 +491,7 @@ fn c_bk_ana_rowan(
     // Parse the anaphor string to create the appropriate anaphor type
     use crate::core::anaphora::BLOCK_ANAPHORA;
     if BLOCK_ANAPHORA.is_anaphor(&anaphor_str) {
-        let anaphor = BLOCK_ANAPHORA.to_explicit_anaphor(smid, &anaphor_str);
+        let anaphor = BLOCK_ANAPHORA.to_explicit_anaphor(smid, &anaphor_str)?;
         Ok(RcExpr::from(Expr::BlockAnaphor(smid, anaphor)))
     } else {
         Err(CoreError::InvalidEmbedding(
@@ -517,7 +517,7 @@ fn c_ex_ana_rowan(
     // Parse the anaphor string to create the appropriate anaphor type
     use crate::core::anaphora::EXPR_ANAPHORA;
     if EXPR_ANAPHORA.is_anaphor(&anaphor_str) {
-        let anaphor = EXPR_ANAPHORA.to_explicit_anaphor(smid, &anaphor_str);
+        let anaphor = EXPR_ANAPHORA.to_explicit_anaphor(smid, &anaphor_str)?;
         Ok(RcExpr::from(Expr::ExprAnaphor(smid, anaphor)))
     } else {
         Err(CoreError::InvalidEmbedding(

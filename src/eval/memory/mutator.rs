@@ -89,15 +89,15 @@ impl<'guard> MutatorHeapView<'guard> {
     }
 
     /// Allocate an array, copying from a slice
-    pub fn array<T: Sized + Clone>(self, data: &[T]) -> Array<T> {
+    pub fn array<T: Sized + Clone>(self, data: &[T]) -> Result<Array<T>, ExecutionError> {
         Array::from_slice(&self, data)
     }
 
     /// Allocate a singleton array
-    pub fn singleton<T: Sized + Clone>(self, object: T) -> Array<T> {
-        let mut array = Array::with_capacity(&self, 1);
-        array.push(&self, object);
-        array
+    pub fn singleton<T: Sized + Clone>(self, object: T) -> Result<Array<T>, ExecutionError> {
+        let mut array = Array::with_capacity(&self, 1)?;
+        array.push(&self, object)?;
+        Ok(array)
     }
 
     /// Pin the block containing `ptr`, preventing evacuation.
@@ -155,7 +155,7 @@ impl<'guard> StgBuilder<'guard> for MutatorHeapView<'guard> {
         &'guard self,
         s: T,
     ) -> Result<ScopedPtr<'guard, memory::string::HeapString>, ExecutionError> {
-        self.alloc(HeapString::from_str(self, s.as_ref()))
+        self.alloc(HeapString::from_str(self, s.as_ref())?)
     }
 
     fn str_ref<T: AsRef<str>>(&'guard self, s: T) -> Result<Ref, ExecutionError> {

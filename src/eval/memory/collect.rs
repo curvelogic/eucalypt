@@ -1240,7 +1240,7 @@ pub mod tests {
             repeat_with(|| view.alloc(TestObj::Leaf(0)).unwrap().as_ptr())
                 .take(n)
                 .collect();
-        view.array(ptrs.as_slice())
+        view.array(ptrs.as_slice()).unwrap()
     }
 
     /// Allocate a `Many` whose pointer array is a large object: `n`
@@ -1249,7 +1249,7 @@ pub mod tests {
         let ptrs: Vec<RefPtr<TestObj>> = (0..n)
             .map(|i| view.alloc(TestObj::Leaf(seed + i as i64)).unwrap().as_ptr())
             .collect();
-        view.alloc(TestObj::Many(view.array(ptrs.as_slice())))
+        view.alloc(TestObj::Many(view.array(ptrs.as_slice()).unwrap()))
             .unwrap()
             .as_ptr()
     }
@@ -1382,7 +1382,9 @@ pub mod tests {
 
         let bif_ptr = {
             let view = MutatorHeapView::new(&heap);
-            view.alloc(TestObj::Many(view.array(&[]))).unwrap().as_ptr()
+            view.alloc(TestObj::Many(view.array(&[]).unwrap()))
+                .unwrap()
+                .as_ptr()
         };
 
         // A collection may move its roots: read them back from the root
@@ -1660,7 +1662,7 @@ pub mod tests {
         roots.push(holder);
         let many = {
             let view = MutatorHeapView::new(&heap);
-            view.alloc(TestObj::Many(view.array(&roots[2..6])))
+            view.alloc(TestObj::Many(view.array(&roots[2..6]).unwrap()))
                 .unwrap()
                 .as_ptr()
         };
@@ -1728,7 +1730,7 @@ pub mod tests {
     pub fn test_forwarding_check_catches_stale_array_element() {
         let mut heap = Heap::new();
         let (leaves, _) = sparse_head_block(&heap, 32);
-        let arr = MutatorHeapView::new(&heap).array(&leaves[..8]);
+        let arr = MutatorHeapView::new(&heap).array(&leaves[..8]).unwrap();
         evacuate_head_block_verified(&mut heap, TestObj::StaleElements(arr));
     }
 
@@ -1739,7 +1741,7 @@ pub mod tests {
     pub fn test_forwarding_check_catches_stale_array_backing() {
         let mut heap = Heap::new();
         let (leaves, _) = sparse_head_block(&heap, 32);
-        let arr = MutatorHeapView::new(&heap).array(&leaves[..8]);
+        let arr = MutatorHeapView::new(&heap).array(&leaves[..8]).unwrap();
         evacuate_head_block_verified(&mut heap, TestObj::StaleBacking(arr));
     }
 
@@ -1750,7 +1752,7 @@ pub mod tests {
     pub fn test_forwarding_check_catches_stale_raw_bytes() {
         let mut heap = Heap::new();
         let _ = sparse_head_block(&heap, 32);
-        let bytes = MutatorHeapView::new(&heap).array(&[7u8; 64]);
+        let bytes = MutatorHeapView::new(&heap).array(&[7u8; 64]).unwrap();
         evacuate_head_block_verified(&mut heap, TestObj::StaleBytes(bytes));
     }
 
@@ -1842,7 +1844,7 @@ pub mod tests {
     #[should_panic(expected = "(type raw bytes) sits in poisoned (swept) memory")]
     pub fn test_poison_check_catches_swept_backing() {
         let mut heap = Heap::new();
-        let bytes = MutatorHeapView::new(&heap).array(&[7u8; 64]);
+        let bytes = MutatorHeapView::new(&heap).array(&[7u8; 64]).unwrap();
         let backing = bytes.allocated_data().unwrap();
         unsafe {
             super::super::gc_debug::poison_region(
@@ -1860,7 +1862,9 @@ pub mod tests {
     #[test]
     pub fn test_poison_check_passes_backing_of_poison_bytes() {
         let mut heap = Heap::new();
-        let bytes = MutatorHeapView::new(&heap).array(&[super::super::gc_debug::POISON_BYTE; 64]);
+        let bytes = MutatorHeapView::new(&heap)
+            .array(&[super::super::gc_debug::POISON_BYTE; 64])
+            .unwrap();
         let backing = bytes.allocated_data().unwrap();
         let mut view = CollectorHeapView::new(&mut heap);
         view.force_poison_check();
@@ -1968,7 +1972,7 @@ pub mod tests {
         let atom_ptr = view.alloc(TestObj::Leaf(7)).unwrap().as_ptr();
         let elem = view.alloc(TestObj::Leaf(0)).unwrap().as_ptr();
         let app_ptr = view
-            .alloc(TestObj::Many(view.array(&[elem])))
+            .alloc(TestObj::Many(view.array(&[elem]).unwrap()))
             .unwrap()
             .as_ptr();
 
@@ -2159,7 +2163,7 @@ pub mod tests {
         let (compound_ptr, body_ptr) = {
             let view = MutatorHeapView::new(&heap);
             let body_ptr = view.alloc(TestObj::Leaf(99)).unwrap().as_ptr();
-            let bindings = view.array(&[]);
+            let bindings = view.array(&[]).unwrap();
             let compound_ptr = view
                 .alloc(TestObj::Compound(bindings, body_ptr))
                 .unwrap()
@@ -2247,7 +2251,9 @@ pub mod tests {
 
         let bif_ptr = {
             let view = MutatorHeapView::new(&heap);
-            view.alloc(TestObj::Many(view.array(&[]))).unwrap().as_ptr()
+            view.alloc(TestObj::Many(view.array(&[]).unwrap()))
+                .unwrap()
+                .as_ptr()
         };
 
         // A collection may move its roots: read them back from the root

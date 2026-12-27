@@ -1,0 +1,4 @@
+` "eu-tdelk: a result nested past the limit cannot come back from a worker"
+wrap(x): [x]
+deep(n): iterate(wrap, 1) nth(n)
+r: [10001, 1] par-map(deep) count

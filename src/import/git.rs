@@ -8,7 +8,7 @@
 //! Subsequent imports of the same (url, commit, path) triple are served
 //! directly from the cache without any network access.
 
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use super::error::SourceError;
@@ -79,9 +79,64 @@ pub fn is_fetched(url: &str, commit: &str, path: &str) -> bool {
     [repository, file].into_iter().flatten().any(|p| p.exists())
 }
 
+/// Check the parts of a git import, which come from the importing file and
+/// are handed to `git` and used as cache paths.
+///
+/// - `url` may not begin with `-`, which `git` would read as an option, nor
+///   name the `ext` or `fd` transport, which run a command and read a
+///   descriptor of the caller's. The user's git configuration may allow those,
+///   but that is not consent for a URL from a file.
+/// - `commit` may be any revision `git show` takes, a tag or branch included,
+///   as long as it is not an option and names one cache directory, which is
+///   its own: no `/` (`a/b` and `x` would share a file with `a` and `b/x`),
+///   no `..`, and not the cached clone, `bare`.
+/// - `path` must stay inside the repository, and so inside the cache.
+fn check_git_import(url: &str, commit: &str, path: &str) -> Result<(), SourceError> {
+    let invalid = |message: String| Err(SourceError::InvalidSource(message, 0));
+
+    if url.starts_with('-') {
+        return invalid(format!("invalid git repository URL: {url:?}"));
+    }
+    // Both `ext::address` and `ext://address` start the helper. Its name is
+    // that of a program, which some file systems find in any case.
+    let transport = url.split(':').next().unwrap_or("");
+    if url[transport.len()..].starts_with("::") || url[transport.len()..].starts_with("://") {
+        for refused in ["ext", "fd"] {
+            if transport.eq_ignore_ascii_case(refused) {
+                return invalid(format!(
+                    "invalid git repository URL: the {refused} transport is not allowed: {url:?}"
+                ));
+            }
+        }
+    }
+    // Windows ignores dots and spaces at the end of a file name.
+    let directory = commit.trim_end_matches(['.', ' ']);
+    if directory.is_empty()
+        || directory.eq_ignore_ascii_case("bare")
+        || commit.starts_with('-')
+        || commit.contains("..")
+        || commit.contains(['/', '\\', ':'])
+    {
+        return invalid(format!("invalid git commit: {commit:?}"));
+    }
+    if path.contains("..") {
+        return invalid(format!("git import path must not contain '..': {path:?}"));
+    }
+    // On Windows a path can also be absolute, or name a drive.
+    if !Path::new(path)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return invalid(format!(
+            "git import path must be relative to the repository: {path:?}"
+        ));
+    }
+    Ok(())
+}
+
 /// Ensure the git import is cached and return the path to the local file.
 ///
-/// 1. Validates `commit` and `path` to prevent directory traversal.
+/// 1. Validates `url`, `commit` and `path` (see [`check_git_import`]).
 /// 2. Clones the repository bare if not already present.
 /// 3. Extracts the requested file with `git show <commit>:<path>`.
 /// 4. Writes the extracted content to the cache and returns the path.
@@ -89,22 +144,8 @@ pub fn is_fetched(url: &str, commit: &str, path: &str) -> bool {
 /// If the file is already cached, returns immediately without any git
 /// or network operations.
 pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf, SourceError> {
-    // Reject commits that look like path traversal attempts.
-    if commit.contains("..") || commit.contains('/') || commit.contains('\\') {
-        return Err(SourceError::InvalidSource(
-            format!("invalid git commit reference: {commit:?}"),
-            0,
-        ));
-    }
-
-    // Strip a leading `/` from the path and reject traversal sequences.
     let path = path.trim_start_matches('/');
-    if path.contains("..") {
-        return Err(SourceError::InvalidSource(
-            format!("git import path must not contain '..': {path:?}"),
-            0,
-        ));
-    }
+    check_git_import(url, commit, path)?;
 
     let target_file = cached_file_path(url, commit, path)?;
 
@@ -122,7 +163,14 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
         })?;
 
         let output = Command::new("git")
-            .args(["clone", "--bare", url, "."])
+            // The URL's own transport is checked above, but the user's
+            // configuration may rewrite the URL to one of these.
+            .args(["-c", "protocol.ext.allow=never"])
+            .args(["-c", "protocol.fd.allow=never"])
+            // Give up on an HTTP server that sends nothing for a minute.
+            .args(["-c", "http.lowSpeedLimit=1"])
+            .args(["-c", "http.lowSpeedTime=60"])
+            .args(["clone", "--bare", "--", url, "."])
             .current_dir(&bare_dir)
             .output()
             .map_err(|e| {
@@ -172,4 +220,75 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
     })?;
 
     Ok(target_file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const URL: &str = "https://example.com/lib";
+    const SHA: &str = "0140232cf882a922bdd67b520ed56f0cddbd0637";
+
+    #[test]
+    fn shas_tags_and_branches_are_accepted() {
+        for commit in [
+            SHA, "abc123", "main", "v1.0", "20241225", "HEAD~1", "bareback",
+        ] {
+            check_git_import(URL, commit, "lib/helpers.eu").unwrap();
+        }
+        check_git_import("git@example.com:lib.git", SHA, "./helpers.eu").unwrap();
+    }
+
+    #[test]
+    fn a_commit_that_is_an_option_or_leaves_its_cache_directory_is_refused() {
+        for commit in [
+            "",
+            ".",
+            "--output=x",
+            "bare",
+            "Bare",
+            "bare.",
+            "bare/refs",
+            "release/1.0",
+            "./bare",
+            "../abcdef",
+            "x/../bare",
+            "/tmp",
+            "..\\x",
+            "x\\y",
+            "C:x",
+            "abcdef:x",
+        ] {
+            let err = check_git_import(URL, commit, "a.eu").unwrap_err();
+            assert!(err.to_string().contains("git commit"), "{commit:?}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_url_that_is_an_option_or_runs_a_command_is_refused() {
+        for url in [
+            "-u",
+            "--upload-pack=true",
+            "ext::sh -c true",
+            "EXT::sh -c true",
+            "ext://sh",
+            "fd::17",
+        ] {
+            assert!(check_git_import(url, SHA, "a.eu").is_err(), "{url}");
+        }
+        for url in ["ext:lib.git", "https://example.com/ext::lib", "next::x"] {
+            check_git_import(url, SHA, "a.eu").unwrap();
+        }
+    }
+
+    #[test]
+    fn a_path_outside_the_repository_is_refused() {
+        for path in ["../a.eu", "lib/../../a.eu", "/etc/passwd"] {
+            assert!(check_git_import(URL, SHA, path).is_err(), "{path}");
+        }
+        #[cfg(windows)]
+        for path in ["C:/a.eu", "C:a.eu", "\\a.eu"] {
+            assert!(check_git_import(URL, SHA, path).is_err(), "{path}");
+        }
+    }
 }

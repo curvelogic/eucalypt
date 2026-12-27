@@ -2,8 +2,9 @@
 //!
 //! Environments, closures and STG syntax items all require
 //! collections allocated in the heap. `Array` is a very crude vector
-//! with storage allocated in the STG heap. It panics on allocation
-//! failure (as Vec does...)
+//! with storage allocated in the STG heap. Everything that allocates
+//! returns an error when the heap refuses: a program can reach the heap
+//! limit from any of them.
 
 use std::{cmp::min, mem::size_of, slice::from_raw_parts};
 
@@ -96,27 +97,18 @@ impl<T: Sized> RawArray<T> {
     }
 
     /// Construct with capacity
-    pub fn with_capacity<'guard, A: ScopedAllocator<'guard>>(mem: &A, capacity: usize) -> Self {
-        RawArray {
+    pub fn with_capacity<'guard, A: ScopedAllocator<'guard>>(
+        mem: &A,
+        capacity: usize,
+    ) -> Result<Self, ExecutionError> {
+        Ok(RawArray {
             capacity,
-            ptr: Self::alloc(mem, capacity),
-        }
+            ptr: Self::try_alloc(mem, capacity)?,
+        })
     }
 
     /// Initialise by copying from a slice
-    ///
-    /// Panics on allocation failure; see [`Self::try_with_data`].
-    pub fn with_data<'guard, A: ScopedAllocator<'guard>>(mem: &A, data: &[T]) -> Self {
-        Self::try_with_data(mem, data).unwrap_or_else(|e| panic!("Array: allocation failed: {e}"))
-    }
-
-    /// Initialise by copying from a slice, returning an error rather
-    /// than panicking when the heap cannot satisfy the allocation.
-    ///
-    /// Used for user-sized storage (set, vec and n-d array contents),
-    /// where exhausting the heap limit, or the per-allocation cap (see
-    /// [`Self::try_alloc`]), is a reachable condition.
-    pub fn try_with_data<'guard, A: ScopedAllocator<'guard>>(
+    pub fn with_data<'guard, A: ScopedAllocator<'guard>>(
         mem: &A,
         data: &[T],
     ) -> Result<Self, ExecutionError> {
@@ -138,8 +130,12 @@ impl<T: Sized> RawArray<T> {
     }
 
     /// Resize to new capacity, copying data if required
-    pub fn resize<'guard, A: ScopedAllocator<'guard>>(&mut self, mem: &A, new_capacity: usize) {
-        let new_ptr = Self::alloc(mem, new_capacity);
+    pub fn resize<'guard, A: ScopedAllocator<'guard>>(
+        &mut self,
+        mem: &A,
+        new_capacity: usize,
+    ) -> Result<(), ExecutionError> {
+        let new_ptr = Self::try_alloc(mem, new_capacity)?;
 
         if let Some(old) = self.ptr {
             if let Some(new) = new_ptr {
@@ -161,17 +157,12 @@ impl<T: Sized> RawArray<T> {
 
         self.ptr = new_ptr;
         self.capacity = new_capacity;
+        Ok(())
     }
 
     /// Current capacity
     pub fn capacity(&self) -> usize {
         self.capacity
-    }
-
-    /// Allocate an uninitialised buffer for `capacity` elements, panicking
-    /// on failure.
-    fn alloc<'guard, A: ScopedAllocator<'guard>>(mem: &A, capacity: usize) -> Option<RefPtr<T>> {
-        Self::try_alloc(mem, capacity).unwrap_or_else(|e| panic!("Array: allocation failed: {e}"))
     }
 
     /// Allocate an uninitialised buffer for `capacity` elements, or `None`
@@ -225,7 +216,6 @@ impl<T: Sized> RawArray<T> {
 /// Array
 ///
 /// A simple vector-like array with very limited functionality.
-/// Panics on allocation failure.
 #[derive(Clone, Debug)]
 pub struct Array<T: Sized + Clone> {
     /// Number of items in the array
@@ -246,30 +236,24 @@ impl<T: Sized + Clone> Default for Array<T> {
 
 impl<T: Sized + Clone> Array<T> {
     /// Construct an Array with a known capacity
-    pub fn with_capacity<'guard, A: ScopedAllocator<'guard>>(mem: &A, capacity: usize) -> Self {
-        Array {
+    pub fn with_capacity<'guard, A: ScopedAllocator<'guard>>(
+        mem: &A,
+        capacity: usize,
+    ) -> Result<Self, ExecutionError> {
+        Ok(Array {
             length: 0,
-            data: RawArray::with_capacity(mem, capacity),
-        }
+            data: RawArray::with_capacity(mem, capacity)?,
+        })
     }
 
     /// Construct an Array from a slice
-    pub fn from_slice<'guard, A: ScopedAllocator<'guard>>(mem: &A, slice: &[T]) -> Self {
-        Array {
-            length: slice.len(),
-            data: RawArray::with_data(mem, slice),
-        }
-    }
-
-    /// Construct an Array from a slice, returning an error rather than
-    /// panicking if the heap cannot satisfy the allocation.
-    pub fn try_from_slice<'guard, A: ScopedAllocator<'guard>>(
+    pub fn from_slice<'guard, A: ScopedAllocator<'guard>>(
         mem: &A,
         slice: &[T],
     ) -> Result<Self, ExecutionError> {
         Ok(Array {
             length: slice.len(),
-            data: RawArray::try_with_data(mem, slice)?,
+            data: RawArray::with_data(mem, slice)?,
         })
     }
 
@@ -324,11 +308,15 @@ impl<T: Sized + Clone> Array<T> {
     }
 
     /// Add an item at the end
-    pub fn push<'guard, A: ScopedAllocator<'guard>>(&mut self, mem: &A, item: T) {
+    pub fn push<'guard, A: ScopedAllocator<'guard>>(
+        &mut self,
+        mem: &A,
+        item: T,
+    ) -> Result<(), ExecutionError> {
         if self.length == self.data.capacity {
             let old_cap = self.data.capacity;
             self.data
-                .resize(mem, Self::default_array_growth(self.data.capacity));
+                .resize(mem, Self::default_array_growth(self.data.capacity))?;
             debug_assert!(
                 self.data.capacity > old_cap,
                 "Array::push: resize did not grow capacity (was {old_cap}, now {})",
@@ -350,6 +338,7 @@ impl<T: Sized + Clone> Array<T> {
             std::ptr::write(ptr, item);
         }
         self.length += 1;
+        Ok(())
     }
 
     /// Remove and return the final item (if any)
@@ -577,7 +566,7 @@ pub mod tests {
         assert!(RawArray::<u64>::try_alloc(&view, (u32::MAX as usize) / 8 + 1).is_err());
         assert!(RawArray::<u64>::try_alloc(&view, 0).unwrap().is_none());
         assert!(RawArray::<u64>::try_alloc(&view, 4).unwrap().is_some());
-        let empty = RawArray::<u64>::try_with_data(&view, &[]).unwrap();
+        let empty = RawArray::<u64>::with_data(&view, &[]).unwrap();
         assert_eq!(empty.capacity(), 0);
         assert!(empty.as_ptr().is_none());
         let arr = Array::<u64>::try_from_exact_iter(&view, 3, [1, 2, 3]).unwrap();
@@ -593,7 +582,7 @@ pub mod tests {
         let view = MutatorHeapView::new(&heap);
         let mut arr = Array::default();
         for i in 0..128 {
-            arr.push(&view, i);
+            arr.push(&view, i).unwrap();
         }
         assert_eq!(arr.len(), 128);
 
@@ -611,7 +600,7 @@ pub mod tests {
 
         // Push some items
         for i in 0..5 {
-            arr.push(&view, i);
+            arr.push(&view, i).unwrap();
         }
         assert_eq!(arr.len(), 5);
 
@@ -668,7 +657,7 @@ pub mod tests {
 
         // Add items and check slice
         for i in 0..10 {
-            arr.push(&view, i);
+            arr.push(&view, i).unwrap();
         }
         let slice = arr.as_slice();
         assert_eq!(slice.len(), 10);
@@ -684,11 +673,11 @@ pub mod tests {
     pub fn test_unchecked_set_performance_path() {
         let heap = Heap::new();
         let view = MutatorHeapView::new(&heap);
-        let mut arr = Array::with_capacity(&view, 5);
+        let mut arr = Array::with_capacity(&view, 5).unwrap();
 
         // Pre-populate array to establish length
         for i in 0..5 {
-            arr.push(&view, i * 10);
+            arr.push(&view, i * 10).unwrap();
         }
         assert_eq!(arr.len(), 5);
 

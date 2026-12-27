@@ -1,0 +1,2 @@
+` "eu-tdelk: arrays made one at a time in one call stop at the limit too (run with a limit of 16 MiB)"
+r: arr.zeros[700000, 1] arr.unstack(0) count

@@ -73,8 +73,12 @@ fn alloc_let(
     empty: RefPtr<BcEnvFrame>,
     bindings: &[BcValue],
 ) -> RefPtr<BcEnvFrame> {
-    view.from_saturation(Array::from_slice(&view, bindings), empty, Smid::default())
-        .unwrap()
+    view.from_saturation(
+        Array::from_slice(&view, bindings).unwrap(),
+        empty,
+        Smid::default(),
+    )
+    .unwrap()
 }
 
 /// Allocate a letrec-shaped frame of native bindings
@@ -83,8 +87,12 @@ fn alloc_letrec(
     empty: RefPtr<BcEnvFrame>,
     bindings: &[BcValue],
 ) -> RefPtr<BcEnvFrame> {
-    view.from_saturation(Array::from_slice(&view, bindings), empty, Smid::default())
-        .unwrap()
+    view.from_saturation(
+        Array::from_slice(&view, bindings).unwrap(),
+        empty,
+        Smid::default(),
+    )
+    .unwrap()
 }
 
 /// Access deep closure
@@ -113,7 +121,7 @@ fn create_partially_apply_and_saturate_lambda(
     prog: &eucalypt::eval::bytecode::BytecodeProgram,
 ) {
     let lambda = BcClosure::new_annotated_lambda(DUMMY_CODE, 2, empty, Smid::default());
-    let first_arg = Array::from_slice(&view, &[native_one()]);
+    let first_arg = Array::from_slice(&view, &[native_one()]).unwrap();
     let second_arg = [native_one()];
 
     let lambda = partially_apply(view, prog, &lambda, first_arg).unwrap();

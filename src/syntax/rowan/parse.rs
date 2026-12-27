@@ -54,6 +54,9 @@ pub struct Parser<'text> {
     /// is the length of the text. Offsets are looked up rather than summed
     /// so a position costs O(1) however far into the text it is.
     starts: Vec<TextSize>,
+    /// `block_brackets[i]` is whether token `i` is a bracket with a colon
+    /// directly inside it: see [`top_level_colons`]
+    block_brackets: Vec<bool>,
     /// index into tokens
     next_token: usize,
     /// stack of event sinks to capture events into
@@ -66,6 +69,33 @@ pub struct Parser<'text> {
     max_nesting: usize,
     /// the first bracket nested past the limit, if any
     too_deep: Option<TextRange>,
+}
+
+/// For each token, whether it opens a bracket with a `COLON` token directly
+/// inside it, that is, before its close and not inside another bracket.
+///
+/// This is the **colon heuristic**: `⟦ … ⟧` content with such a colon is
+/// declarations (block mode); without one it is a soup expression. The other
+/// kinds of bracket count as nesting, and any close ends the innermost open
+/// bracket, whatever its kind: mismatches are reported elsewhere.
+///
+/// One pass finds them all. Scanning ahead at each bracket instead costs the
+/// nesting depth times the length of the text.
+fn top_level_colons(tokens: &[(SyntaxKind, &str)]) -> Vec<bool> {
+    let mut has_colon = vec![false; tokens.len()];
+    let mut open: Vec<usize> = Vec::new();
+    for (index, (kind, _)) in tokens.iter().enumerate() {
+        if kind.is_open_bracket() {
+            open.push(index);
+        } else if kind.is_close_bracket() {
+            open.pop();
+        } else if *kind == COLON {
+            if let Some(&innermost) = open.last() {
+                has_colon[innermost] = true;
+            }
+        }
+    }
+    has_colon
 }
 
 impl<'text> Parser<'text> {
@@ -86,6 +116,7 @@ impl<'text> Parser<'text> {
         }
 
         Parser {
+            block_brackets: top_level_colons(&tokens),
             tokens,
             starts,
             next_token: 0,
@@ -550,56 +581,6 @@ impl<'text> Parser<'text> {
         self.sink().finish_node();
     }
 
-    /// Return `true` if the bracket content starting at `idx` (the token
-    /// immediately after `BRACKET_OPEN`) contains a `COLON` token at
-    /// nesting depth zero before the matching `BRACKET_CLOSE`.
-    ///
-    /// Depth is tracked across all bracket-like delimiters:
-    /// `()`, `[]`, `{}`, `⟦⟧` (and reserved parens).  An empty bracket
-    /// pair or one with no top-level colons returns `false` (soup mode).
-    ///
-    /// This is the **colon heuristic**: bracket content with top-level
-    /// colons is declarations (block mode); without, it is a soup expression.
-    fn bracket_content_has_top_level_colon(&self) -> bool {
-        let mut idx = self.next_token;
-
-        // Consume the BRACKET_OPEN itself.
-        if idx >= self.tokens.len() || self.tokens[idx].0 != BRACKET_OPEN {
-            return false;
-        }
-        idx += 1;
-
-        let mut depth: usize = 0;
-        while idx < self.tokens.len() {
-            let kind = self.tokens[idx].0;
-            idx += 1;
-            match kind {
-                WHITESPACE | COMMENT => continue,
-                // Depth-increasing openers
-                OPEN_PAREN | OPEN_PAREN_APPLY | OPEN_BRACE | OPEN_BRACE_APPLY | OPEN_SQUARE
-                | OPEN_SQUARE_APPLY | BRACKET_OPEN | RESERVED_OPEN => depth += 1,
-                // Depth-decreasing closers
-                CLOSE_PAREN | CLOSE_BRACE | CLOSE_SQUARE | RESERVED_CLOSE => {
-                    if depth == 0 {
-                        // Mismatched close — give up
-                        return false;
-                    }
-                    depth -= 1;
-                }
-                BRACKET_CLOSE => {
-                    if depth == 0 {
-                        // Reached the matching close: no top-level colon found.
-                        return false;
-                    }
-                    depth -= 1;
-                }
-                COLON if depth == 0 => return true,
-                _ => {}
-            }
-        }
-        false
-    }
-
     /// Parse a bracket expression using a Unicode idiot bracket pair.
     ///
     /// For example: `⟦ x ⟧` or `⌈ x ⌉`.
@@ -623,7 +604,7 @@ impl<'text> Parser<'text> {
         // Remember where the opening bracket is; its text range is only
         // computed (an O(n) scan) if the bracket turns out to be unclosed.
         let open_token = self.next_token;
-        let is_block_mode = self.bracket_content_has_top_level_colon();
+        let is_block_mode = self.block_brackets.get(open_token) == Some(&true);
 
         if is_block_mode {
             self.sink().start_node(BRACKET_BLOCK);
@@ -3605,5 +3586,83 @@ mod interpolation_tests {
         let (open, errors) = time("\"{a\"");
         assert_eq!((no_errors, errors), (0, 20_000));
         assert!(open < closed * 10, "open {open:?}, closed {closed:?}");
+    }
+}
+
+#[cfg(test)]
+mod bracket_tests {
+    use super::*;
+    use crate::syntax::rowan::parse_unit;
+
+    /// The colon heuristic as a scan from each bracket, the definition that
+    /// `top_level_colons` finds in one pass.
+    fn has_top_level_colon(tokens: &[(SyntaxKind, &str)], open: usize) -> bool {
+        let mut depth = 0;
+        for (kind, _) in &tokens[open + 1..] {
+            match kind {
+                COLON if depth == 0 => return true,
+                k if k.is_open_bracket() => depth += 1,
+                k if k.is_close_bracket() => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn one_pass_finds_the_colons_a_scan_from_each_bracket_does() {
+        // Every string of up to six of these, matched or not.
+        let units = ["⟦", "⟧", "(", ")", ": ", "a "];
+        for length in 1..=6u32 {
+            for n in 0..units.len().pow(length) {
+                let text: String = (0..length)
+                    .map(|i| units[n / units.len().pow(i) % units.len()])
+                    .collect();
+                let parser = Parser::new(&text);
+                for (i, (kind, _)) in parser.tokens.iter().enumerate() {
+                    if *kind == BRACKET_OPEN {
+                        assert_eq!(
+                            parser.block_brackets[i],
+                            has_top_level_colon(&parser.tokens, i),
+                            "token {i} of {text:?}"
+                        );
+                    }
+                }
+            }
+        }
+        let parser = Parser::new("⟦ { a: 1 } f(x) f{ b: 2 } f[c] [d] ⟧ ⟦ { } : ⟧");
+        let modes: Vec<bool> = (parser.tokens.iter().zip(&parser.block_brackets))
+            .filter(|((kind, _), _)| *kind == BRACKET_OPEN)
+            .map(|(_, block)| *block)
+            .collect();
+        assert_eq!(modes, [false, true]);
+    }
+
+    /// Nested brackets around a long text parse in time linear in its length.
+    /// A scan from each bracket takes DEPTH times as long.
+    #[test]
+    fn nested_brackets_do_not_multiply_the_cost_of_a_text() {
+        const DEPTH: usize = 5_000;
+        let text = |open: &str, close: &str| {
+            let inner = "1 ".repeat(400_000);
+            format!("x: {}{inner}{}", open.repeat(DEPTH), close.repeat(DEPTH))
+        };
+        let time = |text: String| {
+            let start = std::time::Instant::now();
+            assert!(parse_unit(&text).errors().is_empty());
+            start.elapsed()
+        };
+        let parens = time(text("(", ")"));
+        let brackets = time(text("⟦", "⟧"));
+        println!("parens {parens:?}, brackets {brackets:?}");
+        assert!(
+            brackets < parens * 4,
+            "brackets took {brackets:?}, parentheses {parens:?}"
+        );
     }
 }

@@ -809,11 +809,12 @@ pub fn collect_num_list(
 pub fn machine_return_num_list_of_lists(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
-    lists: Vec<Vec<f64>>,
+    lists: impl Iterator<Item = Vec<f64>>,
 ) -> Result<(), ExecutionError> {
     // Build each inner list as a value handle via the neutral ABI, then the
-    // outer list over those handles.
-    let mut outer = Vec::with_capacity(lists.len());
+    // outer list over those handles. The handles are not reserved up front:
+    // the heap limit may stop the build long before the last one.
+    let mut outer = Vec::new();
     for inner in lists {
         let mut items = Vec::with_capacity(inner.len());
         for x in inner {
@@ -833,7 +834,7 @@ pub fn machine_return_num_list(
     view: MutatorHeapView,
     list: Vec<f64>,
 ) -> Result<(), ExecutionError> {
-    let mut items = Vec::with_capacity(list.len());
+    let mut items = Vec::new();
     for item in list {
         let n = Number::from_f64(item).unwrap_or_else(|| Number::from(0));
         let native = machine.native_value(view, Native::Num(n))?;

@@ -1,4 +1,5 @@
 //! Execution errors
+use crate::common::depth::MAX_PARALLEL_DEPTH;
 use crate::common::diagnostic_json::FrameKind;
 use crate::common::evidence::{self, LabelSource};
 use crate::common::sourcemap::{compress_cycles, HasSmid, Smid, SourceMap};
@@ -1214,6 +1215,21 @@ pub enum ExecutionError {
          against a heap limit of {1} MiB (raise --heap-limit-mib, or use 0 for no limit)"
     )]
     HeapLimitExceeded(usize, usize),
+    /// One intrinsic call took the heap past what its limit allows before
+    /// a collection could run (`HeapError::CallOverLimit`):
+    /// `(held MiB, limit MiB)`.
+    #[error(
+        "heap limit exceeded: {1} MiB is held while one function builds its result, \
+         against a heap limit of {2} MiB (raise --heap-limit-mib, or use 0 for no limit)"
+    )]
+    HeapLimitExceededInCall(Smid, usize, usize),
+    /// One object is larger than the whole heap limit
+    /// (`HeapError::LargerThanLimit`): `(object MiB, limit MiB)`.
+    #[error(
+        "heap limit exceeded: a single value needs {1} MiB, \
+         against a heap limit of {2} MiB (raise --heap-limit-mib, or use 0 for no limit)"
+    )]
+    ValueLargerThanHeapLimit(Smid, usize, usize),
     #[error("expected {1} received {2}")]
     ArityMismatch(Smid, usize, usize),
     #[error("binding missing from environment")]
@@ -1355,6 +1371,10 @@ pub enum ExecutionError {
     /// The boxed tuple is `(combinator_name, value_kind)`.
     #[error("{}: cannot serialise a {} across the parallel boundary", .1.0, .1.1)]
     NotSerialisable(Smid, Box<(String, String)>),
+    /// A value handed to or from a `par-*` combinator (named) has more levels
+    /// of lists, blocks and metadata than the codec takes.
+    #[error("{1}: the value is nested too deeply: more than {MAX_PARALLEL_DEPTH} levels of lists and blocks")]
+    ParallelValueTooDeep(Smid, String),
     #[error("{}", format_unknown_format(.0))]
     UnknownFormat(String),
     /// The intrinsic catalogue has more entries than an intrinsic index can
@@ -1568,6 +1588,35 @@ impl From<bump::AllocError> for ExecutionError {
     }
 }
 
+impl ExecutionError {
+    /// Give a heap limit error the location `smid`. The allocator that raises
+    /// one has no location, so the intrinsic dispatch, which has the call's,
+    /// adds it here. An error that is located already keeps its own: it came
+    /// from a call nested in this one.
+    pub fn locate_heap_limit(mut self, smid: Smid) -> Self {
+        if let ExecutionError::HeapLimitExceededInCall(s, ..)
+        | ExecutionError::ValueLargerThanHeapLimit(s, ..) = &mut self
+        {
+            if !s.is_valid() {
+                *s = smid;
+            }
+        }
+        self
+    }
+
+    /// Whether this is the heap limit stopping the program, through whichever
+    /// check, possibly within a trace.
+    pub fn is_heap_limit(&self) -> bool {
+        match self {
+            ExecutionError::HeapLimitExceeded(..)
+            | ExecutionError::HeapLimitExceededInCall(..)
+            | ExecutionError::ValueLargerThanHeapLimit(..) => true,
+            ExecutionError::Traced(inner, ..) => inner.is_heap_limit(),
+            _ => false,
+        }
+    }
+}
+
 impl From<super::memory::heap::HeapError> for ExecutionError {
     fn from(e: super::memory::heap::HeapError) -> Self {
         match e {
@@ -1578,6 +1627,22 @@ impl From<super::memory::heap::HeapError> for ExecutionError {
             super::memory::heap::HeapError::InvalidAllocationSize { .. } => {
                 ExecutionError::AllocationError
             }
+            super::memory::heap::HeapError::LargerThanLimit {
+                requested_size,
+                limit_bytes,
+            } => ExecutionError::ValueLargerThanHeapLimit(
+                Smid::default(),
+                requested_size.div_ceil(1_048_576),
+                limit_bytes / 1_048_576,
+            ),
+            super::memory::heap::HeapError::CallOverLimit {
+                held_bytes,
+                limit_bytes,
+            } => ExecutionError::HeapLimitExceededInCall(
+                Smid::default(),
+                held_bytes.div_ceil(1_048_576),
+                limit_bytes / 1_048_576,
+            ),
             super::memory::heap::HeapError::FragmentationError { .. } => {
                 ExecutionError::AllocationError
             }
@@ -1676,6 +1741,9 @@ impl HasSmid for ExecutionError {
             ExecutionError::ModularArithmetic(s, _) => *s,
             ExecutionError::MathFunction(s, _) => *s,
             ExecutionError::NotSerialisable(s, _) => *s,
+            ExecutionError::ParallelValueTooDeep(s, _) => *s,
+            ExecutionError::HeapLimitExceededInCall(s, ..) => *s,
+            ExecutionError::ValueLargerThanHeapLimit(s, ..) => *s,
             _ => Smid::default(),
         }
     }

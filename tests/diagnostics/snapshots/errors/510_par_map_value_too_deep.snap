@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/510_par_map_value_too_deep
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/510_par_map_value_too_deep.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/510_par_map_value_too_deep.eu:4:15
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: par-map: the value is nested too deeply: more than 10000 levels of lists and blocks
+  ┌─ tests/harness/errors/510_par_map_value_too_deep.eu:4:15
+  │
+4 │ r: [10001, 1] par-map(deep) count
+  │               ^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 510_par_map_value_too_deep.eu:4:29

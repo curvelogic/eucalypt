@@ -99,6 +99,9 @@ That is a programmer error at the boundary and it is reported as one, on the
 sequential fallback path too, so a program cannot pass in testing and fail
 only when it grows large enough to fork.
 
+The same goes for a value with more than 10,000 levels of lists and blocks
+(400 in the browser build), which is nested too deeply to copy.
+
 Metadata travels with its value, so a `:suppress` or `:doc` annotation on a
 result still applies after a `par-map` exactly as it does after a `map`. The
 consequence of carrying it rather than discarding it is that metadata must be

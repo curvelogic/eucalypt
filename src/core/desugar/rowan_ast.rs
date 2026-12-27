@@ -16,7 +16,7 @@ use crate::{
         sourcemap::{HasSmid, Smid},
     },
     core::{
-        anaphora::{BLOCK_ANAPHORA, EXPR_ANAPHORA},
+        anaphora::{numbered_anaphor, BLOCK_ANAPHORA, EXPR_ANAPHORA},
         binding::{BoundVar, Scope, Var},
         error::CoreError,
         expr::*,
@@ -2113,13 +2113,13 @@ fn desugar_rowan_name(
                 let smid = desugarer.new_smid(span);
                 Ok(RcExpr::from(Expr::BlockAnaphor(
                     smid,
-                    BLOCK_ANAPHORA.to_explicit_anaphor(smid, name),
+                    BLOCK_ANAPHORA.to_explicit_anaphor(smid, name)?,
                 )))
             } else if EXPR_ANAPHORA.is_anaphor(name) {
                 let smid = desugarer.new_smid(span);
                 Ok(RcExpr::from(Expr::ExprAnaphor(
                     smid,
-                    EXPR_ANAPHORA.to_explicit_anaphor(smid, name),
+                    EXPR_ANAPHORA.to_explicit_anaphor(smid, name)?,
                 )))
             } else {
                 Ok(RcExpr::from(Expr::Name(
@@ -2259,9 +2259,17 @@ fn desugar_rowan_string_pattern(
                         } else if let Ok(num) = target_text.parse::<i32>() {
                             // Numeric index like {0}, {1}, {2}
                             let smid = desugarer.new_smid(chunk_span);
-                            let fv = desugarer
-                                .add_pending_string_anaphor(Anaphor::ExplicitNumbered(num));
+                            let fv =
+                                desugarer.add_pending_string_anaphor(numbered_anaphor(smid, num)?);
                             core::var(smid, fv)
+                        } else if !target_text.is_empty()
+                            && target_text.bytes().all(|b| b.is_ascii_digit())
+                        {
+                            // An index too large even for an `i32`
+                            return Err(CoreError::AnaphorNumberOutOfRange(
+                                desugarer.new_smid(chunk_span),
+                                target_text.to_string(),
+                            ));
                         } else {
                             // Variable reference like {name}
                             core::var(desugarer.new_smid(chunk_span), desugarer.var(&target_text))

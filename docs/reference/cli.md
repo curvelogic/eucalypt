@@ -579,6 +579,13 @@ fragments its heap needs a higher limit than its live data alone
 suggests. Earlier versions let the heap hold up to half the limit again
 for fragmentation.
 
+Nothing is collected while a built-in function runs, so within one call,
+such as `str.letters` of a very long string, the heap may pass the limit.
+A call that itself allocates more than the limit, and takes the heap to
+twice the limit, stops with a `heap limit exceeded` error, as does one that
+asks for a single object larger than the limit. A smaller result that is
+still over the limit when the call returns stops the program then.
+
 The limit also applies to a command run by an [IO action](../guide/io.md):
 its standard output and its standard error may each be at most that large. A
 command that writes more is stopped, and evaluation ends with an error.

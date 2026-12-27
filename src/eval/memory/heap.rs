@@ -1383,6 +1383,17 @@ pub enum HeapError {
         requested_size: usize,
         max_size: usize,
     },
+    /// One object larger than the whole heap limit
+    LargerThanLimit {
+        requested_size: usize,
+        limit_bytes: usize,
+    },
+    /// One intrinsic call has allocated more than the heap limit, and the
+    /// heap holds more than twice the limit
+    CallOverLimit {
+        held_bytes: usize,
+        limit_bytes: usize,
+    },
     /// Heap fragmentation prevents allocation despite available memory
     FragmentationError { context: HeapContext },
     /// Block allocation failure from underlying allocator
@@ -1441,6 +1452,24 @@ impl std::fmt::Display for HeapError {
                 write!(
                     f,
                     "invalid allocation size: requested {requested_size} bytes exceeds maximum {max_size} bytes"
+                )
+            }
+            HeapError::LargerThanLimit {
+                requested_size,
+                limit_bytes,
+            } => {
+                write!(
+                    f,
+                    "allocation of {requested_size} bytes exceeds the heap limit of {limit_bytes} bytes"
+                )
+            }
+            HeapError::CallOverLimit {
+                held_bytes,
+                limit_bytes,
+            } => {
+                write!(
+                    f,
+                    "{held_bytes} bytes held during one call, against a heap limit of {limit_bytes} bytes"
                 )
             }
             HeapError::FragmentationError { context } => {
@@ -1621,6 +1650,35 @@ pub struct Heap {
     /// last collection used, and the blocks held when it was measured
     /// (eu-rskpd). See [`Heap::note_collector_bytes`].
     collector_bytes: std::cell::Cell<(usize, usize)>,
+    /// The allocation volume (`HeapState::lines_since_gc`) at which the
+    /// running intrinsic call's own count starts, or `None` outside one. See
+    /// [`Heap::enter_call`].
+    call_start_lines: std::cell::Cell<Option<usize>>,
+    /// The allocation volume when [`Heap::check_limit`] last looked.
+    limit_checked_lines: std::cell::Cell<usize>,
+    /// Whether a returning call asked for a collection poll. See
+    /// [`Heap::leave_call`].
+    poll_requested: std::cell::Cell<bool>,
+}
+
+/// What [`Heap::enter_call`] found, for [`Heap::leave_call`].
+#[must_use]
+pub struct CallEntry {
+    /// The count in progress outside this call
+    outer: Option<usize>,
+    /// The allocation volume at entry
+    lines: usize,
+}
+
+/// A call's count put aside by [`Heap::suspend_call`].
+#[must_use]
+pub struct SuspendedCall {
+    /// Lines the call had itself allocated, or `None` outside a call
+    own_lines: Option<usize>,
+    /// The allocation volume by then
+    lines: usize,
+    /// Collections run by then
+    collections: u64,
 }
 
 /// Bytes an evacuating collection records per live object: a data
@@ -2548,6 +2606,9 @@ impl Heap {
             bytes_allocated: std::cell::Cell::new(0),
             machine_bytes: std::cell::Cell::new(0),
             collector_bytes: std::cell::Cell::new((0, 0)),
+            call_start_lines: std::cell::Cell::new(None),
+            limit_checked_lines: std::cell::Cell::new(0),
+            poll_requested: std::cell::Cell::new(false),
         }
     }
 
@@ -2582,6 +2643,9 @@ impl Heap {
             bytes_allocated: std::cell::Cell::new(0),
             machine_bytes: std::cell::Cell::new(0),
             collector_bytes: std::cell::Cell::new((0, 0)),
+            call_start_lines: std::cell::Cell::new(None),
+            limit_checked_lines: std::cell::Cell::new(0),
+            poll_requested: std::cell::Cell::new(false),
         }
     }
 
@@ -2735,6 +2799,153 @@ impl Heap {
         } else {
             None
         }
+    }
+
+    /// Start counting what one intrinsic call allocates, for
+    /// [`Heap::check_limit`]. Give the result to [`Heap::leave_call`] when
+    /// the call returns.
+    pub fn enter_call(&self) -> CallEntry {
+        let lines = self.lines_since_gc();
+        CallEntry {
+            outer: self.call_start_lines.replace(Some(lines)),
+            lines,
+        }
+    }
+
+    /// End the count [`Heap::enter_call`] started.
+    ///
+    /// Nothing collects during a call, so if this one took the footprint past
+    /// the point at which the limit's policy collects, ask the machine to
+    /// collect now rather than at its next poll: many calls fit between two
+    /// polls, and each may leave garbage of nearly the limit's size.
+    pub fn leave_call(&self, entry: CallEntry) {
+        self.call_start_lines.set(entry.outer);
+        self.request_poll_if_due(entry.lines);
+    }
+
+    /// Ask for a collection poll if the volume allocated has moved from
+    /// `lines` and the footprint is past the point at which the limit's
+    /// policy collects.
+    fn request_poll_if_due(&self, lines: usize) {
+        if self.limit.is_some()
+            && self.lines_since_gc() != lines
+            && self.footprint_blocks() > self.footprint_trigger_blocks.get()
+        {
+            self.poll_requested.set(true);
+        }
+    }
+
+    /// Stop counting while the current intrinsic call evaluates something:
+    /// what that allocates is not the call's own, and the machine polls for
+    /// collection meanwhile.
+    pub fn suspend_call(&self) -> SuspendedCall {
+        SuspendedCall {
+            own_lines: self
+                .call_start_lines
+                .take()
+                .map(|start| self.lines_since_gc().saturating_sub(start)),
+            lines: self.lines_since_gc(),
+            collections: self.collections_count(),
+        }
+    }
+
+    /// Count again for the call [`Heap::suspend_call`] suspended, from the
+    /// volume it had reached; or from nothing if a collection has run, which
+    /// held what the call had built to the limit.
+    ///
+    /// An intrinsic may evaluate many things, each too short to reach a
+    /// poll, so this too asks for one when it is due: the next evaluation
+    /// starts with it.
+    pub fn resume_call(&self, call: SuspendedCall) {
+        let lines = self.lines_since_gc();
+        let collected = self.collections_count() != call.collections;
+        self.call_start_lines.set(call.own_lines.map(|own| {
+            if collected {
+                lines
+            } else {
+                lines.saturating_sub(own)
+            }
+        }));
+        self.request_poll_if_due(call.lines);
+    }
+
+    /// Whether [`Heap::leave_call`] has asked for a collection poll, clearing
+    /// the request.
+    pub fn take_poll_request(&self) -> bool {
+        self.poll_requested.replace(false)
+    }
+
+    fn lines_since_gc(&self) -> usize {
+        // SAFETY: Read-only access to heap state. Single-threaded, Heap owns state.
+        unsafe { (*self.state.get()).lines_since_gc }
+    }
+
+    fn collections_count(&self) -> u64 {
+        // SAFETY: Read-only access to heap state. Single-threaded, Heap owns state.
+        unsafe { (*self.state.get()).collections_count }
+    }
+
+    /// Refuse an allocation the limit cannot allow at this point.
+    ///
+    /// - One object larger than the whole limit can never be within it, and
+    ///   would have to be written before a collection could say so.
+    /// - Nothing is collected inside an intrinsic call, so the limit's own
+    ///   checks wait for its return, and a call that builds a long list could
+    ///   take all the memory there is first. It stops once it has itself
+    ///   allocated more than the limit *and* the heap holds more than twice
+    ///   the limit. Garbage left by earlier calls therefore never stops one,
+    ///   nor does a result that fits the limit, unless the call makes
+    ///   garbage of its own as well.
+    ///
+    /// Every allocation comes here, whatever route the intrinsic takes to it.
+    /// The volume allocated changes only when a block is put into service or
+    /// a large object is made, so any other allocation costs a compare.
+    #[inline]
+    fn check_limit(&self, size_bytes: usize) -> Result<(), HeapError> {
+        let Some(limit) = self.limit else {
+            return Ok(());
+        };
+        let large = matches!(SizeClass::for_size(size_bytes), SizeClass::Large);
+        let lines = self.lines_since_gc();
+        if !large && lines == self.limit_checked_lines.get() {
+            return Ok(());
+        }
+        let blocks = if large {
+            size_bytes.div_ceil(BLOCK_SIZE_BYTES)
+        } else {
+            0
+        };
+        self.check_limit_slow(size_bytes, blocks, lines, limit)
+    }
+
+    #[cold]
+    fn check_limit_slow(
+        &self,
+        size_bytes: usize,
+        blocks: usize,
+        lines: usize,
+        limit: usize,
+    ) -> Result<(), HeapError> {
+        if blocks > limit {
+            return Err(HeapError::LargerThanLimit {
+                requested_size: size_bytes,
+                limit_bytes: limit.saturating_mul(BLOCK_SIZE_BYTES),
+            });
+        }
+        if let Some(start) = self.call_start_lines.get() {
+            let own = lines.saturating_sub(start) / LINE_COUNT + blocks;
+            if own > limit {
+                let held = self.blocks_held() + blocks;
+                if held > limit.saturating_mul(2) {
+                    return Err(HeapError::CallOverLimit {
+                        held_bytes: held.saturating_mul(BLOCK_SIZE_BYTES),
+                        limit_bytes: limit.saturating_mul(BLOCK_SIZE_BYTES),
+                    });
+                }
+            }
+        }
+        self.limit_checked_lines.set(lines);
+        Ok(())
     }
 
     /// Get the current mark state for this heap
@@ -3258,15 +3469,8 @@ impl Allocator for Heap {
 
     /// Allocate a region of bytes (for array / vector implementations)
     fn alloc_bytes(&self, size_bytes: usize) -> Result<NonNull<u8>, HeapError> {
-        if size_bytes > u32::MAX as usize {
-            return Err(HeapError::InvalidAllocationSize {
-                requested_size: size_bytes,
-                max_size: u32::MAX as usize,
-            });
-        }
-
         let header_size = size_of::<AllocHeader>();
-        let alloc_size = Self::alloc_size_of(header_size + size_bytes);
+        let alloc_size = Self::byte_region_size(size_bytes)?;
         let size_class = SizeClass::for_size(alloc_size);
 
         let space = self.find_space(alloc_size)?;
@@ -3301,15 +3505,8 @@ impl Allocator for Heap {
     /// so capacity bytes beyond `length` are never traversed, making it safe to
     /// leave them uninitialised.
     fn alloc_bytes_uninit(&self, size_bytes: usize) -> Result<NonNull<u8>, HeapError> {
-        if size_bytes > u32::MAX as usize {
-            return Err(HeapError::InvalidAllocationSize {
-                requested_size: size_bytes,
-                max_size: u32::MAX as usize,
-            });
-        }
-
         let header_size = size_of::<AllocHeader>();
-        let alloc_size = Self::alloc_size_of(header_size + size_bytes);
+        let alloc_size = Self::byte_region_size(size_bytes)?;
         let size_class = SizeClass::for_size(alloc_size);
 
         let space = self.find_space(alloc_size)?;
@@ -3362,6 +3559,10 @@ impl Heap {
             // cannot make that request succeed. Report the refusal as it
             // is (eu-oaz72.99, eu-oaz72.101).
             Err(e @ HeapError::BlockAllocationFailed { .. }) => return Err(e),
+            // Nor can it make room for what the limit refuses.
+            Err(e @ (HeapError::LargerThanLimit { .. } | HeapError::CallOverLimit { .. })) => {
+                return Err(e)
+            }
             Err(_) => {}
         }
 
@@ -3388,6 +3589,7 @@ impl Heap {
 
     /// Try to allocate without emergency collection
     fn try_allocate(&self, size_bytes: usize) -> Result<*const u8, HeapError> {
+        self.check_limit(size_bytes)?;
         // SAFETY: Mutable access to heap state for allocation.
         // Single-threaded, only one allocation can occur at a time.
         // The borrow does not escape this function.
@@ -3512,7 +3714,31 @@ impl Heap {
         const DOUBLE_WORD_ALIGN: usize = 16; // Double-word boundary
 
         // Align to 16-byte boundary
-        (total_size + DOUBLE_WORD_ALIGN - 1) & !(DOUBLE_WORD_ALIGN - 1)
+        (total_size + (DOUBLE_WORD_ALIGN - 1)) & !(DOUBLE_WORD_ALIGN - 1)
+    }
+
+    /// The whole size of an allocation of `size_bytes` bytes, with its header
+    /// and alignment, or an error for a region too large to allocate.
+    ///
+    /// The header records the size in 32 bits. Where `usize` has only 32 bits
+    /// (WASM) every size fits that, but the header could take the sum past
+    /// the end, to a small allocation for a large region: so the largest size
+    /// there is one that leaves room for it.
+    fn byte_region_size(size_bytes: usize) -> Result<usize, HeapError> {
+        /// The most that is added to a size: a header and alignment
+        const OVERHEAD: usize = size_of::<AllocHeader>() + 15;
+        const LARGEST: usize = if MAX_ALLOC_SIZE > usize::MAX - OVERHEAD {
+            usize::MAX - OVERHEAD
+        } else {
+            MAX_ALLOC_SIZE
+        };
+        if size_bytes > LARGEST {
+            return Err(HeapError::InvalidAllocationSize {
+                requested_size: size_bytes,
+                max_size: LARGEST,
+            });
+        }
+        Ok(Self::alloc_size_of(size_of::<AllocHeader>() + size_bytes))
     }
 
     // Error context creation methods
@@ -4067,7 +4293,7 @@ pub mod tests {
         // A large enough backing array forces the LOB (large-object-block)
         // allocation path, regardless of what value type it holds.
         let refs: Vec<Ref> = (0..32000).map(Ref::num).collect();
-        let _idarray = view.array(refs.as_slice());
+        let _idarray = view.array(refs.as_slice()).unwrap();
 
         assert_eq!(heap.stats().lobs_allocated, 1);
     }
@@ -5086,6 +5312,114 @@ pub mod tests {
         ));
         // The heap still allocates afterwards.
         assert!(heap.find_space(64).is_ok());
+    }
+
+    #[test]
+    fn a_byte_region_near_the_top_of_the_address_space_is_refused() {
+        // The header and alignment would take the sum past `usize::MAX`. On
+        // a 64-bit build the 32-bit size test refuses these first; the WASM
+        // tests repeat this where only the sum's check can.
+        let heap = Heap::new();
+        for size in [usize::MAX, usize::MAX - 15, usize::MAX - 30] {
+            assert!(matches!(
+                heap.alloc_bytes(size),
+                Err(HeapError::InvalidAllocationSize { .. })
+            ));
+            assert!(matches!(
+                heap.alloc_bytes_uninit(size),
+                Err(HeapError::InvalidAllocationSize { .. })
+            ));
+        }
+        assert_eq!(
+            Heap::byte_region_size(100).unwrap(),
+            Heap::alloc_size_of(size_of::<AllocHeader>() + 100)
+        );
+    }
+
+    #[test]
+    fn an_object_larger_than_the_limit_is_refused() {
+        let heap = Heap::with_limit(1);
+        assert!(matches!(
+            heap.alloc_bytes_uninit(1_048_576),
+            Err(HeapError::LargerThanLimit { .. })
+        ));
+        assert_eq!(heap.blocks_held(), 0, "nothing was taken from the system");
+        heap.alloc_bytes_uninit(1_000_000).unwrap();
+        Heap::new().alloc_bytes_uninit(1_048_576).unwrap();
+    }
+
+    /// Allocate small objects until `blocks` blocks are held.
+    fn grow_to(heap: &Heap, blocks: usize) -> Result<(), HeapError> {
+        while heap.blocks_held() < blocks {
+            heap.alloc(Ref::num(0))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_call_stops_at_twice_the_limit() {
+        let heap = Heap::with_limit(1); // 32 blocks
+        let call = heap.enter_call();
+        grow_to(&heap, 64).unwrap();
+        assert!(matches!(
+            grow_to(&heap, 80),
+            Err(HeapError::CallOverLimit { .. })
+        ));
+        assert!(heap.blocks_held() <= 65);
+        // A large object is refused before it takes the heap there.
+        assert!(matches!(
+            heap.alloc_bytes_uninit(500_000),
+            Err(HeapError::CallOverLimit { .. })
+        ));
+        assert!(heap.blocks_held() <= 65);
+        heap.leave_call(call);
+        assert!(heap.take_poll_request());
+        // Outside a call the machine's polls keep the limit.
+        grow_to(&heap, 80).unwrap();
+
+        let unlimited = Heap::new();
+        let call = unlimited.enter_call();
+        grow_to(&unlimited, 80).unwrap();
+        unlimited.leave_call(call);
+        assert!(!unlimited.take_poll_request());
+    }
+
+    #[test]
+    fn only_what_a_call_allocates_itself_counts_against_it() {
+        let heap = Heap::with_limit(1); // 32 blocks
+        for target in [60, 90, 120] {
+            let call = heap.enter_call();
+            grow_to(&heap, target).unwrap();
+            heap.leave_call(call);
+        }
+        // Nor does what it evaluates meanwhile, with calls of its own.
+        let call = heap.enter_call();
+        grow_to(&heap, 140).unwrap();
+        for target in [170, 200] {
+            let suspended = heap.suspend_call();
+            grow_to(&heap, target - 10).unwrap();
+            let nested = heap.enter_call();
+            grow_to(&heap, target).unwrap();
+            heap.leave_call(nested);
+            heap.resume_call(suspended);
+        }
+        // 20 blocks of its own so far
+        grow_to(&heap, 210).unwrap();
+        assert!(grow_to(&heap, 220).is_err());
+        heap.leave_call(call);
+    }
+
+    #[test]
+    fn a_collection_restarts_the_count_of_a_suspended_call() {
+        let heap = Heap::with_limit(1); // 32 blocks
+        let call = heap.enter_call();
+        grow_to(&heap, 60).unwrap();
+        let suspended = heap.suspend_call();
+        heap.record_collection();
+        heap.resume_call(suspended);
+        grow_to(&heap, 90).unwrap();
+        assert!(grow_to(&heap, 100).is_err());
+        heap.leave_call(call);
     }
 
     #[test]
