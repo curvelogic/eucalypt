@@ -2453,7 +2453,7 @@ fn desugar_rowan_soup_inner(
             // Collect all consecutive `.name` continuations so that
             // `⟦ r: cmd ⟧.r.field` desugars to
             // `bind(cmd, λ(r). return(r.field))`.
-            let has_dot_return = idx + 2 <= elements.len() && {
+            let has_dot_return = idx + 3 <= elements.len() && {
                 let dot_elem = &elements[idx + 1];
                 dot_elem
                     .as_operator_identifier()
@@ -2564,7 +2564,7 @@ fn desugar_rowan_soup_inner(
                     continue;
                 }
 
-                let has_dot_return = idx + 2 <= elements.len() && {
+                let has_dot_return = idx + 3 <= elements.len() && {
                     let dot_elem = &elements[idx + 1];
                     dot_elem
                         .as_operator_identifier()

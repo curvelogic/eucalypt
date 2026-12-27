@@ -1,0 +1,3 @@
+exit: 1
+stderr: "invalid block key"
+no-location: the error for a dot with nothing after it has no source label, after any block

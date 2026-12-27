@@ -134,7 +134,9 @@ nested too deeply`: a warning on a `type:` annotation or a `types:` alias,
 which is then ignored, and an error on an `s"…"` type string. A type may
 reach 2,000 levels once its aliases are expanded: past that the same
 warning or error adds `once its aliases are expanded`, and an `s"…"` type
-fails when evaluated.
+fails when evaluated. It may also have at most 100,000 parts once expanded,
+since aliases that each name the next one twice double it at every step; past
+that the message is `type too large`.
 
 ### Binding errors (unresolved and self-referential names)
 

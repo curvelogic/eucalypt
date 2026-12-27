@@ -54,6 +54,13 @@ pub const MAX_TYPE_DEPTH: usize = limit(1_000, 50, 25);
 /// type is read again at run time.
 pub const MAX_EXPANDED_TYPE_DEPTH: usize = limit(2_000, 100, 50);
 
+/// The most parts a type may have once its aliases are expanded.
+///
+/// Aliases that each name the next one twice double the type at every step, so
+/// a few dozen of them, well within [`MAX_EXPANDED_TYPE_DEPTH`], would take
+/// more memory than any machine has.
+pub const MAX_EXPANDED_TYPE_SIZE: usize = 100_000;
+
 /// How far the type parser may recurse for each level of the type allowed.
 ///
 /// Brackets that only group, such as those rendered in `a → (b?)`, take the

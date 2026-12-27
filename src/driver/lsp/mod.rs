@@ -28,7 +28,7 @@ pub mod testing;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
@@ -316,10 +316,10 @@ struct ServerState {
 
 impl ServerState {
     fn new(refresh: RefreshSupport) -> std::io::Result<(Self, Receiver<PipelineResult>)> {
-        // Write the embedded prelude to a temp file so go-to-definition
+        // Write the embedded prelude to the user's cache so go-to-definition
         // can navigate to real source locations instead of the non-existent
         // resource:prelude URI.
-        let prelude_uri = Self::write_prelude_to_temp().unwrap_or_else(|| {
+        let prelude_uri = Self::write_prelude_to_cache().unwrap_or_else(|| {
             Url::parse("resource:prelude")
                 .unwrap_or_else(|_| Url::parse("file:///prelude.eu").expect("fallback URI"))
         });
@@ -337,16 +337,26 @@ impl ServerState {
         Ok((state, pipeline_rx))
     }
 
-    /// Write the embedded prelude source to a temp file and return its
-    /// file URI.  Returns `None` if the write fails.
-    fn write_prelude_to_temp() -> Option<Url> {
+    /// Write the embedded prelude source to a file in the user's cache and
+    /// return its URI.  Returns `None` if the write fails.
+    ///
+    /// The shared temporary directory will not do: another user could put a
+    /// link at a path they can predict, and have the server write through it,
+    /// or choose what the editor shows as the prelude.
+    fn write_prelude_to_cache() -> Option<Url> {
         let prelude_source = crate::driver::resources::Resources::default()
             .get("prelude")?
             .clone();
-        let dir = std::env::temp_dir().join("eucalypt-lsp");
+        let dir = crate::import::git::cache_base().ok()?.join("lsp");
         std::fs::create_dir_all(&dir).ok()?;
         let path = dir.join("prelude.eu");
-        std::fs::write(&path, &prelude_source).ok()?;
+        // Written beside its place and renamed, so an editor never reads part
+        // of a file that another server is writing.
+        static WRITES: AtomicUsize = AtomicUsize::new(0);
+        let write = WRITES.fetch_add(1, Ordering::Relaxed);
+        let partial = dir.join(format!("prelude.eu.{}-{write}", std::process::id()));
+        std::fs::write(&partial, &prelude_source).ok()?;
+        std::fs::rename(&partial, &path).ok()?;
         Url::from_file_path(&path).ok()
     }
 
@@ -1551,6 +1561,19 @@ fn run_pipeline(
 
 #[cfg(test)]
 mod tests {
+    /// The prelude the editor opens is in the user's own cache, where no other
+    /// user can put a link in its place.
+    #[test]
+    fn prelude_is_written_to_the_cache() {
+        let uri = ServerState::write_prelude_to_cache().expect("the prelude is written");
+        let path = uri.to_file_path().expect("a file URI");
+        let cache = crate::import::git::cache_base().expect("a cache directory");
+        assert_eq!(path, cache.join("lsp").join("prelude.eu"));
+        let written = std::fs::read_to_string(path).expect("the prelude is there");
+        let resources = crate::driver::resources::Resources::default();
+        assert_eq!(Some(&written), resources.get("prelude"));
+    }
+
     /// A deprecated reference inside an imported file must not be reported
     /// against the open document (eu-oaz72.162, review round 1).
     #[test]

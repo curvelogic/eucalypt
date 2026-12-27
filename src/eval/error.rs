@@ -968,6 +968,9 @@ fn lone_anaphor_note(
 /// Longest string value, in characters, quoted in a "not callable" error.
 const CALLED_STRING_LIMIT: usize = 40;
 
+/// The most contract violations an error lists, each in a note of its own.
+const MAX_VIOLATION_NOTES: usize = 20;
+
 /// Render a called string for a "not callable" error: quoted, and truncated
 /// past [`CALLED_STRING_LIMIT`] characters (eu-cro39).
 pub fn describe_called_string(text: &str) -> String {
@@ -1504,6 +1507,13 @@ pub enum ExecutionError {
     ArrayNegativeIndex(Smid, String, f64),
     #[error("{} {} must be an integer", .1, display_f64(*.2))]
     ArrayNonIntegerIndex(Smid, String, f64),
+    /// A number of nodes no graph may have: `(function, number given,
+    /// maximum)`.
+    #[error(
+        "{}: the number of nodes must be a whole number from 0 to {}, found {}",
+        .1.0, .1.2, display_f64(.1.1)
+    )]
+    GraphNodeCount(Smid, Box<(String, f64, usize)>),
     /// An array shape whose element count exceeds what one array can
     /// hold: `(function, shape, maximum element count)`.
     #[error("{1}: array shape {2} has too many elements — an array holds at most {3} elements")]
@@ -1691,6 +1701,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::ArrayArgument(s, _) => *s,
             ExecutionError::ArrayNegativeIndex(s, _, _) => *s,
             ExecutionError::ArrayNonIntegerIndex(s, _, _) => *s,
+            ExecutionError::GraphNodeCount(s, _) => *s,
             ExecutionError::ArrayTooLarge(s, _, _, _) => *s,
             ExecutionError::ArrayEmptyShapeTooLarge(s, _, _, _) => *s,
             ExecutionError::IoNotAllowed(s) => *s,
@@ -2137,9 +2148,18 @@ impl ExecutionError {
             ExecutionError::TypeMismatch(_, detail) => {
                 type_mismatch_notes(&detail.0, &detail.1, &ev)
             }
-            // One note per violation. The lines were rendered in eucalypt by
-            // `lib/contract.eu`, so the presentation is changeable there.
-            ExecutionError::ContractViolation(_, detail) => detail.1.clone(),
+            // One note per violation, up to a limit. The lines were rendered in
+            // eucalypt by `lib/contract.eu`, so the presentation is changeable
+            // there.
+            ExecutionError::ContractViolation(_, detail) => {
+                let mut notes: Vec<String> =
+                    detail.1.iter().take(MAX_VIOLATION_NOTES).cloned().collect();
+                let unlisted = detail.1.len() - notes.len();
+                if unlisted > 0 {
+                    notes.push(format!("and {unlisted} more"));
+                }
+                notes
+            }
             ExecutionError::NoBranchForDataTag(_, actual, expected) => {
                 data_tag_mismatch_notes(*actual, expected, &ev)
             }

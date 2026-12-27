@@ -15,10 +15,16 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// A core block of environment variables
+/// A core block of environment variables. Text that is not Unicode has the
+/// replacement character (U+FFFD) in place of what cannot be read.
 #[cfg(not(target_arch = "wasm32"))]
 fn env_vars() -> RcExpr {
-    acore::block(env::vars().map(|(k, v)| (k, acore::str(&v))))
+    acore::block(env::vars_os().map(|(k, v)| {
+        (
+            k.to_string_lossy().into_owned(),
+            acore::str(v.to_string_lossy()),
+        )
+    }))
 }
 
 #[cfg(target_arch = "wasm32")]

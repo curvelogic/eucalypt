@@ -184,7 +184,8 @@ impl Validatable for OperatorIdentifier {}
 
 impl Validatable for SingleQuoteIdentifier {
     fn validate(&self, errors: &mut Vec<ParseError>) {
-        if self.text().starts_with('\'') && !self.text().ends_with('\'') {
+        let name = self.text().strip_prefix('\'');
+        if name.is_some_and(|rest| !rest.ends_with('\'')) {
             errors.push(ParseError::UnclosedSingleQuote {
                 range: self.syntax().text_range(),
             })

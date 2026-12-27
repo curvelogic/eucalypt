@@ -28,7 +28,7 @@ fn url_hash(url: &str) -> String {
     format!("{hash:016x}")
 }
 
-/// Return the base cache directory: `<home>/.eu/cache/git/`.
+/// Return the base cache directory: `<home>/.eu/cache/`.
 ///
 /// `<home>` is `dirs::home_dir()` by default. If the `EU_CACHE_HOME`
 /// environment variable is set, it is used instead — this exists so tests
@@ -40,21 +40,23 @@ fn url_hash(url: &str) -> String {
 /// `HOME` environment variable, so setting `HOME` alone has no effect
 /// there and the cache would silently fall back to the real user profile
 /// directory.
-fn git_cache_base() -> Result<PathBuf, SourceError> {
+pub(crate) fn cache_base() -> Result<PathBuf, SourceError> {
     if let Some(override_home) = std::env::var_os("EU_CACHE_HOME") {
-        return Ok(PathBuf::from(override_home)
-            .join(".eu")
-            .join("cache")
-            .join("git"));
+        return Ok(PathBuf::from(override_home).join(".eu").join("cache"));
     }
 
     let home = dirs::home_dir().ok_or_else(|| {
         SourceError::InvalidSource(
-            "cannot determine home directory for git cache".to_string(),
+            "cannot determine home directory for the cache".to_string(),
             0,
         )
     })?;
-    Ok(home.join(".eu").join("cache").join("git"))
+    Ok(home.join(".eu").join("cache"))
+}
+
+/// Return the directory of the git cache: `<home>/.eu/cache/git/`.
+fn git_cache_base() -> Result<PathBuf, SourceError> {
+    Ok(cache_base()?.join("git"))
 }
 
 /// Return the expected on-disk path for a cached git file.

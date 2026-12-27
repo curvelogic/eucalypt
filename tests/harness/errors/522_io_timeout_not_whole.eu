@@ -1,0 +1,5 @@
+` "A timeout is a whole number of seconds: any other text became the default of 30."
+r: "exit 0" io.shell-with{timeout: 1.5}
+
+` :main
+main: r

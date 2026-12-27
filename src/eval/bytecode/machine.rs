@@ -5019,23 +5019,26 @@ impl BytecodeMachine<'_> {
         }
     }
 
-    /// Collect the raw (unevaluated) element values of a `ListCons` chain.
-    /// Mirrors `io_run::CollectListElements`.
-    pub fn list_element_values(&self, value: &BcValue) -> Result<Vec<BcValue>, ExecutionError> {
+    /// Collect the raw (unevaluated) element values of a `ListCons` chain, as
+    /// far as it is evaluated. If it stops short of the end of the list, the
+    /// second result is the tail it stopped at, for the caller to evaluate.
+    pub fn list_element_values(
+        &self,
+        value: &BcValue,
+    ) -> Result<(Vec<BcValue>, Option<BcValue>), ExecutionError> {
         let view = MutatorHeapView::new(&self.heap);
         let code = self.program.code.as_slice();
         let mut out = Vec::new();
         let mut current = value.clone();
-        while let BcValue::Closure(c) = current.clone() {
-            let Some((tag, offsets)) = decode_cons(&self.program, &self.decoded, &c) else {
-                break;
+        loop {
+            let BcValue::Closure(c) = current.clone() else {
+                return Ok((out, Some(current)));
             };
-            if tag == DataConstructor::ListNil.tag() {
-                break;
-            }
-            if tag != DataConstructor::ListCons.tag() {
-                break;
-            }
+            let offsets = match decode_cons(&self.program, &self.decoded, &c) {
+                Some((tag, _)) if tag == DataConstructor::ListNil.tag() => return Ok((out, None)),
+                Some((tag, offsets)) if tag == DataConstructor::ListCons.tag() => offsets,
+                _ => return Ok((out, Some(current))),
+            };
             let head_ref = arg_ref(
                 code,
                 *offsets.first().ok_or_else(|| {
@@ -5064,7 +5067,6 @@ impl BytecodeMachine<'_> {
                 tail_ref,
             )?;
         }
-        Ok(out)
     }
 
     /// If `value` is a boxed scalar whose inner field is still an unevaluated

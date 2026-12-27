@@ -5623,6 +5623,9 @@ represented as `[tag, attributes, ...children]`:
 eu -e 'root' root=xml@data.xml
 ```
 
+A CDATA section is read as text. A document with no element, or that ends
+before its elements are closed, is an error.
+
 Use list functions to navigate the structure:
 
 ```eu,notest
@@ -7032,13 +7035,24 @@ Available options:
 | Option | Default | Description |
 |--------|---------|-------------|
 | `stdin` | (none) | String to pipe to the command's standard input |
-| `timeout` | 30 | Maximum seconds before the command is killed |
+| `timeout` | 30 | Maximum seconds before the command is killed: a whole number |
 
 The pipeline style reads naturally: the command string flows into
 `shell-with` which receives the options.
 
-A block or a function given as `stdin` or `timeout` is an
-`EU-EVAL-TYPE` error rather than being ignored.
+A block, a list or a function given as `stdin` or `timeout` is an
+`EU-EVAL-TYPE` error rather than being ignored. A `timeout` that is not a
+whole number of seconds is an error too; a calculated one, such as `20 ÷ 2`,
+is accepted.
+
+The timeout counts from the start of the command, and includes the time it
+takes to read its input. A command that passes it is killed before the error
+is reported, so its later steps do not run; a process that it had started in
+the background is not killed. A command need not read its `stdin`.
+
+A command's standard output and standard error may each be as large as
+[`--heap-limit-mib`](../reference/cli.md#heap-limit). One that writes more
+is killed, and the run stops with an error.
 
 ---
 
@@ -7219,8 +7233,9 @@ elements and the platform allows. It stays sequential only when there is
 nothing to parallelise (fewer than two elements), when only one core is
 available, on platforms without `fork`, and inside hosts that have not
 declared themselves safe to fork from — the language server, the WASM build,
-and the test harness all run `par-*` sequentially. The answer is the same in
-every case.
+and the test harness all run `par-*` sequentially. So does a worker: `par-*`
+inside a function that `par-map` is already running in a worker starts no more
+processes. The answer is the same in every case.
 
 Because the gate is gone, the caller is the one who should judge whether a
 workload is worth forking. The fixed per-call cost of the fork mechanism
@@ -10112,8 +10127,10 @@ order: graph.topo-sort(3, [[2, 0], [0, 1]]) //=> [2, 0, 1]
 
 The results are numbers in floating-point form (`2.0`), which compare equal
 to integers. When the graph has a cycle, `topo-sort` returns only the
-nodes it could order: check `order count = n`. To use names rather than numbers, number
-them first, for instance with a dict from name to index.
+nodes it could order: check `order count = n`. The number of nodes must be a
+whole number from 0 to 16,777,216; anything else is an error. To use names
+rather than numbers, number them first, for instance with a dict from name
+to index.
 
 ## Memoisation and dynamic programming
 
@@ -13145,9 +13162,9 @@ verdict: off.status              //=> :inconsistent
 
 | Function | Description |
 |----------|-------------|
-| `graph.union-find(n, edges)` | Connected components via union-find. Given `n` nodes and `edges` as `[[i,j],...]`, return list of n component labels |
-| `graph.topo-sort(n, edges)` | Topological ordering via Kahn's algorithm. Given `n` nodes and directed `edges` as `[[from,to],...]`, return node ordering. Partial result if cycle exists (check count(result) = n) |
-| `graph.kruskal-edges(n, edges)` | Kruskal-order merge history. Process `edges` in order via union-find. Return flat list of `[edge-index, remaining-components, ...]` for each edge that merges two distinct components |
+| `graph.union-find(n, edges)` | Connected components via union-find. Given `n` nodes and `edges` as `[[i,j],...]`, return list of n component labels. `n` must be a whole number from 0 to 16,777,216 |
+| `graph.topo-sort(n, edges)` | Topological ordering via Kahn's algorithm. Given `n` nodes and directed `edges` as `[[from,to],...]`, return node ordering. Partial result if cycle exists (check count(result) = n). `n` must be a whole number from 0 to 16,777,216 |
+| `graph.kruskal-edges(n, edges)` | Kruskal-order merge history. Process `edges` in order via union-find. Return flat list of `[edge-index, remaining-components, ...]` for each edge that merges two distinct components. `n` must be a whole number from 0 to 16,777,216 |
 
 ---
 
@@ -13924,6 +13941,10 @@ A call that itself allocates more than the limit, and takes the heap to
 twice the limit, stops with a `heap limit exceeded` error, as does one that
 asks for a single object larger than the limit. A smaller result that is
 still over the limit when the call returns stops the program then.
+
+The limit also applies to a command run by an [IO action](../guide/io.md):
+its standard output and its standard error may each be at most that large. A
+command that writes more is stopped, and evaluation ends with an error.
 
 Whatever the limit, the storage of a single vec or n-dimensional array is
 one heap allocation, which holds at most 4 GiB (2³² − 1 bytes). (Sets are
@@ -14770,7 +14791,9 @@ nested too deeply`: a warning on a `type:` annotation or a `types:` alias,
 which is then ignored, and an error on an `s"…"` type string. A type may
 reach 2,000 levels once its aliases are expanded: past that the same
 warning or error adds `once its aliases are expanded`, and an `s"…"` type
-fails when evaluated.
+fails when evaluated. It may also have at most 100,000 parts once expanded,
+since aliases that each name the next one twice double it at every step; past
+that the message is `type too large`.
 
 ### Binding errors (unresolved and self-referential names)
 

@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/513_xml_no_element
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/513_xml_no_element.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/513_xml_no_element.eu:2:26
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: parse-as(xml): invalid xml syntax No top-level element
+  ┌─ tests/harness/errors/513_xml_no_element.eu:2:26
+  │
+2 │ page: "<!-- nothing -->" parse-as(:xml)
+  │                          ^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - page at 513_xml_no_element.eu:2:26

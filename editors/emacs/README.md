@@ -256,6 +256,10 @@ At the end of a `.eu` file:
 # End:
 ```
 
+Emacs asks before it accepts a value with an option other than `-j`, `-x`,
+`-t`, `-e` or `-L` (or its long form), because the file could otherwise turn
+on `-I` and run commands.
+
 ## Key bindings
 
 | Binding | Command | Description |

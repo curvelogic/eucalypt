@@ -184,6 +184,8 @@ pub fn par_map(
             let w = decide_workers(n);
             if w < 2 {
                 trace(combinator, n, format_args!("sequential (below threshold)"));
+            } else if super::fork::in_worker() {
+                trace(combinator, n, format_args!("sequential (inside a worker)"));
             } else if !super::fork::process_is_fork_safe() {
                 trace(
                     combinator,

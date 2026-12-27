@@ -43,8 +43,9 @@ elements and the platform allows. It stays sequential only when there is
 nothing to parallelise (fewer than two elements), when only one core is
 available, on platforms without `fork`, and inside hosts that have not
 declared themselves safe to fork from — the language server, the WASM build,
-and the test harness all run `par-*` sequentially. The answer is the same in
-every case.
+and the test harness all run `par-*` sequentially. So does a worker: `par-*`
+inside a function that `par-map` is already running in a worker starts no more
+processes. The answer is the same in every case.
 
 Because the gate is gone, the caller is the one who should judge whether a
 workload is worth forking. The fixed per-call cost of the fork mechanism

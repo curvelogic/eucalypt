@@ -164,34 +164,46 @@ fn rendered_element(
     })
 }
 
-/// Emit an n-dimensional array as nested sequences.
+/// Emit an n-dimensional array as nested sequences, one level for each
+/// dimension; an array of rank 0 is its one element.
 ///
-/// A 1D array is emitted as a flat sequence of scalars.
-/// A 2D array is emitted as a sequence of 1D row sequences.
-/// In general, an N-D array is emitted as a sequence of (N-1)-D sub-arrays,
-/// recursing down to scalar elements at rank 0.
+/// The work and memory are those of the sequences emitted: an array may have
+/// many thousands of dimensions, so nothing is copied or recursed on for each.
 fn emit_ndarray_data(
     machine: &dyn IntrinsicMachine,
     emitter: &mut dyn Emitter,
     arr: ndarray::ArrayViewD<'_, f64>,
     metadata: &RenderMetadata,
 ) -> Result<(), ExecutionError> {
-    let rank = arr.ndim();
-    if rank == 0 {
-        // A scalar array: emit the single element value
-        let val = arr.get(ndarray::IxDyn(&[])).copied().unwrap_or(0.0);
-        let num = rendered_element(machine, val)?;
-        emit_scalar(machine, emitter, metadata, &Primitive::Num(num))?;
-    } else if rank == 1 {
+    let shape = arr.shape();
+    let mut elements = arr.iter().copied();
+    let Some(&outermost) = shape.first() else {
+        let num = rendered_element(machine, elements.next().unwrap_or(0.0))?;
+        return emit_scalar(machine, emitter, metadata, &Primitive::Num(num));
+    };
+
+    let start = |emitter: &mut dyn Emitter, metadata: &RenderMetadata| {
         emit_event(
             machine,
             emitter,
             Event::OutputSequenceStart(metadata.clone()),
-        )?;
-        let len = arr.shape()[0];
-        for i in 0..len {
-            let val = arr.get(ndarray::IxDyn(&[i])).copied().unwrap_or(0.0);
-            let num = rendered_element(machine, val)?;
+        )
+    };
+    start(emitter, metadata)?;
+    // For each open sequence, the items it still needs.
+    let mut open = vec![outermost];
+    while let Some(items) = open.last_mut() {
+        if *items == 0 {
+            emit_event(machine, emitter, Event::OutputSequenceEnd)?;
+            open.pop();
+            continue;
+        }
+        *items -= 1;
+        if let Some(&inner) = shape.get(open.len()) {
+            start(emitter, &RenderMetadata::empty())?;
+            open.push(inner);
+        } else {
+            let num = rendered_element(machine, elements.next().unwrap_or(0.0))?;
             emit_scalar(
                 machine,
                 emitter,
@@ -199,19 +211,6 @@ fn emit_ndarray_data(
                 &Primitive::Num(num),
             )?;
         }
-        emit_event(machine, emitter, Event::OutputSequenceEnd)?;
-    } else {
-        emit_event(
-            machine,
-            emitter,
-            Event::OutputSequenceStart(metadata.clone()),
-        )?;
-        let rows = arr.shape()[0];
-        for i in 0..rows {
-            let sub = arr.index_axis(ndarray::Axis(0), i);
-            emit_ndarray_data(machine, emitter, sub, &RenderMetadata::empty())?;
-        }
-        emit_event(machine, emitter, Event::OutputSequenceEnd)?;
     }
     Ok(())
 }

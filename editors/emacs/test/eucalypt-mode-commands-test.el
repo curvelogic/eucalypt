@@ -601,6 +601,17 @@ Fails, rather than prompting, if the location does not resolve to a file."
     (should-error (eucalypt-run nil) :type 'user-error)
     (should-error (eucalypt-test nil) :type 'user-error)))
 
+(ert-deftest eucalypt-test-safe-file-opts ()
+  "A file cannot turn on more than what is evaluated and how it is shown.
+Emacs sets a file-local value without asking only if it is safe."
+  (dolist (opts '(nil ("data.yaml" "-x" "json") ("-j") ("-jtmain")
+                  ("--export=json" "-L" "lib") ("--target" "main")))
+    (should (safe-local-variable-p 'eucalypt-eu-file-opts opts)))
+  (dolist (opts '(("-I") ("--allow-io") ("-jI") ("-o" "out") ("-oout")
+                  ("--output=out") ("-j\nI") ("data.yaml" "-I") (-I)
+                  "-I" ("-j" . "-I")))
+    (should-not (safe-local-variable-p 'eucalypt-eu-file-opts opts))))
+
 ;;; Commands against a real eu (optional)
 
 (ert-deftest eucalypt-test-real-eu ()

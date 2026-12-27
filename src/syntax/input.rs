@@ -49,10 +49,10 @@ pub enum Locator {
 impl From<&str> for Locator {
     fn from(s: &str) -> Locator {
         // Chomp away surrounding square brackets
-        let mut url_text: &str = s;
-        if url_text.starts_with('[') {
-            url_text = &url_text[1..(url_text.len() - 1)];
-        }
+        let url_text = s
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .unwrap_or(s);
 
         if url_text == "-" {
             Locator::StdIn

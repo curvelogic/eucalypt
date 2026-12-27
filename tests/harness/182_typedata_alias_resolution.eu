@@ -94,3 +94,17 @@ test-prelude-types: {
            labelled-matches, labelled-rejects-label, labelled-rejects-len]
     all-true? then(:PASS, :FAIL)
 }
+
+` { types: { Nest: "[Nest]", Tree: "[Tree]" } }
+alike: {
+  ` { type: "Nest → number" }
+  depth(x): 1
+  ` { type: "Tree → number" }
+  tree-depth(y): depth(y)
+}
+
+` { target: :test-alike-recursive-aliases
+    doc: "eu-ewvw2: a value of one recursive alias passed where another of the same shape is expected type checks; unfolding both for ever overflowed the stack." }
+test-alike-recursive-aliases: {
+  RESULT: (alike.tree-depth([[]]) = 1) then(:PASS, :FAIL)
+}

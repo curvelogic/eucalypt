@@ -659,10 +659,14 @@ impl<'a> Executor<'a> {
                     .timings_mut()
                     .record("bytecode-eval", t_exec.elapsed());
 
+                // A command's output is read outside the managed heap, so the
+                // heap limit is applied to it here (0 is no limit).
+                let output_limit = (heap_mib > 0).then(|| heap_mib.saturating_mul(1 << 20));
+
                 let result = if ret.is_ok() {
                     if m.io_yielded() {
                         let t_io = Instant::now();
-                        let io_result = io_run_and_render(&mut m, opt.allow_io)
+                        let io_result = io_run_and_render(&mut m, opt.allow_io, output_limit)
                             .map_err(io_run_error_to_execution);
                         stats.timings_mut().record("io-run", t_io.elapsed());
                         io_result
@@ -674,8 +678,9 @@ impl<'a> Executor<'a> {
                         match io_yielded {
                             Ok(true) => {
                                 let t_io = Instant::now();
-                                let io_result = io_run_and_render(&mut m, opt.allow_io)
-                                    .map_err(io_run_error_to_execution);
+                                let io_result =
+                                    io_run_and_render(&mut m, opt.allow_io, output_limit)
+                                        .map_err(io_run_error_to_execution);
                                 stats.timings_mut().record("io-run", t_io.elapsed());
                                 io_result
                             }

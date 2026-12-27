@@ -6,14 +6,34 @@ All notable changes to eucalypt are documented here.
 
 ### Upgrade-visible changes
 
-Each of these can fail a program that ran under 0.16.4.
+Each of these can change, or fail, something that worked under 0.16.4.
 
+- **A `timeout` for an IO command must be a whole number of seconds** (see *Fixed*): any other text, such as `1.5`, was ignored and 30 used; it is now an error. A calculated whole number, such as `20 ÷ 2`, is accepted.
+- **A list given as the `stdin`, `timeout` or command of `io.shell-with` or `io.exec-with` is an `EU-EVAL-TYPE` error**, as a block or a function is: a list of one element was taken as that element.
+- **A command's output counts against `--heap-limit-mib`** (see *Fixed*): a run that sets a limit and reads more than that from one command now stops with an error. The default limit is 32 GiB.
+- **`graph.union-find`, `graph.topo-sort` and `graph.kruskal-edges` check the number of nodes** (see *Fixed*): it must be a whole number up to 16,777,216. A fraction was rounded down and a negative number taken as 0.
+- **VS Code reads `eucalypt.euCommand` and `eucalypt.globalOptions` from user settings only** (see *Fixed*): values in a workspace's settings no longer apply.
+- **Emacs asks before a file sets some options for itself** (see *Fixed*): `eucalypt-eu-file-opts` in a file's local variables is accepted unasked only with inputs and `-j`, `-x`, `-t`, `-e` or `-L`.
 - **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` that begins with `-`, contains `:` or is `bare`. SHAs, tags and other branches work as before; one with a `/` in its name is still refused.
 - **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
 - **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
 
 ### Fixed
 
+- **`io.exec` passes every argument** — a command list built with `++`, `map` and the like was read only as far as it had been evaluated, so `io.exec(["echo", "a"] ++ ["b"])` ran `echo a`, with no error. Empty arguments at the end of a list were dropped as well, and `stdin` with the text `null` was taken as no input.
+- **An IO command that times out is killed** — it was left running, so steps after the timeout still happened. The time taken to write its `stdin` now counts too, a command that does not read its input no longer fails with `Broken pipe`, and one that writes a lot while it still has input to read no longer hangs. Output is limited to `--heap-limit-mib`; it was read without limit.
+- **A long chain of `io.bind` is not a crash** — binds nested in the first argument, as built by a fold over a list, overflowed the native stack at some 100,000 steps.
+- **Editors do not run what a file or folder chooses** — a file's local variables could give Emacs any `eu` option without a question, and a workspace's settings could give VS Code any command to run.
+- **The language server keeps the prelude in the user's cache** — it wrote the copy that editors open to a fixed path in the shared temporary directory. It is now `~/.eu/cache/lsp/prelude.eu`. An indent width of more than 16 in a formatting request is taken as 16; a very large one used up memory.
+- **XML that ends too soon is an error, and CDATA is read** — a document with an element left open, or with no element, never finished loading, in an import or `parse-as(:xml)`. The text of a CDATA section was dropped.
+- **Two recursive type aliases of the same shape no longer crash `eu`** — with `A: "[A]"` and `B: "[B]"`, giving a value of one where the other is expected overflowed the stack. Aliases that double a type at each step, which used up memory, are now ignored past 100,000 parts with the warning `type too large`.
+- **`par-map` within `par-map` runs in the same worker** — each level started more processes, so a function that used `par-map` on itself could start any number.
+- **`graph` functions check the number of nodes** — a very large one stopped with an internal panic or used memory the heap limit does not count.
+- **`meta` takes time in proportion to the layers of metadata** — it doubled with each layer.
+- **An array of very many dimensions is refused quickly** — rendering one took memory in the square of their number before it reached the limit on nesting.
+- **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
+- **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.
+- **Long lists of errors are cut short** — only the first 21 syntax errors and the first 20 contract violations are shown, with the number left out. Hundreds of syntax errors on one line took minutes to print.
 - **Git imports check what they pass to `git`** — a `git` URL or `commit` that began with `-` was read by the `git` command as an option, and a `commit` could name a file or branch in the cached clone. The URL and commit may now not begin with `-`, a commit may not name a place in the cache outside its own directory, and the path must stay within the repository. An `ext::` or `fd::` URL, which runs a command or reads a descriptor, is refused whatever git's own configuration says, and an HTTP or HTTPS clone that stalls for a minute is given up.
 - **An anaphor numbered too high is an error, not a crash** — `_300000000` or `"{300000000}"` made a function of that many parameters, and `eu` ran out of memory. The highest number is now 254, the most parameters a function can have. A negative number, as in `"{-1}{2}"`, was an internal panic and is now an error too.
 - **A long string or a large width in a format spec no longer panics** — `%s` of a string longer than 65,535 characters stopped with an internal panic, as did a width or precision above 65,535. The string is now written, and the width is an error.

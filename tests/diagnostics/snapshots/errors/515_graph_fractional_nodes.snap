@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/515_graph_fractional_nodes
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/515_graph_fractional_nodes.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/515_graph_fractional_nodes.eu:2:8
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: graph.topo-sort: the number of nodes must be a whole number from 0 to 16777216, found 1.5
+  ┌─ tests/harness/errors/515_graph_fractional_nodes.eu:2:8
+  │
+2 │ order: graph.topo-sort(1.5, [])
+  │        ^^^^^^^^^^^^^^^^^^^^^^^^
+  │        │
+  │        called from here
+  │
+  = while evaluating (outermost first):
+    - order at 515_graph_fractional_nodes.eu:2:8
