@@ -293,8 +293,8 @@ inner:
 ```
 
 > **Warning:** Be careful with self-reference. Writing `name: name`
-> inside a block creates an infinite recursion, because the
-> declaration `name` refers to itself. This is true regardless of
+> inside a block is an error (`binding 'name' refers to itself`),
+> because the declaration `name` refers to itself. This is true regardless of
 > whether `name` is defined in an outer scope.
 
 ## Key Concepts

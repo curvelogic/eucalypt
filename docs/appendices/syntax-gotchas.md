@@ -596,8 +596,9 @@ single block. Do NOT write separate blocks for each import.
 The wrong pattern is legal, and that is the trap. Everything before the
 first declaration is the unit's metadata, and here that is a catenation of
 two blocks rather than one block. `eu` finds no keys to act on, so
-**neither** block has any effect: names from both files are unresolved, and
-a `requires:` or `types:` in either is not applied. Nothing warns you.
+**neither** block does its job: names from both files are unresolved, and
+a `requires:` or `types:` in either is not applied. Nothing warns you. (The
+files are still loaded, so a missing one is an error.)
 
 The same goes for any other expression at the start of a file. `count = 3`
 above the first declaration is read as metadata and has no effect.
@@ -657,7 +658,7 @@ side actually is.
 should not) infer — for example a **closed** record shape so that
 `lookup(:key, …)` resolves precisely, where the inferred open shape would
 not warn on a key typo. This is the `!{{…}}` you may see in the
-[Type Checking](../guide/type-checking.md) guide:
+[Type Checking](../guide/type-checking.md) guide.
 
 An `s"…"` string rejects the `!`, so an asserted type is written in a plain
 string, with record braces doubled:
@@ -686,7 +687,7 @@ x: "hello"                # no warning, even though x is a string
 ```text
 $ eu check plain.eu
 warning: expression type does not match annotation
-  ┌─ plain.eu:1:1
+  ┌─ plain.eu:2:1
   ...
         expected number, found "hello"
 

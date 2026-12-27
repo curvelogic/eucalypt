@@ -325,7 +325,8 @@ Provides syntax error diagnostics and formatting support.
 ## Key Concepts
 
 - `eu` defaults to `run` when no subcommand is given
-- Inputs are merged left to right; the final input determines output
+- Names from each input are available to the ones after it; only the
+  final input is rendered
 - Named inputs (`name=file`) provide namespace isolation
 - `-e` evaluates an expression against loaded inputs
 - `-t` selects a named target for rendering

@@ -88,8 +88,8 @@ Any matching Unicode bracket pair can be declared. The prelude defines
 two bracket pairs for rounding:
 
 ```eu,notest
-⌈ x ⌉: x ceiling   # prelude: ceiling bracket
-⌊ x ⌋: x floor     # prelude: floor bracket
+⌈[x]⌉: x ceiling   # prelude: ceiling bracket
+⌊[x]⌋: x floor     # prelude: floor bracket
 
 ⌈3.2⌉    # => 4.0
 ⌊3.8⌋    # => 3.0
