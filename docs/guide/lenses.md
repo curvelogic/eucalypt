@@ -314,7 +314,7 @@ use `to-list-of` instead. Composing optics with incompatible inner and
 outer types also produces a warning.
 
 ```eu,notest
-` { type: "Lens(a, b) → a → b" }
+` { type: s"Lens(a, b) → a → b" }
 view: ...
 
 # Type warning: each is Traversal([a], a), not Lens

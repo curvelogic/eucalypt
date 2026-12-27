@@ -693,17 +693,11 @@ The Manhattan distance between two points is
 
 ### Common divisors
 
-There is no `gcd` in the prelude yet; Euclid's algorithm is two lines, and
-`lcm` follows. Puzzles where several cycles must line up ask for the `lcm`
-of their lengths:
+`gcd(a, b)` and `lcm(a, b)` are in the prelude, for integers. Puzzles where
+several cycles must line up ask for the `lcm` of their lengths:
 
 ```eu
-` "the greatest common divisor of `a` and `b`"
-gcd(a, b): (b = 0) then(a, gcd(b, a % b))
-
-` "the least common multiple of `a` and `b`"
-lcm(a, b): a / gcd(a, b) * b
-
+shared: gcd(12, 18) //=> 6
 together: [12, 18, 30] foldl(lcm, 1) //=> 180
 ```
 

@@ -55,7 +55,7 @@ Rules:
 
 ## Catenation precedence
 
-Catenation (juxtaposition / pipeline application) has the **lowest** operator precedence (20). ALL infix operators bind tighter, including `∧` (35), `∨` (30), `=` (40), `+` (75), etc. This means infix operators steal adjacent atoms from catenation pipelines:
+Catenation (juxtaposition / pipeline application) has a very low operator precedence (20). Every arithmetic, comparison and logical operator binds tighter, including `∧` (35), `∨` (30), `=` (40) and `+` (75). Only `=>` (15), `@` (10) and the metadata and assertion operators such as `//=>` (5) bind looser. This means infix operators steal adjacent atoms from catenation pipelines:
 
 - `xs f(a) + 1` parses as `(f(a) + 1)(xs)` — `+` grabs `f(a)` and `1` into one unit, which is then applied to `xs` (not the reverse)
 - `(k > 0) ∧ xs non-nil?` parses as `((k > 0) ∧ xs) non-nil?` — `∧` grabs `xs`
@@ -112,14 +112,15 @@ When in doubt, ask: "how will this function most commonly be called?" and put th
 
 - Prefer sections without superfluous brackets: `iterate(+ 2, 0)` not `iterate((+ 2), 0)`, `map(* 2)` not `map((* 2))`.
 - Prefer sections over anaphora when a section suffices: `map(* 2)` not `map(_ * 2)`.
-- Use anaphora when the expression genuinely needs more than a simple section:  `map(_ * _ + 1)`.
+- Use anaphora when the expression genuinely needs more than a simple section:  `map(_0 * _0 + 1)`.
 
 ## String building
 
 - Use **string interpolation** for combining a fixed number of values: `"{pfx}{name}"` not `[pfx, name] str.join-on("")`.
 - Interpolation auto-converts values — symbols, numbers, etc. No `str.of` needed: `"{:foo}"` gives `"foo"`.
 - `str.join-on` is for joining a *list* of variable length, not for concatenating two known values.
-- String anaphora (`•`) works inside interpolation: `names map("{•}-suffixed")`.
+- A string with empty braces is a function (a string anaphor): `names map("{}-suffixed")`.
+- Interpolation braces take a name or a dotted lookup, with an optional format (`"{total:%.2f}"`). Bind a literal or a computed value to a name first.
 
 ## Call syntax
 
@@ -176,7 +177,7 @@ When in doubt, ask: "how will this function most commonly be called?" and put th
   the code, catenate a block literal onto the block. It is a shallow merge:
   an existing key keeps its position, a new key goes at the end. Name the
   old value through the outer block, and parenthesise it before an infix
-  operator (catenation has the lowest precedence):
+  operator (which would bind tighter than the catenation):
   ```eu,notest
   st { buf: (st lookup-or(:buf, [])) ++ [ch] }
 

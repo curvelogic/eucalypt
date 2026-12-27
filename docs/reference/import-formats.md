@@ -366,7 +366,7 @@ eu -e 'data take(10)' data=jsonl-stream@events.jsonl
 eu -e 'data filter(.age > 30) count' data=csv-stream@people.csv
 
 # Stream lines of text
-eu -e 'data filter(str.matches?("ERROR"))' log=text-stream@app.log
+eu -e 'data filter(str.matches?("ERROR"))' data=text-stream@app.log
 ```
 
 Streaming imports can also be used via the import syntax in eucalypt

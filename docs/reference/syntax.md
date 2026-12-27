@@ -240,8 +240,9 @@ single:  ⌈ 7 ⌉            # => [14]
 
 The declaration `⌈ xs ⌉: body` defines a function named `⌈⌉` (open
 then close bracket) that takes one argument — the list of items.
-Parenthesise sub-expressions to group them as a single item:
-`⌈ (1 + 2) (3 * 4) ⌉` passes `[3, 12]`.
+Items are separated by catenation, and operators bind more tightly than
+that, so `⌈ 1 + 2 3 * 4 ⌉` passes `[3, 12]`. Parenthesise a pipeline that
+should be a single item: `⌈ ([3, 4] count) 5 ⌉` passes `[2, 5]`.
 
 The parameter supports destructuring: `⌈ [f: args] ⌉: body` binds
 `f` to the first item and `args` to the rest.
@@ -467,7 +468,7 @@ First there are primitives.
 123.333
 ```
 
-...double quoted strings...
+...double quoted strings (see [Strings](#strings) for the other kinds)...
 
 ```eu
 "a string"
@@ -486,6 +487,35 @@ in a block's internal representation).
 Finally, booleans (`true` and `false`) are pre-defined constants. As
 is (`null`) which is a value which renders as YAML or JSON's version
 of null but is not used by Eucalypt itself.
+
+### Strings
+
+A prefix on the opening quote says how a string is read:
+
+| Form | Reads as | Backslash escapes | `{name}` interpolation |
+|------|----------|-------------------|------------------------|
+| `"…"` | text | no: a backslash is a backslash | yes |
+| `r"…"` | text, the same as `"…"` | no | yes |
+| `c"…"` | text | yes: `\n`, `\t`, `\"`, `\\`, `\{`, `\}`, `\xHH`, `\uHHHH`, `\UHHHHHHHH` | yes |
+| `t"…"` | a date-time | no | no |
+| `s"…"` | a type, for annotations and contracts | no | no |
+
+```eu
+path: "C:\new"                 //=> r"C:\new"
+two-lines: c"one\ntwo" str.split-on(c"\n") //=> ["one", "two"]
+quoted: c"say \"hi\""
+date: t"2024-03-15"
+
+` { type: s"{x: number, ..} → number" }
+get-x(p): p.x
+```
+
+Interpolation braces take a name or a dotted lookup, with an optional
+format such as `{total:%.2f}`. A literal brace is doubled (`{{`, `}}`) in a
+plain or `r` string and escaped (`\{`, `\}`) in a `c` string. Only a `c`
+string can contain a double quote.
+
+See [Strings and Text](../guide/string-interpolation.md) for more.
 
 ### Block literals
 
@@ -584,8 +614,8 @@ result: 2 increment (126 /)
 Both styles of function application together with partial application
 and sectioning can all be applied together:
 
-```eu,notest
-result: [1, 2, 3] map(+1) filter(odd?) //=> [3]
+```eu
+result: [1, 2, 3] map(+1) filter(> 2) //=> [3, 4]
 ```
 
 (`//=>` is an assertion operator which causes a panic if the left and

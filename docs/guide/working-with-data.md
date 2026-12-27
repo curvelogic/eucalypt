@@ -25,10 +25,11 @@ eu data.json -x toml
 
 ## Processing JSON
 
-Pipe JSON from other tools into eucalypt:
+Pipe JSON from other tools into eucalypt. `-` reads standard input, and
+`users=` names it, which a top-level list needs:
 
 ```sh
-curl -s https://api.example.com/users | eu -e 'map(.name)'
+curl -s https://api.example.com/users | eu users=- -e 'users map(.name)'
 ```
 
 Or process a JSON file:

@@ -28,6 +28,17 @@ dotted-path-checks: {
   ]
 }
 
+` "A pattern without a leading ** still matches at any depth"
+
+unanchored-checks: {
+  data: {b: {a: 1}, x: {y: {b: {a: 2}}}}
+  trues: [
+    (deep-query("b.a", data)) = [1, 2],
+    (deep-query("b.a", data)) = deep-query("**.b.a", data),
+    (deep-query("*.a", data)) = [1, 2]
+  ]
+}
+
 ` "Wildcard *"
 
 wildcard-checks: {
@@ -108,6 +119,7 @@ pass: [
   bare-key-checks.trues all-true?,
   explicit-dstar-checks.trues all-true?,
   dotted-path-checks.trues all-true?,
+  unanchored-checks.trues all-true?,
   wildcard-checks.trues all-true?,
   first-checks.trues all-true?,
   paths-checks.trues all-true?,

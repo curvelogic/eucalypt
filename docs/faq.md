@@ -59,13 +59,15 @@ stdout:
 
 ```sh
 # Filter JSON from an API
-curl -s https://api.example.com/data | eu -e 'items filter(.active)'
+curl -s https://api.example.com/data | eu - -e 'items filter(.active)'
 
 # Transform and re-export
-cat data.yaml | eu transform.eu -j > output.json
+cat data.yaml | eu - transform.eu -j > output.json
 ```
 
-Use `-e` to specify an expression to evaluate against the input data.
+With no other input, `eu` reads standard input by itself. Once you name a
+file or use `-e`, add `-` to read it. Use `-e` to specify an expression to
+evaluate against the input data.
 
 ### How do I pass arguments to a eucalypt program?
 
@@ -246,7 +248,7 @@ Use `deep-find` for recursive key search:
 
 ```eu,notest
 # Finds all values for key "id" at any depth
-ids: data deep-find("id")
+ids: data deep-find(:id)
 ```
 
 Use `lookup-path` for a known sequence of keys:

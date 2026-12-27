@@ -6,7 +6,7 @@ design decisions that can lead to subtle bugs or confusion.
 ## Operator Precedence Issues
 
 Eucalypt's catenation (juxtaposition) operator has **very low
-precedence (20)** — lower than all arithmetic and comparison
+precedence (20)** — lower than all arithmetic, comparison and logical
 operators. This means infix operators bind more tightly than
 catenation, which can produce surprising parses.
 
@@ -20,15 +20,18 @@ The precedence hierarchy (highest to lowest):
 | 85         | exp         | `^` (power)                    |
 | 80         | prod        | `*`, `/`, `÷`, `%`, `∩`        |
 | 75         | sum         | `+`, `-`, `∪`, `∖`             |
+| 60         | shift       | `≪`, `≫`                       |
+| 55         | bitwise     | `&`, `\|`, `⊕`                 |
+| 55         |             | `‖` (cons)                     |
 | 50         | cmp         | `<`, `>`, `<=`, `>=`, `⊆`, `⊇` |
-| 45         | append      | `++`                           |
+| 45         | append      | `++`, `<<`                     |
 | 40         | eq          | `=`, `!=`, `∈`, `∉`            |
 | 35         | bool-prod   | `∧` (and)                      |
 | 30         | bool-sum    | `∨` (or)                       |
 | 20         | cat         | catenation (juxtaposition)     |
 | 15         | clause      | `=>`, `⇒` (cond clause)        |
-| 10         | apply       |                                |
-| 5          | meta        | `` ` `` (metadata)             |
+| 10         | apply       | `@`                            |
+| 5          | meta        | `//`, `//=`, `//=>`, `//=?>`   |
 
 ### Field Access vs Catenation
 
@@ -41,17 +44,17 @@ parsed as `head.id(objects)`, rather than `(objects head).id`.
 
 **Example**:
 ```eu,notest
+objects: range(0, 5) map{ id: • }
+
 # This doesn't work as expected:
-objects: range(0, 5) map({ id: _ })
 result: objects head.id  # Parsed as: head.id(objects)
 
 # Correct syntax requires parentheses:
 result: (objects head).id  # Explicitly groups the field access
 ```
 
-**Error Message**: When this occurs, you may see confusing errors like:
-- `cannot return function into case table without default`
-- `bad index 18446744073709551615 into environment` (under memory pressure)
+**Error Message**: here, `cannot look up a key on a function value`,
+pointing at `head`.
 
 **Solution**: Always use parentheses to group the expression you want to
 access fields from:
@@ -119,10 +122,12 @@ always use parentheses around the pipeline or bind it to a name first.
 **Problem**: Eucalypt does **not** have lambda expressions or arrow
 functions. There is no syntax for anonymous multi-parameter functions.
 
-**Gotcha**: The `->` token is the **`const` operator** (returns its
-left operand, ignoring the right). Writing `x -> x + 1` does not
-create a function — it evaluates `x`, discards `x + 1`, and returns
-`x`.
+**Gotcha**: `->` is a **prefix operator**: `-> k` is `const(k)`, a
+function that ignores its argument and returns `k`. After another
+expression it is therefore a pipeline step: `5 -> 6` means `5 (-> 6)` and
+gives `6`. Writing `x -> x + 1` does not create a function of `x`: it looks
+up an existing `x`, discards it, and gives `x + 1`. With no `x` in scope it
+is the error `unresolved variable 'x'`.
 
 **Invalid Examples**:
 ```eu,notest
@@ -130,7 +135,7 @@ create a function — it evaluates `x`, discards `x + 1`, and returns
 map(\x -> x + 1)     # Invalid syntax
 map(|x| x + 1)       # Invalid syntax
 map(fn(x) => x + 1)  # Invalid syntax
-filter(x -> x > 0)   # -> is const, not lambda!
+filter(x -> x > 0)   # -> makes a const function, not a lambda!
 ```
 
 **Correct Approach**: Use sections, anaphora (`_`, `_0`, `_1`), named
@@ -374,9 +379,10 @@ z: home.'notes.txt'          # Looks up identifier: notes.txt
 
 ## Hyphens and Digits Are Identifier Characters — `x-2` Is One Name
 
-**Problem**: Eucalypt identifiers are kebab-case: after the initial
-letter, an unquoted name may contain hyphens, digits, and the characters
-`* ! ? _`. So `x-2` is not `x - 2` — it lexes as a **single identifier**
+**Problem**: Eucalypt identifiers are kebab-case: after its first
+character, a name may contain hyphens, digits and `*`, among others
+([the full rule](../reference/operators-and-identifiers.md#which-characters-make-a-name)).
+So `x-2` is not `x - 2` — it lexes as a **single identifier**
 named `x-2`:
 
 ```eu,notest
@@ -398,8 +404,8 @@ r: x-1        # => identifier 'x-1'   (- IS an identifier character)
 r: x*2        # => identifier 'x*2'   (* IS an identifier character)
 ```
 
-Leading digits also disambiguate — the lexer only starts a normal
-identifier on a letter, so `2-x` is `2 - x`, while `x-2` is one name. And a
+Leading digits also disambiguate — a name cannot start with a digit, so
+`2-x` is `2 - x`, while `x-2` is one name. And a
 space after the hyphen forces the operator reading, but a space *before*
 it makes the `-2` a negative literal in catenation position:
 
@@ -436,14 +442,15 @@ want integer (floor) division.
 ## Cons Patterns vs Normal Lists
 
 The `[h : t]` cons pattern is only valid in a **function parameter position**.
-A colon inside a list literal in an expression context is not valid:
+In a list literal the colon is ignored, with no error or warning, so you get
+a different list from the one you meant:
 
 ```eu,notest
 # Valid — cons pattern in a function parameter
 list-head([h : t]): h
 
-# Invalid — colon is not a list separator in expression context
-bad: [1 : rest]   # parse error
+# WRONG — the colon is ignored: the second item is the list itself
+bad: [1 : [2, 3]]   # => [1, [2, 3]]
 ```
 
 In expression context, use the `‖` cons operator (precedence 55) or the
@@ -509,12 +516,12 @@ binding with the same name, so `{x: x}` does **not** copy an outer `x` into the
 block — it creates a self-referential binding that refers to itself:
 
 ```eu,notest
-# WRONG — infinite loop: cmd refers to itself, not the function parameter
+# WRONG — an error: cmd refers to itself, not the function parameter
 shell-spec(cmd): {:io-shell cmd: cmd, timeout: 30}
 ```
 
-Running `eu -e '{cmd: cmd}'` gives `error: infinite loop detected: binding
-refers to itself`.
+Running `eu -e '{cmd: cmd}'` gives `error: binding 'cmd' refers to itself —
+this will always diverge`.
 
 **Why it bites functions**: When a function parameter has the same name as a
 block field you want to populate, the RHS expression sees the block's own
@@ -538,11 +545,13 @@ name and the field name must differ.
 ## Sequential Bindings: Use `:let` Blocks, Not `let … in`
 
 Eucalypt has no `let … in` expression syntax (as in Haskell or Standard ML).
-Writing `result: let x: 1 in x + 2` is a runtime error — `let` is a prelude
-value (the identity monad) and `in` is unresolved.
+Writing `result: let x: 1 in x + 2` fails before anything runs, with
+`unresolved variable 'in'`: `let` is a prelude value (the identity monad) and
+`in` is not defined.
 
-The eucalypt idiom for sequential, non-self-referential bindings is a **`:let`
-block**:
+An ordinary block is often enough, because its bindings can refer to each
+other: `{ x: 1  y: x + 2 }.y` is `3`. A **`:let` block** binds in sequence, so
+each right-hand side sees only what came before:
 
 ```eu
 result: {
@@ -551,14 +560,10 @@ result: {
 }.y
 ```
 
-The `:let` prefix marker desugars to a monadic bind, so `y` can safely
-reference `x` without the self-reference gotcha that affects ordinary block
-bindings (`{ x: expr  y: x + 1 }` would make `x` and `y` mutually
-self-referential).
-
-A `:let` binding may even **reuse a name from the enclosing scope** — the one
-case where `name: name …` is not self-reference — because its right-hand side
-is evaluated in the outer scope, before the new binding takes effect:
+What `:let` adds is that a binding may **reuse a name from the enclosing
+scope** — the one case where `name: name …` is not self-reference — because
+its right-hand side is evaluated in the outer scope, before the new binding
+takes effect:
 
 ```eu
 normalise(xs): { :let xs: xs map(_ + 1) }.xs
@@ -569,20 +574,14 @@ This is the idiom to reach for when an ordinary `{ name: name … }` would
 self-reference — common when a renderer maps over a parameter it would rather
 keep calling by its own name.
 
-**Why this matters**: Before `let` was defined as a prelude name, attempts to
-write `let x: 1 in x + 2` gave a diagnostic error "eucalypt has no 'let'
-expression". That specific hint is no longer raised; the error now falls through
-to "unresolved variable 'in'". The `:let` block pattern is the correct
-replacement.
-
 ## Multiple Imports Go in One Metadata Block
 
-A file has one unit metadata block — the first block expression at
-the top of the file. If you need multiple imports, list them in that
+A file has one unit metadata expression — whatever comes before its first
+declaration. If you need multiple imports, list them in that
 single block. Do NOT write separate blocks for each import.
 
 ```eu,notest
-# WRONG — the second block is a separate expression, not more metadata
+# WRONG — two blocks side by side are a catenation, not a metadata block
 { import: "state.eu" }
 { import: "lens.eu" }
 
@@ -594,57 +593,44 @@ single block. Do NOT write separate blocks for each import.
   doc: "My module" }
 ```
 
-The wrong pattern causes a compiler error because only the first
-block is unit metadata — the second becomes an anonymous block
-declaration catenated into the metadata expression.
+The wrong pattern is legal, and that is the trap. Everything before the
+first declaration is the unit's metadata, and here that is a catenation of
+two blocks rather than one block. `eu` finds no keys to act on, so
+**neither** block does its job: names from both files are unresolved, and
+a `requires:` or `types:` in either is not applied. Nothing warns you. (The
+files are still loaded, so a missing one is an error.)
 
-## Type Annotation String Escaping
+The same goes for any other expression at the start of a file. `count = 3`
+above the first declaration is read as metadata and has no effect.
 
-### Record Braces in Type Strings Require `{{` Escaping
+## Writing Types in Annotations
 
-Type annotation values (`type:`, `types:`) are ordinary eucalypt strings.
-`{` inside a eucalypt string starts string interpolation — it does
-**not** produce a literal `{` for the type parser.
+### Use `s"…"` for a Type
 
-Any record type written in a type annotation string must escape braces
-with `{{` and `}}`:
+Write the value of `type:`, and of each alias in `types:`, as an `s"…"`
+string. Braces in it belong to the type, so a record is written as it
+reads:
 
-```eu,notest
-# WRONG — {..r} triggers string interpolation
-` { type: "{..r} -> {..r}" }
-pass-through(x): x
+```eu
+{ types: { Person: s"{name: string, age: number, ..}" } }
 
-# RIGHT — use {{ and }} for literal braces
-` { type: "{{..r}} -> {{..r}}" }
-pass-through(x): x
-
-# WRONG — {name: string} triggers interpolation
-` { type: "{name: string, age: number, ..} -> string" }
+` { type: s"Person -> string" }
 greet(p): "Hello, {p.name}!"
 
-# RIGHT
-` { type: "{{name: string, age: number, ..}} -> string" }
+` { type: s"{..r} -> {..r}" }
+pass-through(x): x
+```
+
+A plain `"…"` string also works, but there `{` starts an interpolation:
+
+```eu,notest
+# WRONG — error: unresolved variable 'string, ..'
+` { type: "{name: string, ..} -> string" }
 greet(p): "Hello, {p.name}!"
 ```
 
-The same applies to `types:` unit metadata values:
-
-```eu,notest
-# RIGHT — escape braces in types: values too
-{ types: { Person: "{{name: string, age: number}}" } }
-```
-
-**When escaping is NOT needed**: type strings that contain no `{` at all
-never need escaping. Simple function types and built-in type constructors
-are fine as-is:
-
-```eu,notest
-` { type: "number -> number" }           # fine — no braces
-` { type: "[a] -> a" }                   # fine
-` { type: "IO(block)" }                  # fine — parens, not braces
-` { type: "Lens(a, b) -> a -> b" }       # fine
-` { type-def: "Point" }                  # fine — just a name, no braces
-```
+You may see such types with doubled braces, `"{{name: string, ..}} ->
+string"`. That is the same type.
 
 ### Literal Types in Annotations
 
@@ -652,8 +638,9 @@ Two things to remember when a `type:` annotation contains literal types:
 
 - **Literal string types need c-string escapes for the quotes** —
   `c"\"block\" | \"log\""`. A plain `"..."` string does not process `\"`.
-  (Literal *symbol* types like `:block` have no quotes, so a plain string
-  is fine.)
+  An `s"…"` string cannot hold quotes at all.
+  (Literal *symbol* types like `:block` have no quotes, so `s"…"` is
+  fine.)
 - **Mind `|`/`->` precedence** — `->` binds tighter, so a disjunction in
   argument position needs brackets: `(:block | :log) -> bool`, not
   `:block | :log -> bool` (which is an overloaded-function type). Naming
@@ -671,7 +658,10 @@ side actually is.
 should not) infer — for example a **closed** record shape so that
 `lookup(:key, …)` resolves precisely, where the inferred open shape would
 not warn on a key typo. This is the `!{{…}}` you may see in the
-[Type Checking](../guide/type-checking.md) guide:
+[Type Checking](../guide/type-checking.md) guide.
+
+An `s"…"` string rejects the `!`, so an asserted type is written in a plain
+string, with record braces doubled:
 
 ```eu,notest
 ` { type: "!{{name: string, age: number}}" }
@@ -686,7 +676,7 @@ makes the warning disappear:
 
 ```eu,notest
 # Plain annotation — the checker verifies the body and WARNS:
-` { type: "number" }
+` { type: s"number" }
 x: "hello"                # warning: expected number, found "hello"
 
 # Asserted — the checker trusts the annotation and stays SILENT:
@@ -697,7 +687,7 @@ x: "hello"                # no warning, even though x is a string
 ```text
 $ eu check plain.eu
 warning: expression type does not match annotation
-  ┌─ plain.eu:1:1
+  ┌─ plain.eu:2:1
   ...
         expected number, found "hello"
 
@@ -745,13 +735,13 @@ arguments, or adds logic is treated as an opaque function:
 # STRUCTURAL — recognised as If-shaped; narrowing fires
 my-if(c, t, f): if(c, t, f)
 
-` { type: "(number | string) → number" }
+` { type: s"(number | string) → number" }
 safe-add(x): my-if(x number?, x + 1, 0)   # no warning
 
 # NON-STRUCTURAL — not a brancher; narrowing does NOT fire
 always-true(c, t, _f): t
 
-` { type: "(number | string) → number" }
+` { type: s"(number | string) → number" }
 safe2(x): always-true(x number?, x + 1, 0)   # x is still number|string in body
 ```
 
@@ -775,7 +765,7 @@ ok: [42] head
 To use `head` safely on a list of unknown size, guard with `nil?`:
 
 ```eu,notest
-` { type: "[number] → number" }
+` { type: s"[number] → number" }
 safe-head(xs): if(xs nil?, 0, xs head)   # xs is NonEmpty([number]) in the false branch
 ```
 
@@ -851,22 +841,26 @@ pattern:
 ⟦ {m: 1} ⟧   # => 1
 ```
 
-### Multi-Token Items Must Be Parenthesised
+### Catenation Separates Items, Operators Don't
 
-Items inside idiot brackets are separated by whitespace. A compound
-expression such as `x + 1` is two items (`x` and `+ 1`), not one:
+Items inside idiot brackets are separated where a pipeline would have a
+catenation. Operators bind more tightly than that, so an operator
+expression is one item without parentheses:
 
 ```eu,notest
 ⟦ xs ⟧: xs
 
-# THREE items — x, +, 1
-result: ⟦ x + 1 ⟧     # => [x, +, 1]  (+ is the section (+ _))
-
-# ONE item — the expression x + 1
-result: ⟦ (x + 1) ⟧   # => [x + 1]
+⟦ 1 + 2 3 * 4 ⟧     # => [3, 12]: two items
+⟦ x + 1 ⟧           # => one item, the value of x + 1
 ```
 
-Parenthesise any expression that should be treated as a single item.
+A pipeline is split into its steps, so parenthesise one that should be a
+single item:
+
+```eu,notest
+⟦ [3, 4] count 5 ⟧     # three items: [3, 4], the function count, and 5
+⟦ ([3, 4] count) 5 ⟧   # => [2, 5]: two items
+```
 
 ### Juxtaposed Call After a Bracket Expression
 
@@ -885,25 +879,17 @@ here — it is a juxtaposed call with a list argument:
 
 ### Empty Monad Brackets Are an Error
 
-Monad brackets (e.g. `⟦⟧`) **cannot** be empty. An empty monadic block
-has no declarations to bind, so it is meaningless. The desugarer
-produces an `EmptyMonadicBlock` error:
+A monadic block needs at least one declaration to bind. An empty one is the
+error `monadic block must contain at least one declaration`, and an empty
+bracket pair is the error `empty expression where a value was expected`:
 
 ```eu,notest
-# ERROR — empty monad brackets
+# ERROR
 result: ⟦⟧.42
-
-# CORRECT — at least one declaration required
-result: ⟦ x: some-action ⟧.x
-```
-
-This also applies to block-metadata monadic blocks:
-
-```eu,notest
-# ERROR — empty monadic block
 result: { :io }.42
 
-# CORRECT
+# CORRECT — at least one declaration
+result: ⟦ x: some-action ⟧.x
 result: { :io r: io.return(42) }.r
 ```
 
