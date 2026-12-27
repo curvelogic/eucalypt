@@ -12,7 +12,9 @@ loops — see the [Advent of Code cookbook](../guide/advent-of-code.md).
 |------|--------|----------|
 | Integer | digits | `42`, `-7`, `0` |
 | Float | digits with `.` | `3.14`, `-0.5` |
-| String | double quotes | `"hello"`, `"line\nbreak"` |
+| String | double quotes | `"hello"`; backslashes are literal (`r"..."` is the same) |
+| C-string | `c"..."` prefix | `c"line\nbreak"`: escapes are processed |
+| Type | `s"..."` prefix | `s"number → string"` |
 | Symbol | colon prefix | `:key`, `:name` |
 | Boolean | literals | `true`, `false` |
 | Null | literal | `null` |
@@ -292,7 +294,7 @@ From highest to lowest binding:
 | 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
 | 88 | -- | right/left | `∘`, `;` | Composition (right-to-left, left-to-right) |
 | 85 | exp | right | `^` | Power |
-| 85 | exp | right | `!!` | Indexing (`xs !! 0`, arrays use list: `a !! [r,c]`) |
+| 85 | exp | left | `!!` | Indexing (`xs !! 0`, arrays use list: `a !! [r,c]`) |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
 | 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
@@ -300,7 +302,7 @@ From highest to lowest binding:
 | 55 | -- | right | `‖` | List cons (prepend element) |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
 | 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
-| 45 | append | right | `++`, `<<` | List append, deep merge |
+| 45 | append | left | `++`, `<<` | List append, deep merge |
 | 42 | map | left | `<$>` | Functor map |
 | 40 | eq | left | `=`, `!=` | Equality |
 | 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
@@ -308,9 +310,9 @@ From highest to lowest binding:
 | 35 | bool-prod | left | `&&`, `∧` | Logical AND |
 | 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
 | 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
-| 15 | clause | right | `=>`, `⇒` | Cond clause builder (`condition => result`) |
-| 10 | apply | right | `@` | Function application |
-| 5 | meta | right | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata / assertions |
+| 15 | clause | left | `=>`, `⇒` | Cond clause builder (`condition => result`) |
+| 10 | apply | left | `@` | Function application |
+| 5 | meta | left | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata / assertions |
 
 **User-defined operators** default to left-associative, precedence 50.
 Set custom values via metadata: `` ` { precedence: 75 associates: :right } ``
@@ -416,7 +418,8 @@ float such as `2.0` is accepted.
 | `str.starts-with?(re, s)` | Starts with regex match? |
 | `str.ends-with?(re, s)` | Ends with regex match? |
 | `str.contains?(re, s)` | Contains regex match? |
-| `str.matches?(re, s)` | Matches full regex? |
+| `str.matches?(re, s)` | Matches the regex anywhere? Anchor with `^…$` for the whole string |
+| `str.trim(s)` | Strip leading and trailing whitespace |
 | `str.split-on(re, s)` | Split by regex (pipeline-friendly) |
 | `str.join-on(sep, l)` | Join list with separator (pipeline-friendly) |
 | `str.replace(re, rep, s)` | Replace all regex matches |
@@ -427,7 +430,6 @@ float such as `2.0` is accepted.
 
 **All str regex functions treat the pattern argument as a regular expression.**
 `str.split-on` and `str.contains?` are pipeline-friendly (data is last arg).
-Note: `str.trim` does **not** exist — strip leading/trailing manually with `str.replace`.
 
 ### Serialisation and Parsing
 
@@ -652,7 +654,8 @@ eu file.eu                  # Evaluate file, output YAML
 eu -j file.eu               # Output JSON
 eu -x text file.eu          # Output plain text
 eu -e 'expression'          # Evaluate expression
-eu a.yaml b.eu              # Merge inputs
+eu a.yaml b.eu              # Names in a.yaml are visible in b.eu; renders b.eu
+eu a=a.yaml b=b.yaml -e 'a << b'  # Merge inputs
 eu -t target file.eu        # Render specific target
 eu list-targets file.eu     # List targets
 eu --seed 42 file.eu        # Deterministic random
@@ -676,14 +679,16 @@ All annotations are optional — unannotated code is treated as `any`.
 
 ### Annotation syntax
 
+Write a type as an `s"…"` string: braces in it need no escaping.
+
 ```eu,notest
 ` { doc: "`double(x)` - double a number."
-    type: "number -> number" }
+    type: s"number -> number" }
 double(x): x * 2
 
 # Operator
 ` { doc: "..."
-    type: "a -> (a -> b) -> b"
+    type: s"a -> (a -> b) -> b"
     associates: :left
     precedence: 20 }
 (x |> f): f(x)
@@ -718,11 +723,11 @@ origin: { x: 0, y: 0 }
 | `[A, B, C…]`       | prefix-list: fixed A, B then zero+ C (`...` = `…`) |
 | `{k: T}`           | closed record                          |
 | `{k: T, ..}`       | open record (at least k: T)            |
-| `{k: T, ..r}`      | named row variable (in string: `{{k: T, ..r}}`) |
-| `{..r, ..s}`       | row concatenation (in string: `{{..r, ..s}}`)   |
+| `{k: T, ..r}`      | named row variable |
+| `{..r, ..s}`       | row concatenation |
 | `block`            | any block (no known shape), = `{..}`   |
 | `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
-| `Name` (capitalised) | type alias — defined via `types: { Name: "..." }` |
+| `Name` (capitalised) | type alias — defined via `types: { Name: s"..." }` |
 | `"value"`          | literal string type (subtype of `string`); c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol type (subtype of `symbol`)      |
 | `T?`               | partial — sugar for `T \| ExecutionError`; marks functions that may raise an error |

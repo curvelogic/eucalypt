@@ -13,8 +13,8 @@ surface is frozen at 1.0.
 | **PATCH** | No observable semantic change to any input/output or CLI behaviour. |
 
 Build metadata (`+N`, e.g. `0.8.0+1685`) is ignored by
-`VersionReq::matches()`. Use `eu.requires(">=0.8")` to pin against a
-minimum version.
+`VersionReq::matches()`. Put `requires: ">=0.8"` in a file's
+unit metadata to pin against a minimum version.
 
 ## Stability tiers
 
@@ -24,20 +24,21 @@ minimum version.
 | **Experimental** | Gradual type-annotation DSL (`:type` metadata, `eu check`, bidirectional checker); type warning messages and exact locations | May change in a MINOR. The feature is opt-in and advisory — it never changes runtime behaviour. |
 | **Not covered** | Internal IR (Core, STG); GC internals and `EU_GC_*` env variables; `eu dump` output format; exact prose of error messages; names with `` ` :internal `` metadata | No promise. These may change in any release. |
 
-## `eu.requires` pinning convention
+## `requires:` pinning convention
 
 Every `.eu` file that depends on features introduced in a specific
-release should declare a version requirement near the top:
+release should declare a version requirement in its unit metadata:
 
 ```eu
-eu.requires(">=0.8")
+{ requires: ">=0.8" }
+a: 1
 ```
 
 Shipped library files (`lib/lens.eu`, `lib/state.eu`, `lib/markup.eu`)
 serve as exemplars of this pattern.
 
-Running a file on an incompatible version produces a
-`VersionRequirementFailed` error with a clear message.
+Loading a file on an incompatible version is an error that names the
+constraint and the running version.
 
 ## Applying this policy
 

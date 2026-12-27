@@ -77,8 +77,8 @@ eu a.yaml - b.eu
 ```
 
 ...will read input from `a.yaml`, stdin and `b.eu`.
-Each will be read into **eucalypt**'s core representation and merged
-before output is rendered.
+Names from each input are available to the ones after it, and the output is
+that of the last one (see [How inputs are merged](#how-inputs-are-merged)).
 
 ### Input format
 
@@ -132,26 +132,27 @@ then
 eu a.yaml b.eu
 ```
 
-would generate:
-
-```yaml
-foo: bar
-x: 42
-```
-
-but
+makes `foo` available to `b.eu`, but
 
 ```sh
 eu data=a.yaml b.eu
 ```
 
-would generate:
+makes `data` available instead, a block that contains `foo`. Both render
+only `b.eu`, the final input:
 
 ```yaml
-data:
-  foo: bar
-
 x: 42
+```
+
+To render the named input, select it with `-e`:
+
+```sh
+eu data=a.yaml b.eu -e data
+```
+
+```yaml
+foo: bar
 ```
 
 This can be useful for various reasons, particularly when:
@@ -172,8 +173,8 @@ This applies at the command line and also when specifying
 
 ### *stdin* defaulting
 
-When no inputs are specified and `eu` is being used in a pipeline, it
-will accept input from *stdin* by default, making it easy to pipe JSON
+When no inputs and no `-e` are specified and `eu` is being used in a
+pipeline, it will accept input from *stdin* by default, making it easy to pipe JSON
 or YAML from other tools into eu.
 
 For example, this takes JSON from the `aws` CLI and formats it as YAML
@@ -346,7 +347,7 @@ It can be used to select content or derive values from data in the
 inputs:
 
 ```console
-$ aws s3api list-buckets | eu -e 'Buckets map(lookup(:CreationDate)) head'
+$ aws s3api list-buckets | eu - -e 'Buckets map(lookup(:CreationDate)) head'
 2016-12-25T14:22:30.000Z
 ```
 
@@ -836,18 +837,16 @@ the session.
 
 ## Version Assertions
 
-The `eu.requires` function allows eucalypt source files to assert a
-minimum version of the eucalypt executable:
+A source file can state the versions of `eu` it works with, as a semver
+constraint under `requires:` in its unit metadata:
 
 ```eu
-{ import: [] }  # unit-level metadata not required for eu.requires
-
-# Assert that eu version satisfies semver constraint
-_ : eu.requires(">=0.3.0")
+{ requires: ">=0.8" }
+a: 1
 ```
 
-If the running version of `eu` does not satisfy the constraint, an
-error is raised immediately. This is useful for library code that
+If the running version of `eu` does not satisfy the constraint, loading the
+file is an error, also when another file imports it. This is useful for library code that
 depends on features introduced in a particular version.
 
 The `eu` namespace also provides build metadata:

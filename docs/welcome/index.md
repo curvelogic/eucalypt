@@ -400,10 +400,10 @@ It is possible to select just parts of the eucalypt for rendering:
 So `eu`'s ability to read JSON and YAML natively combined with the
 last options give a simple way to pick values out of structured data
 which can be very handy for "querying" services that return YAML or
-JSON data.
+JSON data. The `-` reads standard input.
 
 ```shell
-> aws s3api list-buckets | eu -e 'Buckets map(lookup(:Name))'
+> aws s3api list-buckets | eu - -e 'Buckets map(lookup(:Name))'
 ```
 
 There is much more to this story. For instance `eu` can:

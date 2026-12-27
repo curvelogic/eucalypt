@@ -78,25 +78,29 @@ Annotations live in declaration metadata alongside doc strings:
 
 ```eu,notest
 ` { doc: "`double(x)` - double a number."
-    type: "number -> number" }
+    type: s"number -> number" }
 double(x): x * 2
 ```
 
-The `type:` value is a string containing a type expression. You can
+The `type:` value is a type written as an `s"…"` string, in which braces need
+no escaping. Two forms need another kind of string: a
+[literal string type](#literal-types), which holds quotes, is a `c"…"` string,
+and an [asserted type](../appendices/syntax-gotchas.md#the--asserted-type-prefix),
+which starts with `!`, is a plain one. You can
 annotate as much or as little as you like. Unannotated declarations
 default to `any`.
 
 ### Simple annotations
 
 ```eu,notest
-` { type: "number -> number" }
+` { type: s"number -> number" }
 square(x): x * x
 
-` { type: "string -> string -> string" }
+` { type: s"string -> string -> string" }
 greet(greeting, name): "{greeting}, {name}!"
 
-` { type: "[number] -> number" }
-total: fold(+, 0)
+` { type: s"[number] -> number" }
+total: foldl(+, 0)
 ```
 
 ### Operators
@@ -105,7 +109,7 @@ Operators use the same metadata syntax:
 
 ```eu,notest
 ` { doc: "`x |> f` - pipe x into f."
-    type: "a -> (a -> b) -> b"
+    type: s"a -> (a -> b) -> b"
     associates: :left
     precedence: 20 }
 (x |> f): f(x)
@@ -180,8 +184,8 @@ literal brace is written `\{` and `\}`: `{{` is not an escape there.)
 
 **Writing literal types in annotation strings**: a literal string type is
 written `"value"`, so its quotes need escaping inside the eucalypt
-annotation string — use **c-string escapes**: `c"\"value\""`. (A plain
-`"..."` string does not process `\"`.) Literal *symbol* types (`:name`)
+annotation string — use **c-string escapes**: `c"\"value\""`. (Neither a
+plain `"…"` string nor `s"…"` processes `\"`.) Literal *symbol* types (`:name`)
 have no quotes, so need no escaping.
 
 Mind the precedence of `|` and `->`: as in most type languages `->` binds
@@ -196,7 +200,7 @@ tighter, so a union in *argument* position needs brackets.
 is-shape-name(s): s = "circle" or s = "rect"
 
 # Literal symbol union: no escaping needed, still bracketed.
-` { type: "(:ok | :err) -> bool" }
+` { type: s"(:ok | :err) -> bool" }
 ok?(status): status = :ok
 ```
 
@@ -206,7 +210,7 @@ bracketing at the use site — the alias name is a single token:
 ```eu,notest
 { types: { Status: c"\"ok\" | \"err\"" } }
 
-` { type: "Status -> bool" }
+` { type: s"Status -> bool" }
 ok?(s): s = "ok"
 ```
 
@@ -215,10 +219,10 @@ ok?(s): s = "ok"
 `[T]` is a homogeneous list of `T`:
 
 ```eu,notest
-` { type: "[number] -> [string]" }
+` { type: s"[number] -> [string]" }
 to-strings: map(str.of)
 
-` { type: "[a] -> a" }
+` { type: s"[a] -> a" }
 first: head
 ```
 
@@ -252,7 +256,7 @@ Tuples appear naturally in lens element types and in functions like
 `discriminate` that return pairs:
 
 ```eu,notest
-` { type: "(a -> bool) -> [a] -> ([a], [a])" }
+` { type: s"(a -> bool) -> [a] -> ([a], [a])" }
 discriminate: ...
 ```
 
@@ -314,15 +318,15 @@ type **without** a trailing ellipsis is an error — fixed tuples remain `(A, B)
 The canonical use is the hiccup/markup element shape `[tag, attrs, …content]`:
 
 ```eu,notest
-{ types: { Element: "[symbol, block, (string | Element)…]" } }
+{ types: { Element: s"[symbol, block, (string | Element)…]" } }
 
-` { type: "Element → symbol" }
+` { type: s"Element → symbol" }
 tag: head
 
-` { type: "Element → block" }
+` { type: s"Element → block" }
 attrs: second
 
-` { type: "Element → [string | Element]" }
+` { type: s"Element → [string | Element]" }
 content: _ tail tail
 
 sample: [:div, {}, "a", "b"]
@@ -355,7 +359,7 @@ Records describe the shape of blocks:
 | `block`          | any block (no known shape)                          |
 
 ```eu,notest
-` { type: "{{name: string, age: number, ..}} -> string" }
+` { type: s"{name: string, age: number, ..} -> string" }
 greet-person(p): "Hello, {p.name}!"
 ```
 
@@ -389,7 +393,7 @@ the same type `T`. Use this when you know what the values are but not what
 the keys are:
 
 ```eu,notest
-` { type: "block(number)" }
+` { type: s"block(number)" }
 scores: { alice: 95 bob: 87 carol: 92 }
 ```
 
@@ -423,7 +427,7 @@ so `dict(k, v)` is covariant in both parameters: a `dict(number, never)` is
 a `dict(number, string)`.
 
 ```eu,notest
-` { type: "dict([number], number)" }
+` { type: s"dict([number], number)" }
 dist: dict.of[[[0, 0], 0]]
 ```
 
@@ -465,7 +469,7 @@ Each is distinct from lists and from each other: passing a list where a
 `vec` is expected draws a warning.
 
 ```eu
-` { type: "number -> vec -> string" }
+` { type: s"number -> vec -> string" }
 letter-at(i, v): v vec.nth(i)
 
 third: "eucalypt" str.letters vec.of letter-at(2) //=> "c"
@@ -477,14 +481,12 @@ third: "eucalypt" str.letters vec.of letter-at(2) //=> "c"
 they do not inspect. The `merge` function is annotated:
 
 ```eu,notest
-` { type: "{{..r}} -> {{..s}} -> {{..r, ..s}}" }
+` { type: s"{..r} -> {..s} -> {..r, ..s}" }
 merge: __MERGE
 ```
 
 Here `r` and `s` are row variables that capture the fields from each
-input. The result contains both sets of fields. In a type annotation
-string, `{{` and `}}` are literal braces (eucalypt string escaping);
-the parser sees `{..r}` and `{..r, ..s}`.
+input. The result contains both sets of fields.
 
 Row variables propagate through function applications: if a function
 with a named row in its type is applied to a concrete record, the
@@ -535,7 +537,7 @@ Arrow `->` is right-associative. Multi-argument functions are curried:
 
 ```eu,notest
 # a -> b -> c  means  a -> (b -> c)
-` { type: "a -> b -> a" }
+` { type: s"a -> b -> a" }
 const(k, _): k
 ```
 
@@ -544,7 +546,7 @@ const(k, _): k
 `|` expresses "either type". Useful for overloaded functions:
 
 ```eu,notest
-` { type: "number -> number | string -> string" }
+` { type: s"number -> number | string -> string" }
 to-upper-or-double: ...
 ```
 
@@ -562,9 +564,9 @@ no special syntax is needed. Define recursive aliases with the `types:`
 metadata key:
 
 ```eu,notest
-{ types: { Json: "number | string | bool | null | [Json] | block(Json)" } }
+{ types: { Json: s"number | string | bool | null | [Json] | block(Json)" } }
 
-` { type: "Json → string" }
+` { type: s"Json → string" }
 describe: str.from
 ```
 
@@ -579,7 +581,7 @@ metadata (with `` ` ``) can also carry a `types:` block to scope aliases
 to a single binding:
 
 ```eu,notest
-` { types: { Tree: "{{value: number, children: [Tree]}}" } }
+` { types: { Tree: s"{value: number, children: [Tree]}" } }
 root: { value: 1, children: [] }
 ```
 
@@ -592,7 +594,7 @@ Lowercase identifiers are type variables, universally quantified at
 the declaration level:
 
 ```eu,notest
-` { type: "(a -> b) -> [a] -> [b]" }
+` { type: s"(a -> b) -> [a] -> [b]" }
 map: ...
 ```
 
@@ -613,7 +615,7 @@ of a type constructor:
 Declare a constructor variable with a kind annotation using `::`:
 
 ```eu,notest
-` { type: "forall (m :: * -> *) a. m a -> m a" }
+` { type: s"forall (m :: * -> *) a. m a -> m a" }
 hk-id: ...
 ```
 
@@ -662,10 +664,10 @@ lookup   : symbol → block(a) → a?     # may raise an error if key not found
 completely interchangeable in type annotations:
 
 ```eu,notest
-` { type: "number → [a] → a?" }
+` { type: s"number → [a] → a?" }
 safe-nth(n, l): l nth(n)       # explicitly partial
 
-` { type: "number → [a] → a | ExecutionError" }
+` { type: s"number → [a] → a | ExecutionError" }
 also-safe-nth(n, l): l nth(n)  # identical — same type, different spelling
 ```
 
@@ -675,7 +677,7 @@ only when a partial result is used in a position that has been explicitly
 annotated as total:
 
 ```eu,notest
-` { type: "number" }
+` { type: s"number" }
 result: [1, 2, 3] nth(0)   # warning: expected number, found number?
 ```
 
@@ -865,16 +867,16 @@ The lens library is typed with two opaque type constructors:
 `Lens(a, b)` is a subtype of `Traversal(a, b)`.
 
 ```eu,notest
-` { type: "symbol -> Lens(block, any)" }
+` { type: s"symbol -> Lens(block, any)" }
 at(key, k): ...
 
-` { type: "number -> Lens([a], a)" }
+` { type: s"number -> Lens([a], a)" }
 ix(n, k): ...
 
-` { type: "Lens(a, b) -> a -> b" }
+` { type: s"Lens(a, b) -> a -> b" }
 view(lens, data): ...
 
-` { type: "Lens(a, b) | Traversal(a, b) -> (b -> b) -> a -> a" }
+` { type: s"Lens(a, b) | Traversal(a, b) -> (b -> b) -> a -> a" }
 over(lens, fn, data): ...
 ```
 
@@ -901,13 +903,13 @@ using unit metadata:
 
 ```eu,notest
 { import: "data.eu"
-  types: { Person: "{{name: string, age: number, email: string | null, ..}}"
-           Response: "{{status: number, body: string | null}}" } }
+  types: { Person: s"{name: string, age: number, email: string | null, ..}"
+           Response: s"{status: number, body: string | null}" } }
 
-` { type: "[Person] -> [string]" }
+` { type: s"[Person] -> [string]" }
 names: map(_.name)
 
-` { type: "Response -> bool" }
+` { type: s"Response -> bool" }
 success?(r): r.status < 400
 ```
 
@@ -920,7 +922,7 @@ origin: { x: 0, y: 0 }
 # Defines: Point = {x: number, y: number, ..}
 # And: origin : Point
 
-` { type: "Point -> Point -> number" }
+` { type: s"Point -> Point -> number" }
 distance(a, b): ((b.x - a.x)^2 + (b.y - a.y)^2) abs
 ```
 
@@ -928,7 +930,7 @@ Combine `type:` and `type-def:` to override inference:
 
 ```eu,notest
 ` { type-def: "Person"
-    type: "{{name: string, age: number, email: string | null, ..}}" }
+    type: s"{name: string, age: number, email: string | null, ..}" }
 nobody: { name: "", age: 0, email: null }
 ```
 
@@ -939,15 +941,15 @@ nobody: { name: "", age: 0, email: null }
 Consider a small data processing pipeline with type annotations:
 
 ```eu,notest
-{ types: { Record: "{{id: number, name: string, active: bool, ..}}" } }
+{ types: { Record: s"{id: number, name: string, active: bool, ..}" } }
 
-` { type: "[Record] -> [Record]" }
+` { type: s"[Record] -> [Record]" }
 active-records: filter(_.active)
 
-` { type: "[Record] -> block" }
+` { type: s"[Record] -> block" }
 index-by-id: group-by(_.id)
 
-` { type: "Record -> string" }
+` { type: s"Record -> string" }
 summary(r): "[{r.id}] {r.name}"
 ```
 
@@ -975,11 +977,11 @@ typically have variable shapes:
 
 ```eu,notest
 # Open: works with any block that has a .name field
-` { type: "{{name: string, ..}} -> string" }
+` { type: s"{name: string, ..} -> string" }
 get-name(b): b.name
 
 # Closed: only works with blocks of exactly this shape
-` { type: "{{name: string}}" }
+` { type: s"{name: string}" }
 exact-block: { name: "Alice" }
 ```
 
@@ -1014,10 +1016,10 @@ annotated in the same way:
 
 ```eu,notest
 str: {
-  ` { type: "any -> string" }
+  ` { type: s"any -> string" }
   of: __STR
 
-  ` { type: "string -> number" }
+  ` { type: s"string -> number" }
   len: __STR_LEN
 }
 ```
@@ -1037,7 +1039,7 @@ tested variable's type within each branch:
 # x : number | string | null
 # In the true branch, x is narrowed to `null`.
 # In the false branch, x is narrowed to `number | string` (null subtracted).
-` { type: "(number | string | null) -> string" }
+` { type: s"(number | string | null) -> string" }
 describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 ```
 
@@ -1054,7 +1056,7 @@ prelude's `nil?` and `complement`) narrows as the prelude's does.
 list is non-empty), enabling `head` without a type warning:
 
 ```eu,notest
-` { type: "[number] -> number" }
+` { type: s"[number] -> number" }
 safe-head(xs): if(xs nil?, 0, xs head)   # no warning — xs is NonEmpty([number]) in false branch
 ```
 
@@ -1239,12 +1241,12 @@ b: { tags: [1, 2] }     match?(spec)   # => false
 |--------------------------|--------------------------------------------------|
 | Run the checker          | `eu check file.eu`                               |
 | Treat warnings as errors | `eu check file.eu --strict`                      |
-| Annotate a declaration   | `` ` { type: "number -> number" } ``             |
+| Annotate a declaration   | `` ` { type: s"number -> number" } ``             |
 | Any block                | `block`                                          |
 | Open record              | `{k: T, ..}`                                     |
 | Closed record            | `{k: T}`                                         |
-| Named row variable       | `{k: T, ..r}` (`{{k: T, ..r}}` in string)       |
-| Row concatenation        | `{..r, ..s}` (`{{..r, ..s}}` in string)          |
+| Named row variable       | `{k: T, ..r}`                                   |
+| Row concatenation        | `{..r, ..s}`                                     |
 | Homogeneous block        | `block(T)`; bare `block` = `{..}`                |
 | Ordered dict (`dict.*`)  | `dict(k, v)`; bare `dict` = `dict(any, any)`     |
 | IO action                | `IO(T)`                                          |
@@ -1261,7 +1263,7 @@ b: { tags: [1, 2] }     match?(spec)   # => false
 | Empty list literal       | `[]` synthesises as `List(Never)`     |
 | Short list literal       | `[a, b]` synthesises as `Tuple([A, B])` (1–16 elements) |
 | `nil?` false-branch      | `[T]` narrowed to `NonEmpty([T])`     |
-| Type alias (unit meta)   | `{ types: { Name: "..." } }`          |
+| Type alias (unit meta)   | `{ types: { Name: s"..." } }`          |
 | Type alias (declaration) | `` ` { type-def: "Name" } ``          |
 | Cond clause              | `condition => result`                 |
 | Multi-way conditional    | `cond[c1 => r1, c2 => r2, default]`   |

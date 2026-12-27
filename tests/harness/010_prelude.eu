@@ -145,8 +145,10 @@ tests: {
     t7: "hello" matches?("he..o")
     t8: ("hello" matches-of("l")) = ["l", "l"]
     t9: ("x" suffix("!")) = ("!" prefix("x"))
+    ` "`str.matches?` is true for a match anywhere, unless the pattern is anchored"
+    t10: ("hello" matches?("ell")) ∧ ("hello" matches?("^ell$") not)
 
-    pass: [t1, t2, t3, t4, t5, t6, t7, t8, t9] all-true?
+    pass: [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10] all-true?
   }
 
   combinators: {

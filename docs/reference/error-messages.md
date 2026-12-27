@@ -60,11 +60,10 @@ program running normally:
 ```text
 $ eu example.eu
 warning: expression type does not match annotation
-  ┌─ example.eu:1:1
+  ┌─ example.eu:2:1
   │
-1 │ ╭ ` { type: "number" }
-2 │ │ first-score: [10, 20, 30] nth(0)
-  │ ╰────────────────────────────────^ expected number, found number?
+2 │ first-score: [10, 20, 30] nth(0)
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number?
 
 ---
 first-score: 10
@@ -176,14 +175,18 @@ Declarations use `:` , not `=`; the assignment form is caught with a
 targeted hint:
 
 ```text
-error: assignment-style syntax: 'count = ...' is not a valid eucalypt declaration
+error: assignment-style syntax: 'total = ...' is not a valid eucalypt declaration
   ┌─ example.eu:1:7
   │
-1 │ count = 3
+1 │ total = 3
   │       ^
   │
-  = eucalypt uses ':' for declarations, not '='; write 'count: <value>' instead of 'count = <value>'
+  = eucalypt uses ':' for declarations, not '='; write 'total: <value>' instead of 'total = <value>'
 ```
+
+The hint appears when the name is not defined. `count = 3` at the top of a
+file gives no error, because `count` is a prelude function: the comparison is
+read as the file's metadata and has no effect.
 
 ### Type warnings
 
@@ -191,7 +194,7 @@ The type checker reports mismatches as warnings. A mismatch at a call site
 names the function and points at the offending argument:
 
 ```eu,notest
-` { type: "number -> string" }
+` { type: s"number -> string" }
 describe(n): "value: {n}"
 result: describe("hello")
 ```

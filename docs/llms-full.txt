@@ -406,10 +406,10 @@ It is possible to select just parts of the eucalypt for rendering:
 So `eu`'s ability to read JSON and YAML natively combined with the
 last options give a simple way to pick values out of structured data
 which can be very handy for "querying" services that return YAML or
-JSON data.
+JSON data. The `-` reads standard input.
 
 ```shell
-> aws s3api list-buckets | eu -e 'Buckets map(lookup(:Name))'
+> aws s3api list-buckets | eu - -e 'Buckets map(lookup(:Name))'
 ```
 
 There is much more to this story. For instance `eu` can:
@@ -808,7 +808,7 @@ debug: true
 ```
 
 ```sh
-eu defaults.yaml overrides.yaml
+eu d=defaults.yaml o=overrides.yaml -e 'd << o'
 ```
 
 **Output:**
@@ -819,12 +819,12 @@ retries: 3
 debug: true
 ```
 
-Later inputs override earlier ones. For a merged view with both
-available, use named inputs:
+`d=` and `o=` name the inputs, and `<<` merges them deeply, with values on
+the right overriding those on the left.
 
-```sh
-eu d=defaults.yaml o=overrides.yaml -e 'd << o'
-```
+Listing the files without names does not merge them. `eu defaults.yaml
+overrides.yaml` renders only the last one: earlier inputs are there to
+supply names to later ones.
 
 ## 8. Data Aggregation Pipeline
 
@@ -889,9 +889,9 @@ eu -e '{
 - 6379
 ```
 
-`deep-query` recursively searches nested blocks. You can also use
-wildcards: `deep-query("*.port", data)` matches ports one level deep,
-while `deep-query("**.port", data)` matches at any depth.
+`deep-query` recursively searches nested blocks, and a pattern matches at
+any depth. Give more of the path to narrow it: `data deep-query("db.port")`
+finds only a `port` directly inside a `db`. `*` stands for any one key.
 
 ## 10. String Processing: Parsing Log Lines
 
@@ -3901,9 +3901,8 @@ xs: zip-with(_0 + 2 * _1, [1, 2, 3], [1, 2, 3]) //=> [3, 6, 9]
 
 > **Warning:** Anaphora are intended for use in simple cases where
 > they are readable and readily understood. The scope of the implicit
-> parameters is not easy to work out in complicated contexts. (It does
-> not extend past catenation or commas in lists or function application
-> tuples.) Anaphoric expressions are not, and not intended to be, a
+> parameters is not easy to work out in complicated contexts: see
+> [below](#the-scope-of-_). Anaphoric expressions are not, and not intended to be, a
 > fully general lambda syntax. Unlike explicit lambda constructions,
 > you cannot nest anaphoric expressions.
 
@@ -3923,8 +3922,24 @@ the same parameter was referenced twice.
 The number can be at most 254, the most parameters a function can have.
 The same goes for the block and string anaphora below.
 
-Sometimes you need explicit parentheses to clarify the scope of
-expression anaphora:
+### The scope of `_`
+
+An anaphor turns the whole of the expression it stands in into a function.
+That expression is the nearest of these around it:
+
+- a group in parentheses
+- one argument of a function call
+- one element of a list
+- the whole right-hand side of a declaration
+
+Everything inside it is included, operators and pipeline steps alike:
+
+```eu
+a: [1, 2] map(_ inc str.of) //=> ["2", "3"]
+b: [[1, 2], [3, 4]] map(_ head inc) //=> [2, 4]
+```
+
+So parentheses choose the scope:
 
 ```eu
 block: { a: 1 b: 2 }
@@ -3933,8 +3948,21 @@ x: block (_.a) //=> 1
 y: block lookup(:a) //=> 1
 #
 # BUT NOT: block _.a
+# which is a function of one parameter
 #
 ```
+
+There is one exception. When the outer expression has an anaphor of its own,
+the anaphora in groups, arguments and list elements inside it belong to the outer function
+too:
+
+```eu
+f: _0 + max(_1, 2)
+x: f(3, 4) //=> 7
+```
+
+A `_` that is alone in its group, argument or list element is the identity
+function, so `xs nth(_)` passes `nth` a function and not an index.
 
 ## Sections
 
@@ -3980,10 +4008,11 @@ f(x, y): {a: x b: y }
 ```
 
 An attempt to define this using expression anaphora would fail. This
-defines a block with two identity functions:
+is an error, because each `_` is alone as the value of a declaration inside
+the block, which is not a function of its own:
 
 ```eu,notest
-f: {x: _ y: _ }
+f: {x: _ y: _ }   # error: anonymous function parameter ('_') is out of scope
 ```
 
 Instead, you can use *block anaphora* which are scoped by the block
@@ -5187,7 +5216,7 @@ use `to-list-of` instead. Composing optics with incompatible inner and
 outer types also produces a warning.
 
 ```eu,notest
-` { type: "Lens(a, b) → a → b" }
+` { type: s"Lens(a, b) → a → b" }
 view: ...
 
 # Type warning: each is Traversal([a], a), not Lens
@@ -5543,10 +5572,11 @@ eu data.json -x toml
 
 ## Processing JSON
 
-Pipe JSON from other tools into eucalypt:
+Pipe JSON from other tools into eucalypt. `-` reads standard input, and
+`users=` names it, which a top-level list needs:
 
 ```sh
-curl -s https://api.example.com/users | eu -e 'map(.name)'
+curl -s https://api.example.com/users | eu users=- -e 'users map(.name)'
 ```
 
 Or process a JSON file:
@@ -5825,17 +5855,18 @@ Specify one or more files to process:
 eu data.yaml transform.eu
 ```
 
-Inputs are merged left to right. Names from earlier inputs are
+Inputs are read left to right. Names from earlier inputs are
 available to later ones. The final input determines what is rendered.
 
 ### stdin
 
-Use `-` to read from stdin, or simply pipe data when no files are
-specified:
+Use `-` to read from stdin:
 
 ```sh
-curl -s https://api.example.com/data | eu -e 'items count'
+curl -s https://api.example.com/data | eu - -e 'items count'
 ```
+
+With no files and no `-e`, `eu` reads piped data without the `-`.
 
 ### Format Override
 
@@ -6079,10 +6110,11 @@ eu -Q file.eu
 
 ## Version Assertions
 
-Ensure a minimum `eu` version in source files:
+Ensure a minimum `eu` version with `requires:` in a file's unit metadata:
 
 ```eu
-_ : eu.requires(">=0.3.0")
+{ requires: ">=0.8" }
+a: 1
 ```
 
 Check the current version:
@@ -7729,7 +7761,7 @@ come from `monad(do)`.
 
 gather: { :do
   files: do.shell("ls")             # io capability
-  pick:  do.choice(files.stdout lines)  # random capability
+  pick:  do.choice(files.stdout str.trim str.split-on(c"\n"))  # random capability
   _:     do.modify(:seen, (+ 1))    # state capability
 }.(pick)
 
@@ -8247,25 +8279,29 @@ Annotations live in declaration metadata alongside doc strings:
 
 ```eu,notest
 ` { doc: "`double(x)` - double a number."
-    type: "number -> number" }
+    type: s"number -> number" }
 double(x): x * 2
 ```
 
-The `type:` value is a string containing a type expression. You can
+The `type:` value is a type written as an `s"…"` string, in which braces need
+no escaping. Two forms need another kind of string: a
+[literal string type](#literal-types), which holds quotes, is a `c"…"` string,
+and an [asserted type](../appendices/syntax-gotchas.md#the--asserted-type-prefix),
+which starts with `!`, is a plain one. You can
 annotate as much or as little as you like. Unannotated declarations
 default to `any`.
 
 ### Simple annotations
 
 ```eu,notest
-` { type: "number -> number" }
+` { type: s"number -> number" }
 square(x): x * x
 
-` { type: "string -> string -> string" }
+` { type: s"string -> string -> string" }
 greet(greeting, name): "{greeting}, {name}!"
 
-` { type: "[number] -> number" }
-total: fold(+, 0)
+` { type: s"[number] -> number" }
+total: foldl(+, 0)
 ```
 
 ### Operators
@@ -8274,7 +8310,7 @@ Operators use the same metadata syntax:
 
 ```eu,notest
 ` { doc: "`x |> f` - pipe x into f."
-    type: "a -> (a -> b) -> b"
+    type: s"a -> (a -> b) -> b"
     associates: :left
     precedence: 20 }
 (x |> f): f(x)
@@ -8349,8 +8385,8 @@ literal brace is written `\{` and `\}`: `{{` is not an escape there.)
 
 **Writing literal types in annotation strings**: a literal string type is
 written `"value"`, so its quotes need escaping inside the eucalypt
-annotation string — use **c-string escapes**: `c"\"value\""`. (A plain
-`"..."` string does not process `\"`.) Literal *symbol* types (`:name`)
+annotation string — use **c-string escapes**: `c"\"value\""`. (Neither a
+plain `"…"` string nor `s"…"` processes `\"`.) Literal *symbol* types (`:name`)
 have no quotes, so need no escaping.
 
 Mind the precedence of `|` and `->`: as in most type languages `->` binds
@@ -8365,7 +8401,7 @@ tighter, so a union in *argument* position needs brackets.
 is-shape-name(s): s = "circle" or s = "rect"
 
 # Literal symbol union: no escaping needed, still bracketed.
-` { type: "(:ok | :err) -> bool" }
+` { type: s"(:ok | :err) -> bool" }
 ok?(status): status = :ok
 ```
 
@@ -8375,7 +8411,7 @@ bracketing at the use site — the alias name is a single token:
 ```eu,notest
 { types: { Status: c"\"ok\" | \"err\"" } }
 
-` { type: "Status -> bool" }
+` { type: s"Status -> bool" }
 ok?(s): s = "ok"
 ```
 
@@ -8384,10 +8420,10 @@ ok?(s): s = "ok"
 `[T]` is a homogeneous list of `T`:
 
 ```eu,notest
-` { type: "[number] -> [string]" }
+` { type: s"[number] -> [string]" }
 to-strings: map(str.of)
 
-` { type: "[a] -> a" }
+` { type: s"[a] -> a" }
 first: head
 ```
 
@@ -8421,7 +8457,7 @@ Tuples appear naturally in lens element types and in functions like
 `discriminate` that return pairs:
 
 ```eu,notest
-` { type: "(a -> bool) -> [a] -> ([a], [a])" }
+` { type: s"(a -> bool) -> [a] -> ([a], [a])" }
 discriminate: ...
 ```
 
@@ -8483,15 +8519,15 @@ type **without** a trailing ellipsis is an error — fixed tuples remain `(A, B)
 The canonical use is the hiccup/markup element shape `[tag, attrs, …content]`:
 
 ```eu,notest
-{ types: { Element: "[symbol, block, (string | Element)…]" } }
+{ types: { Element: s"[symbol, block, (string | Element)…]" } }
 
-` { type: "Element → symbol" }
+` { type: s"Element → symbol" }
 tag: head
 
-` { type: "Element → block" }
+` { type: s"Element → block" }
 attrs: second
 
-` { type: "Element → [string | Element]" }
+` { type: s"Element → [string | Element]" }
 content: _ tail tail
 
 sample: [:div, {}, "a", "b"]
@@ -8524,7 +8560,7 @@ Records describe the shape of blocks:
 | `block`          | any block (no known shape)                          |
 
 ```eu,notest
-` { type: "{{name: string, age: number, ..}} -> string" }
+` { type: s"{name: string, age: number, ..} -> string" }
 greet-person(p): "Hello, {p.name}!"
 ```
 
@@ -8558,7 +8594,7 @@ the same type `T`. Use this when you know what the values are but not what
 the keys are:
 
 ```eu,notest
-` { type: "block(number)" }
+` { type: s"block(number)" }
 scores: { alice: 95 bob: 87 carol: 92 }
 ```
 
@@ -8592,7 +8628,7 @@ so `dict(k, v)` is covariant in both parameters: a `dict(number, never)` is
 a `dict(number, string)`.
 
 ```eu,notest
-` { type: "dict([number], number)" }
+` { type: s"dict([number], number)" }
 dist: dict.of[[[0, 0], 0]]
 ```
 
@@ -8634,7 +8670,7 @@ Each is distinct from lists and from each other: passing a list where a
 `vec` is expected draws a warning.
 
 ```eu
-` { type: "number -> vec -> string" }
+` { type: s"number -> vec -> string" }
 letter-at(i, v): v vec.nth(i)
 
 third: "eucalypt" str.letters vec.of letter-at(2) //=> "c"
@@ -8646,14 +8682,12 @@ third: "eucalypt" str.letters vec.of letter-at(2) //=> "c"
 they do not inspect. The `merge` function is annotated:
 
 ```eu,notest
-` { type: "{{..r}} -> {{..s}} -> {{..r, ..s}}" }
+` { type: s"{..r} -> {..s} -> {..r, ..s}" }
 merge: __MERGE
 ```
 
 Here `r` and `s` are row variables that capture the fields from each
-input. The result contains both sets of fields. In a type annotation
-string, `{{` and `}}` are literal braces (eucalypt string escaping);
-the parser sees `{..r}` and `{..r, ..s}`.
+input. The result contains both sets of fields.
 
 Row variables propagate through function applications: if a function
 with a named row in its type is applied to a concrete record, the
@@ -8704,7 +8738,7 @@ Arrow `->` is right-associative. Multi-argument functions are curried:
 
 ```eu,notest
 # a -> b -> c  means  a -> (b -> c)
-` { type: "a -> b -> a" }
+` { type: s"a -> b -> a" }
 const(k, _): k
 ```
 
@@ -8713,7 +8747,7 @@ const(k, _): k
 `|` expresses "either type". Useful for overloaded functions:
 
 ```eu,notest
-` { type: "number -> number | string -> string" }
+` { type: s"number -> number | string -> string" }
 to-upper-or-double: ...
 ```
 
@@ -8731,9 +8765,9 @@ no special syntax is needed. Define recursive aliases with the `types:`
 metadata key:
 
 ```eu,notest
-{ types: { Json: "number | string | bool | null | [Json] | block(Json)" } }
+{ types: { Json: s"number | string | bool | null | [Json] | block(Json)" } }
 
-` { type: "Json → string" }
+` { type: s"Json → string" }
 describe: str.from
 ```
 
@@ -8748,7 +8782,7 @@ metadata (with `` ` ``) can also carry a `types:` block to scope aliases
 to a single binding:
 
 ```eu,notest
-` { types: { Tree: "{{value: number, children: [Tree]}}" } }
+` { types: { Tree: s"{value: number, children: [Tree]}" } }
 root: { value: 1, children: [] }
 ```
 
@@ -8761,7 +8795,7 @@ Lowercase identifiers are type variables, universally quantified at
 the declaration level:
 
 ```eu,notest
-` { type: "(a -> b) -> [a] -> [b]" }
+` { type: s"(a -> b) -> [a] -> [b]" }
 map: ...
 ```
 
@@ -8782,7 +8816,7 @@ of a type constructor:
 Declare a constructor variable with a kind annotation using `::`:
 
 ```eu,notest
-` { type: "forall (m :: * -> *) a. m a -> m a" }
+` { type: s"forall (m :: * -> *) a. m a -> m a" }
 hk-id: ...
 ```
 
@@ -8831,10 +8865,10 @@ lookup   : symbol → block(a) → a?     # may raise an error if key not found
 completely interchangeable in type annotations:
 
 ```eu,notest
-` { type: "number → [a] → a?" }
+` { type: s"number → [a] → a?" }
 safe-nth(n, l): l nth(n)       # explicitly partial
 
-` { type: "number → [a] → a | ExecutionError" }
+` { type: s"number → [a] → a | ExecutionError" }
 also-safe-nth(n, l): l nth(n)  # identical — same type, different spelling
 ```
 
@@ -8844,7 +8878,7 @@ only when a partial result is used in a position that has been explicitly
 annotated as total:
 
 ```eu,notest
-` { type: "number" }
+` { type: s"number" }
 result: [1, 2, 3] nth(0)   # warning: expected number, found number?
 ```
 
@@ -9034,16 +9068,16 @@ The lens library is typed with two opaque type constructors:
 `Lens(a, b)` is a subtype of `Traversal(a, b)`.
 
 ```eu,notest
-` { type: "symbol -> Lens(block, any)" }
+` { type: s"symbol -> Lens(block, any)" }
 at(key, k): ...
 
-` { type: "number -> Lens([a], a)" }
+` { type: s"number -> Lens([a], a)" }
 ix(n, k): ...
 
-` { type: "Lens(a, b) -> a -> b" }
+` { type: s"Lens(a, b) -> a -> b" }
 view(lens, data): ...
 
-` { type: "Lens(a, b) | Traversal(a, b) -> (b -> b) -> a -> a" }
+` { type: s"Lens(a, b) | Traversal(a, b) -> (b -> b) -> a -> a" }
 over(lens, fn, data): ...
 ```
 
@@ -9070,13 +9104,13 @@ using unit metadata:
 
 ```eu,notest
 { import: "data.eu"
-  types: { Person: "{{name: string, age: number, email: string | null, ..}}"
-           Response: "{{status: number, body: string | null}}" } }
+  types: { Person: s"{name: string, age: number, email: string | null, ..}"
+           Response: s"{status: number, body: string | null}" } }
 
-` { type: "[Person] -> [string]" }
+` { type: s"[Person] -> [string]" }
 names: map(_.name)
 
-` { type: "Response -> bool" }
+` { type: s"Response -> bool" }
 success?(r): r.status < 400
 ```
 
@@ -9089,7 +9123,7 @@ origin: { x: 0, y: 0 }
 # Defines: Point = {x: number, y: number, ..}
 # And: origin : Point
 
-` { type: "Point -> Point -> number" }
+` { type: s"Point -> Point -> number" }
 distance(a, b): ((b.x - a.x)^2 + (b.y - a.y)^2) abs
 ```
 
@@ -9097,7 +9131,7 @@ Combine `type:` and `type-def:` to override inference:
 
 ```eu,notest
 ` { type-def: "Person"
-    type: "{{name: string, age: number, email: string | null, ..}}" }
+    type: s"{name: string, age: number, email: string | null, ..}" }
 nobody: { name: "", age: 0, email: null }
 ```
 
@@ -9108,15 +9142,15 @@ nobody: { name: "", age: 0, email: null }
 Consider a small data processing pipeline with type annotations:
 
 ```eu,notest
-{ types: { Record: "{{id: number, name: string, active: bool, ..}}" } }
+{ types: { Record: s"{id: number, name: string, active: bool, ..}" } }
 
-` { type: "[Record] -> [Record]" }
+` { type: s"[Record] -> [Record]" }
 active-records: filter(_.active)
 
-` { type: "[Record] -> block" }
+` { type: s"[Record] -> block" }
 index-by-id: group-by(_.id)
 
-` { type: "Record -> string" }
+` { type: s"Record -> string" }
 summary(r): "[{r.id}] {r.name}"
 ```
 
@@ -9144,11 +9178,11 @@ typically have variable shapes:
 
 ```eu,notest
 # Open: works with any block that has a .name field
-` { type: "{{name: string, ..}} -> string" }
+` { type: s"{name: string, ..} -> string" }
 get-name(b): b.name
 
 # Closed: only works with blocks of exactly this shape
-` { type: "{{name: string}}" }
+` { type: s"{name: string}" }
 exact-block: { name: "Alice" }
 ```
 
@@ -9183,10 +9217,10 @@ annotated in the same way:
 
 ```eu,notest
 str: {
-  ` { type: "any -> string" }
+  ` { type: s"any -> string" }
   of: __STR
 
-  ` { type: "string -> number" }
+  ` { type: s"string -> number" }
   len: __STR_LEN
 }
 ```
@@ -9206,7 +9240,7 @@ tested variable's type within each branch:
 # x : number | string | null
 # In the true branch, x is narrowed to `null`.
 # In the false branch, x is narrowed to `number | string` (null subtracted).
-` { type: "(number | string | null) -> string" }
+` { type: s"(number | string | null) -> string" }
 describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 ```
 
@@ -9223,7 +9257,7 @@ prelude's `nil?` and `complement`) narrows as the prelude's does.
 list is non-empty), enabling `head` without a type warning:
 
 ```eu,notest
-` { type: "[number] -> number" }
+` { type: s"[number] -> number" }
 safe-head(xs): if(xs nil?, 0, xs head)   # no warning — xs is NonEmpty([number]) in false branch
 ```
 
@@ -9408,12 +9442,12 @@ b: { tags: [1, 2] }     match?(spec)   # => false
 |--------------------------|--------------------------------------------------|
 | Run the checker          | `eu check file.eu`                               |
 | Treat warnings as errors | `eu check file.eu --strict`                      |
-| Annotate a declaration   | `` ` { type: "number -> number" } ``             |
+| Annotate a declaration   | `` ` { type: s"number -> number" } ``             |
 | Any block                | `block`                                          |
 | Open record              | `{k: T, ..}`                                     |
 | Closed record            | `{k: T}`                                         |
-| Named row variable       | `{k: T, ..r}` (`{{k: T, ..r}}` in string)       |
-| Row concatenation        | `{..r, ..s}` (`{{..r, ..s}}` in string)          |
+| Named row variable       | `{k: T, ..r}`                                   |
+| Row concatenation        | `{..r, ..s}`                                     |
 | Homogeneous block        | `block(T)`; bare `block` = `{..}`                |
 | Ordered dict (`dict.*`)  | `dict(k, v)`; bare `dict` = `dict(any, any)`     |
 | IO action                | `IO(T)`                                          |
@@ -9430,7 +9464,7 @@ b: { tags: [1, 2] }     match?(spec)   # => false
 | Empty list literal       | `[]` synthesises as `List(Never)`     |
 | Short list literal       | `[a, b]` synthesises as `Tuple([A, B])` (1–16 elements) |
 | `nil?` false-branch      | `[T]` narrowed to `NonEmpty([T])`     |
-| Type alias (unit meta)   | `{ types: { Name: "..." } }`          |
+| Type alias (unit meta)   | `{ types: { Name: s"..." } }`          |
 | Type alias (declaration) | `` ` { type-def: "Name" } ``          |
 | Cond clause              | `condition => result`                 |
 | Multi-way conditional    | `cond[c1 => r1, c2 => r2, default]`   |
@@ -10438,17 +10472,11 @@ The Manhattan distance between two points is
 
 ### Common divisors
 
-There is no `gcd` in the prelude yet; Euclid's algorithm is two lines, and
-`lcm` follows. Puzzles where several cycles must line up ask for the `lcm`
-of their lengths:
+`gcd(a, b)` and `lcm(a, b)` are in the prelude, for integers. Puzzles where
+several cycles must line up ask for the `lcm` of their lengths:
 
 ```eu
-` "the greatest common divisor of `a` and `b`"
-gcd(a, b): (b = 0) then(a, gcd(b, a % b))
-
-` "the least common multiple of `a` and `b`"
-lcm(a, b): a / gcd(a, b) * b
-
+shared: gcd(12, 18) //=> 6
 together: [12, 18, 30] foldl(lcm, 1) //=> 180
 ```
 
@@ -10950,10 +10978,10 @@ piped: true
 ## Deep Find
 
 `deep-find` recursively searches a nested block structure for all
-values associated with a given key name:
+values of a given key, which is a symbol:
 
 ```sh
-eu -e 'deep-find("host", { server: { host: "10.0.0.1" db: { host: "10.0.0.2" } } })'
+eu -e 'deep-find(:host, { server: { host: "10.0.0.1" db: { host: "10.0.0.2" } } })'
 ```
 
 ```yaml
@@ -10966,7 +10994,7 @@ eu -e 'deep-find("host", { server: { host: "10.0.0.1" db: { host: "10.0.0.2" } }
 Return just the first match, or a default:
 
 ```sh
-eu -e 'deep-find-first("host", "unknown", { server: { host: "10.0.0.1" } })'
+eu -e 'deep-find-first(:host, "unknown", { server: { host: "10.0.0.1" } })'
 ```
 
 ```yaml
@@ -10978,7 +11006,7 @@ eu -e 'deep-find-first("host", "unknown", { server: { host: "10.0.0.1" } })'
 Return the key paths to each match:
 
 ```sh
-eu -e 'deep-find-paths("host", { server: { host: "a" db: { host: "b" } } })'
+eu -e 'deep-find-paths(:host, { server: { host: "a" db: { host: "b" } } })'
 ```
 
 ```yaml
@@ -10992,7 +11020,8 @@ eu -e 'deep-find-paths("host", { server: { host: "a" db: { host: "b" } } })'
 ## Deep Query
 
 `deep-query` provides a more powerful pattern-based search using
-dot-separated patterns with wildcards.
+dot-separated patterns with wildcards. The pattern is a string, where
+`deep-find` takes a symbol. It searches nested blocks only, not lists.
 
 ### Bare Key (Recursive Search)
 
@@ -11009,7 +11038,9 @@ eu -e 'deep-query("port", { web: { port: 80 } db: { port: 5432 } })'
 
 ### Dotted Path
 
-A dotted path matches a specific path:
+A dotted path matches those keys one inside the other. It need not start at
+the top: a pattern that does not begin with `**` matches at any depth, as if
+it did:
 
 ```sh
 eu -e 'deep-query("server.host", { server: { host: "10.0.0.1" port: 80 } })'
@@ -11021,7 +11052,7 @@ eu -e 'deep-query("server.host", { server: { host: "10.0.0.1" port: 80 } })'
 
 ### Wildcard `*`
 
-`*` matches exactly one level:
+`*` matches exactly one level, whatever its key:
 
 ```sh
 eu -e 'deep-query("*.port", { web: { port: 80 } db: { port: 5432 } name: "app" })'
@@ -11198,17 +11229,20 @@ results:
 
 ### Available Format Codes
 
-| Code | Description | Example |
-|------|-------------|---------|
-| `%d`, `%i` | Signed decimal integer | `{42:%d}` → `42` |
-| `%u` | Unsigned decimal integer | `{42:%u}` → `42` |
-| `%o` | Octal | `{255:%o}` → `377` |
-| `%x`, `%X` | Hexadecimal (lower/upper) | `{255:%x}` → `ff` |
-| `%b` | Binary (negatives as 64-bit two's complement) | `{5:%08b}` → `00000101` |
-| `%f`, `%F` | Decimal notation | `{3.14:%.1f}` → `3.1` |
-| `%e`, `%E` | Scientific notation | `{1000:%e}` → `1e3` |
-| `%g`, `%G` | Auto (decimal or scientific) | `{0.001:%g}` → `0.001` |
-| `%s` | String | `{:hello:%s}` → `hello` |
+The value in the braces must be a name (or a dotted lookup): a literal such
+as `{42:%d}` is not formatted. In this table `n` has the value shown.
+
+| Code | Description | `n` | String | Result |
+|------|-------------|-----|--------|--------|
+| `%d`, `%i` | Signed decimal integer | `42` | `"{n:%d}"` | `42` |
+| `%u` | Unsigned decimal integer | `42` | `"{n:%u}"` | `42` |
+| `%o` | Octal | `255` | `"{n:%o}"` | `377` |
+| `%x`, `%X` | Hexadecimal (lower/upper) | `255` | `"{n:%x}"` | `ff` |
+| `%b` | Binary (negatives as 64-bit two's complement) | `5` | `"{n:%08b}"` | `00000101` |
+| `%f`, `%F` | Decimal notation | `3.14` | `"{n:%.1f}"` | `3.1` |
+| `%e`, `%E` | Scientific notation | `1000` | `"{n:%e}"` | `1e3` |
+| `%g`, `%G` | Auto (decimal or scientific) | `0.001` | `"{n:%g}"` | `0.001` |
+| `%s` | String | `:hello` | `"{n:%s}"` | `hello` |
 
 ### Flags and Modifiers
 
@@ -11224,10 +11258,11 @@ more on string interpolation.
 
 ## Version Assertions
 
-Assert a minimum version of `eu`:
+State the version of `eu` a file needs in its unit metadata:
 
 ```eu
-_ : eu.requires(">=0.3.0")
+{ requires: ">=0.8" }
+a: 1
 ```
 
 Access build metadata:
@@ -11251,7 +11286,7 @@ info: {
 - **Type predicates** (`block?`, `list?`) test value types
 - `qsort` sorts with custom comparators; format specifiers control
   numeric output
-- `eu.requires` asserts a minimum version for compatibility
+- `requires:` in unit metadata states the version a file needs
 
 ---
 
@@ -11497,8 +11532,9 @@ single:  ⌈ 7 ⌉            # => [14]
 
 The declaration `⌈ xs ⌉: body` defines a function named `⌈⌉` (open
 then close bracket) that takes one argument — the list of items.
-Parenthesise sub-expressions to group them as a single item:
-`⌈ (1 + 2) (3 * 4) ⌉` passes `[3, 12]`.
+Items are separated by catenation, and operators bind more tightly than
+that, so `⌈ 1 + 2 3 * 4 ⌉` passes `[3, 12]`. Parenthesise a pipeline that
+should be a single item: `⌈ ([3, 4] count) 5 ⌉` passes `[2, 5]`.
 
 The parameter supports destructuring: `⌈ [f: args] ⌉: body` binds
 `f` to the first item and `args` to the rest.
@@ -11724,7 +11760,7 @@ First there are primitives.
 123.333
 ```
 
-...double quoted strings...
+...double quoted strings (see [Strings](#strings) for the other kinds)...
 
 ```eu
 "a string"
@@ -11743,6 +11779,35 @@ in a block's internal representation).
 Finally, booleans (`true` and `false`) are pre-defined constants. As
 is (`null`) which is a value which renders as YAML or JSON's version
 of null but is not used by Eucalypt itself.
+
+### Strings
+
+A prefix on the opening quote says how a string is read:
+
+| Form | Reads as | Backslash escapes | `{name}` interpolation |
+|------|----------|-------------------|------------------------|
+| `"…"` | text | no: a backslash is a backslash | yes |
+| `r"…"` | text, the same as `"…"` | no | yes |
+| `c"…"` | text | yes: `\n`, `\t`, `\"`, `\\`, `\{`, `\}`, `\xHH`, `\uHHHH`, `\UHHHHHHHH` | yes |
+| `t"…"` | a date-time | no | no |
+| `s"…"` | a type, for annotations and contracts | no | no |
+
+```eu
+path: "C:\new"                 //=> r"C:\new"
+two-lines: c"one\ntwo" str.split-on(c"\n") //=> ["one", "two"]
+quoted: c"say \"hi\""
+date: t"2024-03-15"
+
+` { type: s"{x: number, ..} → number" }
+get-x(p): p.x
+```
+
+Interpolation braces take a name or a dotted lookup, with an optional
+format such as `{total:%.2f}`. A literal brace is doubled (`{{`, `}}`) in a
+plain or `r` string and escaped (`\{`, `\}`) in a `c` string. Only a `c`
+string can contain a double quote.
+
+See [Strings and Text](../guide/string-interpolation.md) for more.
 
 ### Block literals
 
@@ -11841,8 +11906,8 @@ result: 2 increment (126 /)
 Both styles of function application together with partial application
 and sectioning can all be applied together:
 
-```eu,notest
-result: [1, 2, 3] map(+1) filter(odd?) //=> [3]
+```eu
+result: [1, 2, 3] map(+1) filter(> 2) //=> [3, 4]
 ```
 
 (`//=>` is an assertion operator which causes a panic if the left and
@@ -11864,11 +11929,25 @@ identifiers, like `x`, `y`, `α`, `א`, `ziggety-zaggety`, `zoom?`, and
 so on.
 
 It is entirely a matter of the component characters which category an
-identifier falls into. Normal identifiers contain letters (including
-non-ASCII characters), numbers, "-", "?", "$". Operator identifiers
-contain the usual suspects and anything identified as an operator or
-symbol in unicode. Neither can contain ":" or "," or brackets which
-are special in eucalypt.
+identifier falls into.
+
+## Which characters make a name
+
+A **normal identifier**:
+
+- starts with a letter of any script, or `_`, `$`, `?` or `•`
+- continues with letters and digits of any script, and `_`, `$`, `?`, `!`,
+  `-` and `*`
+
+So `x-2`, `x*2` and `done!` are each one name, and `2x` is not a name.
+
+An **operator identifier** is made of any of `. ! @ % ^ & * | > < / + = - ~ ;`
+and `\`, and any other Unicode symbol or punctuation character that is not a
+bracket or a quotation mark. `$` and `?` can appear in one, but not first. It
+holds no letters, digits or `_`.
+
+Neither can contain `:`, `,`, `"`, `'`, or brackets, which are special in
+eucalypt. A `#` starts a comment and a backtick starts metadata.
 
 Any sequence of characters at all can be treated as a normal
 identifier by surrounding them in single quotes. This is the only use
@@ -11930,7 +12009,7 @@ But beware trying to access the outer value:
 
 ```eu,notest
 name: "foo"
-x: { name: name } //=> infinite recursion
+x: { name: name }   # error: binding 'name' refers to itself
 ```
 
 Accessing shadowed values is not yet easily possible unless you can
@@ -12008,15 +12087,16 @@ table is verified against `named_precedence` in
 | 90 | call | left | (built-in) | Function call |
 | 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
 | 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | -- | `∘`, `;` | Composition |
+| 88 | -- | right/left | `∘`, `;` | Composition (right-to-left, left-to-right) |
 | 85 | exp | right | `^` | Power |
-| 85 | exp | -- | `!!` (nth) | Indexing |
+| 85 | exp | left | `!!` (nth) | Indexing |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
 | 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
 | 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
-| 60 | shift | -- | (shift ops) | Reserved |
-| 55 | bitwise | -- | (bitwise ops) | Reserved — `‖` (cons) also uses this numeric level, `precedence: 55` in `lib/prelude.eu` |
+| 60 | shift | left | `≪`, `≫` | Shift left, shift right |
+| 55 | bitwise | left | `&`, `\|`, `⊕` | Bitwise AND, OR, exclusive OR |
+| 55 | -- | right | `‖` | List cons (prepend element) |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
 | 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | left | `++` | List concatenation |
@@ -12353,7 +12433,7 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 | `deep-find-first(k, d, b)` | Return first value for key `k` (a symbol) at any depth in block `b`, or default `d` |
 | `deep-find-paths(k, b)` | Return list of key paths to all occurrences of key `k` (a symbol) at any depth in block `b` |
 | `deep-query-fold(pattern, b)` | Core query engine returning `[path, value]` pairs matching the dot-separated `pattern` in block `b` |
-| `deep-query(pattern, b)` | Query block `b` using dot-separated pattern string. `*` matches one level, `**` matches any depth. Bare `foo` is sugar for `**.foo` |
+| `deep-query(pattern, b)` | Query block `b` using dot-separated pattern string. `*` matches one level, `**` matches any depth. A pattern that does not start with `**` still matches at any depth: `foo` is `**.foo` and `a.b` is `**.a.b` |
 | `deep-query-first(pattern, d, b)` | Return first match for `pattern` in block `b`, or default `d` |
 | `deep-query-paths(pattern, b)` | Return list of key paths matching `pattern` in block `b` |
 
@@ -12375,9 +12455,12 @@ first-host: config deep-find-first(:host, "unknown")  # "localhost"
 
 Queries using dot-separated patterns with wildcards:
 
-- Bare name `foo` is sugar for `**.foo` (find at any depth)
 - `*` matches one level
 - `**` matches any depth
+- A pattern that does not start with `**` still matches at any depth, as if
+  it did: `foo` is `**.foo` and `a.b` is `**.a.b`
+
+It searches nested blocks only. `deep-find` searches lists as well.
 
 ```eu
 data: {
@@ -12414,7 +12497,7 @@ hosts: data deep-query("*.config.host")
 | `str.matches` | Return list of all matches in string `s` of regex `re` |
 | `str.matches-of` | Return list of all matches in string `s` of regex `re` |
 | `str.matches-with(re, s)` | Return all matches of regex `re` in string `s`, each as a list of the full match followed by its capture groups. Matching is a single pass, so anchors and word boundaries see their context. A group that does not take part in a match is the empty string, indistinguishable from an empty capture |
-| `str.matches?(re, s)` | Return true if `re` matches full string `s` |
+| `str.matches?(re, s)` | Return true if `re` matches anywhere in string `s`; anchor it with `^…$` to test the whole string |
 | `str.suffix(b, a)` | Return string `b` suffixed onto `a` |
 | `str.prefix(b, a)` | Return string `b` prefixed onto `a` |
 | `str.letters` | Return individual letters of `s` as list of strings |
@@ -13438,8 +13521,8 @@ eu a.yaml - b.eu
 ```
 
 ...will read input from `a.yaml`, stdin and `b.eu`.
-Each will be read into **eucalypt**'s core representation and merged
-before output is rendered.
+Names from each input are available to the ones after it, and the output is
+that of the last one (see [How inputs are merged](#how-inputs-are-merged)).
 
 ### Input format
 
@@ -13493,26 +13576,27 @@ then
 eu a.yaml b.eu
 ```
 
-would generate:
-
-```yaml
-foo: bar
-x: 42
-```
-
-but
+makes `foo` available to `b.eu`, but
 
 ```sh
 eu data=a.yaml b.eu
 ```
 
-would generate:
+makes `data` available instead, a block that contains `foo`. Both render
+only `b.eu`, the final input:
 
 ```yaml
-data:
-  foo: bar
-
 x: 42
+```
+
+To render the named input, select it with `-e`:
+
+```sh
+eu data=a.yaml b.eu -e data
+```
+
+```yaml
+foo: bar
 ```
 
 This can be useful for various reasons, particularly when:
@@ -13533,8 +13617,8 @@ This applies at the command line and also when specifying
 
 ### *stdin* defaulting
 
-When no inputs are specified and `eu` is being used in a pipeline, it
-will accept input from *stdin* by default, making it easy to pipe JSON
+When no inputs and no `-e` are specified and `eu` is being used in a
+pipeline, it will accept input from *stdin* by default, making it easy to pipe JSON
 or YAML from other tools into eu.
 
 For example, this takes JSON from the `aws` CLI and formats it as YAML
@@ -13707,7 +13791,7 @@ It can be used to select content or derive values from data in the
 inputs:
 
 ```console
-$ aws s3api list-buckets | eu -e 'Buckets map(lookup(:CreationDate)) head'
+$ aws s3api list-buckets | eu - -e 'Buckets map(lookup(:CreationDate)) head'
 2016-12-25T14:22:30.000Z
 ```
 
@@ -14197,18 +14281,16 @@ the session.
 
 ## Version Assertions
 
-The `eu.requires` function allows eucalypt source files to assert a
-minimum version of the eucalypt executable:
+A source file can state the versions of `eu` it works with, as a semver
+constraint under `requires:` in its unit metadata:
 
 ```eu
-{ import: [] }  # unit-level metadata not required for eu.requires
-
-# Assert that eu version satisfies semver constraint
-_ : eu.requires(">=0.3.0")
+{ requires: ">=0.8" }
+a: 1
 ```
 
-If the running version of `eu` does not satisfy the constraint, an
-error is raised immediately. This is useful for library code that
+If the running version of `eu` does not satisfy the constraint, loading the
+file is an error, also when another file imports it. This is useful for library code that
 depends on features introduced in a particular version.
 
 The `eu` namespace also provides build metadata:
@@ -14598,7 +14680,7 @@ eu -e 'data take(10)' data=jsonl-stream@events.jsonl
 eu -e 'data filter(.age > 30) count' data=csv-stream@people.csv
 
 # Stream lines of text
-eu -e 'data filter(str.matches?("ERROR"))' log=text-stream@app.log
+eu -e 'data filter(str.matches?("ERROR"))' data=text-stream@app.log
 ```
 
 Streaming imports can also be used via the import syntax in eucalypt
@@ -14738,11 +14820,10 @@ program running normally:
 ```text
 $ eu example.eu
 warning: expression type does not match annotation
-  ┌─ example.eu:1:1
+  ┌─ example.eu:2:1
   │
-1 │ ╭ ` { type: "number" }
-2 │ │ first-score: [10, 20, 30] nth(0)
-  │ ╰────────────────────────────────^ expected number, found number?
+2 │ first-score: [10, 20, 30] nth(0)
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number?
 
 ---
 first-score: 10
@@ -14854,14 +14935,18 @@ Declarations use `:` , not `=`; the assignment form is caught with a
 targeted hint:
 
 ```text
-error: assignment-style syntax: 'count = ...' is not a valid eucalypt declaration
+error: assignment-style syntax: 'total = ...' is not a valid eucalypt declaration
   ┌─ example.eu:1:7
   │
-1 │ count = 3
+1 │ total = 3
   │       ^
   │
-  = eucalypt uses ':' for declarations, not '='; write 'count: <value>' instead of 'count = <value>'
+  = eucalypt uses ':' for declarations, not '='; write 'total: <value>' instead of 'total = <value>'
 ```
+
+The hint appears when the name is not defined. `count = 3` at the top of a
+file gives no error, because `count` is a prelude function: the comparison is
+read as the file's metadata and has no effect.
 
 ### Type warnings
 
@@ -14869,7 +14954,7 @@ The type checker reports mismatches as warnings. A mismatch at a call site
 names the function and points at the offending argument:
 
 ```eu,notest
-` { type: "number -> string" }
+` { type: s"number -> string" }
 describe(n): "value: {n}"
 result: describe("hello")
 ```
@@ -15270,6 +15355,7 @@ explanations.
 | Raw string | `r"..."` | `r"C:\path"`, `r"^\d+"` |
 | C-string | `c"..."` | `c"line\nbreak"`, `c"tab\there"` |
 | T-string (ZDT) | `t"..."` | `t"2024-03-15"`, `t"2024-03-15T14:30:00Z"` |
+| S-string (type) | `s"..."` | `s"number → string"`, `s"{x: number, ..}"` |
 | Symbol | `:name` | `:key`, `:active` |
 | Boolean | literals | `true`, `false` |
 | Null | literal | `null` |
@@ -15279,12 +15365,15 @@ explanations.
 braces, `\xHH` hex byte, `\uHHHH` unicode, `\UHHHHHHHH` extended
 unicode.
 
-**String interpolation** (all string types except t-strings): embed
-expressions with `{expr}`. Literal braces via `{{` and `}}`. Format
-specifiers: `{value:%.2f}`, `{n:%06d}`.
+**String interpolation** (plain, `r` and `c` strings; not `t` or `s`): embed
+a name or a dotted lookup with `{name}` or `{data.name}`; bind anything
+more to a name first. Format specifiers: `{value:%.2f}`, `{n:%06d}`.
+Literal braces are `{{` and `}}`, except in a c-string, where they are
+`\{` and `\}`.
 
-Raw strings treat backslashes literally but still support `{}`
-interpolation.
+A plain `"..."` string and an `r"..."` string are the same: backslashes are
+literal, `{}` interpolates, and there is no way to include a `"`. Use a
+c-string for that.
 
 ### 1.2 Collections
 
@@ -15338,11 +15427,15 @@ two bracket pairs for rounding:
 ⌈ x ⌉: x ceiling   # prelude: ceiling bracket
 ⌊ x ⌋: x floor     # prelude: floor bracket
 
-⌈3.2⌉    # => 4
-⌊3.8⌋    # => 3
-⌈-1.5⌉   # => -1
-⌊-1.5⌋   # => -2
+⌈3.2⌉    # => 4.0
+⌊3.8⌋    # => 3.0
+⌈-1.5⌉   # => -1.0
+⌊-1.5⌋   # => -2.0
 ```
+
+The result is a whole float, as from `ceiling` and `floor`. JSON output
+shows it as `4.0`; YAML and EDN output print it as `4`. It equals the
+integer `4`. For an integer result use `round` or `trunc`.
 
 **Bracket parameter pattern**: the declaration's parameter is always
 the *list* of collected items. Use destructuring when the bracket
@@ -15559,11 +15652,11 @@ to annotate declarations for the type checker (`eu check`):
 
 ```eu,notest
 ` { doc: "`double(x)` - double a number."
-    type: "number -> number" }
+    type: s"number -> number" }
 double(x): x * 2
 
 ` { doc: "`map(f, xs)` - apply f to each element."
-    type: "(a -> b) -> [a] -> [b]" }
+    type: s"(a -> b) -> [a] -> [b]" }
 map: __MAP
 ```
 
@@ -15587,7 +15680,7 @@ origin: { x: 0, y: 0 }
 
 # Return-type alias for a constructor function
 ` { result-def: "Count"
-    type: "string → number" }
+    type: s"string → number" }
 char-count(s): str.len(s)
 # Registers alias `Count` = the function's return type (number)
 # Equivalent shorthand: `:result-def` uses the binding name as alias name
@@ -15638,10 +15731,10 @@ binding warns and registers nothing.
 | `NonEmpty([T])`    | non-empty list of T                    |
 | `(A, B)`           | tuple                                  |
 | `[A, B, C…]`       | prefix-list: fixed A, B then zero+ C (ASCII `...` = `…`); `[C…]` ≡ `[C]` |
-| `{{k: T, ..}}`     | open record (at least k: T)            |
-| `{{k: T, ..r}}`    | named row variable (extra fields in r) |
-| `{{..r, ..s}}`     | row concatenation (union of r and s)   |
-| `{{k: T}}`         | closed record                          |
+| `{k: T, ..}`       | open record (at least k: T)            |
+| `{k: T, ..r}`      | named row variable (extra fields in r) |
+| `{..r, ..s}`       | row concatenation (union of r and s)   |
+| `{k: T}`           | closed record                          |
 | `block`            | any block (no known shape), = `{..}`   |
 | `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
 | `"value"`          | literal string — subtype of `string`; c-string escapes for the quotes: `c"\"value\""` |
@@ -15671,12 +15764,12 @@ my-for: monad({bind(m, f): m mapcat(f), return(v): [v]})
 [1, 2, 3] my-for.map(true)   # warning: expected a → b, found bool
 ```
 
-**Important**: record braces (`{`) in type strings trigger eucalypt
-string interpolation. Always escape with `{{` and `}}`:
-`"{{name: string, ..}} -> string"` not `"{name: string, ..} -> string"`.
-Types without braces (`"number -> number"`, `"IO(T)"`) need no escaping.
-Literal string types (`"value"`) escape their quotes with c-string escapes:
-`c"\"value\""`. Mind `|`/`->` precedence — bracket a union in argument
+**Important**: write a type as an `s"…"` string. Braces in it are part of
+the type, so a record needs no escaping: `s"{name: string, ..} -> string"`.
+Two forms do not fit in one. A literal string type needs quotes, so use a
+c-string, `c"\"value\""`. An asserted type starts with `!`, which `s"…"`
+rejects, so use a plain string, where record braces are doubled:
+`"!{{name: string}}"`. Mind `|`/`->` precedence — bracket a union in argument
 position: `c"(\"a\" | \"b\") -> bool"`.
 
 **Partial functions**: functions that may raise a runtime error use the
@@ -15694,7 +15787,7 @@ a warning fires only when the receiving position is explicitly annotated
 as total:
 
 ```eu,notest
-` { type: "number" }
+` { type: s"number" }
 result: [1, 2, 3] nth(0)   # warning: expected number, found number?
 ```
 
@@ -15706,12 +15799,10 @@ checker narrows the variable's type in each branch.  Non-structural
 wrappers (e.g. `my-if(c,t,_f): t`) are not recognised as branchers
 and do not trigger narrowing.
 
-**LSP alias navigation**: alias names written inside `type:` strings
-support go-to-definition, hover (shows the alias name and resolved type), and
-rename.  This works for plain, unescaped type strings only — escaped or
-interpolated strings (`"{{...}}"`) degrade gracefully with no crash.  Rename
-updates plain-string references; any interpolated references that still mention
-the old name will produce an "unknown alias" type warning after the rename.
+**LSP alias navigation**: go-to-definition, hover (shows the alias name and
+resolved type) and rename work on alias names written inside a plain
+`type: "…"` string with no escapes. They do not yet work inside `s"…"` or
+`c"…"` strings: after a rename, correct those references by hand.
 
 See [Type Checking](../guide/type-checking.md) for the full guide.
 
@@ -15777,8 +15868,13 @@ groups `head.name` into one unit first, and *that unit* — not `list`
 
 # String anaphora
 [1,2,3] map("item: {}")       # ["item: 1", "item: 2", "item: 3"]
-"{1},{0}"                      # two-param function, reversed order
+"{1},{0}"                     # two-param function, reversed order
 ```
+
+An unenclosed `_` takes in the whole expression it stands in, pipeline
+included: `map(_ inc str.of)` maps one function. Parentheses, a call
+argument or a list element end its scope; see
+[Anaphora](../guide/anaphora.md#the-scope-of-_).
 
 **Important:** anaphora cannot be nested. For complex cases, use named
 functions.
@@ -15797,7 +15893,7 @@ host: cfg.host
 { import: ["helpers.eu", "cfg=config.eu"] }
 
 # WRONG: { import: "a.eu" }
-#        { import: "b.eu" }   ← this is a separate block, not a second import
+#        { import: "b.eu" }   ← neither import is available
 
 # Format override
 { import: "data=yaml@records.txt" }
@@ -15862,15 +15958,16 @@ From highest (tightest) to lowest binding:
 | 90 | call | left | (built-in) | Function call |
 | 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
 | 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | -- | `∘`, `;` | Composition (actual prec 88 from prelude) |
+| 88 | -- | right/left | `∘`, `;` | Composition (actual prec 88 from prelude) |
 | 85 | exp | right | `^` | Power |
-| 85 | exp | -- | `!!` (nth) | Indexing |
+| 85 | exp | left | `!!` (nth) | Indexing |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
 | 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
 | 75 | sum | left | `∪`, `∖` | Set union, set difference (`a ∖ b` is `a` minus `b`; `∖` is U+2216, not `\`) |
-| 60 | shift | -- | (shift ops) | Reserved |
-| 55 | bitwise | -- | (bitwise ops) | Reserved |
+| 60 | shift | left | `≪`, `≫` | Shift left, shift right |
+| 55 | bitwise | left | `&`, `\|`, `⊕` | Bitwise AND, OR, exclusive OR |
+| 55 | -- | right | `‖` | List cons (prepend element) |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
 | 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
 | 45 | append | left | `++` | List concatenation |
@@ -16119,7 +16216,9 @@ merge({ a: 1 }, { b: 2 })    # { a: 1 b: 2 }
 
 #### `deep-query(pattern, b)` — query with dot-separated glob pattern
 
-Patterns: bare `foo` = `**.foo`; `*` = one level; `**` = any depth.
+`*` matches one level and `**` any number. A pattern that does not start
+with `**` still matches at any depth, as if it did: `foo` is `**.foo` and
+`a.b` is `**.a.b`. Lists are not searched (`deep-find` does search them).
 
 ```
 { a: { b: { c: 1 } } } deep-query("a.b.c")    # [1]
@@ -16231,7 +16330,7 @@ first and the array last, for pipelines.
 ```
 m: arr.of[[1, 2, 3], [4, 5, 6]]       # shape [2, 3]
 m arr.dim(0)                          # 2 — a number, unlike arr.shape nth(0)
-m arr.get[1, 0]                       # 4 (also m !! [1, 0])
+m arr.get[1, 0]                       # 4.0: elements are floats (also m !! [1, 0])
 m arr.slice(0, 1)                     # row 1, as a rank-1 array
 m arr.put(0, 1, arr.of[7, 8, 9])      # replace row 1 (inverse of slice)
 m arr.swap(0, 0, 1)                   # swap rows 0 and 1
@@ -16330,9 +16429,13 @@ or an elimination that overflows, is an error naming the `linalg` function.
 "GOODBYE" str.to-lower                 # "goodbye"
 ```
 
-#### `str.matches?(re, s)` — does regex match full string?
+#### `str.matches?(re, s)` — does regex match anywhere in the string?
+
+Anchor the pattern with `^…$` to test the whole string.
 
 ```
+"hello" str.matches?("ell")           # true
+"hello" str.matches?("^ell$")         # false
 "hello" str.matches?("^h.*o$")        # true
 "hello" str.matches?("^H")            # false
 ```
@@ -16341,10 +16444,10 @@ or an elimination that overflows, is an error naming the `linalg` function.
 
 See also: `identity(v)`, `const(k, _)`, `compose(f, g, x)`,
 `flip(f, x, y)`, `complement(p?)`, `curry(f, x, y)`,
-`uncurry(f, l)`, `cond(l, d)`.
+`uncurry(f, l)`, `cond(l)`.
 
-`cond` takes a list of clauses built with `=>` / `⇒` (precedence 15)
-and a default value.  Each clause is `condition => result`; the first
+`cond` takes one list: clauses built with `=>` / `⇒` (precedence 15),
+then the default value as the last element.  Each clause is `condition => result`; the first
 true clause wins:
 
 ```eu,notest
@@ -16678,11 +16781,11 @@ what distinguishes a call from catenation:
 
 ```eu,notest
 f(x)    # function call
-f (x)   # catenation: applies f to (x) as pipeline
+f (x)   # catenation: applies x to f, as x(f)
 f[1,2]  # juxtaposed call with list argument
-f [1,2] # catenation: applies f to [1,2] as pipeline
+f [1,2] # catenation: tries to call the list with f, an error
 f{a: 1} # juxtaposed call with block argument
-f {a: 1}# catenation: applies f to {a: 1} as pipeline
+f {a: 1}# catenation: calls the block with f, not f with the block
 ```
 
 ### 5.4 map vs mapcat
@@ -16754,11 +16857,11 @@ Use `sym("a")` to convert a string to a symbol if needed.
 `deep-find`, `deep-find-first`, and `deep-find-paths` take a symbol key,
 matching the rest of the prelude (`has(:key)`, `lookup-or(:key, ...)`).
 
-### 5.9 Self-Reference Creates Infinite Recursion
+### 5.9 A Binding That Refers to Itself Is an Error
 
 ```eu,notest
 name: "foo"
-x: { name: name }    # INFINITE RECURSION: inner name refers to itself
+x: { name: name }    # ERROR: binding 'name' refers to itself
 ```
 
 The inner `name` shadows the outer one. Use a different name or
@@ -16766,8 +16869,9 @@ generalised lookup.
 
 ### 5.10 Anaphora Scope Limits
 
-- Expression anaphora (`_`, `_0`) do not cross commas, catenation
-  boundaries, or function argument lists
+- Expression anaphora (`_`, `_0`) take in the whole expression they stand
+  in, across operators and catenation, but stop at parentheses, a call
+  argument or a list element ([the rule](../guide/anaphora.md#the-scope-of-_))
 - Block anaphora (`•`, `•0`) are scoped to the enclosing block
 - String anaphora (`{}`, `{0}`) are scoped to the enclosing string
 - None of the anaphora types can be nested
@@ -16868,7 +16972,7 @@ block; it creates a self-referential binding that refers to itself.
 This most often bites function parameters:
 
 ```eu,notest
-# WRONG — cmd refers to itself (infinite loop), not the parameter
+# WRONG — an error: cmd refers to itself, not the parameter
 shell-spec(cmd): { :io-shell cmd: cmd, timeout: 30 }
 
 # CORRECT — use a different name so the parameter isn't shadowed
@@ -16884,7 +16988,7 @@ Eucalypt has no `let … in` syntax. For sequential, non-self-referential
 bindings, use a `:let` block:
 
 ```eu,notest
-# WRONG — 'in' is unresolved; 'let' is just a prelude value
+# WRONG — "unresolved variable 'in'"; 'let' is just a prelude value
 result: let x: 1 in x + 2
 
 # CORRECT — :let block; y can safely reference x
@@ -16901,35 +17005,24 @@ takes effect:
 normalise(xs): { :let xs: xs map(clean) }.xs
 ```
 
-### 5.19 Backtick and Braces in Doc Strings
+### 5.19 Braces in Doc Strings
 
-The backtick (`` ` ``) inside a string is **not** an escape — it is
-parsed as a metadata marker. Using `` ` `` inside a doc string causes
-a parse error:
-
-```eu,notest
-# WRONG — backtick inside string triggers metadata parsing
-` "Run via `sh -c`"
-my-fn(x): x
-
-# CORRECT — use plain prose, no backticks inside the string
-` "Run via sh -c"
-my-fn(x): x
-```
-
-Similarly, `{` inside a doc string starts string interpolation. A
-literal `{` example (e.g. `"e.g. {stdin: s}"`) will try to look up
-`stdin` as a variable and likely fail:
+`{` in a string starts an interpolation, in a doc string too. The program
+still runs, but `eu doc` shows no text for the declaration, and nothing
+warns you. A doc string with doubled braces, `{{` and `}}`, is lost in the
+same way. Describe a block in words instead:
 
 ```eu,notest
-# WRONG — {stdin: s} triggers interpolation; s becomes a free variable
+# WRONG — eu doc shows run(opts) with no description
 ` "Provide options e.g. {stdin: s}"
 run(opts): opts
 
-# CORRECT — describe with plain prose
-` "Provide options e.g. a block with stdin field"
+# CORRECT — no braces
+` "`run(opts)` - run with options, such as a block with a `stdin` field"
 run(opts): opts
 ```
+
+Backticks are fine: a doc string is Markdown, so use them for code.
 
 ### 5.20 `:suppress` Leaks Through References
 
@@ -16958,15 +17051,15 @@ from it.
 ### 5.21 Cons Pattern Only Valid in Function Parameters
 
 The `[h : t]` destructuring pattern is only valid in a **function
-parameter position**. A colon inside a list expression is a parse
-error:
+parameter position**. In a list expression the colon is ignored, with no
+error or warning, so the list is not the one you meant:
 
 ```eu,notest
 # VALID — cons pattern in function parameter
 first([h : t]): h
 
 # INVALID — colon is not a list separator in expressions
-bad: [1 : rest]   # parse error
+bad: [1 : [2, 3]]   # => [1, [2, 3]], not [1, 2, 3]
 ```
 
 In expressions, use the `‖` cons operator or `cons` prelude function:
@@ -17057,7 +17150,7 @@ eu -j file.eu               # Output JSON
 eu -x toml file.eu          # Output TOML
 eu -x text file.eu          # Output plain text
 eu -e 'expression'          # Evaluate inline expression
-eu data.yaml transform.eu   # Merge inputs (left to right)
+eu data.yaml transform.eu   # Names in data.yaml are visible in transform.eu; renders transform.eu
 eu name=data.json app.eu    # Named input
 eu -t target file.eu        # Render specific target
 eu list-targets file.eu     # List available targets
@@ -17090,7 +17183,7 @@ All functions verified against `lib/prelude.eu`:
 | `str.matches` | `matches(s, re)` | All matches of `re` in `s` |
 | `str.matches-of` | `matches-of(re, s)` | All matches (pipeline-friendly) |
 | `str.matches-with` | `matches-with(re, s)` | All matches, each as `[whole, g1, ...]` |
-| `str.matches?` | `matches?(re, s)` | True if `re` matches full string `s` |
+| `str.matches?` | `matches?(re, s)` | True if `re` matches anywhere in `s`; anchor with `^…$` for the whole string |
 | `str.letters` | `letters(s)` | List of individual characters |
 | `str.len` | `len(s)` | String length in characters |
 | `str.reverse` | `reverse(s)` | Reverse by character |
@@ -17133,8 +17226,13 @@ Assertions are useful in pipelines — they validate a value and pass
 it through:
 
 ```eu,notest
-data //=?> non-nil? map(process) //=?> (count > 0)
+(data //=?> non-nil?) map(process) //=?> non-nil?
 ```
+
+These operators bind more loosely than catenation, so an assertion in the
+middle of a pipeline needs parentheses. Without them,
+`data //=?> non-nil? map(process)` tests `data` with `non-nil? map(process)`.
+The last one needs none: it checks the whole pipeline.
 
 All expectation and assertion operators use the same unified
 `__EXPECT` BIF. On failure, they emit a diagnostic showing the
@@ -17174,17 +17272,31 @@ in a code review.
 
 ## 10. Version Requirements
 
-**Declare a minimum eucalypt version at the top of any `.eu` file that depends
-on features introduced in a specific release.**
+A file that depends on a recent feature should say which version it needs,
+with the `requires:` key in its unit metadata:
 
 ```eu
-_ : eu.requires(">=0.8")
+{ requires: ">=0.8" }
+a: 1
 ```
 
-`eu.requires` takes a semver constraint string.  It returns `null` on success
-and raises `VersionRequirementFailed` on failure.  Because `eu.requires`
-returns `null` it must be assigned to `_` (a discard binding) — a bare
-expression at the top level cannot reference `eu` directly.
+The value is a semver constraint. It is checked when the file is loaded,
+also when another file imports it, and a version that does not satisfy it is
+an error that names the constraint and the running version.
+
+Put `requires:` in the file's one metadata block, beside `import:` and
+`doc:`. The shipped libraries (`lens.eu`, `state.eu` and so on) do this:
+
+```eu,notest
+{ requires: ">=0.14"
+  import: "helpers.eu"
+  doc: "What this file is for" }
+```
+
+`eu.requires(">=0.8")` makes the same check as a function that returns
+`null`. Don't use it for a file's own requirement: it has to be bound to a
+name, and the binding is output (`_ : eu.requires(">=0.8")` adds a null `_`
+key).
 
 ### Constraint syntax
 
@@ -17196,14 +17308,7 @@ Uses [semver constraint syntax](https://docs.rs/semver/latest/semver/#requiremen
 | `"^0.8"` | Compatible with 0.8 (i.e. 0.8.x) |
 | `">=0.8, <1.0"` | 0.8.x up to but not including 1.0 |
 
-### Convention
-
-- Every shipped library file (`lib/lens.eu`, `lib/state.eu`, `lib/markup.eu`)
-  uses `_ : eu.requires(">=0.8")` near the top.
-- Place the declaration after any unit-level metadata block or file-level doc
-  string, before the first binding definition.
-- Build metadata (`+N`) is ignored by the version check — `">=0.8"` matches
-  `0.8.0+1685`.
+Build metadata (`+N`) is ignored: `">=0.8"` matches `0.8.0+1685`.
 
 ---
 
@@ -18512,7 +18617,7 @@ Rules:
 
 ## Catenation precedence
 
-Catenation (juxtaposition / pipeline application) has the **lowest** operator precedence (20). ALL infix operators bind tighter, including `∧` (35), `∨` (30), `=` (40), `+` (75), etc. This means infix operators steal adjacent atoms from catenation pipelines:
+Catenation (juxtaposition / pipeline application) has a very low operator precedence (20). Every arithmetic, comparison and logical operator binds tighter, including `∧` (35), `∨` (30), `=` (40) and `+` (75). Only `=>` (15), `@` (10) and the metadata and assertion operators such as `//=>` (5) bind looser. This means infix operators steal adjacent atoms from catenation pipelines:
 
 - `xs f(a) + 1` parses as `(f(a) + 1)(xs)` — `+` grabs `f(a)` and `1` into one unit, which is then applied to `xs` (not the reverse)
 - `(k > 0) ∧ xs non-nil?` parses as `((k > 0) ∧ xs) non-nil?` — `∧` grabs `xs`
@@ -18569,14 +18674,15 @@ When in doubt, ask: "how will this function most commonly be called?" and put th
 
 - Prefer sections without superfluous brackets: `iterate(+ 2, 0)` not `iterate((+ 2), 0)`, `map(* 2)` not `map((* 2))`.
 - Prefer sections over anaphora when a section suffices: `map(* 2)` not `map(_ * 2)`.
-- Use anaphora when the expression genuinely needs more than a simple section:  `map(_ * _ + 1)`.
+- Use anaphora when the expression genuinely needs more than a simple section:  `map(_0 * _0 + 1)`.
 
 ## String building
 
 - Use **string interpolation** for combining a fixed number of values: `"{pfx}{name}"` not `[pfx, name] str.join-on("")`.
 - Interpolation auto-converts values — symbols, numbers, etc. No `str.of` needed: `"{:foo}"` gives `"foo"`.
 - `str.join-on` is for joining a *list* of variable length, not for concatenating two known values.
-- String anaphora (`•`) works inside interpolation: `names map("{•}-suffixed")`.
+- A string with empty braces is a function (a string anaphor): `names map("{}-suffixed")`.
+- Interpolation braces take a name or a dotted lookup, with an optional format (`"{total:%.2f}"`). Bind a literal or a computed value to a name first.
 
 ## Call syntax
 
@@ -18633,7 +18739,7 @@ When in doubt, ask: "how will this function most commonly be called?" and put th
   the code, catenate a block literal onto the block. It is a shallow merge:
   an existing key keeps its position, a new key goes at the end. Name the
   old value through the outer block, and parenthesise it before an infix
-  operator (catenation has the lowest precedence):
+  operator (which would bind tighter than the catenation):
   ```eu,notest
   st { buf: (st lookup-or(:buf, [])) ++ [ch] }
 
@@ -18753,13 +18859,15 @@ stdout:
 
 ```sh
 # Filter JSON from an API
-curl -s https://api.example.com/data | eu -e 'items filter(.active)'
+curl -s https://api.example.com/data | eu - -e 'items filter(.active)'
 
 # Transform and re-export
-cat data.yaml | eu transform.eu -j > output.json
+cat data.yaml | eu - transform.eu -j > output.json
 ```
 
-Use `-e` to specify an expression to evaluate against the input data.
+With no other input, `eu` reads standard input by itself. Once you name a
+file or use `-e`, add `-` to read it. Use `-e` to specify an expression to
+evaluate against the input data.
 
 ### How do I pass arguments to a eucalypt program?
 
@@ -18940,7 +19048,7 @@ Use `deep-find` for recursive key search:
 
 ```eu,notest
 # Finds all values for key "id" at any depth
-ids: data deep-find("id")
+ids: data deep-find(:id)
 ```
 
 Use `lookup-path` for a known sequence of keys:
@@ -19103,7 +19211,9 @@ loops — see the [Advent of Code cookbook](../guide/advent-of-code.md).
 |------|--------|----------|
 | Integer | digits | `42`, `-7`, `0` |
 | Float | digits with `.` | `3.14`, `-0.5` |
-| String | double quotes | `"hello"`, `"line\nbreak"` |
+| String | double quotes | `"hello"`; backslashes are literal (`r"..."` is the same) |
+| C-string | `c"..."` prefix | `c"line\nbreak"`: escapes are processed |
+| Type | `s"..."` prefix | `s"number → string"` |
 | Symbol | colon prefix | `:key`, `:name` |
 | Boolean | literals | `true`, `false` |
 | Null | literal | `null` |
@@ -19383,7 +19493,7 @@ From highest to lowest binding:
 | 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
 | 88 | -- | right/left | `∘`, `;` | Composition (right-to-left, left-to-right) |
 | 85 | exp | right | `^` | Power |
-| 85 | exp | right | `!!` | Indexing (`xs !! 0`, arrays use list: `a !! [r,c]`) |
+| 85 | exp | left | `!!` | Indexing (`xs !! 0`, arrays use list: `a !! [r,c]`) |
 | 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
 | 80 | prod | left | `∩` | Set intersection |
 | 75 | sum | left | `+`, `-` | Addition, subtraction |
@@ -19391,7 +19501,7 @@ From highest to lowest binding:
 | 55 | -- | right | `‖` | List cons (prepend element) |
 | 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
 | 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
-| 45 | append | right | `++`, `<<` | List append, deep merge |
+| 45 | append | left | `++`, `<<` | List append, deep merge |
 | 42 | map | left | `<$>` | Functor map |
 | 40 | eq | left | `=`, `!=` | Equality |
 | 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
@@ -19399,9 +19509,9 @@ From highest to lowest binding:
 | 35 | bool-prod | left | `&&`, `∧` | Logical AND |
 | 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
 | 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
-| 15 | clause | right | `=>`, `⇒` | Cond clause builder (`condition => result`) |
-| 10 | apply | right | `@` | Function application |
-| 5 | meta | right | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata / assertions |
+| 15 | clause | left | `=>`, `⇒` | Cond clause builder (`condition => result`) |
+| 10 | apply | left | `@` | Function application |
+| 5 | meta | left | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata / assertions |
 
 **User-defined operators** default to left-associative, precedence 50.
 Set custom values via metadata: `` ` { precedence: 75 associates: :right } ``
@@ -19507,7 +19617,8 @@ float such as `2.0` is accepted.
 | `str.starts-with?(re, s)` | Starts with regex match? |
 | `str.ends-with?(re, s)` | Ends with regex match? |
 | `str.contains?(re, s)` | Contains regex match? |
-| `str.matches?(re, s)` | Matches full regex? |
+| `str.matches?(re, s)` | Matches the regex anywhere? Anchor with `^…$` for the whole string |
+| `str.trim(s)` | Strip leading and trailing whitespace |
 | `str.split-on(re, s)` | Split by regex (pipeline-friendly) |
 | `str.join-on(sep, l)` | Join list with separator (pipeline-friendly) |
 | `str.replace(re, rep, s)` | Replace all regex matches |
@@ -19518,7 +19629,6 @@ float such as `2.0` is accepted.
 
 **All str regex functions treat the pattern argument as a regular expression.**
 `str.split-on` and `str.contains?` are pipeline-friendly (data is last arg).
-Note: `str.trim` does **not** exist — strip leading/trailing manually with `str.replace`.
 
 ### Serialisation and Parsing
 
@@ -19743,7 +19853,8 @@ eu file.eu                  # Evaluate file, output YAML
 eu -j file.eu               # Output JSON
 eu -x text file.eu          # Output plain text
 eu -e 'expression'          # Evaluate expression
-eu a.yaml b.eu              # Merge inputs
+eu a.yaml b.eu              # Names in a.yaml are visible in b.eu; renders b.eu
+eu a=a.yaml b=b.yaml -e 'a << b'  # Merge inputs
 eu -t target file.eu        # Render specific target
 eu list-targets file.eu     # List targets
 eu --seed 42 file.eu        # Deterministic random
@@ -19767,14 +19878,16 @@ All annotations are optional — unannotated code is treated as `any`.
 
 ### Annotation syntax
 
+Write a type as an `s"…"` string: braces in it need no escaping.
+
 ```eu,notest
 ` { doc: "`double(x)` - double a number."
-    type: "number -> number" }
+    type: s"number -> number" }
 double(x): x * 2
 
 # Operator
 ` { doc: "..."
-    type: "a -> (a -> b) -> b"
+    type: s"a -> (a -> b) -> b"
     associates: :left
     precedence: 20 }
 (x |> f): f(x)
@@ -19809,11 +19922,11 @@ origin: { x: 0, y: 0 }
 | `[A, B, C…]`       | prefix-list: fixed A, B then zero+ C (`...` = `…`) |
 | `{k: T}`           | closed record                          |
 | `{k: T, ..}`       | open record (at least k: T)            |
-| `{k: T, ..r}`      | named row variable (in string: `{{k: T, ..r}}`) |
-| `{..r, ..s}`       | row concatenation (in string: `{{..r, ..s}}`)   |
+| `{k: T, ..r}`      | named row variable |
+| `{..r, ..s}`       | row concatenation |
 | `block`            | any block (no known shape), = `{..}`   |
 | `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
-| `Name` (capitalised) | type alias — defined via `types: { Name: "..." }` |
+| `Name` (capitalised) | type alias — defined via `types: { Name: s"..." }` |
 | `"value"`          | literal string type (subtype of `string`); c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol type (subtype of `symbol`)      |
 | `T?`               | partial — sugar for `T \| ExecutionError`; marks functions that may raise an error |
@@ -19850,7 +19963,7 @@ design decisions that can lead to subtle bugs or confusion.
 ## Operator Precedence Issues
 
 Eucalypt's catenation (juxtaposition) operator has **very low
-precedence (20)** — lower than all arithmetic and comparison
+precedence (20)** — lower than all arithmetic, comparison and logical
 operators. This means infix operators bind more tightly than
 catenation, which can produce surprising parses.
 
@@ -19864,15 +19977,18 @@ The precedence hierarchy (highest to lowest):
 | 85         | exp         | `^` (power)                    |
 | 80         | prod        | `*`, `/`, `÷`, `%`, `∩`        |
 | 75         | sum         | `+`, `-`, `∪`, `∖`             |
+| 60         | shift       | `≪`, `≫`                       |
+| 55         | bitwise     | `&`, `\|`, `⊕`                 |
+| 55         |             | `‖` (cons)                     |
 | 50         | cmp         | `<`, `>`, `<=`, `>=`, `⊆`, `⊇` |
-| 45         | append      | `++`                           |
+| 45         | append      | `++`, `<<`                     |
 | 40         | eq          | `=`, `!=`, `∈`, `∉`            |
 | 35         | bool-prod   | `∧` (and)                      |
 | 30         | bool-sum    | `∨` (or)                       |
 | 20         | cat         | catenation (juxtaposition)     |
 | 15         | clause      | `=>`, `⇒` (cond clause)        |
-| 10         | apply       |                                |
-| 5          | meta        | `` ` `` (metadata)             |
+| 10         | apply       | `@`                            |
+| 5          | meta        | `//`, `//=`, `//=>`, `//=?>`   |
 
 ### Field Access vs Catenation
 
@@ -19885,17 +20001,17 @@ parsed as `head.id(objects)`, rather than `(objects head).id`.
 
 **Example**:
 ```eu,notest
+objects: range(0, 5) map{ id: • }
+
 # This doesn't work as expected:
-objects: range(0, 5) map({ id: _ })
 result: objects head.id  # Parsed as: head.id(objects)
 
 # Correct syntax requires parentheses:
 result: (objects head).id  # Explicitly groups the field access
 ```
 
-**Error Message**: When this occurs, you may see confusing errors like:
-- `cannot return function into case table without default`
-- `bad index 18446744073709551615 into environment` (under memory pressure)
+**Error Message**: here, `cannot look up a key on a function value`,
+pointing at `head`.
 
 **Solution**: Always use parentheses to group the expression you want to
 access fields from:
@@ -19963,10 +20079,12 @@ always use parentheses around the pipeline or bind it to a name first.
 **Problem**: Eucalypt does **not** have lambda expressions or arrow
 functions. There is no syntax for anonymous multi-parameter functions.
 
-**Gotcha**: The `->` token is the **`const` operator** (returns its
-left operand, ignoring the right). Writing `x -> x + 1` does not
-create a function — it evaluates `x`, discards `x + 1`, and returns
-`x`.
+**Gotcha**: `->` is a **prefix operator**: `-> k` is `const(k)`, a
+function that ignores its argument and returns `k`. After another
+expression it is therefore a pipeline step: `5 -> 6` means `5 (-> 6)` and
+gives `6`. Writing `x -> x + 1` does not create a function of `x`: it looks
+up an existing `x`, discards it, and gives `x + 1`. With no `x` in scope it
+is the error `unresolved variable 'x'`.
 
 **Invalid Examples**:
 ```eu,notest
@@ -19974,7 +20092,7 @@ create a function — it evaluates `x`, discards `x + 1`, and returns
 map(\x -> x + 1)     # Invalid syntax
 map(|x| x + 1)       # Invalid syntax
 map(fn(x) => x + 1)  # Invalid syntax
-filter(x -> x > 0)   # -> is const, not lambda!
+filter(x -> x > 0)   # -> makes a const function, not a lambda!
 ```
 
 **Correct Approach**: Use sections, anaphora (`_`, `_0`, `_1`), named
@@ -20218,9 +20336,10 @@ z: home.'notes.txt'          # Looks up identifier: notes.txt
 
 ## Hyphens and Digits Are Identifier Characters — `x-2` Is One Name
 
-**Problem**: Eucalypt identifiers are kebab-case: after the initial
-letter, an unquoted name may contain hyphens, digits, and the characters
-`* ! ? _`. So `x-2` is not `x - 2` — it lexes as a **single identifier**
+**Problem**: Eucalypt identifiers are kebab-case: after its first
+character, a name may contain hyphens, digits and `*`, among others
+([the full rule](../reference/operators-and-identifiers.md#which-characters-make-a-name)).
+So `x-2` is not `x - 2` — it lexes as a **single identifier**
 named `x-2`:
 
 ```eu,notest
@@ -20242,8 +20361,8 @@ r: x-1        # => identifier 'x-1'   (- IS an identifier character)
 r: x*2        # => identifier 'x*2'   (* IS an identifier character)
 ```
 
-Leading digits also disambiguate — the lexer only starts a normal
-identifier on a letter, so `2-x` is `2 - x`, while `x-2` is one name. And a
+Leading digits also disambiguate — a name cannot start with a digit, so
+`2-x` is `2 - x`, while `x-2` is one name. And a
 space after the hyphen forces the operator reading, but a space *before*
 it makes the `-2` a negative literal in catenation position:
 
@@ -20280,14 +20399,15 @@ want integer (floor) division.
 ## Cons Patterns vs Normal Lists
 
 The `[h : t]` cons pattern is only valid in a **function parameter position**.
-A colon inside a list literal in an expression context is not valid:
+In a list literal the colon is ignored, with no error or warning, so you get
+a different list from the one you meant:
 
 ```eu,notest
 # Valid — cons pattern in a function parameter
 list-head([h : t]): h
 
-# Invalid — colon is not a list separator in expression context
-bad: [1 : rest]   # parse error
+# WRONG — the colon is ignored: the second item is the list itself
+bad: [1 : [2, 3]]   # => [1, [2, 3]]
 ```
 
 In expression context, use the `‖` cons operator (precedence 55) or the
@@ -20353,12 +20473,12 @@ binding with the same name, so `{x: x}` does **not** copy an outer `x` into the
 block — it creates a self-referential binding that refers to itself:
 
 ```eu,notest
-# WRONG — infinite loop: cmd refers to itself, not the function parameter
+# WRONG — an error: cmd refers to itself, not the function parameter
 shell-spec(cmd): {:io-shell cmd: cmd, timeout: 30}
 ```
 
-Running `eu -e '{cmd: cmd}'` gives `error: infinite loop detected: binding
-refers to itself`.
+Running `eu -e '{cmd: cmd}'` gives `error: binding 'cmd' refers to itself —
+this will always diverge`.
 
 **Why it bites functions**: When a function parameter has the same name as a
 block field you want to populate, the RHS expression sees the block's own
@@ -20382,11 +20502,13 @@ name and the field name must differ.
 ## Sequential Bindings: Use `:let` Blocks, Not `let … in`
 
 Eucalypt has no `let … in` expression syntax (as in Haskell or Standard ML).
-Writing `result: let x: 1 in x + 2` is a runtime error — `let` is a prelude
-value (the identity monad) and `in` is unresolved.
+Writing `result: let x: 1 in x + 2` fails before anything runs, with
+`unresolved variable 'in'`: `let` is a prelude value (the identity monad) and
+`in` is not defined.
 
-The eucalypt idiom for sequential, non-self-referential bindings is a **`:let`
-block**:
+An ordinary block is often enough, because its bindings can refer to each
+other: `{ x: 1  y: x + 2 }.y` is `3`. A **`:let` block** binds in sequence, so
+each right-hand side sees only what came before:
 
 ```eu
 result: {
@@ -20395,14 +20517,10 @@ result: {
 }.y
 ```
 
-The `:let` prefix marker desugars to a monadic bind, so `y` can safely
-reference `x` without the self-reference gotcha that affects ordinary block
-bindings (`{ x: expr  y: x + 1 }` would make `x` and `y` mutually
-self-referential).
-
-A `:let` binding may even **reuse a name from the enclosing scope** — the one
-case where `name: name …` is not self-reference — because its right-hand side
-is evaluated in the outer scope, before the new binding takes effect:
+What `:let` adds is that a binding may **reuse a name from the enclosing
+scope** — the one case where `name: name …` is not self-reference — because
+its right-hand side is evaluated in the outer scope, before the new binding
+takes effect:
 
 ```eu
 normalise(xs): { :let xs: xs map(_ + 1) }.xs
@@ -20413,20 +20531,14 @@ This is the idiom to reach for when an ordinary `{ name: name … }` would
 self-reference — common when a renderer maps over a parameter it would rather
 keep calling by its own name.
 
-**Why this matters**: Before `let` was defined as a prelude name, attempts to
-write `let x: 1 in x + 2` gave a diagnostic error "eucalypt has no 'let'
-expression". That specific hint is no longer raised; the error now falls through
-to "unresolved variable 'in'". The `:let` block pattern is the correct
-replacement.
-
 ## Multiple Imports Go in One Metadata Block
 
-A file has one unit metadata block — the first block expression at
-the top of the file. If you need multiple imports, list them in that
+A file has one unit metadata expression — whatever comes before its first
+declaration. If you need multiple imports, list them in that
 single block. Do NOT write separate blocks for each import.
 
 ```eu,notest
-# WRONG — the second block is a separate expression, not more metadata
+# WRONG — two blocks side by side are a catenation, not a metadata block
 { import: "state.eu" }
 { import: "lens.eu" }
 
@@ -20438,57 +20550,43 @@ single block. Do NOT write separate blocks for each import.
   doc: "My module" }
 ```
 
-The wrong pattern causes a compiler error because only the first
-block is unit metadata — the second becomes an anonymous block
-declaration catenated into the metadata expression.
+The wrong pattern is legal, and that is the trap. Everything before the
+first declaration is the unit's metadata, and here that is a catenation of
+two blocks rather than one block. `eu` finds no keys to act on, so
+**neither** block has any effect: names from both files are unresolved, and
+a `requires:` or `types:` in either is not applied. Nothing warns you.
 
-## Type Annotation String Escaping
+The same goes for any other expression at the start of a file. `count = 3`
+above the first declaration is read as metadata and has no effect.
 
-### Record Braces in Type Strings Require `{{` Escaping
+## Writing Types in Annotations
 
-Type annotation values (`type:`, `types:`) are ordinary eucalypt strings.
-`{` inside a eucalypt string starts string interpolation — it does
-**not** produce a literal `{` for the type parser.
+### Use `s"…"` for a Type
 
-Any record type written in a type annotation string must escape braces
-with `{{` and `}}`:
+Write the value of `type:`, and of each alias in `types:`, as an `s"…"`
+string. Braces in it belong to the type, so a record is written as it
+reads:
 
-```eu,notest
-# WRONG — {..r} triggers string interpolation
-` { type: "{..r} -> {..r}" }
-pass-through(x): x
+```eu
+{ types: { Person: s"{name: string, age: number, ..}" } }
 
-# RIGHT — use {{ and }} for literal braces
-` { type: "{{..r}} -> {{..r}}" }
-pass-through(x): x
-
-# WRONG — {name: string} triggers interpolation
-` { type: "{name: string, age: number, ..} -> string" }
+` { type: s"Person -> string" }
 greet(p): "Hello, {p.name}!"
 
-# RIGHT
-` { type: "{{name: string, age: number, ..}} -> string" }
+` { type: s"{..r} -> {..r}" }
+pass-through(x): x
+```
+
+A plain `"…"` string also works, but there `{` starts an interpolation:
+
+```eu,notest
+# WRONG — error: unresolved variable 'string, ..'
+` { type: "{name: string, ..} -> string" }
 greet(p): "Hello, {p.name}!"
 ```
 
-The same applies to `types:` unit metadata values:
-
-```eu,notest
-# RIGHT — escape braces in types: values too
-{ types: { Person: "{{name: string, age: number}}" } }
-```
-
-**When escaping is NOT needed**: type strings that contain no `{` at all
-never need escaping. Simple function types and built-in type constructors
-are fine as-is:
-
-```eu,notest
-` { type: "number -> number" }           # fine — no braces
-` { type: "[a] -> a" }                   # fine
-` { type: "IO(block)" }                  # fine — parens, not braces
-` { type: "Lens(a, b) -> a -> b" }       # fine
-` { type-def: "Point" }                  # fine — just a name, no braces
-```
+You may see such types with doubled braces, `"{{name: string, ..}} ->
+string"`. That is the same type.
 
 ### Literal Types in Annotations
 
@@ -20496,8 +20594,9 @@ Two things to remember when a `type:` annotation contains literal types:
 
 - **Literal string types need c-string escapes for the quotes** —
   `c"\"block\" | \"log\""`. A plain `"..."` string does not process `\"`.
-  (Literal *symbol* types like `:block` have no quotes, so a plain string
-  is fine.)
+  An `s"…"` string cannot hold quotes at all.
+  (Literal *symbol* types like `:block` have no quotes, so `s"…"` is
+  fine.)
 - **Mind `|`/`->` precedence** — `->` binds tighter, so a disjunction in
   argument position needs brackets: `(:block | :log) -> bool`, not
   `:block | :log -> bool` (which is an overloaded-function type). Naming
@@ -20517,6 +20616,9 @@ should not) infer — for example a **closed** record shape so that
 not warn on a key typo. This is the `!{{…}}` you may see in the
 [Type Checking](../guide/type-checking.md) guide:
 
+An `s"…"` string rejects the `!`, so an asserted type is written in a plain
+string, with record braces doubled:
+
 ```eu,notest
 ` { type: "!{{name: string, age: number}}" }
 person: { name: "Alice", age: 30 }
@@ -20530,7 +20632,7 @@ makes the warning disappear:
 
 ```eu,notest
 # Plain annotation — the checker verifies the body and WARNS:
-` { type: "number" }
+` { type: s"number" }
 x: "hello"                # warning: expected number, found "hello"
 
 # Asserted — the checker trusts the annotation and stays SILENT:
@@ -20589,13 +20691,13 @@ arguments, or adds logic is treated as an opaque function:
 # STRUCTURAL — recognised as If-shaped; narrowing fires
 my-if(c, t, f): if(c, t, f)
 
-` { type: "(number | string) → number" }
+` { type: s"(number | string) → number" }
 safe-add(x): my-if(x number?, x + 1, 0)   # no warning
 
 # NON-STRUCTURAL — not a brancher; narrowing does NOT fire
 always-true(c, t, _f): t
 
-` { type: "(number | string) → number" }
+` { type: s"(number | string) → number" }
 safe2(x): always-true(x number?, x + 1, 0)   # x is still number|string in body
 ```
 
@@ -20619,7 +20721,7 @@ ok: [42] head
 To use `head` safely on a list of unknown size, guard with `nil?`:
 
 ```eu,notest
-` { type: "[number] → number" }
+` { type: s"[number] → number" }
 safe-head(xs): if(xs nil?, 0, xs head)   # xs is NonEmpty([number]) in the false branch
 ```
 
@@ -20695,22 +20797,26 @@ pattern:
 ⟦ {m: 1} ⟧   # => 1
 ```
 
-### Multi-Token Items Must Be Parenthesised
+### Catenation Separates Items, Operators Don't
 
-Items inside idiot brackets are separated by whitespace. A compound
-expression such as `x + 1` is two items (`x` and `+ 1`), not one:
+Items inside idiot brackets are separated where a pipeline would have a
+catenation. Operators bind more tightly than that, so an operator
+expression is one item without parentheses:
 
 ```eu,notest
 ⟦ xs ⟧: xs
 
-# THREE items — x, +, 1
-result: ⟦ x + 1 ⟧     # => [x, +, 1]  (+ is the section (+ _))
-
-# ONE item — the expression x + 1
-result: ⟦ (x + 1) ⟧   # => [x + 1]
+⟦ 1 + 2 3 * 4 ⟧     # => [3, 12]: two items
+⟦ x + 1 ⟧           # => one item, the value of x + 1
 ```
 
-Parenthesise any expression that should be treated as a single item.
+A pipeline is split into its steps, so parenthesise one that should be a
+single item:
+
+```eu,notest
+⟦ [3, 4] count 5 ⟧     # three items: [3, 4], the function count, and 5
+⟦ ([3, 4] count) 5 ⟧   # => [2, 5]: two items
+```
 
 ### Juxtaposed Call After a Bracket Expression
 
@@ -20729,25 +20835,17 @@ here — it is a juxtaposed call with a list argument:
 
 ### Empty Monad Brackets Are an Error
 
-Monad brackets (e.g. `⟦⟧`) **cannot** be empty. An empty monadic block
-has no declarations to bind, so it is meaningless. The desugarer
-produces an `EmptyMonadicBlock` error:
+A monadic block needs at least one declaration to bind. An empty one is the
+error `monadic block must contain at least one declaration`, and an empty
+bracket pair is the error `empty expression where a value was expected`:
 
 ```eu,notest
-# ERROR — empty monad brackets
+# ERROR
 result: ⟦⟧.42
-
-# CORRECT — at least one declaration required
-result: ⟦ x: some-action ⟧.x
-```
-
-This also applies to block-metadata monadic blocks:
-
-```eu,notest
-# ERROR — empty monadic block
 result: { :io }.42
 
-# CORRECT
+# CORRECT — at least one declaration
+result: ⟦ x: some-action ⟧.x
 result: { :io r: io.return(42) }.r
 ```
 

@@ -90,7 +90,7 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 | `deep-find-first(k, d, b)` | Return first value for key `k` (a symbol) at any depth in block `b`, or default `d` |
 | `deep-find-paths(k, b)` | Return list of key paths to all occurrences of key `k` (a symbol) at any depth in block `b` |
 | `deep-query-fold(pattern, b)` | Core query engine returning `[path, value]` pairs matching the dot-separated `pattern` in block `b` |
-| `deep-query(pattern, b)` | Query block `b` using dot-separated pattern string. `*` matches one level, `**` matches any depth. Bare `foo` is sugar for `**.foo` |
+| `deep-query(pattern, b)` | Query block `b` using dot-separated pattern string. `*` matches one level, `**` matches any depth. A pattern that does not start with `**` still matches at any depth: `foo` is `**.foo` and `a.b` is `**.a.b` |
 | `deep-query-first(pattern, d, b)` | Return first match for `pattern` in block `b`, or default `d` |
 | `deep-query-paths(pattern, b)` | Return list of key paths matching `pattern` in block `b` |
 
@@ -112,9 +112,12 @@ first-host: config deep-find-first(:host, "unknown")  # "localhost"
 
 Queries using dot-separated patterns with wildcards:
 
-- Bare name `foo` is sugar for `**.foo` (find at any depth)
 - `*` matches one level
 - `**` matches any depth
+- A pattern that does not start with `**` still matches at any depth, as if
+  it did: `foo` is `**.foo` and `a.b` is `**.a.b`
+
+It searches nested blocks only. `deep-find` searches lists as well.
 
 ```eu
 data: {

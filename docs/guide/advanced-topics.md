@@ -391,10 +391,10 @@ piped: true
 ## Deep Find
 
 `deep-find` recursively searches a nested block structure for all
-values associated with a given key name:
+values of a given key, which is a symbol:
 
 ```sh
-eu -e 'deep-find("host", { server: { host: "10.0.0.1" db: { host: "10.0.0.2" } } })'
+eu -e 'deep-find(:host, { server: { host: "10.0.0.1" db: { host: "10.0.0.2" } } })'
 ```
 
 ```yaml
@@ -407,7 +407,7 @@ eu -e 'deep-find("host", { server: { host: "10.0.0.1" db: { host: "10.0.0.2" } }
 Return just the first match, or a default:
 
 ```sh
-eu -e 'deep-find-first("host", "unknown", { server: { host: "10.0.0.1" } })'
+eu -e 'deep-find-first(:host, "unknown", { server: { host: "10.0.0.1" } })'
 ```
 
 ```yaml
@@ -419,7 +419,7 @@ eu -e 'deep-find-first("host", "unknown", { server: { host: "10.0.0.1" } })'
 Return the key paths to each match:
 
 ```sh
-eu -e 'deep-find-paths("host", { server: { host: "a" db: { host: "b" } } })'
+eu -e 'deep-find-paths(:host, { server: { host: "a" db: { host: "b" } } })'
 ```
 
 ```yaml
@@ -433,7 +433,8 @@ eu -e 'deep-find-paths("host", { server: { host: "a" db: { host: "b" } } })'
 ## Deep Query
 
 `deep-query` provides a more powerful pattern-based search using
-dot-separated patterns with wildcards.
+dot-separated patterns with wildcards. The pattern is a string, where
+`deep-find` takes a symbol. It searches nested blocks only, not lists.
 
 ### Bare Key (Recursive Search)
 
@@ -450,7 +451,9 @@ eu -e 'deep-query("port", { web: { port: 80 } db: { port: 5432 } })'
 
 ### Dotted Path
 
-A dotted path matches a specific path:
+A dotted path matches those keys one inside the other. It need not start at
+the top: a pattern that does not begin with `**` matches at any depth, as if
+it did:
 
 ```sh
 eu -e 'deep-query("server.host", { server: { host: "10.0.0.1" port: 80 } })'
@@ -462,7 +465,7 @@ eu -e 'deep-query("server.host", { server: { host: "10.0.0.1" port: 80 } })'
 
 ### Wildcard `*`
 
-`*` matches exactly one level:
+`*` matches exactly one level, whatever its key:
 
 ```sh
 eu -e 'deep-query("*.port", { web: { port: 80 } db: { port: 5432 } name: "app" })'
@@ -639,17 +642,20 @@ results:
 
 ### Available Format Codes
 
-| Code | Description | Example |
-|------|-------------|---------|
-| `%d`, `%i` | Signed decimal integer | `{42:%d}` → `42` |
-| `%u` | Unsigned decimal integer | `{42:%u}` → `42` |
-| `%o` | Octal | `{255:%o}` → `377` |
-| `%x`, `%X` | Hexadecimal (lower/upper) | `{255:%x}` → `ff` |
-| `%b` | Binary (negatives as 64-bit two's complement) | `{5:%08b}` → `00000101` |
-| `%f`, `%F` | Decimal notation | `{3.14:%.1f}` → `3.1` |
-| `%e`, `%E` | Scientific notation | `{1000:%e}` → `1e3` |
-| `%g`, `%G` | Auto (decimal or scientific) | `{0.001:%g}` → `0.001` |
-| `%s` | String | `{:hello:%s}` → `hello` |
+The value in the braces must be a name (or a dotted lookup): a literal such
+as `{42:%d}` is not formatted. In this table `n` has the value shown.
+
+| Code | Description | `n` | String | Result |
+|------|-------------|-----|--------|--------|
+| `%d`, `%i` | Signed decimal integer | `42` | `"{n:%d}"` | `42` |
+| `%u` | Unsigned decimal integer | `42` | `"{n:%u}"` | `42` |
+| `%o` | Octal | `255` | `"{n:%o}"` | `377` |
+| `%x`, `%X` | Hexadecimal (lower/upper) | `255` | `"{n:%x}"` | `ff` |
+| `%b` | Binary (negatives as 64-bit two's complement) | `5` | `"{n:%08b}"` | `00000101` |
+| `%f`, `%F` | Decimal notation | `3.14` | `"{n:%.1f}"` | `3.1` |
+| `%e`, `%E` | Scientific notation | `1000` | `"{n:%e}"` | `1e3` |
+| `%g`, `%G` | Auto (decimal or scientific) | `0.001` | `"{n:%g}"` | `0.001` |
+| `%s` | String | `:hello` | `"{n:%s}"` | `hello` |
 
 ### Flags and Modifiers
 
@@ -665,10 +671,11 @@ more on string interpolation.
 
 ## Version Assertions
 
-Assert a minimum version of `eu`:
+State the version of `eu` a file needs in its unit metadata:
 
 ```eu
-_ : eu.requires(">=0.3.0")
+{ requires: ">=0.8" }
+a: 1
 ```
 
 Access build metadata:
@@ -692,4 +699,4 @@ info: {
 - **Type predicates** (`block?`, `list?`) test value types
 - `qsort` sorts with custom comparators; format specifiers control
   numeric output
-- `eu.requires` asserts a minimum version for compatibility
+- `requires:` in unit metadata states the version a file needs

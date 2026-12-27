@@ -44,17 +44,18 @@ Specify one or more files to process:
 eu data.yaml transform.eu
 ```
 
-Inputs are merged left to right. Names from earlier inputs are
+Inputs are read left to right. Names from earlier inputs are
 available to later ones. The final input determines what is rendered.
 
 ### stdin
 
-Use `-` to read from stdin, or simply pipe data when no files are
-specified:
+Use `-` to read from stdin:
 
 ```sh
-curl -s https://api.example.com/data | eu -e 'items count'
+curl -s https://api.example.com/data | eu - -e 'items count'
 ```
+
+With no files and no `-e`, `eu` reads piped data without the `-`.
 
 ### Format Override
 
@@ -298,10 +299,11 @@ eu -Q file.eu
 
 ## Version Assertions
 
-Ensure a minimum `eu` version in source files:
+Ensure a minimum `eu` version with `requires:` in a file's unit metadata:
 
 ```eu
-_ : eu.requires(">=0.3.0")
+{ requires: ">=0.8" }
+a: 1
 ```
 
 Check the current version:

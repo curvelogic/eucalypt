@@ -530,7 +530,7 @@ deep-query-fold(pattern, b): {
   result: foldl(apply-segment, [[[], b]], norm)
 }.result
 
-` "`deep-query(pattern, b)` - query block `b` using dot-separated pattern string. `*` matches one level, `**` matches any depth. Bare `foo` is sugar for `**.foo`."
+` "`deep-query(pattern, b)` - query block `b` using dot-separated pattern string. `*` matches one level, `**` matches any depth. A pattern that does not start with `**` still matches at any depth: `foo` is `**.foo` and `a.b` is `**.a.b`."
 deep-query(pattern, b): b deep-query-fold(pattern) map(second)
 
 ` "`deep-query-first(pattern, d, b)` - return first match for `pattern` in block `b`, or default `d`."
@@ -1179,7 +1179,7 @@ str: {
       type: s"string → string → [[string]]" }
   matches-with(re, s): __MATCHES_WITH(s, re)
 
-  ` { doc: "matches?(re, s) - return true if `re` matches full string `s`."
+  ` { doc: "matches?(re, s) - return true if `re` matches anywhere in string `s`; anchor it with `^…$` to test the whole string."
       type: s"string → string → bool" }
   matches?(re, s): match(s, re) (not ∘ nil?)
 

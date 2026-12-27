@@ -401,7 +401,7 @@ come from `monad(do)`.
 
 gather: { :do
   files: do.shell("ls")             # io capability
-  pick:  do.choice(files.stdout lines)  # random capability
+  pick:  do.choice(files.stdout str.trim str.split-on(c"\n"))  # random capability
   _:     do.modify(:seen, (+ 1))    # state capability
 }.(pick)
 
