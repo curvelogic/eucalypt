@@ -309,43 +309,47 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
     }
 
     // ── Phase 1: annotation syntax validation ──────────────────────────────
+    //
+    // Only a file read as eucalypt has annotations. One that cannot be read is
+    // reported by the pipeline below, which searches for it as evaluation does.
     let t_phase1 = Instant::now();
-    let mut syntax_errors = 0usize;
-    let mut parse_errors = 0usize;
-
-    for input in &files {
+    let mut annotation_errors: Vec<AnnotationError> = Vec::new();
+    for input in files.iter().filter(|input| input.format() == "eu") {
         let path_str = input.locator().to_string();
-        let path = Path::new(&path_str);
-
-        if !path.exists() {
-            eprintln!("eu check: file not found: {path_str}");
-            syntax_errors += 1;
-            continue;
+        if let Ok(source) = input::read_file(Path::new(&path_str)) {
+            annotation_errors.extend(check_annotation_syntax(&path_str, &source));
         }
-
-        let source =
-            input::read_file(path).map_err(|e| format!("Failed to read '{}': {}", path_str, e))?;
-
-        let (ann_errors, file_parse_errors) =
-            check_annotation_syntax(&path_str, &source, opt.check_strict());
-        syntax_errors += ann_errors;
-        parse_errors += file_parse_errors;
     }
     let phase1_elapsed = t_phase1.elapsed();
 
     // ── Phase 2: bidirectional type check + content verifier via pipeline ─────
     let t_phase2 = Instant::now();
-    let mut pipeline_failed = false;
-    let (type_warning_count, content_error_count) = match run_type_checker(opt) {
+    // A failure here is a type warning only, unless `--strict`.
+    let mut has_warnings = false;
+    // These fail the check whatever the options.
+    let mut has_errors = !annotation_errors.is_empty();
+    match run_type_checker(opt, None, CheckScope::NamedFiles) {
         Ok(result) => {
+            // The checker reports a malformed annotation too, with an excerpt:
+            // report here only those it did not reach.
+            annotation_errors.retain(|e| !e.is_reported_in(&result));
+
             let writer = codespan_reporting::term::termcolor::StandardStream::stderr(
                 codespan_reporting::term::termcolor::ColorChoice::Auto,
             );
             let config = codespan_reporting::term::Config::default();
 
-            // Emit type warnings.
-            for w in &result.warnings {
-                let diag = w.to_diagnostic(&result.source_map);
+            // Emit type warnings, then content verifier errors (e.g. trivial
+            // self-assignment).
+            let warnings = result
+                .warnings
+                .iter()
+                .map(|w| w.to_diagnostic(&result.source_map));
+            let errors = result
+                .core_errors
+                .iter()
+                .map(|e| e.to_diagnostic(&result.source_map));
+            for diag in warnings.chain(errors) {
                 // Ignore render errors — best effort
                 let _ = codespan_reporting::term::emit(
                     &mut writer.lock(),
@@ -355,28 +359,23 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
                 );
             }
 
-            // Emit content verifier errors (e.g. trivial self-assignment).
-            for e in &result.core_errors {
-                let diag = e.to_diagnostic(&result.source_map);
-                let _ = codespan_reporting::term::emit(
-                    &mut writer.lock(),
-                    &config,
-                    &result.files,
-                    &diag,
-                );
-            }
-
-            (result.warnings.len(), result.core_errors.len())
+            has_warnings = !result.warnings.is_empty();
+            // An always-divergent binding or a parse error is more fundamental
+            // than a type warning, and evaluation stops on either (eu-3621).
+            has_errors |= !result.core_errors.is_empty() || result.parse_error_count > 0;
         }
         Err(e) => {
             // A file that could not be checked must never pass silently,
             // strict or not (e.g. an unreadable `prelude:` override).
             eprintln!("eu check: error: could not check: {e}");
-            pipeline_failed = true;
-            (0, 0)
+            has_errors = true;
         }
     };
     let phase2_elapsed = t_phase2.elapsed();
+
+    for e in &annotation_errors {
+        eprintln!("{e}");
+    }
 
     // Report timings when --statistics is active
     if opt.statistics() {
@@ -387,33 +386,9 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
         );
     }
 
-    let total_issues = syntax_errors
-        + type_warning_count
-        + content_error_count
-        + parse_errors
-        + usize::from(pipeline_failed);
-
-    if total_issues == 0 {
-        Ok(0)
-    } else if opt.check_strict() || content_error_count > 0 || parse_errors > 0 || pipeline_failed {
-        // Content verifier errors (e.g. always-divergent bindings) and
-        // genuine rowan parse errors (eu-3621) are always hard errors,
-        // regardless of --strict. A parse error is a more fundamental
-        // failure than a type warning — the file never produced a syntax
-        // tree at all — and the plain `eu` eval path (no subcommand)
-        // already aborts unconditionally on one (`run` in
-        // `src/driver/eval.rs`), so `eu check`, strict or not, must not
-        // report success for a file that failed to parse.
-        Ok(1)
-    } else {
-        // Type warnings never cause non-zero exit unless --strict.
-        // Annotation *syntax* errors are always real errors, though.
-        if syntax_errors > 0 {
-            Ok(1)
-        } else {
-            Ok(0)
-        }
-    }
+    Ok(i32::from(
+        has_errors || (has_warnings && opt.check_strict()),
+    ))
 }
 
 /// Run the type checker on a single eucalypt source file, loading the prelude
@@ -810,6 +785,8 @@ fn add_negative_literal_hints(
 
 /// Result of running the type checker through the full pipeline.
 pub struct PipelineCheckResult {
+    /// How many parse errors the files read had, each already reported.
+    pub parse_error_count: usize,
     pub warnings: Vec<crate::core::typecheck::error::TypeWarning>,
     /// Static errors detected by the content verifier (e.g. trivial self-assignment).
     pub core_errors: Vec<CoreError>,
@@ -845,7 +822,7 @@ pub enum EvalPathCheck {
 /// the merged check without loading or translating prelude source (the
 /// dominant cost [`run_type_checker`] would otherwise pay); the cores are
 /// decoded lazily here, so the decode cost is only paid when the check
-/// actually runs (never under `--suppress-type-warnings`). A blob without
+/// actually runs (under `--suppress-type-warnings`, only for `--strict`). A blob without
 /// baked cores (stale format, or generated before this field existed) falls
 /// back explicitly to [`run_type_checker`] — always correct, just paying the
 /// prelude-source compile for this invocation. Non-blob configs (source
@@ -853,8 +830,9 @@ pub enum EvalPathCheck {
 /// eu-rb5n.
 ///
 /// A pipeline failure inside the checker is reported to `sink` as a
-/// one-line note and evaluation proceeds; the evaluator reports the real
-/// error, if there is one, itself.
+/// one-line note and evaluation proceeds, or fails under `--strict`, since
+/// nothing was checked; otherwise the evaluator reports the real error, if
+/// there is one, itself.
 pub fn eval_path_type_check(
     opt: &EucalyptOptions,
     loader: &SourceLoader,
@@ -865,7 +843,10 @@ pub fn eval_path_type_check(
 
     let json = *opt.error_format() == crate::driver::options::ErrorFormat::Json;
 
-    if opt.suppress_type_warnings() {
+    // Suppressing hides the warnings, not the verdict: under `--strict` the
+    // check still runs, and a warning still fails the run (eu-xind0.6).
+    let hide = opt.suppress_type_warnings();
+    if hide && !opt.check_strict() {
         return EvalPathCheck::Proceed(TypeWarningLinks::default());
     }
 
@@ -901,10 +882,22 @@ pub fn eval_path_type_check(
             })
         });
 
+    let note = |sink: &mut dyn codespan_reporting::term::termcolor::WriteColor, text: &str| {
+        let _ = if json {
+            let diag = codespan_reporting::diagnostic::Diagnostic::warning().with_message(text);
+            let files = codespan_reporting::files::SimpleFiles::new();
+            let json = JsonDiagnostic::from_diagnostic(&diag, &files, loader.source_map());
+            writeln!(sink, "{}", json.to_line())
+        } else {
+            writeln!(sink, "eu: {text}")
+        };
+    };
+
     let check_result = match &blob_check_seed {
         Some((prelude_units, monad_specs, monad_type_hints, deprecations, ceiling)) => {
             run_type_checker_from_blob_core(
                 opt,
+                Some(loader),
                 prelude_units,
                 monad_specs,
                 monad_type_hints,
@@ -912,13 +905,13 @@ pub fn eval_path_type_check(
                 *ceiling,
             )
         }
-        None => run_type_checker(opt),
+        None => run_type_checker(opt, Some(loader), CheckScope::Reached),
     };
 
     match check_result {
         Ok(result) => {
             let config = codespan_reporting::term::Config::default();
-            for w in &result.warnings {
+            for w in result.warnings.iter().filter(|_| !hide) {
                 let diag = w.to_diagnostic(&result.source_map);
                 let _ = if json {
                     let json =
@@ -930,6 +923,16 @@ pub fn eval_path_type_check(
                 };
             }
             if opt.check_strict() && !result.warnings.is_empty() {
+                if hide {
+                    note(
+                        sink,
+                        &format!(
+                            "--strict: not run, because of {} type warning(s) hidden by \
+                             --suppress-type-warnings",
+                            result.warnings.len()
+                        ),
+                    );
+                }
                 return EvalPathCheck::StrictFailure;
             }
             EvalPathCheck::Proceed(TypeWarningLinks::build(
@@ -939,65 +942,76 @@ pub fn eval_path_type_check(
             ))
         }
         Err(e) => {
-            let _ = if json {
-                let diag = codespan_reporting::diagnostic::Diagnostic::warning()
-                    .with_message(format!("type-check pipeline warning: {e}"));
-                let files = codespan_reporting::files::SimpleFiles::new();
-                let json = JsonDiagnostic::from_diagnostic(&diag, &files, loader.source_map());
-                writeln!(sink, "{}", json.to_line())
-            } else {
-                writeln!(sink, "eu: type-check pipeline warning: {e}")
-            };
+            note(sink, &format!("type-check pipeline warning: {e}"));
+            if opt.check_strict() {
+                return EvalPathCheck::StrictFailure;
+            }
             EvalPathCheck::Proceed(TypeWarningLinks::default())
         }
     }
+}
+
+/// Which declarations [`run_type_checker`] checks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CheckScope {
+    /// Those the last input's output reaches, as evaluation does.
+    Reached,
+    /// Every one in each file named, and in the user's own files they import
+    /// (`eu check`).
+    NamedFiles,
 }
 
 /// Run the bidirectional type checker by loading files through the pipeline.
 ///
 /// Returns warnings, the SimpleFiles (for rendering), and the SourceMap (for
 /// resolving Smids to source locations).  Returns an `Err` if the pipeline
-/// fails (e.g. parse error in the source) — the caller logs this and continues
-/// with only the annotation syntax check results.
-pub fn run_type_checker(opt: &EucalyptOptions) -> Result<PipelineCheckResult, EucalyptError> {
+/// fails (e.g. an input that cannot be read), having reported any parse errors
+/// in the inputs it did read.
+///
+/// `evaluating` is the loader of the program being run, when this check is part
+/// of a run: it has read standard input already.
+pub fn run_type_checker(
+    opt: &EucalyptOptions,
+    evaluating: Option<&SourceLoader>,
+    scope: CheckScope,
+) -> Result<PipelineCheckResult, EucalyptError> {
     let mut loader = SourceLoader::new(opt.lib_path().to_vec());
-    let inputs = opt.inputs();
+    if let Some(evaluating) = evaluating {
+        loader.share_stdin(evaluating);
+    }
 
     // Detect a `prelude:` override in the explicit inputs before loading,
     // as `prepare()` does.
     loader.detect_and_load_prelude_override(opt.explicit_inputs())?;
 
     // Load all inputs (prelude + user files).
-    for input in &inputs {
-        loader.load(input)?;
-    }
-
-    // Report parse errors as diagnostics but do not abort — the partial tree
-    // (with ERROR_STOWAWAYS nodes) allows the type checker to run on the
-    // syntactically valid portions.
-    let parse_errors = loader.drain_parse_errors();
-    for e in &parse_errors {
-        let diag = e.to_diagnostic(loader.source_map());
-        loader.diagnose_to_stderr(&diag);
-    }
+    let loaded: Vec<_> = opt
+        .inputs()
+        .iter()
+        .map(|input| loader.load(input))
+        .collect();
+    let parse_error_count = report_parse_errors(&mut loader);
+    loaded.into_iter().collect::<Result<Vec<_>, _>>()?;
 
     // Honour a `prelude:` unit-metadata override found while loading, exactly
     // as evaluation does (`driver/prepare.rs`): substitute it for the default
     // prelude, or prepend it under `--no-prelude`.  Without this, `check`
     // merged the standard prelude and the override's bindings were unknown.
-    let inputs = crate::driver::prepare::substitute_prelude_override(
-        &inputs,
+    let prologue = crate::driver::prepare::substitute_prelude_override(
+        opt.prologue_inputs(),
         loader.prelude_override(),
         true,
     );
+    let others = [opt.explicit_inputs(), opt.epilogue_inputs()].concat();
 
-    // Translate each input to core.
-    for input in &inputs {
+    // Translate each input to core, and merge into a single expression.
+    for input in prologue.iter().chain(&others) {
         loader.translate(input)?;
     }
-
-    // Merge into a single expression.
-    loader.merge_units(&inputs)?;
+    match scope {
+        CheckScope::Reached => loader.merge_units(&[prologue, others].concat())?,
+        CheckScope::NamedFiles => loader.merge_units_for_check(&prologue, &others)?,
+    }
 
     // Extract operator metadata BEFORE cook strips Meta wrappers.
     //
@@ -1021,18 +1035,71 @@ pub fn run_type_checker(opt: &EucalyptOptions) -> Result<PipelineCheckResult, Eu
 
     // Run the deprecation reference checker and the type checker, seeded
     // with the pre-cook operator overloads.
-    let warnings = type_check_loaded_core(&loader, CoreCheckMode::Operators).warnings;
+    let mut warnings = type_check_loaded_core(&loader, CoreCheckMode::Operators).warnings;
+    if scope == CheckScope::NamedFiles {
+        remove_repeated_warnings(&mut warnings, &loader);
+    }
 
     // Run content verifier to catch static errors (e.g. trivial self-assignment).
-    let core_errors = loader.verify().unwrap_or_default();
+    let core_errors = loader.verify()?;
 
     let (files, source_map, _, _, _) = loader.complete();
     Ok(PipelineCheckResult {
+        parse_error_count,
         warnings,
         core_errors,
         files,
         source_map,
     })
+}
+
+/// Report the parse errors in the files loaded, and return how many there are.
+///
+/// They do not abort the check: the partial tree (with ERROR_STOWAWAYS nodes)
+/// allows the type checker to run on the syntactically valid portions.
+fn report_parse_errors(loader: &mut SourceLoader) -> usize {
+    let parse_errors = loader.drain_parse_errors();
+    for e in &parse_errors {
+        let diag = e.to_diagnostic(loader.source_map());
+        loader.diagnose_to_stderr(&diag);
+    }
+    parse_errors.len()
+}
+
+/// Remove all but the first of the warnings that say the same of the same
+/// place.
+///
+/// A file is desugared once for each input that imports it, and once more to be
+/// checked in full, with fresh `Smid`s each time.
+fn remove_repeated_warnings(
+    warnings: &mut Vec<crate::core::typecheck::error::TypeWarning>,
+    loader: &SourceLoader,
+) {
+    use codespan_reporting::files::Files;
+
+    let mut seen = HashSet::new();
+    warnings.retain(|w| {
+        let place = loader
+            .source_map()
+            .source_info_for_smid(w.smid)
+            .and_then(|info| info.file.zip(info.span));
+        // One without a place in the source may be about anything.
+        let Some((file, span)) = place else {
+            return true;
+        };
+        // A file reached by two paths is loaded twice: tell it by its text.
+        let name = loader.files().name(file).unwrap_or_default();
+        let name = Path::new(&name).file_name().map(|n| n.to_os_string());
+        let source = loader.files().source(file).unwrap_or_default();
+        seen.insert((
+            name,
+            source,
+            span,
+            w.message.clone(),
+            w.expected.clone(),
+            w.found.clone(),
+        ))
+    });
 }
 
 /// The four prelude-side prologue inputs, tagged to match the `(tag, expr)`
@@ -1125,8 +1192,11 @@ fn tag_for_prelude_side_input(input: &Input) -> Option<&'static str> {
 /// `lib/prelude.eu`'s deprecations inert on this path while `eu check` (source
 /// prelude) reported them — the eval-path/blob-path coverage hole eu-vbctt
 /// tracks in general (eu-1tkk.2).
+///
+/// `evaluating` is as for [`run_type_checker`].
 pub fn run_type_checker_from_blob_core(
     opt: &EucalyptOptions,
+    evaluating: Option<&SourceLoader>,
     prelude_units: &[(String, RcExpr)],
     monad_specs: &HashMap<String, crate::core::desugar::desugarer::MonadSpec>,
     monad_type_hints: &HashMap<String, String>,
@@ -1134,6 +1204,9 @@ pub fn run_type_checker_from_blob_core(
     foreign_smid_ceiling: u32,
 ) -> Result<PipelineCheckResult, EucalyptError> {
     let mut loader = SourceLoader::new(opt.lib_path().to_vec());
+    if let Some(evaluating) = evaluating {
+        loader.share_stdin(evaluating);
+    }
     // eu-rqwh: seed the monad registries the injected prelude_units' skipped
     // translate() would otherwise have populated, so :for/:io metadata in
     // the user's own file (translated below) is recognised as monadic.
@@ -1163,11 +1236,7 @@ pub fn run_type_checker_from_blob_core(
         loader.load(input)?;
     }
 
-    let parse_errors = loader.drain_parse_errors();
-    for e in &parse_errors {
-        let diag = e.to_diagnostic(loader.source_map());
-        loader.diagnose_to_stderr(&diag);
-    }
+    let parse_error_count = report_parse_errors(&mut loader);
 
     // Translate every input — injected prelude-side units short-circuit
     // immediately (see `translate()`'s existing-key check), so this only
@@ -1187,10 +1256,11 @@ pub fn run_type_checker_from_blob_core(
 
     let warnings = type_check_loaded_core(&loader, CoreCheckMode::Operators).warnings;
 
-    let core_errors = loader.verify().unwrap_or_default();
+    let core_errors = loader.verify()?;
 
     let (files, source_map, _, _, _) = loader.complete();
     Ok(PipelineCheckResult {
+        parse_error_count,
         warnings,
         core_errors,
         files,
@@ -1200,47 +1270,65 @@ pub fn run_type_checker_from_blob_core(
 
 // ── Annotation syntax check helpers ─────────────────────────────────────────
 
-/// Check annotation syntax in a single source string.
+/// A `type:` annotation that is not a type.
+struct AnnotationError {
+    /// The file, as named on the command line.
+    filename: String,
+    /// Byte offset of the annotation string within the file.
+    offset: usize,
+    line_col: String,
+    decl_name: String,
+    error: parse::ParseError,
+}
+
+impl std::fmt::Display for AnnotationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}:{}: error: invalid type annotation on '{}': {}",
+            self.filename, self.line_col, self.decl_name, self.error
+        )
+    }
+}
+
+impl AnnotationError {
+    /// Whether the checker's own warnings include this error.
+    fn is_reported_in(&self, result: &PipelineCheckResult) -> bool {
+        use codespan_reporting::files::Files;
+
+        let message = crate::core::typecheck::check::invalid_annotation_message(&self.error);
+        result.warnings.iter().any(|w| {
+            w.message == message
+                && result
+                    .source_map
+                    .source_info_for_smid(w.smid)
+                    .and_then(|info| info.file.zip(info.span))
+                    .is_some_and(|(file, span)| {
+                        result.files.name(file).is_ok_and(|n| n == self.filename)
+                            && (span.start().to_usize()..span.end().to_usize())
+                                .contains(&self.offset)
+                    })
+        })
+    }
+}
+
+/// The malformed `type:` annotations in a single source string.
 ///
-/// Returns `(annotation_syntax_error_count, file_parse_error_count)`: the
-/// number of malformed `type:` annotation strings, and separately the number
-/// of genuine rowan parse errors in the file itself (eu-3621). The two are
-/// deliberately distinct counts — the caller (`check`) treats a file parse
-/// error as an unconditional hard error (like content-verifier errors),
-/// whereas an annotation syntax error's severity historically already gates
-/// on `--strict` via the `syntax_errors` accumulator in `check`.
-fn check_annotation_syntax(filename: &str, source: &str, strict: bool) -> (usize, usize) {
-    let parse_result = parse_unit(source);
-
-    // Report any eucalypt syntax errors first (always real errors) and count
-    // them — a genuine parse error means the file never produced a usable
-    // syntax tree, which is more fundamental than a type warning and must
-    // fail `eu check` regardless of --strict (eu-3621; previously these were
-    // printed here but silently uncounted, so `eu check --strict` exited 0
-    // despite a parse error).
-    let file_parse_error_count = parse_result.errors().len();
-    for err in parse_result.errors() {
-        eprintln!("{filename}: parse error: {err}");
-    }
-
-    let unit = parse_result.tree();
-    let annotations = collect_annotations_from_unit(&unit, source);
-
-    let mut error_count = 0;
-    for ann in annotations {
-        // `check_syntax` strips a leading `!` (asserted annotation marker).
-        if let Err(e) = ann.check_syntax() {
-            let severity = if strict { "error" } else { "warning" };
-            let line_col = byte_offset_to_line_col(source, ann.source_offset);
-            eprintln!(
-                "{filename}:{line_col}: {severity}: invalid type annotation on '{}': {}",
-                ann.decl_name, e
-            );
-            error_count += 1;
-        }
-    }
-
-    (error_count, file_parse_error_count)
+/// Parse errors in the file itself are the pipeline's to report.
+fn check_annotation_syntax(filename: &str, source: &str) -> Vec<AnnotationError> {
+    collect_annotations_from_unit(&parse_unit(source).tree(), source)
+        .into_iter()
+        .filter_map(|ann| {
+            let error = ann.check_syntax().err()?;
+            Some(AnnotationError {
+                filename: filename.to_string(),
+                offset: ann.source_offset,
+                line_col: byte_offset_to_line_col(source, ann.source_offset),
+                decl_name: ann.decl_name,
+                error,
+            })
+        })
+        .collect()
 }
 
 /// Convert a byte offset to a `line:col` string (1-based).
@@ -1380,7 +1468,7 @@ mod tests {
 ` { type: "number -> number" }
 double(x): x * 2
 "#;
-        assert_eq!(check_annotation_syntax("<test>", src, false), (0, 0));
+        assert!(check_annotation_syntax("<test>", src).is_empty());
     }
 
     #[test]
@@ -1389,7 +1477,7 @@ double(x): x * 2
 ` { type: "number ->" }
 bad(x): x
 "#;
-        assert_eq!(check_annotation_syntax("<test>", src, false), (1, 0));
+        assert_eq!(check_annotation_syntax("<test>", src).len(), 1);
     }
 
     #[test]
@@ -1398,7 +1486,7 @@ bad(x): x
 ` { doc: "just a doc" }
 no_type(x): x
 "#;
-        assert_eq!(check_annotation_syntax("<test>", src, false), (0, 0));
+        assert!(check_annotation_syntax("<test>", src).is_empty());
     }
 
     #[test]
@@ -1410,7 +1498,7 @@ map(f, xs): __MAP
 ` { type: "(a -> bool) -> [a] -> [a]" }
 filter(p, xs): __FILTER
 "#;
-        assert_eq!(check_annotation_syntax("<test>", src, false), (0, 0));
+        assert!(check_annotation_syntax("<test>", src).is_empty());
     }
 
     #[test]
@@ -1422,28 +1510,7 @@ map(f, xs): __MAP
 ` { type: "number ->" }
 bad(x): x
 "#;
-        assert_eq!(check_annotation_syntax("<test>", src, false), (1, 0));
-    }
-
-    /// Regression for eu-3621: a genuine rowan parse error in the file body
-    /// (not an annotation-string parse error) must be counted, not just
-    /// printed. Previously `check_annotation_syntax` reported these via
-    /// `eprintln!` but never incremented any counter, so `eu check --strict`
-    /// exited 0 despite the file failing to parse at all.
-    #[test]
-    fn counts_file_parse_errors_separately_from_annotation_errors() {
-        // `x: "hello" : "string"` is not valid syntax anywhere in Eucalypt —
-        // a second top-level colon after a property's value is a malformed
-        // declaration head, not an inline type ascription.
-        let src = r#"
-x: "hello" : "string"
-"#;
-        let (annotation_errors, file_parse_errors) = check_annotation_syntax("<test>", src, false);
-        assert_eq!(annotation_errors, 0);
-        assert!(
-            file_parse_errors > 0,
-            "expected at least one file-level parse error"
-        );
+        assert_eq!(check_annotation_syntax("<test>", src).len(), 1);
     }
 
     /// Regression for eu-3621: `eu check` — with or without `--strict` —
@@ -1521,7 +1588,7 @@ x: "hello" : "string"
             let cli =
                 EucalyptCli::try_parse_from(["eu", "check", path.as_str()]).expect("should parse");
             let opt = EucalyptOptions::from(cli);
-            if let Err(e) = run_type_checker(&opt) {
+            if let Err(e) = run_type_checker(&opt, None, CheckScope::Reached) {
                 panic!("{src:?}: type check could not run on the partial tree: {e}");
             }
         }
@@ -1637,6 +1704,7 @@ x: "hello" : "string"
         let prelude_units = vec![("prelude".to_string(), synthetic_prelude)];
         run_type_checker_from_blob_core(
             &opt,
+            None,
             &prelude_units,
             &HashMap::new(),
             &HashMap::new(),

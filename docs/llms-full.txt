@@ -8212,7 +8212,7 @@ common mistakes before they become confusing runtime errors.
 eu check file.eu              # check-only: report warnings, don't evaluate
 eu check file.eu --strict     # treat type warnings as errors (exit 1)
 eu file.eu --strict           # evaluate, but abort first if there are warnings
-eu file.eu --suppress-type-warnings  # evaluate, silencing warning output
+eu file.eu --suppress-type-warnings  # evaluate, showing no type warnings
 ```
 
 Type issues are reported as **warnings**, not errors, and only abort
@@ -8220,10 +8220,20 @@ evaluation when `--strict` is passed. `--type-check` is a deprecated
 no-op flag kept for backwards compatibility — type checking already
 runs whether or not it is passed.
 
-A genuine parse error is a different matter: `eu check` always exits
-non-zero on one, with or without `--strict` — a file that never
-produced a syntax tree cannot be meaningfully type-checked, so this is
-not gated the way an ordinary type warning is.
+`--suppress-type-warnings` hides the warnings but does not change what
+`--strict` decides: with both, a file that has type warnings is still
+not run, and `eu` says how many it hid.
+
+`eu check` checks **every declaration in every file you name**, used or
+not, and in the files of yours that they import. Files fetched by a git
+import are checked only as far as your own files use them. Files named
+together see each other as they do in a run, so `b.eu` in
+`eu check a.eu b.eu` can use the names that `a.eu` declares; check
+unrelated files one at a time. A run checks only what its output needs.
+
+A file that could not be checked always fails the check, with or
+without `--strict`: one that is missing, that does not parse, or that
+has an annotation which is not a type, and likewise a file it imports.
 
 ---
 
@@ -9248,6 +9258,10 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
 `block?`, `nil?`, `null?`, `non-nil?`. The prelude's `not` (or `¬`)
 applied to a condition swaps its true-branch and false-branch narrowing.
+A test inside a branch adds to what the branch already knows, and each
+clause of a `cond` knows that the ones before it failed. A test never
+loses detail: where `xs` is `[number] | null`, `xs list?` leaves
+`[number]`.
 Only the prelude's predicates and `not` are recognised, identified by
 what each name is bound to: a local binding of the same name to anything
 else narrows nothing, while a binding to the same definition as the
@@ -14115,8 +14129,11 @@ warnings are reported to stderr but do not abort evaluation unless
 ```sh
 eu file.eu                          # warn on type issues, then evaluate
 eu file.eu --strict                 # abort before evaluation on first type warning
-eu file.eu --suppress-type-warnings # evaluate, silencing warning output (checker still runs)
+eu file.eu --suppress-type-warnings # evaluate, showing no type warnings
 ```
+
+With both `--strict` and `--suppress-type-warnings`, a file that has type
+warnings is not run: `eu` prints only how many it hid.
 
 `--type-check` is a deprecated no-op flag (kept for backwards
 compatibility) — type checking already runs whether or not it is
@@ -14224,7 +14241,13 @@ The `check` subcommand runs the type checker without evaluating:
 ```sh
 eu check file.eu             # report type annotation warnings
 eu check --strict file.eu    # treat warnings as errors (exit 1 if any)
+eu check a.eu b.eu           # check both in full, b.eu using a.eu's names
 ```
+
+Every declaration in the files named, and in the files of yours that they
+import, is checked whether or not anything uses it. The exit code is 1,
+with or without `--strict`, if any of them could not be checked: a file
+that is missing or does not parse, or an annotation that is not a type.
 
 Type annotations in eucalypt are gradual — the checker only reports issues
 where annotations are present and their constraints are violated. Use `check`
@@ -14860,10 +14883,10 @@ Pass `--strict` to promote type warnings to errors and abort:
 | Command | Behaviour | Exit |
 |---|---|---|
 | `eu file.eu` | evaluate; type issues are warnings only | `0` |
-| `eu check file.eu` | type-check only, report warnings, do not evaluate | `0` |
+| `eu check file.eu` | type-check only, report warnings, do not evaluate | `0`, or `1` if a file could not be checked |
 | `eu check file.eu --strict` | type-check only; any warning is an error | `1` |
 | `eu file.eu --strict` | abort before evaluation if there are type warnings | `1` |
-| `eu file.eu --suppress-type-warnings` | evaluate, silencing warning output | `0` |
+| `eu file.eu --suppress-type-warnings` | evaluate, showing no type warnings (with `--strict`, their number, and exit `1`) | `0` |
 
 `--type-check` is a deprecated no-op kept for backwards compatibility —
 the checker already runs whether or not it is passed. See
@@ -19885,7 +19908,7 @@ eu -Q file.eu               # Suppress prelude
 eu fmt file.eu              # Format source
 eu dump stg file.eu         # Dump STG syntax
 eu -- arg1 arg2             # Pass arguments (io.args)
-eu check file.eu            # Type-check only, report warnings
+eu check a.eu b.eu          # Type-check only, every file in full
 eu check --strict file.eu   # Treat type warnings as errors
 eu file.eu --strict         # Evaluate, abort first if type warnings
 eu file.eu --suppress-type-warnings  # Evaluate, silence warnings

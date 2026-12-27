@@ -219,6 +219,9 @@ pub struct SourceLoader {
     /// cache: see [`Self::without_git_fetch`].
     #[cfg(not(target_arch = "wasm32"))]
     fetch_git_imports: bool,
+    /// The text of standard input, when another loader has already read it
+    /// ([`Self::share_stdin`]).
+    stdin: Option<String>,
     /// Whether [`Self::diagnose_to_stderr`] writes JSON Lines
     /// (`--error-format json`) rather than the human-readable form.
     json_diagnostics: bool,
@@ -252,6 +255,7 @@ impl Default for SourceLoader {
             current_git_context: None,
             #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
+            stdin: None,
             json_diagnostics: false,
         }
     }
@@ -286,6 +290,7 @@ impl SourceLoader {
             current_git_context: None,
             #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
+            stdin: None,
             json_diagnostics: false,
         }
     }
@@ -294,6 +299,12 @@ impl SourceLoader {
     pub fn with_args(mut self, args: Vec<String>) -> Self {
         self.args = args;
         self
+    }
+
+    /// Take the text of standard input from `other`, which has read it: a
+    /// second read would find it empty.
+    pub fn share_stdin(&mut self, other: &SourceLoader) {
+        self.stdin = other.source_text(&Locator::StdIn).map(str::to_string);
     }
 
     /// Read git imports from the cache only, and make one that is not there an
@@ -1220,6 +1231,69 @@ impl SourceLoader {
         Ok(())
     }
 
+    /// Merge the units as [`Self::merge_units`] does, but keep every
+    /// declaration of the `explicit` inputs, and of the files of the user's
+    /// that they import, for the type checker to visit
+    /// ([`TranslationUnit::merge_keeping_bodies`]).
+    ///
+    /// A git import is left out: its text is fixed by a commit, so a warning
+    /// in a part of it that nothing uses is not one the reader can act on.
+    pub fn merge_units_for_check(
+        &mut self,
+        prologue: &[Input],
+        explicit: &[Input],
+    ) -> Result<(), EucalyptError> {
+        let mut imported: Vec<Input> = Vec::new();
+        for input in explicit {
+            for import in self.imports.unit_inputs(input)? {
+                // A file that a git import itself imports is read from the git
+                // cache, so it is held under another name than its locator's.
+                let is_users_file = matches!(import.locator(), Locator::Fs(_))
+                    && import.format() == "eu"
+                    && self.locators.get(import.locator()).is_some_and(|id| {
+                        self.source_map.is_user_file(*id)
+                            && self
+                                .files
+                                .get(*id)
+                                .is_ok_and(|f| *f.name() == import.locator().to_string())
+                    });
+                let same_file = |other: &Input| self.same_file(import.locator(), other.locator());
+                if is_users_file
+                    && !explicit.iter().any(same_file)
+                    && !imported.iter().any(same_file)
+                {
+                    imported.push(import.clone());
+                }
+            }
+        }
+        for input in &imported {
+            self.translate(input)?;
+        }
+        let units = |inputs: &[Input]| -> Vec<TranslationUnit> {
+            inputs
+                .iter()
+                .map(|i| self.translation_units.get(i).expect("merging unknown unit"))
+                .cloned()
+                .collect()
+        };
+        self.core = TranslationUnit::merge_keeping_bodies(
+            units(prologue),
+            units(explicit),
+            units(&imported),
+        )?;
+        Ok(())
+    }
+
+    /// Whether two loaded locators are one file reached by different paths
+    /// (`lib/a.eu` on the command line, `a.eu` in an import beside it): the
+    /// same file name and the same text.
+    pub fn same_file(&self, a: &Locator, b: &Locator) -> bool {
+        a == b
+            || matches!((a, b), (Locator::Fs(p), Locator::Fs(q)) if p.file_name() == q.file_name())
+                && self.source_text(a).is_some()
+                && self.source_text(a) == self.source_text(b)
+    }
+
     /// Collect all explicit inputs into a named collection then merge
     pub fn collect_and_merge_units(
         &mut self,
@@ -1446,6 +1520,9 @@ impl SourceLoader {
 
     /// Read source from stdin
     fn read_stdin(&mut self) -> Result<String, EucalyptError> {
+        if let Some(text) = &self.stdin {
+            return Ok(text.clone());
+        }
         input::read_stdin().map_err(|e| match e.kind() {
             input::TOO_LONG => could_not_be_read("standard input", e),
             _ => e.into(),

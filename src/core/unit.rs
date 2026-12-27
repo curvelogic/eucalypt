@@ -166,6 +166,41 @@ impl TranslationUnit {
         iter.fold(first, |l, r| l.and_then(|u| u.merge_with(r)))
     }
 
+    /// Merge units as [`Self::merge`] does, keeping the body of every unit in
+    /// `kept` and `imported`, so that pruning removes none of what they declare.
+    ///
+    /// The result's body is a list. `kept` units are in scope of each other as
+    /// in an ordinary merge (each may use the bindings of those before it), and
+    /// each `imported` unit sees only `prologue`, as an imported file does. The
+    /// result is for checking, not for running.
+    pub fn merge_keeping_bodies(
+        prologue: Vec<Self>,
+        kept: Vec<Self>,
+        imported: Vec<Self>,
+    ) -> Result<Self, CoreError> {
+        let mut merged = TranslationUnit::default();
+        for unit in prologue.iter().chain(&kept).chain(&imported) {
+            merged.deprecations.extend(unit.deprecations.clone());
+            merged.blame.extend(unit.blame.clone());
+            merged.duplicate_keys.extend(unit.duplicate_keys.clone());
+        }
+
+        let mut kept = kept.into_iter().rev().map(|u| u.expr);
+        let last = kept.next().ok_or(CoreError::EmptyMerge())?;
+        let kept = kept.fold(last, |later, earlier| {
+            earlier.rebody(acore::list(vec![earlier.unit_body(), later]))
+        });
+
+        let mut bodies = vec![kept];
+        bodies.extend(imported.into_iter().map(|u| u.expr));
+        let body = acore::list(bodies);
+        merged.expr = match prologue.is_empty() {
+            true => body,
+            false => RcExpr::merge(prologue.into_iter().map(|u| u.expr))?.rebody(body),
+        };
+        Ok(merged)
+    }
+
     /// Express the parsed core syntax as an embedding in the eucalypt
     /// AST and then stream to pretty printing to output as eucalypt.
     pub fn express(&self) -> String {

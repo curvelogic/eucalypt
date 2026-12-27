@@ -1,0 +1,20 @@
+{ doc: "`head`, `drop` and `lookup` are the prelude's only where they are
+        bound to its definitions: a file's own have the types it gives." }
+
+` { type: s"[number] → string" }
+head(xs): "s"
+
+` { type: s"string" }
+a: [1, 2] head
+
+` { type: s"symbol → {..} → number" }
+lookup(k, b): 1
+
+` { type: s"number" }
+b: lookup(:a, {a: "s"})
+
+` { type: s"number → [number] → string" }
+drop(n, xs): "s"
+
+` { type: s"string" }
+c: drop(1, [1, 2])

@@ -592,6 +592,16 @@ impl RcExpr {
         }
     }
 
+    /// The body that [`Self::rebody`] replaces: what is inside the nested lets
+    /// and metadata.
+    pub fn unit_body(&self) -> RcExpr {
+        match &*self.inner {
+            Expr::Let(_, scope, _) => scope.body.unit_body(),
+            Expr::Meta(_, inner, _) => inner.unit_body(),
+            _ => self.clone(),
+        }
+    }
+
     /// Retrieve the bound names in a let binding so we can prepare to capture using them.
     ///
     /// Internal bindings (those with `export: :internal` metadata) are excluded

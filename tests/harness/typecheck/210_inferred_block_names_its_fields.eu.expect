@@ -1,0 +1,3 @@
+exit: 1
+stderr: "expected {name: any, ..}, found number"
+stderr-absent: "_r"
