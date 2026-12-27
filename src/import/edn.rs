@@ -318,6 +318,17 @@ mod tests {
         assert_eq!(read("18446744073709551615N").unwrap(), acore::num(u64::MAX));
     }
 
+    /// `edn-format` itself overflows the stack or panics on these.
+    #[test]
+    fn a_later_form_is_checked_before_it_is_read() {
+        let deep = format!("1 {}", "[".repeat(200_000));
+        assert!(matches!(read(&deep), Err(SourceError::NestedTooDeeply(..))));
+        assert!(matches!(
+            read("1 \\uaaaé"),
+            Err(SourceError::InvalidEdn(..))
+        ));
+    }
+
     #[test]
     fn an_error_after_the_first_form_is_reported_where_it_is() {
         let position = |text: &str| match read(text) {

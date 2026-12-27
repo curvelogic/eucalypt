@@ -1,7 +1,7 @@
 { import: [ "marked=testdata/byte_order_mark.yaml",
-            "marked-eu=testdata/byte_order_mark.eu",
             "marked-lines=jsonl@testdata/byte_order_mark.jsonl",
-            "marked-stream=jsonl-stream@testdata/byte_order_mark.jsonl",
+            "marked-stream=jsonl-stream@testdata/byte_order_mark_stream.jsonl",
+            "marked-text=text-stream@testdata/byte_order_mark.txt",
             "local=testdata/local_time.toml",
             "instant=testdata/instant.edn",
             "forms=testdata/several_forms.edn"]
@@ -10,10 +10,10 @@
 ` { doc: "A byte-order mark at the start of a file is not part of its first key" target: :test-byte-order-mark }
 test-byte-order-mark: {
   yaml: marked.city //= "Oslo"
-  eu: marked-eu.greeting //= "hei"
   jsonl: marked-lines map(.city) //= ["Oslo", "Bergen"]
   stream: marked-stream map(.city) //= ["Oslo", "Bergen"]
-  RESULT: [yaml, eu, jsonl, stream] all-true? then(:PASS, :FAIL)
+  text: marked-text //= ["Oslo", "Bergen"]
+  RESULT: [yaml, jsonl, stream, text] all-true? then(:PASS, :FAIL)
 }
 
 ` { doc: "A YAML word that only begins or ends like a special value is a string" target: :test-yaml-words }

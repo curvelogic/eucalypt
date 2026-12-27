@@ -58,14 +58,39 @@ fn read_text(input: impl Read, limit: u64) -> io::Result<String> {
 /// A byte-order mark in UTF-8.
 const BYTE_ORDER_MARK: &[u8] = "\u{feff}".as_bytes();
 
-/// Take a byte-order mark off the front of `reader`, which has yet to be read.
-pub fn skip_byte_order_mark<R: Read>(reader: &mut BufReader<R>) -> io::Result<()> {
-    // A pipe may give fewer bytes at first than the mark has, in which case it
-    // is left in place: a wait for more could last for ever.
-    if reader.fill_buf()?.starts_with(BYTE_ORDER_MARK) {
-        reader.consume(BYTE_ORDER_MARK.len());
+/// The lines of a text, read one at a time and each within the limit.
+pub struct TextLines<R: Read> {
+    reader: BufReader<LimitedLines<R>>,
+    line: String,
+    started: bool,
+}
+
+impl<R: Read> TextLines<R> {
+    /// The lines of `input`. Nothing is read before the first is asked for:
+    /// the type checker opens a program's inputs a second time, and must not
+    /// wait for standard input or take any of it.
+    pub fn new(input: R) -> Self {
+        TextLines {
+            reader: BufReader::new(LimitedLines::new(input)),
+            line: String::new(),
+            started: false,
+        }
     }
-    Ok(())
+
+    /// The next line, without its end, or `None` if there are no more.
+    pub fn next_line(&mut self) -> io::Result<Option<&str>> {
+        self.line.clear();
+        self.reader.read_line(&mut self.line)?;
+        let mut line = self.line.as_str();
+        if !self.started {
+            self.started = true;
+            line = line.strip_prefix('\u{feff}').unwrap_or(line);
+        }
+        if line.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(line.trim_end_matches('\n').trim_end_matches('\r')))
+    }
 }
 
 /// A stream whose lines have a limit: a stream may go on for ever, but each
@@ -135,16 +160,18 @@ mod tests {
         assert_eq!(read("\u{feff}a"), "a");
         assert_eq!(read("a\u{feff}"), "a\u{feff}");
 
-        let stream = |input: &str| {
-            let mut reader = BufReader::new(input.as_bytes());
-            skip_byte_order_mark(&mut reader).unwrap();
-            let mut text = String::new();
-            reader.read_to_string(&mut text).unwrap();
-            text
+        let lines = |input: &str| {
+            let mut lines = TextLines::new(input.as_bytes());
+            let mut all = Vec::new();
+            while let Some(line) = lines.next_line().unwrap() {
+                all.push(line.to_string());
+            }
+            all
         };
-        assert_eq!(stream("\u{feff}a"), "a");
-        assert_eq!(stream("a"), "a");
-        assert_eq!(stream(""), "");
+        assert_eq!(lines("\u{feff}a\n\u{feff}b"), ["a", "\u{feff}b"]);
+        assert_eq!(lines("\u{feff}\na\r\n\n"), ["", "a", ""]);
+        assert!(lines("\u{feff}").is_empty());
+        assert!(lines("").is_empty());
     }
 
     #[test]

@@ -46,11 +46,7 @@ pub fn read_jsonl<'smap>(
                 // Where the error is in the file: `line` is a slice of `text`.
                 let line_start = trimmed.as_ptr() as usize - text.as_ptr() as usize;
                 let in_line = match e.file_id() {
-                    // A position counts characters.
-                    Some(id) if id == line_file_id => trimmed
-                        .char_indices()
-                        .nth(e.span().start().to_usize())
-                        .map_or(trimmed.len(), |(i, _)| i),
+                    Some(id) if id == line_file_id => e.span().start().to_usize(),
                     _ => 0,
                 };
                 let at = saturating_byte_index(line_start + in_line);

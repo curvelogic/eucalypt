@@ -44,7 +44,8 @@ pub fn read_yaml_part<'smap>(
     data_only: bool,
     aliased: &mut usize,
 ) -> Result<RcExpr, SourceError> {
-    let mut receiver = Receiver::new(files, source_map, file_id, data_only);
+    let offsets = Offsets::new(text);
+    let mut receiver = Receiver::new(files, source_map, file_id, &offsets, data_only);
     receiver.aliased = *aliased;
     let mut parser = Parser::new(text.chars());
     let mut documents = 0;
@@ -52,7 +53,7 @@ pub fn read_yaml_part<'smap>(
     // nesting.
     loop {
         let (event, marker) = parser.next().map_err(|scan_error| {
-            let i = saturating_byte_index(scan_error.marker().index());
+            let i = offsets.byte_index(*scan_error.marker());
             let message = match scan_error.to_string() {
                 m if m.starts_with(RECURSION_LIMIT) => format!(
                     "nested too deeply: the YAML and JSON parser allows {PARSER_NESTING_LIMIT} \
@@ -71,9 +72,7 @@ pub fn read_yaml_part<'smap>(
         if documents > 1 {
             // An error in the first document comes first.
             if receiver.error.is_none() {
-                // The marker counts characters.
-                let offset = text.char_indices().nth(marker.index());
-                let i = saturating_byte_index(offset.map_or(text.len(), |(i, _)| i));
+                let i = offsets.byte_index(marker);
                 receiver.error = Some(SourceError::InvalidYaml(
                     "there is more than one document (each begins with `---`), and eucalypt \
                      reads only one from a file"
@@ -190,6 +189,7 @@ struct Receiver<'smap> {
     files: &'smap mut SimpleFiles<String, String>,
     file_id: usize,
     source_map: &'smap mut SourceMap,
+    offsets: &'smap Offsets<'smap>,
     /// Map from anchor IDs to what they name (for alias support)
     anchors: HashMap<usize, Anchor>,
     /// Error encountered during parsing (deferred because on_event can't return Result)
@@ -204,6 +204,7 @@ impl<'smap> Receiver<'smap> {
         files: &'smap mut SimpleFiles<String, String>,
         source_map: &'smap mut SourceMap,
         file_id: usize,
+        offsets: &'smap Offsets<'smap>,
         data_only: bool,
     ) -> Self {
         Receiver {
@@ -214,6 +215,7 @@ impl<'smap> Receiver<'smap> {
             aliased: 0,
             file_id,
             source_map,
+            offsets,
             anchors: HashMap::new(),
             error: None,
             data_only,
@@ -249,7 +251,7 @@ impl<'smap> Receiver<'smap> {
     fn check_depth(&mut self, depth: usize, marker: Marker) -> bool {
         let fits = self.stack.len() + depth <= nesting::LIMIT;
         if !fits {
-            let i = byte_index(marker);
+            let i = self.offsets.byte_index(marker);
             self.error = Some(SourceError::NestedTooDeeply(
                 nesting::LIMIT,
                 self.file_id,
@@ -687,8 +689,42 @@ impl Expectation {
     }
 }
 
-pub fn byte_index(m: Marker) -> ByteIndex {
-    saturating_byte_index(m.index())
+/// Where each character of a text starts. The parser's markers count
+/// characters, and source locations count bytes.
+struct Offsets<'a> {
+    text: &'a str,
+    /// The byte offset of every [`Offsets::STEP`]th character, or nothing if
+    /// each character is one byte.
+    steps: Vec<usize>,
+}
+
+impl<'a> Offsets<'a> {
+    const STEP: usize = 256;
+
+    fn new(text: &'a str) -> Self {
+        let steps = if text.is_ascii() {
+            Vec::new()
+        } else {
+            text.char_indices()
+                .step_by(Self::STEP)
+                .map(|(i, _)| i)
+                .collect()
+        };
+        Offsets { text, steps }
+    }
+
+    /// Where in the text `marker` is.
+    fn byte_index(&self, marker: Marker) -> ByteIndex {
+        let index = marker.index();
+        if self.steps.is_empty() {
+            return saturating_byte_index(index);
+        }
+        let offset = self.steps.get(index / Self::STEP).and_then(|&step| {
+            let mut rest = self.text[step..].char_indices();
+            rest.nth(index % Self::STEP).map(|(i, _)| step + i)
+        });
+        saturating_byte_index(offset.unwrap_or(self.text.len()))
+    }
 }
 
 impl MarkedEventReceiver for Receiver<'_> {
@@ -709,13 +745,13 @@ impl MarkedEventReceiver for Receiver<'_> {
                 if let Some(Anchor { expr, depth, size }) = self.anchors.get(&anchor_id).cloned() {
                     if self.check_depth(self.depth_added(&expr, depth), marker)
                         && (self.merging().is_some()
-                            || self.check_aliased(size, byte_index(marker)))
+                            || self.check_aliased(size, self.offsets.byte_index(marker)))
                     {
                         self.feed_nested(expr, depth, size);
                     }
                 } else {
                     // Record error for undefined alias
-                    let i = byte_index(marker);
+                    let i = self.offsets.byte_index(marker);
                     self.error = Some(SourceError::InvalidYaml(
                         format!("undefined alias for anchor {anchor_id}"),
                         self.file_id,
@@ -728,7 +764,7 @@ impl MarkedEventReceiver for Receiver<'_> {
                     self.stack.last(),
                     Some(Expectation::EvenBlockAccumulation(..))
                 ) {
-                    match self.convert_key_scalar(byte_index(marker), text) {
+                    match self.convert_key_scalar(self.offsets.byte_index(marker), text) {
                         Ok(key) => self.feed(key),
                         Err(err) => {
                             self.error = Some(err);
@@ -736,7 +772,7 @@ impl MarkedEventReceiver for Receiver<'_> {
                     }
                 } else {
                     match self.convert_scalar(
-                        byte_index(marker),
+                        self.offsets.byte_index(marker),
                         text,
                         style,
                         anchor_id,
@@ -764,18 +800,24 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::SequenceStart(anchor_id) => {
                 // anchor_id > 0 indicates an anchored element (yaml-rust convention)
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
-                self.open(Expectation::new_list(byte_index(marker), anchor), marker);
+                self.open(
+                    Expectation::new_list(self.offsets.byte_index(marker), anchor),
+                    marker,
+                );
             }
             Event::SequenceEnd => {
-                self.complete_list(byte_index(marker));
+                self.complete_list(self.offsets.byte_index(marker));
             }
             Event::MappingStart(anchor_id) => {
                 // anchor_id > 0 indicates an anchored element (yaml-rust convention)
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
-                self.open(Expectation::new_block(byte_index(marker), anchor), marker);
+                self.open(
+                    Expectation::new_block(self.offsets.byte_index(marker), anchor),
+                    marker,
+                );
             }
             Event::MappingEnd => {
-                self.complete_block(byte_index(marker));
+                self.complete_block(self.offsets.byte_index(marker));
             }
         }
     }
@@ -1097,6 +1139,25 @@ pub mod tests {
         let mut files = SimpleFiles::new();
         let file_id = files.add("test.yaml".to_string(), text.to_string());
         read_yaml(&mut files, &mut sm, file_id, text, false)
+    }
+
+    #[test]
+    fn locations_count_bytes_and_not_characters() {
+        let at = |text: &str| match try_parse(text) {
+            Err(SourceError::InvalidYaml(_, _, span))
+            | Err(SourceError::InvalidNumber(_, _, span)) => span.start().to_usize(),
+            other => panic!("{other:?}"),
+        };
+        let wide = format!("a: {}\n", "é".repeat(300));
+        for (text, fault) in [
+            (format!("{wide}b: .inf"), ".inf"),
+            (format!("{wide}b: *none"), "*none"),
+            (format!("{wide}---\nb: 1"), "---"),
+            (format!("b: 1\nc: .inf\n{wide}"), ".inf"),
+        ] {
+            assert_eq!(at(&text), text.find(fault).unwrap(), "{fault}");
+        }
+        assert_eq!(at(&format!("{wide}b: [")), wide.len() + 4);
     }
 
     /// `levels` anchored lists, each of nine aliases to the one before.
@@ -1731,7 +1792,8 @@ z: !!int 1234232353
             let mut sm = SourceMap::new();
             let mut files = SimpleFiles::new();
             let file_id = files.add("test.yaml".to_string(), String::new());
-            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, false);
+            let offsets = Offsets::new("");
+            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &offsets, false);
             if list {
                 receiver.complete_list(ByteIndex(0));
             } else {
@@ -1752,7 +1814,8 @@ z: !!int 1234232353
         let mut sm = SourceMap::new();
         let mut files = SimpleFiles::new();
         let file_id = files.add("test.yaml".to_string(), String::new());
-        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, false);
+        let offsets = Offsets::new("");
+        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &offsets, false);
         receiver
             .stack
             .push(Expectation::new_list(ByteIndex(0), None));

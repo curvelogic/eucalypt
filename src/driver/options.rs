@@ -963,7 +963,11 @@ impl EucalyptCli {
 
         // A subcommand may follow options (`eu -Q run f.eu`), which belong to
         // it, or to `eu` itself: move it to the front so that clap reads both.
-        if args[1] == "--help" || args[1] == "-h" {
+        if args[1..]
+            .iter()
+            .find(|a| *a != "--source-prelude")
+            .is_some_and(|a| a == "--help" || a == "-h")
+        {
             return Self::parse();
         }
         if let Some(i) = Self::first_positional(&args) {
@@ -972,7 +976,12 @@ impl EucalyptCli {
                 .is_some_and(|name| SUBCOMMANDS.contains(&name))
             {
                 let mut reordered = args;
-                reordered[1..=i].rotate_right(1);
+                if reordered[i] == "help" {
+                    // It takes no options.
+                    reordered.drain(1..i);
+                } else {
+                    reordered[1..=i].rotate_right(1);
+                }
                 return Self::try_parse_from(reordered).unwrap_or_else(|e| e.exit());
             }
         }

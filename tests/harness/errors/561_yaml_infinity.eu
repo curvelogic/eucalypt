@@ -1,3 +1,3 @@
-# A number cannot be infinite: the message says so.
-` { target: :main import: "data=testdata/infinity.yaml" }
+` { doc: "A number cannot be infinite: the message says so"
+    target: :main import: "data=testdata/infinity.yaml" }
 main: data

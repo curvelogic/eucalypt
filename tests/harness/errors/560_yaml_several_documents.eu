@@ -1,3 +1,3 @@
-# A file is one value, so a second document is refused, not dropped.
-` { target: :main import: "data=testdata/several_documents.yaml" }
+` { doc: "A file is one value, so a second document is refused, not dropped"
+    target: :main import: "data=testdata/several_documents.yaml" }
 main: data
