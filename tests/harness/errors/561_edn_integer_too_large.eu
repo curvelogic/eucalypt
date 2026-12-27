@@ -1,0 +1,2 @@
+` "eu-xind0.1: EDN refuses it with or without the N suffix"
+result: parse-as(:edn, "[99999999999999999999]")

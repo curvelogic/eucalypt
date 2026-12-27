@@ -1,0 +1,4 @@
+{ import: ["data=jsonl-stream@testdata/huge_integer.jsonl"] }
+
+` "eu-xind0.1: a streamed integer over 64 bits was rounded to a float"
+main: data count

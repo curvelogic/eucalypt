@@ -3618,6 +3618,12 @@ b: 2.0 ^ 63  # a float, as an operand is a float
 c: 2 ^ 63    # error: numeric overflow
 ```
 
+An integer written in source, or read from JSON, YAML, TOML or EDN, must
+also fit in 64 bits: `99999999999999999999` is an error. Write
+`99999999999999999999.0` for a float, which is rounded, or a string to keep
+every digit. An integer from 2^63 to 2^64 - 1 is accepted, as an unsigned
+one.
+
 An integer raised to a negative integer power, such as `2 ^ (0 - 1)`, is
 a float (`0.5`).
 
@@ -12664,7 +12670,7 @@ character.
 | `log(b, x)` | The logarithm of `x` to base `b`, as a float, so `1000 log(10)` is 3; uses `log2` or `log10` when `b` is 2 or 10, and `ln(x) ÷ ln(b)` otherwise; `log(b, 1)` is 0. An error when `b <= 0`, `b = 1` or `x <= 0` |
 | `exp(x)` | `e` raised to the power `x`, as a float; a numeric-overflow error when the result is too large to represent |
 | `sqrt(x)` | The square root of `x`, as a float; an error when `x < 0` |
-| `ilog(b, n)` | The exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error. A whole-valued float such as `1000.0` is accepted and taken at its stored value: a literal too large for an integer, such as `99999999999999999999`, is stored as the float `1e20`, so its `ilog` is that of `1e20` |
+| `ilog(b, n)` | The exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error. A whole-valued float such as `1000.0` is accepted and taken at its stored value: `99999999999999999999.0` is stored as `1e20`, so its `ilog` is that of `1e20` |
 | `div(a, b)` | Floor division; same as `a / b` |
 | `mod(a, b)` | Floor modulus; same as `a % b` |
 | `quot(a, b)` | Truncation division; rounds toward zero |

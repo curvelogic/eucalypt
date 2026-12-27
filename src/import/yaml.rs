@@ -480,8 +480,13 @@ impl<'smap> Receiver<'smap> {
             Tag::Bool => Ok(core::bool_(smid, parse_bool(&text))),
             Tag::Str => Ok(core::str(smid, text)),
             Tag::Int | Tag::Float => match parse_yaml_number(&text, &tag) {
-                Some(n) => Ok(core::num(smid, n)),
-                None => Err(SourceError::InvalidNumber(text, self.file_id, span)),
+                Ok(n) => Ok(core::num(smid, n)),
+                Err(NumberError::TooLarge) => {
+                    Err(SourceError::IntegerTooLarge(text, self.file_id, span))
+                }
+                Err(NumberError::Invalid) => {
+                    Err(SourceError::InvalidNumber(text, self.file_id, span))
+                }
             },
             Tag::Timestamp => {
                 if self.data_only {
@@ -837,89 +842,65 @@ fn infer_tag_for_plain_scalar(text: &str) -> Tag {
 /// are 7 and -7, not octal), `0o` and `0x` prefix octal and hexadecimal
 /// ints, and a float may omit digits either side of its point (`.5`, `1.`)
 /// or carry a `+` sign. Anything else falls back to the JSON number rule,
-/// which an explicit `!!int 3.5` or `!!float 7` still uses. Ints beyond the
-/// u64 range become floats, as JSON numbers do; `None` when the text is not
-/// a finite number.
-fn parse_yaml_number(text: &str, tag: &Tag) -> Option<serde_json::Number> {
+/// which an explicit `!!int 3.5` or `!!float 7` still uses.
+/// An int beyond the u64 range is an error, not a rounded float.
+fn parse_yaml_number(text: &str, tag: &Tag) -> Result<serde_json::Number, NumberError> {
     if *tag == Tag::Int {
         if let Some(n) = parse_yaml_int(text) {
-            return Some(n);
+            return n;
         }
     }
     if let Ok(n) = serde_json::Number::from_str(text) {
-        return Some(n);
+        return Ok(n);
     }
     if *tag == Tag::Float && YAML_FLOAT_PATTERN.is_match(text) {
         return text
             .parse::<f64>()
             .ok()
-            .and_then(serde_json::Number::from_f64);
+            .and_then(serde_json::Number::from_f64)
+            .ok_or(NumberError::Invalid);
     }
-    None
+    Err(NumberError::Invalid)
 }
 
-/// A float for octal or hex `digits` too large even for u128, as a decimal
-/// int that large gives (the digits are already checked).
-fn radix_digits_to_float(digits: &str, radix: u32) -> Option<serde_json::Number> {
-    let value = digits.chars().fold(0.0_f64, |acc, c| {
-        acc * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0))
-    });
-    serde_json::Number::from_f64(value)
+/// Why the text of an int or float scalar is not a number.
+#[derive(Debug, PartialEq, Eq)]
+enum NumberError {
+    /// Not a number, or not a finite one.
+    Invalid,
+    /// An int that fits neither an i64 nor a u64.
+    TooLarge,
 }
 
 /// Parse a core-schema int (`[-+]?[0-9]+`, `0o[0-7]+`, `0x[0-9a-fA-F]+`)
-/// exactly: an i64 when it fits, else a u64, else a float. `None` for any
+/// exactly: an i64 when it fits, else a u64, else an error. `None` for any
 /// other text.
-fn parse_yaml_int(text: &str) -> Option<serde_json::Number> {
+fn parse_yaml_int(text: &str) -> Option<Result<serde_json::Number, NumberError>> {
     // `from_str_radix` accepts a leading sign, which the core schema does
     // not allow after a prefix (`0x+1F`), so check every digit first.
-    let (magnitude, negative) = if let Some(oct) = text.strip_prefix("0o") {
-        if oct.is_empty() || !oct.bytes().all(|b| matches!(b, b'0'..=b'7')) {
-            return None;
-        }
-        match u128::from_str_radix(oct, 8) {
-            Ok(m) => (m, false),
-            Err(_) => return radix_digits_to_float(oct, 8),
-        }
+    let (digits, radix, negative) = if let Some(oct) = text.strip_prefix("0o") {
+        (oct, 8, false)
     } else if let Some(hex) = text.strip_prefix("0x") {
-        if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        match u128::from_str_radix(hex, 16) {
-            Ok(m) => (m, false),
-            Err(_) => return radix_digits_to_float(hex, 16),
-        }
+        (hex, 16, false)
     } else {
-        let (negative, digits) = match text.as_bytes().first()? {
-            b'-' => (true, &text[1..]),
-            b'+' => (false, &text[1..]),
-            _ => (false, text),
-        };
-        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        match digits.parse::<u128>() {
-            Ok(m) => (m, negative),
-            // Too many digits even for u128: a float, as JSON gives.
-            Err(_) => {
-                return text
-                    .parse::<f64>()
-                    .ok()
-                    .and_then(serde_json::Number::from_f64)
-            }
+        match text.as_bytes().first()? {
+            b'-' => (&text[1..], 10, true),
+            b'+' => (&text[1..], 10, false),
+            _ => (text, 10, false),
         }
     };
-    let value = i128::try_from(magnitude)
-        .ok()
-        .map(|m| if negative { -m } else { m });
-    match value {
-        Some(v) if i64::try_from(v).is_ok() => Some((v as i64).into()),
-        Some(v) if u64::try_from(v).is_ok() => Some((v as u64).into()),
-        _ => {
-            let f = magnitude as f64;
-            serde_json::Number::from_f64(if negative { -f } else { f })
-        }
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return None;
     }
+    // Valid digits fail to parse only when there are too many of them.
+    let value = u64::from_str_radix(digits, radix).ok().and_then(|m| {
+        if negative {
+            0_i64.checked_sub_unsigned(m).map(Into::into)
+        } else {
+            Some(m.into())
+        }
+    });
+    Some(value.ok_or(NumberError::TooLarge))
 }
 
 /// Check if text looks like a YAML timestamp and can be parsed
@@ -1619,8 +1600,8 @@ z: !!int 1234232353
 
     #[test]
     pub fn test_core_schema_ints_and_floats() {
-        let int = |t: &str| parse_yaml_number(t, &Tag::Int);
-        let float = |t: &str| parse_yaml_number(t, &Tag::Float);
+        let int = |t: &str| parse_yaml_number(t, &Tag::Int).ok();
+        let float = |t: &str| parse_yaml_number(t, &Tag::Float).ok();
         assert_eq!(int("07"), Some(7.into()));
         assert_eq!(int("08"), Some(8.into()));
         assert_eq!(int("-07"), Some((-7).into()));
@@ -1629,18 +1610,24 @@ z: !!int 1234232353
         assert_eq!(int("0x1F"), Some(31.into()));
         assert_eq!(int("-9223372036854775808"), Some(i64::MIN.into()));
         assert_eq!(int("018446744073709551615"), Some(u64::MAX.into()));
-        assert!(int("18446744073709551616").unwrap().is_f64());
         assert_eq!(int("0x"), None);
         assert_eq!(int("0o8"), None);
         // No sign after a prefix (`from_str_radix` alone would accept it).
         assert_eq!(int("0x+1F"), None);
         assert_eq!(int("0o+17"), None);
         assert_eq!(int("0x-1F"), None);
-        // Above u128 a prefixed int is a float, as a decimal one is.
-        let big_hex = format!("0x1{}", "0".repeat(32));
-        assert_eq!(int(&big_hex), serde_json::Number::from_f64(2f64.powi(128)));
-        let big_oct = format!("0o1{}", "0".repeat(43));
-        assert_eq!(int(&big_oct), serde_json::Number::from_f64(2f64.powi(129)));
+        // An int that fits in neither an i64 nor a u64 is an error.
+        for text in [
+            "18446744073709551616",
+            "-9223372036854775809",
+            "0x10000000000000000",
+            "0o2000000000000000000000",
+            &"9".repeat(60),
+        ] {
+            let read = parse_yaml_number(text, &Tag::Int);
+            assert_eq!(read, Err(NumberError::TooLarge), "{text}");
+        }
+        assert!(float("18446744073709551616").unwrap().is_f64());
         assert_eq!(int("3.5"), serde_json::Number::from_f64(3.5));
         assert_eq!(float(".5"), serde_json::Number::from_f64(0.5));
         assert_eq!(float("1."), serde_json::Number::from_f64(1.0));

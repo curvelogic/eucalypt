@@ -9,6 +9,7 @@ use std::io::{BufRead, BufReader};
 use std::rc::Rc;
 
 use crate::common::input::LimitedLines;
+use crate::common::integer::{integer_too_large_message, oversized_integer_in_json};
 use crate::common::sourcemap::Smid;
 use crate::eval::error::ExecutionError;
 use crate::eval::stg::json_to_stg::json_to_stg;
@@ -45,16 +46,21 @@ impl LazyProducer for JsonlProducer {
                     if trimmed.is_empty() {
                         continue; // skip blank lines
                     }
-                    return Some(
-                        serde_json::from_str(trimmed)
-                            .map(|v: serde_json::Value| json_to_stg(&v))
-                            .map_err(|e| {
-                                ExecutionError::Panic(
-                                    Smid::default(),
-                                    format!("malformed JSON in stream: {e}"),
-                                )
-                            }),
-                    );
+                    let malformed = |why: String| {
+                        ExecutionError::Panic(
+                            Smid::default(),
+                            format!("malformed JSON in stream: {why}"),
+                        )
+                    };
+                    let value: serde_json::Value = match serde_json::from_str(trimmed) {
+                        Ok(value) => value,
+                        Err(e) => return Some(Err(malformed(e.to_string()))),
+                    };
+                    // `value` holds such an integer already rounded.
+                    if let Some(text) = oversized_integer_in_json(trimmed) {
+                        return Some(Err(malformed(integer_too_large_message(text))));
+                    }
+                    return Some(Ok(json_to_stg(&value)));
                 }
                 Err(e) => return Some(Err(ExecutionError::Io(e))),
             }

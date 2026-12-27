@@ -126,6 +126,7 @@ fn error_range(error: &ParseError) -> TextRange {
         | ParseError::UnclosedList { range }
         | ParseError::ColonInList { range }
         | ParseError::InvalidNumber { range, .. }
+        | ParseError::IntegerTooLarge { range, .. }
         | ParseError::InvalidDoubleColon { range }
         | ParseError::NestedTooDeeply { range }
         | ParseError::UnclosedBracketExpr { range }
@@ -172,7 +173,8 @@ fn error_message(error: &ParseError) -> String {
         ParseError::NestedTooDeeply { .. }
         | ParseError::UnclosedList { .. }
         | ParseError::ColonInList { .. }
-        | ParseError::InvalidNumber { .. } => error.to_string(),
+        | ParseError::InvalidNumber { .. }
+        | ParseError::IntegerTooLarge { .. } => error.to_string(),
         ParseError::UnclosedBracketExpr { .. } => {
             "unclosed bracket expression (missing closing bracket)".to_string()
         }

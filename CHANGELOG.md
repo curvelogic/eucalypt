@@ -38,6 +38,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An operator before its operand can follow any other operator** (see *Fixed*): `3 * ∸ 2` is `-6`, where it was an error or a different result.
 - **`eu test` fails a target with no checks, and one that stops with an error** (see *Fixed*): the second passed if its `verify` function did not look at `exit`.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
+- **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it as a float to accept the rounding, or as a string to keep its digits.
 
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
@@ -77,6 +78,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A string, symbol or number that is not finished says so** — a string of one quote, or one that ends in an escaped quote, and `1.` were reported as something else or not at the right place.
 - **`eu test` does not pass a target that checked nothing** — an empty target passed, and so did one that stopped with an error when its `verify` function was content with the rest of the evidence. A test that expects an error passes if its `verify` function checks `exit`.
 - **`=!` with a symbol sets the key as `state.put` does** — in state code, `:total =! 7` was ignored when the state had no `total`.
+- **A large integer does not lose digits** — one of more than 64 bits, written in source or imported, was silently rounded to a float. It is now an error that shows the place, as it was already in TOML and EDN.
 - **A left shift does not lose bits** — `≪` and `bit.shl` stop with the overflow error that `*` gives.
 - **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
 - **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.

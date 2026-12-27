@@ -42,9 +42,12 @@ pub fn read_jsonl<'smap>(
             Ok(expr) => items.push(expr),
             Err(e) => {
                 let mut message = format!("invalid JSON on line {}", line_num + 1);
-                if let (SourceError::InvalidYaml(why, ..), true) = (e, aliased > MAX_ALIASED_VALUES)
-                {
-                    message = format!("{message}: {why}");
+                match &e {
+                    SourceError::InvalidYaml(why, ..) if aliased > MAX_ALIASED_VALUES => {
+                        message = format!("{message}: {why}");
+                    }
+                    SourceError::IntegerTooLarge(..) => message = format!("{message}: {e}"),
+                    _ => {}
                 }
                 return Err(SourceError::InvalidJsonl(message, file_id, Span::default()));
             }

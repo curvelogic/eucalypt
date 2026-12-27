@@ -1,0 +1,80 @@
+//! Integers written as text, in source or in imported data, that a number
+//! cannot hold exactly.
+
+/// Whether `text` is a decimal integer that fits neither a signed nor an
+/// unsigned 64-bit integer. `serde_json` reads one as a rounded float.
+pub fn is_oversized_integer(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && text.parse::<i64>().is_err()
+        && text.parse::<u64>().is_err()
+}
+
+/// The first number in `json`, which must be valid JSON, that is an
+/// oversized integer.
+pub fn oversized_integer_in_json(json: &str) -> Option<&str> {
+    let mut rest = json;
+    loop {
+        let start = rest.find(|c: char| c == '"' || c == '-' || c.is_ascii_digit())?;
+        rest = &rest[start..];
+        let end = if rest.starts_with('"') {
+            let mut escaped = false;
+            let close = rest[1..].find(|c| {
+                let closes = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                closes
+            })?;
+            close + 2
+        } else {
+            rest.find(|c: char| !matches!(c, '0'..='9' | '-' | '+' | '.' | 'e' | 'E'))
+                .unwrap_or(rest.len())
+        };
+        if is_oversized_integer(&rest[..end]) {
+            return Some(&rest[..end]);
+        }
+        rest = &rest[end..];
+    }
+}
+
+/// The error for an oversized integer.
+pub fn integer_too_large_message(text: &str) -> String {
+    format!(
+        "integer {text} does not fit in 64 bits\n  \
+         help: write it as a float, such as 1.0e20, if a rounded value will do, \
+         or as a string to keep every digit"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_integers_are_recognised() {
+        for text in ["18446744073709551616", "-9223372036854775809"] {
+            assert!(is_oversized_integer(text), "{text}");
+        }
+        for text in [
+            "18446744073709551615",
+            "-9223372036854775808",
+            "-0",
+            "99999999999999999999.0",
+            "1e30",
+            "",
+            "-",
+        ] {
+            assert!(!is_oversized_integer(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn json_text_is_searched_outside_strings() {
+        let big = "99999999999999999999";
+        let found = |json: &str| oversized_integer_in_json(json).map(str::to_string);
+        assert_eq!(found(&format!(r#"{{"a": [1, {big}]}}"#)), Some(big.into()));
+        assert_eq!(found(&format!(r#"["\"\\", {big}]"#)), Some(big.into()));
+        assert_eq!(found(&format!(r#"["{big}", "\" {big}", 1.5e3, 2]"#)), None);
+        assert_eq!(found(&format!("[{big}.0, {big}e1]")), None);
+    }
+}
