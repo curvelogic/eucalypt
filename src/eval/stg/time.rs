@@ -395,7 +395,6 @@ impl CallGlobal1 for ZdtFormat8601 {}
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use chrono::FixedOffset;
 
     fn local(y: i32, m: u32, d: u32, hour: u32, min: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(y, m, d)
