@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn block_kv_list_branch_counts_one_field() {
-        // Built with one field despite arity 2: index 2 must NOT count local.
+        // Built with one field: index 2 must NOT count local.
         let lf = dsl::lambda(
             1,
             dsl::switch(

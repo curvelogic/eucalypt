@@ -1709,7 +1709,7 @@ impl ProtoSyntax for ProtoLambda {
 
         Ok(dsl::annotated_lambda(
             args.try_into()
-                .or(Err(CompileError::TooManyParameters(self.annotation, args)))?,
+                .or(Err(CompileError::TooManyParameters(self.expr.smid(), args)))?,
             body,
             self.annotation,
         ))
