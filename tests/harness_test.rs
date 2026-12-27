@@ -3083,6 +3083,162 @@ pub fn test_error_500_html_tag_list() {
 }
 
 #[test]
+pub fn test_error_512_xml_unclosed_element() {
+    run_error_test(&error_opts("512_xml_unclosed_element.eu"));
+}
+
+#[test]
+pub fn test_error_513_xml_no_element() {
+    run_error_test(&error_opts("513_xml_no_element.eu"));
+}
+
+#[test]
+pub fn test_error_514_graph_too_many_nodes() {
+    run_error_test(&error_opts("514_graph_too_many_nodes.eu"));
+}
+
+#[test]
+pub fn test_error_515_graph_fractional_nodes() {
+    run_error_test(&error_opts("515_graph_fractional_nodes.eu"));
+}
+
+#[test]
+pub fn test_error_516_graph_negative_nodes() {
+    run_error_test(&error_opts("516_graph_negative_nodes.eu"));
+}
+
+#[test]
+pub fn test_error_517_lone_quote() {
+    run_error_test(&error_opts("517_lone_quote.eu"));
+}
+
+#[test]
+pub fn test_error_518_monadic_block_trailing_dot() {
+    run_error_test(&error_opts("518_monadic_block_trailing_dot.eu"));
+}
+
+#[test]
+pub fn test_error_519_import_lone_bracket() {
+    run_error_test(&error_opts("519_import_lone_bracket.eu"));
+}
+
+#[test]
+pub fn test_error_520_many_syntax_errors() {
+    run_error_test(&error_opts("520_many_syntax_errors.eu"));
+}
+
+#[test]
+pub fn test_error_521_contract_many_violations() {
+    run_error_test(&error_opts("521_contract_many_violations.eu"));
+}
+
+#[test]
+pub fn test_error_522_io_timeout_not_whole() {
+    run_error_test(&io_error_opts("522_io_timeout_not_whole.eu"));
+}
+
+#[test]
+pub fn test_error_523_io_stdin_list() {
+    run_error_test(&io_error_opts("523_io_stdin_list.eu"));
+}
+
+#[test]
+pub fn test_error_524_io_timeout_list() {
+    run_error_test(&io_error_opts("524_io_timeout_list.eu"));
+}
+
+/// Run `eu` on `source`, saved as `name`, with `args` and `env`.
+#[cfg(unix)]
+fn run_source(
+    name: &str,
+    source: &str,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+) -> std::process::Output {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let path = dir.path().join(name);
+    std::fs::write(&path, source).expect("write source");
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.arg(&path).args(args).envs(env.iter().copied());
+    run_with_deadline(cmd, std::time::Duration::from_secs(300)).expect("eu did not finish")
+}
+
+/// eu-ewvw2 — `par-map` inside a `par-map` worker runs in that worker. Each
+/// level forked again, so a recursive function multiplied the processes.
+#[test]
+#[cfg(unix)]
+pub fn test_par_map_does_not_fork_in_a_worker() {
+    let source = "sums(n): if(n < 2, n, [n - 1, n - 2] par-map(sums) sum)\nresult: sums(5)\n";
+    let on = |value: &'static str| std::ffi::OsStr::new(value);
+    let env = [("EU_PP_TRACE", on("1")), ("EU_PP_WORKERS", on("2"))];
+    let out = run_source("nested.eu", source, &["-j"], &env);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("\"result\": 5"));
+    assert_eq!(stderr.matches("forked").count(), 1, "{stderr}");
+    assert!(stderr.contains("sequential (inside a worker)"), "{stderr}");
+}
+
+/// eu-ewvw2 — the environment block is built on every run, and a variable that
+/// is not Unicode panicked.
+#[test]
+#[cfg(unix)]
+pub fn test_environment_variable_that_is_not_unicode() {
+    use std::os::unix::ffi::OsStrExt;
+    let bad = std::ffi::OsStr::from_bytes(b"a\xffb");
+    let out = run_source("env.eu", "x: io.env.BAD\n", &["-j"], &[("BAD", bad)]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("\"x\": \"a\u{fffd}b\""), "{stdout}");
+}
+
+/// eu-ewvw2 — a command-line argument that is not Unicode panicked. It
+/// is a usage error.
+#[test]
+#[cfg(target_os = "linux")]
+pub fn test_argument_that_is_not_unicode() {
+    use std::os::unix::ffi::OsStrExt;
+    let bad = std::ffi::OsStr::from_bytes(b"a\xffb.eu");
+    let deadline = std::time::Duration::from_secs(300);
+
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args(["-e", "1"]).arg("-t").arg(bad);
+    let out = run_with_deadline(cmd, deadline).expect("eu did not finish");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("invalid UTF-8"), "{stderr}");
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+}
+
+/// eu-ewvw2 — each bind nested in another's action took a native stack frame.
+/// A debug build runs this on a small stack, so that a short list shows it.
+#[test]
+#[cfg(unix)]
+pub fn test_io_binds_nested_to_the_left() {
+    let source = "add(n, x): io.return(x + n)\n\
+                  step(acc, n): io.bind(acc, add(n))\n\
+                  ` :main\n\
+                  main: range(0, 20000) foldl(step, io.return(0))\n";
+    let stack = std::ffi::OsStr::new("16384");
+    let out = run_source("binds.eu", source, &["-j"], &[("EU_TEST_STACK_KIB", stack)]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "199990000");
+}
+
+/// eu-ewvw2 — an array renders in memory in proportion to its dimensions, not
+/// to their square, so one with far too many is refused within 3 GiB.
+#[test]
+#[cfg(target_os = "linux")]
+pub fn test_array_of_many_dimensions_is_refused_in_little_memory() {
+    let mut cmd = std::process::Command::new("sh");
+    cmd.args(["-c", "ulimit -v 3000000; exec \"$0\" \"$@\""])
+        .arg(eu_binary())
+        .args(["-e", "arr.zeros(repeat(1) take(30000))"]);
+    let out = run_with_deadline(cmd, std::time::Duration::from_secs(300)).expect("eu finishes");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("nested too deeply"), "{stderr}");
+}
+
+#[test]
 pub fn test_error_501_html_tag_block() {
     run_error_test(&error_opts("501_html_tag_block.eu"));
 }

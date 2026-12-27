@@ -1,0 +1,2 @@
+` "The number of nodes sizes the working tables, so it has a limit."
+components: graph.union-find(100000000000, [[0, 1]])

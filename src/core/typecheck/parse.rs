@@ -37,7 +37,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::types::{Constraint, Kind, Type, TypeVarId};
-use crate::common::depth::{MAX_EXPANDED_TYPE_DEPTH, MAX_TYPE_DEPTH, TYPE_PARSER_STEPS_PER_LEVEL};
+use crate::common::depth::{
+    MAX_EXPANDED_TYPE_DEPTH, MAX_EXPANDED_TYPE_SIZE, MAX_TYPE_DEPTH, TYPE_PARSER_STEPS_PER_LEVEL,
+};
 
 // ── Error type ──────────────────────────────────────────────────────────────
 
@@ -47,7 +49,8 @@ pub struct ParseError {
     /// Byte offset in the source string where the error was detected.
     pub position: usize,
     pub message: String,
-    /// Whether the type is refused only for how deeply it nests.
+    /// Whether the type is refused only for how deeply it nests, or how large
+    /// its aliases make it.
     pub too_deep: bool,
 }
 
@@ -74,6 +77,18 @@ impl ParseError {
         let mut error = Self::too_deep(0, MAX_EXPANDED_TYPE_DEPTH);
         error.message.push_str(", once its aliases are expanded");
         error
+    }
+
+    /// The error for a type that its aliases, once expanded, make too large.
+    pub fn expanded_too_large() -> Self {
+        ParseError {
+            position: 0,
+            message: format!(
+                "type too large: more than {MAX_EXPANDED_TYPE_SIZE} parts, \
+                 once its aliases are expanded"
+            ),
+            too_deep: true,
+        }
     }
 }
 

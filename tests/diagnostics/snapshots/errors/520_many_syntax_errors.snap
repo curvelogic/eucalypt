@@ -1,0 +1,47 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/520_many_syntax_errors
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/520_many_syntax_errors.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/520_many_syntax_errors.eu:2:6
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: empty expression where a value was expected
+  ┌─ tests/harness/errors/520_many_syntax_errors.eu:2:6
+  │
+2 │ x: [(), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()]
+  │      ^   -   -   -   -   -   -   -   -   -   -   -   -   -   -   -   -   -   -   -   - empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │
+  │          │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   │   empty expression where a value was expected
+  │          │   │   │   │   empty expression where a value was expected
+  │          │   │   │   empty expression where a value was expected
+  │          │   │   empty expression where a value was expected
+  │          │   empty expression where a value was expected
+  │          empty expression where a value was expected
+  │
+  = and 9 more syntax errors

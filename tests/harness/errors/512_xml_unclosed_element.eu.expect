@@ -1,0 +1,3 @@
+exit: 1
+stderr: "invalid xml syntax The document ends inside an element that is not closed"
+location: 2:20

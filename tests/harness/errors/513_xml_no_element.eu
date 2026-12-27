@@ -1,0 +1,2 @@
+` "XML text with a comment and no element is an error."
+page: "<!-- nothing -->" parse-as(:xml)

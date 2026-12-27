@@ -755,7 +755,7 @@ impl Checker {
     /// are not in the alias map, so `erase_type_vars` still handles them. It is
     /// an error for the result to be too deep for the checker's recursion.
     fn resolve_aliases_in_type(&self, ty: Type) -> Result<Type, parse::ParseError> {
-        resolve_aliases(ty, &self.aliases, &mut Vec::new(), 1)
+        resolve_aliases(ty, &self.aliases)
     }
 
     /// Register aliases from a `types:` sub-block in a metadata expression.

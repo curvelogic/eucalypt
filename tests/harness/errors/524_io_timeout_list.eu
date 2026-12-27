@@ -1,0 +1,5 @@
+` "A list is not a timeout, even one of a single whole number."
+r: "exit 0" io.shell-with{timeout: [5]}
+
+` :main
+main: r

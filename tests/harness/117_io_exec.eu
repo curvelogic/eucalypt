@@ -5,6 +5,16 @@
 ` :suppress
 exec-args: if(eu.os = "windows", ["cmd.exe", "/C", "echo", "hello"], ["echo", "hello"])
 
+` { doc: "A list built with `++` and `map` is not evaluated past its first cell when the command is run; the rest of its arguments were left out (eu-ewvw2)."
+    export: :suppress }
+built-args: exec-args ++ (["a", "b"] map(str.to-upper)) ++ ["c"]
+
+` { target: :test-built-args requires-io: true }
+test-built-args:
+  { :io r: io.exec(built-args) }.({
+    RESULT: r.stdout str.matches?("hello A B c.*") then(:PASS, :FAIL)
+  })
+
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec(exec-args) }.(

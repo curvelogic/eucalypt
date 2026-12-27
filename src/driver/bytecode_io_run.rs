@@ -29,7 +29,7 @@
 use std::collections::HashMap;
 
 use crate::common::sourcemap::Smid;
-use crate::driver::io_common::{run_spec, ActionSpec, IoRunError};
+use crate::driver::io_common::{run_spec, ActionSpec, IoRunError, SpecField};
 use crate::eval::bytecode::{BcValue, BytecodeMachine};
 use crate::eval::error::ExecutionError;
 use crate::eval::intrinsics;
@@ -85,27 +85,20 @@ fn evaluate_spec_block(
         machine.stash_push(v.clone());
     }
 
-    let mut eval_fields: HashMap<String, Option<String>> = HashMap::new();
+    let mut eval_fields: HashMap<String, SpecField> = HashMap::new();
     for (n, (key, _)) in raw_fields.iter().enumerate() {
         // Fields still stashed after this one (drained on an early error).
         let remaining = raw_fields.len() - n - 1;
         let raw = machine.stash_pop();
         let whnf = force_field(machine, raw)?;
 
-        // List-valued fields (e.g. `args`) need each element forced and
-        // rendered, then joined with NUL as a separator.
-        let value_str = if machine.value_is_list(&whnf) {
-            let elements = machine
-                .list_element_values(&whnf)
-                .map_err(IoRunError::from)?;
-            // Stash all element closures before the loop (same GC reason as the
-            // fields above); push in reverse for forward pop order.
-            for e in elements.iter().rev() {
-                machine.stash_push(e.clone());
-            }
-            let mut parts: Vec<String> = Vec::new();
-            for i in 0..elements.len() {
-                let elem = machine.stash_pop();
+        let field = if machine.value_is_list(&whnf) {
+            // Each element of a list (e.g. `args`) is forced and rendered. The
+            // elements are stashed for the same reason as the fields.
+            let count = stash_list_elements(machine, whnf)?;
+            let mut parts: Vec<String> = Vec::with_capacity(count);
+            for i in 0..count {
+                let elem = machine.stash_peek(count - 1 - i);
                 let elem_whnf = force_field(machine, elem)?;
                 match machine.whnf_scalar_string(&elem_whnf) {
                     Some(s) => parts.push(s),
@@ -113,7 +106,7 @@ fn evaluate_spec_block(
                         // An element with no scalar rendering is an error,
                         // not silently left out of the command (eu-2f4c1).
                         let found = machine.describe_non_scalar(&elem_whnf);
-                        for _ in i + 1..elements.len() + remaining {
+                        for _ in 0..count + remaining {
                             machine.stash_pop();
                         }
                         return Err(non_scalar_error(
@@ -127,14 +120,13 @@ fn evaluate_spec_block(
                     }
                 }
             }
-            if parts.is_empty() {
-                None
-            } else {
-                Some(parts.join("\x00"))
+            for _ in 0..count {
+                machine.stash_pop();
             }
+            SpecField::List(parts)
         } else {
             match machine.whnf_scalar_string(&whnf) {
-                Some(s) => Some(s),
+                Some(s) => SpecField::Text(s),
                 None => {
                     let found = machine.describe_non_scalar(&whnf);
                     for _ in 0..remaining {
@@ -151,14 +143,60 @@ fn evaluate_spec_block(
                 }
             }
         };
-        eval_fields.insert(key.clone(), value_str);
+        eval_fields.insert(key.clone(), field);
     }
 
     // Hand the recovered tag and evaluated fields to the shared, representation-
     // agnostic policy so both engines apply identical tag dispatch, timeout /
-    // stdin handling, NUL-split args, required-cmd errors, and io-fail wording.
-    let call_smid = machine.annotation();
-    crate::driver::io_common::action_spec_from_fields(tag.as_deref(), &eval_fields, call_smid)
+    // stdin handling, required-cmd errors, and io-fail wording.
+    crate::driver::io_common::action_spec_from_fields(tag.as_deref(), &eval_fields, call_site)
+}
+
+/// Push the raw (unevaluated) elements of `list`, which is in WHNF, onto the
+/// stash in order, and return how many there are.
+///
+/// Only the head of the list is evaluated so far: the rest of one built with
+/// `++` or `map` is not, and stopping there would run a command without its
+/// last arguments. `seqSpine` evaluates it to its end first, as ordinary
+/// evaluation would, so a list read from a stream is still whole for its next
+/// reader.
+fn stash_list_elements(
+    machine: &mut BytecodeMachine<'_>,
+    list: BcValue,
+) -> Result<usize, IoRunError> {
+    let idx = intrinsics::index("seqSpine")
+        .ok_or_else(|| panic(machine, "seqSpine intrinsic not found in registry"))?;
+    machine.stash_push(list);
+    let seq_spine = machine.global_value(idx).map_err(IoRunError::from)?;
+    let list = machine.stash_peek(0);
+    let forced = machine
+        .build_apply1(seq_spine, list)
+        .map_err(IoRunError::from)?;
+    machine
+        .evaluate_to_whnf_for_io(forced)
+        .map_err(IoRunError::from)?;
+
+    let mut rest = Some(machine.stash_pop());
+    let mut count = 0;
+    while let Some(tail) = rest {
+        // An evaluated tail may still be behind an indirection, which
+        // evaluating it again follows.
+        let tail = machine
+            .evaluate_to_whnf_for_io(tail)
+            .map_err(IoRunError::from)?;
+        if !machine.value_is_list(&tail) {
+            return Err(panic(machine, "an io action's list does not end in a list"));
+        }
+        let (elements, unevaluated) = machine
+            .list_element_values(&tail)
+            .map_err(IoRunError::from)?;
+        count += elements.len();
+        for element in elements {
+            machine.stash_push(element);
+        }
+        rest = unevaluated;
+    }
+    Ok(count)
 }
 
 /// The error for a spec field (`element` is `None`) or an element of a
@@ -215,8 +253,17 @@ fn force_field(machine: &mut BytecodeMachine<'_>, value: BcValue) -> Result<BcVa
 /// Interpret the IO monad until an `IoReturn` or `IoFail` is reached.
 ///
 /// The machine must be in the io-yielded state when this is called. Returns the
-/// pure value from the final `IoReturn`. Mirrors `io_run::io_run`.
-pub fn io_run(machine: &mut BytecodeMachine<'_>, allow_io: bool) -> Result<BcValue, IoRunError> {
+/// pure value from the final `IoReturn`.
+///
+/// Each bind whose action is still running has its continuation and world on
+/// the stash, innermost on top, rather than a native stack frame: binds nested
+/// to the left, as by a fold over a list, go as deep as the list is long.
+pub fn io_run(
+    machine: &mut BytecodeMachine<'_>,
+    allow_io: bool,
+    output_limit: Option<usize>,
+) -> Result<BcValue, IoRunError> {
+    let mut pending_binds = 0usize;
     loop {
         if !machine.io_yielded() {
             return Err(panic(
@@ -238,10 +285,33 @@ pub fn io_run(machine: &mut BytecodeMachine<'_>, allow_io: bool) -> Result<BcVal
         match DataConstructor::try_from(tag) {
             Ok(DataConstructor::IoReturn) => {
                 // IoReturn(world=0, value=1)
-                return args
+                let value = args
                     .into_iter()
                     .nth(1)
-                    .ok_or_else(|| panic(machine, "IoReturn missing value argument"));
+                    .ok_or_else(|| panic(machine, "IoReturn missing value argument"))?;
+                if pending_binds == 0 {
+                    return Ok(value);
+                }
+                // The action of the innermost pending bind is done: apply the
+                // bind's continuation to (value, world).
+                pending_binds -= 1;
+                machine.stash_push(value);
+                let value = machine.stash_peek(0);
+                let world = machine.stash_peek(1);
+                let cont = machine.stash_peek(2);
+                let cont_call = machine
+                    .build_apply2(cont, value, world)
+                    .map_err(IoRunError::from)?;
+                machine.stash_pop(); // value
+                machine.stash_pop(); // world
+                machine.stash_pop(); // cont
+
+                machine.stash_push(cont_call);
+                let cont_call = machine.stash_peek(0);
+                machine.resume(cont_call);
+                machine.run(None).map_err(IoRunError::from)?;
+                machine.stash_pop();
+                // Loop back to inspect the new yield.
             }
 
             Ok(DataConstructor::IoFail) => {
@@ -280,7 +350,7 @@ pub fn io_run(machine: &mut BytecodeMachine<'_>, allow_io: bool) -> Result<BcVal
                 // Capture the source annotation before the shell call so
                 // timeout / command errors carry a source location.
                 let ann = machine.annotation();
-                let result = run_spec(&spec, ann)?;
+                let result = run_spec(&spec, output_limit, ann)?;
 
                 // Build the result block { stdout, stderr, exit-code }. World is
                 // still stashed as a GC root.
@@ -311,11 +381,11 @@ pub fn io_run(machine: &mut BytecodeMachine<'_>, allow_io: bool) -> Result<BcVal
                 let cont = args[1].clone();
                 let action = args[2].clone();
 
-                // Stash `cont` and `world` across the recursive machine runs.
+                // Stash `cont` and `world` until the action is done.
                 machine.stash_push(cont);
                 machine.stash_push(world);
 
-                // Step 1: apply world to the action (a PAP waiting for world,
+                // Apply world to the action (a PAP waiting for world,
                 // e.g. io.return(42) = λworld.IoReturn(world, 42)).
                 let world_ref = machine.stash_peek(0);
                 let action_with_world = machine
@@ -337,28 +407,9 @@ pub fn io_run(machine: &mut BytecodeMachine<'_>, allow_io: bool) -> Result<BcVal
                     ));
                 }
 
-                // Step 2: recursively process the action result. `cont` and
-                // `world` remain stashed throughout.
-                let action_result = io_run(machine, allow_io)?;
-
-                // Step 3: apply the continuation to (result, world).
-                machine.stash_push(action_result);
-                let action_result = machine.stash_peek(0);
-                let world = machine.stash_peek(1);
-                let cont = machine.stash_peek(2);
-                let cont_call = machine
-                    .build_apply2(cont, action_result, world)
-                    .map_err(IoRunError::from)?;
-                machine.stash_pop(); // action_result
-                machine.stash_pop(); // world
-                machine.stash_pop(); // cont
-
-                machine.stash_push(cont_call);
-                let cont_call = machine.stash_peek(0);
-                machine.resume(cont_call);
-                machine.run(None).map_err(IoRunError::from)?;
-                machine.stash_pop();
-                // Loop back.
+                // Loop back to run the action; its `IoReturn` takes up the
+                // continuation.
+                pending_binds += 1;
             }
 
             _ => {
@@ -423,8 +474,9 @@ pub fn render_headless_result(machine: &mut BytecodeMachine<'_>) -> Result<Optio
 pub fn io_run_and_render(
     machine: &mut BytecodeMachine<'_>,
     allow_io: bool,
+    output_limit: Option<usize>,
 ) -> Result<Option<u8>, IoRunError> {
-    let final_value = io_run(machine, allow_io)?;
+    let final_value = io_run(machine, allow_io, output_limit)?;
     let render_c = build_render_doc(machine, final_value)?;
     machine.resume(render_c);
     machine.run(None).map_err(IoRunError::from)

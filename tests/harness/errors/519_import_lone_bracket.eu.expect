@@ -1,0 +1,3 @@
+exit: 1
+stderr: "could not read '\['"
+no-location: a file that cannot be read has no source label

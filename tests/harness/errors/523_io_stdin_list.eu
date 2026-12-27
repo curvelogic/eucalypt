@@ -1,0 +1,5 @@
+` "A list is not input for a command: it was read as text, or dropped without an error."
+r: "cat" io.shell-with{stdin: ["hello"]}
+
+` :main
+main: r
