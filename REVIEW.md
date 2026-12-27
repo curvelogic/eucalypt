@@ -23,6 +23,11 @@ cargo test
 
 `--workspace` matters: without it the `xtask` crate is silently unlinted.
 
+For a PR from outside (from a fork, or opened by another account, Dependabot
+included), CI's result on the current head stands in for the check, and
+nothing of the PR is built, tested or run in the session: it holds the
+session's credentials.
+
 **Panics are P1.** A panic, failed assertion or `expect()` reachable from a
 user program is a P1 defect. A fix converts it to an `ExecutionError` or
 `CoreError` diagnostic or removes its cause, and carries a regression test.
