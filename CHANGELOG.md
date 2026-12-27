@@ -25,6 +25,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **EDN import keeps namespaces and every top-level form** (see *Fixed*): the key of `{:db/id 1}` is `db/id` and was `id`, and text with several forms is a list of them, where it was the first.
 - **`parse-as(:edn)` gives an `#inst` in ISO 8601 form** (see *Fixed*): `2020-01-02T03:04:05+00:00`, where it was `2020-01-02 03:04:05 +00:00`.
 - **`eu -Q run f.eu` runs `f.eu`** (see *Fixed*): a subcommand may follow options. A file with the name of a subcommand, after an option, must now be written `./run`.
+- **`eu fmt` exits with 2 for an error, and `--write` needs a file** (see *Fixed*): a file that could not be read or parsed gave 1, as a file that `--check` would reformat does. `eu fmt --write` with standard input printed the result; it is now an error.
 - **A name defined in two nested scopes can give a different, correct result** (see *Fixed*): code in the outer scope that used the outer definition was sometimes given the inner one.
 - **A call with more than 255 arguments is an error** (see *Fixed*): it was left out of the output, or failed with an unrelated message.
 
@@ -46,6 +47,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An array of very many dimensions is refused quickly** — rendering one took memory in the square of their number before it reached the limit on nesting.
 - **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
 - **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.
+- **`eu fmt` never changes what a program means** — `--reformat` ran neighbouring operators together (`x ! - - y` became `x!--y`), dropped a shorthand name after a rename in a block pattern (`{k: kk, m}`) and moved a comment at the end of a line to the next declaration. Both modes now parse their result again and refuse it, with an error, if more than the layout would change. Parse errors are shown with their place in the source, and the default mode strips whitespace at the ends of lines, as it promised to.
 - **Long lists of errors are cut short** — only the first 21 syntax errors and the first 20 contract violations are shown, with the number left out. Hundreds of syntax errors on one line took minutes to print.
 - **Opening a file in an editor does not fetch its git imports** — the language server ran `git clone` for them, so opening a file was enough to contact any address in it. It now reads them from the cache only.
 - **`eu explain` explains** — it evaluated its input, where the documentation says that it shows what would be executed.

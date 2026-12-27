@@ -8674,6 +8674,12 @@ pub fn test_351_operator_metadata_at_run_time() {
     run_test(&opts("351_operator_metadata_at_run_time.eu"));
 }
 
+#[test]
+/// The reformatted copy is run by tests/fmt_test.rs.
+pub fn test_355_fmt_keeps_meaning() {
+    run_test(&opts("355_fmt_keeps_meaning.eu"));
+}
+
 /// An operator's malformed `type:` is reported once, whether the operator is
 /// used or pruned, and though another declaration has the same mistake
 /// (eu-nlrpu).
