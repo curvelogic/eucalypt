@@ -816,10 +816,10 @@ pub fn collect_numbers(
 /// Return a list of number-lists from an intrinsic.
 ///
 /// Used for `ARRAY.INDICES` which returns a list of coordinate lists.
-pub fn machine_return_num_list_of_lists(
+pub fn machine_return_integer_lists(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
-    lists: impl Iterator<Item = Vec<f64>>,
+    lists: impl Iterator<Item = Vec<usize>>,
 ) -> Result<(), ExecutionError> {
     // Build each inner list as a value handle via the neutral ABI, then the
     // outer list over those handles. The handles are not reserved up front:
@@ -828,8 +828,7 @@ pub fn machine_return_num_list_of_lists(
     for inner in lists {
         let mut items = Vec::with_capacity(inner.len());
         for x in inner {
-            let n = Number::from_f64(x).unwrap_or_else(|| Number::from(0));
-            let native = machine.native_value(view, Native::Num(n))?;
+            let native = machine.native_value(view, Native::Num(Number::from(x)))?;
             items.push(machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[native])?);
         }
         outer.push(list_value(machine, view, items)?);
@@ -849,6 +848,15 @@ pub fn machine_return_num_list(
         .map(|x| Number::from_f64(x).unwrap_or_else(|| Number::from(0)))
         .collect();
     machine_return_numbers(machine, view, numbers)
+}
+
+/// Return a list of whole numbers, such as indices, from an intrinsic.
+pub fn machine_return_integers(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView,
+    list: Vec<usize>,
+) -> Result<(), ExecutionError> {
+    machine_return_numbers(machine, view, list.into_iter().map(Number::from).collect())
 }
 
 /// Return a list of numbers from an intrinsic, integers as integers.

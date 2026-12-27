@@ -95,6 +95,12 @@ computed-args: {
 anchored: [
   "xb" str.starts-with?("a|b") not,
   "bx" str.starts-with?("a|b"),
+  "abc" str.starts-with?("(?x) a # letter"),
+  "bx" str.starts-with?("(?x)a|b # either"),
+  "xb" str.starts-with?("(?x)a|b # either") not,
+  "xa" str.ends-with?("(?ix)A|b # either"),
+  "ax" str.ends-with?("(?x)a|b # either") not,
+  c"a\n" str.ends-with?("a") not,
   "ax" str.ends-with?("a|b") not,
   "xa" str.ends-with?("a|b")
 ]

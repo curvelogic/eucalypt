@@ -35,12 +35,17 @@ use super::{
 
 /// The offset a TZ representation stands for at a given local time.
 ///
-/// Accepts: numeric offsets (+02:00, -0500, +01:00:00), "Z" for UTC,
+/// Accepts: numeric offsets (+02:00, -0500), "Z" for UTC,
 /// and IANA timezone names (e.g. "UTC", "Europe/London") via chrono-tz.
 ///
 /// When a named zone's clocks go back, some local times happen twice: the
 /// first is meant, before the change. When they go forward some never happen,
 /// which is an error. A numeric offset says exactly which time is meant.
+///
+/// Every offset is a whole number of minutes, as RFC 3339 text can say no
+/// more. The few that a named zone has with seconds, all before 1972 and most
+/// of them local mean time, are rounded, so that a time is the same when it
+/// is read back.
 fn offset_at(
     smid: Smid,
     tz_str: &str,
@@ -54,7 +59,7 @@ fn offset_at(
 
     // Try parsing as a numeric offset by constructing a dummy datetime
     // string and using chrono's built-in parser. We try several formats
-    // to handle +HH:MM, +HHMM, and +HH:MM:SS variants.
+    // to handle +HH:MM and +HHMM variants.
     let dummy_formats = [
         (
             "%Y-%m-%dT%H:%M:%S%z",
@@ -75,7 +80,10 @@ fn offset_at(
     // Try IANA timezone names via chrono-tz
     if let Ok(zone) = tz_str.parse::<Tz>() {
         return match zone.offset_from_local_datetime(local) {
-            LocalResult::Single(offset) | LocalResult::Ambiguous(offset, _) => Ok(offset.fix()),
+            LocalResult::Single(offset) | LocalResult::Ambiguous(offset, _) => {
+                whole_minutes(offset.fix())
+                    .ok_or_else(|| ExecutionError::BadTimeZone(smid, tz_str.to_string()))
+            }
             LocalResult::None => Err(ExecutionError::SkippedLocalTime(
                 smid,
                 Box::new((local.to_string(), tz_str.to_string())),
@@ -84,6 +92,12 @@ fn offset_at(
     }
 
     Err(ExecutionError::BadTimeZone(smid, tz_str.to_string()))
+}
+
+/// The offset rounded to the nearest minute.
+fn whole_minutes(offset: FixedOffset) -> Option<FixedOffset> {
+    let minutes = (f64::from(offset.local_minus_utc()) / 60.0).round() as i32;
+    FixedOffset::east_opt(minutes * 60)
 }
 
 /// Split a number of seconds, such as `ZDT.FIELDS` gives, into whole seconds
@@ -220,7 +234,9 @@ impl StgIntrinsic for ZdtFields {
         let d = dt.day();
         let hour = dt.hour();
         let min = dt.minute();
-        let sec = (dt.second() as f64) + (dt.timestamp_subsec_millis() as f64) / 1000f64;
+        // One rounding, so that a decimal fraction prints as it was written.
+        let nanos = u64::from(dt.second()) * 1_000_000_000 + u64::from(dt.nanosecond());
+        let sec = nanos as f64 / 1e9;
         let tz = dt.offset().to_string().replace(':', "");
 
         let mut fields: IndexMap<String, AbiClosure> = IndexMap::new();
@@ -433,6 +449,20 @@ pub mod tests {
         assert_eq!(london(10, 27, 2, 0), Some(0));
         let sydney = |m| offset_hours("Australia/Sydney", local(2024, m, 1, 12, 0));
         assert_eq!((sydney(1), sydney(7)), (Some(11), Some(10)));
+    }
+
+    /// An offset with seconds could not be written as RFC 3339 text, so the
+    /// time read back would be another one.
+    #[test]
+    fn a_named_zone_offset_is_in_whole_minutes() {
+        let seconds = |tz: &str, y| {
+            offset_at(Smid::default(), tz, &local(y, 7, 1, 12, 0))
+                .map(|offset| offset.local_minus_utc())
+                .ok()
+        };
+        // -00:44:30 and -00:01:15
+        assert_eq!(seconds("Africa/Monrovia", 1960), Some(-45 * 60));
+        assert_eq!(seconds("Europe/London", 1), Some(-60));
     }
 
     #[test]

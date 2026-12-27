@@ -24,6 +24,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A name defined in two nested scopes can give a different, correct result** (see *Fixed*): code in the outer scope that used the outer definition was sometimes given the inner one.
 - **A call with more than 255 arguments is an error** (see *Fixed*): it was left out of the output, or failed with an unrelated message.
 - **`sort-nums`, `running-sum`, `running-max` and `running-min` keep integers as integers** (see *Fixed*): `[3, 1, 2] sort-nums` was `[1.0, 2.0, 3.0]` in JSON. A running sum that overflows is an error, where it gave 0.
+- **`graph.topo-sort`, `graph.union-find`, `graph.kruskal-edges`, `arr.shape` and `arr.indices` give integers** (see *Fixed*): node numbers and sizes were floats, so `[0.0, 1.0]` in JSON.
 - **`cal.zdt` with a named zone uses the offset at the time given** (see *Fixed*): it used the zone's offset on 1 January 2000, so summer times were an hour out. A time that the clocks skip is an error.
 - **`transpose` of rows with different lengths is an error** (see *Fixed*): when the first row was the shortest, the rest of the others was dropped.
 - **`str.starts-with?` and `str.ends-with?` anchor the whole pattern** (see *Fixed*): `"xb" str.starts-with?("a|b")` was true.
@@ -33,9 +34,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A name keeps the definition it was written against** — when a scope redefined a name from the scope around it, values in the outer scope could be given the inner definition: with `f(n): n * 10`, `{ a: f(1) b: a }.({ a: f(2) c: b }.[a, b, c])` gave `[10, 10, 10]` where it should give `[20, 10, 10]`.
 - **`eu dump split` and `eu dump stg` give the same output from run to run** — bindings that depend on each other could change order.
 - **Too many arguments is a clear error** — a call with more than 255 arguments could vanish from the output with exit code 0. That, a function of more than 255 parameters, and a partial application that supplies or leaves more than 16 arguments now stop with a message that states the limit and shows the place.
-- **Sorted and running numbers are exact** — `sort-nums`, `running-sum`, `running-max` and `running-min` turned integers into floats, and rounded those above 2^53.
+- **Sorted and running numbers are exact** — `sort-nums`, `running-sum`, `running-max` and `running-min` turned integers into floats, and rounded those above 2^53. The node numbers, sizes and indices that `graph` and `arr` functions return are integers too.
 - **`%` of a large float is exact** — `(10.0 ^ 22) % 7` was 0 and is 4.
-- **A date in a named zone has the right offset** — noon on 1 July 2024 in `Europe/London` is now `+01:00`. Of a time that happens twice when the clocks go back, the first is meant; give an offset such as `+0000` for the second. `cal.zdt` and `cal.datetime` also take fractions of a second, as `cal.fields` gives.
+- **A date in a named zone has the right offset** — noon on 1 July 2024 in `Europe/London` is now `+01:00`. Of a time that happens twice when the clocks go back, the first is meant; give an offset such as `+0000` for the second. `cal.zdt` and `cal.datetime` also take fractions of a second, as `cal.fields` gives; those are now exact to the nanosecond, where they stopped at the millisecond. An offset with seconds, as some zones had before 1972, is rounded to the minute, which is all that ISO 8601 text can say.
 - **`transpose([])` is `[]`** — it failed with `head of empty list`.
 - **`str.starts-with?` and `str.ends-with?` with alternatives** — in a pattern such as `a|b`, only one alternative was tied to the start or the end.
 - **Overflow and division by zero say so** — a float result too large, and zero to a negative power, were reported as mixing integers and floats.

@@ -422,7 +422,7 @@ impl StgIntrinsic for Mod {
             // The remainder of f64s is exact, where a quotient is not.
             let rem = l % r;
             let result = if rem == 0.0 {
-                0.0_f64.copysign(r)
+                0.0
             } else if (rem < 0.0) != (r < 0.0) {
                 rem + r
             } else {
