@@ -3224,8 +3224,8 @@ pub fn test_io_binds_nested_to_the_left() {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "199990000");
 }
 
-/// eu-ewvw2 — an array renders in memory in proportion to its dimensions, not
-/// to their square, so one with far too many is refused within 3 GiB.
+/// eu-ewvw2 — an array with far too many dimensions is refused, by their
+/// number, within 3 GiB.
 #[test]
 #[cfg(target_os = "linux")]
 pub fn test_array_of_many_dimensions_is_refused_in_little_memory() {
@@ -3235,7 +3235,7 @@ pub fn test_array_of_many_dimensions_is_refused_in_little_memory() {
         .args(["-e", "arr.zeros(repeat(1) take(30000))"]);
     let out = run_with_deadline(cmd, std::time::Duration::from_secs(300)).expect("eu finishes");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("nested too deeply"), "{stderr}");
+    assert!(stderr.contains("at most 32 dimensions"), "{stderr}");
 }
 
 #[test]
@@ -9743,6 +9743,31 @@ pub fn test_error_549_date_seconds_out_of_range() {
 #[test]
 pub fn test_error_550_pp_array_not_serialisable() {
     run_error_test(&error_opts("550_pp_array_not_serialisable.eu"));
+}
+
+#[test]
+pub fn test_error_551_shift_left_overflow() {
+    run_error_test(&error_opts("551_shift_left_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_552_array_too_many_dimensions() {
+    run_error_test(&error_opts("552_array_too_many_dimensions.eu"));
+}
+
+#[test]
+pub fn test_error_553_array_of_too_many_dimensions() {
+    run_error_test(&error_opts("553_array_of_too_many_dimensions.eu"));
+}
+
+#[test]
+pub fn test_error_554_array_stack_too_many_dimensions() {
+    run_error_test(&error_opts("554_array_stack_too_many_dimensions.eu"));
+}
+
+#[test]
+pub fn test_error_555_dict_equality_evaluates_values() {
+    run_error_test(&error_opts("555_dict_equality_evaluates_values.eu"));
 }
 
 /// Sorting does not depend on the order of its input: a list already in order,

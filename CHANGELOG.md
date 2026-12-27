@@ -28,6 +28,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`cal.zdt` with a named zone uses the offset at the time given** (see *Fixed*): it used the zone's offset on 1 January 2000, so summer times were an hour out. A time that the clocks skip is an error.
 - **`transpose` of rows with different lengths is an error** (see *Fixed*) when the column where one ends is read: when the first row was the shortest, the rest of the others was dropped.
 - **`str.starts-with?` and `str.ends-with?` anchor the whole pattern** (see *Fixed*): `"xb" str.starts-with?("a|b")` was true.
+- **`=` and `!=` compare sets and dicts by contents** (see *Fixed*): two built separately were never equal, and now are if they hold the same.
+- **`floor`, `ceiling`, `⌊n⌋` and `⌈n⌉` give an integer** (see *Fixed*): `floor(2.7)` was `2.0` in JSON.
+- **A left shift that overflows is an error** (see *Fixed*): bits shifted past the 64th were lost, so `1 ≪ 63` was negative and `2 ≪ 63` was 0.
+- **An array has at most 32 dimensions** (see *Fixed*): one with more is an error when it is created.
 
 ### Fixed
 
@@ -51,7 +55,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`par-map` within `par-map` runs in the same worker** — each level started more processes, so a function that used `par-map` on itself could start any number.
 - **`graph` functions check the number of nodes** — a very large one stopped with an internal panic or used memory the heap limit does not count.
 - **`meta` takes time in proportion to the layers of metadata** — it doubled with each layer.
-- **An array of very many dimensions is refused quickly** — rendering one took memory in the square of their number before it reached the limit on nesting.
+- **An array of very many dimensions is refused at once** — `arr.zeros`, `arr.of`, `arr.reshape` and the other functions that create one accept at most 32. Rendering one with thousands used up memory before it failed.
+- **Sets and dicts with the same contents are equal** — `=` asked whether they were the same object, so `([1, 2] set.of) = ([2, 1] set.of)` was false. The values of a dict are compared as `=` compares them. Two blocks are still equal only when their keys are in the same order.
+- **`floor` and `ceiling` return integers** — as `round` and `trunc` do, when the result fits in 64 bits.
+- **A left shift does not lose bits** — `≪` and `bit.shl` stop with the overflow error that `*` gives.
 - **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
 - **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.
 - **Long lists of errors are cut short** — only the first 21 syntax errors and the first 20 contract violations are shown, with the number left out. Hundreds of syntax errors on one line took minutes to print.

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.of: an array may have at most 32 dimensions, found 200000"
+location: 2:9

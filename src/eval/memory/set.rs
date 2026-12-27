@@ -149,9 +149,8 @@ pub fn set_unit() -> BcValue {
 /// tree of [`DictNode`](super::dict::DictNode)s whose keys are the
 /// elements and whose values are [`set_unit`] (design note §6).
 ///
-/// Every set operation returns a fresh header, so set `=`, which compares
-/// headers by identity, behaves as it did before sets moved onto tree
-/// nodes. The header is the only part not shared between versions.
+/// Every set operation returns a fresh header, the only part not shared
+/// between versions.
 pub struct HeapSet {
     root: Tree,
 }

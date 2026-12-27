@@ -228,6 +228,14 @@ type `T`. See [Type Checking](type-checking.md#dictk-v).
 
 ## Equality
 
-`=` on two dicts compares identity, not contents, as it does for sets: two
-dicts built separately with the same entries are not `=`. Compare
-`d dict.to-list` instead.
+`=` on two dicts compares their contents: they are equal when they have the
+same keys, each with an equal value, however they were built. Sets compare
+in the same way. The keys are compared first, then the values in key order,
+up to the first pair that differs.
+
+Two blocks are equal only when their keys are also in the same order:
+
+```eu
+dicts: ([[:a, 1], [:b, 2]] dict.of) = ([[:b, 2], [:a, 1]] dict.of) //=> true
+blocks: ({ a: 1 b: 2 } = { b: 2 a: 1 }) //=> false
+```
