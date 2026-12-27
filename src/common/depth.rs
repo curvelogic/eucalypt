@@ -76,6 +76,14 @@ pub const TYPE_PARSER_STEPS_PER_LEVEL: usize = 4;
 /// bounds the memory a format that indents by depth can take.
 pub const MAX_OUTPUT_DEPTH: usize = limit(10_000, 1_500, 1_500);
 
+/// The most levels of lists, blocks and metadata a value may have to be copied
+/// to or from a parallel worker, or by the sequential form of `par-map`.
+///
+/// Copying takes more stack for a level than rendering does. Under Node.js, a
+/// release WASM build overflowed between 900 and 950 levels of lists, and an
+/// unoptimised one between 150 and 200.
+pub const MAX_PARALLEL_DEPTH: usize = limit(10_000, 400, 50);
+
 /// Stack size for a thread that parses and compiles eucalypt source
 /// (256 MiB).
 ///

@@ -2,6 +2,8 @@
 
 use std::slice::from_raw_parts;
 
+use crate::eval::error::ExecutionError;
+
 use super::{
     alloc::{ScopedAllocator, StgObject},
     array::RawArray,
@@ -43,11 +45,14 @@ impl GcScannable for HeapString {
 }
 
 impl HeapString {
-    pub fn from_str<'guard, A: ScopedAllocator<'guard>>(mem: &A, source: &str) -> Self {
-        HeapString {
+    pub fn from_str<'guard, A: ScopedAllocator<'guard>>(
+        mem: &A,
+        source: &str,
+    ) -> Result<Self, ExecutionError> {
+        Ok(HeapString {
             length: source.len(),
-            data: RawArray::with_data(mem, source.as_bytes()),
-        }
+            data: RawArray::with_data(mem, source.as_bytes())?,
+        })
     }
 
     pub fn as_slice(&self) -> &[u8] {

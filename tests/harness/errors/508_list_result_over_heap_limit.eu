@@ -1,0 +1,2 @@
+` "eu-tdelk: a list far larger than the heap limit, built in one call, stops at the limit (run with a limit of 16 MiB)"
+r: arr.zeros[1000, 1000] arr.indices count

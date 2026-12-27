@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::eval::{
+    error::ExecutionError,
     memory::{
         alloc::ScopedAllocator,
         mutator::MutatorHeapView,
@@ -122,23 +123,31 @@ impl BytecodeProgram {
     /// and must be registered as a GC root set for the run.
     ///
     /// Must be called after the machine's heap and symbol pool exist.
-    pub fn prepare_constants(&self, view: MutatorHeapView<'_>, pool: &mut SymbolPool) -> Vec<Ref> {
+    ///
+    /// Fails if the heap cannot hold the literals: a string longer than the
+    /// heap limit, for one.
+    pub fn prepare_constants(
+        &self,
+        view: MutatorHeapView<'_>,
+        pool: &mut SymbolPool,
+    ) -> Result<Vec<Ref>, ExecutionError> {
         self.constants
             .iter()
-            .map(|n| match n {
-                StgNative::Num(num) => Ref::V(Native::Num(num.clone())),
-                StgNative::Str(s) => {
-                    let ptr = view
-                        .alloc(HeapString::from_str(&view, s.as_str()))
-                        .expect("alloc heap str in bytecode constant pool")
-                        .as_ptr();
-                    Ref::V(Native::Str(ptr))
-                }
-                StgNative::Sym(s) => {
-                    let id = pool.intern(s.as_str());
-                    Ref::V(Native::Sym(id))
-                }
-                StgNative::Zdt(dt) => Ref::V(Native::Zdt(*dt)),
+            .map(|n| {
+                Ok(match n {
+                    StgNative::Num(num) => Ref::V(Native::Num(num.clone())),
+                    StgNative::Str(s) => {
+                        let ptr = view
+                            .alloc(HeapString::from_str(&view, s.as_str())?)?
+                            .as_ptr();
+                        Ref::V(Native::Str(ptr))
+                    }
+                    StgNative::Sym(s) => {
+                        let id = pool.intern(s.as_str());
+                        Ref::V(Native::Sym(id))
+                    }
+                    StgNative::Zdt(dt) => Ref::V(Native::Zdt(*dt)),
+                })
             })
             .collect()
     }

@@ -14,6 +14,23 @@ pub fn naked_anaphora(expr: &RcExpr) -> Option<Anaphor<Smid, i32>> {
     }
 }
 
+/// The highest number a numbered anaphor (`_n`, `•n`, `{n}`) may have.
+///
+/// A numbered anaphor makes a function with a parameter for every number up
+/// to the highest used, whether or not the others appear, and a function has
+/// at most 255 parameters.
+pub const MAX_ANAPHOR_NUMBER: i32 = 254;
+
+/// The anaphor numbered `n`, or an error at `smid` if `n` is no parameter's
+/// number.
+pub fn numbered_anaphor(smid: Smid, n: i32) -> Result<Anaphor<Smid, i32>, CoreError> {
+    if (0..=MAX_ANAPHOR_NUMBER).contains(&n) {
+        Ok(Anaphor::ExplicitNumbered(n))
+    } else {
+        Err(CoreError::AnaphorNumberOutOfRange(smid, n.to_string()))
+    }
+}
+
 /// Sort and arrange anaphora into a binding pattern
 pub fn to_binding_pattern(
     anaphora: &HashMap<Anaphor<Smid, i32>, String>,
@@ -113,11 +130,21 @@ impl PrefixAnaphorIncantation {
         }
     }
 
-    /// Convert an anaphor incantation into an explicit `Anaphor`
-    pub fn to_explicit_anaphor(&self, smid: Smid, s: &str) -> Anaphor<Smid, i32> {
+    /// Convert an anaphor incantation into an explicit `Anaphor`, or an
+    /// error if its number is past [`MAX_ANAPHOR_NUMBER`]
+    pub fn to_explicit_anaphor(
+        &self,
+        smid: Smid,
+        s: &str,
+    ) -> Result<Anaphor<Smid, i32>, CoreError> {
+        let digits = s.strip_prefix(self.prefix).unwrap_or("");
         match self.number_str(s) {
-            Some(n) => Anaphor::ExplicitNumbered(n),
-            None => Anaphor::ExplicitAnonymous(smid),
+            Some(n) => numbered_anaphor(smid, n),
+            // Too large even for an `i32`
+            None if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) => {
+                Err(CoreError::AnaphorNumberOutOfRange(smid, digits.to_string()))
+            }
+            None => Ok(Anaphor::ExplicitAnonymous(smid)),
         }
     }
 
@@ -173,6 +200,35 @@ pub mod tests {
         assert_eq!(BLOCK_ANAPHORA.number("•"), None);
         assert_eq!(EXPR_ANAPHORA.number("_999"), Some(999));
         assert_eq!(EXPR_ANAPHORA.number("_"), None);
+    }
+
+    #[test]
+    pub fn numbers_past_the_last_parameter_are_errors() {
+        let smid = Smid::from(7);
+        for (prefix, incantation) in [('_', &EXPR_ANAPHORA), ('•', &BLOCK_ANAPHORA)] {
+            assert_eq!(
+                incantation
+                    .to_explicit_anaphor(smid, &format!("{prefix}254"))
+                    .unwrap(),
+                Anaphor::ExplicitNumbered(MAX_ANAPHOR_NUMBER)
+            );
+            for n in ["255", "300000000", "99999999999999999999"] {
+                match incantation.to_explicit_anaphor(smid, &format!("{prefix}{n}")) {
+                    Err(CoreError::AnaphorNumberOutOfRange(s, shown)) => {
+                        assert_eq!((s, shown.as_str()), (smid, n))
+                    }
+                    other => panic!("{prefix}{n}: expected an error, got {other:?}"),
+                }
+            }
+            assert_eq!(
+                incantation
+                    .to_explicit_anaphor(smid, &prefix.to_string())
+                    .unwrap(),
+                Anaphor::ExplicitAnonymous(smid)
+            );
+        }
+        // An interpolation's number is parsed apart, so could be negative.
+        assert!(numbered_anaphor(smid, -1).is_err());
     }
 
     #[test]

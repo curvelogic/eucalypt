@@ -1,0 +1,3 @@
+exit: 1
+stderr: "par-map: the value is nested too deeply: more than 10000 levels of lists and blocks"
+location: 4:15

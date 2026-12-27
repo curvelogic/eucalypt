@@ -1,0 +1,3 @@
+exit: 1
+stderr: "anaphor number -1 is out of range"
+location: 2:5

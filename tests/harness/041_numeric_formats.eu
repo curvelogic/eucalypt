@@ -114,6 +114,16 @@ str-format: {
   direct: str.format("%03d", 7) //= "007"
 }
 
+long-string: "a" repeat take(70000) str.join-on("")
+
+` "A string longer than the widest format still formats, and the widest works (eu-tdelk)"
+long-formats: {
+  plain: (long-string str.format("%s")) = long-string
+  left: (long-string str.format("%-5s")) = long-string
+  widest: (42 str.format("%65535d") str.letters count) = 65535
+  cut: (long-string str.format("%.65535s") str.letters count) = 65535
+}
+
 RESULT: [ int-widths
         , int-pads
         , int-justs
@@ -124,4 +134,5 @@ RESULT: [ int-widths
         , fmt-interpolations
         , fn-interpolations
         , interpolations-with-anaphora
-        , str-format] mapcat(values) all-true? then(:PASS, :FAIL)
+        , str-format
+        , long-formats] mapcat(values) all-true? then(:PASS, :FAIL)

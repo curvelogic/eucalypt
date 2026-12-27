@@ -388,7 +388,8 @@ mod tests {
         let view = MutatorHeapView::new(&heap);
 
         let env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
-        let branch_table: Array<Option<CodeRef>> = view.array(&[Some(100u32), Some(200u32)]);
+        let branch_table: Array<Option<CodeRef>> =
+            view.array(&[Some(100u32), Some(200u32)]).unwrap();
 
         let cont = BcContinuation::Branch {
             min_tag: 5,

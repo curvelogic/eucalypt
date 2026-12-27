@@ -1,0 +1,2 @@
+` "eu-tdelk: a width past the most a format may have"
+r: str.format("%65536d", 42)

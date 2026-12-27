@@ -2,6 +2,7 @@
 use crate::common::depth::MAX_EXPRESSION_DEPTH;
 use crate::common::sourcemap::SourceMap;
 use crate::common::sourcemap::{HasSmid, Smid};
+use crate::core::anaphora::MAX_ANAPHOR_NUMBER;
 use crate::syntax::input::Input;
 use codespan_reporting::diagnostic::Diagnostic;
 use thiserror::Error;
@@ -32,6 +33,10 @@ pub enum CoreError {
         "mixed anaphora: cannot use '_', '_0'/'_N', and section expressions in the same expression"
     )]
     MixedAnaphora(Smid),
+    /// A numbered anaphor whose number is no parameter's: `_300`. The
+    /// string is the number as written.
+    #[error("anaphor number {1} is out of range: the highest is {MAX_ANAPHOR_NUMBER}")]
+    AnaphorNumberOutOfRange(Smid, String),
     #[error("found temporary pseudo-operators remaining in evaluand")]
     UneliminatedPseudoOperators,
     #[error("found operator soup within unresolved precedence")]
@@ -123,6 +128,7 @@ impl HasSmid for CoreError {
             NestedTooDeeply(s) => s,
             TooFewOperands(s) => s,
             MixedAnaphora(s) => s,
+            AnaphorNumberOutOfRange(s, _) => s,
             UnresolvedVariable(s, _) => s,
             RedeclaredVariable(s, _) => s,
             NoMonadSpec(_, s) => s,
@@ -152,6 +158,11 @@ impl CoreError {
                  and sections like (+ 1) each create a different kind of anonymous function"
                     .to_string(),
                 "use one kind consistently: e.g. `_0 > _1` not `_0 > _`".to_string(),
+            ]),
+            CoreError::AnaphorNumberOutOfRange(..) => source_map.diagnostic(self).with_notes(vec![
+                "a numbered anaphor makes a function with a parameter for every number up to \
+                 its own, so `_2` alone makes a function of three parameters"
+                    .to_string(),
             ]),
             CoreError::InvalidMergeBase() => source_map.diagnostic(self).with_notes(vec![
                 "some input formats (csv, text, etc.) that read as lists need to be assigned names"

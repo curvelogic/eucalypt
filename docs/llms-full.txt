@@ -2565,6 +2565,8 @@ formatted: '3.14'
 padded: '000042'
 ```
 
+A width or precision can be at most 65,535.
+
 Bind the value to a name first, as above — a bare numeral inside the
 braces (e.g. `"{42:%06d}"`) is parsed as numbered string anaphora
 (`{0}`, `{1}`, ...), not a literal value, and silently produces an
@@ -3917,6 +3919,9 @@ and `_0 * _1 + x * _2` can be written `_ * _ + x * _`.
 Each `_` represents a *different* implicit parameter, which is why we
 had to write `_0 * _0` in our squares example - it was important that
 the same parameter was referenced twice.
+
+The number can be at most 254, the most parameters a function can have.
+The same goes for the block and string anaphora below.
 
 Sometimes you need explicit parentheses to clarify the scope of
 expression anaphora:
@@ -7283,6 +7288,9 @@ par-map: cannot serialise a function across the parallel boundary
 That is a programmer error at the boundary and it is reported as one, on the
 sequential fallback path too, so a program cannot pass in testing and fail
 only when it grows large enough to fork.
+
+The same goes for a value with more than 10,000 levels of lists and blocks
+(400 in the browser build), which is nested too deeply to copy.
 
 Metadata travels with its value, so a `:suppress` or `:doc` annotation on a
 result still applies after a `par-map` exactly as it does after a `map`. The
@@ -13927,6 +13935,13 @@ fragments its heap needs a higher limit than its live data alone
 suggests. Earlier versions let the heap hold up to half the limit again
 for fragmentation.
 
+Nothing is collected while a built-in function runs, so within one call,
+such as `str.letters` of a very long string, the heap may pass the limit.
+A call that itself allocates more than the limit, and takes the heap to
+twice the limit, stops with a `heap limit exceeded` error, as does one that
+asks for a single object larger than the limit. A smaller result that is
+still over the limit when the call returns stops the program then.
+
 The limit also applies to a command run by an [IO action](../guide/io.md):
 its standard output and its standard error may each be at most that large. A
 command that writes more is stopped, and evaluation ends with an error.
@@ -14312,10 +14327,17 @@ the keys "git", "commit" and "import", all of which are mandatory:
 
 The `git` URL may be any format that the git command line expects.
 
-`commit` is required and should be a SHA. It is intended to ensure the
-import is repeatable and cacheable.
+The URL must not begin with `-`, and git's `ext::` and `fd::` transports
+are refused.
 
-`import` identifies the file within the repository to import.
+`commit` is required and should be a SHA. It is intended to ensure the
+import is repeatable and cacheable. A tag or branch name works, but the
+file is fetched once and then served from the cache, even if the tag or
+branch moves. The value cannot begin with `-`, contain `..`, `/`, `\` or
+`:`, or be `bare`.
+
+`import` identifies the file within the repository to import. It is
+relative to the root of the repository and cannot contain `..`.
 
 Fetched files are cached under `<home>/.eu/cache/git/`, keyed by
 repository URL and commit, so repeat imports of the same file at the

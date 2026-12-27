@@ -1,0 +1,3 @@
+exit: 1
+stderr: "heap limit exceeded: a single value needs 23 MiB, against a heap limit of 16 MiB"
+location: 2:4

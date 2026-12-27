@@ -1,0 +1,3 @@
+` "eu-tdelk: a negative anaphor in a string is no parameter"
+f: "{-1}{2}"
+r: 1

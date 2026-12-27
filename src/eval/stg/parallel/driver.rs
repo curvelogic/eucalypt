@@ -439,6 +439,9 @@ fn try_parallel(
                     collected += 1;
                     got += 1;
                 }
+                // The copies did not fit the heap limit. The arena is sound,
+                // and the sequential path would build the same values.
+                Err(e) if e.is_heap_limit() => return Err(e),
                 Err(_) => {
                     // Release the partial results before the sequential
                     // re-run rather than keeping them rooted through it.

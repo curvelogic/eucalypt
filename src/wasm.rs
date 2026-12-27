@@ -164,7 +164,9 @@ pub fn formats() -> String {
 #[cfg(target_arch = "wasm32")]
 mod wasm_tests {
     use super::*;
-    use crate::common::depth::{MAX_EXPRESSION_DEPTH, MAX_OUTPUT_DEPTH, MAX_TYPE_DEPTH};
+    use crate::common::depth::{
+        MAX_EXPRESSION_DEPTH, MAX_OUTPUT_DEPTH, MAX_PARALLEL_DEPTH, MAX_TYPE_DEPTH,
+    };
     use wasm_bindgen_test::*;
 
     #[wasm_bindgen_test]
@@ -458,6 +460,36 @@ mod wasm_tests {
             let expected = format!("nested too deeply: more than {MAX_OUTPUT_DEPTH} levels");
             assert!(message.contains(&expected), "{source}: {message}");
         }
+    }
+
+    /// So is a value too deep to copy, as `par-map` does with its results; one
+    /// at the limit is copied, whether of lists or blocks.
+    #[wasm_bindgen_test]
+    fn test_par_map_value_nested_too_deeply_is_an_error_not_a_trap() {
+        for wrap in ["[l]", "{ a: l }"] {
+            let source = |n: usize| {
+                format!("w(l): {wrap}\ng(n): iterate(w, 1) nth(n)\nx: [{n}] par-map(g) count")
+            };
+            let result = evaluate(&source(MAX_PARALLEL_DEPTH), "json");
+            assert!(result.contains("\"success\":true"), "{wrap}: {result}");
+            let (message, _) = error_of(&source(MAX_PARALLEL_DEPTH + 1));
+            assert!(message.contains("nested too deeply"), "{wrap}: {message}");
+        }
+    }
+
+    /// With a 32-bit `usize` a region's header and alignment can take its size
+    /// past the end, to a small allocation for a large region.
+    #[wasm_bindgen_test]
+    fn test_a_byte_region_near_4_gib_is_refused() {
+        use crate::eval::memory::{alloc::Allocator, heap::Heap};
+        let heap = Heap::new();
+        for size in [usize::MAX, usize::MAX - 7, usize::MAX - 30] {
+            assert!(heap.alloc_bytes_uninit(size).is_err(), "{size}");
+            assert!(heap.alloc_bytes(size).is_err(), "{size}");
+        }
+        // Not past the end, but more than the host will give.
+        assert!(heap.alloc_bytes_uninit(usize::MAX - 31).is_err());
+        assert_eq!(heap.stats().lobs_allocated, 0);
     }
 
     #[wasm_bindgen_test]

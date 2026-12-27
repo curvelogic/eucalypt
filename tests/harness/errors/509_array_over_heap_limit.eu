@@ -1,0 +1,2 @@
+` "eu-tdelk: an array larger than the heap limit is refused before it is made (run with a limit of 16 MiB)"
+r: arr.zeros[3000000] arr.shape

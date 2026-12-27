@@ -1,0 +1,3 @@
+exit: 1
+stderr: "anaphor number 300000000 is out of range: the highest is 254"
+location: 2:9

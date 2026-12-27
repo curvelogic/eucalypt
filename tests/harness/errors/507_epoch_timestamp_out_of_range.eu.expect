@@ -1,0 +1,3 @@
+exit: 1
+stderr: "bad timestamp"
+location: 2:4
