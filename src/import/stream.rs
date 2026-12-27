@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::rc::Rc;
 
-use crate::common::input::LimitedLines;
+use crate::common::input::{skip_byte_order_mark, LimitedLines};
 use crate::common::sourcemap::Smid;
 use crate::eval::error::ExecutionError;
 use crate::eval::stg::json_to_stg::json_to_stg;
@@ -26,9 +26,10 @@ pub struct JsonlProducer {
 impl JsonlProducer {
     /// Create a new JSONL producer from a file path.
     pub fn open(path: &str) -> std::io::Result<Self> {
-        let file = File::open(path)?;
+        let mut reader = BufReader::new(LimitedLines::new(File::open(path)?));
+        skip_byte_order_mark(&mut reader)?;
         Ok(JsonlProducer {
-            reader: BufReader::new(LimitedLines::new(file)),
+            reader,
             line_buf: String::new(),
         })
     }
@@ -130,13 +131,15 @@ pub struct TextProducer {
 impl TextProducer {
     /// Create a text producer from a file path, or stdin if path is "-".
     pub fn open(path: &str) -> std::io::Result<Self> {
-        let reader: Box<dyn std::io::Read> = if path == "-" {
+        let input: Box<dyn std::io::Read> = if path == "-" {
             Box::new(std::io::stdin())
         } else {
             Box::new(File::open(path)?)
         };
+        let mut reader = BufReader::new(LimitedLines::new(input));
+        skip_byte_order_mark(&mut reader)?;
         Ok(TextProducer {
-            reader: BufReader::new(LimitedLines::new(reader)),
+            reader,
             line_buf: String::new(),
         })
     }

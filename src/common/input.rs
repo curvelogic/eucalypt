@@ -3,8 +3,9 @@
 //! A device or pipe can supply text without end, and no heap limit covers
 //! what is read here.
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// The most text read from one input, or for one line of a stream.
 const MAX_BYTES: u64 = 1 << 30;
@@ -29,9 +30,15 @@ pub fn read_file(path: &Path) -> io::Result<String> {
     read_text(file, MAX_BYTES)
 }
 
-/// Read all of standard input.
+/// Read all of standard input. It can be taken only once, so the text is kept:
+/// the type checker loads a program's inputs again, and must see the same.
 pub fn read_stdin() -> io::Result<String> {
-    read_text(io::stdin(), MAX_BYTES)
+    static TEXT: OnceLock<String> = OnceLock::new();
+    if let Some(text) = TEXT.get() {
+        return Ok(text.clone());
+    }
+    let text = read_text(io::stdin(), MAX_BYTES)?;
+    Ok(TEXT.get_or_init(|| text).clone())
 }
 
 fn read_text(input: impl Read, limit: u64) -> io::Result<String> {
@@ -40,7 +47,25 @@ fn read_text(input: impl Read, limit: u64) -> io::Result<String> {
     if bytes.len() as u64 > limit {
         return Err(too_long("it"));
     }
+    // Windows tools often begin a UTF-8 file with a byte-order mark. It says
+    // how the text is encoded and is no part of it.
+    if bytes.starts_with(BYTE_ORDER_MARK) {
+        bytes.drain(..BYTE_ORDER_MARK.len());
+    }
     String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// A byte-order mark in UTF-8.
+const BYTE_ORDER_MARK: &[u8] = "\u{feff}".as_bytes();
+
+/// Take a byte-order mark off the front of `reader`, which has yet to be read.
+pub fn skip_byte_order_mark<R: Read>(reader: &mut BufReader<R>) -> io::Result<()> {
+    // A pipe may give fewer bytes at first than the mark has, in which case it
+    // is left in place: a wait for more could last for ever.
+    if reader.fill_buf()?.starts_with(BYTE_ORDER_MARK) {
+        reader.consume(BYTE_ORDER_MARK.len());
+    }
+    Ok(())
 }
 
 /// A stream whose lines have a limit: a stream may go on for ever, but each
@@ -102,6 +127,24 @@ mod tests {
         assert_eq!(kind(b"abcd", 3), Err(TOO_LONG));
         assert_eq!(kind(b"abcd", 4), Ok("abcd".to_string()));
         assert_eq!(kind(b"\xff", 4), Err(io::ErrorKind::InvalidData));
+    }
+
+    #[test]
+    fn a_leading_byte_order_mark_is_dropped() {
+        let read = |input: &str| read_text(input.as_bytes(), 100).unwrap();
+        assert_eq!(read("\u{feff}a"), "a");
+        assert_eq!(read("a\u{feff}"), "a\u{feff}");
+
+        let stream = |input: &str| {
+            let mut reader = BufReader::new(input.as_bytes());
+            skip_byte_order_mark(&mut reader).unwrap();
+            let mut text = String::new();
+            reader.read_to_string(&mut text).unwrap();
+            text
+        };
+        assert_eq!(stream("\u{feff}a"), "a");
+        assert_eq!(stream("a"), "a");
+        assert_eq!(stream(""), "");
     }
 
     #[test]

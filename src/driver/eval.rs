@@ -5,6 +5,7 @@
 use crate::{
     common::{
         diagnostic_json::{FrameKind, JsonDiagnostic, JsonFrame, JsonLevel, JsonPos},
+        pipe::emit_to_stderr,
         prettify,
         sourcemap::*,
     },
@@ -63,10 +64,7 @@ pub fn maybe_load_prelude_blob(
 use codespan_reporting::{
     diagnostic::Diagnostic,
     files::{Files, SimpleFiles},
-    term::{
-        self,
-        termcolor::{ColorChoice, NoColor, StandardStream},
-    },
+    term::{self, termcolor::NoColor},
 };
 
 use std::{io::Write, time::Instant};
@@ -418,16 +416,38 @@ impl<'a> Executor<'a> {
         stats: &mut Statistics,
         format: String,
     ) -> Result<Option<u8>, ExecutionError> {
-        let mut output: Box<dyn Write>;
-        if let Some(out) = &mut self.out {
-            output = Box::new(out);
-        } else if let Some(outfile) = opt.output() {
-            output = Box::new(std::fs::File::create(outfile)?);
-        } else {
-            output = Box::new(std::io::stdout());
+        // Output for a file is kept in memory until the run has succeeded, so
+        // a failed run leaves what the file held before.
+        let Some(outfile) = opt.output().filter(|_| self.out.is_none()) else {
+            let mut output: Box<dyn Write + '_> = match self.out.take() {
+                Some(out) => out,
+                None => Box::new(std::io::stdout()),
+            };
+            return self.evaluate_to(opt, stats, format, output.as_mut());
+        };
+        let mut rendered: Vec<u8> = Vec::new();
+        let exit_code = self.evaluate_to(opt, stats, format, &mut rendered)?;
+        // An `eu dump` prints to standard output, not to the file.
+        if !opt.inspects_ir() {
+            std::fs::write(outfile, rendered).map_err(|e| {
+                ExecutionError::OutputWriteFailed(
+                    Smid::default(),
+                    format!("{}: {e}", outfile.display()),
+                )
+            })?;
         }
+        Ok(exit_code)
+    }
 
-        let mut emitter = export::create_emitter(&format, output.as_mut())
+    /// Evaluate, and render the result in `format` to `output`.
+    fn evaluate_to(
+        &mut self,
+        opt: &EucalyptOptions,
+        stats: &mut Statistics,
+        format: String,
+        output: &mut dyn Write,
+    ) -> Result<Option<u8>, ExecutionError> {
+        let mut emitter = export::create_emitter(&format, output)
             .ok_or_else(|| ExecutionError::UnknownFormat(format.to_string()))?;
 
         // ── Pre-compiled prelude blob path ────────────────────────────────────
@@ -1016,15 +1036,7 @@ impl<'a> Executor<'a> {
     fn diagnose_to_stderr(&mut self, diag: &Diagnostic<usize>) {
         let config = codespan_reporting::term::Config::default();
         match self.err {
-            None => {
-                term::emit(
-                    &mut StandardStream::stderr(ColorChoice::Auto),
-                    &config,
-                    &self.files,
-                    diag,
-                )
-                .expect("failed to write diagnostic to stderr");
-            }
+            None => emit_to_stderr(&self.files, diag),
             Some(ref mut err) => {
                 term::emit(&mut NoColor::new(err.as_mut()), &config, &self.files, diag)
                     .expect("failed to write diagnostic to buffer");

@@ -1,0 +1,3 @@
+# An error in a JSON Lines file is shown where it is.
+` { target: :main import: "data=testdata/malformed_line.jsonl" }
+main: data

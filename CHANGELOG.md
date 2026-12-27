@@ -21,6 +21,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` that begins with `-`, contains `:` or is `bare`. SHAs, tags and other branches work as before; one with a `/` in its name is still refused.
 - **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
 - **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
+- **A YAML file with several documents is an error** (see *Fixed*): the first was read and the rest dropped. This includes a file that ends in a lone `---`. `parse-as(:yaml)` and a line of a JSON Lines file follow the same rule.
+- **EDN import keeps namespaces and every top-level form** (see *Fixed*): the key of `{:db/id 1}` is `db/id` and was `id`, and text with several forms is a list of them, where it was the first.
+- **`parse-as(:edn)` gives an `#inst` in ISO 8601 form** (see *Fixed*): `2020-01-02T03:04:05+00:00`, where it was `2020-01-02 03:04:05 +00:00`.
+- **`eu -Q run f.eu` runs `f.eu`** (see *Fixed*): a subcommand may follow options. A file with the name of a subcommand, after an option, must now be written `./run`.
 
 ### Fixed
 
@@ -55,6 +59,14 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The heap limit holds within one built-in call** — nothing is collected while a built-in function runs, so one that builds a long list, such as `str.letters` of a long string or `arr.indices` of a large array, could take all the machine's memory whatever `--heap-limit-mib` said. A call that itself allocates more than the limit, and takes the heap to twice the limit, now stops with `heap limit exceeded`, as does one that asks for a single object larger than the limit. Garbage left by earlier calls, or by what a call evaluates, is now collected as soon as it presses on the limit rather than some steps later.
 - **Nested brackets parse in linear time** — at each bracket such as `⟦` the parser read ahead to its close, to tell a block from an expression, so nested ones cost their depth times the length of the text: 9,000 around a 2 MB file took over half a minute. One pass over the text now settles them all.
 - **`par-map` of a value nested too deeply is an error, not a crash** — copying the value to or from a worker overflowed the native stack. More than 10,000 levels of lists and blocks now stops with `the value is nested too deeply`, located at the call.
+- **A failed run leaves the `-o` file alone** — `eu -o FILE` emptied the file before it compiled anything, so an error destroyed the last good output. The file is now written once the run has succeeded, and an error in writing it names it.
+- **`eu` no longer panics when it cannot write to standard error** — `eu -S f.eu 2>&1 | head -1`, or a full disk behind `2>`, ended with a Rust backtrace and exit 101. The run now keeps its own exit code.
+- **A subcommand is recognised after options** — `eu -Q run f.eu` tried to read a file called `run`.
+- **Imports no longer lose or misread data** — a YAML file with several documents gave only the first; EDN dropped keyword namespaces, so `{:x/a 1 :y/a 2}` had one key, and read only the first of several forms; YAML text such as `TRUEISH` was read as `false`, and `.nanometre` was an error.
+- **A TOML time with no date, and an EDN `#inst`, can be used** — both were imported and then failed as a "bad datetime format".
+- **A byte-order mark at the start of a file is ignored** — it became part of the first key of a YAML file, and made a `.eu` file unreadable.
+- **Clearer errors in data** — an error in a JSON Lines file is shown where it is, not at line 1; YAML and JSON nested past the parser's 255 levels say so; and `.inf` and `.nan` say that a number cannot be infinite or NaN.
+- **The type checker sees standard input** — an input read from standard input was empty when the checker loaded it, so `eu edn@-` printed a spurious warning.
 
 ## [0.16.4] - 2026-12-25
 

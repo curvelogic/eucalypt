@@ -18,7 +18,7 @@ use toml::Value;
 ///
 /// When `data_only` is `true`, datetime values are returned as plain strings
 /// rather than `ZDT.PARSE` applications. This must be set when parsing
-/// untrusted input.
+/// untrusted input. A time with no date is always a string.
 pub fn read_toml<'smap>(
     _source_map: &'smap mut SourceMap,
     file_id: usize,
@@ -42,7 +42,8 @@ fn to_core(value: &Value, file_id: usize, data_only: bool) -> Result<RcExpr, Sou
             .ok_or_else(|| SourceError::InvalidNumber(n.to_string(), file_id, Span::default())),
         Value::Boolean(b) => Ok(acore::bool_(*b)),
         Value::Datetime(d) => {
-            if data_only {
+            // A time with no date is no zoned date-time.
+            if data_only || d.date.is_none() {
                 Ok(acore::str(d.to_string()))
             } else {
                 Ok(acore::app(

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "there is more than one document"
+location: testdata/several_documents.yaml:3:1

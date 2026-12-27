@@ -47,18 +47,44 @@ pub fn read_yaml_part<'smap>(
     let mut receiver = Receiver::new(files, source_map, file_id, data_only);
     receiver.aliased = *aliased;
     let mut parser = Parser::new(text.chars());
-    // Take events up to the end of the first document one by one, as
-    // `Parser::load` recurses for each level of nesting.
+    let mut documents = 0;
+    // Take events one by one, as `Parser::load` recurses for each level of
+    // nesting.
     loop {
         let (event, marker) = parser.next().map_err(|scan_error| {
             let i = saturating_byte_index(scan_error.marker().index());
-            SourceError::InvalidYaml(scan_error.to_string(), file_id, Span::new(i, i))
+            let message = match scan_error.to_string() {
+                m if m.starts_with(RECURSION_LIMIT) => format!(
+                    "nested too deeply: the YAML and JSON parser allows {PARSER_NESTING_LIMIT} \
+                     levels"
+                ),
+                m => m,
+            };
+            SourceError::InvalidYaml(message, file_id, Span::new(i, i))
         })?;
-        let ended = matches!(event, Event::DocumentEnd | Event::StreamEnd);
-        receiver.on_event(event, marker);
-        if ended {
+        match event {
+            Event::DocumentStart => documents += 1,
+            Event::StreamEnd => break,
+            _ => {}
+        }
+        // Only one document can be the value of a file.
+        if documents > 1 {
+            // An error in the first document comes first.
+            if receiver.error.is_none() {
+                // The marker counts characters.
+                let offset = text.char_indices().nth(marker.index());
+                let i = saturating_byte_index(offset.map_or(text.len(), |(i, _)| i));
+                receiver.error = Some(SourceError::InvalidYaml(
+                    "there is more than one document (each begins with `---`), and eucalypt \
+                     reads only one from a file"
+                        .to_string(),
+                    file_id,
+                    Span::new(i, i),
+                ));
+            }
             break;
         }
+        receiver.on_event(event, marker);
     }
     *aliased = receiver.aliased;
 
@@ -69,6 +95,13 @@ pub fn read_yaml_part<'smap>(
 
     Ok(receiver.core())
 }
+
+/// How the parser's own error for text nested past its limit begins.
+const RECURSION_LIMIT: &str = "recursion limit exceeded";
+
+/// The most levels that the parser reads. It is lower than
+/// [`nesting::LIMIT`] and cannot be raised.
+const PARSER_NESTING_LIMIT: usize = 255;
 
 /// The most values a file's aliases and merges may stand for. An alias costs what
 /// its anchor holds, so aliases of aliases multiply: a few hundred bytes can
@@ -481,7 +514,11 @@ impl<'smap> Receiver<'smap> {
             Tag::Str => Ok(core::str(smid, text)),
             Tag::Int | Tag::Float => match parse_yaml_number(&text, &tag) {
                 Some(n) => Ok(core::num(smid, n)),
-                None => Err(SourceError::InvalidNumber(text, self.file_id, span)),
+                None => Err(SourceError::InvalidNumber(
+                    describe_number(&text),
+                    self.file_id,
+                    span,
+                )),
             },
             Tag::Timestamp => {
                 if self.data_only {
@@ -794,13 +831,13 @@ lazy_static! {
         r"^$",
         r"^[tT]rue$",
         r"^[fF]alse$",
-        r"^TRUE|FALSE$",
+        r"^(TRUE|FALSE)$",
         r"^[-+]?[0-9]+$",
         r"^0o[0-7]+$",
         r"^0x[0-9a-fA-F]+$",
         YAML_FLOAT_REGEX,
         r"^[-+]?(\.inf|\.Inf|\.INF)$",
-        r"^\.nan|\.NaN|\.NAN$",
+        r"^(\.nan|\.NaN|\.NAN)$",
     ])
     .expect("YAML scalar patterns should compile");
 
@@ -856,6 +893,18 @@ fn parse_yaml_number(text: &str, tag: &Tag) -> Option<serde_json::Number> {
             .and_then(serde_json::Number::from_f64);
     }
     None
+}
+
+/// `text` as an error about a number should show it.
+fn describe_number(text: &str) -> String {
+    match text
+        .trim_start_matches(['+', '-'])
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        ".inf" | ".nan" => format!("{text}: a eucalypt number cannot be infinite or NaN"),
+        _ => text.to_string(),
+    }
 }
 
 /// A float for octal or hex `digits` too large even for u128, as a decimal

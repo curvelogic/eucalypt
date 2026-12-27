@@ -2,7 +2,9 @@
 use crate::common::sourcemap::SourceMap;
 use crate::core::expr::*;
 use crate::import::error::SourceError;
+use crate::import::saturating_byte_index;
 use crate::import::yaml::{read_yaml_part, MAX_ALIASED_VALUES};
+use crate::syntax::span::HasSpan;
 use codespan::Span;
 use codespan_reporting::files::SimpleFiles;
 
@@ -41,12 +43,27 @@ pub fn read_jsonl<'smap>(
         ) {
             Ok(expr) => items.push(expr),
             Err(e) => {
+                // Where the error is in the file: `line` is a slice of `text`.
+                let line_start = trimmed.as_ptr() as usize - text.as_ptr() as usize;
+                let in_line = match e.file_id() {
+                    // A position counts characters.
+                    Some(id) if id == line_file_id => trimmed
+                        .char_indices()
+                        .nth(e.span().start().to_usize())
+                        .map_or(trimmed.len(), |(i, _)| i),
+                    _ => 0,
+                };
+                let at = saturating_byte_index(line_start + in_line);
                 let mut message = format!("invalid JSON on line {}", line_num + 1);
                 if let (SourceError::InvalidYaml(why, ..), true) = (e, aliased > MAX_ALIASED_VALUES)
                 {
                     message = format!("{message}: {why}");
                 }
-                return Err(SourceError::InvalidJsonl(message, file_id, Span::default()));
+                return Err(SourceError::InvalidJsonl(
+                    message,
+                    file_id,
+                    Span::new(at, at),
+                ));
             }
         }
     }
