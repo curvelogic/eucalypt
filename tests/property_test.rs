@@ -2,11 +2,12 @@
 //! Property-based tests for eucalypt — verifying structural invariants
 //! across randomly generated inputs.
 //!
-//! Tests are organised into three groups:
+//! Tests are organised into four groups:
 //!
 //! - **Group 1**: Round-trip and idempotence (formatter, source rendering)
 //! - **Group 2**: Type-system invariants (reflexivity, transitivity, symmetry)
 //! - **Group 3**: GC invariants (allocation + evaluation under GC verification)
+//! - **Group 4**: Binding passes (scope splitting and merging)
 //!
 //! Run with `cargo test --test property_test`.
 //! For deeper runs: `PROPTEST_CASES=10000 cargo test --test property_test`.
@@ -680,5 +681,187 @@ mod gc_properties {
                 .prop_map(|ns| format!("[{}] foldl((+), 0)", ns.join(", "))),
         ]
         .boxed()
+    }
+}
+
+// ── Group 4: Binding passes ───────────────────────────────────────────────────
+
+/// Splitting scopes into dependency groups and merging nested ones must leave
+/// every reference meaning the binding it meant before, however often a name is
+/// shadowed or repeated (eu-xind0.1).
+mod binding_passes {
+    use super::*;
+    use eucalypt::common::sourcemap::Smid;
+    use eucalypt::core::binding::{BoundVar, CoreBinding, Scope, Var};
+    use eucalypt::core::dependency::split_letrecs;
+    use eucalypt::core::expr::LetType;
+    use eucalypt::core::reflatten::reflatten;
+
+    /// The shape of a program: references are picks among whatever is in scope.
+    #[derive(Debug, Clone)]
+    enum Shape {
+        Leaf,
+        Ref(prop::sample::Index),
+        List(Vec<Shape>),
+        Lam(Vec<usize>, Box<Shape>),
+        Let(Vec<(usize, Shape)>, Box<Shape>, LetType),
+    }
+
+    /// Few enough names that most scopes shadow one another.
+    const NAMES: [&str; 3] = ["a", "b", "c"];
+
+    fn arb_shape() -> impl Strategy<Value = Shape> {
+        let leaf = prop_oneof![
+            1 => Just(Shape::Leaf),
+            4 => any::<prop::sample::Index>().prop_map(Shape::Ref),
+        ];
+        let name = || 0..NAMES.len();
+        let let_type = prop_oneof![
+            5 => Just(LetType::OtherLet),
+            1 => Just(LetType::DefaultBlockLet),
+        ];
+        leaf.prop_recursive(6, 48, 4, move |inner| {
+            prop_oneof![
+                2 => pvec(inner.clone(), 0..4).prop_map(Shape::List),
+                1 => (pvec(name(), 1..3), inner.clone())
+                    .prop_map(|(params, body)| Shape::Lam(params, Box::new(body))),
+                5 => (pvec((name(), inner.clone()), 1..4), inner, let_type.clone())
+                    .prop_map(|(bindings, body, t)| Shape::Let(bindings, Box::new(body), t)),
+            ]
+        })
+    }
+
+    /// Build the expression, with every reference bound by position and every
+    /// leaf a different number.
+    fn build(shape: &Shape, scopes: &mut Vec<Vec<usize>>, next: &mut i64) -> RcExpr {
+        let s = Smid::default();
+        let mut leaf = || {
+            *next += 1;
+            RcExpr::from(Expr::Literal(s, Primitive::Num((*next).into())))
+        };
+        match shape {
+            Shape::Leaf => leaf(),
+            Shape::Ref(pick) => {
+                let visible: Vec<(usize, usize)> = scopes
+                    .iter()
+                    .rev()
+                    .enumerate()
+                    .flat_map(|(scope, names)| (0..names.len()).map(move |b| (scope, b)))
+                    .collect();
+                if visible.is_empty() {
+                    return leaf();
+                }
+                let (scope, binder) = visible[pick.index(visible.len())];
+                let name = NAMES[scopes[scopes.len() - 1 - scope][binder]];
+                RcExpr::from(Expr::Var(
+                    s,
+                    Var::Bound(BoundVar {
+                        scope: scope as u32,
+                        binder: binder as u32,
+                        name: Some(name.to_string()),
+                    }),
+                ))
+            }
+            Shape::List(items) => RcExpr::from(Expr::List(
+                s,
+                items.iter().map(|i| build(i, scopes, next)).collect(),
+            )),
+            Shape::Lam(params, body) => {
+                scopes.push(params.clone());
+                let body = build(body, scopes, next);
+                scopes.pop();
+                let pattern = params.iter().map(|n| NAMES[*n].to_string()).collect();
+                RcExpr::from(Expr::Lam(s, false, Scope { pattern, body }))
+            }
+            Shape::Let(bindings, body, let_type) => {
+                scopes.push(bindings.iter().map(|(n, _)| *n).collect());
+                let pattern = bindings
+                    .iter()
+                    .map(|(n, rhs)| {
+                        CoreBinding::new(NAMES[*n].to_string(), build(rhs, scopes, next))
+                    })
+                    .collect();
+                let body = build(body, scopes, next);
+                scopes.pop();
+                RcExpr::from(Expr::Let(s, Scope { pattern, body }, *let_type))
+            }
+        }
+    }
+
+    enum Entry<'a> {
+        Binding(&'a RcExpr),
+        Param(usize, usize),
+    }
+
+    struct Env<'a> {
+        entries: Vec<Entry<'a>>,
+        outer: Option<&'a Env<'a>>,
+    }
+
+    /// What a program evaluates to, by following references to the bindings
+    /// they are bound to, up to `fuel` of them on any path.
+    fn meaning(expr: &RcExpr, env: Option<&Env>, lams: usize, fuel: usize) -> String {
+        match &*expr.inner {
+            Expr::Literal(_, Primitive::Num(n)) => n.to_string(),
+            Expr::Var(_, Var::Bound(bv)) => {
+                let mut env = env.expect("reference to no scope");
+                for _ in 0..bv.scope {
+                    env = env.outer.expect("reference to no scope");
+                }
+                match env.entries[bv.binder as usize] {
+                    Entry::Param(lam, i) => format!("p{lam}.{i}"),
+                    Entry::Binding(_) if fuel == 0 => "…".to_string(),
+                    Entry::Binding(rhs) => meaning(rhs, Some(env), lams, fuel - 1),
+                }
+            }
+            Expr::List(_, items) => {
+                let items: Vec<String> =
+                    items.iter().map(|i| meaning(i, env, lams, fuel)).collect();
+                format!("[{}]", items.join(" "))
+            }
+            Expr::Lam(_, _, scope) => {
+                let entries = (0..scope.pattern.len())
+                    .map(|i| Entry::Param(lams, i))
+                    .collect();
+                let env = Env {
+                    entries,
+                    outer: env,
+                };
+                format!("λ({})", meaning(&scope.body, Some(&env), lams + 1, fuel))
+            }
+            Expr::Let(_, scope, _) => {
+                let entries = scope
+                    .pattern
+                    .iter()
+                    .map(|b| Entry::Binding(&b.expr))
+                    .collect();
+                let env = Env {
+                    entries,
+                    outer: env,
+                };
+                meaning(&scope.body, Some(&env), lams, fuel)
+            }
+            other => panic!("not generated: {other:?}"),
+        }
+    }
+
+    fn observe(expr: &RcExpr) -> String {
+        meaning(expr, None, 0, 5)
+    }
+
+    proptest! {
+        #![proptest_config(config())]
+
+        #[test]
+        fn passes_keep_what_references_mean(shape in arb_shape()) {
+            let program = build(&shape, &mut vec![], &mut 0);
+            let expected = observe(&program);
+
+            let split = split_letrecs(&program);
+            prop_assert_eq!(&observe(&split), &expected, "after splitting");
+            prop_assert_eq!(&observe(&reflatten(&program)), &expected, "after merging");
+            prop_assert_eq!(&observe(&reflatten(&split)), &expected, "after both");
+            prop_assert_eq!(&split_letrecs(&program), &split, "splitting twice");
+        }
     }
 }

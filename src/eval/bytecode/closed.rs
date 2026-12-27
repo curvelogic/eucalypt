@@ -42,19 +42,14 @@ pub(crate) const DEMETA_HANDLER_FRAME: usize = 2;
 /// Slots a `DeMeta` `or_else` frame holds.
 pub(crate) const DEMETA_OR_ELSE_FRAME: usize = 1;
 
-/// Slots a case branch for `tag` pushes: the constructor's arity, except
-/// `BlockKvList`, which is built with a single field although its arity is
-/// 2. `None` for tags that are not data constructors.
+/// Slots a case branch for `tag` pushes: the constructor's arity. `None` for
+/// tags that are not data constructors.
 ///
 /// The single source of truth for branch frame sizes: used by this
 /// analysis and by the machine's `free_slots`, and checked against the
 /// frame `return_data` builds by its `debug_assert`.
 pub(crate) fn branch_frame_size(tag: Tag) -> Option<usize> {
-    match DataConstructor::try_from(tag) {
-        Ok(DataConstructor::BlockKvList) => Some(1),
-        Ok(dc) => Some(dc.arity()),
-        Err(_) => None,
-    }
+    DataConstructor::try_from(tag).ok().map(|dc| dc.arity())
 }
 
 /// Every local ref in `syn` stays within the `s` slots introduced so far.

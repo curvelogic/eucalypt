@@ -83,14 +83,14 @@ lazy_static! {
             strict: vec![0],
         },
         Intrinsic { // 7
-            name: "NV.EMIT[*]",
-            ty: unit(),
-            strict: vec![0], // special case handling
+            name: "NV.EMIT[*]", // not implemented
+            ty: function(vec![list(), unit()]).unwrap(),
+            strict: vec![0],
         },
         Intrinsic { // 8
-            name: "NV.EMIT{*}",
-            ty: unit(),
-            strict: vec![0], // special case handling
+            name: "NV.EMIT{*}", // not implemented
+            ty: function(vec![block(), unit()]).unwrap(),
+            strict: vec![0],
         },
         Intrinsic { // 9
             name: "Emit.RenderKV",
@@ -160,7 +160,7 @@ lazy_static! {
     },
     Intrinsic { // 21
             name: "MATCHES_KEY",
-            ty: function(vec![unk(), sym()]).unwrap(),
+            ty: function(vec![unk(), sym(), bool_()]).unwrap(),
             strict: vec![0, 1],
     },
     Intrinsic { // 22
@@ -260,7 +260,7 @@ lazy_static! {
         },
     Intrinsic { //41
             name: "NIL",
-            ty: function(vec![list(), bool_()]).unwrap(),
+            ty: list(),
             strict: vec![],
     },
     Intrinsic { //42

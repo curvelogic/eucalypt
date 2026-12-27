@@ -3,6 +3,7 @@ use crate::common::depth::MAX_PARALLEL_DEPTH;
 use crate::common::diagnostic_json::FrameKind;
 use crate::common::evidence::{self, LabelSource};
 use crate::common::sourcemap::{compress_cycles, HasSmid, Smid, SourceMap};
+use crate::eval::bytecode::PAP_MAX_ARITY;
 use crate::eval::emit::Rejection;
 use crate::eval::stg::tags::DataConstructor;
 use crate::eval::types::IntrinsicType;
@@ -1328,6 +1329,14 @@ pub enum ExecutionError {
     FormatError(Smid, Box<(String, Number)>),
     #[error("expected scalar value")]
     NotScalar(Smid),
+    /// A function applied to only some of its arguments, with more of them
+    /// supplied, or more left to come, than a partial application can hold.
+    #[error(
+        "this partial application supplies {1} and leaves {2} of {} arguments, but the limit \
+         is {PAP_MAX_ARITY} of each",
+        .1 + .2
+    )]
+    PartialApplicationTooLarge(Smid, usize /* supplied */, usize /* pending */),
     /// An IO action spec field (`io.exec`, `io.shell`) or an element of a
     /// list-valued field has no scalar rendering, so it cannot become part
     /// of the command line (eu-2f4c1). `.1` is `(action, what, found)`, e.g.
@@ -1673,6 +1682,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::NotValue(s, _) => *s,
             ExecutionError::InvalidElement(s, _) => *s,
             ExecutionError::NotScalar(s) => *s,
+            ExecutionError::PartialApplicationTooLarge(s, _, _) => *s,
             ExecutionError::IoSpecNotScalar(s, _) => *s,
             ExecutionError::UnrepresentableValue(s, _, _) => *s,
             ExecutionError::UnrenderableShape(s, _, _) => *s,
@@ -2209,6 +2219,11 @@ impl ExecutionError {
                         .to_string(),
                 ]
             }
+            ExecutionError::PartialApplicationTooLarge(..) => vec![
+                "pass the remaining arguments in the same call, or take some of them together \
+                 in a list or block"
+                    .to_string(),
+            ],
             ExecutionError::BadNumberFormat(_, _) => {
                 vec![
                     "valid number formats are: integers (e.g. 42), decimals (e.g. 3.14), and \

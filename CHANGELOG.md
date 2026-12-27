@@ -21,9 +21,14 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` that begins with `-`, contains `:` or is `bare`. SHAs, tags and other branches work as before; one with a `/` in its name is still refused.
 - **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
 - **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
+- **A name defined in two nested scopes can give a different, correct result** (see *Fixed*): code in the outer scope that used the outer definition was sometimes given the inner one.
+- **A call with more than 255 arguments is an error** (see *Fixed*): it was left out of the output, or failed with an unrelated message.
 
 ### Fixed
 
+- **A name keeps the definition it was written against** — when a scope redefined a name from the scope around it, values in the outer scope could be given the inner definition: with `f(n): n * 10`, `{ a: f(1) b: a }.({ a: f(2) c: b }.[a, b, c])` gave `[10, 10, 10]` where it should give `[20, 10, 10]`.
+- **`eu dump split` and `eu dump stg` give the same output from run to run** — bindings that depend on each other could change order.
+- **Too many arguments is a clear error** — a call with more than 255 arguments could vanish from the output with exit code 0. That, a function of more than 255 parameters, and a partial application that supplies or leaves more than 16 arguments now stop with a message that states the limit and shows the place.
 - **`io.exec` passes every argument** — a command list built with `++`, `map` and the like was read only as far as it had been evaluated, so `io.exec(["echo", "a"] ++ ["b"])` ran `echo a`, with no error. Empty arguments at the end of a list were dropped as well, and `stdin` with the text `null` was taken as no input.
 - **An IO command that times out is killed** — it was left running, so steps after the timeout still happened. The time taken to write its `stdin` now counts too, a command that does not read its input no longer fails with `Broken pipe`, and one that writes a lot while it still has input to read no longer hangs. Output is limited to `--heap-limit-mib`; it was read without limit.
 - **A long chain of `io.bind` is not a crash** — binds nested in the first argument, as built by a fold over a list, overflowed the native stack at some 100,000 steps.

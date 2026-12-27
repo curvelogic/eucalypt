@@ -1,0 +1,3 @@
+exit: 1
+stderr: "too many parameters for one function: 256, but the limit is 255"
+location: 2:1

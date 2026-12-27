@@ -33,6 +33,10 @@ use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::intrinsic::CallGlobal3;
 use crate::eval::stg::runtime::NativeVariant;
 
+/// The most parameters a function may have, and the most arguments one call
+/// may pass: the engine holds both counts in a byte.
+pub const MAX_ARGS: usize = u8::MAX as usize;
+
 /// Errors found during compilation
 #[derive(Debug, Error)]
 pub enum CompileError {
@@ -40,8 +44,10 @@ pub enum CompileError {
     FreeVar(Smid, String),
     #[error("unresolvable bound variable reference")]
     BoundVarOverflowsContext,
-    #[error("exceed maximum number of lambda args")]
-    MaxLambdaArgs,
+    #[error("too many parameters for one function: {1}, but the limit is {MAX_ARGS}")]
+    TooManyParameters(Smid, usize),
+    #[error("too many arguments in one call: {1}, but the limit is {MAX_ARGS}")]
+    TooManyArguments(Smid, usize),
     #[error(
         "program too large for the bytecode engine: {0} bytes of code exceed the \
          32-bit code-offset limit ({} bytes)",
@@ -67,6 +73,7 @@ impl HasSmid for CompileError {
             BadSoupExpression(s) => s,
             BadArgTupleExpression(s) => s,
             UnexpectedExpression(s) => s,
+            TooManyParameters(s, _) | TooManyArguments(s, _) => s,
             _ => Smid::default(),
         }
     }
@@ -1701,7 +1708,8 @@ impl ProtoSyntax for ProtoLambda {
         }
 
         Ok(dsl::annotated_lambda(
-            args.try_into().or(Err(CompileError::MaxLambdaArgs))?,
+            args.try_into()
+                .or(Err(CompileError::TooManyParameters(self.annotation, args)))?,
             body,
             self.annotation,
         ))
@@ -2347,6 +2355,9 @@ impl<'rt> Compiler<'rt> {
         demand: Demand,
         self_recurse: Option<&str>,
     ) -> Result<Box<dyn ProtoSyntax>, CompileError> {
+        if args.len() > MAX_ARGS {
+            return Err(CompileError::TooManyArguments(smid, args.len()));
+        }
         Ok(Box::new(ProtoAppGroup::new(
             f.clone(),
             args.to_vec(),
