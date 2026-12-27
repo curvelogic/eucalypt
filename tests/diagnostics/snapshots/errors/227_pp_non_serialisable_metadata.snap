@@ -10,7 +10,7 @@ warnings: 0
 code: -
 primary: user tests/harness/errors/227_pp_non_serialisable_metadata.eu:14:12
 help-lines: 0
-note-lines: 0
+note-lines: 1
 secondary-labels: 1
 trace-frames: 1
 trace-user-frames: 1
@@ -27,5 +27,6 @@ error: par-map: cannot serialise a function across the parallel boundary
 16 │ result: [1, 2] par-map(mk)
    │                ----------- called from here
    │
+   = only numbers, strings, symbols, booleans, null, dates and types, and lists and blocks of these, can be passed to or from a worker
    = while evaluating (outermost first):
      - result at 227_pp_non_serialisable_metadata.eu:16:16
