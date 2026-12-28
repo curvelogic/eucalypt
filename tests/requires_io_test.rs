@@ -62,7 +62,10 @@ fn a_file_that_requires_io_is_skipped_whole() {
     let source = format!("{{ title: \"T\" requires-io: true }}\n{PURE}");
     let (code, stdout) = eu_test(&source, &[]);
     assert_eq!(code, Some(0), "{stdout}");
-    assert!(stdout.contains("T...SKIP (requires --allow-io)"), "{stdout}");
+    assert!(
+        stdout.contains("T...SKIP (requires --allow-io)"),
+        "{stdout}"
+    );
     assert!(!stdout.contains("PASS"), "{stdout}");
 }
 
