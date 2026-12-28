@@ -11,8 +11,11 @@
 //! unparenthesised operator expression the function operand of a
 //! catenation, and nowhere else.
 
-use std::path::Path;
-use std::process::Command;
+mod common;
+#[path = "common/notes.rs"]
+mod notes;
+
+use notes::Run;
 
 const PRELUDE: &str = "\
 (l <+> r): l + r
@@ -23,64 +26,19 @@ xs: [1, 2, 3]
 xss: [[1], [2]]
 ";
 
-/// Run `x: <expr>` and return (exit code, stdout, the diagnostic's notes).
-fn run(expr: &str) -> (i32, String, Vec<String>) {
-    let file = std::env::temp_dir().join(format!(
-        "eu-catenation-note-{}-{:x}.eu",
-        std::process::id(),
-        fxhash(expr)
-    ));
-    std::fs::write(&file, format!("{PRELUDE}x: {expr}\n")).unwrap();
-    let out = Command::new(Path::new(env!("CARGO_BIN_EXE_eu")))
-        .args([
-            "--heap-limit-mib",
-            "1024",
-            "--error-format",
-            "json",
-            "-e",
-            "x",
-        ])
-        .arg(&file)
-        .output()
-        .expect("failed to run eu");
-    let _ = std::fs::remove_file(&file);
-    let code = out.status.code().unwrap_or(-1);
-    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let notes = stderr
-        .lines()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter_map(|v| v.get("notes").and_then(|n| n.as_array()).cloned())
-        .flatten()
-        .filter_map(|n| n.as_str().map(str::to_string))
-        .collect();
-    (code, stdout, notes)
-}
-
-fn fxhash(s: &str) -> u64 {
-    s.bytes().fold(0xcbf29ce484222325u64, |h, b| {
-        (h ^ b as u64).wrapping_mul(0x100000001b3)
-    })
+/// Run `x: <expr>` after the shared declarations.
+fn run(expr: &str) -> Run {
+    notes::run(env!("CARGO_BIN_EXE_eu"), PRELUDE, &["-e", "x"], expr)
 }
 
 /// `expr` fails and its notes include exactly `note`.
 fn assert_note(expr: &str, note: &str) {
-    let (code, _, notes) = run(expr);
-    assert_ne!(code, 0, "`{expr}` should fail");
-    assert!(
-        notes.iter().any(|n| n == note),
-        "`{expr}`: expected the note\n  {note}\ngot notes: {notes:#?}"
-    );
+    notes::assert_note(expr, &run(expr), note);
 }
 
-/// `expr` fails and no note states how a pipeline was read.
+/// `expr` fails and no note says 'was read as'.
 fn assert_no_note(expr: &str) {
-    let (code, _, notes) = run(expr);
-    assert_ne!(code, 0, "`{expr}` should fail");
-    assert!(
-        !notes.iter().any(|n| n.contains("was read as")),
-        "`{expr}`: expected no parse note, got notes: {notes:#?}"
-    );
+    notes::assert_no_note(expr, &run(expr), "was read as");
 }
 
 fn parse_note(whole: &str, read: &str, fix: &str) -> String {
@@ -322,7 +280,11 @@ fn argument_of_identity_function() {
 /// A legitimate operator step, `c f ∘ g`, is not an error.
 #[test]
 fn legitimate_operator_step() {
-    let (code, stdout, notes) = run("2 inc ∘ inc");
+    let Run {
+        code,
+        stdout,
+        notes,
+    } = run("2 inc ∘ inc");
     assert_eq!(code, 0, "notes: {notes:#?}");
     assert!(stdout.contains('4'), "stdout: {stdout}");
 }

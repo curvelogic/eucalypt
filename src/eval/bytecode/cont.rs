@@ -1,12 +1,9 @@
 //! Bytecode continuations (spec §6.2).
 //!
-//! A parallel to `machine::cont::Continuation`, with `CodeRef` bytecode
-//! offsets in place of every `RefPtr<HeapSyn>`. The seven variants and
-//! their runtime roles are unchanged; the GC impl mirrors the HeapSyn
-//! one **minus** code-pointer scanning: `CodeRef` branch bodies,
-//! fallbacks, handlers and seq bodies are inert `u32`s. Only heap values
-//! — env frames, `ApplyTo`/`LookupLitForce` closures, and the `Array`
-//! backings — are traced. The exception is `Update`'s `Array` backing,
+//! Code pointers are `CodeRef` bytecode offsets, so the GC impl has none to
+//! scan: branch bodies, fallbacks, handlers and seq bodies are inert `u32`s.
+//! Only heap values — env frames, `ApplyTo`/`LookupLitForce` closures, and the
+//! `Array` backings — are traced. The exception is `Update`'s `Array` backing,
 //! which is held weakly: it is not traced, only forwarded, and an `Update`
 //! whose backing nothing else reached is cleared through
 //! `GcScannable::process_weak` (eu-x4ygj).
@@ -213,7 +210,7 @@ impl GcScannable for BcContinuation {
             } => {
                 // The branch table is a heap `Array`, so its backing is
                 // marked/evacuated — but its entries are inert `CodeRef`s,
-                // so (unlike the HeapSyn continuation) no entry is traced.
+                // so no entry is traced.
                 marker.scan_backing(branch_table, scope, out);
                 // `fallback` is an inert `CodeRef` — not traced.
                 if marker.mark(*environment) {

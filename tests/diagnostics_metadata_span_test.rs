@@ -13,27 +13,13 @@
 //! from that Smid reported line 1 (the doc comment) instead of line 2 (the
 //! declaration head). This test asserts no diagnostic label — primary or
 //! secondary — ever lands on the metadata line.
-use std::process::Command;
+mod common;
+#[path = "common/json_error.rs"]
+mod json_error;
 
-/// Extract the JSON error from combined stdout/stderr, scanning from the
-/// bottom (mirrors `tests/diagnostics_invariants.rs`'s `last_json_error`,
-/// since the JSON lines of any warnings precede the error's).
-fn last_json_error(streams: &[&str]) -> Option<serde_json::Value> {
-    for stream in streams {
-        for line in stream.lines().rev() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                if v["level"] == "error" {
-                    return Some(v);
-                }
-            }
-        }
-    }
-    None
-}
+use common::BoundedOutput;
+use json_error::last_json_error;
+use std::process::Command;
 
 #[test]
 fn declaration_label_span_excludes_leading_metadata() {
@@ -44,8 +30,7 @@ fn declaration_label_span_excludes_leading_metadata() {
     let out = Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["--error-format", "json", "--heap-limit-mib", "2048"])
         .arg(path)
-        .output()
-        .expect("run eu");
+        .bounded_output();
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     let v = last_json_error(&[&stderr, &stdout])

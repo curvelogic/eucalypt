@@ -116,7 +116,6 @@ impl ScopeCompressor {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn permutation_from_let_scope(scope: &LetScope<RcExpr>) -> Permutation {
     let mut perm = Vec::new();
     let mut i = 0;

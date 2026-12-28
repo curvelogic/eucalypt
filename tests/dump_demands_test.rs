@@ -12,6 +12,9 @@
 //! the source prelude; `scripts/blob-mode-tests.sh` runs this target with
 //! one, where the first run is blob mode.
 
+mod common;
+
+use common::BoundedOutput;
 use std::process::Command;
 
 /// A user function strict in its argument only through a prelude call.
@@ -36,7 +39,7 @@ fn dumped_signature_of_f(source_prelude: bool) -> Option<String> {
     } else {
         cmd.env_remove("EU_SOURCE_PRELUDE");
     }
-    let output = cmd.output().expect("run eu dump demands");
+    let output = cmd.bounded_output();
     assert!(
         output.status.success(),
         "eu dump demands failed: {}",

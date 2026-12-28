@@ -27,6 +27,9 @@
 //! blob first and so do run this file.
 #![cfg(prelude_blob_ok)]
 
+mod common;
+
+use common::BoundedOutput;
 use std::process::Command;
 
 /// Run `eu --strict <file>` (the evaluate path, no subcommand) on `src` and
@@ -40,8 +43,7 @@ fn run_eval_strict(name: &str, src: &str) -> (i32, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["--strict", "--heap-limit-mib", "2048"])
         .arg(&path)
-        .output()
-        .expect("run eu");
+        .bounded_output();
 
     (
         out.status.code().unwrap_or(-1),

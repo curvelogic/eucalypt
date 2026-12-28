@@ -30,7 +30,7 @@
 //! EU_UPDATE_SCANNER_TABLES=1 cargo test --test tree_sitter_scanner_tables_test
 //! ```
 //!
-//! then regenerate the parser and rebuild the WASM (`npx tree-sitter generate`
+//! then regenerate the parser and rebuild the WASM (`npm run build`
 //! and `npm run build-wasm` in the grammar directory).
 
 use eucalypt::syntax::rowan::lex::{
@@ -266,8 +266,8 @@ fn stable_probes() -> Vec<u32> {
 }
 
 const REGENERATE: &str = "regenerate with `EU_UPDATE_SCANNER_TABLES=1 cargo test --test \
-    tree_sitter_scanner_tables_test` under the Rust stable CI uses, then run `npm ci && npx \
-    tree-sitter generate && npm run build-wasm` in editors/tree-sitter-eucalypt and commit \
+    tree_sitter_scanner_tables_test` under the Rust stable CI uses, then run `npm ci && npm run \
+    build && npm run build-wasm` in editors/tree-sitter-eucalypt and commit \
     grammar.js, src/, tree-sitter-eucalypt.wasm and wasm-manifest.json";
 
 /// Replace the block of `path` between `begin` and `end` with `text`.

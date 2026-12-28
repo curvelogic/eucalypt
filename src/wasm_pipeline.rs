@@ -1137,20 +1137,27 @@ mod tests {
 
     #[test]
     fn test_unit_parse_error() {
-        let result = evaluate_unit("{{{{", "json");
-        // Under resilient parsing the partial tree may evaluate cleanly (Ok)
-        // or fail at a later stage (Err).  Both are acceptable; when Err the
-        // parse errors must appear in the notes.
-        match result {
-            Ok(_) => {}
-            Err(e) => {
-                let notes = e.notes.as_deref().unwrap_or(&[]);
-                assert!(
-                    notes.iter().any(|n| n.to_lowercase().contains("parse")),
-                    "Err result must carry parse-error notes; got: {notes:?}"
-                );
-            }
+        // What can be read of a broken unit is evaluated, so that a program
+        // still being typed renders.
+        for (source, expected) in [
+            ("{{{{", "{}\n"),
+            ("x: 1\ny: (2", "{\n  \"x\": 1,\n  \"y\": 2\n}\n"),
+        ] {
+            assert_eq!(
+                evaluate_unit(source, "json").as_deref().ok(),
+                Some(expected)
+            );
         }
+        // When that fails, the parse error is noted with the failure.
+        let error = evaluate_unit("x: no-such\ny: {", "json").unwrap_err();
+        assert_eq!(error.message, "unresolved variable 'no-such'");
+        let notes = error.notes.unwrap_or_default();
+        assert!(
+            notes
+                .iter()
+                .any(|n| n == "2:4: parse error: unterminated block (missing '}')"),
+            "got notes: {notes:?}"
+        );
     }
 
     /// eu-pken2: empty soups in a partial tree. Empty metadata is dropped,

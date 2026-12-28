@@ -446,11 +446,10 @@ EU_GC_VERIFY=2 EU_GC_STRESS=1 EU_GC_POISON=1 \
   timeout 600 ./target/release/eu test --allow-io tests/harness
 ```
 
-### Benchmark Tests
+### Benchmarks
 
-Allocation-heavy benchmark programs in `tests/harness/bench/` include
-`004_generations.eu`, `007_short_lived.eu`, `008_long_lived_graph.eu` and
-`009_fragmentation.eu`.
+See `gc-benchmarking.md` for the benchmark programs and how to compare two
+builds.
 
 ## Limitations
 

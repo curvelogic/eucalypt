@@ -119,18 +119,6 @@ past the limit. Do not combine it with a heap-limit test.
 
 ### Runtime Diagnostics
 
-#### `EU_STACK_DIAG=1`
-
-Log continuation stack composition to stderr whenever a new maximum
-stack depth is reached. Useful for investigating stack overflow or
-understanding evaluation depth for specific programs.
-
-Output format shows the count of each continuation type:
-
-```
-STACK MAX 1024: Branch=512 Update=256 ApplyTo=128 DeMeta=64 ...
-```
-
 #### `EU_ERROR_TRACE_DUMP=1`
 
 On every execution error, dump the full environment trace and stack

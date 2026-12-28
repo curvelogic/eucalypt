@@ -13,7 +13,7 @@
 
 mod common;
 
-use common::run_with_deadline;
+use common::{run_with_deadline, BoundedOutput};
 use eucalypt::eval::machine::crash;
 use eucalypt::eval::machine::metrics::{Clock, ThreadOccupation};
 use eucalypt::eval::memory::collect::{
@@ -101,8 +101,7 @@ fn crash_in_child(mode: &str) -> String {
         .env(MODE, mode)
         // Stress mode would make every collection an evacuating one.
         .env_remove("EU_GC_STRESS")
-        .output()
-        .unwrap();
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let signal = output.status.signal();
     assert!(

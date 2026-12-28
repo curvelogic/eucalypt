@@ -224,7 +224,7 @@ const OPERATOR_RE = new RegExp(`[${OPERATOR_START}][${OPERATOR_CONT}]*`, 'u');
 // This tree-sitter grammar hardcodes specific pairs instead.  To add a new
 // bracket pair, add the open character to BRACKET_OPEN_RE and the corresponding
 // close character to BRACKET_CLOSE_RE, then regenerate parser.c with
-// `tree-sitter generate`.
+// `npm run build`.
 const BRACKET_OPEN_RE = /[⟦⟨⟪⌈⌊⦃⦇⦉«‹【〔〖〘〚]/;
 const BRACKET_CLOSE_RE = /[⟧⟩⟫⌉⌋⦄⦈⦊»›】〕〗〙〛]/;
 

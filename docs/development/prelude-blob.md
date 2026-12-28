@@ -44,8 +44,8 @@ which hold the freshness hash (`cmp -i 32 before.blob after.blob`).
 Both paths produce identical results for identical eucalypt programs — the
 fallback exists precisely so a plain checkout without a generated blob
 still works correctly. But they are **not tick-equivalent** on
-arithmetic-dense, strictly-recursive code. On the naive-fibonacci benchmark
-(`tests/harness/bench/001_naive_fib.eu`, `fib(30)`):
+arithmetic-dense, strictly-recursive code. On a naive Fibonacci
+(`fib(n): if(n <= 1, 1, fib(n - 1) + fib(n - 2))`, `fib(30)`):
 
 | Configuration | VM ticks |
 |---|---|

@@ -61,7 +61,7 @@ pub const HEAP_LIMIT_MIB: &str = "2048";
 
 /// Corpus roots, as (directory relative to the repo root, snapshot subdirectory).
 ///
-/// * `tests/harness/errors` — the 179-fixture error corpus. Its `.expect`
+/// * `tests/harness/errors` — the error corpus. Its `.expect`
 ///   sidecars assert regexes; the snapshots capture what the user actually sees.
 /// * `tests/diagnostics/corpus` — the provocation corpus behind the objective
 ///   invariant gate (eu-1tkk.7.2).
@@ -231,7 +231,6 @@ pub fn run_fixture(binary: &Path, cwd: &Path, fixture: &Fixture, mode: Mode) -> 
     // rendering, so clear the ones that do.
     for var in [
         "EU_ERROR_TRACE_DUMP",
-        "EU_STACK_DIAG",
         "EU_IO_TRACE",
         "EU_GC_VERIFY",
         "EU_GC_POISON",
@@ -1074,13 +1073,23 @@ pub fn write_capture(dir: &Path, snapshots: &[Snapshot]) -> std::io::Result<Vec<
     Ok(written)
 }
 
-/// Remove `.snap` files under `dir` that no longer correspond to a fixture.
-pub fn prune_orphans(dir: &Path, snapshots: &[Snapshot]) -> std::io::Result<Vec<PathBuf>> {
+/// What a rendered `.snap` document says of itself before its first section:
+/// its format version, fixture and arguments. `prelude-modes:` is left out,
+/// since a build with no blob captures only one mode.
+pub fn preamble(doc: &str) -> Vec<&str> {
+    doc.lines()
+        .take_while(|l| !l.starts_with("==="))
+        .filter(|l| !l.is_empty() && !l.starts_with("prelude-modes:"))
+        .collect()
+}
+
+/// The `.snap` files under `dir` that no longer correspond to a fixture.
+pub fn orphans(dir: &Path, snapshots: &[Snapshot]) -> Vec<PathBuf> {
     let keep: std::collections::BTreeSet<PathBuf> = snapshots
         .iter()
         .map(|s| snapshot_path(dir, &s.id))
         .collect();
-    let mut removed = Vec::new();
+    let mut found = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&d) else {
@@ -1091,12 +1100,21 @@ pub fn prune_orphans(dir: &Path, snapshots: &[Snapshot]) -> std::io::Result<Vec<
             if p.is_dir() {
                 stack.push(p);
             } else if p.extension().and_then(|e| e.to_str()) == Some("snap") && !keep.contains(&p) {
-                std::fs::remove_file(&p)?;
-                removed.push(p);
+                found.push(p);
             }
         }
     }
-    Ok(removed)
+    found.sort();
+    found
+}
+
+/// Remove the [`orphans`], returning them.
+pub fn prune_orphans(dir: &Path, snapshots: &[Snapshot]) -> std::io::Result<Vec<PathBuf>> {
+    let orphans = orphans(dir, snapshots);
+    for p in &orphans {
+        std::fs::remove_file(p)?;
+    }
+    Ok(orphans)
 }
 
 /// Render the divergence inventory: every fixture whose blob-prelude and
@@ -1153,15 +1171,14 @@ pub fn render_divergence_doc(snapshots: &[Snapshot]) -> String {
 /// (bytecode, pre-decoded dispatch) — `eu_binary()` in
 /// `tests/diagnostics_snapshots.rs` spawns the release `eu` this test binary
 /// was built alongside, with no `EU_PREDECODE` override. The one non-default
-/// dispatch path left (`EU_PREDECODE=0`, byte-dispatch — HeapSyn, the other
-/// one this note used to also cover, was deleted by the Phase 4 collapse,
-/// eu-oufc) is a separate, already-tracked issue (eu-l51r7): asserted
-/// nowhere in this corpus, and it diverges from these same goldens on a
-/// further, disjoint set of fixtures. Recorded by hand (not computed from a
-/// live run of every dispatch path) because capturing that would need
-/// another full corpus sweep; update the count here whenever eu-l51r7's own
-/// inventory moves. Tagged eu-1hcw: when that bead deletes the byte-dispatch
-/// path, this note (and eu-l51r7's remaining half) goes with it.
+/// dispatch path left (`EU_PREDECODE=0`, byte-dispatch) is a separate,
+/// already-tracked issue (eu-l51r7): asserted nowhere in this corpus, and it
+/// diverges from these same goldens on a further, disjoint set of fixtures.
+/// Recorded by hand (not computed from a live run of every dispatch path)
+/// because capturing that would need another full corpus sweep; update the
+/// count here whenever eu-l51r7's own inventory moves. Tagged eu-1hcw: when
+/// that bead deletes the byte-dispatch path, this note (and eu-l51r7's
+/// remaining half) goes with it.
 fn engine_scope_note() -> String {
     "\n## Engine scope\n\n\
      The table above is for the **default engine** (bytecode, pre-decoded \

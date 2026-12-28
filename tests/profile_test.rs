@@ -5,6 +5,9 @@
 //! dispatch loops, the driver and the source map, and only an end-to-end run
 //! shows that a known hot function is the one charged.
 
+mod common;
+
+use common::BoundedOutput;
 use std::process::Command;
 
 /// `hot` loops 20,000 times in user code; `cold` does one addition. The
@@ -81,8 +84,7 @@ fn profile_charges_the_hot_function() {
         .arg(&folded)
         .arg("-S")
         .arg(&program)
-        .output()
-        .expect("run eu");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "eu failed: {stderr}");
     assert!(
@@ -148,8 +150,7 @@ fn profile_is_off_by_default() {
     let output = Command::new(env!("CARGO_BIN_EXE_eu"))
         .arg("run")
         .arg(&program)
-        .output()
-        .expect("run eu");
+        .bounded_output();
     assert!(output.status.success());
     assert!(!String::from_utf8_lossy(&output.stderr).contains("Profile: "));
 }

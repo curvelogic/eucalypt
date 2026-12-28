@@ -358,11 +358,8 @@ fn render_bar(value: f64, max_value: f64) -> String {
 ///
 /// The VM occupation timings (mutator vs GC) are deliberately excluded from
 /// this sum: they partition the *same* eval/render/IO span a second way, so
-/// adding them would double-count evaluation (the bug found in eu-mhjz where
-/// HeapSyn's `Total` was ~2× the real wall clock while the bytecode engine —
-/// which reported no VM timings — counted once). Excluding VM here makes the
-/// `Total` single-counted and directly comparable across both engines. The
-/// mutator/GC breakdown remains visible in the dedicated VM and GC sections.
+/// adding them would double-count evaluation (eu-mhjz). The mutator/GC
+/// breakdown remains visible in the dedicated VM and GC sections.
 fn render_summary_bar(pipeline: &[(String, Duration)], io: &[(String, Duration)]) -> String {
     let mut fractions: Vec<(String, f64)> = Vec::new();
 

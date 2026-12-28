@@ -1,24 +1,11 @@
+mod common;
+#[path = "common/json_error.rs"]
+mod json_error;
+
+use common::BoundedOutput;
+use json_error::last_json_error;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// Extract the last JSON error from a stream: the diagnostic, which `eu
-/// --error-format json` writes after any warnings. Mirrors
-/// `last_json_error` in `tests/diagnostics_invariants.rs`, which gates the
-/// same emitter.
-fn last_json_error(stream: &str) -> Option<serde_json::Value> {
-    for line in stream.lines().rev() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-            if v["level"] == "error" {
-                return Some(v);
-            }
-        }
-    }
-    None
-}
 
 /// Per-call counter so concurrent `run_json` calls (cargo runs tests in this
 /// file as threads within one process, so `std::process::id()` alone is
@@ -36,8 +23,7 @@ fn run_case(src: &str, extra: &[&str]) -> std::process::Output {
         .args(["--error-format", "json", "--heap-limit-mib", "2048"])
         .args(extra)
         .arg(&path)
-        .output()
-        .expect("run eu")
+        .bounded_output()
 }
 
 /// Every line `eu` wrote to stderr, each of which must be a JSON object, as
@@ -62,11 +48,11 @@ fn run_json(src: &str) -> serde_json::Value {
     let out = run_case(src, &[]);
     // JSON diagnostic may land on stdout or stderr depending on wiring; check
     // both, taking the LAST JSON error from each (see
-    // `last_json_error` doc above).
+    // `last_json_error`).
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    last_json_error(&stderr)
-        .or_else(|| last_json_error(&stdout))
+    last_json_error(&[&stderr])
+        .or_else(|| last_json_error(&[&stdout]))
         .unwrap_or_else(|| panic!("no JSON diagnostic parsed\nstdout={stdout}\nstderr={stderr}"))
 }
 
@@ -138,8 +124,7 @@ fn errors_before_evaluation_are_json_lines() {
     let out = Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["--error-format", "json", "one.eu", "two.eu"])
         .current_dir(dir.path())
-        .output()
-        .expect("run eu");
+        .bounded_output();
     let found = diagnostics(&out);
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.iter().all(|d| d.0 == "error"), "{found:?}");
@@ -154,8 +139,7 @@ fn errors_before_evaluation_are_json_lines() {
     // One with no location: a file that is not there.
     let out = Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["--error-format", "json", "no-such-file.eu"])
-        .output()
-        .expect("run eu");
+        .bounded_output();
     let found = diagnostics(&out);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "error");
@@ -200,8 +184,7 @@ fn files_that_cannot_be_written_are_reported_as_json_lines() {
 fn error_command_prints_catalogue_entry() {
     let out = Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["error", "EU-EVAL-TYPE"])
-        .output()
-        .expect("run eu error");
+        .bounded_output();
     assert!(
         out.status.success(),
         "eu error EU-EVAL-TYPE should exit 0, stderr={}",
@@ -229,8 +212,7 @@ fn a_missing_working_directory_is_a_json_line_with_its_hints() {
         ])
         .arg(&gone)
         .arg(env!("CARGO_BIN_EXE_eu"))
-        .output()
-        .expect("run eu");
+        .bounded_output();
     let found = diagnostics(&out);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "warning");

@@ -3,13 +3,8 @@
 //! (`EU_PREDECODE`, eu-2sa6.13) — and assert they agree (spec §9, REFINEMENT
 //! B — harness-first on synthetic programs, before the prelude).
 //!
-//! This used to be a 3-mode gate also covering the legacy HeapSyn tree-walk
-//! machine as the reference engine (design doc §6 Step A, eu-ntwg.3).
-//! HeapSyn was deleted by the Phase 4 collapse (eu-oufc); [`assert_two_way`]
-//! is what remains of [`assert_three_way`] with the HeapSyn leg removed —
-//! the byte-vs-pre-decoded comparison is still a genuinely different
-//! execution path (eu-1hcw retains it through a soak period) and is not a
-//! comparison of the default engine against itself.
+//! The two are genuinely different execution paths; the byte path is retained
+//! through a soak period (eu-1hcw).
 //!
 //! This validates the bytecode machine's two dispatch paths agree at the
 //! value level (exit code) using the same runtime globals for both.
@@ -27,9 +22,7 @@ use crate::eval::machine::intrinsic::StgIntrinsic;
 use crate::eval::stg::runtime::{Runtime, StandardRuntime};
 use crate::eval::stg::syntax::StgSyn;
 
-/// The 2-mode agreement mechanism (was the 3-mode gate of design doc §6 Step
-/// A, eu-ntwg.3, before the Phase 4 collapse deleted the HeapSyn leg):
-/// given the same case's result from both bytecode dispatch configurations,
+/// Given the same case's result from both bytecode dispatch configurations,
 /// assert they are equal. Kept as a named function (rather than inlining
 /// `assert_eq!`) so every call site's failure message names the two
 /// configurations consistently.
@@ -152,11 +145,8 @@ fn assert_engines_render_agree(syntax: Rc<StgSyn>) -> String {
 /// Run `syntax` — which must raise a `LookupFailure` — through both
 /// bytecode dispatch configurations and assert they agree on the failing
 /// key, its suggestions and the available keys via [`assert_two_way`].
-/// Regression guard for the `LOOKUP_FAIL` diagnostic path on the bytecode
-/// engine (eu-ter9): its key collection must go through the neutral ABI,
-/// not the HeapSyn-only `nav` navigator (which panicked on the bytecode
-/// engine, back when HeapSyn was a second engine to panic relative to —
-/// deleted by the Phase 4 collapse, eu-oufc).
+/// Regression guard for the `LOOKUP_FAIL` diagnostic path (eu-ter9): its key
+/// collection must go through the intrinsic ABI.
 fn assert_engines_lookup_fail_agree(syntax: Rc<StgSyn>, bifs: Vec<Box<dyn StgIntrinsic>>) {
     use crate::eval::error::ExecutionError;
 
@@ -383,7 +373,7 @@ mod tests {
     #[test]
     fn agree_on_not_value_boolean() {
         // Ann(S, __STR(true)) — passing a boolean to an intrinsic that resolves
-        // its argument to a native. Both engines must classify the boolean
+        // its argument to a native. Both dispatch paths must classify the boolean
         // identically ("a boolean (true)", not the pre-fix garbled "expected a
         // native value") and carry the enclosing annotation `S` on the raised
         // NotValue. Regresses eu-v6c4 RC2 (resolve_native classification).
@@ -578,8 +568,8 @@ mod tests {
     #[test]
     fn agree_on_rendered_boxed_number() {
         // RENDER_DOC(boxed 42) — the top-level render path (RenderDoc ->
-        // Render -> EMITx) emitting a YAML document. Both engines must produce
-        // byte-identical output.
+        // Render -> EMITx) emitting a YAML document. Both dispatch paths
+        // must produce byte-identical output.
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");
         let syn = dsl::let_(
             vec![dsl::value(dsl::data(
@@ -619,7 +609,7 @@ mod tests {
     fn agree_on_dbg_repr() {
         // RENDER_DOC(DBG_REPR(boxed 42)) — the debug-repr intrinsic, migrated
         // to the neutral ABI (resolve_closure/data_tag/data_field/value_native),
-        // must render byte-identically on both engines.
+        // must render byte-identically on both dispatch paths.
         let dbg_repr = crate::eval::intrinsics::index("DBG_REPR").expect("DBG_REPR");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");
         let syn = dsl::letrec_(
@@ -714,7 +704,7 @@ mod tests {
         // RENDER_DOC(PARSE_STRING(:json, "{\"x\":1,\"y\":2}")) — parse a JSON
         // string to a block and render it. The parsed value is rebuilt through
         // the neutral value-construction ABI (materialise_data), so it must
-        // render byte-identically on both engines.
+        // render byte-identically on both dispatch paths.
         let parse = crate::eval::intrinsics::index("PARSE_STRING").expect("PARSE_STRING");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");
         let syn = dsl::letrec_(
@@ -773,7 +763,7 @@ mod tests {
         // RENDER_DOC(MERGEWITH({k: 10}, {k: 20}, ADD)) -> {k: 30}. The colliding
         // key `:k` is combined via a lazy `ADD(ov, nv)` application thunk built
         // by the fixed-shape `apply2_thunk` primitive (App(L0,[L1,L2])), which
-        // must render byte-identically on both engines.
+        // must render byte-identically on both dispatch paths.
         let mergewith = crate::eval::intrinsics::index("MERGEWITH").expect("MERGEWITH");
         let add = crate::eval::intrinsics::index("ADD").expect("ADD");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");

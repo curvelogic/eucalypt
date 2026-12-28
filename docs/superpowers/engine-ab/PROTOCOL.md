@@ -7,9 +7,9 @@
   checked-in measurement standard for all bytecode-vs-HeapSyn performance
   claims (bead eu-2sa6.6; ratified by the 0.13 transition review,
   `docs/superpowers/specs/2026-07-12-bytecode-transition-review.md` §5.1).
-  `results.jsonl` and its history are retained; `cargo xtask engine-ab
-  --check` still reads them. A post-collapse redesign of this protocol for
-  the still-real predecoded-vs-byte-dispatch axis (eu-1hcw) is tracked by follow-up bead eu-hn3j0 rather than attempted here — read the rest of this
+  `results.jsonl` and its history are retained. The `cargo xtask engine-ab`
+  command that wrote and checked them is deleted (eu-xind0.10), so where
+  this document names it, run the pairs by hand. Read the rest of this
   document as a record of the retired bc/hs methodology, not a live
   procedure.
 - **Scope:** any engine performance number that enters CHANGELOG, ROADMAP, a
