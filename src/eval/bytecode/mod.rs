@@ -1,6 +1,5 @@
 //! Native flat-bytecode execution engine (BV1), the sole execution engine
-//! since the Phase 4 collapse (eu-oufc) deleted the legacy HeapSyn tree-walk
-//! machine. See docs/superpowers/specs/2026-07-01-bv1-bytecode-vm-design.md.
+//! (eu-oufc). See docs/superpowers/specs/2026-07-01-bv1-bytecode-vm-design.md.
 
 /// A code reference: a byte offset into a `BytecodeProgram.code` buffer.
 /// Unlike a heap pointer, a `CodeRef` never moves, so it carries zero GC

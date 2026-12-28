@@ -91,9 +91,8 @@ impl StgIntrinsic for ParseString {
             .map_err(|e| ExecutionError::Panic(smid, format!("parse-as compile error: {e}")))?;
 
         // The compiled STG is a pure data literal. Rebuild it directly on the
-        // GC heap through the neutral value-construction ABI (engine-agnostic,
-        // no runtime code synthesis) rather than loading a HeapSyn tree that
-        // only the tree-walk engine can run.
+        // GC heap through the value-construction ABI, with no runtime code
+        // synthesis.
         let mut pool = machine.symbol_pool_mut().clone();
         let value = materialise_data(&*machine, view, &mut pool, &syntax, &[])
             .map_err(|e| ExecutionError::Panic(smid, format!("parse-as materialise error: {e}")))?;

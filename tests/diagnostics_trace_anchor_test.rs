@@ -24,13 +24,6 @@
 //! Deliberately **not** gated on `prelude_blob_ok`: the defect reproduced
 //! identically with and without `lib/prelude.blob`, so this must run in every
 //! CI configuration.
-//!
-//! This used to also run under the HeapSyn engine (`EU_HEAPSYN=1`) and assert
-//! engine parity — the defect was bytecode-only, so a parity check was the
-//! sharpest statement of what was wrong. HeapSyn was deleted by the Phase 4
-//! collapse (eu-oufc); bytecode is the sole remaining engine, so both the
-//! HeapSyn-side repeat and the cross-engine parity assertion were removed
-//! rather than left comparing bytecode against itself.
 
 use std::process::Command;
 

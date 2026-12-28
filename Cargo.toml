@@ -9,6 +9,8 @@ authors = ["gmorpheme <github@gmorpheme.net>"]
 edition = "2021"
 license = "MIT OR Apache-2.0"
 homepage = "https://eucalypt.curvelogic.info/"
+# `benches/benches.rs` includes the other files in `benches/` as modules
+autobenches = false
 
 [features]
 default = []

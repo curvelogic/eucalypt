@@ -209,8 +209,7 @@ pub enum StgSyn {
     /// A marker wrapping the ordinary inlined wrapper body (`inner`): the
     /// bytecode encoder emits a single `Op::FusedPrimop(primop_id, left,
     /// right)` at the inline site — no App+enter, no operand env frame — while
-    /// the HeapSyn loader and every other `StgSyn` consumer transparently use
-    /// `inner`, keeping HeapSyn byte-identical to the pre-fusion inline.
+    /// every other `StgSyn` consumer transparently uses `inner`.
     ///
     /// `left`/`right` are the two operand refs resolved in the enclosing scope
     /// (identical to the refs `inner`'s wrapper `Let` binds); `primop_id` is

@@ -3,23 +3,8 @@ Cargo.lock
 target/
 
 # Node artifacts
-build/
-prebuilds/
 node_modules/
 *.tgz
-
-# Swift artifacts
-.build/
-
-# Go artifacts
-go.sum
-_obj/
-
-# Python artifacts
-.venv/
-dist/
-*.egg-info
-*.whl
 
 # C artifacts
 *.a
@@ -27,7 +12,6 @@ dist/
 *.so.*
 *.dylib
 *.dll
-*.pc
 
 # Example dirs
 /examples/*/

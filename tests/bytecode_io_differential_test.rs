@@ -5,22 +5,8 @@
 //! (io.return, io.shell, io.exec, io.bind sequencing, and the parameterised
 //! shell-with spec block).
 //!
-//! These used to run each program twice — once on the legacy HeapSyn engine
-//! (`EU_HEAPSYN=1`) and once on the default bytecode engine — and assert the
-//! two agreed. HeapSyn was deleted by the Phase 4 collapse (eu-oufc);
-//! bytecode is the sole remaining engine, so a same-engine comparison would
-//! be vacuous. Converted to direct assertions on the bytecode driver's
-//! output instead, which is a *stronger* check (it pins the actual expected
-//! content, not just "whatever the two engines happen to agree on") and
-//! keeps the regression coverage the differential tests protected —
-//! including eu-xqab's tag-vs-field dispatch bug below.
-//!
-//! One fixture (`io_bind_chain_agrees`) used a `where` clause that is not
-//! valid eucalypt syntax (there is no `where` construct — see
-//! `docs/appendices/syntax-gotchas.md`); both engines silently agreed on the
-//! same parse error, so the test was vacuous even before HeapSyn's deletion.
-//! Rewritten below using the block-scoped function pattern from
-//! `tests/harness/105_io_chain.eu`.
+//! The tests assert on the actual expected content, including the tag-vs-field
+//! dispatch rule of eu-xqab below.
 
 use std::path::Path;
 use std::process::Command;

@@ -231,7 +231,6 @@ pub fn run_fixture(binary: &Path, cwd: &Path, fixture: &Fixture, mode: Mode) -> 
     // rendering, so clear the ones that do.
     for var in [
         "EU_ERROR_TRACE_DUMP",
-        "EU_STACK_DIAG",
         "EU_IO_TRACE",
         "EU_GC_VERIFY",
         "EU_GC_POISON",
@@ -1153,15 +1152,14 @@ pub fn render_divergence_doc(snapshots: &[Snapshot]) -> String {
 /// (bytecode, pre-decoded dispatch) — `eu_binary()` in
 /// `tests/diagnostics_snapshots.rs` spawns the release `eu` this test binary
 /// was built alongside, with no `EU_PREDECODE` override. The one non-default
-/// dispatch path left (`EU_PREDECODE=0`, byte-dispatch — HeapSyn, the other
-/// one this note used to also cover, was deleted by the Phase 4 collapse,
-/// eu-oufc) is a separate, already-tracked issue (eu-l51r7): asserted
-/// nowhere in this corpus, and it diverges from these same goldens on a
-/// further, disjoint set of fixtures. Recorded by hand (not computed from a
-/// live run of every dispatch path) because capturing that would need
-/// another full corpus sweep; update the count here whenever eu-l51r7's own
-/// inventory moves. Tagged eu-1hcw: when that bead deletes the byte-dispatch
-/// path, this note (and eu-l51r7's remaining half) goes with it.
+/// dispatch path left (`EU_PREDECODE=0`, byte-dispatch) is a separate,
+/// already-tracked issue (eu-l51r7): asserted nowhere in this corpus, and it
+/// diverges from these same goldens on a further, disjoint set of fixtures.
+/// Recorded by hand (not computed from a live run of every dispatch path)
+/// because capturing that would need another full corpus sweep; update the
+/// count here whenever eu-l51r7's own inventory moves. Tagged eu-1hcw: when
+/// that bead deletes the byte-dispatch path, this note (and eu-l51r7's
+/// remaining half) goes with it.
 fn engine_scope_note() -> String {
     "\n## Engine scope\n\n\
      The table above is for the **default engine** (bytecode, pre-decoded \
