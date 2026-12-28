@@ -3197,16 +3197,19 @@ UNIT@0..105
 
     #[test]
     pub fn parse_harness_eucalypt_files() {
+        let mut parsed = 0;
         for entry in std::fs::read_dir(Path::new("tests/harness"))
             .unwrap()
             .flatten()
         {
             let path = entry.path();
-            if path.is_file() && path.ends_with(".eu") {
+            if path.is_file() && path.extension().is_some_and(|ext| ext == "eu") {
                 println!("parsing {}", path.display());
                 parse_eucalypt_file(&path);
+                parsed += 1;
             }
         }
+        assert!(parsed > 100, "only {parsed} harness files were parsed");
     }
 
     #[test]

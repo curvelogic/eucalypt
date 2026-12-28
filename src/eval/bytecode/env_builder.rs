@@ -1,10 +1,8 @@
 //! Helpers for constructing bytecode environment frames on the heap.
 //!
-//! The `BcValue` analogue of `machine::env_builder::EnvBuilder`. The
-//! env-frame layout and cactus stack are shared with the HeapSyn engine
-//! (spec §3) — `EnvironmentFrame` is generic over the slot type, so it
-//! serves `EnvironmentFrame<BcValue>` unchanged. Env slots are `BcValue`s
-//! (a closure or a WHNF native); a callee being saturated is a `BcClosure`.
+//! `EnvironmentFrame` is generic over the slot type (spec §3); this builds
+//! `EnvironmentFrame<BcValue>`. Env slots are `BcValue`s (a closure or a WHNF
+//! native); a callee being saturated is a `BcClosure`.
 //!
 //! Phase 1.6 provides the **code-synthesis-free** builders — the ones that
 //! wrap already-built values into env frames and reuse a callee's `CodeRef`
@@ -23,10 +21,9 @@ use crate::eval::memory::{
 use super::{BcClosure, BcEnvFrame, BcValue};
 
 /// Builds bytecode environment frames and saturated closures.
-#[allow(clippy::wrong_self_convention)]
 pub trait BcEnvBuilder {
     /// Allocate an env frame from an already-built value array.
-    fn from_saturation(
+    fn frame_from_saturation(
         &self,
         args: Array<BcValue>,
         next: RefPtr<BcEnvFrame>,
@@ -34,7 +31,7 @@ pub trait BcEnvBuilder {
     ) -> Result<RefPtr<BcEnvFrame>, ExecutionError>;
 
     /// Allocate a single-binding env frame (e.g. case/demeta fallbacks).
-    fn from_value(
+    fn frame_from_value(
         &self,
         value: BcValue,
         next: RefPtr<BcEnvFrame>,
@@ -42,7 +39,7 @@ pub trait BcEnvBuilder {
     ) -> Result<RefPtr<BcEnvFrame>, ExecutionError>;
 
     /// Allocate an env frame from an iterator of values.
-    fn from_values<I: Iterator<Item = BcValue>>(
+    fn frame_from_values<I: Iterator<Item = BcValue>>(
         &self,
         values: I,
         len: usize,
@@ -63,7 +60,7 @@ pub trait BcEnvBuilder {
 }
 
 impl BcEnvBuilder for MutatorHeapView<'_> {
-    fn from_saturation(
+    fn frame_from_saturation(
         &self,
         args: Array<BcValue>,
         next: RefPtr<BcEnvFrame>,
@@ -74,7 +71,7 @@ impl BcEnvBuilder for MutatorHeapView<'_> {
             .as_ptr())
     }
 
-    fn from_value(
+    fn frame_from_value(
         &self,
         value: BcValue,
         next: RefPtr<BcEnvFrame>,
@@ -82,10 +79,10 @@ impl BcEnvBuilder for MutatorHeapView<'_> {
     ) -> Result<RefPtr<BcEnvFrame>, ExecutionError> {
         let mut array = Array::with_capacity(self, 1)?;
         array.push(self, value)?;
-        self.from_saturation(array, next, annotation)
+        self.frame_from_saturation(array, next, annotation)
     }
 
-    fn from_values<I: Iterator<Item = BcValue>>(
+    fn frame_from_values<I: Iterator<Item = BcValue>>(
         &self,
         values: I,
         len: usize,
@@ -96,14 +93,14 @@ impl BcEnvBuilder for MutatorHeapView<'_> {
         for v in values {
             array.push(self, v)?;
         }
-        self.from_saturation(array, next, annotation)
+        self.frame_from_saturation(array, next, annotation)
     }
 
     fn saturate(&self, closure: &BcClosure, args: &[BcValue]) -> Result<BcClosure, ExecutionError> {
         let arg_array: Array<BcValue> = Array::from_slice(self, args)?;
         Ok(BcClosure::new_annotated(
             closure.code(),
-            self.from_saturation(arg_array, closure.env(), closure.annotation())?,
+            self.frame_from_saturation(arg_array, closure.env(), closure.annotation())?,
             closure.annotation(),
         ))
     }
@@ -115,7 +112,7 @@ impl BcEnvBuilder for MutatorHeapView<'_> {
     ) -> Result<BcClosure, ExecutionError> {
         Ok(BcClosure::new_annotated(
             closure.code(),
-            self.from_saturation(args, closure.env(), closure.annotation())?,
+            self.frame_from_saturation(args, closure.env(), closure.annotation())?,
             closure.annotation(),
         ))
     }
@@ -135,7 +132,7 @@ mod tests {
         let root_env = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let sentinel = BcValue::Closure(BcClosure::new(7777u32, root_env));
         let callee_env = view
-            .from_saturation(view.array(&[sentinel]).unwrap(), root_env, Smid::default())
+            .frame_from_saturation(view.array(&[sentinel]).unwrap(), root_env, Smid::default())
             .unwrap();
 
         // Callee: arity 1, code offset 42, closed over callee_env.

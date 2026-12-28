@@ -1,7 +1,6 @@
 //! A input or import descriptor, this may be a file a URL or another
 //! source of source code.
 use crate::syntax::error::SyntaxError;
-use std::ffi::OsString;
 use std::fmt::*;
 use std::path::{Path, PathBuf};
 use std::result::Result;
@@ -118,19 +117,6 @@ impl Display for Locator {
             Locator::Git { url, commit, path } => {
                 write!(f, "git:{url}@{commit}:{path}")
             }
-        }
-    }
-}
-
-/// For storage in SourceLoader we need to provide a path string.
-#[allow(clippy::from_over_into)]
-impl Into<OsString> for Locator {
-    fn into(self) -> OsString {
-        match self {
-            Locator::Fs(path) => path.into(),
-            Locator::Cli(text) => format!("cli:'{text}'").into(),
-            Locator::Buffer { path, .. } => path.into(),
-            _ => todo!(),
         }
     }
 }

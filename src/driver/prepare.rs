@@ -43,9 +43,6 @@ fn collect_type_aliases(
 ) -> HashMap<String, crate::core::typecheck::types::Type> {
     use crate::core::typecheck::check::type_check;
 
-    #[cfg(target_arch = "wasm32")]
-    let _ = loader;
-    #[cfg(not(target_arch = "wasm32"))]
     if loader.prelude_override().is_none() {
         if let Some(blob) = loader.prelude_blob() {
             if !contains_typedata(core_expr) {
@@ -63,7 +60,6 @@ fn collect_type_aliases(
 }
 
 /// Whether `expr` contains a `TypeData` literal (an s-string).
-#[cfg(not(target_arch = "wasm32"))]
 fn contains_typedata(expr: &RcExpr) -> bool {
     use crate::core::expr::{Expr, Primitive};
 
@@ -91,7 +87,6 @@ pub fn prepare(
     // resolution).  Removing the prelude from the input list means it is not
     // loaded, translated, or merged — the dominant latency saving.  A prelude
     // that `--collect-as` collects is wanted as data, so it is still loaded.
-    #[cfg(not(target_arch = "wasm32"))]
     let prologue_inputs = if loader.has_prelude_blob() {
         let default_prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
         prologue_inputs
@@ -370,7 +365,6 @@ pub fn prepare(
     // appear as Var::Free in user code.  Injecting the combinator lambdas as
     // a Let scope gives the inline pass visible definitions to distribute.
     // No-op when EU_SOURCE_PRELUDE=1 or no blob is active.
-    #[cfg(not(target_arch = "wasm32"))]
     loader.inject_prelude_inlinable_bindings();
 
     // Run inline pass

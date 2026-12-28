@@ -277,8 +277,8 @@ impl StgIntrinsic for TypeFromString {
         })?;
         let canonical = format!("{ty}");
 
-        // Build the BoxedTypeData value through the neutral ABI so it runs on
-        // both engines (a single data cell wrapping the canonical string).
+        // Build the BoxedTypeData value: a single data cell wrapping the
+        // canonical string.
         let str_ptr = view.str(canonical)?.as_ptr();
         let field = machine.native_value(view, Native::Str(str_ptr))?;
         let value = machine.data_value(view, DataConstructor::BoxedTypeData.tag(), &[field])?;

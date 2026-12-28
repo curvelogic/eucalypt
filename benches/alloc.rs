@@ -6,17 +6,10 @@
 //! ran against a heap with higher occupancy, causing phantom regressions of
 //! ±30–80% in criterion comparisons.
 //!
-//! Ported from the HeapSyn engine (`machine::env_builder::EnvBuilder`,
-//! `SynClosure`, `EnvFrame`) to the bytecode engine (`BcEnvBuilder`,
-//! `BcValue`, `BcEnvFrame`) by the Phase 4 collapse (eu-oufc), which deleted
-//! HeapSyn. Bytecode natives carry no code to live in (unlike a HeapSyn
-//! `Atom{V(native)}` node), so `native_one` needs no heap allocation at all —
-//! an architectural difference from the original `box_one`, not a
-//! benchmark-fidelity gap. Bytecode's frame-allocation primitive
-//! (`from_saturation`) does not distinguish let from letrec the way
-//! `HeapSyn::Let`/`HeapSyn::LetRec` did; `alloc_let`/`alloc_letrec` are kept
-//! as separate benchmarks (preserving their criterion history) even though
-//! they now measure the same underlying allocation.
+//! Bytecode's frame-allocation primitive (`frame_from_saturation`) does not
+//! distinguish let from letrec; `alloc_let`/`alloc_letrec` are kept as separate
+//! benchmarks (preserving their criterion history) even though they measure the
+//! same underlying allocation.
 
 use std::iter;
 
@@ -35,8 +28,7 @@ use eucalypt::{
 use criterion::{criterion_group, criterion_main, Criterion};
 use std::hint::black_box;
 
-/// A bare native WHNF value — no heap allocation, unlike the HeapSyn
-/// `box_one` this replaces (see the module doc).
+/// A bare native WHNF value — no heap allocation.
 fn native_one() -> BcValue {
     BcValue::Native(Native::Num(1.into()))
 }
@@ -60,7 +52,7 @@ fn fake_env_stack(
     for _ in 0..height {
         let bindings = fake_bindings(width);
         base = view
-            .from_values(bindings.into_iter(), width, base, Smid::default())
+            .frame_from_values(bindings.into_iter(), width, base, Smid::default())
             .unwrap();
     }
 
@@ -73,7 +65,7 @@ fn alloc_let(
     empty: RefPtr<BcEnvFrame>,
     bindings: &[BcValue],
 ) -> RefPtr<BcEnvFrame> {
-    view.from_saturation(
+    view.frame_from_saturation(
         Array::from_slice(&view, bindings).unwrap(),
         empty,
         Smid::default(),
@@ -87,7 +79,7 @@ fn alloc_letrec(
     empty: RefPtr<BcEnvFrame>,
     bindings: &[BcValue],
 ) -> RefPtr<BcEnvFrame> {
-    view.from_saturation(
+    view.frame_from_saturation(
         Array::from_slice(&view, bindings).unwrap(),
         empty,
         Smid::default(),

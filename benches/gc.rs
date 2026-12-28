@@ -4,13 +4,9 @@
 //! collection, collection with varying survivor ratios, and allocation
 //! into recycled blocks.
 //!
-//! Ported from HeapSyn let-expression fixtures (`HeapSyn::Let { bindings,
-//! body }` over an identity-lambda binding and an `App` body) to a minimal,
-//! engine-neutral `GcScannable` fixture by the Phase 4 collapse (eu-oufc),
-//! which deleted HeapSyn. `Node::Compound` mirrors the same shape — one
-//! bindings array plus a separate body pointer — so it exercises the same
-//! collector code paths (array-backing evacuation, per-object marking) the
-//! original fixture did.
+//! The fixture is a minimal `GcScannable`. `Node::Compound` has the shape of a
+//! let expression, one bindings array plus a separate body pointer, so it
+//! exercises array-backing evacuation and per-object marking.
 
 use std::iter::repeat_with;
 use std::ptr::NonNull;
@@ -26,10 +22,9 @@ use eucalypt::eval::memory::heap::Heap;
 use eucalypt::eval::memory::mutator::MutatorHeapView;
 use std::hint::black_box;
 
-/// Minimal `GcScannable` fixture: a `Compound` node (one bindings array plus
-/// a separate body pointer, mirroring `HeapSyn::Let { bindings, body }`)
-/// over `Leaf` bindings (no further pointers, mirroring an identity-lambda
-/// `Atom` binding).
+/// Minimal `GcScannable` fixture: a `Compound` node (one bindings array plus a
+/// separate body pointer) over `Leaf` bindings (no further pointers, mirroring
+/// an identity-lambda `Atom` binding).
 enum Node {
     Leaf,
     Compound(Array<NonNull<Node>>, NonNull<Node>),

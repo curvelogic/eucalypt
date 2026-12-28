@@ -14,12 +14,12 @@
 //! `Smid::global_slot`/`Smid::as_global_slot` plus `StgArena::
 //! reconstruct_form_annotated` restore a disjoint, collision-free identity
 //! (which prelude global slot, not a source position) at the two blob-mode
-//! reconstruction chokepoints (`StandardRuntime::globals()` for the HeapSyn
-//! engine, the blob build's bytecode pre-encode step for the bytecode engine). This
-//! test asserts that identity actually reaches a live error trace under the
-//! default (bytecode, blob) engine — not just that the blob's static tables
-//! are populated (see `src/eval/stg/blob.rs`'s
-//! `embedded_blob_has_declared_blame_for_nth_and_map` for that).
+//! reconstruction chokepoints (`StandardRuntime::globals()` and the blob
+//! build's bytecode pre-encode step). This test asserts that identity actually
+//! reaches a live error trace under the default (bytecode, blob) engine — not
+//! just that the blob's static tables are populated (see
+//! `src/eval/stg/blob.rs`'s `embedded_blob_has_declared_blame_for_nth_and_map`
+//! for that).
 //!
 //! The whole file is gated on `#[cfg(prelude_blob_ok)]`: every assertion
 //! here is specific to a build that actually has `lib/prelude.blob`
@@ -36,6 +36,9 @@
 //! CI jobs do generate the blob first and so do exercise this file.
 #![cfg(prelude_blob_ok)]
 
+mod common;
+
+use common::BoundedOutput;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -54,8 +57,7 @@ fn run_eu(src: &str, extra: &[&str]) -> String {
         .args(["--heap-limit-mib", "2048"])
         .args(extra)
         .arg(&path)
-        .output()
-        .expect("run eu");
+        .bounded_output();
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -75,8 +77,7 @@ fn run_trace_dump(src: &str) -> String {
         .env("EU_ERROR_TRACE_DUMP", "1")
         .args(["--heap-limit-mib", "2048"])
         .arg(&path)
-        .output()
-        .expect("run eu");
+        .bounded_output();
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);

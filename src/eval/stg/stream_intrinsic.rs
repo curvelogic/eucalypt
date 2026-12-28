@@ -76,16 +76,15 @@ impl StgIntrinsic for ProducerNext {
         //   when forced, memoised by the machine's Update continuation so the
         //   producer advances at most once per list position.
         //
-        // Both `value` and `tail` are built via engine-neutral primitives, so
-        // this runs byte-identically on the HeapSyn and bytecode engines. The
-        // element is a pure data literal, materialised through the canonical
-        // shared `materialise_data`, which needs `&mut pool` to intern symbols
-        // while `&machine` is borrowed (shared) for value construction — the two
-        // cannot both borrow the machine at once. Rather than clone the whole
-        // pool for every element (O(pool_size) each — quadratic over a long
-        // stream), move it out with `mem::take` (O(1)), materialise, then move it
-        // back. The machine's value-construction methods never read the pool
-        // during this window, so the temporarily-empty pool is unobserved.
+        // The element is a pure data literal, materialised through the
+        // canonical shared `materialise_data`, which needs `&mut pool` to
+        // intern symbols while `&machine` is borrowed (shared) for value
+        // construction — the two cannot both borrow the machine at once. Rather
+        // than clone the whole pool for every element (O(pool_size) each —
+        // quadratic over a long stream), move it out with `mem::take` (O(1)),
+        // materialise, then move it back. The machine's value-construction
+        // methods never read the pool during this window, so the
+        // temporarily-empty pool is unobserved.
         let mut pool = std::mem::take(machine.symbol_pool_mut());
         let materialised = materialise_data(&*machine, view, &mut pool, &value_stg, &[]);
         *machine.symbol_pool_mut() = pool;

@@ -5,10 +5,8 @@ Freezes the W3 lookup-evidence spike (docs/superpowers/reports/
 2026-07-12-w3-lookup-evidence-spike.md, section 2a) as a committed bench:
 static-literal blocks of N=40 and N=250 keys hit by saturated dynamic
 `lookup` (16 keys/iteration x M iterations). The bytecode engine takes the
-interpreted linear find loop (index gated off, machine.rs:3463); HeapSyn
-builds and reuses a key index once (>=16-key threshold). This is the one
-synthetic worst case where bc is dramatically slower -- a regression
-tripwire, not a real-workload win (see the report's TL;DR).
+interpreted linear find loop; there is no key index. This is a synthetic
+worst case for it, not a real workload (see the report's TL;DR).
 
 Deterministic: RESULT checks both round totals against baked-in sums.
 Regenerate with:  python3 tests/harness/bench/gen/gen_020_lookup_curve.py
@@ -16,7 +14,7 @@ Regenerate with:  python3 tests/harness/bench/gen/gen_020_lookup_curve.py
 
 import os
 
-M = 130  # rounds; sized so bc N=250 sits ~2.5s (review C class-E ~1.4s budget). See PROTOCOL exception note: forcing the indexed hs engine >1s would push bc to ~15s.
+M = 130  # rounds; sized so N=250 sits ~2.5s
 SAMPLE = 16  # dynamic lookups per iteration (matches the spike harness)
 
 
@@ -60,19 +58,13 @@ def main():
         "Freezes the W3 lookup-evidence spike (report 2026-07-12-w3-lookup): "
         "static-literal blocks of 40 and 250 keys hit by saturated dynamic "
         "lookup (16 keys/iteration). The bytecode engine walks an interpreted "
-        "linear find loop (index gated off); HeapSyn builds/reuses a key index "
-        "(>=16-key threshold), so bc is dramatically slower here -- a "
-        "regression tripwire for the index decision (eu-4zhi), not a "
-        "real-workload win. EXCEPTION to the >1s-faster-engine floor: this "
-        "bench's purpose is the bc/hs asymmetry itself; the indexed hs engine "
-        "is intrinsically sub-second (~0.3s, still ~5x the startup floor, so "
-        "the ratio is sound), and forcing it over 1s would push bc to ~15s and "
-        'break the suite budget. bc sits ~2.5s. See PROTOCOL.md section 6."'
+        "linear find loop, so this is a tripwire for lookup cost, not a real "
+        'workload. Sits at ~2.5s."'
     )
 
     src = f"""{doc}
 
-# --- static-literal lookup tables (index built once on HeapSyn) ---
+# --- static-literal lookup tables ---
 
 ` :suppress
 big40: {block_literal(40)}

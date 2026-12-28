@@ -4,7 +4,7 @@ use eucalypt::syntax::input::Input;
 use std::{path::Path, path::PathBuf, str::FromStr};
 
 mod common;
-use common::run_with_deadline;
+use common::{run_with_deadline, BoundedOutput};
 
 /// Common options for all tests
 pub fn opts(filename: &str) -> EucalyptOptions {
@@ -72,6 +72,86 @@ fn run_error_test(opt: &EucalyptOptions) {
     assert_eq!(exit_code, 0);
 }
 
+/// What a type-check fixture's `.expect` sidecar asks for. Its patterns are
+/// plain text, not regexes, and `stderr:` may repeat, which is why this is
+/// not the error fixtures' `ErrorExpectation`.
+#[derive(Debug, PartialEq)]
+struct TypecheckExpectation {
+    exit: i32,
+    stderr: Vec<String>,
+    stderr_absent: Vec<String>,
+}
+
+impl TypecheckExpectation {
+    /// Parse a sidecar. Anything that would assert less than its author
+    /// meant is an error: an unknown key, an empty pattern (which every
+    /// output contains), a second `exit:`, or none.
+    fn parse(content: &str) -> Result<Self, String> {
+        let mut exit = None;
+        let mut stderr = Vec::new();
+        let mut stderr_absent = Vec::new();
+        for line in content.lines().map(str::trim) {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (key, value) = line
+                .split_once(':')
+                .ok_or_else(|| format!("not a `key: value` line: {line}"))?;
+            let value = value.trim();
+            let value = value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .unwrap_or(value);
+            if value.is_empty() {
+                return Err(format!("'{key}' has no value"));
+            }
+            match key {
+                "exit" if exit.is_some() => return Err("'exit' is given twice".to_string()),
+                "exit" => {
+                    let code: i32 = value
+                        .parse()
+                        .map_err(|e| format!("invalid exit code '{value}': {e}"))?;
+                    exit = Some(code);
+                }
+                "stderr" => stderr.push(value.to_string()),
+                "stderr-absent" => stderr_absent.push(value.to_string()),
+                _ => return Err(format!("unknown key '{key}'")),
+            }
+        }
+        Ok(TypecheckExpectation {
+            exit: exit.ok_or("no 'exit' given")?,
+            stderr,
+            stderr_absent,
+        })
+    }
+}
+
+#[test]
+fn typecheck_sidecars_that_assert_too_little_are_errors() {
+    let parsed = TypecheckExpectation::parse(
+        "# why\nexit: 1\nstderr: \"a: b\"\nstderr: c\nstderr-absent: \"d\"\n",
+    );
+    assert_eq!(
+        parsed,
+        Ok(TypecheckExpectation {
+            exit: 1,
+            stderr: vec!["a: b".to_string(), "c".to_string()],
+            stderr_absent: vec!["d".to_string()],
+        })
+    );
+    for (sidecar, complaint) in [
+        ("exit: 0\nstderr: \"\"\n", "'stderr' has no value"),
+        ("exit: 0\nstderr-absent:\n", "'stderr-absent' has no value"),
+        ("exit: 0\nstdrr: warning\n", "unknown key 'stdrr'"),
+        ("exit: 0\nexit: 1\n", "'exit' is given twice"),
+        ("exit: 0\nwarning\n", "not a `key: value` line"),
+        ("stderr: warning\n", "no 'exit' given"),
+    ] {
+        let error = TypecheckExpectation::parse(sidecar).unwrap_err();
+        assert!(error.contains(complaint), "{sidecar:?}: {error}");
+    }
+}
+
 /// Run a type check test via `eu check --strict`.
 ///
 /// Validates exit code and stderr content against the `.expect` sidecar.
@@ -110,8 +190,7 @@ fn run_typecheck_test(filename: &str) {
 
     let output = std::process::Command::new(eu_binary())
         .args(["check", "--strict", &path])
-        .output()
-        .expect("failed to run eu check");
+        .bounded_output();
 
     let exit_code = output.status.code().unwrap_or(-1);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -120,33 +199,17 @@ fn run_typecheck_test(filename: &str) {
     let expect_content =
         std::fs::read_to_string(&expect_path).unwrap_or_else(|_| panic!("missing {expect_path}"));
 
-    let mut expected_exit: Option<i32> = None;
-    let mut expected_stderr: Vec<String> = Vec::new();
-    let mut absent_stderr: Vec<String> = Vec::new();
+    let TypecheckExpectation {
+        exit: expected_exit,
+        stderr: expected_stderr,
+        stderr_absent: absent_stderr,
+    } = TypecheckExpectation::parse(&expect_content)
+        .unwrap_or_else(|e| panic!("{expect_path}: {e}"));
 
-    for line in expect_content.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if let Some(pattern) = line.strip_prefix("stderr-absent:") {
-            absent_stderr.push(pattern.trim().trim_matches('"').to_string());
-        }
-        if let Some(code) = line.strip_prefix("exit:") {
-            expected_exit = Some(code.trim().parse().expect("invalid exit code in .expect"));
-        }
-        if let Some(pattern) = line.strip_prefix("stderr:") {
-            let pattern = pattern.trim().trim_matches('"');
-            expected_stderr.push(pattern.to_string());
-        }
-    }
-
-    if let Some(expected) = expected_exit {
-        assert_eq!(
-            exit_code, expected,
-            "exit code mismatch for {filename}: expected {expected}, got {exit_code}\nstderr: {stderr}"
-        );
-    }
+    assert_eq!(
+        exit_code, expected_exit,
+        "exit code mismatch for {filename}: expected {expected_exit}, got {exit_code}\nstderr: {stderr}"
+    );
 
     for pattern in &expected_stderr {
         assert!(
@@ -174,12 +237,7 @@ fn run_typecheck_test(filename: &str) {
     // `core/typecheck/check.rs` now emits an `invalid type annotation`
     // warning), so 004 is covered by this general mechanism like every
     // other warning-bearing fixture.
-    let eval_patterns: Vec<&str> = expected_stderr
-        .iter()
-        .map(String::as_str)
-        .filter(|p| !p.is_empty())
-        .collect();
-    if let Some(first) = eval_patterns.first() {
+    if let Some(first) = expected_stderr.first() {
         let mut eval_cmd = std::process::Command::new(eu_binary());
         eval_cmd.args(["--heap-limit-mib", "2048", &path]);
         let eval_output = run_with_deadline(eval_cmd, std::time::Duration::from_secs(30))
@@ -190,9 +248,9 @@ fn run_typecheck_test(filename: &str) {
                 )
             });
         let eval_stderr = String::from_utf8_lossy(&eval_output.stderr);
-        for pattern in &eval_patterns {
+        for pattern in &expected_stderr {
             assert!(
-                eval_stderr.contains(pattern),
+                eval_stderr.contains(pattern.as_str()),
                 "eval path (`eu {filename}`, no subcommand) does not surface the \
              warning `eu check --strict` reports for the same file — \
              checker/eval divergence (eu-ntwg.1). Expected to find \
@@ -208,8 +266,7 @@ fn run_doc_test(path: &str, extra_args: &[&str], expected_patterns: &[&str]) {
         .args(["doc"])
         .args(extra_args)
         .arg(path)
-        .output()
-        .expect("failed to run eu doc");
+        .bounded_output();
 
     let exit_code = output.status.code().unwrap_or(-1);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -547,13 +604,10 @@ pub fn test_harness_070() {
 // The seven new class-coverage benches plus the frozen env-walk fold. Each
 // carries a PASS/FAIL RESULT gated by an explicit `verify: ["default-expectation"]`
 // (a bare `bench-*` target would otherwise auto-pass). These run under `cargo
-// test` on the sole remaining (bytecode) engine — they used to also run under
-// `EU_HEAPSYN=1 cargo test` on HeapSyn, deleted by the Phase 4 collapse
-// (eu-oufc). See docs/superpowers/engine-ab/.
+// test`.
 //
 // They are >1s each by design (to escape the startup-noise floor), so the whole
-// group adds ~15-20s to the suite. The full interleaved timing run lives in
-// `cargo xtask engine-ab`, not here.
+// group adds ~15-20s to the suite.
 
 #[test]
 pub fn test_bench_015_block_merge() {
@@ -2135,8 +2189,7 @@ fn run_trace_test(filename: &str, expected_stderr: &[&str]) {
     let path = format!("tests/harness/{filename}");
     let output = std::process::Command::new(eu_binary())
         .arg(&path)
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run eu for {filename}: {e}"));
+        .bounded_output();
 
     let exit_code = output.status.code().unwrap_or(-1);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2229,14 +2282,10 @@ pub fn test_error_157() {
 pub fn test_target_symbol_shortcut_alpha() {
     let output = std::process::Command::new(eu_binary())
         .args(["-t", "alpha", "tests/harness/148_symbol_target_shortcut.eu"])
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     assert_eq!(output.status.code(), Some(0), "eu -t alpha should succeed");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains('1'),
-        "alpha target should render 1, got: {stdout}"
-    );
+    assert_eq!(stdout, "---\n1\n", "alpha target should render 1");
 }
 
 #[test]
@@ -2247,31 +2296,31 @@ pub fn test_target_symbol_shortcut_self_named() {
             "self-named",
             "tests/harness/148_symbol_target_shortcut.eu",
         ])
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     assert_eq!(
         output.status.code(),
         Some(0),
         "eu -t self-named should succeed"
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains('3'),
-        "self-named target should render 3, got: {stdout}"
-    );
+    assert_eq!(stdout, "---\n3\n", "self-named target should render 3");
 }
 
+/// A `:suppress` declaration is left out of the rendered document. The
+/// 148 fixture cannot show this: its `:main` target is rendered instead of
+/// the whole file, so nothing outside that target appears either way.
 #[test]
 pub fn test_target_symbol_suppress_still_works() {
-    let output = std::process::Command::new(eu_binary())
-        .args(["tests/harness/148_symbol_target_shortcut.eu"])
-        .output()
-        .expect("failed to run eu");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        !stdout.contains("hidden"),
-        ":suppress should suppress 'hidden' from output, got: {stdout}"
+    let output = run_source(
+        "suppressed.eu",
+        "shown: 1\n\n` :suppress\nhidden: 99\n",
+        &[],
+        &[],
     );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr was:\n{stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout, "---\nshown: 1\n");
 }
 
 // ── Type check message tests ──────────────────────────────────────────────────
@@ -2361,8 +2410,7 @@ pub fn test_typecheck_014_let_any_binding() {
 fn run_prelude_check(path: &str) {
     let output = std::process::Command::new(eu_binary())
         .args(["check", path])
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run eu check on {path}: {e}"));
+        .bounded_output();
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(
@@ -2897,8 +2945,7 @@ pub fn test_error_168() {
 pub fn test_error_072_not_allowed_has_location() {
     let output = std::process::Command::new(eu_binary())
         .args(["tests/harness/errors/072_io_fail.eu"])
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
     assert!(
@@ -2916,8 +2963,7 @@ pub fn test_error_072_not_allowed_has_location() {
 pub fn test_error_094_not_allowed_has_location() {
     let output = std::process::Command::new(eu_binary())
         .args(["tests/harness/errors/094_io_no_flag.eu", "-t", "result"])
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
     assert!(
@@ -2935,8 +2981,7 @@ pub fn test_error_094_not_allowed_has_location() {
 pub fn test_error_106_not_allowed_has_location() {
     let output = std::process::Command::new(eu_binary())
         .args(["tests/harness/errors/106_io_check_fail.eu"])
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
     assert!(
@@ -2954,8 +2999,7 @@ pub fn test_error_106_not_allowed_has_location() {
 pub fn test_error_168_not_allowed_has_location() {
     let output = std::process::Command::new(eu_binary())
         .args(["tests/harness/errors/168_io_shell_missing_cmd.eu"])
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
     assert!(
@@ -3148,7 +3192,6 @@ pub fn test_error_524_io_timeout_list() {
 }
 
 /// Run `eu` on `source`, saved as `name`, with `args` and `env`.
-#[cfg(unix)]
 fn run_source(
     name: &str,
     source: &str,
@@ -3477,8 +3520,7 @@ pub fn test_210_arg_under_lambda_shared() {
             "--embed",
             &format!("tests/harness/{file}"),
         ])
-        .output()
-        .expect("eu runs");
+        .bounded_output();
     assert!(dump.status.success(), "eu dump pruned failed on {file}");
     let dump = String::from_utf8_lossy(&dump.stdout);
     let start = dump
@@ -3863,13 +3905,17 @@ fn stat_env_stdout(
 ) -> (u64, String) {
     let path = format!("tests/harness/{file}");
     let mut args = vec!["run"];
+    if !flags.contains(&"--heap-limit-mib") {
+        // A regression these gates exist to catch should fail with its
+        // numbers, not by exhausting the machine.
+        args.extend_from_slice(&["--heap-limit-mib", "8192"]);
+    }
     args.extend_from_slice(flags);
     args.extend_from_slice(&["-S", "-t", target, &path]);
     let output = std::process::Command::new(eu_binary())
         .args(&args)
         .envs(env.iter().copied())
-        .output()
-        .expect("eu runs");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
@@ -5816,8 +5862,7 @@ pub fn test_typecheck_monadic_binding_mismatch_reported_once() {
         let path = format!("tests/harness/typecheck/{name}");
         let output = std::process::Command::new(eu_binary())
             .args(["check", &path])
-            .output()
-            .expect("failed to run eu check");
+            .bounded_output();
         let stderr = String::from_utf8_lossy(&output.stderr);
         // Strip ANSI colour codes, which the renderer may emit.
         let mut plain = String::new();
@@ -6211,8 +6256,7 @@ pub fn test_duplicate_key_in_shared_import_warns_once() {
         let output = std::process::Command::new(eu_binary())
             .args(args)
             .current_dir(dir.path())
-            .output()
-            .expect("failed to run eu");
+            .bounded_output();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
             stderr.matches("duplicate key 'q' in block").count(),
@@ -6280,8 +6324,7 @@ pub fn test_typecheck_142_tuple_projection_fallthrough_warns_once() {
     run_typecheck_test(file);
     let output = std::process::Command::new(eu_binary())
         .args(["check", &format!("tests/harness/typecheck/{file}")])
-        .output()
-        .expect("failed to run eu check");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     let warnings = stderr
         .lines()
@@ -6321,8 +6364,7 @@ pub fn test_typecheck_146_block_guard_wrong_polarity_warns() {
     run_typecheck_test(file);
     let output = std::process::Command::new(eu_binary())
         .args(["check", &format!("tests/harness/typecheck/{file}")])
-        .output()
-        .expect("failed to run eu check");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     for name in ["h-or", "h-and-not"] {
         let pattern = format!("type mismatch calling '{name}'");
@@ -6392,8 +6434,7 @@ pub fn test_typecheck_135_aoc_helpers_strict_clean() {
 pub fn test_250_dict_checks_clean_strict() {
     let output = std::process::Command::new(eu_binary())
         .args(["check", "--strict", "tests/harness/250_dict.eu"])
-        .output()
-        .expect("failed to run eu check");
+        .bounded_output();
     assert!(
         output.status.success(),
         "eu check --strict tests/harness/250_dict.eu warned:\n{}",
@@ -6434,8 +6475,7 @@ pub fn test_doc_001_markdown_basic() {
 pub fn test_doc_nested_namespaces() {
     let output = std::process::Command::new(eu_binary())
         .args(["doc", "tests/harness/doc/003_nested_namespaces.eu"])
-        .output()
-        .expect("failed to run eu doc");
+        .bounded_output();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     for pattern in [
@@ -6465,8 +6505,7 @@ pub fn test_doc_nested_namespaces_coverage() {
             "--check",
             "tests/harness/doc/003_nested_namespaces.eu",
         ])
-        .output()
-        .expect("failed to run eu doc --check");
+        .bounded_output();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(0), "{stdout}");
     assert!(
@@ -6496,9 +6535,13 @@ pub fn test_doc_002_type_annotations() {
 pub fn test_doc_003_internal_suppressed() {
     let output = std::process::Command::new(eu_binary())
         .args(["doc", "tests/harness/doc/001_documented.eu"])
-        .output()
-        .expect("failed to run eu doc");
+        .bounded_output();
     let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "eu doc should succeed");
+    assert!(
+        stdout.contains("identity(x)"),
+        "eu doc should print the documented bindings, got:\n{stdout}"
+    );
     assert!(
         !stdout.contains("_internal-helper"),
         "eu doc should suppress :internal binding, but stdout contains _internal-helper:\n{stdout}"
@@ -6540,8 +6583,7 @@ pub fn test_doc_007_see_also() {
 pub fn test_doc_006_prelude() {
     let output = std::process::Command::new(eu_binary())
         .args(["doc", "--prelude"])
-        .output()
-        .expect("failed to run eu doc --prelude");
+        .bounded_output();
     let exit_code = output.status.code().unwrap_or(-1);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(
@@ -6563,12 +6605,17 @@ pub fn test_type_warnings_run_unconditionally() {
     // Without any flag, the type checker must run and emit a warning.
     let output = std::process::Command::new(eu_binary())
         .arg("tests/harness/typecheck/001_arg_mismatch.eu")
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("type mismatch"),
         "eu should emit type warnings unconditionally, but stderr was:\n{stderr}"
+    );
+    // The mismatch is also a mistake at run time, reported as such.
+    assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
+    assert!(
+        stderr.contains("EU-EVAL-TYPE"),
+        "the run should end in the type error, but stderr was:\n{stderr}"
     );
 }
 
@@ -6582,8 +6629,7 @@ pub fn test_suppress_type_warnings_silences_output() {
     // Without suppression: warning appears in stderr.
     let without = std::process::Command::new(eu_binary())
         .arg("tests/harness/typecheck/104_suppress_type_warnings_ok.eu")
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     let stderr_without = String::from_utf8_lossy(&without.stderr);
     assert!(
         stderr_without.contains("type mismatch"),
@@ -6596,8 +6642,7 @@ pub fn test_suppress_type_warnings_silences_output() {
             "--suppress-type-warnings",
             "tests/harness/typecheck/104_suppress_type_warnings_ok.eu",
         ])
-        .output()
-        .expect("failed to run eu --suppress-type-warnings");
+        .bounded_output();
     let exit_code = with.status.code().unwrap_or(-1);
     let stderr_with = String::from_utf8_lossy(&with.stderr);
     assert_eq!(
@@ -6615,15 +6660,13 @@ pub fn test_suppress_type_warnings_silences_output() {
 pub fn test_type_check_flag_is_noop() {
     let without = std::process::Command::new(eu_binary())
         .arg("tests/harness/typecheck/001_arg_mismatch.eu")
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     let with = std::process::Command::new(eu_binary())
         .args([
             "--type-check",
             "tests/harness/typecheck/001_arg_mismatch.eu",
         ])
-        .output()
-        .expect("failed to run eu --type-check");
+        .bounded_output();
     assert_eq!(
         without.status.code(),
         with.status.code(),
@@ -6642,8 +6685,7 @@ pub fn test_type_check_flag_is_noop() {
 pub fn test_strict_aborts_on_type_warnings() {
     let output = std::process::Command::new(eu_binary())
         .args(["--strict", "tests/harness/typecheck/001_arg_mismatch.eu"])
-        .output()
-        .expect("failed to run eu --strict");
+        .bounded_output();
     let exit_code = output.status.code().unwrap_or(-1);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(
@@ -6668,8 +6710,7 @@ pub fn test_strict_aborts_on_type_warnings() {
 pub fn test_eval_path_warns_on_record_key_typo() {
     let output = std::process::Command::new(eu_binary())
         .arg("tests/harness/typecheck/065_lookup_key_typo_warns.eu")
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     let exit_code = output.status.code().unwrap_or(-1);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(
@@ -6717,13 +6758,11 @@ pub fn test_config_matrix_blob_vs_source_prelude_byte_equal() {
     for file in files {
         let blob = std::process::Command::new(eu_binary())
             .args(["--strict", file])
-            .output()
-            .expect("failed to run eu (blob-core)");
+            .bounded_output();
         let source = std::process::Command::new(eu_binary())
             .env("EU_SOURCE_PRELUDE", "1")
             .args(["--strict", file])
-            .output()
-            .expect("failed to run eu (source prelude)");
+            .bounded_output();
 
         // Precondition: each fixture must actually produce a diagnostic,
         // otherwise byte-equality of two empty streams proves nothing.
@@ -6804,13 +6843,11 @@ pub fn test_blob_core_vs_source_prelude_byte_equal_on_a_large_file() {
 
     let blob = std::process::Command::new(eu_binary())
         .args(["--strict", path])
-        .output()
-        .expect("failed to run eu (blob-core)");
+        .bounded_output();
     let source = std::process::Command::new(eu_binary())
         .env("EU_SOURCE_PRELUDE", "1")
         .args(["--strict", path])
-        .output()
-        .expect("failed to run eu (source prelude)");
+        .bounded_output();
 
     let blob_err = String::from_utf8_lossy(&blob.stderr);
     let source_err = String::from_utf8_lossy(&source.stderr);
@@ -8429,8 +8466,7 @@ pub fn test_verdict_independent_of_prelude_faults() {
                 "-x",
                 "json",
             ])
-            .output()
-            .expect("failed to run eu");
+            .bounded_output();
         assert!(
             output.status.success(),
             "{prelude_input}: eu failed: {output:?}"
@@ -8655,8 +8691,7 @@ pub fn test_check_honours_prelude_metadata() {
             "--strict",
             "tests/harness/163_prelude_selection.eu",
         ])
-        .output()
-        .expect("failed to run eu check");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(
         output.status.code(),
@@ -8680,8 +8715,7 @@ pub fn test_check_fails_on_missing_prelude_override() {
     let output = std::process::Command::new(eu_binary())
         .args(["check"])
         .arg(&file)
-        .output()
-        .expect("failed to run eu check");
+        .bounded_output();
     assert_eq!(
         output.status.code(),
         Some(1),
@@ -8704,8 +8738,7 @@ pub fn test_missing_prelude_path_is_an_error() {
     ] {
         let output = std::process::Command::new(eu_binary())
             .args(&args)
-            .output()
-            .expect("failed to run eu");
+            .bounded_output();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{args:?}:\n{stderr}");
         assert!(
@@ -8766,8 +8799,7 @@ pub fn test_malformed_operator_annotation_reported_once() {
         let output = std::process::Command::new(eu_binary())
             .current_dir(dir.path())
             .args(["case.eu", "-e", name])
-            .output()
-            .expect("failed to run eu");
+            .bounded_output();
         let err = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{name}:\n{err}");
         assert_eq!(
@@ -9053,8 +9085,7 @@ pub fn test_par_map_value_at_the_nesting_limit() {
     let output = std::process::Command::new(eu_binary())
         .args(["--heap-limit-mib", "2048"])
         .arg(&file)
-        .output()
-        .expect("run eu");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "---\nr: 2\n");
@@ -9122,8 +9153,7 @@ fn run_with_heap_limit(
         .args(["--heap-limit-mib", &limit_mib.to_string(), "limited.eu"])
         .current_dir(dir.path())
         .envs(envs.iter().copied())
-        .output()
-        .expect("run eu");
+        .bounded_output();
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -9335,8 +9365,7 @@ pub fn test_types_near_the_nesting_limit() {
         let output = std::process::Command::new(eu_binary())
             .current_dir(dir.path())
             .args(args)
-            .output()
-            .expect("failed to run eu");
+            .bounded_output();
         let err = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(code), "{args:?}:\n{err}");
         assert_eq!(String::from_utf8_lossy(&output.stdout), stdout, "{args:?}");
@@ -9449,8 +9478,7 @@ pub fn test_unit_metadata_and_named_prelude_in_both_prelude_modes() {
                 .current_dir(dir.path())
                 .env("EU_SOURCE_PRELUDE", source_prelude)
                 .args(args)
-                .output()
-                .expect("failed to run eu");
+                .bounded_output();
             let err = String::from_utf8_lossy(&output.stderr);
             let case = format!("{args:?} with EU_SOURCE_PRELUDE={source_prelude}");
             assert_eq!(output.status.code(), Some(code), "{case}:\n{err}");
@@ -9552,8 +9580,7 @@ pub fn test_collect_as() {
             .args(args)
             .current_dir(dir.path())
             .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
+            .bounded_output();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{name}: {stderr}");
         assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{name}");

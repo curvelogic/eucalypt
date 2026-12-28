@@ -86,6 +86,16 @@ tests: {
     pass: (result str.contains?("inner")) ∧ (result str.contains?("leaf"))
   }
 
+  ` { doc: "A character that YAML does not allow in a stream, or may take for
+           layout, is written as an escape, in a value and in a key." }
+  yaml-control-characters: {
+    text: c"\"bell\"\x07\\\t\u2028"
+    written: c"\"\\\"bell\\\"\\u0007\\\\\\t\\u2028\""
+    result: block[[text sym, text]] render-as(:yaml)
+    read-back: (result parse-as(:yaml) values head) = text
+    pass: (result = c"---\n{written}: {written}\n") ∧ read-back
+  }
+
 }
 
 ` { doc: "eu-oaz72.207: render a 5,000-key block of nested values in every

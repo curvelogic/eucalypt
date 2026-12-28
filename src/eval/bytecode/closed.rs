@@ -35,7 +35,7 @@ pub fn binding_is_closed(lf: &LambdaForm) -> bool {
     closed_in(lf.body(), lf.arity() as usize)
 }
 
-/// Slots a case fallback pushes (`Value::from_value`, one on every return).
+/// Slots a case fallback pushes (`frame_from_value`, one on every return).
 pub(crate) const FALLBACK_FRAME: usize = 1;
 /// Slots a `DeMeta` handler frame holds (metadata and body).
 pub(crate) const DEMETA_HANDLER_FRAME: usize = 2;

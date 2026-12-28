@@ -15,9 +15,8 @@
 //! the underlying `L(i)`) still work. Callables stay inline refs (they are
 //! always resolved, never held as lazy closures).
 //!
-//! `Case` branch tables are densified at encode time (mirroring the
-//! `StgSyn → HeapSyn` loader): `min_tag` + a dense table of entry offsets,
-//! gaps filled with `NO_BRANCH`.
+//! `Case` branch tables are densified at encode time: `min_tag` + a dense table
+//! of entry offsets, gaps filled with `NO_BRANCH`.
 
 use std::rc::Rc;
 
@@ -377,8 +376,8 @@ impl Encoder {
             } => {
                 // Inline the fused op directly at the call site: a single
                 // `Op::FusedPrimop` reading the two operand refs from the
-                // enclosing env (no App+enter, no operand frame). HeapSyn and
-                // every other consumer use `inner` instead (eu-9mvh, Option C).
+                // enclosing env (no App+enter, no operand frame). Every
+                // other consumer uses `inner` instead (eu-9mvh, Option C).
                 self.emit_fused_primop_refs(*primop_id, left, right)
             }
 
@@ -574,7 +573,7 @@ fn emit_fixtures_and_globals(enc: &mut Encoder, globals: &[LambdaForm]) -> Fixtu
             // matching the compiled `StgSyn` tree (design §4): the fusible
             // shape is exactly and only the compiler-emitted body of this
             // small, known, fixed set of intrinsic global forms, so no tree
-            // walk/rewrite is needed — StgSyn/HeapSyn stay entirely untouched.
+            // walk/rewrite is needed — `StgSyn` stays entirely untouched.
             let entry = if FUSIBLE_PRIMOPS.iter().any(|(_, idx)| *idx == i) && is_fusible_shape(lf)
             {
                 enc.emit_fused_primop(crate::eval::intrinsics::bif_index(i))
