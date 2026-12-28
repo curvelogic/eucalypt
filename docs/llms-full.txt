@@ -6184,6 +6184,9 @@ language server automatically.
   (300ms after the last keystroke)
 - Pipeline errors (e.g. invalid monad spec) surface as warnings
   with source locations
+- A file is checked against the files it imports as they are in the
+  editor, saved or not, and again when one of them changes or is saved,
+  directly or through another import
 
 Opening a file loads its imports, but does not fetch a
 [git import](../reference/import-formats.md#git-imports) from its
@@ -6225,17 +6228,25 @@ repository. If one is not in the cache, a diagnostic says so: run
 
 ### Code Actions
 
-- **Wrap as namespace** — wrap a single declaration's value into
-  a block, or wrap multiple selected declarations into a new
-  namespace with reference prefixing
+- **Wrap as namespace** — turn `x: 1` into `x: { value: 1 }`, and the
+  uses of `x` in the file into `x.value`. Its metadata stays on `x`
+- **Wrap selection into namespace** — put the selected declarations in a
+  new namespace, and its name before their uses in the rest of the file
 - **Promote metadata** — expand shortcut form to block
   (e.g. `` ` "doc" `` → `` ` { doc: "doc" } ``)
 - **Demote metadata** — collapse single-field block to shortcut
 - **Add metadata field** — add type, doc, target, export, monad,
-  format, or type-def metadata
+  format, or type-def metadata, where the declaration does not have it
 - **Let-block toggle** — convert between `{ x: 1 }` and
-  `{ :let x: 1 }`
-- **Qualify name** — suggest `str.split` for unresolved `split`
+  `{ :let x: 1 }`, for a block that means the same either way: each
+  field uses only the ones before it, and none is a function or has
+  metadata of its own
+- **Qualify name** — suggest `str.letters` for `letters`, if nothing
+  defines `letters`
+- **Replace a deprecated name** — with the one its `replaced-by:` gives
+
+The two that wrap change the same places that references finds. They are
+not offered where a use cannot be told from another name.
 
 ### Other
 

@@ -64,7 +64,7 @@ fn build_selection_chain(lines: &LineIndex, node: &SyntaxNode) -> SelectionRange
 /// find the correct byte offset.
 pub(super) fn position_to_offset(source: &str, position: &Position) -> TextSize {
     let line_index = LineIndex::new(source);
-    line_index.utf16_position_to_byte_offset(position)
+    line_index.offset(position)
 }
 
 /// Convert an LSP position to a byte offset that is safe to use with the

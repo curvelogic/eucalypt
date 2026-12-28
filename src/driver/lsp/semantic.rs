@@ -6,7 +6,8 @@
 
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode};
 use lsp_types::{
-    SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens, SemanticTokensLegend,
+    Position, SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens,
+    SemanticTokensLegend,
 };
 use rowan::WalkEvent;
 
@@ -102,7 +103,10 @@ pub fn semantic_tokens_full(
             }
 
             let length = line_index.utf16_text_len(start_offset, end_offset);
-            let (line, col) = line_index.offset_to_line_col(start_offset);
+            let Position {
+                line,
+                character: col,
+            } = line_index.position(start_offset.into());
 
             let delta_line = line - prev_line;
             let delta_start = if delta_line == 0 {

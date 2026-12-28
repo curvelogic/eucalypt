@@ -287,12 +287,11 @@ fn occurrences(
         // `x` in the pattern `{x}` is a field of an argument, too.
         let reads_field = matches!(scope::binder(&token), Some(Binder::Shorthand { .. }));
         if (!found.certain && (refers || is_field)) || (reads_field && is_field) {
-            let (line, _) = LineIndex::new(document.source)
-                .offset_to_line_col(u32::from(token.text_range().start()));
+            let at = LineIndex::new(document.source).position(token.text_range().start());
             return refuse(format!(
                 "`{name}` in line {} may or may not refer to this `{name}`: \
                  that depends on a value or an import that this file does not show",
-                line + 1
+                at.line + 1
             ));
         }
         if refers {
@@ -314,6 +313,12 @@ fn occurrences(
         is_field,
         is_type,
     }))
+}
+
+/// Whether metadata in the file refers to the declaration `name` by a string
+/// or a symbol.
+pub(super) fn is_named_in_metadata(root: &SyntaxNode, name: &str) -> bool {
+    is_written_as_symbol(root, name, false) || string_naming(root, name, false).is_some()
 }
 
 /// Whether the file has the symbol `:name` where it can refer to a name:
