@@ -251,7 +251,7 @@ fn inlinable(expr: &RcExpr) -> bool {
 /// `Intrinsic`, so a documented/annotated combinator's `Meta` wrapper hides it
 /// from `distribute`'s inline-collection step entirely (eu-rb5n sub-problem
 /// 1 — this is the actual mechanism of the source-vs-blob fusion divergence:
-/// the blob path never hits this because `xtask` peels `Meta` before storing
+/// the blob path never hits this because the blob build peels `Meta` before storing
 /// `inlinable_bindings`). Peeling here is safe: the pre-inline type check
 /// (eu-rb5n Q1, `prepare.rs`) has already run and captured any
 /// type-annotation warnings on the *unpeeled* core before this pass ever
@@ -278,7 +278,7 @@ fn peel_meta(expr: &RcExpr) -> RcExpr {
 /// resolved (here, raw-intrinsic) bodies. Demand analysis can then only
 /// see an opaque, un-specialised recursive body, and the source path stays
 /// quadratic even though the copy is correctly localised (eu-rb5n
-/// sub-problem 2 — pre-expansion parity with the blob path's xtask-baked
+/// sub-problem 2 — pre-expansion parity with the blob's baked
 /// `inlinable_bindings`, which are pre-expanded the same way, just once at
 /// blob-gen time instead of here on every compile).
 ///

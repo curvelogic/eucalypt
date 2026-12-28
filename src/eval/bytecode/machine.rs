@@ -3040,7 +3040,7 @@ pub fn handle_op(
 
             // Thunk callee: force it before applying the args. This is
             // reachable for a *global* callee too — every pre-compiled prelude
-            // binding is stored as an arity-0 updatable thunk (see the xtask
+            // binding is stored as an arity-0 updatable thunk (see the blob build's
             // `LambdaForm::thunk` wrapping), so e.g. `cons`/`if`/`nil?` are
             // thunks that yield their lambda when forced. Both a local and a
             // global thunk callee are memoised (blackhole + `Update`) below —
@@ -7911,7 +7911,7 @@ mod tests {
     #[test]
     fn direct_app_forces_global_thunk() {
         // Regression (eu-0iba): every pre-compiled prelude global is stored as
-        // an arity-0 updatable thunk (see the xtask `LambdaForm::thunk`
+        // an arity-0 updatable thunk (see the blob build's `LambdaForm::thunk`
         // wrapping), so `cons`/`map`/`if`/… are thunks that yield their lambda
         // when forced. A `DirectApp` to such a global with args must FORCE the
         // thunk before applying. The previous handler only forced *local*
