@@ -2374,9 +2374,17 @@ type `T`. See [Type Checking](type-checking.md#dictk-v).
 
 ## Equality
 
-`=` on two dicts compares identity, not contents, as it does for sets: two
-dicts built separately with the same entries are not `=`. Compare
-`d dict.to-list` instead.
+`=` on two dicts compares their contents: they are equal when they have the
+same keys, each with an equal value, however they were built. Sets compare
+in the same way. The keys are compared first, then the values in key order,
+up to the first pair that differs.
+
+Two blocks are equal only when their keys are also in the same order:
+
+```eu
+dicts: ([[:a, 1], [:b, 2]] dict.of) = ([[:b, 2], [:a, 1]] dict.of) //=> true
+blocks: ({ a: 1 b: 2 } = { b: 2 a: 1 }) //=> false
+```
 
 ---
 
@@ -6466,7 +6474,7 @@ values:
   x: world
   y: hello
 
-result: !eu "{values.y} {values.x}!"
+result: !eu '"{values.y} {values.x}!"'
 ```
 
 ...will render as:
@@ -6475,32 +6483,39 @@ result: !eu "{values.y} {values.x}!"
 values:
   x: world
   y: hello
-
-result: Hello World!
+result: hello world!
 ```
+
+The text after the tag is a eucalypt expression, so a eucalypt string needs
+its own quotes inside YAML's. YAML removes the outer pair: `!eu "{x}"` is the
+expression `{x}`, not a string.
 
 ## Suppressing rendering
 
-Items can be hidden using the `eu::suppress` tag. This is equivalent
-to `:suppress` metadata in the eucalypt syntax.
+Items can be hidden using the `!eu::suppress` tag. This is equivalent
+to `:suppress` metadata in the eucalypt syntax. It hides a mapping, a list or
+a single value, which expressions can still use.
 
 ```yaml
 values: !eu::suppress
   x: world
   y: hello
 
-result: !eu "{values.y} {values.x}!"
+result: !eu '"{values.y} {values.x}!"'
 ```
 
 ...will render as:
 
 ```yaml
-result: Hello World!
+result: hello world!
 ```
+
+The tag hides the item where it is written. An alias (`*name`) of an anchored
+mapping, or a merge (`<<: *name`) of its entries, is still rendered.
 
 ## Defining functions
 
-Functions can be defined using `eu::fn` and supplying an argument
+Functions can be defined using `!eu::fn` and supplying an argument
 list:
 
 ```yaml
@@ -6515,7 +6530,7 @@ result: !eu values.greet(values.y, values.x)
 ...will render as:
 
 ```yaml
-result: Hello World!
+result: hello world!
 ```
 
 ## The escape hatch
@@ -6535,7 +6550,15 @@ block: !eu |
     f(n): n ^^^ x
   }
 
-result: block.f(99)
+result: !eu block.f(99)
+```
+
+...will render as:
+
+```yaml
+block:
+  x: 99
+result: 99 <_> 99
 ```
 
 ---
@@ -6607,7 +6630,8 @@ verdict from `result` as follows:
   key's value — `true` gives `:PASS`, `false` gives `:FAIL`, and any
   other value is used as the verdict directly;
 - otherwise, if `result` is a block, it passes when every value in the
-  block is `true`;
+  block is `true` and there is at least one: a target with no checks
+  fails;
 - otherwise `result` is treated as a bare boolean, passing on `true`.
 
 Because the `RESULT` key takes precedence, a target that defines
@@ -6753,6 +6777,20 @@ the following keys:
 - `stderr` text as a list of strings
 - `result` (the stdout parsed back)
 - `stats` some statistics from the run
+
+A target that stops with an error fails, even if its validator passes
+the evidence, unless the validator reads `exit`. So a test that expects
+or allows an error must say so:
+
+```eu,notest
+` "the run fails with the right message"
+rejected(context):
+  ((context.exit ≠ 0) ∧ (context.stderr any(str.contains?("bad number format"))))
+    then(:PASS, :FAIL)
+
+` { target: :test-hex verify: [:rejected] }
+hex: "0x1f" num
+```
 
 ---
 
@@ -8126,8 +8164,8 @@ available without a separate import.
 ## Lens Operators
 
 The `=!` and `%!` operators provide concise syntax for lens-based
-state updates. When the left operand is a symbol, it is
-automatically wrapped in `at()`:
+state updates. A symbol on the left names a key of the state, which
+`=!` adds if it is absent:
 
 ```eu
 { import: "state.eu" }
@@ -8147,6 +8185,7 @@ result: 2
 
 | Operator | Meaning | Equivalent to |
 |----------|---------|---------------|
+| `:key =! val` | Set a key | `state.put(:key, val)` |
 | `lens =! val` | Set at lens | `state.lift(over(lens, -> val))` |
 | `lens %! fn` | Modify at lens | `state.lift(over(lens, fn))` |
 
@@ -12065,8 +12104,10 @@ refer to an enclosing block and use a lookup.
 ## Prefix operators
 
 Some operators are defined as prefix (unary) operators rather than
-infix (binary) operators. These bind tightly to the expression that
-follows.
+infix (binary) operators. Most bind tightly to the expression that
+follows. The unary minus `∸` is an exception: it takes in the arithmetic
+after it, so `2 * ∸ 3 + 1` is `2 * ∸(3 + 1)`, which is -8. Write
+`2 * (∸ 3) + 1` for -5.
 
 For example, the `↑` operator is a tight-binding prefix form of `head`:
 
@@ -12651,8 +12692,8 @@ character.
 | `pos?` | Return true if and only if number `n` is strictly positive |
 | `neg?` | Return true if and only if number `n` is strictly negative |
 | `num` | Parse number from string |
-| `floor` | Round number downwards to nearest integer |
-| `ceiling` | Round number upwards to nearest integer |
+| `floor` | Round `n` downwards to an integer: `floor(2.7)` is 2 and `floor(-2.7)` is -3. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
+| `ceiling` | Round `n` upwards to an integer: `ceiling(2.2)` is 3 and `ceiling(-2.2)` is -2. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
 | `⌈⌉` | Ceiling bracket notation, round `n` upwards to nearest integer |
 | `⌊⌋` | Floor bracket notation, round `n` downwards to nearest integer |
 | `round(x)` | The integer nearest to `x`, rounding a half away from zero (as C's `round` and Rust's `f64::round` do, not to even): `round(2.5)` is 3, `round(-2.5)` is -3 and `round(0.5)` is 1. An integer argument is returned unchanged. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
@@ -13315,7 +13356,7 @@ verdict: off.status              //=> :inconsistent
 | `bit.or(l, r)` | Bitwise OR of integers `l` and `r` |
 | `bit.xor(l, r)` | Bitwise XOR of integers `l` and `r` |
 | `bit.not(n)` | Bitwise NOT of integer `n` |
-| `bit.shl(n, k)` | Left shift `n` by `k` bits |
+| `bit.shl(n, k)` | Left shift `n` by `k` bits. A result that does not fit in a 64-bit signed integer is an error |
 | `bit.shr(n, k)` | Arithmetic right shift `n` by `k` bits |
 | `bit.popcount(n)` | Count set bits in integer `n` |
 | `bit.ctz(n)` | Count trailing zeros in integer `n` (position of lowest set bit). Returns 64 if n is 0 |
@@ -14401,7 +14442,7 @@ from disk or direct from git repositories.
 
 A file, or standard input, may hold at most 1 GiB. A
 [stream](#streaming-imports) may be any length, but one line of it may hold
-at most 1 GiB.
+at most 1 GiB. Text is UTF-8, and a byte-order mark at its start is ignored.
 
 ## Import scopes
 
@@ -14736,6 +14777,22 @@ actual_date: 2023-01-15
 date_label: "2023-01-15"
 ```
 
+### Limits
+
+- A YAML file must hold a single document: a second one, after another
+  `---`, is an error.
+- `.inf` and `.nan` are errors, as a eucalypt number cannot be infinite.
+- YAML and JSON may nest at most 255 levels deep.
+
+## TOML and EDN import features
+
+- TOML dates and date-times become ZDT expressions, as YAML timestamps do. A
+  time with no date, such as `07:32:00`, is a string.
+- An EDN `#inst` becomes a ZDT expression.
+- EDN namespaces are kept: `{:db/id 1}` has the key `db/id`.
+- EDN text with several top-level forms is read as a list of them. A single
+  form is read as itself.
+
 ## Streaming imports
 
 For large files, eucalypt supports streaming import formats that read
@@ -14787,12 +14844,18 @@ Eucalypt can export to the following formats:
 | Format | Flag | Notes |
 |--------|------|-------|
 | YAML | (default) | Default output format |
-| JSON | `-j` or `-x json` | Compact JSON output |
+| JSON | `-j` or `-x json` | Indented JSON output |
 | TOML | `-x toml` | TOML output |
 | EDN | `-x edn` | EDN output |
 | Text | `-x text` | Plain text output |
 | HTML | `-x html` | HTML output |
 | Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
+
+Every format writes the keys of a block in the order the block has them.
+
+A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
+as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and
+as text in JSON, HTML and plain text.
 
 EDN output writes a symbol as a keyword (`:name`), or as a string if that
 could not be read back. A keyword cannot hold a space, for example. EDN
@@ -14806,6 +14869,41 @@ when using `-o`:
 eu input.eu -o output.json  # infers JSON format
 eu input.eu -o output.toml  # infers TOML format
 ```
+
+## Eucalypt
+
+`-x eu` writes a value as a eucalypt expression that stands for the same
+value. A key or symbol that is not a plain name is quoted, and a string that
+needs escapes is a c-string:
+
+```eu
+{
+  'hello world': 1,
+  greeting: c"say \"hi\"",
+  braces: "{{}}",
+  at: t"2024-03-15T14:30:00+01:00"
+}
+```
+
+A few values have no literal and are written with intrinsics: a symbol or a
+key with a `'` in it, and `true`, `false` or `null` inside a block that has a
+key of that name.
+
+The output is an expression, so name it to use it in a file, as in
+`data: { … }`. A file that holds only a block, with no name, is read as
+metadata for an empty unit.
+
+## HTML
+
+HTML output renders an element written as a list: its tag, a block of
+attributes if it has any, and its contents.
+
+```eu,notest
+[:p, { class: "note" }, "Read ", [:a, { href: "/more" }, "more"]]
+[:p, "No attributes"]
+```
+
+A block anywhere but straight after the tag is an error.
 
 ## TOML
 
@@ -15505,15 +15603,13 @@ two bracket pairs for rounding:
 ⌈[x]⌉: x ceiling   # prelude: ceiling bracket
 ⌊[x]⌋: x floor     # prelude: floor bracket
 
-⌈3.2⌉    # => 4.0
-⌊3.8⌋    # => 3.0
-⌈-1.5⌉   # => -1.0
-⌊-1.5⌋   # => -2.0
+⌈3.2⌉    # => 4
+⌊3.8⌋    # => 3
+⌈-1.5⌉   # => -1
+⌊-1.5⌋   # => -2
 ```
 
-The result is a whole float, as from `ceiling` and `floor`. JSON output
-shows it as `4.0`; YAML and EDN output print it as `4`. It equals the
-integer `4`. For an integer result use `round` or `trunc`.
+The result is an integer, as from `ceiling`, `floor`, `round` and `trunc`.
 
 **Bracket parameter pattern**: the declaration's parameter is always
 the *list* of collected items. Use destructuring when the bracket
@@ -16402,7 +16498,7 @@ not the block type `block(T)`.
 
 `arr` holds n-dimensional arrays of numbers. Build one from nested lists
 with `arr.of` (the shape comes from the nesting; ragged input is an error)
-and read it back with `arr.to-nested`. Axis-taking functions put the axis
+and read it back with `arr.to-nested`. An array has at most 32 dimensions. Axis-taking functions put the axis
 first and the array last, for pipelines.
 
 ```
@@ -16975,7 +17071,7 @@ These **do exist** and are commonly available:
 - `abs(n)` — absolute value
 - `mulmod(a, b, m)`, `powmod(b, e, m)`, `modinv(a, m)` — exact modular arithmetic for 64-bit signed integers (no overflow from `a * b % m`); result in `[0, m)`
 - `ln(x)`, `log2(x)`, `log10(x)`, `log(b, x)` (base first: `1000 log(10)` is 3), `exp(x)`, `sqrt(x)` — float results; an argument outside the domain (`x <= 0` for logs, `x < 0` for `sqrt`, base `<= 0` or 1) or an `exp` overflow is an error, never NaN or infinity
-- `round(x)`, `trunc(x)` — nearest integer with halves rounded **away from zero** (`round(2.5)` is 3, `round(-2.5)` is -3; not to even), and the integer part towards zero (`trunc(-2.7)` is -2); an integer comes back unchanged, and the result is an integer within the 64-bit signed range (unlike `floor` and `ceiling`, which give a whole float such as `2.0` for a float)
+- `round(x)`, `trunc(x)` — nearest integer with halves rounded **away from zero** (`round(2.5)` is 3, `round(-2.5)` is -3; not to even), and the integer part towards zero (`trunc(-2.7)` is -2); an integer comes back unchanged, and the result is an integer within the 64-bit signed range, as for `floor` and `ceiling`
 - `ilog(b, n)` — exact integer floor log: the largest `k` with `b^k <= n`, integer arithmetic only; `b` an integer `>= 2`, `n` an integer `>= 1`
 - `crt[[r, m], ...]` — Chinese remainder theorem: least `x ≥ 0` with `x ≡ r (mod m)` for every pair; moduli must be pairwise coprime (else a `modinv` error); `[] crt` is 0
 - `gcd(a, b)`, `lcm(a, b)` — integer greatest common divisor / least common multiple, non-negative; `gcd(0, b)` is `|b|`, `lcm(0, _)` is 0; a non-integer is an error
@@ -17129,15 +17225,14 @@ from it.
 ### 5.21 Cons Pattern Only Valid in Function Parameters
 
 The `[h : t]` destructuring pattern is only valid in a **function
-parameter position**. In a list expression the colon is ignored, with no
-error or warning, so the list is not the one you meant:
+parameter position**. In a list expression the colon is an error:
 
 ```eu,notest
 # VALID — cons pattern in function parameter
 first([h : t]): h
 
 # INVALID — colon is not a list separator in expressions
-bad: [1 : [2, 3]]   # => [1, [2, 3]], not [1, 2, 3]
+bad: [1 : [2, 3]]   # error: a list cannot contain ':'
 ```
 
 In expressions, use the `‖` cons operator or `cons` prelude function:
@@ -20477,15 +20572,14 @@ want integer (floor) division.
 ## Cons Patterns vs Normal Lists
 
 The `[h : t]` cons pattern is only valid in a **function parameter position**.
-In a list literal the colon is ignored, with no error or warning, so you get
-a different list from the one you meant:
+In a list literal the colon is an error:
 
 ```eu,notest
 # Valid — cons pattern in a function parameter
 list-head([h : t]): h
 
-# WRONG — the colon is ignored: the second item is the list itself
-bad: [1 : [2, 3]]   # => [1, [2, 3]]
+# WRONG — a list is not a pattern
+bad: [1 : [2, 3]]   # error: a list cannot contain ':'
 ```
 
 In expression context, use the `‖` cons operator (precedence 55) or the

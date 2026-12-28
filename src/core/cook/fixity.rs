@@ -126,18 +126,36 @@ type Env = SimpleEnvironment<String, OpMeta>;
 /// Only an entry written as a string or `true` counts, since the checker
 /// ignores any other. So what is kept names nothing that could be unresolved.
 fn typing_metadata(meta: &RcExpr) -> Option<RcExpr> {
+    filter_metadata(meta, is_typing_entry)
+}
+
+/// Whether the type checker reads this entry of a declaration's metadata.
+fn is_typing_entry(key: &str, value: &RcExpr) -> bool {
+    matches!(key, "type" | "type-def" | "result-def")
+        && (extract_string_literal(value).is_some() || is_bool_true(value))
+}
+
+/// The entries of the metadata block `meta` to `keep`, or `None` if it is no
+/// block or that leaves none.
+fn filter_metadata(meta: &RcExpr, keep: impl Fn(&str, &RcExpr) -> bool) -> Option<RcExpr> {
     let Expr::Block(smid, block) = &*meta.inner else {
         return None;
     };
-    let typing: BlockMap<RcExpr> = block
+    let kept: BlockMap<RcExpr> = block
         .iter()
-        .filter(|(key, value)| {
-            matches!(key.as_str(), "type" | "type-def" | "result-def")
-                && (extract_string_literal(value).is_some() || is_bool_true(value))
-        })
+        .filter(|(key, value)| keep(key, value))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    (!typing.is_empty()).then(|| RcExpr::from(Expr::Block(*smid, typing)))
+    (!kept.is_empty()).then(|| RcExpr::from(Expr::Block(*smid, kept)))
+}
+
+/// Remove the types of the operators in `expr` that a library defines.
+///
+/// Cooking ignores them (see [`Distributor::expose_definition`]), but would
+/// not if the core were written out and read from a user's file.
+pub fn untype_library_operators(expr: &RcExpr, source_map: &SourceMap) -> RcExpr {
+    let distributor = Distributor::new(source_map);
+    distributor.untype(expr)
 }
 
 /// Distribute maintains state as we traverse through the tree
@@ -163,6 +181,27 @@ impl<'smap> Distributor<'smap> {
             .source_info_for_smid(smid)
             .and_then(|info| info.file)
             .is_some_and(|file| self.source_map.is_user_file(file))
+    }
+
+    /// See [`untype_library_operators`].
+    fn untype(&self, expr: &RcExpr) -> RcExpr {
+        let expr = match &*expr.inner {
+            Expr::Meta(smid, operator, meta) => {
+                let (_, definition) = self.expose_definition(expr.clone());
+                match definition {
+                    Some((op_smid, _, _)) if !self.in_user_file(op_smid) => {
+                        match filter_metadata(meta, |key, value| !is_typing_entry(key, value)) {
+                            Some(rest) => RcExpr::from(Expr::Meta(*smid, operator.clone(), rest)),
+                            None => operator.clone(),
+                        }
+                    }
+                    _ => expr.clone(),
+                }
+            }
+            _ => expr.clone(),
+        };
+        let walked = expr.walk_safe::<(), _>(&mut |e| Ok(self.untype(&e)));
+        walked.unwrap_or(expr)
     }
 
     /// If an expression defines an operator, strip off (and return)

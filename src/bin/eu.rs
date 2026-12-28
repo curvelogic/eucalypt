@@ -18,6 +18,7 @@ use eucalypt::driver::prepare::{self, Command};
 use eucalypt::driver::source::SourceLoader;
 use eucalypt::driver::tester;
 use eucalypt::driver::{eval, statistics::Statistics};
+use eucalypt::eprintln;
 
 pub fn main() {
     eucalypt::eval::machine::crash::install_crash_handler();

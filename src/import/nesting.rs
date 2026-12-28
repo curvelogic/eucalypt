@@ -181,8 +181,8 @@ enum EdnStop {
 /// `limit` deep, or a character it panics on.
 ///
 /// This follows `edn_format`'s parser, which recurses for each item of a
-/// collection, each discarded form, and each tag and what it tags. It reads
-/// one form, so what comes after that does not count. Text it would reject is
+/// collection, each discarded form, and each tag and what it tags. Every form
+/// at the top level counts, as they are all read. Text it would reject is
 /// followed only as far as it would read.
 fn scan_edn(text: &str, limit: usize) -> Option<EdnStop> {
     let mut open: Vec<EdnForm> = Vec::new();
@@ -266,7 +266,8 @@ fn scan_edn(text: &str, limit: usize) -> Option<EdnStop> {
             // discard, which leaves whatever it is in still waiting.
             loop {
                 match open.pop() {
-                    None => return None,
+                    // The end of a form at the top level: another may follow.
+                    None => break,
                     Some(EdnForm::Tagged) => {}
                     Some(EdnForm::Discard) => break,
                     Some(EdnForm::Tag) => {
@@ -386,6 +387,7 @@ mod tests {
             ("\\ué€", 1),
             ("[1 #_ \\u004€ 2]", 7),
             ("#a #_ \\u+001 \\u00😀", 14),
+            ("1 #_ [2] \\uaaaé", 10),
         ] {
             assert_eq!(edn_cut_character(text), Some(offset), "{text}");
         }
@@ -396,7 +398,6 @@ mod tests {
             "\\é",
             "[1 ; \\uaaaé\n 2]",
             "\"\\\\uaaaé\"",
-            "1 \\uaaaé",
         ] {
             assert_eq!(edn_cut_character(text), None, "{text}");
         }
@@ -423,8 +424,9 @@ mod tests {
             ("####a 1", 4),
             ("#;x\n;y\na #\u{2003}b\u{2003}[1]", 3),
             ("#a#b[1]", 3),
-            // Only the first form is read.
-            ("1 [[[1]]]", 0),
+            // Every form is read.
+            ("1 [[[1]]]", 3),
+            ("#_ 1 #a 2 [1] #_ [[1]]", 3),
             // Brackets in strings, characters and comments are not nesting.
             ("[\"[[ \\\" [[\" ; [[[\n 1]", 1),
             ("[\\[ \\( \\{ \\\" [1]]", 2),

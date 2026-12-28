@@ -1,0 +1,108 @@
+{ doc: "357 what each output format writes: the order of keys, elements with
+        no attributes, date-times, and eucalypt that reads back
+        (eu-xind0.5, eu-wbxwp)."
+  import: "tagged=testdata/suppressed_collections.yaml" }
+
+` { target: :test-key-order
+    doc: "JSON and EDN keep the order the keys were written in" }
+test-key-order: {
+  data: { zebra: 1, apple: { y: 2, b: 3 }, mango: [{ q: 4, c: 5 }] }
+  json: data render-as(:json)
+  json-keys: json str.matches-of("[a-z]+")
+  t-json: json-keys = ["zebra", "apple", "y", "b", "mango", "q", "c"]
+  edn: data render-as(:edn)
+  t-edn: edn = c"\{:zebra 1 :apple \{:y 2 :b 3\} :mango [\{:q 4 :c 5\}]\}\n"
+  RESULT: [t-json, t-edn] all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-repeated-keys
+    doc: "a key that a block repeats is written once, with its last value" }
+test-repeated-keys: {
+  data: [[:a, 1], [:b, 3], [:a, 2]] block
+  t-json: (data render-as(:json) parse-as(:json)) = { a: 2, b: 3 }
+  t-edn: (data render-as(:edn)) = c"\{:a 2 :b 3\}\n"
+  t-eu: (data render-as(:eu)) = c"\{ a: 2, b: 3 \}\n"
+  RESULT: [t-json, t-edn, t-eu] all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-html-without-attributes
+    doc: "what follows a tag with no attribute block is its contents" }
+test-html-without-attributes: {
+  html(x): x render-as(:html)
+  t-text: ([:p, "t"] html) = c"<!DOCTYPE html><p>t</p>\n"
+  t-element: ([:p, [:b, "x"], "y"] html) = c"<!DOCTYPE html><p><b>x</b>y</p>\n"
+  t-both: ([:div, "hello", [:p, "x"]] html)
+    = c"<!DOCTYPE html><div>hello<p>x</p></div>\n"
+  t-number: ([:li, 1] html) = c"<!DOCTYPE html><li>1</li>\n"
+  t-attributes: ([:p, { class: "k" }, "x"] html)
+    = c"<!DOCTYPE html><p class=\"k\">x</p>\n"
+  RESULT: [t-text, t-element, t-both, t-number, t-attributes]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+` { target: :test-date-times
+    doc: "a date-time is written as ISO 8601, and YAML reads it back as one" }
+test-date-times: {
+  at: t"2024-01-02T03:04:05+01:00"
+  iso: "2024-01-02T03:04:05+01:00"
+  t-text: (at render-as(:text)) = c"{iso}\n"
+  t-json: (at render-as(:json)) = c"\"{iso}\"\n"
+  t-yaml: ({ time: at } render-as(:yaml)) = c"---\ntime: {iso}\n"
+  t-html: ([:p, at] render-as(:html)) = c"<!DOCTYPE html><p>{iso}</p>\n"
+  t-eu: (at render-as(:eu)) = c"t\"{iso}\"\n"
+  RESULT: [t-text, t-json, t-yaml, t-html, t-eu]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+` { target: :test-eucalypt
+    doc: "keys, symbols and strings are quoted as eucalypt reads them" }
+test-eucalypt: {
+  eu(x): x render-as(:eu)
+  t-key: ({ 'hello world': 1 } eu) = c"\{ 'hello world': 1 \}\n"
+  t-symbol: (:'a b' eu) = c":'a b'\n"
+  t-braces: ("a{{b}}" eu) = c"\"a\{\{b\}\}\"\n"
+  t-escapes: (c"a\\b\n\{" eu) = c"c\"a\\\\b\\n\\\{\"\n"
+  t-small-number: (0.000000125 eu) = c"0.000000125\n"
+  t-hidden: ({ null: 1, 'true': 2, x: [__NULL, __TRUE, __FALSE] } eu)
+    = c"\{ null: 1, true: 2, x: [__NULL, __TRUE, false] \}\n"
+  t-quote-in-key: ([["it's" sym, 1]] block eu)
+    = c"__BLOCK([[__SYM(\"it's\"), 1]])\n"
+  RESULT: [ t-key
+          , t-symbol
+          , t-braces
+          , t-escapes
+          , t-small-number
+          , t-hidden
+          , t-quote-in-key
+          ]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+` { target: :test-suppressed-collections
+    doc: "!eu::suppress hides mappings and lists, not aliases or merges" }
+test-suppressed-collections: {
+  json: tagged render-as(:json)
+  shown: json parse-as(:json)
+  t-shown: (json str.matches-of("base|flow|first|list|scalar|hidden")) = []
+  t-kept: shown.seen = { a: 1 }
+  t-alias: shown.alias = { x: 1, y: 2 }
+  t-merged: shown.merged = { x: 1, y: 2, z: 3 }
+  t-inline: shown.merged-inline = { x: 1, z: 3 }
+  t-both: shown.merged-both = { x: 1, y: 2, z: 3 }
+  t-parts: shown.merged-parts = { x: 1, y: 2, z: 3 }
+  t-value: tagged.base.x = 1
+  RESULT: [ t-shown
+          , t-kept
+          , t-alias
+          , t-merged
+          , t-inline
+          , t-both
+          , t-parts
+          , t-value
+          ]
+    all-true?
+    then(:PASS, :FAIL)
+}

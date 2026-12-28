@@ -1,0 +1,3 @@
+exit: 1
+stderr: "arr.stack: an array may have at most 32 dimensions, found 33"
+location: 2:40

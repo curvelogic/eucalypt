@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/554_array_stack_too_many_dimensions
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/554_array_stack_too_many_dimensions.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/554_array_stack_too_many_dimensions.eu:2:40
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: arr.stack: an array may have at most 32 dimensions, found 33
+  ┌─ tests/harness/errors/554_array_stack_too_many_dimensions.eu:2:40
+  │
+2 │ result: [repeat(1) take(32) arr.zeros] arr.stack(0) arr.rank
+  │                                        ^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - result at 554_array_stack_too_many_dimensions.eu:2:53

@@ -86,6 +86,21 @@ pub enum ParseError {
         /// A brief description of why the literal is invalid
         reason: ZdtInvalidReason,
     },
+    /// A list was opened but the input ended before it was closed; the range
+    /// is the open bracket
+    UnclosedList {
+        range: TextRange,
+    },
+    /// A `:` in a list that is not a pattern
+    ColonInList {
+        range: TextRange,
+    },
+    /// A number literal that is not well formed, such as `1.`
+    InvalidNumber {
+        range: TextRange,
+        /// The literal as written
+        text: String,
+    },
     InvalidDoubleColon {
         range: TextRange,
     },
@@ -194,6 +209,19 @@ impl fmt::Display for ParseError {
                      YYYY-MM-DDTHH:MM:SS+HH:MM"
                 ),
             },
+            ParseError::UnclosedList { .. } => write!(f, "unterminated list (missing ']')"),
+            ParseError::ColonInList { .. } => write!(
+                f,
+                "a list cannot contain ':'\n  \
+                 help: '[head : tail]' takes a list apart, in a parameter only; \
+                 to put an item at the front of a list, use 'head ‖ tail' or 'cons(head, tail)'"
+            ),
+            ParseError::InvalidNumber { text, .. } if text.ends_with('.') => write!(
+                f,
+                "number {text} has no digits after its decimal point\n  \
+                 help: write {text}0 for a float, or leave out the point"
+            ),
+            ParseError::InvalidNumber { text, .. } => write!(f, "invalid number literal {text}"),
             ParseError::InvalidDoubleColon { .. } => write!(
                 f,
                 "'::' is not valid syntax in eucalypt\n  \

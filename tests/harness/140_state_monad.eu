@@ -74,6 +74,16 @@ test: {
     state-ok: (result.state.count) //= 7
   }
 
+  ` "=! on a key the state does not have adds it, as state.put does, and
+  leaves the others in place; through a lens it is still an update"
+  op-add-test: {
+    result: state.run(:total =! 7, { a: 1 count: 2 })
+    state-ok: (result.state) //= { a: 1 count: 2 total: 7 }
+    replaced: state.run(:a =! 7, { a: 1 count: 2 }).state
+    replaced-ok: replaced //= { a: 7 count: 2 }
+    lens-ok: (state.run(at(:a) =! 7, { a: 1 }).state) //= { a: 7 }
+  }
+
   # %! operator (symbol auto-at)
   op-mod-test: {
     action: :count %! (* 3)
@@ -90,6 +100,7 @@ test: {
           , eval-test.final-val-ok
           , exec-test.state-ok
           , op-set-test.state-ok
+          , op-add-test.state-ok, op-add-test.replaced-ok, op-add-test.lens-ok
           , op-mod-test.state-ok
           ] all-true? then(:PASS, :FAIL)
 }

@@ -471,7 +471,7 @@ pub fn closure_native_unboxing(
 /// code synthesis). Unlike `return_closure_list`, this returns the list as a
 /// value handle rather than setting the machine result.
 pub fn list_value(
-    machine: &mut dyn IntrinsicMachine,
+    machine: &dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     items: Vec<AbiClosure>,
 ) -> Result<AbiClosure, ExecutionError> {
@@ -671,8 +671,7 @@ pub fn dict_arg(
     }
 }
 
-/// Return a set over the element tree `root` (a fresh header, so set
-/// `=`, which compares by identity, sees a new set).
+/// Return a set, with a fresh header, over the element tree `root`.
 pub fn machine_return_set(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,

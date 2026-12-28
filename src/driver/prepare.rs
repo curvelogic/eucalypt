@@ -1,8 +1,9 @@
 //! Prepare core expression for evaluation
+use crate::core::cook::fixity::untype_library_operators;
 use crate::core::expr::RcExpr;
 use crate::core::target::Target;
 use crate::core::typecheck::check::resolve_type_strings;
-use crate::core::typecheck::resolve_typedata::ResolvedTypeData;
+use crate::core::typecheck::resolve_typedata::{resolve_typedata_aliases, ResolvedTypeData};
 use crate::driver::error::EucalyptError;
 use crate::driver::options::EucalyptOptions;
 use crate::driver::source::ParsedAst;
@@ -241,7 +242,7 @@ pub fn prepare(
     // Prior to further processing, dump?
     if opt.dump_desugared() {
         let c = loader.core();
-        dump_core(c.expr.clone(), opt)?;
+        dump_core(&c.expr, loader, opt)?;
         return Ok(Command::Exit);
     }
 
@@ -262,7 +263,7 @@ pub fn prepare(
 
     if opt.dump_cooked() {
         let c = loader.core();
-        dump_core(c.expr.clone(), opt)?;
+        dump_core(&c.expr, loader, opt)?;
         return Ok(Command::Exit);
     }
 
@@ -280,7 +281,7 @@ pub fn prepare(
 
     if opt.dump_split() {
         let c = loader.core();
-        dump_core(c.expr.clone(), opt)?;
+        dump_core(&c.expr, loader, opt)?;
         return Ok(Command::Exit);
     }
 
@@ -380,7 +381,7 @@ pub fn prepare(
 
     if opt.dump_inlined() {
         let c = loader.core();
-        dump_core(c.expr.clone(), opt)?;
+        dump_core(&c.expr, loader, opt)?;
         return Ok(Command::Exit);
     }
 
@@ -401,7 +402,7 @@ pub fn prepare(
 
     if opt.dump_pruned() {
         let c = loader.core();
-        dump_core(c.expr.clone(), opt)?;
+        dump_core(&c.expr, loader, opt)?;
         return Ok(Command::Exit);
     }
 
@@ -420,7 +421,7 @@ pub fn prepare(
                 });
         let (annotated, sigs) =
             crate::core::analyse_demand::analyse_demands_with_prelude(&c.expr, prelude);
-        dump_core(annotated.clone(), opt)?;
+        dump_core(&annotated, loader, opt)?;
         // Print demand annotations for all let-bound names, with each
         // let-bound lambda's signature.
         let mut out = io::stdout().lock();
@@ -521,15 +522,28 @@ fn dump_ast(ast: &ParsedAst, opt: &EucalyptOptions, out: &mut dyn Write) -> io::
 }
 
 /// Dump core expression using whatever format specified by options
-fn dump_core(expr: RcExpr, opt: &EucalyptOptions) -> io::Result<()> {
+fn dump_core(
+    expr: &RcExpr,
+    loader: &SourceLoader,
+    opt: &EucalyptOptions,
+) -> Result<(), EucalyptError> {
     let mut out = io::stdout().lock();
     if opt.quote_embed() {
-        writeln!(out, "{}\n\n", export::quote_embed_core_unit(&expr))?;
+        // The definition of a type that `expr` names may have been pruned, so
+        // write what the name stands for, as evaluation would use it.
+        let expr = resolve_typedata_aliases(expr, loader.resolved_typedata())?;
+        let expr = untype_library_operators(&expr, loader.source_map());
+        let quoted = export::quote_embed_core_unit(&expr).map_err(|reason| {
+            io::Error::other(format!(
+                "this core expression cannot be written with --embed: {reason}"
+            ))
+        })?;
+        write!(out, "{quoted}")?;
     } else if opt.quote_debug() {
         writeln!(out, "{expr:#?}")?;
     } else {
         // direct expression
-        write!(out, "{}", prettify(&expr))?;
+        write!(out, "{}", prettify(expr))?;
     }
     Ok(())
 }

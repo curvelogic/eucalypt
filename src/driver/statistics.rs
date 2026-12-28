@@ -176,7 +176,7 @@ impl Statistics {
             timings_map.insert(k.clone(), serde_json::json!(v.as_secs_f64()));
         }
 
-        serde_json::json!({
+        let mut json = serde_json::json!({
             "machine_ticks": self.machine_ticks,
             "machine_allocs": self.machine_allocs,
             "machine_max_stack": self.machine_max_stack,
@@ -189,7 +189,9 @@ impl Statistics {
             "total_mark_time_secs": self.total_mark_time.as_secs_f64(),
             "total_sweep_time_secs": self.total_sweep_time.as_secs_f64(),
             "timings": serde_json::Value::Object(timings_map),
-        })
+        });
+        json.sort_all_objects();
+        json
     }
 
     pub fn merge(&mut self, other: Statistics) {

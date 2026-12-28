@@ -29,7 +29,7 @@ values:
   x: world
   y: hello
 
-result: !eu "{values.y} {values.x}!"
+result: !eu '"{values.y} {values.x}!"'
 ```
 
 ...will render as:
@@ -38,32 +38,39 @@ result: !eu "{values.y} {values.x}!"
 values:
   x: world
   y: hello
-
-result: Hello World!
+result: hello world!
 ```
+
+The text after the tag is a eucalypt expression, so a eucalypt string needs
+its own quotes inside YAML's. YAML removes the outer pair: `!eu "{x}"` is the
+expression `{x}`, not a string.
 
 ## Suppressing rendering
 
-Items can be hidden using the `eu::suppress` tag. This is equivalent
-to `:suppress` metadata in the eucalypt syntax.
+Items can be hidden using the `!eu::suppress` tag. This is equivalent
+to `:suppress` metadata in the eucalypt syntax. It hides a mapping, a list or
+a single value, which expressions can still use.
 
 ```yaml
 values: !eu::suppress
   x: world
   y: hello
 
-result: !eu "{values.y} {values.x}!"
+result: !eu '"{values.y} {values.x}!"'
 ```
 
 ...will render as:
 
 ```yaml
-result: Hello World!
+result: hello world!
 ```
+
+The tag hides the item where it is written. An alias (`*name`) of an anchored
+mapping, or a merge (`<<: *name`) of its entries, is still rendered.
 
 ## Defining functions
 
-Functions can be defined using `eu::fn` and supplying an argument
+Functions can be defined using `!eu::fn` and supplying an argument
 list:
 
 ```yaml
@@ -78,7 +85,7 @@ result: !eu values.greet(values.y, values.x)
 ...will render as:
 
 ```yaml
-result: Hello World!
+result: hello world!
 ```
 
 ## The escape hatch
@@ -98,5 +105,13 @@ block: !eu |
     f(n): n ^^^ x
   }
 
-result: block.f(99)
+result: !eu block.f(99)
+```
+
+...will render as:
+
+```yaml
+block:
+  x: 99
+result: 99 <_> 99
 ```

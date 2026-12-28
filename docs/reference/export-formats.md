@@ -7,12 +7,18 @@ Eucalypt can export to the following formats:
 | Format | Flag | Notes |
 |--------|------|-------|
 | YAML | (default) | Default output format |
-| JSON | `-j` or `-x json` | Compact JSON output |
+| JSON | `-j` or `-x json` | Indented JSON output |
 | TOML | `-x toml` | TOML output |
 | EDN | `-x edn` | EDN output |
 | Text | `-x text` | Plain text output |
 | HTML | `-x html` | HTML output |
 | Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
+
+Every format writes the keys of a block in the order the block has them.
+
+A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
+as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and
+as text in JSON, HTML and plain text.
 
 EDN output writes a symbol as a keyword (`:name`), or as a string if that
 could not be read back. A keyword cannot hold a space, for example. EDN
@@ -26,6 +32,41 @@ when using `-o`:
 eu input.eu -o output.json  # infers JSON format
 eu input.eu -o output.toml  # infers TOML format
 ```
+
+## Eucalypt
+
+`-x eu` writes a value as a eucalypt expression that stands for the same
+value. A key or symbol that is not a plain name is quoted, and a string that
+needs escapes is a c-string:
+
+```eu
+{
+  'hello world': 1,
+  greeting: c"say \"hi\"",
+  braces: "{{}}",
+  at: t"2024-03-15T14:30:00+01:00"
+}
+```
+
+A few values have no literal and are written with intrinsics: a symbol or a
+key with a `'` in it, and `true`, `false` or `null` inside a block that has a
+key of that name.
+
+The output is an expression, so name it to use it in a file, as in
+`data: { … }`. A file that holds only a block, with no name, is read as
+metadata for an empty unit.
+
+## HTML
+
+HTML output renders an element written as a list: its tag, a block of
+attributes if it has any, and its contents.
+
+```eu,notest
+[:p, { class: "note" }, "Read ", [:a, { href: "/more" }, "more"]]
+[:p, "No attributes"]
+```
+
+A block anywhere but straight after the tag is an error.
 
 ## TOML
 

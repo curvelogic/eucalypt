@@ -5,6 +5,7 @@
 use crate::{
     common::{
         diagnostic_json::{FrameKind, JsonDiagnostic, JsonFrame, JsonLevel, JsonPos},
+        pipe::emit_to_stderr,
         prettify,
         sourcemap::*,
     },
@@ -34,8 +35,12 @@ use crate::{
 pub fn maybe_load_prelude_blob(
     opt: &EucalyptOptions,
 ) -> Option<crate::eval::stg::blob::PreludeBlob> {
-    // Source-prelude override takes priority.
-    if opt.source_prelude || std::env::var("EU_SOURCE_PRELUDE").as_deref() == Ok("1") {
+    // Source-prelude override takes priority. The text that `--embed` writes
+    // holds the prelude's definitions, which are not in the blob as core.
+    if opt.source_prelude
+        || opt.quote_embed()
+        || std::env::var("EU_SOURCE_PRELUDE").as_deref() == Ok("1")
+    {
         return None;
     }
 
@@ -63,10 +68,7 @@ pub fn maybe_load_prelude_blob(
 use codespan_reporting::{
     diagnostic::Diagnostic,
     files::{Files, SimpleFiles},
-    term::{
-        self,
-        termcolor::{ColorChoice, NoColor, StandardStream},
-    },
+    term::{self, termcolor::NoColor},
 };
 
 use std::{io::Write, time::Instant};
@@ -98,6 +100,46 @@ fn stdout_dump_error(error: std::io::Error) -> ExecutionError {
         ExecutionError::OutputStreamClosed
     } else {
         ExecutionError::OutputWriteFailed(Smid::default(), error.to_string())
+    }
+}
+
+/// The file that `-o` names.
+struct OutputFile<'a> {
+    path: &'a std::path::Path,
+    /// A pipe or a device, which can be opened only once.
+    special: Option<std::fs::File>,
+}
+
+impl<'a> OutputFile<'a> {
+    /// Check that `path` can be written, and leave it as it was: the program
+    /// may fail, and what is there by then may be another's.
+    fn check(path: &'a std::path::Path) -> std::io::Result<Self> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true);
+        let special = match options.clone().create_new(true).open(path) {
+            Ok(file) => {
+                drop(file);
+                // Windows lets a device be created, but not removed.
+                let _ = std::fs::remove_file(path);
+                None
+            }
+            // A link to a file that is yet to be made also exists.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let file = options.create(true).truncate(false).open(path)?;
+                let regular = file.metadata().is_ok_and(|m| m.is_file());
+                (!regular).then_some(file)
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(OutputFile { path, special })
+    }
+
+    /// Replace what the file holds with `contents`.
+    fn write(self, contents: &[u8]) -> std::io::Result<()> {
+        match self.special {
+            Some(mut file) => file.write_all(contents),
+            None => std::fs::write(self.path, contents),
+        }
     }
 }
 
@@ -418,16 +460,46 @@ impl<'a> Executor<'a> {
         stats: &mut Statistics,
         format: String,
     ) -> Result<Option<u8>, ExecutionError> {
-        let mut output: Box<dyn Write>;
-        if let Some(out) = &mut self.out {
-            output = Box::new(out);
-        } else if let Some(outfile) = opt.output() {
-            output = Box::new(std::fs::File::create(outfile)?);
-        } else {
-            output = Box::new(std::io::stdout());
+        // Output for a file is kept in memory until the run has succeeded, so
+        // a failed run leaves what the file held before.
+        let Some(outfile) = opt.output().filter(|_| self.out.is_none()) else {
+            let mut output: Box<dyn Write + '_> = match self.out.take() {
+                Some(out) => out,
+                None => Box::new(std::io::stdout()),
+            };
+            return self.evaluate_to(opt, stats, format, output.as_mut());
+        };
+        let mut rendered: Vec<u8> = Vec::new();
+        // An `eu dump` prints to standard output, not to the file.
+        if opt.inspects_ir() {
+            return self.evaluate_to(opt, stats, format, &mut rendered);
         }
+        let write_error = |e: std::io::Error| {
+            if crate::common::pipe::is_broken_pipe(&e) {
+                return ExecutionError::OutputStreamClosed;
+            }
+            ExecutionError::OutputWriteFailed(
+                Smid::default(),
+                format!("{}: {e}", outfile.display()),
+            )
+        };
+        // Checked first, so that a path that cannot be written is found before
+        // the program has any effect.
+        let file = OutputFile::check(outfile).map_err(write_error)?;
+        let exit_code = self.evaluate_to(opt, stats, format, &mut rendered)?;
+        file.write(&rendered).map_err(write_error)?;
+        Ok(exit_code)
+    }
 
-        let mut emitter = export::create_emitter(&format, output.as_mut())
+    /// Evaluate, and render the result in `format` to `output`.
+    fn evaluate_to(
+        &mut self,
+        opt: &EucalyptOptions,
+        stats: &mut Statistics,
+        format: String,
+        output: &mut dyn Write,
+    ) -> Result<Option<u8>, ExecutionError> {
+        let mut emitter = export::create_emitter(&format, output)
             .ok_or_else(|| ExecutionError::UnknownFormat(format.to_string()))?;
 
         // ── Pre-compiled prelude blob path ────────────────────────────────────
@@ -1016,15 +1088,7 @@ impl<'a> Executor<'a> {
     fn diagnose_to_stderr(&mut self, diag: &Diagnostic<usize>) {
         let config = codespan_reporting::term::Config::default();
         match self.err {
-            None => {
-                term::emit(
-                    &mut StandardStream::stderr(ColorChoice::Auto),
-                    &config,
-                    &self.files,
-                    diag,
-                )
-                .expect("failed to write diagnostic to stderr");
-            }
+            None => emit_to_stderr(&self.files, diag),
             Some(ref mut err) => {
                 term::emit(&mut NoColor::new(err.as_mut()), &config, &self.files, diag)
                     .expect("failed to write diagnostic to buffer");

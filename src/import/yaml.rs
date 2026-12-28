@@ -12,9 +12,12 @@ use codespan_reporting::files::SimpleFiles;
 use lazy_static::lazy_static;
 use regex::{Regex, RegexSet};
 use std::str::FromStr;
-use std::{collections::HashMap, iter};
+use std::{
+    collections::{HashMap, HashSet},
+    iter,
+};
 use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
-use yaml_rust::scanner::{Marker, TScalarStyle, TokenType};
+use yaml_rust::scanner::{Marker, Scanner, TScalarStyle, TokenType};
 
 /// Read the YAML into a core expression
 ///
@@ -44,21 +47,47 @@ pub fn read_yaml_part<'smap>(
     data_only: bool,
     aliased: &mut usize,
 ) -> Result<RcExpr, SourceError> {
-    let mut receiver = Receiver::new(files, source_map, file_id, data_only);
+    let offsets = Offsets::new(text);
+    let mut receiver = Receiver::new(files, source_map, file_id, &offsets, data_only);
     receiver.aliased = *aliased;
+    receiver.suppressed = suppressed_collections(text, &offsets);
     let mut parser = Parser::new(text.chars());
-    // Take events up to the end of the first document one by one, as
-    // `Parser::load` recurses for each level of nesting.
+    let mut documents = 0;
+    // Take events one by one, as `Parser::load` recurses for each level of
+    // nesting.
     loop {
         let (event, marker) = parser.next().map_err(|scan_error| {
-            let i = saturating_byte_index(scan_error.marker().index());
-            SourceError::InvalidYaml(scan_error.to_string(), file_id, Span::new(i, i))
+            let i = offsets.byte_index(*scan_error.marker());
+            let message = match scan_error.to_string() {
+                m if m.starts_with(RECURSION_LIMIT) => format!(
+                    "nested too deeply: the YAML and JSON parser allows {PARSER_NESTING_LIMIT} \
+                     levels"
+                ),
+                m => m,
+            };
+            SourceError::InvalidYaml(message, file_id, Span::new(i, i))
         })?;
-        let ended = matches!(event, Event::DocumentEnd | Event::StreamEnd);
-        receiver.on_event(event, marker);
-        if ended {
+        match event {
+            Event::DocumentStart => documents += 1,
+            Event::StreamEnd => break,
+            _ => {}
+        }
+        // Only one document can be the value of a file.
+        if documents > 1 {
+            // An error in the first document comes first.
+            if receiver.error.is_none() {
+                let i = offsets.byte_index(marker);
+                receiver.error = Some(SourceError::InvalidYaml(
+                    "there is more than one document (each begins with `---`), and eucalypt \
+                     reads only one from a file"
+                        .to_string(),
+                    file_id,
+                    Span::new(i, i),
+                ));
+            }
             break;
         }
+        receiver.on_event(event, marker);
     }
     *aliased = receiver.aliased;
 
@@ -69,6 +98,53 @@ pub fn read_yaml_part<'smap>(
 
     Ok(receiver.core())
 }
+
+/// The tag that keeps a value out of the output.
+const SUPPRESS: &str = "eu::suppress";
+
+/// Where the mappings and lists tagged `!eu::suppress` start.
+///
+/// The parser drops the tag of a mapping or a list, so this reads the tokens
+/// of a text that has the tag.
+fn suppressed_collections(text: &str, offsets: &Offsets) -> HashSet<ByteIndex> {
+    let mut found = HashSet::new();
+    if !text.contains(SUPPRESS) {
+        return found;
+    }
+    let mut tagged = false;
+    for token in Scanner::new(text.chars()) {
+        tagged = match token.1 {
+            TokenType::Tag(_, suffix) => suffix == SUPPRESS,
+            TokenType::Anchor(_) => tagged,
+            // A list at the indentation of its key begins with an entry
+            TokenType::BlockMappingStart
+            | TokenType::FlowMappingStart
+            | TokenType::BlockSequenceStart
+            | TokenType::FlowSequenceStart
+            | TokenType::BlockEntry => {
+                if tagged {
+                    found.insert(offsets.byte_index(token.0));
+                }
+                false
+            }
+            _ => false,
+        };
+    }
+    found
+}
+
+/// Annotate `expr` so that it is left out of the output.
+fn suppress(smid: Smid, expr: RcExpr) -> RcExpr {
+    let metadata = iter::once(("export".to_string(), acore::sym("suppress")));
+    core::meta(smid, expr, acore::block(metadata))
+}
+
+/// How the parser's own error for text nested past its limit begins.
+const RECURSION_LIMIT: &str = "recursion limit exceeded";
+
+/// The most levels that the parser reads. It is lower than
+/// [`nesting::LIMIT`] and cannot be raised.
+const PARSER_NESTING_LIMIT: usize = 255;
 
 /// The most values a file's aliases and merges may stand for. An alias costs what
 /// its anchor holds, so aliases of aliases multiply: a few hundred bytes can
@@ -106,6 +182,14 @@ impl Entries {
     }
 }
 
+/// The value that `expr` annotates, if `!eu::suppress` hides it.
+fn unsuppressed(mut expr: &RcExpr) -> &RcExpr {
+    while let Expr::Meta(_, value, _) = &*expr.inner {
+        expr = value;
+    }
+    expr
+}
+
 /// How many values the entries of the block `expr` hold, or those of each block
 /// if it is a list of them, as a merge takes them in. Stops counting at
 /// `enough`.
@@ -122,7 +206,7 @@ fn entries_size(expr: &RcExpr, enough: usize) -> usize {
             _ => 1 + entries_size(value, enough),
         }
     }
-    match &*expr.inner {
+    match &*unsuppressed(expr).inner {
         Expr::Let(_, scope, LetType::DefaultBlockLet) => {
             sum(scope.pattern.iter().map(|b| &b.expr), enough)
         }
@@ -157,8 +241,11 @@ struct Receiver<'smap> {
     files: &'smap mut SimpleFiles<String, String>,
     file_id: usize,
     source_map: &'smap mut SourceMap,
+    offsets: &'smap Offsets<'smap>,
     /// Map from anchor IDs to what they name (for alias support)
     anchors: HashMap<usize, Anchor>,
+    /// Where the mappings and lists to leave out of the output start
+    suppressed: HashSet<ByteIndex>,
     /// Error encountered during parsing (deferred because on_event can't return Result)
     error: Option<SourceError>,
     /// When true, suppress all code-execution paths (`!eu` tags, timestamps as ZDT)
@@ -171,6 +258,7 @@ impl<'smap> Receiver<'smap> {
         files: &'smap mut SimpleFiles<String, String>,
         source_map: &'smap mut SourceMap,
         file_id: usize,
+        offsets: &'smap Offsets<'smap>,
         data_only: bool,
     ) -> Self {
         Receiver {
@@ -181,7 +269,9 @@ impl<'smap> Receiver<'smap> {
             aliased: 0,
             file_id,
             source_map,
+            offsets,
             anchors: HashMap::new(),
+            suppressed: HashSet::new(),
             error: None,
             data_only,
         }
@@ -216,7 +306,7 @@ impl<'smap> Receiver<'smap> {
     fn check_depth(&mut self, depth: usize, marker: Marker) -> bool {
         let fits = self.stack.len() + depth <= nesting::LIMIT;
         if !fits {
-            let i = byte_index(marker);
+            let i = self.offsets.byte_index(marker);
             self.error = Some(SourceError::NestedTooDeeply(
                 nesting::LIMIT,
                 self.file_id,
@@ -255,7 +345,7 @@ impl<'smap> Receiver<'smap> {
     fn depth_added(&self, expr: &RcExpr, depth: usize) -> usize {
         match self.merging() {
             Some(_) => {
-                let outside_entries = match &*expr.inner {
+                let outside_entries = match &*unsuppressed(expr).inner {
                     Expr::List(..) => 2,
                     _ => 1,
                 };
@@ -288,6 +378,26 @@ impl<'smap> Receiver<'smap> {
         self.feed(expr);
     }
 
+    /// Feed the list or mapping that starts at `start`.
+    ///
+    /// `!eu::suppress` hides it only where it is written, not where an alias
+    /// repeats it. A merge takes the entries of a hidden mapping as they are.
+    fn feed_collection(
+        &mut self,
+        smid: Smid,
+        start: ByteIndex,
+        expr: RcExpr,
+        depth: usize,
+        size: usize,
+    ) {
+        let expr = if self.suppressed.contains(&start) {
+            suppress(smid, expr)
+        } else {
+            expr
+        };
+        self.feed_nested(expr, depth, size);
+    }
+
     /// Complete the currently accumulating list
     fn complete_list(&mut self, end: ByteIndex) {
         if let Some(Expectation::ListAccumulation(start, items, anchor_id)) = self.stack.pop() {
@@ -300,7 +410,7 @@ impl<'smap> Receiver<'smap> {
                 let expr = expr.clone();
                 self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_nested(expr, depth, size);
+            self.feed_collection(smid, start, expr, depth, size);
         } else {
             self.unbalanced_event("end of sequence", end);
         }
@@ -336,7 +446,7 @@ impl<'smap> Receiver<'smap> {
                 let expr = expr.clone();
                 self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_nested(expr, depth, size);
+            self.feed_collection(smid, start, expr, depth, size);
         } else {
             self.unbalanced_event("end of mapping", end);
         }
@@ -414,7 +524,7 @@ impl<'smap> Receiver<'smap> {
         expr: &RcExpr,
         error_span: Span,
     ) -> Result<Vec<(String, RcExpr)>, SourceError> {
-        match &*expr.inner {
+        match &*unsuppressed(expr).inner {
             Expr::Let(_, scope, LetType::DefaultBlockLet) => {
                 let entries: Vec<(String, RcExpr)> = scope
                     .pattern
@@ -481,7 +591,11 @@ impl<'smap> Receiver<'smap> {
             Tag::Str => Ok(core::str(smid, text)),
             Tag::Int | Tag::Float => match parse_yaml_number(&text, &tag) {
                 Some(n) => Ok(core::num(smid, n)),
-                None => Err(SourceError::InvalidNumber(text, self.file_id, span)),
+                None => Err(SourceError::InvalidNumber(
+                    describe_number(&text),
+                    self.file_id,
+                    span,
+                )),
             },
             Tag::Timestamp => {
                 if self.data_only {
@@ -505,11 +619,7 @@ impl<'smap> Receiver<'smap> {
                     // In data-only mode, treat !eu and !eu::fn as plain strings
                     Ok(core::str(smid, text))
                 }
-                "eu::suppress" => Ok(core::meta(
-                    smid,
-                    core::str(smid, text),
-                    acore::block(iter::once(("export".to_string(), acore::sym("suppress")))),
-                )),
+                SUPPRESS => Ok(suppress(smid, core::str(smid, text))),
                 t => Ok(core::meta(
                     smid,
                     core::str(smid, text),
@@ -650,8 +760,42 @@ impl Expectation {
     }
 }
 
-pub fn byte_index(m: Marker) -> ByteIndex {
-    saturating_byte_index(m.index())
+/// Where each character of a text starts. The parser's markers count
+/// characters, and source locations count bytes.
+struct Offsets<'a> {
+    text: &'a str,
+    /// The byte offset of every [`Offsets::STEP`]th character, or nothing if
+    /// each character is one byte.
+    steps: Vec<usize>,
+}
+
+impl<'a> Offsets<'a> {
+    const STEP: usize = 256;
+
+    fn new(text: &'a str) -> Self {
+        let steps = if text.is_ascii() {
+            Vec::new()
+        } else {
+            text.char_indices()
+                .step_by(Self::STEP)
+                .map(|(i, _)| i)
+                .collect()
+        };
+        Offsets { text, steps }
+    }
+
+    /// Where in the text `marker` is.
+    fn byte_index(&self, marker: Marker) -> ByteIndex {
+        let index = marker.index();
+        if self.steps.is_empty() {
+            return saturating_byte_index(index);
+        }
+        let offset = self.steps.get(index / Self::STEP).and_then(|&step| {
+            let mut rest = self.text[step..].char_indices();
+            rest.nth(index % Self::STEP).map(|(i, _)| step + i)
+        });
+        saturating_byte_index(offset.unwrap_or(self.text.len()))
+    }
 }
 
 impl MarkedEventReceiver for Receiver<'_> {
@@ -672,13 +816,13 @@ impl MarkedEventReceiver for Receiver<'_> {
                 if let Some(Anchor { expr, depth, size }) = self.anchors.get(&anchor_id).cloned() {
                     if self.check_depth(self.depth_added(&expr, depth), marker)
                         && (self.merging().is_some()
-                            || self.check_aliased(size, byte_index(marker)))
+                            || self.check_aliased(size, self.offsets.byte_index(marker)))
                     {
                         self.feed_nested(expr, depth, size);
                     }
                 } else {
                     // Record error for undefined alias
-                    let i = byte_index(marker);
+                    let i = self.offsets.byte_index(marker);
                     self.error = Some(SourceError::InvalidYaml(
                         format!("undefined alias for anchor {anchor_id}"),
                         self.file_id,
@@ -691,7 +835,7 @@ impl MarkedEventReceiver for Receiver<'_> {
                     self.stack.last(),
                     Some(Expectation::EvenBlockAccumulation(..))
                 ) {
-                    match self.convert_key_scalar(byte_index(marker), text) {
+                    match self.convert_key_scalar(self.offsets.byte_index(marker), text) {
                         Ok(key) => self.feed(key),
                         Err(err) => {
                             self.error = Some(err);
@@ -699,7 +843,7 @@ impl MarkedEventReceiver for Receiver<'_> {
                     }
                 } else {
                     match self.convert_scalar(
-                        byte_index(marker),
+                        self.offsets.byte_index(marker),
                         text,
                         style,
                         anchor_id,
@@ -727,18 +871,24 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::SequenceStart(anchor_id) => {
                 // anchor_id > 0 indicates an anchored element (yaml-rust convention)
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
-                self.open(Expectation::new_list(byte_index(marker), anchor), marker);
+                self.open(
+                    Expectation::new_list(self.offsets.byte_index(marker), anchor),
+                    marker,
+                );
             }
             Event::SequenceEnd => {
-                self.complete_list(byte_index(marker));
+                self.complete_list(self.offsets.byte_index(marker));
             }
             Event::MappingStart(anchor_id) => {
                 // anchor_id > 0 indicates an anchored element (yaml-rust convention)
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
-                self.open(Expectation::new_block(byte_index(marker), anchor), marker);
+                self.open(
+                    Expectation::new_block(self.offsets.byte_index(marker), anchor),
+                    marker,
+                );
             }
             Event::MappingEnd => {
-                self.complete_block(byte_index(marker));
+                self.complete_block(self.offsets.byte_index(marker));
             }
         }
     }
@@ -794,13 +944,13 @@ lazy_static! {
         r"^$",
         r"^[tT]rue$",
         r"^[fF]alse$",
-        r"^TRUE|FALSE$",
+        r"^(TRUE|FALSE)$",
         r"^[-+]?[0-9]+$",
         r"^0o[0-7]+$",
         r"^0x[0-9a-fA-F]+$",
         YAML_FLOAT_REGEX,
         r"^[-+]?(\.inf|\.Inf|\.INF)$",
-        r"^\.nan|\.NaN|\.NAN$",
+        r"^(\.nan|\.NaN|\.NAN)$",
     ])
     .expect("YAML scalar patterns should compile");
 
@@ -856,6 +1006,18 @@ fn parse_yaml_number(text: &str, tag: &Tag) -> Option<serde_json::Number> {
             .and_then(serde_json::Number::from_f64);
     }
     None
+}
+
+/// `text` as an error about a number should show it.
+fn describe_number(text: &str) -> String {
+    match text
+        .trim_start_matches(['+', '-'])
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        ".inf" | ".nan" => format!("{text}: a eucalypt number cannot be infinite or NaN"),
+        _ => text.to_string(),
+    }
 }
 
 /// A float for octal or hex `digits` too large even for u128, as a decimal
@@ -1050,6 +1212,25 @@ pub mod tests {
         read_yaml(&mut files, &mut sm, file_id, text, false)
     }
 
+    #[test]
+    fn locations_count_bytes_and_not_characters() {
+        let at = |text: &str| match try_parse(text) {
+            Err(SourceError::InvalidYaml(_, _, span))
+            | Err(SourceError::InvalidNumber(_, _, span)) => span.start().to_usize(),
+            other => panic!("{other:?}"),
+        };
+        let wide = format!("a: {}\n", "é".repeat(300));
+        for (text, fault) in [
+            (format!("{wide}b: .inf"), ".inf"),
+            (format!("{wide}b: *none"), "*none"),
+            (format!("{wide}---\nb: 1"), "---"),
+            (format!("b: 1\nc: .inf\n{wide}"), ".inf"),
+        ] {
+            assert_eq!(at(&text), text.find(fault).unwrap(), "{fault}");
+        }
+        assert_eq!(at(&format!("{wide}b: [")), wide.len() + 4);
+    }
+
     /// `levels` anchored lists, each of nine aliases to the one before.
     fn nested_aliases(levels: usize) -> String {
         let mut text = "a0: &a0 x\n".to_string();
@@ -1092,6 +1273,10 @@ pub mod tests {
         };
         try_parse(&merges(1_000)).unwrap();
         assert!(try_parse(&merges(1_001)).is_err());
+        // Hiding a value makes no difference.
+        let hidden = |merges_: usize| merges(merges_).replace("b: [", "b: !eu::suppress [");
+        try_parse(&hidden(1_000)).unwrap();
+        assert!(try_parse(&hidden(1_001)).is_err());
         // Values with no alias are not limited.
         try_parse(&format!("[{}]", "1, ".repeat(1_000_001))).unwrap();
     }
@@ -1682,7 +1867,8 @@ z: !!int 1234232353
             let mut sm = SourceMap::new();
             let mut files = SimpleFiles::new();
             let file_id = files.add("test.yaml".to_string(), String::new());
-            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, false);
+            let offsets = Offsets::new("");
+            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &offsets, false);
             if list {
                 receiver.complete_list(ByteIndex(0));
             } else {
@@ -1703,7 +1889,8 @@ z: !!int 1234232353
         let mut sm = SourceMap::new();
         let mut files = SimpleFiles::new();
         let file_id = files.add("test.yaml".to_string(), String::new());
-        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, false);
+        let offsets = Offsets::new("");
+        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &offsets, false);
         receiver
             .stack
             .push(Expectation::new_list(ByteIndex(0), None));

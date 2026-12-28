@@ -615,13 +615,17 @@ stack-concat-checks: {
   ]
 }
 
-` { doc: "arr.of walks its input without recursing natively, so a nesting 200000 deep (rank 200000) builds rather than overflowing the native stack (eu-y290u review). The nesting is built by a function so that it is not itself rendered." }
+` { doc: "An array may have up to 32 dimensions, however it is created (eu-xind0.1); errors/552 to 554 have one more. The nesting is built by a function so that it is not itself rendered." }
 deep-nesting-checks: {
   wrap(acc, _): [acc]
   nest(depth): range(0, depth) foldl(wrap, 1)
   rank-and-length(a): [a arr.rank, a arr.length]
+  ones(n): repeat(1) take(n)
   trues: [
-    rank-and-length(arr.of(nest(200000))) = [200000, 1]
+    rank-and-length(arr.of(nest(32))) = [32, 1],
+    rank-and-length(arr.zeros(ones(32))) = [32, 1],
+    rank-and-length(arr.of[7] arr.reshape(ones(32))) = [32, 1],
+    rank-and-length([arr.zeros(ones(31))] arr.stack(0)) = [32, 1]
   ]
 }
 

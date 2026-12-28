@@ -40,6 +40,8 @@ tests: {
     a: (1 ≪ 10) //= 1024
     ` "Left shift by 0 is identity"
     b: (42 ≪ 0) //= 42
+    ` "The largest and smallest results that fit (eu-xind0.1); errors/551 overflows"
+    limits: [1 ≪ 62, -1 ≪ 63, 0 ≪ 63] //= [4611686018427387904, -9223372036854775807 - 1, 0]
     ` "Right shift 1024 by 5"
     c: (1024 ≫ 5) //= 32
     ` "Right shift by 0 is identity"

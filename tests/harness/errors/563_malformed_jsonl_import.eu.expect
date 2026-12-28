@@ -1,0 +1,3 @@
+exit: 1
+stderr: "invalid JSON on line 3"
+location: testdata/malformed_line.jsonl:3:10

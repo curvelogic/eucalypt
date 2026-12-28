@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: parse-as(yaml): invalid yaml or json syntax aliases and merges stand for more than 1000000 values
+error: parse-as(yaml): invalid yaml or json syntax: aliases and merges stand for more than 1000000 values
   ┌─ tests/harness/errors/531_yaml_too_many_aliased_values.eu:9:58
   │
 9 │ a7: &a7 [*a6, *a6, *a6, *a6, *a6, *a6, *a6, *a6, *a6]\n" parse-as(:yaml)

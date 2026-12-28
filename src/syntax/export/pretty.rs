@@ -16,8 +16,7 @@ where
 
 /// Express AST as eucalypt, pretty printing to string.
 pub fn express_unit(expr: &rowan_ast::Soup) -> String {
-    // Simplified implementation for now
-    format!("/* {} */", expr.syntax().text())
+    expr.syntax().text().to_string()
 }
 
 /// Rendering AST as Eucalypt source text (without regard for

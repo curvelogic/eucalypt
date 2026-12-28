@@ -62,6 +62,15 @@ fn name_shape_rejection(event: &Event, expected: &Expectation) -> Option<Rejecti
         Expectation::OddAttrAccumulation(_, name) => {
             format!("the value of the attribute {}", shown(name))
         }
+        Expectation::OpenElement(_) if matches!(event, Event::OutputBlockStart(_)) => {
+            return Some(
+                Rejection::new("the contents of an element include a block").with_notes([
+                    "an element's attributes are a block straight after its tag, \
+                     e.g. '[:p, { class: \"note\" }, \"text\"]'; its contents are text \
+                     and elements",
+                ]),
+            )
+        }
         Expectation::TaggedElement(_) | Expectation::OpenElement(_) => return None,
     };
     Some(
@@ -143,7 +152,7 @@ pub trait MarkupSerialiser {
 pub enum Expectation {
     /// Expecting a tag name
     EmptyElement,
-    /// Expecting attributes
+    /// Expecting attributes, or the first of the contents
     TaggedElement(String),
     /// An open element receiving content or close
     OpenElement(Element),
@@ -172,7 +181,10 @@ impl Expectation {
                 attrs.push((k, value));
                 Expectation::EvenAttrAccumulation(attrs)
             }
-            tagged @ Expectation::TaggedElement(_) => tagged,
+            // Text where the attributes could be: the element has none
+            Expectation::TaggedElement(tag) => {
+                Expectation::OpenElement(Element::new(tag, vec![], vec![Item::Content(value)]))
+            }
         }
     }
 
@@ -185,8 +197,18 @@ impl Expectation {
 
     /// Feed a child element to the current expectation
     pub fn feed_element(&mut self, element: Element) {
-        if let Expectation::OpenElement(e) = self {
-            e.content.push(Item::Element(element))
+        match self {
+            Expectation::OpenElement(e) => e.content.push(Item::Element(element)),
+            // An element where the attributes could be: this one has none
+            Expectation::TaggedElement(tag) => {
+                *self = Expectation::OpenElement(Element::new(
+                    std::mem::take(tag),
+                    vec![],
+                    vec![Item::Element(element)],
+                ))
+            }
+            // Refused by `name_shape_rejection`
+            _ => {}
         }
     }
 }
@@ -398,7 +420,7 @@ fn as_text(prim: &Primitive) -> String {
         Primitive::Sym(s) => s.clone(),
         Primitive::Str(s) => s.clone(),
         Primitive::Num(n) => format!("{n}"),
-        Primitive::ZonedDateTime(dt) => format!("{dt}"),
+        Primitive::ZonedDateTime(dt) => super::iso8601(dt),
     }
 }
 
