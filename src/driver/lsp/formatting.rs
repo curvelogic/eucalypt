@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn indent_from_the_client_has_a_limit() {
-        let item = |name: &str| format!("{name}: {}", "1".repeat(50));
+        let item = |name: &str| format!("{name}: {}", "y".repeat(50));
         let source = &format!("x: {{ {}, {} }}\n", item("a"), item("b"));
         for (asked, used) in [(0, 1), (4, 4), (16, 16), (4_000_000_000, 16)] {
             let edits = format_document(

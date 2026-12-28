@@ -257,9 +257,7 @@ impl StgIntrinsic for SetAdd {
     ) -> Result<(), ExecutionError> {
         let key = arg_to_set_key(machine, view, &args[0])?;
         let root = set_arg(machine, view, &args[1])?.root();
-        // One walk: a member leaves the tree as it is. The header is
-        // always fresh, even then: set `=` compares by identity, so
-        // returning the input would change it.
+        // One walk: a member leaves the tree as it is.
         let root = Dict::new(view, machine.symbol_pool()).insert_absent(root, key, set_unit())?;
         machine_return_set(machine, view, root)
     }

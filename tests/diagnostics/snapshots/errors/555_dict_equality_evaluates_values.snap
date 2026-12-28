@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/555_dict_equality_evaluates_values
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/555_dict_equality_evaluates_values.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/555_dict_equality_evaluates_values.eu:2:27
+help-lines: 1
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: division by zero in floor division (/)
+  help: the divisor evaluated to zero
+  ┌─ tests/harness/errors/555_dict_equality_evaluates_values.eu:2:27
+  │
+2 │ result: ([[:a, 1], [:b, 7 / 0]] dict.of) = ([[:a, 1], [:b, 2]] dict.of)
+  │                           ^     ---- called from here
+  │
+  = while evaluating (outermost first):
+    - result at 555_dict_equality_evaluates_values.eu:2:42

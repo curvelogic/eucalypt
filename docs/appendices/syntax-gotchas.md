@@ -442,15 +442,14 @@ want integer (floor) division.
 ## Cons Patterns vs Normal Lists
 
 The `[h : t]` cons pattern is only valid in a **function parameter position**.
-In a list literal the colon is ignored, with no error or warning, so you get
-a different list from the one you meant:
+In a list literal the colon is an error:
 
 ```eu,notest
 # Valid — cons pattern in a function parameter
 list-head([h : t]): h
 
-# WRONG — the colon is ignored: the second item is the list itself
-bad: [1 : [2, 3]]   # => [1, [2, 3]]
+# WRONG — a list is not a pattern
+bad: [1 : [2, 3]]   # error: a list cannot contain ':'
 ```
 
 In expression context, use the `‖` cons operator (precedence 55) or the

@@ -1040,22 +1040,34 @@ impl<'a> Dict<'a> {
         out
     }
 
-    /// Visit every node in key order.
-    pub fn for_each<F: FnMut(&'a DictNode)>(&self, t: Tree, mut f: F) {
+    /// Every node, in key order.
+    pub fn nodes(&self, t: Tree) -> impl Iterator<Item = &'a DictNode> + use<'_, 'a> {
         let mut stack: Vec<RefPtr<DictNode>> = Vec::new();
         let mut cur = t;
-        loop {
+        std::iter::from_fn(move || {
             while let Some(p) = cur {
                 stack.push(p);
                 cur = self.node(p).left;
             }
-            let Some(p) = stack.pop() else {
-                return;
-            };
-            let n = self.node(p);
-            f(n);
+            let n = self.node(stack.pop()?);
             cur = n.right;
-        }
+            Some(n)
+        })
+    }
+
+    /// Visit every node in key order.
+    pub fn for_each<F: FnMut(&'a DictNode)>(&self, t: Tree, f: F) {
+        self.nodes(t).for_each(f);
+    }
+
+    /// Whether two trees hold equal keys, by [`Dict::cmp_keys`].
+    pub fn same_keys(&self, a: Tree, b: Tree) -> bool {
+        a == b
+            || (self.size(a) == self.size(b)
+                && self
+                    .nodes(a)
+                    .zip(self.nodes(b))
+                    .all(|(x, y)| self.cmp_keys(&x.key, &y.key).is_eq()))
     }
 
     /// All entries in key order.

@@ -1,0 +1,2 @@
+` "eu-xind0.1: a shift that loses bits overflows, as * does; this gave 0"
+result: 2 ≪ 63
