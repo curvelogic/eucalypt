@@ -33,7 +33,7 @@ use crate::{
         binding::{BoundVar, Var},
         expr::{BlockMap, CoreBinding, Expr, LetType, Primitive, RcExpr},
         typecheck::{
-            aliases::{AliasMap, AliasScopes, ScopeId, ScopedType},
+            aliases::{AliasMap, AliasScopes, ScopeId, ScopedType, Undecided},
             error::{CallSite, TypeWarning, UncallableOperand},
             names::{for_each_child, for_each_part},
             parse,
@@ -915,7 +915,7 @@ impl Checker {
     /// The type that the annotation in `meta` gives a `result-def:` alias.
     fn annotated_result_type(&mut self, meta: &RcExpr) -> Option<ScopedType> {
         let annotated = self.annotated_alias_type(meta)?;
-        self.aliases.final_return(annotated)
+        self.aliases.final_return(annotated).ok().flatten()
     }
 
     /// The text of the annotation in `meta`, and what
@@ -1117,10 +1117,13 @@ impl Checker {
     /// bindings are synthesised once in advance, for the aliases alone.
     fn register_sibling_aliases(&mut self, pattern: &[CoreBinding<RcExpr>]) {
         let any_inferred = self.register_annotated_aliases(pattern);
+        // Within a pass in advance the aliases of inner lets are found in order,
+        // so that nesting does not double the work at each level.
+        if self.finding_aliases {
+            return;
+        }
 
-        // Within such a pass the aliases of inner lets are found in order, so
-        // that nesting does not double the work at each level.
-        if any_inferred && !self.finding_aliases {
+        if any_inferred {
             self.finding_aliases = true;
             let reported = self.warnings.len();
             let lambda_params = self.lambda_params.clone();
@@ -1129,6 +1132,7 @@ impl Checker {
             self.push_annotated_frame(pattern);
             self.synthesise_bindings(pattern);
             self.pop_scope();
+            self.declare_annotated_results(pattern);
             self.aliases.forget_undecided();
             self.aliases.set_exported(exported);
             self.aliases.export_current();
@@ -1136,6 +1140,8 @@ impl Checker {
             self.lambda_params = lambda_params;
             self.warned_annotation_smids = warned_annotation_smids;
             self.finding_aliases = false;
+        } else {
+            self.aliases.forget_undecided();
         }
     }
 
@@ -1170,18 +1176,13 @@ impl Checker {
                 self.aliases.declare_undecided(name.clone(), b.expr.smid());
             }
             if type_def.is_some() || result_def.is_some() {
-                declared.push((b.expr.smid(), meta, type_def, result_def));
+                declared.push((b.expr.smid(), meta, type_def));
             }
         }
         let mut any_inferred = false;
-        for (smid, meta, type_def, result_def) in declared {
+        for (smid, meta, type_def) in declared {
             match self.annotated_alias_type(meta) {
                 Some(ty) if !annotation_infers_return(meta) => {
-                    if let Some(name) = result_def {
-                        if let Some(result) = self.annotated_result_type(meta) {
-                            self.aliases.declare(name, smid, result);
-                        }
-                    }
                     if let Some(name) = type_def {
                         self.aliases.declare(name, smid, ty);
                     }
@@ -1189,7 +1190,45 @@ impl Checker {
                 _ => any_inferred = true,
             }
         }
+        self.declare_annotated_results(pattern);
         any_inferred
+    }
+
+    /// Declare those undecided `result-def:` aliases of the bindings of a let
+    /// that have an annotation and depend on no undecided alias.
+    ///
+    /// The function type annotated may itself be an alias, even one of these,
+    /// declared after it, so this goes on until no more can be declared.
+    fn declare_annotated_results(&mut self, pattern: &[CoreBinding<RcExpr>]) {
+        let mut waiting = Vec::new();
+        for b in pattern {
+            let Expr::Meta(_, _, meta) = &*b.expr.inner else {
+                continue;
+            };
+            let Some(name) = Self::extract_result_def_name(&b.expr, &b.name) else {
+                continue;
+            };
+            if annotation_infers_return(meta) || !self.aliases.is_undecided(&name) {
+                continue;
+            }
+            if let Some(annotated) = self.annotated_alias_type(meta) {
+                waiting.push((name, b.expr.smid(), annotated));
+            }
+        }
+        loop {
+            let before = waiting.len();
+            waiting.retain(|(name, smid, annotated)| {
+                match self.aliases.final_return(annotated.clone()) {
+                    Ok(Some(result)) => self.aliases.declare(name.clone(), *smid, result),
+                    Ok(None) => {}
+                    Err(Undecided) => return true,
+                }
+                false
+            });
+            if waiting.is_empty() || waiting.len() == before {
+                break;
+            }
+        }
     }
 
     /// Push the frame of a let: the annotated type of each binding, or an
@@ -5125,6 +5164,7 @@ impl Checker {
                     None => {
                         let outer = self.aliases.enter_new();
                         self.register_annotated_aliases(&scope.pattern);
+                        self.aliases.forget_undecided();
                         outer
                     }
                 };

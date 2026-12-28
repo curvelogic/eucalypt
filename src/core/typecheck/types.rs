@@ -479,7 +479,7 @@ impl Type {
     }
 
     /// How many parts the type has.
-    fn size(&self) -> usize {
+    pub(super) fn size(&self) -> usize {
         let mut size = 1;
         self.for_each_child(&mut |child| size += child.size());
         size

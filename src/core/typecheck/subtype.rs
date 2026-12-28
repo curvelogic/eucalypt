@@ -84,23 +84,31 @@ struct SubCtx {
     /// target with the same or more fields (see [`is_arg_subtype`]).
     literal_rows: bool,
     recursive: RecursiveAliases,
-    /// How much work the comparison has done inside recursive types.
+    /// The work that [`SubCtx::gives_up`] has counted.
     work: usize,
 }
 
-/// The most work one comparison does before it takes the types to agree.
-///
-/// Recursive types that refer to each other and have a type variable in them
-/// can only be compared part by part, in time exponential in their number.
-const MAX_COMPARISON_WORK: usize = 10_000;
+/// The most work a comparison does on pairs of recursive types that it can only
+/// compare part by part, counted in the size of the types.
+const MAX_COMPARISON_WORK: usize = 300_000;
 
 impl SubCtx {
-    /// Whether to go no further, counting the look at another pair of types.
+    /// Whether to take `s` and `t`, one of which is recursive, to agree without
+    /// comparing them, because pairs like this one have taken too much work.
     ///
-    /// Outside recursive types there is nothing to count: the size of the types
-    /// bounds the work, and a mistake in a large one is still found.
-    fn is_exhausted(&mut self) -> bool {
-        self.work += self.pairs.len();
+    /// Recursive types that refer to each other and have a type variable in them
+    /// are written out in each other, and there are exponentially many pairs of
+    /// their parts. Those of aliases without one are compared by name, and a
+    /// type that is not recursive bounds the work by its size, so a mistake in
+    /// a large value is still found. Neither counts here.
+    fn gives_up(&mut self, s: &Type, t: &Type) -> bool {
+        let is_written_out = |ty: &Type| matches!(ty, Type::Mu(x, _) if !x.is_for_alias());
+        if !(is_written_out(s) && self.recursive.is_in(t)
+            || is_written_out(t) && self.recursive.is_in(s))
+        {
+            return false;
+        }
+        self.work += s.size() + t.size();
         self.work > MAX_COMPARISON_WORK
     }
 }
@@ -121,6 +129,19 @@ impl RecursiveAliases {
         }
         self.0.entry(x.clone()).or_insert_with(|| ty.clone());
         body.clone()
+    }
+
+    /// Whether `ty` has a recursive type in it.
+    fn is_in(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Mu(_, _) => true,
+            Type::Var(x, _) => self.0.contains_key(x),
+            _ => {
+                let mut found = false;
+                ty.for_each_child(&mut |child| found = found || self.is_in(child));
+                found
+            }
+        }
     }
 
     /// The recursive type that `ty` refers to by name, if it is a reference.
@@ -167,7 +188,7 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     let (s, t) = (s_def.as_ref().unwrap_or(s), t_def.as_ref().unwrap_or(t));
 
     // Reflexivity.
-    if assumed.is_exhausted() || is_same(s, t) {
+    if is_same(s, t) {
         return true;
     }
 
@@ -177,6 +198,7 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         .pairs
         .iter()
         .any(|(as_, at, l)| *l == lenient && is_same(as_, s) && is_same(at, t))
+        || assumed.gives_up(s, t)
     {
         return true;
     }
@@ -557,7 +579,7 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     let (s, t) = (s_def.as_ref().unwrap_or(s), t_def.as_ref().unwrap_or(t));
 
     // Reflexivity, for a recursive type.
-    if assumed.is_exhausted() || matches!(s, Type::Mu(_, _)) && is_same(s, t) {
+    if matches!(s, Type::Mu(_, _)) && is_same(s, t) {
         return true;
     }
 
@@ -567,6 +589,7 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         .pairs
         .iter()
         .any(|(as_, at, _)| is_same(as_, s) && is_same(at, t))
+        || assumed.gives_up(s, t)
     {
         return true;
     }

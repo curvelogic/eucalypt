@@ -144,6 +144,16 @@ later: {
   not-wrong: ({ v: { q: "s" } } match?(s"Early" as-spec)) not
 }
 
+# `R` is the final return of a function type named, and declared, after it.
+forward-result: {
+  ` { result-def: "R" type: s"F" }
+  f(n): "a"
+  ` { type-def: "F" type: s"number → string" }
+  g(n): "a"
+  own: "x" match?(s"R" as-spec)
+  not-number: (3 match?(s"R" as-spec)) not
+}
+
 ` { target: :test-alias-scopes
     doc: "eu-xind0.6: an s-string uses the aliases in scope where it is written, when another block declares one of the same name." }
 test-alias-scopes: {
@@ -154,9 +164,11 @@ test-alias-scopes: {
 
   found-later: later.own
   not-found-later: later.not-wrong
+  result: forward-result.own
+  not-result: forward-result.not-number
 
   RESULT: [outer, outer-not-inner, scopes.own, scopes.not-outer,
            first, first-not-second, second-sibling.own, second-sibling.not-first,
-           found-later, not-found-later]
+           found-later, not-found-later, result, not-result]
     all-true? then(:PASS, :FAIL)
 }
