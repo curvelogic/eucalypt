@@ -1,0 +1,9 @@
+exit: 1
+stderr: "214_unknown_type_names.eu:6:11"
+stderr: "214_unknown_type_names.eu:9:11"
+stderr: "214_unknown_type_names.eu:12:24"
+stderr: "214_unknown_type_names.eu:4:18"
+stderr: "unknown type 'Nonexistent'"
+stderr: "unknown type 'boolean'"
+stderr: "unknown type 'nubmer'"
+stderr: "unknown type 'strnig'"

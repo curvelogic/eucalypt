@@ -50,12 +50,19 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
+- **The type checker finds more mistakes** (see *Fixed*), so `--strict` can fail on code that passed: a misspelt type name, a condition that is not a boolean, a wrong argument to `lookup`, a function annotated as something else, and a wrong call through a type alias.
+- **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
 
 ### Fixed
 
 - **`eu check` checks every declaration in every file named** — `eu check a.eu b.eu` reported only what the last file used, and nothing in an imported file that its importer did not use. It now also fails, with or without `--strict`, when a file imported does not parse.
 - **`--suppress-type-warnings` hides warnings, not the verdict** — with `--strict`, a file with type warnings was run. It is now refused, with the number of warnings hidden. A check that could not be made also fails under `--strict`.
 - **Fewer false type warnings** — a type test inside a branch forgot what the tests around it had settled, as did each clause of a `cond` after the second; a file's own `head`, `drop`, `lookup` and such were given the types of the prelude's; and a list read from standard input was taken for a block. A type test also keeps the detail already known, so `[number]` stays so after `list?`.
+- **A misspelt type name is reported** — `nubmer` or `Pointt` in an annotation, an alias or a contract was taken for a type variable, which matches anything. It is now a warning, `unknown type 'nubmer'`. A lowercase name of more than one letter is a type variable only where it is used twice or bound by `forall`.
+- **A type alias does not switch checking off** — an annotation that used an alias defined by a `type-def:` or `result-def:` in the same block was not checked at its calls.
+- **A type alias means what it does where it is declared** — one of the same name in an inner or a later block took its place, in annotations and in an `s"…"` that the program uses, as did a name in the `types:` of another declaration. So `match?` could test a value against the wrong type.
+- **More arguments are type checked** — the conditions of `if`, `then` and `cond`, both sides of `and` and `or`, the key and block of `lookup` and `lookup-in`, and references in an interpolated string.
+- **A function annotated with a type that is not a function's is reported** — `f(x)` with the type `number`, or with fewer parameters than it takes. So is an annotation in a plain string whose braces are an interpolation, which was ignored in silence.
 - **`eu check` reports an error once** — a syntax error or a malformed annotation was printed twice.
 - **A type warning names the fields of an inferred block** — `expected {.._r0, ..}` is now `expected {name: any, ..}`.
 - **A name keeps the definition it was written against** — when a scope redefined a name from the scope around it, values in the outer scope could be given the inner definition: with `f(n): n * 10`, `{ a: f(1) b: a }.({ a: f(2) c: b }.[a, b, c])` gave `[10, 10, 10]` where it should give `[20, 10, 10]`.

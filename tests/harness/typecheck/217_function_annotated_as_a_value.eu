@@ -1,0 +1,11 @@
+{ doc: "A function whose annotation is not a function type, or has fewer
+        parameters than the function, is reported." }
+
+` { type: s"number" }
+f(x): x
+
+` { type: s"number → string" }
+g(x, y): "s"
+
+` { type: s"[number] | null" }
+h: { x: • }.(x + 1)
