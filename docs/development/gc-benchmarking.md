@@ -35,11 +35,11 @@ affects. `eu test` prints ticks and allocations for a `bench-*` target.
 1. On a clean tree, build a release binary (`cargo build --release`) and
    copy it aside. Debug builds are 10 to 50 times slower.
 2. Record the baseline: run the same programs several times with the saved
-   binary, and `cargo bench -- gc --save-baseline before`.
+   binary, and `cargo bench --bench benches -- gc --save-baseline before`.
 3. Make the change, rebuild, and run the tests (`cargo test`).
 4. Run the same programs with the new binary, alternating it with the
    saved one, and compare medians. Then
-   `cargo bench -- gc --baseline before`.
+   `cargo bench --bench benches -- gc --baseline before`.
 5. Put a summary in the pull request. A figure that compares execution
    configurations follows `docs/superpowers/engine-ab/PROTOCOL.md`.
 

@@ -609,7 +609,7 @@ mod tests {
     fn agree_on_dbg_repr() {
         // RENDER_DOC(DBG_REPR(boxed 42)) — the debug-repr intrinsic, migrated
         // to the neutral ABI (resolve_closure/data_tag/data_field/value_native),
-        // must render byte-identically on both engines.
+        // must render byte-identically on both dispatch paths.
         let dbg_repr = crate::eval::intrinsics::index("DBG_REPR").expect("DBG_REPR");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");
         let syn = dsl::letrec_(
@@ -704,7 +704,7 @@ mod tests {
         // RENDER_DOC(PARSE_STRING(:json, "{\"x\":1,\"y\":2}")) — parse a JSON
         // string to a block and render it. The parsed value is rebuilt through
         // the neutral value-construction ABI (materialise_data), so it must
-        // render byte-identically on both engines.
+        // render byte-identically on both dispatch paths.
         let parse = crate::eval::intrinsics::index("PARSE_STRING").expect("PARSE_STRING");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");
         let syn = dsl::letrec_(
@@ -763,7 +763,7 @@ mod tests {
         // RENDER_DOC(MERGEWITH({k: 10}, {k: 20}, ADD)) -> {k: 30}. The colliding
         // key `:k` is combined via a lazy `ADD(ov, nv)` application thunk built
         // by the fixed-shape `apply2_thunk` primitive (App(L0,[L1,L2])), which
-        // must render byte-identically on both engines.
+        // must render byte-identically on both dispatch paths.
         let mergewith = crate::eval::intrinsics::index("MERGEWITH").expect("MERGEWITH");
         let add = crate::eval::intrinsics::index("ADD").expect("ADD");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");

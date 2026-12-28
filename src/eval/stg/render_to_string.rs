@@ -98,7 +98,7 @@ impl OwnedCaptureEmitter {
     /// capture emitter writes into an in-memory `Vec<u8>`, whose `Write`
     /// impl cannot fail, so there is no error for a caller to handle. Having
     /// these as inherent methods keeps the capture-lifecycle call sites in
-    /// both engines free of error plumbing that could never fire
+    /// the engine free of error plumbing that could never fire
     /// (eu-1tkk.7.25).
     pub fn stream_start(&mut self) {
         let result = Emitter::stream_start(self);

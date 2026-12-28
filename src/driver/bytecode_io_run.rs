@@ -135,9 +135,9 @@ fn evaluate_spec_block(
         eval_fields.insert(key.clone(), field);
     }
 
-    // Hand the recovered tag and evaluated fields to the shared, representation-
-    // agnostic policy so both engines apply identical tag dispatch, timeout /
-    // stdin handling, required-cmd errors, and io-fail wording.
+    // Hand the recovered tag and evaluated fields to the policy, which owns tag
+    // dispatch, timeout / stdin handling, required-cmd errors, and io-fail
+    // wording.
     crate::driver::io_common::action_spec_from_fields(tag.as_deref(), &eval_fields, call_site)
 }
 

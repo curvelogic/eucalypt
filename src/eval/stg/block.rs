@@ -996,8 +996,8 @@ pub struct Merge;
 /// the kv closure and to the MERGEWITH intrinsic as block_pairs of k
 /// and v. The same function can deconstruct either.
 ///
-/// Engine-neutral: reads the pair's key (field 0) and value (field 1) via the
-/// `data_tag`/`data_field`/`value_native` ABI, so it serves both engines.
+/// Reads the pair's key (field 0) and value (field 1) via the
+/// `data_tag`/`data_field`/`value_native` ABI.
 fn deconstruct(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,

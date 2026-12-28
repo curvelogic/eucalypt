@@ -372,8 +372,7 @@ pub struct BcMachineState {
     /// emitter capture.
     pub capture_end_pending: bool,
     /// Requested capture format (set by `start_capture`); the machine loop
-    /// reads it to push a capture emitter (mirrors
-    /// `MachineState::pending_capture_start`).
+    /// reads it to push a capture emitter.
     pub pending_capture_start: Option<String>,
     /// Set (with `terminated`) when an IO constructor reaches the top with
     /// nothing to consume it — the io-run driver inspects `current`.
@@ -385,8 +384,7 @@ pub struct BcMachineState {
     /// sub-evaluation (and the io-run driver), kept as GC roots.
     pub stash: Vec<BcValue>,
     /// Continuation stacks suspended during nested `evaluate_to_whnf` calls;
-    /// their heap pointers must stay live for the sub-evaluation (mirrors
-    /// `MachineState::suspended_stacks`).
+    /// their heap pointers must stay live for the sub-evaluation.
     pub suspended_stacks: Vec<Vec<BcContinuation>>,
     /// The caller's [`BcMachineState::live_user_annotation`],
     /// [`BcMachineState::user_annotation_depth`] and
@@ -1092,7 +1090,7 @@ impl GcScannable for BcMachineState {
         // `GcScannable` impl marks the env pointer / heap-backed native.
         out.push(ScanPtr::new(scope, &self.current));
         // Continuations live inline in the `Vec` (off the eucalypt heap); scan
-        // their internal heap pointers directly (mirrors `MachineState::scan`).
+        // their internal heap pointers directly.
         for cont in &self.stack {
             cont.scan(scope, marker, out);
         }
@@ -3883,7 +3881,7 @@ pub struct BytecodeMachine<'a> {
     /// Output emitter.
     emitter: Box<dyn Emitter + 'a>,
     /// Active `render-as` capture emitters (a stack); emit BIFs route to the
-    /// top one when non-empty, else to `emitter` (mirrors `Machine`).
+    /// top one when non-empty, else to `emitter`.
     capture_emitters: Vec<OwnedCaptureEmitter>,
     /// Pre-decoded IR (EU_PREDECODE, eu-2sa6.13): when true, dispatch runs the
     /// typed `Instr` records in `decoded` instead of re-reading the byte
@@ -3998,7 +3996,7 @@ impl<'a> BytecodeMachine<'a> {
     }
 
     /// Run to termination (or `limit` ticks), returning the process exit
-    /// code. Polls for GC every 500 ticks (mirrors `Machine::run`, spec §6).
+    /// code. Polls for GC every 500 ticks (spec §6).
     pub fn run(&mut self, limit: Option<usize>) -> Result<Option<u8>, ExecutionError> {
         // The profiled loop is a separate instantiation, selected once per
         // run, so the unprofiled loop carries no profiling code (eu-oaz72.37).
@@ -4088,7 +4086,7 @@ impl<'a> BytecodeMachine<'a> {
         self.state.allocs
     }
 
-    /// GC / occupation timings (mirrors `Machine::clock`).
+    /// GC / occupation timings.
     pub fn clock(&self) -> &Clock {
         &self.clock
     }
@@ -4230,7 +4228,7 @@ impl<'a> BytecodeMachine<'a> {
     }
 
     /// The process exit code from a terminated machine's result value
-    /// (mirrors `Machine::exit_code`: a numeric result is the code, a
+    /// (a numeric result is the code, a
     /// tag-0 success constructor exits 0, anything else exits 1).
     fn exit_code(&self) -> Option<u8> {
         if !self.state.terminated {
@@ -4540,7 +4538,7 @@ impl BytecodeMachine<'_> {
         Ok(())
     }
 
-    /// Statically peel an `IoAction` spec block, mirroring `io_run::peel_meta`.
+    /// Statically peel an `IoAction` spec block.
     ///
     /// The spec block produced by `io.shell`/`io.exec`/`io.fail` is a
     /// `let`-bound `Meta(tag, block-thunk)` value whose field refs are relative
@@ -4794,7 +4792,7 @@ impl BytecodeMachine<'_> {
     }
 
     /// Build the shell result block `{stdout: Str, stderr: Str, exit-code: Num}`
-    /// on the heap (mirrors `io_run::BuildResultBlock`). Strings are wrapped in
+    /// on the heap. Strings are wrapped in
     /// `BoxedString` and the exit code in `BoxedNumber` so eucalypt intrinsics
     /// that case-match those tags receive them in the expected form.
     pub fn build_io_result_block(
@@ -5021,7 +5019,7 @@ impl BytecodeMachine<'_> {
     /// If `value` is a boxed scalar whose inner field is still an unevaluated
     /// closure (e.g. `BoxedString` wrapping a format-expr thunk), return the
     /// inner value so the driver can force it. `None` if already a native or
-    /// not a box. Mirrors `io_run::peel_box_inner`.
+    /// not a box.
     pub fn peel_box_inner(&self, value: &BcValue) -> Option<BcValue> {
         let view = MutatorHeapView::new(&self.heap);
         let BcValue::Closure(c) = value else {
@@ -5052,7 +5050,7 @@ impl BytecodeMachine<'_> {
     }
 
     /// Read the raw (unevaluated) field values of an evaluated IO spec block,
-    /// keyed by symbol-key name. Mirrors `io_run::collect_raw_block_fields`;
+    /// keyed by symbol-key name;
     /// keys that are not readable symbols are skipped.
     pub fn block_field_values(
         &self,
