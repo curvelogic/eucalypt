@@ -61,7 +61,17 @@ fn a_failed_run_does_not_remove_a_file_it_did_not_write() {
     let output = eu(dir.path(), &["-I", "-o", "late.txt", "late.eu"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let late = std::fs::read_to_string(dir.path().join("late.txt"));
-    assert_eq!(late.expect("the file is kept"), "kept\n");
+    // Windows ends the line in its own way.
+    assert_eq!(late.expect("the file is kept").trim_end(), "kept");
+}
+
+/// The null device is neither made nor removed.
+#[test]
+fn the_null_device_may_be_the_output_file() {
+    let dir = scratch();
+    let device = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let output = eu(dir.path(), &["-o", device, "good.eu"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 #[test]

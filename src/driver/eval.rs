@@ -115,13 +115,15 @@ impl<'a> OutputFile<'a> {
         let special = match options.clone().create_new(true).open(path) {
             Ok(file) => {
                 drop(file);
-                std::fs::remove_file(path)?;
+                // Windows lets a device be created, but not removed.
+                let _ = std::fs::remove_file(path);
                 None
             }
             // A link to a file that is yet to be made also exists.
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 let file = options.create(true).truncate(false).open(path)?;
-                (!file.metadata()?.is_file()).then_some(file)
+                let regular = file.metadata().is_ok_and(|m| m.is_file());
+                (!regular).then_some(file)
             }
             Err(e) => return Err(e),
         };
