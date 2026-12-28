@@ -1,0 +1,4 @@
+{ import: "s=shared/numbers.eu" }
+
+` { target: :conform format: :eu }
+conform: { whole: s.whole integers: s.integers fractions: s.fractions }
