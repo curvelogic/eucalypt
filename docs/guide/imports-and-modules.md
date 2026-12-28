@@ -261,6 +261,9 @@ For large files, streaming imports read data lazily:
 recent: events take(100)
 ```
 
+A stream can be read only once. Import it once, for the whole file: importing
+it in two declarations is an error.
+
 Available streaming formats:
 
 | Format | Description |
