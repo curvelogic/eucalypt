@@ -1,6 +1,9 @@
 //! What `eu check`, and the type check of a run, report and exit with: every
 //! file named is checked in full, and one that is not checked never passes.
 
+mod common;
+
+use common::{run_with_deadline, HANG_DEADLINE};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -26,12 +29,10 @@ fn eu_reading(dir: &Path, args: &[&str], stdin: Option<&str>) -> (Output, String
         Some(name) => std::fs::File::open(dir.join(name)).expect("open").into(),
         None => Stdio::null(),
     };
-    let output = Command::new(env!("CARGO_BIN_EXE_eu"))
-        .args(args)
-        .current_dir(dir)
-        .stdin(stdin)
-        .output()
-        .expect("failed to run eu");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_eu"));
+    cmd.args(args).current_dir(dir).stdin(stdin);
+    // Not `bounded_output`, which would replace stdin.
+    let output = run_with_deadline(cmd, HANG_DEADLINE).expect("eu finishes");
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     (output, stderr)
 }

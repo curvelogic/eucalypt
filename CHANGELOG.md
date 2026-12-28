@@ -60,6 +60,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **YAML aliases cannot use up memory** — aliases to lists of aliases multiply, so a file of 300 bytes could take gigabytes, in an import or `parse-as`, as YAML or JSON Lines. Past 1,000,000 values it is now an error.
 - **An input that never ends is an error** — importing a device such as `/dev/zero`, or giving one to `eu check`, `eu fmt` or `eu doc`, read until memory ran out, whatever `--heap-limit-mib` said.
 - **EDN output of a symbol with a space, bracket, quote or colon in it, or such as `3/4`, reads back as one value** — it was written as a keyword followed by whatever the rest made.
+- **YAML output escapes control characters** — a string holding one, such as a bell or a NUL, was written with the character as it was, which YAML does not allow, so other tools refused the file. Unicode line breaks and byte-order marks, which some readers take as layout, are escaped too.
 - **Type checking monadic blocks nested in each other's values does not double with each level** — 18 levels took over 20 seconds (`docs/superpowers/reports/2026-12-26-inputs-out-of-proportion.md`).
 - **Editors stay responsive in a large file** — each request took time in the square of the file's length.
 - **Strings with unclosed interpolations do not slow the parser** — each one looked ahead through the rest of the file.

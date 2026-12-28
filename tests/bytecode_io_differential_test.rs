@@ -22,6 +22,9 @@
 //! Rewritten below using the block-scoped function pattern from
 //! `tests/harness/105_io_chain.eu`.
 
+mod common;
+
+use common::BoundedOutput;
 use std::path::Path;
 use std::process::Command;
 
@@ -38,8 +41,7 @@ fn run(expr: &str) -> (String, Option<i32>) {
         .arg("2048")
         .arg("-e")
         .arg(expr)
-        .output()
-        .expect("failed to run eu binary");
+        .bounded_output();
     (
         String::from_utf8_lossy(&output.stdout).into_owned(),
         output.status.code(),

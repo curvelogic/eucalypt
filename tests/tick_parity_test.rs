@@ -4,7 +4,7 @@
 //! Spawns the compiled `eu` binary as a subprocess and depends on
 //! `tempfile` (a non-wasm32 dev-dependency, `Cargo.toml`), so this test is
 //! excluded from the wasm32 target — matching `property_test.rs` /
-//! `fuzz_regression_test.rs`.
+//! `test_files_parse_test.rs`.
 //!
 //! ## Background (historical handicap, now closed)
 //!
@@ -82,6 +82,9 @@
 //! `tick-parity` job in `.github/workflows/build-rust.yaml`, which
 //! generates the blob before compiling the test binary.
 
+mod common;
+
+use common::BoundedOutput;
 use std::path::Path;
 
 /// Regression tripwire cap for the byte-dispatch engine. The handicap this
@@ -134,7 +137,7 @@ fn run_fixture_ticks(target: &str, fixture: &str, source_prelude: bool, stats_pa
         cmd.arg("--source-prelude");
     }
 
-    let output = cmd.output().expect("failed to run eu");
+    let output = cmd.bounded_output();
     assert!(
         output.status.success(),
         "eu exited with {:?}\nstdout: {}\nstderr: {}",

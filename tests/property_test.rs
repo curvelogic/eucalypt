@@ -163,27 +163,6 @@ fn arb_literal_source() -> BoxedStrategy<String> {
     .boxed()
 }
 
-/// Generate a simple binding declaration (key: literal-value).
-fn arb_binding_source() -> BoxedStrategy<String> {
-    ("[a-z][a-z0-9-]{0,6}", arb_literal_source())
-        .prop_map(|(key, val)| format!("{key}: {val}\n"))
-        .boxed()
-}
-
-/// Generate a multi-binding eucalypt block as source.
-fn arb_multi_block_source() -> BoxedStrategy<String> {
-    pvec(arb_binding_source(), 1..=5)
-        .prop_map(|decls| decls.join(""))
-        .boxed()
-}
-
-/// Generate a list literal.
-fn arb_list_source() -> BoxedStrategy<String> {
-    pvec(arb_literal_source(), 0..=6)
-        .prop_map(|items| format!("[{}]", items.join(", ")))
-        .boxed()
-}
-
 /// Generate a binary operator.
 fn arb_operator() -> BoxedStrategy<&'static str> {
     prop_oneof![
@@ -279,23 +258,6 @@ fn arb_rich_block_source() -> BoxedStrategy<String> {
         .boxed()
 }
 
-/// Generate a small valid eucalypt source program.
-fn arb_program_source() -> BoxedStrategy<String> {
-    prop_oneof![
-        4 => arb_literal_source(),
-        2 => arb_list_source(),
-        2 => arb_multi_block_source(),
-        1 => arb_infix_source(),
-        1 => arb_call_source(),
-        1 => arb_section_source(),
-        1 => arb_anaphora_source(),
-        1 => arb_lookup_source(),
-        1 => arb_catenation_source(),
-        1 => arb_rich_block_source(),
-    ]
-    .boxed()
-}
-
 // ── Group 2: Type system property tests ──────────────────────────────────────
 
 proptest! {
@@ -347,37 +309,24 @@ proptest! {
     #![proptest_config(config())]
 
     /// `eu fmt` is idempotent: `format_source(format_source(s)) == format_source(s)`.
+    ///
+    /// Every generated source is a valid program, so one the formatter
+    /// refuses is a failure rather than a case to skip.
     #[test]
-    fn prop_fmt_idempotence(source in arb_multi_block_source()) {
+    fn prop_fmt_idempotence(source in arb_rich_block_source()) {
         let cfg = FormatterConfig::new(80, 4, false);
-
-        // If parsing fails, skip — we're testing formatter behaviour, not parser.
-        let first = match format_source(&source, &cfg) {
-            Ok(s) => s,
-            Err(_) => return Ok(()),
-        };
-
-        let second = match format_source(&first, &cfg) {
-            Ok(s) => s,
-            Err(e) => return Err(TestCaseError::fail(format!(
+        let first = format_source(&source, &cfg).map_err(|e| {
+            TestCaseError::fail(format!("format_source failed: {e}\nsource: {source:?}"))
+        })?;
+        let second = format_source(&first, &cfg).map_err(|e| {
+            TestCaseError::fail(format!(
                 "second format_source failed: {e}\nsource: {source:?}\nfirst: {first:?}"
-            ))),
-        };
-
+            ))
+        })?;
         prop_assert_eq!(
             first, second,
             "eu fmt is not idempotent on: {:?}", source
         );
-    }
-
-    /// Rendering is deterministic: two calls on the same source are identical.
-    #[test]
-    fn prop_fmt_determinism(source in arb_program_source()) {
-        let cfg = FormatterConfig::new(80, 4, false);
-        let first = format_source(&source, &cfg);
-        let second = format_source(&source, &cfg);
-        prop_assert_eq!(first, second,
-            "format_source is not deterministic on {:?}", source);
     }
 }
 
@@ -504,15 +453,6 @@ fn arb_rc_expr() -> BoxedStrategy<RcExpr> {
 proptest! {
     #![proptest_config(config())]
 
-    /// Rendering an `RcExpr` is deterministic: two calls produce identical output.
-    #[test]
-    fn prop_rc_expr_render_determinism(expr in arb_rc_expr()) {
-        let first = render_rc_expr(&expr);
-        let second = render_rc_expr(&expr);
-        prop_assert_eq!(&first, &second,
-            "render_rc_expr is not deterministic for {:?}", expr);
-    }
-
     /// Round-trip: an `RcExpr` rendered to eucalypt source, then formatted,
     /// produces output identical to formatting it a second time
     /// (`format(render(e)) == format(format(render(e)))`).
@@ -521,29 +461,12 @@ proptest! {
     /// and that the formatter is idempotent on it.
     #[test]
     fn prop_rc_expr_render_parse_round_trip(expr in arb_rc_expr()) {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static TOTAL: AtomicUsize = AtomicUsize::new(0);
-        static SKIPPED: AtomicUsize = AtomicUsize::new(0);
-
-        let total = TOTAL.fetch_add(1, Ordering::Relaxed) + 1;
-        let source = render_rc_expr(&expr);
+        let source = format!("x: {}\n", render_rc_expr(&expr));
         let cfg = FormatterConfig::new(80, 2, false);
 
-        let first = match format_source(&source, &cfg) {
-            Ok(s) => s,
-            Err(_) => {
-                let skipped = SKIPPED.fetch_add(1, Ordering::Relaxed) + 1;
-                // Fail if more than 50% of inputs are skipped — the
-                // generator is not producing enough parseable output.
-                if total >= 20 && skipped * 2 > total {
-                    return Err(TestCaseError::fail(format!(
-                        "too many skipped inputs: {skipped}/{total} ({:.0}%)",
-                        skipped as f64 / total as f64 * 100.0
-                    )));
-                }
-                return Ok(());
-            }
-        };
+        let first = format_source(&source, &cfg).map_err(|e| {
+            TestCaseError::fail(format!("format_source failed: {e}\nsource: {source:?}"))
+        })?;
 
         let second = match format_source(&first, &cfg) {
             Ok(s) => s,
@@ -573,30 +496,23 @@ proptest! {
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
 mod gc_properties {
     use super::*;
-    use eucalypt::driver::error::EucalyptError;
     use eucalypt::driver::statistics::Statistics;
     use eucalypt::driver::statistics::Timings;
     use eucalypt::driver::{eval, options::EucalyptOptions, prepare, source::SourceLoader};
     use eucalypt::syntax::input::Input;
+    use proptest::collection::btree_map;
+    use serde_json::{json, Value};
     use std::str::FromStr;
 
-    /// Evaluate a eucalypt source snippet and return whether it succeeded.
+    /// Evaluate a program and return its output, read back from JSON.
     ///
-    /// Any GC panic propagates out (proptest catches it); evaluation errors
-    /// (type mismatch, unresolved names, etc.) are ignored — we are testing
-    /// GC correctness, not evaluation correctness.
-    fn eval_source(source: &str) -> Result<(), EucalyptError> {
-        let dir = tempfile::tempdir().map_err(|e| {
-            EucalyptError::FileCouldNotBeRead("tempdir".to_string(), Some(e.to_string()))
-        })?;
+    /// A GC panic propagates out and proptest catches it. An error is a
+    /// failure too: every program generated here is a correct one.
+    fn eval_source(source: &str) -> Result<serde_json::Value, String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let path = dir.path().join("prop.eu");
-        std::fs::write(&path, source).map_err(|e| {
-            EucalyptError::FileCouldNotBeRead(path.display().to_string(), Some(e.to_string()))
-        })?;
-
-        let path_str = path.to_string_lossy().into_owned();
-        let input = Input::from_str(&path_str)
-            .map_err(|e| EucalyptError::UnknownResource(e.to_string()))?;
+        std::fs::write(&path, source).map_err(|e| e.to_string())?;
+        let input = Input::from_str(&path.to_string_lossy()).map_err(|e| e.to_string())?;
 
         let opt = EucalyptOptions::default()
             .with_explicit_inputs(vec![input])
@@ -604,17 +520,53 @@ mod gc_properties {
 
         let mut loader = SourceLoader::new(vec![]);
         let mut timings = Timings::default();
-
-        let _cmd = prepare::prepare(&opt, &mut loader, &mut timings)?;
+        prepare::prepare(&opt, &mut loader, &mut timings).map_err(|e| e.to_string())?;
 
         let mut stats = Statistics::default();
         let mut out: Vec<u8> = Vec::new();
         let mut err_buf: Vec<u8> = Vec::new();
-        let mut executor = eval::Executor::from(loader);
-        executor.capture_output(Box::new(&mut out), Box::new(&mut err_buf));
-        // Ignore evaluation errors — only GC panics matter here.
-        let _ = executor.execute(&opt, &mut stats, "yaml".to_string());
+        let exit = {
+            let mut executor = eval::Executor::from(loader);
+            executor.capture_output(Box::new(&mut out), Box::new(&mut err_buf));
+            executor
+                .execute(&opt, &mut stats, "json".to_string())
+                .map_err(|e| e.to_string())?
+        };
+        if exit.is_some_and(|code| code != 0) {
+            return Err(String::from_utf8_lossy(&err_buf).into_owned());
+        }
+        serde_json::from_slice(&out)
+            .map_err(|e| format!("{e} in output {:?}", String::from_utf8_lossy(&out)))
+    }
 
+    /// Whether two values are the same, comparing numbers by value: eucalypt
+    /// may write a whole float as an integer.
+    fn same(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+            (Value::Array(a), Value::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+            }
+            (Value::Object(a), Value::Object(b)) => {
+                a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| same(v, w)))
+            }
+            _ => a == b,
+        }
+    }
+
+    /// `source` evaluates to `expected`.
+    ///
+    /// `expected` is written out and read back first: the JSON reader may be
+    /// out in a float's last digit, so both sides go through it once.
+    fn check(source: &str, expected: &Value) -> Result<(), TestCaseError> {
+        let expected: &Value = &serde_json::from_str(&expected.to_string())
+            .map_err(|e| TestCaseError::fail(e.to_string()))?;
+        let actual = eval_source(source)
+            .map_err(|e| TestCaseError::fail(format!("{e}\nprogram:\n{source}")))?;
+        prop_assert!(
+            same(&actual, expected),
+            "expected {expected}, got {actual}\nprogram:\n{source}"
+        );
         Ok(())
     }
 
@@ -630,55 +582,95 @@ mod gc_properties {
     proptest! {
         #![proptest_config(gc_config())]
 
-        /// Literal programs evaluate without GC violations.
-        ///
-        /// When `EU_GC_VERIFY=1` is set, any missed-mark panic propagates out
-        /// and proptest reports a shrunk counterexample.
+        /// Literals evaluate to themselves.
         #[test]
-        fn prop_gc_no_violations_literal(source in arb_literal_source()) {
-            let _ = eval_source(&source);
+        fn prop_gc_literal((source, expected) in arb_literal()) {
+            check(&format!("x: {source}\n"), &json!({ "x": expected }))?;
         }
 
-        /// List programs evaluate without GC violations.
+        /// Lists evaluate to their items, in order.
         #[test]
-        fn prop_gc_no_violations_list(source in arb_list_source()) {
-            let _ = eval_source(&source);
+        fn prop_gc_list(items in pvec(arb_literal(), 0..=6)) {
+            let (sources, values): (Vec<_>, Vec<_>) = items.into_iter().unzip();
+            check(
+                &format!("x: [{}]\n", sources.join(", ")),
+                &json!({ "x": values }),
+            )?;
         }
 
-        /// Block programs evaluate without GC violations.
+        /// Blocks evaluate to their declarations.
         #[test]
-        fn prop_gc_no_violations_block(source in arb_multi_block_source()) {
-            let _ = eval_source(&source);
+        fn prop_gc_block(entries in btree_map("k[a-z0-9-]{0,6}", arb_literal(), 1..=5)) {
+            let source: String = entries
+                .iter()
+                .map(|(key, (source, _))| format!("{key}: {source}\n"))
+                .collect();
+            let expected: serde_json::Map<String, Value> = entries
+                .into_iter()
+                .map(|(key, (_, value))| (key, value))
+                .collect();
+            check(&source, &Value::Object(expected))?;
         }
 
-        /// Programs with function application and operators evaluate without
-        /// GC violations.  These exercise closures, application nodes, and
-        /// continuation frames — the constructs most likely to trigger GC bugs.
+        /// Function application and operators give the right answers. These
+        /// exercise closures, application nodes and continuation frames, the
+        /// constructs most likely to trigger GC bugs.
         #[test]
-        fn prop_gc_no_violations_application(source in arb_application_source()) {
-            let _ = eval_source(&source);
+        fn prop_gc_application((source, expected) in arb_application()) {
+            check(&source, &json!({ "result": expected }))?;
         }
     }
 
-    /// Generate source programs that exercise function application,
-    /// operator evaluation, and map/filter — stressing the GC with
-    /// closure allocation and continuation frames.
-    fn arb_application_source() -> BoxedStrategy<String> {
+    /// A number's source and value.
+    fn arb_number() -> BoxedStrategy<(String, f64)> {
+        arb_number_source()
+            .prop_map(|source| {
+                let value = source.parse().expect("a number literal");
+                (source, value)
+            })
+            .boxed()
+    }
+
+    /// A literal's source and the JSON it evaluates to.
+    fn arb_literal() -> BoxedStrategy<(String, Value)> {
         prop_oneof![
-            // Infix operators: allocate continuations
-            (arb_number_source(), arb_number_source()).prop_map(|(a, b)| format!("{a} + {b}")),
-            // map over a list: allocate closures
-            pvec(arb_number_source(), 1..=8)
-                .prop_map(|ns| format!("[{}] map((+ 1))", ns.join(", "))),
-            // filter: closures + conditional evaluation
-            pvec(arb_number_source(), 1..=8)
-                .prop_map(|ns| format!("[{}] filter((> 0))", ns.join(", "))),
-            // Nested function application via let-binding
-            (arb_number_source(), arb_number_source())
-                .prop_map(|(a, b)| format!("f(x): x + 1\nresult: f({a}) + f({b})")),
-            // Recursive-style: foldl over a list
-            pvec(arb_number_source(), 1..=6)
-                .prop_map(|ns| format!("[{}] foldl((+), 0)", ns.join(", "))),
+            arb_number().prop_map(|(source, value)| (source, json!(value))),
+            arb_safe_string_content().prop_map(|s| (format!("\"{s}\""), json!(s))),
+            "[a-z][a-z0-9-]{0,8}".prop_map(|s| (format!(":{s}"), json!(s))),
+            any::<bool>().prop_map(|b| (b.to_string(), json!(b))),
+            Just(("null".to_string(), Value::Null)),
+        ]
+        .boxed()
+    }
+
+    /// Programs of function application, operators, `map`, `filter` and
+    /// `foldl`, with the value of their `result`.
+    fn arb_application() -> BoxedStrategy<(String, Value)> {
+        let numbers = |max| {
+            pvec(arb_number(), 1..=max).prop_map(|ns| {
+                let (sources, values): (Vec<_>, Vec<f64>) = ns.into_iter().unzip();
+                (sources.join(", "), values)
+            })
+        };
+        prop_oneof![
+            (arb_number(), arb_number())
+                .prop_map(|((a, x), (b, y))| (format!("result: {a} + {b}\n"), json!(x + y))),
+            numbers(8).prop_map(|(list, ns)| (
+                format!("result: [{list}] map(+ 1)\n"),
+                json!(ns.iter().map(|n| n + 1.0).collect::<Vec<_>>())
+            )),
+            numbers(8).prop_map(|(list, ns)| (
+                format!("result: [{list}] filter(> 0)\n"),
+                json!(ns.iter().filter(|n| **n > 0.0).collect::<Vec<_>>())
+            )),
+            (arb_number(), arb_number()).prop_map(|((a, x), (b, y))| (
+                format!("` :suppress\nf(x): x + 1\nresult: f({a}) + f({b})\n"),
+                json!((x + 1.0) + (y + 1.0))
+            )),
+            numbers(6).prop_map(|(list, ns)| (
+                format!("result: [{list}] foldl(+, 0)\n"),
+                json!(ns.iter().fold(0.0, |sum, n| sum + n))
+            )),
         ]
         .boxed()
     }

@@ -50,6 +50,9 @@
 //! is also why the gate can afford to sit far from both the linear and the
 //! quadratic value: there is no noise to leave headroom for.
 
+mod common;
+
+use common::BoundedOutput;
 use std::path::Path;
 
 /// Size ratio between the two arms of each pair (`large-n / small-n` in
@@ -80,8 +83,7 @@ fn run_ticks(target: &str, stats_path: &Path) -> u64 {
         .arg(stats_path)
         .args(["--heap-limit-mib", "4096"])
         .arg("tests/fixtures/fold_over_map_growth.eu")
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     assert!(
         output.status.success(),
         "eu exited with {:?} on target {target}\nstdout: {}\nstderr: {}",
