@@ -20,14 +20,25 @@ last-wins: {
   parsed-json: (c"\u007b\"a\": 1, \"b\": 2, \"a\": 3\u007d" parse-as(:json)).a = 3
 }
 
-# Keys that are not symbols: numbers and `true` are keys like any other, and a
-# string is the same key as a symbol with its text.
-` { type: s"any → any" }
+` { doc: "Hides the type of a list whose keys are not symbols."
+    type: s"any → any" }
 untyped(x): x
+
+` "Numbers and `true` are keys like any other, and a string is the same key as a symbol with its text."
 other-keys: ([[1, :x], [true, :y], ["a", :z], [1, :p], [true, :q], [:a, :r]] untyped block) render-as(:yaml)
 
-# Making a block does not calculate its keys.
-` :suppress
+` "Keys that are equal are one key, however they are written."
+equal-keys: {
+  numbers: ([[1, :x], [1.0, :y]] untyped block elements count) = 1
+  fractions: ([[1.5, :x], [2.5, :y], [1.5, :z]] untyped block elements map(second)) = [:z, :y]
+  zeros: ([[0, :x], [-0.0, :y]] untyped block elements count) = 1
+  large: ([[9007199254740993, :x], [9007199254740992, :y]] untyped block elements count) = 2
+  dates: ([[t"2020-01-01", :x], [t"2020-01-02", :y], [t"2020-01-01", :z]] untyped block elements map(second)) = [:z, :y]
+  instants: ([[t"2020-01-01T01:00:00+01:00", :x], [t"2020-01-01T00:00:00Z", :y]] untyped block elements count) = 1
+}
+
+` { doc: "Making a block does not calculate its keys."
+    export: :suppress }
 unread: [[panic("not read"), 1]] block
 
 ` "A key in an outer block, in another block or in a merge is no repeat."
@@ -45,25 +56,35 @@ ignore-in-pattern([_, x, _], {k: _}): x
 parameters: {
   names: ignore-both(1, 2) = :ignored
   pattern: ignore-in-pattern([1, 2, 3], { k: 4 }) = 2
-  # The field `x` is read, and `y` is the parameter.
   field: field-and-name(1, { x: 2 }) = 3
   operator: (1 <+> 2) = :operator
 }
+
+` "The field `x` is read, and `y` is the parameter."
 field-and-name(x, {x: y}): x + y
 
-# A block may hold any number of blocks with `•`, if it has none of its own.
+` "A block may hold any number of blocks with `•`, if it has none of its own."
 functions: { plain: 0 f: { x: • } deeper: { g: { y: • z: • } } }
 outer-only: { x: • y: { z: 1 } l: [•] }
+
+` "A parameter that is a pattern makes no block, so there is one block with `•` in each of these."
+patterns: {
+  list: { x: • g([a, b]): a + b + • }
+  block: { x: • g({a: a}): a + • }
+}
 
 anaphora: {
   one: functions.f(1) = { x: 1 }
   two: (functions.deeper.g)(1, 2) = { y: 1 z: 2 }
   outer: outer-only(1, 2) = { x: 1 y: { z: 1 } l: [2] }
+  list-pattern: patterns.list(1, 2).g([1, 2]) = 5
+  block-pattern: patterns.block(1, 2).g({ a: 5 }) = 7
 }
 
 checks: [
   last-wins values all-true?
   , other-keys = c"---\n1: p\ntrue: q\na: r\n"
+  , equal-keys values all-true?
   , ([unread] count) = 1
   , scopes = { a: 1 inner: { a: 2 } over: { a: 3 } steps: 4 }
   , parameters values all-true?

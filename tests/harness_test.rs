@@ -10102,6 +10102,16 @@ pub fn test_error_591_nested_block_anaphora_in_lookup() {
 }
 
 #[test]
+pub fn test_error_600_block_key_calculated() {
+    run_error_test(&error_opts("600_block_key_calculated.eu"));
+}
+
+#[test]
+pub fn test_error_601_nested_block_anaphora_in_pattern() {
+    run_error_test(&error_opts("601_nested_block_anaphora_in_pattern.eu"));
+}
+
+#[test]
 pub fn test_358_one_of_each_name() {
     run_test(&opts("358_one_of_each_name.eu"));
 }

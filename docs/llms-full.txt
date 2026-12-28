@@ -1170,6 +1170,15 @@ a block made from a list with `block`, and in imported JSON, YAML and
 CSV. EDN, TOML and XML forbid the repeat themselves, so importing one is
 an error. The key keeps its first place in the order.
 
+Two keys are the same if they are equal: `1` and `1.0`, or one instant in
+two time zones. A string is the same key as the symbol with its text. This
+is settled for symbols, strings, numbers, date-times, `true`, `false` and
+`null`; a key of any other kind, such as a list, is the same as no other.
+
+To know which value is the last, reading any entry of a block made with
+`block` calculates all of its keys, though not their values. A key cannot
+therefore depend on another entry of the same block.
+
 ```eu
 from-list: ([[:a, 1], [:b, 2], [:a, 3]] block).a //=> 3
 ```
@@ -4075,6 +4084,7 @@ parameters and can occasionally be useful but it still falls short of
 a fully general lambda construction because it cannot (at least for
 now) be nested: a block with its own `•` inside another block with its
 own is an error, as nothing would say which function each belongs to.
+A `•` in the `.( … )` after a block counts as that block's own.
 Name one of the two functions instead:
 
 ```eu
@@ -12444,7 +12454,7 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 | `datetime?` | True if and only if `v` is a zoned datetime value |
 | `type-data?` | True if and only if v is a type-data literal produced by the s prefix |
 | `elements` | Expose list of elements of block `b` |
-| `block` | (re)construct block from list `kvs` of elements, each a block element or a `[key, value]` pair; any other list entry is an error. The last of two values for one key wins |
+| `block` | (re)construct block from list `kvs` of elements, each a block element or a `[key, value]` pair; any other list entry is an error. The last of two values for one key wins, so reading any entry calculates every key |
 | `has(s, b)` | True if and only if block `b` has key (symbol) `s` |
 | `lookup(s, b)` | Look up symbol `s` in block `b`, error if not found |
 | `lookup-in(b, s)` | Look up symbol `s` in block `b`, error if not found |

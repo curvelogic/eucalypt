@@ -2,7 +2,9 @@
 
 use std::rc::Rc;
 
+use chrono::{DateTime, FixedOffset};
 use indexmap::IndexMap;
+use serde_json::Number;
 
 use crate::{
     common::sourcemap::Smid,
@@ -14,6 +16,7 @@ use crate::{
         },
         memory::{
             mutator::MutatorHeapView,
+            number::ExactNum,
             symbol::SymbolId,
             syntax::{Native, Ref},
         },
@@ -100,7 +103,7 @@ impl StgIntrinsic for Block {
                             local(0),
                         ),
                     )),
-                    pack_items(),
+                    pack_items(pack_any_pair),
                 ],
                 data(DataConstructor::Block.tag(), vec![lref(1), no_index()]),
             ),
@@ -122,11 +125,36 @@ pub struct DistinctEntries;
 enum EntryKey {
     /// A symbol, or a string with the same text
     Symbol(SymbolId),
-    Number(String),
+    /// A number that is whole, however it is written: `1.0` is `1`
+    Integer(i128),
+    /// The bits of any other number
+    Float(u64),
+    /// An instant, in whatever time zone it is given
+    DateTime(DateTime<FixedOffset>),
     /// `true`, `false` or `null`
     Constant(Tag),
     /// A key of any other kind is the same as no other
     Other(usize),
+}
+
+impl EntryKey {
+    /// Two numbers have the same key when `=` holds between them.
+    fn from_number(n: &Number) -> Self {
+        match ExactNum::from_number(n) {
+            ExactNum::Int(i) => EntryKey::Integer(i.into()),
+            ExactNum::UInt(u) => EntryKey::Integer(u.into()),
+            ExactNum::Float(f) => {
+                let f = f.into_inner();
+                // No integer that a `Number` can hold is out of this range,
+                // and a whole `f64` within it converts exactly.
+                if f.fract() == 0.0 && f.abs() <= 2f64.powi(64) {
+                    EntryKey::Integer(f as i128)
+                } else {
+                    EntryKey::Float(f.to_bits())
+                }
+            }
+        }
+    }
 }
 
 impl StgIntrinsic for DistinctEntries {
@@ -141,8 +169,9 @@ impl StgIntrinsic for DistinctEntries {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
+        let annotation = machine.annotation();
         let missing =
-            || ExecutionError::Panic(Smid::default(), "block pair missing a field".to_string());
+            || ExecutionError::Panic(annotation, "block pair missing a field".to_string());
         // Nothing here allocates on the heap or forces until
         // `return_closure_list`, as in `Merge::execute`.
         let mut entries: IndexMap<EntryKey, AbiClosure> = IndexMap::new();
@@ -157,7 +186,8 @@ impl StgIntrinsic for DistinctEntries {
                     let text = view.scoped(s).as_str().to_string();
                     EntryKey::Symbol(machine.symbol_pool_mut().intern(&text))
                 }
-                Some(Native::Num(n)) => EntryKey::Number(n.to_string()),
+                Some(Native::Num(n)) => EntryKey::from_number(&n),
+                Some(Native::Zdt(t)) => EntryKey::DateTime(t),
                 Some(_) => EntryKey::Other(i),
                 None => match machine.data_tag(view, &key) {
                     Some(tag)
@@ -1079,9 +1109,33 @@ fn closed_with_meta(meta: usize, body: usize) -> Rc<StgSyn> {
     )
 }
 
+/// PACK_PAIR for the entries given to `block`, whose keys can be of any kind:
+/// a date-time's box can hold a value still to be calculated.
+fn pack_any_pair(kv: super::syntax::Ref) -> Rc<StgSyn> {
+    use dsl::*;
+
+    force(
+        ExtractKey.global(kv.clone()),
+        // [key] …
+        force(
+            case(
+                local(0),
+                vec![(
+                    DataConstructor::BoxedZdt.tag(),
+                    // [inner] [key] …
+                    local(0),
+                )],
+                local(0),
+            ),
+            // [k] [key] …
+            data(DataConstructor::BlockPair.tag(), vec![lref(0), kv.bump(2)]),
+        ),
+    )
+}
+
 /// A function of `[list self]` that packs each entry of a block's entry list
-/// with its key, as [`Merge`] takes them.
-fn pack_items() -> LambdaForm {
+/// with its key, as [`Merge`] takes them. `pack` packs one entry.
+fn pack_items(pack: impl Fn(super::syntax::Ref) -> Rc<StgSyn>) -> LambdaForm {
     use dsl::*;
 
     lambda(
@@ -1092,7 +1146,7 @@ fn pack_items() -> LambdaForm {
                 (
                     DataConstructor::ListCons.tag(), // [h t] [list self]
                     force(
-                        PackPair.global(lref(0)),
+                        pack(lref(0)),
                         // [pp-h] [h t] [list self]
                         force(
                             app(lref(4), vec![lref(2), lref(4)]),
@@ -1197,7 +1251,7 @@ impl StgIntrinsic for Merge {
                                     // Unit binds nothing:
                                     // [rcons rindex] [lcons lindex] [l_blk r_blk]
                                     let_(
-                                        vec![pack_items()],
+                                        vec![pack_items(|kv| PackPair.global(kv))],
                                         // [pack] [rcons rindex] [lcons lindex]
                                         force(
                                             app(lref(0), vec![lref(3), lref(0)]),

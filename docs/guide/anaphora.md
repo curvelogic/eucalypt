@@ -247,6 +247,7 @@ parameters and can occasionally be useful but it still falls short of
 a fully general lambda construction because it cannot (at least for
 now) be nested: a block with its own `•` inside another block with its
 own is an error, as nothing would say which function each belongs to.
+A `•` in the `.( … )` after a block counts as that block's own.
 Name one of the two functions instead:
 
 ```eu

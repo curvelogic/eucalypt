@@ -62,19 +62,29 @@ pub fn test(opt: &EucalyptOptions) -> Result<i32, EucalyptError> {
     let mut seen = HashSet::new();
     files.retain(|(path, format, _)| seen.insert((path.clone(), format.clone())));
 
-    let mut plans = files
-        .iter()
-        .map(|(path, format, file_opts)| {
-            load_plan(file_opts, &run_id, path).map(|plan| plan.with_input_format(format))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut plans = vec![];
+    let mut unreadable = false;
+    for (path, format, file_opts) in &files {
+        match load_plan(file_opts, &run_id, path)? {
+            Some(plan) => plans.push(plan.with_input_format(format)),
+            None => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                writeln!(progress, "{name}...{NOT_RUN}")?;
+                unreadable = true;
+            }
+        }
+    }
 
     if plans.is_empty() {
+        if unreadable {
+            return Ok(1);
+        }
         return Err(EucalyptError::NoTestsFound(searched.join(", ")));
     }
 
     disambiguate_titles(&mut plans);
-    run_plans(opt, plans.as_slice(), &mut progress)
+    let exit = run_plans(opt, plans.as_slice(), &mut progress)?;
+    Ok(if unreadable { exit.max(1) } else { exit })
 }
 
 /// Give plans that would share a title (`x.eu` and `x.yaml`, both titled
@@ -513,12 +523,18 @@ pub fn resolve_input(opt: &EucalyptOptions, input: &Input) -> Result<PathBuf, Eu
     }
 }
 
-/// Load the test subject file to analyse and extra a test plan
+/// The verdict on a file with a mistake that stops it from being run.
+const NOT_RUN: &str = "FAIL (not run: it has an error)";
+
+/// Load the test subject file to analyse and extract a test plan
+///
+/// `None` if there is a mistake in the file, which is then reported: the other
+/// files of the suite can still be tested.
 fn load_plan(
     opt: &EucalyptOptions,
     run_id: &str,
     filename: &Path,
-) -> Result<TestPlan, EucalyptError> {
+) -> Result<Option<TestPlan>, EucalyptError> {
     let mut timings = Timings::default();
 
     let mut analysis_lib_path = opt.lib_path().to_vec();
@@ -532,11 +548,18 @@ fn load_plan(
     let mut loader = SourceLoader::new(analysis_lib_path);
 
     // desugar to parse out targets and docstrings
-    prepare::prepare(opt, &mut loader, &mut timings)?;
+    match prepare::prepare(opt, &mut loader, &mut timings) {
+        Err(e @ EucalyptError::Core(_)) => {
+            let diag = e.to_diagnostic_with_source(loader.source_map(), loader.files());
+            loader.diagnose_to_stderr(&diag);
+            return Ok(None);
+        }
+        other => other?,
+    };
 
     // analyse into test plan
     let test_plan = TestPlan::analyse(run_id, filename, loader.core())?;
-    Ok(test_plan)
+    Ok(Some(test_plan))
 }
 
 /// Run the specified plans and generate report
@@ -550,6 +573,7 @@ pub fn run_plans(
 ) -> Result<i32, EucalyptError> {
     let tester = InProcessTester {};
     let mut exit: i32 = 0;
+    let mut reported = vec![];
 
     for test in tests {
         let mut lib_path = opt.lib_path().to_vec();
@@ -572,6 +596,7 @@ pub fn run_plans(
         // not enable shell execution by default.
         if test.requires_io() && !opt.allow_io() {
             writeln!(stdout, "{}...SKIP (requires --allow-io)", test.title())?;
+            reported.push(test.clone());
             continue;
         }
 
@@ -583,8 +608,19 @@ pub fn run_plans(
         if !test.is_error_test() {
             execution_opts = execution_opts.with_test_mode();
         }
-        tester.run(test, &execution_opts)?;
-        tester.validate(test)?;
+        let ran = tester
+            .run(test, &execution_opts)
+            .and_then(|()| tester.validate(test));
+        match ran {
+            // A mistake in one file, already shown, does not stop the others.
+            Err(EucalyptError::Core(_) | EucalyptError::Parser(_)) => {
+                writeln!(stdout, "{NOT_RUN}")?;
+                exit = 1;
+                continue;
+            }
+            other => other?,
+        }
+        reported.push(test.clone());
         let summary = tester.summary(test)?.to_string();
         write!(stdout, "{summary}")?;
 
@@ -604,7 +640,11 @@ pub fn run_plans(
         }
     }
 
-    let report = tester.report(tests, opt.output().map(PathBuf::as_path))?;
+    if reported.is_empty() && exit != 0 {
+        // Every file has a mistake in it, so there is nothing to report on.
+        return Ok(exit);
+    }
+    let report = tester.report(&reported, opt.output().map(PathBuf::as_path))?;
     // A relative `-o` is reported as the absolute path it names.
     let report = std::path::absolute(&report).unwrap_or(report);
     writeln!(stdout, "Report generated at {}", report.to_string_lossy())?;
@@ -1198,6 +1238,12 @@ impl Tester for InProcessTester {
                             statistics,
                         });
                         continue;
+                    }
+                    // Show where the mistake is while the source map is here.
+                    // The parse errors were shown when the plan was made.
+                    if matches!(e, EucalyptError::Core(_)) {
+                        let diag = e.to_diagnostic_with_source(loader.source_map(), loader.files());
+                        loader.diagnose_to_stderr(&diag);
                     }
                     return Err(e);
                 }

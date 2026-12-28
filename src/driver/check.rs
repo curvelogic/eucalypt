@@ -308,73 +308,27 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
     }
 
     let t_check = Instant::now();
-    // A failure here is a type warning only, unless `--strict`.
-    let mut has_warnings = false;
-    // These fail the check whatever the options.
-    let mut has_errors = false;
-    match run_type_checker(opt, None, CheckScope::NamedFiles) {
-        Ok(result) => {
-            let writer = codespan_reporting::term::termcolor::StandardStream::stderr(
-                codespan_reporting::term::termcolor::ColorChoice::Auto,
-            );
-            let config = codespan_reporting::term::Config::default();
-
-            // Emit type warnings, then content verifier errors (e.g. trivial
-            // self-assignment).
-            let warnings = result
-                .warnings
-                .iter()
-                .map(|w| w.to_diagnostic(&result.source_map));
-            let errors = result
-                .core_errors
-                .iter()
-                .map(|e| e.to_diagnostic(&result.source_map));
-            for diag in warnings.chain(errors) {
-                // Ignore render errors — best effort
-                let _ = codespan_reporting::term::emit(
-                    &mut writer.lock(),
-                    &config,
-                    &result.files,
-                    &diag,
-                );
-            }
-
-            has_warnings = !result.warnings.is_empty();
-            // An always-divergent binding or a parse error is more fundamental
-            // than a type warning, and evaluation stops on either (eu-3621).
-            has_errors |= !result.core_errors.is_empty() || result.parse_error_count > 0;
-
-            // So is an annotation that is not a type. The checker reports one
-            // too, with an excerpt: report here only those it did not reach.
-            for file in &result.checked_files {
-                let Ok(f) = result.files.get(*file) else {
-                    continue;
-                };
-                for e in check_annotation_syntax(f.name(), f.source()) {
-                    has_errors = true;
-                    if !e.is_reported_in(&result, f.source()) {
-                        eprintln!("{e}");
-                    }
-                }
-            }
+    let mut report = CheckReport::default();
+    let result = run_type_checker(opt, None, CheckScope::NamedFiles);
+    // Standard input has been read by now, and cannot be read again.
+    let reads_stdin = opt
+        .inputs()
+        .iter()
+        .any(|input| *input.locator() == Locator::StdIn);
+    let stopped = matches!(&result, Ok(result) if result.stopped);
+    if stopped && files.len() > 1 && !reads_stdin {
+        // One of the files stopped the check of them all: check each by itself,
+        // so that what is wrong with the others is reported too.
+        for file in &files {
+            let opt = opt.clone().with_explicit_inputs(vec![(*file).clone()]);
+            let result = run_type_checker(&opt, None, CheckScope::NamedFiles);
+            report.add(result, std::slice::from_ref(file));
         }
-        Err(e) => {
-            // A file that could not be checked must never pass silently,
-            // strict or not (e.g. an unreadable `prelude:` override).
-            eprintln!("eu check: error: could not check: {e}");
-            has_errors = true;
-
-            // The annotations of the files that can be read are still checked.
-            for input in files.iter().filter(|input| input.format() == "eu") {
-                let name = input.locator().to_string();
-                if let Ok(source) = input::read_file(Path::new(&name)) {
-                    for e in check_annotation_syntax(&name, &source) {
-                        eprintln!("{e}");
-                    }
-                }
-            }
-        }
-    };
+    }
+    // If nothing is wrong with any file alone, it is in the files together.
+    if !report.has_errors {
+        report.add(result, &files);
+    }
     // Report timings when --statistics is active
     if opt.statistics() {
         eprintln!(
@@ -384,8 +338,106 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
     }
 
     Ok(i32::from(
-        has_errors || (has_warnings && opt.check_strict()),
+        report.has_errors || (report.has_warnings && opt.check_strict()),
     ))
+}
+
+/// What [`check`] has reported so far.
+#[derive(Default)]
+struct CheckReport {
+    /// A failure here is a type warning only, unless `--strict`.
+    has_warnings: bool,
+    /// These fail the check whatever the options.
+    has_errors: bool,
+    /// The diagnostics shown, as text: a file that several others import can
+    /// give the same one for each.
+    shown: HashSet<Vec<u8>>,
+}
+
+impl CheckReport {
+    /// Report the result of checking `files`.
+    fn add(&mut self, result: Result<PipelineCheckResult, EucalyptError>, files: &[&Input]) {
+        let result = match result {
+            Ok(result) => result,
+            Err(e) => {
+                // A file that could not be checked must never pass silently,
+                // strict or not (e.g. an unreadable `prelude:` override).
+                eprintln!("eu check: error: could not check: {e}");
+                self.has_errors = true;
+                self.add_annotation_errors(files);
+                return;
+            }
+        };
+
+        // Emit type warnings, then content verifier errors (e.g. trivial
+        // self-assignment).
+        let warnings = result
+            .warnings
+            .iter()
+            .map(|w| w.to_diagnostic(&result.source_map));
+        let errors = result
+            .core_errors
+            .iter()
+            .map(|e| e.to_diagnostic(&result.source_map));
+        for diag in warnings.chain(errors) {
+            self.show(&diag, &result.files);
+        }
+
+        self.has_warnings |= !result.warnings.is_empty();
+        // An always-divergent binding or a parse error is more fundamental
+        // than a type warning, and evaluation stops on either (eu-3621).
+        self.has_errors |= !result.core_errors.is_empty() || result.parse_error_count > 0;
+
+        // So is an annotation that is not a type. The checker reports one
+        // too, with an excerpt: report here only those it did not reach.
+        if result.stopped {
+            self.add_annotation_errors(files);
+        }
+        for file in &result.checked_files {
+            let Ok(f) = result.files.get(*file) else {
+                continue;
+            };
+            for e in check_annotation_syntax(f.name(), f.source()) {
+                self.has_errors = true;
+                if !e.is_reported_in(&result, f.source()) {
+                    eprintln!("{e}");
+                }
+            }
+        }
+    }
+
+    /// Check the annotations of those of `files` that can be read, when the
+    /// check of the files stopped before it came to them.
+    fn add_annotation_errors(&mut self, files: &[&Input]) {
+        for input in files.iter().filter(|input| input.format() == "eu") {
+            let name = input.locator().to_string();
+            if let Ok(source) = input::read_file(Path::new(&name)) {
+                for e in check_annotation_syntax(&name, &source) {
+                    self.has_errors = true;
+                    eprintln!("{e}");
+                }
+            }
+        }
+    }
+
+    /// Write a diagnostic to stderr, unless it has been written already.
+    fn show(
+        &mut self,
+        diag: &codespan_reporting::diagnostic::Diagnostic<usize>,
+        files: &codespan_reporting::files::SimpleFiles<String, String>,
+    ) {
+        use codespan_reporting::term;
+
+        let config = term::Config::default();
+        let mut text = term::termcolor::NoColor::new(vec![]);
+        // Ignore render errors — best effort
+        let _ = term::emit(&mut text, &config, files, diag);
+        if self.shown.insert(text.into_inner()) {
+            let writer =
+                term::termcolor::StandardStream::stderr(term::termcolor::ColorChoice::Auto);
+            let _ = term::emit(&mut writer.lock(), &config, files, diag);
+        }
+    }
 }
 
 /// Run the type checker on a single eucalypt source file, loading the prelude
@@ -724,6 +776,9 @@ pub struct PipelineCheckResult {
     pub warnings: Vec<crate::core::typecheck::error::TypeWarning>,
     /// Static errors detected by the content verifier (e.g. trivial self-assignment).
     pub core_errors: Vec<CoreError>,
+    /// Whether an error stopped the check before the types were checked. It is
+    /// in `core_errors`, and nothing else is known of the files.
+    pub stopped: bool,
     pub files: codespan_reporting::files::SimpleFiles<String, String>,
     pub source_map: crate::common::sourcemap::SourceMap,
 }
@@ -928,6 +983,7 @@ pub fn run_type_checker(
                 parse_error_count: 0,
                 warnings: vec![],
                 core_errors: vec![error],
+                stopped: true,
                 files,
                 source_map,
             })
@@ -940,6 +996,7 @@ pub fn run_type_checker(
                 parse_error_count: progress.parse_error_count,
                 warnings: progress.warnings,
                 core_errors: progress.core_errors,
+                stopped: false,
                 files,
                 source_map,
             })
@@ -1235,6 +1292,7 @@ pub fn run_type_checker_from_blob_core(
         parse_error_count,
         warnings,
         core_errors,
+        stopped: false,
         files,
         source_map,
     })

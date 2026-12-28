@@ -463,7 +463,15 @@ impl<'smap> Cooker<'smap> {
     /// Uses optimized try_walk_safe to avoid unnecessary allocations.
     fn cook_let(&mut self, expr: &RcExpr, on_spine: bool) -> Result<RcExpr, CoreError> {
         let inside_anaphoric_block = !self.pending_block_anaphora.is_empty();
-        self.blocks.push(BlockAnaphora::default());
+        // The let made for a parameter that is a pattern is no block, so what
+        // is in it belongs to the block around it.
+        let is_block = matches!(
+            &*expr.inner,
+            Expr::Let(_, _, LetType::DefaultBlockLet | LetType::OtherLet)
+        );
+        if is_block {
+            self.blocks.push(BlockAnaphora::default());
+        }
 
         let let_ = expr.try_walk_safe(&mut |e| {
             self.on_spine = on_spine
@@ -471,12 +479,14 @@ impl<'smap> Cooker<'smap> {
             self.cook_(e.clone())
         })?;
 
-        let block = self.blocks.pop().unwrap_or_default();
-        if let (Some(own), Some(nested)) = (block.own, block.nested) {
-            return Err(CoreError::NestedBlockAnaphora(nested, own));
-        }
-        if let Some(outer) = self.blocks.last_mut() {
-            outer.nested = outer.nested.or(block.own).or(block.nested);
+        if is_block {
+            let block = self.blocks.pop().unwrap_or_default();
+            if let (Some(own), Some(nested)) = (block.own, block.nested) {
+                return Err(CoreError::NestedBlockAnaphora(nested, own));
+            }
+            if let Some(outer) = self.blocks.last_mut() {
+                outer.nested = outer.nested.or(block.own).or(block.nested);
+            }
         }
 
         let is_anaphoric_block = !self.pending_block_anaphora.is_empty();

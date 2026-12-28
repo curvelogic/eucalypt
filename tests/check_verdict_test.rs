@@ -54,6 +54,37 @@ fn assert_reports(dir: &Path, args: &[&str], code: i32, expected: &[&str]) {
     }
 }
 
+/// An error that stops the check of one file hides nothing about it or the
+/// others.
+#[test]
+fn an_error_in_one_file_does_not_hide_the_others() {
+    let mixed = "` { type: \"[number\" }\nb: 1\nc: _0 + _\n";
+    let dir = dir_of(&[
+        ("m1.eu", "a: 1\na: 2\n"),
+        ("m2.eu", "b: 1\nb: 2\n"),
+        ("mixed.eu", mixed),
+        ("bad.eu", BAD),
+    ]);
+    let mixed_errors = [
+        "mixed anaphora",
+        "mixed.eu:3:9",
+        "mixed.eu:1:11: error: invalid type annotation on 'b'",
+    ];
+    assert_reports(dir.path(), &["check", "mixed.eu"], 1, &mixed_errors);
+    let mut all = vec!["m1.eu:2:1", "m2.eu:2:1", "bad.eu:2:1", "bad.eu:5:1"];
+    all.extend(mixed_errors);
+    let names = ["check", "m1.eu", "m2.eu", "mixed.eu", "bad.eu"];
+    assert_reports(dir.path(), &names, 1, &all);
+}
+
+/// Two files that import one with a mistake in it give the mistake once.
+#[test]
+fn an_error_in_a_shared_import_is_shown_once() {
+    let user = "{ import: \"m1.eu\" }\nx: a\n";
+    let dir = dir_of(&[("m1.eu", "a: 1\na: 2\n"), ("u1.eu", user), ("u2.eu", user)]);
+    assert_reports(dir.path(), &["check", "u1.eu", "u2.eu"], 1, &["m1.eu:2:1"]);
+}
+
 #[test]
 fn every_file_named_is_checked_in_full() {
     let dir = dir_of(&[("bad.eu", BAD), ("good.eu", GOOD)]);
