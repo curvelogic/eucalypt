@@ -3,8 +3,8 @@
 //! Uses the emitter-capture approach: pushes a format-specific capture
 //! emitter onto the machine's emitter stack, sets the closure to
 //! `RENDER_DOC(value)`, and pushes a `CaptureEnd` continuation.  When
-//! `RENDER_DOC` completes and the `CaptureEnd` fires, `Machine::step()`
-//! pops the capture emitter and extracts the buffered output as a string.
+//! `RENDER_DOC` completes and the `CaptureEnd` fires, the machine's step
+//! function pops the capture emitter and extracts the buffered output as a string.
 //!
 //! This avoids any heap-walk code or recursive machine re-entry.
 

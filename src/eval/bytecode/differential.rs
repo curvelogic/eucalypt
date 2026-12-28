@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn agree_on_not_value_boolean() {
         // Ann(S, __STR(true)) — passing a boolean to an intrinsic that resolves
-        // its argument to a native. Both engines must classify the boolean
+        // its argument to a native. Both dispatch paths must classify the boolean
         // identically ("a boolean (true)", not the pre-fix garbled "expected a
         // native value") and carry the enclosing annotation `S` on the raised
         // NotValue. Regresses eu-v6c4 RC2 (resolve_native classification).
@@ -568,8 +568,8 @@ mod tests {
     #[test]
     fn agree_on_rendered_boxed_number() {
         // RENDER_DOC(boxed 42) — the top-level render path (RenderDoc ->
-        // Render -> EMITx) emitting a YAML document. Both engines must produce
-        // byte-identical output.
+        // Render -> EMITx) emitting a YAML document. Both dispatch paths
+        // must produce byte-identical output.
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");
         let syn = dsl::let_(
             vec![dsl::value(dsl::data(
