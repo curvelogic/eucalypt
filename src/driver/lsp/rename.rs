@@ -428,14 +428,13 @@ mod tests {
         // What follows a dot takes names from the block first.
         assert_refused("x: 1\nf(o): o.(x + 1)\n", "x", 0, "y", SEVERAL);
         assert_refused("x: 1\nf(o): o.\"{x}\"\n", "x", 0, "y", SEVERAL);
-        // An import of a nested block does too.
-        assert_refused(
+        // The imports of a nested block, or of a declaration, do too.
+        for source in [
             "x: 1\na: { { import: \"b.eu\" } y: x }\n",
-            "x",
-            0,
-            "z",
-            SEVERAL,
-        );
+            "x: 1\n` { import: \"b.eu\" }\ny: x\n",
+        ] {
+            assert_refused(source, "x", 0, "z", SEVERAL);
+        }
         // A block's names are not visible outside it, nor in its metadata.
         assert_refused("a: { map: 1 }\nb: map\n", "map", 0, "m", SEVERAL);
         assert_refused("a: { { k: map } map: 1 }\n", "map", 1, "m", SEVERAL);

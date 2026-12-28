@@ -7,7 +7,7 @@
 
 use crate::core::anaphora::{BLOCK_ANAPHORA, EXPR_ANAPHORA};
 use crate::syntax::rowan::ast::{
-    AstToken, Block, DeclarationHead, DeclarationKind, Element, HasSoup,
+    AstToken, Block, Declaration, DeclarationHead, DeclarationKind, Element, HasSoup,
 };
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use rowan::ast::AstNode;
@@ -137,7 +137,8 @@ pub(super) fn is_reserved_name(name: &str) -> bool {
 
 /// Whether some part of the code between `token` and `scope` may take its
 /// names from a block that cannot be seen here: what follows a dot
-/// (`o.(x + 1)`, `o.x`), or a block with imports of its own.
+/// (`o.(x + 1)`, `o.x`), or a block or declaration with imports of its
+/// own.
 pub(super) fn may_be_looked_up(token: &SyntaxToken, scope: &SyntaxNode) -> bool {
     token
         .parent_ancestors()
@@ -157,20 +158,29 @@ fn follows_dot(node: &SyntaxNode) -> bool {
         .is_some_and(|op| op.text() == ".")
 }
 
+/// Whether `node` is a block, or the body of a declaration, whose metadata
+/// imports names into it.
 fn has_imports(node: &SyntaxNode) -> bool {
-    let Some(meta) = Block::cast(node.clone()).and_then(|b| b.meta()) else {
-        return false;
+    let meta = match node.kind() {
+        SyntaxKind::BLOCK => Block::cast(node.clone())
+            .and_then(|b| b.meta())
+            .and_then(|m| m.soup()),
+        SyntaxKind::DECL_BODY => node
+            .parent()
+            .and_then(Declaration::cast)
+            .and_then(|d| d.meta())
+            .and_then(|m| m.soup()),
+        _ => None,
     };
-    let Some(soup) = meta.soup() else {
-        return false;
-    };
-    soup.elements().any(|e| match e {
-        Element::Block(b) => b.declarations().any(|d| {
-            matches!(
-                d.head().map(|h| h.classify_declaration()),
-                Some(DeclarationKind::Property(p)) if p.value() == "import"
-            )
-        }),
-        _ => false,
+    meta.is_some_and(|soup| {
+        soup.elements().any(|e| match e {
+            Element::Block(b) => b.declarations().any(|d| {
+                matches!(
+                    d.head().map(|h| h.classify_declaration()),
+                    Some(DeclarationKind::Property(p)) if p.value() == "import"
+                )
+            }),
+            _ => false,
+        })
     })
 }
