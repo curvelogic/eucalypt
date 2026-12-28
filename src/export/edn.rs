@@ -1,7 +1,7 @@
 //! EDN export
 
 use super::error::RenderError;
-use super::table::{AsKey, FromPairs, FromPrimitive, FromVec, TableAccumulator};
+use super::table::{one_per_key, AsKey, FromPairs, FromPrimitive, FromVec, TableAccumulator};
 use crate::eval::emit::{Emitter, Event, Rejection, RenderMetadata};
 use crate::eval::primitive::Primitive;
 use edn_format::{Keyword, Value};
@@ -91,7 +91,7 @@ impl FromVec<Ordered> for Ordered {
 
 impl FromPairs<Ordered, Ordered> for Ordered {
     fn from_pairs(_metadata: RenderMetadata, pairs: Vec<(Ordered, Ordered)>) -> Self {
-        Ordered::Map(pairs)
+        Ordered::Map(one_per_key(pairs, |key| key.to_string()))
     }
 }
 

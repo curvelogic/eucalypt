@@ -182,6 +182,14 @@ impl Entries {
     }
 }
 
+/// The value that `expr` annotates, if `!eu::suppress` hides it.
+fn unsuppressed(mut expr: &RcExpr) -> &RcExpr {
+    while let Expr::Meta(_, value, _) = &*expr.inner {
+        expr = value;
+    }
+    expr
+}
+
 /// How many values the entries of the block `expr` hold, or those of each block
 /// if it is a list of them, as a merge takes them in. Stops counting at
 /// `enough`.
@@ -193,12 +201,12 @@ fn entries_size(expr: &RcExpr, enough: usize) -> usize {
         })
     }
     fn size(value: &RcExpr, enough: usize) -> usize {
-        match &*value.inner {
+        match &*unsuppressed(value).inner {
             Expr::List(_, items) => 1 + sum(items.iter(), enough),
             _ => 1 + entries_size(value, enough),
         }
     }
-    match &*expr.inner {
+    match &*unsuppressed(expr).inner {
         Expr::Let(_, scope, LetType::DefaultBlockLet) => {
             sum(scope.pattern.iter().map(|b| &b.expr), enough)
         }
@@ -337,7 +345,7 @@ impl<'smap> Receiver<'smap> {
     fn depth_added(&self, expr: &RcExpr, depth: usize) -> usize {
         match self.merging() {
             Some(_) => {
-                let outside_entries = match &*expr.inner {
+                let outside_entries = match &*unsuppressed(expr).inner {
                     Expr::List(..) => 2,
                     _ => 1,
                 };
@@ -373,7 +381,7 @@ impl<'smap> Receiver<'smap> {
     /// Feed the list or mapping that starts at `start`.
     ///
     /// `!eu::suppress` hides it only where it is written, not where an alias
-    /// repeats it or a merge takes its entries.
+    /// repeats it. A merge takes the entries of a hidden mapping as they are.
     fn feed_collection(
         &mut self,
         smid: Smid,
@@ -382,7 +390,7 @@ impl<'smap> Receiver<'smap> {
         depth: usize,
         size: usize,
     ) {
-        let expr = if self.suppressed.contains(&start) && self.merging().is_none() {
+        let expr = if self.suppressed.contains(&start) {
             suppress(smid, expr)
         } else {
             expr
@@ -516,7 +524,7 @@ impl<'smap> Receiver<'smap> {
         expr: &RcExpr,
         error_span: Span,
     ) -> Result<Vec<(String, RcExpr)>, SourceError> {
-        match &*expr.inner {
+        match &*unsuppressed(expr).inner {
             Expr::Let(_, scope, LetType::DefaultBlockLet) => {
                 let entries: Vec<(String, RcExpr)> = scope
                     .pattern
@@ -1265,6 +1273,10 @@ pub mod tests {
         };
         try_parse(&merges(1_000)).unwrap();
         assert!(try_parse(&merges(1_001)).is_err());
+        // Hiding a value makes no difference.
+        let hidden = |merges_: usize| merges(merges_).replace("b: [", "b: !eu::suppress [");
+        try_parse(&hidden(1_000)).unwrap();
+        assert!(try_parse(&hidden(1_001)).is_err());
         // Values with no alias are not limited.
         try_parse(&format!("[{}]", "1, ".repeat(1_000_001))).unwrap();
     }

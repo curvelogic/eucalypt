@@ -3,6 +3,10 @@ base: &b !eu::suppress
   y: 2
 alias: *b
 merged: { <<: *b, z: 3 }
+merged-inline: { <<: !eu::suppress { x: 1 }, z: 3 }
+merged-both: { <<: [!eu::suppress { x: 1 }, { y: 2 }], z: 3 }
+seen-parts: &p [!eu::suppress { x: 1 }, { y: 2 }]
+merged-parts: { <<: *p, z: 3 }
 flow: !eu::suppress { q: 1 }
 tag-first: !eu::suppress &t
   q: 1

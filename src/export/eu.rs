@@ -13,7 +13,7 @@ use pretty::RcDoc;
 use std::io::Write;
 
 use super::error::RenderError;
-use super::table::{AsKey, FromPairs, FromPrimitive, FromVec, TableAccumulator};
+use super::table::{one_per_key, AsKey, FromPairs, FromPrimitive, FromVec, TableAccumulator};
 
 /// A eucalypt value tree, built up by `TableAccumulator` during export
 #[derive(Clone, Debug, PartialEq)]
@@ -61,7 +61,7 @@ impl FromVec<EuValue> for EuValue {
 
 impl FromPairs<String, EuValue> for EuValue {
     fn from_pairs(_metadata: RenderMetadata, pairs: Vec<(String, EuValue)>) -> Self {
-        EuValue::Block(pairs)
+        EuValue::Block(one_per_key(pairs, String::clone))
     }
 }
 

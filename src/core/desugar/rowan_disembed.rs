@@ -77,6 +77,7 @@ fn dispatch_rowan(
                     "c-let" => c_let_rowan(desugarer, smid, &items[1..]),
                     "c-bif" => c_bif_rowan(desugarer, smid, &items[1..]),
                     "c-lit" => c_lit_rowan(desugarer, smid, &items[1..]),
+                    "c-type" => c_type_rowan(smid, &items[1..]),
                     "c-lookup" => c_lookup_rowan(desugarer, smid, &items[1..]),
                     "c-name" => c_name_rowan(desugarer, smid, &items[1..]),
                     "c-bk-ana" => c_bk_ana_rowan(desugarer, smid, &items[1..]),
@@ -347,6 +348,15 @@ fn c_lit_rowan(
     }
 }
 
+/// [:c-type "type"], for a type that has no literal
+fn c_type_rowan(smid: Smid, args: &[rowan_ast::Soup]) -> Result<RcExpr, CoreError> {
+    let text_soup = args
+        .first()
+        .ok_or_else(|| CoreError::InvalidEmbedding("missing type".to_string(), smid))?;
+    let text = extract_string_from_soup(text_soup)?;
+    Ok(RcExpr::from(Expr::Literal(smid, Primitive::TypeData(text))))
+}
+
 /// Placeholder implementations for less critical embedding types
 /// These can be expanded as needed
 ///
@@ -464,7 +474,23 @@ fn c_let_rowan(
     }
 }
 
+/// The name in `[:c-var "name"]`, if that is what `soup` is.
+fn variable_name(soup: &rowan_ast::Soup) -> Option<String> {
+    let elements: Vec<_> = soup.elements().collect();
+    let [Element::List(list)] = elements.as_slice() else {
+        return None;
+    };
+    let [tag, name] = list.items().collect::<Vec<_>>().try_into().ok()?;
+    let tag = trailing_word(Some(&tag), Smid::default()).ok()??;
+    let is_variable = tag == "c-var";
+    is_variable.then(|| extract_string_from_soup(&name).ok())?
+}
+
 /// [:c-lookup expr "k" fallback]
+///
+/// `block.(x + y)` is a lookup of each name in the block that falls back on
+/// the variable of that name, whether or not there is one. As only a failed
+/// lookup needs it, a fallback may be a variable that nothing binds.
 fn c_lookup_rowan(
     desugarer: &mut Desugarer,
     smid: Smid,
@@ -484,7 +510,10 @@ fn c_lookup_rowan(
 
     let fb = args
         .get(2)
-        .map(|soup| core_from_rowan_embedding(desugarer, soup))
+        .map(|soup| match variable_name(soup) {
+            Some(name) if desugarer.env().get(&name).is_none() => Ok(core::var(smid, name)),
+            _ => core_from_rowan_embedding(desugarer, soup),
+        })
         .transpose()?;
 
     Ok(core::lookup(smid, obj, &name, fb))

@@ -15,6 +15,16 @@ test-key-order: {
   RESULT: [t-json, t-edn] all-true? then(:PASS, :FAIL)
 }
 
+` { target: :test-repeated-keys
+    doc: "a key that a block repeats is written once, with its last value" }
+test-repeated-keys: {
+  data: [[:a, 1], [:b, 3], [:a, 2]] block
+  t-json: (data render-as(:json) parse-as(:json)) = { a: 2, b: 3 }
+  t-edn: (data render-as(:edn)) = c"\{:a 2 :b 3\}\n"
+  t-eu: (data render-as(:eu)) = c"\{ a: 2, b: 3 \}\n"
+  RESULT: [t-json, t-edn, t-eu] all-true? then(:PASS, :FAIL)
+}
+
 ` { target: :test-html-without-attributes
     doc: "what follows a tag with no attribute block is its contents" }
 test-html-without-attributes: {
@@ -80,8 +90,19 @@ test-suppressed-collections: {
   t-kept: shown.seen = { a: 1 }
   t-alias: shown.alias = { x: 1, y: 2 }
   t-merged: shown.merged = { x: 1, y: 2, z: 3 }
+  t-inline: shown.merged-inline = { x: 1, z: 3 }
+  t-both: shown.merged-both = { x: 1, y: 2, z: 3 }
+  t-parts: shown.merged-parts = { x: 1, y: 2, z: 3 }
   t-value: tagged.base.x = 1
-  RESULT: [t-shown, t-kept, t-alias, t-merged, t-value]
+  RESULT: [ t-shown
+          , t-kept
+          , t-alias
+          , t-merged
+          , t-inline
+          , t-both
+          , t-parts
+          , t-value
+          ]
     all-true?
     then(:PASS, :FAIL)
 }

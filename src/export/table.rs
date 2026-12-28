@@ -4,6 +4,8 @@ use crate::eval::{
     emit::{Event, RenderMetadata},
     primitive::Primitive,
 };
+use std::collections::hash_map::{Entry, HashMap};
+use std::hash::Hash;
 
 /// Convert an object / hash value into a key
 pub trait AsKey<K> {
@@ -23,6 +25,30 @@ pub trait FromVec<V> {
 /// Construct a value from a list of key / value pairs
 pub trait FromPairs<K, V> {
     fn from_pairs(metadata: RenderMetadata, pairs: Vec<(K, V)>) -> Self;
+}
+
+/// Keep one pair for each key: its last value, where the key came first.
+///
+/// `identity` gives what two keys share if they are the same key.
+pub fn one_per_key<K, V, I: Eq + Hash>(
+    pairs: Vec<(K, V)>,
+    identity: impl Fn(&K) -> I,
+) -> Vec<(K, V)> {
+    let mut places = HashMap::with_capacity(pairs.len());
+    let mut kept: Vec<(K, V)> = Vec::with_capacity(pairs.len());
+    for (key, value) in pairs {
+        match places.entry(identity(&key)) {
+            Entry::Occupied(place) => {
+                let i: usize = *place.get();
+                kept[i].1 = value;
+            }
+            Entry::Vacant(place) => {
+                place.insert(kept.len());
+                kept.push((key, value));
+            }
+        }
+    }
+    kept
 }
 
 /// Represent core conversion state and what we're expecting next

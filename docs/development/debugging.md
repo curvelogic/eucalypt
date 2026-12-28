@@ -253,7 +253,7 @@ tool** for investigating compiler and core expression issues.
 eu dump desugared myfile.eu --embed
 
 # Write desugared core that runs by itself, prelude included
-eu --source-prelude dump desugared --embed myfile.eu > dump.eu
+eu dump desugared --embed myfile.eu > dump.eu
 eu -Q dump.eu
 
 # Inspect STG output for a specific file

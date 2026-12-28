@@ -10,9 +10,9 @@ Embedding works in two directions:
 
 - **Embed** (`Embed` trait, `src/core/export/embed.rs`): converts a core
   expression into tagged lists. `eu dump <phase> --embed` prints them as a
-  parse-embed block. Syntax trees and STG are not supported yet. Add
-  `--source-prelude` for a dump that holds the prelude too, and can be run
-  by itself with `-Q`: a prelude read from its compiled form is not in it
+  parse-embed block. The dump holds the prelude, so it can be run by
+  itself, with or without `-Q`. The prelude is compiled from source for this,
+  as with `--source-prelude`. Syntax trees and STG are not supported yet
 - **Disembed** (parse-embed): reads tagged list structures from
   eucalypt source and reconstructs core expressions
 
@@ -49,6 +49,7 @@ by commas, which the tables here leave out.
 | Tag | Format | Description |
 |-----|--------|-------------|
 | `c-lit` | `[:c-lit value]` | Primitive value (string, symbol, number, boolean, null, type) |
+| `c-type` | `[:c-type "text"]` | Type whose text no `s"…"` literal can hold here |
 | `c-bif` | `[:c-bif :NAME]` | Built-in function reference |
 
 Literal values are represented directly:
@@ -58,7 +59,8 @@ Literal values are represented directly:
 - Numbers: `42`, `3.14`
 - Booleans: `true`, `false`
 - Null: `null`
-- Types: `s"number → string"`
+- Types: `s"number → string"`. A type that contains a `"`, or `_` for a type to
+  infer, is written as a string instead: `[:c-type "number → _"]`
 
 Names and lookup keys are strings, and may be c-strings too.
 
@@ -94,6 +96,19 @@ A last item may say what kind of let or lambda it is:
 Variables are written by name. Where a name would hide another that is in
 use, its binder is written with a number after it, as in `x-2`.
 
+### What Cannot Be Written
+
+`eu dump <phase> --embed` stops with an error that gives the reason, and writes
+nothing, if the core:
+
+- reads a stream import (`jsonl-stream@` and the like), which is a file that the
+  running `eu` has open
+- is nested so deeply that the parser would refuse its text
+
+Two things differ from the other forms of a dump. After pruning, a type that
+names another (`s"Shape"`) is written in full, as the definition may be gone.
+The types of the prelude's operators are left out, as cooking ignores them.
+
 ### Metadata and Lookup
 
 | Tag | Format | Description |
@@ -101,6 +116,11 @@ use, its binder is written with a number after it, as in `x-2`.
 | `c-meta` | `[:c-meta expr metadata]` | Metadata annotation |
 | `c-lookup` | `[:c-lookup obj "key"]` | Property lookup |
 | `c-lookup` | `[:c-lookup obj "key" fallback]` | Lookup with fallback |
+
+A dynamic lookup such as `block.(x + y)` looks up each name in the block, with
+the variable of that name as the fallback. So a fallback, unlike any other
+expression, may be a `c-var` that nothing binds; it matters only if the lookup
+fails.
 
 ### Operators
 

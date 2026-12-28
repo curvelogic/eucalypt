@@ -7,6 +7,7 @@
 use crate::core::anaphora::{PrefixAnaphorIncantation, BLOCK_ANAPHORA, EXPR_ANAPHORA};
 use crate::core::binding::Var;
 use crate::core::expr::*;
+use crate::core::typecheck::parse::parse_scheme;
 use crate::export::eu::{is_plain_name, number_literal, string_literal};
 use crate::syntax::export::embed::Embed;
 use crate::syntax::export::pretty;
@@ -18,16 +19,16 @@ use std::collections::HashSet;
 ///
 /// The core emitted can be consumed by `parse-embed` functionality
 /// which reads such a representation out of the AST to build core,
-/// instead of using the normal translation process. `None` if some part of
-/// the expression cannot be written so.
-pub fn quote_embed_core_unit(expr: &RcExpr) -> Option<String> {
-    Some(format!(
+/// instead of using the normal translation process. The error says what part
+/// of the expression cannot be written so.
+pub fn quote_embed_core_unit(expr: &RcExpr) -> Result<String, String> {
+    Ok(format!(
         "{{ parse-embed: :CORE }}
 
 ` {{ embedding: :core }}
 CORE: {}
 ",
-        pretty::express_unit(&expr.embed()?)
+        pretty::express_unit(&embed_core(expr)?)
     ))
 }
 
@@ -48,6 +49,9 @@ pub const FIXITIES: [(&str, Fixity); 5] = [
     ("infix-right", Fixity::InfixRight),
 ];
 
+/// Nothing, or why some core cannot be written
+type Written = Result<(), String>;
+
 /// Writes core as the text of a tagged list.
 ///
 /// A bound variable is a position in core and a name in the text, so the
@@ -64,27 +68,27 @@ struct CoreWriter {
 
 impl CoreWriter {
     /// Write `[:tag, …]`, with the items that `items` writes.
-    fn tagged(&mut self, tag: &str, items: impl FnOnce(&mut Self) -> Option<()>) -> Option<()> {
+    fn tagged(&mut self, tag: &str, items: impl FnOnce(&mut Self) -> Written) -> Written {
         self.out.push_str("[:");
         self.out.push_str(tag);
         items(self)?;
         self.out.push(']');
-        Some(())
+        Ok(())
     }
 
     /// Write one more item of a tagged list.
-    fn item(&mut self, text: &str) -> Option<()> {
+    fn item(&mut self, text: &str) -> Written {
         self.out.push_str(", ");
         self.out.push_str(text);
-        Some(())
+        Ok(())
     }
 
-    fn expr_item(&mut self, expr: &RcExpr) -> Option<()> {
+    fn expr_item(&mut self, expr: &RcExpr) -> Written {
         self.item("")?;
         self.expr(expr)
     }
 
-    fn expr_items(&mut self, exprs: &[RcExpr]) -> Option<()> {
+    fn expr_items(&mut self, exprs: &[RcExpr]) -> Written {
         exprs.iter().try_for_each(|e| self.expr_item(e))
     }
 
@@ -95,7 +99,7 @@ impl CoreWriter {
     fn declarations<'e>(
         &mut self,
         entries: impl Iterator<Item = (&'e String, &'e RcExpr)> + Clone,
-    ) -> Option<()> {
+    ) -> Written {
         let as_names = entries.clone().all(|(name, _)| !name.contains('\''));
         self.item(if as_names { "{" } else { "[" })?;
         for (i, (name, expr)) in entries.enumerate() {
@@ -111,7 +115,7 @@ impl CoreWriter {
             }
         }
         self.out.push_str(if as_names { " }" } else { " ]" });
-        Some(())
+        Ok(())
     }
 
     /// Enter a scope that binds `names`, choosing the name to write for each.
@@ -140,14 +144,14 @@ impl CoreWriter {
         }
     }
 
-    fn primitive(&mut self, primitive: &Primitive) -> Option<()> {
+    fn primitive(&mut self, primitive: &Primitive) -> Written {
         // A symbol with a quote in its name has no literal
         if let Primitive::Sym(s) = primitive {
             if s.contains('\'') {
                 let name = literal_string(s);
                 self.out
                     .push_str(&format!("[:c-app, [:c-bif, :SYM], [[:c-lit, {name}]]]"));
-                return Some(());
+                return Ok(());
             }
         }
         let text = match primitive {
@@ -157,8 +161,11 @@ impl CoreWriter {
             Primitive::Num(n) => number_literal(n),
             Primitive::Bool(b) => b.to_string(),
             Primitive::Null => "null".to_string(),
-            // A type literal has no escapes
-            Primitive::TypeData(s) if s.contains('"') => return None,
+            // Not every type has a literal: there are no escapes in one, and
+            // `_` for a type to infer is allowed only in some metadata
+            Primitive::TypeData(s) if s.contains('"') || parse_scheme(s).is_err() => {
+                return self.tagged("c-type", |w| w.item(&literal_string(s)));
+            }
             Primitive::TypeData(s) => format!("s\"{s}\""),
         };
         self.tagged("c-lit", |w| w.item(&text))
@@ -169,7 +176,7 @@ impl CoreWriter {
         tag: &str,
         incantation: &PrefixAnaphorIncantation,
         anaphor: &Anaphor<crate::common::sourcemap::Smid, i32>,
-    ) -> Option<()> {
+    ) -> Written {
         let name = match anaphor {
             Anaphor::ExplicitNumbered(n) => incantation.with_number(*n),
             Anaphor::ExplicitAnonymous(_) => incantation.numberless(),
@@ -179,20 +186,29 @@ impl CoreWriter {
         self.tagged(tag, |w| w.item(&literal_string(&name)))
     }
 
-    fn expr(&mut self, expr: &RcExpr) -> Option<()> {
+    fn expr(&mut self, expr: &RcExpr) -> Written {
         match &*expr.inner {
             Expr::Var(_, var) => {
                 let name = match var {
                     Var::Free(name) => name.clone(),
                     Var::Bound(bound) => {
-                        let depth = self.scopes.len().checked_sub(bound.scope as usize + 1)?;
-                        self.scopes[depth].get(bound.binder as usize)?.clone()
+                        let depth = self.scopes.len().checked_sub(bound.scope as usize + 1);
+                        depth
+                            .and_then(|depth| self.scopes[depth].get(bound.binder as usize))
+                            .ok_or("it holds a variable that nothing binds")?
+                            .clone()
                     }
                 };
                 self.tagged("c-var", |w| w.item(&literal_string(&name)))
             }
             Expr::Literal(_, primitive) => self.primitive(primitive),
             Expr::Name(_, name) => self.tagged("c-name", |w| w.item(&literal_string(name))),
+            // It takes the number of a file that this process has open
+            Expr::Intrinsic(_, name) if name == "PRODUCER_NEXT" => Err(
+                "it reads a stream import, and the text would hold neither the stream nor the \
+                 name of its file"
+                    .to_string(),
+            ),
             Expr::Intrinsic(_, name) => {
                 self.tagged("c-bif", |w| w.item(&format!(":{}", declared_name(name))))
             }
@@ -207,7 +223,7 @@ impl CoreWriter {
                     w.expr(arg)?;
                 }
                 w.out.push(']');
-                Some(())
+                Ok(())
             }),
             Expr::Soup(_, items, false) => self.tagged("c-soup", |w| w.expr_items(items)),
             Expr::Soup(_, items, true) => self.tagged("c-bracket-soup", |w| w.expr_items(items)),
@@ -222,7 +238,10 @@ impl CoreWriter {
                 fallback.iter().try_for_each(|fb| w.expr_item(fb))
             }),
             Expr::Operator(_, fixity, precedence, expr) => self.tagged("c-op", |w| {
-                let (word, _) = FIXITIES.iter().find(|(_, f)| f == fixity)?;
+                let (word, _) = FIXITIES
+                    .iter()
+                    .find(|(_, f)| f == fixity)
+                    .ok_or("it holds an operator with no fixity")?;
                 w.item(&format!(":{word}"))?;
                 w.item(&precedence.to_string())?;
                 w.expr_item(expr)
@@ -235,10 +254,10 @@ impl CoreWriter {
             Expr::ErrRedeclaration(_, name) => {
                 self.tagged("e-redeclaration", |w| w.item(&literal_string(name)))
             }
-            Expr::ErrEliminated => self.tagged("e-eliminated", |_| Some(())),
-            Expr::ErrPseudoDot => self.tagged("e-pseudodot", |_| Some(())),
-            Expr::ErrPseudoCall => self.tagged("e-pseudocall", |_| Some(())),
-            Expr::ErrPseudoCat => self.tagged("e-pseudocat", |_| Some(())),
+            Expr::ErrEliminated => self.tagged("e-eliminated", |_| Ok(())),
+            Expr::ErrPseudoDot => self.tagged("e-pseudodot", |_| Ok(())),
+            Expr::ErrPseudoCall => self.tagged("e-pseudocall", |_| Ok(())),
+            Expr::ErrPseudoCat => self.tagged("e-pseudocat", |_| Ok(())),
             Expr::Let(_, scope, kind) => self.tagged("c-let", |w| {
                 let names = w.enter(scope.pattern.iter().map(|b| &b.name));
                 w.declarations(names.iter().zip(scope.pattern.iter().map(|b| &b.expr)))?;
@@ -246,7 +265,7 @@ impl CoreWriter {
                 w.leave();
                 match LET_KINDS.iter().find(|(_, k)| k == kind) {
                     Some((word, _)) => w.item(&format!(":{word}")),
-                    None => Some(()),
+                    None => Ok(()),
                 }
             }),
             Expr::Lam(_, inline, scope) => self.tagged("c-lam", |w| {
@@ -258,7 +277,7 @@ impl CoreWriter {
                 if *inline {
                     w.item(":inline")?;
                 }
-                Some(())
+                Ok(())
             }),
             Expr::Block(_, entries) => self.tagged("c-block", |w| w.declarations(entries.iter())),
         }
@@ -290,18 +309,26 @@ fn free_names(expr: &RcExpr, names: &mut HashSet<String>) {
     });
 }
 
+/// Represent `expr` as a tagged list, or say why it cannot be.
+fn embed_core(expr: &RcExpr) -> Result<rowan_ast::Soup, String> {
+    let mut in_use = HashSet::new();
+    free_names(expr, &mut in_use);
+    let mut writer = CoreWriter {
+        out: String::new(),
+        scopes: vec![],
+        in_use,
+    };
+    writer.expr(expr)?;
+    let parsed = parse_expr(&writer.out);
+    match parsed.errors().first() {
+        Some(error) => Err(format!("its text would not be read back: {error}")),
+        None => Ok(parsed.tree()),
+    }
+}
+
 impl Embed for RcExpr {
     fn embed(&self) -> Option<rowan_ast::Soup> {
-        let mut in_use = HashSet::new();
-        free_names(self, &mut in_use);
-        let mut writer = CoreWriter {
-            out: String::new(),
-            scopes: vec![],
-            in_use,
-        };
-        writer.expr(self)?;
-        let parsed = parse_expr(&writer.out);
-        parsed.errors().is_empty().then(|| parsed.tree())
+        embed_core(self).ok()
     }
 }
 
@@ -529,6 +556,41 @@ pub mod tests {
         assert_eq!(shape(&read_back(&outer).unwrap()), shape(&outer));
     }
 
+    /// Read core from the text of a tagged list.
+    fn read(text: &str) -> Result<RcExpr, CoreError> {
+        use crate::common::sourcemap::SourceMap;
+        use std::collections::HashMap;
+
+        let contents = HashMap::new();
+        let mut source_map = SourceMap::new();
+        Desugarer::new(&contents, &mut source_map)
+            .translate_simple(0, &Embedded(parse_expr(text).tree()))
+    }
+
+    /// The fallback of a lookup may be a variable that nothing binds, but any
+    /// other fault in one is reported.
+    #[test]
+    pub fn lookup_fallbacks() {
+        let lookup = |fallback: &str| read(&format!(r#"[:c-lookup, [:c-list], "x", {fallback}]"#));
+        assert_eq!(
+            shape(&lookup(r#"[:c-var, "x"]"#).unwrap()),
+            shape(&acore::lookup(
+                acore::list(vec![]),
+                "x",
+                Some(acore::var("x".to_string()))
+            ))
+        );
+        for bad in [
+            r#"[:c-list, [:c-var, "x"]]"#,
+            "[:c-var]",
+            "[:c-var, 1]",
+            "[:c-oops]",
+            "1",
+        ] {
+            assert!(lookup(bad).is_err(), "{bad}");
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))] // proptest is not built for WASM
     mod round_trip {
         use super::*;
@@ -583,7 +645,7 @@ pub mod tests {
                     .prop_map(move |n| literal(Primitive::Num(n))),
                 2 => TEXT.prop_map(move |t| literal(Primitive::Str(t))),
                 2 => TEXT.prop_map(move |t| literal(Primitive::Sym(t))),
-                1 => "[a-z{}:, →]{0,8}".prop_map(move |t| literal(Primitive::TypeData(t))),
+                1 => "[a-z_{}:, →\"]{0,8}".prop_map(move |t| literal(Primitive::TypeData(t))),
                 1 => any::<bool>().prop_map(move |b| literal(Primitive::Bool(b))),
                 1 => Just(literal(Primitive::Null)),
                 1 => TEXT.prop_map(acore::name),
