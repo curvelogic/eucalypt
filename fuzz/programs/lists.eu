@@ -1,0 +1,8 @@
+# Runs with no prelude: fuzz_evaluator loads none.
+nil?(xs): __EQ(xs, [])
+map(f, xs): __IF(nil?(xs), [], __CONS(f(__HEAD(xs)), map(f, __TAIL(xs))))
+foldl(op, i, xs): __IF(nil?(xs), i, foldl(op, op(i, __HEAD(xs)), __TAIL(xs)))
+upto(n, m): __IF(__GT(n, m), [], __CONS(n, upto(__ADD(n, 1), m)))
+square(n): __MUL(n, n)
+squares: map(square, upto(1, 200))
+total: foldl(__ADD, 0, squares)
