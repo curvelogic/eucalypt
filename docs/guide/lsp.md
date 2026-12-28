@@ -83,7 +83,13 @@ repository. If one is not in the cache, a diagnostic says so: run
 - Semantic tokens (syntax highlighting)
 - Document highlight (matching bracket pairs)
 - Find references
-- Rename symbol
+- Rename symbol, within one file. A rename that could change a different
+  name, or miss a use, is refused with the reason: for example, when the
+  name is defined or used in more than one scope, or the new name is
+  already in use. Only the names in the file itself are looked at. It does
+  not see a use in another file that imports this one, a field that a
+  library function reads by its name, or that a block is compared or merged
+  with one that has the same field
 - Selection range
 - Formatting
 

@@ -230,8 +230,8 @@ mod tests {
                 let _ = super::super::completion::completions(source, &root, &pos, &table, None);
                 let _ = super::super::highlight::document_highlights(source, &root, &pos);
                 let _ = super::super::references::find_references(source, &root, &pos, &uri, true);
-                let _ = super::super::rename::prepare_rename(source, &root, &pos);
-                let _ = super::super::rename::rename(source, &root, &pos, "w", &uri);
+                let _ = super::super::rename::prepare_rename(source, &parse, &pos);
+                let _ = super::super::rename::rename(source, &parse, &pos, "w", &uri);
                 let _ = selection_ranges(source, &root, &[pos]);
             }
         }
