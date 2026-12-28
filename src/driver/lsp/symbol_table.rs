@@ -331,7 +331,10 @@ fn symbol_from_declaration(
     };
 
     let range = lines.range(decl.syntax().text_range());
-    let selection_range = lines.range(head.syntax().text_range());
+    let selection_range = lines.range(
+        super::scope::declared_name(&head)
+            .map_or_else(|| head.syntax().text_range(), |name| name.text_range()),
+    );
     let documentation = extract_documentation(decl);
     let type_annotation = extract_type_annotation(decl);
     let type_def = extract_meta_string(decl, "type-def");

@@ -933,10 +933,7 @@ fn pipeline_error_has_source_location() {
         "pipeline should have produced an error for missing import"
     );
     let err = err.unwrap();
-    assert!(
-        !err.message.is_empty(),
-        "pipeline error should have a message"
-    );
+    assert!(!err.is_empty(), "pipeline error should have a message");
 }
 
 #[test]
@@ -1551,7 +1548,7 @@ fn inlay_hint_element_type_with_import() {
 fn alias_goto_definition_from_type_string() {
     let mut s = LspTestSession::new();
     // Line 0: the alias definition (type-def: "Point")
-    // Line 1: the defined binding
+    // Line 1: the declaration that carries it
     // Line 2: `{ type: "Point -> number" }` — contains alias reference
     // Line 3: the annotated function
     let src = concat!(
@@ -1563,9 +1560,9 @@ fn alias_goto_definition_from_type_string() {
     s.open(src);
 
     let result = s
-        .goto_definition_for_type_alias(2, col_of(src, 2, "Point"))
+        .goto_definition(2, col_of(src, 2, "Point"))
         .expect("should find definition of Point from type: string");
-    assert_goto_def_line(&result, 1);
+    assert_goto_def_line(&result, 0);
 }
 
 /// Hover on an alias reference inside a `type:` string shows the alias name and
@@ -1585,7 +1582,7 @@ fn alias_hover_in_type_string() {
     );
     s.run_pipeline(src);
 
-    let hover = s.hover_for_type_alias(2, col_of(src, 2, "Point"));
+    let hover = s.hover(2, col_of(src, 2, "Point"));
     assert!(hover.is_some(), "should produce hover for alias reference");
     if let Some(h) = hover {
         let text = match h.contents {
@@ -1619,9 +1616,9 @@ fn alias_goto_definition_utf16_column() {
     s.open(src);
 
     let result = s
-        .goto_definition_for_type_alias(2, col_of(src, 2, "MyType"))
+        .goto_definition(2, col_of(src, 2, "MyType"))
         .expect("should find definition of MyType through a Unicode → in the type string");
-    assert_goto_def_line(&result, 1);
+    assert_goto_def_line(&result, 0);
 }
 
 /// Rename a type alias: updates both the type-def: value and the type: reference.
@@ -1637,7 +1634,7 @@ fn alias_rename_updates_definition_and_references() {
     s.open(src);
 
     let edit = s
-        .rename_type_alias(2, col_of(src, 2, "Point"), "Coord")
+        .rename(2, col_of(src, 2, "Point"), "Coord")
         .expect("the rename is not refused")
         .expect("rename should produce a WorkspaceEdit");
 
@@ -1667,12 +1664,12 @@ fn alias_no_result_outside_type_string() {
         "point: { x: 1, y: 2 }\n",
     ));
 
-    // Cursor on the identifier "point" (not inside a type: string).
-    let result = s.goto_definition_for_type_alias(1, 0);
-    assert!(
-        result.is_none(),
-        "should return None when cursor is not on an alias in a type: string"
-    );
+    // The cursor on the identifier "point", not inside a type: string,
+    // finds the declaration of that name.
+    let result = s.goto_definition(1, 0).expect("the declaration of `point`");
+    assert_goto_def_line(&result, 1);
+    let hover = s.hover_text(1, 0).expect("hover on `point`");
+    assert!(!hover.contains("type alias"), "unexpected hover: {hover}");
 }
 
 // ── Query store: revision and parse caching ──────────────────────────────────
