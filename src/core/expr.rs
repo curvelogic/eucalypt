@@ -1269,7 +1269,7 @@ impl RcExpr {
     /// all closed (a self-recursive inlinable keeps a `Var::Free` reference
     /// to itself, which an inner let binding that name would capture).
     ///
-    /// Callers: `xtask` substitutes the `if` intrinsic alias, whose
+    /// Callers: the blob build substitutes the `if` intrinsic alias, whose
     /// replacement is a bare intrinsic (closed, with no free names), into
     /// candidate bodies; and `instantiate_lets`, whose result is only ever
     /// read for literal metadata values and never re-closed into a scope,

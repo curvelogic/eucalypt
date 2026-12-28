@@ -21,6 +21,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` that begins with `-`, contains `:` or is `bare`. SHAs, tags and other branches work as before; one with a `/` in its name is still refused.
 - **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
 - **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
+- **`eu fmt` exits with 2 for an error, and `--write` needs a file** (see *Fixed*): a file that could not be read or parsed gave 1, as a file that `--check` would reformat does. `eu fmt --write` with standard input printed the result; it is now an error.
 - **A name defined in two nested scopes can give a different, correct result** (see *Fixed*): code in the outer scope that used the outer definition was sometimes given the inner one.
 - **A call with more than 255 arguments is an error** (see *Fixed*): it was left out of the output, or failed with an unrelated message.
 - **`sort-nums`, `running-sum`, `running-max` and `running-min` keep integers as integers** (see *Fixed*): `[3, 1, 2] sort-nums` was `[1.0, 2.0, 3.0]` in JSON. A running sum that overflows is an error, where it gave 0.
@@ -38,8 +39,16 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu test` fails a target with no checks, and one that stops with an error** (see *Fixed*): the second passed if its `verify` function did not look at `exit`.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
 
+- **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
+- **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
+
 ### Fixed
 
+- **`eu check` checks every declaration in every file named** — `eu check a.eu b.eu` reported only what the last file used, and nothing in an imported file that its importer did not use. It now also fails, with or without `--strict`, when a file imported does not parse.
+- **`--suppress-type-warnings` hides warnings, not the verdict** — with `--strict`, a file with type warnings was run. It is now refused, with the number of warnings hidden. A check that could not be made also fails under `--strict`.
+- **Fewer false type warnings** — a type test inside a branch forgot what the tests around it had settled, as did each clause of a `cond` after the second; a file's own `head`, `drop`, `lookup` and such were given the types of the prelude's; and a list read from standard input was taken for a block. A type test also keeps the detail already known, so `[number]` stays so after `list?`.
+- **`eu check` reports an error once** — a syntax error or a malformed annotation was printed twice.
+- **A type warning names the fields of an inferred block** — `expected {.._r0, ..}` is now `expected {name: any, ..}`.
 - **A name keeps the definition it was written against** — when a scope redefined a name from the scope around it, values in the outer scope could be given the inner definition: with `f(n): n * 10`, `{ a: f(1) b: a }.({ a: f(2) c: b }.[a, b, c])` gave `[10, 10, 10]` where it should give `[20, 10, 10]`.
 - **`eu dump split` and `eu dump stg` give the same output from run to run** — bindings that depend on each other could change order.
 - **Too many arguments is a clear error** — a call with more than 255 arguments could vanish from the output with exit code 0. That, a function of more than 255 parameters, and a partial application that supplies or leaves more than 16 arguments now stop with a message that states the limit and shows the place.
@@ -71,6 +80,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A left shift does not lose bits** — `≪` and `bit.shl` stop with the overflow error that `*` gives.
 - **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
 - **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.
+- **`eu fmt` never changes what a program means** — `--reformat` ran neighbouring operators together (`x ! - - y` became `x!--y`), dropped a shorthand name after a rename in a block pattern (`{k: kk, m}`) and moved a comment at the end of a line to the next declaration. Both modes now parse their result again and refuse it, with an error, if more than the layout would change. Parse errors are shown with their place in the source, and the default mode strips whitespace at the ends of lines, as it promised to.
 - **Long lists of errors are cut short** — only the first 21 syntax errors and the first 20 contract violations are shown, with the number left out. Hundreds of syntax errors on one line took minutes to print.
 - **Opening a file in an editor does not fetch its git imports** — the language server ran `git clone` for them, so opening a file was enough to contact any address in it. It now reads them from the cache only.
 - **`eu explain` explains** — it evaluated its input, where the documentation says that it shows what would be executed.
@@ -80,6 +90,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An input that never ends is an error** — importing a device such as `/dev/zero`, or giving one to `eu check`, `eu fmt` or `eu doc`, read until memory ran out, whatever `--heap-limit-mib` said.
 - **EDN output of a symbol with a space, bracket, quote or colon in it, or such as `3/4`, reads back as one value** — it was written as a keyword followed by whatever the rest made.
 - **Type checking monadic blocks nested in each other's values does not double with each level** — 18 levels took over 20 seconds (`docs/superpowers/reports/2026-12-26-inputs-out-of-proportion.md`).
+- **Renaming in an editor no longer changes names that mean something else** — every place with the same text was changed, so renaming `x` also renamed a function's parameter `x` and the field in `o.x`, left `"{x}"` alone, and accepted `has space` as a new name. A name that is defined or used in more than one scope of the file is now refused, with the reason, as is a new name that is not valid or is already in use, a field that a type in the file names, and `bind` and `return`, which make a monad. Renaming a type alias changes the text of its `type-def:`, not the name of the declaration that carries it.
 - **Editors stay responsive in a large file** — each request took time in the square of the file's length.
 - **Strings with unclosed interpolations do not slow the parser** — each one looked ahead through the rest of the file.
 - **Git imports check what they pass to `git`** — a `git` URL or `commit` that began with `-` was read by the `git` command as an option, and a `commit` could name a file or branch in the cached clone. The URL and commit may now not begin with `-`, a commit may not name a place in the cache outside its own directory, and the path must stay within the repository. An `ext::` or `fd::` URL, which runs a command or reads a descriptor, is refused whatever git's own configuration says, and an HTTP or HTTPS clone that stalls for a minute is given up.

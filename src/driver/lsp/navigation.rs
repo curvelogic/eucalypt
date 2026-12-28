@@ -176,7 +176,8 @@ pub(super) fn bracket_pair_name_for_token(token: &SyntaxToken) -> Option<String>
 pub(super) fn find_identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
     let token = root.token_at_offset(offset).right_biased()?;
 
-    if is_identifier_kind(token.kind()) {
+    // In `a.b` the end of `a` is the start of the dot.
+    if is_identifier_kind(token.kind()) && token.text() != "." {
         return Some(token);
     }
 

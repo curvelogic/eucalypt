@@ -244,7 +244,7 @@ pub struct RunArgs {
     #[arg(short = 'N', long = "name-inputs")]
     pub name_inputs: bool,
 
-    /// Suppress type-checking warnings (type checker still runs, warnings are silenced)
+    /// Show no type warnings (with --strict, any still stops the run)
     #[arg(long = "suppress-type-warnings")]
     pub suppress_type_warnings: bool,
 

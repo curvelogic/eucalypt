@@ -670,8 +670,11 @@ warnings are reported to stderr but do not abort evaluation unless
 ```sh
 eu file.eu                          # warn on type issues, then evaluate
 eu file.eu --strict                 # abort before evaluation on first type warning
-eu file.eu --suppress-type-warnings # evaluate, silencing warning output (checker still runs)
+eu file.eu --suppress-type-warnings # evaluate, showing no type warnings
 ```
+
+With both `--strict` and `--suppress-type-warnings`, a file that has type
+warnings is not run: `eu` prints only how many it hid.
 
 `--type-check` is a deprecated no-op flag (kept for backwards
 compatibility) — type checking already runs whether or not it is
@@ -731,16 +734,38 @@ eu fmt *.eu --write         # Format multiple files in place
 
 - `-w, --width <WIDTH>` - Line width for formatting (default: 80)
 - `--write` - Modify files in place
-- `--check` - Check if files are formatted (exit 1 if not)
+- `--check` - Check if files are formatted, writing nothing (exit 1 if not)
 - `--reformat` - Full reformatting mode (instead of conservative)
 - `--indent <INDENT>` - Indent size in spaces (default: 2)
 
 The formatter has two modes:
 
-- **Conservative mode** (default) - Preserves original formatting choices
-  where possible, only reformatting where necessary
+- **Conservative mode** (default) - Keeps the layout, but turns tabs into
+  spaces, removes whitespace at the ends of lines and makes every line
+  ending LF. Text inside strings is left alone.
 - **Reformat mode** (`--reformat`) - Full reformatting that applies
   consistent style throughout
+
+Neither mode changes what the source means. Before anything is printed or
+written, the result is parsed again and compared with the original: if they
+differ in more than layout, `eu fmt` reports an error and leaves the file as
+it was. The one exception is a comma between two declarations of a block,
+which is optional and which reformat mode adds or removes to suit the layout.
+
+In reformat mode, spaces beside an operator are kept: `a - -b` stays as it
+is. Spaces are added round an operator with an operand written tight on each
+side, so `1+2` becomes `1 + 2`.
+
+With several files, all are processed and the exit code is the highest that
+applies:
+
+- `0` - every file was formatted, or with `--check` needs no formatting
+- `1` - with `--check`, a file would be reformatted
+- `2` - a file could not be read, parsed or written
+
+Without files, or with `-`, `eu fmt` reads standard input and prints the
+result. `--write` with standard input is an error, unless `--check` is also
+given.
 
 In reformat mode a block (of up to three declarations, with no nested
 block or declaration metadata) or a list goes on one line when it fits
@@ -757,7 +782,13 @@ The `check` subcommand runs the type checker without evaluating:
 ```sh
 eu check file.eu             # report type annotation warnings
 eu check --strict file.eu    # treat warnings as errors (exit 1 if any)
+eu check a.eu b.eu           # check both in full, b.eu using a.eu's names
 ```
+
+Every declaration in the files named, and in the files of yours that they
+import, is checked whether or not anything uses it. The exit code is 1,
+with or without `--strict`, if any of them could not be checked: a file
+that is missing or does not parse, or an annotation that is not a type.
 
 Type annotations in eucalypt are gradual — the checker only reports issues
 where annotations are present and their constraints are violated. Use `check`

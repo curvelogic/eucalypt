@@ -663,7 +663,7 @@ eu -Q file.eu               # Suppress prelude
 eu fmt file.eu              # Format source
 eu dump stg file.eu         # Dump STG syntax
 eu -- arg1 arg2             # Pass arguments (io.args)
-eu check file.eu            # Type-check only, report warnings
+eu check a.eu b.eu          # Type-check only, every file in full
 eu check --strict file.eu   # Treat type warnings as errors
 eu file.eu --strict         # Evaluate, abort first if type warnings
 eu file.eu --suppress-type-warnings  # Evaluate, silence warnings

@@ -11,22 +11,7 @@ use std::{
 
 use bitmaps::Bitmap;
 
-use super::block::{Block, BlockError};
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum AllocError {
-    BadRequest,
-    OOM,
-}
-
-impl From<BlockError> for AllocError {
-    fn from(e: BlockError) -> Self {
-        match e {
-            BlockError::BadSize => AllocError::BadRequest,
-            BlockError::OOM => AllocError::OOM,
-        }
-    }
-}
+use super::block::Block;
 
 /// Block density classification for fragmentation analysis
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -511,18 +496,6 @@ impl BumpBlock {
         }
     }
 
-    /// Calculate fragmentation score for evacuation prioritisation
-    /// Returns a score from 0.0 to 1.0, where higher scores indicate higher evacuation priority
-    pub fn fragmentation_score(&self) -> f64 {
-        let density = self.analyze_density();
-        match density {
-            BlockDensity::Sparse => 1.0,     // Highest evacuation priority
-            BlockDensity::Fragmented => 0.5, // Medium evacuation priority
-            BlockDensity::Dense => 0.0,      // Low evacuation priority (keep as-is)
-            BlockDensity::Empty => 0.0,      // No evacuation needed (already reclaimable)
-        }
-    }
-
     /// Find the largest available hole in this block
     /// Returns (offset, size) of the largest hole, or None if no holes available
     pub fn find_largest_hole(&self) -> Option<(usize, usize)> {
@@ -548,21 +521,6 @@ impl BumpBlock {
         }
 
         largest_hole
-    }
-
-    /// Calculate total available space in this block
-    /// Returns the sum of all hole sizes
-    pub fn total_available_space(&self) -> usize {
-        let mut total = 0;
-        let mut current_offset = BLOCK_SIZE_BYTES;
-
-        // Sum all holes from top of block downward
-        while let Some((lower, upper)) = self.line_map.borrow().find_hole(current_offset) {
-            total += upper - lower;
-            current_offset = if lower > 0 { lower } else { break };
-        }
-
-        total
     }
 
     /// Calculate suitability score for a given allocation size
@@ -842,7 +800,6 @@ pub mod tests {
         // Test completely empty block
         let block = BumpBlock::new();
         assert_eq!(block.analyze_density(), BlockDensity::Empty);
-        assert_eq!(block.fragmentation_score(), 0.0);
 
         let (_holes, free, marked) = block.stats();
         assert_eq!(marked, 0);
@@ -860,7 +817,6 @@ pub mod tests {
         }
 
         assert_eq!(block.analyze_density(), BlockDensity::Sparse);
-        assert_eq!(block.fragmentation_score(), 1.0); // Highest evacuation priority
 
         let (_holes, _free, marked) = block.stats();
         assert_eq!(marked, 25);
@@ -878,7 +834,6 @@ pub mod tests {
         }
 
         assert_eq!(block.analyze_density(), BlockDensity::Fragmented);
-        assert_eq!(block.fragmentation_score(), 0.5); // Medium evacuation priority
 
         let (_holes, _free, marked) = block.stats();
         assert_eq!(marked, 128);
@@ -897,7 +852,6 @@ pub mod tests {
         }
 
         assert_eq!(block.analyze_density(), BlockDensity::Dense);
-        assert_eq!(block.fragmentation_score(), 0.0); // Low evacuation priority
 
         let (_holes, _free, marked) = block.stats();
         assert_eq!(marked, 230);
@@ -934,43 +888,6 @@ pub mod tests {
     }
 
     #[test]
-    pub fn test_fragmentation_score_ordering() {
-        // Test that fragmentation scores are properly ordered for evacuation priority
-        let mut blocks = Vec::new();
-
-        // Create blocks with different densities
-        for &(lines_to_mark, expected_density) in &[
-            (0, BlockDensity::Empty),
-            (64, BlockDensity::Sparse),      // 25% utilisation
-            (128, BlockDensity::Fragmented), // 50% utilisation
-            (200, BlockDensity::Dense),      // ~78% utilisation
-        ] {
-            let block = BumpBlock::new();
-            for i in 0..lines_to_mark {
-                block.line_map.borrow_mut().mark(i);
-            }
-            assert_eq!(block.analyze_density(), expected_density);
-            blocks.push(block);
-        }
-
-        // Verify evacuation priority ordering (higher score = higher priority)
-        let empty_score = blocks[0].fragmentation_score();
-        let sparse_score = blocks[1].fragmentation_score();
-        let fragmented_score = blocks[2].fragmentation_score();
-        let dense_score = blocks[3].fragmentation_score();
-
-        assert_eq!(empty_score, 0.0);
-        assert_eq!(sparse_score, 1.0);
-        assert_eq!(fragmented_score, 0.5);
-        assert_eq!(dense_score, 0.0);
-
-        // Sparse blocks should have highest priority
-        assert!(sparse_score > fragmented_score);
-        assert!(fragmented_score > dense_score);
-        assert!(sparse_score > dense_score);
-    }
-
-    #[test]
     pub fn test_find_largest_hole() {
         let block = BumpBlock::new();
 
@@ -995,30 +912,6 @@ pub mod tests {
         // which excludes one line from the upper end, so we should expect:
         // From 100-151 (51 lines), conservative marking gives us 50 * LINE_SIZE_BYTES
         assert!(size >= 50 * LINE_SIZE_BYTES);
-    }
-
-    #[test]
-    pub fn test_total_available_space() {
-        let block = BumpBlock::new();
-
-        // Create pattern: marked, hole (10 lines), marked, hole (20 lines), marked
-        for i in 0..50 {
-            block.line_map.borrow_mut().mark(i);
-        }
-        // Hole from 50-60 (10 lines)
-        for i in 60..80 {
-            block.line_map.borrow_mut().mark(i);
-        }
-        // Hole from 80-100 (20 lines)
-        for i in 100..LINE_COUNT {
-            block.line_map.borrow_mut().mark(i);
-        }
-
-        let total = block.total_available_space();
-        // Conservative marking reduces hole sizes, so we expect less than the ideal
-        // 10-line hole becomes ~9 lines, 20-line hole becomes ~19 lines
-        let expected_min = 25 * LINE_SIZE_BYTES; // Conservative estimate
-        assert!(total >= expected_min);
     }
 
     #[test]
