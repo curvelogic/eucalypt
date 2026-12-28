@@ -1,0 +1,2 @@
+{ import: ["shadowed.eu", "after.eu"] }
+from-list: after-redefinition

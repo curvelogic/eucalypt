@@ -1434,6 +1434,18 @@ x: (1"#,
     }
 
     #[test]
+    fn test_data_parse_error_names_its_file() {
+        let opts = options(&[("bad.json", "{\n  \"a\": [1,\n}")], None);
+        let err =
+            evaluate_unit_with("{ import: \"d=bad.json\" }\nx: d", "json", &opts).unwrap_err();
+        assert!(err.message.contains("bad.json"), "{}", err.message);
+        let loc = err
+            .location
+            .expect("a data parse error should have a location");
+        assert_eq!(loc.file, "bad.json");
+    }
+
+    #[test]
     fn test_absolute_import_in_a_supplied_file_does_not_resolve() {
         let opts = options(
             &[

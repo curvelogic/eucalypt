@@ -165,6 +165,35 @@ fn an_expression_reads_piped_input_when_no_input_is_named() {
 }
 
 #[test]
+fn an_expression_that_imports_standard_input_is_its_only_reader() {
+    // As YAML, which the input would be read as by default, this is an error.
+    let dir = project(&[("log", b"a: b: c\n\"\n")]);
+    for import in ["s=text-stream@-", "s=text@-"] {
+        let expression = format!("{{ {{ import: \"{import}\" }} n: s count }}.n");
+        let output = eu(dir.path(), &["-x", "text", "-e", &expression], Some("log"));
+        assert_prints(&output, "2");
+    }
+}
+
+#[test]
+fn an_input_may_also_be_imported_under_a_name() {
+    let dir = project(&[
+        ("lib/a.eu", b"{ import: \"b=b.eu\" }\na: b.v"),
+        ("lib/b.eu", b"v: 1"),
+        ("lib/c.eu", b"{ import: \"b.eu\" }\nc: v"),
+    ]);
+    let dir = dir.path();
+    let output = eu(dir, &["lib/b.eu", "lib/a.eu"], None);
+    assert_prints(&output, "---\na: 1");
+    let output = eu(dir, &["lib/a.eu", "lib/b.eu"], None);
+    assert_prints(&output, "---\nv: 1");
+    let output = eu(dir, &["x=lib/b.eu", "lib/c.eu"], None);
+    assert_prints(&output, "---\nc: 1");
+    let output = eu(dir, &["check", "lib/a.eu", "lib/b.eu"], None);
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
 fn a_target_and_an_expression_together_are_an_error() {
     let dir = project(&[("t.eu", b"` { target: :t }\nx: 1")]);
     let output = eu(dir.path(), &["t.eu", "-t", "t", "-e", "x"], None);

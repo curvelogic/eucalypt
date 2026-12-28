@@ -38,12 +38,58 @@ pub enum MonadSpec {
     Namespace(String),
 }
 
-/// An import whose names are visible (see [`Desugarer::visible_imports`]).
-#[derive(Debug, Clone, PartialEq)]
-struct VisibleImport {
+/// A file read in one format: what binds a name that an import brings in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ImportedFile {
     file_id: usize,
     format: String,
+    /// The name it is imported under, which is then the only one it binds
     name: Option<String>,
+}
+
+/// What binds each name.
+type Binders = HashMap<String, ImportedFile>;
+
+/// The names bound by the lets of data read as core.
+fn let_names(expr: &RcExpr) -> Vec<String> {
+    match &*expr.inner {
+        Expr::Let(_, scope, _) => scope.pattern.iter().map(|b| b.name.clone()).collect(),
+        Expr::Meta(_, inner, _) => let_names(inner),
+        _ => Vec::new(),
+    }
+}
+
+/// The imports in scope where the next import goes: those earlier in the same
+/// list, and what they import in turn for the whole of their own file.
+#[derive(Debug, Clone, Default)]
+struct ImportScope {
+    /// What each name means here
+    names: Binders,
+    /// Each import, with what every name it brings in, those from its own
+    /// imports included, means after it
+    imports: Vec<(ImportedFile, Binders)>,
+}
+
+impl ImportScope {
+    /// The names that `import` brings in, if it is in scope and they all still
+    /// mean what they do in it: another import may have bound one since.
+    fn visible(&self, import: &ImportedFile) -> Option<&Binders> {
+        let (_, names) = self.imports.iter().find(|(i, _)| i == import)?;
+        self.holds(names).then_some(names)
+    }
+
+    fn holds(&self, names: &Binders) -> bool {
+        names.iter().all(|(n, by)| self.names.get(n) == Some(by))
+    }
+
+    /// A name that the same file as `import` is in scope under.
+    fn other_name(&self, import: &ImportedFile) -> Option<String> {
+        let same = |i: &ImportedFile| i.file_id == import.file_id && i.format == import.format;
+        self.imports
+            .iter()
+            .filter(|(i, names)| same(i) && self.holds(names))
+            .find_map(|(i, _)| i.name.clone())
+    }
 }
 
 /// State kept during desugaring pass
@@ -108,11 +154,15 @@ pub struct Desugarer<'smap> {
     /// declarations.  Consulted during monadic block desugaring to inject
     /// `__type_hint` metadata on binding values.
     monad_type_registry: HashMap<String, String>,
-    /// The imports whose names are visible where the next import goes, with
-    /// nothing but other imports between: those earlier in the same list, and
-    /// what they import in turn for the whole of their own file. A nested
-    /// import that is already here is not repeated.
-    visible_imports: Vec<VisibleImport>,
+    /// The imports in scope where the next import goes. A nested import that
+    /// is already visible is not repeated.
+    import_scope: ImportScope,
+    /// The imports being desugared, innermost last, each with the names it
+    /// brings in so far. A list of imports inside a file has an entry with no
+    /// file, as its names are not that file's.
+    open_imports: Vec<(Option<ImportedFile>, Binders)>,
+    /// The files read as streams so far
+    streams: HashSet<usize>,
     /// How many levels the binds of the monadic blocks around the current
     /// expression nest it.
     bind_levels: usize,
@@ -142,7 +192,9 @@ impl<'smap> Desugarer<'smap> {
             monad_registry: HashMap::new(),
             monad_namespace_registry: HashMap::new(),
             monad_type_registry: HashMap::new(),
-            visible_imports: Vec::new(),
+            import_scope: ImportScope::default(),
+            open_imports: Vec::new(),
+            streams: HashSet::new(),
             bind_levels: 0,
         }
     }
@@ -228,10 +280,23 @@ impl<'smap> Desugarer<'smap> {
         std::mem::take(&mut self.monad_type_registry)
     }
 
+    /// The content of `input`, or the same content under another name
+    /// (eu-v0t6): the `ImportGraph` holds each once, so only the
+    /// first-registered `Input` is in the contents map.
+    fn find_content(&self, input: &Input) -> Option<&'smap Content<'smap>> {
+        let contents = self.contents;
+        contents.get(input).or_else(|| {
+            contents
+                .iter()
+                .find(|(k, _)| k.same_content(input))
+                .map(|(_, v)| v)
+        })
+    }
+
     /// Desugar content at locator (and imports) to create a new
     /// translation unit.
     pub fn translate_unit(&mut self, input: &Input) -> Result<TranslationUnit, CoreError> {
-        if let Some(source) = self.contents.get(input) {
+        if let Some(source) = self.find_content(input) {
             self.file.push(source.file_id());
             let mut expr = source.content().desugar(self)?;
 
@@ -296,10 +361,30 @@ impl<'smap> Desugarer<'smap> {
         smid: Smid,
         imports: Vec<Input>,
     ) -> Result<Vec<RcExpr>, CoreError> {
-        let outer = std::mem::take(&mut self.visible_imports);
+        let outer = std::mem::take(&mut self.import_scope);
+        self.open_imports.push((None, Binders::new()));
         let exprs = self.translate_unit_imports(smid, imports);
-        self.visible_imports = outer;
+        self.open_imports.pop();
+        self.import_scope = outer;
         exprs
+    }
+
+    /// Record that the file being desugared binds `names` for its importer,
+    /// once its own imports are done.
+    pub fn bind_unit_names(&mut self, names: impl IntoIterator<Item = String>) {
+        if let Some((Some(file), bound)) = self.open_imports.last_mut() {
+            for name in names {
+                self.import_scope.names.insert(name.clone(), file.clone());
+                bound.insert(name, file.clone());
+            }
+        }
+    }
+
+    /// Record that an import binds `names` for the file that makes it.
+    fn bring_in(&mut self, names: Binders) {
+        if let Some((_, bound)) = self.open_imports.last_mut() {
+            bound.extend(names);
+        }
     }
 
     /// Used during translation to switch context and desugar an
@@ -326,43 +411,42 @@ impl<'smap> Desugarer<'smap> {
                 .unwrap_or(import),
             _ => import,
         };
-        // Look up content by exact Input key, falling back to the same content
-        // under another name (eu-v0t6): the ImportGraph holds each once, so
-        // only the first-registered Input is in the contents map.
-        let source_lookup = self.contents.get(&import).or_else(|| {
-            self.contents
-                .iter()
-                .find(|(k, _)| k.same_content(&import))
-                .map(|(_, v)| v)
-        });
-        if let Some(source) = source_lookup {
+        if let Some(source) = self.find_content(&import) {
             let file_id = source.file_id();
-            let this = VisibleImport {
+            let format = import.format();
+            let this = ImportedFile {
                 file_id,
-                format: import.format().to_string(),
+                format: format.to_string(),
                 name: import.name().clone(),
             };
 
             // `file.len()` is the current nesting depth: 1 for an import made
             // by the top-level unit itself.
             if self.file.len() > 1 {
-                if self.visible_imports.contains(&this) {
+                if let Some(names) = self.import_scope.visible(&this).cloned() {
+                    self.bring_in(names);
                     return Ok(None);
                 }
             } else if let Some(name) = import.name() {
-                let other = self.visible_imports.iter().find_map(|v| {
-                    (v.file_id == file_id && v.format == this.format)
-                        .then(|| v.name.clone())
-                        .flatten()
-                });
+                let other = self.import_scope.other_name(&this);
                 if let Some(other) = other.filter(|other| other != name) {
                     let alias = RcExpr::from(Expr::Var(smid, Var::Free(other)));
+                    self.import_scope.names.insert(name.clone(), this);
                     return Ok(Some(alias.apply_name(smid, name)));
                 }
             }
 
+            // Each copy of a stream would take rows from the others.
+            if crate::import::is_stream_format(format) && !self.streams.insert(file_id) {
+                return Err(CoreError::StreamImportedAgain(
+                    smid,
+                    import.locator().to_string(),
+                ));
+            }
+
             self.file.push(file_id);
-            let visible_before = self.visible_imports.len();
+            self.open_imports.push((Some(this.clone()), Binders::new()));
+            let outside = import.name().as_ref().map(|_| self.import_scope.clone());
 
             // Snapshot targets before desugaring the import so we can
             // identify which targets were added by the imported file.
@@ -375,12 +459,21 @@ impl<'smap> Desugarer<'smap> {
             let newly_added = self.targets.difference(&targets_before).cloned();
             self.imported_targets.extend(newly_added);
 
-            if let Some(name) = import.name() {
-                // What a named import itself imports is not visible outside.
-                self.visible_imports.truncate(visible_before);
-                expr = expr.apply_name(smid, name);
+            if format != "eu" {
+                self.bind_unit_names(let_names(&expr));
             }
-            self.visible_imports.push(this);
+            let (_, mut names) = self.open_imports.pop().unwrap_or_default();
+            if let (Some(name), Some(outside)) = (import.name(), outside) {
+                expr = expr.apply_name(smid, name);
+                // Only the name is visible outside.
+                self.import_scope = outside;
+                names = HashMap::from([(name.clone(), this.clone())]);
+                self.import_scope.names.extend(names.clone());
+            }
+            self.bring_in(names.clone());
+            if !self.import_scope.imports.iter().any(|(i, _)| *i == this) {
+                self.import_scope.imports.push((this, names));
+            }
 
             self.file.pop();
             Ok(Some(expr))

@@ -106,9 +106,9 @@ impl ErrorExpectation {
                  under an `error` diagnostic\nactual stderr:\n{actual_stderr}"
             )
         })?;
-        let matches = actual == wanted
-            || actual.ends_with(&format!("/{wanted}"))
-            || actual.ends_with(&format!("\\{wanted}"));
+        // A sidecar has one form of path for every host OS.
+        let shown = actual.replace('\\', "/");
+        let matches = shown == wanted || shown.ends_with(&format!("/{wanted}"));
         if matches {
             Ok(())
         } else {

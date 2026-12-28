@@ -1034,6 +1034,14 @@ fn stdin_input() -> Input {
     Input::from(Locator::StdIn)
 }
 
+/// Whether `expression` itself imports standard input, in a form of its own.
+fn imports_stdin(expression: &str) -> bool {
+    use rowan::ast::AstNode;
+    let parsed = crate::syntax::rowan::parse_expr(expression);
+    crate::syntax::import::scrape_imports(parsed.tree().syntax())
+        .is_ok_and(|imports| imports.iter().any(|i| *i.locator() == Locator::StdIn))
+}
+
 /// Whether standard input is piped and holds anything. An expression needs no
 /// input, and `eu -e` is often run by a program that leaves standard input
 /// empty. Standard input that cannot be read counts as holding something, so
@@ -1368,8 +1376,11 @@ impl EucalyptOptions {
     pub fn from_args() -> Self {
         let cli = EucalyptCli::parse_with_fallback();
         let mut options = EucalyptOptions::from(cli);
-        if options.evaluate.is_some() && options.explicit_inputs.is_empty() && has_piped_text() {
-            options.prepend_input(stdin_input());
+        if let Some(expression) = &options.evaluate {
+            if options.explicit_inputs.is_empty() && !imports_stdin(expression) && has_piped_text()
+            {
+                options.prepend_input(stdin_input());
+            }
         }
         options
             .process_defaults()

@@ -1598,6 +1598,35 @@ mod tests {
         assert_eq!(Some(&written), resources.get("prelude"));
     }
 
+    /// Go to definition opens each imported file where it is: beside the file
+    /// that imports it or, failing that, in the working directory.
+    #[test]
+    fn imported_files_are_at_their_own_paths() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("m.eu"), "{ import: \"h.eu\" }\nm: h\n").unwrap();
+        std::fs::write(sub.join("h.eu"), "h: 1\n").unwrap();
+        let main = dir.path().join("main.eu");
+        let here = "tests/harness/testdata/import_rules/one/h.eu";
+        let entry = super::run_pipeline(
+            &Url::from_file_path(&main).unwrap(),
+            &format!("{{ import: [\"sub/m.eu\", \"{here}\"] }}\nx: m\n"),
+            Some(&main),
+        )
+        .unwrap_or_else(|_| panic!("the pipeline succeeds"));
+        let opened: Vec<_> = entry.imports.iter().map(|i| i.uri.clone()).collect();
+        let expected = [
+            sub.join("m.eu"),
+            sub.join("h.eu"),
+            std::env::current_dir().unwrap().join(here),
+        ];
+        for path in expected {
+            let uri = Url::from_file_path(&path).unwrap();
+            assert!(opened.contains(&uri), "{uri} is not in {opened:?}");
+        }
+    }
+
     /// A deprecated reference inside an imported file must not be reported
     /// against the open document (eu-oaz72.162, review round 1).
     #[test]

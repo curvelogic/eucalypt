@@ -9910,6 +9910,11 @@ pub fn test_error_572_number_without_decimals() {
     run_error_test(&error_opts("572_number_without_decimals.eu"));
 }
 
+#[test]
+pub fn test_error_600_stream_imported_twice() {
+    run_error_test(&error_opts("600_stream_imported_twice.eu"));
+}
+
 /// Sorting does not depend on the order of its input: a list already in order,
 /// or in reverse, takes no more than a few times the ticks of a shuffled one.
 /// Taking the first element as a pivot made each cost the square or more.

@@ -176,9 +176,10 @@ This applies at the command line and also when specifying
 When no inputs are specified and `eu` is being used in a
 pipeline, it will accept input from *stdin* by default, making it easy to pipe JSON
 or YAML from other tools into eu. This is so with `-e` as well, except that
-empty *stdin* then counts as no input. `eu -e` waits for *stdin* to end, so a
-program that runs it with *stdin* left open should redirect it from
-`/dev/null`.
+empty *stdin* then counts as no input. `eu -e` reads *stdin* to its end, so a
+program that runs it with *stdin* left open, or in a shell `while read` loop
+whose lines it would take, should redirect it from `/dev/null`. An expression
+that itself imports `-` is the only reader of *stdin*.
 
 For example, this takes JSON from the `aws` CLI and formats it as YAML
 to stdout.

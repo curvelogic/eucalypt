@@ -1,0 +1,6 @@
+# Each import would take rows from the other.
+` { import: "first=jsonl-stream@testdata/rows.jsonl" }
+count-one: first count
+
+` { import: "second=jsonl-stream@testdata/rows.jsonl" }
+count-two: second count

@@ -3264,6 +3264,7 @@ impl Desugarable for rowan_ast::Unit {
             .collect();
         record_duplicate_keys(self.declarations(), desugarer);
 
+        desugarer.bind_unit_names(keys.iter().cloned());
         desugarer.env_mut().push_keys(keys);
 
         // Convert declarations to bindings

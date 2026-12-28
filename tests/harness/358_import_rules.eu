@@ -90,3 +90,19 @@ test-redefined-name: {
   imported: s.fresh //= "one"
   RESULT: [redefined, imported] all-true? then(:PASS, :FAIL)
 }
+
+` { doc: "A file has what it imports, though one imported before it redefines it" target: :test-redefined-by-a-sibling
+    import: ["testdata/import_rules/shadowed.eu", "testdata/import_rules/after.eu", "n=testdata/import_rules/listed.eu"] }
+test-redefined-by-a-sibling: {
+  listed-here: after-redefinition //= "one"
+  listed-there: n.from-list //= "one"
+  RESULT: [listed-here, listed-there] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "A second name for a file is the file, though the first name has been bound again" target: :test-rebound-name
+    import: ["testdata/import_rules/names_it.eu", "testdata/import_rules/rebinds.eu", "other-name=testdata/import_rules/one/h.eu"] }
+test-rebound-name: {
+  second: other-name.which //= "one"
+  first: optic-name //= "a value of the same name"
+  RESULT: [second, first] all-true? then(:PASS, :FAIL)
+}
