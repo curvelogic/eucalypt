@@ -8327,6 +8327,11 @@ has an annotation which is not a type, and likewise a file it imports.
 The checker is most useful for catching a handful of mistakes that are
 easy to make and hard to debug:
 
+- **Giving a condition that is not a boolean.** The conditions of `if`,
+  `then` and `cond`, and both sides of `and` and `or`, are checked, as are
+  the key and the block given to `lookup`.
+- **Annotating a function as something else.** `f(x)` cannot be a
+  `number`, and `f(x, y)` cannot be a `number -> number`.
 - **Passing an IO action where a plain value is expected.** `io.shell`
   returns an `IO({..})`, not a block. Accessing `.stdout` on the action
   itself is a common mistake the checker flags immediately.
@@ -8386,6 +8391,9 @@ and an [asserted type](../appendices/syntax-gotchas.md#the--asserted-type-prefix
 which starts with `!`, is a plain one. You can
 annotate as much or as little as you like. Unannotated declarations
 default to `any`.
+
+In a plain string, braces are an interpolation, so `type: "{name: string}"`
+is not a type: it is ignored, with a warning that says so.
 
 ### Simple annotations
 
@@ -8899,6 +8907,15 @@ At call sites, type variables are instantiated from the argument types.
 `map(str.of, [1, 2])` instantiates `a = number, b = string`, giving
 result type `[string]`.
 
+A name that is neither a type nor an [alias](#type-aliases) is reported
+as an unknown type, so that a misspelling does not turn checking off:
+`Pointt` is, and so is `nubmer`, which could only be a type variable that
+relates nothing to anything. A lowercase name of one letter may be used
+once, as `b` is in `a -> b -> a`; a longer one has to be used twice or
+more in the type, or be bound with `forall`, as in
+`forall item. item -> number`. The same goes for the types in an alias and
+in a [contract](contracts.md).
+
 ### Higher-kinded type variables
 
 Type variables can range over *type constructors* (types that take
@@ -9222,6 +9239,11 @@ origin: { x: 0, y: 0 }
 ` { type: s"Point -> Point -> number" }
 distance(a, b): ((b.x - a.x)^2 + (b.y - a.y)^2) abs
 ```
+
+An alias may be used in the same block before the declaration that
+defines it. It belongs to that block: one of the same name in a block
+inside it is another alias, for that block alone, and does not change what
+the outer one means.
 
 Combine `type:` and `type-def:` to override inference:
 
@@ -9835,6 +9857,10 @@ on stderr and in an error test's `.expect` sidecar.
 
 An unrecognised *tag inside a well-formed spec* is not malformed — it is
 valid type data this version cannot check, so it accepts.
+
+A misspelt type name, as in `s"{port: nubmer}"`, also accepts anything when
+the program runs. The type checker reports it, as `unknown type 'nubmer'`
+([Type variables](type-checking.md#type-variables)).
 
 ## Contracts and `as-spec`
 
@@ -14870,7 +14896,9 @@ Eucalypt can export to the following formats:
 | HTML | `-x html` | HTML output |
 | Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
 
-Every format writes the keys of a block in the order the block has them.
+Every format writes the keys of a block in the order the block has them, except
+that TOML puts a block's plain values first, then its lists of blocks, then its
+blocks.
 
 A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
 as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and
@@ -15938,7 +15966,7 @@ binding warns and registers nothing.
 | `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
-| `a`, `b`           | type variable (kind `*`)               |
+| `a`, `b`           | type variable (kind `*`); a longer name must be used twice or bound by `forall`, or it is an unknown type |
 | `m a`              | constructor application (`m` of kind `* -> *` applied to `a`) |
 | `forall a. T`      | explicit quantification over kind-`*` variable |
 | `forall (m :: * -> *) a. T` | explicit quantification with kind annotation |
@@ -20129,7 +20157,7 @@ origin: { x: 0, y: 0 }
 | `ExecutionError`   | the type of a raised runtime error     |
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
-| `a`, `b`, `s`      | type variable, kind `*` (lowercase)    |
+| `a`, `b`, `s`      | type variable, kind `*` (lowercase; one longer than a letter is used twice or bound by `forall`) |
 | `m a`              | constructor application (`m :: * -> *` applied to `a`) |
 | `forall a. T`      | explicit quantification (kind-`*`)     |
 | `forall (m :: * -> *) a. T` | explicit quantification with kind annotation |

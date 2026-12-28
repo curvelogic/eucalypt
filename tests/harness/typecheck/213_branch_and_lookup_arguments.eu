@@ -1,0 +1,15 @@
+{ doc: "The arguments of the functions with a typing rule of their own are
+        checked as those of any other function are." }
+
+` { type: s"{name: string}" }
+person: { name: "Ann" }
+
+condition: if(1, "yes", "no")
+piped: 1 then("yes", "no")
+left: and(1, true)
+right: true or("x")
+clause: cond[(:c => 1), 2]
+key: person lookup("name")
+key-second: lookup-in(person, "name")
+not-a-block: lookup(:a, 1)
+interpolated: "Dear {person.nmae}"

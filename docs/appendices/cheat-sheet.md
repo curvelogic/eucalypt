@@ -735,7 +735,7 @@ origin: { x: 0, y: 0 }
 | `ExecutionError`   | the type of a raised runtime error     |
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
-| `a`, `b`, `s`      | type variable, kind `*` (lowercase)    |
+| `a`, `b`, `s`      | type variable, kind `*` (lowercase; one longer than a letter is used twice or bound by `forall`) |
 | `m a`              | constructor application (`m :: * -> *` applied to `a`) |
 | `forall a. T`      | explicit quantification (kind-`*`)     |
 | `forall (m :: * -> *) a. T` | explicit quantification with kind annotation |

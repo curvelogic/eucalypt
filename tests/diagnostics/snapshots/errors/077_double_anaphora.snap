@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: -
 primary: user tests/harness/errors/077_double_anaphora.eu:4:12
 help-lines: 0
@@ -18,6 +18,12 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: expression type does not match annotation
+  ┌─ tests/harness/errors/077_double_anaphora.eu:4:21
+  │
+4 │ result: xs filter(_ > _ - 1)
+  │                     ^ expected a → bool, found a function of 2 parameters
+
 error: type mismatch: received a function where true or false was expected
   ┌─ tests/harness/errors/077_double_anaphora.eu:4:12
   │

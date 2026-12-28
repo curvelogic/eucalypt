@@ -1,0 +1,16 @@
+"Numbers at the limits of what a format or its readers can hold."
+
+` "Integers to both ends of the signed 64-bit range, past the 53 bits that a float
+  holds exactly."
+integers: [0, 1, -1, 9007199254740993, 9223372036854775807,
+           -9223372036854775807 - 1]
+
+` "Floats with a fractional part, to the last digit and the smallest size."
+fractions: [-2.5, 0.1, 0.1 + 0.2, 1 ÷ 3] ++ (small map(num))
+
+small: ["1e-4", "1e-5", "1e-7", "1.5e-10", "5e-324"]
+
+` "Floats that hold a whole number, for the formats that keep them floats."
+whole: [1.0, -0.0] ++ (large map(num))
+
+large: ["1e15", "1e16", "1e17", "1e21", "1e300", "1.7976931348623157e308"]
