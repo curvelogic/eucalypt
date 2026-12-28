@@ -198,10 +198,10 @@ fn run() -> i32 {
     // aliases (which include definitions removed by DCE).
     {
         let core_expr = loader.core().expr.clone();
-        let aliases = loader.type_aliases();
-        if !aliases.is_empty() {
+        let resolved = loader.resolved_typedata();
+        if !resolved.is_empty() {
             match eucalypt::core::typecheck::resolve_typedata::resolve_typedata_aliases(
-                &core_expr, aliases,
+                &core_expr, resolved,
             ) {
                 Ok(resolved) => loader.set_core_expr(resolved),
                 Err(e) => {

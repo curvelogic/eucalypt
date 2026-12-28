@@ -33,9 +33,11 @@ use crate::{
         binding::{BoundVar, Var},
         expr::{BlockMap, CoreBinding, Expr, LetType, Primitive, RcExpr},
         typecheck::{
+            aliases::{AliasMap, AliasScopes, ScopeId, ScopedType},
             error::{CallSite, TypeWarning, UncallableOperand},
+            names::{for_each_child, for_each_part},
             parse,
-            resolve_typedata::resolve_aliases,
+            resolve_typedata::ResolvedTypeData,
             subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent, is_subtype},
             types::{unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId},
             unify::{
@@ -172,22 +174,6 @@ enum PredicateKind {
     Null,
 }
 
-// ── Alias table ──────────────────────────────────────────────────────────────
-
-/// A flat map from alias name to its concrete `Type`.
-///
-/// Alias names are capitalised identifiers (`Person`, `Point`, …). They are
-/// accumulated during a checker walk from two sources:
-///
-/// 1. `type-def:` metadata on a declaration — the declaration's type (from its
-///    `type:` annotation, or synthesised) is registered under the given name.
-/// 2. `types:` key inside a metadata block — each entry in the nested block is
-///    parsed as a type and registered.
-///
-/// `Type::Var` nodes whose name is in this map are replaced with the stored
-/// concrete type before type variables are erased to `any`.
-type AliasMap = HashMap<String, Type>;
-
 // ── Prelude summary ──────────────────────────────────────────────────────────
 
 /// Cached result of type-checking the prelude once per process.
@@ -278,12 +264,19 @@ pub struct Checker {
     /// Accumulated warnings.
     warnings: Vec<TypeWarning>,
 
-    /// Type alias map: capitalised names → concrete `Type`.
-    ///
-    /// Populated from `type-def:` metadata and `types:` blocks as the
-    /// checker walks the expression tree.  Used in `extract_annotation` to
-    /// resolve alias references before erasing type variables.
-    aliases: AliasMap,
+    /// The type aliases declared by `type-def:`, `result-def:` and `types:`
+    /// metadata, by scope, as the checker walks the expression tree. Used in
+    /// `extract_annotation` to resolve alias references before erasing type
+    /// variables.
+    aliases: AliasScopes,
+
+    /// The scope of the aliases of each let synthesised, by the let's node
+    /// address (see [`resolve_type_strings`]).
+    let_scopes: HashMap<usize, ScopeId>,
+
+    /// Whether an expression already synthesised is being synthesised again
+    /// for its type alone.
+    resynthesising: bool,
 
     /// Lambda parameter types inferred during function argument checking.
     ///
@@ -358,10 +351,6 @@ pub struct Checker {
     /// Keyed by operator name (e.g. `"<"`, `">"`, `"+"`).
     operator_overloads: HashMap<String, TypeScheme>,
 
-    /// The aliases replaced by another of the same name, in order, with the
-    /// types they had (see [`Checker::with_inner_aliases`]).
-    replaced_aliases: Vec<(String, Type)>,
-
     /// BranchShape classification seeded from a pre-checked prelude (§B7).
     ///
     /// Maps prelude binding name → `BranchShape`.  Consulted by
@@ -403,7 +392,9 @@ impl Checker {
             scope_stack: VecDeque::new(),
             var_counter: 0,
             warnings: Vec::new(),
-            aliases: AliasMap::new(),
+            aliases: AliasScopes::default(),
+            let_scopes: HashMap::new(),
+            resynthesising: false,
             lambda_params: HashMap::new(),
             narrowing: Vec::new(),
             binding_bodies: HashMap::new(),
@@ -412,7 +403,6 @@ impl Checker {
             drop_shapes: HashMap::new(),
             presynthesised: HashMap::new(),
             keep_root_scope: false,
-            replaced_aliases: Vec::new(),
             seed_branch_shapes: HashMap::new(),
             operator_overloads: HashMap::new(),
             warned_annotation_smids: HashSet::new(),
@@ -435,7 +425,7 @@ impl Checker {
     /// via the `lookup_bound` → `lookup_name` fallback.
     pub fn with_seed(summary: &PreludeSummary) -> Self {
         let mut checker = Checker::new();
-        checker.aliases = summary.aliases.clone();
+        checker.aliases = AliasScopes::new(&summary.aliases);
         checker.seed_branch_shapes = summary.branch_shapes.clone();
         checker.operator_overloads = summary.operator_overloads.clone();
         // Push prelude bindings at the back (outermost) so user-file
@@ -477,7 +467,7 @@ impl Checker {
 
         PreludeSummary {
             bindings,
-            aliases: self.aliases.clone(),
+            aliases: self.aliases.flatten(),
             branch_shapes,
             operator_overloads: self.operator_overloads.clone(),
         }
@@ -490,7 +480,7 @@ impl Checker {
 
     /// Consume the checker and return warnings plus the alias map.
     pub fn into_warnings_and_aliases(self) -> (Vec<TypeWarning>, AliasMap) {
-        (self.warnings, self.aliases)
+        (self.warnings, self.aliases.flatten())
     }
 
     /// Return the flattened type environment from the scope stack.
@@ -516,7 +506,7 @@ impl Checker {
             warnings: self.warnings,
             types: type_env,
             lambda_params: self.lambda_params,
-            aliases: self.aliases,
+            aliases: self.aliases.flatten(),
         }
     }
 
@@ -771,60 +761,49 @@ impl Checker {
 
     // ── Alias management ────────────────────────────────────────────────────
 
-    /// Register a type alias.
-    fn register_alias(&mut self, name: String, ty: Type) {
-        if let Some(replaced) = self.aliases.insert(name.clone(), ty) {
-            self.replaced_aliases.push((name, replaced));
-        }
+    /// Replace every `Type::Var(name)` in `ty` that names an alias in scope
+    /// with the alias's type (see [`AliasScopes::resolve`]).
+    ///
+    /// Type variables that name no alias (e.g. `a`, `b`) are left untouched, so
+    /// `erase_type_vars` still handles them. It is an error for the result to
+    /// be too deep for the checker's recursion.
+    fn resolve_aliases_in_type(&self, ty: Type) -> Result<Type, parse::ParseError> {
+        self.aliases.resolve(self.aliases.here(ty))
     }
 
-    /// Run `f` over an inner scope, giving the aliases of the scopes around it
-    /// back their types where one of the inner scope's has the same name.
-    fn with_inner_aliases<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let outer = self.replaced_aliases.len();
-        let result = f(self);
-        for (name, ty) in self.replaced_aliases.drain(outer..).rev() {
-            self.aliases.insert(name, ty);
+    /// Run `f` with the aliases of the `types:` block of `meta` in scope.
+    fn with_types_of<T>(&mut self, meta: &RcExpr, f: impl FnOnce(&mut Self) -> T) -> T {
+        let types = self.types_of(meta);
+        if types.is_empty() {
+            return f(self);
         }
+        let outer = self.aliases.enter_types(types);
+        let result = f(self);
+        self.aliases.enter(outer);
         result
     }
 
-    /// Replace every `Type::Var(name)` in `ty` that names an alias with the
-    /// alias's type, as [`resolve_aliases`] does.
-    ///
-    /// Lowercase type-variable names (e.g. `a`, `b`) are left untouched if they
-    /// are not in the alias map, so `erase_type_vars` still handles them. It is
-    /// an error for the result to be too deep for the checker's recursion.
-    fn resolve_aliases_in_type(&self, ty: Type) -> Result<Type, parse::ParseError> {
-        resolve_aliases(ty, &self.aliases)
-    }
-
-    /// Register the aliases of a `types:` sub-block in a metadata expression.
-    ///
-    /// Entries that are not type strings are skipped (see
-    /// [`Checker::register_alias_string`]).
-    fn register_aliases_from_meta(&mut self, meta: &RcExpr) {
-        for_each_types_entry(meta, &mut |name, value| {
-            if let Some(type_str) = extract_string_literal(value) {
-                self.register_alias_string(name, &type_str, value.smid());
-            }
-        });
-    }
-
-    /// Register the alias `name` for the type string at `smid`.
+    /// The aliases that the `types:` block of a metadata expression declares.
     ///
     /// A string that is no type at all is skipped, since a `types:` block may
     /// hold other strings. One refused only for its depth is a type, so
     /// skipping it in silence would turn off the checks that use the alias.
-    fn register_alias_string(&mut self, name: &str, type_str: &str, smid: Smid) {
-        match parse::parse_type(type_str) {
-            Ok(ty) => {
-                self.warn_deprecated_syntax(smid, type_str);
-                self.register_alias(name.to_string(), ty);
+    fn types_of(&mut self, meta: &RcExpr) -> Vec<(String, Smid, Type)> {
+        let mut types = Vec::new();
+        for_each_types_entry(meta, &mut |name, value| {
+            let Some(type_str) = extract_string_literal(value) else {
+                return;
+            };
+            match parse::parse_type(&type_str) {
+                Ok(ty) => {
+                    self.warn_deprecated_syntax(value.smid(), &type_str);
+                    types.push((name.to_string(), value.smid(), ty));
+                }
+                Err(e) if e.too_deep => self.warn_invalid_annotation(value.smid(), &e),
+                Err(_) => {}
             }
-            Err(e) if e.too_deep => self.warn_invalid_annotation(smid, &e),
-            Err(_) => {}
-        }
+        });
+        types
     }
 
     /// Extract the `type-def:` alias name from a binding value, if present.
@@ -887,7 +866,7 @@ impl Checker {
     /// (desugarer hint).  User annotations take priority.
     ///
     /// After parsing, alias references (`Type::Var` with a capitalised name)
-    /// are resolved against the checker's alias map.
+    /// are resolved, those of the metadata's own `types:` block included.
     /// Extract a type annotation from metadata, returning the parsed type
     /// and whether it was asserted (prefixed with `!`).
     ///
@@ -900,6 +879,12 @@ impl Checker {
     ///   annotation is for checking only, not for overriding the
     ///   synthesised type
     fn extract_annotation(&mut self, meta: &RcExpr) -> Option<ParsedAnnotation> {
+        self.with_types_of(meta, |checker| checker.annotation_in_scope(meta))
+    }
+
+    /// [`Self::extract_annotation`], with the aliases of the `types:` block in
+    /// scope already.
+    fn annotation_in_scope(&mut self, meta: &RcExpr) -> Option<ParsedAnnotation> {
         let (type_str, (ty, constraints, asserted, is_hint)) = self.parse_annotation(meta)?;
         match self.resolve_aliases_in_type(ty) {
             Ok(ty) => {
@@ -914,22 +899,21 @@ impl Checker {
     }
 
     /// The type that the annotation in `meta` gives a `type-def:` alias, with
-    /// the aliases in it by name, as `types:` keeps them. Expanding them here
-    /// as well as where the alias is used would multiply the size of aliases
-    /// that refer to each other.
-    fn annotated_alias_type(&mut self, meta: &RcExpr) -> Option<Type> {
-        self.extract_annotation(meta)?;
-        self.parse_annotation(meta).map(|(_, (ty, _, _, _))| ty)
+    /// the aliases in it by name. Expanding them here as well as where the
+    /// alias is used would multiply the size of aliases that refer to each
+    /// other.
+    fn annotated_alias_type(&mut self, meta: &RcExpr) -> Option<ScopedType> {
+        self.with_types_of(meta, |checker| {
+            checker.annotation_in_scope(meta)?;
+            let (_, (ty, _, _, _)) = checker.parse_annotation(meta)?;
+            Some(checker.aliases.here(ty))
+        })
     }
 
     /// The type that the annotation in `meta` gives a `result-def:` alias.
-    fn annotated_result_type(&mut self, meta: &RcExpr) -> Option<Type> {
-        let named = self.annotated_alias_type(meta)?;
-        match final_return_type(named) {
-            Some(ty) => Some(ty),
-            // The whole type may be an alias for a function's.
-            None => final_return_type(self.extract_annotation(meta)?.0),
-        }
+    fn annotated_result_type(&mut self, meta: &RcExpr) -> Option<ScopedType> {
+        let annotated = self.annotated_alias_type(meta)?;
+        self.aliases.final_return(annotated)
     }
 
     /// The text of the annotation in `meta`, and what
@@ -1073,11 +1057,13 @@ impl Checker {
 
             // ── Let ───────────────────────────────────────────────────────────
             Expr::Let(_, scope, _) => {
+                let outer = self.enter_let_aliases(expr);
                 self.register_sibling_aliases(&scope.pattern);
                 self.push_annotated_frame(&scope.pattern);
                 self.synthesise_bindings(&scope.pattern);
                 let body_type = self.synthesise(&scope.body);
                 self.pop_scope();
+                self.aliases.enter(outer);
                 body_type
             }
 
@@ -1109,63 +1095,86 @@ impl Checker {
         }
     }
 
-    /// Register the type aliases that the bindings of a let declare, so that
-    /// an annotation may use one declared after it.
+    /// Enter a scope for the aliases of `expr`, a let, and return the one
+    /// around it.
+    fn enter_let_aliases(&mut self, expr: &RcExpr) -> ScopeId {
+        let outer = self.aliases.enter_new();
+        let scope = self.aliases.current();
+        let recorded = self.let_scopes.entry(expr_key(expr)).or_insert(scope);
+        if !self.resynthesising {
+            *recorded = scope;
+        }
+        outer
+    }
+
+    /// Declare the type aliases of the bindings of a let in the current scope,
+    /// so that an annotation may use one declared after it.
     ///
     /// An alias with a type of its own is read from its metadata. One inferred
     /// from its value needs the types of its siblings, so for those the
     /// bindings are synthesised once in advance, for the aliases alone.
     fn register_sibling_aliases(&mut self, pattern: &[CoreBinding<RcExpr>]) {
-        let mut any_inferred = false;
-        let mut declared = Vec::new();
-        for b in pattern {
-            let Expr::Meta(_, _, meta) = &*b.expr.inner else {
-                continue;
-            };
-            self.register_aliases_from_meta(meta);
-            let type_def = Self::extract_type_def_name(&b.expr, &b.name);
-            let result_def = Self::extract_result_def_name(&b.expr, &b.name);
-            if type_def.is_none() && result_def.is_none() {
-                continue;
-            }
-            declared.extend(result_def.iter().chain(&type_def).cloned());
-            match self.annotated_alias_type(meta) {
-                Some(ty) if !annotation_infers_return(meta) => {
-                    let result = result_def.zip(self.annotated_result_type(meta));
-                    if let Some((name, ty)) = result {
-                        self.register_alias(name, ty);
-                    }
-                    if let Some(name) = type_def {
-                        self.register_alias(name, ty);
-                    }
-                }
-                _ => any_inferred = true,
-            }
-        }
+        let any_inferred = self.register_annotated_aliases(pattern);
 
         // Within such a pass the aliases of inner lets are found in order, so
-        // that nesting does not double the work at each level. Only this let's
-        // own aliases are kept.
+        // that nesting does not double the work at each level.
         if any_inferred && !self.finding_aliases {
             self.finding_aliases = true;
             let reported = self.warnings.len();
             let lambda_params = self.lambda_params.clone();
             let warned_annotation_smids = self.warned_annotation_smids.clone();
-            let aliases = self.aliases.clone();
+            let exported = self.aliases.exported().clone();
             self.push_annotated_frame(pattern);
             self.synthesise_bindings(pattern);
             self.pop_scope();
-            let mut found = std::mem::replace(&mut self.aliases, aliases);
-            for name in declared {
-                if let Some(ty) = found.remove(&name) {
-                    self.register_alias(name, ty);
-                }
-            }
+            self.aliases.set_exported(exported);
+            self.aliases.export_current();
             self.warnings.truncate(reported);
             self.lambda_params = lambda_params;
             self.warned_annotation_smids = warned_annotation_smids;
             self.finding_aliases = false;
         }
+    }
+
+    /// Declare an alias met while synthesising the bindings of a let.
+    ///
+    /// One found in advance stays as it is: its type may hold those of its
+    /// siblings, expanded, and to expand theirs in it again, and so on in turn,
+    /// would multiply the size of aliases that refer to each other.
+    fn declare_found_alias(&mut self, name: String, smid: Smid, alias: ScopedType) {
+        if self.finding_aliases || !self.aliases.declares(&name) {
+            self.aliases.declare(name, smid, alias);
+        }
+    }
+
+    /// Declare those aliases of the bindings of a let that have a type of their
+    /// own. Returns whether there are others, to be inferred.
+    fn register_annotated_aliases(&mut self, pattern: &[CoreBinding<RcExpr>]) -> bool {
+        let mut any_inferred = false;
+        for b in pattern {
+            let Expr::Meta(_, _, meta) = &*b.expr.inner else {
+                continue;
+            };
+            let type_def = Self::extract_type_def_name(&b.expr, &b.name);
+            let result_def = Self::extract_result_def_name(&b.expr, &b.name);
+            if type_def.is_none() && result_def.is_none() {
+                continue;
+            }
+            match self.annotated_alias_type(meta) {
+                Some(ty) if !annotation_infers_return(meta) => {
+                    if let Some(name) = result_def {
+                        if let Some(result) = self.annotated_result_type(meta) {
+                            self.aliases.declare(name, b.expr.smid(), result);
+                        }
+                    }
+                    if let Some(name) = type_def {
+                        self.aliases.declare(name, b.expr.smid(), ty);
+                    }
+                }
+                _ => any_inferred = true,
+            }
+        }
+        any_inferred
     }
 
     /// Push the frame of a let: the annotated type of each binding, or an
@@ -1202,8 +1211,9 @@ impl Checker {
         for b in pattern {
             let name = &b.name;
             let value = &b.expr;
-            let synthesised =
-                self.with_inner_aliases(|checker| checker.synthesise_binding_value(value));
+            self.aliases.enter_value();
+            let synthesised = self.synthesise_binding_value(value);
+            self.aliases.leave_value();
             let synthesised = self.resolve_monad_constructors(value, synthesised);
             let placeholder = TypeScheme::mono(Type::Any);
             if let Some(frame) = self.scope_stack.front_mut() {
@@ -1243,8 +1253,8 @@ impl Checker {
                 } else {
                     None
                 }
-                .unwrap_or_else(|| synthesised.clone().widen_literals());
-                self.register_alias(alias_name, alias_ty);
+                .unwrap_or_else(|| self.aliases.here(synthesised.clone().widen_literals()));
+                self.declare_found_alias(alias_name, value_smid, alias_ty);
             }
             // Register `result-def:` alias when present.
             if has_true_metadata_key(value, "result-def") && !is_normal_identifier(name) {
@@ -1268,17 +1278,19 @@ impl Checker {
                     _ => (None, false),
                 };
                 let return_ty = match annotated {
-                    Some(ty) if infers => {
-                        self.infer_result_def_return(value, Some(&ty), &synthesised)
-                    }
+                    Some(ty) if infers => self
+                        .infer_result_def_return(value, Some(&ty), &synthesised)
+                        .map(|ty| self.aliases.here(ty)),
                     Some(_) => match &*value.inner {
                         Expr::Meta(_, _, meta) => self.annotated_result_type(meta),
                         _ => None,
                     },
-                    None => self.infer_result_def_return(value, None, &synthesised),
+                    None => self
+                        .infer_result_def_return(value, None, &synthesised)
+                        .map(|ty| self.aliases.here(ty)),
                 };
                 match return_ty {
-                    Some(Type::Any) => {
+                    Some(return_ty) if self.aliases.resolve(return_ty.clone()) == Ok(Type::Any) => {
                         self.warnings.push(
                             TypeWarning::new(
                                 "`result-def` on a function annotated to return `any` \
@@ -1290,9 +1302,9 @@ impl Checker {
                     }
                     Some(return_ty) => {
                         if infers {
-                            self.expose_return_type(name, return_ty.clone());
+                            self.expose_return_type(name, return_ty.ty.clone());
                         }
-                        self.register_alias(alias_name, return_ty)
+                        self.declare_found_alias(alias_name, value_smid, return_ty)
                     }
                     None if infers => {
                         self.warnings.push(
@@ -1384,7 +1396,9 @@ impl Checker {
         // parse here leaves the monad gradual rather than raising a second,
         // differently worded diagnostic.
         let parsed = parse::parse_type(&type_str).ok()?;
-        let wrapper = self.resolve_aliases_in_type(parsed).ok()?;
+        let wrapper = self
+            .with_types_of(meta, |checker| checker.resolve_aliases_in_type(parsed))
+            .ok()?;
         let mut free = infer_scheme(wrapper.clone()).vars;
         let mut seen = HashSet::new();
         free.retain(|v| seen.insert(v.clone()));
@@ -1449,6 +1463,21 @@ impl Checker {
     /// never silently stands for `any`.  For any other value, the return
     /// type of its synthesised function type, if it has one, is used.
     fn infer_result_def_return(
+        &mut self,
+        value: &RcExpr,
+        annotated: Option<&Type>,
+        synthesised: &Type,
+    ) -> Option<Type> {
+        let infer = |checker: &mut Self| checker.infer_return(value, annotated, synthesised);
+        match &*value.inner {
+            Expr::Meta(_, _, meta) => self.with_types_of(meta, infer),
+            _ => infer(self),
+        }
+    }
+
+    /// [`Self::infer_result_def_return`], with the aliases of the binding's
+    /// `types:` block in scope.
+    fn infer_return(
         &mut self,
         value: &RcExpr,
         annotated: Option<&Type>,
@@ -1590,19 +1619,24 @@ impl Checker {
     /// Synthesise the type of a `Meta(smid, inner, meta)` node.
     ///
     /// Steps:
-    /// 1. Register any `types:` aliases declared in `meta` so they are
-    ///    available for annotations later in the same scope.
+    /// 1. Bring any `types:` aliases declared in `meta` into scope for its
+    ///    annotation and the inner expression.
     /// 2. If `meta` carries a `type:` or `__type_hint:` annotation, freshen its
     ///    scheme (instantiating type variables), check the inner expression
     ///    against the working type, and return it (authoritative).
     /// 3. Otherwise synthesise the inner expression.
     fn synthesise_meta(&mut self, smid: Smid, inner: &RcExpr, meta: &RcExpr) -> Type {
-        // Register `types:` block aliases before reading any annotation so that
-        // the annotation itself can reference freshly-declared aliases.
-        self.register_aliases_from_meta(meta);
+        self.with_types_of(meta, |checker| {
+            checker.aliases.export_current();
+            checker.synthesise_annotated(smid, inner, meta)
+        })
+    }
 
+    /// [`Self::synthesise_meta`], with the aliases of the `types:` block in
+    /// scope.
+    fn synthesise_annotated(&mut self, smid: Smid, inner: &RcExpr, meta: &RcExpr) -> Type {
         if let Some((annotated_type, _constraints, asserted, is_hint)) =
-            self.extract_annotation(meta)
+            self.annotation_in_scope(meta)
         {
             let scheme = infer_scheme(annotated_type);
             let working_type = freshen(&scheme, &mut self.var_counter);
@@ -2975,11 +3009,13 @@ impl Checker {
     fn resynthesise_quietly(&mut self, f: impl FnOnce(&mut Self) -> Type) -> Type {
         let reported = self.warnings.len();
         let lambda_params = self.lambda_params.clone();
-        let aliases = self.aliases.clone();
+        let exported = self.aliases.exported().clone();
+        let resynthesising = std::mem::replace(&mut self.resynthesising, true);
         let ty = f(self);
+        self.resynthesising = resynthesising;
         self.warnings.truncate(reported);
         self.lambda_params = lambda_params;
-        self.aliases = aliases;
+        self.aliases.set_exported(exported);
         ty
     }
 
@@ -5027,19 +5063,18 @@ pub fn type_check_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> Vec<Type
     checker.into_warnings()
 }
 
-/// Check `expr` seeded with a cached prelude summary and return the alias
-/// map built during checking.
+/// What each type string (`s"…"`) in `expr` that uses a type alias stands for,
+/// with the aliases in scope where it is written.
 ///
-/// The map starts from the summary's own aliases, so it holds the prelude's
-/// aliases as well as the user's, as an unseeded check of the merged
-/// (prelude + user) expression does. Used on the blob path, where the
-/// prelude is not part of `expr`, so that an inferred `type-def` /
-/// `result-def` alias sees prelude function and operator types rather than
-/// `any` (eu-porum).
-pub fn type_check_aliases_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> AliasMap {
-    let mut checker = Checker::with_seed(summary);
+/// Where `expr` does not hold the prelude, `prelude` has its types, so that an
+/// inferred `type-def` or `result-def` alias sees those of prelude functions
+/// and operators rather than `any`.
+pub fn resolve_type_strings(expr: &RcExpr, prelude: Option<&PreludeSummary>) -> ResolvedTypeData {
+    let mut checker = prelude.map_or_else(Checker::new, Checker::with_seed);
     checker.check_expr(expr);
-    checker.into_warnings_and_aliases().1
+    let mut resolved = ResolvedTypeData::new();
+    checker.resolve_type_strings_in(expr, &mut resolved);
+    resolved
 }
 
 /// Run the type checker over `expr` with pre-cook operator type overloads.
@@ -5098,43 +5133,47 @@ pub fn parse_operator_overloads(
 /// then returns the alias map.  Cheaper than `type_check_full` — intended
 /// for use on the pre-pruned expression where aliases may be stripped by
 /// dead-code elimination before the full type-check pass.
-pub fn extract_aliases(expr: &RcExpr) -> HashMap<String, Type> {
+pub fn extract_aliases(expr: &RcExpr) -> AliasMap {
     let mut checker = Checker::new();
-    checker.walk_meta_for_aliases(expr);
-    checker.aliases
+    let mut aliases = AliasMap::new();
+    for_each_part(expr, &mut |part| {
+        if let Expr::Meta(_, _, meta) = &*part.inner {
+            let types = checker.types_of(meta);
+            aliases.extend(types.into_iter().map(|(name, _, ty)| (name, ty)));
+        }
+    });
+    aliases
 }
 
 impl Checker {
-    /// Walk `expr` recursively, registering any `types:` aliases found in
-    /// `Meta` nodes.  Does not perform type inference — only alias collection.
-    fn walk_meta_for_aliases(&mut self, expr: &RcExpr) {
+    /// Record what the type strings in `expr` stand for, once it has been
+    /// checked.
+    ///
+    /// The checker does not visit every part of a program, so this walk has
+    /// scopes of its own for a let the checker passed over, without the aliases
+    /// that would have to be inferred.
+    fn resolve_type_strings_in(&mut self, expr: &RcExpr, resolved: &mut ResolvedTypeData) {
         match &*expr.inner {
-            Expr::Meta(_, inner, meta) => {
-                self.register_aliases_from_meta(meta);
-                self.walk_meta_for_aliases(inner);
-                self.walk_meta_for_aliases(meta);
+            Expr::Literal(smid, Primitive::TypeData(text)) => {
+                resolved.add(*smid, text, |ty| self.resolve_aliases_in_type(ty));
             }
+            Expr::Meta(_, inner, meta) => self.with_types_of(meta, |checker| {
+                checker.resolve_type_strings_in(inner, resolved);
+                checker.resolve_type_strings_in(meta, resolved);
+            }),
             Expr::Let(_, scope, _) => {
-                for b in &scope.pattern {
-                    self.walk_meta_for_aliases(&b.expr);
-                }
-                self.walk_meta_for_aliases(&scope.body);
+                let outer = match self.let_scopes.get(&expr_key(expr)) {
+                    Some(&scope) => self.aliases.enter(scope),
+                    None => {
+                        let outer = self.aliases.enter_new();
+                        self.register_annotated_aliases(&scope.pattern);
+                        outer
+                    }
+                };
+                for_each_child(expr, &mut |e| self.resolve_type_strings_in(e, resolved));
+                self.aliases.enter(outer);
             }
-            Expr::App(_, f, args) => {
-                self.walk_meta_for_aliases(f);
-                for a in args {
-                    self.walk_meta_for_aliases(a);
-                }
-            }
-            Expr::Lam(_, _, scope) => {
-                self.walk_meta_for_aliases(&scope.body);
-            }
-            Expr::Block(_, bindings) => {
-                for e in bindings.values() {
-                    self.walk_meta_for_aliases(e);
-                }
-            }
-            _ => {}
+            _ => for_each_child(expr, &mut |e| self.resolve_type_strings_in(e, resolved)),
         }
     }
 }
@@ -5976,7 +6015,7 @@ mod tests {
 
         c.synthesise(&let_expr);
         // The alias "Point" should now be registered.
-        assert!(c.aliases.contains_key("Point"));
+        assert!(c.aliases.flatten().contains_key("Point"));
     }
 
     #[test]
@@ -5993,8 +6032,8 @@ mod tests {
         let meta_expr = core::meta(Smid::default(), num_lit(0), meta_block);
 
         c.synthesise(&meta_expr);
-        assert!(c.aliases.contains_key("MyStr"));
-        assert_eq!(c.aliases.get("MyStr"), Some(&Type::String));
+        assert!(c.aliases.flatten().contains_key("MyStr"));
+        assert_eq!(c.aliases.flatten().get("MyStr"), Some(&Type::String));
     }
 
     #[test]
@@ -6003,7 +6042,7 @@ mod tests {
 
         let mut c = Checker::new();
         // Register alias manually.
-        c.register_alias("Num".to_string(), Type::Number);
+        c.aliases = AliasScopes::new(&HashMap::from([("Num".to_string(), Type::Number)]));
 
         // Annotation `"Num"` should resolve to `number`.
         let type_val = core::str(Smid::default(), "Num");
@@ -6042,7 +6081,7 @@ mod tests {
 
         c.synthesise(&let_expr);
         // Alias "Person" should be registered (binding name used as alias name).
-        assert!(c.aliases.contains_key("Person"));
+        assert!(c.aliases.flatten().contains_key("Person"));
         assert!(c.into_warnings().is_empty());
     }
 
@@ -6068,7 +6107,7 @@ mod tests {
 
         c.synthesise(&let_expr);
         // No alias registered for operator binding.
-        assert!(!c.aliases.contains_key("+"));
+        assert!(!c.aliases.flatten().contains_key("+"));
         // A warning should have been emitted.
         let warnings = c.into_warnings();
         assert_eq!(warnings.len(), 1);
@@ -6110,7 +6149,7 @@ mod tests {
 
         c.synthesise(&let_expr);
         // Alias "Thing" should map to the return type {name: string}.
-        assert!(c.aliases.contains_key("Thing"));
+        assert!(c.aliases.flatten().contains_key("Thing"));
         assert!(c.into_warnings().is_empty());
     }
 
@@ -6143,7 +6182,7 @@ mod tests {
 
         c.synthesise(&let_expr);
         // Alias "Thing" registered using binding name.
-        assert!(c.aliases.contains_key("Thing"));
+        assert!(c.aliases.flatten().contains_key("Thing"));
         assert!(c.into_warnings().is_empty());
     }
 
@@ -6170,7 +6209,7 @@ mod tests {
 
         c.synthesise(&let_expr);
         // No alias registered.
-        assert!(!c.aliases.contains_key("count"));
+        assert!(!c.aliases.flatten().contains_key("count"));
         // Warning about non-function binding.
         let warnings = c.into_warnings();
         assert_eq!(warnings.len(), 1);
@@ -6216,8 +6255,8 @@ mod tests {
 
         c.synthesise(&let_expr);
         // Both aliases registered.
-        assert!(c.aliases.contains_key("MakeThing"));
-        assert!(c.aliases.contains_key("Thing"));
+        assert!(c.aliases.flatten().contains_key("MakeThing"));
+        assert!(c.aliases.flatten().contains_key("Thing"));
         assert!(c.into_warnings().is_empty());
     }
 

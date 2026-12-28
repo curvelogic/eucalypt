@@ -32,7 +32,9 @@
 //! with every type in both directions.  For non-`any` types the relation
 //! falls through to subtyping.
 
-use super::types::{unfold_mu, FieldPresence, Type};
+use std::collections::HashMap;
+
+use super::types::{unfold_mu, FieldPresence, Type, TypeVarId};
 use super::unify::beta_reduce;
 
 /// Return `true` if type `s` is a subtype of type `t` (`s <: t`).
@@ -61,8 +63,8 @@ pub fn is_arg_subtype(s: &Type, t: &Type) -> bool {
         s,
         t,
         &mut SubCtx {
-            pairs: Vec::new(),
             literal_rows: true,
+            ..SubCtx::default()
         },
     )
 }
@@ -73,10 +75,52 @@ struct SubCtx {
     /// Assumed pairs for coinductive (equirecursive) subtyping, each with
     /// the `literal_rows` setting it was assumed under, so a pair assumed
     /// leniently never discharges a strict goal.
+    ///
+    /// A pair found to hold stays, for as long as those it was found under do:
+    /// aliases that refer to each other reach the same pair by many paths, and
+    /// working it out on each takes exponential time.
     pairs: Vec<(Type, Type, bool)>,
     /// Accept a source's open, row-variable-free record against a closed
     /// target with the same or more fields (see [`is_arg_subtype`]).
     literal_rows: bool,
+    recursive: RecursiveAliases,
+}
+
+/// The recursive types of aliases that a comparison has unfolded, by binder.
+///
+/// Each unfolds to its body, whose references to it stay by name: writing the
+/// type out in place of each, as [`unfold_mu`] does, multiplies the size of
+/// aliases that refer to each other at every step.
+#[derive(Default)]
+struct RecursiveAliases(HashMap<TypeVarId, Type>);
+
+impl RecursiveAliases {
+    /// Unfold the recursive type `ty`, which binds `x` in `body`, one step.
+    fn unfold(&mut self, ty: &Type, x: &TypeVarId, body: &Type) -> Type {
+        if !x.is_for_alias() {
+            return unfold_mu(x, body, ty);
+        }
+        self.0.entry(x.clone()).or_insert_with(|| ty.clone());
+        body.clone()
+    }
+
+    /// The recursive type that `ty` refers to by name, if it is a reference.
+    fn referred_to(&self, ty: &Type) -> Option<Type> {
+        match ty {
+            Type::Var(x, _) => self.0.get(x).cloned(),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `s` and `t` are the same type, as far as can be seen without
+/// unfolding either. The recursive types of one alias are the same, though they
+/// may be written differently (see [`TypeVarId::for_alias`]).
+fn is_same(s: &Type, t: &Type) -> bool {
+    match (s, t) {
+        (Type::Mu(x, _), Type::Mu(y, _)) if x == y && x.is_for_alias() => true,
+        _ => s == t,
+    }
 }
 
 /// Coinductive subtyping with an assumed-pairs set to handle equirecursive types.
@@ -97,8 +141,14 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         t
     };
 
+    let (s_def, t_def) = (
+        assumed.recursive.referred_to(s),
+        assumed.recursive.referred_to(t),
+    );
+    let (s, t) = (s_def.as_ref().unwrap_or(s), t_def.as_ref().unwrap_or(t));
+
     // Reflexivity.
-    if s == t {
+    if is_same(s, t) {
         return true;
     }
 
@@ -107,7 +157,7 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     if assumed
         .pairs
         .iter()
-        .any(|(as_, at, l)| as_ == s && at == t && *l == lenient)
+        .any(|(as_, at, l)| *l == lenient && is_same(as_, s) && is_same(at, t))
     {
         return true;
     }
@@ -115,23 +165,27 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     match (s, t) {
         // ── Mu (equirecursive) ────────────────────────────────────────────────
         (Type::Mu(x, body), _) => {
-            let mu = s.clone();
+            let before = assumed.pairs.len();
             assumed
                 .pairs
                 .push((s.clone(), t.clone(), assumed.literal_rows));
-            let unfolded = unfold_mu(x, body, &mu);
+            let unfolded = assumed.recursive.unfold(s, x, body);
             let result = is_subtype_co(&unfolded, t, assumed);
-            assumed.pairs.pop();
+            if !result {
+                assumed.pairs.truncate(before);
+            }
             result
         }
         (_, Type::Mu(x, body)) => {
-            let mu = t.clone();
+            let before = assumed.pairs.len();
             assumed
                 .pairs
                 .push((s.clone(), t.clone(), assumed.literal_rows));
-            let unfolded = unfold_mu(x, body, &mu);
+            let unfolded = assumed.recursive.unfold(t, x, body);
             let result = is_subtype_co(s, &unfolded, assumed);
-            assumed.pairs.pop();
+            if !result {
+                assumed.pairs.truncate(before);
+            }
             result
         }
 
@@ -405,7 +459,7 @@ fn tuple_consistent_with_prefix_list(
     elems: &[Type],
     prefix: &[Type],
     tail: &Type,
-    assumed: &mut Vec<(Type, Type)>,
+    assumed: &mut SubCtx,
 ) -> bool {
     elems.len() >= prefix.len()
         && elems
@@ -442,7 +496,7 @@ fn is_app_subtype(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
                 // Covariant built-in constructors.
                 "List" | "IO" | "block" | "NonEmpty" => is_subtype_co(si, ti, assumed),
                 // Unknown constructor — invariant.
-                _ => si == ti,
+                _ => is_same(si, ti),
             };
         }
         // NonEmpty([A]) <: [B] iff A <: B
@@ -458,14 +512,16 @@ fn is_app_subtype(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
 
 /// Return `true` if types `s` and `t` are consistent (`s ~ t`).
 pub fn is_consistent(s: &Type, t: &Type) -> bool {
-    is_consistent_co(s, t, &mut Vec::new())
+    is_consistent_co(s, t, &mut SubCtx::default())
 }
 
 /// Coinductive consistency with an assumed-pairs set to handle equirecursive
 /// (µ) types.  When we encounter a `(s, t)` pair we have already assumed
 /// consistent, we return `true` — the coinductive interpretation is that
-/// recursive types are consistent unless a contradiction is found.
-fn is_consistent_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool {
+/// recursive types are consistent unless a contradiction is found.  A pair found
+/// to hold stays assumed, as in
+/// [`SubCtx`].
+fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     // Beta-reduce App(Lam(x, body), arg) before checking.
     let s_red;
     let t_red;
@@ -487,9 +543,24 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool
         return true;
     }
 
+    let (s_def, t_def) = (
+        assumed.recursive.referred_to(s),
+        assumed.recursive.referred_to(t),
+    );
+    let (s, t) = (s_def.as_ref().unwrap_or(s), t_def.as_ref().unwrap_or(t));
+
+    // Reflexivity, for a recursive type.
+    if matches!(s, Type::Mu(_, _)) && is_same(s, t) {
+        return true;
+    }
+
     // Coinductive base: if we have already assumed this pair consistent,
     // no contradiction has been found so far — return true.
-    if assumed.iter().any(|(as_, at)| as_ == s && at == t) {
+    if assumed
+        .pairs
+        .iter()
+        .any(|(as_, at, _)| is_same(as_, s) && is_same(at, t))
+    {
         return true;
     }
 
@@ -508,19 +579,23 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool
     match (s, t) {
         // ── Mu ─────────────────────────────────────────────────────────────
         (Type::Mu(x, body), _) => {
-            let mu = s.clone();
-            assumed.push((s.clone(), t.clone()));
-            let unfolded = unfold_mu(x, body, &mu);
+            let before = assumed.pairs.len();
+            assumed.pairs.push((s.clone(), t.clone(), false));
+            let unfolded = assumed.recursive.unfold(s, x, body);
             let result = is_consistent_co(&unfolded, t, assumed);
-            assumed.pop();
+            if !result {
+                assumed.pairs.truncate(before);
+            }
             result
         }
         (_, Type::Mu(x, body)) => {
-            let mu = t.clone();
-            assumed.push((s.clone(), t.clone()));
-            let unfolded = unfold_mu(x, body, &mu);
+            let before = assumed.pairs.len();
+            assumed.pairs.push((s.clone(), t.clone(), false));
+            let unfolded = assumed.recursive.unfold(t, x, body);
             let result = is_consistent_co(s, &unfolded, assumed);
-            assumed.pop();
+            if !result {
+                assumed.pairs.truncate(before);
+            }
             result
         }
 
@@ -691,12 +766,12 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool
         // not `Top <: Never`).  Consistency should hold whenever the types are
         // related by subtyping in *either* direction, so that, for instance,
         // `Never ~ Top` and `Top ~ Never` both return `true`.
-        _ => is_subtype(s, t) || is_subtype(t, s),
+        _ => is_subtype_either(s, t, assumed),
     }
 }
 
 /// Consistency for App types.
-fn is_app_consistent_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> bool {
+fn is_app_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     // Two-arg.
     if let (Some((sn, sa, sb)), Some((tn, ta, tb))) = (s.as_applied_two(), t.as_applied_two()) {
         if sn == tn {
@@ -721,7 +796,16 @@ fn is_app_consistent_co(s: &Type, t: &Type, assumed: &mut Vec<(Type, Type)>) -> 
     }
 
     // Abstract heads — check both directions to preserve symmetry.
-    is_subtype(s, t) || is_subtype(t, s)
+    is_subtype_either(s, t, assumed)
+}
+
+/// Whether `s <: t` or `t <: s`, for two parts of types whose consistency is
+/// being decided. What is assumed consistent is not assumed a subtype.
+fn is_subtype_either(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
+    let consistent = std::mem::take(&mut assumed.pairs);
+    let related = is_subtype_co(s, t, assumed) || is_subtype_co(t, s, assumed);
+    assumed.pairs = consistent;
+    related
 }
 
 /// True when `t` is an application whose spine head is an unresolved type

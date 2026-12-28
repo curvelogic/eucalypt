@@ -1636,19 +1636,26 @@ fn alias_rename_updates_definition_and_references() {
     );
     s.open(src);
 
-    let edit = s.rename_type_alias(2, col_of(src, 2, "Point"), "Coord");
-    assert!(edit.is_some(), "rename should produce a WorkspaceEdit");
+    let edit = s
+        .rename_type_alias(2, col_of(src, 2, "Point"), "Coord")
+        .expect("the rename is not refused")
+        .expect("rename should produce a WorkspaceEdit");
 
-    let changes = edit.unwrap().changes.unwrap();
+    let changes = edit.changes.unwrap();
     // The test session uses a single URI.
-    let edits: Vec<_> = changes.values().flatten().collect();
-    assert!(
-        edits.len() >= 2,
-        "expected at least 2 edits (definition + reference)"
+    let mut edits: Vec<_> = changes
+        .values()
+        .flatten()
+        .map(|e| {
+            assert_eq!(e.new_text, "Coord");
+            (e.range.start.line, e.range.start.character)
+        })
+        .collect();
+    edits.sort();
+    assert_eq!(
+        edits,
+        [(0, col_of(src, 0, "Point")), (2, col_of(src, 2, "Point"))]
     );
-    for e in &edits {
-        assert_eq!(e.new_text, "Coord", "all edits should rename to 'Coord'");
-    }
 }
 
 /// Alias tooling degrades gracefully when cursor is NOT inside a type: string.

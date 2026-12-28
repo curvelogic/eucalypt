@@ -14,6 +14,7 @@ use crate::core::simplify::compress;
 use crate::core::simplify::prune;
 use crate::core::transform::fuse;
 use crate::core::transform::hoist;
+use crate::core::typecheck::resolve_typedata::ResolvedTypeData;
 use crate::core::unit::TranslationUnit;
 use crate::core::verify::closed::verify_prelude_closed;
 use crate::core::verify::content;
@@ -200,14 +201,14 @@ pub struct SourceLoader {
     /// 2. `take_prelude_blob()` hands it to the `Executor` for runtime loading.
     #[cfg(not(target_arch = "wasm32"))]
     prelude_blob: Option<crate::eval::stg::blob::PreludeBlob>,
-    /// Type aliases collected from the full (unpruned) expression.
+    /// What the type strings that use a type alias stand for.
     ///
     /// Target pruning may remove bindings that carry `type-def:` or
-    /// `types:` metadata, so alias collection must happen before the
-    /// first dead-code elimination pass.  Callers that need TypeData
-    /// resolution (the `eu` binary, the tester) retrieve these via
-    /// `type_aliases()` after `prepare()` completes.
-    early_type_aliases: HashMap<String, crate::core::typecheck::types::Type>,
+    /// `types:` metadata, so this is worked out before the first dead-code
+    /// elimination pass.  Callers that need TypeData resolution (the `eu`
+    /// binary, the tester) retrieve it via `resolved_typedata()` after
+    /// `prepare()` completes.
+    resolved_typedata: ResolvedTypeData,
     /// The names of the type aliases that the full (unpruned) expression
     /// declares.
     declared_type_names: HashSet<String>,
@@ -259,7 +260,7 @@ impl Default for SourceLoader {
             pending_parse_errors: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
-            early_type_aliases: HashMap::new(),
+            resolved_typedata: ResolvedTypeData::new(),
             declared_type_names: HashSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
@@ -297,7 +298,7 @@ impl SourceLoader {
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
             pending_parse_errors: Vec::new(),
-            early_type_aliases: HashMap::new(),
+            resolved_typedata: ResolvedTypeData::new(),
             declared_type_names: HashSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
@@ -1404,17 +1405,14 @@ impl SourceLoader {
         self.core.expr = expr;
     }
 
-    /// Store type aliases collected from the unpruned expression.
-    pub fn set_type_aliases(
-        &mut self,
-        aliases: HashMap<String, crate::core::typecheck::types::Type>,
-    ) {
-        self.early_type_aliases = aliases;
+    /// Store what the type strings of the unpruned expression stand for.
+    pub fn set_resolved_typedata(&mut self, resolved: ResolvedTypeData) {
+        self.resolved_typedata = resolved;
     }
 
-    /// Retrieve pre-pruning type aliases for TypeData resolution.
-    pub fn type_aliases(&self) -> &HashMap<String, crate::core::typecheck::types::Type> {
-        &self.early_type_aliases
+    /// What the type strings of the unpruned expression stand for.
+    pub fn resolved_typedata(&self) -> &ResolvedTypeData {
+        &self.resolved_typedata
     }
 
     /// Return a reference to the cross-unit interface.

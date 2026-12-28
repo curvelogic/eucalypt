@@ -1139,11 +1139,11 @@ impl Tester for InProcessTester {
                 // Resolve type aliases inside TypeData primitives using
                 // the pre-pruning aliases collected during prepare().
                 {
-                    let aliases = loader.type_aliases();
-                    if !aliases.is_empty() {
+                    let resolved = loader.resolved_typedata();
+                    if !resolved.is_empty() {
                         let core_expr = loader.core().expr.clone();
                         match crate::core::typecheck::resolve_typedata::resolve_typedata_aliases(
-                            &core_expr, aliases,
+                            &core_expr, resolved,
                         ) {
                             Ok(resolved) => loader.set_core_expr(resolved),
                             Err(e) if plan.is_error_test() => {
