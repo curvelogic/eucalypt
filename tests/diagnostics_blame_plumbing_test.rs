@@ -2,7 +2,7 @@
 //!
 //! Prior to this change, every prelude frame in a blob-mode (shipped-binary)
 //! error trace carried `Smid::default()` — no identity at all — because
-//! `xtask/src/main.rs` compiles the prelude with `generate_annotations:
+//! the blob build compiles the prelude with `generate_annotations:
 //! false`, and blob-mode STG-arena reconstruction (`StgArena::
 //! reconstruct_form`) unconditionally zeroed any Smid it did carry (a raw
 //! xtask-sourced Smid would index into a `SourceMap` the loading process
@@ -15,7 +15,7 @@
 //! reconstruct_form_annotated` restore a disjoint, collision-free identity
 //! (which prelude global slot, not a source position) at the two blob-mode
 //! reconstruction chokepoints (`StandardRuntime::globals()` for the HeapSyn
-//! engine, xtask's bytecode pre-encode loop for the bytecode engine). This
+//! engine, the blob build's bytecode pre-encode step for the bytecode engine). This
 //! test asserts that identity actually reaches a live error trace under the
 //! default (bytecode, blob) engine — not just that the blob's static tables
 //! are populated (see `src/eval/stg/blob.rs`'s

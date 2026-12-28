@@ -1274,7 +1274,7 @@ impl SourceLoader {
     /// vocabulary (eu-1tkk.7.12).
     ///
     /// Mirrors the reconciliation `cargo xtask prelude-compile` performs
-    /// when building `PreludeBlob::blame` (`xtask/src/main.rs`) — this is
+    /// when building `PreludeBlob::blame` (`src/driver/prelude_blob.rs`) — this is
     /// the same conversion, but for the source-compiled-prelude path
     /// (`cargo test`'s default, and any dev build without a generated
     /// blob). Callable any time after loading, since it only borrows
@@ -1712,7 +1712,7 @@ pub mod tests {
     /// A plain string does not process `\"`, so a prelude doc string
     /// written with it ends at the `\` and leaves stray names behind.
     /// `cargo xtask prelude-compile` rejects that (see the matching test
-    /// in `xtask/src/main.rs`); the source path must too, rather than
+    /// in `src/driver/prelude_blob.rs`); the source path must too, rather than
     /// letting pruning hide it (eu-oaz72.125).
     #[test]
     fn source_prelude_rejects_doc_string_with_escaped_quote() {
