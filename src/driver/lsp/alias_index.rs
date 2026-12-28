@@ -562,7 +562,8 @@ fn alias_ranges(
         [definition] => definition,
         [] => {
             return refuse(format!(
-                "`{alias_name}` is not defined in this file, so it cannot be renamed here"
+                "`{alias_name}` is not defined in this file by a string or in `types:`, \
+                 so it cannot be renamed here"
             ))
         }
         _ => {
@@ -602,6 +603,28 @@ fn type_strings_naming(root: &SyntaxNode, alias: &str) -> Vec<SyntaxToken> {
         .filter_map(|e| e.into_token())
         .filter(|t| may_be_type(t) && type_words(t.text()).any(|(word, _)| word == alias))
         .collect()
+}
+
+/// Whether the name of `declaration` is that of a type as well, which some
+/// string in the file uses: `:type-def` and `:result-def`, or `true` as the
+/// value of either key, give a type the name of the declaration.
+pub(super) fn is_named_as_alias(root: &SyntaxNode, declaration: &SyntaxNode, name: &str) -> bool {
+    let Some(meta) = Declaration::cast(declaration.clone()).and_then(|d| d.meta()) else {
+        return false;
+    };
+    let mut tokens = meta
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token());
+    let defines = tokens.any(|t| match t.kind() {
+        SyntaxKind::SYMBOL => matches!(t.text(), ":type-def" | ":result-def"),
+        SyntaxKind::UNQUOTED_IDENTIFIER => {
+            t.text() == "true"
+                && metadata_key(t.parent()).is_some_and(|k| k == "type-def" || k == "result-def")
+        }
+        _ => false,
+    });
+    defines && !type_strings_naming(root, name).is_empty()
 }
 
 /// Whether `token` is a string that may be a type: any `s"…"`, and any

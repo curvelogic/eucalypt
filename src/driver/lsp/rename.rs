@@ -101,7 +101,7 @@ pub fn rename(
                 // A single-quoted identifier keeps its quotes.
                 SyntaxKind::SINGLE_QUOTE_IDENTIFIER => format!("'{bare_name}'"),
                 // An interpolation cannot have any.
-                SyntaxKind::STRING_INTERPOLATION_TARGET => {
+                SyntaxKind::STRING_INTERPOLATION_TARGET | SyntaxKind::STRING_FORMAT_SPEC => {
                     check_new_name(bare_name, false).map_err(|_| not_everywhere(new_name))?;
                     bare_name.to_string()
                 }
@@ -191,7 +191,7 @@ fn occurrences(
     }
 
     let bound_in = match &binder {
-        Binder::Declared { scope, .. } => {
+        Binder::Declared { scope, declaration } => {
             if is_written_as_symbol(root, name) {
                 return Err(RenameRefused::new(format!(
                     "`:{name}` is also used as a symbol in this file, \
@@ -213,6 +213,12 @@ fn occurrences(
                 return Err(RenameRefused::new(format!(
                     "`{name}` is also used in {}, which a rename cannot change",
                     string.text()
+                )));
+            }
+            if alias_index::is_named_as_alias(root, declaration, name) {
+                return Err(RenameRefused::new(format!(
+                    "`{name}` is also the name of a type that this file uses, \
+                     so it cannot be renamed"
                 )));
             }
             scope
@@ -498,6 +504,38 @@ mod tests {
         }
         let source = "ab: 1\nz: \"{ab}\"\n";
         assert_refused(source, "ab", 0, "'c d'", "cannot be written everywhere");
+    }
+
+    #[test]
+    fn a_format_can_be_a_function() {
+        let source = "up(v): v\ns: \"{s:up} {s: up } {s:%up}\"\n";
+        assert_eq!(
+            renamed(source, "up", 0, "low").unwrap(),
+            "low(v): v\ns: \"{s:low} {s: low } {s:%up}\"\n"
+        );
+        assert_refused(source, "s", 0, "up", "is already used in this file");
+        assert_refused(source, "up", 0, "'a b'", "cannot be written everywhere");
+    }
+
+    #[test]
+    fn refuses_a_declaration_that_is_a_type_by_its_name() {
+        for metadata in [
+            ":type-def",
+            "{ type-def: true }",
+            ":result-def",
+            "{ doc: \"x\" result-def: true }",
+        ] {
+            let source = format!("` {metadata}\nPoint: 1\ny: s\"[Point]\"\n");
+            assert_refused(&source, "Point", 0, "Spot", "the name of a type");
+            // No string uses the type.
+            let source = format!("` {metadata}\nPoint: 1\n");
+            assert!(renamed(&source, "Point", 0, "Spot").is_ok());
+        }
+        // The type has a name of its own, or there is none.
+        for metadata in ["{ type-def: \"P\" }", ":suppress"] {
+            let source = format!("` {metadata}\nPoint: 1\ny: s\"[Point]\"\n");
+            assert!(renamed(&source, "Point", 0, "Spot").is_ok());
+        }
     }
 
     #[test]

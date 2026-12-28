@@ -129,13 +129,16 @@ fn in_head(node: &SyntaxNode) -> bool {
 }
 
 /// The name written at `token`: an identifier, or a name inside an
-/// interpolation (`"{name}"`). `None` for any other token.
+/// interpolation, as the value (`"{name}"`) or the function that formats it
+/// (`"{x:name}"`). `None` for any other token.
 pub(super) fn name_text(token: &SyntaxToken) -> Option<&str> {
     let text = token.text();
     match token.kind() {
         SyntaxKind::UNQUOTED_IDENTIFIER
         | SyntaxKind::OPERATOR_IDENTIFIER
         | SyntaxKind::STRING_INTERPOLATION_TARGET => Some(text),
+        // Anything else is a format, such as `%d`.
+        SyntaxKind::STRING_FORMAT_SPEC if !text.starts_with('%') => Some(text),
         SyntaxKind::SINGLE_QUOTE_IDENTIFIER => Some(
             text.strip_prefix('\'')
                 .and_then(|t| t.strip_suffix('\''))
