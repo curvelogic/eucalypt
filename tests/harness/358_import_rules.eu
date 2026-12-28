@@ -82,3 +82,11 @@ test-separate-declarations: {
   outside: which //= "a name defined here"
   RESULT: [uses, outside] all-true? then(:PASS, :FAIL)
 }
+
+` { doc: "A declaration's import is not replaced by what the file redefines" target: :test-redefined-name
+    import: "s=testdata/import_rules/shadowed.eu" }
+test-redefined-name: {
+  redefined: s.which //= "redefined"
+  imported: s.fresh //= "one"
+  RESULT: [redefined, imported] all-true? then(:PASS, :FAIL)
+}

@@ -148,12 +148,18 @@ fn an_expression_reads_piped_input_when_no_input_is_named() {
         ("b.eu", b"b: 5"),
     ]);
     let dir = dir.path();
-    assert_prints(&eu(dir, &["-e", "a + 1"], Some("in.json")), "4");
+    assert_prints(
+        &eu(dir, &["-x", "text", "-e", "a + 1"], Some("in.json")),
+        "4",
+    );
     // Nothing piped is not an input that fails to parse.
-    assert_prints(&eu(dir, &["-e", "1 + 1"], None), "2");
-    assert_prints(&eu(dir, &["-e", "1 + 1"], Some("blank")), "2");
+    assert_prints(&eu(dir, &["-x", "text", "-e", "1 + 1"], None), "2");
+    assert_prints(&eu(dir, &["-x", "text", "-e", "1 + 1"], Some("blank")), "2");
     // A named input is the only one read.
-    assert_prints(&eu(dir, &["b.eu", "-e", "b"], Some("in.json")), "5");
+    assert_prints(
+        &eu(dir, &["b.eu", "-x", "text", "-e", "b"], Some("in.json")),
+        "5",
+    );
     let output = eu(dir, &["b.eu", "-e", "a"], Some("in.json"));
     assert_fails(&output, 1, "unresolved variable 'a'");
 }
