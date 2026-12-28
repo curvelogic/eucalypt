@@ -359,6 +359,31 @@ fn classify_shortcut_meta(meta: &DeclarationMetadata) -> Option<MetadataShortcut
     }
 }
 
+/// The keys that a declaration's metadata has, as a block or as a shortcut.
+fn metadata_field_names(decl: &Declaration) -> Vec<String> {
+    let Some(meta) = decl.meta() else {
+        return vec![];
+    };
+    match classify_shortcut_meta(&meta) {
+        Some(MetadataShortcut::DocString(_)) => vec!["doc".to_string()],
+        Some(MetadataShortcut::Symbol(s)) => {
+            vec![shorthand(&s)
+                .map_or("target", |(key, _)| key.name)
+                .to_string()]
+        }
+        None => match meta.soup().and_then(|soup| soup.singleton()) {
+            Some(Element::Block(block)) => block
+                .declarations()
+                .filter_map(|d| match d.head()?.classify_declaration() {
+                    DeclarationKind::Property(id) => Some(id.value().to_string()),
+                    _ => None,
+                })
+                .collect(),
+            _ => vec![],
+        },
+    }
+}
+
 /// The name of a property or function declaration.
 fn declared_name(decl: &Declaration) -> String {
     match decl.head().map(|h| h.classify_declaration()) {
@@ -596,7 +621,12 @@ fn collect_add_metadata_actions(
         "type", "doc", "target", "export", "monad", "format", "type-def",
     ];
 
+    let present = metadata_field_names(decl);
     for field in &fields {
+        // A second one would be ignored
+        if present.iter().any(|name| name == field) {
+            continue;
+        }
         let (edit_range, new_text) = compute_add_metadata_edit(lines, decl, field);
         let edit = TextEdit {
             range: edit_range,

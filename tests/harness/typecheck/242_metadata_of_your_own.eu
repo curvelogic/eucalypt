@@ -1,9 +1,8 @@
 { doc: "A user's own keys, and the values that eu accepts, give no warning."
   requires: ">=0.8"
-  owner: "me"
-  track: 3 }
+  owner: "me" }
 
-` { doc: "Keys like none of eu's." colour: :red docs: [1, 2] short: :s }
+` { doc: "Keys like none of eu's." colour: :red docs: [1, 2] short: :s track: 3 examples: [1] targets: 2 }
 a: 1
 
 ` { target: :supress }

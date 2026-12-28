@@ -1,0 +1,3 @@
+exit: 1
+stderr: "number 1\. has no digits after its decimal point"
+location: 2:9

@@ -365,21 +365,33 @@ fn extract_block_sym(block: &ast::Block, key: &str) -> Option<String> {
     None
 }
 
-/// Extract `true` or `false` for `key` from within a block.
-fn extract_block_bool(block: &ast::Block, key: &str) -> Option<bool> {
+/// Extract a string or a symbol for `key` from within a block.
+fn extract_block_text(block: &ast::Block, key: &str) -> Option<String> {
+    extract_block_str(block, key).or_else(|| extract_block_sym(block, key))
+}
+
+/// Whether the value of `deprecated:` in a block deprecates, if it is there:
+/// all do but `false` and what is neither text nor `true`.
+fn extract_deprecated_flag(block: &ast::Block) -> Option<bool> {
     let decl = block.declarations().find(|decl| {
         matches!(
             decl.head().map(|head| head.classify_declaration()),
-            Some(DeclarationKind::Property(prop)) if prop.text() == key
+            Some(DeclarationKind::Property(prop)) if prop.text() == keys::DEPRECATED.name
         )
     })?;
-    match decl.body()?.soup()?.singleton()? {
-        ast::Element::Name(name) => match name.identifier()?.text() {
-            "true" => Some(true),
+    match decl.body()?.soup()?.singleton() {
+        Some(ast::Element::Name(name)) => match name.identifier()?.text() {
             "false" => Some(false),
-            _ => None,
+            "null" => None,
+            _ => Some(true),
         },
-        _ => None,
+        Some(ast::Element::Lit(lit)) => match lit.value()? {
+            LiteralValue::Num(_) => None,
+            _ => Some(true),
+        },
+        Some(ast::Element::List(_) | ast::Element::Block(_)) => None,
+        // text with something to calculate in it, or an expression
+        _ => Some(true),
     }
 }
 
@@ -414,13 +426,11 @@ fn extract_deprecation(decl: &ast::Declaration) -> Option<DeprecationInfo> {
                 }
             }
             ast::Element::Block(block) => {
-                let message = extract_block_str(&block, keys::DEPRECATED.name);
-                let replaced_by = extract_block_str(&block, keys::REPLACED_BY.name);
+                let message = extract_block_text(&block, keys::DEPRECATED.name);
+                let replaced_by = extract_block_text(&block, keys::REPLACED_BY.name);
                 // As in `extract_deprecation_spec`: `false` wins, and a
                 // replacement alone is enough.
-                if extract_block_bool(&block, keys::DEPRECATED.name)
-                    .unwrap_or(message.is_some() || replaced_by.is_some())
-                {
+                if extract_deprecated_flag(&block).unwrap_or(replaced_by.is_some()) {
                     return Some(DeprecationInfo {
                         message,
                         replaced_by,
@@ -659,7 +669,12 @@ mod tests {
              ` { deprecated: true }\nb: 1\n\
              ` { deprecated: \"why\" replaced-by: \"x\" }\nc: 1\n\
              ` { replaced-by: \"x\" }\nd: 1\n\
-             ` { deprecated: false replaced-by: \"x\" }\ne: 1\n",
+             ` { deprecated: false replaced-by: \"x\" }\ne: 1\n\
+             ` { replaced-by: :x }\nf: 1\n\
+             ` { deprecated: :why }\ng: 1\n\
+             ` { deprecated: \"a {{b}}\" }\nh: 1\n\
+             ` { deprecated: \"a {b}\" }\ni: 1\n\
+             ` { deprecated: 3 }\nj: 1\n",
         )
         .iter()
         .map(|decl| extract_deprecation(decl).map(|d| (d.message, d.replaced_by)))
@@ -671,7 +686,12 @@ mod tests {
                 Some((None, None)),
                 Some((None, None)),
                 Some((Some("why".to_string()), x.clone())),
+                Some((None, x.clone())),
+                None,
                 Some((None, x)),
+                Some((Some("why".to_string()), None)),
+                Some((Some("a {b}".to_string()), None)),
+                Some((None, None)),
                 None,
             ]
         );

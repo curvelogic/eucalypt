@@ -17,4 +17,7 @@ level: 5
 ` { precedence: 4294967376 }
 (x <*> y): x * y
 
+` { monad: :true }
+m: {}
+
 result: f(1 <+> 2) + old + (1 <-> 2)

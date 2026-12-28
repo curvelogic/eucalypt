@@ -22,7 +22,7 @@ warning: the expression at the start of this file is taken as metadata, not as c
   ┌─ tests/harness/errors/071_def_keyword.eu:2:1
   │
 2 │ def square(x): x * x
-  │ ^^^^
+  │ ^^^
 
 error: unresolved variable 'def'
   ┌─ tests/harness/errors/071_def_keyword.eu:2:1

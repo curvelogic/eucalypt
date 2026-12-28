@@ -41,8 +41,8 @@ enum ValueKind {
     TypeStr,
     /// `true` or a type
     TrueOrTypeStr,
-    /// `true`, `false` or a string
-    BoolOrStr,
+    /// `true`, `false`, a string or a symbol
+    BoolOrText,
     /// One of these names, as a symbol or a string
     Name(&'static [&'static str]),
     /// One of these symbols
@@ -122,14 +122,17 @@ pub static TRACE: MetadataKey = desugar(
     DECLARATION,
     ValueKind::Name(&["lazy", "strict", "exit", "strict-exit"]),
 );
-pub static DEPRECATED: MetadataKey = desugar("deprecated", DECLARATION, ValueKind::BoolOrStr);
+pub static DEPRECATED: MetadataKey = desugar("deprecated", DECLARATION, ValueKind::BoolOrText);
 pub static REPLACED_BY: MetadataKey = desugar("replaced-by", DECLARATION, ValueKind::Text);
 pub static BLAME: MetadataKey = desugar(
     "blame",
     DECLARATION,
     ValueKind::Name(&["transparent", "boundary"]),
 );
-pub static IMPORT: MetadataKey = desugar("import", EVERYWHERE, ValueKind::Import);
+pub static IMPORT: MetadataKey = MetadataKey {
+    mistaken_for: &["imports"],
+    ..desugar("import", EVERYWHERE, ValueKind::Import)
+};
 pub static PARSE_EMBED: MetadataKey = desugar("parse-embed", BLOCKS, ValueKind::Text);
 pub static PRELUDE: MetadataKey = desugar("prelude", UNIT, ValueKind::Text);
 pub static REQUIRES: MetadataKey = desugar("requires", UNIT, ValueKind::Str);
@@ -143,7 +146,9 @@ pub static TYPE: MetadataKey = kept("type", DECLARATION, ValueKind::TypeStr);
 pub static TYPE_DEF: MetadataKey = kept("type-def", DECLARATION, ValueKind::TrueOrTypeStr);
 pub static RESULT_DEF: MetadataKey = kept("result-def", DECLARATION, ValueKind::TrueOrTypeStr);
 pub static TYPES: MetadataKey = kept("types", BLOCKS, ValueKind::Block);
-pub static MONAD: MetadataKey = kept("monad", EVERYWHERE, ValueKind::Any);
+// A block can also have a `monad:`, the name of a namespace. That one is not
+// checked here, because a name that is not a namespace is an error.
+pub static MONAD: MetadataKey = kept("monad", DECLARATION, ValueKind::TrueOrTypeStr);
 pub static TAG: MetadataKey = kept("tag", EVERYWHERE, ValueKind::Text);
 pub static EXAMPLE: MetadataKey = kept("example", DECLARATION, ValueKind::Any);
 pub static SEE_ALSO: MetadataKey = kept("see-also", DECLARATION, ValueKind::Any);
@@ -214,7 +219,7 @@ impl MetadataKey {
             ValueKind::Bool => boolean.is_some(),
             ValueKind::TypeStr => is_type,
             ValueKind::TrueOrTypeStr => boolean == Some(true) || is_type,
-            ValueKind::BoolOrStr => boolean.is_some() || is_string,
+            ValueKind::BoolOrText => boolean.is_some() || text.is_some(),
             ValueKind::Name(names) => text.is_some_and(|t| names.contains(&t.as_str())),
             ValueKind::Symbol(names) => {
                 !is_string && text.is_some_and(|t| names.contains(&t.as_str()))
@@ -248,7 +253,7 @@ impl MetadataKey {
             ValueKind::Bool => "true or false".to_string(),
             ValueKind::TypeStr => "a type, written as a string".to_string(),
             ValueKind::TrueOrTypeStr => "true or a string".to_string(),
-            ValueKind::BoolOrStr => "true, false or a string".to_string(),
+            ValueKind::BoolOrText => "true, false, a string or a symbol".to_string(),
             ValueKind::Name(names) | ValueKind::Symbol(names) => symbols(names),
             ValueKind::Precedence => {
                 "an integer or the name of a precedence, such as :sum".to_string()
@@ -326,7 +331,7 @@ pub fn shorthand(symbol: &str) -> Option<(&'static MetadataKey, ShorthandValue)>
 }
 
 /// Whether an expression is a value as it stands, with nothing to calculate.
-fn is_constant(expr: &RcExpr) -> bool {
+pub(crate) fn is_constant(expr: &RcExpr) -> bool {
     match &*expr.inner {
         Expr::Literal(_, _) | Expr::List(_, _) | Expr::Block(_, _) => true,
         Expr::Var(_, Var::Free(name)) => name == "null" || extract_bool(expr).is_some(),
@@ -353,6 +358,8 @@ fn is_near_miss(written: &str, known: &str) -> bool {
         .count();
     let (k, w) = (&known_chars[prefix..], &written_chars[prefix..]);
     match (k, w) {
+        // a plural is a word of its own, as in `examples`
+        ([], ['s']) if known_chars.last() != Some(&'s') => false,
         // a letter added at the end, or left out there
         ([], [_]) | ([_], []) => true,
         ([k0, k1, k_rest @ ..], [w0, w1, w_rest @ ..])
@@ -502,16 +509,17 @@ mod tests {
             ("depreciated", "deprecated"),
             ("traec", "trace"),
             ("trac", "trace"),
-            ("imports", "import"),
             ("xprecedence", "precedence"),
         ] {
             assert!(is_near_miss(written, known), "{written} {known}");
         }
+        assert_eq!(near_miss_key("imports", Unit), Some(&IMPORT));
         for (written, known) in [
             ("suppress", "suppress"),
             ("track", "trace"),
             ("expert", "export"),
             ("docs", "doc"),
+            ("examples", "example"),
             ("external", "internal"),
             ("", "trace"),
             ("t", "trace"),

@@ -1,0 +1,4 @@
+` "eu-xind0.1: this was read as [1, rest]"
+result: [1 : rest]
+
+rest: [2, 3]

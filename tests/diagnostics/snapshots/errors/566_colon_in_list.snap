@@ -1,0 +1,26 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/566_colon_in_list
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/566_colon_in_list.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/566_colon_in_list.eu:2:12
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: a list cannot contain ':'
+  help: '[head : tail]' takes a list apart, in a parameter only; to put an item at the front of a list, use 'head ‖ tail' or 'cons(head, tail)'
+  ┌─ tests/harness/errors/566_colon_in_list.eu:2:12
+  │
+2 │ result: [1 : rest]
+  │            ^

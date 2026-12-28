@@ -100,14 +100,19 @@ fn extract_blame_spec(expr: &RcExpr) -> Option<BlameSpec> {
 /// - `{ replaced-by: "new-fn" }` — pointer to replacement (implies deprecated)
 ///
 /// Returns `None` for `{ deprecated: false }`, whatever `replaced-by` says,
-/// and if there is no usable value for either key.
+/// and if there is no usable value for either key. A message that is still to
+/// be calculated cannot be shown, but the declaration is deprecated all the
+/// same.
 fn extract_deprecation_spec(imap: &BlockMap<RcExpr>) -> Option<DeprecationSpec> {
     let deprecated = keys::DEPRECATED.get(imap);
-    let flag = deprecated.and_then(keys::extract_bool);
     let message: Option<String> = deprecated.and_then(|e| e.extract());
+    let flag = deprecated.and_then(|e| {
+        let calculated = !keys::is_constant(e);
+        keys::extract_bool(e).or((message.is_some() || calculated).then_some(true))
+    });
     let replacement: Option<String> = keys::REPLACED_BY.get(imap).and_then(|e| e.extract());
 
-    let is_deprecated = flag.unwrap_or(message.is_some() || replacement.is_some());
+    let is_deprecated = flag.unwrap_or(replacement.is_some());
     is_deprecated.then_some(DeprecationSpec {
         message,
         replacement,

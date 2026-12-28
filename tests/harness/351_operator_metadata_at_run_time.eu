@@ -19,6 +19,9 @@ offset: 0
     type: "number -> number -> number" }
 add(a, b): a + b + offset
 
+` { associates: :left verify: :some-check note: 1 }
+used-up: 2
+
 shown: {
   ` { type: "number" export: :suppress tag: "answer" }
   (∅∅): 42
@@ -29,6 +32,7 @@ checks: {
   prelude: meta(∘) = {}
   own: meta(<+>) = { type: "number -> number -> number" }
   as-function: (meta(add) lookup(:type)) = (meta(<+>) lookup(:type))
+  read-by-eu: meta(used-up) = { note: 1 }
   still-works: (1 <+> 2) = 3
   unhidden: (shown render-as(:yaml)) = c"---\n∅∅: 42\nuses: 43\n"
 }

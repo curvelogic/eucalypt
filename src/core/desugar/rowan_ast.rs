@@ -910,6 +910,17 @@ fn extract_monad_meta(decl: &rowan_ast::Declaration) -> Option<Option<String>> {
                                             return Some(Some(v.to_string()));
                                         }
                                     }
+                                    if let Some(rowan_ast::LiteralValue::RawStr(s)) = lit.value() {
+                                        if let Some(v) = s.value() {
+                                            return Some(Some(v.to_string()));
+                                        }
+                                    }
+                                    if let Some(rowan_ast::LiteralValue::CStr(s)) = lit.value() {
+                                        let text = s.syntax().text();
+                                        let text =
+                                            text.trim_start_matches("c\"").trim_end_matches('"');
+                                        return Some(Some(text.to_string()));
+                                    }
                                     // monad: s"{value: a}" (type-data s-string)
                                     if let Some(rowan_ast::LiteralValue::SStr(s)) = lit.value() {
                                         if let Some(v) = s.value() {
@@ -2331,8 +2342,22 @@ fn desugar_rowan_string_pattern(
         translated_chunks.push(chunk_expr);
     }
 
-    // Create the final string expression using JOIN intrinsic
     let smid = desugarer.new_smid(span);
+
+    // Text alone, with `{{` or `}}` in it, is a string like any other. So
+    // metadata, which is read before anything is evaluated, can hold it.
+    let text: Option<String> = translated_chunks
+        .iter()
+        .map(|chunk| match &*chunk.inner {
+            Expr::Literal(_, Primitive::Str(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    if let Some(text) = text {
+        return Ok(core::str(smid, text));
+    }
+
+    // Create the final string expression using JOIN intrinsic
     let mut expr = core::app(
         smid,
         rt::join(),
@@ -2876,7 +2901,8 @@ fn check_leading_expression(
             .syntax()
             .text_range()
             .cover(last.syntax().text_range()),
-        _ => soup.syntax().text_range(),
+        [only] => only.syntax().text_range(),
+        [] => return,
     };
     let smid = desugarer.new_smid(text_range_to_span(range));
 
@@ -3359,12 +3385,6 @@ impl Desugarable for rowan_ast::Unit {
         };
         if let (Some(soup), Some(written), Some(metadata)) = (&leading, &written, &metadata) {
             check_metadata(metadata, written, soup, MetadataSite::Unit, desugarer);
-            let has_declarations = self.declarations().next().is_some();
-            // On its own in a file, `{ … }.(…)` is what the file evaluates to.
-            let is_evaluand = !has_declarations && unit_meta_starts_with_block(self);
-            if !is_evaluand {
-                check_leading_expression(soup, "file", has_declarations, desugarer);
-            }
         }
 
         // Check version constraint
@@ -3430,6 +3450,12 @@ impl Desugarable for rowan_ast::Unit {
 
         // Remember whether there are any declarations before body_elements is moved.
         let has_no_declarations = body_elements.is_empty();
+        // With nothing beside it, `{ … }.(…)` is what the file evaluates to.
+        let may_be_evaluand = has_no_declarations && unit_meta_starts_with_block(self);
+        if let (Some(soup), false) = (&leading, may_be_evaluand) {
+            let has_declarations = self.declarations().next().is_some();
+            check_leading_expression(soup, "file", has_declarations, desugarer);
+        }
 
         // Create body - check for parse-embed override
         let body = if let Some(embed_key) = unit_meta.parse_embed {
@@ -3468,9 +3494,8 @@ impl Desugarable for rowan_ast::Unit {
         if let Some(m) = metadata {
             let stripped_meta = strip_desugar_phase_metadata(&m);
             if !matches!(&*stripped_meta.inner, Expr::ErrEliminated) {
-                let is_bare_expression = has_no_declarations
-                    && !matches!(&*stripped_meta.inner, Expr::Block(_, _))
-                    && unit_meta_starts_with_block(self);
+                let is_bare_expression =
+                    may_be_evaluand && !matches!(&*stripped_meta.inner, Expr::Block(_, _));
                 if is_bare_expression {
                     expr = RcExpr::from(Expr::Let(
                         desugarer.new_smid(span),
