@@ -1,0 +1,3 @@
+exit: 1
+stderr: "a eucalypt number cannot be infinite or NaN"
+location: testdata/infinity.yaml:2:8

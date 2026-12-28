@@ -6,7 +6,7 @@ use crate::{
     syntax::input::{Input, Locator},
 };
 use crate::{driver::error::EucalyptError, eval::stg::StgSettings};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -896,6 +896,37 @@ impl From<EucalyptCli> for EucalyptOptions {
 
 // Parsing logic to handle default subcommand
 impl EucalyptCli {
+    /// The index of the first argument that is neither an option nor an
+    /// option's value, as `eu run` reads them: the subcommand, if the command
+    /// line names one, or else a file.
+    fn first_positional(args: &[OsString]) -> Option<usize> {
+        let cli = Self::command();
+        let run = cli.find_subcommand("run").expect("`run` is a subcommand");
+        let takes_value = |matches: &dyn Fn(&clap::Arg) -> bool| {
+            run.get_arguments()
+                .any(|a| matches(a) && a.get_action().takes_values())
+        };
+        let mut i = 1;
+        while i < args.len() {
+            let arg = args[i].to_string_lossy();
+            let value_follows = if arg == "--" {
+                return None;
+            } else if let Some(long) = arg.strip_prefix("--") {
+                // `--name=value` matches no option's name, so takes nothing.
+                takes_value(&|a| a.get_long() == Some(long))
+            } else if arg.len() > 1 && arg.starts_with('-') {
+                // In a cluster (`-Qt main`), the first letter that takes a
+                // value takes the rest, or the next argument if none is left.
+                let is_valued = |c: &char| takes_value(&|a| a.get_short() == Some(*c));
+                arg.chars().skip(1).position(|c| is_valued(&c)) == Some(arg.chars().count() - 2)
+            } else {
+                return Some(i);
+            };
+            i += if value_follows { 2 } else { 1 };
+        }
+        None
+    }
+
     pub fn parse_with_fallback() -> Self {
         // An argument need not be Unicode: clap reports one that is not, where
         // `std::env::args` panics.
@@ -922,12 +953,6 @@ impl EucalyptCli {
             "help",
         ];
 
-        // Known top-level (global) boolean flags that may appear before a
-        // subcommand.  These must be skipped when scanning for the subcommand
-        // name so that, e.g., `eu --source-prelude dump stg file.eu` is not
-        // misidentified as a bare-run invocation.
-        const GLOBAL_FLAGS: &[&str] = &["--source-prelude"];
-
         // Rewrite --version/-V to the version subcommand so the
         // rich build banner from build-meta.yaml is shown instead
         // of clap's bare CARGO_PKG_VERSION.
@@ -936,23 +961,32 @@ impl EucalyptCli {
             return Self::try_parse_from(modified_args).unwrap_or_else(|e| e.exit());
         }
 
-        // Scan past any leading global flags to find the effective first
-        // positional argument (which may be a subcommand name or a file).
-        let first_positional = args[1..]
+        // A subcommand may follow options (`eu -Q run f.eu`), which belong to
+        // it, or to `eu` itself: move it to the front so that clap reads both.
+        if args[1..]
             .iter()
-            .map(|a| a.to_string_lossy())
-            .find(|a| !GLOBAL_FLAGS.contains(&a.as_ref()));
-
-        if let Some(first) = first_positional {
-            if SUBCOMMANDS.contains(&first.as_ref()) || first == "--help" || first == "-h" {
-                // A known subcommand (possibly preceded by global flags) —
-                // let clap parse the full args as-is.
-                return Self::parse();
+            .find(|a| *a != "--source-prelude")
+            .is_some_and(|a| a == "--help" || a == "-h")
+        {
+            return Self::parse();
+        }
+        if let Some(i) = Self::first_positional(&args) {
+            if args[i]
+                .to_str()
+                .is_some_and(|name| SUBCOMMANDS.contains(&name))
+            {
+                let mut reordered = args;
+                if reordered[i] == "help" {
+                    // It takes no options.
+                    reordered.drain(1..i);
+                } else {
+                    reordered[1..=i].rotate_right(1);
+                }
+                return Self::try_parse_from(reordered).unwrap_or_else(|e| e.exit());
             }
         }
 
-        // If the first positional is absent, starts with '-' (unknown flag), or
-        // doesn't match a subcommand, assume the implicit `run` subcommand.
+        // With no subcommand, assume the implicit `run`.
         // Inject `run` after the program name but before any flags or files.
         let mut modified_args = vec![args[0].clone(), "run".into()];
         modified_args.extend_from_slice(&args[1..]);
@@ -1852,6 +1886,32 @@ mod tests {
             .expect("should parse --source-prelude before dump subcommand");
         assert!(cli.source_prelude);
         assert!(matches!(cli.command, Some(Commands::Dump(_))));
+    }
+
+    #[test]
+    fn a_subcommand_is_found_after_options() {
+        let find = |line: &str| {
+            let args: Vec<OsString> = line.split(' ').map(OsString::from).collect();
+            EucalyptCli::first_positional(&args).map(|i| args[i].clone())
+        };
+        for line in [
+            "eu run f.eu",
+            "eu -Q run f.eu",
+            "eu -Qj run f.eu",
+            "eu -L lib run f.eu",
+            "eu -Llib run f.eu",
+            "eu -Qt main run f.eu",
+            "eu --target main run f.eu",
+            "eu --target=main run f.eu",
+            "eu --source-prelude run f.eu",
+        ] {
+            assert_eq!(find(line), Some("run".into()), "{line}");
+        }
+        // The value of an option is not a subcommand.
+        assert_eq!(find("eu -t run f.eu"), Some("f.eu".into()));
+        assert_eq!(find("eu -e run"), None);
+        assert_eq!(find("eu - run"), Some("-".into()));
+        assert_eq!(find("eu -Q -- run"), None);
     }
 
     #[test]
