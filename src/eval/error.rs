@@ -1539,6 +1539,10 @@ pub enum ExecutionError {
     /// hold: `(function, shape, maximum element count)`.
     #[error("{1}: array shape {2} has too many elements — an array holds at most {3} elements")]
     ArrayTooLarge(Smid, String, String, usize),
+    /// An array shape with too many dimensions: `(function, dimensions
+    /// given, maximum)`.
+    #[error("{1}: an array may have at most {3} dimensions, found {2}")]
+    ArrayTooManyDimensions(Smid, String, usize, usize),
     /// An empty array shape (some dimension zero) whose other dimensions
     /// multiply to more sub-arrays than one array may have: `(function,
     /// shape, maximum product)`. Rendering such an array with the zero
@@ -1710,6 +1714,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::ArrayNonIntegerIndex(s, _, _) => *s,
             ExecutionError::GraphNodeCount(s, _) => *s,
             ExecutionError::ArrayTooLarge(s, _, _, _) => *s,
+            ExecutionError::ArrayTooManyDimensions(s, _, _, _) => *s,
             ExecutionError::ArrayEmptyShapeTooLarge(s, _, _, _) => *s,
             ExecutionError::IoNotAllowed(s) => *s,
             ExecutionError::IoFail(s, _) => *s,

@@ -214,7 +214,7 @@ mod tests {
         let unit = loader.translate(&input_obj).unwrap();
 
         println!("After desugaring:");
-        println!("{}", quote_embed_core_unit(&unit.expr));
+        println!("{}", quote_embed_core_unit(&unit.expr).expect("embeds"));
 
         let result = eval_expr(expr).unwrap();
         assert_eq!(result, "3");
@@ -251,13 +251,16 @@ mod tests {
         let unit = loader.translate(&input_obj).unwrap();
 
         println!("\n--- After desugaring ---");
-        println!("{}", quote_embed_core_unit(&unit.expr));
+        println!("{}", quote_embed_core_unit(&unit.expr).expect("embeds"));
 
         // Run through the pipeline
         loader.merge_units(&[input_obj]).unwrap();
         loader.cook().unwrap();
         println!("\n--- After cooking ---");
-        println!("{}", quote_embed_core_unit(&loader.core().expr));
+        println!(
+            "{}",
+            quote_embed_core_unit(&loader.core().expr).expect("embeds")
+        );
 
         // Try to run inline
         match loader.inline() {
@@ -273,7 +276,10 @@ mod tests {
 
         // Check the final core
         println!("\n--- Final core ---");
-        println!("{}", quote_embed_core_unit(&loader.core().expr));
+        println!(
+            "{}",
+            quote_embed_core_unit(&loader.core().expr).expect("embeds")
+        );
     }
 
     #[test]
@@ -348,7 +354,7 @@ mod tests {
         let unit = loader.translate(&input_obj).unwrap();
 
         println!("\n--- After desugaring ---");
-        println!("{}", quote_embed_core_unit(&unit.expr));
+        println!("{}", quote_embed_core_unit(&unit.expr).expect("embeds"));
 
         // Also run cooking to see what happens
         loader.merge_units(&[input_obj]).unwrap();
@@ -356,7 +362,7 @@ mod tests {
         let cooked = loader.core();
 
         println!("\n--- After cooking ---");
-        println!("{}", quote_embed_core_unit(&cooked.expr));
+        println!("{}", quote_embed_core_unit(&cooked.expr).expect("embeds"));
         println!("=== End Core Expression ===\n");
     }
 

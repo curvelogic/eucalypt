@@ -637,7 +637,7 @@ or: __OR
 ## presence of lambdas.
 ##
 
-` { doc: "`l = r` - `true` if and only if value `l` equals value `r`."
+` { doc: "`l = r` - `true` if and only if value `l` equals value `r`. Sets and dicts are equal when their contents are; two blocks must also have their keys in the same order."
     type: s"a → a → bool"
     export: :suppress
     associates: :left
@@ -800,11 +800,11 @@ neg?: < 0
     type: s"string → number" }
 num: __NUMPARSE
 
-` { doc: "`floor(n)` - round number downwards to nearest integer."
+` { doc: "`floor(n)` - round `n` downwards to an integer: `floor(2.7)` is 2 and `floor(-2.7)` is -3. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is."
     type: s"number → number" }
 floor: __FLOOR
 
-` { doc: "`ceiling(n)` - round number upwards to nearest integer."
+` { doc: "`ceiling(n)` - round `n` upwards to an integer: `ceiling(2.2)` is 3 and `ceiling(-2.2)` is -2. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is."
     type: s"number → number" }
 ceiling: __CEILING
 
@@ -940,7 +940,7 @@ __lcm(a, b): ((a = 0) ∨ (b = 0)) then(0, div(abs(a), __gcd(abs(a), abs(b))) * 
     precedence: :bool-unary }
 (⊝ n): __BITNOT(n)
 
-` { doc: "`n ≪ k` - left shift `n` by `k` bits."
+` { doc: "`n ≪ k` - left shift `n` by `k` bits. A result that does not fit in a 64-bit signed integer is an error."
     type: s"number → number → number"
     export: :suppress
     associates: :left
@@ -973,7 +973,7 @@ bit: {
       type: s"number → number" }
   not(n): __BITNOT(n)
 
-  ` { doc: "Left shift `n` by `k` bits."
+  ` { doc: "Left shift `n` by `k` bits. A result that does not fit in a 64-bit signed integer is an error."
       type: s"number → number → number" }
   shl(n, k): __SHL(n, k)
 

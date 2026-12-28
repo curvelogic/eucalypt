@@ -718,7 +718,7 @@ impl StgIntrinsic for Lte {
 
 impl CallGlobal2 for Lte {}
 
-/// CEIL(x)
+/// CEILING(x) - the least integer not below `x`.
 pub struct Ceil;
 
 impl StgIntrinsic for Ceil {
@@ -733,29 +733,13 @@ impl StgIntrinsic for Ceil {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), crate::eval::error::ExecutionError> {
-        let x = num_arg(machine, view, &args[0])?;
-
-        if x.is_i64() || x.is_u64() {
-            machine_return_num(machine, view, x)
-        } else if let Some(val) = x.as_f64() {
-            if let Some(ret) = Number::from_f64(val.ceil()) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericDomainError(
-                    machine.annotation(),
-                    x,
-                    Number::from(0),
-                ))
-            }
-        } else {
-            unreachable!();
-        }
+        round_with(machine, view, args, f64::ceil)
     }
 }
 
 impl CallGlobal1 for Ceil {}
 
-/// FLOOR(x)
+/// FLOOR(x) - the greatest integer not above `x`.
 pub struct Floor;
 
 impl StgIntrinsic for Floor {
@@ -770,32 +754,16 @@ impl StgIntrinsic for Floor {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), crate::eval::error::ExecutionError> {
-        let x = num_arg(machine, view, &args[0])?;
-
-        if x.is_i64() || x.is_u64() {
-            machine_return_num(machine, view, x)
-        } else if let Some(val) = x.as_f64() {
-            if let Some(ret) = Number::from_f64(val.floor()) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericDomainError(
-                    machine.annotation(),
-                    x,
-                    Number::from(0),
-                ))
-            }
-        } else {
-            unreachable!();
-        }
+        round_with(machine, view, args, f64::floor)
     }
 }
 
 impl CallGlobal1 for Floor {}
 
-/// Apply a float rounding function to a number argument, as `ROUND` and
-/// `TRUNC` do: an integer argument is returned unchanged, a float is
-/// rounded by `f` and returned as [`num_from_floored`] gives it, and a
-/// non-finite float is a numeric domain error, as for `FLOOR` and `CEILING`.
+/// Apply a float rounding function to a number argument, as `FLOOR`,
+/// `CEILING`, `ROUND` and `TRUNC` do: an integer argument is returned
+/// unchanged, a float is rounded by `f` and returned as [`num_from_floored`]
+/// gives it, and a non-finite float is a numeric domain error.
 fn round_with(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
@@ -1740,7 +1708,8 @@ impl StgIntrinsic for BitNot {
 
 impl CallGlobal1 for BitNot {}
 
-/// SHL(n, k) - left shift n by k bits
+/// SHL(n, k) - left shift n by k bits, that is `n * 2^k`: a result outside
+/// the signed 64-bit range is a numeric range error, as for `MUL`.
 pub struct Shl;
 
 impl StgIntrinsic for Shl {
@@ -1764,6 +1733,9 @@ impl StgIntrinsic for Shl {
             return Err(ExecutionError::BitshiftRangeError(smid, k));
         }
         let result = n << k;
+        if result >> k != n {
+            return Err(ExecutionError::NumericRangeError(smid, x, y));
+        }
         machine_return_num(machine, view, Number::from(result))
     }
 }

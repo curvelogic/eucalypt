@@ -21,6 +21,14 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **Some git imports are refused** (see *Fixed*): one with an `ext::` or `fd::` URL, or with a `commit` that begins with `-`, contains `:` or is `bare`. SHAs, tags and other branches work as before; one with a `/` in its name is still refused.
 - **Numbered anaphora, format specs and `par-map` values have limits** (see *Fixed*): 254 for the number in `_N`, `•N` or `{N}`; 65,535 for a width or precision; and 10,000 levels of nesting (400 in the browser build) for a value given to or returned by a worker. Something larger that worked before now stops with an error.
 - **`--heap-limit-mib` also holds inside a built-in function** (see *Fixed*): a program that passed the limit for a moment, because one call built a result larger than the limit, can now stop with `heap limit exceeded` even if it drops the result at once.
+- **A YAML file with several documents is an error** (see *Fixed*): the first was read and the rest dropped. This includes a file that ends in a lone `---`. `parse-as(:yaml)` and a line of a JSON Lines file follow the same rule.
+- **EDN import keeps namespaces and every top-level form** (see *Fixed*): the key of `{:db/id 1}` is `db/id` and was `id`, and text with several forms is a list of them, where it was the first.
+- **`parse-as(:edn)` gives an `#inst` in ISO 8601 form** (see *Fixed*): `2020-01-02T03:04:05+00:00`, where it was `2020-01-02 03:04:05 +00:00`.
+- **`eu -Q run f.eu` runs `f.eu`** (see *Fixed*): a subcommand may follow options. A file with the name of a subcommand, after an option, must now be written `./run`.
+- **JSON and EDN output keep the order of keys** (see *Fixed*): they were sorted.
+- **`eu dump ast --embed`, and `--embed` on the `stg`, `runtime`, `demands` and `reflatten` phases, are usage errors** (see *Fixed*): the first printed the source, and the others ignored the option.
+- **Date-times are written in ISO 8601 form** in JSON, YAML, HTML and text output, as `2024-03-15T14:30:00+01:00`, where they were `2024-03-15 14:30:00 +01:00`. YAML output is read back as a date-time.
+- **A block among the contents of an HTML element is an error** (see *Fixed*): it was dropped.
 - **`eu fmt` exits with 2 for an error, and `--write` needs a file** (see *Fixed*): a file that could not be read or parsed gave 1, as a file that `--check` would reformat does. `eu fmt --write` with standard input printed the result; it is now an error.
 - **A name defined in two nested scopes can give a different, correct result** (see *Fixed*): code in the outer scope that used the outer definition was sometimes given the inner one.
 - **A call with more than 255 arguments is an error** (see *Fixed*): it was left out of the output, or failed with an unrelated message.
@@ -29,6 +37,15 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`cal.zdt` with a named zone uses the offset at the time given** (see *Fixed*): it used the zone's offset on 1 January 2000, so summer times were an hour out. A time that the clocks skip is an error.
 - **`transpose` of rows with different lengths is an error** (see *Fixed*) when the column where one ends is read: when the first row was the shortest, the rest of the others was dropped.
 - **`str.starts-with?` and `str.ends-with?` anchor the whole pattern** (see *Fixed*): `"xb" str.starts-with?("a|b")` was true.
+- **`=` and `!=` compare sets and dicts by contents** (see *Fixed*): two built separately were never equal, and now are if they hold the same.
+- **`floor`, `ceiling`, `⌊n⌋` and `⌈n⌉` give an integer** (see *Fixed*): `floor(2.7)` was `2.0` in JSON.
+- **A left shift that overflows is an error** (see *Fixed*): bits shifted past the 64th were lost, so `1 ≪ 63` was negative and `2 ≪ 63` was 0.
+- **An array has at most 32 dimensions** (see *Fixed*): one with more is an error when it is created.
+- **A `:` in a list is an error, except in a parameter** (see *Fixed*): `[1 : [2, 3]]` was read as `[1, [2, 3]]`.
+- **A list left open at the end of the input is an error** (see *Fixed*): it was read as if it were closed.
+- **An operator before its operand can follow any other operator** (see *Fixed*): `3 * ∸ 2` is `-6`, where it was an error or a different result.
+- **`eu test` fails a target with no checks, and one that stops with an error** (see *Fixed*): the second passed if its `verify` function did not look at `exit`.
+- **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
 
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
@@ -71,7 +88,15 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`par-map` within `par-map` runs in the same worker** — each level started more processes, so a function that used `par-map` on itself could start any number.
 - **`graph` functions check the number of nodes** — a very large one stopped with an internal panic or used memory the heap limit does not count.
 - **`meta` takes time in proportion to the layers of metadata** — it doubled with each layer.
-- **An array of very many dimensions is refused quickly** — rendering one took memory in the square of their number before it reached the limit on nesting.
+- **An array of very many dimensions is refused at once** — `arr.zeros`, `arr.of`, `arr.reshape` and the other functions that create one accept at most 32. Rendering one with thousands used up memory before it failed.
+- **Sets and dicts with the same contents are equal** — `=` asked whether they were the same object, so `([1, 2] set.of) = ([2, 1] set.of)` was false. The values of a dict are compared as `=` compares them. Two blocks are still equal only when their keys are in the same order.
+- **`floor` and `ceiling` return integers** — as `round` and `trunc` do, when the result fits in 64 bits.
+- **A mistake in a list is reported** — a list with no `]` before the end of the input was accepted, and the `:` of a `[head : tail]` pattern was ignored in a list that is not a pattern.
+- **An operator before its operand can follow one that binds more tightly** — `3 * ∸ 2` and `1 + ▶y`, where `▶` is a prefix operator of low precedence, applied the first operator before its right operand was read.
+- **A string, symbol or number that is not finished says so** — a string of one quote, or one that ends in an escaped quote, and `1.` were reported as something else or not at the right place.
+- **`eu test` does not pass a target that checked nothing** — an empty target passed, and so did one that stopped with an error when its `verify` function was content with the rest of the evidence. A test that expects an error passes if its `verify` function checks `exit`.
+- **`=!` with a symbol sets the key as `state.put` does** — in state code, `:total =! 7` was ignored when the state had no `total`.
+- **A left shift does not lose bits** — `≪` and `bit.shl` stop with the overflow error that `*` gives.
 - **Some syntax errors are errors, not panics** — a `'` at the very end of a file, a dot with nothing after a monadic block, and an input or import named `[` or `[é` stopped with an internal panic.
 - **An environment variable or argument that is not Unicode is not a panic** — `eu` could not run at all with one set. What cannot be read is now shown as U+FFFD in `io.env`. A command-line argument that is not Unicode is now a usage error.
 - **`eu fmt` never changes what a program means** — `--reformat` ran neighbouring operators together (`x ! - - y` became `x!--y`), dropped a shorthand name after a rename in a block pattern (`{k: kk, m}`) and moved a comment at the end of a line to the next declaration. Both modes now parse their result again and refuse it, with an error, if more than the layout would change. Parse errors are shown with their place in the source, and the default mode strips whitespace at the ends of lines, as it promised to.
@@ -95,6 +120,20 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The heap limit holds within one built-in call** — nothing is collected while a built-in function runs, so one that builds a long list, such as `str.letters` of a long string or `arr.indices` of a large array, could take all the machine's memory whatever `--heap-limit-mib` said. A call that itself allocates more than the limit, and takes the heap to twice the limit, now stops with `heap limit exceeded`, as does one that asks for a single object larger than the limit. Garbage left by earlier calls, or by what a call evaluates, is now collected as soon as it presses on the limit rather than some steps later.
 - **Nested brackets parse in linear time** — at each bracket such as `⟦` the parser read ahead to its close, to tell a block from an expression, so nested ones cost their depth times the length of the text: 9,000 around a 2 MB file took over half a minute. One pass over the text now settles them all.
 - **`par-map` of a value nested too deeply is an error, not a crash** — copying the value to or from a worker overflowed the native stack. More than 10,000 levels of lists and blocks now stops with `the value is nested too deeply`, located at the call.
+- **A failed run leaves the `-o` file alone** — `eu -o FILE` emptied the file before it compiled anything, so an error destroyed the last good output. The file is now written once the run has succeeded. A path that cannot be written is still found before the program runs, and the error names it.
+- **`eu` no longer panics when it cannot write to standard error** — `eu -S f.eu 2>&1 | head -1`, or a full disk behind `2>`, ended with a Rust backtrace and exit 101. The run now keeps its own exit code.
+- **A subcommand is recognised after options** — `eu -Q run f.eu` tried to read a file called `run`.
+- **Imports no longer lose or misread data** — a YAML file with several documents gave only the first; EDN dropped keyword namespaces, so `{:x/a 1 :y/a 2}` had one key, and read only the first of several forms; YAML text such as `TRUEISH` was read as `false`, and `.nanometre` was an error.
+- **A TOML time with no date, and an EDN `#inst`, can be used** — both were imported and then failed as a "bad datetime format".
+- **A byte-order mark at the start of a file is ignored** — it became part of the first key of a YAML file, and made a `.eu` file unreadable.
+- **Clearer errors in data** — an error in a JSON Lines file is shown where it is, not at line 1; YAML and JSON nested past the parser's 255 levels say so; an error in YAML after text that is not ASCII points at the right place; and `.inf` and `.nan` say that a number cannot be infinite or NaN.
+- **The type checker sees standard input** — an input read from standard input was empty when the checker loaded it, so `eu edn@-` printed a spurious warning.
+- **JSON and EDN output keep the order in which keys were written**, as YAML and TOML output do. `-x eu` writes a repeated key once, with its last value, as they do. Records read as a stream (`csv-stream@`, `jsonl-stream@`) keep theirs too.
+- **HTML output keeps what follows a tag that has no attribute block** — `[:p, "text"]` rendered as `<p></p>`.
+- **`-x eu` output can be read back** — keys and symbols such as `hello world` were written without quotes, braces in a string were not doubled, a string with a `"`, `\` or control character was not a c-string, numbers could have an exponent, and date-times were strings.
+- **`eu dump cooked --embed` writes what `parse-embed: :CORE` reads**, as do the other core phases — it wrote a comment that held bare tags and numbered variables. `parse-embed` now also reads `true`, `false` and `null`, quoted names, strings with escapes and `c-type`, and it reports an error in the fallback of a `c-lookup`, which it ignored. The dump holds the prelude, so it runs by itself, and core that cannot be written (a stream import, or very deep nesting) is an error that says so.
+- **`!eu::suppress` hides YAML mappings and lists**, not only single values.
+- **A number literal is the nearest number that eucalypt can hold** — one with many digits could be one step away from it.
 
 ## [0.16.4] - 2026-12-25
 

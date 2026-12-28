@@ -1,0 +1,3 @@
+exit: 1
+stderr: "unterminated list \(missing '\]'\)"
+location: 2:13

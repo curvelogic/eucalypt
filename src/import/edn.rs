@@ -1,6 +1,6 @@
 //! EDN import
 
-use std::iter;
+use std::{cell::Cell, iter};
 
 use super::{error::SourceError, nesting};
 use crate::{
@@ -8,13 +8,13 @@ use crate::{
     core::expr::{acore, RcExpr},
 };
 use codespan::Span;
-use edn_format::{parse_str, ParserError, Value};
+use edn_format::{parse_str, Parser, ParserError, ParserErrorWithContext, ParserOptions, Value};
 use serde_json::Number;
 
 /// Read EDN format data
 ///
-/// Note that EDN files may have many top-level items, until we
-/// support streaming, we need to read on and return as a list.
+/// EDN text may hold several top-level forms, which are returned as a list. A
+/// single form is returned as itself.
 ///
 /// When `data_only` is `true`, `#inst` datetime values are returned as plain
 /// strings rather than `ZDT.PARSE` applications. This must be set when parsing
@@ -31,8 +31,8 @@ pub fn read_edn<'smap>(
     let cut = nesting::edn_cut_character(text)
         .map(|offset| format!("{}uzzzz{}", &text[..offset], &text[offset + 1..]));
     let text = cut.as_deref().unwrap_or(text);
-    let edn = match parse_str(text) {
-        Ok(edn) => edn,
+    let forms = match read_forms(text) {
+        Ok(forms) => forms,
         // edn-format reads an unsuffixed integer only as an i64 and rejects
         // a wider one (`BadInt`) before eucalypt sees it. Third-party EDN can
         // hold such integers without the `N` suffix eucalypt's exporter
@@ -41,7 +41,7 @@ pub fn read_edn<'smap>(
         // just as for the suffixed form.
         Err(e) if matches!(e.error, ParserError::BadInt { .. }) => {
             match suffix_wide_integers(text) {
-                Some((suffixed, inserted)) => parse_str(&suffixed).map_err(|mut e| {
+                Some((suffixed, inserted)) => read_forms(&suffixed).map_err(|mut e| {
                     // Report the position in the text the user wrote, not
                     // in the rewritten text. edn-format 3.3 fills its `row`
                     // field with the column and `col` with the line.
@@ -53,7 +53,53 @@ pub fn read_edn<'smap>(
         }
         Err(e) => return Err(SourceError::InvalidEdn(Box::new(e), file_id)),
     };
-    value_to_core(&edn, file_id, data_only)
+    match forms.as_slice() {
+        [form] => value_to_core(form, file_id, data_only),
+        forms => forms
+            .iter()
+            .map(|form| value_to_core(form, file_id, data_only))
+            .collect::<Result<Vec<RcExpr>, SourceError>>()
+            .map(acore::list),
+    }
+}
+
+/// Every top-level form in `text`, of which there must be one.
+fn read_forms(text: &str) -> Result<Vec<Value>, ParserErrorWithContext> {
+    let first = parse_str(text)?;
+    // The parser of several forms does not say where an error is, so count the
+    // characters it has taken.
+    let taken = Cell::new(0);
+    let chars = text.chars().inspect(|_| taken.set(taken.get() + 1));
+    let rest = Parser::from_iter(chars, ParserOptions::default())
+        .skip(1)
+        .map(|form| {
+            form.map_err(|error| {
+                let (mut line, mut col) = (1, 0);
+                for c in text.chars().take(taken.get()) {
+                    match c {
+                        '\n' => (line, col) = (line + 1, 0),
+                        _ => col += 1,
+                    }
+                }
+                // edn-format 3.3 fills its `row` field with the column and
+                // `col` with the line.
+                ParserErrorWithContext {
+                    context: Vec::new(),
+                    row: col,
+                    col: line,
+                    error,
+                }
+            })
+        });
+    iter::once(Ok(first)).chain(rest).collect()
+}
+
+/// A keyword's, symbol's or tag's name, with its namespace if it has one.
+fn qualified(namespace: Option<&str>, name: &str) -> String {
+    match namespace {
+        Some(namespace) => format!("{namespace}/{name}"),
+        None => name.to_string(),
+    }
 }
 
 /// Whether `c` ends an EDN token.
@@ -158,8 +204,8 @@ fn value_to_key(edn: &Value, file_id: usize) -> Result<String, SourceError> {
     match edn {
         Value::Character(c) => Ok(c.to_string()),
         Value::String(s) => Ok(s.to_string()),
-        Value::Symbol(sym) => Ok(sym.name().to_string()),
-        Value::Keyword(kw) => Ok(kw.name().to_string()),
+        Value::Symbol(sym) => Ok(qualified(sym.namespace(), sym.name())),
+        Value::Keyword(kw) => Ok(qualified(kw.namespace(), kw.name())),
         v => Err(SourceError::InvalidBlockKey(
             v.to_string(),
             file_id,
@@ -174,8 +220,8 @@ fn value_to_core(edn: &Value, file_id: usize, data_only: bool) -> Result<RcExpr,
         Value::Boolean(b) => Ok(acore::bool_(*b)),
         Value::Character(c) => Ok(acore::str(c.to_string())),
         Value::String(s) => Ok(acore::str(s)),
-        Value::Symbol(sym) => Ok(acore::sym(sym.name())),
-        Value::Keyword(kw) => Ok(acore::sym(kw.name())),
+        Value::Symbol(sym) => Ok(acore::sym(qualified(sym.namespace(), sym.name()))),
+        Value::Keyword(kw) => Ok(acore::sym(qualified(kw.namespace(), kw.name()))),
         Value::Integer(i) => Ok(acore::num(*i)),
         Value::Float(f) => match Number::from_f64(f.into_inner()) {
             Some(n) => Ok(acore::num(n)),
@@ -230,11 +276,11 @@ fn value_to_core(edn: &Value, file_id: usize, data_only: bool) -> Result<RcExpr,
             .map(acore::list),
         Value::Inst(dt) => {
             if data_only {
-                Ok(acore::str(dt.to_string()))
+                Ok(acore::str(dt.to_rfc3339()))
             } else {
                 Ok(acore::app(
                     acore::bif("ZDT.PARSE"),
-                    vec![acore::str(dt.to_string())],
+                    vec![acore::str(dt.to_rfc3339())],
                 ))
             }
         }
@@ -244,7 +290,10 @@ fn value_to_core(edn: &Value, file_id: usize, data_only: bool) -> Result<RcExpr,
         )),
         Value::TaggedElement(t, e) => Ok(acore::meta(
             value_to_core(e, file_id, data_only)?,
-            acore::block(iter::once(("tag".to_string(), acore::str(t.name())))),
+            acore::block(iter::once((
+                "tag".to_string(),
+                acore::str(qualified(t.namespace(), t.name())),
+            ))),
         )),
     }
 }
@@ -267,6 +316,29 @@ mod tests {
             acore::num(9_999_999_999_999_999_999u64)
         );
         assert_eq!(read("18446744073709551615N").unwrap(), acore::num(u64::MAX));
+    }
+
+    /// `edn-format` itself overflows the stack or panics on these.
+    #[test]
+    fn a_later_form_is_checked_before_it_is_read() {
+        let deep = format!("1 {}", "[".repeat(200_000));
+        assert!(matches!(read(&deep), Err(SourceError::NestedTooDeeply(..))));
+        assert!(matches!(
+            read("1 \\uaaaé"),
+            Err(SourceError::InvalidEdn(..))
+        ));
+    }
+
+    #[test]
+    fn an_error_after_the_first_form_is_reported_where_it_is() {
+        let position = |text: &str| match read(text) {
+            // edn-format's `row` field holds the column.
+            Err(SourceError::InvalidEdn(e, _)) => (e.col, e.row),
+            other => panic!("{text} read as {other:?}"),
+        };
+        assert_eq!(position("1\n2 }"), (2, 3));
+        assert_eq!(position("[1] 9999999999999999999 )"), (1, 25));
+        assert_eq!(read("1 #_ 2 ; three").unwrap(), acore::num(1));
     }
 
     #[test]

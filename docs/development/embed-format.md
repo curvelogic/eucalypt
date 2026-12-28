@@ -8,8 +8,11 @@ and programmatic construction of compiler intermediate representations.
 
 Embedding works in two directions:
 
-- **Embed** (`Embed` trait): converts a core/STG expression into a
-  eucalypt AST representation (tagged lists)
+- **Embed** (`Embed` trait, `src/core/export/embed.rs`): converts a core
+  expression into tagged lists. `eu dump <phase> --embed` prints them as a
+  parse-embed block. The dump holds the prelude, so it can be run by
+  itself, with or without `-Q`. The prelude is compiled from source for this,
+  as with `--source-prelude`. Syntax trees and STG are not supported yet
 - **Disembed** (parse-embed): reads tagged list structures from
   eucalypt source and reconstructs core expressions
 
@@ -22,7 +25,7 @@ metadata key indicating the target representation:
 { parse-embed: :CORE }
 
 ` { embedding: :core }
-CORE: [:c-app [:c-bif :HEAD] [[:c-var "x"]]]
+CORE: [:c-app, [:c-bif, :HEAD], [[:c-var, "x"]]]
 ```
 
 The `parse-embed` metadata value determines the interpreter:
@@ -31,7 +34,8 @@ The `parse-embed` metadata value determines the interpreter:
 
 ## Core Embedding Tags
 
-All core embedding tags use the `c-` prefix.
+All core embedding tags use the `c-` prefix. The items of a list are separated
+by commas, which the tables here leave out.
 
 ### Variables and Names
 
@@ -44,15 +48,21 @@ All core embedding tags use the `c-` prefix.
 
 | Tag | Format | Description |
 |-----|--------|-------------|
-| `c-lit` | `[:c-lit value]` | Primitive value (string, symbol, number, boolean, null) |
+| `c-lit` | `[:c-lit value]` | Primitive value (string, symbol, number, boolean, null, type) |
+| `c-type` | `[:c-type "text"]` | Type whose text no `s"…"` literal can hold here |
 | `c-bif` | `[:c-bif :NAME]` | Built-in function reference |
 
 Literal values are represented directly:
-- Strings: `"hello"`
+- Strings: `"hello"`, or a c-string such as `c"a\n\{b\}"` if the text needs
+  escapes or has a brace, which would make a plain string a pattern
 - Symbols: `:foo`
 - Numbers: `42`, `3.14`
 - Booleans: `true`, `false`
 - Null: `null`
+- Types: `s"number → string"`. A type that contains a `"`, or `_` for a type to
+  infer, is written as a string instead: `[:c-type "number → _"]`
+
+Names and lookup keys are strings, and may be c-strings too.
 
 ### Compound Expressions
 
@@ -62,6 +72,11 @@ Literal values are represented directly:
 | `c-block` | `[:c-block {key: val, ...}]` | Block/object construction |
 | `c-args` | `[:c-args arg1 arg2 ...]` | Function argument tuple |
 | `c-soup` | `[:c-soup item1 item2 ...]` | Operator soup (unresolved precedence) |
+| `c-bracket-soup` | `[:c-bracket-soup item1 item2 ...]` | Operator soup inside idiot brackets, collected as a list |
+
+Keys are quoted where they need to be, as in `{'a b': [:c-lit 1]}`. A quoted
+name cannot hold a `'`, so a block with such a key is a list of pairs:
+`[:c-block [["it's", [:c-lit 1]]]]`.
 
 ### Binding and Abstraction
 
@@ -71,6 +86,29 @@ Literal values are represented directly:
 | `c-lam` | `[:c-lam ["p1" "p2"] body]` | Lambda function |
 | `c-app` | `[:c-app func [arg1 arg2]]` | Function application |
 
+A last item may say what kind of let or lambda it is:
+
+- `c-let`: `:block` for the let that a block declaration makes,
+  `:destructure-block` or `:destructure-list` for one made from a parameter
+  pattern, `:unit-scope` for a copy of an earlier unit's.
+- `c-lam`: `:inline` for a lambda marked for inlining.
+
+Variables are written by name. Where a name would hide another that is in
+use, its binder is written with a number after it, as in `x-2`.
+
+### What Cannot Be Written
+
+`eu dump <phase> --embed` stops with an error that gives the reason, and writes
+nothing, if the core:
+
+- reads a stream import (`jsonl-stream@` and the like), which is a file that the
+  running `eu` has open
+- is nested so deeply that the parser would refuse its text
+
+Two things differ from the other forms of a dump. After pruning, a type that
+names another (`s"Shape"`) is written in full, as the definition may be gone.
+The types of the prelude's operators are left out, as cooking ignores them.
+
 ### Metadata and Lookup
 
 | Tag | Format | Description |
@@ -79,20 +117,29 @@ Literal values are represented directly:
 | `c-lookup` | `[:c-lookup obj "key"]` | Property lookup |
 | `c-lookup` | `[:c-lookup obj "key" fallback]` | Lookup with fallback |
 
+A dynamic lookup such as `block.(x + y)` looks up each name in the block, with
+the variable of that name as the fallback. So a fallback, unlike any other
+expression, may be a `c-var` that nothing binds; it matters only if the lookup
+fails.
+
 ### Operators
 
 | Tag | Format | Description |
 |-----|--------|-------------|
 | `c-op` | `[:c-op :fixity precedence expr]` | Operator with fixity info |
 
-Fixity values: `:nullary`, `:prefix`, `:postfix`, `:infixl`, `:infixr`
+Fixity values: `:nullary`, `:unary-prefix`, `:unary-postfix`, `:infix-left`,
+`:infix-right`
 
 ### Anaphora
 
 | Tag | Format | Description |
 |-----|--------|-------------|
-| `c-bk-ana` | `[:c-bk-ana]` | Block anaphor |
-| `c-ex-ana` | `[:c-ex-ana]` | Expression anaphor |
+| `c-bk-ana` | `[:c-bk-ana "•0"]` | Block anaphor |
+| `c-ex-ana` | `[:c-ex-ana "_0"]` | Expression anaphor |
+
+The string is the anaphor as written (`"_"`, `"_0"`, `"•"`), or `"left"` or
+`"right"` for one that a section implies.
 
 ### Error Markers
 
@@ -165,7 +212,7 @@ eucalypt code:
 x: 42
 
 ` { parse-embed: :CORE }
-result: [:c-app [:c-bif :HEAD] [[:c-var "x"]]]
+result: [:c-app, [:c-bif, :HEAD], [[:c-var, "x"]]]
 ```
 
 The `c-var "x"` reference will be resolved to the `x` binding in the
@@ -175,7 +222,7 @@ For `c-let` and `c-lam`, the bound variable names are added to the
 scope for the duration of their body:
 
 ```
-[:c-let {y: [:c-lit 10]} [:c-var "y"]]
+[:c-let, {y: [:c-lit, 10]}, [:c-var, "y"]]
 ```
 
 ### STG Embed Scoping
@@ -191,6 +238,6 @@ The embed format is stable by convention. Changes to tag names, argument
 order, or representation structure should be documented here and made
 deliberately with backward compatibility in mind.
 
-The format is not enforced by snapshot tests. Correctness is verified
-by round-trip tests (embed then disembed) and by unit tests on
-individual expression types.
+The format is not enforced by snapshot tests. A property test embeds
+arbitrary core and reads it back (`src/core/export/embed.rs`), and
+`tests/written_forms_test.rs` runs the dumps of a whole program.

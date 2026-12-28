@@ -91,15 +91,13 @@ two bracket pairs for rounding:
 ⌈[x]⌉: x ceiling   # prelude: ceiling bracket
 ⌊[x]⌋: x floor     # prelude: floor bracket
 
-⌈3.2⌉    # => 4.0
-⌊3.8⌋    # => 3.0
-⌈-1.5⌉   # => -1.0
-⌊-1.5⌋   # => -2.0
+⌈3.2⌉    # => 4
+⌊3.8⌋    # => 3
+⌈-1.5⌉   # => -1
+⌊-1.5⌋   # => -2
 ```
 
-The result is a whole float, as from `ceiling` and `floor`. JSON output
-shows it as `4.0`; YAML and EDN output print it as `4`. It equals the
-integer `4`. For an integer result use `round` or `trunc`.
+The result is an integer, as from `ceiling`, `floor`, `round` and `trunc`.
 
 **Bracket parameter pattern**: the declaration's parameter is always
 the *list* of collected items. Use destructuring when the bracket
@@ -989,7 +987,7 @@ not the block type `block(T)`.
 
 `arr` holds n-dimensional arrays of numbers. Build one from nested lists
 with `arr.of` (the shape comes from the nesting; ragged input is an error)
-and read it back with `arr.to-nested`. Axis-taking functions put the axis
+and read it back with `arr.to-nested`. An array has at most 32 dimensions. Axis-taking functions put the axis
 first and the array last, for pipelines.
 
 ```
@@ -1563,7 +1561,7 @@ These **do exist** and are commonly available:
 - `abs(n)` — absolute value
 - `mulmod(a, b, m)`, `powmod(b, e, m)`, `modinv(a, m)` — exact modular arithmetic for 64-bit signed integers (no overflow from `a * b % m`); result in `[0, m)`
 - `ln(x)`, `log2(x)`, `log10(x)`, `log(b, x)` (base first: `1000 log(10)` is 3), `exp(x)`, `sqrt(x)` — float results; an argument outside the domain (`x <= 0` for logs, `x < 0` for `sqrt`, base `<= 0` or 1) or an `exp` overflow is an error, never NaN or infinity
-- `round(x)`, `trunc(x)` — nearest integer with halves rounded **away from zero** (`round(2.5)` is 3, `round(-2.5)` is -3; not to even), and the integer part towards zero (`trunc(-2.7)` is -2); an integer comes back unchanged, and the result is an integer within the 64-bit signed range (unlike `floor` and `ceiling`, which give a whole float such as `2.0` for a float)
+- `round(x)`, `trunc(x)` — nearest integer with halves rounded **away from zero** (`round(2.5)` is 3, `round(-2.5)` is -3; not to even), and the integer part towards zero (`trunc(-2.7)` is -2); an integer comes back unchanged, and the result is an integer within the 64-bit signed range, as for `floor` and `ceiling`
 - `ilog(b, n)` — exact integer floor log: the largest `k` with `b^k <= n`, integer arithmetic only; `b` an integer `>= 2`, `n` an integer `>= 1`
 - `crt[[r, m], ...]` — Chinese remainder theorem: least `x ≥ 0` with `x ≡ r (mod m)` for every pair; moduli must be pairwise coprime (else a `modinv` error); `[] crt` is 0
 - `gcd(a, b)`, `lcm(a, b)` — integer greatest common divisor / least common multiple, non-negative; `gcd(0, b)` is `|b|`, `lcm(0, _)` is 0; a non-integer is an error
@@ -1717,15 +1715,14 @@ from it.
 ### 5.21 Cons Pattern Only Valid in Function Parameters
 
 The `[h : t]` destructuring pattern is only valid in a **function
-parameter position**. In a list expression the colon is ignored, with no
-error or warning, so the list is not the one you meant:
+parameter position**. In a list expression the colon is an error:
 
 ```eu,notest
 # VALID — cons pattern in function parameter
 first([h : t]): h
 
 # INVALID — colon is not a list separator in expressions
-bad: [1 : [2, 3]]   # => [1, [2, 3]], not [1, 2, 3]
+bad: [1 : [2, 3]]   # error: a list cannot contain ':'
 ```
 
 In expressions, use the `‖` cons operator or `cons` prelude function:
