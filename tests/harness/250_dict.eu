@@ -198,10 +198,10 @@ api: {
     (dict.of[[2, :b], [1, :a], [2, :c]] dict.to-list) = (dict.empty dict.assoc(2, :b) dict.assoc(1, :a) dict.assoc(2, :c) dict.to-list)
   ]
 
-  ` "`str.of` and `=` (reference identity, as for sets)"
-  identity: [(d str.of) = "<dict:3>", d = d]
+  ` "`str.of`, and `=` of a dict with itself"
+  self: [(d str.of) = "<dict:3>", d = d]
 
-  ok: [construction, lookup, dict-first, updates, equal-keys, integer-form, numbers, order, list-keys, values, bulk-checks, identity] concat all-true?
+  ok: [construction, lookup, dict-first, updates, equal-keys, integer-form, numbers, order, list-keys, values, bulk-checks, self] concat all-true?
 }
 
 #
@@ -714,5 +714,44 @@ computed-args: {
     (d dict.dissoc(s("a")) dict.size) = 0,
     d dict.contains?(s("a")),
     (d dict.range(s("a"), s("b")) dict.size) = 1
+  ] all-true?
+}
+
+` { target: :equality
+    doc: "Dicts are equal when their keys and values are, however they were built; blocks also compare the order of their keys (eu-xind0.1)."
+    verify: [:passes] }
+equality: {
+  ` :suppress
+  ab: dict.of[[:a, 1], [:b, [2, 3]]]
+  ` :suppress
+  squares(ks): ks map({ k: • }.([k, k * k])) dict.of
+  ok: [
+    ab = dict.of[[:b, [2, 3]], [:a, 1.0]],
+    ab = (dict.of[[:a, 0], [:b, [2, 3]]] dict.assoc(:a, 1)),
+    ab = ab,
+    (ab != dict.of[[:b, [2, 3]], [:a, 1]]) not,
+    ([] dict.of) = (dict.of[[:a, 1]] dict.dissoc(:a)),
+    squares(range(0, 1000)) = squares(range(0, 1000) reverse),
+    dict.of[[1, ab]] = dict.of[[1.0, ab dict.assoc(:a, 1)]],
+    { d: ab } = { d: dict.of[[:b, [2, 3]], [:a, 1]] },
+    ab != (ab dict.assoc(:a, 2)),
+    ab != (ab dict.assoc(:b, [2, 4])),
+    ab != (ab dict.assoc(:c, 1)),
+    ab != dict.of[[:a, 1], [:c, [2, 3]]],
+    ab != { a: 1 b: [2, 3] },
+    ab != set.of[:a, :b],
+    { a: 1 b: 2 } != { b: 2 a: 1 }
+  ] all-true?
+}
+
+` { target: :equality-lazy
+    doc: "The comparison stops at the first difference: values are not read when the keys differ, nor after the first unequal pair (eu-xind0.1)."
+    verify: [:passes] }
+equality-lazy: {
+  ` :suppress
+  failing(v): dict.of[[:a, v], [:b, panic("compared too far")]]
+  ok: [
+    failing(1) != failing(2),
+    failing(1) != dict.of[[:a, 1], [:c, 1]]
   ] all-true?
 }

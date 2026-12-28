@@ -1,0 +1,3 @@
+exit: 1
+stderr: "unterminated string literal"
+location: 2:9

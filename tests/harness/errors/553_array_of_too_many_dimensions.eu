@@ -1,0 +1,4 @@
+` "eu-xind0.1: arr.of takes the number of dimensions from the nesting, here far too deep to walk recursively"
+result: arr.of(range(0, 200000) foldl(wrap, 1)) arr.rank
+
+wrap(acc, _): [acc]

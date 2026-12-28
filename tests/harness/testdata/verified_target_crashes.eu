@@ -1,0 +1,9 @@
+{ title: "verified target crashes" }
+
+# Fixture for `test_tester_fails_verified_target_that_crashed`: `printed`
+# passes, and nothing it looks at says that the run failed.
+
+printed(context): (context.stderr any(str.contains?("not a number"))) then(:PASS, :FAIL)
+
+` { target: :test-crash verify: [:printed] }
+crash: "not a number" num

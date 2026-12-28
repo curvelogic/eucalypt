@@ -227,10 +227,10 @@ tree-checks: {
     (big set.union(∅) set.size) = n,
     (∅ set.intersect(big) set.size) = 0,
     (big set.diff(big) set.size) = 0,
-    # `=` on sets is identity, and every operation returns a fresh set
-    not((big set.add(3)) = big),
-    not((big set.remove(1)) = big),
-    not(∅ = (∅ set.add(1) set.remove(1))),
+    # An operation that changes nothing gives an equal set
+    (big set.add(3)) = big,
+    (big set.remove(1)) = big,
+    ∅ = (∅ set.add(1) set.remove(1)),
     (drawn set.size) = 50,
     (drawn set.diff(big) set.size) = 0,
     # fixed floats fix the draws of the partial Fisher-Yates over ranks:
@@ -521,6 +521,26 @@ element-access-checks: {
   ]
 }
 
+` "Sets are equal when their elements are, however they were built (eu-xind0.1)"
+equality-checks: {
+  ab: set.of[:a, :b]
+  trues: [
+    ab = set.of[:b, :a, :b],
+    ab = ([:b] set.of set.add(:a)),
+    ab = (ab set.add(:c) set.remove(:c)),
+    (ab != set.of[:b, :a]) not,
+    set.of[1, "x", [2, 3]] = set.of[[2, 3.0], "x", 1.0],
+    ([] set.of) = (ab set.diff(ab)),
+    (range(0, 1000) set.of) = (range(0, 1000) reverse set.of),
+    ab != set.of[:a],
+    ab != set.of[:a, :c],
+    ab != set.of["a", "b"],
+    ab != [:a, :b],
+    [:a, :b] != ab,
+    [ab, 1] = [set.of[:b, :a], 1]
+  ]
+}
+
 pass: [
   construction-checks.trues all-true?,
   empty-checks.trues all-true?,
@@ -539,6 +559,7 @@ pass: [
   , set-operator-checks.trues all-true?
   , union-key-checks.trues all-true?
   , element-access-checks.trues all-true?
+  , equality-checks.trues all-true?
 ] all-true?
 
 RESULT: pass then(:PASS, :FAIL)

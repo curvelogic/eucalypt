@@ -74,59 +74,20 @@ mod support {
     }
 }
 
-impl Validatable for Sym {
-    /// If a symbol is quoted, it must be quoted correctly
-    fn validate(&self, errors: &mut Vec<ParseError>) {
-        if self.text().starts_with('\'') && !self.text().ends_with('\'') {
-            errors.push(ParseError::UnclosedSingleQuote {
-                range: self.syntax().text_range(),
-            })
-        }
-    }
-}
+// The lexer marks a string or quoted name left open at the end of the input
+// and the parser reports it, so nothing here checks for closing quotes.
 
-impl Validatable for Str {
-    /// String quotes must be closed
-    fn validate(&self, errors: &mut Vec<ParseError>) {
-        if self.text().starts_with('"') && !self.text().ends_with('"') {
-            errors.push(ParseError::UnclosedDoubleQuote {
-                range: self.syntax().text_range(),
-            })
-        }
-    }
-}
+impl Validatable for Sym {}
 
-impl Validatable for CStr {
-    /// C-string quotes must be closed
-    fn validate(&self, errors: &mut Vec<ParseError>) {
-        if self.text().starts_with("c\"") && !self.text().ends_with('"') {
-            errors.push(ParseError::UnclosedDoubleQuote {
-                range: self.syntax().text_range(),
-            })
-        }
-    }
-}
+impl Validatable for Str {}
 
-impl Validatable for RawStr {
-    /// Raw string quotes must be closed
-    fn validate(&self, errors: &mut Vec<ParseError>) {
-        if self.text().starts_with("r\"") && !self.text().ends_with('"') {
-            errors.push(ParseError::UnclosedDoubleQuote {
-                range: self.syntax().text_range(),
-            })
-        }
-    }
-}
+impl Validatable for CStr {}
+
+impl Validatable for RawStr {}
 
 impl Validatable for TStr {
     /// ZDT literal must contain a valid timestamp
     fn validate(&self, errors: &mut Vec<ParseError>) {
-        if self.text().starts_with("t\"") && !self.text().ends_with('"') {
-            errors.push(ParseError::UnclosedDoubleQuote {
-                range: self.syntax().text_range(),
-            });
-            return;
-        }
         if let Some(content) = self.value() {
             if parse_zdt_literal(content).is_none() {
                 let reason = zdt_invalid_reason(content);
@@ -139,18 +100,19 @@ impl Validatable for TStr {
     }
 }
 
-impl Validatable for SStr {
-    /// Type-data literal — only validate that it is properly closed
+impl Validatable for Num {
+    /// A number must be well formed
     fn validate(&self, errors: &mut Vec<ParseError>) {
-        if self.text().starts_with("s\"") && !self.text().ends_with('"') {
-            errors.push(ParseError::UnclosedDoubleQuote {
+        if self.value().is_none() {
+            errors.push(ParseError::InvalidNumber {
                 range: self.syntax().text_range(),
+                text: self.text().to_string(),
             });
         }
     }
 }
 
-impl Validatable for Num {}
+impl Validatable for SStr {}
 
 impl Validatable for LiteralValue {
     fn validate(&self, errors: &mut Vec<ParseError>) {
@@ -182,16 +144,7 @@ impl Validatable for UnquotedIdentifier {}
 
 impl Validatable for OperatorIdentifier {}
 
-impl Validatable for SingleQuoteIdentifier {
-    fn validate(&self, errors: &mut Vec<ParseError>) {
-        let name = self.text().strip_prefix('\'');
-        if name.is_some_and(|rest| !rest.ends_with('\'')) {
-            errors.push(ParseError::UnclosedSingleQuote {
-                range: self.syntax().text_range(),
-            })
-        }
-    }
-}
+impl Validatable for SingleQuoteIdentifier {}
 
 impl Validatable for NormalIdentifier {
     fn validate(&self, errors: &mut Vec<ParseError>) {
@@ -381,9 +334,21 @@ impl Validatable for ApplyTuple {
 }
 
 impl Validatable for List {
+    /// Validate a list in an expression. A list pattern, which may have a
+    /// colon, is in a declaration head and is not validated here.
     fn validate(&self, errors: &mut Vec<ParseError>) {
         for item in self.items() {
             item.validate(errors);
+        }
+
+        // In a list that is not closed, the colon is probably that of the
+        // next declaration.
+        if self.close_bracket().is_some() {
+            if let Some(colon) = self.colon() {
+                errors.push(ParseError::ColonInList {
+                    range: colon.text_range(),
+                });
+            }
         }
 
         support::no_error_children(self.syntax(), errors);

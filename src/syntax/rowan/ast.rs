@@ -1030,9 +1030,16 @@ impl List {
     /// Used to detect `[x : xs]` and `[a, b : rest]` patterns in
     /// function parameter positions.
     pub fn has_colon(&self) -> bool {
-        self.0
-            .children_with_tokens()
-            .any(|it| it.as_token().is_some_and(|t| t.kind() == SyntaxKind::COLON))
+        self.colon().is_some()
+    }
+
+    /// The `:` head/tail separator, if any.
+    pub fn colon(&self) -> Option<SyntaxToken> {
+        support::syntax_token(self.syntax(), SyntaxKind::COLON)
+    }
+
+    pub fn close_bracket(&self) -> Option<SyntaxToken> {
+        support::syntax_token(self.syntax(), SyntaxKind::CLOSE_SQUARE)
     }
 
     /// Return `true` if this list node is a cons pattern `[h : t]`.
