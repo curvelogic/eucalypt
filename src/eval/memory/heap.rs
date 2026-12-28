@@ -1566,8 +1566,11 @@ mod oom_tests {
         let mut seed = 0x9e37_79b9_7f4a_7c15;
         let largest = Heap::alloc_size_of(BLOCK_SIZE_BYTES - 16);
         assert_eq!(SizeClass::for_size(largest), SizeClass::Medium);
-        let mut reused = 0;
+        let mut medium_reused = 0;
         for size in (16..=largest).step_by(16) {
+            // Small objects replace the head, medium ones the overflow.
+            let small = SizeClass::for_size(size) == SizeClass::Small;
+            let mut reused = 0;
             let heap = Heap::new();
             let mut bases = BlockBaseSet::default();
             let state = unsafe { &mut *heap.state.get() };
@@ -1580,17 +1583,25 @@ mod oom_tests {
                     state.file_recycled(block);
                 }
             }
-            for _ in 0..8 {
+            // Enough to fill the first, empty, block and several after it.
+            for _ in 0..(8 * BLOCK_SIZE_BYTES / size).max(8) {
                 let space = heap
                     .find_space(size)
                     .unwrap_or_else(|e| panic!("no space for {size} bytes: {e}"));
                 let space = NonNull::new(space as *mut u8).unwrap();
                 let base = bump::block_base_of(space);
                 assert!(space.as_ptr() as usize + size <= base + BLOCK_SIZE_BYTES);
-                reused += usize::from(bases.contains(&base));
+                let block = if small { &state.head } else { &state.overflow };
+                let served = block.as_ref().is_some_and(|b| b.base_address() == base);
+                reused += usize::from(served && bases.contains(&base));
+            }
+            if small {
+                assert!(reused > 0, "{size} bytes: the head never reused a block");
+            } else {
+                medium_reused += reused;
             }
         }
-        assert!(reused > 0, "no allocation reused a block with holes");
+        assert!(medium_reused > 0, "the overflow never reused a block");
     }
 
     #[test]

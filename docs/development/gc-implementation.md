@@ -128,7 +128,8 @@ Each one rounds header plus payload up to 16 bytes, finds space with
   zero), or a fresh block only if `recycled` is still empty
 
 An allocation never collects. It fails with an error when the heap limit
-refuses it, or when the system allocator refuses a large object. A system
+refuses it, when the system allocator refuses a large object, or when the
+size is too large for the 32-bit size in an object's header. A system
 allocation failure for a fresh bump block aborts the process
 (`BumpBlock::new`).
 
