@@ -69,6 +69,37 @@ config:
 
 Note that `<<` merges nested blocks but replaces lists entirely.
 
+## Whose Metadata a Merge Keeps
+
+A block can carry metadata of its own. `left right`, `merge(left, right)` and
+`left << right` all keep the metadata of the right-hand block. If only one of
+the two has metadata, the result has that. The two are never combined:
+
+```eu
+left: { a: 1 } // { note: "left" }
+right: { b: 2 } // { note: "right" }
+both: meta(left right)
+deep: meta(left << right)
+one: meta(left { b: 2 })
+```
+
+```yaml
+left:
+  a: 1
+right:
+  b: 2
+both:
+  note: right
+deep:
+  note: right
+one:
+  note: left
+```
+
+This includes the metadata of a declaration, so a merge with a block declared
+`:suppress` on its right is itself left out of the output. The metadata of the
+values inside a block goes with each value.
+
 ## Inspecting Blocks
 
 ### `elements`

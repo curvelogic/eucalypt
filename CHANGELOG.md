@@ -52,6 +52,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
 - **The type checker finds more mistakes** (see *Fixed*), so `--strict` can fail on code that passed: a misspelt type name, a condition that is not a boolean, a wrong argument to `lookup`, a function annotated as something else, and a wrong call through a type alias.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
+- **`left right` keeps the metadata of the right-hand block** (see *Changed*): it kept the left's. Where the right-hand block is a `:suppress` declaration, the result is now left out of the output too, as `left << right` and `merge(left, right)` already were.
 
 ### Fixed
 
@@ -192,6 +193,7 @@ Each of these can change the output of, or fail, a program that ran under 0.16.3
 
 ### Changed
 
+- **Every way to merge two blocks keeps the same metadata** — when both blocks have metadata, `left right` kept that of the left, where `left << right`, `merge(left, right)` and `deep-merge(left, right)` kept that of the right; and when only the right had any, `left right` dropped it. All four now keep the right's, as they do its values, or the left's if the right has none. The two are not combined.
 - **VS Code extension: `semver` updated to 7.8.6.**
 
 ### Security

@@ -1,6 +1,6 @@
 "Metadata preservation through merge operations."
 
-# Shallow merge (catenation) metadata tests
+# Shallow merge (`merge`) metadata tests
 shallow-merge: {
   left: {x: 1} // {tag: :left}
   right: {y: 2} // {tag: :right}
@@ -62,6 +62,44 @@ deep-merge: {
 
   pass: [both-meta-tag, left-meta-tag, right-meta-tag, neither-meta,
          both-a, both-b] all-true?
+}
+
+` "Catenating blocks (`left right`) treats metadata as `merge(left, right)` and `left << right` do"
+catenation: {
+  left: {x: 1} // {tag: :left}
+  right: {y: 2} // {tag: :right}
+  plain: {z: 3}
+  layered: right // {tag: :outer}
+  ` "a block with metadata that takes a calculation to reach"
+  calculated(n): (n > 0) then(right, plain)
+  ` "`f` applied to `x`, where `f` may be a function or a block"
+  apply(f, x): f(x)
+
+  tags: [left right, left plain, plain right, plain plain,
+         left calculated(1), left calculated(0),
+         left layered, left right plain, left plain right, right left,
+         apply(right, left), {} right]
+    map(tag)
+  expected: [:right, :left, :right, :none,
+             :right, :left,
+             :outer, :right, :right, :left,
+             :right, :right]
+
+  ` "`right` is used many times above, and keeps its own metadata and contents"
+  unchanged: (right tag) = :right ∧ (right keys) = [:y]
+  values: (left layered).x = 1 ∧ (left layered).y = 2
+
+  ` "metadata on a function is no concern of its application"
+  add-two: (+ 2) // {tag: :function}
+  applied: 3 add-two
+
+  ` "metadata made for one merge is held while a long calculation reaches the block it is on"
+  long: { items: range(0, 20000) count }.((items = 20000) then(plain, left))
+  noted(m): long // m
+  merge-noted(l, n): l noted({ tag: "outer {n}" })
+  held: tag(merge-noted({x: 1}, 1)) = "outer 1"
+
+  pass: held ∧ tags = expected ∧ unchanged ∧ values ∧ applied = 5
 }
 
 #
@@ -270,4 +308,9 @@ override-kv-cost: {
   ok: b.a = cost-n - 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
 }
 
-RESULT: if(shallow-merge.pass ∧ deep-merge.pass, :PASS, :FAIL)
+` { doc: "Whose metadata a merge keeps, by each way to write one"
+    target: :merge-metadata
+    verify: [:passes] }
+merge-metadata: {
+  ok: shallow-merge.pass ∧ deep-merge.pass ∧ catenation.pass
+}

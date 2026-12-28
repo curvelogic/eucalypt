@@ -94,6 +94,11 @@ pub enum BcContinuation {
     /// Once callable is evaluated, apply to args.
     ApplyTo {
         args: Array<BcValue>,
+        /// The outermost metadata met on the way to the callable, in slot 0
+        /// of a frame of its own (a pointer keeps continuations small). A
+        /// function has no use for it; a block, whose application is a
+        /// merge, keeps it as the right operand's metadata.
+        callable_meta: Option<RefPtr<BcEnvFrame>>,
         annotation: Smid,
     },
     /// Catch metadata and pass it (with body) to handler.
@@ -230,10 +235,19 @@ impl GcScannable for BcContinuation {
                     out.push(ScanPtr::from_non_null(scope, *environment));
                 }
             }
-            BcContinuation::ApplyTo { args, .. } => {
+            BcContinuation::ApplyTo {
+                args,
+                callable_meta,
+                ..
+            } => {
                 if marker.scan_backing(args, scope, out) {
                     for arg in args.iter() {
                         out.push(ScanPtr::new(scope, arg));
+                    }
+                }
+                if let Some(frame) = callable_meta {
+                    if marker.mark(*frame) {
+                        out.push(ScanPtr::from_non_null(scope, *frame));
                     }
                 }
             }
@@ -303,10 +317,17 @@ impl GcScannable for BcContinuation {
                     *environment = new;
                 }
             }
-            BcContinuation::ApplyTo { args, .. } => {
+            BcContinuation::ApplyTo {
+                args,
+                callable_meta,
+                ..
+            } => {
                 heap.update_backing(args);
                 for closure in args.iter_mut() {
                     closure.scan_and_update(heap);
+                }
+                if let Some(new) = callable_meta.and_then(|frame| heap.forwarded_to(frame)) {
+                    *callable_meta = Some(new);
                 }
             }
             BcContinuation::DeMeta { environment, .. } => {

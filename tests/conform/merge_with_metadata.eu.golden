@@ -3,8 +3,8 @@ meta-merge:
   a: 1
   b: 3
   c: 4
-block-keeps-left:
-  note: left
+block-keeps-right:
+  note: right
 value-kept:
   doc: one
 value-kept-deep:

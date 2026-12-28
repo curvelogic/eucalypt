@@ -11,7 +11,7 @@ annotated: {
 ` { target: :conform format: :yaml }
 conform: {
   meta-merge: meta(1 // { a: 1 b: 2 } //<< { b: 3 c: 4 })
-  block-keeps-left: meta(left right)
+  block-keeps-right: meta(left right)
   value-kept: meta((annotated { b: 2 }) lookup(:a))
   value-kept-deep: meta((annotated << { b: 2 }) lookup(:a))
   value-overridden: meta((annotated { a: 2 }) lookup(:a))
