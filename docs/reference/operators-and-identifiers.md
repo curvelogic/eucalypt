@@ -95,8 +95,10 @@ refer to an enclosing block and use a lookup.
 ## Prefix operators
 
 Some operators are defined as prefix (unary) operators rather than
-infix (binary) operators. These bind tightly to the expression that
-follows.
+infix (binary) operators. Most bind tightly to the expression that
+follows. The unary minus `∸` is an exception: it takes in the arithmetic
+after it, so `2 * ∸ 3 + 1` is `2 * ∸(3 + 1)`, which is -8. Write
+`2 * (∸ 3) + 1` for -5.
 
 For example, the `↑` operator is a tight-binding prefix form of `head`:
 

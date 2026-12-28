@@ -106,8 +106,8 @@ unary-prec: {
   pass: res = 2 ∧ res2 = 3 / 2
 }
 
-# A prefix operator starts the right operand of the operator before it,
-# whichever binds more tightly.
+` "A prefix operator starts the right operand of the operator before it,
+whichever binds more tightly."
 unary-after-infix: {
   ` { precedence: 10 } (▶ x): x + 100
   y: 2
@@ -126,4 +126,4 @@ unary-after-infix: {
 
 but: ! false
 
-RESULT: if(checks.pass ∧ unary-ops.pass ∧ unary-prec.pass ∧ unary-after-infix.pass, :PASS, :FAIL)
+RESULT: (checks.pass ∧ unary-ops.pass ∧ unary-prec.pass ∧ unary-after-infix.pass) then(:PASS, :FAIL)

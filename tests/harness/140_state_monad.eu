@@ -74,8 +74,8 @@ test: {
     state-ok: (result.state.count) //= 7
   }
 
-  # =! on a key the state does not have adds it, as state.put does, and
-  # leaves the others in place; through a lens it is still an update
+  ` "=! on a key the state does not have adds it, as state.put does, and
+  leaves the others in place; through a lens it is still an update"
   op-add-test: {
     result: state.run(:total =! 7, { a: 1 count: 2 })
     state-ok: (result.state) //= { a: 1 count: 2 total: 7 }

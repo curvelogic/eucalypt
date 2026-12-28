@@ -214,8 +214,8 @@ the following keys:
 - `stats` some statistics from the run
 
 A target that stops with an error fails, even if its validator passes
-the evidence, unless the validator checks `exit`. So a test that expects
-an error must say so:
+the evidence, unless the validator reads `exit`. So a test that expects
+or allows an error must say so:
 
 ```eu,notest
 ` "the run fails with the right message"

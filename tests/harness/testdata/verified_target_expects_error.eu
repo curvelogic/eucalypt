@@ -6,8 +6,21 @@ failed(context): (context.exit = 0) then(:FAIL, :PASS)
 
 printed(context): (context.stderr any(str.contains?("not a number"))) then(:PASS, :FAIL)
 
+# Reads what the run gives only where there is something to read.
+either-output(context):
+  if(context.exit = 0, context.result.value = 3, printed(context) = :PASS)
+    then(:PASS, :FAIL)
+
+either-exit(context): (context.exit < 2) then(:PASS, :FAIL)
+
 ` { target: :test-error verify: [:failed] }
 error: "not a number" num
 
 ` { target: :test-error-output verify: [:printed, :failed] }
 error-output: "not a number" num
+
+` { target: :test-either-output verify: [:either-output] }
+either-output-error: "not a number" num
+
+` { target: :test-either-exit verify: [:either-exit] }
+either-exit-error: "not a number" num

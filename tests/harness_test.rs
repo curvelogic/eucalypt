@@ -6946,7 +6946,8 @@ pub fn test_tester_fails_verified_target_that_crashed() {
 }
 
 /// One that does can, on its own or with others that do not: a test may
-/// expect an error.
+/// expect an error, or accept one. It is not run on evidence that no run
+/// gave, which it may not be able to read.
 #[test]
 pub fn test_tester_passes_target_that_expects_an_error() {
     let exit_code = tester::test(&opts("testdata/verified_target_expects_error.eu")).unwrap();
@@ -8446,6 +8447,7 @@ pub fn test_verdict_independent_of_prelude_faults() {
 "#,
     )
     .expect("write evidence");
+    std::fs::write(dir.path().join("exit-checked.json"), "[]").expect("write exit-checked");
 
     // "" runs with no prelude at all: any prelude name left on the
     // verdict path is then an unresolved variable and the run fails.
@@ -8460,6 +8462,7 @@ pub fn test_verdict_independent_of_prelude_faults() {
             .args([
                 "evidence=evidence.yaml",
                 "subject=subject.eu",
+                "exit-checked=exit-checked.json",
                 "resource:test",
                 "-t",
                 "verify",
