@@ -2776,6 +2776,34 @@ impl Checker {
                 }
                 ConditionFacts::empty()
             }
+            // `x = null` or `x != null`, either way round, says what `x null?`
+            // does or its opposite.
+            Expr::App(_, func, args) => {
+                let [l, r] = args.as_slice() else {
+                    return ConditionFacts::empty();
+                };
+                let Some(equal) = self.prelude_equality(func) else {
+                    return ConditionFacts::empty();
+                };
+                let tested = if self.is_prelude_null(r) {
+                    l
+                } else if self.is_prelude_null(l) {
+                    r
+                } else {
+                    return ConditionFacts::empty();
+                };
+                match &*tested.inner {
+                    Expr::Var(_, Var::Bound(bv)) => {
+                        let facts = self.facts_for_predicate(PredicateKind::Null, bv);
+                        if equal {
+                            facts
+                        } else {
+                            facts.negated()
+                        }
+                    }
+                    _ => ConditionFacts::empty(),
+                }
+            }
             _ => ConditionFacts::empty(),
         }
     }
@@ -3509,6 +3537,48 @@ impl Checker {
             })
     }
 
+    /// Whether `func` is the prelude's `=` (`Some(true)`) or its `!=` or `≠`
+    /// (`Some(false)`).
+    fn prelude_equality(&self, func: &RcExpr) -> Option<bool> {
+        let len = self.scope_stack.len();
+        let name = var_name(func)?;
+        let is = |is_def: &dyn Fn(&Self, &RcExpr, usize) -> bool| {
+            self.is_prelude_def(func, len, len, name, is_def)
+        };
+        match name {
+            "=" if is(&|_, body, _| is_eq_def(body)) => Some(true),
+            "!=" if is(&|_, body, _| is_ne_def(body)) => Some(false),
+            "≠" if is(&Self::is_ne_alias_def) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Whether `body` is the prelude's `≠` definition, `(l ≠ r): l != r`:
+    /// `λ(l, r). !=(l, r)` with the prelude's `!=`.
+    fn is_ne_alias_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
+        let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        scope.pattern.len() == 2
+            && matches!(args.as_slice(), [l, r] if is_param(l, 0) && is_param(r, 1))
+            && self.is_prelude_def(f, stack_len + 1, stack_len, "!=", &|_, body, _| {
+                is_ne_def(body)
+            })
+    }
+
+    /// Whether `expr` is the prelude's `null`, or a literal one.
+    fn is_prelude_null(&self, expr: &RcExpr) -> bool {
+        let len = self.scope_stack.len();
+        matches!(&*expr.inner, Expr::Literal(_, Primitive::Null))
+            || self.is_prelude_def(expr, len, len, "null", &|_, body, _| {
+                is_intrinsic(body, "NULL")
+            })
+    }
+
     /// Whether `func` is the prelude's `not` or `¬`: the intrinsic, a free
     /// name (prelude-cached checks), a bound `not` whose binding is the
     /// intrinsic, or a bound `¬` whose binding is the prelude's
@@ -4079,6 +4149,27 @@ fn is_compose_def(body: &RcExpr) -> bool {
 /// Whether `body` is the prelude's `=` definition, `(l = r): __EQ(l, r)`.
 fn is_eq_def(body: &RcExpr) -> bool {
     is_binary_call_of(body, "EQ", [0, 1])
+}
+
+/// Whether `body` is the prelude's `!=` definition,
+/// `(l != r): not(__EQ(l, r))`.
+fn is_ne_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let Expr::App(_, not, args) = &*peel_meta(&scope.body).inner else {
+        return false;
+    };
+    let [eq] = args.as_slice() else {
+        return false;
+    };
+    let Expr::App(_, f, args) = &*peel_meta(eq).inner else {
+        return false;
+    };
+    scope.pattern.len() == 2
+        && var_name(peel_meta(not)) == Some("not")
+        && is_intrinsic(peel_meta(f), "EQ")
+        && matches!(args.as_slice(), [l, r] if is_param(l, 0) && is_param(r, 1))
 }
 
 /// Whether `body` is `λ(a, b). __NAME(…)`, passing the two parameters on to

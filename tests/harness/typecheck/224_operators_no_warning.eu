@@ -30,3 +30,18 @@ half(n): n / 2
 
 # `when` may change the type.
 described: 3 when(pos?, str.of)
+
+# `= null`, `!= null` and `≠ null` say what `null?` does.
+` { type: s"number? → number" }
+or-zero(n): if(n = null, 0, n + 1)
+
+` { type: s"number? → number" }
+unless-null(n): if(null != n, n + 1, 0)
+
+` { type: s"number? → bool" }
+above-two?(n): n ≠ null ∧ (n > 2)
+
+# A deep merge may have the fields that are wanted.
+` { type: s"{x: number, y?: number} → number" }
+x-of(p): p.x
+merged-x: [x-of({ x: 1 } << { y: 2 }), x-of({ x: 1 } deep-merge({ y: 2 }))]

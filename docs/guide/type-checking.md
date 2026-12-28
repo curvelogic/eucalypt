@@ -1133,7 +1133,8 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 ```
 
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
-`block?`, `nil?`, `null?`, `non-nil?`. The prelude's `not` (or `¬`)
+`block?`, `nil?`, `null?`, `non-nil?`. `x = null` narrows as `x null?`
+does, and `x != null` (or `≠`) as its opposite. The prelude's `not` (or `¬`)
 applied to a condition swaps its true-branch and false-branch narrowing.
 A test inside a branch adds to what the branch already knows, and each
 clause of a `cond` knows that the ones before it failed. A test never

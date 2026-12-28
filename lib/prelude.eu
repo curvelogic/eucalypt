@@ -378,11 +378,11 @@ sym: __SYM
 merge: __MERGE
 
 ` { doc: "`deep-merge(b1, b2)` - deep merge block `b2` on top of `b1`, merges nested blocks but not lists."
-    type: s"{..} → {..} → {..}" }
+    type: s"{..} → {..} → any" }
 deep-merge: __DEEPMERGE
 
 ` { doc: "`l << r` - deep merge block `r` on top of `l`, merging nested blocks, not lists."
-    type: s"{..} → {..} → {..}"
+    type: s"{..} → {..} → any"
     export: :suppress
     associates: :left
     precedence: :append }

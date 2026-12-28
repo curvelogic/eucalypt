@@ -17,3 +17,21 @@ partial: [1, 2] foldl(+, 0) + 1
 
 ` { type: "number → string" }
 label(n): n + 1
+
+# The branch where the value is null, and an `=` that is not the prelude's.
+` { type: s"number? → number" }
+wrong-branch(n): if(n = null, n + 1, 0)
+
+own-equals: {
+  (l = r): false
+
+  ` { type: s"number? → number" }
+  own(n): if(n = null, 0, n + 1)
+}
+
+own-not-equals: {
+  (l != r): true
+
+  ` { type: s"number? → number" }
+  own(n): if(n != null, n + 1, 0)
+}
