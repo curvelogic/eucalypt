@@ -348,7 +348,7 @@ pub struct DumpArgs {
     #[arg(short = 't', long = "target")]
     pub target: Option<String>,
 
-    /// When outputting AST or Core expressions, quote-embed as eucalypt
+    /// Write core expressions as eucalypt that `parse-embed: :CORE` reads
     #[arg(long = "embed")]
     pub quote_embed: bool,
 
@@ -982,7 +982,7 @@ impl EucalyptCli {
                 } else {
                     reordered[1..=i].rotate_right(1);
                 }
-                return Self::try_parse_from(reordered).unwrap_or_else(|e| e.exit());
+                return Self::parse_or_exit(reordered);
             }
         }
 
@@ -991,9 +991,41 @@ impl EucalyptCli {
         let mut modified_args = vec![args[0].clone(), "run".into()];
         modified_args.extend_from_slice(&args[1..]);
 
-        Self::try_parse_from(modified_args).unwrap_or_else(|e| {
-            e.exit();
-        })
+        Self::parse_or_exit(modified_args)
+    }
+
+    /// Parse `args`, or say what is wrong with them and exit.
+    fn parse_or_exit(args: Vec<OsString>) -> Self {
+        Self::try_parse_from(args)
+            .and_then(Self::checked)
+            .unwrap_or_else(|e| e.exit())
+    }
+
+    /// Refuse what clap has no way to express.
+    fn checked(self) -> Result<Self, clap::Error> {
+        if let Some(Commands::Dump(args)) = &self.command {
+            let form = match args.phase {
+                DumpPhase::Ast => "syntax trees",
+                DumpPhase::Stg | DumpPhase::Runtime => "STG",
+                DumpPhase::Demands => "demand annotations",
+                DumpPhase::Reflatten => "the reflattened form",
+                DumpPhase::Desugared
+                | DumpPhase::Cooked
+                | DumpPhase::Split
+                | DumpPhase::Inlined
+                | DumpPhase::Pruned => return Ok(self),
+            };
+            if args.quote_embed {
+                return Err(Self::command().error(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    format!(
+                        "--embed is not supported yet for {form}, only for the desugared, \
+                         cooked, split, inlined and pruned phases"
+                    ),
+                ));
+            }
+        }
+        Ok(self)
     }
 }
 

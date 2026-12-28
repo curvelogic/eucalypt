@@ -38,7 +38,7 @@ cpu-time = "1"
 regex = "1.6.0"
 codespan = "0.11.1"
 codespan-reporting = "0.11.1"
-serde_json = "1.0.85"
+serde_json = { version = "1.0.129", features = ["float_roundtrip", "preserve_order"] }
 yaml-rust = { git = "https://github.com/curvelogic/yaml-rust", rev = "e3a9b432c43fcf9a19f1836657091caf7ae3b15f" }
 unicode-general-category = "1"
 unicode-bidi-mirroring = "0.4.0"

@@ -25,6 +25,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **EDN import keeps namespaces and every top-level form** (see *Fixed*): the key of `{:db/id 1}` is `db/id` and was `id`, and text with several forms is a list of them, where it was the first.
 - **`parse-as(:edn)` gives an `#inst` in ISO 8601 form** (see *Fixed*): `2020-01-02T03:04:05+00:00`, where it was `2020-01-02 03:04:05 +00:00`.
 - **`eu -Q run f.eu` runs `f.eu`** (see *Fixed*): a subcommand may follow options. A file with the name of a subcommand, after an option, must now be written `./run`.
+- **JSON and EDN output keep the order of keys** (see *Fixed*): they were sorted.
+- **`eu dump ast --embed`, and `--embed` on the `stg`, `runtime`, `demands` and `reflatten` phases, are usage errors** (see *Fixed*): the first printed the source, and the others ignored the option.
+- **Date-times are written in ISO 8601 form** in JSON, YAML, HTML and text output, as `2024-03-15T14:30:00+01:00`, where they were `2024-03-15 14:30:00 +01:00`. YAML output is read back as a date-time.
+- **A block among the contents of an HTML element is an error** (see *Fixed*): it was dropped.
 - **`eu fmt` exits with 2 for an error, and `--write` needs a file** (see *Fixed*): a file that could not be read or parsed gave 1, as a file that `--check` would reformat does. `eu fmt --write` with standard input printed the result; it is now an error.
 - **A name defined in two nested scopes can give a different, correct result** (see *Fixed*): code in the outer scope that used the outer definition was sometimes given the inner one.
 - **A call with more than 255 arguments is an error** (see *Fixed*): it was left out of the output, or failed with an unrelated message.
@@ -113,6 +117,12 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A byte-order mark at the start of a file is ignored** — it became part of the first key of a YAML file, and made a `.eu` file unreadable.
 - **Clearer errors in data** — an error in a JSON Lines file is shown where it is, not at line 1; YAML and JSON nested past the parser's 255 levels say so; an error in YAML after text that is not ASCII points at the right place; and `.inf` and `.nan` say that a number cannot be infinite or NaN.
 - **The type checker sees standard input** — an input read from standard input was empty when the checker loaded it, so `eu edn@-` printed a spurious warning.
+- **JSON and EDN output keep the order in which keys were written**, as YAML and TOML output do. `-x eu` writes a repeated key once, with its last value, as they do. Records read as a stream (`csv-stream@`, `jsonl-stream@`) keep theirs too.
+- **HTML output keeps what follows a tag that has no attribute block** — `[:p, "text"]` rendered as `<p></p>`.
+- **`-x eu` output can be read back** — keys and symbols such as `hello world` were written without quotes, braces in a string were not doubled, a string with a `"`, `\` or control character was not a c-string, numbers could have an exponent, and date-times were strings.
+- **`eu dump cooked --embed` writes what `parse-embed: :CORE` reads**, as do the other core phases — it wrote a comment that held bare tags and numbered variables. `parse-embed` now also reads `true`, `false` and `null`, quoted names, strings with escapes and `c-type`, and it reports an error in the fallback of a `c-lookup`, which it ignored. The dump holds the prelude, so it runs by itself, and core that cannot be written (a stream import, or very deep nesting) is an error that says so.
+- **`!eu::suppress` hides YAML mappings and lists**, not only single values.
+- **A number literal is the nearest number that eucalypt can hold** — one with many digits could be one step away from it.
 
 ## [0.16.4] - 2026-12-25
 

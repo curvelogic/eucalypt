@@ -35,8 +35,12 @@ use crate::{
 pub fn maybe_load_prelude_blob(
     opt: &EucalyptOptions,
 ) -> Option<crate::eval::stg::blob::PreludeBlob> {
-    // Source-prelude override takes priority.
-    if opt.source_prelude || std::env::var("EU_SOURCE_PRELUDE").as_deref() == Ok("1") {
+    // Source-prelude override takes priority. The text that `--embed` writes
+    // holds the prelude's definitions, which are not in the blob as core.
+    if opt.source_prelude
+        || opt.quote_embed()
+        || std::env::var("EU_SOURCE_PRELUDE").as_deref() == Ok("1")
+    {
         return None;
     }
 
