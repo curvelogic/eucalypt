@@ -2,7 +2,8 @@ name: Weekly fuzz run
 
 # Runs each cargo-fuzz target in fuzz/ for a fixed time, starting from the
 # inputs the last run on master kept. A crash, or outside fuzz_evaluator a hang
-# or a lack of memory, fails the job, and the job's summary gives the input. See fuzz/README.md.
+# or a lack of memory, fails the job, and the job's summary gives the input.
+# See fuzz/README.md.
 #
 # The repository is public, so a crash found here is public too.
 
