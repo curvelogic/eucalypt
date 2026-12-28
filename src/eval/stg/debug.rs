@@ -6,9 +6,8 @@
 //! - `__TRACE_ENTRY(name, args_list, strict)` — print entry trace to stderr
 //! - `__TRACE_EXIT(name, value, strict)` — print exit trace to stderr, return value
 //!
-//! All value inspection here goes through the engine-neutral intrinsic ABI
-//! (`resolve_closure`/`data_tag`/`data_field`/`value_native`/`force`), so these
-//! intrinsics run identically on the HeapSyn and bytecode engines.
+//! All value inspection here goes through the intrinsic ABI
+//! (`resolve_closure`/`data_tag`/`data_field`/`value_native`/`force`).
 
 use std::convert::TryInto;
 

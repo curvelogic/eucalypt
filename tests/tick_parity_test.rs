@@ -4,7 +4,7 @@
 //! Spawns the compiled `eu` binary as a subprocess and depends on
 //! `tempfile` (a non-wasm32 dev-dependency, `Cargo.toml`), so this test is
 //! excluded from the wasm32 target — matching `property_test.rs` /
-//! `fuzz_regression_test.rs`.
+//! `test_files_parse_test.rs`.
 //!
 //! ## Background (historical handicap, now closed)
 //!
@@ -50,9 +50,8 @@
 //! correct strictness-demand visibility for them on the source path as a
 //! side effect. Confirmed by direct measurement on master post-#1016
 //! (bead eu-npp9, closed 2026-07-15): `fib(30)`, clean release build, blob
-//! vs `EU_SOURCE_PRELUDE=1`, both engines —
-//! bytecode 88,853,753 vs 88,853,755 ticks (ratio 1.0000000225), HeapSyn
-//! 115,779,125 vs 115,779,127 ticks (ratio 1.0000000173). The residual
+//! vs `EU_SOURCE_PRELUDE=1`:
+//! 88,853,753 vs 88,853,755 ticks (ratio 1.0000000225). The residual
 //! +2-tick gap is Smid/annotation bookkeeping, not an algorithmic
 //! divergence — this is full parity, not merely "improved." See
 //! `docs/development/prelude-blob.md` for the user-facing summary.
@@ -82,6 +81,9 @@
 //! `tick-parity` job in `.github/workflows/build-rust.yaml`, which
 //! generates the blob before compiling the test binary.
 
+mod common;
+
+use common::BoundedOutput;
 use std::path::Path;
 
 /// Regression tripwire cap for the byte-dispatch engine. The handicap this
@@ -134,7 +136,7 @@ fn run_fixture_ticks(target: &str, fixture: &str, source_prelude: bool, stats_pa
         cmd.arg("--source-prelude");
     }
 
-    let output = cmd.output().expect("failed to run eu");
+    let output = cmd.bounded_output();
     assert!(
         output.status.success(),
         "eu exited with {:?}\nstdout: {}\nstderr: {}",
@@ -172,9 +174,7 @@ fn source_prelude_tick_parity_tripwire() {
     //
     // Since Phase 2 (eu-vcr8) pre-decoded dispatch is the *default*: it is
     // selected unless `EU_PREDECODE=0` opts out (eu-1hcw retains the
-    // byte-dispatch path through its soak period). The HeapSyn engine this
-    // comment used to also branch on was deleted by the Phase 4 collapse
-    // (eu-oufc); bytecode is now the sole engine.
+    // byte-dispatch path through its soak period).
     let predecode = std::env::var("EU_PREDECODE").as_deref() != Ok("0");
     let cap = if predecode {
         MAX_SOURCE_PRELUDE_RATIO_PREDECODE

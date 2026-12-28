@@ -6,7 +6,7 @@
 //! evacuation moves the object behind it and leaves the handle dangling. The
 //! rule the rest of the tree follows is "no handle is held across a force"
 //! (`src/eval/stg/list.rs`); where that is impossible, the machine's root set
-//! is used instead (`src/driver/io_run.rs`).
+//! is used instead (`src/driver/bytecode_io_run.rs`).
 //!
 //! The parallel driver and value serialiser genuinely must accumulate handles
 //! across forces — mapping N elements means holding N results — so they use

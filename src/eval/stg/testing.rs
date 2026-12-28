@@ -2,9 +2,7 @@
 //! Test support
 //!
 //! Builds a [`BytecodeMachine`] from synthetic STG syntax for unit tests
-//! across the `stg::*` intrinsic modules. Used to build on the deleted
-//! HeapSyn `vm::Machine` (`standard_machine`); the bytecode engine is the
-//! sole execution engine since the Phase 4 collapse (eu-oufc).
+//! across the `stg::*` intrinsic modules.
 
 use std::rc::Rc;
 
@@ -45,7 +43,7 @@ pub fn machine(runtime: &dyn Runtime, syntax: Rc<StgSyn>) -> BytecodeMachine<'_>
         &gforms,
         runtime.intrinsics(),
         Box::new(CapturingEmitter::default()),
-        2, // heap_limit_mib, matching the deleted vm.rs SETTINGS
+        2, // heap_limit_mib
         false,
     )
     .expect("build bytecode machine for test")

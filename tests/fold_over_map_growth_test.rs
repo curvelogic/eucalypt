@@ -28,18 +28,16 @@
 //! for them and nothing ever collapses the chain: resolving `f` at recursion
 //! depth k walked 2k links, and forcing every element cost the sum of that.
 //!
-//! Measured on master a1af1f0b, deterministic VM ticks, all three dispatch
-//! paths, fitting every point exactly:
+//! Measured on master a1af1f0b, deterministic VM ticks, fitting every point
+//! exactly:
 //!
 //! | dispatch | before | after |
 //! |---|---|---|
 //! | bytecode pre-decoded | `0.875·N² + 248.25·N − 6` | `230.75·N − 21` |
 //! | bytecode byte | `0.875·N² + 259.25·N − 10` | `241.75·N − 25` |
-//! | HeapSyn | `0.875·N² + 271.25·N − 5` | `248.75·N − 17` |
 //!
-//! The fix is in the three argument-array builders
-//! (`machine::env_builder::create_arg_array`,
-//! `bytecode::machine::make_arg_array` and `make_arg_array_pd`): an argument
+//! The fix is in the argument-array builders
+//! (`bytecode::machine::make_arg_array` and `make_arg_array_pd`): an argument
 //! naming a *settled* slot — a lambda/PAP, or an `Atom` node, neither of which
 //! can ever change — is passed through by value instead of being re-aliased.
 //!
@@ -50,6 +48,9 @@
 //! is also why the gate can afford to sit far from both the linear and the
 //! quadratic value: there is no noise to leave headroom for.
 
+mod common;
+
+use common::BoundedOutput;
 use std::path::Path;
 
 /// Size ratio between the two arms of each pair (`large-n / small-n` in
@@ -80,8 +81,7 @@ fn run_ticks(target: &str, stats_path: &Path) -> u64 {
         .arg(stats_path)
         .args(["--heap-limit-mib", "4096"])
         .arg("tests/fixtures/fold_over_map_growth.eu")
-        .output()
-        .expect("failed to run eu");
+        .bounded_output();
     assert!(
         output.status.success(),
         "eu exited with {:?} on target {target}\nstdout: {}\nstderr: {}",
@@ -105,9 +105,7 @@ fn run_ticks(target: &str, stats_path: &Path) -> u64 {
 /// dispatch path this test itself runs under is the one measured — the same
 /// arrangement `tick_parity_test.rs` relies on. Both bytecode dispatch paths
 /// (pre-decoded default and `EU_PREDECODE=0` byte-dispatch) therefore gate
-/// this independently. HeapSyn — a third path this used to also gate,
-/// removed by the Phase 4 collapse (eu-oufc) — was linear too (see the
-/// module doc's growth table for the historical measurement).
+/// this independently.
 fn assert_linear_growth(kind: &str, small_target: &str, large_target: &str) {
     let dir = tempfile::tempdir().expect("create temp dir");
     let small_ticks = run_ticks(small_target, &dir.path().join("small.json"));
@@ -132,17 +130,16 @@ fn assert_linear_growth(kind: &str, small_target: &str, large_target: &str) {
 /// the callee as an `arity > 0` closure.
 ///
 /// This arm gates the pass-through as a whole, **not the `arity > 0` clause in
-/// isolation**. Measured at merge on all three dispatch paths: disabling only
-/// the `arity > 0` clause leaves both arms passing, because the `Atom` clause
-/// subsumes it for the complexity class — a lambda that is re-aliased once
-/// becomes an `Atom` node, which the next level then passes through, so the
-/// chain still cannot grow beyond depth 1. Disabling only the `Atom` clause
-/// fails the thunk arm below (ratio 10.88); disabling the whole predicate
-/// fails this arm too (ratio 11.02). The `arity > 0` clause is therefore a
-/// constant-factor saving (measured −1,599 ticks on `growth-large` and −3,198
-/// on `growth-thunk-large`, on both the byte and HeapSyn paths), not a second
-/// half of the complexity fix, and nothing gates it. Do not read a passing
-/// suite as evidence that it is still present.
+/// isolation**. Measured at merge: disabling only the `arity > 0` clause leaves
+/// both arms passing, because the `Atom` clause subsumes it for the complexity
+/// class — a lambda that is re-aliased once becomes an `Atom` node, which the
+/// next level then passes through, so the chain never grows past one link.
+/// Disabling only the `Atom` clause fails the thunk arm below (ratio 10.88);
+/// disabling the whole predicate fails this arm too (ratio 11.02). The
+/// `arity > 0` clause is therefore a constant-factor saving (measured −1,599 ticks on
+/// `growth-large` and −3,198 on `growth-thunk-large`, on the byte path), not a
+/// second half of the complexity fix, and nothing gates it. Do not read a
+/// passing suite as evidence that it is still present.
 #[test]
 fn fold_over_map_is_linear_for_a_lambda_argument() {
     assert_linear_growth("lambda argument", "growth-small", "growth-large");

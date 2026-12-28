@@ -1,0 +1,4 @@
+{ import: "s=shared/strings.eu" }
+
+` { target: :conform format: :text }
+conform: [s.ambiguous, s.punctuation, s.escapes, s.unicode] concat

@@ -1,6 +1,5 @@
 # Not an error: the repeated `value` key keeps its first definition and
 # `data` is redefined, each now with a duplicate-key warning (eu-oaz72.201).
 exit: 0
-stderr: "duplicate key 'value' in block"
-stderr: "duplicate key 'data' in block"
+stderr: "(?s)duplicate key 'data' in block.*duplicate key 'value' in block"
 no-location: not an error (exit 0), so there is no diagnostic to locate; the warnings are pinned by stderr

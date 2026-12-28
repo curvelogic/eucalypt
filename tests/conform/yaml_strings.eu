@@ -1,0 +1,11 @@
+{ import: "s=shared/strings.eu" }
+
+` { target: :conform format: :yaml }
+conform: {
+  ambiguous: s.ambiguous
+  controls: s.controls
+  escapes: s.escapes
+  keys: s.keys
+  punctuation: s.punctuation
+  unicode: s.unicode
+}

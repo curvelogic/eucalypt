@@ -104,7 +104,18 @@ long-checks: {
   ]
 }
 
+` "eu-xind0.1: integers stay integers, and exact above 2^53. JSON shows 1 and 1.0 apart."
+exact-checks: {
+  same?(x, y): (x render-as(:json)) = (y render-as(:json))
+  trues: [
+    [3, 1, 2] sort-nums same?([1, 2, 3]),
+    [9007199254740993, 1.5, 9007199254740992] sort-nums same?([1.5, 9007199254740992, 9007199254740993]),
+    [2, 1.0, 1] sort-nums same?([1.0, 1, 2])
+  ]
+}
+
 pass: [
+  exact-checks.trues all-true?,
   stable-checks.trues all-true?,
   long-checks.trues all-true?,
   sort-nums-checks.trues all-true?,

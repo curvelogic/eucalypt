@@ -615,7 +615,7 @@ effort (kill switch: if real render workloads show <2×, generation being block/
 heavy rather than arithmetic-heavy, it is shelved).
 
 **Success.** Measurable dispatch reduction on `day11`; literal-key hot loops shed the
-intern/hash cost; `day01`-class folds show flat stack depth under `EU_STACK_DIAG=1`
+intern/hash cost; `day01`-class folds show a flat `max-stack` under `-S`
 with no `suppress_update`; unboxed arithmetic shows the expected speedup on
 `Synthesised` numeric code with zero effect on output; no harness regression.
 

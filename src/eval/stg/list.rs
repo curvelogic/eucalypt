@@ -11,6 +11,7 @@ use crate::{
         },
         memory::{
             mutator::MutatorHeapView,
+            number::ExactNum,
             syntax::{Native, Ref},
         },
     },
@@ -18,7 +19,7 @@ use crate::{
 
 use super::{
     force::SeqNumList,
-    support::{collect_num_list, machine_return_bool, machine_return_num_list, num_arg},
+    support::{collect_numbers, machine_return_bool, machine_return_numbers, num_arg},
     syntax::{
         dsl::{app_bif, case, data, f, force, lambda, local, lref, t, value},
         LambdaForm,
@@ -441,9 +442,9 @@ impl StgIntrinsic for SortNumList {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let mut numbers = collect_num_list(machine, view, args[0].clone())?;
-        numbers.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        machine_return_num_list(machine, view, numbers)
+        let mut numbers = collect_numbers(machine, view, args[0].clone())?;
+        numbers.sort_by_cached_key(ExactNum::from_number);
+        machine_return_numbers(machine, view, numbers)
     }
 }
 

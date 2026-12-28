@@ -66,7 +66,8 @@ Type checking runs **unconditionally** on every `eu` invocation (evaluate, dump,
 - `analyse/` - Demand analysis (strictness/usage), feeding codegen decisions
 
 **Evaluation (`src/eval/`)**:
-- `machine/` - Virtual machine implementation with garbage collection
+- `bytecode/` - Bytecode engine: encoder, pre-decoding and the virtual machine
+- `machine/` - Parts the engine shares: environments, intrinsic interface, metrics, crash diagnostics
 - `memory/` - Memory management, heap, and GC
 - `stg/` - STG (Spineless Tagless G-machine) backend
 - `intrinsics.rs` - Built-in functions and primitives
@@ -108,7 +109,6 @@ Single-generation, stop-the-world, Immix-style mark-region GC over a custom memo
 | `EU_GC_VERIFY=1` | After each GC mark phase, re-traverse from roots and verify no reachable objects were missed. Panics if any unmarked-but-reachable objects are found, or if marking meets a stale forwarded pointer: any forwarded header in a non-evacuating collection; in an evacuating one, a header this collection did not mark, or one outside its candidate blocks. |
 | `EU_GC_VERIFY=2` | Full multi-checkpoint structural verification: header validity, pointer validity, line consistency (post-mark), forwarding pointer lifecycle (post-evacuate/update), and block list integrity (post-sweep). After the update phase of an evacuating collection it also traverses from the roots and panics on any reference still pointing at a forwarded (old) copy; this is the full check for missed updates, and level 1 is a cheaper backstop (`docs/development/gc-implementation.md`, "Verifying forwarding"). Level 2 implies level 1. |
 | `EU_GC_SAFEPOINT_COLLECT=1` | Collect (retiring the head and overflow blocks first, sweeping every block after) at each intrinsic allocation safepoint, where an intrinsic declares all its live handles rooted (`IntrinsicMachine::gc_alloc_safepoint`). Allocation never collects otherwise, so this is how a test forces a collection into a run of intrinsic allocations. Combine with `EU_GC_STRESS=1 EU_GC_POISON=1`. |
-| `EU_STACK_DIAG=1` | Log continuation stack composition to stderr whenever a new max stack depth is reached. |
 | `EU_ERROR_TRACE_DUMP=1` | Dump full env trace and stack trace Smid details as diagnostic notes on every execution error. Useful for debugging which source locations are available at error time. |
 | `EU_IO_TRACE=1` | Trace all `io.shell` and `io.exec` commands to stderr before execution. Shows the command string and whether stdin is piped. |
 | `EU_PREDECODE=0` | Opt out of pre-decoded dispatch within the bytecode engine, selecting the byte-dispatch path instead (lever a, eu-2sa6.13). Pre-decoded dispatch is the **default** since Phase 2 (eu-vcr8) — unset or `EU_PREDECODE=1` selects it. The byte-dispatch path is retained through a soak period (CI job `test-byte-dispatch-baseline`) before Phase 3 deletes it. |
@@ -166,11 +166,9 @@ tree-walk machine was deleted by the Phase 4 collapse, eu-oufc, once the
 eu-7oshh A/B study showed parity or a bytecode win everywhere that mattered
 — see `docs/superpowers/reports/2026-08-03-engine-ab-study.md`). There is no
 longer a second engine to compare against, so the bc-vs-hs protocol below is
-historical: `cargo xtask engine-ab`'s live A/B run was removed (it now
-refuses rather than silently comparing bytecode to itself) and `--check`
-only reads the existing ledger. A post-collapse redesign of this tooling —
-e.g. a predecoded-vs-byte-dispatch A/B, since that axis (eu-1hcw) is still a
-real second configuration — is tracked by follow-up bead eu-hn3j0.
+historical, and the `cargo xtask engine-ab` command that automated it is
+deleted. Run comparisons by hand, for example of predecoded against byte
+dispatch.
 
 - **Protocol (historical bc/hs form):** `docs/superpowers/engine-ab/PROTOCOL.md`
   — interleaved pairs on a quiet machine, ticks-first, wall median-of-N with
@@ -183,8 +181,7 @@ real second configuration — is tracked by follow-up bead eu-hn3j0.
 - **Canonical suite:** the eight `tests/harness/bench/{015..022}` benches (run
   under `cargo test`).
 - **Ledger:** `docs/superpowers/engine-ab/results.jsonl` (historical rows
-  retained); `cargo xtask engine-ab --check` flags regressions vs the
-  previous run in a lineage.
+  retained).
 
 ## Code Quality, Style, and Security
 
@@ -211,7 +208,7 @@ Keep a PR body under 50 lines and an agent report to the session that dispatched
 - Every PR is reviewed by a fresh `rig-review` agent against `REVIEW.md`, read from `master`. It passes on green CI (switching on auto-merge, so GitHub merges once CI and the `rig-review` status pass), sends back, or escalates by leaving the PR open with a question and a decision bead. A PR gets two review rounds; when round 2 still finds blockers, one fresh confirm-only review of those blockers and the fix commits follows instead of an owner hold, and a blocker still open there, or a new one, escalates to the owner with a hold (`REVIEW.md`, *Review rounds*). Two reviewers, where required, are for the first round only; a second review that has not run yet is still due. Findings of presentation alone get `pass after fixes` and one fixes check of the changed lines, not another round. Never merge your own PR.
 - `REVIEW.md` holds the blocking criteria, the owner review filter and the sensitive areas. In short: **bug fixes proceed; intentional semantic changes stop.** Any new intrinsic or prelude API, any new language feature or deliberate change to what a construct means, and any PR from an open-ended "find things to improve" dispatch is merged by the owner alone. The exception: an intrinsic or prelude API whose names, signatures and behaviour the owner fixed in advance (an owner-merged plan, or decisions on its bead), implemented exactly, is merged after two independent `rig-review`s and labelled `api-review` for the owner's review before release. `REVIEW.md` has the exact rule.
 - A PR that touches GC or memory management, unsafe code, the blob wire format, engine defaults or release machinery is merged only after `rig-review` **and** a second, independent `rig-review`, both recorded on the PR. See `docs/superpowers/reports/2026-07-15-0.13-merge-digest.md` for the factual basis.
-- A PR whose body or comments carry "Do not merge — owner review" (or an equivalent explicit hold) is merged by the owner alone. The hold binds every agent regardless of later activity, review state or CI, and is released only by an owner decision. Agents post on GitHub as the owner's own login, so a comment from that login, including a "hold released" comment or any similar release or approval, does not count. An owner decision counts only when (1) the owner gives it first-hand in a session's chat and the coordinator records it as a numbered decision, or (2) the owner presses merge on the PR themselves. Agents never merge a PR that carries the `owner-review` label or a "Do not merge — owner review" hold, and never post, remove or release a hold.
+- A PR whose body or comments carry "Do not merge — owner review" (or an equivalent explicit hold) is merged by the owner alone. The hold binds every agent regardless of later activity, review state or CI, and is released only by an owner decision. Agents post on GitHub as the owner's own login, so a comment from that login, including a "hold released" comment or any similar release or approval, does not count. An owner decision counts only when (1) the owner gives it first-hand in a session's chat and the coordinator records it as a numbered decision, or (2) the owner presses merge on the PR themselves. Agents never merge a PR that carries the `owner-review` label or a "Do not merge — owner review" hold, and never remove or release a hold. They never post one either, except the confirm reviewer that escalates (`REVIEW.md`, *Review rounds*).
 - Area knowledge lives in skills: `eucalypt-backend`, `eucalypt-frontend`, `eucalypt-diagnostics`, `eucalypt-tooling`, `eucalypt-docs` and `eucalypt-performance` (profile and hypothesise, then wait for approval before implementing).
 
 ### Reserved for the owner

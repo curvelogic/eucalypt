@@ -1,5 +1,8 @@
 "Running aggregate intrinsics — running-max, running-min, running-sum."
 
+` "Equal as rendered, so an integer and a float differ"
+same?(x, y): (x render-as(:json)) = (y render-as(:json))
+
 tests: {
 
   running-max-basic: {
@@ -45,6 +48,14 @@ tests: {
   running-sum-negatives: {
     ` "Handles negative numbers"
     a: [1, -2, 3, -4] running-sum //= [1, -1, 2, -2]
+  }
+
+  running-exact: {
+    ` "eu-xind0.1: integers stay integers, and exact above 2^53"
+    a: [9007199254740993, 1] running-sum same?([9007199254740993, 9007199254740994])
+    b: [3, 9007199254740993, 1.5] running-max same?([3, 9007199254740993, 9007199254740993])
+    c: [3, 1, 4.5] running-min same?([3, 1, 1])
+    d: [1, 0.5, 2] running-sum same?([1, 1.5, 3.5])
   }
 }
 
