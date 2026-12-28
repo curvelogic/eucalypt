@@ -3,6 +3,7 @@ pub mod diagnostic_json;
 pub mod environment;
 pub mod evidence;
 pub mod input;
+pub mod integer;
 pub mod pipe;
 pub mod prettify;
 pub mod serde_sorted;

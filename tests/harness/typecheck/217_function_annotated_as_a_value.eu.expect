@@ -1,0 +1,8 @@
+exit: 1
+stderr: "217_function_annotated_as_a_value.eu:5:1"
+stderr: "217_function_annotated_as_a_value.eu:8:1"
+stderr: "217_function_annotated_as_a_value.eu:11:1"
+stderr: "expected [number] | null, found a function of 1 parameter"
+stderr: "expected number → string, found a function of 2 parameters"
+stderr: "expected number, found a function of 1 parameter"
+stderr: "expression type does not match annotation"

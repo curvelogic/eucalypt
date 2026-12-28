@@ -1,0 +1,7 @@
+exit: 1
+stderr: "216_alias_declared_after_use.eu:18:13"
+stderr: "216_alias_declared_after_use.eu:19:9"
+stderr: "expected {area: number, ..}, found number"
+stderr: "expected {x: number, y: number}, found "p""
+stderr: "type mismatch calling 'abscissa'"
+stderr: "type mismatch calling 'area'"

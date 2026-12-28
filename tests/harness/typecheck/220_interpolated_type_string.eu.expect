@@ -1,0 +1,3 @@
+exit: 1
+stderr: "220_interpolated_type_string.eu:4:11"
+stderr: "type annotation ignored: it is an interpolated string"

@@ -1,0 +1,2 @@
+` "eu-xind0.1: TOML integers are signed 64-bit"
+result: parse-as(:toml, "id = 9223372036854775808")

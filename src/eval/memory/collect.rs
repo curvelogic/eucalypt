@@ -1261,6 +1261,53 @@ pub mod tests {
         }
     }
 
+    /// A `Compound` over `n` leaves numbered from 0, and its body, `Leaf(-1)`.
+    fn numbered_compound(view: MutatorHeapView, n: usize) -> RefPtr<TestObj> {
+        let ptrs: Vec<RefPtr<TestObj>> = (0..n)
+            .map(|i| view.alloc(TestObj::Leaf(i as i64)).unwrap().as_ptr())
+            .collect();
+        let body = view.alloc(TestObj::Leaf(-1)).unwrap().as_ptr();
+        view.alloc(TestObj::Compound(
+            view.array(ptrs.as_slice()).unwrap(),
+            body,
+        ))
+        .unwrap()
+        .as_ptr()
+    }
+
+    /// Check a `numbered_compound` is intact, and return the base address of
+    /// every block it occupies.
+    fn assert_numbered_compound(obj: RefPtr<TestObj>, n: usize) -> BlockBaseSet {
+        let TestObj::Compound(arr, body) = (unsafe { &*obj.as_ptr() }) else {
+            panic!("expected Compound, got {:?}", unsafe { &*obj.as_ptr() });
+        };
+        assert_eq!(arr.len(), n);
+        let mut bases = BlockBaseSet::default();
+        bases.insert(crate::eval::memory::bump::block_base_of(obj));
+        bases.insert(crate::eval::memory::bump::block_base_of(
+            arr.allocated_data().unwrap(),
+        ));
+        let numbered = arr.iter().zip(0..).chain(std::iter::once((body, -1)));
+        for (leaf, expected) in numbered {
+            match unsafe { &*leaf.as_ptr() } {
+                TestObj::Leaf(v) => assert_eq!(*v, expected, "leaf {expected} corrupted"),
+                other => panic!("leaf {expected} corrupted: {other:?}"),
+            }
+            bases.insert(crate::eval::memory::bump::block_base_of(*leaf));
+        }
+        bases
+    }
+
+    /// Index and base address of every bump block in `heap`.
+    fn every_block(heap: &Heap) -> (Vec<usize>, BlockBaseSet) {
+        // SAFETY: a single-threaded read between collections.
+        let state = unsafe { heap.heap_state() };
+        state
+            .indexed_bump_blocks()
+            .map(|(idx, block)| (idx, block.base_address()))
+            .unzip()
+    }
+
     /// Large-object churn (eu-oaz72.55): each round allocates a large
     /// array and drops the previous one. Collection must free the dead
     /// large object blocks — before the fix `HeapState::lobs` only grew,
@@ -1333,12 +1380,15 @@ pub mod tests {
             collect(&mut roots, &mut heap, &mut clock, false);
             clock.switch(ThreadOccupation::Mutator);
             heap.flush_unswept();
-            let rest = heap.rest_block_count();
-            if rest > 0 {
-                let candidates: Vec<usize> = (2..2 + rest).collect();
-                collect_with_evacuation(&mut roots, &mut heap, &mut clock, &candidates, false);
-                clock.switch(ThreadOccupation::Mutator);
-            }
+            let holder_block = crate::eval::memory::bump::block_base_of(roots[0]);
+            let (candidates, _) = every_block(&heap);
+            collect_with_evacuation(&mut roots, &mut heap, &mut clock, &candidates, false);
+            clock.switch(ThreadOccupation::Mutator);
+            assert_ne!(
+                crate::eval::memory::bump::block_base_of(roots[0]),
+                holder_block,
+                "the holder must have been evacuated"
+            );
             assert_eq!(heap.stats().lobs_allocated, 1);
             match unsafe { &*roots[0].as_ptr() } {
                 TestObj::Ptr(inner) => assert_large_many_intact(*inner, 7, N),
@@ -1454,39 +1504,24 @@ pub mod tests {
         assert_eq!(evacuated, expected);
     }
 
-    /// Test that the transmute-based fat pointer reconstruction works for
-    /// scan_and_update by manually creating an object, extracting its
-    /// fat pointer components, and calling scan_and_update via transmute.
+    /// The fat pointer the update phase rebuilds from an object's address
+    /// and vtable reaches that object's own `scan_and_update`.
     #[test]
     pub fn test_transmute_scan_and_update() {
         let mut heap = Heap::new();
-        let let_ptr = {
+        let (holder, child) = {
             let view = MutatorHeapView::new(&heap);
-
-            // Create a simple single-pointer object on the heap.
-            let body = view.alloc(TestObj::Leaf(1)).unwrap().as_ptr();
-            view.alloc(TestObj::Ptr(body)).unwrap().as_ptr()
+            let child = view.alloc(TestObj::Leaf(1)).unwrap().as_ptr();
+            (view.alloc(TestObj::Ptr(child)).unwrap().as_ptr(), child)
         };
 
-        // Get a trait object reference
-        let obj: &dyn GcScannable = unsafe { &*let_ptr.as_ptr() };
-
-        // Extract fat pointer parts
+        let obj: &dyn GcScannable = unsafe { &*holder.as_ptr() };
         let (data_ptr, vtable_ptr) = raw_parts_of(obj);
+        assert_eq!(data_ptr as usize, holder.as_ptr() as usize);
 
-        eprintln!(
-            "data_ptr={:p} vtable_ptr={:p} let_ptr={:p}",
-            data_ptr,
-            vtable_ptr,
-            let_ptr.as_ptr()
-        );
-
-        // Verify data_ptr matches the actual pointer
-        assert_eq!(data_ptr as usize, let_ptr.as_ptr() as usize);
-
-        // Reconstruct via transmute and call scan_and_update (no-op since
-        // nothing is forwarded, but verifies the transmute doesn't crash)
-        let heap_view = CollectorHeapView::new(&mut heap);
+        let mut heap_view = CollectorHeapView::new(&mut heap);
+        heap_view.mark(child);
+        let moved = heap_view.evacuate(child).expect("evacuate child");
         unsafe {
             let obj_ref: &mut dyn GcScannable =
                 std::mem::transmute::<[usize; 2], &mut dyn GcScannable>([
@@ -1495,68 +1530,43 @@ pub mod tests {
                 ]);
             obj_ref.scan_and_update(&heap_view);
         }
-        eprintln!("transmute + scan_and_update succeeded");
+        match unsafe { &*holder.as_ptr() } {
+            TestObj::Ptr(p) => assert_eq!(*p, moved, "the child pointer was not updated"),
+            other => panic!("expected Ptr, got {other:?}"),
+        }
     }
 
-    /// Test full evacuation cycle with pointer updating.
+    /// Evacuating every block moves all that is live, and every pointer to
+    /// it, from roots, arrays and objects, follows.
     #[test]
     pub fn test_evacuation_with_pointer_update() {
         let mut heap = Heap::new();
         let mut clock = Clock::default();
         clock.switch(ThreadOccupation::Mutator);
 
-        // Allocate enough objects to span multiple blocks
-        let root_ptr = {
-            let view = MutatorHeapView::new(&heap);
-            let bindings = leaf_array(view, 512);
-            let body = view.alloc(TestObj::Leaf(0)).unwrap().as_ptr();
-            view.alloc(TestObj::Compound(bindings, body))
-                .unwrap()
-                .as_ptr()
-        };
-
-        // Do a normal collection first; it may move the root
-        let mut roots = vec![root_ptr];
-        collect(&mut roots, &mut heap, &mut clock, false);
-        let root_ptr = roots[0];
+        let mut roots = vec![numbered_compound(MutatorHeapView::new(&heap), 2000)];
+        collect_mark_in_place_for_test(&mut roots, &mut heap, &mut clock);
         heap.flush_unswept();
-
-        let rest_before = heap.rest_block_count();
-        let unswept_before = heap.unswept_block_count();
-        eprintln!("After first collection: rest={rest_before} unswept={unswept_before}");
-
-        // Allocate more objects (these go into new/recycled blocks)
         clock.switch(ThreadOccupation::Mutator);
-        let ptr2 = {
-            let view = MutatorHeapView::new(&heap);
-            let bindings = leaf_array(view, 128);
-            let body = view.alloc(TestObj::Leaf(0)).unwrap().as_ptr();
-            view.alloc(TestObj::Compound(bindings, body))
-                .unwrap()
-                .as_ptr()
-        };
+        roots.push(numbered_compound(MutatorHeapView::new(&heap), 128));
 
-        let rest_after_alloc = heap.rest_block_count();
-        eprintln!("After second allocation: rest={rest_after_alloc}");
+        let (candidates, old_blocks) = every_block(&heap);
+        assert!(candidates.len() > 2, "the fixture must span several blocks");
+        collect_with_evacuation(&mut roots, &mut heap, &mut clock, &candidates, false);
 
-        // Force evacuation of all rest blocks
-        let candidate_count = rest_after_alloc;
-        if candidate_count == 0 {
-            eprintln!("No rest blocks to evacuate, skipping test");
-            return;
+        // Overwrite what the old copies' blocks now offer, so that a
+        // pointer left behind does not still read the right value.
+        heap.flush_unswept();
+        clock.switch(ThreadOccupation::Mutator);
+        let _ = leaf_array(MutatorHeapView::new(&heap), 4096);
+
+        for (root, n) in [(roots[0], 2000), (roots[1], 128)] {
+            let blocks = assert_numbered_compound(root, n);
+            assert!(
+                blocks.is_disjoint(&old_blocks),
+                "part of the {n}-leaf object was not evacuated"
+            );
         }
-        let candidates: Vec<usize> = (2..2 + candidate_count).collect();
-        eprintln!("Forcing evacuation of candidates: {:?}", candidates);
-
-        collect_with_evacuation(
-            &mut vec![root_ptr, ptr2],
-            &mut heap,
-            &mut clock,
-            &candidates,
-            true,
-        );
-
-        eprintln!("Evacuation collection completed successfully");
     }
 
     /// Root `n` leaves numbered from 0, allocated among `n * 4` dead ones in
@@ -1987,155 +1997,95 @@ pub mod tests {
         let app_obj: &TestObj = unsafe { &*new_app.as_ptr() };
         match app_obj {
             TestObj::Many(args) => {
-                assert_eq!(args.len(), 1);
+                let elems: Vec<_> = args.iter().copied().collect();
+                assert_eq!(elems, [elem]);
             }
             other => panic!("evacuated array object has wrong data: {:?}", other),
         }
     }
 
-    /// Test that no evacuation occurs when the heap is densely packed.
-    ///
-    /// A heap where all blocks are densely occupied should produce
-    /// MarkInPlace strategy, not evacuation.
+    /// Marking what is live is what tells a dense heap, which is marked in
+    /// place, from a fragmented one, which is evacuated.
     #[test]
     pub fn test_no_evacuation_when_not_fragmented() {
-        let mut heap = Heap::new();
+        // 28 blocks of a limit of 32: enough pressure to evacuate
+        let mut heap = Heap::with_limit(1);
+        heap.set_gc_stress(false);
         let mut clock = Clock::default();
         clock.switch(ThreadOccupation::Mutator);
 
-        // Allocate many objects to densely fill blocks
-        let ptrs: Vec<_> = {
-            let view = MutatorHeapView::new(&heap);
-            (0..400)
-                .map(|i| view.alloc(TestObj::Leaf(i)).unwrap().as_ptr())
-                .collect()
-        };
-
-        // After collection with all objects as roots, blocks should be dense
-        collect(&mut ptrs.clone(), &mut heap, &mut clock, false);
-
-        let strategy = heap.analyze_collection_strategy();
-        let candidates = strategy.candidates();
-
-        // eu-swbz: EU_GC_STRESS=1 makes `analyze_collection_strategy` skip
-        // its fragmentation analysis entirely and unconditionally select
-        // every unpinned block for evacuation, so that evacuation
-        // pointer-update bugs surface on every platform (see that method's
-        // stress-mode branch). "A dense heap has no evacuation candidates"
-        // is a real property of the non-stressed heuristic this test is
-        // meant to exercise, not of stress mode's deliberate override —
-        // branch on the flag so the test still exercises something real
-        // (the override firing correctly) under stress, instead of failing
-        // on an assumption stress mode is designed to violate.
-        if heap.gc_stress() {
-            assert!(
-                !candidates.is_empty(),
-                "EU_GC_STRESS=1 must select every unpinned block for evacuation \
-                 even when the heap is densely packed, got an empty candidate list"
-            );
-        } else {
-            // When all blocks are dense, strategy should be MarkInPlace
-            // (or at worst, the candidate list should be empty)
-            assert!(
-                candidates.is_empty(),
-                "densely packed heap should not have evacuation candidates, got {:?}",
-                candidates
-            );
+        let mut roots = Vec::new();
+        while heap.blocks_held() < 28 {
+            let leaf = TestObj::Leaf(roots.len() as i64);
+            roots.push(MutatorHeapView::new(&heap).alloc(leaf).unwrap().as_ptr());
         }
+
+        collect_mark_in_place_for_test(&mut roots, &mut heap, &mut clock);
+        assert_eq!(
+            heap.analyze_collection_strategy(),
+            crate::eval::memory::heap::CollectionStrategy::MarkInPlace,
+            "a densely packed heap has nothing to evacuate"
+        );
+
+        // Keep one leaf in 16 live, spread over every block.
+        clock.switch(ThreadOccupation::Mutator);
+        let mut roots: Vec<_> = roots.into_iter().step_by(16).collect();
+        collect_mark_in_place_for_test(&mut roots, &mut heap, &mut clock);
+        assert!(
+            !heap.analyze_collection_strategy().candidates().is_empty(),
+            "a fragmented heap near its limit has blocks to evacuate"
+        );
     }
 
-    /// Test that evacuation correctly updates internal pointers.
+    /// A pointer embedded in an object, not itself a root, follows what it
+    /// points to when only the target's block is evacuated.
     ///
-    /// Create a `Compound` object whose body points to another `TestObj`.
-    /// Evacuate the body object. After the update phase, verify the
-    /// `Compound`'s body pointer has been rewritten to the new location.
+    /// The old block is then refilled: an old copy left in place, or a new
+    /// one whose lines were not marked, could otherwise still read back
+    /// correctly.
     #[test]
     pub fn test_evacuate_with_internal_refs() {
         let mut heap = Heap::new();
         let mut clock = Clock::default();
         clock.switch(ThreadOccupation::Mutator);
 
-        // We need the *live* structure itself to span multiple blocks so
-        // that some of them survive the first collection into `rest` —
-        // `rest_count` reflects blocks holding surviving (marked) content,
-        // not raw allocation volume, so unrooted garbage (however much of
-        // it) contributes nothing here. Use a large bindings array, the
-        // same technique `test_evacuation_target_lines_marked_after_collection`
-        // relies on to reliably produce `rest` candidates.
-        let (let_ptr, body_addr) = {
+        let (compound, body) = {
             let view = MutatorHeapView::new(&heap);
-
-            // Create a body object
-            let body = view.alloc(TestObj::Leaf(99)).unwrap();
-            let body_addr = body.as_ptr().as_ptr() as usize;
-
-            // Create a Compound that references the body
-            let bindings = leaf_array(view, 512);
-            let let_ptr = view
-                .alloc(TestObj::Compound(bindings, body.as_ptr()))
-                .unwrap()
-                .as_ptr();
-
-            (let_ptr, body_addr)
+            let body = view.alloc(TestObj::Leaf(99)).unwrap().as_ptr();
+            // The bindings fill the body's block and go on to the next.
+            let bindings = leaf_array(view, 1000);
+            let compound = view.alloc(TestObj::Compound(bindings, body)).unwrap();
+            (compound.as_ptr(), body)
         };
+        let body_block = crate::eval::memory::bump::block_base_of(body);
+        let compound_block = crate::eval::memory::bump::block_base_of(compound);
+        assert_ne!(body_block, compound_block, "fixture: two blocks");
 
-        // Perform a normal collection then an evacuating collection. Use a
-        // named root Vec (not a throwaway `vec![...]` per call) so that
-        // `scan_and_update` — which the collector runs on every marked
-        // object it holds, including this root vector's own contents — can
-        // rewrite `roots[0]` if `let_ptr` itself gets evacuated. Reading
-        // back through `roots[0]` afterwards, rather than the original
-        // `let_ptr`, is what makes the body-integrity check below
-        // meaningful instead of accidentally reading through a stale
-        // pre-evacuation pointer.
-        let mut roots = vec![let_ptr];
-        collect(&mut roots, &mut heap, &mut clock, false);
+        // SAFETY: a single-threaded read between collections.
+        let candidate = unsafe { heap.heap_state() }
+            .indexed_bump_blocks()
+            .find(|(_, block)| block.base_address() == body_block)
+            .map(|(idx, _)| idx)
+            .unwrap();
+        let mut roots = vec![compound];
+        collect_with_evacuation(&mut roots, &mut heap, &mut clock, &[candidate], false);
+        assert_eq!(roots[0], compound, "only the body's block is evacuated");
         heap.flush_unswept();
 
-        let rest_count = heap.rest_block_count();
-        if rest_count > 0 {
-            let candidates: Vec<usize> = (2..2 + rest_count).collect();
-            collect_with_evacuation(&mut roots, &mut heap, &mut clock, &candidates, false);
-        }
-        heap.flush_unswept();
-
-        // Allocate aggressively to pressure-fill any hole a missed mark on
-        // `body` would have left behind (mirrors
-        // `test_evacuation_target_lines_marked_after_collection`'s
-        // technique). Without this, an unmarked-but-not-yet-reclaimed `body`
-        // can still coincidentally read back correctly — nothing has
-        // actually overwritten its bytes yet — so the check below would
-        // pass vacuously on the very bug it exists to catch.
         clock.switch(ThreadOccupation::Mutator);
-        {
-            let view = MutatorHeapView::new(&heap);
-            let _ = leaf_array(view, 1024);
-        }
+        let _ = leaf_array(MutatorHeapView::new(&heap), 4096);
 
-        // The real assertion: the Compound's `body` field — a pointer
-        // embedded in the *parent* object, not a root itself — must still
-        // resolve to live, correct data. A `scan()` that fails to report
-        // `body` as reachable (as a regression in this fixture's Compound
-        // arm could silently fail to) lets the block backing `body` go
-        // unmarked; lazy sweep then treats it as a hole, the subsequent
-        // allocation burst above reuses it, and the Compound's own
-        // (never-rewritten, since it was never forwarded) `body` pointer
-        // now reads through to unrelated live data instead of `Leaf(99)`.
-        let final_ptr = roots[0];
-        let compound: &TestObj = unsafe { &*final_ptr.as_ptr() };
-        match compound {
-            TestObj::Compound(_, body) => {
-                let body_obj: &TestObj = unsafe { &*body.as_ptr() };
+        match unsafe { &*roots[0].as_ptr() } {
+            TestObj::Compound(_, new_body) => {
+                assert_ne!(*new_body, body, "the body must have been evacuated");
+                let new_body: &TestObj = unsafe { &*new_body.as_ptr() };
                 assert!(
-                    matches!(body_obj, TestObj::Leaf(99)),
-                    "Compound's body pointer does not resolve to the expected \
-                     Leaf(99) after collection — body was not properly marked, \
-                     evacuated, or forwarded: {body_obj:?}"
+                    matches!(new_body, TestObj::Leaf(99)),
+                    "the body pointer does not lead to Leaf(99): {new_body:?}"
                 );
             }
             other => panic!("expected Compound after collection, got {other:?}"),
         }
-        let _ = body_addr; // used only to seed the pre-collection address for setup
     }
 
     /// Direct, deterministic counterpart to `test_evacuate_with_internal_refs`:
@@ -2287,58 +2237,32 @@ pub mod tests {
                "Second collection should recycle more blocks after removing let_ptr root. stats_a.recycled ({}) < stats_b.recycled ({})",
                stats_a.recycled, stats_b.recycled);
     }
-    /// Test that a pinned block is NOT evacuated during collection.
+    /// Nothing in a pinned block moves, even when the block is named as a
+    /// candidate; once unpinned, the same block is evacuated.
     #[test]
     pub fn test_pinned_block_not_evacuated() {
         let mut heap = Heap::new();
         let mut clock = Clock::default();
         clock.switch(ThreadOccupation::Mutator);
+        let (mut roots, base) = sparse_head_block(&heap, 32);
+        let before = roots.clone();
 
-        let pinned_ptr = {
-            let view = MutatorHeapView::new(&heap);
-            for _ in 0..512 {
-                view.alloc(TestObj::Leaf(0)).unwrap();
-            }
-            let pinned = view.alloc(TestObj::Leaf(42)).unwrap().as_ptr();
-            for _ in 0..256 {
-                view.alloc(TestObj::Leaf(0)).unwrap();
-            }
-            pinned
-        };
+        let pin = MutatorHeapView::new(&heap).pin(roots[3]);
+        // Candidate 0 is the head block
+        collect_with_evacuation(&mut roots, &mut heap, &mut clock, &[0], false);
+        assert_eq!(roots, before, "an object in a pinned block was moved");
+        assert_leaves_intact(&roots);
 
-        let original_addr = pinned_ptr.as_ptr() as usize;
-
-        let _pin_guard = {
-            let view = MutatorHeapView::new(&heap);
-            view.pin(pinned_ptr)
-        };
-
-        collect(&mut vec![pinned_ptr], &mut heap, &mut clock, false);
-        heap.flush_unswept();
-
-        let rest_count = heap.rest_block_count();
-        if rest_count > 0 {
-            let candidates: Vec<usize> = (0..rest_count + 2).collect();
-            collect_with_evacuation(
-                &mut vec![pinned_ptr],
-                &mut heap,
-                &mut clock,
-                &candidates,
-                false,
-            );
-        }
-
-        let final_addr = pinned_ptr.as_ptr() as usize;
-        assert_eq!(
-            original_addr, final_addr,
-            "pinned object should not have been evacuated"
+        drop(pin);
+        clock.switch(ThreadOccupation::Mutator);
+        collect_with_evacuation(&mut roots, &mut heap, &mut clock, &[0], false);
+        assert!(
+            roots
+                .iter()
+                .all(|r| crate::eval::memory::bump::block_base_of(*r) != base),
+            "the unpinned block must have been evacuated"
         );
-
-        let obj: &TestObj = unsafe { &*pinned_ptr.as_ptr() };
-        match obj {
-            TestObj::Leaf(42) => {}
-            other => panic!("pinned object has wrong data: {:?}", other),
-        }
+        assert_leaves_intact(&roots);
     }
 
     /// Test that evacuated objects' lines in the target block are correctly
@@ -2358,60 +2282,20 @@ pub mod tests {
         let mut clock = Clock::default();
         clock.switch(ThreadOccupation::Mutator);
 
-        // Allocate enough objects to fill several blocks, producing at least
-        // one `rest` block which can be used as an evacuation candidate.
-        let root_ptr = {
-            let view = MutatorHeapView::new(&heap);
-            let bindings = leaf_array(view, 512);
-            let body = view.alloc(TestObj::Leaf(0)).unwrap().as_ptr();
-            view.alloc(TestObj::Compound(bindings, body))
-                .unwrap()
-                .as_ptr()
-        };
-
-        // First mark-in-place collection to establish rest blocks.
-        // Use a named Vec so scan_and_update updates our pointer if needed.
-        let mut roots = vec![root_ptr];
-        collect(&mut roots, &mut heap, &mut clock, false);
-        heap.flush_unswept();
-
-        let rest_count = heap.rest_block_count();
-        if rest_count == 0 {
-            eprintln!(
-                "test_evacuation_target_lines_marked: no rest blocks after first GC, skipping"
-            );
-            return;
-        }
-
-        // Force evacuation of all rest blocks.  After this call, roots[0] is
-        // updated to the post-evacuation pointer by scan_and_update.
-        let candidates: Vec<usize> = (2..2 + rest_count).collect();
+        let mut roots = vec![numbered_compound(MutatorHeapView::new(&heap), 1000)];
+        let (candidates, old_blocks) = every_block(&heap);
         collect_with_evacuation(&mut roots, &mut heap, &mut clock, &candidates, false);
-        // roots[0] is now the pointer into the evacuation target block.
-        let evacuated_ptr = roots[0];
 
-        // Flush unswept forces lazy sweep of all blocks including the evacuation
-        // target (target → rest → unswept via finalise_evacuation + defer_sweep).
-        // Without the fix: target has zero line marks → recycle() finds a huge hole
-        // → block goes to `recycled` → subsequent allocations overwrite it.
+        // The sweep now sees the evacuation targets, and the allocations
+        // after it fill whatever it recycled.
         heap.flush_unswept();
-
-        // Allocate aggressively to fill any recycled space.  If the evacuation
-        // target was recycled, these allocations will overwrite the evacuated objects.
         clock.switch(ThreadOccupation::Mutator);
-        {
-            let view = MutatorHeapView::new(&heap);
-            let _ = leaf_array(view, 1024);
-        }
+        let _ = leaf_array(MutatorHeapView::new(&heap), 4096);
 
-        // Verify the evacuated object is still a valid Compound node.
-        // If the evacuation target block was recycled and overwritten, reading
-        // evacuated_ptr gives garbage — a wrong TestObj variant or garbage fields.
-        let evacuated_obj: &TestObj = unsafe { &*evacuated_ptr.as_ptr() };
+        let blocks = assert_numbered_compound(roots[0], 1000);
         assert!(
-            matches!(evacuated_obj, TestObj::Compound(..)),
-            "evacuation target corruption: expected Compound node, got {:?}",
-            evacuated_obj
+            blocks.is_disjoint(&old_blocks),
+            "nothing may be left behind"
         );
     }
 
@@ -2501,10 +2385,7 @@ pub mod tests {
         heap.flush_unswept();
 
         let rest_count = heap.rest_block_count();
-        if rest_count == 0 {
-            // Nothing to evacuate — test is inconclusive, skip rather than fail.
-            return;
-        }
+        assert!(rest_count > 0, "fixture: there must be a block to evacuate");
 
         // Capture unswept addresses BEFORE the evacuation pass so we can
         // identify the newly-added evacuation target block afterwards.
@@ -2531,11 +2412,7 @@ pub mod tests {
             .copied()
             .collect();
 
-        // If no new block appeared in unswept, the evacuation target was never
-        // allocated (nothing was actually evacuated).  Skip rather than fail.
-        if new_blocks.is_empty() {
-            return;
-        }
+        assert!(!new_blocks.is_empty(), "nothing was evacuated");
 
         // Each new block that appeared in unswept after the evacuation pass is
         // either the active evacuation target or one of the
