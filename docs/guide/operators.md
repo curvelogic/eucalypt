@@ -169,7 +169,7 @@ An integer written in source, or read from JSON, YAML, TOML or EDN, must
 also fit in 64 bits: `99999999999999999999` is an error. Write
 `99999999999999999999.0` for a float, which is rounded, or a string to keep
 every digit. An integer from 2^63 to 2^64 - 1 is accepted, as an unsigned
-one.
+one, except in TOML, whose largest integer is 2^63 - 1.
 
 An integer raised to a negative integer power, such as `2 ^ (0 - 1)`, is
 a float (`0.5`).
