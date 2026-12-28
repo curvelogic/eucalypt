@@ -88,3 +88,33 @@ fn requires_io_false_skips_nothing() {
     assert_eq!(code, Some(0), "{stdout}");
     assert!(stdout.contains("t...PASS"), "{stdout}");
 }
+
+/// Nothing runs, so nothing else would find the mistake.
+#[test]
+fn a_skipped_test_that_does_not_parse_is_an_error() {
+    let target = format!("{TARGET}y: )\n");
+    let file = format!("{{ requires-io: true }}\n{PURE}y: )\n");
+    for source in [target, file] {
+        let (code, stdout) = eu_test(&source, &[]);
+        assert_eq!(code, Some(2), "{stdout}");
+        assert!(!stdout.contains("SKIP"), "{stdout}");
+    }
+}
+
+/// A target with checks that never run is a failure, in the report as well.
+#[test]
+fn a_target_that_never_runs_fails_beside_a_skipped_one() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let source = format!("{TARGET}` {{ target: :never }}\nnever: {{ RESULT: :FAIL }}\n");
+    std::fs::write(dir.path().join("t.eu"), source).expect("write fixture");
+    let output = Command::new(env!("CARGO_BIN_EXE_eu"))
+        .current_dir(dir.path())
+        .args(["test", "-o", "report.html", "t.eu"])
+        .bounded_output();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("target `never` has checks"), "{stdout}");
+    assert!(!stdout.contains("Every test was skipped"), "{stdout}");
+    let report = std::fs::read_to_string(dir.path().join("report.html")).expect("a report");
+    assert!(report.contains("never"), "{report}");
+}

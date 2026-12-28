@@ -48,14 +48,15 @@ impl From<RenderMetadata> for Option<Tag> {
 /// `s` as a double-quoted scalar, if it has a character that YAML either
 /// refuses in a stream or takes for a line break or byte-order mark, or reads
 /// as a date or number. The emitter writes such characters as they are, some
-/// of them unquoted.
-fn quoted(s: &str) -> Option<String> {
+/// of them unquoted. A tag says what a scalar is read as, whatever it looks
+/// like, and some readers heed it only on a scalar that is not quoted.
+fn quoted(s: &str, is_tagged: bool) -> Option<String> {
     let must_escape = |c: char| match c {
         '\t' | '\n' | '\r' => false,
         '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}' => true,
         c => c.is_control(),
     };
-    if !s.contains(must_escape) && !reads_as_date_or_number(s) {
+    if !s.contains(must_escape) && (is_tagged || !reads_as_date_or_number(s)) {
         return None;
     }
     let mut quoted = String::from("\"");
@@ -105,7 +106,7 @@ impl FromPrimitive for yaml_rust::Yaml {
         match primitive {
             Primitive::Null => yaml_rust::Yaml::Null(metadata.into()),
             Primitive::Bool(b) => yaml_rust::Yaml::Boolean(metadata.into(), *b),
-            Primitive::Sym(s) | Primitive::Str(s) => match quoted(s) {
+            Primitive::Sym(s) | Primitive::Str(s) => match quoted(s, metadata.tag().is_some()) {
                 // `Yaml::Real` is written unaltered.
                 Some(quoted) => yaml_rust::Yaml::Real(metadata.into(), quoted),
                 None => yaml_rust::Yaml::String(metadata.into(), s.clone()),

@@ -14387,7 +14387,8 @@ the session.
 | Command | 0 | 1 | 2 |
 |---------|---|---|---|
 | `eu run` and a bare `eu file.eu` | the output was written | an input could not be read or parsed, evaluation or output failed, or `--strict` found a warning | the `--statistics-file` could not be written |
-| `eu dump`, `eu list-targets` | the listing was written | an input could not be read or parsed | |
+| `eu dump` | the dump was written; up to `demands`, without what could not be parsed | an input could not be read or, from `reflatten` on, parsed | |
+| `eu list-targets` | the listing was written | an input could not be read or parsed | |
 | `eu test` | every test passed or was skipped | a test failed | no tests were found, or a file could not be read or parsed |
 | `eu check` | the files were checked | a file could not be checked, or `--strict` found a warning | |
 | `eu fmt` | the files were formatted, or need no formatting | with `--check`, a file would be reformatted | a file could not be read, parsed or written |
@@ -14396,7 +14397,8 @@ the session.
 | `eu lsp` | see [Language Server Protocol](#language-server-protocol) | | |
 
 A usage error, such as an option that does not exist, is 2 for every command.
-A command whose output pipe is closed, as by `eu file.eu | head`, exits with 0.
+A command whose output pipe is closed, as by `eu file.eu | head`, exits with 0,
+except that `eu test` still exits with the result of its tests.
 
 ## Version Assertions
 

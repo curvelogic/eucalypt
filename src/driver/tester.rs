@@ -566,7 +566,7 @@ pub fn run_plans(
         // `-o` names the report, not the output of the test runs.
         let test_opts = opt
             .clone()
-            .with_explicit_inputs(vec![input])
+            .with_explicit_inputs(vec![input.clone()])
             .with_lib_path(lib_path.clone())
             .without_output();
 
@@ -574,6 +574,7 @@ pub fn run_plans(
         // Failing here would incorrectly penalise CI environments that do
         // not enable shell execution by default.
         if test.requires_io() && !opt.allow_io() {
+            check_parses(&input, &lib_path)?;
             writeln!(stdout, "{}...SKIP (requires --allow-io)", test.title())?;
             continue;
         }
@@ -581,6 +582,9 @@ pub fn run_plans(
             test.clone()
         } else {
             let (test, skipped) = test.clone().without_io_targets();
+            if !skipped.is_empty() {
+                check_parses(&input, &lib_path)?;
+            }
             for target in &skipped {
                 writeln!(
                     stdout,
@@ -591,7 +595,9 @@ pub fn run_plans(
             }
             test
         };
-        if !test.targets().is_empty() {
+        // A target whose checks never run fails in the report too, so the file
+        // is in it even if every target that would run is skipped.
+        if !test.targets().is_empty() || !test.unrun_checked_targets().is_empty() {
             ran.push(test.clone());
 
             test.prepare_directory()?;
@@ -639,6 +645,19 @@ pub fn run_plans(
     }
 
     Ok(exit)
+}
+
+/// An error if `input`, or a file it imports, does not parse. A run finds that
+/// for itself, but the plan is made without what is wrong, so a test that is
+/// skipped must look.
+fn check_parses(input: &Input, lib_path: &[PathBuf]) -> Result<(), EucalyptError> {
+    let mut loader = SourceLoader::new(lib_path.to_vec());
+    loader.load(input)?;
+    loader
+        .drain_parse_errors()
+        .into_iter()
+        .next()
+        .map_or(Ok(()), Err)
 }
 
 /// Discover all test files in a directory, in name order, each with the
