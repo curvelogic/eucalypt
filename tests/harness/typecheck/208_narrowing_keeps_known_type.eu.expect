@@ -1,0 +1,5 @@
+exit: 1
+stderr: "208_narrowing_keeps_known_type.eu:8:32"
+stderr: "expected string, found [number]"
+stderr: "208_narrowing_keeps_known_type.eu:11:32"
+stderr: "expected string, found number"

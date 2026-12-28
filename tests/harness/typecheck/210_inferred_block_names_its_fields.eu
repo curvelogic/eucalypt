@@ -1,0 +1,6 @@
+{ doc: "The type inferred for an unannotated parameter is shown by the fields
+        the function reads, not by an internal name." }
+
+greeting(person): person.name
+
+r: greeting(3)

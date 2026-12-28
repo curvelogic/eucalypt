@@ -1,0 +1,14 @@
+{ doc: "A test inside a branch narrows what the branch already knows, and
+        each `cond` clause knows that those before it failed." }
+
+` { type: s"(number | string | symbol) → number" }
+by-if(x): if(x number?, 0, if(x symbol?, 0, str.len(x)))
+
+` { type: s"(number | string | symbol) → number" }
+by-then(x): x number? then(0, x symbol? then(0, str.len(x)))
+
+` { type: s"(number | string | symbol) → number" }
+by-cond(x): cond[(x number?) => 0, (x symbol?) => 1, str.len(x)]
+
+` { type: s"([number] | string) → string" }
+not-list(x): if(x list?, "a", x)

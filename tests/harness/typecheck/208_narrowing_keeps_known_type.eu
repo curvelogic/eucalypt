@@ -1,0 +1,11 @@
+{ doc: "`list?` and `block?` say less than the type of `xs` and `b` does, so
+        the element and field types known before the test are kept." }
+
+` { type: s"string → string" }
+up(s): s str.to-upper
+
+` { type: s"([number] | null) → any" }
+from-list(xs): if(xs list?, up(xs), 1)
+
+` { type: s"({a: number, ..} | string) → any" }
+from-block(b): if(b block?, up(b.a), 1)

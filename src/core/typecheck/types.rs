@@ -239,7 +239,9 @@ impl fmt::Display for TypeScheme {
 // ── Type ──────────────────────────────────────────────────────────────────────
 
 /// All type forms in eucalypt's gradual type system.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Two unions are equal when they have the same variants, in any order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Type {
     // ── Primitives ──────────────────────────────────────────────────────────
     /// Integer and floating-point numbers.
@@ -352,6 +354,86 @@ pub enum Type {
 }
 
 // ── Smart constructors ────────────────────────────────────────────────────────
+
+impl PartialEq for Type {
+    fn eq(&self, other: &Self) -> bool {
+        use Type::*;
+        match (self, other) {
+            (Union(a), Union(b)) => {
+                a.len() == b.len()
+                    && a.iter().all(|t| b.contains(t))
+                    && b.iter().all(|t| a.contains(t))
+            }
+            (Con(a), Con(b))
+            | (LiteralSymbol(a), LiteralSymbol(b))
+            | (LiteralString(a), LiteralString(b)) => a == b,
+            (App(a, x), App(b, y)) | (Function(a, x), Function(b, y)) => a == b && x == y,
+            (Tuple(a), Tuple(b)) => a == b,
+            (
+                PrefixList { prefix, tail },
+                PrefixList {
+                    prefix: prefix_b,
+                    tail: tail_b,
+                },
+            ) => prefix == prefix_b && tail == tail_b,
+            (
+                Record { fields, open, rows },
+                Record {
+                    fields: fields_b,
+                    open: open_b,
+                    rows: rows_b,
+                },
+            ) => open == open_b && rows == rows_b && fields == fields_b,
+            (Var(a, k), Var(b, l)) => a == b && k == l,
+            (Mu(a, x), Mu(b, y)) | (Lam(a, x), Lam(b, y)) => a == b && x == y,
+            (Forall(a, x), Forall(b, y)) => a == b && x == y,
+            // Types without parts.
+            (
+                Number | String | Symbol | Bool | Null | DateTime | Any | Top | Never
+                | ExecutionError | Set | Vec | Array,
+                _,
+            ) => std::mem::discriminant(self) == std::mem::discriminant(other),
+            (
+                Union(_)
+                | Con(_)
+                | LiteralSymbol(_)
+                | LiteralString(_)
+                | App(..)
+                | Function(..)
+                | Tuple(_)
+                | PrefixList { .. }
+                | Record { .. }
+                | Var(..)
+                | Mu(..)
+                | Lam(..)
+                | Forall(..),
+                _,
+            ) => false,
+        }
+    }
+}
+
+impl Eq for Type {}
+
+impl Type {
+    /// Call `f` with each type directly inside this one.
+    pub fn for_each_child_mut(&mut self, f: &mut dyn FnMut(&mut Type)) {
+        match self {
+            Type::App(a, b) | Type::Function(a, b) => {
+                f(a);
+                f(b);
+            }
+            Type::Tuple(parts) | Type::Union(parts) => parts.iter_mut().for_each(f),
+            Type::PrefixList { prefix, tail } => {
+                prefix.iter_mut().for_each(&mut *f);
+                f(tail);
+            }
+            Type::Record { fields, .. } => fields.values_mut().for_each(|fp| f(fp.ty_mut())),
+            Type::Mu(_, body) | Type::Lam(_, body) | Type::Forall(_, body) => f(body),
+            _ => {}
+        }
+    }
+}
 
 impl Type {
     /// How many levels deep the type nests: one for a type without parts.
@@ -856,7 +938,9 @@ fn renders_by_juxtaposition(ty: &Type) -> bool {
 /// user-friendly names (`a`, `b`, `c`, ...) for display in diagnostics.
 ///
 /// Named type variables (e.g. from annotations) are left unchanged.
-/// Only variables whose name starts with `_t` are replaced.
+/// Only variables whose name starts with `_t` are replaced. A row variable the
+/// checker made for a parameter used as a block (`_r0`, `_r1`, etc.) shows as
+/// the `..` of an open record.
 pub fn humanise(ty: &Type) -> Type {
     use std::collections::HashMap;
 
@@ -964,11 +1048,23 @@ pub fn humanise(ty: &Type) -> Type {
         }
     }
 
+    fn hide_inferred_rows(ty: &mut Type) {
+        if let Type::Record { open, rows, .. } = ty {
+            let named = rows.len();
+            rows.retain(|r| !r.0.starts_with("_r"));
+            *open |= rows.len() < named;
+        }
+        ty.for_each_child_mut(&mut hide_inferred_rows);
+    }
+
+    let mut ty = ty.clone();
+    hide_inferred_rows(&mut ty);
+
     let mut fresh_vars = Vec::new();
-    collect_fresh_vars(ty, &mut fresh_vars);
+    collect_fresh_vars(&ty, &mut fresh_vars);
 
     if fresh_vars.is_empty() {
-        return ty.clone();
+        return ty;
     }
 
     let mut mapping = HashMap::new();
@@ -982,7 +1078,7 @@ pub fn humanise(ty: &Type) -> Type {
         mapping.insert(var_name.clone(), name);
     }
 
-    replace(ty, &mapping)
+    replace(&ty, &mapping)
 }
 
 // ── unfold_mu ─────────────────────────────────────────────────────────────────
@@ -1061,6 +1157,19 @@ mod tests {
 
     fn hk_var(name: &str) -> Type {
         Type::hk_var(TypeVarId(name.to_string()), Kind::star_to_star())
+    }
+
+    #[test]
+    fn unions_are_equal_in_any_order() {
+        let union = |parts: &[Type]| Type::Union(parts.to_vec());
+        let ab = union(&[Type::Number, Type::String]);
+        assert_eq!(ab, union(&[Type::String, Type::Number]));
+        assert_ne!(ab, union(&[Type::String, Type::Null]));
+        assert_ne!(ab, union(&[Type::Number, Type::String, Type::Null]));
+        assert_eq!(
+            Type::list(ab),
+            Type::list(union(&[Type::String, Type::Number]))
+        );
     }
 
     #[test]
