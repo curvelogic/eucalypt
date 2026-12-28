@@ -493,7 +493,7 @@ mod tests {
                 "'cd': 1\nz: \"{cd} {cd:%03d}\"\n"
             );
         }
-        for new in ["c d", "'c d'"] {
+        for new in ["c d", "'c d'", "'c.d'", "'1'", "'c+d'", "'+'", "'c:d'"] {
             assert_refused(source, "'ab'", 0, new, "cannot be written everywhere");
         }
         let source = "ab: 1\nz: \"{ab}\"\n";
