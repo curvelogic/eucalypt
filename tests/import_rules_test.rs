@@ -203,6 +203,54 @@ fn assert_r(files: &[(&str, &[u8])], expected: &str) {
     assert_prints(&output, expected);
 }
 
+/// Run `eu` in `dir`, with the file `piped` in it as a pipe that can be read at
+/// `/dev/fd/7`, and nothing on standard input.
+#[cfg(unix)]
+fn eu_with_pipe(dir: &Path, args: &[&str], piped: &str) -> Output {
+    let script = r#"piped=$1; shift; cat "$piped" | { exec 7<&0 </dev/null; exec "$@"; }"#;
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", script, "sh", piped, env!("CARGO_BIN_EXE_eu")])
+        .args(args)
+        .current_dir(dir);
+    run_with_deadline(command, HANG_DEADLINE).expect("eu does not hang")
+}
+
+#[cfg(unix)]
+#[test]
+fn an_expression_can_import_a_pipe() {
+    let dir = project(&[
+        ("rows", b"k: 1\n"),
+        ("data.eu", b"{ import: \"yaml@/dev/fd/7\" }\nr: k"),
+    ]);
+    for (import, value) in [
+        ("yaml@/dev/fd/7", "k"),
+        ("eu@/dev/fd/7", "k"),
+        ("s=text@/dev/fd/7", "s count"),
+        ("s=text-stream@/dev/fd/7", "s count"),
+        ("data.eu", "r"),
+    ] {
+        let expression = format!("{{ {{ import: \"{import}\" }} v: {value} }}.v");
+        let output = eu_with_pipe(dir.path(), &["-x", "text", "-e", &expression], "rows");
+        assert_prints(&output, "1");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_cannot_be_read_as_two_streams() {
+    let dir = project(&[
+        ("rows", b"{\"a\":1}\n{\"a\":2}\n"),
+        (
+            "main.eu",
+            b"` { import: \"a=text-stream@/dev/fd/7\" }\nx: a count
+` { import: \"b=jsonl-stream@/dev/fd/7\" }\ny: b count",
+        ),
+    ]);
+    let output = eu_with_pipe(dir.path(), &["main.eu"], "rows");
+    assert_fails(&output, 1, "is imported as a stream more than once");
+}
+
 #[test]
 fn a_file_can_be_read_as_two_kinds_of_stream() {
     let main = b"{ import: [\"a=text-stream@rows\", \"b=jsonl-stream@rows\"] }

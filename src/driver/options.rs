@@ -1047,10 +1047,10 @@ fn imports_stdin(expression: &str, lib_path: &[PathBuf]) -> bool {
     let lib_path = std::iter::once(PathBuf::from("."))
         .chain(lib_path.iter().cloned())
         .collect();
-    let mut loader = crate::driver::source::SourceLoader::new(lib_path);
+    let mut loader = crate::driver::source::SourceLoader::new(lib_path).without_imported_data();
     // An error here is reported when the expression is loaded to be run.
     let _ = loader.load(&Input::from(Locator::Cli(expression.to_string())));
-    loader.reads_stdin()
+    loader.imports_stdin()
 }
 
 /// Whether standard input is piped and holds anything. An expression needs no

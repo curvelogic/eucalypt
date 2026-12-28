@@ -2349,7 +2349,6 @@ fn desugar_rowan_string_pattern(
     Ok(expr)
 }
 
-/// Soup desugaring
 /// The names that the imports at or below `syntax` are imported under.
 fn import_names(syntax: &SyntaxNode) -> Vec<String> {
     // An import that cannot be read is reported when the file is loaded.
@@ -2360,6 +2359,7 @@ fn import_names(syntax: &SyntaxNode) -> Vec<String> {
         .collect()
 }
 
+/// Soup desugaring
 impl Desugarable for rowan_ast::Soup {
     fn bound_names(&self) -> Vec<String> {
         import_names(self.syntax())

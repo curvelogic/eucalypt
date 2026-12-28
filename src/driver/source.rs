@@ -259,6 +259,9 @@ pub struct SourceLoader {
     checked_files: Vec<usize>,
     /// The path each of the user's own files was read from, in canonical form.
     real_paths: HashMap<usize, PathBuf>,
+    /// Whether data that is imported is left unread
+    /// ([`Self::without_imported_data`]).
+    skip_imported_data: bool,
     /// The text of standard input, when another loader has already read it
     /// ([`Self::share_stdin`]).
     stdin: Option<String>,
@@ -300,6 +303,7 @@ impl Default for SourceLoader {
             fetch_git_imports: true,
             checked_files: Vec::new(),
             real_paths: HashMap::new(),
+            skip_imported_data: false,
             stdin: None,
             json_diagnostics: false,
         }
@@ -340,6 +344,7 @@ impl SourceLoader {
             fetch_git_imports: true,
             checked_files: Vec::new(),
             real_paths: HashMap::new(),
+            skip_imported_data: false,
             stdin: None,
             json_diagnostics: false,
         }
@@ -432,9 +437,27 @@ impl SourceLoader {
             .collect()
     }
 
-    /// Whether anything loaded so far reads standard input.
-    pub fn reads_stdin(&self) -> bool {
-        self.locators.contains_key(&Locator::StdIn)
+    /// Load only the eucalypt files among what is imported, to see what they
+    /// import. Another loader is to read the rest, and a pipe can be read only
+    /// once, so a pipe is not read here whatever its format.
+    pub fn without_imported_data(mut self) -> Self {
+        self.skip_imported_data = true;
+        self
+    }
+
+    /// Whether a file loaded so far imports standard input.
+    pub fn imports_stdin(&self) -> bool {
+        self.resolved_imports
+            .values()
+            .any(|import| *import.locator() == Locator::StdIn)
+    }
+
+    /// Whether `import` is left for another loader to read.
+    fn is_skipped(&self, import: &Input) -> bool {
+        self.skip_imported_data
+            && (import.format() != "eu"
+                || matches!(import.locator(), Locator::Fs(path)
+                    if self.found_file(path).is_some_and(|at| !at.is_file())))
     }
 
     /// Load an input (and transitive imports)
@@ -612,7 +635,9 @@ impl SourceLoader {
 
         if self.imports_loaded.insert(file_id) {
             for import in imports {
-                self.load(&import)?;
+                if !self.is_skipped(&import) {
+                    self.load(&import)?;
+                }
             }
         }
         Ok(file_id)

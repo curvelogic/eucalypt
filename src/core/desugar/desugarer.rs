@@ -185,8 +185,8 @@ pub struct Desugarer<'smap> {
     contested: Option<HashSet<String>>,
     /// The names that also have a [`kept_name`]
     kept: HashMap<(String, ImportedFile), KeptName>,
-    /// The files read as streams so far, and the format of each
-    streams: HashSet<(usize, String)>,
+    /// The files read as streams so far
+    streams: HashSet<usize>,
     /// How many levels the binds of the monadic blocks around the current
     /// expression nest it.
     bind_levels: usize,
@@ -647,9 +647,7 @@ impl<'smap> Desugarer<'smap> {
         let targets_before = self.targets.clone();
         let mut expr = source.content().desugar(self)?;
 
-        if crate::import::is_stream_format(format)
-            && !self.streams.insert((file_id, format.to_string()))
-        {
+        if crate::import::is_stream_format(format) && !self.streams.insert(file_id) {
             expr = self.stream_again(smid, &import, &expr)?;
         }
 
