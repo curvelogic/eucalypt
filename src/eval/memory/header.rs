@@ -87,10 +87,6 @@ impl AllocHeader {
         self.bits.mark_with_state(mark_state)
     }
 
-    pub fn unmark_with_state(&mut self, mark_state: bool) {
-        self.bits.unmark_with_state(mark_state)
-    }
-
     pub fn is_marked_with_state(&self, mark_state: bool) -> bool {
         self.bits.is_marked_with_state(mark_state)
     }
