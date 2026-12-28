@@ -73,7 +73,8 @@ transpose-checks: [
   (transpose([iterate(inc, 0), iterate(inc, 5)]) take(2)) = [[0, 5], [1, 6]],
   # An infinite list of rows is read only as far as the result is
   (transpose(iterate(identity, [1, 2])) map(take(3))) = [[1, 1, 1], [2, 2, 2]],
-  count(transpose(iterate(identity, [1, 2]))) = 2
+  count(transpose(iterate(identity, [1, 2]))) = 2,
+  (transpose(repeat([])) take(2)) = []
 ]
 
 RESULT: [

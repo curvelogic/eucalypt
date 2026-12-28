@@ -101,6 +101,15 @@ anchored: [
   "xa" str.ends-with?("(?ix)A|b # either"),
   "ax" str.ends-with?("(?x)a|b # either") not,
   c"a\n" str.ends-with?("a") not,
+  "abc" str.starts-with?("(?i)(?x) A # letter"),
+  "abc" str.starts-with?("a(?x) b # letter"),
+  "zb" str.starts-with?("(?s)(?x)a|z # either"),
+  "bz" str.starts-with?("(?s)(?x)a|z # either") not,
+  "ab" str.starts-with?("(?x)a(?-x)b"),
+  "ab" str.ends-with?("(?x)a(?-x)b"),
+  "ab" str.starts-with?("(?x)a(?-x)b|c"),
+  "xc" str.starts-with?("(?x)a(?-x)b|c") not,
+  "a#" str.ends-with?("((?x)a )#"),
   "ax" str.ends-with?("a|b") not,
   "xa" str.ends-with?("a|b")
 ]

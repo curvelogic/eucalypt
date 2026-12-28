@@ -1129,13 +1129,24 @@ ch: {
   of-code-point: __OF_CODE_POINT
 }
 
-` { doc: "`__regex-group(re)` - internal: `re` as a group, so that what is put before or after it applies to every alternative. A pattern that begins by turning on `x` may end in a comment, which only a new line ends."
+# Only a pattern with alternatives needs the group. One with a comment could
+# hide the end of the group in it: only a new line ends a comment, but outside
+# `x` mode a new line is part of the pattern. So one that starts in `x` mode
+# and stays in it gets a new line, and any other that uses `x` and `#` is left
+# as it is.
+` { doc: "`__regex-group(re)` - internal: `re` as a group, so that what is put before or after it applies to every alternative."
     export: :suppress
     blame: :transparent }
 __regex-group(re): {
-  verbose?: __STR_CONTAINS(r"^\s*[(][?][a-zA-Z]*x[a-zA-Z]*(-[a-zA-Z]+)?[)]", re)
-  end: if(verbose?, c"\n)", ")")
-}.(["(?:", re, end] str.join-on(""))
+  has?(p): __STR_CONTAINS(p, re)
+  comment?: has?("#") ∧ has?(r"[(][?][a-zA-Z]*x")
+  verbose?: has?(r"^\s*([(][?][a-zA-Z]+[)]\s*)*[(][?][a-zA-Z]*x[a-zA-Z]*[)]") ∧ not(has?(r"[(][?][a-zA-Z]*-[a-zA-Z]*x"))
+  group(end): ["(?:", re, end] str.join-on("")
+  result: cond[not(has?("[|]")) => re,
+               not(comment?) => group(")"),
+               verbose? => group(c"\n)"),
+               re]
+}.result
 
 ` "String processing functions"
 str: {
@@ -1565,13 +1576,15 @@ __split-at(n, l): {
 
 # Each item checks that its row ends where the first one does, so that an
 # infinite list of rows, or of columns, is read only as far as the result is.
-` { doc: "`transpose(rows)` - transpose a matrix (list of lists). It is an error if the rows are not all the same length."
+# Rows that are all empty have no items to check in, so if the first is empty
+# a limited number of the others are read.
+` { doc: "`transpose(rows)` - transpose a matrix (list of lists). If the rows are not all the same length, it is an error to read the column where one ends."
     type: s"[[a]] → [[a]]" }
 transpose(rows): {
   ragged: panic("transpose: the rows are not all the same length")
   item(last?, row): if(row nil?, ragged, if((row tail nil?) = last?, row head, ragged))
   aux(rs): if(rs head nil?, [], cons(rs map(item(rs head tail nil?)), aux(rs map(tail))))
-  empty: if(rows all(nil?), [], ragged)
+  empty: if(rows take(1000) all(nil?), [], ragged)
 }.(if(rows nil?, [], if(rows head nil?, empty, aux(rows))))
 
 ` { doc: "`take-while(p?, l)` - initial elements of list `l` while `p?` is true."
