@@ -1,0 +1,48 @@
+{ import: [ "marked=testdata/byte_order_mark.yaml",
+            "marked-lines=jsonl@testdata/byte_order_mark.jsonl",
+            "marked-stream=jsonl-stream@testdata/byte_order_mark_stream.jsonl",
+            "marked-text=text-stream@testdata/byte_order_mark.txt",
+            "local=testdata/local_time.toml",
+            "instant=testdata/instant.edn",
+            "forms=testdata/several_forms.edn"]
+  doc: "Details of the data formats that an import must not lose or misread (eu-xind0.5)." }
+
+` { doc: "A byte-order mark at the start of a file is not part of its first key" target: :test-byte-order-mark }
+test-byte-order-mark: {
+  yaml: marked.city //= "Oslo"
+  jsonl: marked-lines map(.city) //= ["Oslo", "Bergen"]
+  stream: marked-stream map(.city) //= ["Oslo", "Bergen"]
+  text: marked-text //= ["Oslo", "Bergen"]
+  RESULT: [yaml, jsonl, stream, text] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "A YAML word that only begins or ends like a special value is a string" target: :test-yaml-words }
+test-yaml-words: {
+  boolean: marked.label //= "TRUEISH"
+  nan: marked.unit //= ".nanometre"
+  capitals: marked.yes //= true
+  RESULT: [boolean, nan, capitals] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "A TOML time with no date is a string" target: :test-toml-local-time }
+test-toml-local-time: {
+  time: local.open //= "07:32:00"
+  date: (local.day cal.fields).y //= 1979
+  RESULT: [time, date] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "An EDN instant is a zoned date-time" target: :test-edn-instant }
+test-edn-instant: {
+  fields: instant cal.fields
+  hour: fields.H //= 3
+  day: fields.d //= 2
+  RESULT: [hour, day] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "EDN keeps namespaces, and several forms are a list" target: :test-edn-forms }
+test-edn-forms: {
+  qualified: forms head keys map(str.of) //= ["x/a", "y/a"]
+  symbol: forms head values second str.of //= "two/b"
+  rest: forms tail //= [[3, 4]]
+  RESULT: [qualified, symbol, rest] all-true? then(:PASS, :FAIL)
+}

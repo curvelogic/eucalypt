@@ -1,5 +1,6 @@
 use crate::common::diagnostic_json::JsonDiagnostic;
 use crate::common::input;
+use crate::common::pipe::emit_to_stderr;
 use crate::common::sourcemap::*;
 use crate::core::binding::CoreBinding;
 use crate::core::binding::Scope;
@@ -76,7 +77,7 @@ use crate::syntax::parser;
 use codespan_reporting::diagnostic::Diagnostic;
 use codespan_reporting::files::SimpleFiles;
 use codespan_reporting::term::emit;
-use codespan_reporting::term::termcolor::{ColorChoice, NoColor, StandardStream};
+use codespan_reporting::term::termcolor::NoColor;
 use std::io;
 use std::iter;
 use std::path::PathBuf;
@@ -1593,10 +1594,7 @@ impl SourceLoader {
             eprintln!("{}", json.to_line());
             return;
         }
-        let writer = StandardStream::stderr(ColorChoice::Auto);
-        let config = codespan_reporting::term::Config::default();
-        emit(&mut writer.lock(), &config, &self.files, diag)
-            .expect("failed to write diagnostic to stderr");
+        emit_to_stderr(&self.files, diag);
     }
 
     pub fn diagnose_to_string(&self, diag: &Diagnostic<usize>) -> String {

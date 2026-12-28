@@ -1,0 +1,3 @@
+exit: 1
+stderr: "nested too deeply: the YAML and JSON parser allows 255 levels"
+location: testdata/nested_past_yaml_parser.yaml:1:256

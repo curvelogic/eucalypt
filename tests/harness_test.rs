@@ -9946,3 +9946,28 @@ pub fn test_typecheck_248_leading_metadata_accepted() {
 pub fn test_typecheck_249_leading_monadic_result() {
     run_typecheck_test("249_leading_monadic_result.eu");
 }
+
+#[test]
+pub fn test_356_data_import_details() {
+    run_test(&opts("356_data_import_details.eu"));
+}
+
+#[test]
+pub fn test_error_560_yaml_several_documents() {
+    run_error_test(&error_opts("560_yaml_several_documents.eu"));
+}
+
+#[test]
+pub fn test_error_561_yaml_infinity() {
+    run_error_test(&error_opts("561_yaml_infinity.eu"));
+}
+
+#[test]
+pub fn test_error_562_nested_past_yaml_parser() {
+    run_error_test(&error_opts("562_nested_past_yaml_parser.eu"));
+}
+
+#[test]
+pub fn test_error_563_malformed_jsonl_import() {
+    run_error_test(&error_opts("563_malformed_jsonl_import.eu"));
+}
