@@ -20,7 +20,7 @@ use super::types::{Type, TypeVarId};
 pub type AliasMap = HashMap<String, Type>;
 
 /// One scope of an [`AliasScopes`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ScopeId(usize);
 
 /// A type, and the scope in which the names in it have their meaning.
@@ -33,8 +33,15 @@ pub struct ScopedType {
 #[derive(Clone)]
 struct Alias {
     of: ScopedType,
-    /// What binds the type if it is recursive.
+    /// What binds the type if it is recursive, and has no type variable.
     binder: TypeVarId,
+}
+
+impl Alias {
+    /// Whether [`AliasScopes::declare_undecided`] declared it.
+    fn is_undecided(&self) -> bool {
+        matches!(&self.of.ty, Type::Var(x, _) if *x == self.binder)
+    }
 }
 
 #[derive(Default)]
@@ -47,6 +54,9 @@ struct Scope {
 pub struct AliasScopes {
     scopes: Vec<Scope>,
     current: ScopeId,
+    /// The latest declaration with each binder, for a type that refers to an
+    /// alias by it (see [`AliasScopes::fold`]).
+    binders: HashMap<TypeVarId, (ScopeId, String)>,
     /// How many binding values the current scope is inside.
     depth: usize,
     exported: Exported,
@@ -70,6 +80,7 @@ impl AliasScopes {
         let mut scopes = AliasScopes {
             scopes: vec![Scope::default()],
             current: ScopeId(0),
+            binders: HashMap::new(),
             depth: 0,
             exported: Exported::default(),
         };
@@ -122,9 +133,34 @@ impl AliasScopes {
         self.export(name, alias);
     }
 
+    /// Declare the alias `name`, whose type is yet to be inferred. Until it is
+    /// declared again, what refers to it keeps the reference, which stands for
+    /// the type that is found.
+    pub fn declare_undecided(&mut self, name: String, smid: Smid) {
+        let itself = self.here(Type::var(TypeVarId::for_alias(&name, smid)));
+        self.declare_unexported(name, smid, itself);
+    }
+
+    /// Forget those aliases of the current scope whose type was not found.
+    pub fn forget_undecided(&mut self) {
+        let scope = &mut self.scopes[self.current.0];
+        let binders = &mut self.binders;
+        scope.aliases.retain(|_, alias| {
+            let decided = !alias.is_undecided();
+            if !decided {
+                binders.remove(&alias.binder);
+            }
+            decided
+        });
+    }
+
     /// Declare an alias as [`Self::declare`] does, for the current scope only.
     fn declare_unexported(&mut self, name: String, smid: Smid, of: ScopedType) -> Alias {
         let binder = TypeVarId::for_alias(&name, smid);
+        if binder.is_for_alias() {
+            self.binders
+                .insert(binder.clone(), (self.current, name.clone()));
+        }
         let alias = Alias { of, binder };
         self.scopes[self.current.0]
             .aliases
@@ -146,6 +182,52 @@ impl AliasScopes {
     /// Whether the current scope itself declares `name`.
     pub fn declares(&self, name: &str) -> bool {
         self.scopes[self.current.0].aliases.contains_key(name)
+    }
+
+    /// `ty`, with each recursive type of an alias in it as a reference to the
+    /// alias.
+    ///
+    /// The type inferred for a value holds the aliases of others expanded. Kept
+    /// that way as an alias itself, it would multiply the size of any that refer
+    /// to it, and would have only what was known of them when it was inferred.
+    pub fn fold(&self, mut ty: Type) -> Type {
+        if let Type::Mu(x, _) = &ty {
+            if self.binders.contains_key(x) {
+                return Type::var(x.clone());
+            }
+        }
+        ty.for_each_child_mut(&mut |child| {
+            *child = self.fold(std::mem::replace(child, Type::Any));
+        });
+        ty
+    }
+
+    /// Whether what `alias` stands for has a type variable in it, so that it is
+    /// not the same type at each use.
+    fn is_generic(&self, alias: &Alias) -> bool {
+        let mut seen = Vec::new();
+        let mut waiting = vec![alias.of.clone()];
+        while let Some(of) = waiting.pop() {
+            let mut generic = false;
+            let mut names = Vec::new();
+            of.ty.for_each_name(&mut |name| names.push(name.0.clone()));
+            for name in names {
+                match self.find(&name, of.scope) {
+                    Some((declared_in, alias)) => {
+                        let key = (declared_in, alias.binder.to_string());
+                        if !seen.contains(&key) {
+                            seen.push(key);
+                            waiting.push(alias.of.clone());
+                        }
+                    }
+                    None => generic = true,
+                }
+            }
+            if generic {
+                return true;
+            }
+        }
+        false
     }
 
     fn export(&mut self, name: String, alias: Alias) {
@@ -176,16 +258,31 @@ impl AliasScopes {
 
     /// The aliases by name alone.
     pub fn flatten(&self) -> AliasMap {
+        fn by_name(ty: &mut Type) {
+            if let Type::Var(x, _) = ty {
+                *x = TypeVarId(x.to_string());
+            }
+            ty.for_each_child_mut(&mut by_name);
+        }
         self.exported
             .0
             .iter()
-            .map(|(name, (_, alias))| (name.clone(), alias.of.ty.clone()))
+            .map(|(name, (_, alias))| {
+                let mut ty = alias.of.ty.clone();
+                by_name(&mut ty);
+                (name.clone(), ty)
+            })
             .collect()
     }
 
     /// The alias that `name` stands for in `scope`, and the scope declaring it,
-    /// if one around `scope` does.
+    /// if one around `scope` does. The binder of an alias stands for it in any.
     fn find(&self, name: &str, scope: ScopeId) -> Option<(Option<ScopeId>, &Alias)> {
+        if let Some((id, name)) = self.binders.get(&TypeVarId(name.to_string())) {
+            if let Some(alias) = self.scopes[id.0].aliases.get(name) {
+                return Some((Some(*id), alias));
+            }
+        }
         let mut next = Some(scope);
         while let Some(id) = next {
             let scope = &self.scopes[id.0];
@@ -211,6 +308,7 @@ impl AliasScopes {
             scope: of.scope,
             bound: Vec::new(),
             resolving: Vec::new(),
+            generic: HashMap::new(),
             size: 0,
         };
         expansion.expand(of.ty, 1)
@@ -234,7 +332,7 @@ impl AliasScopes {
                 let Some((declared_in, alias)) = self.find(&name.0, target.scope) else {
                     return returned;
                 };
-                let key = (declared_in, name.0.clone());
+                let key = (declared_in, alias.binder.to_string());
                 if seen.contains(&key) {
                     return returned;
                 }
@@ -253,6 +351,9 @@ impl AliasScopes {
     }
 }
 
+/// The name of an alias, and the scope declaring it, if one around its use does.
+type AliasKey = (Option<ScopeId>, String);
+
 /// The expansion of one type.
 struct Expansion<'a> {
     aliases: &'a AliasScopes,
@@ -262,7 +363,9 @@ struct Expansion<'a> {
     bound: Vec<TypeVarId>,
     /// The aliases being replaced, by name and the scope declaring them: one
     /// met again stays a back-reference.
-    resolving: Vec<(Option<ScopeId>, String)>,
+    resolving: Vec<AliasKey>,
+    /// Whether each alias met so far has a type variable in it.
+    generic: HashMap<AliasKey, bool>,
     /// The parts of the type visited so far.
     size: usize,
 }
@@ -349,9 +452,21 @@ impl Expansion<'_> {
         let Some((declared_in, alias)) = aliases.find(&name.0, self.scope) else {
             return Ok(None);
         };
-        let key = (declared_in, name.0.clone());
+        if alias.is_undecided() {
+            return Ok(Some(alias.of.ty.clone()));
+        }
+        let key = (declared_in, alias.binder.to_string());
+        let generic = *self
+            .generic
+            .entry(key.clone())
+            .or_insert_with(|| aliases.is_generic(alias));
+        let binder = if generic {
+            TypeVarId(alias.binder.to_string())
+        } else {
+            alias.binder.clone()
+        };
         if self.resolving.contains(&key) {
-            return Ok(Some(Type::var(alias.binder.clone())));
+            return Ok(Some(Type::var(binder)));
         }
         self.resolving.push(key);
         let scope = std::mem::replace(&mut self.scope, alias.of.scope);
@@ -360,8 +475,8 @@ impl Expansion<'_> {
         self.bound = bound;
         self.scope = scope;
         self.resolving.pop();
-        Ok(Some(if contains_var_named(&expanded, &alias.binder.0) {
-            Type::Mu(alias.binder.clone(), Box::new(expanded))
+        Ok(Some(if contains_var_named(&expanded, &binder.0) {
+            Type::Mu(binder, Box::new(expanded))
         } else {
             expanded
         }))
@@ -471,6 +586,61 @@ mod tests {
         assert!(is_subtype(&alias, &written) && is_subtype(&written, &alias));
         assert!(is_consistent(&alias, &written));
         assert!(unify(&alias, &written, &mut Substitution::new()).is_ok());
+    }
+
+    /// Each use of an alias with a type variable may have its own type for it,
+    /// so its name does not tell that two uses are the same.
+    #[test]
+    fn a_recursive_alias_of_a_type_variable_differs_by_its_use() {
+        use crate::core::typecheck::subtype::is_subtype;
+        use crate::core::typecheck::unify::{apply_subst, Substitution};
+        let mut scopes = AliasScopes::default();
+        // `Tree` has the variable only through `Leaf`.
+        declare(&mut scopes, "Tree", "{of: [Tree], n: Leaf}");
+        declare(&mut scopes, "Leaf", "[a]");
+        let tree = resolve(&scopes, "Tree");
+        let of =
+            |leaf: Type| apply_subst(&tree, &Substitution::from([(TypeVarId("a".into()), leaf)]));
+        assert!(is_subtype(&of(Type::Number), &of(Type::Number)));
+        assert!(!is_subtype(&of(Type::Number), &of(Type::String)));
+    }
+
+    /// These can only be compared part by part, and there is a limit to that.
+    #[test]
+    fn aliases_of_a_type_variable_that_refer_to_each_other_compare_in_time() {
+        use crate::core::typecheck::subtype::{is_consistent, is_subtype};
+        let mut scopes = AliasScopes::default();
+        for i in 0..4 {
+            let with_variable = fields(4).replacen('{', "{v: t, ", 1);
+            declare(&mut scopes, &format!("A{i}"), &with_variable);
+        }
+        let (first, last) = (resolve(&scopes, "A0"), resolve(&scopes, "A3"));
+        assert!(is_subtype(&first, &last) && is_consistent(&first, &last));
+    }
+
+    #[test]
+    fn a_mistake_in_a_large_record_is_found() {
+        use crate::core::typecheck::subtype::{is_consistent, is_subtype};
+        let record = |last: &str| {
+            let fields: Vec<String> = (0..20_000).map(|i| format!("a{i}: number")).collect();
+            ty(&format!("{{{}, z: {last}}}", fields.join(", ")))
+        };
+        assert!(is_subtype(&record("number"), &record("number")));
+        assert!(!is_subtype(&record("number"), &record("string")));
+        assert!(!is_consistent(&record("number"), &record("string")));
+    }
+
+    #[test]
+    fn an_undecided_alias_stands_for_the_type_found_later() {
+        let mut scopes = AliasScopes::default();
+        scopes.declare_undecided("Later".into(), Smid::fake(900));
+        declare(&mut scopes, "Early", "{of: Later}");
+        let inferred = scopes.fold(resolve(&scopes, "Early"));
+        scopes.declare("Later".into(), Smid::fake(900), scopes.here(ty("number")));
+        assert_eq!(
+            scopes.resolve(scopes.here(inferred)).unwrap(),
+            ty("{of: number}")
+        );
     }
 
     #[test]

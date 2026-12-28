@@ -226,8 +226,17 @@ fn unify_co(
             Ok(())
         }
 
+        // An alias whose type is still being inferred may be anything.
+        (Type::Var(id, _), rhs)
+            if id.is_for_alias()
+                && !matches!(rhs, Type::Var(other, _) if !other.is_for_alias()) =>
+        {
+            Ok(())
+        }
+        (lhs, Type::Var(id, _)) if id.is_for_alias() && !matches!(lhs, Type::Var(..)) => Ok(()),
+
         // Type variable on the left — bind it (kind-aware).
-        (Type::Var(id, kind), rhs) => {
+        (Type::Var(id, kind), rhs) if !id.is_for_alias() => {
             let id = id.clone();
             let kind = kind.clone();
             let rhs = rhs.clone();
@@ -902,10 +911,11 @@ pub fn free_higher_kinded_vars(ty: &Type) -> Vec<(TypeVarId, Kind)> {
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
-/// Collect all free type variables from `ty` in order of first appearance.
+/// Collect all free type variables from `ty` in order of first appearance. A
+/// reference to an alias is not a variable (see [`TypeVarId::for_alias`]).
 fn collect_free_vars(ty: &Type, vars: &mut Vec<TypeVarId>, seen: &mut HashSet<TypeVarId>) {
     match ty {
-        Type::Var(id, _) if !seen.contains(id) => {
+        Type::Var(id, _) if !seen.contains(id) && !id.is_for_alias() => {
             seen.insert(id.clone());
             vars.push(id.clone());
         }

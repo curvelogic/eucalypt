@@ -132,6 +132,18 @@ second-sibling: {
   not-first: ({ x: 1 } match?(s"Sibling" as-spec)) not
 }
 
+# The type inferred for `Early` has that of an alias declared after it.
+later: {
+  ` { type-def: "Early" }
+  early: { v: mk(1) }
+  ` { type: s"number → Late" }
+  mk(n): late
+  ` { type-def: "Late" }
+  late: { q: 1 }
+  own: { v: { q: 2 } } match?(s"Early" as-spec)
+  not-wrong: ({ v: { q: "s" } } match?(s"Early" as-spec)) not
+}
+
 ` { target: :test-alias-scopes
     doc: "eu-xind0.6: an s-string uses the aliases in scope where it is written, when another block declares one of the same name." }
 test-alias-scopes: {
@@ -140,7 +152,11 @@ test-alias-scopes: {
   first: first-sibling{ x: 1 }
   first-not-second: first-sibling{ q: "s" } not
 
+  found-later: later.own
+  not-found-later: later.not-wrong
+
   RESULT: [outer, outer-not-inner, scopes.own, scopes.not-outer,
-           first, first-not-second, second-sibling.own, second-sibling.not-first]
+           first, first-not-second, second-sibling.own, second-sibling.not-first,
+           found-later, not-found-later]
     all-true? then(:PASS, :FAIL)
 }
