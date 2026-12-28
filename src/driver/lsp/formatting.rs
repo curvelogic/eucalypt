@@ -233,16 +233,25 @@ mod tests {
         }
     }
 
+    /// `source` with `edits`, which are in document order, made.
+    fn edited(source: &str, edits: &[TextEdit]) -> String {
+        edits.iter().rev().fold(source.to_string(), |text, edit| {
+            let change = lsp_types::TextDocumentContentChangeEvent {
+                range: Some(edit.range),
+                range_length: None,
+                text: edit.new_text.clone(),
+            };
+            super::super::apply_content_change(&text, &change)
+        })
+    }
+
     #[test]
     fn format_adds_trailing_newline() {
         // The formatter normalises trailing whitespace; a missing
         // newline should produce an edit.
         let source = "x: 1";
         let edits = format_document(source, &default_options());
-        if !edits.is_empty() {
-            assert_eq!(edits[0].range.start.line, 0);
-            assert!(edits[0].new_text.ends_with('\n'));
-        }
+        assert_eq!(edited(source, &edits), "x: 1\n");
     }
 
     #[test]
@@ -363,22 +372,8 @@ mod tests {
             },
         };
         let edits = format_range(source, &range, &default_options());
-        // Should produce an edit for the second declaration only
-        if !edits.is_empty() {
-            assert_eq!(edits.len(), 1, "should edit only one declaration");
-            assert!(
-                edits[0].range.start.line >= 1,
-                "edit should start at or after line 1"
-            );
-            assert!(
-                edits[0].new_text.contains("y:"),
-                "edit should contain the y declaration"
-            );
-            assert!(
-                !edits[0].new_text.contains("x:"),
-                "edit should not contain the x declaration"
-            );
-        }
+        assert_eq!(edits.len(), 1, "should edit only one declaration");
+        assert_eq!(edited(source, &edits), "x: 1\ny: 2\n");
     }
 
     #[test]
@@ -396,17 +391,7 @@ mod tests {
             },
         };
         let edits = format_range(source, &range, &default_options());
-        // Edits should only touch the y declaration, not x or z
-        for edit in &edits {
-            assert!(
-                edit.range.start.line >= 1,
-                "no edit should touch line 0 (x declaration)"
-            );
-            assert!(
-                edit.range.end.line <= 2,
-                "no edit should extend past line 2"
-            );
-        }
+        assert_eq!(edited(source, &edits), "x:   1\ny: 2\nz:   3\n");
     }
 
     #[test]
@@ -424,12 +409,7 @@ mod tests {
             },
         };
         let edits = format_range(source, &range, &default_options());
-        // Should produce edits for both x and y (both have extra spaces)
-        assert!(
-            edits.len() >= 2,
-            "should edit at least two declarations, got {}",
-            edits.len()
-        );
+        assert_eq!(edited(source, &edits), "x: 1\ny: 2\nz: 3\n");
     }
 
     #[test]
