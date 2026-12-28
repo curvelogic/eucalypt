@@ -1069,7 +1069,7 @@ fn format_bad_format_string(detail: &str) -> String {
     format!(
         "bad format string: {detail}\n  \
          help: a format is %, then flags (-, 0, +), a width and a .precision \
-         if wanted, then one of d i u x X o b e E f F g G c s %, as in %d or %8.2f"
+         if wanted, then one of d i u x X o b e E f F g G c s, as in %d or %8.2f; %% is a percent sign"
     )
 }
 

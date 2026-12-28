@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: bad format string: '%#x' is not a recognised printf specifier: '#' is not a flag or conversion it may have here
-  help: a format is %, then flags (-, 0, +), a width and a .precision if wanted, then one of d i u x X o b e E f F g G c s %, as in %d or %8.2f
+  help: a format is %, then flags (-, 0, +), a width and a .precision if wanted, then one of d i u x X o b e E f F g G c s, as in %d or %8.2f; %% is a percent sign
   ┌─ tests/harness/errors/594_format_unknown_flag.eu:1:8
   │
 1 │ x: 255 str.format("%#x")

@@ -183,7 +183,9 @@ fn parse_format(format: &str) -> Result<Spec, PrintfError> {
             "'{format}' has the flag '+', but '%{letter}' writes no sign"
         )));
     }
-    if zero && !conversion.is_numeric() {
+    // A `0` with no width after it is a width of 0, which a calculated width
+    // can be (`"%-{w}s"`), and asks for nothing.
+    if zero && width > 0 && !conversion.is_numeric() {
         return Err(invalid(format!(
             "'{format}' has the flag '0', but '%{letter}' does not write a number"
         )));
@@ -291,7 +293,10 @@ fn auto(value: &Value, precision: Option<usize>) -> String {
     if exponent < -4 || exponent >= limit {
         format!("{}e{exponent}", trim_fraction(digits))
     } else {
-        let places = significant.map(|p| (p as i32 - 1 - exponent) as usize);
+        // The zeros after the point of a small number are not counted by the
+        // precision, so can take the places over what Rust can write. No float
+        // has digits that far down, so only zeros are lost.
+        let places = significant.map(|p| ((p as i32 - 1 - exponent) as usize).min(MAX_WIDTH));
         trim_fraction(&fixed(value, places)).to_string()
     }
 }
@@ -535,5 +540,25 @@ mod tests {
         assert_eq!(float("%g", 0.0001), "0.0001");
         assert_eq!(float("%g", 0.00001), "1e-5");
         assert_eq!(float("%.65535g", 5e-324).chars().next(), Some('4'));
+    }
+
+    #[test]
+    fn auto_keeps_within_the_places_that_can_be_written() {
+        for n in [0.05, 0.001, 0.0001] {
+            let most = float("%.65535g", n);
+            assert_eq!(most, float("%.2000g", n));
+            assert_eq!(most.parse(), Ok(n));
+        }
+    }
+
+    #[test]
+    fn a_width_of_nought_asks_for_nothing() {
+        for format in ["%0s", "%-0s", "%0c", "%-0c"] {
+            assert_eq!(written(format, Value::Text("a")), Ok("a".to_string()));
+        }
+        assert_eq!(written("%-0s", Value::Text("")), Ok(String::new()));
+        for format in ["%05s", "%-05s", "%05c"] {
+            assert!(parse_format(format).is_err(), "{format}");
+        }
     }
 }

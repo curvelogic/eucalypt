@@ -19,6 +19,7 @@ mod navigation;
 pub mod query;
 mod references;
 mod rename;
+mod resolve;
 mod scope;
 mod selection;
 mod semantic;
@@ -59,6 +60,7 @@ use self::query::{
     PipelineStageHashes, QueryStore, TypeEnv,
 };
 use self::rename::RenameRefused;
+use self::resolve::{ImportedUnit, Resolver};
 use self::symbol_table::{SymbolSource, SymbolTable};
 
 /// A pipeline error with a message and optional source location.
@@ -422,6 +424,16 @@ impl ServerState {
         }
 
         table
+    }
+
+    /// The names of the files that a document imports, from the last check
+    /// of it.
+    fn imported_units(&self, uri: &Url) -> Vec<ImportedUnit> {
+        self.cached_pipeline(uri)
+            .iter()
+            .flat_map(|cached| cached.imports.iter())
+            .map(|import| ImportedUnit::new(import.path.clone(), &import.uri, &import.source))
+            .collect()
     }
 
     /// Apply a pipeline result: store in QueryStore and publish type diagnostics.
@@ -989,7 +1001,9 @@ fn on_goto_definition(
     }
 
     let table = state.build_symbol_table(uri, text);
-    navigation::goto_definition(text, &root, position, &table)
+    let imports = state.imported_units(uri);
+    let resolver = Resolver::new(&root, &imports, &state.prelude_table);
+    navigation::goto_definition(text, &root, position, uri, &table, &resolver)
 }
 
 /// Handle textDocument/hover — return hover information for the symbol at cursor.
@@ -1019,13 +1033,20 @@ fn on_references(state: &ServerState, params: lsp_types::ReferenceParams) -> Opt
     let text = state.store.get(uri)?;
     let parse = crate::syntax::rowan::parse_unit(text);
     let root = parse.syntax_node();
-    references::find_references(
-        text,
-        &root,
-        &params.text_document_position.position,
-        uri,
-        params.context.include_declaration,
-    )
+    let position = &params.text_document_position.position;
+    let include_declaration = params.context.include_declaration;
+
+    // Check for a type alias first, as go-to-definition and rename do.
+    let alias_idx = alias_index::build_alias_index(text, &root, uri);
+    if let Some(found) =
+        alias_index::alias_references(text, &root, position, &alias_idx, uri, include_declaration)
+    {
+        return Some(found);
+    }
+
+    let imports = state.imported_units(uri);
+    let resolver = Resolver::new(&root, &imports, &state.prelude_table);
+    references::find_references(text, &root, position, uri, &resolver, include_declaration)
 }
 
 /// Handle textDocument/completion — return completion items at the cursor position.
@@ -1175,7 +1196,13 @@ fn on_rename(
         return Ok(Some(edit));
     }
 
-    rename::rename(text, &parse, position, &params.new_name, uri)
+    let document = rename::Document {
+        source: text,
+        parse: &parse,
+        imports: &state.imported_units(uri),
+        prelude: &state.prelude_table,
+    };
+    rename::rename(&document, position, &params.new_name, uri)
 }
 
 /// Handle textDocument/prepareRename — validate the rename target.
@@ -1193,7 +1220,13 @@ fn on_prepare_rename(
     if alias.is_some() {
         return Ok(alias);
     }
-    rename::prepare_rename(text, &parse, &params.position)
+    let document = rename::Document {
+        source: text,
+        parse: &parse,
+        imports: &state.imported_units(uri),
+        prelude: &state.prelude_table,
+    };
+    rename::prepare_rename(&document, &params.position)
 }
 
 /// Extract binding names from the core expression's nested Lets
@@ -1448,6 +1481,7 @@ fn run_pipeline(
     // would otherwise be lost before the type checker runs on the pruned expr.
     let alias_types_pre = crate::core::typecheck::check::extract_aliases(&loader.core().expr);
 
+    loader.extract_type_names();
     if let Err(e) = loader.eliminate() {
         return Err(make_pipeline_error(&loader, &e));
     }
@@ -1527,6 +1561,7 @@ fn run_pipeline(
                 };
                 let import_uri = Url::from_file_path(&abs_path).ok()?;
                 Some(ImportedFile {
+                    path: fs_path.clone(),
                     uri: import_uri,
                     source: source.to_string(),
                 })
@@ -1809,6 +1844,27 @@ mod tests {
         let fresh = Arc::new(AtomicBool::new(false));
         state.apply_pipeline_result(&server, error_result(&uri, fresh));
         assert_eq!(published(&client), 0, "result published for closed file");
+    }
+
+    /// Pruning drops the declaration of an alias that only an annotation uses.
+    #[test]
+    fn declared_alias_is_not_an_unknown_type() {
+        let uri = Url::parse("file:///tmp/eu_lsp_declared_alias_test.eu").unwrap();
+        let text = "` { type-def: \"Point\" type: s\"{x: number}\" }\n\
+                    origin: { x: 0 }\n\
+                    ` { type: s\"Point → Pointt → number\" }\n\
+                    f(p, q): p.x\n\
+                    r: f({ x: 1 }, 2)\n";
+        let Ok(entry) = run_pipeline(&uri, text, None) else {
+            panic!("the file should load");
+        };
+        let unknown: Vec<&str> = entry
+            .warnings
+            .iter()
+            .map(|w| w.message.as_str())
+            .filter(|m| m.starts_with("unknown type"))
+            .collect();
+        assert_eq!(unknown, ["unknown type 'Pointt'"]);
     }
 
     /// A missing `prelude:` path is published to the client as an ERROR

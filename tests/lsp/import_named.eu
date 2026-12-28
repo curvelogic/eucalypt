@@ -1,0 +1,3 @@
+{ import: "lib=import_other.eu" }
+
+named: lib.triple(1)

@@ -109,7 +109,7 @@ t-zdt-cal-regression: (xs par-map(null-and-zdt-cal)) = (xs map(null-and-zdt-cal)
 # rejecting `TypeData` in serialise.rs's encode arm (the pre-fix behaviour)
 # makes this fail with the same "cannot serialise a type-data value" error;
 # restoring it passes.
-mk-typed(x): x // { type: s"my-type" }
+mk-typed(x): x // { type: s"[number]" }
 t-typedata-meta: (xs par-map(mk-typed) map(meta)) = (xs map(mk-typed) map(meta))
 
 # Nested: one of each per element inside a block that also nests a list —

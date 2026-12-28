@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: bad format string: '%q' is not a recognised printf specifier: 'q' is not a flag or conversion it may have here
-  help: a format is %, then flags (-, 0, +), a width and a .precision if wanted, then one of d i u x X o b e E f F g G c s %, as in %d or %8.2f
+  help: a format is %, then flags (-, 0, +), a width and a .precision if wanted, then one of d i u x X o b e E f F g G c s, as in %d or %8.2f; %% is a percent sign
   ┌─ tests/harness/errors/598_format_checked_for_any_value.eu:2:9
   │
 2 │ x: true str.format("%q")

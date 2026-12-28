@@ -51,9 +51,12 @@ pub fn read_jsonl<'smap>(
                 };
                 let at = saturating_byte_index(line_start + in_line);
                 let mut message = format!("invalid JSON on line {}", line_num + 1);
-                if let (SourceError::InvalidYaml(why, ..), true) = (e, aliased > MAX_ALIASED_VALUES)
-                {
-                    message = format!("{message}: {why}");
+                match &e {
+                    SourceError::InvalidYaml(why, ..) if aliased > MAX_ALIASED_VALUES => {
+                        message = format!("{message}: {why}");
+                    }
+                    SourceError::IntegerTooLarge(..) => message = format!("{message}: {e}"),
+                    _ => {}
                 }
                 return Err(SourceError::InvalidJsonl(
                     message,

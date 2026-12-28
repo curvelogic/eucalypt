@@ -1,0 +1,19 @@
+{ doc: "A call to a function annotated with an alias is checked wherever the
+        alias is declared, whether its type is written or inferred." }
+
+` { type: s"Point → number" }
+abscissa(p): p.x
+
+` { type: s"Shape → number" }
+area(s): s.area
+
+` { type-def: "Point" type: s"{x: number, y: number}" }
+origin: { x: 0 y: 0 }
+
+side: 2
+
+` { result-def: "Shape" }
+square(n): { area: side }
+
+a: abscissa("p")
+b: area(3)

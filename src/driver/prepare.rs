@@ -2,7 +2,8 @@
 use crate::core::cook::fixity::untype_library_operators;
 use crate::core::expr::RcExpr;
 use crate::core::target::Target;
-use crate::core::typecheck::resolve_typedata::resolve_typedata_aliases;
+use crate::core::typecheck::check::resolve_type_strings;
+use crate::core::typecheck::resolve_typedata::{resolve_typedata_aliases, ResolvedTypeData};
 use crate::driver::error::EucalyptError;
 use crate::driver::options::EucalyptOptions;
 use crate::driver::source::ParsedAst;
@@ -13,7 +14,6 @@ use crate::syntax::input::{Input, Locator};
 use crate::syntax::rowan::kind::SyntaxNode;
 use crate::{common::prettify::prettify, core::export};
 use rowan::ast::AstNode;
-use std::collections::HashMap;
 use std::io::{self, Write};
 use std::time::Instant;
 
@@ -27,7 +27,7 @@ pub enum Command {
     Exit,
 }
 
-/// Collect the type aliases that resolve s-string `TypeData` at run time,
+/// Work out what each s-string `TypeData` that uses a type alias stands for,
 /// from the pre-prune core expression.
 ///
 /// In source mode the expression contains the prelude, so an unseeded check
@@ -36,29 +36,21 @@ pub enum Command {
 /// prelude function and operator is free and an inferred `type-def` /
 /// `result-def` alias records `any` for each field computed by one
 /// (eu-porum). A `prelude:` override is merged in as source, so it takes
-/// the unseeded check. The aliases' only consumer is
-/// `resolve_typedata_aliases`, so a program without a `TypeData` literal
-/// skips the seeded check and its prelude summary build.
-fn collect_type_aliases(
-    loader: &SourceLoader,
-    core_expr: &RcExpr,
-) -> HashMap<String, crate::core::typecheck::types::Type> {
-    use crate::core::typecheck::check::type_check;
+/// the unseeded check. A program without a `TypeData` literal needs neither.
+fn resolve_typedata(loader: &SourceLoader, core_expr: &RcExpr) -> ResolvedTypeData {
+    if !contains_typedata(core_expr) {
+        return ResolvedTypeData::new();
+    }
 
     if loader.prelude_override().is_none() {
         if let Some(blob) = loader.prelude_blob() {
-            if !contains_typedata(core_expr) {
-                return HashMap::new();
-            }
             if let Some(summary) = crate::driver::check::blob_prelude_summary(blob) {
-                return crate::core::typecheck::check::type_check_aliases_with_seed(
-                    core_expr, &summary,
-                );
+                return resolve_type_strings(core_expr, Some(&summary));
             }
         }
     }
 
-    type_check(core_expr).1
+    resolve_type_strings(core_expr, None)
 }
 
 /// Whether `expr` contains a `TypeData` literal (an s-string).
@@ -293,23 +285,21 @@ pub fn prepare(
         return Ok(Command::Exit);
     }
 
-    // Collect type aliases from the full (unpruned) expression.
+    // Resolve the aliases in s-strings from the full (unpruned) expression.
     //
     // Target pruning removes bindings whose `type-def:` / `result-def:`
     // metadata defines aliases used by s-string TypeData values.  Because
     // s-strings reference types by name (opaque to DCE), the aliases must
-    // be captured before any elimination pass runs.
+    // be read before any elimination pass runs.
     //
-    // They are also captured before namespace hoisting, so the checker sees
+    // They are also read before namespace hoisting, so the checker sees
     // `str.of` as a lookup in the `str` namespace, as `eu check` and the
     // eval-path check do. On the blob path hoisting rewrites it to the blob
     // global `__str_of`, which no prelude type summary names (eu-porum).
     {
         let core_expr = loader.core().expr.clone();
-        let aliases = collect_type_aliases(loader, &core_expr);
-        if !aliases.is_empty() {
-            loader.set_type_aliases(aliases);
-        }
+        let resolved = resolve_typedata(loader, &core_expr);
+        loader.set_resolved_typedata(resolved);
     }
 
     // Hoist inlinable namespace members to top-level bindings.
@@ -541,7 +531,7 @@ fn dump_core(
     if opt.quote_embed() {
         // The definition of a type that `expr` names may have been pruned, so
         // write what the name stands for, as evaluation would use it.
-        let expr = resolve_typedata_aliases(expr, loader.type_aliases())?;
+        let expr = resolve_typedata_aliases(expr, loader.resolved_typedata())?;
         let expr = untype_library_operators(&expr, loader.source_map());
         let quoted = export::quote_embed_core_unit(&expr).map_err(|reason| {
             io::Error::other(format!(

@@ -263,6 +263,10 @@ on stderr and in an error test's `.expect` sidecar.
 An unrecognised *tag inside a well-formed spec* is not malformed — it is
 valid type data this version cannot check, so it accepts.
 
+A misspelt type name, as in `s"{port: nubmer}"`, also accepts anything when
+the program runs. The type checker reports it, as `unknown type 'nubmer'`
+([Type variables](type-checking.md#type-variables)).
+
 ## Contracts and `as-spec`
 
 `as-spec` and `match?` are unchanged and still available. The difference is

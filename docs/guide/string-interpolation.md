@@ -200,7 +200,7 @@ takes the same formats: `255 str.format("%x")`.
 | `%g`, `%G` | Whichever of the two suits: scientific for a number below 0.0001, or with more digits before the point than the precision (without one, 16, and never for an integer). Zeros that end a fraction are dropped | Numbers | Significant digits |
 | `%c` | One character | A string or symbol of one character, or its code point | Not allowed |
 | `%s` | Text | Numbers, strings, symbols, `true`, `false` and `null` | Most characters: `Hello` with `%.2s` is `He` |
-| `%%` | A `%`, whatever the value | Anything | Not allowed |
+| `%%` | A `%`, whatever the value. It takes no flag or width | Anything but a list or a block | Not allowed |
 
 Between the `%` and the letter come, in this order and all optional:
 
@@ -208,7 +208,8 @@ Between the `%` and the letter come, in this order and all optional:
   width with zeros, and `+` writes a plus sign on a number that is not negative
   (`%d`, `%i`, `%f`, `%e` and `%g`). `-` wins over `0`, and so does a precision
   on a whole number.
-- Width: the fewest characters to write, filled with spaces at the left.
+- Width: the fewest characters to write, filled with spaces at the left. A width
+  of 0 is accepted everywhere, as a calculated width can be (`"%-{w}s"`).
 - Precision: `.` and a number (none is 0).
 
 Anything else is an error: another flag, such as `#`, a length such as `l`, a

@@ -122,6 +122,7 @@ fn rowan_error_range(error: &RowanParseError) -> Option<rowan::TextRange> {
         | UnclosedList { range }
         | ColonInList { range }
         | InvalidNumber { range, .. }
+        | IntegerTooLarge { range, .. }
         | InvalidDoubleColon { range }
         | NestedTooDeeply { range }
         | UnclosedBracketExpr { range }

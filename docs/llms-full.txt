@@ -2590,7 +2590,7 @@ takes the same formats: `255 str.format("%x")`.
 | `%g`, `%G` | Whichever of the two suits: scientific for a number below 0.0001, or with more digits before the point than the precision (without one, 16, and never for an integer). Zeros that end a fraction are dropped | Numbers | Significant digits |
 | `%c` | One character | A string or symbol of one character, or its code point | Not allowed |
 | `%s` | Text | Numbers, strings, symbols, `true`, `false` and `null` | Most characters: `Hello` with `%.2s` is `He` |
-| `%%` | A `%`, whatever the value | Anything | Not allowed |
+| `%%` | A `%`, whatever the value. It takes no flag or width | Anything but a list or a block | Not allowed |
 
 Between the `%` and the letter come, in this order and all optional:
 
@@ -2598,7 +2598,8 @@ Between the `%` and the letter come, in this order and all optional:
   width with zeros, and `+` writes a plus sign on a number that is not negative
   (`%d`, `%i`, `%f`, `%e` and `%g`). `-` wins over `0`, and so does a precision
   on a whole number.
-- Width: the fewest characters to write, filled with spaces at the left.
+- Width: the fewest characters to write, filled with spaces at the left. A width
+  of 0 is accepted everywhere, as a calculated width can be (`"%-{w}s"`).
 - Precision: `.` and a number (none is 0).
 
 Anything else is an error: another flag, such as `#`, a length such as `l`, a
@@ -3650,6 +3651,12 @@ a: 2 ^ 62    # 4611686018427387904, an integer
 b: 2.0 ^ 63  # a float, as an operand is a float
 c: 2 ^ 63    # error: numeric overflow
 ```
+
+An integer written in source, or read from JSON, YAML, TOML or EDN, must
+also fit in 64 bits: `99999999999999999999` is an error. Write
+`99999999999999999999.0` for a float, which is rounded, or a string to keep
+every digit. An integer from 2^63 to 2^64 - 1 is accepted, as an unsigned
+one, except in TOML, whose largest integer is 2^63 - 1.
 
 An integer raised to a negative integer power, such as `2 ^ (0 - 1)`, is
 a float (`0.5`).
@@ -6239,8 +6246,12 @@ repository. If one is not in the cache, a diagnostic says so: run
 
 ### Go-to-definition
 
-- Jump to declaration in the current file
-- Jump into imported files
+- Jump to what a name refers to where it is written: the nearest
+  declaration, parameter, part of a pattern, or field of a block that is
+  written out, also from an interpolation such as `"{x}"`
+- Jump into imported files, and from `lib` to the import that names it
+  (`"lib=lib.eu"`)
+- Jump to a type alias from a type string
 - Jump to prelude source (via temp file)
 - Jump to bracket pair definitions from bracket delimiters
 
@@ -6272,14 +6283,18 @@ repository. If one is not in the cache, a diagnostic says so: run
 - Folding ranges
 - Semantic tokens (syntax highlighting)
 - Document highlight (matching bracket pairs)
-- Find references
-- Rename symbol, within one file. A rename that could change a different
-  name, or miss a use, is refused with the reason: for example, when the
-  name is defined or used in more than one scope, or the new name is
-  already in use. Only the names in the file itself are looked at. It does
-  not see a use in another file that imports this one, a field that a
-  library function reads by its name, or that a block is compared or merged
-  with one that has the same field
+- Find references, within one file: the uses of the same declaration or
+  parameter, and not other names that are spelt the same
+- Rename symbol, within one file. It changes the same places that
+  references finds. A rename that could change what a name refers to, or
+  miss a use, is refused with the reason: for example, when `x` in
+  `p.(x + 1)` might be a field of the parameter `p`, or when the new name
+  is a parameter where the old one is used. The same goes for `x` in
+  `io.(x + 1)`, and after any other name whose fields are not all written
+  out in one block. Only the names in the
+  file itself are looked at. It does not see a use in another file that
+  imports this one, a field that a library function reads by its name, or
+  that a block is compared or merged with one that has the same field
 - Selection range
 - Formatting
 
@@ -8320,6 +8335,11 @@ has an annotation which is not a type, and likewise a file it imports.
 The checker is most useful for catching a handful of mistakes that are
 easy to make and hard to debug:
 
+- **Giving a condition that is not a boolean.** The conditions of `if`,
+  `then` and `cond`, and both sides of `and` and `or`, are checked, as are
+  the key and the block given to `lookup`.
+- **Annotating a function as something else.** `f(x)` cannot be a
+  `number`, and `f(x, y)` cannot be a `number -> number`.
 - **Passing an IO action where a plain value is expected.** `io.shell`
   returns an `IO({..})`, not a block. Accessing `.stdout` on the action
   itself is a common mistake the checker flags immediately.
@@ -8379,6 +8399,9 @@ and an [asserted type](../appendices/syntax-gotchas.md#the--asserted-type-prefix
 which starts with `!`, is a plain one. You can
 annotate as much or as little as you like. Unannotated declarations
 default to `any`.
+
+In a plain string, braces are an interpolation, so `type: "{name: string}"`
+is not a type: it is ignored, with a warning that says so.
 
 ### Simple annotations
 
@@ -8892,6 +8915,15 @@ At call sites, type variables are instantiated from the argument types.
 `map(str.of, [1, 2])` instantiates `a = number, b = string`, giving
 result type `[string]`.
 
+A name that is neither a type nor an [alias](#type-aliases) is reported
+as an unknown type, so that a misspelling does not turn checking off:
+`Pointt` is, and so is `nubmer`, which could only be a type variable that
+relates nothing to anything. A lowercase name of one letter may be used
+once, as `b` is in `a -> b -> a`; a longer one has to be used twice or
+more in the type, or be bound with `forall`, as in
+`forall item. item -> number`. The same goes for the types in an alias and
+in a [contract](contracts.md).
+
 ### Higher-kinded type variables
 
 Type variables can range over *type constructors* (types that take
@@ -9215,6 +9247,11 @@ origin: { x: 0, y: 0 }
 ` { type: s"Point -> Point -> number" }
 distance(a, b): ((b.x - a.x)^2 + (b.y - a.y)^2) abs
 ```
+
+An alias may be used in the same block before the declaration that
+defines it. It belongs to that block: one of the same name in a block
+inside it is another alias, for that block alone, and does not change what
+the outer one means.
 
 Combine `type:` and `type-def:` to override inference:
 
@@ -9828,6 +9865,10 @@ on stderr and in an error test's `.expect` sidecar.
 
 An unrecognised *tag inside a well-formed spec* is not malformed — it is
 valid type data this version cannot check, so it accepts.
+
+A misspelt type name, as in `s"{port: nubmer}"`, also accepts anything when
+the program runs. The type checker reports it, as `unknown type 'nubmer'`
+([Type variables](type-checking.md#type-variables)).
 
 ## Contracts and `as-spec`
 
@@ -12689,7 +12730,7 @@ character.
 | `log(b, x)` | The logarithm of `x` to base `b`, as a float, so `1000 log(10)` is 3; uses `log2` or `log10` when `b` is 2 or 10, and `ln(x) ÷ ln(b)` otherwise; `log(b, 1)` is 0. An error when `b <= 0`, `b = 1` or `x <= 0` |
 | `exp(x)` | `e` raised to the power `x`, as a float; a numeric-overflow error when the result is too large to represent |
 | `sqrt(x)` | The square root of `x`, as a float; an error when `x < 0` |
-| `ilog(b, n)` | The exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error. A whole-valued float such as `1000.0` is accepted and taken at its stored value: a literal too large for an integer, such as `99999999999999999999`, is stored as the float `1e20`, so its `ilog` is that of `1e20` |
+| `ilog(b, n)` | The exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error. A whole-valued float such as `1000.0` is accepted and taken at its stored value: `99999999999999999999.0` is stored as `1e20`, so its `ilog` is that of `1e20` |
 | `div(a, b)` | Floor division; same as `a / b` |
 | `mod(a, b)` | Floor modulus; same as `a % b` |
 | `quot(a, b)` | Truncation division; rounds toward zero |
@@ -14835,7 +14876,9 @@ Eucalypt can export to the following formats:
 | HTML | `-x html` | HTML output |
 | Eucalypt | `-x eu` | Eucalypt-syntax output; preserves symbols as `:name` |
 
-Every format writes the keys of a block in the order the block has them.
+Every format writes the keys of a block in the order the block has them, except
+that TOML puts a block's plain values first, then its lists of blocks, then its
+blocks.
 
 A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
 as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and
@@ -15903,7 +15946,7 @@ binding warns and registers nothing.
 | `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
-| `a`, `b`           | type variable (kind `*`)               |
+| `a`, `b`           | type variable (kind `*`); a longer name must be used twice or bound by `forall`, or it is an unknown type |
 | `m a`              | constructor application (`m` of kind `* -> *` applied to `a`) |
 | `forall a. T`      | explicit quantification over kind-`*` variable |
 | `forall (m :: * -> *) a. T` | explicit quantification with kind annotation |
@@ -20108,7 +20151,7 @@ origin: { x: 0, y: 0 }
 | `ExecutionError`   | the type of a raised runtime error     |
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
-| `a`, `b`, `s`      | type variable, kind `*` (lowercase)    |
+| `a`, `b`, `s`      | type variable, kind `*` (lowercase; one longer than a letter is used twice or bound by `forall`) |
 | `m a`              | constructor application (`m :: * -> *` applied to `a`) |
 | `forall a. T`      | explicit quantification (kind-`*`)     |
 | `forall (m :: * -> *) a. T` | explicit quantification with kind annotation |

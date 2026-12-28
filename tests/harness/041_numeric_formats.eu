@@ -116,6 +116,7 @@ str-format: {
 
 big: 9007199254740993
 n: -7
+w: 0
 
 ` "Every conversion, and each flag, width and precision where it has a meaning"
 stated-set: {
@@ -155,6 +156,9 @@ stated-set: {
   cut-wide: "Hello" str.format("%5.2s") //= "   He"
   cut-number: 12345 str.format("%.2s") //= "12"
   percent: 5 str.format("%%") //= "%"
+  calculated-width: ["", ""] map(str.format("%-{w}s")) //= ["", ""]
+  calculated-width-right: "a" str.format("%{w}s") //= "a"
+  auto-most-places: (0.05 str.format("%.65535g")) = (0.05 str.format("%.1000g"))
   boolean: true str.format("%6s") //= "  true"
   boolean-left: false str.format("%-6s") //= "false "
   nothing: null str.format("%.2s") //= "nu"
