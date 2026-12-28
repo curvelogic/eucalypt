@@ -3195,7 +3195,6 @@ pub fn test_error_524_io_timeout_list() {
 }
 
 /// Run `eu` on `source`, saved as `name`, with `args` and `env`.
-#[cfg(unix)]
 fn run_source(
     name: &str,
     source: &str,
