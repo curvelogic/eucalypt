@@ -26,4 +26,4 @@ error: invalid date/time components: the combination (3000000000, 1, 1) does not
 3 │ result: cal.zdt(3000000000, 1, 1, 0, 0, 0, "UTC")
   │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   │
-  = valid ranges: year (any integer), month (1–12), day (1–28/29/30/31 depending on month), hour (0–23), minute (0–59), second (0–59)
+  = valid ranges: year (any integer), month (1–12), day (1–28/29/30/31 depending on month), hour (0–23), minute (0–59), second (0 up to 60)

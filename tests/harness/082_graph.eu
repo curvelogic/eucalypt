@@ -68,6 +68,13 @@ tests: {
     b: graph.kruskal-edges(2, [[0,1], [0,1]]) !! 0 //= 0
     c: graph.kruskal-edges(2, [[0,1], [0,1]]) !! 1 //= 1
   }
+
+  integers: {
+    ` "eu-xind0.1: node and edge numbers were floats, which JSON shows"
+    a: (graph.union-find(3, [[0,1]]) render-as(:json)) = ([0, 0, 2] render-as(:json))
+    b: (graph.topo-sort(3, [[0,1], [1,2]]) render-as(:json)) = ([0, 1, 2] render-as(:json))
+    c: (graph.kruskal-edges(2, [[0,1]]) render-as(:json)) = ([0, 1] render-as(:json))
+  }
 }
 
 RESULT: tests values map(values) map(all-true?) all-true? then(:PASS, :FAIL)

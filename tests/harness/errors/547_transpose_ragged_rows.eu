@@ -1,0 +1,2 @@
+` "eu-xind0.1: rows of different lengths lost values or failed with 'head of empty list'"
+result: transpose([[1, 2], [3]])

@@ -16,7 +16,7 @@ use crate::{
 
 use super::{
     force::SeqNumList,
-    support::{collect_num_list, machine_return_num_list},
+    support::{collect_num_list, machine_return_integers},
     syntax::{
         dsl::{app_bif, force, lambda, lref},
         LambdaForm,
@@ -125,8 +125,8 @@ impl StgIntrinsic for GraphUnionFind {
         }
 
         // Return labels with full path compression
-        let labels: Vec<f64> = (0..n).map(|i| find(&mut parent, i) as f64).collect();
-        machine_return_num_list(machine, view, labels)
+        let labels: Vec<usize> = (0..n).map(|i| find(&mut parent, i)).collect();
+        machine_return_integers(machine, view, labels)
     }
 }
 
@@ -192,9 +192,9 @@ impl StgIntrinsic for GraphTopoSort {
             }
         }
 
-        let mut order: Vec<f64> = Vec::with_capacity(n);
+        let mut order: Vec<usize> = Vec::with_capacity(n);
         while let Some(node) = queue.pop_front() {
-            order.push(node as f64);
+            order.push(node);
             for &next in &adj[node] {
                 in_degree[next] -= 1;
                 if in_degree[next] == 0 {
@@ -203,7 +203,7 @@ impl StgIntrinsic for GraphTopoSort {
             }
         }
 
-        machine_return_num_list(machine, view, order)
+        machine_return_integers(machine, view, order)
     }
 }
 
@@ -260,7 +260,7 @@ impl StgIntrinsic for GraphKruskalEdges {
         }
 
         // Result: flat [edge_index, remaining_components, ...]
-        let mut result: Vec<f64> = Vec::new();
+        let mut result: Vec<usize> = Vec::new();
 
         for (edge_idx, pair) in edges.chunks(2).enumerate() {
             if pair.len() == 2 {
@@ -280,14 +280,14 @@ impl StgIntrinsic for GraphKruskalEdges {
                             }
                         }
                         components -= 1;
-                        result.push(edge_idx as f64);
-                        result.push(components as f64);
+                        result.push(edge_idx);
+                        result.push(components);
                     }
                 }
             }
         }
 
-        machine_return_num_list(machine, view, result)
+        machine_return_integers(machine, view, result)
     }
 }
 

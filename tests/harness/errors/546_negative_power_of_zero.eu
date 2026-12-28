@@ -1,0 +1,2 @@
+` "eu-xind0.1: a division by zero, reported as a mix of integer and float"
+result: 0 ^ -1

@@ -1,0 +1,4 @@
+exit: 1
+stderr: "par-map: cannot serialise an array across the parallel boundary"
+stderr: "only numbers, strings, symbols, booleans, null, dates and types"
+location: 2:24

@@ -780,12 +780,22 @@ pub fn collect_num_list(
     view: MutatorHeapView<'_>,
     list_ref: Ref,
 ) -> Result<Vec<f64>, ExecutionError> {
+    let numbers = collect_numbers(machine, view, list_ref)?;
+    Ok(numbers.iter().map(|n| n.as_f64().unwrap_or(0.0)).collect())
+}
+
+/// Collect a list of numbers as they are, so that integers stay exact.
+pub fn collect_numbers(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    list_ref: Ref,
+) -> Result<Vec<Number>, ExecutionError> {
     let smid = machine.annotation();
     let items = data_list_arg(machine, view, list_ref)?;
     let mut numbers = Vec::new();
     for item in &items {
         match machine.value_native(view, item) {
-            Some(Native::Num(n)) => numbers.push(n.as_f64().unwrap_or(0.0)),
+            Some(Native::Num(n)) => numbers.push(n),
             Some(_) => {
                 return Err(ExecutionError::NotValue(
                     smid,
@@ -806,10 +816,10 @@ pub fn collect_num_list(
 /// Return a list of number-lists from an intrinsic.
 ///
 /// Used for `ARRAY.INDICES` which returns a list of coordinate lists.
-pub fn machine_return_num_list_of_lists(
+pub fn machine_return_integer_lists(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
-    lists: impl Iterator<Item = Vec<f64>>,
+    lists: impl Iterator<Item = Vec<usize>>,
 ) -> Result<(), ExecutionError> {
     // Build each inner list as a value handle via the neutral ABI, then the
     // outer list over those handles. The handles are not reserved up front:
@@ -818,8 +828,7 @@ pub fn machine_return_num_list_of_lists(
     for inner in lists {
         let mut items = Vec::with_capacity(inner.len());
         for x in inner {
-            let n = Number::from_f64(x).unwrap_or_else(|| Number::from(0));
-            let native = machine.native_value(view, Native::Num(n))?;
+            let native = machine.native_value(view, Native::Num(Number::from(x)))?;
             items.push(machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[native])?);
         }
         outer.push(list_value(machine, view, items)?);
@@ -834,9 +843,30 @@ pub fn machine_return_num_list(
     view: MutatorHeapView,
     list: Vec<f64>,
 ) -> Result<(), ExecutionError> {
+    let numbers = list
+        .into_iter()
+        .map(|x| Number::from_f64(x).unwrap_or_else(|| Number::from(0)))
+        .collect();
+    machine_return_numbers(machine, view, numbers)
+}
+
+/// Return a list of whole numbers, such as indices, from an intrinsic.
+pub fn machine_return_integers(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView,
+    list: Vec<usize>,
+) -> Result<(), ExecutionError> {
+    machine_return_numbers(machine, view, list.into_iter().map(Number::from).collect())
+}
+
+/// Return a list of numbers from an intrinsic, integers as integers.
+pub fn machine_return_numbers(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView,
+    list: Vec<Number>,
+) -> Result<(), ExecutionError> {
     let mut items = Vec::new();
-    for item in list {
-        let n = Number::from_f64(item).unwrap_or_else(|| Number::from(0));
+    for n in list {
         let native = machine.native_value(view, Native::Num(n))?;
         items.push(machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[native])?);
     }
