@@ -1,0 +1,116 @@
+name: Weekly fuzz run
+
+# Runs each cargo-fuzz target in fuzz/ for a fixed time, starting from the
+# inputs the last run on master kept. A crash fails the job, and the job's
+# summary gives the input that caused it. See fuzz/README.md.
+#
+# The repository is public, so a crash found here is public too.
+
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'Seconds to fuzz each target'
+        required: false
+        default: '1200'
+
+permissions:
+  contents: read
+  actions: read # to download the last run's corpus
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+env:
+  # A dated nightly, so that a new one cannot break the run.
+  FUZZ_TOOLCHAIN: nightly-2026-12-27
+  CARGO_FUZZ_VERSION: 0.13.2
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    # The fuzzing itself is bounded by its own time limit. This also bounds
+    # the build and a target that will not stop.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [fuzz_type_dsl, fuzz_parser, fuzz_loader, fuzz_evaluator]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+
+      # Only runs of this workflow on master count: anyone can start a run
+      # with an artifact of the same name by opening a pull request. A
+      # missing corpus is not an error, as the seeds are enough to start.
+      - name: Fetch the last run's corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p "fuzz/corpus/$TARGET"
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fuzz.yaml/runs?branch=master&status=completed&per_page=20" \
+            --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | .id')
+          for run in $runs; do
+            if gh run download "$run" --name "corpus-$TARGET" --dir "fuzz/corpus/$TARGET"; then
+              echo "Starting from the corpus of run $run."
+              exit 0
+            fi
+          done
+          echo "No earlier corpus: starting from the seeds alone."
+
+      - name: Fuzz
+        env:
+          TARGET: ${{ matrix.target }}
+          SECONDS_TO_RUN: ${{ inputs.seconds || '1200' }}
+        run: fuzz/run.sh "$TARGET" "$SECONDS_TO_RUN"
+
+      - name: Report crashes
+        if: failure()
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          shopt -s nullglob
+          for input in fuzz/artifacts/"$TARGET"/*; do
+            {
+              echo "### $TARGET: $(basename "$input")"
+              echo
+              echo "To reproduce, in a checkout of $GITHUB_SHA:"
+              echo
+              echo '```sh'
+              echo "base64 -d > input <<'END'"
+              base64 "$input"
+              echo "END"
+              echo "cp Cargo.lock fuzz/ && cargo +nightly fuzz run $TARGET input"
+              echo '```'
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Keep the crashes
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crashes-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Keep the corpus
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: corpus-${{ matrix.target }}
+          path: fuzz/corpus/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 90
