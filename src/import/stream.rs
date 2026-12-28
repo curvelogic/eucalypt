@@ -15,10 +15,23 @@ use crate::eval::stg::stream::LazyProducer;
 use crate::eval::stg::syntax::dsl;
 use crate::eval::stg::syntax::StgSyn;
 
+/// A second producer from `open`, if `path` names a file: standard input, a
+/// pipe or a device gives its rows only once.
+fn reopen<P: LazyProducer + 'static>(
+    path: &str,
+    open: impl Fn(&str) -> std::io::Result<P>,
+) -> Option<Box<dyn LazyProducer>> {
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    Some(Box::new(open(path).ok()?))
+}
+
 /// Streams JSON Lines (JSONL) files, yielding one parsed JSON value
 /// per line.
 pub struct JsonlProducer {
     lines: TextLines<File>,
+    path: String,
 }
 
 impl JsonlProducer {
@@ -26,6 +39,7 @@ impl JsonlProducer {
     pub fn open(path: &str) -> std::io::Result<Self> {
         Ok(JsonlProducer {
             lines: TextLines::new(File::open(path)?),
+            path: path.to_string(),
         })
     }
 }
@@ -62,12 +76,17 @@ impl LazyProducer for JsonlProducer {
     fn is_pure(&self) -> bool {
         false
     }
+
+    fn again(&self) -> Option<Box<dyn LazyProducer>> {
+        reopen(&self.path, JsonlProducer::open)
+    }
 }
 
 /// Streams CSV files, yielding one block per row with column-name keys.
 pub struct CsvProducer {
     reader: csv::Reader<LimitedLines<File>>,
     headers: csv::StringRecord,
+    path: String,
 }
 
 impl CsvProducer {
@@ -80,7 +99,11 @@ impl CsvProducer {
             .headers()
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
             .clone();
-        Ok(CsvProducer { reader, headers })
+        Ok(CsvProducer {
+            reader,
+            headers,
+            path: path.to_string(),
+        })
     }
 }
 
@@ -114,11 +137,16 @@ impl LazyProducer for CsvProducer {
     fn is_pure(&self) -> bool {
         false
     }
+
+    fn again(&self) -> Option<Box<dyn LazyProducer>> {
+        reopen(&self.path, CsvProducer::open)
+    }
 }
 
 /// Streams text files line by line, yielding one string per line.
 pub struct TextProducer {
     lines: TextLines<Box<dyn std::io::Read>>,
+    path: String,
 }
 
 impl TextProducer {
@@ -131,6 +159,7 @@ impl TextProducer {
         };
         Ok(TextProducer {
             lines: TextLines::new(input),
+            path: path.to_string(),
         })
     }
 }
@@ -148,5 +177,12 @@ impl LazyProducer for TextProducer {
     /// process-parallelism worker.
     fn is_pure(&self) -> bool {
         false
+    }
+
+    fn again(&self) -> Option<Box<dyn LazyProducer>> {
+        if self.path == "-" {
+            return None; // standard input, even if a file has that name
+        }
+        reopen(&self.path, TextProducer::open)
     }
 }

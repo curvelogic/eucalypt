@@ -278,9 +278,10 @@ impl CoreError {
                 ])
             }
             CoreError::StreamImportedAgain(..) => source_map.diagnostic(self).with_notes(vec![
-                "a stream can be read only once, so each import would get only some of its rows"
+                "it can be read only once, so each import would get only some of its rows"
                     .to_string(),
-                "import it once, in the metadata of the whole file".to_string(),
+                "import it, or the file that imports it, once, in the metadata of the whole file"
+                    .to_string(),
             ]),
             _ => source_map.diagnostic(self),
         }

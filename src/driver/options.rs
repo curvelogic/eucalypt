@@ -1034,12 +1034,23 @@ fn stdin_input() -> Input {
     Input::from(Locator::StdIn)
 }
 
-/// Whether `expression` itself imports standard input, in a form of its own.
-fn imports_stdin(expression: &str) -> bool {
+/// Whether `expression`, or a file it imports, imports standard input, in a
+/// form of its own.
+fn imports_stdin(expression: &str, lib_path: &[PathBuf]) -> bool {
     use rowan::ast::AstNode;
     let parsed = crate::syntax::rowan::parse_expr(expression);
-    crate::syntax::import::scrape_imports(parsed.tree().syntax())
-        .is_ok_and(|imports| imports.iter().any(|i| *i.locator() == Locator::StdIn))
+    let imports = crate::syntax::import::scrape_imports(parsed.tree().syntax());
+    if imports.is_ok_and(|imports| imports.is_empty()) {
+        return false;
+    }
+    // The current directory comes first, as it does when the expression is run.
+    let lib_path = std::iter::once(PathBuf::from("."))
+        .chain(lib_path.iter().cloned())
+        .collect();
+    let mut loader = crate::driver::source::SourceLoader::new(lib_path);
+    // An error here is reported when the expression is loaded to be run.
+    let _ = loader.load(&Input::from(Locator::Cli(expression.to_string())));
+    loader.reads_stdin()
 }
 
 /// Whether standard input is piped and holds anything. An expression needs no
@@ -1377,7 +1388,9 @@ impl EucalyptOptions {
         let cli = EucalyptCli::parse_with_fallback();
         let mut options = EucalyptOptions::from(cli);
         if let Some(expression) = &options.evaluate {
-            if options.explicit_inputs.is_empty() && !imports_stdin(expression) && has_piped_text()
+            if options.explicit_inputs.is_empty()
+                && !imports_stdin(expression, &options.lib_path)
+                && has_piped_text()
             {
                 options.prepend_input(stdin_input());
             }

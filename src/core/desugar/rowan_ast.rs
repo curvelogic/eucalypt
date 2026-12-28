@@ -2350,7 +2350,21 @@ fn desugar_rowan_string_pattern(
 }
 
 /// Soup desugaring
+/// The names that the imports at or below `syntax` are imported under.
+fn import_names(syntax: &SyntaxNode) -> Vec<String> {
+    // An import that cannot be read is reported when the file is loaded.
+    crate::syntax::import::scrape_imports(syntax)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|import| import.name().clone())
+        .collect()
+}
+
 impl Desugarable for rowan_ast::Soup {
+    fn bound_names(&self) -> Vec<String> {
+        import_names(self.syntax())
+    }
+
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
         let span = text_range_to_span(self.syntax().text_range());
         let elements: Vec<Element> = self.elements().collect();
@@ -3214,6 +3228,12 @@ fn unit_meta_starts_with_block(unit: &rowan_ast::Unit) -> bool {
 
 /// Unit desugaring - proper implementation following legacy architecture
 impl Desugarable for rowan_ast::Unit {
+    fn bound_names(&self) -> Vec<String> {
+        let mut names = import_names(self.syntax());
+        names.extend(self.declarations().filter_map(|d| declaration_key(&d)));
+        names
+    }
+
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
         let span = text_range_to_span(self.syntax().text_range());
 
@@ -3272,6 +3292,7 @@ impl Desugarable for rowan_ast::Unit {
             .declarations()
             .map(|decl| rowan_declaration_to_binding(&decl, desugarer))
             .collect::<Result<Vec<_>, CoreError>>()?;
+        desugarer.note_unit_bindings(&bindings);
 
         // Create unit body mapping names to variables.
         // Internal bindings (export: :internal) are excluded from the block-value

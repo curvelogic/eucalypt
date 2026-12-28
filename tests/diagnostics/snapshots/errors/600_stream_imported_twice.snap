@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/600_stream_imported_twice.eu:6:1
+primary: user tests/harness/errors/600_stream_imported_twice.eu:7:1
 help-lines: 0
 note-lines: 2
 secondary-labels: 0
@@ -18,11 +18,11 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: 'tests/harness/errors/testdata/rows.jsonl' is imported as a stream more than once
-  ┌─ tests/harness/errors/600_stream_imported_twice.eu:6:1
+error: '-' is imported as a stream more than once
+  ┌─ tests/harness/errors/600_stream_imported_twice.eu:7:1
   │
-6 │ count-two: second count
-  │ ^^^^^^^^^^^^^^^^^^^^^^^
+7 │ count-two: line-count
+  │ ^^^^^^^^^^^^^^^^^^^^^
   │
-  = a stream can be read only once, so each import would get only some of its rows
-  = import it once, in the metadata of the whole file
+  = it can be read only once, so each import would get only some of its rows
+  = import it, or the file that imports it, once, in the metadata of the whole file

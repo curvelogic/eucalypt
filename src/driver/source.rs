@@ -65,6 +65,13 @@ impl Desugarable for ParsedAst {
             ParsedAst::Soup(soup) => soup.desugar(desugarer),
         }
     }
+
+    fn bound_names(&self) -> Vec<String> {
+        match self {
+            ParsedAst::Unit(unit) => unit.bound_names(),
+            ParsedAst::Soup(soup) => soup.bound_names(),
+        }
+    }
 }
 use crate::syntax::error::ParserError;
 use crate::syntax::import::{ImportGraph, ResolvedImports};
@@ -398,6 +405,11 @@ impl SourceLoader {
     /// Retrieve the parsed AST for the specified locator
     pub fn ast(&self, locator: &Locator) -> Option<&ParsedAst> {
         self.locators.get(locator).and_then(|id| self.asts.get(id))
+    }
+
+    /// Whether anything loaded so far reads standard input.
+    pub fn reads_stdin(&self) -> bool {
+        self.locators.contains_key(&Locator::StdIn)
     }
 
     /// Load an input (and transitive imports)

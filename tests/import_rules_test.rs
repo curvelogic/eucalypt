@@ -176,6 +176,172 @@ fn an_expression_that_imports_standard_input_is_its_only_reader() {
 }
 
 #[test]
+fn an_expression_leaves_standard_input_to_a_file_that_imports_it() {
+    let dir = project(&[
+        ("lines.eu", b"{ import: \"s=text-stream@-\" }\nn: s count"),
+        ("outer.eu", b"{ import: \"lines.eu\" }\nm: n"),
+        ("in", b"not: [yaml\n: at all\n"),
+    ]);
+    for (file, name) in [("lines.eu", "n"), ("outer.eu", "m")] {
+        let expression = format!("{{ {{ import: \"{file}\" }} r: {name} }}.r");
+        let output = eu(dir.path(), &["-e", &expression, "-x", "text"], Some("in"));
+        assert_prints(&output, "2");
+    }
+}
+
+/// `eu main.eu -x text -e r` in a project of `files`, of which `rows` holds
+/// three lines. The same when another file imports `main.eu`.
+#[track_caller]
+fn assert_r(files: &[(&str, &[u8])], expected: &str) {
+    let mut files = files.to_vec();
+    files.push(("rows", b"{\"a\":1}\n{\"a\":2}\n{\"a\":3}\n"));
+    files.push(("importer.eu", b"{ import: \"main.eu\" }\ns: r"));
+    let dir = project(&files);
+    let output = eu(dir.path(), &["main.eu", "-x", "text", "-e", "r"], None);
+    assert_prints(&output, expected);
+    let output = eu(dir.path(), &["importer.eu", "-x", "text", "-e", "s"], None);
+    assert_prints(&output, expected);
+}
+
+#[test]
+fn a_file_can_be_read_as_two_kinds_of_stream() {
+    let main = b"{ import: [\"a=text-stream@rows\", \"b=jsonl-stream@rows\"] }
+r: [a count, b count] map(str.of) str.join-on(\" \")";
+    assert_r(&[("main.eu", main)], "3 3");
+}
+
+#[test]
+fn a_stream_in_scope_can_be_imported_again() {
+    let two_names = b"{ import: [\"a=jsonl-stream@rows\", \"b=jsonl-stream@rows\"] }
+r: [a count, b count] map(str.of) str.join-on(\" \")";
+    assert_r(&[("main.eu", two_names)], "3 3");
+
+    let x: &[u8] = b"{ import: \"rows=jsonl-stream@rows\" }\nx: rows count";
+    let after = b"{ import: [\"x.eu\", \"rows=jsonl-stream@rows\"] }\nr: [x, rows count] map(str.of) str.join-on(\" \")";
+    assert_r(&[("main.eu", after), ("x.eu", x)], "3 3");
+    let before = b"{ import: [\"rows=jsonl-stream@rows\", \"x.eu\"] }\nr: [x, rows count] map(str.of) str.join-on(\" \")";
+    assert_r(&[("main.eu", before), ("x.eu", x)], "3 3");
+}
+
+#[test]
+fn standard_input_in_scope_can_be_imported_again() {
+    let dir = project(&[
+        ("x.eu", b"{ import: \"s=text-stream@-\" }\nx: s count"),
+        (
+            "main.eu",
+            b"{ import: [\"x.eu\", \"t=text-stream@-\"] }\nr: [x, t count] map(str.of) str.join-on(\" \")",
+        ),
+        ("in", b"1\n2\n"),
+    ]);
+    let output = eu(
+        dir.path(),
+        &["main.eu", "-e", "r", "-x", "text"],
+        Some("in"),
+    );
+    assert_prints(&output, "2 2");
+}
+
+#[test]
+fn declarations_that_import_one_stream_each_have_all_of_it() {
+    let streams = b"` { import: \"s=jsonl-stream@rows\" }\na: s count
+` { import: \"s=jsonl-stream@rows\" }\nb: s count\nr: \"{a} {b}\"";
+    assert_r(&[("main.eu", streams)], "3 3");
+
+    let library: &[u8] = b"{ import: \"s=csv-stream@rows\" }\nn: s count";
+    let through = b"` { import: \"l.eu\" }\na: n\n` { import: \"l.eu\" }\nb: n\nr: \"{a} {b}\"";
+    assert_r(&[("main.eu", through), ("l.eu", library)], "2 2");
+}
+
+/// Each file imports the two before it, and half of them bind one
+/// name.
+#[test]
+fn a_chain_of_imports_that_bind_one_name_loads_each_file_once() {
+    let last = 40;
+    let mut files = vec![
+        ("f1.eu".to_string(), "version: 1\nv1: version".to_string()),
+        ("f2.eu".to_string(), "version: 2\nv2: version".to_string()),
+    ];
+    for i in 3..=last {
+        let (a, b) = (i - 1, i - 2);
+        // Odd files bind the name for their importers, even ones pass it on.
+        let own = if i % 2 == 1 {
+            format!("version: {i}")
+        } else {
+            String::new()
+        };
+        files.push((
+            format!("f{i}.eu"),
+            format!("{{ import: [\"f{a}.eu\", \"f{b}.eu\"] }}\nv{i}: version\n{own}"),
+        ));
+    }
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_bytes()))
+        .collect();
+    let dir = project(&files);
+    // The last import of f40 is f38, whose last is f36, and so on to f2.
+    let expression = "\"{v40} {v39}\"";
+    let output = eu(
+        dir.path(),
+        &["f40.eu", "-x", "text", "-e", expression],
+        None,
+    );
+    assert_prints(&output, "2 39");
+}
+
+/// What a name brings with it, besides its value, comes back as well.
+#[test]
+fn a_file_imported_again_has_its_own_operators_and_monads() {
+    let first = "` { precedence: 90 associates: :left }
+(x +++ y): x * 10 + y
+a-bind(v, f): f(\"first {v}\")
+a-return(v): v
+⟦{}⟧: { :monad bind: a-bind return: a-return }";
+    let second = "` { precedence: 10 associates: :right }
+(x +++ y): 0
+b-bind(v, f): f(\"second {v}\")
+b-return(v): v
+⟦{}⟧: { :monad bind: b-bind return: b-return }";
+    let user = "{ import: \"first.eu\" }
+n: 1 + 2 +++ 3
+m: ⟦ a: \"monad\" ⟧.a";
+    let main = "{ import: [\"first.eu\", \"second.eu\", \"user.eu\"] }\nr: \"{n} {m}\"";
+    let files: [(&str, &[u8]); 4] = [
+        ("main.eu", main.as_bytes()),
+        ("first.eu", first.as_bytes()),
+        ("second.eu", second.as_bytes()),
+        ("user.eu", user.as_bytes()),
+    ];
+    assert_r(&files, "24 first monad");
+}
+
+/// `a.eu` is in scope as `l` where `b.eu` imports it as `l`, and `b.eu` is
+/// itself being imported as `l`.
+#[test]
+fn a_name_given_to_an_import_is_not_what_that_import_calls_another_by_it() {
+    let files: [(&str, &[u8]); 3] = [
+        ("a.eu", b"v: 1"),
+        ("b.eu", b"{ import: \"l=a.eu\" }\nw: l.v"),
+        ("main.eu", b"{ import: [\"l=a.eu\", \"l=b.eu\"] }\nr: l.w"),
+    ];
+    assert_r(&files, "1");
+}
+
+#[test]
+fn data_imported_again_has_its_own_keys() {
+    let files: [(&str, &[u8]); 4] = [
+        ("a.yaml", b"k: 1"),
+        ("b.yaml", b"k: 2"),
+        ("c.eu", b"{ import: \"a.yaml\" }\nc: k"),
+        (
+            "main.eu",
+            b"{ import: [\"a.yaml\", \"b.yaml\", \"c.eu\"] }\nr: \"{c} {k}\"",
+        ),
+    ];
+    assert_r(&files, "1 1");
+}
+
+#[test]
 fn an_input_may_also_be_imported_under_a_name() {
     let dir = project(&[
         ("lib/a.eu", b"{ import: \"b=b.eu\" }\na: b.v"),

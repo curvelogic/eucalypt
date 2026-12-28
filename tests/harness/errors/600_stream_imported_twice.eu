@@ -1,6 +1,7 @@
-# Each import would take rows from the other.
-` { import: "first=jsonl-stream@testdata/rows.jsonl" }
-count-one: first count
+# Each import would take lines from the other. The stream is in the file that
+# both import, and the import to change is the second one here.
+` { import: "testdata/reads_stdin.eu" }
+count-one: line-count
 
-` { import: "second=jsonl-stream@testdata/rows.jsonl" }
-count-two: second count
+` { import: "testdata/reads_stdin.eu" }
+count-two: line-count

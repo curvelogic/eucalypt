@@ -40,6 +40,12 @@ pub trait LazyProducer {
     /// Deliberately has no default: every producer must state its purity, so
     /// that a new one cannot silently inherit the wrong answer.
     fn is_pure(&self) -> bool;
+
+    /// Another producer of the same values from the first, however many this
+    /// one has given, or `None` if its source can be read only once.
+    fn again(&self) -> Option<Box<dyn LazyProducer>> {
+        None
+    }
 }
 
 /// A reference-counted, interiorly-mutable producer handle.
@@ -90,6 +96,17 @@ thread_local! {
 /// Register a lazy producer in the global table and return its handle ID.
 pub fn register_producer(producer: Box<dyn LazyProducer>) -> u32 {
     PRODUCER_TABLE.with(|table| table.borrow_mut().register(producer))
+}
+
+/// Register another producer of the values of the one with this handle, from
+/// the first (see [`LazyProducer::again`]).
+pub fn producer_again(handle: u32) -> Option<u32> {
+    let producer = PRODUCER_TABLE.with(|table| {
+        let table = table.borrow();
+        let producer = table.get(handle)?.borrow();
+        producer.again()
+    })?;
+    Some(register_producer(producer))
 }
 
 /// Mark this process as a forked process-parallelism worker (spike R2).

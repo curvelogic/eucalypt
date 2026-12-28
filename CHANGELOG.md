@@ -48,7 +48,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An import is looked for beside the importing file first** (see *Fixed*), then in the working directory, then in the `-L` directories. The working directory and `-L` came first. The directory of a file further up the chain of imports is no longer searched. The browser build follows the same order.
 - **`import` is an import only in metadata** (see *Fixed*): the metadata of a file, a block or a declaration.
 - **`eu -e` reads piped input when no input is named** (see *Fixed*). It therefore waits for standard input to end: a program that runs `eu -e` with standard input left open, or in a shell `while read` loop whose lines it would take, should redirect it from `/dev/null`.
-- **Importing one stream in two declarations is an error** (see *Fixed*): the first to be read got the rows and the other got none.
+- **Importing standard input or a pipe as a stream in two declarations is an error** (see *Fixed*): the first to be read got the lines and the other got none.
 - **`-t` with `-e` is a usage error** (see *Fixed*).
 - **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
@@ -64,7 +64,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **One file imported in two formats is read as each** — with `{ import: ["t=text@d.csv", "c=csv@d.csv"] }`, `c` was the text as well.
 - **An input that cannot be read says why** — a file that was not text was passed over for another of the same name, or reported only as `could not read`.
 - **A file imported for one declaration no longer hides it from others** — a declaration that imported a file failed with an unresolved variable if another declaration, or an import of an import, used that file as well. A name defined in the importing file could also replace the same name inside a file it imported.
-- **A stream imported again is reported** — two declarations that each imported `jsonl-stream@d.jsonl` silently shared its rows. Import it once for the whole file.
+- **A file imported as a stream in two declarations gives each all its rows** — they silently shared them. Standard input and pipes can be read only once, so importing one in two declarations is an error: import it once for the whole file.
 - **A path may contain `=` and `@`** — either is part of the path after a `/`, so `./a=b.csv` names a file.
 - **`.xml` files are read as XML.**
 - **A chain of imports that share files loads each once** — a file reached by many routes was loaded again for each, which could take exponential time.
