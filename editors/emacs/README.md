@@ -321,7 +321,7 @@ and a C compiler; without them it prints `SKIP` and exits 0, or exits 2
 under `--require` (for CI, where they must be present).
 
 The check compiles the generated `src/parser.c`, not `grammar.js`. After
-editing `grammar.js`, run `tree-sitter generate` in
+editing `grammar.js`, run `npm run build` in
 `editors/tree-sitter-eucalypt` before the check, or it tests the old
 grammar.
 

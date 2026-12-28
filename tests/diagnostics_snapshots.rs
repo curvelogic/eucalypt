@@ -176,8 +176,20 @@ fn check_mode(mode: Mode) {
             missing.push(snap.id.clone());
             continue;
         };
+        let rendered = snap.render();
+        // The format version, and that the golden is this fixture's under
+        // these arguments. Sections are only comparable if these agree.
+        let (want, got) = (engine::preamble(&doc), engine::preamble(&rendered));
+        if want != got {
+            mismatched.push(format!(
+                "{}: the golden is not for this fixture, arguments or format\n  \
+                 golden: {want:?}\n  actual: {got:?}",
+                snap.id
+            ));
+            continue;
+        }
         let golden = engine::parse_sections(&doc);
-        let actual = engine::parse_sections(&snap.render());
+        let actual = engine::parse_sections(&rendered);
         let (Some(want), Some(got)) = (
             engine::section_for(&golden, mode),
             engine::section_for(&actual, mode),
@@ -205,10 +217,24 @@ fn check_mode(mode: Mode) {
         ));
     }
     problems.extend(mismatched);
+    // A golden left behind means a fixture was deleted or renamed, which is
+    // a loss of cover to be seen, not passed over.
+    let orphans = engine::orphans(&dir, snapshots);
+    if !orphans.is_empty() {
+        problems.push(format!(
+            "{} golden snapshot(s) have no fixture:\n  {}",
+            orphans.len(),
+            orphans
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join("\n  ")
+        ));
+    }
     assert!(
         problems.is_empty(),
         "\n{}\n\n\
-         {} fixture(s) differ from their golden snapshot.\n\
+         {} problem(s) found comparing fixtures with their golden snapshots.\n\
          If the change is intended, review each diff above and then run:\n\
          \n    cargo xtask diag-snapshot --bless\n\n\
          The diff — not the fact that a snapshot changed — is the thing to review.\n",

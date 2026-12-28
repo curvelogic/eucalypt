@@ -204,3 +204,27 @@ fn the_default_limits_are_generous_but_finite() {
         }
     );
 }
+
+/// An `eu` that a signal kills has crashed, not reported an error, so it
+/// fails its fixture even where the sidecar expects a failing exit code.
+#[cfg(unix)]
+#[test]
+fn an_eu_killed_by_a_signal_fails_the_fixture() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = fixture(dir.path(), "crash.eu", "x: 1\n", SIDECAR);
+    let eu = dir.path().join("crashing-eu");
+    std::fs::write(&eu, "#!/bin/sh\necho last words >&2\nkill -KILL $$\n").expect("write script");
+    std::fs::set_permissions(&eu, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let opt = EucalyptOptions::default()
+        .with_explicit_inputs(vec![Input::from_str(&path.to_string_lossy()).unwrap()])
+        .build();
+    let reason = tester::error_fixture_verdict(&eu, &opt, &path, &ErrorTestLimits::default())
+        .expect("the fixture could be run")
+        .expect_err("a crash passed");
+    assert!(
+        reason.contains("eu did not exit but was killed") && reason.contains("last words"),
+        "unexpected failure message: {reason}"
+    );
+}

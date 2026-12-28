@@ -1,0 +1,3 @@
+exit: 1
+stderr: "second 60.5 is out of range"
+location: 2:9

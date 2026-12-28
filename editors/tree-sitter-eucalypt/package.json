@@ -2,8 +2,6 @@
   "name": "tree-sitter-eucalypt",
   "version": "0.1.0",
   "description": "Tree-sitter grammar for the Eucalypt language",
-  "main": "bindings/node",
-  "types": "bindings/node",
   "repository": {
     "type": "git",
     "url": "https://github.com/curvelogic/eucalypt",
@@ -16,38 +14,20 @@
   ],
   "files": [
     "grammar.js",
-    "binding.gyp",
-    "prebuilds/**",
-    "bindings/node/*",
     "queries/*",
     "src/**",
     "tree-sitter-eucalypt.wasm"
   ],
   "author": "Greg Hawkins",
   "license": "MIT OR Apache-2.0",
-  "dependencies": {
-    "node-addon-api": "^7.1.0",
-    "node-gyp-build": "^4.8.0"
-  },
-  "peerDependencies": {
-    "tree-sitter": "^0.21.0"
-  },
-  "peerDependenciesMeta": {
-    "tree_sitter": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "prebuildify": "^6.0.0",
     "tree-sitter-cli": "^0.22.0",
     "web-tree-sitter": "0.22.6"
   },
   "scripts": {
-    "build": "tree-sitter generate",
+    "build": "tree-sitter generate --no-bindings",
     "test": "node scripts/test-corpus.mjs",
     "parse": "tree-sitter parse",
-    "install": "node-gyp-build",
-    "prebuildify": "prebuildify --napi --strip",
     "build-wasm": "node scripts/build-wasm.mjs",
     "check-wasm": "node scripts/build-wasm.mjs --check",
     "test-wasm": "node scripts/test-wasm-page.cjs"

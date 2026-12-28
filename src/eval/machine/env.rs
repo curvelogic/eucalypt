@@ -12,8 +12,8 @@ use crate::eval::memory::{
 };
 
 /// DIAGNOSTIC ONLY (bead eu-qm7f): runtime environment chain-walk depth
-/// histogram, gated by `EU_ENV_DEPTH_HISTOGRAM=1` (follows the
-/// `EU_STACK_DIAG` precedent — env-var gated, cached once, stderr output).
+/// histogram, gated by `EU_ENV_DEPTH_HISTOGRAM=1` (env-var gated, cached once,
+/// stderr output).
 ///
 /// Measures the hop count of every [`EnvironmentFrame::get`] lookup — used
 /// by both the generic `Closing<S>` frame walk and the bytecode engine's
@@ -134,7 +134,7 @@ pub mod env_depth_diag {
 
 /// DIAGNOSTIC ONLY (bead eu-ttpl): heap-layout forensics for the runtime
 /// environment walk, gated by `EU_ENV_LAYOUT_HISTOGRAM=1` (same cached-flag
-/// precedent as `EU_STACK_DIAG` and eu-qm7f's `EU_ENV_DEPTH_HISTOGRAM`).
+/// precedent as eu-qm7f's `EU_ENV_DEPTH_HISTOGRAM`).
 ///
 /// Where eu-qm7f measured *how far* an `EnvironmentFrame::get` lookup walks
 /// (depth), this measures *where in the heap* the frame it lands on
@@ -445,19 +445,6 @@ where
         self.bindings.clone()
     }
 
-    /// Return a shared view of the bindings array with the given logical length.
-    ///
-    /// The returned `Array` shares backing storage with this frame, so
-    /// mutations through the returned handle are visible through this frame
-    /// and vice versa.  Used to create shared-backing environment frames for
-    /// data constructor destructuring without copying thunks.
-    ///
-    /// For GC correctness the returned array length should equal the
-    /// constructor frame's full binding count so all live slots are traced.
-    pub fn shared_bindings(&self, n: usize) -> Array<C> {
-        self.bindings.clone_with_length(n)
-    }
-
     /// Navigate down the environment stack to find the referenced cell
     fn cell(&self, guard: &dyn MutatorScope, idx: usize) -> Option<(Array<C>, usize)> {
         let len = self.logical_len();
@@ -650,9 +637,7 @@ where
 }
 
 // The environment-frame layout is independent of the closure code type
-// `C` — the same scan/scan_and_update logic below serves the bytecode
-// engine's `BcClosure` frames (spec §3), and used to also serve the deleted
-// HeapSyn engine's `SynClosure` frames (eu-oufc).
+// `C`; the bytecode engine's `BcClosure` frames use it (spec §3).
 impl<C: Clone> StgObject for EnvironmentFrame<C> {}
 
 impl<C: Clone + GcScannable> GcScannable for EnvironmentFrame<C> {

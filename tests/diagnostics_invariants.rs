@@ -10,18 +10,10 @@
 //! a bead lands and flips one to passing, the gate fails and tells you to
 //! drop the engine from the list, so the gain is locked in forever.
 //!
-//! It used to be a single engine-blind `xfail = true`, relaxed under
-//! `EU_HEAPSYN=1` by an `assert!(heapsyn || …)`. That is unsound in both
-//! directions: a fixture violating on one engine only is either marked and
-//! silently un-ratcheted on the other, or unmarked and hard-failing on the
-//! one where the bug lives. The blanket relaxation additionally meant the
-//! ratchet asserted nothing at all under HeapSyn (eu-1tkk.7.17).
-//!
-//! HeapSyn itself was deleted by the Phase 4 collapse (eu-oufc); `Engine`
-//! below is now single-variant. It stays a named enum rather than
-//! collapsing to a bool because `xfail_engines` is a named list in the
-//! sidecar format, ready for a future engine axis (e.g. eu-1hcw's
-//! predecoded-vs-byte-dispatch split) without a format change.
+//! Bytecode is the sole engine, so `Engine` below is single-variant. It stays
+//! a named enum because `xfail_engines` is a named list in the sidecar format,
+//! ready for a future engine axis (e.g. eu-1hcw's predecoded-vs-byte-dispatch
+//! split) without a format change.
 //!
 //! Two further hazards this file defends against, both instances of a gate
 //! that cannot fail (eu-oxtcq):
@@ -35,6 +27,12 @@
 //!   The verdict is therefore a pure function, [`verdict`], with a unit test
 //!   for each of its four cases — the arm is provably reachable whatever the
 //!   corpus happens to contain.
+mod common;
+#[path = "common/json_error.rs"]
+mod json_error;
+
+use common::BoundedOutput;
+use json_error::last_json_error;
 use std::process::Command;
 
 /// Invariant (v)'s budget, taken from the crate rather than restated here.
@@ -50,12 +48,7 @@ use eucalypt::eval::error::TRACE_BUDGET;
 
 /// The evaluation engine the fixture sweep is running under.
 ///
-/// Bytecode is the sole surviving engine (eu-oufc Phase 4 collapse deleted
-/// HeapSyn and its `EU_HEAPSYN` selector). This stays an enum — rather than
-/// collapsing straight to a bare bool — because `xfail_engines` is a named
-/// list in the sidecar format, and a future engine axis (e.g. the
-/// predecoded-vs-byte-dispatch split, eu-1hcw) would add a variant here
-/// exactly as HeapSyn once did.
+/// See the module doc for why this is an enum with one variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Engine {
     Bytecode,
@@ -167,7 +160,7 @@ fn parse_meta(name: &str, toml_src: &str) -> Meta {
     }
 }
 
-/// Parse `["bytecode", "heapsyn"]`, rejecting an unknown engine name.
+/// Parse `["bytecode"]`, rejecting an unknown engine name.
 fn parse_engine_list(name: &str, line_no: usize, value: &str) -> Vec<Engine> {
     let inner = value
         .strip_prefix('[')
@@ -211,37 +204,11 @@ fn verdict(is_xfail_on_this_engine: bool, violates: bool) -> Verdict {
     }
 }
 
-/// Extract the JSON error from a process's combined output.
-///
-/// `eu --error-format json` writes one JSON object per line, any type
-/// warnings (e.g. for `swap_args`) first and the error last, and a program
-/// may write lines of its own to stderr. So scan each stream from the bottom
-/// and return the first line that parses as an object whose `level` is
-/// `"error"`. A run that only warns has no error, so it cannot satisfy the
-/// invariants in place of the error a fixture is there to check.
-fn last_json_error(streams: &[&str]) -> Option<serde_json::Value> {
-    for stream in streams {
-        for line in stream.lines().rev() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                if v["level"] == "error" {
-                    return Some(v);
-                }
-            }
-        }
-    }
-    None
-}
-
 fn run(path: &std::path::Path) -> (serde_json::Value, String, Option<i32>) {
     let out = Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["--error-format", "json", "--heap-limit-mib", "2048"])
         .arg(path)
-        .output()
-        .expect("run eu");
+        .bounded_output();
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     // JSON diagnostic may land on stdout or stderr depending on wiring; check both,
@@ -269,8 +236,7 @@ fn run_debug_trace_with(path: &std::path::Path, extra: &[&str]) -> serde_json::V
         ])
         .args(extra)
         .arg(path)
-        .output()
-        .expect("run eu --debug-trace");
+        .bounded_output();
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     last_json_error(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null)
@@ -303,12 +269,7 @@ fn frames(v: &serde_json::Value) -> Vec<(String, String)> {
 /// The default trace is curated and `--debug-trace` restores the raw,
 /// uncurated continuation dump (design spec §4.3, eu-1tkk.7.12).
 ///
-/// Every assertion here holds on both engines. The two engines annotate
-/// differently enough that *which* fixtures carry a transparent frame in
-/// the raw dump varies (see the `hof_bad_arg` note on the unexpected-pass
-/// assertion below), so the fixture-specific assertions use `swap_args`
-/// and `nth_out_of_range`, measured to behave identically under the
-/// default engine and under `EU_HEAPSYN=1`.
+/// The fixture-specific assertions use `swap_args` and `nth_out_of_range`.
 #[test]
 fn debug_trace_restores_the_uncurated_trace() {
     let dir = std::path::Path::new(concat!(
@@ -441,8 +402,7 @@ fn secondary_labels_do_not_excerpt_library_internals() {
         let out = Command::new(env!("CARGO_BIN_EXE_eu"))
             .args(["--heap-limit-mib", "2048"])
             .arg(dir.join(fixture))
-            .output()
-            .expect("run eu");
+            .bounded_output();
         let stderr = String::from_utf8_lossy(&out.stderr).to_string();
         let bracketed = stderr.matches("[prelude]").count();
         assert_eq!(
@@ -541,25 +501,12 @@ fn a_run_that_only_warns_violates_the_invariants() {
 
 /// Sweep the corpus on whichever engine this process was launched under.
 ///
-/// Both arms bind on both engines. `hard_failures` always did; `unexpected_pass`
-/// now does too, because the marker it ratchets is itself per-engine — a
-/// fixture listed for `bytecode` only is a live guard under HeapSyn, and one
-/// listed for both is ratcheted on whichever engine fixes it first
-/// (eu-1tkk.7.17).
-///
-/// Historical note, for why the old relaxation existed: `hof_bad_arg.eu` used
-/// to violate invariants (i)/(iii)/(iv) on the default (bytecode) engine only
-/// — its error Smid was a `[prelude]` `map` Smid with no user Smid anywhere in
-/// either trace, while HeapSyn's error Smid was already the user's own
-/// `result` binding. Root cause: `step`/`step_predecoded` routed an arity>0
+/// `hof_bad_arg.eu` is the fixture to watch. It used to violate invariants
+/// (i)/(iii)/(iv): `step`/`step_predecoded` routed an arity>0
 /// (partial-application) WHNF value straight to `return_fun` without first
-/// refreshing `state.annotation` from the value's own closure annotation —
-/// unlike `vm.rs` `handle_instruction`, which does that refresh
-/// unconditionally, before its `remaining_arity > 0` check. A stale
-/// prelude-internal annotation therefore leaked into any error raised against
-/// that value by its caller. Fixed by eu-gvci. That is exactly the shape
-/// `xfail_engines = ["bytecode"]` now expresses precisely, instead of
-/// switching the whole ratchet off under HeapSyn.
+/// refreshing `state.annotation` from the value's own closure annotation, so a
+/// stale prelude-internal annotation leaked into any error raised against that
+/// value by its caller (eu-gvci).
 #[test]
 fn corpus_satisfies_invariants() {
     let engine = Engine::current();
@@ -761,8 +708,7 @@ fn json_and_human_traces_name_the_same_frames() {
                 .arg(&p)
                 .current_dir(env!("CARGO_MANIFEST_DIR"))
                 .env("NO_COLOR", "1")
-                .output()
-                .expect("run eu")
+                .bounded_output()
         };
         let out = eu(false);
         let stderr = String::from_utf8_lossy(&out.stderr);

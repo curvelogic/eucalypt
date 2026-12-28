@@ -29,6 +29,9 @@
 //! name (see eu-9vkqn's investigation notes: this exact coincidence masked
 //! the underlying bug during manual reproduction).
 
+mod common;
+
+use common::BoundedOutput;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -47,8 +50,7 @@ fn run_git(args: &[&str], cwd: &Path) {
         .env("GIT_AUTHOR_EMAIL", "eu-test@example.invalid")
         .env("GIT_COMMITTER_NAME", "eu-test")
         .env("GIT_COMMITTER_EMAIL", "eu-test@example.invalid")
-        .output()
-        .expect("failed to run git");
+        .bounded_output();
     assert!(
         output.status.success(),
         "git {:?} failed:\nstdout: {}\nstderr: {}",
@@ -88,8 +90,7 @@ fn make_git_fixture() -> (tempfile::TempDir, String) {
     let output = Command::new("git")
         .args(["rev-parse", "HEAD"])
         .current_dir(repo_dir.path())
-        .output()
-        .expect("failed to run git rev-parse");
+        .bounded_output();
     assert!(output.status.success(), "git rev-parse HEAD failed");
     let commit = String::from_utf8_lossy(&output.stdout).trim().to_string();
     assert_eq!(commit.len(), 40, "expected a full git SHA, got {commit:?}");
@@ -119,8 +120,7 @@ fn run_eu_with_isolated_home(subject: &Path, home_dir: &Path) -> std::process::O
         .arg(subject)
         .env("HOME", home_dir)
         .env("EU_CACHE_HOME", home_dir)
-        .output()
-        .expect("failed to run eu binary")
+        .bounded_output()
 }
 
 fn assert_success(output: &std::process::Output, context: &str) {
@@ -303,8 +303,7 @@ fn a_git_import_cannot_run_a_command() {
             .env("HOME", home.path())
             .env("EU_CACHE_HOME", home.path())
             .env("GIT_ALLOW_PROTOCOL", "ext:https:file")
-            .output()
-            .expect("failed to run eu binary");
+            .bounded_output();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{scheme}: {stderr}");
         assert!(

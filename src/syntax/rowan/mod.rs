@@ -202,7 +202,6 @@ mod tests {
         assert!(parse_expr("{f( #\n x): x}").ok().is_ok());
         assert!(parse_expr("{f(x #\n): x}").ok().is_ok());
         assert!(parse_expr("{f(x): x #\n}").ok().is_ok());
-        dbg!(parse_expr("{ #\n f( #\n x #\n )#\n   : x}").errors());
         assert!(parse_expr("{ #\n f( #\n x #\n )#\n   : x}").ok().is_ok());
 
         // bracket pair declarations

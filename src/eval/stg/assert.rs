@@ -27,11 +27,10 @@ use super::tags::DataConstructor;
 /// - Lists and blocks — a type label such as `[list]` or `{block}`
 /// - Unevaluated / unknown — `<unevaluated>`
 ///
-/// Classification goes through the engine-neutral ABI (`resolve_closure`/
-/// `data_tag`/`value_native`), so it runs on both the HeapSyn and bytecode
-/// engines. The HeapSyn-only `nav` navigator panics on the bytecode engine
-/// (eu-mr5e). The value is already at WHNF — the `//=>` operator forced both
-/// sides via the equality check — so no forcing is needed here.
+/// Classification goes through the intrinsic ABI (`resolve_closure`/
+/// `data_tag`/`value_native`). The value is already at WHNF — the `//=>`
+/// operator forced both sides via the equality check — so no forcing is needed
+/// here.
 fn format_ref(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, r: &Ref) -> String {
     let closure = match machine.resolve_closure(view, r) {
         Ok(c) => c,

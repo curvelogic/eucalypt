@@ -625,6 +625,14 @@ deep-nesting-checks: {
   ]
 }
 
+# eu-xind0.1: sizes and indices were floats, which JSON shows
+integer-checks: {
+  a: arr.zeros([1, 2])
+  trues: [ (a arr.shape render-as(:json)) = ([1, 2] render-as(:json))
+         , (a arr.indices render-as(:json)) = ([[0, 0], [0, 1]] render-as(:json))
+         ]
+}
+
 pass: [
   deep-nesting-checks.trues all-true?,
   nested-checks.trues all-true?,
@@ -656,7 +664,8 @@ pass: [
   unary-checks.trues all-true?,
   product-checks.trues all-true?,
   close-checks.trues all-true?,
-  shadowing-checks.trues all-true?
+  shadowing-checks.trues all-true?,
+  integer-checks.trues all-true?
 ] all-true?
 
 RESULT: pass then(:PASS, :FAIL)

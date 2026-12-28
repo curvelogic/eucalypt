@@ -9,8 +9,11 @@
 //! the diagnostic's notes. The note must appear exactly where cook made a
 //! lone anaphor an argument of the labelled call, and nowhere else.
 
-use std::path::Path;
-use std::process::Command;
+mod common;
+#[path = "common/notes.rs"]
+mod notes;
+
+use notes::Run;
 
 const PRELUDE: &str = "\
 f(a, b): a + b
@@ -18,59 +21,21 @@ g(a): a + 0
 xs: [1, 2, 3]
 ";
 
-/// Run `x: <expr>` and return (exit code, stdout, the diagnostic's notes).
-fn run(expr: &str) -> (i32, String, Vec<String>) {
-    let file = std::env::temp_dir().join(format!(
-        "eu-lone-anaphor-note-{}-{:x}.eu",
-        std::process::id(),
-        fxhash(expr)
-    ));
-    std::fs::write(&file, format!("{PRELUDE}x: {expr}\n")).unwrap();
-    let out = Command::new(Path::new(env!("CARGO_BIN_EXE_eu")))
-        // The whole file is rendered, not `-e x`: an error under `-e`
-        // currently has no user frame to label.
-        .args(["--heap-limit-mib", "1024", "--error-format", "json"])
-        .arg(&file)
-        .output()
-        .expect("failed to run eu");
-    let _ = std::fs::remove_file(&file);
-    let code = out.status.code().unwrap_or(-1);
-    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let notes = stderr
-        .lines()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter_map(|v| v.get("notes").and_then(|n| n.as_array()).cloned())
-        .flatten()
-        .filter_map(|n| n.as_str().map(str::to_string))
-        .collect();
-    (code, stdout, notes)
-}
-
-fn fxhash(s: &str) -> u64 {
-    s.bytes().fold(0xcbf29ce484222325u64, |h, b| {
-        (h ^ b as u64).wrapping_mul(0x100000001b3)
-    })
+/// Run `x: <expr>` after the shared declarations.
+fn run(expr: &str) -> Run {
+    // The whole file is rendered, not `-e x`: an error under `-e`
+    // currently has no user frame to label.
+    notes::run(env!("CARGO_BIN_EXE_eu"), PRELUDE, &[], expr)
 }
 
 /// `expr` fails and its notes include exactly `note`.
 fn assert_note(expr: &str, note: &str) {
-    let (code, _, notes) = run(expr);
-    assert_ne!(code, 0, "`{expr}` should fail");
-    assert!(
-        notes.iter().any(|n| n == note),
-        "`{expr}`: expected the note\n  {note}\ngot notes: {notes:#?}"
-    );
+    notes::assert_note(expr, &run(expr), note);
 }
 
-/// `expr` fails and no note speaks of the identity function.
+/// `expr` fails and no note says 'identity function'.
 fn assert_no_note(expr: &str) {
-    let (code, _, notes) = run(expr);
-    assert_ne!(code, 0, "`{expr}` should fail");
-    assert!(
-        !notes.iter().any(|n| n.contains("identity function")),
-        "`{expr}`: expected no lone-anaphor note, got notes: {notes:#?}"
-    );
+    notes::assert_no_note(expr, &run(expr), "identity function");
 }
 
 fn only_argument(call: &str, anaphor: &str) -> String {
@@ -152,7 +117,11 @@ fn not_shown_without_a_lone_anaphor() {
 /// A lone anaphor where the identity function is wanted is not an error.
 #[test]
 fn legitimate_identity() {
-    let (code, stdout, notes) = run("[3, 1, 2] map(_) sum");
+    let Run {
+        code,
+        stdout,
+        notes,
+    } = run("[3, 1, 2] map(_) sum");
     assert_eq!(code, 0, "notes: {notes:#?}");
     assert!(stdout.contains('6'), "stdout: {stdout}");
 }

@@ -10,10 +10,7 @@ use std::{cmp::min, mem::size_of, slice::from_raw_parts};
 
 use crate::eval::error::ExecutionError;
 
-use super::{
-    alloc::{MutatorScope, ScopedAllocator},
-    syntax::RefPtr,
-};
+use super::{alloc::ScopedAllocator, syntax::RefPtr};
 
 /// Storage held in one separately allocated heap buffer, which the
 /// evacuating collector may move: a [`RawArray`] or an [`Array`].
@@ -353,14 +350,6 @@ impl<T: Sized + Clone> Array<T> {
         }
     }
 
-    pub fn pop_n<G, V, F>(&mut self, _scope: &G, _n: usize, _consumer: F) -> V
-    where
-        F: Fn(&[T]) -> V,
-        G: MutatorScope,
-    {
-        todo!();
-    }
-
     /// Return the final item
     pub fn top(&self) -> Option<T> {
         if self.length > 0 {
@@ -406,18 +395,6 @@ impl<T: Sized + Clone> Array<T> {
             self.length
         );
         self.write(index, item);
-    }
-
-    /// Clone sharing backing storage, with a different logical length.
-    ///
-    /// The physical capacity is unchanged; only the logical bound moves.
-    /// Both the original and the clone share the same backing memory, so
-    /// mutations through either are visible through the other.
-    pub fn clone_with_length(&self, n: usize) -> Self {
-        Array {
-            length: n.min(self.length),
-            data: self.data,
-        }
     }
 
     /// As immutable slice

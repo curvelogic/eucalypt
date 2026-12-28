@@ -30,14 +30,8 @@ use crate::{
 
 /// A closure handle passed across the intrinsic ABI (BV1 §5.5).
 ///
-/// Historically code-type-erased over two coexisting engines — the deleted
-/// HeapSyn tree-walk machine's `SynClosure` (`Heap`) and the bytecode
-/// engine's `BcValue` (`Byte`) — with each engine downcasting to its own
-/// variant in the `IntrinsicMachine` method impls. The Phase 4 collapse
-/// (eu-oufc) deleted the `Heap` variant along with HeapSyn; `Byte` is now
-/// the only one, kept as a named wrapper (rather than a bare type alias for
-/// `BcValue`) since nothing outside this module and `bytecode::machine`
-/// pattern-matches its variants directly.
+/// A named wrapper (rather than a bare type alias for `BcValue`) since
+/// nothing outside this module and `bytecode::machine` looks inside it.
 #[derive(Clone)]
 pub enum AbiClosure {
     /// A bytecode runtime value — a closure or a bare native (a resolved ref
@@ -89,11 +83,8 @@ pub trait IntrinsicMachine {
     // ── Code-type-neutral primitives (BV1 §5.5) ─────────────────────
     //
     // These express argument resolution and result construction without
-    // naming the code type, so each engine implements the same intrinsic
-    // layer over its own runtime value representation. Abstract (no
-    // default body) since the bytecode engine is the sole implementor —
-    // the HeapSyn defaults these methods used to carry were deleted by the
-    // Phase 4 collapse (eu-oufc) along with `SynClosure`/`HeapSyn`.
+    // naming the code type, so intrinsics do not depend on the engine's
+    // runtime value representation.
 
     /// Resolve a ref to a native value, looking through atom indirections.
     fn resolve_native(
@@ -511,17 +502,7 @@ pub trait CallGlobal4: StgIntrinsic {
 }
 
 pub trait CallGlobal7: StgIntrinsic {
-    #[allow(clippy::too_many_arguments)]
-    fn global(
-        &self,
-        x0: crate::eval::stg::syntax::Ref,
-        x1: crate::eval::stg::syntax::Ref,
-        x2: crate::eval::stg::syntax::Ref,
-        x3: crate::eval::stg::syntax::Ref,
-        x4: crate::eval::stg::syntax::Ref,
-        x5: crate::eval::stg::syntax::Ref,
-        x6: crate::eval::stg::syntax::Ref,
-    ) -> Rc<StgSyn> {
-        dsl::app(self.gref(), vec![x0, x1, x2, x3, x4, x5, x6])
+    fn global(&self, xs: [crate::eval::stg::syntax::Ref; 7]) -> Rc<StgSyn> {
+        dsl::app(self.gref(), xs.to_vec())
     }
 }

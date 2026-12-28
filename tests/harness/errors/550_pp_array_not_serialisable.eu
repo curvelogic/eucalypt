@@ -1,0 +1,2 @@
+` "eu-xind0.1: the message says what kind of value is refused"
+result: [1, 2] par-map(arr.zeros[2] const)

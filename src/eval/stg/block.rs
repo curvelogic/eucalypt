@@ -486,11 +486,7 @@ impl CallGlobal1 for BlockPair {}
 
 /// LOOKUPOR(key, default, obj) is lookup with default
 ///
-/// Delegates to a linear STG find loop. Used to also attempt an O(1)
-/// index-lookup BIF first, with lazy indexing building the index on first
-/// lookup for blocks at or above a size threshold — a mutable optimisation
-/// only the (now-deleted) HeapSyn engine supported, since bytecode blocks
-/// are template closures with no in-place mutation (eu-oufc).
+/// Delegates to a linear STG find loop.
 pub struct LookupOr(pub NativeVariant);
 
 impl StgIntrinsic for LookupOr {
@@ -623,14 +619,7 @@ impl StgIntrinsic for LookupOr {
     ) -> Result<(), ExecutionError> {
         // args: [sym_key, blocklist, blockindex, block]
         //
-        // This BIF used to also implement a mutable block-index optimisation
-        // (a `SymbolId -> position` cache mutated into the block's index slot
-        // in place) for the HeapSyn engine. The bytecode engine never
-        // supported it — blocks are template closures, so it always took
-        // this branch and fell back to the STG-level find loop — and HeapSyn
-        // was deleted by the Phase 4 collapse (eu-oufc), so the optimisation
-        // path (and the `nav`/`root_env`/`set_closure` calls it needed) went
-        // with it. Always signal "use the find loop" now.
+        // There is no block index, so always signal "use the find loop".
         machine.return_closure_list(view, vec![])
     }
 }
@@ -643,9 +632,7 @@ impl CallGlobal3 for LookupOr {}
 /// otherwise returns `null` (Unit). Null-propagating: if `obj` is
 /// `null` or any non-block value, returns `null` rather than erroring.
 ///
-/// Delegates to the STG-level find loop, same as `LookupOr` (see its
-/// comment) — the mutable block-index optimisation it used to also try was
-/// HeapSyn-only and was deleted with it (eu-oufc).
+/// Delegates to the STG-level find loop, same as `LookupOr`.
 pub struct SafeLookup(pub NativeVariant);
 
 impl StgIntrinsic for SafeLookup {
@@ -775,10 +762,9 @@ impl StgIntrinsic for SafeLookup {
         _args: &[Ref],
     ) -> Result<(), ExecutionError> {
         // args: [sym_key, blocklist, blockindex, block]
-        // Same BIF logic as LookupOr (see its comment): the mutable
-        // block-index optimisation was HeapSyn-only and was deleted with it
-        // (eu-oufc). Always signal "use the find loop". The wrapper handles
-        // the null-propagation for non-block values.
+        //
+        // As for LookupOr, always signal "use the find loop". The wrapper
+        // handles the null-propagation for non-block values.
         machine.return_closure_list(view, vec![])
     }
 }
@@ -851,8 +837,7 @@ impl StgIntrinsic for LookupFail {
     ) -> Result<(), ExecutionError> {
         // Resolve the key symbol to a string. The sym arg may arrive as
         // either a direct Ref::V(Native::Sym) or as a closure wrapping
-        // a native value. Uses the neutral `resolve_native` ABI so it
-        // serves both the HeapSyn and bytecode engines.
+        // a native value.
         let key_name = match &args[0] {
             Ref::V(Native::Sym(id)) => machine.symbol_pool().resolve(*id).to_string(),
             other => match machine.resolve_native(view, other) {
@@ -880,11 +865,10 @@ impl StgIntrinsic for LookupFail {
 
 impl CallGlobal2 for LookupFail {}
 
-/// Collect the key names of a (forced) block value, engine-neutrally.
+/// Collect the key names of a (forced) block value.
 ///
 /// Walks the block's `ListCons`/`ListNil` spine of `BlockPair`s via the
-/// neutral `data_tag`/`data_field`/`value_native` ABI (forcing each spine
-/// cell), so it serves both the HeapSyn and bytecode engines. This is
+/// `data_tag`/`data_field`/`value_native` ABI (forcing each spine cell). This is
 /// best-effort — it feeds the "did you mean?" hint on a lookup failure, so
 /// any structural surprise simply yields the keys gathered so far.
 fn collect_block_keys(
@@ -1012,8 +996,8 @@ pub struct Merge;
 /// the kv closure and to the MERGEWITH intrinsic as block_pairs of k
 /// and v. The same function can deconstruct either.
 ///
-/// Engine-neutral: reads the pair's key (field 0) and value (field 1) via the
-/// `data_tag`/`data_field`/`value_native` ABI, so it serves both engines.
+/// Reads the pair's key (field 0) and value (field 1) via the
+/// `data_tag`/`data_field`/`value_native` ABI.
 fn deconstruct(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,

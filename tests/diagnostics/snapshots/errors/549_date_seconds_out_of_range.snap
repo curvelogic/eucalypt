@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/549_date_seconds_out_of_range
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/549_date_seconds_out_of_range.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/549_date_seconds_out_of_range.eu:2:9
+help-lines: 1
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: invalid date/time components: second 60.5 is out of range; valid seconds are from 0 up to, but not including, 60
+  help: cal.zdt takes (year, month, day, hour, minute, second, timezone), e.g. cal.zdt(2023, 1, 15, 10, 30, 0, "UTC")
+  note: given components were (2024, 3, 31, 1, 30, 60.5, Z)
+  ┌─ tests/harness/errors/549_date_seconds_out_of_range.eu:2:9
+  │
+2 │ result: cal.zdt(2024, 3, 31, 1, 30, 60.5, "Z")
+  │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = valid ranges: year (any integer), month (1–12), day (1–28/29/30/31 depending on month), hour (0–23), minute (0–59), second (0 up to 60)

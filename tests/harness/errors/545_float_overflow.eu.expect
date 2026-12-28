@@ -1,0 +1,4 @@
+exit: 1
+stderr: "numeric overflow"
+stderr-absent: "numeric domain"
+location: 2:22
