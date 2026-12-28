@@ -1,14 +1,9 @@
 //! Value representation shared by the STG runtime, allocated in
 //! eucalypt-managed memory.
 //!
-//! Used to also define `HeapSyn` — the legacy HeapSyn tree-walk engine's
-//! in-heap compiled syntax representation, plus its `GcScannable` impl and
-//! the `StgBuilder` methods that built it at runtime — deleted by the Phase
-//! 4 collapse (eu-oufc). `Native`, `Reference`/`Ref` and `RefPtr` below are
-//! shared value-representation types the bytecode engine (the sole
-//! execution engine since that collapse) uses directly; `StgBuilder` is
-//! trimmed to the two methods (`str`, `str_ref`, `sym_ref`) that allocate a
-//! native value rather than build HeapSyn code.
+//! `Native`, `Reference`/`Ref` and `RefPtr` are the value types the bytecode
+//! engine works on; `StgBuilder` allocates the native values (`str`,
+//! `str_ref`, `sym_ref`) that need no code.
 
 use crate::eval::error::ExecutionError;
 use chrono::{DateTime, FixedOffset};
@@ -208,10 +203,7 @@ impl Ref {
 }
 
 /// A reference to the allocator for allocating native values that need no
-/// runtime code — a string on the heap, or an interned symbol. Trimmed from
-/// its original scope (which also built the HeapSyn tree-walk engine's
-/// in-heap code nodes) by the Phase 4 collapse, which deleted HeapSyn
-/// (eu-oufc).
+/// runtime code — a string on the heap, or an interned symbol.
 pub trait StgBuilder<'scope> {
     /// Intern a symbol and wrap as ref
     fn sym_ref<T: AsRef<str>>(

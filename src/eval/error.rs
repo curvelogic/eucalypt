@@ -14,7 +14,7 @@ use std::convert::TryFrom;
 use std::io;
 use thiserror::Error;
 
-use super::{memory::bump, stg::compiler::CompileError};
+use super::stg::compiler::CompileError;
 
 /// Trace length budget shared by the curated human/JSON trace and the
 /// objective invariant gate (design spec §5.2 invariant (v),
@@ -1591,12 +1591,6 @@ pub enum ExecutionError {
     Interrupted,
 }
 
-impl From<bump::AllocError> for ExecutionError {
-    fn from(_: bump::AllocError) -> Self {
-        ExecutionError::AllocationError
-    }
-}
-
 impl ExecutionError {
     /// Give a heap limit error the location `smid`. The allocator that raises
     /// one has no location, so the intrinsic dispatch, which has the call's,
@@ -1630,9 +1624,6 @@ impl From<super::memory::heap::HeapError> for ExecutionError {
     fn from(e: super::memory::heap::HeapError) -> Self {
         match e {
             super::memory::heap::HeapError::OutOfMemory { .. } => ExecutionError::AllocationError,
-            super::memory::heap::HeapError::EmergencyCollectionFailed { .. } => {
-                ExecutionError::AllocationError
-            }
             super::memory::heap::HeapError::InvalidAllocationSize { .. } => {
                 ExecutionError::AllocationError
             }
@@ -1652,13 +1643,7 @@ impl From<super::memory::heap::HeapError> for ExecutionError {
                 held_bytes.div_ceil(1_048_576),
                 limit_bytes / 1_048_576,
             ),
-            super::memory::heap::HeapError::FragmentationError { .. } => {
-                ExecutionError::AllocationError
-            }
             super::memory::heap::HeapError::BlockAllocationFailed { .. } => {
-                ExecutionError::AllocationError
-            }
-            super::memory::heap::HeapError::EmergencyCollectionInsufficient { .. } => {
                 ExecutionError::AllocationError
             }
         }

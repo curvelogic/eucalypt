@@ -18319,7 +18319,7 @@ forwarded object, then free the candidate blocks' evacuated lines.
   volume the last collection left; under `--heap-limit-mib`, also by the
   blocks held
 - Check performed every 500 VM execution steps
-- An allocation failure gets one emergency sweep of unswept blocks
+- Allocation itself never collects; one that fails is an error
 
 See `gc-implementation.md` for detailed analysis.
 
