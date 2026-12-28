@@ -493,13 +493,17 @@ fn a_blob_generating_job_runs_the_mode_sensitive_sweep() {
 /// so a helper takes the `eu` binary's path from the test that calls it.
 #[test]
 fn no_shared_helper_holds_a_sweep_marker() {
-    let mut dirs = vec![repo_root().join("tests/common")];
+    let mut dirs = vec![repo_root().join("tests")];
     let mut checked = 0;
     while let Some(dir) = dirs.pop() {
-        for entry in std::fs::read_dir(&dir).expect("read tests/common") {
-            let path = entry.expect("read tests/common").path();
+        for entry in std::fs::read_dir(&dir).expect("read a test directory") {
+            let path = entry.expect("read a test directory").path();
             if path.is_dir() {
                 dirs.push(path);
+                continue;
+            }
+            let is_target = path.parent() == Some(repo_root().join("tests").as_path());
+            if is_target || path.extension().is_none_or(|ext| ext != "rs") {
                 continue;
             }
             let source = std::fs::read_to_string(&path).expect("read a shared helper");
