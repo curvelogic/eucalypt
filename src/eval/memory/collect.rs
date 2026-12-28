@@ -253,8 +253,7 @@ impl<'a> CollectorHeapView<'a> {
     /// it first. That is sound only if every array sharing a backing of
     /// traced elements has the same length. Environment frames share a
     /// backing only at full length (`EnvironmentFrame::shared_bindings_full`
-    /// and `cell`); `EnvironmentFrame::shared_bindings(n)` can return a
-    /// shorter view and must not be used to share traced bindings. A
+    /// and `cell`); nothing may share a shorter view of traced bindings. A
     /// reshaped `HeapNdArray` shares a backing of `f64`s, which has nothing
     /// to trace.
     pub fn scan_backing<B: HeapBacked>(
@@ -477,14 +476,6 @@ impl CollectorHeapView<'_> {
 
     pub fn defer_sweep(&mut self) {
         self.heap.defer_sweep();
-    }
-
-    /// Allocate space in the evacuation target block during collection.
-    ///
-    /// Returns None if no space is available (target block full and no
-    /// replacement can be acquired).
-    pub fn evacuate_alloc(&mut self, size: usize) -> Option<NonNull<u8>> {
-        self.heap.bump_allocate_in_target(size)
     }
 
     /// If the object at `ptr` has been forwarded, return the new location.
@@ -1111,7 +1102,7 @@ pub mod tests {
 
     /// Minimal `GcScannable` fixture used to exercise the collector
     /// (mark, scan, evacuate, forwarding) without coupling GC unit tests to
-    /// any specific runtime value representation (HeapSyn, bytecode, or
+    /// any specific runtime value representation (bytecode or
     /// otherwise). The variants mirror the pointer shapes the collector
     /// must handle generically: no pointers, one embedded pointer (an
     /// App/Ann-style body reference), an array of pointers (a Cons/Bif-style
@@ -1126,7 +1117,7 @@ pub mod tests {
         /// An array of heap-pointer children, no separate body.
         Many(Array<RefPtr<TestObj>>),
         /// An array of heap-pointer children plus a separate body pointer
-        /// (mirrors `HeapSyn::Let { bindings, body }`).
+        /// (the shape of a `let`: bindings and body).
         Compound(Array<RefPtr<TestObj>>, RefPtr<TestObj>),
         /// A child pointer that `scan` reports but `scan_and_update`
         /// deliberately leaves stale: the missed-update bug the forwarding
@@ -2124,9 +2115,8 @@ pub mod tests {
         // The real assertion: the Compound's `body` field — a pointer
         // embedded in the *parent* object, not a root itself — must still
         // resolve to live, correct data. A `scan()` that fails to report
-        // `body` as reachable (as HeapSyn's own `Let { bindings, body }`
-        // scan must, and as a regression in this fixture's Compound arm
-        // could silently fail to) lets the block backing `body` go
+        // `body` as reachable (as a regression in this fixture's Compound
+        // arm could silently fail to) lets the block backing `body` go
         // unmarked; lazy sweep then treats it as a hole, the subsequent
         // allocation burst above reuses it, and the Compound's own
         // (never-rewritten, since it was never forwarded) `body` pointer

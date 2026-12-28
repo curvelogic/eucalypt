@@ -11,9 +11,9 @@
 //! - The mutator and collector never run concurrently (stop-the-world GC)
 //!
 //! ## Ownership Hierarchy
-//! - `Heap` exclusively owns its `HeapState`, `EmergencyState`, and `GCMetrics`
-//! - These are wrapped in `UnsafeCell` for interior mutability
-//! - No external references to these internals can outlive the heap
+//! - `Heap` exclusively owns its `HeapState`, wrapped in `UnsafeCell` for
+//!   interior mutability
+//! - No external references to its internals can outlive the heap
 //!
 //! ## Lifetime Management
 //! - `MutatorScope` and `CollectorScope` traits bound pointer lifetimes
@@ -30,16 +30,11 @@ use std::fmt::Debug;
 use std::ptr::NonNull;
 
 use std::rc::Weak;
-use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use std::{
     cell::{RefCell, UnsafeCell},
     mem::size_of,
 };
 use std::{ptr::write, slice::from_raw_parts_mut};
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 
 use super::bump::{
     BlockDensity, LineMap, BLOCK_SIZE_BYTES, LINE_COUNT, LINE_SIZE_BYTES, MAX_ALLOC_SIZE,
@@ -64,11 +59,6 @@ pub enum CollectionStrategy {
 }
 
 impl CollectionStrategy {
-    /// Whether this strategy involves object evacuation
-    pub fn is_evacuating(&self) -> bool {
-        matches!(self, CollectionStrategy::SelectiveEvacuation(_))
-    }
-
     /// Return the candidate block indices for evacuation (empty if mark-in-place)
     pub fn candidates(&self) -> Vec<usize> {
         match self {
@@ -78,26 +68,6 @@ impl CollectionStrategy {
     }
 }
 
-/// Detailed fragmentation analysis for heap diagnostics and strategy decisions
-#[derive(Debug, Clone, Default)]
-pub struct FragmentationAnalysis {
-    /// Total number of blocks analyzed
-    pub total_blocks: usize,
-    /// Number of empty blocks (0% utilisation)
-    pub empty_blocks: usize,
-    /// Number of sparse blocks (1-25% utilisation)
-    pub sparse_blocks: usize,
-    /// Number of fragmented blocks (25-75% utilisation)
-    pub fragmented_blocks: usize,
-    /// Number of dense blocks (75%+ utilisation)
-    pub dense_blocks: usize,
-    /// Overall fragmentation ratio (fragmented_blocks / total_blocks)
-    pub fragmentation_ratio: f64,
-    /// Sum of all fragmentation scores
-    pub total_fragmentation_score: f64,
-    /// Average fragmentation score across all blocks
-    pub average_fragmentation_score: f64,
-}
 #[derive(Debug)]
 pub struct HeapStats {
     /// Number of standard blocks held now (not a running total)
@@ -115,173 +85,6 @@ pub struct HeapStats {
     pub collections_count: u64,
     /// High-water mark of allocated blocks
     pub peak_heap_blocks: usize,
-}
-
-/// Comprehensive GC performance metrics and telemetry
-#[derive(Debug, Clone)]
-pub struct GCMetrics {
-    /// Memory allocation tracking
-    pub allocation_stats: AllocationStats,
-    /// Block utilisation and fragmentation metrics
-    pub utilisation_stats: UtilisationStats,
-    /// Emergency collection metrics
-    pub emergency_stats: EmergencyCollectionStats,
-    /// Performance counters since heap creation
-    pub performance_counters: PerformanceCounters,
-}
-
-/// Memory allocation rate and pattern tracking
-#[derive(Debug, Clone)]
-pub struct AllocationStats {
-    /// Total bytes allocated since heap creation
-    pub total_bytes_allocated: u64,
-    /// Total objects allocated
-    pub total_objects_allocated: u64,
-    /// Allocation rate (bytes per second)
-    pub allocation_rate_bps: f64,
-    /// Allocation rate (objects per second)
-    pub allocation_rate_ops: f64,
-    /// Size class distribution
-    pub size_class_distribution: SizeClassStats,
-    /// Peak allocation rate observed
-    pub peak_allocation_rate_bps: f64,
-    /// Current allocation burst size
-    pub current_burst_bytes: u64,
-}
-
-/// Distribution of allocations by size class
-#[derive(Debug, Clone, Default)]
-pub struct SizeClassStats {
-    /// Small object allocations (count, total bytes)
-    pub small: (u64, u64),
-    /// Medium object allocations (count, total bytes)
-    pub medium: (u64, u64),
-    /// Large object allocations (count, total bytes)
-    pub large: (u64, u64),
-}
-
-/// Block utilisation and fragmentation analysis
-#[derive(Debug, Clone)]
-pub struct UtilisationStats {
-    /// Current heap utilisation percentage
-    pub heap_utilisation_percent: f64,
-    /// Current fragmentation level (0.0 = no fragmentation, 1.0 = fully fragmented)
-    pub fragmentation_ratio: f64,
-    /// Average block utilisation percentage
-    pub average_block_utilisation: f64,
-    /// Wasted space due to fragmentation (bytes)
-    pub fragmentation_waste_bytes: u64,
-    /// Head block utilisation history (last 10 measurements)
-    pub head_utilisation_history: Vec<f64>,
-    /// Block recycling efficiency (recycled / total allocated)
-    pub recycling_efficiency: f64,
-}
-
-/// Emergency collection performance metrics
-#[derive(Debug, Clone)]
-pub struct EmergencyCollectionStats {
-    /// Total emergency collections attempted
-    pub total_attempts: u64,
-    /// Successful emergency collections
-    pub successful_collections: u64,
-    /// Failed emergency collections
-    pub failed_collections: u64,
-    /// Total time spent in emergency collections
-    pub total_emergency_time: Duration,
-    /// Average emergency collection time
-    pub average_emergency_time: Duration,
-    /// Success rate (successful / total attempts)
-    pub success_rate: f64,
-    /// Average bytes freed per successful emergency collection
-    pub average_bytes_freed: u64,
-}
-
-/// High-level performance counters and health indicators
-#[derive(Debug, Clone)]
-pub struct PerformanceCounters {
-    /// Heap creation timestamp
-    pub heap_created_at: Instant,
-    /// Total heap lifetime
-    pub heap_lifetime: Duration,
-    /// Allocation efficiency (useful allocations / total allocations)
-    pub allocation_efficiency: f64,
-    /// Memory pressure indicator (0.0 = low, 1.0 = high)
-    pub memory_pressure: f64,
-    /// GC overhead percentage (gc_time / total_time). Nothing updates it
-    /// yet, so it stays 0 (its only writer was the uncalled eager sweep's
-    /// metrics hook, removed by eu-oaz72.61)
-    pub gc_overhead_percent: f64,
-    /// Current allocation trend (positive = increasing, negative = decreasing)
-    pub allocation_trend: f64,
-    /// System health score (0.0 = poor, 1.0 = excellent)
-    pub health_score: f64,
-}
-
-impl Default for GCMetrics {
-    fn default() -> Self {
-        let now = Instant::now();
-        GCMetrics {
-            allocation_stats: AllocationStats::default(),
-            utilisation_stats: UtilisationStats::default(),
-            emergency_stats: EmergencyCollectionStats::default(),
-            performance_counters: PerformanceCounters::new(now),
-        }
-    }
-}
-
-impl Default for AllocationStats {
-    fn default() -> Self {
-        AllocationStats {
-            total_bytes_allocated: 0,
-            total_objects_allocated: 0,
-            allocation_rate_bps: 0.0,
-            allocation_rate_ops: 0.0,
-            size_class_distribution: SizeClassStats::default(),
-            peak_allocation_rate_bps: 0.0,
-            current_burst_bytes: 0,
-        }
-    }
-}
-
-impl Default for UtilisationStats {
-    fn default() -> Self {
-        UtilisationStats {
-            heap_utilisation_percent: 0.0,
-            fragmentation_ratio: 0.0,
-            average_block_utilisation: 0.0,
-            fragmentation_waste_bytes: 0,
-            head_utilisation_history: Vec::new(),
-            recycling_efficiency: 0.0,
-        }
-    }
-}
-
-impl Default for EmergencyCollectionStats {
-    fn default() -> Self {
-        EmergencyCollectionStats {
-            total_attempts: 0,
-            successful_collections: 0,
-            failed_collections: 0,
-            total_emergency_time: Duration::ZERO,
-            average_emergency_time: Duration::ZERO,
-            success_rate: 0.0,
-            average_bytes_freed: 0,
-        }
-    }
-}
-
-impl PerformanceCounters {
-    fn new(created_at: Instant) -> Self {
-        PerformanceCounters {
-            heap_created_at: created_at,
-            heap_lifetime: Duration::ZERO,
-            allocation_efficiency: 1.0,
-            memory_pressure: 0.0,
-            gc_overhead_percent: 0.0,
-            allocation_trend: 0.0,
-            health_score: 1.0,
-        }
-    }
 }
 
 /// Object size class.
@@ -934,22 +737,12 @@ impl HeapState {
         self.line_map_index.len()
     }
 
-    /// Acquire a fresh evacuation target block for the collector.
-    ///
-    /// Returns a mutable reference to the target block, or None if no
-    /// block is available (heap limit reached or allocation failed).
-    pub fn acquire_evacuation_target(&mut self) -> Option<&mut BumpBlock> {
-        if self.evacuation_target.is_none() {
-            self.evacuation_target = Some(BumpBlock::new());
-        }
-        self.evacuation_target.as_mut()
-    }
-
     /// Bump-allocate into the current evacuation target block.
     ///
     /// If the current target is full, moves it to filled_evacuation_blocks
-    /// and acquires a fresh one. Returns None if allocation is impossible
-    /// (e.g. heap limit would be exceeded).
+    /// and acquires a fresh one. The heap limit is not consulted: it is
+    /// enforced between collections. Returns None if `size` does not fit an
+    /// empty block.
     pub fn bump_allocate_in_target(&mut self, size: usize) -> Option<NonNull<u8>> {
         // Try the current target first
         if let Some(ref mut target) = self.evacuation_target {
@@ -1331,12 +1124,6 @@ pub struct HeapContext {
     pub requested_size: usize,
     /// Size class of the failed allocation
     pub size_class: SizeClass,
-    /// Current head block utilisation percentage (if exists)
-    pub head_utilisation_percent: Option<f64>,
-    /// Current overflow block utilisation percentage (if exists)
-    pub overflow_utilisation_percent: Option<f64>,
-    /// Emergency collection attempts made
-    pub emergency_collections_attempted: bool,
     /// Heap limit (if configured)
     pub heap_limit: Option<usize>,
 }
@@ -1359,16 +1146,6 @@ impl HeapContext {
             (self.blocks_recycled as f64 / self.blocks_allocated as f64) * 100.0
         }
     }
-
-    /// Total heap size in bytes
-    pub fn total_heap_bytes(&self) -> usize {
-        self.blocks_allocated * BLOCK_SIZE_BYTES
-    }
-
-    /// Used heap size in bytes
-    pub fn used_heap_bytes(&self) -> usize {
-        self.blocks_used * BLOCK_SIZE_BYTES
-    }
 }
 
 /// Heap-level errors for memory allocation and management with detailed context
@@ -1376,8 +1153,6 @@ impl HeapContext {
 pub enum HeapError {
     /// Out of memory - no more blocks can be allocated
     OutOfMemory { context: HeapContext },
-    /// Emergency collection failed to free sufficient memory
-    EmergencyCollectionFailed { context: HeapContext },
     /// Invalid allocation size requested
     InvalidAllocationSize {
         requested_size: usize,
@@ -1394,12 +1169,8 @@ pub enum HeapError {
         held_bytes: usize,
         limit_bytes: usize,
     },
-    /// Heap fragmentation prevents allocation despite available memory
-    FragmentationError { context: HeapContext },
     /// Block allocation failure from underlying allocator
     BlockAllocationFailed { context: HeapContext },
-    /// Emergency collection was attempted but failed to free sufficient memory
-    EmergencyCollectionInsufficient { context: HeapContext },
 }
 
 impl std::fmt::Display for HeapError {
@@ -1408,7 +1179,7 @@ impl std::fmt::Display for HeapError {
             HeapError::OutOfMemory { context } => {
                 write!(
                     f,
-                    "out of memory: failed to allocate {} bytes ({:?}) | heap: {:.1}% used ({}/{} blocks), {:.1}% fragmented, {} LOBs{}{}",
+                    "out of memory: failed to allocate {} bytes ({:?}) | heap: {:.1}% used ({}/{} blocks), {:.1}% fragmented, {} LOBs{}",
                     context.requested_size,
                     context.size_class,
                     context.memory_utilisation_percent(),
@@ -1421,28 +1192,6 @@ impl std::fmt::Display for HeapError {
                     } else {
                         " | no limit".to_string()
                     },
-                    if context.emergency_collections_attempted {
-                        " | emergency collection attempted"
-                    } else {
-                        ""
-                    }
-                )
-            }
-            HeapError::EmergencyCollectionFailed { context } => {
-                write!(
-                    f,
-                    "emergency collection failed: could not free sufficient memory for {} bytes ({:?}) | heap: {:.1}% used ({}/{} blocks), {:.1}% fragmented{}",
-                    context.requested_size,
-                    context.size_class,
-                    context.memory_utilisation_percent(),
-                    context.blocks_used,
-                    context.blocks_allocated,
-                    context.fragmentation_indicator(),
-                    if let Some(head_util) = context.head_utilisation_percent {
-                        format!(" | head: {head_util:.1}% utilised")
-                    } else {
-                        "".to_string()
-                    }
                 )
             }
             HeapError::InvalidAllocationSize {
@@ -1472,23 +1221,6 @@ impl std::fmt::Display for HeapError {
                     "{held_bytes} bytes held during one call, against a heap limit of {limit_bytes} bytes"
                 )
             }
-            HeapError::FragmentationError { context } => {
-                write!(
-                    f,
-                    "heap fragmentation prevents allocation: {} bytes ({:?}) cannot fit | heap: {:.1}% used, {:.1}% fragmented ({} recycled/{} total blocks){}",
-                    context.requested_size,
-                    context.size_class,
-                    context.memory_utilisation_percent(),
-                    context.fragmentation_indicator(),
-                    context.blocks_recycled,
-                    context.blocks_allocated,
-                    if let Some(head_util) = context.head_utilisation_percent {
-                        format!(" | head: {head_util:.1}% utilised")
-                    } else {
-                        "".to_string()
-                    }
-                )
-            }
             HeapError::BlockAllocationFailed { context } => {
                 write!(
                     f,
@@ -1501,93 +1233,11 @@ impl std::fmt::Display for HeapError {
                     context.size_class
                 )
             }
-            HeapError::EmergencyCollectionInsufficient { context } => {
-                write!(
-                    f,
-                    "emergency collection insufficient: freed space but not enough for {} bytes ({:?}) | heap: {:.1}% used, {:.1}% fragmented{}",
-                    context.requested_size,
-                    context.size_class,
-                    context.memory_utilisation_percent(),
-                    context.fragmentation_indicator(),
-                    if let Some(head_util) = context.head_utilisation_percent {
-                        format!(" | head: {head_util:.1}% utilised")
-                    } else {
-                        "".to_string()
-                    }
-                )
-            }
         }
     }
 }
 
 impl std::error::Error for HeapError {}
-
-impl From<super::bump::AllocError> for HeapError {
-    fn from(e: super::bump::AllocError) -> Self {
-        match e {
-            super::bump::AllocError::OOM => HeapError::OutOfMemory {
-                context: HeapContext {
-                    blocks_allocated: 0,
-                    blocks_used: 0,
-                    blocks_recycled: 0,
-                    lobs_allocated: 0,
-                    requested_size: 0,
-                    size_class: SizeClass::Small,
-                    head_utilisation_percent: None,
-                    overflow_utilisation_percent: None,
-                    emergency_collections_attempted: false,
-                    heap_limit: None,
-                },
-            },
-            super::bump::AllocError::BadRequest => HeapError::InvalidAllocationSize {
-                requested_size: 0,
-                max_size: MAX_ALLOC_SIZE,
-            },
-        }
-    }
-}
-
-/// Emergency collection state to prevent infinite loops and track collection attempts
-#[derive(Debug, Clone)]
-enum EmergencyState {
-    /// Normal operation, emergency collection allowed
-    Normal,
-    /// Currently performing emergency collection (reentrancy guard)
-    InEmergencyCollection,
-    /// Recent emergency collection performed (cooldown period)
-    RecentEmergencyCollection {
-        performed_at: Instant,
-        cooldown_duration: Duration,
-    },
-}
-
-impl EmergencyState {
-    fn new() -> Self {
-        EmergencyState::Normal
-    }
-
-    fn can_attempt_emergency_collection(&self) -> bool {
-        match self {
-            EmergencyState::Normal => true,
-            EmergencyState::InEmergencyCollection => false,
-            EmergencyState::RecentEmergencyCollection {
-                performed_at,
-                cooldown_duration,
-            } => performed_at.elapsed() > *cooldown_duration,
-        }
-    }
-
-    fn start_emergency_collection(&mut self) {
-        *self = EmergencyState::InEmergencyCollection;
-    }
-
-    fn complete_emergency_collection(&mut self) {
-        *self = EmergencyState::RecentEmergencyCollection {
-            performed_at: Instant::now(),
-            cooldown_duration: Duration::from_millis(100), // 100ms cooldown
-        };
-    }
-}
 
 /// A heap (with interior mutability)
 pub struct Heap {
@@ -1604,10 +1254,6 @@ pub struct Heap {
     /// test can force the checks on one heap without the process-global
     /// environment variable (eu-oaz72.136).
     gc_verify_level: u8,
-    /// Emergency collection state tracking
-    emergency_state: UnsafeCell<EmergencyState>,
-    /// GC performance metrics and telemetry
-    gc_metrics: UnsafeCell<GCMetrics>,
     /// Pin counts by block base address.
     pin_counts: UnsafeCell<HashMap<usize, usize>>,
     /// Number of objects marked (cumulative across all GC cycles).
@@ -1853,261 +1499,14 @@ mod oom_tests {
 
     #[test]
     fn test_heap_error_conversions() {
-        // Test HeapError conversions
-        use super::bump::AllocError;
-
-        // Test bump error conversion
-        let heap_err: HeapError = AllocError::OOM.into();
-        assert!(matches!(heap_err, HeapError::OutOfMemory { .. }));
-
-        let heap_err: HeapError = AllocError::BadRequest.into();
-        assert!(matches!(heap_err, HeapError::InvalidAllocationSize { .. }));
-
         // Test ExecutionError conversion - create a proper HeapError with context
         use crate::eval::error::ExecutionError;
         let heap = Heap::new();
-        let heap_err = heap.out_of_memory_error(1024, false);
+        let heap_err = heap.out_of_memory_error(1024);
         let exec_err: ExecutionError = heap_err.into();
         assert!(matches!(exec_err, ExecutionError::AllocationError));
 
         println!("✅ HeapError conversions working correctly");
-    }
-
-    #[test]
-    fn test_emergency_collection_state_tracking() {
-        // Test that emergency collection state prevents infinite loops
-        let heap = Heap::new();
-
-        // Verify initial state allows emergency collection
-        let emergency_state = unsafe { &*heap.emergency_state.get() };
-        assert!(emergency_state.can_attempt_emergency_collection());
-
-        // Simulate emergency collection attempt (this will fail but should update state)
-        let result = heap.attempt_emergency_collection(1024);
-        assert!(result.is_err());
-        assert!(matches!(
-            result.unwrap_err(),
-            HeapError::EmergencyCollectionInsufficient { .. }
-        ));
-
-        // After emergency collection, there should be a cooldown period
-        // of non-zero length. The state is checked rather than the clock,
-        // which a loaded machine can run past the 100 ms cooldown before
-        // the assertion (eu-5zqwo); `test_emergency_cooldown_ends` covers
-        // the clock.
-        let emergency_state = unsafe { &*heap.emergency_state.get() };
-        assert!(matches!(
-            emergency_state,
-            EmergencyState::RecentEmergencyCollection { cooldown_duration, .. }
-                if !cooldown_duration.is_zero()
-        ));
-
-        println!("✅ Emergency collection state tracking works correctly");
-    }
-
-    #[test]
-    fn test_emergency_cooldown_ends() {
-        // A collection completed just now is still cooling down for an
-        // hour, and one completed a second ago is not for 100 ms: wide
-        // margins either way, so a loaded machine cannot flip either.
-        let now = Instant::now();
-        let cooling = EmergencyState::RecentEmergencyCollection {
-            performed_at: now,
-            cooldown_duration: Duration::from_secs(3600),
-        };
-        assert!(!cooling.can_attempt_emergency_collection());
-        let earlier = now
-            .checked_sub(Duration::from_secs(1))
-            .expect("an instant a second before now is representable");
-        let cooled = EmergencyState::RecentEmergencyCollection {
-            performed_at: earlier,
-            cooldown_duration: Duration::from_millis(100),
-        };
-        assert!(cooled.can_attempt_emergency_collection());
-    }
-
-    #[test]
-    fn test_emergency_collection_reentrancy_protection() {
-        // Test that emergency collection cannot be called recursively
-        let heap = Heap::new();
-
-        // Manually set state to InEmergencyCollection
-        let emergency_state = unsafe { &mut *heap.emergency_state.get() };
-        emergency_state.start_emergency_collection();
-
-        // Verify emergency collection is not allowed
-        assert!(!emergency_state.can_attempt_emergency_collection());
-
-        println!("✅ Emergency collection reentrancy protection works correctly");
-    }
-
-    #[test]
-    fn test_gc_performance_metrics() {
-        // Test that GC performance metrics are properly tracked
-        let heap = Heap::new();
-
-        // Initial metrics should be zeroed
-        let initial_metrics = heap.gc_metrics();
-        assert_eq!(initial_metrics.allocation_stats.total_objects_allocated, 0);
-        assert_eq!(initial_metrics.allocation_stats.total_bytes_allocated, 0);
-        assert_eq!(initial_metrics.emergency_stats.total_attempts, 0);
-
-        println!("✅ Initial GC metrics are properly initialized");
-
-        // Perform some allocations and check metrics
-        use crate::eval::memory::syntax::Ref;
-
-        let _obj1 = heap.alloc(Ref::num(1)).unwrap();
-        let _obj2 = heap.alloc(Ref::num(2)).unwrap();
-        let _obj3 = heap.alloc(Ref::num(3)).unwrap();
-
-        let post_alloc_metrics = heap.gc_metrics();
-
-        // Allocation tracking is only enabled in debug builds or with gc-telemetry feature
-        #[cfg(any(debug_assertions, feature = "gc-telemetry"))]
-        {
-            assert_eq!(
-                post_alloc_metrics.allocation_stats.total_objects_allocated,
-                3
-            );
-            assert!(post_alloc_metrics.allocation_stats.total_bytes_allocated > 0);
-            assert!(post_alloc_metrics.allocation_stats.allocation_rate_bps > 0.0);
-            assert!(post_alloc_metrics.allocation_stats.allocation_rate_ops > 0.0);
-
-            // Check size class distribution
-            assert_eq!(
-                post_alloc_metrics
-                    .allocation_stats
-                    .size_class_distribution
-                    .small
-                    .0,
-                3
-            ); // 3 small objects
-            assert!(
-                post_alloc_metrics
-                    .allocation_stats
-                    .size_class_distribution
-                    .small
-                    .1
-                    > 0
-            ); // Some bytes allocated
-
-            println!("✅ Allocation metrics are properly tracked");
-
-            // Allocate some bytes to test different size classes
-            let _bytes = heap.alloc_bytes(1024).unwrap(); // Should be medium size
-
-            let post_bytes_metrics = heap.gc_metrics();
-            assert_eq!(
-                post_bytes_metrics.allocation_stats.total_objects_allocated,
-                4
-            );
-            assert_eq!(
-                post_bytes_metrics
-                    .allocation_stats
-                    .size_class_distribution
-                    .medium
-                    .0,
-                1
-            ); // 1 medium object
-        }
-
-        // In release builds without gc-telemetry, metrics should remain zero (zero-overhead)
-        #[cfg(not(any(debug_assertions, feature = "gc-telemetry")))]
-        {
-            assert_eq!(
-                post_alloc_metrics.allocation_stats.total_objects_allocated,
-                0
-            );
-            assert_eq!(post_alloc_metrics.allocation_stats.total_bytes_allocated, 0);
-            println!("✅ Release build has zero-overhead metrics (no tracking)");
-        }
-
-        #[cfg(any(debug_assertions, feature = "gc-telemetry"))]
-        println!("✅ Size class distribution tracking works correctly");
-
-        // Test utilisation metrics (these should work in all builds)
-        let final_metrics = heap.gc_metrics();
-        assert!(final_metrics.utilisation_stats.heap_utilisation_percent >= 0.0);
-        assert!(final_metrics.utilisation_stats.fragmentation_ratio >= 0.0);
-        assert!(final_metrics.utilisation_stats.fragmentation_ratio <= 1.0);
-
-        println!("✅ Utilisation metrics are calculated correctly");
-
-        // Test performance health indicators
-        assert!(final_metrics.performance_counters.health_score >= 0.0);
-        assert!(final_metrics.performance_counters.health_score <= 1.0);
-        assert!(final_metrics.performance_counters.allocation_efficiency >= 0.0);
-        assert!(final_metrics.performance_counters.allocation_efficiency <= 1.0);
-
-        println!("✅ Performance health indicators are calculated correctly");
-
-        // Test emergency collection metrics by triggering one
-        let _result = heap.attempt_emergency_collection(1024);
-
-        let post_emergency_metrics = heap.gc_metrics();
-
-        // Emergency collection metrics are only tracked with debug builds or gc-telemetry feature
-        #[cfg(any(debug_assertions, feature = "gc-telemetry"))]
-        {
-            assert_eq!(post_emergency_metrics.emergency_stats.total_attempts, 1);
-            assert!(
-                post_emergency_metrics.emergency_stats.total_emergency_time
-                    > std::time::Duration::ZERO
-            );
-            println!("✅ Emergency collection metrics are tracked");
-        }
-
-        // In release builds without gc-telemetry, emergency metrics should remain zero
-        #[cfg(not(any(debug_assertions, feature = "gc-telemetry")))]
-        {
-            assert_eq!(post_emergency_metrics.emergency_stats.total_attempts, 0);
-            assert_eq!(
-                post_emergency_metrics.emergency_stats.total_emergency_time,
-                std::time::Duration::ZERO
-            );
-            println!("✅ Emergency collection has zero-overhead metrics in release builds");
-        }
-
-        println!("✅ GC performance metrics system is working correctly");
-    }
-
-    #[test]
-    fn test_emergency_collection_implementation() {
-        // Blocks retired to `rest` since the last mark are never
-        // reclaimable by an emergency sweep (eu-oaz72.59): with nothing
-        // in `unswept`, it frees nothing and says so.
-        let heap = Heap::new();
-
-        let heap_state = unsafe { &mut *heap.state.get() };
-        let _block1 = heap_state.head();
-        let _block2 = heap_state.overflow();
-        heap_state.replace_head();
-        heap_state.replace_overflow(0);
-
-        let recycled_before = heap.stats().recycled;
-        let result = heap.attempt_emergency_collection(1024);
-
-        assert!(
-            matches!(
-                result,
-                Err(HeapError::EmergencyCollectionInsufficient { .. })
-            ),
-            "expected insufficient, got {result:?}"
-        );
-        assert_eq!(heap.stats().recycled, recycled_before);
-
-        // Verify cooldown is in effect (the state, not the clock: see
-        // `test_emergency_collection_state_tracking`)
-        let emergency_state = unsafe { &*heap.emergency_state.get() };
-        assert!(
-            matches!(
-                emergency_state,
-                EmergencyState::RecentEmergencyCollection { cooldown_duration, .. }
-                    if !cooldown_duration.is_zero()
-            ),
-            "Should be in cooldown period after emergency collection"
-        );
     }
 
     /// A block with lines `0..n` marked, as a mark phase would leave it.
@@ -2136,6 +1535,62 @@ mod oom_tests {
         assert_eq!(overflow_base, free_base);
         assert_eq!(state.blocks_held(), held);
         assert!(state.overflow().bump(4096).is_some());
+    }
+
+    /// Any small or medium allocation finds space, whatever holes the
+    /// blocks awaiting sweep or reuse have: `find_space` has no fallback
+    /// after it replaces the head or the overflow block, so the
+    /// replacement must always fit the request.
+    #[test]
+    fn test_find_space_always_fits_small_and_medium() {
+        // Marks lines in runs, to give blocks holes of every length.
+        fn patterned_block(seed: &mut u64) -> BumpBlock {
+            let mut next = |n: usize| {
+                *seed ^= *seed << 13;
+                *seed ^= *seed >> 7;
+                *seed ^= *seed << 17;
+                (*seed % n as u64) as usize
+            };
+            let longest = 1 << next(8);
+            let mut block = BumpBlock::new();
+            let mut line = next(longest + 1);
+            while line < LINE_COUNT {
+                for marked in line..(line + 1 + next(4)).min(LINE_COUNT) {
+                    block.mark_line_for_test(marked);
+                }
+                line += 5 + next(longest);
+            }
+            block
+        }
+
+        let mut seed = 0x9e37_79b9_7f4a_7c15;
+        let largest = Heap::alloc_size_of(BLOCK_SIZE_BYTES - 16);
+        assert_eq!(SizeClass::for_size(largest), SizeClass::Medium);
+        let mut reused = 0;
+        for size in (16..=largest).step_by(16) {
+            let heap = Heap::new();
+            let mut bases = BlockBaseSet::default();
+            let state = unsafe { &mut *heap.state.get() };
+            for i in 0..12 {
+                let mut block = patterned_block(&mut seed);
+                bases.insert(block.base_address());
+                if i % 2 == 0 {
+                    state.unswept.push_back(block);
+                } else if block.recycle() {
+                    state.file_recycled(block);
+                }
+            }
+            for _ in 0..8 {
+                let space = heap
+                    .find_space(size)
+                    .unwrap_or_else(|e| panic!("no space for {size} bytes: {e}"));
+                let space = NonNull::new(space as *mut u8).unwrap();
+                let base = bump::block_base_of(space);
+                assert!(space.as_ptr() as usize + size <= base + BLOCK_SIZE_BYTES);
+                reused += usize::from(bases.contains(&base));
+            }
+        }
+        assert!(reused > 0, "no allocation reused a block with holes");
     }
 
     #[test]
@@ -2396,9 +1851,9 @@ mod oom_tests {
     }
 
     #[test]
-    fn test_emergency_collection_recycles_unswept_blocks() {
+    fn test_sweep_recycles_unswept_blocks_only() {
         // A block awaiting lazy sweep has a line map from the last mark,
-        // so the emergency sweep may recycle it; `rest` stays put.
+        // so a sweep outside a collection may recycle it; `rest` stays put.
         let heap = Heap::new();
         let heap_state = unsafe { &mut *heap.state.get() };
 
@@ -2413,8 +1868,7 @@ mod oom_tests {
         let retired_base = retired.base_address();
         heap_state.rest.push_back(retired);
 
-        let result = heap.attempt_emergency_collection(1024);
-        assert!(result.is_ok(), "expected success, got {result:?}");
+        heap.flush_unswept();
 
         let heap_state = unsafe { &*heap.state.get() };
         assert!(heap_state.unswept.is_empty());
@@ -2434,7 +1888,7 @@ mod oom_tests {
         let heap = Heap::new();
 
         // Create a heap context error (64 bytes = Small, 1024 bytes = Medium)
-        let error = heap.out_of_memory_error(64, false);
+        let error = heap.out_of_memory_error(64);
         let error_message = format!("{error}");
 
         // Print the actual error message to see its format
@@ -2458,107 +1912,7 @@ mod oom_tests {
 
         println!("Invalid allocation error: {invalid_message}");
 
-        // Test emergency collection insufficient error with context
-        let emergency_error = heap.emergency_collection_insufficient_error(2048);
-        let emergency_message = format!("{emergency_error}");
-        assert!(emergency_message.contains("2048 bytes"));
-        assert!(emergency_message.contains("emergency collection insufficient"));
-
-        println!("Emergency collection error: {emergency_message}");
-
         println!("✅ Enhanced error diagnostics provide detailed context");
-    }
-
-    #[test]
-    fn demonstrate_enhanced_diagnostics() {
-        println!("\n=== Enhanced Error Diagnostics Demonstration ===");
-
-        use crate::eval::memory::syntax::Ref;
-
-        // Scenario 1: Fresh heap - clean state
-        println!("\n🔍 Scenario 1: Fresh Heap Out-of-Memory");
-        let heap = Heap::new();
-        let fresh_error = heap.out_of_memory_error(1024, false);
-        println!("   {fresh_error}");
-
-        // Scenario 2: Heap with limit - realistic constraint
-        println!("\n🔍 Scenario 2: Limited Heap with Allocated Objects");
-        let limited_heap = Heap::with_limit(1); // 1 MiB limit = 32 blocks
-
-        // Allocate several objects to create fragmentation
-        for i in 0..10 {
-            let _ = limited_heap.alloc(Ref::num(i));
-        }
-        let _ = limited_heap.alloc_bytes(1024); // Medium allocation
-
-        let limited_error = limited_heap.out_of_memory_error(512, false);
-        println!("   {limited_error}");
-
-        // Scenario 3: Emergency collection attempted
-        println!("\n🔍 Scenario 3: Emergency Collection Scenario");
-        let emergency_error = limited_heap.emergency_collection_insufficient_error(2048);
-        println!("   {emergency_error}");
-
-        // Scenario 4: Invalid allocation sizes
-        println!("\n🔍 Scenario 4: Invalid Allocation Sizes");
-
-        let invalid_too_large = HeapError::InvalidAllocationSize {
-            requested_size: u32::MAX as usize + 1,
-            max_size: u32::MAX as usize,
-        };
-        println!("   Large: {invalid_too_large}");
-
-        let invalid_zero = HeapError::InvalidAllocationSize {
-            requested_size: 0,
-            max_size: MAX_ALLOC_SIZE,
-        };
-        println!("   Zero:  {invalid_zero}");
-
-        // Scenario 5: Fragmentation scenarios
-        println!("\n🔍 Scenario 5: Fragmentation Analysis");
-
-        // Simulate a fragmented heap
-        let frag_heap = Heap::new();
-        for _ in 0..5 {
-            let _ = frag_heap.alloc(Ref::num(42));
-        }
-
-        let frag_error = frag_heap.fragmentation_error(8192);
-        println!("   {frag_error}");
-
-        // Scenario 6: Size class examples
-        println!("\n🔍 Scenario 6: Different Size Classes");
-
-        let small_error = heap.out_of_memory_error(64, false); // Small (< 128 bytes)
-        println!("   Small:  {small_error}");
-
-        let medium_error = heap.out_of_memory_error(1024, true); // Medium (128B - 32KB)
-        println!("   Medium: {medium_error}");
-
-        let large_error = heap.out_of_memory_error(40960, true); // Large (> 32KB)
-        println!("   Large:  {large_error}");
-
-        // Show actual heap stats for context
-        println!("\n📊 Heap Statistics:");
-        let stats = limited_heap.stats();
-        println!(
-            "   - Total blocks: {} ({} KB)",
-            stats.blocks_allocated,
-            stats.blocks_allocated * 32
-        );
-        println!(
-            "   - Used blocks:  {} ({:.1}%)",
-            stats.used,
-            (stats.used as f64 / stats.blocks_allocated as f64) * 100.0
-        );
-        println!(
-            "   - Recycled:     {} ({:.1}%)",
-            stats.recycled,
-            (stats.recycled as f64 / stats.blocks_allocated as f64) * 100.0
-        );
-        println!("   - Large objects: {}", stats.lobs_allocated);
-
-        println!("\n=== End Demonstration ===\n");
     }
 }
 
@@ -2588,8 +1942,6 @@ impl Heap {
             mark_state: false,
             gc_stress: std::env::var("EU_GC_STRESS").as_deref() == Ok("1"),
             gc_verify_level: super::gc_debug::verify_level(),
-            emergency_state: UnsafeCell::new(EmergencyState::new()),
-            gc_metrics: UnsafeCell::new(GCMetrics::default()),
             pin_counts: UnsafeCell::new(HashMap::new()),
             mark_count: std::cell::Cell::new(0),
             live_bytes: std::cell::Cell::new(0),
@@ -2622,8 +1974,6 @@ impl Heap {
             mark_state: false,
             gc_stress: std::env::var("EU_GC_STRESS").as_deref() == Ok("1"),
             gc_verify_level: super::gc_debug::verify_level(),
-            emergency_state: UnsafeCell::new(EmergencyState::new()),
-            gc_metrics: UnsafeCell::new(GCMetrics::default()),
             pin_counts: UnsafeCell::new(HashMap::new()),
             mark_count: std::cell::Cell::new(0),
             live_bytes: std::cell::Cell::new(0),
@@ -3188,249 +2538,10 @@ impl Heap {
         }
     }
 
-    /// Get detailed fragmentation analysis for diagnostics and metrics
-    pub fn analyze_fragmentation(&self) -> FragmentationAnalysis {
-        // SAFETY: Read-only borrow for diagnostics. Single-threaded, no concurrent mutation.
-        let heap_state = unsafe { &*self.state.get() };
-        let mut analysis = FragmentationAnalysis::default();
-
-        // Analyse every bump block, as `analyze_collection_strategy` does
-        for (_, block) in heap_state.indexed_bump_blocks() {
-            let density = block.analyze_density();
-            let score = block.fragmentation_score();
-
-            analysis.total_blocks += 1;
-            analysis.total_fragmentation_score += score;
-
-            match density {
-                BlockDensity::Empty => analysis.empty_blocks += 1,
-                BlockDensity::Sparse => analysis.sparse_blocks += 1,
-                BlockDensity::Fragmented => analysis.fragmented_blocks += 1,
-                BlockDensity::Dense => analysis.dense_blocks += 1,
-            }
-        }
-
-        // Calculate derived metrics
-        if analysis.total_blocks > 0 {
-            analysis.fragmentation_ratio = (analysis.sparse_blocks + analysis.fragmented_blocks)
-                as f64
-                / analysis.total_blocks as f64;
-            analysis.average_fragmentation_score =
-                analysis.total_fragmentation_score / analysis.total_blocks as f64;
-        }
-
-        analysis
-    }
-    /// Get a snapshot of current GC performance metrics (calculates derived metrics on-demand)
-    pub fn gc_metrics(&self) -> GCMetrics {
-        // SAFETY: Read-only clone of metrics. Single-threaded, Heap owns gc_metrics.
-        let mut metrics = unsafe { (*self.gc_metrics.get()).clone() };
-
-        // Calculate derived metrics on-demand to avoid hot path overhead
-        let now = Instant::now();
-        metrics.performance_counters.heap_lifetime =
-            now.duration_since(metrics.performance_counters.heap_created_at);
-
-        // Calculate allocation rates
-        let heap_lifetime_seconds = metrics.performance_counters.heap_lifetime.as_secs_f64();
-        if heap_lifetime_seconds > 0.0 {
-            metrics.allocation_stats.allocation_rate_bps =
-                metrics.allocation_stats.total_bytes_allocated as f64 / heap_lifetime_seconds;
-            metrics.allocation_stats.allocation_rate_ops =
-                metrics.allocation_stats.total_objects_allocated as f64 / heap_lifetime_seconds;
-        }
-
-        // Update utilisation and performance metrics
-        self.calculate_utilisation_metrics(&mut metrics);
-        self.calculate_performance_health(&mut metrics);
-
-        metrics
-    }
-
-    /// Ultra-fast allocation counter update (minimal overhead for hot path)
-    fn update_allocation_counters_fast(&self, size_bytes: usize, size_class: SizeClass) {
-        let _ = (&size_bytes, &size_class);
+    /// Count an allocation of `size_bytes` bytes in [`Heap::bytes_allocated`].
+    fn note_allocation(&self, size_bytes: usize) {
         self.bytes_allocated
             .set(self.bytes_allocated.get() + size_bytes as u64);
-        // Only update counters in debug builds or with gc-telemetry feature
-        #[cfg(any(debug_assertions, feature = "gc-telemetry"))]
-        {
-            // SAFETY: Mutable access to metrics during allocation.
-            // Single-threaded execution - only one allocation can occur at a time.
-            // No other code accesses gc_metrics during the allocation hot path.
-            let metrics = unsafe { &mut *self.gc_metrics.get() };
-
-            // Update basic counters
-            metrics.allocation_stats.total_bytes_allocated += size_bytes as u64;
-            metrics.allocation_stats.total_objects_allocated += 1;
-
-            // Update size class distribution
-            match size_class {
-                SizeClass::Small => {
-                    metrics.allocation_stats.size_class_distribution.small.0 += 1;
-                    metrics.allocation_stats.size_class_distribution.small.1 += size_bytes as u64;
-                }
-                SizeClass::Medium => {
-                    metrics.allocation_stats.size_class_distribution.medium.0 += 1;
-                    metrics.allocation_stats.size_class_distribution.medium.1 += size_bytes as u64;
-                }
-                SizeClass::Large => {
-                    metrics.allocation_stats.size_class_distribution.large.0 += 1;
-                    metrics.allocation_stats.size_class_distribution.large.1 += size_bytes as u64;
-                }
-            }
-        }
-    }
-
-    /// Update emergency collection metrics (feature-gated for performance)
-    fn update_emergency_collection_metrics(
-        &self,
-        emergency_time: Duration,
-        success: bool,
-        bytes_freed: u64,
-    ) {
-        let _ = (&emergency_time, &success, &bytes_freed);
-        // Only update metrics in debug builds or with gc-telemetry feature
-        #[cfg(any(debug_assertions, feature = "gc-telemetry"))]
-        {
-            // SAFETY: Mutable access during emergency collection.
-            // Single-threaded, allocation is blocked during emergency GC.
-            let metrics = unsafe { &mut *self.gc_metrics.get() };
-
-            // Update emergency collection counters
-            metrics.emergency_stats.total_attempts += 1;
-            if success {
-                metrics.emergency_stats.successful_collections += 1;
-            } else {
-                metrics.emergency_stats.failed_collections += 1;
-            }
-
-            // Update timing metrics
-            metrics.emergency_stats.total_emergency_time += emergency_time;
-            if metrics.emergency_stats.total_attempts > 0 {
-                metrics.emergency_stats.average_emergency_time =
-                    metrics.emergency_stats.total_emergency_time
-                        / metrics.emergency_stats.total_attempts as u32;
-            }
-
-            // Update success rate
-            metrics.emergency_stats.success_rate = metrics.emergency_stats.successful_collections
-                as f64
-                / metrics.emergency_stats.total_attempts as f64;
-
-            // Update average bytes freed (only for successful collections)
-            if success {
-                let total_bytes_freed = (metrics.emergency_stats.average_bytes_freed
-                    * (metrics.emergency_stats.successful_collections - 1))
-                    + bytes_freed;
-                metrics.emergency_stats.average_bytes_freed =
-                    total_bytes_freed / metrics.emergency_stats.successful_collections;
-            }
-        }
-    }
-
-    /// Calculate utilisation and fragmentation metrics on-demand
-    fn calculate_utilisation_metrics(&self, metrics: &mut GCMetrics) {
-        let stats = self.stats();
-        // SAFETY: Read-only borrow for metrics calculation.
-        // Single-threaded, called only during metrics snapshot.
-        let heap_state = unsafe { &*self.state.get() };
-
-        // Calculate current heap utilisation
-        if stats.blocks_allocated > 0 {
-            metrics.utilisation_stats.heap_utilisation_percent =
-                (stats.used as f64 / stats.blocks_allocated as f64) * 100.0;
-
-            // Calculate recycling efficiency
-            metrics.utilisation_stats.recycling_efficiency =
-                (stats.recycled as f64 / stats.blocks_allocated as f64) * 100.0;
-
-            // Fragmentation ratio (1 - recycling efficiency normalized)
-            metrics.utilisation_stats.fragmentation_ratio =
-                1.0 - (metrics.utilisation_stats.recycling_efficiency / 100.0);
-        }
-
-        // Calculate head block utilisation if it exists
-        if let Some(ref head) = heap_state.head {
-            let hole_size = head.current_hole_size();
-            let head_utilisation =
-                ((BLOCK_SIZE_BYTES - hole_size) as f64 / BLOCK_SIZE_BYTES as f64) * 100.0;
-
-            // Add to utilisation history (keep last 10 measurements)
-            metrics
-                .utilisation_stats
-                .head_utilisation_history
-                .push(head_utilisation);
-            if metrics.utilisation_stats.head_utilisation_history.len() > 10 {
-                metrics.utilisation_stats.head_utilisation_history.remove(0);
-            }
-
-            // Update average block utilisation
-            let avg_utilisation: f64 = metrics
-                .utilisation_stats
-                .head_utilisation_history
-                .iter()
-                .sum::<f64>()
-                / metrics.utilisation_stats.head_utilisation_history.len() as f64;
-            metrics.utilisation_stats.average_block_utilisation = avg_utilisation;
-        }
-
-        // Calculate fragmentation waste in bytes
-        let total_heap_bytes = stats.blocks_allocated * BLOCK_SIZE_BYTES;
-        let used_heap_bytes = stats.used * BLOCK_SIZE_BYTES;
-        let recyclable_bytes = stats.recycled * BLOCK_SIZE_BYTES;
-        metrics.utilisation_stats.fragmentation_waste_bytes =
-            (total_heap_bytes - used_heap_bytes - recyclable_bytes) as u64;
-    }
-
-    /// Calculate performance health indicators on-demand  
-    fn calculate_performance_health(&self, metrics: &mut GCMetrics) {
-        // Calculate memory pressure based on allocation rate and collection frequency
-        let allocation_pressure = if metrics.allocation_stats.peak_allocation_rate_bps > 0.0 {
-            (metrics.allocation_stats.allocation_rate_bps
-                / metrics.allocation_stats.peak_allocation_rate_bps)
-                .min(1.0)
-        } else {
-            0.0
-        };
-
-        let gc_pressure = if metrics.performance_counters.gc_overhead_percent > 50.0 {
-            1.0
-        } else {
-            metrics.performance_counters.gc_overhead_percent / 50.0
-        };
-
-        metrics.performance_counters.memory_pressure = (allocation_pressure + gc_pressure) / 2.0;
-
-        // Calculate allocation efficiency (successful allocations vs total attempts)
-        // For now, assume all counted allocations were successful
-        metrics.performance_counters.allocation_efficiency = 1.0;
-
-        // Calculate allocation trend (simple: increasing if current rate > average rate)
-        let lifetime_seconds = metrics.performance_counters.heap_lifetime.as_secs_f64();
-        if lifetime_seconds > 1.0 {
-            let average_rate =
-                metrics.allocation_stats.total_bytes_allocated as f64 / lifetime_seconds;
-            // Use recent burst as current rate proxy
-            let recent_rate = if metrics.allocation_stats.current_burst_bytes > 0 {
-                metrics.allocation_stats.current_burst_bytes as f64
-            } else {
-                average_rate
-            };
-
-            metrics.performance_counters.allocation_trend =
-                (recent_rate - average_rate) / average_rate.max(1.0);
-        }
-
-        // Calculate overall health score (0.0 = poor, 1.0 = excellent)
-        let pressure_score = 1.0 - metrics.performance_counters.memory_pressure;
-        let efficiency_score = metrics.performance_counters.allocation_efficiency;
-        let gc_overhead_score =
-            1.0 - (metrics.performance_counters.gc_overhead_percent / 100.0).min(1.0);
-        let fragmentation_score = 1.0 - metrics.utilisation_stats.fragmentation_ratio;
-
-        metrics.performance_counters.health_score =
-            (pressure_score + efficiency_score + gc_overhead_score + fragmentation_score) / 4.0;
     }
 }
 
@@ -3443,14 +2554,12 @@ impl Allocator for Heap {
         let header_size = size_of::<AllocHeader>();
         let object_size = size_of::<T>();
         let alloc_size = Self::alloc_size_of(header_size + object_size);
-        let size_class = SizeClass::for_size(alloc_size);
 
         let space = self.find_space(alloc_size)?;
 
         let header = AllocHeader::new_with_mark_state(object_size as u32, self.mark_state());
 
-        // Update allocation metrics (lightweight - just counters)
-        self.update_allocation_counters_fast(alloc_size, size_class);
+        self.note_allocation(alloc_size);
 
         // SAFETY: Memory layout is correct because:
         // - `space` points to freshly allocated memory from bump/LOB allocator
@@ -3471,14 +2580,12 @@ impl Allocator for Heap {
     fn alloc_bytes(&self, size_bytes: usize) -> Result<NonNull<u8>, HeapError> {
         let header_size = size_of::<AllocHeader>();
         let alloc_size = Self::byte_region_size(size_bytes)?;
-        let size_class = SizeClass::for_size(alloc_size);
 
         let space = self.find_space(alloc_size)?;
 
         let header = AllocHeader::new_with_mark_state(size_bytes as u32, self.mark_state());
 
-        // Update allocation metrics (lightweight - just counters)
-        self.update_allocation_counters_fast(alloc_size, size_class);
+        self.note_allocation(alloc_size);
 
         // SAFETY: Memory layout and access is correct because:
         // - `space` points to freshly allocated memory from bump/LOB allocator
@@ -3507,14 +2614,12 @@ impl Allocator for Heap {
     fn alloc_bytes_uninit(&self, size_bytes: usize) -> Result<NonNull<u8>, HeapError> {
         let header_size = size_of::<AllocHeader>();
         let alloc_size = Self::byte_region_size(size_bytes)?;
-        let size_class = SizeClass::for_size(alloc_size);
 
         let space = self.find_space(alloc_size)?;
 
         let header = AllocHeader::new_with_mark_state(size_bytes as u32, self.mark_state());
 
-        // Update allocation metrics (lightweight - just counters)
-        self.update_allocation_counters_fast(alloc_size, size_class);
+        self.note_allocation(alloc_size);
 
         // SAFETY: Memory layout is the same as alloc_bytes.  No zero-fill is
         // performed; the caller is responsible for initialising all bytes it
@@ -3548,47 +2653,17 @@ impl Allocator for Heap {
 }
 
 impl Heap {
-    /// Allocate space, with emergency collection on failure
+    /// Allocate `size_bytes` bytes (header, payload and alignment) from the
+    /// head, the overflow block or a large object block of their own.
+    ///
+    /// Only the heap limit and a system allocator that refuses a large
+    /// object make this fail. The two `out_of_memory_error` arms are not
+    /// expected to run: a block that replaces the head or the overflow is
+    /// either fresh, or a recycled one with a hole that `size_bytes` fits,
+    /// and `BumpBlock::new` aborts when the system refuses a bump block.
+    /// No collection is attempted here, since only the machine can name
+    /// the roots.
     fn find_space(&self, size_bytes: usize) -> Result<*const u8, HeapError> {
-        // First attempt: normal allocation
-        match self.try_allocate(size_bytes) {
-            Ok(space) => return Ok(space),
-            // The system allocator refused a large object block. An
-            // emergency collection only recycles immix blocks within the
-            // heap; it returns nothing to the system allocator, so it
-            // cannot make that request succeed. Report the refusal as it
-            // is (eu-oaz72.99, eu-oaz72.101).
-            Err(e @ HeapError::BlockAllocationFailed { .. }) => return Err(e),
-            // Nor can it make room for what the limit refuses.
-            Err(e @ (HeapError::LargerThanLimit { .. } | HeapError::CallOverLimit { .. })) => {
-                return Err(e)
-            }
-            Err(_) => {}
-        }
-
-        // Check if we can attempt emergency collection
-        // SAFETY: Mutable access to emergency state during allocation failure.
-        // Single-threaded, no concurrent access during allocation path.
-        let emergency_state = unsafe { &mut *self.emergency_state.get() };
-        if emergency_state.can_attempt_emergency_collection() {
-            // Attempt emergency collection
-            if self.attempt_emergency_collection(size_bytes).is_ok() {
-                // Retry allocation after emergency collection
-                if let Ok(space) = self.try_allocate(size_bytes) {
-                    return Ok(space);
-                }
-            }
-        }
-
-        // All attempts failed
-        Err(self.out_of_memory_error(
-            size_bytes,
-            emergency_state.can_attempt_emergency_collection(),
-        ))
-    }
-
-    /// Try to allocate without emergency collection
-    fn try_allocate(&self, size_bytes: usize) -> Result<*const u8, HeapError> {
         self.check_limit(size_bytes)?;
         // SAFETY: Mutable access to heap state for allocation.
         // Single-threaded, only one allocation can occur at a time.
@@ -3605,7 +2680,7 @@ impl Heap {
                 .overflow()
                 .bump(size_bytes)
                 .or_else(|| heap_state.replace_overflow(size_bytes).bump(size_bytes))
-                .ok_or_else(|| self.out_of_memory_error(size_bytes, false))?,
+                .ok_or_else(|| self.out_of_memory_error(size_bytes))?,
             _ => head
                 .bump(size_bytes)
                 .or_else(|| {
@@ -3613,87 +2688,10 @@ impl Heap {
                         .replace_head_targeted(size_bytes)
                         .bump(size_bytes)
                 })
-                .ok_or_else(|| self.out_of_memory_error(size_bytes, false))?,
+                .ok_or_else(|| self.out_of_memory_error(size_bytes))?,
         };
 
         Ok(space)
-    }
-
-    /// Attempt emergency garbage collection
-    fn attempt_emergency_collection(&self, requested_size: usize) -> Result<(), HeapError> {
-        let start_time = Instant::now();
-
-        // Set emergency state to prevent reentrancy
-        // SAFETY: Mutable access during emergency collection.
-        // Single-threaded, reentrancy prevented by emergency_state itself.
-        let emergency_state = unsafe { &mut *self.emergency_state.get() };
-        emergency_state.start_emergency_collection();
-
-        eprintln!("Emergency collection: attempting to free space for {requested_size} bytes");
-
-        let stats_before = self.stats();
-
-        // Perform conservative emergency collection
-        let success = self.perform_emergency_sweep(requested_size);
-
-        // Mark collection as completed
-        emergency_state.complete_emergency_collection();
-
-        let emergency_time = start_time.elapsed();
-        let stats_after = self.stats();
-        let bytes_freed =
-            stats_after.recycled.saturating_sub(stats_before.recycled) * BLOCK_SIZE_BYTES;
-
-        // Update emergency collection metrics
-        self.update_emergency_collection_metrics(emergency_time, success, bytes_freed as u64);
-
-        if success {
-            eprintln!("Emergency collection: successfully freed space");
-            Ok(())
-        } else {
-            eprintln!("Emergency collection: insufficient space freed");
-            Err(self.emergency_collection_insufficient_error(requested_size))
-        }
-    }
-
-    /// Perform conservative emergency sweep without full marking
-    /// This is safe because it only reclaims blocks that can be proven unused
-    fn perform_emergency_sweep(&self, _requested_size: usize) -> bool {
-        // SAFETY: Mutable access to heap state during emergency sweep.
-        // Single-threaded, allocation is blocked during emergency collection.
-        // The emergency_state reentrancy guard prevents concurrent sweeps.
-        let heap_state = unsafe { &mut *self.state.get() };
-        let stats_before = heap_state.stats();
-
-        eprintln!(
-            "Emergency collection: before sweep - {} blocks allocated, {} recycled",
-            stats_before.blocks_allocated, stats_before.recycled
-        );
-
-        // Strategy 1: finish any sweep deferred from the last collection.
-        // No mark runs here, so only `unswept` blocks have line maps that
-        // describe their contents; blocks retired to `rest` since that
-        // mark hold objects their maps have never seen and must not be
-        // recycled against them (eu-oaz72.59).
-        // Retiring the head (the former "strategy 2") freed nothing: it
-        // only moved the head to `rest`, which this sweep must not touch.
-        heap_state.sweep_unswept();
-
-        let stats_after = heap_state.stats();
-        eprintln!(
-            "Emergency collection: after sweep - {} blocks allocated, {} recycled",
-            stats_after.blocks_allocated, stats_after.recycled
-        );
-
-        // Check if we freed enough space
-        let blocks_freed = stats_after.recycled.saturating_sub(stats_before.recycled);
-        let bytes_freed = blocks_freed * BLOCK_SIZE_BYTES;
-
-        eprintln!("Emergency collection: freed {blocks_freed} blocks ({bytes_freed} bytes)");
-
-        // Success if we freed at least one block worth of space
-        // (This is conservative - we could be more sophisticated about size requirements)
-        blocks_freed > 0
     }
 
     /// Return the allocated size for a given object size, ensuring proper alignment
@@ -3744,35 +2742,15 @@ impl Heap {
     // Error context creation methods
 
     /// Create heap context for error reporting
-    fn create_heap_context(&self, requested_size: usize, emergency_attempted: bool) -> HeapContext {
+    fn create_heap_context(&self, requested_size: usize) -> HeapContext {
         let stats = self.stats();
-        // SAFETY: Read-only borrow for error context construction.
-        // Called during error handling, no concurrent mutation.
-        let heap_state = unsafe { &*self.state.get() };
-        let size_class = SizeClass::for_size(requested_size);
-
-        // Calculate head block utilisation if it exists
-        let head_utilisation_percent = heap_state.head.as_ref().map(|head| {
-            let hole_size = head.current_hole_size();
-            ((BLOCK_SIZE_BYTES - hole_size) as f64 / BLOCK_SIZE_BYTES as f64) * 100.0
-        });
-
-        // Calculate overflow block utilisation if it exists
-        let overflow_utilisation_percent = heap_state.overflow.as_ref().map(|overflow| {
-            let hole_size = overflow.current_hole_size();
-            ((BLOCK_SIZE_BYTES - hole_size) as f64 / BLOCK_SIZE_BYTES as f64) * 100.0
-        });
-
         HeapContext {
             blocks_allocated: stats.blocks_allocated,
             blocks_used: stats.used,
             blocks_recycled: stats.recycled,
             lobs_allocated: stats.lobs_allocated,
             requested_size,
-            size_class,
-            head_utilisation_percent,
-            overflow_utilisation_percent,
-            emergency_collections_attempted: emergency_attempted,
+            size_class: SizeClass::for_size(requested_size),
             heap_limit: self.limit,
         }
     }
@@ -3781,29 +2759,14 @@ impl Heap {
     /// system allocator refuses a block
     fn block_allocation_failed_error(&self, requested_size: usize) -> HeapError {
         HeapError::BlockAllocationFailed {
-            context: self.create_heap_context(requested_size, false),
+            context: self.create_heap_context(requested_size),
         }
     }
 
     /// Create contextual OutOfMemory error
-    fn out_of_memory_error(&self, requested_size: usize, emergency_attempted: bool) -> HeapError {
+    fn out_of_memory_error(&self, requested_size: usize) -> HeapError {
         HeapError::OutOfMemory {
-            context: self.create_heap_context(requested_size, emergency_attempted),
-        }
-    }
-
-    /// Create contextual EmergencyCollectionInsufficient error
-    fn emergency_collection_insufficient_error(&self, requested_size: usize) -> HeapError {
-        HeapError::EmergencyCollectionInsufficient {
-            context: self.create_heap_context(requested_size, true),
-        }
-    }
-
-    /// Create contextual FragmentationError
-    #[cfg(test)]
-    fn fragmentation_error(&self, requested_size: usize) -> HeapError {
-        HeapError::FragmentationError {
-            context: self.create_heap_context(requested_size, false),
+            context: self.create_heap_context(requested_size),
         }
     }
 
@@ -3911,16 +2874,6 @@ impl Heap {
         self.mark_count.get()
     }
 
-    /// Unmark object
-    pub fn unmark_object<T>(&self, ptr: NonNull<T>) {
-        debug_assert!(ptr != NonNull::dangling() && ptr.as_ptr() as usize != usize::MAX);
-        let header = self.get_header(ptr);
-        let current_mark_state = self.mark_state();
-        // SAFETY: Mutable access to header's mark bit during GC.
-        // Same invariants as mark_object.
-        unsafe { (*header.as_ptr()).unmark_with_state(current_mark_state) }
-    }
-
     /// Mark lines for an object (array) that uses untyped backing
     /// store of bytes.
     ///
@@ -4011,13 +2964,6 @@ impl Heap {
         let header_ptr =
             unsafe { NonNull::new_unchecked((ptr.as_ptr() as *mut u8).sub(header_size)) };
         heap_state.mark_region_in_block(header_ptr, total_size);
-    }
-
-    /// Unmark the line in the appropriate block map
-    pub fn unmark_line<T>(&mut self, ptr: NonNull<T>) {
-        // depending on size of object + header, unmark line or lines
-        let _header = self.get_header(ptr);
-        todo!();
     }
 
     /// Defer sweeping to allocation time (lazy sweep).
@@ -4410,207 +3356,36 @@ pub mod tests {
         }
 
         let strategy = heap.analyze_collection_strategy();
-        let analysis = heap.analyze_fragmentation();
+        let state = unsafe { &*heap.state.get() };
+        let total = state.indexed_bump_blocks().count();
+        let fragmented = state
+            .indexed_bump_blocks()
+            .filter(|(_, block)| {
+                matches!(
+                    block.analyze_density(),
+                    BlockDensity::Sparse | BlockDensity::Fragmented
+                )
+            })
+            .count();
+        let fragmentation_ratio = fragmented as f64 / total as f64;
 
         // Should get SelectiveEvacuation once 10% or more of blocks are fragmented
         match strategy {
             CollectionStrategy::SelectiveEvacuation(blocks) => {
                 assert!(!blocks.is_empty(), "Should identify blocks for evacuation");
                 assert!(
-                    analysis.fragmentation_ratio >= 0.10,
+                    fragmentation_ratio >= 0.10,
                     "Should have fragmentation for SelectiveEvacuation"
                 );
             }
             CollectionStrategy::MarkInPlace => {
                 // If fragmentation is very low, MarkInPlace is acceptable
                 assert!(
-                    analysis.fragmentation_ratio < 0.10,
+                    fragmentation_ratio < 0.10,
                     "MarkInPlace should only be used for low fragmentation"
                 );
             }
         }
-    }
-
-    #[test]
-    pub fn test_fragmentation_analysis_empty_heap() {
-        let heap = Heap::new();
-        let analysis = heap.analyze_fragmentation();
-
-        // Empty heap should have no blocks to analyze
-        assert_eq!(analysis.total_blocks, 0);
-        assert_eq!(analysis.empty_blocks, 0);
-        assert_eq!(analysis.sparse_blocks, 0);
-        assert_eq!(analysis.fragmented_blocks, 0);
-        assert_eq!(analysis.dense_blocks, 0);
-        assert_eq!(analysis.fragmentation_ratio, 0.0);
-        assert_eq!(analysis.average_fragmentation_score, 0.0);
-        assert_eq!(analysis.total_fragmentation_score, 0.0);
-    }
-
-    #[test]
-    pub fn test_fragmentation_analysis_single_dense_block() {
-        let heap = Heap::new();
-
-        // Allocate many objects to create high density
-        let mut ptrs = Vec::new();
-        for i in 0..1000 {
-            // More allocations to create higher line utilisation
-            let ptr = heap.alloc(Ref::num(i)).unwrap();
-            ptrs.push(ptr);
-        }
-
-        // Mark objects to make the block dense
-        let state = unsafe { &mut *heap.state.get() };
-        if let Some(ref mut head) = state.head {
-            // Use actual allocated object addresses and mark many of them
-            // This should create enough marked lines to reach dense threshold
-            for ptr in ptrs.iter() {
-                head.mark_line(std::ptr::NonNull::new(ptr.as_ptr() as *mut u8).unwrap());
-            }
-        }
-
-        let analysis = heap.analyze_fragmentation();
-        assert!(analysis.total_blocks >= 1, "Should have at least one block");
-
-        // The block should be classified into one of the density categories
-        // This test validates that our analysis correctly categorizes block density
-        assert!(
-            analysis.dense_blocks > 0
-                || analysis.fragmented_blocks > 0
-                || analysis.sparse_blocks > 0,
-            "Should have at least one block with marked objects"
-        );
-
-        // Fragmentation ratio should be reasonable
-        assert!(analysis.fragmentation_ratio >= 0.0 && analysis.fragmentation_ratio <= 1.0);
-        assert!(
-            analysis.average_fragmentation_score >= 0.0
-                && analysis.average_fragmentation_score <= 1.0
-        );
-    }
-
-    #[test]
-    pub fn test_fragmentation_analysis_sparse_blocks() {
-        let heap = Heap::new();
-
-        // Allocate across multiple blocks
-        let mut ptrs = Vec::new();
-        for i in 0..8000 {
-            let ptr = heap.alloc(Ref::num(i)).unwrap();
-            ptrs.push(ptr);
-        }
-
-        // Make blocks sparse by marking few lines using actual object addresses
-        let state = unsafe { &mut *heap.state.get() };
-        if let Some(ref mut head) = state.head {
-            // Mark only ~10% of objects (sparse)
-            for (_idx, ptr) in ptrs.iter().enumerate().step_by(10).take(25) {
-                head.mark_line(std::ptr::NonNull::new(ptr.as_ptr() as *mut u8).unwrap());
-            }
-        }
-
-        // Do similar for rest blocks if they exist
-        let mut ptr_idx = 250;
-        for block in state.rest.iter_mut() {
-            for _ in 0..25 {
-                if ptr_idx < ptrs.len() {
-                    block.mark_line(
-                        std::ptr::NonNull::new(ptrs[ptr_idx].as_ptr() as *mut u8).unwrap(),
-                    );
-                    ptr_idx += 10;
-                }
-            }
-        }
-
-        let analysis = heap.analyze_fragmentation();
-        assert!(analysis.total_blocks > 0);
-        assert!(analysis.sparse_blocks > 0, "Should detect sparse blocks");
-        assert!(
-            analysis.fragmentation_ratio > 0.0,
-            "Should have non-zero fragmentation ratio"
-        );
-        assert!(
-            analysis.average_fragmentation_score > 0.0,
-            "Sparse blocks should increase average score"
-        );
-    }
-
-    #[test]
-    pub fn test_fragmentation_analysis_mixed_densities() {
-        let heap = Heap::new();
-
-        // Create a complex scenario with mixed block densities
-        let mut ptrs = Vec::new();
-        for i in 0..10000 {
-            let ptr = heap.alloc(Ref::num(i)).unwrap();
-            ptrs.push(ptr);
-        }
-
-        let state = unsafe { &mut *heap.state.get() };
-
-        // Make head block dense using actual object addresses
-        if let Some(ref mut head) = state.head {
-            for (_idx, ptr) in ptrs.iter().enumerate().take(200) {
-                // 78% utilisation - dense
-                head.mark_line(std::ptr::NonNull::new(ptr.as_ptr() as *mut u8).unwrap());
-            }
-        }
-
-        // Make ALL rest blocks with different patterns
-        let mut ptr_idx = 200;
-        for (block_idx, block) in state.rest.iter_mut().enumerate() {
-            match block_idx % 3 {
-                0 => {
-                    // Make sparse (25% utilisation)
-                    for _ in 0..64 {
-                        if ptr_idx < ptrs.len() {
-                            block.mark_line(
-                                std::ptr::NonNull::new(ptrs[ptr_idx].as_ptr() as *mut u8).unwrap(),
-                            );
-                            ptr_idx += 4;
-                        }
-                    }
-                }
-                1 => {
-                    // Make fragmented (50% utilisation)
-                    for _ in 0..128 {
-                        if ptr_idx < ptrs.len() {
-                            block.mark_line(
-                                std::ptr::NonNull::new(ptrs[ptr_idx].as_ptr() as *mut u8).unwrap(),
-                            );
-                            ptr_idx += 2;
-                        }
-                    }
-                }
-                _ => {
-                    // Make dense (78% utilisation)
-                    for _ in 0..200 {
-                        if ptr_idx < ptrs.len() {
-                            block.mark_line(
-                                std::ptr::NonNull::new(ptrs[ptr_idx].as_ptr() as *mut u8).unwrap(),
-                            );
-                            ptr_idx += 1;
-                        }
-                    }
-                }
-            }
-            ptr_idx += 100; // Skip ahead for next block
-        }
-
-        let analysis = heap.analyze_fragmentation();
-        assert!(analysis.total_blocks >= 3, "Should have at least 3 blocks");
-
-        // Should have mix of densities, but we can't guarantee exact counts due to empty blocks
-        assert!(
-            analysis.sparse_blocks > 0
-                || analysis.fragmented_blocks > 0
-                || analysis.dense_blocks > 0,
-            "Should have at least one block with marked lines"
-        );
-
-        // Average score should be between 0 and 1
-        assert!(analysis.average_fragmentation_score >= 0.0);
-        assert!(analysis.average_fragmentation_score <= 1.0);
     }
 
     /// A bump block with its first `lines` lines marked, as the last mark
@@ -4879,13 +3654,13 @@ pub mod tests {
         assert_eq!(state.recycled.len(), recycled_count_before - 1);
     }
 
-    /// eu-oaz72.59: an emergency sweep runs without a mark phase, so a
+    /// eu-oaz72.59: a deferred sweep runs outside the mark phase, so a
     /// block retired to `rest` since the last collection carries a line
     /// map that knows nothing of the objects bumped into it since. It
     /// must not be recycled against that map, or its live objects are
     /// handed out again as free space.
     #[test]
-    fn test_emergency_sweep_spares_blocks_retired_since_mark() {
+    fn test_sweep_spares_blocks_retired_since_mark() {
         let heap = Heap::new();
 
         // A live object in the (fresh, never-marked) head block, below
@@ -4909,7 +3684,7 @@ pub mod tests {
             .iter()
             .any(|b| b.base_address() == sentinel_block));
 
-        let _ = heap.attempt_emergency_collection(1024);
+        heap.flush_unswept();
 
         let state = unsafe { &*heap.state.get() };
         assert!(
@@ -4917,7 +3692,7 @@ pub mod tests {
                 .recycled
                 .iter()
                 .any(|b| b.base_address() == sentinel_block),
-            "emergency sweep recycled a block holding a live object"
+            "the sweep recycled a block holding a live object"
         );
 
         // Allocate well over a block's worth: nothing may land on the
@@ -5270,7 +4045,7 @@ pub mod tests {
     fn test_large_object_allocation_failure_is_an_error() {
         let heap = Heap::new();
         // Prime the head block, so that only the failed request is measured.
-        heap.try_allocate(16).unwrap();
+        heap.find_space(16).unwrap();
         let (lines_before, lobs_before, bytes_before) = {
             let state = unsafe { &*heap.state.get() };
             (
@@ -5281,14 +4056,14 @@ pub mod tests {
         };
         let size = isize::MAX as usize;
         assert!(matches!(
-            heap.try_allocate(size),
+            heap.find_space(size),
             Err(HeapError::BlockAllocationFailed { .. })
         ));
         let state = unsafe { &*heap.state.get() };
         assert_eq!(state.lines_since_gc, lines_before);
         assert_eq!(state.lobs.len(), lobs_before);
         assert_eq!(state.lob_bytes_in_use, bytes_before);
-        let err: crate::eval::error::ExecutionError = heap.try_allocate(size).unwrap_err().into();
+        let err: crate::eval::error::ExecutionError = heap.find_space(size).unwrap_err().into();
         assert!(matches!(
             err,
             crate::eval::error::ExecutionError::AllocationError
@@ -5297,14 +4072,12 @@ pub mod tests {
 
     /// The same refusal through `find_space`, the path every allocation
     /// (`alloc`, `alloc_bytes`, `alloc_bytes_uninit`) takes: an error, not
-    /// a process abort, and no emergency collection, which could not help.
+    /// a process abort.
     #[test]
     fn test_find_space_large_object_failure_is_an_error() {
         let heap = Heap::new();
         let err = heap.find_space(isize::MAX as usize).unwrap_err();
         assert!(matches!(err, HeapError::BlockAllocationFailed { .. }));
-        let emergency_state = unsafe { &*heap.emergency_state.get() };
-        assert!(matches!(emergency_state, EmergencyState::Normal));
         let err: crate::eval::error::ExecutionError = err.into();
         assert!(matches!(
             err,

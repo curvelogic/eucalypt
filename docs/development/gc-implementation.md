@@ -114,7 +114,7 @@ Each one rounds header plus payload up to 16 bytes, finds space with
 `find_space`, writes the header with the heap's current mark state set as
 *unmarked*, and returns a pointer to the payload.
 
-`try_allocate` routes by size class:
+`find_space` checks the heap limit, then routes by size class:
 
 - **Large**: a LOB, reusing a recycled one where it wastes at most half
   its space
@@ -127,14 +127,12 @@ Each one rounds header plus payload up to 16 bytes, finds space with
   16 recycled blocks (the first recycled block if none scores above
   zero), or a fresh block only if `recycled` is still empty
 
-If `try_allocate` fails, `find_space` makes one *emergency collection*
-attempt (`attempt_emergency_collection`, at most once per 100 ms): it sweeps
-the blocks still in `unswept` and retries. It runs no mark phase. A system
-allocation failure for a fresh block aborts the process
+An allocation never collects. It fails with an error when the heap limit
+refuses it, or when the system allocator refuses a large object. A system
+allocation failure for a fresh bump block aborts the process
 (`BumpBlock::new`).
 
-*Implementation*: `impl Allocator for Heap`, `Heap::find_space`,
-`Heap::try_allocate` and `Heap::perform_emergency_sweep` in
+*Implementation*: `impl Allocator for Heap` and `Heap::find_space` in
 `src/eval/memory/heap.rs`.
 
 ## Collection Algorithm
@@ -206,7 +204,7 @@ Sweeping is lazy. At the end of a collection `defer_sweep` moves every
 block in `rest` and `recycled` to `unswept`; large object blocks, which
 have no line map, are swept there and then (`sweep_large_objects`). An
 unswept block is swept only when the allocator wants a block
-(`lazy_sweep_next`, `take_free_block`) or an emergency collection runs.
+(`lazy_sweep_next`, `take_free_block`).
 Sweeping a block (`BumpBlock::recycle`) finds its holes from its line
 map: a hole needs two or more consecutive free lines, and the top line of
 each hole is left out (Immix's conservative line marking). Blocks with a
@@ -223,8 +221,7 @@ every collection, and an object is marked when its mark bit equals the
 current state. New objects are allocated unmarked for the current state.
 
 *Implementation*: `Heap::mark_state` and `Heap::flip_mark_state` in
-`src/eval/memory/heap.rs`. (`src/eval/memory/mark.rs` is an empty
-placeholder left from when the mark state was a process-wide global.)
+`src/eval/memory/heap.rs`.
 
 ## Collection Triggering
 
@@ -509,7 +506,6 @@ src/eval/memory/
 ├── block.rs            # Raw block allocation
 ├── lob.rs              # Large object blocks
 ├── header.rs           # Object header
-├── mark.rs             # Empty placeholder (mark state is per heap)
 ├── mutator.rs          # Mutator heap access and pinning
 ├── alloc.rs            # Allocation traits
 ├── array.rs            # Array/vector support
@@ -528,8 +524,7 @@ src/eval/memory/
 ### Collection Triggering
 - Collection occurs after an allocation volume set from the live volume,
   or under a heap limit once the blocks held pass a footprint threshold
-- An allocation failure gets one emergency sweep of the unswept blocks
-  before it is reported
+- Allocation itself never collects; one that fails is reported as an error
 
 ### Memory Layout Optimisation
 - Allocations are aligned to 16-byte boundaries

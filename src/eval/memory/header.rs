@@ -95,10 +95,6 @@ impl AllocHeader {
         self.bits.is_marked_with_state(mark_state)
     }
 
-    pub fn set_length(&mut self, len: u32) {
-        self.alloc_length = len;
-    }
-
     pub fn length(&self) -> u32 {
         self.alloc_length
     }
