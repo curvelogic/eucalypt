@@ -1,0 +1,8 @@
+# Runs with no prelude: fuzz_evaluator loads none.
+base: { a: 1 b: { c: [1, 2, { d: :e }] } }
+merged: __MERGE(base, { a: 2 z: base.b })
+looked-up: __LOOKUP(:a, merged)
+elements: __ELEMENTS(merged)
+` { export: :suppress }
+hidden: merged
+noted: __META(__WITHMETA(merged, { doc: "one" }))
