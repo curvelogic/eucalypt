@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 
 use eucalypt::eval::stg::wire_format::{
     blob_source_hash, read_front_end_sources, read_stg_sources, BLOB_PATH, BUILD_RERUN_PATHS,
-    DEMAND_ANALYSIS_PATHS, FRONT_END_SOURCE_ROOTS, INTRINSIC_TABLE_PATH, PRELUDE_SOURCE_PATH,
-    STG_SOURCE_ROOTS, WIRE_FORMAT_MODULE_PATH,
+    DEMAND_ANALYSIS_PATHS, FRONT_END_SOURCE_ROOTS, INTRINSIC_TABLE_PATH, PRELUDE_BUILD_PATH,
+    PRELUDE_SOURCE_PATH, STG_SOURCE_ROOTS, WIRE_FORMAT_MODULE_PATH,
 };
 
 /// Workspace root — `CARGO_MANIFEST_DIR` for the `eucalypt` package.
@@ -120,23 +120,45 @@ fn build_rs_shares_the_one_definition() {
     );
 }
 
-/// `xtask prelude-compile` stamps the hash the build script later checks, so
-/// it too must use the shared recipe.
+/// The blob build stamps the hash the build script later checks, so it too
+/// must use the shared recipe. It lives in the main crate, and `cargo xtask
+/// prelude-compile` only writes out what it returns: a build step added to
+/// xtask would shape the blob from a file the freshness hash does not cover.
+///
+/// Fault injection: drop `PRELUDE_BUILD_PATH` from `DEMAND_ANALYSIS_PATHS`
+/// and this fails.
 #[test]
-fn xtask_shares_the_one_definition() {
+fn the_blob_build_shares_the_one_definition_and_is_hashed() {
+    let build = read(PRELUDE_BUILD_PATH);
+    assert!(
+        build.contains("pub fn build_prelude_blob("),
+        "{PRELUDE_BUILD_PATH} no longer builds the blob, so the freshness hash \
+         covers the wrong file"
+    );
+    assert!(
+        build.contains("wire_format::") && build.contains("blob_source_hash("),
+        "the blob build must stamp the blob with the shared hash recipe"
+    );
+    assert!(
+        !build.contains("Sha256"),
+        "the blob build must not compute the freshness hash itself"
+    );
+    assert!(
+        DEMAND_ANALYSIS_PATHS.contains(&PRELUDE_BUILD_PATH),
+        "a change to the blob build must make an existing blob stale"
+    );
+
     let xtask = read("xtask/src/main.rs");
     assert!(
-        xtask.contains("wire_format::"),
-        "xtask must import the shared wire_format module"
+        xtask.contains("build_prelude_blob("),
+        "xtask prelude-compile must call the shared blob build"
     );
-    assert!(
-        xtask.contains("blob_source_hash("),
-        "xtask must stamp the blob with the shared hash recipe"
-    );
-    assert!(
-        !xtask.contains("Sha256"),
-        "xtask must not compute the freshness hash itself"
-    );
+    for step in ["SourceLoader", "eucalypt::core", "blob_source_hash"] {
+        assert!(
+            !xtask.contains(step),
+            "xtask must not build any part of the blob itself (found {step})"
+        );
+    }
 }
 
 /// The enforcement is inert unless cargo re-runs `build.rs` when the intrinsic
@@ -234,6 +256,26 @@ fn the_embedded_blob_matches_the_inputs_on_disk() {
         embedded, expected,
         "the embedded prelude blob was generated against different inputs than the \
          working tree holds — run `cargo xtask prelude-compile` (eu-3skeg)"
+    );
+}
+
+/// The embedded blob is, byte for byte, what the shared build makes from the
+/// files on disk now: nothing on the way through `cargo xtask
+/// prelude-compile` adds to it, and an input the freshness hash misses shows
+/// up here as a difference.
+#[test]
+#[cfg(prelude_blob_ok)]
+fn the_embedded_blob_is_what_the_shared_build_makes() {
+    let rebuilt = eucalypt::driver::prelude_blob::build_prelude_blob(&root(), &mut |_| {})
+        .expect("the prelude blob builds")
+        .blob
+        .to_bytes()
+        .expect("the prelude blob serialises");
+    assert!(
+        rebuilt == eucalypt::driver::resources::PRELUDE_BLOB_BYTES,
+        "a blob built now differs from the embedded one, though their inputs hash \
+         the same: an input is missing from the freshness hash, or the build is \
+         not repeatable"
     );
 }
 
