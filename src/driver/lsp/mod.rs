@@ -1781,8 +1781,6 @@ mod tests {
         assert_eq!(published(&client), 0, "result published for closed file");
     }
 
-    /// A missing `prelude:` path is published to the client as an ERROR
-    /// diagnostic (eu-oaz72.181).
     /// Pruning drops the declaration of an alias that only an annotation uses.
     #[test]
     fn declared_alias_is_not_an_unknown_type() {
@@ -1804,6 +1802,8 @@ mod tests {
         assert_eq!(unknown, ["unknown type 'Pointt'"]);
     }
 
+    /// A missing `prelude:` path is published to the client as an ERROR
+    /// diagnostic (eu-oaz72.181).
     #[test]
     fn missing_prelude_path_is_published_as_error_diagnostic() {
         let (server, client) = Connection::memory();

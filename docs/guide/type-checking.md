@@ -954,7 +954,9 @@ distance(a, b): ((b.x - a.x)^2 + (b.y - a.y)^2) abs
 ```
 
 An alias may be used in the same block before the declaration that
-defines it.
+defines it. It belongs to that block: one of the same name in a block
+inside it is another alias, for that block alone, and does not change what
+the outer one means.
 
 Combine `type:` and `type-def:` to override inference:
 

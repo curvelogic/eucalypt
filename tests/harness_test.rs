@@ -6246,6 +6246,19 @@ pub fn test_typecheck_226_abstract_constructor_argument() {
     run_typecheck_test("226_abstract_constructor_argument.eu");
 }
 
+/// Test 229: aliases mean what they do in the scope that declares them, and
+/// four that refer to each other are checked promptly
+#[test]
+pub fn test_typecheck_229_alias_scopes() {
+    run_typecheck_test("229_alias_scopes.eu");
+}
+
+/// Test 230: mistakes in the use of aliases that share a name
+#[test]
+pub fn test_typecheck_230_alias_scopes_mistakes() {
+    run_typecheck_test("230_alias_scopes_mistakes.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]
