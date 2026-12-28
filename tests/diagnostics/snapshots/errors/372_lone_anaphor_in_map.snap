@@ -22,7 +22,7 @@ warning: type mismatch calling 'map'
   ┌─ tests/harness/errors/372_lone_anaphor_in_map.eu:3:18
   │
 3 │ x: [0, 1] map(xs nth(_))
-  │                  ^^^^^^ expected a → b, found number?
+  │                  ^^^^^^ expected a → b, found number!
 
 error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
   ┌─ tests/harness/errors/372_lone_anaphor_in_map.eu:3:18
@@ -53,7 +53,7 @@ warning: type mismatch calling 'map'
   ┌─ tests/harness/errors/372_lone_anaphor_in_map.eu:3:18
   │
 3 │ x: [0, 1] map(xs nth(_))
-  │                  ^^^^^^ expected a → b, found number?
+  │                  ^^^^^^ expected a → b, found number!
 
 error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
   ┌─ tests/harness/errors/372_lone_anaphor_in_map.eu:3:18
