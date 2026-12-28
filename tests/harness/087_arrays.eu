@@ -227,7 +227,7 @@ edge-checks: {
     (arr.zeros[3, 0] arr.shape) = [3, 0],
     (arr.fill([0], 7) arr.to-list) = [],
     (arr.from-flat([2, 2], [1, 2, 3, 4]) arr.reshape[4.0] arr.shape) = [4],
-    (arr.from-flat([3], [10, 20, 30]) arr.neighbours([1], [[100000000000000000000], [1]])) = [30]
+    (arr.from-flat([3], [10, 20, 30]) arr.neighbours([1], [[100000000000000000000.0], [1]])) = [30]
   ]
 }
 

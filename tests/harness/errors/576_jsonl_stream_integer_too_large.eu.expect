@@ -1,0 +1,3 @@
+exit: 1
+stderr: "malformed JSON in stream: integer 99999999999999999999 does not fit in 64 bits"
+location: 4:12

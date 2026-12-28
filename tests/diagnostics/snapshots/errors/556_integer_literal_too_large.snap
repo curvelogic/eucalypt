@@ -1,0 +1,26 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/556_integer_literal_too_large
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/556_integer_literal_too_large.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/556_integer_literal_too_large.eu:2:32
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: integer 18446744073709551616 does not fit in 64 bits
+  help: write it with a decimal point, as in 100000000000000000000.0, if a rounded value will do, or as a string to keep every digit
+  ┌─ tests/harness/errors/556_integer_literal_too_large.eu:2:32
+  │
+2 │ result: [18446744073709551615, 18446744073709551616]
+  │                                ^^^^^^^^^^^^^^^^^^^^
