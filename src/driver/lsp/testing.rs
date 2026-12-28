@@ -27,6 +27,7 @@ use super::hover;
 use super::inlay_hints;
 use super::navigation;
 use super::query::{FileId, PipelineCacheEntry, QueryStore};
+use super::rename::RenameRefused;
 use super::symbol_table::{self, SymbolSource, SymbolTable};
 use super::{apply_content_change, PipelineError, PipelineResult, TypeEnv};
 use crate::syntax::rowan::parse_unit;
@@ -306,19 +307,20 @@ impl LspTestSession {
         line: u32,
         character: u32,
         new_name: &str,
-    ) -> Option<lsp_types::WorkspaceEdit> {
+    ) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
         let parse = parse_unit(&self.content);
         let root = parse.syntax_node();
         let position = Position { line, character };
         let alias_idx = super::alias_index::build_alias_index(&self.content, &root, &self.uri);
         super::alias_index::rename_alias(
             &self.content,
-            &root,
+            &parse,
             &position,
             new_name,
             &alias_idx,
             &self.uri,
         )
+        .map_err(|RenameRefused(reason)| reason)
     }
 
     /// Compute document highlights at the given cursor position.
