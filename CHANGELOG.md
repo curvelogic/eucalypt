@@ -46,12 +46,14 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An operator before its operand can follow any other operator** (see *Fixed*): `3 * ∸ 2` is `-6`, where it was an error or a different result.
 - **`eu test` fails a target with no checks, and one that stops with an error** (see *Fixed*): the second passed if its `verify` function did not look at `exit`.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
-
+- **`str.format` and `"{x:%d}"` accept a stated set of formats, and nothing else** (see *Fixed*): the flags `#`, space and `'`, a length such as `%ld`, `%a`, text after the conversion (`%d items`), and a flag or precision with no meaning for the conversion (`%05s`, `%+x`) were ignored and are errors. So is a value that the conversion does not take: a fraction or a string given to `%d`, or a negative number to `%u`. Seconds from `cal.fields` can have a fraction: use `floor`.
+- **Some formats give different text** (see *Fixed*): `5` with `%.2d` is `05` (was `5.00`), `65` with `%c` is `A` (was `65`), `3.14159` with `%.2s` is `3.` (was `3.14`), `true` with `%6s` is padded, and `%g` with a precision counts significant digits and can choose scientific notation.
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
 
 ### Fixed
 
+- **Formats do what they say, or stop** — `%d` rounded integers above 2^53 and wrote a fraction as it was; `%u` wrote a minus sign; and flags, lengths and letters that did nothing were accepted in silence. Integers are now exact with every conversion, `%g` and `%c` work as the guide's new table states, and anything outside it is an error that says what the format needs.
 - **`eu check` checks every declaration in every file named** — `eu check a.eu b.eu` reported only what the last file used, and nothing in an imported file that its importer did not use. It now also fails, with or without `--strict`, when a file imported does not parse.
 - **`--suppress-type-warnings` hides warnings, not the verdict** — with `--strict`, a file with type warnings was run. It is now refused, with the number of warnings hidden. A check that could not be made also fails under `--strict`.
 - **Fewer false type warnings** — a type test inside a branch forgot what the tests around it had settled, as did each clause of a `cond` after the second; a file's own `head`, `drop`, `lookup` and such were given the types of the prelude's; and a list read from standard input was taken for a block. A type test also keeps the detail already known, so `[number]` stays so after `list?`.

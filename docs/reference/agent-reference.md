@@ -1848,7 +1848,7 @@ All functions verified against `lib/prelude.eu`:
 | `str.letters` | `letters(s)` | List of individual characters |
 | `str.len` | `len(s)` | String length in characters |
 | `str.reverse` | `reverse(s)` | Reverse by character |
-| `str.format` | `format(spec, x)` | Printf-style format (`%d %x %X %o %b %f %e %s`); `255 str.format("%x")` |
+| `str.format` | `format(spec, x)` | Printf-style format (`%d %i %u %x %X %o %b %f %F %e %E %g %G %c %s %%`, flags `-` `0` `+`, width, precision; anything else, or a fraction given to `%d`, is an error); `255 str.format("%x")` |
 | `str.fmt` | `fmt(x, spec)` | DEPRECATED — use `str.format` |
 | `str.to-upper` | `to-upper(s)` | Convert to upper case |
 | `str.to-lower` | `to-lower(s)` | Convert to lower case |

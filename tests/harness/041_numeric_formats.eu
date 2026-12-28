@@ -114,6 +114,53 @@ str-format: {
   direct: str.format("%03d", 7) //= "007"
 }
 
+big: 9007199254740993
+n: -7
+
+` "Every conversion, and each flag, width and precision where it has a meaning"
+stated-set: {
+  whole: big str.format("%d") //= "9007199254740993"
+  whole-i: big str.format("%i") //= "9007199254740993"
+  whole-u: big str.format("%u") //= "9007199254740993"
+  whole-s: big str.format("%s") //= "9007199254740993"
+  whole-f: big str.format("%.2f") //= "9007199254740993.00"
+  whole-e: big str.format("%e") //= "9.007199254740993e15"
+  whole-g: big str.format("%g") //= "9007199254740993"
+  least: -9223372036854775808 str.format("%d") //= "-9223372036854775808"
+  no-fraction: 2.0 str.format("%d") //= "2"
+  no-fraction-bits: 255.0 str.format("%x") //= "ff"
+  digits: 5 str.format("%.3d") //= "005"
+  digits-wide: -5 str.format("%06.3d") //= "  -005"
+  digits-hex: 255 str.format("%.4X") //= "00FF"
+  zeros-after-sign: -5 str.format("%05d") //= "-0005"
+  zeros-after-plus: 5 str.format("%+05d") //= "+0005"
+  left-over-zeros: 5 str.format("%-05d") //= "5    "
+  plus-negative: -5 str.format("%+d") //= "-5"
+  octal: 8 str.format("%04o") //= "0010"
+  fixed: -1.5 str.format("%08.2f") //= "-0001.50"
+  fixed-plus: 1.5 str.format("%+F") //= "+1.5"
+  fixed-none: 2.5 str.format("%.0f") //= "2"
+  exponent: 1234.5 str.format("%.2e") //= "1.23e3"
+  exponent-upper: 0.00012 str.format("%010E") //= "00001.2E-4"
+  auto-short: 0.5 str.format("%g") //= "0.5"
+  auto-small: 0.00001 str.format("%g") //= "1e-5"
+  auto-cut: 3.14159 str.format("%.3g") //= "3.14"
+  auto-exponent: 1234567 str.format("%.3g") //= "1.23e6"
+  auto-upper: 1234567 str.format("%.3G") //= "1.23E6"
+  auto-zeros: 100.0 str.format("%.5g") //= "100"
+  character: "é" str.format("%3c") //= "  é"
+  character-left: :x str.format("%-3c") //= "x  "
+  code-point: 65 str.format("%c") //= "A"
+  cut: "Hello" str.format("%.2s") //= "He"
+  cut-wide: "Hello" str.format("%5.2s") //= "   He"
+  cut-number: 12345 str.format("%.2s") //= "12"
+  percent: 5 str.format("%%") //= "%"
+  boolean: true str.format("%6s") //= "  true"
+  boolean-left: false str.format("%-6s") //= "false "
+  nothing: null str.format("%.2s") //= "nu"
+  interpolated: "{n:%+04d}|{n:%-4s}|{n:%.1f}" //= "-007|-7  |-7.0"
+}
+
 long-string: "a" repeat take(70000) str.join-on("")
 
 ` "A string longer than the widest format still formats, and the widest works (eu-tdelk)"
@@ -135,4 +182,5 @@ RESULT: [ int-widths
         , fn-interpolations
         , interpolations-with-anaphora
         , str-format
+        , stated-set
         , long-formats] mapcat(values) all-true? then(:PASS, :FAIL)

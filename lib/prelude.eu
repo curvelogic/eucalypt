@@ -1222,7 +1222,7 @@ str: {
       type: s"string → number" }
   len: count ∘ letters
 
-  ` { doc: "`format(spec, x)` - format `x` using printf-style format `spec` (`%d`, `%x`, `%X`, `%o`, `%b`, `%f`, `%e`, `%s`, with width and flags). Pipeline-friendly: `255 str.format` with a spec argument."
+  ` { doc: "`format(spec, x)` - format `x` using printf-style format `spec` (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%b`, `%f`, `%F`, `%e`, `%E`, `%g`, `%G`, `%c`, `%s` or `%%`, with flags `-`, `0` and `+`, a width and a precision); anything else is an error. Pipeline-friendly: `255 str.format` with a spec argument."
       type: s"string → any → string" }
   format(spec, x): __FMT(x, spec)
 

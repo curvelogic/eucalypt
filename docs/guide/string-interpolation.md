@@ -183,6 +183,39 @@ formatted: '3.14'
 padded: '000042'
 ```
 
+A format is one conversion letter after a `%`, with flags, a width and a
+precision between them if wanted. [`str.format`](../reference/prelude/strings.md)
+takes the same formats: `255 str.format("%x")`.
+
+### Conversions
+
+| Conversion | Writes | Accepts | Precision |
+|------------|--------|---------|-----------|
+| `%d`, `%i` | A whole number, exactly | Whole numbers (`2.0` is one) | Fewest digits: `5` with `%.3d` is `005` |
+| `%u` | The same | Whole numbers that are not negative | As `%d` |
+| `%b`, `%o` | Binary, octal | Whole numbers of at most 64 bits; a negative one as its 64-bit two's complement | As `%d` |
+| `%x`, `%X` | Hexadecimal, in lower or upper case | As `%b` | As `%d` |
+| `%f`, `%F` | Decimal: `1.5` | Numbers | Digits after the point; without one, as many as are needed |
+| `%e`, `%E` | Scientific: `1.5e3`, `1.5E3` | Numbers | As `%f` |
+| `%g`, `%G` | Whichever of the two suits: scientific for a number below 0.0001, or with more digits before the point than the precision (without one, 16, and never for an integer). Zeros that end a fraction are dropped | Numbers | Significant digits |
+| `%c` | One character | A string or symbol of one character, or its code point | Not allowed |
+| `%s` | Text | Numbers, strings, symbols, `true`, `false` and `null` | Most characters: `Hello` with `%.2s` is `He` |
+| `%%` | A `%`, whatever the value | Anything | Not allowed |
+
+Between the `%` and the letter come, in this order and all optional:
+
+- Flags: `-` puts the value at the left of its width, `0` fills a number to its
+  width with zeros, and `+` writes a plus sign on a number that is not negative
+  (`%d`, `%i`, `%f`, `%e` and `%g`). `-` wins over `0`, and so does a precision
+  on a whole number.
+- Width: the fewest characters to write, filled with spaces at the left.
+- Precision: `.` and a number (none is 0).
+
+Anything else is an error: another flag, such as `#`, a length such as `l`, a
+flag or precision that the conversion has no use for, or a value it does not
+accept. A fraction given to `%d` is not rounded: use `floor`, `round` or
+`%.0f`.
+
 A width or precision can be at most 65,535.
 
 Bind the value to a name first, as above — a bare numeral inside the

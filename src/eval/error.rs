@@ -1068,8 +1068,8 @@ fn format_unknown_format(name: &str) -> String {
 fn format_bad_format_string(detail: &str) -> String {
     format!(
         "bad format string: {detail}\n  \
-         help: format strings use printf-style %-specifiers, \
-         e.g. %d (integer), %f (float), %s (string), %e (scientific)"
+         help: a format is %, then flags (-, 0, +), a width and a .precision \
+         if wanted, then one of d i u x X o b e E f F g G c s %, as in %d or %8.2f"
     )
 }
 
@@ -1327,14 +1327,10 @@ pub enum ExecutionError {
     BadTimestamp(Smid, Number),
     #[error("bad datetime format '{1}': not a recognised ISO 8601 datetime string\n  help: expected a format like '2024-01-15T09:30:00+00:00' or '2024-01-15'")]
     BadDateTimeString(Smid, String),
-    #[error("failed to apply format string")]
-    FormatFailure(Smid),
-    #[error(
-        "failed to convert numeric type as required by format string\n  \
-         help: integer specifiers like %d, %o, %x require an integer value; \
-         use %f or %g for floating-point numbers"
-    )]
-    BadNumericTypeForFormat(Smid),
+    /// A value that a printf-style format cannot write, with what the
+    /// format needs
+    #[error("bad value for a format: {1}")]
+    BadValueForFormat(Smid, String),
     #[error("bad number format: {1}")]
     BadNumberFormat(Smid, String),
     #[error("could not format {} with {}", .1.1, .1.0)]
@@ -1740,8 +1736,7 @@ impl HasSmid for ExecutionError {
             ExecutionError::BadFormatString(s, _) => *s,
             ExecutionError::BadTimeZone(s, _) => *s,
             ExecutionError::BadTimestamp(s, _) => *s,
-            ExecutionError::FormatFailure(s) => *s,
-            ExecutionError::BadNumericTypeForFormat(s) => *s,
+            ExecutionError::BadValueForFormat(s, _) => *s,
             ExecutionError::BadNumberFormat(s, _) => *s,
             ExecutionError::FormatError(s, _) => *s,
             ExecutionError::NumericDomainError(s, _, _) => *s,
