@@ -236,6 +236,10 @@ pub struct PreludeSummary {
 
 // ── Checker ─────────────────────────────────────────────────────────────────
 
+/// The type and constraints of a `type:` or `__type_hint:` annotation, whether
+/// it is asserted, and whether it is a hint.
+type ParsedAnnotation = (Type, Vec<Constraint>, bool, bool);
+
 /// Bidirectional type checker for core expressions.
 ///
 /// Walk a `RcExpr` with `check_expr()` to collect all `TypeWarning`s.
@@ -897,10 +901,13 @@ impl Checker {
     /// - `is_hint`: came from `__type_hint` (monad binding) — the
     ///   annotation is for checking only, not for overriding the
     ///   synthesised type
-    fn extract_annotation(&mut self, meta: &RcExpr) -> Option<(Type, Vec<Constraint>, bool, bool)> {
-        let (ty, constraints, asserted, is_hint) = self.parse_annotation(meta)?;
+    fn extract_annotation(&mut self, meta: &RcExpr) -> Option<ParsedAnnotation> {
+        let (type_str, (ty, constraints, asserted, is_hint)) = self.parse_annotation(meta)?;
         match self.resolve_aliases_in_type(ty) {
-            Ok(ty) => Some((ty, constraints, asserted, is_hint)),
+            Ok(ty) => {
+                self.warn_deprecated_syntax(meta.smid(), &type_str);
+                Some((ty, constraints, asserted, is_hint))
+            }
             Err(e) => {
                 self.warn_invalid_annotation(meta.smid(), &e);
                 None
@@ -914,7 +921,7 @@ impl Checker {
     /// that refer to each other.
     fn annotated_alias_type(&mut self, meta: &RcExpr) -> Option<Type> {
         self.extract_annotation(meta)?;
-        self.parse_annotation(meta).map(|(ty, _, _, _)| ty)
+        self.parse_annotation(meta).map(|(_, (ty, _, _, _))| ty)
     }
 
     /// The type that the annotation in `meta` gives a `result-def:` alias.
@@ -927,8 +934,9 @@ impl Checker {
         }
     }
 
-    /// [`Self::extract_annotation`] with the aliases in the type by name.
-    fn parse_annotation(&mut self, meta: &RcExpr) -> Option<(Type, Vec<Constraint>, bool, bool)> {
+    /// The text of the annotation in `meta`, and what
+    /// [`Self::extract_annotation`] gives for it but with its aliases by name.
+    fn parse_annotation(&mut self, meta: &RcExpr) -> Option<(String, ParsedAnnotation)> {
         let block = match &*meta.inner {
             Expr::Block(_, b) => b,
             _ => return None,
@@ -965,10 +973,7 @@ impl Checker {
             parse::parse_scheme(&type_str)
         };
         match parsed {
-            Ok((ty, constraints)) => {
-                self.warn_deprecated_syntax(meta.smid(), &type_str);
-                Some((ty, constraints, asserted, is_hint))
-            }
+            Ok((ty, constraints)) => Some((type_str, (ty, constraints, asserted, is_hint))),
             Err(e) => {
                 self.warn_invalid_annotation(meta.smid(), &e);
                 None
