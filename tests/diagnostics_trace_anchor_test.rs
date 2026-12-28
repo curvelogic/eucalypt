@@ -24,14 +24,10 @@
 //! Deliberately **not** gated on `prelude_blob_ok`: the defect reproduced
 //! identically with and without `lib/prelude.blob`, so this must run in every
 //! CI configuration.
-//!
-//! This used to also run under the HeapSyn engine (`EU_HEAPSYN=1`) and assert
-//! engine parity — the defect was bytecode-only, so a parity check was the
-//! sharpest statement of what was wrong. HeapSyn was deleted by the Phase 4
-//! collapse (eu-oufc); bytecode is the sole remaining engine, so both the
-//! HeapSyn-side repeat and the cross-engine parity assertion were removed
-//! rather than left comparing bytecode against itself.
 
+mod common;
+
+use common::BoundedOutput;
 use std::process::Command;
 
 /// Padding declarations between `xs` and `result`.
@@ -76,7 +72,7 @@ fn run(src: &str) -> String {
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_eu"));
     cmd.args(["--heap-limit-mib", "4096"]).arg(&path);
-    let out = cmd.output().expect("run eu");
+    let out = cmd.bounded_output();
     assert!(
         !out.status.success(),
         "fixture must fail; it evaluated successfully"

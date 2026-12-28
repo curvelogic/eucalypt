@@ -2762,7 +2762,8 @@ mod tests {
             ("applications", around(n, "", "m", " a")),
             ("applications in arguments", around(n, "m (", "a", ")")),
             ("nullables", around(n, "", "a", "?")),
-            ("fallibles", around(n, "", "a", "!")),
+            ("fallibles in lists", spread(2, "[", "a", "!]")),
+            ("fallible nullables", around(n - 1, "", "a", "?") + "!"),
             ("tuples", around(n, "(", "a", ",)")),
             ("records", around(n, "{k: ", "a", "}")),
             ("non-empty lists", around(n, "NonEmpty([", "a", "])")),
@@ -2844,6 +2845,24 @@ mod tests {
                 parse_expanded_type(&ty.to_string())
                     .unwrap_or_else(|e| panic!("{name} rendered and read again: {e}"));
             }
+        });
+    }
+
+    /// `!` and `?` that repeat add no type of their own to look through for
+    /// each `?` after them, and are limited too.
+    #[test]
+    fn parse_reads_repeated_nullable_and_fallible_promptly() {
+        on_a_big_stack(|| {
+            let half = MAX_TYPE_DEPTH / 2 - 1;
+            let expected = parse_type(&format!("a{}!", "?".repeat(half))).unwrap();
+            for marks in ["!".repeat(half) + &"?".repeat(half), "!?".repeat(half)] {
+                assert_eq!(parse_type(&format!("a{marks}")).unwrap(), expected);
+            }
+            assert!(
+                parse_type(&format!("a{}", "!".repeat(200_000)))
+                    .unwrap_err()
+                    .too_deep
+            );
         });
     }
 

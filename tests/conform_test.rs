@@ -5,6 +5,9 @@
 //! Set `BLESS=1` to regenerate all golden files from current output.
 //! Missing golden files are a test failure (not a skip).
 
+mod common;
+
+use common::BoundedOutput;
 use std::path::{Path, PathBuf};
 
 /// Path to the `eu` binary built for this test run.
@@ -17,8 +20,7 @@ fn eu_binary() -> &'static Path {
 fn run_eu_conform(eu_file: &Path) -> Result<String, String> {
     let output = std::process::Command::new(eu_binary())
         .args([eu_file.to_str().expect("non-UTF8 path"), "-t", "conform"])
-        .output()
-        .unwrap_or_else(|e| panic!("failed to spawn eu for {}: {e}", eu_file.display()));
+        .bounded_output();
 
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())

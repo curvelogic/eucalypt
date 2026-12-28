@@ -1755,8 +1755,8 @@ impl ProtoSyntax for ProtoInline {
 /// Inline a whitelisted strict binary primop at its direct call site, wrapping
 /// the ordinary [`ProtoInline`] result in a [`StgSyn::FusedPrimop`] marker
 /// (eu-9mvh, Option C). The bytecode encoder collapses the marker to a single
-/// `Op::FusedPrimop`; HeapSyn and every other consumer use the wrapped
-/// `inner` body verbatim, so HeapSyn stays byte-identical.
+/// `Op::FusedPrimop`; every other `StgSyn` consumer uses the wrapped
+/// `inner` body verbatim.
 pub struct ProtoFusedInline {
     primop_id: IntrinsicIndex,
     args: Vec<Box<dyn ProtoReference>>,
@@ -1793,7 +1793,7 @@ impl ProtoSyntax for ProtoFusedInline {
 
         // Whitelist admits only binary primops (arity 2), guaranteed by the
         // call site; carry the two operand refs to the encoder and reuse the
-        // identical `Let`-of-atoms body for the HeapSyn/consumer path.
+        // identical `Let`-of-atoms body for other consumers.
         let (left, right) = (refs[0].clone(), refs[1].clone());
         let bindings = refs.into_iter().map(|r| dsl::value(dsl::atom(r))).collect();
         let inner = Rc::new(StgSyn::Let { bindings, body });

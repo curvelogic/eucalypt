@@ -95,11 +95,10 @@ impl Smid {
     /// Convert to a zero-based index into `SourceMap::source`, if valid.
     ///
     /// Returns `None` for an invalid (default/synthetic) Smid rather than
-    /// panicking. Both trace producers (the HeapSyn VM and the bytecode
-    /// machine) pre-filter invalid Smids before pushing them onto env/stack
-    /// traces, so every current caller sees `Some` in practice — but this
-    /// guard means a future unfiltered trace source cannot panic during
-    /// error reporting (eu-1tkk.7.10).
+    /// panicking. The bytecode machine pre-filters invalid Smids before
+    /// pushing them onto env/stack traces, so every current caller sees `Some`
+    /// in practice — but this guard means a future unfiltered trace source
+    /// cannot panic during error reporting (eu-1tkk.7.10).
     pub fn get(self) -> Option<usize> {
         self.0.map(|n| (n.get() - 1) as usize)
     }
@@ -1448,11 +1447,11 @@ mod tests {
 
     /// `Smid::get()` must never panic on an invalid (default/synthetic) Smid.
     ///
-    /// Both trace producers (the HeapSyn VM and the bytecode machine) today
-    /// pre-filter invalid Smids before pushing them onto env/stack traces, so
-    /// this cannot currently happen in practice. This is a defensive
-    /// regression test: a future trace source that fails to pre-filter must
-    /// not be able to crash error reporting (eu-1tkk.7.10).
+    /// The bytecode machine pre-filters invalid Smids before pushing them
+    /// onto env/stack traces, so this cannot currently happen in practice.
+    /// This is a defensive regression test: a future trace source that fails
+    /// to pre-filter must not be able to crash error reporting
+    /// (eu-1tkk.7.10).
     #[test]
     fn get_returns_none_for_invalid_smid() {
         assert_eq!(Smid::default().get(), None);

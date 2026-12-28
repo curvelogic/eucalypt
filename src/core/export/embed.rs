@@ -327,55 +327,59 @@ pub mod tests {
     use crate::common::sourcemap::Smid;
     use crate::syntax::export::pretty;
 
+    /// The eucalypt source `expr` is embedded as.
+    fn embedded(expr: CoreExpr) -> String {
+        pretty::express(&RcExpr::from(expr).embed().expect("an embedding"))
+    }
+
     #[test]
     pub fn test_simple_embedding() {
-        let core_expr = acore::name("test");
-        let embedding = core_expr.embed();
-        assert!(embedding.is_some(), "Should be able to embed simple name");
-
-        if let Some(soup) = embedding {
-            let output = pretty::express(&soup);
-            assert!(!output.is_empty(), "Should produce non-empty output");
-        }
+        assert_eq!(
+            embedded((*acore::name("test").inner).clone()),
+            r#"[c-name, "test"]"#
+        );
     }
 
     #[test]
     pub fn test_intrinsic_embedding() {
-        let core_expr = CoreExpr::Intrinsic(Smid::default(), "ADD".to_string());
-        let embedding = core_expr.embed();
-        assert!(embedding.is_some(), "Should embed intrinsic");
+        let expr = CoreExpr::Intrinsic(Smid::default(), "ADD".to_string());
+        assert_eq!(embedded(expr), "[c-bif, :ADD]");
     }
 
     #[test]
-    pub fn test_literal_bool_embedding() {
-        let core_expr = CoreExpr::Literal(Smid::default(), Primitive::Bool(true));
-        let embedding = core_expr.embed();
-        assert!(embedding.is_some(), "Should embed boolean literal");
-    }
-
-    #[test]
-    pub fn test_literal_null_embedding() {
-        let core_expr = CoreExpr::Literal(Smid::default(), Primitive::Null);
-        let embedding = core_expr.embed();
-        assert!(embedding.is_some(), "Should embed null literal");
+    pub fn test_literal_embedding() {
+        for (literal, expected) in [
+            (Primitive::Bool(true), "[c-lit, true]"),
+            (Primitive::Null, "[c-lit, null]"),
+            (Primitive::Num(42.into()), "[c-lit, 42]"),
+            (Primitive::Str("a b".to_string()), r#"[c-lit, "a b"]"#),
+            (Primitive::Sym("k".to_string()), "[c-lit, :k]"),
+        ] {
+            assert_eq!(
+                embedded(CoreExpr::Literal(Smid::default(), literal)),
+                expected
+            );
+        }
     }
 
     #[test]
     pub fn test_error_markers() {
-        assert!(CoreExpr::ErrEliminated.embed().is_some());
-        assert!(CoreExpr::ErrPseudoDot.embed().is_some());
-        assert!(CoreExpr::ErrPseudoCall.embed().is_some());
-        assert!(CoreExpr::ErrPseudoCat.embed().is_some());
+        for (marker, expected) in [
+            (CoreExpr::ErrEliminated, "[e-eliminated]"),
+            (CoreExpr::ErrPseudoDot, "[e-pseudodot]"),
+            (CoreExpr::ErrPseudoCall, "[e-pseudocall]"),
+            (CoreExpr::ErrPseudoCat, "[e-pseudocat]"),
+        ] {
+            assert_eq!(embedded(marker), expected);
+        }
     }
 
     #[test]
     pub fn test_let_embedding() {
-        let x = free("x");
-        let expr = acore::let_(vec![(x, acore::num(42))], acore::bif("HEAD"));
-        let embedding = expr.embed();
-        assert!(
-            embedding.is_some(),
-            "Should be able to embed let expression"
+        let expr = acore::let_(vec![(free("x"), acore::num(42))], acore::bif("HEAD"));
+        assert_eq!(
+            embedded((*expr.inner).clone()),
+            "[c-let, {x: [c-lit, 42]}, [c-bif, :HEAD]]"
         );
     }
 
@@ -388,10 +392,9 @@ pub mod tests {
             vec![acore::var(x.clone()), acore::var(y.clone())],
         );
         let expr = acore::lam(vec![x, y], body);
-        let embedding = expr.embed();
-        assert!(
-            embedding.is_some(),
-            "Should be able to embed lambda expression"
+        assert_eq!(
+            embedded((*expr.inner).clone()),
+            r#"[c-lam, ["x", "y"], [c-app, [c-bif, :ADD], [c-args, [c-var, $0.0], [c-var, $0.1]]]]"#
         );
     }
 
@@ -401,20 +404,19 @@ pub mod tests {
             ("x".to_string(), acore::num(1)),
             ("y".to_string(), acore::num(2)),
         ]);
-        let embedding = expr.embed();
-        assert!(
-            embedding.is_some(),
-            "Should be able to embed block expression"
+        assert_eq!(
+            embedded((*expr.inner).clone()),
+            "[c-block, {x: [c-lit, 1], y: [c-lit, 2]}]"
         );
     }
 
     #[test]
     pub fn test_nested_let_embedding() {
-        let x = free("x");
-        let y = free("y");
-        let inner = acore::let_(vec![(y, acore::num(2))], acore::bif("TAIL"));
-        let expr = acore::let_(vec![(x, acore::num(1))], inner);
-        let embedding = expr.embed();
-        assert!(embedding.is_some(), "Should be able to embed nested let");
+        let inner = acore::let_(vec![(free("y"), acore::num(2))], acore::bif("TAIL"));
+        let expr = acore::let_(vec![(free("x"), acore::num(1))], inner);
+        assert_eq!(
+            embedded((*expr.inner).clone()),
+            "[c-let, {x: [c-lit, 1]}, [c-let, {y: [c-lit, 2]}, [c-bif, :TAIL]]]"
+        );
     }
 }

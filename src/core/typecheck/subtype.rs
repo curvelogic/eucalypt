@@ -337,9 +337,14 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
             }
 
             // A closed target has exactly the fields it names, so a source
-            // that has, or may have, any other is not a subtype of it.
+            // that has, or may have, any other is not a subtype of it. An
+            // argument with an optional extra is allowed, as an annotated
+            // value is (see `is_consistent_co`).
             if !t_is_effectively_open {
-                if !s_fields.keys().all(|k| t_fields.contains_key(k)) {
+                let has_extra = s_fields.iter().any(|(k, fp)| {
+                    !t_fields.contains_key(k) && (fp.is_required() || !assumed.literal_rows)
+                });
+                if has_extra {
                     return false;
                 }
                 // A literal's open row is allowed (see `is_arg_subtype`).

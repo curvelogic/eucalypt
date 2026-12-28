@@ -5352,6 +5352,19 @@ mod tests {
     }
 
     #[test]
+    fn a_union_with_a_fallible_part_may_fail() {
+        for (annotation, partial) in [
+            ("number!", true),
+            ("number | (string!)", true),
+            ("number | string", false),
+            ("[number!]", false),
+        ] {
+            let ty = parse::parse_type(annotation).unwrap();
+            assert_eq!(is_partial_type(&ty), partial, "{annotation}");
+        }
+    }
+
+    #[test]
     fn synthesise_null_literal() {
         let mut c = Checker::new();
         assert_eq!(c.synthesise(&null_lit()), Type::Null);

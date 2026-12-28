@@ -46,7 +46,7 @@ Then review the diff (`git diff tests/conform/`) before committing.
 | `sort_order.eu` | sort-nums, sort-by-num |
 | `shallow_merge.eu` | Block merge precedence |
 | `deep_merge.eu` | Recursive deep-merge (<<) |
-| `merge_with_metadata.eu` | Merge plus metadata interaction |
+| `merge_with_metadata.eu` | What a merge does to block, value and declaration metadata |
 | `operator_precedence.eu` | Catenation vs infix precedence |
 | `numeric_predicates.eu` | zero?, positive?, negative? |
 | `list_construction.eu` | cons, range, iota |
@@ -56,6 +56,14 @@ Then review the diff (`git diff tests/conform/`) before committing.
 | `toml_output.eu` | TOML export format |
 | `text_output.eu` | Plain text export format |
 | `edn_output.eu` | EDN export format |
+| `yaml_strings.eu`, `json_strings.eu`, `toml_strings.eu`, `edn_strings.eu` | Quoting, escaping and Unicode in values and keys |
+| `text_strings.eu`, `html_strings.eu` | The same strings as lines of text, and as HTML attributes and contents |
+
+The `*_strings.eu` files all render `shared/strings.eu`. The YAML, JSON and TOML
+ones add control characters. Files in `shared/` are imported, not run.
+
+Not covered yet: the `eu` export format, whose output does not always read back
+(eu-xind0.5).
 
 ## Stability promise
 

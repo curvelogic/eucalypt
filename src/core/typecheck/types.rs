@@ -603,7 +603,13 @@ impl Type {
     }
 
     /// `T!` — `T | ExecutionError`, the result of a function that can fail.
+    ///
+    /// `T!!` is `T!`, so [`Type::nullable`] never has more than one to look
+    /// beneath.
     pub fn fallible(inner: Type) -> Self {
+        if inner.as_fallible().is_some() {
+            return inner;
+        }
         Type::Union(vec![inner, Type::ExecutionError])
     }
 

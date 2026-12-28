@@ -1081,8 +1081,8 @@ requirement.
 A block literal synthesises as an open record, since the checker cannot
 rule out members it does not see. It still checks against a closed
 record annotation when the fields the annotation names are present with
-consistent types; under the gradual rules a literal's extra fields are
-not reported. This holds for a block on its own and for blocks inside a
+consistent types, but a field the annotation does not name is reported.
+This holds for a block on its own and for blocks inside a
 list literal, which check against a list of records element by element:
 
 ```eu,notest
@@ -1093,8 +1093,9 @@ rows(d): [{ r: d }, { r: 0 }]
 A block passed as a function argument is checked against a closed record
 parameter by subtyping on its fields: a tuple field satisfies a list
 field, and a symbol a union containing it, so `{ index: [1, 2] }` passes
-a parameter typed `{ index: [number] }`. Unlike an annotated binding, a
-field the closed parameter does not name is still reported.
+a parameter typed `{ index: [number] }`. As in an annotated binding, a
+field the closed parameter does not name is reported, unless it is
+optional in the block's type and so may be absent.
 
 ---
 
@@ -1311,7 +1312,8 @@ named fields are checked. The mapping covers the common type forms:
 | `{ k: T, … }` record | each named field present and matching (open — extra keys ignored) |
 | `(A, B, …)` tuple | a list of exactly that length, element-wise |
 | `[A, B, C…]` prefix-list | `list?` of length ≥ the prefix, prefix element-wise, remainder matches the tail |
-| `T?` partial / nullable | `null?` or `T` |
+| `T?` nullable | `null?` or `T` |
+| `T!` fallible | `T` |
 | `A → B` function | is a function (not yet saturated) |
 
 Nested forms compose as you would expect:

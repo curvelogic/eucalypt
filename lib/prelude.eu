@@ -1133,6 +1133,25 @@ ch: {
   of-code-point: __OF_CODE_POINT
 }
 
+# Only a pattern with alternatives needs the group. One with a comment could
+# hide the end of the group in it: only a new line ends a comment, but outside
+# `x` mode a new line is part of the pattern. So one that starts in `x` mode
+# and stays in it gets a new line, and any other that uses `x` and `#` is left
+# as it is.
+` { doc: "`__regex-group(re)` - internal: `re` as a group, so that what is put before or after it applies to every alternative."
+    export: :suppress
+    blame: :transparent }
+__regex-group(re): {
+  has?(p): __STR_CONTAINS(p, re)
+  comment?: has?("#") ∧ has?(r"[(][?][a-zA-Z]*x")
+  verbose?: has?(r"^\s*([(][?][a-zA-Z]+[)]\s*)*[(][?][a-zA-Z]*x[a-zA-Z]*[)]") ∧ not(has?(r"[(][?][a-zA-Z]*-[a-zA-Z]*x"))
+  group(end): ["(?:", re, end] str.join-on("")
+  result: cond[not(has?("[|]")) => re,
+               not(comment?) => group(")"),
+               verbose? => group(c"\n)"),
+               re]
+}.result
+
 ` "String processing functions"
 str: {
 
@@ -1278,11 +1297,11 @@ str: {
 
   ` { doc: "`starts-with?(re, s)` - true if string `s` starts with a match for regex `re`."
       type: s"string → string → bool" }
-  starts-with?(re, s): __STR_CONTAINS(["^", re] join-on(""), s)
+  starts-with?(re, s): __STR_CONTAINS(["^", re __regex-group] join-on(""), s)
 
   ` { doc: "`ends-with?(re, s)` - true if string `s` ends with a match for regex `re`."
       type: s"string → string → bool" }
-  ends-with?(re, s): __STR_CONTAINS([re, "$"] join-on(""), s)
+  ends-with?(re, s): __STR_CONTAINS([re __regex-group, "$"] join-on(""), s)
 
   ` { doc: "`shell-escape(s)` - wrap string in single quotes for safe shell use. Embedded single quotes are escaped."
       type: s"string → string" }
@@ -1559,11 +1578,18 @@ __split-at(n, l): {
   aux(n, xs, prefix): if((xs nil?) ∨ (n <= 0), [prefix reverse, xs], aux(n dec, xs tail, cons(xs head, prefix)))
 }.aux(n, l, [])
 
-` { doc: "`transpose(rows)` - transpose a matrix (list of lists)."
+# Each item checks that its row ends where the first one does, so that an
+# infinite list of rows, or of columns, is read only as far as the result is.
+# Rows that are all empty have no items to check in, so if the first is empty
+# a limited number of the others are read.
+` { doc: "`transpose(rows)` - transpose a matrix (list of lists). If the rows are not all the same length, it is an error to read the column where one ends."
     type: s"[[a]] → [[a]]" }
 transpose(rows): {
-  aux(rs): if(rs head nil?, [], cons(rs map(head), aux(rs map(tail))))
-}.aux(rows)
+  ragged: panic("transpose: the rows are not all the same length")
+  item(last?, row): if(row nil?, ragged, if((row tail nil?) = last?, row head, ragged))
+  aux(rs): if(rs head nil?, [], cons(rs map(item(rs head tail nil?)), aux(rs map(tail))))
+  empty: if(rows take(1000) all(nil?), [], ragged)
+}.(if(rows nil?, [], if(rows head nil?, empty, aux(rows))))
 
 ` { doc: "`take-while(p?, l)` - initial elements of list `l` while `p?` is true."
     type: s"(a → bool) → [a] → [a]" }
@@ -2348,10 +2374,10 @@ cal: {
   ` "`cal.epoch` - the Unix epoch (time 0) as a block of date-time fields."
   epoch: 0 ifields
 
-  ` "`cal.zdt(y, m, d, H, M, S, Z)` - create zoned date time from datetime components and timezone string (e.g. '+0100')"
+  ` "`cal.zdt(y, m, d, H, M, S, Z)` - create zoned date time from datetime components and timezone string: an offset (e.g. '+0100') or a name (e.g. 'Europe/London'), which stands for the zone's offset at that local time, to the nearest minute. `S` may have a fraction. Of a local time that happens twice, when the clocks go back, the first is meant; one that the clocks skip is an error."
   zdt: __ZDT
 
-  ` "`cal.datetime(b)` - convert block of time fields to zoned datetime (defaults: y=1, m=1, d=1, H=0, M=0, S=0, Z=UTC)"
+  ` "`cal.datetime(b)` - convert block of time fields to zoned datetime (defaults: y=1, m=1, d=1, H=0, M=0, S=0, Z=UTC), as `cal.zdt` does. In a named zone whose clocks skip midnight on that day, a date with no time is an error."
   datetime(b): zdt(b lookup-or(:y, 1),
                    b lookup-or(:m, 1),
 	                 b lookup-or(:d, 1),

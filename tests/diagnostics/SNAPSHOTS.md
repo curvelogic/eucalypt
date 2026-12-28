@@ -39,15 +39,16 @@ the diff defeats the entire mechanism.
 
 ## The corpus
 
-| directory | fixtures | why |
-|---|---|---|
-| `tests/harness/errors/` | 179 | The long-standing error corpus. Its `.expect` sidecars assert regexes; a snapshot of the same fixture is strictly more informative. |
-| `tests/diagnostics/corpus/` | 9 | The provocation corpus behind the objective invariant gate. |
-| `tests/diagnostics/snapshot-corpus/` | 7 | Many-declaration fixtures — see that directory's `README.md`. |
+| directory | why |
+|---|---|
+| `tests/harness/errors/` | The long-standing error corpus. Its `.expect` sidecars assert regexes; a snapshot of the same fixture is strictly more informative. |
+| `tests/diagnostics/corpus/` | The provocation corpus behind the objective invariant gate. |
+| `tests/diagnostics/snapshot-corpus/` | Many-declaration fixtures — see that directory's `README.md`. |
 
 Fixtures are discovered automatically, so adding one to any of those
 directories and running `--bless` is all that is needed. A fixture with no
-golden **fails** the gate rather than being skipped.
+golden **fails** the gate rather than being skipped, and so does a golden with
+no fixture.
 
 A handful of fixtures need an extra argument for their diagnostic to be
 reachable at all (`-t nonexistent`, `-x xml`); those live in
@@ -91,6 +92,7 @@ A snapshot is only useful if a diff means the *diagnostic* changed.
 | a `lib/*.eu` path → `[prelude]` | a real filesystem path reaching a diagnostic would embed a machine-specific path in a golden |
 | prelude **source excerpts** | rustc's `ignore-directory-in-diagnostics-source-blocks` analogue: library source the user did not write and cannot change |
 | thread ids in Rust panic banners | differ every run |
+| the MiB a heap-limit error found needed → `N` | depends on allocation, not on the diagnostic |
 | `:LINE:COL` in Rust panic positions | move whenever that `.rs` file is edited; which *file* panicked is kept |
 
 Prelude-source suppression replaces the excerpt with
@@ -151,6 +153,6 @@ cargo xtask diag-snapshot --compare /tmp/0.13.2.txt tests/diagnostics/snapshots 
     --mode source --out /tmp/report.md
 ```
 
-Debug and release builds produce byte-identical diagnostics (verified for all
-195 fixtures), so a release-built baseline is comparable with the debug-built
+Debug and release builds produce byte-identical diagnostics (verified over the
+whole corpus), so a release-built baseline is comparable with the debug-built
 goldens `cargo test` produces.

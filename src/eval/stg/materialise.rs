@@ -1,5 +1,5 @@
 //! Materialise a pure-data compiled STG value onto the GC heap via the
-//! neutral value-construction ABI (BV1 spec §5.5), engine-agnostically.
+//! neutral value-construction ABI (BV1 spec §5.5).
 //!
 //! `PARSE_STRING` and `TYPE_TO_DATA` turn parsed input / a type into a core
 //! expression that is a pure DATA literal — blocks, lists, boxed scalars, and
@@ -9,15 +9,12 @@
 //! point *backwards* within their own frame (the compiler builds each cell
 //! bottom-up) plus the empty-list global.
 //!
-//! The HeapSyn engine can `load()` that tree and tree-walk it directly, but
-//! the bytecode engine has no runtime tree-walker for `HeapSyn`. Rather than
+//! The bytecode engine has no runtime tree-walker for that tree. Rather than
 //! synthesise per-call bytecode (which would grow the off-heap code arena
 //! without bound), we walk the compiled STG here and rebuild the value
 //! *directly* through the neutral `native_value`/`data_value`/`meta_value`/
-//! `resolve_closure` methods. Each engine's implementation of those builds its
-//! own value representation on the shared GC heap, so the result is
-//! collectable and renders byte-identically on both engines with zero code
-//! arena growth.
+//! `resolve_closure` methods. The result is collectable, with zero code arena
+//! growth.
 //!
 //! Only the pure-data value subset is supported; any code-bearing form
 //! (`App`/`Bif`/`Case`/lambda/…) or a forward/cross-frame reference returns an

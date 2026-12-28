@@ -5,6 +5,28 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// How long [`BoundedOutput::bounded_output`] waits. A correct run takes
+/// seconds at most, so this only turns a hang into a failure; a test for
+/// which time is the property calls [`run_with_deadline`] itself.
+pub const HANG_DEADLINE: Duration = Duration::from_secs(600);
+
+/// `Command::output` for tests: bounded, so a child that never finishes
+/// fails its test instead of hanging the suite.
+pub trait BoundedOutput {
+    /// Run to completion with no stdin, collecting stdout and stderr.
+    /// Panics, naming the command, if it cannot be started or is still
+    /// running after [`HANG_DEADLINE`].
+    fn bounded_output(&mut self) -> Output;
+}
+
+impl BoundedOutput for Command {
+    fn bounded_output(&mut self) -> Output {
+        self.stdin(Stdio::null());
+        run_and_drain(self, HANG_DEADLINE, DRAIN_GRACE)
+            .unwrap_or_else(|| panic!("still running after {}s: {self:?}", HANG_DEADLINE.as_secs()))
+    }
+}
+
 /// How long the drain may run on after the child exits, even past the
 /// deadline, so output the child wrote just before exiting is collected
 /// rather than cut short. A grandchild holding the pipes open still
@@ -93,6 +115,11 @@ pub fn run_with_deadline_and_grace(
     deadline: Duration,
     grace: Duration,
 ) -> Option<Output> {
+    run_and_drain(&mut cmd, deadline, grace)
+}
+
+/// The body of [`run_with_deadline_and_grace`], on a borrowed command.
+fn run_and_drain(cmd: &mut Command, deadline: Duration, grace: Duration) -> Option<Output> {
     use wait_timeout::ChildExt;
 
     let end = Instant::now() + deadline;
@@ -149,6 +176,26 @@ mod tests {
                 }
                 _ => Ok(0),
             }
+        }
+    }
+
+    /// Both entry points, which not every crate including this module
+    /// calls, collect a child's output and status.
+    #[test]
+    fn a_child_that_finishes_gives_its_output() {
+        let list = || {
+            let mut cmd = Command::new(std::env::current_exe().expect("this test binary"));
+            cmd.arg("--list");
+            cmd
+        };
+        let waited = run_with_deadline(list(), HANG_DEADLINE).expect("it finishes");
+        for output in [waited, list().bounded_output()] {
+            assert!(output.status.success());
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                stdout.contains("a_child_that_finishes_gives_its_output: test"),
+                "{stdout}"
+            );
         }
     }
 

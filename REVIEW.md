@@ -57,6 +57,13 @@ reach (an internal layer, or a path no program can currently trigger) is gated
 instead by unit tests that are fault-injection verified, and the PR says
 why no harness test is possible.
 
+**Language server requests.** A PR that adds or changes a language server
+request type includes, for each such type, one smoke test that sends the
+request to a running `eu lsp` over a real stdio connection and checks the
+response (`tests/lsp_stdio_test.rs`). The in-process tests call the handlers
+directly, so they cannot see a request that is never routed. A PR without
+one is sent back.
+
 **Harness layout.** New checks go into an existing topic file in
 `tests/harness/` (a new target, or new checks in an existing one) wherever
 one fits. A new file is only for a new topic: it is named by topic, uses a
@@ -198,7 +205,9 @@ The owner reviews and merges these personally:
   gives it first-hand in a session's chat and the coordinator records it as
   a numbered decision, or (2) the owner presses merge on the PR themselves.
   Agents never merge a PR that carries the `owner-review` label or a "Do not
-  merge — owner review" hold, and never post, remove or release a hold.
+  merge — owner review" hold, and never remove or release a hold. They
+  never post one either, with one exception: the confirm reviewer that
+  escalates under *Review rounds* posts one.
 
 **Specified in advance.** A new intrinsic, a new prelude function or
 namespace, or a deliberate change to an existing prelude function's
@@ -287,7 +296,8 @@ round 1 and posts no owner hold. Once the author has pushed fixes, a fresh
   rather than fixed), or the confirm review finds a new blocking item, the
   confirm reviewer posts one comment listing each open blocker for the
   owner, with the hold "Do not merge — owner review", and leaves the PR
-  open. No further round runs.
+  open. This is the only hold an agent posts (*Owner review filter*). No
+  further round runs.
 
 Unchanged: a PR this file reserves for the owner still goes to the owner
 after any pass, and an explicit hold still binds every agent and is

@@ -134,7 +134,6 @@ pub struct Desugarer<'smap> {
 
 impl<'smap> Desugarer<'smap> {
     /// Construct a Desugarer from a SourceMap and the desugarable contents
-    #[allow(clippy::redundant_closure)]
     pub fn new(
         contents: &'smap HashMap<Input, Content<'smap>>,
         source_map: &'smap mut SourceMap,

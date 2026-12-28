@@ -5,6 +5,9 @@
 //! time.  These tests verify that the executor overrides them at runtime so
 //! the actual argument list and environment are visible to eucalypt programs.
 
+mod common;
+
+use common::BoundedOutput;
 use std::path::Path;
 
 /// Path to the `eu` binary built by cargo for this test run.
@@ -20,8 +23,7 @@ fn eu_eval(expr: &str, extra_args: &[&str]) -> String {
         .arg("-e")
         .arg(expr)
         .args(extra_args)
-        .output()
-        .expect("failed to run eu binary");
+        .bounded_output();
 
     assert!(
         output.status.success(),
@@ -152,13 +154,12 @@ fn test_io_random_seed_values_differ_per_seed() {
 const SECRET_MARKER: &str = "eu-9uhq-secret-should-not-leak";
 
 /// Run `eu dump <phase> <extra_args> <file>` with a planted secret env var and
-/// return combined stdout+stderr.  Unlike `eu_eval`, this does not assert
-/// success — dump phases exit 0 but we care about output content.
+/// return combined stdout+stderr, having checked that something was dumped.
 fn eu_dump_with_secret(phase: &str, extra_args: &[&str]) -> String {
     // A trivial source file that still triggers the full compile pipeline
     // (and, for `stg`/`runtime`, the blob runtime-globals override).
-    let mut file = std::env::temp_dir();
-    file.push(format!("eu_9uhq_dump_{phase}.eu"));
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let file = dir.path().join("dump.eu");
     std::fs::write(&file, "h: 1\n").expect("failed to write temp source");
 
     let mut args = vec!["dump", phase];
@@ -171,10 +172,14 @@ fn eu_dump_with_secret(phase: &str, extra_args: &[&str]) -> String {
         // Plant fake secrets in the child's environment.
         .env("ANTHROPIC_API_KEY", SECRET_MARKER)
         .env("OPENAI_API_KEY", SECRET_MARKER)
-        .output()
-        .expect("failed to run eu dump");
+        .bounded_output();
 
-    let _ = std::fs::remove_file(&file);
+    assert!(
+        output.status.success() && !output.stdout.is_empty(),
+        "eu dump {phase} {extra_args:?} dumped nothing ({}):\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let mut combined = String::from_utf8_lossy(&output.stdout).to_string();
     combined.push_str(&String::from_utf8_lossy(&output.stderr));
@@ -190,8 +195,11 @@ fn test_dump_does_not_leak_process_env() {
         "ast",
         "desugared",
         "cooked",
+        "split",
         "inlined",
         "pruned",
+        "demands",
+        "reflatten",
         "stg",
         "runtime",
     ] {
@@ -213,8 +221,7 @@ fn test_eval_still_reads_real_env() {
         .arg("-e")
         .arg("io.env lookup(:EU_9UHQ_REAL_ENV_MARKER)")
         .env("EU_9UHQ_REAL_ENV_MARKER", SECRET_MARKER)
-        .output()
-        .expect("failed to run eu binary");
+        .bounded_output();
     assert!(output.status.success(), "eu eval failed");
     let out = String::from_utf8_lossy(&output.stdout);
     assert!(

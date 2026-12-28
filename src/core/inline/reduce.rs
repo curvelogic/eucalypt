@@ -231,7 +231,6 @@ fn escapes_bound_vars(expr: &RcExpr, depth: u32) -> bool {
     }
 }
 
-#[allow(clippy::redundant_closure)]
 pub fn inline_pass(expr: &RcExpr) -> Result<RcExpr, CoreError> {
     distribute(expr).and_then(|ref e| beta_reduce(e))
 }

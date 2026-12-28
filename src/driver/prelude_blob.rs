@@ -400,7 +400,7 @@ pub fn build_prelude_blob(
         };
         // Stamp the same global-slot identity (eu-1tkk.7.11) that
         // `StandardRuntime::globals()` stamps at load time, so the baked
-        // bytecode path and the HeapSyn arena-reconstruction path agree on
+        // bytecode and the arena-reconstruction path agree on
         // which prelude global each reconstructed form identifies.
         let prelude_forms: Vec<LambdaForm> = binding_entries
             .iter()

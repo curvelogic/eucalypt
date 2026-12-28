@@ -171,10 +171,11 @@ const REGISTRY: &[Gate] = &[
         rationale: "proptest-driven evaluation over the native runtime",
     },
     Gate {
-        path: "tests/fuzz_regression_test.rs",
+        path: "tests/test_files_parse_test.rs",
         cfg: "not(target_arch = \"wasm32\")",
         supplier: Supplier::NativeTargetsOnly,
-        rationale: "replays fuzzer corpus files through the native pipeline",
+        rationale: "reads the repository's own test files through the parsers \
+                    and importers natively",
     },
     Gate {
         path: "tests/blob_deprecation_test.rs",
@@ -487,6 +488,38 @@ fn a_blob_generating_job_runs_the_mode_sensitive_sweep() {
     );
 }
 
+/// The sweep looks for its markers in `tests/*.rs` alone. A test file that
+/// left its marker to a shared helper would drop out of the sweep unnoticed,
+/// so a helper takes the `eu` binary's path from the test that calls it.
+#[test]
+fn no_shared_helper_holds_a_sweep_marker() {
+    let mut dirs = vec![repo_root().join("tests")];
+    let mut checked = 0;
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read a test directory") {
+            let path = entry.expect("read a test directory").path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let is_target = path.parent() == Some(repo_root().join("tests").as_path());
+            if is_target || path.extension().is_none_or(|ext| ext != "rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("read a shared helper");
+            for marker in SWEEP_MARKERS {
+                assert!(
+                    !source.contains(marker),
+                    "{} holds `{marker}`, which {SWEEP_SCRIPT} looks for in tests/*.rs only",
+                    path.display()
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no shared helper was read");
+}
+
 /// The sweep's discovery rule and this file's model of it must not drift.
 ///
 /// [`SWEEP_MARKERS`] is how the checks above answer "would the sweep pick this
@@ -545,23 +578,47 @@ fn prelude_blob_is_present_when_demanded() {
     );
 }
 
-/// Announce, on every run, which registered gates are inactive here.
+/// Say, in the output of a plain `cargo test`, that the blob-gated tests are
+/// not running.
 ///
-/// Not an assertion — being blob-less is a legitimate configuration. It exists
-/// so that a developer reading test output can see that some coverage is
-/// absent, instead of the absence looking exactly like success.
+/// Being blob-less is a legitimate configuration, but the gated tests are
+/// compiled out, so without this their absence looks like success. `cargo
+/// test` hides what a passing test prints, and prints an ignored test's
+/// reason, so the notice is an ignored test. With a blob it runs and passes.
 #[test]
-fn inactive_gates_are_announced() {
+#[cfg_attr(
+    not(prelude_blob_ok),
+    ignore = "this build has no prelude blob, so the tests that need one are not compiled: \
+              blob_deprecation_test, diagnostics_blame_plumbing_test, diagnostics_snapshots, \
+              harness_test, wire_format_enforcement_test and eval::stg::blob have some. \
+              Run `cargo xtask prelude-compile` first to include them"
+)]
+fn blob_gated_tests_are_compiled_in() {
+    // Bound through a `let` for the reason given in
+    // `prelude_blob_is_present_when_demanded`.
     let blob_ok = cfg!(prelude_blob_ok);
-    for gate in REGISTRY {
-        if matches!(gate.supplier, Supplier::PreludeBlobJob(_)) && !blob_ok {
-            eprintln!(
-                "NOTE: {} is compiled out here (no verified prelude blob); its \
-                 assertions — {} — are not running. Supplier: {:?}.",
-                gate.path, gate.rationale, gate.supplier
-            );
-        }
-    }
+    assert!(blob_ok, "this build has no verified prelude blob");
+}
+
+/// The notice above names every file with blob-gated tests, and no other.
+#[test]
+fn the_blob_notice_names_every_blob_gated_file() {
+    let source = std::fs::read_to_string(repo_root().join(SELF_PATH)).expect("read this file");
+    let notice = source
+        .split_once("ignore = \"this build has no prelude blob")
+        .and_then(|(_, rest)| rest.split_once("eval::stg::blob"))
+        .map(|(names, _)| names)
+        .expect("the notice is where this test looks for it");
+    let named: BTreeSet<&str> = notice
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| w.contains('_'))
+        .collect();
+    let gated: BTreeSet<&str> = REGISTRY
+        .iter()
+        .filter(|g| matches!(g.supplier, Supplier::PreludeBlobJob(_)))
+        .map(|g| target_name(g.path))
+        .collect();
+    assert_eq!(named, gated);
 }
 
 #[cfg(test)]

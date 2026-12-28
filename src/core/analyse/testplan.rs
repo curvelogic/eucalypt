@@ -168,7 +168,10 @@ impl ErrorExpectation {
     /// stderr-absent: "pattern that must not appear"
     /// ```
     ///
-    /// `stderr-absent:` may be given more than once.
+    /// `stderr-absent:` may be given more than once, and every other key
+    /// once: to require two messages, write one `stderr:` regex that spans
+    /// both (`(?s)first.*second`). A repeated or unknown key, or one with no
+    /// value, is an error, since each would assert less than was meant.
     pub fn parse(content: &str) -> Result<Self, String> {
         let mut exit = None;
         let mut stderr_pattern = None;
@@ -181,45 +184,36 @@ impl ErrorExpectation {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            if let Some(value) = line.strip_prefix("exit:") {
-                let value = value.trim();
-                exit = Some(
-                    value
+            let (key, value) = line
+                .split_once(':')
+                .ok_or_else(|| format!("not a `key: value` line: {line}"))?;
+            let value = unquote(value.trim());
+            // An empty regex matches any output, so it asserts nothing.
+            if value.is_empty() {
+                return Err(format!("'{key}' has no value"));
+            }
+            match key {
+                "exit" => {
+                    let code = value
                         .parse::<i32>()
-                        .map_err(|e| format!("invalid exit code '{value}': {e}"))?,
-                );
-            } else if let Some(value) = line.strip_prefix("stderr:") {
-                let value = value.trim();
-                // Strip surrounding quotes if present
-                let value = value
-                    .strip_prefix('"')
-                    .and_then(|v| v.strip_suffix('"'))
-                    .unwrap_or(value);
-                stderr_pattern = Some(value.to_string());
-            } else if let Some(value) = line.strip_prefix("location:") {
-                let value = unquote(value.trim());
-                let mut parts = value.rsplitn(3, ':');
-                let col = parts.next().unwrap_or("");
-                let line_no = parts.next().unwrap_or("");
-                if col.parse::<u32>().is_err() || line_no.parse::<u32>().is_err() {
-                    return Err(format!(
-                        "invalid location '{value}': expected LINE:COL or FILE:LINE:COL"
-                    ));
+                        .map_err(|e| format!("invalid exit code '{value}': {e}"))?;
+                    set_once(&mut exit, key, code)?;
                 }
-                location = Some(value.to_string());
-            } else if let Some(value) = line.strip_prefix("no-location:") {
-                let value = unquote(value.trim());
-                if value.is_empty() {
-                    return Err("no-location: needs a reason".to_string());
+                "stderr" => set_once(&mut stderr_pattern, key, value.to_string())?,
+                "stderr-absent" => stderr_absent.push(value.to_string()),
+                "location" => {
+                    let mut parts = value.rsplitn(3, ':');
+                    let col = parts.next().unwrap_or("");
+                    let line_no = parts.next().unwrap_or("");
+                    if col.parse::<u32>().is_err() || line_no.parse::<u32>().is_err() {
+                        return Err(format!(
+                            "invalid location '{value}': expected LINE:COL or FILE:LINE:COL"
+                        ));
+                    }
+                    set_once(&mut location, key, value.to_string())?;
                 }
-                no_location = Some(value.to_string());
-            } else if let Some(value) = line.strip_prefix("stderr-absent:") {
-                let value = value.trim();
-                let value = value
-                    .strip_prefix('"')
-                    .and_then(|v| v.strip_suffix('"'))
-                    .unwrap_or(value);
-                stderr_absent.push(value.to_string());
+                "no-location" => set_once(&mut no_location, key, value.to_string())?,
+                _ => return Err(format!("unknown key '{key}'")),
             }
         }
 
@@ -256,6 +250,14 @@ impl ErrorExpectation {
 
         Self::parse(&content).map(Some)
     }
+}
+
+/// Set a sidecar key's value, refusing to replace one already given.
+fn set_once<T>(slot: &mut Option<T>, key: &str, value: T) -> Result<(), String> {
+    if slot.replace(value).is_some() {
+        return Err(format!("'{key}' is given twice"));
+    }
+    Ok(())
 }
 
 /// Strip surrounding double quotes from a sidecar value, if present.
@@ -658,6 +660,26 @@ pub mod tests {
         let exp = ErrorExpectation::parse(content).expect("should parse");
         assert_eq!(exp.exit(), Some(1));
         assert_eq!(exp.stderr_pattern(), Some("division"));
+    }
+
+    #[test]
+    fn test_parse_expect_sidecar_that_asserts_too_little_fails() {
+        for (sidecar, complaint) in [
+            ("stderr: \"a\"\nstderr: \"b\"\n", "'stderr' is given twice"),
+            ("exit: 0\nexit: 1\n", "'exit' is given twice"),
+            (
+                "exit: 1\nlocation: 1:2\nlocation: 1:3\n",
+                "'location' is given twice",
+            ),
+            ("exit: 1\nstderr: \"\"\n", "'stderr' has no value"),
+            ("exit: 1\nstderr-absent:\n", "'stderr-absent' has no value"),
+            ("exit: 1\nstdrr: \"a\"\n", "unknown key 'stdrr'"),
+            ("exit: 1\nr: str.of(1)\n", "unknown key 'r'"),
+            ("exit: 1\nsome text\n", "not a `key: value` line"),
+        ] {
+            let error = ErrorExpectation::parse(sidecar).unwrap_err();
+            assert!(error.contains(complaint), "{sidecar:?}: {error}");
+        }
     }
 
     /// Rendered stderr with a warning before the error and the same
