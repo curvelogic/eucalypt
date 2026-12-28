@@ -7,7 +7,9 @@
 //! in the body of its declaration alone.
 
 use crate::core::anaphora::{BLOCK_ANAPHORA, EXPR_ANAPHORA};
-use crate::syntax::rowan::ast::{AstToken, DeclarationHead, DeclarationKind};
+use crate::syntax::rowan::ast::{
+    AstToken, Block, Declaration, DeclarationHead, DeclarationKind, Element, HasSoup,
+};
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use rowan::ast::AstNode;
 use rowan::TextSize;
@@ -146,4 +148,42 @@ pub(super) fn name_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken
         .chain(before)
         // In `a.b` the end of `a` is the start of the dot.
         .find(|t| name_text(t).is_some_and(|name| name != "."))
+}
+
+/// The keys that say which monad a block tagged `:monad` is for.
+pub(super) const MONAD_KEYS: [&str; 3] = ["bind", "return", "namespace"];
+
+/// The name that the value of `declaration` is, written as a name or as a
+/// symbol.
+pub(super) fn named_by(declaration: &Declaration) -> Option<String> {
+    match declaration.body()?.soup()?.singleton()? {
+        Element::Lit(lit) => {
+            let text = lit.syntax().text().to_string();
+            Some(text.strip_prefix(':').unwrap_or(&text).to_string())
+        }
+        Element::Name(name) => Some(name.identifier()?.value().to_string()),
+        _ => None,
+    }
+}
+
+/// Whether the metadata of `block` is `:monad`.
+pub(super) fn is_tagged_monad(block: &Block) -> bool {
+    let meta = block.meta().and_then(|m| m.soup());
+    matches!(meta.and_then(|s| s.singleton()),
+        Some(Element::Lit(lit)) if lit.syntax().text() == ":monad")
+}
+
+/// The block that says which monad a bracket pair is for, if `declaration`
+/// defines one: `⟦{}⟧: { :monad … }`.
+pub(super) fn monad_of_pair(declaration: &Declaration) -> Option<Block> {
+    if !matches!(
+        declaration.head()?.classify_declaration(),
+        DeclarationKind::BracketBlockDef(..)
+    ) {
+        return None;
+    }
+    match declaration.body()?.soup()?.singleton()? {
+        Element::Block(block) => Some(block),
+        _ => None,
+    }
 }

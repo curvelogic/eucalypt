@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use super::alias_index;
 use super::diagnostics::LineIndex;
-use super::resolve::{ImportedUnit, Resolver, Target};
+use super::resolve::{ImportedUnit, Resolution, Resolver, Target};
 use super::scope::{self, Binder};
 use super::selection::position_to_tree_offset;
 use super::symbol_table::SymbolTable;
@@ -246,6 +246,12 @@ fn occurrences(
                      so it cannot be renamed"
                 ));
             }
+            if is_pair_monad(scope) {
+                return refuse(format!(
+                    "`{name}` is part of the monad of a bracket pair, \
+                     so it cannot be renamed"
+                ));
+            }
             is_field = scope.kind() != SyntaxKind::UNIT;
             if let Some(string) = string_naming(root, &name, is_field) {
                 return refuse(format!(
@@ -311,16 +317,19 @@ fn occurrences(
 }
 
 /// Whether the file has the symbol `:name` where it can refer to a name:
-/// at the start of a block, where it says which monad the block is for,
-/// or, for a field, anywhere, since it can look the field up.
+/// at the start of a block or in the definition of a bracket pair, where it
+/// says which monad they are for, or, for a field, anywhere, since it can
+/// look the field up.
 fn is_written_as_symbol(root: &SyntaxNode, name: &str, is_field: bool) -> bool {
     root.descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .filter(|t| t.kind() == SyntaxKind::SYMBOL)
         .filter(|t| {
             is_field
-                || t.parent_ancestors()
-                    .any(|n| matches!(n.kind(), SyntaxKind::BLOCK_META | SyntaxKind::DECL_META))
+                || t.parent_ancestors().any(|n| {
+                    matches!(n.kind(), SyntaxKind::BLOCK_META | SyntaxKind::DECL_META)
+                        || is_pair_monad(&n)
+                })
         })
         .any(|t| {
             let text = t.text().trim_start_matches(':');
@@ -329,6 +338,14 @@ fn is_written_as_symbol(root: &SyntaxNode, name: &str, is_field: bool) -> bool {
                 .unwrap_or(text)
                 == name
         })
+}
+
+/// Whether `node` is the block that says which monad a bracket pair is for.
+fn is_pair_monad(node: &SyntaxNode) -> bool {
+    node.ancestors()
+        .find_map(Declaration::cast)
+        .and_then(|d| scope::monad_of_pair(&d))
+        .is_some_and(|block| block.syntax() == node)
 }
 
 /// A string that refers to the declaration `name`: a `parse-embed:` or
@@ -401,22 +418,31 @@ fn check_result(
     let resolver_after = Resolver::new(after, document.imports, document.prelude);
     // Two occurrences are the same if they refer to one place, or to one
     // name outside this file.
-    let unchanged = scope::all_names(before)
+    let same = |old: Resolution, new: Resolution| {
+        old.certain == new.certain
+            && match (old.target, new.target) {
+                (Some(Target::Here(old)), Some(Target::Here(new))) => {
+                    moved(old.start()) == i64::from(u32::from(new.start()))
+                }
+                (old, new) => old == new,
+            }
+    };
+    let names_unchanged = scope::all_names(before)
         .zip(scope::all_names(after))
         .filter(|(_, new)| {
             scope::name_text(new).is_some_and(|name| name == new_name || name == old_name)
         })
-        .all(|(old, new)| {
-            let (old, new) = (resolver_before.resolve(&old), resolver_after.resolve(&new));
-            old.certain == new.certain
-                && match (old.target, new.target) {
-                    (Some(Target::Here(old)), Some(Target::Here(new))) => {
-                        moved(old.start()) == i64::from(u32::from(new.start()))
-                    }
-                    (old, new) => old == new,
-                }
-        });
-    if unchanged {
+        .all(|(old, new)| same(resolver_before.resolve(&old), resolver_after.resolve(&new)));
+    let (monads_before, monads_after) = (
+        resolver_before.monads_in_use(),
+        resolver_after.monads_in_use(),
+    );
+    let monads_unchanged = monads_before.len() == monads_after.len()
+        && monads_before
+            .into_iter()
+            .zip(monads_after)
+            .all(|(old, new)| same(old, new));
+    if names_unchanged && monads_unchanged {
         Ok(())
     } else {
         Err(RenameRefused(format!(
@@ -889,6 +915,58 @@ mod tests {
             renamed("f(bind): bind\n", "bind", 0, "b").unwrap(),
             "f(b): b\n"
         );
+    }
+
+    #[test]
+    fn refuses_what_the_monad_of_a_bracket_pair_is_found_by() {
+        let my = "my: { bind(m, f): f(m) return(a): a }\n";
+        let source = format!("{my}⟦{{}}⟧: {{ :monad namespace: :my }}\nz: ⟦ q: 1 ⟧\n");
+        assert_refused(&source, "my", 0, "other", "as a symbol");
+        assert_refused(&source, "z", 0, "my", "as a symbol");
+        for key in ["namespace", "other"] {
+            let source = format!("{my}⟦{{}}⟧: {{ :monad\nnamespace: my\nother: 1 }}\n");
+            assert_refused(&source, key, 0, "k", "the monad of a bracket pair");
+        }
+        // Written as a name, it is renamed with its declaration.
+        let source = format!("{my}⟦{{}}⟧: {{ :monad namespace: my }}\nz: ⟦ q: 1 ⟧\n");
+        assert_eq!(
+            renamed(&source, "my", 0, "other").unwrap(),
+            source.replace("my", "other")
+        );
+        // A symbol elsewhere, or a field of the same name, is nothing to it.
+        assert!(renamed("my: 1\nz: :my\n", "my", 0, "other").is_ok());
+        assert!(renamed("a: { namespace: 1 }\n", "namespace", 0, "k").is_ok());
+    }
+
+    #[test]
+    fn refuses_a_new_name_that_hides_a_monad() {
+        let pair = "my: { bind(m, f): f(m) return(a): a }\n⟦{}⟧: { :monad namespace: my }\n";
+        for (rest, name) in [
+            ("g(w1): ⟦ q: w1 ⟧.(q)\n", "w1"),
+            ("o: { k: 1 }\ng(w1): o.⟦ q: w1 ⟧\n", "w1"),
+            ("z: ⟦\nq: 1\nww: 2 ⟧\n", "q"),
+            ("z: ⟦\nq: 1\nww: 2 ⟧\n", "ww"),
+            ("z: { k: 1 v: ⟦ q: 2 ⟧ }\n", "k"),
+        ] {
+            let source = format!("{pair}{rest}");
+            assert_refused(&source, name, 0, "my", HAS_MEANING);
+            assert!(renamed(&source, name, 0, "other").is_ok());
+        }
+        // Not where the brackets are not used, or for another pair.
+        for rest in [
+            "g(w1): w1 + 1\nz: ⟦ q: 1 ⟧\n",
+            "«{}»: { :monad namespace: b }\ng(w1): « q: w1 »\n",
+        ] {
+            let source = format!("{pair}{rest}");
+            assert!(renamed(&source, "w1", 0, "my").is_ok());
+        }
+        // The functions of a monad can be named one by one, and in a block.
+        let source = "b1(m, f): f(m)\nr1(v): v\ng(y): { { :monad bind: b1 return: r1 } q: y }\n";
+        for new in ["b1", "r1"] {
+            assert_refused(source, "q", 0, new, HAS_MEANING);
+        }
+        let source = "g(y): { { monad: let } q: y }\n";
+        assert_refused(source, "q", 0, "let", HAS_MEANING);
     }
 
     #[test]

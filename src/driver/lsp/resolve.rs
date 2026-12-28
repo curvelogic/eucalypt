@@ -18,9 +18,9 @@
 //! might instead be taken from a block that cannot be seen (`p.(x + 1)`,
 //! with `p` a parameter), the resolution is marked as not certain.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::str::FromStr;
 
@@ -28,12 +28,13 @@ use lsp_types::{Location, Url};
 use rowan::ast::AstNode;
 use rowan::{TextRange, TextSize};
 
+use super::diagnostics::LineIndex;
 use super::scope::{self, Binder};
-use super::symbol_table::{SymbolInfo, SymbolSource, SymbolTable};
+use super::symbol_table::{self, SymbolInfo, SymbolSource, SymbolTable};
 use crate::syntax::input::{Input, Locator};
 use crate::syntax::rowan::ast::{
-    AstToken, Block, BlockMetadata, Declaration, DeclarationKind, Element, HasSoup, LiteralValue,
-    Soup,
+    AstToken, Block, BlockMetadata, BracketBlock, Declaration, DeclarationKind, Element, HasSoup,
+    LiteralValue, Soup,
 };
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::syntax::rowan::lex;
@@ -43,6 +44,11 @@ pub(super) struct ImportedUnit {
     /// The path as the import gives it.
     path: PathBuf,
     names: SymbolTable,
+    /// What the file itself imports for all of it, with where the name of
+    /// each import is; `None` for an import that is not a plain string.
+    imports: Vec<Option<(ImportSpec, Option<Location>)>>,
+    /// The names that its bracket pairs use where the brackets are used.
+    pairs: Vec<(String, String)>,
 }
 
 impl ImportedUnit {
@@ -50,7 +56,24 @@ impl ImportedUnit {
         let unit = crate::syntax::rowan::parse_unit(source).tree();
         let mut names = SymbolTable::new();
         names.add_from_unit(&unit, source, uri, SymbolSource::Import);
-        Self { path, names }
+        let lines = LineIndex::new(source);
+        let imports = unit_imports(unit.syntax())
+            .into_iter()
+            .map(|token| {
+                let spec = ImportSpec::read(&token?)?;
+                let place = spec.name.as_ref().map(|(_, range)| Location {
+                    uri: uri.clone(),
+                    range: lines.range(*range),
+                });
+                Some((spec, place))
+            })
+            .collect();
+        Self {
+            path,
+            names,
+            imports,
+            pairs: names_of_pairs(unit.syntax()),
+        }
     }
 }
 
@@ -109,6 +132,35 @@ enum FromImports {
     Maybe(Option<Target>),
 }
 
+impl FromImports {
+    fn found(target: Target, maybe: bool) -> Self {
+        if maybe {
+            Self::Maybe(Some(target))
+        } else {
+            Self::Found(target)
+        }
+    }
+
+    fn not_found(maybe: bool) -> Self {
+        if maybe {
+            Self::Maybe(None)
+        } else {
+            Self::NotThere
+        }
+    }
+}
+
+/// How a block binds its names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Binding {
+    /// All at once, as an ordinary block does.
+    Together,
+    /// One after another, in a monad.
+    InTurn,
+    /// One or the other: that depends on an import that cannot be read.
+    Unknown,
+}
+
 type Names = Rc<HashMap<String, SyntaxToken>>;
 
 /// Resolves the names of one document.
@@ -119,6 +171,10 @@ pub(super) struct Resolver<'a> {
     /// The names each scope declares, or each declaration has as
     /// parameters.
     names: RefCell<HashMap<SyntaxNode, Names>>,
+    /// The monads that the document declares, with where each ends.
+    monads: OnceCell<Vec<(String, TextSize)>>,
+    /// As [`names_of_pairs`] gives, for the document and its imports.
+    pairs: OnceCell<Vec<(String, String)>>,
     /// Answers already given. Without them a chain of nested lookups would
     /// take time exponential in its depth.
     resolved: RefCell<HashMap<TextSize, Resolution>>,
@@ -135,6 +191,8 @@ impl<'a> Resolver<'a> {
             imports,
             prelude,
             names: RefCell::default(),
+            monads: OnceCell::new(),
+            pairs: OnceCell::new(),
             resolved: RefCell::default(),
         }
     }
@@ -186,8 +244,15 @@ impl<'a> Resolver<'a> {
         }
         if let Some(binder) = scope::binder(token) {
             let names = match &binder {
-                Binder::Declared { scope } if is_monadic(scope) => return here(token, true),
-                Binder::Declared { scope } => self.declared(scope),
+                Binder::Declared { scope } => match self.binding(scope) {
+                    Binding::Together => self.declared(scope),
+                    Binding::InTurn => return here(token, true),
+                    Binding::Unknown => {
+                        let first = self.declared(scope).get(name) == Some(token);
+                        let only = first && bound_after(token).is_none();
+                        return here(token, only);
+                    }
+                },
                 Binder::Parameter { scope } | Binder::Shorthand { scope } => {
                     self.parameters(&scope.parent().expect("a body is in a declaration"))
                 }
@@ -197,20 +262,18 @@ impl<'a> Resolver<'a> {
         if scope::is_in_head(token) {
             return Resolution::UNKNOWN;
         }
-        let Some(element) = token.parent() else {
-            return Resolution::UNKNOWN;
-        };
+        token.parent().map_or(Resolution::UNKNOWN, |element| {
+            self.resolve_from(&element, name)
+        })
+    }
 
+    /// What `name` refers to where the element `element` is.
+    pub(super) fn resolve_from(&self, element: &SyntaxNode, name: &str) -> Resolution {
         let mut certain = true;
         // `o.name`, which is only ever a field.
-        if let Some(object) = before_dot(&element) {
+        if let Some(object) = before_dot(element) {
             match self.field(object.as_ref(), name) {
-                Some(target) => {
-                    return Resolution {
-                        target: Some(target),
-                        certain: true,
-                    }
-                }
+                Some(field) => return field,
                 None => match object.map(|o| self.fields(&o)) {
                     // What follows a monadic block is not a field of it.
                     Some(Fields::Monadic(block)) => {
@@ -226,7 +289,7 @@ impl<'a> Resolver<'a> {
         let can_be_looked_up = is_normal(name);
         let mut node = element.clone();
         while let Some(parent) = node.parent() {
-            if node != element {
+            if node != *element {
                 if let Some(object) = before_dot(&node) {
                     let fields = object.as_ref().map_or(Fields::Unknown, |o| self.fields(o));
                     let scoped = matches!(
@@ -234,16 +297,17 @@ impl<'a> Resolver<'a> {
                         Fields::Block { literal: true, .. } | Fields::Monadic(_)
                     );
                     if scoped || can_be_looked_up {
-                        if let Some(target) = self.field(object.as_ref(), name) {
+                        if let Some(field) = self.field(object.as_ref(), name) {
                             return Resolution {
-                                target: Some(target),
-                                certain,
+                                certain: certain && field.certain,
+                                ..field
                             };
                         }
                         certain &= match &fields {
                             Fields::Block { block, .. } => !is_open(block),
                             Fields::Monadic(block) => block.kind() == SyntaxKind::BRACKET_BLOCK,
-                            Fields::Namespace(..) | Fields::Import(_) => true,
+                            Fields::Namespace(symbol, _) => symbol.is_whole,
+                            Fields::Import(_) => true,
                             Fields::Unknown => false,
                         };
                     }
@@ -252,8 +316,12 @@ impl<'a> Resolver<'a> {
 
             let (names, meta) = match parent.kind() {
                 SyntaxKind::BLOCK | SyntaxKind::BRACKET_BLOCK
-                    if node.kind() == SyntaxKind::DECLARATION && is_monadic(&parent) =>
+                    if node.kind() == SyntaxKind::DECLARATION
+                        && self.binding(&parent) != Binding::Together =>
                 {
+                    if self.binding(&parent) == Binding::Unknown {
+                        certain &= !self.declared(&parent).contains_key(name);
+                    }
                     if let Some(binder) = bound_before(&node, name) {
                         return here(&binder, certain);
                     }
@@ -309,7 +377,7 @@ impl<'a> Resolver<'a> {
                 .filter_map(Declaration::cast)
                 .filter_map(|d| scope::declared_name(&d.head()?))
                 .collect();
-            if is_monadic(scope) {
+            if self.binding(scope) == Binding::InTurn {
                 names.reverse();
             }
             names
@@ -348,33 +416,179 @@ impl<'a> Resolver<'a> {
     }
 
     /// The field `name` of the element `object`, if it is known to have it.
-    fn field(&self, object: Option<&SyntaxNode>, name: &str) -> Option<Target> {
+    fn field(&self, object: Option<&SyntaxNode>, name: &str) -> Option<Resolution> {
         match self.fields(object?) {
-            Fields::Block { block, .. } | Fields::Monadic(block) => self
-                .declared(&block)
-                .get(name)
-                .map(|t| Target::Here(t.text_range())),
+            Fields::Block { block, .. } | Fields::Monadic(block) => {
+                self.declared(&block).get(name).map(|t| here(t, true))
+            }
             Fields::Namespace(symbol, mut path) => {
                 let child = symbol.children.iter().find(|c| c.name == name)?;
                 path.push(name.to_string());
-                Some(Target::Elsewhere(path, Some(location(child))))
+                Some(Resolution {
+                    target: Some(Target::Elsewhere(path, Some(location(child)))),
+                    // Whatever the prelude does with it, it is not of this
+                    // file.
+                    certain: symbol.is_whole || symbol.source == SymbolSource::Prelude,
+                })
             }
             Fields::Import(unit) => {
                 let symbol = *unit.names.lookup(name).first()?;
-                Some(Target::Elsewhere(
-                    vec![name.to_string()],
-                    Some(location(symbol)),
-                ))
+                Some(Resolution {
+                    target: Some(elsewhere(name, location(symbol))),
+                    certain: true,
+                })
             }
             Fields::Unknown => None,
         }
+    }
+
+    /// How the block, bracket block or unit `node` binds its names, by the
+    /// rules of the desugarer.
+    fn binding(&self, node: &SyntaxNode) -> Binding {
+        if node.kind() == SyntaxKind::BRACKET_BLOCK {
+            return Binding::InTurn;
+        }
+        match Block::cast(node.clone()).and_then(|b| monad_of(&b)) {
+            None => Binding::Together,
+            Some(Monad::Explicit { .. }) => Binding::InTurn,
+            // The monad is looked up when the program runs.
+            Some(Monad::Namespace(_)) if after_dot(node) => Binding::InTurn,
+            Some(Monad::Namespace(name)) => self.monad_named(&name, node.text_range().start()),
+        }
+    }
+
+    /// How a block that starts at `offset` and names the monad `name` binds
+    /// its names: in turn if `name` is declared as a monad before that, at
+    /// the top of the document or of a file that is imported for all of it.
+    fn monad_named(&self, name: &str, offset: TextSize) -> Binding {
+        let monads = self.monads.get_or_init(|| {
+            self.root
+                .children()
+                .filter_map(Declaration::cast)
+                .filter(symbol_table::is_monad)
+                .filter_map(|d| {
+                    let token = scope::declared_name(&d.head()?)?;
+                    Some((
+                        scope::name_text(&token)?.to_string(),
+                        token.text_range().end(),
+                    ))
+                })
+                .collect()
+        });
+        let is_monad = |table: &SymbolTable| table.lookup(name).iter().any(|s| s.is_monad);
+        if monads.iter().any(|(n, end)| n == name && *end <= offset) || is_monad(self.prelude) {
+            return Binding::InTurn;
+        }
+        let mut units = Vec::new();
+        let mut read_all = true;
+        for token in unit_imports(&self.root) {
+            let spec = token.as_ref().and_then(ImportSpec::read);
+            read_all &= self.add_units(spec.as_ref(), &mut units);
+        }
+        if units.iter().any(|u| is_monad(&u.names)) {
+            Binding::InTurn
+        } else if !read_all || self.imports.iter().any(|u| is_monad(&u.names)) {
+            Binding::Unknown
+        } else {
+            Binding::Together
+        }
+    }
+
+    /// Add the file that `spec` imports, and those that it imports in turn,
+    /// to `units`. False if one of them cannot be read.
+    fn add_units(&self, spec: Option<&ImportSpec>, units: &mut Vec<&'a ImportedUnit>) -> bool {
+        let Some(unit) = spec.and_then(|s| self.unit(&s.input)) else {
+            // Only a file of eucalypt declares monads.
+            return spec.is_some_and(|s| s.input.format() != "eu");
+        };
+        if units.iter().any(|u| u.path == unit.path) {
+            return true;
+        }
+        units.push(unit);
+        let mut read_all = true;
+        for import in &unit.imports {
+            read_all &= self.add_units(import.as_ref().map(|(spec, _)| spec), units);
+        }
+        read_all
+    }
+
+    /// The block that is the whole value of the property that `token`
+    /// names, if its fields are those that it declares.
+    fn value_block(&self, token: &SyntaxToken) -> Option<SyntaxNode> {
+        let Binder::Declared { scope } = scope::binder(token)? else {
+            return None;
+        };
+        // A monadic block's names are given what the action returns, not
+        // what is written.
+        if self.binding(&scope) != Binding::Together {
+            return None;
+        }
+        let declaration = token.parent_ancestors().find_map(Declaration::cast)?;
+        if !matches!(
+            declaration.head()?.classify_declaration(),
+            DeclarationKind::Property(_)
+        ) {
+            return None;
+        }
+        match declaration.body()?.soup()?.singleton()? {
+            Element::Block(b)
+                if self.binding(b.syntax()) == Binding::Together && !is_embedding(&b) =>
+            {
+                Some(b.syntax().clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// What the names of its monad refer to in each block that binds its
+    /// names in turn. Such a block looks its monad up where it is, from
+    /// inside the names that it binds.
+    pub(super) fn monads_in_use(&self) -> Vec<Resolution> {
+        let pairs = self.pairs.get_or_init(|| {
+            let imported = self.imports.iter().flat_map(|u| u.pairs.iter().cloned());
+            names_of_pairs(&self.root)
+                .into_iter()
+                .chain(imported)
+                .collect()
+        });
+        let mut found = Vec::new();
+        for node in self.root.descendants() {
+            let names = if let Some(block) = Block::cast(node.clone()) {
+                match monad_of(&block) {
+                    Some(monad) if self.binding(&node) != Binding::Together => monad.names(),
+                    _ => continue,
+                }
+            } else if let Some(pair) = BracketBlock::cast(node.clone()) {
+                let pair = pair.bracket_pair_name();
+                let names = pairs.iter().filter(|(p, _)| Some(p) == pair.as_ref());
+                names.map(|(_, name)| name.clone()).collect()
+            } else {
+                continue;
+            };
+            let last = node.children().filter_map(Declaration::cast).last();
+            let from = last.map_or(node.clone(), |d| d.syntax().clone());
+            found.extend(
+                names
+                    .iter()
+                    .map(|name| match self.declared(&node).get(name) {
+                        Some(token) => here(token, true),
+                        None => self.resolve_from(&from, name),
+                    }),
+            );
+        }
+        found
     }
 
     /// What is known of the value of `object`, the element before a dot.
     fn fields(&self, object: &SyntaxNode) -> Fields<'a> {
         match object.kind() {
             SyntaxKind::BRACKET_BLOCK => Fields::Monadic(object.clone()),
-            SyntaxKind::BLOCK if is_monadic(object) => Fields::Monadic(object.clone()),
+            SyntaxKind::BLOCK if self.binding(object) != Binding::Together => {
+                Fields::Monadic(object.clone())
+            }
+            SyntaxKind::BLOCK if Block::cast(object.clone()).is_some_and(|b| is_embedding(&b)) => {
+                Fields::Unknown
+            }
             SyntaxKind::BLOCK => Fields::Block {
                 block: object.clone(),
                 literal: true,
@@ -401,10 +615,13 @@ impl<'a> Resolver<'a> {
                 let token = self.root.token_at_offset(range.start()).right_biased();
                 match token {
                     Some(t) if t.kind() == SyntaxKind::STRING => self.named_import(&t),
-                    Some(t) => value_block(&t).map_or(Fields::Unknown, |block| Fields::Block {
-                        block,
-                        literal: false,
-                    }),
+                    Some(t) => {
+                        self.value_block(&t)
+                            .map_or(Fields::Unknown, |block| Fields::Block {
+                                block,
+                                literal: false,
+                            })
+                    }
                     None => Fields::Unknown,
                 }
             }
@@ -422,7 +639,13 @@ impl<'a> Resolver<'a> {
                         return Fields::Namespace(symbol, path.clone());
                     }
                 }
-                Fields::Unknown
+                // The name of an import of an imported file.
+                self.imports
+                    .iter()
+                    .flat_map(|unit| unit.imports.iter().flatten())
+                    .find(|(_, name)| name.as_ref() == Some(place))
+                    .and_then(|(spec, _)| self.unit(&spec.input))
+                    .map_or(Fields::Unknown, Fields::Import)
             }
             Target::Elsewhere(_, None) => Fields::Unknown,
         }
@@ -457,28 +680,64 @@ impl<'a> Resolver<'a> {
             let target = match (&spec.name, self.unit(&spec.input)) {
                 (Some((prefix, range)), _) if prefix == name => Target::Here(*range),
                 (Some(_), _) => continue,
-                (None, Some(unit)) => match unit.names.lookup(name).first() {
-                    Some(symbol) => {
-                        Target::Elsewhere(vec![name.to_string()], Some(location(symbol)))
+                (None, Some(unit)) => match self.look_in_unit(unit, name, &mut Vec::new()) {
+                    FromImports::Found(target) => target,
+                    FromImports::NotThere => continue,
+                    FromImports::Maybe(None) => {
+                        maybe = true;
+                        continue;
                     }
-                    None => continue,
+                    FromImports::Maybe(Some(target)) => {
+                        return FromImports::Maybe(Some(target));
+                    }
                 },
                 (None, None) => {
                     maybe = true;
                     continue;
                 }
             };
-            return if maybe {
-                FromImports::Maybe(Some(target))
-            } else {
-                FromImports::Found(target)
+            return FromImports::found(target, maybe);
+        }
+        FromImports::not_found(maybe)
+    }
+
+    /// Look `name` up in an imported file: in what it declares, then in what
+    /// it imports for all of it, which can be seen where it is imported.
+    fn look_in_unit(
+        &self,
+        unit: &'a ImportedUnit,
+        name: &str,
+        seen: &mut Vec<&'a Path>,
+    ) -> FromImports {
+        if let Some(symbol) = unit.names.lookup(name).first() {
+            return FromImports::Found(elsewhere(name, location(symbol)));
+        }
+        // Files that import each other are an error.
+        if seen.contains(&unit.path.as_path()) {
+            return FromImports::NotThere;
+        }
+        seen.push(&unit.path);
+        let mut maybe = false;
+        for import in unit.imports.iter().rev() {
+            let Some((spec, place)) = import else {
+                maybe = true;
+                continue;
             };
+            match (&spec.name, place, self.unit(&spec.input)) {
+                (Some((prefix, _)), Some(place), _) if prefix == name => {
+                    return FromImports::found(elsewhere(name, place.clone()), maybe);
+                }
+                (Some(_), ..) => {}
+                (None, _, None) => maybe = true,
+                (None, _, Some(unit)) => match self.look_in_unit(unit, name, seen) {
+                    FromImports::Found(target) => return FromImports::found(target, maybe),
+                    FromImports::NotThere => {}
+                    FromImports::Maybe(None) => maybe = true,
+                    found => return found,
+                },
+            }
         }
-        if maybe {
-            FromImports::Maybe(None)
-        } else {
-            FromImports::NotThere
-        }
+        FromImports::not_found(maybe)
     }
 }
 
@@ -487,6 +746,10 @@ fn here(token: &SyntaxToken, certain: bool) -> Resolution {
         target: Some(Target::Here(token.text_range())),
         certain,
     }
+}
+
+fn elsewhere(name: &str, place: Location) -> Target {
+    Target::Elsewhere(vec![name.to_string()], Some(place))
 }
 
 fn location(symbol: &SymbolInfo) -> Location {
@@ -517,48 +780,77 @@ fn before_dot(node: &SyntaxNode) -> Option<Option<SyntaxNode>> {
     Some(previous(&dot))
 }
 
-/// The block that is the whole value of the property that `token` names.
-fn value_block(token: &SyntaxToken) -> Option<SyntaxNode> {
-    let Binder::Declared { scope } = scope::binder(token)? else {
-        return None;
-    };
-    // A monadic block's names are given what the action returns, not what
-    // is written.
-    if is_monadic(&scope) {
-        return None;
+/// Whether a dot follows the element `node`.
+fn after_dot(node: &SyntaxNode) -> bool {
+    std::iter::successors(node.next_sibling_or_token(), |e| e.next_sibling_or_token())
+        .find(|e| !e.kind().is_trivial())
+        .and_then(|e| e.into_node()?.first_token())
+        .is_some_and(|t| t.kind() == SyntaxKind::OPERATOR_IDENTIFIER && t.text() == ".")
+}
+
+/// The monad that a block is tagged with.
+enum Monad {
+    /// `{ :io … }`, `{ { monad: io } … }` or `{ { :monad namespace: io } … }`.
+    Namespace(String),
+    /// `{ { :monad bind: f return: g } … }`.
+    Explicit { bind: String, unit: String },
+}
+
+impl Monad {
+    /// The names by which it is looked up.
+    fn names(self) -> Vec<String> {
+        match self {
+            Self::Namespace(name) => vec![name],
+            Self::Explicit { bind, unit } => vec![bind, unit],
+        }
     }
-    let declaration = token.parent_ancestors().find_map(Declaration::cast)?;
-    if !matches!(
-        declaration.head()?.classify_declaration(),
-        DeclarationKind::Property(_)
-    ) {
-        return None;
-    }
-    match declaration.body()?.soup()?.singleton()? {
-        Element::Block(b) if !is_monadic(b.syntax()) => Some(b.syntax().clone()),
+}
+
+/// The monad that `block` is tagged with, as the desugarer reads it
+/// (`extract_block_monad_spec_from_raw`).
+fn monad_of(block: &Block) -> Option<Monad> {
+    let meta = block.meta()?.soup()?;
+    match meta.elements().next()? {
+        // With more after it, a symbol says nothing of a monad.
+        Element::Lit(lit) if meta.singleton().is_some() => {
+            let text = lit.syntax().text().to_string();
+            let name = text.strip_prefix(':')?;
+            (!matches!(name, "main" | "suppress")).then(|| Monad::Namespace(name.to_string()))
+        }
+        Element::Block(spec) => {
+            let value = |key| value_of_key(&spec, key).and_then(|d| scope::named_by(&d));
+            if !scope::is_tagged_monad(&spec) {
+                return value("monad").map(Monad::Namespace);
+            }
+            value("namespace").map(Monad::Namespace).or_else(|| {
+                let (bind, unit) = (value("bind")?, value("return")?);
+                Some(Monad::Explicit { bind, unit })
+            })
+        }
         _ => None,
     }
 }
 
-/// Whether `node` is a block that binds its names one after another in a
-/// monad: a bracket block, or one tagged as `{ :io … }`,
-/// `{ { monad: … } … }` or `{ { :monad … } … }`.
-fn is_monadic(node: &SyntaxNode) -> bool {
-    if node.kind() == SyntaxKind::BRACKET_BLOCK {
-        return true;
-    }
-    let meta = Block::cast(node.clone())
-        .and_then(|b| b.meta())
-        .and_then(|m| m.soup());
-    match meta.as_ref().and_then(|s| s.elements().next()) {
-        // With more after it, a symbol says nothing of a monad.
-        Some(Element::Lit(lit)) if meta.and_then(|s| s.singleton()).is_some() => {
-            matches!(lit.value(), Some(LiteralValue::Sym(s))
-                if !matches!(s.value(), Some("main" | "suppress")))
-        }
-        Some(Element::Block(b)) => b.meta().is_some() || has_key(&b, "monad"),
-        _ => false,
-    }
+/// The names that each bracket pair defined under `root` uses where the
+/// brackets are used, with the pair.
+fn names_of_pairs(root: &SyntaxNode) -> Vec<(String, String)> {
+    root.descendants()
+        .filter_map(Declaration::cast)
+        .filter_map(|d| {
+            let block = scope::monad_of_pair(&d)?;
+            let DeclarationKind::BracketBlockDef(_, pair) = d.head()?.classify_declaration() else {
+                return None;
+            };
+            Some((pair.bracket_pair_name()?, block))
+        })
+        .flat_map(|(pair, block)| {
+            scope::MONAD_KEYS
+                .iter()
+                .filter_map(|key| scope::named_by(&value_of_key(&block, key)?))
+                .map(|name| (pair.clone(), name))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// The last name spelt `name` that is bound before `declaration` in the same
@@ -570,6 +862,36 @@ fn bound_before(declaration: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
         .find(|token| scope::name_text(token) == Some(name))
 }
 
+/// The next declaration of the name `token` in the same block as its own.
+fn bound_after(token: &SyntaxToken) -> Option<SyntaxToken> {
+    let declaration = token.parent_ancestors().find_map(Declaration::cast)?;
+    std::iter::successors(declaration.syntax().next_sibling(), |n| n.next_sibling())
+        .filter_map(Declaration::cast)
+        .filter_map(|d| scope::declared_name(&d.head()?))
+        .find(|other| scope::name_text(other) == scope::name_text(token))
+}
+
+/// Whether the value of `block` is what its `parse-embed:` names, and not
+/// the block itself.
+fn is_embedding(block: &Block) -> bool {
+    let meta = block.meta().and_then(|m| m.soup());
+    meta.is_some_and(|s| {
+        s.elements()
+            .any(|e| matches!(e, Element::Block(b) if has_key(&b, "parse-embed")))
+    })
+}
+
+/// Whether the value of `declaration` is one block whose fields are those
+/// that it declares, whatever the rest of the program is.
+pub(super) fn is_whole_block(declaration: &Declaration) -> bool {
+    match declaration.body().and_then(|b| b.soup()?.singleton()) {
+        Some(Element::Block(b)) => {
+            monad_of(&b).is_none() && !is_embedding(&b) && !is_open(b.syntax())
+        }
+        _ => false,
+    }
+}
+
 /// Whether the value of `block` can hold more than what it declares.
 fn is_open(block: &SyntaxNode) -> bool {
     Block::cast(block.clone())
@@ -577,7 +899,7 @@ fn is_open(block: &SyntaxNode) -> bool {
         .is_some_and(|m| {
             m.soup().is_some_and(|s| {
                 s.elements().any(|e| match e {
-                    Element::Block(b) => has_key(&b, "import") || has_key(&b, "parse-embed"),
+                    Element::Block(b) => has_key(&b, "import"),
                     _ => true,
                 })
             })
@@ -588,7 +910,7 @@ fn has_key(block: &Block, key: &str) -> bool {
     value_of_key(block, key).is_some()
 }
 
-fn value_of_key(block: &Block, key: &str) -> Option<Declaration> {
+pub(super) fn value_of_key(block: &Block, key: &str) -> Option<Declaration> {
     block.declarations().find(|d| {
         matches!(
             d.head().map(|h| h.classify_declaration()),
@@ -616,6 +938,14 @@ impl ImportSpec {
         });
         Some(Self { name, input })
     }
+}
+
+/// The imports that the metadata of the unit `root` gives, as
+/// [`import_strings`] does.
+fn unit_imports(root: &SyntaxNode) -> Vec<Option<SyntaxToken>> {
+    let meta = root.children().find_map(BlockMetadata::cast);
+    meta.and_then(|m| m.soup())
+        .map_or_else(Vec::new, |soup| import_strings(&soup))
 }
 
 /// The strings in the `import:` key of some metadata, in order, with `None`
@@ -798,7 +1128,7 @@ mod tests {
             // Metadata is outside the block, and outside the parameters.
             "«*x»: 1\na: { { k: «x» } x: 2 }\n",
             "«*x»: 1\n` { k: «x» }\nf(x): x\n",
-            // The first of two declarations is the one that is used.
+            // Patterns.
             "f({k: «*a»}, [h : t]): «a» + h ++ t\n",
             "a: 1\nf([«*a», [b, c]]): «a» + b\n",
             "f([h : «*t»]): \"{«t»}\"\nt: 2\n",
@@ -894,6 +1224,10 @@ mod tests {
             "{ import: \"lib=import_lib.eu\" }\ndouble: 1\na: lib.«double»(double)\nb: lib.«double»(2)\n",
             "a: { { import: \"import_lib.eu\" } b: «double»(1) }\nc: double\n",
             "` { import: \"import_lib.eu\" }\na: «double»(1)\nb: double(2)\n",
+            // Through a file that imports it.
+            "{ import: \"import_more.eu\" }\na: «double»(1)\n",
+            "double: 1\na: { { import: \"import_more.eu\" } b: «double»(1) }\nc: double\n",
+            "{ import: \"import_more.eu\" }\na: named.«double»(1)\n",
         ] {
             session.run_pipeline(&Marked::new(marked).text);
             let expected = check_places(&session, marked);
@@ -908,6 +1242,97 @@ mod tests {
                 assert!(refusal.contains("not defined in this file"), "{refusal}");
             }
         }
+    }
+
+    #[test]
+    fn a_name_that_an_import_may_define_is_not_renamed() {
+        let mut session = importing_session();
+        let source = |rest: &str| format!("{{ import: \"import_more.eu\" }}\n{rest}");
+        // These have, or may have, an `x` that is not written out.
+        for value in ["made", "merged", "embedded", "opened", "in-turn"] {
+            let marked = source(&format!("«*x»: 1\na: {value}.(«x» + 1)\n"));
+            session.run_pipeline(&Marked::new(&marked).text);
+            check_refused(&mut session, &marked, "may or may not");
+        }
+        let marked = source("«*y»: 1\na: embedded.core.(«y» + 1)\n");
+        session.run_pipeline(&Marked::new(&marked).text);
+        check_refused(&mut session, &marked, "may or may not");
+        // These do not have an `x`.
+        let marked = source("«*x»: 1\na: plain.(«x» + a)\nb: named.(«x» + 1)\n");
+        session.run_pipeline(&Marked::new(&marked).text);
+        check(&mut session, &marked, "renamed");
+        // The name of an import comes with the file, but not as its field.
+        let marked = source("a: named.double(1)\n");
+        session.run_pipeline(&marked);
+        let (uri, range) = definition(&session, Position::new(1, 3)).expect("a definition");
+        assert_eq!(uri, test_uri("import_more.eu"));
+        assert_eq!(
+            range,
+            Range::new(Position::new(0, 29), Position::new(0, 34))
+        );
+        // Data that a file imports may have any name.
+        let marked = "«*x»: 1\na: { { import: \"import_data.eu\" } b: «x» }\n";
+        session.run_pipeline(&Marked::new(marked).text);
+        check_refused(&mut session, marked, "may or may not");
+        // A file that cannot be read may define anything.
+        let marked = "«*x»: 1\na: { { import: \"no-such-file.eu\" } b: «x» }\n";
+        check_refused(&mut session, marked, "may or may not");
+    }
+
+    #[test]
+    fn a_block_binds_in_turn_only_in_a_monad() {
+        let step = "step: { bind(m, f): f(m + 1) return(v): v }\n";
+        let monad = format!("` {{ monad: true }}\n{step}");
+        let mut session = LspTestSession::new();
+        let mut agree = |marked: &str| check(&mut session, marked, "renamed");
+        // `:step` is not known to be a monad, at least not yet.
+        agree("b: 7\na: { :step c: «b» «*b»: 1 }\n");
+        agree(&format!("{step}b: 7\na: {{ :step c: «b» «*b»: 1 }}\n"));
+        agree(&format!("b: 7\na: {{ :step c: «b» «*b»: 1 }}\n{monad}"));
+        agree("b: 7\na: { { monad: step } c: «b» «*b»: 1 }\n");
+        agree("b: 7\na: { { :monad bind: step } c: «b» «*b»: 1 }\n");
+        agree("b: 7\na: { { k: { :monad } } c: «b» «*b»: 1 }\n");
+        agree("a: { :step x: { «*b»: 1 } }\nc: a.x.«b»\n");
+        agree("b: 7\na: { :suppress c: «b» «*b»: 1 }.(c + 1)\n");
+        // It is one, or a dot follows, which makes it one.
+        agree(&format!("{monad}«*b»: 7\na: {{ :step c: «b» b: 1 }}\n"));
+        agree("«*b»: 7\na: { :step c: «b» b: 1 }.(c + b)\n");
+        agree("«*b»: 7\na: { :let c: «b» b: 1 }\n");
+        agree("«*b»: 7\na: { { monad: let } c: «b» b: 1 }\n");
+        agree("«*b»: 7\na: { { monad: :let } c: «b» b: 1 }\n");
+        agree("«*b»: 7\na: { { :monad bind: b1 return: r1 } c: «b» b: 1 }\n");
+
+        let mut session = importing_session();
+        let marked = "{ import: \"import_more.eu\" }\n«*b»: 7\na: { :step c: «b» b: 1 }\n";
+        session.run_pipeline(&Marked::new(marked).text);
+        check(&mut session, marked, "renamed");
+        // Whether a file that only a block imports has made it one yet
+        // depends on the order in which files are read.
+        let marked = "a: { { import: \"import_more.eu\" } b: 7 }\n\
+                      «*b»: 7\nc: { :step c: «b» b: 1 }\n";
+        session.run_pipeline(&Marked::new(marked).text);
+        check_refused(&mut session, marked, "may or may not");
+
+        // Nor is it known with a file that cannot be read.
+        let mut session = LspTestSession::new();
+        let marked = "{ import: \"no-such-file.eu\" }\n«*b»: 7\na: { :step c: «b» b: 1 }\n";
+        check_refused(&mut session, marked, "may or may not");
+        let marked = "{ import: \"no-such-file.eu\" }\na: { :step «*b»: 1 b: 2 }\n";
+        check_refused(&mut session, marked, "may or may not");
+        let marked = "{ import: \"no-such-file.eu\" }\nb: 7\na: { :step «*b»: 1 c: «b» }\n";
+        check_refused(&mut session, marked, "may or may not");
+    }
+
+    #[test]
+    fn the_fields_of_an_embedding_are_not_known() {
+        let mut session = LspTestSession::new();
+        let marked = "o: { { parse-embed: \"v\" } v: { x: 7 } «*x»: 2 }\nout: o.x\n";
+        check_refused(&mut session, marked, "may or may not");
+        let marked = "o: { { parse-embed: \"v\" } v: { x: 7 } x: 2 }\nout: o.«x»\n";
+        session.open(&Marked::new(marked).text);
+        check_unknown(&session, marked);
+        let marked = "«*x»: 1\nout: { { parse-embed: \"v\" } v: { x: 7 } }.(«x»)\n";
+        check_refused(&mut session, marked, "may or may not");
     }
 
     #[test]
