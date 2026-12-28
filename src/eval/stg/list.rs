@@ -476,9 +476,10 @@ impl StgIntrinsic for ListNth {
         };
         let smid = machine.annotation();
 
-        // Bounded traversal through data_tag/data_field. Forcing only the n+1 cells we visit restores the lazy invariant: a
-        // list well-formed up to index n succeeds even when its tail beyond n
-        // would error if forced (eu-xk49). No handle is held across a force —
+        // Bounded traversal through data_tag/data_field. Forcing only the
+        // n+1 cells we visit restores the lazy invariant: a list well-formed up
+        // to index n succeeds even when its tail beyond n would error if
+        // forced (eu-xk49). No handle is held across a force —
         // each force consumes the handle it is given — so it is GC-safe. Each
         // tail is forced in place (`force_field`), so the cells are memoised
         // for the next reader of the list (eu-14ya9).
