@@ -2544,8 +2544,8 @@ pub fn test_typecheck_041_narrowing_cond_no_warn() {
 }
 
 #[test]
-pub fn test_typecheck_042_narrowing_rebind_no_false_positive() {
-    run_typecheck_test("042_narrowing_rebind_no_false_positive.eu");
+pub fn test_typecheck_042_narrowing_rebind_not_narrowed() {
+    run_typecheck_test("042_narrowing_rebind_not_narrowed.eu");
 }
 
 #[test]
@@ -6244,6 +6244,18 @@ pub fn test_typecheck_221_closed_record_extra_field() {
 #[test]
 pub fn test_typecheck_222_nullable_and_fallible() {
     run_typecheck_test("222_nullable_and_fallible.eu");
+}
+
+/// Test 223: the prelude's operators check their operands
+#[test]
+pub fn test_typecheck_223_operator_operands() {
+    run_typecheck_test("223_operator_operands.eu");
+}
+
+/// Test 224: correct uses of the prelude's operators do not warn
+#[test]
+pub fn test_typecheck_224_operators_no_warning() {
+    run_typecheck_test("224_operators_no_warning.eu");
 }
 
 /// A key overridden by block merge, or repeated in another block, is not a

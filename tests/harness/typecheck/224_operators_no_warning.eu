@@ -1,0 +1,32 @@
+{ import: "lens.eu" }
+
+# Correct uses of the prelude's operators, which must not warn.
+sums: { whole: 1 + 2 rest: 7 - 2 * 3 split: 9 / 2 raised: 2 ^ 3 }
+a: arr.from-flat([2, 2], [1, 2, 3, 4])
+arrays: { both: a + a scaled: a * 2 shifted: 1 + a divided: a / 2 }
+item: a !! [0, 1]
+ordered: [1 < 2, "a" < "b", :a < :b, t"2024-01-01" < t"2024-01-02"]
+mixed: [1 = "one", :a = "a", null ≠ 1, [1] = { a: 1 }]
+
+# The value at a literal index of a tuple is of that element's type.
+second-doubled: ["x", 2, :c] !! 1 * 2
+
+# Filtering by a type test leaves only values of that type.
+numbers: [1, "a", 2] filter(number?) map(+ 1)
+
+# Composition, of functions, blocks and lenses.
+shown: 3 (inc ; str.of ; str.to-upper)
+backwards: 3 (str.of ∘ inc)
+merged: { y: 2 } (identity ; { x: 1 })
+nested: { a: { b: 1 } } over(at(:a) ∘ at(:b), + 1)
+
+# An operand of unknown type suits every overload.
+twice(x): x + x
+plus-each(xs, n): xs map(+ n)
+total: plus-each([1, 2], 3) foldl(+, 0)
+
+` { type: "number → number" }
+half(n): n / 2
+
+# `when` may change the type.
+described: 3 when(pos?, str.of)

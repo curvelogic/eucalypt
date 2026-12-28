@@ -1,14 +1,14 @@
 //! Distribute fixity metadata from definition site to call site.
 use crate::common::environment::SimpleEnvironment;
-use crate::common::sourcemap::{Smid, SourceMap};
+use crate::common::sourcemap::Smid;
 use crate::core::binding::Var;
 use crate::core::error::CoreError;
 use crate::core::expr::*;
 use crate::core::typecheck::check::{extract_string_literal, is_bool_true};
 use std::collections::HashMap;
 
-pub fn distribute(expr: RcExpr, source_map: &SourceMap) -> Result<RcExpr, CoreError> {
-    Distributor::new(source_map).dist(expr)
+pub fn distribute(expr: RcExpr) -> Result<RcExpr, CoreError> {
+    Distributor::default().dist(expr)
 }
 
 /// Distribute fixities with a seed frame of prelude operator metadata.
@@ -22,9 +22,8 @@ pub fn distribute(expr: RcExpr, source_map: &SourceMap) -> Result<RcExpr, CoreEr
 pub fn distribute_with_prelude(
     expr: RcExpr,
     prelude_operators: &HashMap<String, crate::driver::unit_interface::OperatorInfo>,
-    source_map: &SourceMap,
 ) -> Result<RcExpr, CoreError> {
-    let mut d = Distributor::new(source_map);
+    let mut d = Distributor::default();
     let seed_frame: Frame = prelude_operators
         .iter()
         .map(|(name, info)| (name.clone(), (info.smid, info.fixity, info.precedence)))
@@ -142,50 +141,27 @@ fn typing_metadata(meta: &RcExpr) -> Option<RcExpr> {
 
 /// Distribute maintains state as we traverse through the tree
 /// accumulating correspondence between names and operator metadata
-pub struct Distributor<'smap> {
+#[derive(Default)]
+pub struct Distributor {
     env: Env,
-    /// Says which operators are defined in a user's file.
-    source_map: &'smap SourceMap,
 }
 
-impl<'smap> Distributor<'smap> {
-    fn new(source_map: &'smap SourceMap) -> Self {
-        Distributor {
-            env: Env::default(),
-            source_map,
-        }
-    }
-
-    /// Whether `smid` is a location in a user's file, not in a library that
-    /// comes with `eu`.
-    fn in_user_file(&self, smid: Smid) -> bool {
-        self.source_map
-            .source_info_for_smid(smid)
-            .and_then(|info| info.file)
-            .is_some_and(|file| self.source_map.is_user_file(file))
-    }
-
+impl Distributor {
     /// If an expression defines an operator, strip off (and return)
     /// the operator metadata and expose the operator callable.
     ///
-    /// An operator defined in a user's file keeps the part of its metadata
-    /// that the type checker reads (see [`typing_metadata`]), so the checker
-    /// treats it as any other declaration. `meta` shows that part at run time
-    /// unless the operator is inlined, as for a function. The rest goes, as it
-    /// always has: evaluation must not see an `export:` or `tag:` it ignored
-    /// before. A
-    /// library operator loses it all: the checker does not hold calls to the
-    /// prelude's operators to their annotations, which are too narrow for
-    /// some correct uses (`∘` between lenses, for one).
+    /// An operator keeps the part of its metadata that the type checker reads
+    /// (see [`typing_metadata`]), so the checker treats it as any other
+    /// declaration. `meta` shows that part at run time unless the operator is
+    /// inlined, as for a function. The rest goes, as it always has: evaluation
+    /// must not see an `export:` or `tag:` it ignored before.
     fn expose_definition(&self, expr: RcExpr) -> (RcExpr, Option<OpMeta>) {
         match &*expr.inner {
             Expr::Meta(s, e, meta) => {
                 let (e, m) = self.expose_definition(e.clone());
-                if let Some((op_smid, _, _)) = m {
+                if m.is_some() {
                     match typing_metadata(meta) {
-                        Some(typing) if self.in_user_file(op_smid) => {
-                            (RcExpr::from(Expr::Meta(*s, e, typing)), m)
-                        }
+                        Some(typing) => (RcExpr::from(Expr::Meta(*s, e, typing)), m),
                         _ => (e, m),
                     }
                 } else {
@@ -295,7 +271,7 @@ pub mod tests {
             soup(vec![num(1), infixl(50, var(plus)), num(2)]),
         );
 
-        assert_eq!(distribute(expr, &SourceMap::new()).unwrap(), expected);
+        assert_eq!(distribute(expr).unwrap(), expected);
     }
 
     #[test]
@@ -319,7 +295,7 @@ pub mod tests {
             ),
         );
 
-        assert_eq!(distribute(expr, &SourceMap::new()).unwrap(), expected);
+        assert_eq!(distribute(expr).unwrap(), expected);
     }
 
     #[test]
@@ -340,6 +316,6 @@ pub mod tests {
             soup(vec![num(1), infixr(90, var(minus)), num(2)]),
         );
 
-        assert_eq!(distribute(expr, &SourceMap::new()).unwrap(), expected);
+        assert_eq!(distribute(expr).unwrap(), expected);
     }
 }

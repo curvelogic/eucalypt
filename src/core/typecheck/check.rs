@@ -36,7 +36,7 @@ use crate::{
             error::{CallSite, TypeWarning, UncallableOperand},
             parse,
             resolve_typedata::resolve_aliases,
-            subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent},
+            subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent, is_subtype},
             types::{unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId},
             unify::{
                 apply_subst, free_higher_kinded_vars, fresh_var_id, freshen, freshen_forall,
@@ -225,11 +225,10 @@ pub struct PreludeSummary {
 
     /// Pre-cook operator type overloads for constraint discharge (§B2).
     ///
-    /// Operator definitions (e.g. `(l < r): __LT(l, r)`) have their `Meta`
-    /// wrapper stripped by cook, making their type annotations invisible to
-    /// the type checker.  This map captures the annotations before cook and
-    /// allows `discharge_constraint` to verify operator constraints even when
-    /// the scope-stack entry for the operator is `Any`.
+    /// An operator that a file does not use, but that a constraint names, has
+    /// been eliminated before the check.  This map captures its annotation
+    /// beforehand, so that `discharge_constraint` can still verify the
+    /// constraint.
     #[serde(with = "crate::common::serde_sorted")]
     pub operator_overloads: HashMap<String, TypeScheme>,
 }
@@ -348,10 +347,9 @@ pub struct Checker {
     /// Pre-cook operator overload types for constraint discharge (§B2).
     ///
     /// Populated from type annotations extracted from the raw (pre-cook)
-    /// expression before `distribute_fixities` strips `Meta` wrappers from
-    /// operator definitions.  Cook strips these wrappers, leaving operators
-    /// with `mono(any)` in the scope stack.  `discharge_constraint` consults
-    /// this map as a fallback when the scope lookup returns `Any`.
+    /// expression, before dead code elimination removes the operators that the
+    /// file does not use.  `discharge_constraint` consults this map as a
+    /// fallback when the scope has no type for the operator.
     ///
     /// Keyed by operator name (e.g. `"<"`, `">"`, `"+"`).
     operator_overloads: HashMap<String, TypeScheme>,
@@ -716,9 +714,9 @@ impl Checker {
         }
 
         // Look up the operator's declared type (body without freshening).
-        // First check the scope stack; if the scope gives `Any` (because cook
-        // stripped the operator's Meta annotation), fall back to the pre-cook
-        // operator overload map which was populated before distribute_fixities.
+        // First check the scope stack; if it has no type for the operator
+        // (because the operator was unused and so eliminated), fall back to the
+        // operator overload map, which was populated before that.
         let op_type_from_scope = self
             .scope_stack
             .iter()
@@ -1826,6 +1824,39 @@ impl Checker {
             }
         }
 
+        // ── FILTER by a type test ───────────────────────────────────────────
+        //
+        // The elements that `filter(number?)` keeps are numbers, as `x` is in
+        // the branch of `if(x number?, …)`.
+        if let ([pred, target], Some(SpecialFn::Filter)) = (spine_args.as_slice(), special) {
+            let test = self
+                .prelude_predicate(pred)
+                .filter(|test| !matches!(test, PredicateKind::Nil | PredicateKind::NonNil));
+            if let Some(test) = test {
+                let elem = match self.synthesise_once(target) {
+                    Type::Tuple(elems) => Some(Type::union(elems)),
+                    ty => ty.as_list().or_else(|| ty.as_non_empty()).cloned(),
+                };
+                if let Some(elem) = elem.filter(is_informative) {
+                    return Type::list(narrow_by_test(&elem, &test).0);
+                }
+            }
+        }
+
+        // ── `!!` on a tuple ─────────────────────────────────────────────────
+        //
+        // `t !! 2` with a literal index is the third element of a tuple. Any
+        // other is an element of some type in it.
+        if let ([target, index], Some(SpecialFn::Index)) = (spine_args.as_slice(), special) {
+            if let Some(index) = literal_count(index) {
+                if let Type::Tuple(elems) = self.synthesise_once(target) {
+                    if let Some(elem) = elems.get(index) {
+                        return elem.clone();
+                    }
+                }
+            }
+        }
+
         // ── DROP-on-Tuple precise typing (§A6.8) ───────────────────────────
         //
         // `drop(n)` with a literal count, applied to a `Tuple`, keeps the
@@ -1909,12 +1940,6 @@ impl Checker {
             }
             _ => None,
         };
-
-        // ── Uncallable argument to an operator's function parameter ─────────
-        //
-        // Cook strips a library operator's `Meta`, so its `type:` never reaches
-        // the scope and its applications are otherwise unchecked (eu-cro39).
-        self.check_uncallable_operator_args(head, &spine_args, func_name.as_deref(), call_site);
 
         // ── §A10: Monadic bind element-type pre-pass ─────────────────────────
         //
@@ -2149,23 +2174,7 @@ impl Checker {
 
                 let arg_type = self.synthesise(arg);
 
-                // A small list literal (≤ LIST_TUPLE_CAP items) synthesises as a tuple
-                // type rather than a list type.  When the parameter expects a constructor
-                // application — e.g. `[a]`, `IO(a)`, or an HKT variable `m a` — widen a
-                // homogeneous tuple to a list so that calls like `hk-id([1, 2, 3])` do
-                // not produce a spurious type mismatch.  Heterogeneous tuples are widened
-                // to `List(union)` to avoid masking head/tail precision elsewhere.
-                let arg_type = match (&arg_type, &param_applied) {
-                    (Type::Tuple(elems), Type::App(_, _)) if !elems.is_empty() => {
-                        let first = &elems[0];
-                        if elems.iter().all(|e| e == first) {
-                            Type::list(first.clone())
-                        } else {
-                            Type::list(Type::union(elems.iter().cloned()))
-                        }
-                    }
-                    _ => arg_type,
-                };
+                let arg_type = widen_tuple_for(&param_applied, arg_type);
 
                 if !is_informative(&arg_type) || !is_informative(&param_applied) {
                     // Gradual boundary — no warning.
@@ -2178,7 +2187,13 @@ impl Checker {
                 // otherwise suppress the warning.
                 if is_partial_type(&arg_type) && !is_partial_type(&param_applied) {
                     let message = build_arg_mismatch_message(func_name);
-                    self.emit_arg_mismatch(smid, call_site, &param_applied, &arg_type, &message);
+                    self.emit_arg_mismatch(
+                        arg,
+                        call_site,
+                        &param_applied,
+                        &arg_type,
+                        (func_name, &message),
+                    );
                     return apply_subst(&result_type, subst);
                 }
 
@@ -2198,11 +2213,11 @@ impl Checker {
                         {
                             let message = build_arg_mismatch_message(func_name);
                             self.emit_arg_mismatch(
-                                smid,
+                                arg,
                                 call_site,
                                 &param_applied,
                                 &arg_type,
-                                &message,
+                                (func_name, &message),
                             );
                         }
                         apply_subst(&result_type, subst)
@@ -2211,9 +2226,7 @@ impl Checker {
             }
 
             // Union-typed function — try each overload variant.
-            Type::Union(variants) => {
-                self.apply_union(smid, variants, arg, subst, func_name, call_site)
-            }
+            Type::Union(variants) => self.apply_union(variants, arg, subst, func_name, call_site),
 
             // Block application (catenation): record type applied to an argument.
             //
@@ -2372,13 +2385,12 @@ impl Checker {
 
     /// Apply a single argument to a union-typed (overloaded) function.
     ///
-    /// Tries each variant in order.  Commits to the first variant whose
-    /// parameter type unifies with the argument type.  If no variant matches
-    /// and the argument type is informative, emits a type warning.
+    /// The result is that of the variant whose parameter takes the argument.
+    /// When several do, as for an argument of unknown type, it is what
+    /// [`overload_result`] makes of them.  If none does, emits a type warning.
     /// `func_name` is included in the warning message when present.
     fn apply_union(
         &mut self,
-        smid: Smid,
         variants: Vec<Type>,
         arg: &RcExpr,
         subst: &mut Substitution,
@@ -2387,25 +2399,32 @@ impl Checker {
     ) -> Type {
         let arg_type = self.synthesise(arg);
 
-        if !is_informative(&arg_type) {
-            // Gradual boundary — cannot determine which overload applies.
-            return Type::Any;
-        }
-
+        // The substitution and result of each overload that takes `arg`. One
+        // of unknown type may suit them all.
+        let mut taken: Vec<(Substitution, Type)> = Vec::new();
         for variant in &variants {
             if let Type::Function(param_type, result_type) = variant {
                 let param_applied = apply_subst(param_type, subst);
+                let arg_type = widen_tuple_for(&param_applied, arg_type.clone());
+                let gradual = !is_informative(&arg_type) || !is_informative(&param_applied);
                 let mut trial = subst.clone();
-                // Try unification first (binds type variables)
-                if unify(&param_applied, &arg_type, &mut trial).is_ok() {
-                    *subst = trial;
-                    return apply_subst(result_type, subst);
+                if !gradual && unify(&param_applied, &arg_type, &mut trial).is_err() {
+                    trial = subst.clone();
+                    if !is_arg_subtype(&arg_type, &param_applied) {
+                        continue;
+                    }
                 }
-                // Fall back to consistency (e.g. Lens <: Traversal, or any ~ T)
-                if is_consistent(&arg_type, &param_applied) {
-                    return apply_subst(result_type, subst);
-                }
+                let result = apply_subst(result_type, &trial);
+                taken.push((trial, result));
             }
+        }
+        if taken.len() == 1 {
+            let (trial, result) = taken.remove(0);
+            *subst = trial;
+            return result;
+        }
+        if !taken.is_empty() {
+            return overload_result(taken.into_iter().map(|(_, result)| result).collect());
         }
 
         // No variant matched — build a union of expected parameter types for
@@ -2422,13 +2441,9 @@ impl Checker {
             .collect();
 
         if !param_types.is_empty() {
-            let expected = if param_types.len() == 1 {
-                param_types.into_iter().next().unwrap()
-            } else {
-                Type::Union(param_types)
-            };
+            let expected = Type::union(param_types);
             let message = build_overload_mismatch_message(func_name);
-            self.emit_arg_mismatch(smid, call_site, &expected, &arg_type, &message);
+            self.emit_arg_mismatch(arg, call_site, &expected, &arg_type, (func_name, &message));
         }
 
         Type::Any
@@ -2449,8 +2464,9 @@ impl Checker {
         let found = self.synthesise(arg);
         let is_partial = is_partial_type(&found) && !is_partial_type(expected);
         if is_informative(&found) && (is_partial || !is_arg_subtype(&found, expected)) {
-            let message = build_arg_mismatch_message(var_name(func));
-            self.emit_arg_mismatch(arg.smid(), call_site, expected, &found, &message);
+            let name = var_name(func);
+            let message = build_arg_mismatch_message(name);
+            self.emit_arg_mismatch(arg, call_site, expected, &found, (name, &message));
         }
         found
     }
@@ -3214,6 +3230,8 @@ impl Checker {
             }),
             "tail" => is_def(SpecialFn::Tail, &|_, body, _| is_intrinsic(body, "TAIL")),
             "drop" => is_def(SpecialFn::Drop, &|_, body, _| is_drop_def(body)),
+            "filter" => is_def(SpecialFn::Filter, &|_, body, _| is_filter_def(body)),
+            "!!" => is_def(SpecialFn::Index, &|_, body, _| is_index_def(body)),
             "lookup" => is_def(SpecialFn::Lookup, &|_, body, _| {
                 is_binary_call_of(body, "LOOKUP", [0, 1])
             }),
@@ -3574,83 +3592,38 @@ impl Checker {
         literal_text(body)
     }
 
-    /// Warn when an operator whose declared type takes a function at some
-    /// parameter is applied to a value that can never be called there — a
-    /// number, string, symbol, boolean, null or date-time — as in
-    /// `(+ 1) ; (-1)`, where `(-1)` is the number -1 (eu-cro39).
-    ///
-    /// Cook strips a library operator's `Meta`, so the operator is `any` in
-    /// scope and its declared type survives only in
-    /// [`Checker::operator_overloads`]. (An operator defined in a user's file
-    /// keeps its `Meta` and is checked as any other function is.) Only this
-    /// one mismatch is reported against it: checking operator applications in
-    /// full against those annotations is a wider change (it trips, among
-    /// others, on lenses composed with `∘`, which the annotations do not type
-    /// as functions).
-    /// The arguments' types are recorded so the generic path reuses them.
-    fn check_uncallable_operator_args(
-        &mut self,
-        head: &RcExpr,
-        args: &[&RcExpr],
-        func_name: Option<&str>,
-        call_site: CallSite,
-    ) {
-        let Some(name) = func_name else {
-            return;
-        };
-        let in_scope_is_any = self
-            .lookup_scheme_for_expr(head)
-            .is_none_or(|scheme| matches!(scheme.body, Type::Any));
-        if !in_scope_is_any {
-            return;
-        }
-        let Some(declared) = self.operator_overloads.get(name).map(|s| s.body.clone()) else {
-            return;
-        };
-        let mut remaining = &declared;
-        for arg in args {
-            let Type::Function(param, rest) = remaining else {
-                return;
-            };
-            if matches!(**param, Type::Function(_, _)) {
-                let arg_type = self.synthesise_once(arg);
-                if let Some(kind) = never_callable_kind(&arg_type) {
-                    let operand = UncallableOperand {
-                        callee: name.to_string(),
-                        kind,
-                        literal: literal_text(arg).or_else(|| self.bound_literal_text(arg)),
-                        hint: None,
-                    };
-                    let warning = TypeWarning::new(build_arg_mismatch_message(Some(name)))
-                        .at(arg.smid())
-                        .at_call(call_site)
-                        .with_types(self.describe(param), self.describe(&arg_type))
-                        .with_uncallable(operand);
-                    self.warnings.push(warning);
-                }
-            }
-            remaining = rest;
-        }
-    }
-
-    /// Emit a type mismatch for an argument passed to a call, recording the
-    /// call site alongside the argument location (eu-1tkk.7.40).
+    /// Emit a type mismatch for `arg`, passed to a call of `callee`, recording
+    /// the call site alongside the argument location (eu-1tkk.7.40).
     ///
     /// Identical to [`Self::emit_type_mismatch`] except for the `call_site`,
     /// which is what lets a runtime error blamed on the same call recover the
-    /// argument-level span this warning already knows.
+    /// argument-level span this warning already knows, and for the record of a
+    /// value that can never be called where a function is expected, as in
+    /// `(+ 1) ; (-1)`, where `(-1)` is the number -1 (eu-cro39).
     fn emit_arg_mismatch(
         &mut self,
-        smid: Smid,
+        arg: &RcExpr,
         call_site: CallSite,
         expected: &Type,
         found: &Type,
-        message: &str,
+        (callee, message): (Option<&str>, &str),
     ) {
-        let warning = TypeWarning::new(message)
-            .at(smid)
+        let mut warning = TypeWarning::new(message)
+            .at(arg.smid())
             .at_call(call_site)
             .with_types(self.describe(expected), self.describe(found));
+        if let (Some(callee), Some(kind), true) = (
+            callee,
+            never_callable_kind(found),
+            expects_function(expected),
+        ) {
+            warning = warning.with_uncallable(UncallableOperand {
+                callee: callee.to_string(),
+                kind,
+                literal: literal_text(arg).or_else(|| self.bound_literal_text(arg)),
+                hint: None,
+            });
+        }
         self.warnings.push(warning);
     }
 
@@ -4046,6 +4019,34 @@ fn is_drop_def(body: &RcExpr) -> bool {
         && matches!(inner.as_slice(), [n, l] if is_param(n, 0) && is_param(l, 1))
 }
 
+/// Whether `body` is the prelude's definition of `!!`,
+/// `λ(l, n). if(…, …, nth(n)(l))`.
+fn is_index_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let (_, branches) = flatten_app_spine(peel_meta(&scope.body));
+    let [_, _, item] = branches.as_slice() else {
+        return false;
+    };
+    let (f, args) = flatten_app_spine(peel_meta(item));
+    scope.pattern.len() == 2
+        && var_name(f) == Some("nth")
+        && matches!(args.as_slice(), [n, l] if is_param(n, 1) && is_param(l, 0))
+}
+
+/// Whether `body` is the prelude's definition of `filter`,
+/// `λ(p?, l). __filter-by(p?)(l)`.
+fn is_filter_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let (f, args) = flatten_app_spine(peel_meta(&scope.body));
+    scope.pattern.len() == 2
+        && var_name(f) == Some("__filter-by")
+        && matches!(args.as_slice(), [p, l] if is_param(p, 0) && is_param(l, 1))
+}
+
 /// Classify a function expression as a type predicate.
 ///
 /// Recognised predicates are the standard type-test functions from the prelude.
@@ -4123,6 +4124,10 @@ enum SpecialFn {
     Lookup,
     /// `lookup-in(block, key)`.
     LookupIn,
+    /// `l !! n`.
+    Index,
+    /// `filter(p?, l)`.
+    Filter,
     /// `=>`, which pairs a condition and a result for `cond`.
     Clause,
 }
@@ -4735,6 +4740,43 @@ fn accepts_function(ty: &Type, params: usize) -> bool {
     }
 }
 
+/// The type of an argument as a parameter of type `param` sees it.
+///
+/// A small list literal (≤ `LIST_TUPLE_CAP` items) synthesises as a tuple type
+/// rather than a list type.  When the parameter expects a constructor
+/// application — `[a]`, `IO(a)`, or an HKT variable `m a` — a homogeneous tuple
+/// is widened to a list so that calls like `hk-id([1, 2, 3])` do not produce a
+/// spurious type mismatch, and a heterogeneous one to `List(union)`, so as not
+/// to mask head/tail precision elsewhere.
+fn widen_tuple_for(param: &Type, arg: Type) -> Type {
+    match (&arg, param) {
+        (Type::Tuple(elems), Type::App(_, _)) if !elems.is_empty() => {
+            let first = &elems[0];
+            if elems.iter().all(|e| e == first) {
+                Type::list(first.clone())
+            } else {
+                Type::list(Type::union(elems.iter().cloned()))
+            }
+        }
+        _ => arg,
+    }
+}
+
+/// The type of a call that several overloads accept so far, given the result of
+/// each: the overloads that are left when these are functions still to be
+/// applied, or else the most specific result. Where no result is a subtype of
+/// all the others, nothing says which one the call gives, so it is `any`.
+fn overload_result(results: Vec<Type>) -> Type {
+    if results.iter().all(|t| matches!(t, Type::Function(_, _))) {
+        return Type::union(results);
+    }
+    results
+        .iter()
+        .find(|t| results.iter().all(|other| is_subtype(t, other)))
+        .cloned()
+        .unwrap_or(Type::Any)
+}
+
 /// Returns `true` when `ty` is a partial type — i.e. a union that includes
 /// `ExecutionError`.
 ///
@@ -4767,6 +4809,15 @@ fn never_callable_kind(ty: &Type) -> Option<&'static str> {
             kinds.all(|k| k == Some(first)).then_some(first)
         }
         _ => None,
+    }
+}
+
+/// Whether `ty` is a function type, or a union with one in it.
+fn expects_function(ty: &Type) -> bool {
+    match ty {
+        Type::Function(_, _) => true,
+        Type::Union(variants) => variants.iter().any(expects_function),
+        _ => false,
     }
 }
 
@@ -4919,8 +4970,8 @@ pub fn type_check_aliases_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> 
 /// `operator_overloads` maps operator names (e.g. `"<"`, `">"`) to their
 /// annotated `TypeScheme`s, extracted from the raw (pre-cook) expression.
 /// The checker consults this map in `discharge_constraint` when the normal
-/// scope-stack lookup returns `Any` (because cook stripped the operator's
-/// `Meta` annotation).
+/// scope-stack lookup finds no type (because the operator was unused and so
+/// eliminated).
 pub fn type_check_with_operator_overloads(
     expr: &RcExpr,
     operator_overloads: HashMap<String, TypeScheme>,
@@ -4938,9 +4989,9 @@ pub fn type_check_with_operator_overloads(
 /// (eu-5q08) instead of being silently skipped; the constraint stays
 /// gradual for that operator. Operator annotations are captured from the
 /// pre-cook expression (see `UnitInterface::extract_operators_from_expr`)
-/// because cook's `distribute_fixities` strips the `Meta` wrapper that
-/// carries `type:` from a library operator. One in a user's file keeps it and
-/// is checked in place, so the caller leaves out the warnings for those.
+/// because an unused operator has been eliminated by the time of the check. One
+/// that is still there is checked in place, so the caller leaves out the
+/// warnings for those.
 pub fn parse_operator_overloads(
     raw: &HashMap<String, (String, Smid)>,
 ) -> (HashMap<String, TypeScheme>, Vec<TypeWarning>) {

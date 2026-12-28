@@ -335,6 +335,17 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
             params_ok && is_subtype_co(b, d, assumed)
         }
 
+        // A block applied to another is merged into it, so it is a function from
+        // block to block.
+        (Type::Record { .. }, Type::Function(c, d)) => {
+            let block = Type::Record {
+                fields: Default::default(),
+                open: true,
+                rows: vec![],
+            };
+            is_consistent(c, &block) && is_consistent(&block, d)
+        }
+
         // ── Union ─────────────────────────────────────────────────────────────
         (Type::Union(variants), t) => {
             let variants = variants.clone();

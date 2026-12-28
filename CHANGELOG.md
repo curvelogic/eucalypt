@@ -30,6 +30,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The type checker finds more mistakes** (see *Fixed*), so `--strict` can fail on code that passed: a misspelt type name, a condition that is not a boolean, a wrong argument to `lookup`, a function annotated as something else, and a wrong call through a type alias.
 - **A closed record type rejects extra fields in the type checker too** (see *Fixed*): `--strict` can fail on a value with a field that its annotation does not name. Add `..` to the type to allow more fields.
 - **`T?` means null or `T`, and `T!` is new**: in an annotation, `T?` meant a `T` whose evaluation might fail, while `validate` and `as-spec` read it as null or `T`. It is now null or `T` everywhere, and `T!` is a `T` that may fail. Change `T?` to `T!` where the function can fail, as in `number → [a] → a!`. The prelude's `nth`, `lookup`, `lookup-in` and `parse-as` now have `T!` types. Warnings write `T | null` as `T?`, and `to-data` gives `[:t-partial, T]` for it and `[:t-fallible, T]` for `T!`.
+- **The operands of the prelude's operators are type checked** (see *Fixed*): `--strict` can fail on `1 + "a"`, on an operand that may fail, such as `nth(0, xs) + 1`, and on the result of an operator that is used as another type.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
 
 ### Fixed
@@ -41,6 +42,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A type alias does not switch checking off** — an annotation that used an alias defined by a `type-def:` or `result-def:` in the same block was not checked at its calls.
 - **One rule for closed records** — `{ a: 1, b: 2 }` was accepted by the type checker where `{a: number}` was declared, and only an argument written as a block was checked. A field the type does not name is now reported in an annotation, in any argument and inside a list, as `validate` does with data.
 - **`validate` checks a union with `ExecutionError`** — such a type accepted any value; the rest of the union is now checked.
+- **The prelude's operators are type checked** — a wrong operand, as in `5 + "a"`, `xs map(+ "a")` or `true > false`, passed without a warning, and the result of an operator had no known type. Operators are now checked as functions are.
+- **Types of library functions and operators that were too narrow** — `=` and `≠` take values of any two types; the arithmetic operators and `arr.add`, `arr.sub`, `arr.mul` and `arr.div` take a scalar on either side; `∘` and `;` compose lenses and traversals; `//` and `with-meta` take a symbol or string as metadata; and `when` may change the type of its value. `t !! 1` and `filter(number?)` give the type of what they select.
 - **More arguments are type checked** — the conditions of `if`, `then` and `cond`, both sides of `and` and `or`, the key and block of `lookup` and `lookup-in`, and references in an interpolated string.
 - **A function annotated with a type that is not a function's is reported** — `f(x)` with the type `number`, or with fewer parameters than it takes. So is an annotation in a plain string whose braces are an interpolation, which was ignored in silence.
 - **`eu check` reports an error once** — a syntax error or a malformed annotation was printed twice.

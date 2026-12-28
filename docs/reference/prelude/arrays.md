@@ -41,10 +41,10 @@
 | `arr.stack` | Join a non-empty list of arrays of equal shape along a new axis inserted at `axis`: stacking `n` arrays of shape `[w]` along axis 0 gives shape `[n, w]`, along axis 1 shape `[w, n]`. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
 | `arr.concat` | Join a non-empty list of arrays along the existing `axis`: their shapes must be equal except along `axis`, whose lengths add up. A shape mismatch is an error naming the element and both shapes; an empty list is an error |
 | `arr.unstack` | The list of slices of `a` along `axis`, in order: undoing `arr.stack` (except along a zero-length axis, which gives an empty list, an error for `arr.stack`), so a matrix `arr.unstack(0)` gives its rows. Pipeline: `a arr.unstack(axis)` |
-| `arr.add` | Element-wise addition; `b` may be a scalar |
-| `arr.sub` | Element-wise subtraction; `b` may be a scalar |
-| `arr.mul` | Element-wise multiplication; `b` may be a scalar |
-| `arr.div` | Element-wise division; `b` may be a scalar |
+| `arr.add` | Element-wise addition; `a` or `b` may be a scalar, but not both |
+| `arr.sub` | Element-wise subtraction; `a` or `b` may be a scalar, but not both |
+| `arr.mul` | Element-wise multiplication; `a` or `b` may be a scalar, but not both |
+| `arr.div` | Element-wise division; `a` or `b` may be a scalar, but not both |
 | `arr.sum` | Sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. Pipeline: `a arr.sum(axis)` |
 | `arr.max` | Largest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.max(axis)` |
 | `arr.min` | Smallest element of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. A NaN along the axis is the result. A number result that is not finite (NaN or an infinity) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. An empty axis is an error, unless the result is itself empty. Pipeline: `a arr.min(axis)` |
