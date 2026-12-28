@@ -235,6 +235,8 @@ impl<'a> ImportReader<'_, 'a> {
     /// that it imports for all of it, the last one first.
     fn read_file(&mut self, spec: &ImportSpec) -> Brought<'a> {
         let Some(unit) = self.resolver.unit(&spec.input) else {
+            // It may import any file, and data none.
+            self.is_known &= spec.input.format() != "eu";
             return vec![Layer::Unread];
         };
         let mut brought = Vec::new();
@@ -1509,6 +1511,12 @@ mod tests {
             session.run_pipeline(&Marked::new(marked).text);
             check_refused(&mut session, marked, "may or may not");
         }
+        // Nor is it for a library that is imported as a resource: this one
+        // imports `reflect.eu`.
+        let marked = "{ import: \"resource:contract\" }\n«*to-data»: 7\n\
+                      a: { { import: \"reflect.eu\" } b: «to-data» }\n";
+        session.run_pipeline(&Marked::new(marked).text);
+        check_refused(&mut session, marked, "may or may not");
         // Even then a name that nothing else defines has a definition.
         let marked = "{ import: \"import_lib.eu\" }\na: «double»(1)\n\
                       b: { :let ` { import: \"import_again.eu\" }\n c: 0 }\n";
@@ -1678,7 +1686,7 @@ mod tests {
         // The last import that has the name is the one that is used.
         check(
             &mut session,
-            "{ import: [\"missing.eu\", \"lib=a.eu\", \"«*lib»=import_lib.eu\"] }\na: «lib»\n",
+            "{ import: [\"lib=a.eu\", \"«*lib»=import_lib.eu\"] }\na: «lib»\n",
             "renamed",
         );
     }
