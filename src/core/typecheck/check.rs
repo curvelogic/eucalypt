@@ -2874,8 +2874,10 @@ impl Checker {
     ) -> Type {
         let block_flags = self.detect_block_params(scope);
 
-        // Fast path: no block-shaped params → keep `any` (unchanged behaviour).
+        // No block-shaped params → check the body for its own mistakes, but keep
+        // `any` as the type of the function.
         if !full && block_flags.iter().all(Option::is_none) {
+            self.synthesise_lam_body(scope, &vec![Type::Any; scope.pattern.len()]);
             return Type::Any;
         }
 

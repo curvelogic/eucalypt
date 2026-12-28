@@ -1782,15 +1782,15 @@ __filter-loop(p?, keep): {
 remove(p?, l): l filter(p? complement)
 
 ` { doc: "`append(l1, l2)` - concatenate two lists `l1` and `l2`."
-    type: s"[a] → [a] → [a]" }
+    type: s"[a] → [b] → [(a | b)]" }
 append(l1, l2): foldr(cons, l2, l1)
 
 ` { doc: "`prepend(l1, l2)` - concatenate two lists with `l1` after `l2`."
-    type: s"[a] → [a] → [a]" }
+    type: s"[a] → [b] → [(a | b)]" }
 prepend: flip(append)
 
 ` { doc: "`l1 ++ l2` - concatenate lists `l1` and `l2`."
-    type: s"[a] → [a] → [a]"
+    type: s"[a] → [b] → [(a | b)]"
     export: :suppress
     associates: :left
     precedence: :append }
