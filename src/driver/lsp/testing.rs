@@ -1,77 +1,78 @@
 //! In-process LSP test harness.
 //!
-//! Provides `LspTestSession` — a lightweight wrapper around the LSP
-//! handler functions that simulates an editing session without any
-//! JSON-RPC transport.  Used for integration tests that exercise LSP
-//! features against realistic editing scenarios.
+//! Provides `LspTestSession` — an editing session with the real server
+//! state.  Notifications and requests go through the server's own handlers
+//! as JSON, and only the transport (stdio, the event loop, the handshake)
+//! is left out: `tests/lsp_stdio_test.rs` covers that.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender};
-
-use crate::core::typecheck::types::Type;
-
-use lsp_types::{
-    CodeAction, CompletionItem, CompletionResponse, DocumentHighlight, GotoDefinitionResponse,
-    Hover, InlayHint, Position, Range, TextDocumentContentChangeEvent, Url,
+use crossbeam_channel::{Receiver, RecvTimeoutError};
+use lsp_server::{Connection, Message, Notification, Request, RequestId, ResponseError};
+use lsp_types::notification::{
+    DidChangeTextDocument, DidOpenTextDocument, Notification as _, PublishDiagnostics,
 };
+use lsp_types::request::{self, Request as LspRequest};
+use lsp_types::{
+    CodeAction, CodeActionOrCommand, CompletionItem, CompletionResponse, Diagnostic,
+    DocumentHighlight, FormattingOptions, GotoDefinitionResponse, Hover, InlayHint, Position,
+    Range, TextDocumentContentChangeEvent, TextDocumentIdentifier, Url, WorkspaceEdit,
+};
+use serde_json::json;
 
-use super::actions;
-use super::completion;
-use super::highlight;
-use super::hover;
-use super::inlay_hints;
-use super::navigation;
-use super::query::{FileId, PipelineCacheEntry, QueryStore};
-use super::rename::RenameRefused;
-use super::symbol_table::{self, SymbolSource, SymbolTable};
-use super::{apply_content_change, PipelineError, PipelineResult, TypeEnv};
-use crate::syntax::rowan::parse_unit;
+use super::query::{FileId, PipelineCacheEntry};
+use super::{PipelineResult, RefreshSupport, ServerState};
+
+/// How long to wait for a background type check. It only stops a check
+/// that never finishes from hanging the suite, so it is as generous as the
+/// stdio tests' (a debug build type-checking the source prelude on a
+/// loaded machine; eu-5zqwo).
+const PIPELINE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// An in-process LSP editing session for testing.
 ///
-/// Simulates opening, editing, and querying a single document without
-/// the JSON-RPC transport layer. Mirrors the real server architecture
-/// with a background pipeline for semantic features.
+/// Edits and queries one document at a time; [`Self::set_uri`] moves to
+/// another, leaving the first open.
 pub struct LspTestSession {
     uri: Url,
-    content: String,
-    prelude_table: SymbolTable,
+    state: ServerState,
     pipeline_rx: Receiver<PipelineResult>,
-    pipeline_tx: Sender<PipelineResult>,
-    /// The debounce thread pipeline runs go through, as in the server.
-    debouncer: super::debounce::Debouncer<super::PipelineJob>,
-    cancel: Arc<AtomicBool>,
-    /// Query store tracking parse results, pipeline results, and the
-    /// import graph.
-    queries: QueryStore,
-    /// Last pipeline error, if any.
-    last_pipeline_error: Option<PipelineError>,
+    /// The two ends of a connection held in memory: the handlers answer
+    /// on `server`, and the answers are read from `client`.
+    server: Connection,
+    client: Connection,
+    next_id: Cell<i32>,
+    /// The version of the last change sent, for any document.
+    version: i32,
+    /// Notifications the server has sent, in order.
+    notifications: RefCell<Vec<Notification>>,
+    /// The cancel flag of the last check whose result was applied, which
+    /// identifies the check.
+    applied: Option<Arc<AtomicBool>>,
+    /// Message of the last check's error, if it failed.
+    last_pipeline_error: Option<String>,
 }
 
 impl LspTestSession {
     /// Create a new session with the prelude loaded.
-    ///
-    /// Uses the same cached prelude file as the real server so that
-    /// go-to-definition on prelude names returns a file: URI.
     pub fn new() -> Self {
-        let uri = Url::parse("file:///test.eu").expect("test URI");
-        let prelude_uri = super::ServerState::write_prelude_to_cache()
-            .unwrap_or_else(|| Url::parse("resource:prelude").expect("prelude URI"));
-        let (pipeline_tx, pipeline_rx) = crossbeam_channel::unbounded();
+        let (state, pipeline_rx) =
+            ServerState::new(RefreshSupport::default()).expect("start the server state");
+        let (server, client) = Connection::memory();
         Self {
-            uri,
-            content: String::new(),
-            prelude_table: symbol_table::prelude_symbols(&prelude_uri),
+            uri: Url::parse("file:///test.eu").expect("test URI"),
+            state,
             pipeline_rx,
-            pipeline_tx,
-            debouncer: super::pipeline_debouncer().expect("start the LSP debounce thread"),
-            cancel: Arc::new(AtomicBool::new(false)),
-            queries: QueryStore::new(),
+            server,
+            client,
+            next_id: Cell::new(0),
+            version: 0,
+            notifications: RefCell::new(Vec::new()),
+            applied: None,
             last_pipeline_error: None,
         }
     }
@@ -81,23 +82,100 @@ impl LspTestSession {
         self.uri = Url::parse(uri).expect("valid URI");
     }
 
-    /// Open (or replace) the document content and trigger a background
-    /// pipeline run if the green node changed.
-    pub fn open(&mut self, content: &str) {
-        self.content = content.to_string();
-        self.maybe_spawn_pipeline();
+    /// Send a notification to the server.
+    pub fn notify<N: lsp_types::notification::Notification>(&mut self, params: serde_json::Value) {
+        let notification = Notification::new(N::METHOD.to_string(), params);
+        super::handle_notification(&self.server, &mut self.state, notification)
+            .expect("the server handles the notification");
+        self.read_messages();
     }
 
-    /// Replace the entire document content (alias for `open`) and
-    /// trigger a background pipeline run if the green node changed.
+    /// Send a request to the server and return its answer.
+    pub fn request<R: LspRequest>(
+        &self,
+        params: serde_json::Value,
+    ) -> Result<R::Result, ResponseError> {
+        let id = RequestId::from(self.next_id.replace(self.next_id.get() + 1));
+        let request = Request::new(id, R::METHOD.to_string(), params);
+        super::handle_request(&self.server, &self.state, request)
+            .expect("the server handles the request");
+        let response = self.read_messages().expect("an answer to the request");
+        match response.error {
+            Some(error) => Err(error),
+            None => Ok(serde_json::from_value(response.result.unwrap_or_default())
+                .expect("a result of the request's type")),
+        }
+    }
+
+    /// As [`Self::request`], for a request that must not fail.
+    fn ask<R: LspRequest>(&self, params: serde_json::Value) -> R::Result {
+        self.request::<R>(params)
+            .unwrap_or_else(|e| panic!("{} failed: {e:?}", R::METHOD))
+    }
+
+    /// Take what the server has sent: keep the notifications, and return
+    /// the response if there is one.
+    fn read_messages(&self) -> Option<lsp_server::Response> {
+        let mut response = None;
+        for message in self.client.receiver.try_iter() {
+            match message {
+                Message::Response(r) => response = Some(r),
+                Message::Notification(n) => self.notifications.borrow_mut().push(n),
+                Message::Request(_) => {}
+            }
+        }
+        response
+    }
+
+    /// The params that name the document and a position in it.
+    fn at(&self, line: u32, character: u32) -> serde_json::Value {
+        json!({
+            "textDocument": TextDocumentIdentifier::new(self.uri.clone()),
+            "position": Position::new(line, character),
+        })
+    }
+
+    /// The params that name the document.
+    fn document(&self) -> serde_json::Value {
+        json!({ "textDocument": TextDocumentIdentifier::new(self.uri.clone()) })
+    }
+
+    /// Open the document, or replace its content if it is open.
+    pub fn open(&mut self, content: &str) {
+        if self.state.store.get(&self.uri).is_some() {
+            self.change(content);
+            return;
+        }
+        self.version += 1;
+        self.notify::<DidOpenTextDocument>(json!({
+            "textDocument": {
+                "uri": self.uri,
+                "languageId": "eucalypt",
+                "version": self.version,
+                "text": content,
+            }
+        }));
+    }
+
+    /// Replace the entire content of the document.
     pub fn change(&mut self, content: &str) {
-        self.content = content.to_string();
-        self.maybe_spawn_pipeline();
+        self.send_change(TextDocumentContentChangeEvent {
+            range: None,
+            range_length: None,
+            text: content.to_string(),
+        });
+    }
+
+    fn send_change(&mut self, change: TextDocumentContentChangeEvent) {
+        self.version += 1;
+        self.notify::<DidChangeTextDocument>(json!({
+            "textDocument": { "uri": self.uri, "version": self.version },
+            "contentChanges": [change],
+        }));
     }
 
     /// Apply an incremental edit to the document using an LSP-style range
-    /// (line, UTF-16 character offsets) and replacement text, then trigger
-    /// a pipeline run if the green node changed.
+    /// (line, UTF-16 character offsets) and replacement text.
     pub fn apply_edit(
         &mut self,
         start_line: u32,
@@ -106,53 +184,48 @@ impl LspTestSession {
         end_char: u32,
         new_text: &str,
     ) {
-        let change = TextDocumentContentChangeEvent {
+        self.send_change(TextDocumentContentChangeEvent {
             range: Some(Range {
                 start: Position::new(start_line, start_char),
                 end: Position::new(end_line, end_char),
             }),
             range_length: None,
             text: new_text.to_string(),
-        };
-        self.content = apply_content_change(&self.content, &change);
-        self.maybe_spawn_pipeline();
+        });
     }
 
-    /// Block until the background pipeline completes and apply the
-    /// result. Used in tests that need deterministic semantic data. The
-    /// wait only stops a pipeline that never finishes from hanging the
-    /// suite, so it is as generous as the stdio tests' (a debug build
-    /// type-checking the source prelude on a loaded machine; eu-5zqwo).
+    /// Block until the document's background check completes and apply its
+    /// result, with that of any other document that comes first.
+    ///
+    /// Panics if no check of the document is due, or if none completes.
+    #[track_caller]
     pub fn wait_for_pipeline(&mut self) {
-        match self
-            .pipeline_rx
-            .recv_timeout(std::time::Duration::from_secs(120))
-        {
-            Ok(result) => match result.result {
-                Ok(entry) => {
-                    let file_id = FileId::from_url(&result.uri);
-                    // Update import graph in the query store.
-                    let import_ids: Vec<FileId> = entry
-                        .imports
-                        .iter()
-                        .map(|imp| FileId::from_url(&imp.uri))
-                        .collect();
-                    self.queries.set_imports(&file_id, import_ids);
-                    // Compute combined input hash and store pipeline result.
-                    let input_hash = self.queries.compute_pipeline_input_hash(&file_id);
-                    self.queries
-                        .store_pipeline_result(file_id, entry, input_hash);
-                    self.last_pipeline_error = None;
+        assert!(
+            self.has_pending_pipeline(),
+            "no check of {} is due: its text has not changed since the last",
+            self.uri
+        );
+        while self.has_pending_pipeline() {
+            match self.pipeline_rx.recv_timeout(PIPELINE_TIMEOUT) {
+                Ok(result) => self.apply(result),
+                Err(RecvTimeoutError::Timeout) => {
+                    panic!("the check of {} did not complete", self.uri)
                 }
-                Err(err) => {
-                    eprintln!("pipeline error in test: {err}");
-                    self.last_pipeline_error = Some(err);
+                Err(RecvTimeoutError::Disconnected) => {
+                    unreachable!("the server state holds a sender")
                 }
-            },
-            Err(e) => {
-                eprintln!("pipeline recv timeout/disconnect: {e}");
             }
         }
+    }
+
+    /// Give a check's result to the server, as its event loop does.
+    fn apply(&mut self, result: PipelineResult) {
+        if result.uri == self.uri && !result.cancel.load(Ordering::SeqCst) {
+            self.applied = Some(result.cancel.clone());
+            self.last_pipeline_error = result.result.as_ref().err().map(|e| e.message.clone());
+        }
+        self.state.apply_pipeline_result(&self.server, result);
+        self.read_messages();
     }
 
     /// Convenience: open + wait_for_pipeline.
@@ -163,57 +236,24 @@ impl LspTestSession {
 
     /// Request completion at the given line and character offset.
     pub fn complete(&self, line: u32, character: u32) -> Vec<CompletionItem> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let table = self.build_symbol_table();
-        let type_env = self.type_env();
-
-        let response = completion::completions(
-            &self.content,
-            &root,
-            &Position::new(line, character),
-            &table,
-            type_env,
-        );
-        match response {
-            CompletionResponse::Array(items) => items,
-            CompletionResponse::List(list) => list.items,
+        match self.ask::<request::Completion>(self.at(line, character)) {
+            Some(CompletionResponse::Array(items)) => items,
+            Some(CompletionResponse::List(list)) => list.items,
+            None => vec![],
         }
     }
 
     /// Request hover information at the given position.
     pub fn hover(&self, line: u32, character: u32) -> Option<Hover> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let table = self.build_symbol_table();
-        let type_env = self.type_env();
-
-        hover::hover(
-            &self.content,
-            &root,
-            &Position::new(line, character),
-            &table,
-            type_env,
-        )
+        self.ask::<request::HoverRequest>(self.at(line, character))
     }
 
     /// Request inlay hints for the full document.
     pub fn inlay_hints(&self) -> Vec<InlayHint> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let table = self.build_symbol_table();
-        let type_env = self.type_env();
-        let lambda_params = self.lambda_params();
-
-        let range = Range::new(Position::new(0, 0), Position::new(u32::MAX, 0));
-        inlay_hints::inlay_hints(
-            &self.content,
-            &root,
-            &range,
-            &table,
-            type_env,
-            lambda_params,
-        )
+        let mut params = self.document();
+        params["range"] = json!(Range::new(Position::new(0, 0), Position::new(u32::MAX, 0)));
+        self.ask::<request::InlayHintRequest>(params)
+            .unwrap_or_default()
     }
 
     /// Get the completion labels as strings (convenience for assertions).
@@ -243,95 +283,65 @@ impl LspTestSession {
         })
     }
 
-    /// Compute go-to-definition at the given cursor position.
+    /// Request go-to-definition at the given cursor position.
     pub fn goto_definition(&self, line: u32, character: u32) -> Option<GotoDefinitionResponse> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let position = Position { line, character };
-
-        // Check for alias reference in a type: string first (§A7).
-        let alias_idx = super::alias_index::build_alias_index(&self.content, &root, &self.uri);
-        if let Some(result) = super::alias_index::goto_definition_for_alias(
-            &self.content,
-            &root,
-            &position,
-            &alias_idx,
-            &self.uri,
-        ) {
-            return Some(result);
-        }
-
-        let table = self.build_symbol_table();
-        navigation::goto_definition(&self.content, &root, &position, &table)
+        self.ask::<request::GotoDefinition>(self.at(line, character))
     }
 
-    /// Go-to-definition for a type alias reference inside a `type:` string (§A7).
-    pub fn goto_definition_for_type_alias(
+    /// Request the references to the name at the given cursor position.
+    pub fn references(
         &self,
         line: u32,
         character: u32,
-    ) -> Option<GotoDefinitionResponse> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let position = Position { line, character };
-        let alias_idx = super::alias_index::build_alias_index(&self.content, &root, &self.uri);
-        super::alias_index::goto_definition_for_alias(
-            &self.content,
-            &root,
-            &position,
-            &alias_idx,
-            &self.uri,
-        )
+        include_declaration: bool,
+    ) -> Vec<lsp_types::Location> {
+        let mut params = self.at(line, character);
+        params["context"] = json!({ "includeDeclaration": include_declaration });
+        self.ask::<request::References>(params).unwrap_or_default()
     }
 
-    /// Hover for a type alias reference inside a `type:` string (§A7).
-    pub fn hover_for_type_alias(&self, line: u32, character: u32) -> Option<Hover> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let position = Position { line, character };
-        let alias_idx = super::alias_index::build_alias_index(&self.content, &root, &self.uri);
-        let cached = self.cached_pipeline();
-        let alias_types = cached.as_ref().map(|c| &c.alias_types);
-        super::alias_index::hover_for_alias(
-            &self.content,
-            &root,
-            &position,
-            &alias_idx,
-            alias_types,
-        )
+    /// Rename at the given cursor position and return the document with the
+    /// edits made, or the reason why the rename is refused.
+    pub fn renamed(&self, line: u32, character: u32, new_name: &str) -> Result<String, String> {
+        let edit = self.rename(line, character, new_name)?;
+        let mut changes = edit
+            .and_then(|e| e.changes)
+            .expect("a name at the position");
+        let mut edits = changes.remove(&self.uri).unwrap_or_default();
+        assert!(changes.is_empty(), "edits to other files: {changes:?}");
+        edits.sort_by_key(|e| e.range.start);
+        let text = self.content().to_string();
+        Ok(edits.into_iter().rev().fold(text, |text, edit| {
+            let change = lsp_types::TextDocumentContentChangeEvent {
+                range: Some(edit.range),
+                range_length: None,
+                text: edit.new_text,
+            };
+            super::apply_content_change(&text, &change)
+        }))
     }
 
-    /// Rename a type alias at the given cursor position (§A7).
-    pub fn rename_type_alias(
+    /// Request a rename at the given cursor position. The error is the
+    /// server's reason for refusing it.
+    pub fn rename(
         &self,
         line: u32,
         character: u32,
         new_name: &str,
-    ) -> Result<Option<lsp_types::WorkspaceEdit>, String> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let position = Position { line, character };
-        let alias_idx = super::alias_index::build_alias_index(&self.content, &root, &self.uri);
-        super::alias_index::rename_alias(
-            &self.content,
-            &parse,
-            &position,
-            new_name,
-            &alias_idx,
-            &self.uri,
-        )
-        .map_err(|RenameRefused(reason)| reason)
+    ) -> Result<Option<WorkspaceEdit>, String> {
+        let mut params = self.at(line, character);
+        params["newName"] = json!(new_name);
+        self.request::<request::Rename>(params)
+            .map_err(|e| e.message)
     }
 
-    /// Compute document highlights at the given cursor position.
+    /// Request document highlights at the given cursor position.
     pub fn document_highlights(&self, line: u32, character: u32) -> Vec<DocumentHighlight> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let position = Position { line, character };
-        highlight::document_highlights(&self.content, &root, &position)
+        self.ask::<request::DocumentHighlightRequest>(self.at(line, character))
+            .unwrap_or_default()
     }
 
-    /// Compute code actions for the given range.
+    /// Request code actions for the given range.
     pub fn code_actions(
         &self,
         start_line: u32,
@@ -339,29 +349,20 @@ impl LspTestSession {
         end_line: u32,
         end_char: u32,
     ) -> Vec<CodeAction> {
-        let parse = parse_unit(&self.content);
-        let root = parse.syntax_node();
-        let table = self.build_symbol_table();
-        let range = Range::new(
+        let mut params = self.document();
+        params["range"] = json!(Range::new(
             Position::new(start_line, start_char),
             Position::new(end_line, end_char),
-        );
-        // Use the cached pipeline's warnings, as `on_code_action` does.
-        let file_id = FileId::from_url(&self.uri);
-        let cached = self.queries.get_pipeline_result(&file_id);
-        let empty_source_map = crate::common::sourcemap::SourceMap::new();
-        let (warnings, source_map) = cached
-            .map(|c| (c.warnings.as_slice(), &c.source_map))
-            .unwrap_or((&[], &empty_source_map));
-        actions::code_actions(
-            &self.content,
-            &root,
-            &range,
-            &self.uri,
-            &table,
-            warnings,
-            source_map,
-        )
+        ));
+        params["context"] = json!({ "diagnostics": [] });
+        self.ask::<request::CodeActionRequest>(params)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|action| match action {
+                CodeActionOrCommand::CodeAction(action) => action,
+                CodeActionOrCommand::Command(c) => panic!("unexpected command: {c:?}"),
+            })
+            .collect()
     }
 
     /// Compute code actions for the full document.
@@ -383,22 +384,63 @@ impl LspTestSession {
             .collect()
     }
 
-    /// Exercise all LSP operations at every character position in the
-    /// document.  Panics if any operation panics.  Used for stability
-    /// testing — the return value is not meaningful.
+    /// Send every request the server handles, at every position on every
+    /// line and one past its end.  Panics if a handler does, or if one
+    /// answers with an error other than a refused rename.  Used for
+    /// stability testing — the answers are not checked.
     pub fn exercise_all(&self) {
-        let len = self.content.len() as u32;
-        for col in 0..=len {
-            let _ = self.complete(0, col);
-            let _ = self.hover(0, col);
-            let _ = self.document_highlights(0, col);
+        let content = self.content().to_string();
+        for (line, text) in (0..).zip(content.split('\n')) {
+            for character in 0..=text.encode_utf16().count() as u32 + 1 {
+                let _ = self.complete(line, character);
+                let _ = self.hover(line, character);
+                let _ = self.document_highlights(line, character);
+                let _ = self.goto_definition(line, character);
+                let _ = self.code_actions(line, character, line, character);
+                let _ = self.references(line, character, true);
+                let mut selection = self.document();
+                selection["positions"] = json!([Position::new(line, character)]);
+                let _ = self.ask::<request::SelectionRangeRequest>(selection);
+                let refusals = [
+                    self.request::<request::PrepareRenameRequest>(self.at(line, character))
+                        .err(),
+                    self.rename(line, character, "renamed")
+                        .err()
+                        .map(|m| ResponseError {
+                            code: lsp_server::ErrorCode::RequestFailed as i32,
+                            message: m,
+                            data: None,
+                        }),
+                ];
+                for refusal in refusals.into_iter().flatten() {
+                    assert_eq!(
+                        refusal.code,
+                        lsp_server::ErrorCode::RequestFailed as i32,
+                        "unexpected error: {refusal:?}"
+                    );
+                }
+            }
+            let mut formatting = self.document();
+            formatting["range"] = json!(Range::new(
+                Position::new(line, 0),
+                Position::new(line + 1, 0)
+            ));
+            formatting["options"] = json!(FormattingOptions::default());
+            let _ = self.ask::<request::RangeFormatting>(formatting);
         }
         let _ = self.inlay_hints();
+        let _ = self.all_code_actions();
+        let _ = self.ask::<request::DocumentSymbolRequest>(self.document());
+        let _ = self.ask::<request::FoldingRangeRequest>(self.document());
+        let _ = self.ask::<request::SemanticTokensFullRequest>(self.document());
+        let mut formatting = self.document();
+        formatting["options"] = json!(FormattingOptions::default());
+        let _ = self.ask::<request::Formatting>(formatting);
     }
 
     /// Return the current document content.
     pub fn content(&self) -> &str {
-        &self.content
+        self.state.store.get(&self.uri).unwrap_or_default()
     }
 
     /// Lambda param names and types in the cached pipeline (for debugging).
@@ -411,47 +453,50 @@ impl LspTestSession {
         })
     }
 
-    fn lambda_params(&self) -> Option<&HashMap<(u32, u32, String), Type>> {
-        // Safety: Rc is not Send but this session is single-threaded.
-        // We return a reference with the same lifetime as self.
-        let file_id = FileId::from_url(&self.uri);
-        self.queries
-            .get_pipeline_result(&file_id)
-            .map(|c| &c.lambda_params)
+    /// Message of the document's last check, if it failed.
+    pub fn last_pipeline_error(&self) -> Option<&str> {
+        self.last_pipeline_error.as_deref()
     }
 
-    /// Return the last pipeline error, if any.
-    pub fn last_pipeline_error(&self) -> Option<&PipelineError> {
-        self.last_pipeline_error.as_ref()
+    /// The diagnostics the server last published for the document.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        self.notifications
+            .borrow()
+            .iter()
+            .rev()
+            .filter(|n| n.method == PublishDiagnostics::METHOD)
+            .filter_map(|n| {
+                serde_json::from_value::<lsp_types::PublishDiagnosticsParams>(n.params.clone()).ok()
+            })
+            .find(|p| p.uri == self.uri)
+            .map(|p| p.diagnostics)
+            .unwrap_or_default()
     }
 
     /// Warnings from the cached pipeline result (empty if none cached).
     pub fn pipeline_warnings(&self) -> Vec<crate::core::typecheck::error::TypeWarning> {
         let file_id = FileId::from_url(&self.uri);
-        self.queries
+        self.state
+            .queries
             .get_pipeline_result(&file_id)
             .map(|c| c.warnings.clone())
             .unwrap_or_default()
     }
 
-    /// The type-warning diagnostics the server would publish for the
-    /// cached pipeline result, positioned against the document text.
-    pub fn type_diagnostics(&self) -> Vec<lsp_types::Diagnostic> {
-        self.cached_pipeline()
-            .map(|c| {
-                super::diagnostics::diagnostics_from_type_warnings(
-                    &self.content,
-                    &c.warnings,
-                    &c.source_map,
-                )
-            })
-            .unwrap_or_default()
+    /// The type-check diagnostics the server last published for the
+    /// document.
+    pub fn type_diagnostics(&self) -> Vec<Diagnostic> {
+        self.diagnostics()
+            .into_iter()
+            .filter(|d| d.source.as_deref() == Some("eucalypt-types"))
+            .collect()
     }
 
     /// Message of the cached result's `prelude:` override error, if any.
     pub fn prelude_error(&self) -> Option<String> {
         let file_id = FileId::from_url(&self.uri);
-        self.queries
+        self.state
+            .queries
             .get_pipeline_result(&file_id)
             .and_then(|c| c.prelude_error.as_ref().map(|e| e.message.clone()))
     }
@@ -459,7 +504,7 @@ impl LspTestSession {
     /// Check if a cached pipeline result is available.
     pub fn has_cached(&self) -> bool {
         let file_id = FileId::from_url(&self.uri);
-        self.queries.get_pipeline_result(&file_id).is_some()
+        self.state.queries.get_pipeline_result(&file_id).is_some()
     }
 
     /// Count of imported files in the cached pipeline.
@@ -467,12 +512,14 @@ impl LspTestSession {
         self.cached_pipeline().map_or(0, |c| c.imports.len())
     }
 
-    /// Check whether a pipeline result is pending (has been spawned
-    /// but not yet received).
+    /// Whether a check of the document has been scheduled and its result
+    /// not yet applied.
     pub fn has_pending_pipeline(&self) -> bool {
-        let file_id = FileId::from_url(&self.uri);
-        !self.cancel.load(std::sync::atomic::Ordering::SeqCst)
-            && self.queries.last_green(&file_id).is_some()
+        match (self.state.cancel.get(&self.uri), &self.applied) {
+            (Some(due), Some(applied)) => !Arc::ptr_eq(due, applied),
+            (due, None) => due.is_some(),
+            (None, _) => false,
+        }
     }
 
     /// Try to receive a pipeline result without blocking.
@@ -480,106 +527,17 @@ impl LspTestSession {
     pub fn try_recv_pipeline(&mut self) -> bool {
         match self.pipeline_rx.try_recv() {
             Ok(result) => {
-                match result.result {
-                    Ok(entry) => {
-                        let file_id = FileId::from_url(&result.uri);
-                        // Update import graph in the query store.
-                        let import_ids: Vec<FileId> = entry
-                            .imports
-                            .iter()
-                            .map(|imp| FileId::from_url(&imp.uri))
-                            .collect();
-                        self.queries.set_imports(&file_id, import_ids);
-                        let input_hash = self.queries.compute_pipeline_input_hash(&file_id);
-                        self.queries
-                            .store_pipeline_result(file_id, entry, input_hash);
-                    }
-                    Err(err) => {
-                        eprintln!("pipeline error in test: {err}");
-                    }
-                }
+                self.apply(result);
                 true
             }
             Err(_) => false,
         }
     }
 
-    fn type_env(&self) -> Option<&TypeEnv> {
-        let file_id = FileId::from_url(&self.uri);
-        self.queries
-            .get_pipeline_result(&file_id)
-            .filter(|c| c.uri == self.uri)
-            .map(|c| &c.type_env)
-    }
-
-    fn build_symbol_table(&self) -> SymbolTable {
-        let parse = parse_unit(&self.content);
-        let unit = parse.tree();
-
-        let mut table = SymbolTable::new();
-        table.add_from_unit(&unit, &self.content, &self.uri, SymbolSource::Local);
-
-        for sym in self.prelude_table.all_symbols() {
-            table.add(sym.clone());
-        }
-
-        // Add symbols from imported files resolved by the pipeline.
-        let cached = self.cached_pipeline();
-        if let Some(c) = cached.as_ref().filter(|c| c.uri == self.uri) {
-            for import in &c.imports {
-                let import_parse = parse_unit(&import.source);
-                let import_unit = import_parse.tree();
-                table.add_from_unit(
-                    &import_unit,
-                    &import.source,
-                    &import.uri,
-                    SymbolSource::Import,
-                );
-            }
-        }
-
-        table
-    }
-
     /// Return the last cached pipeline result for the session's URI, if any.
     fn cached_pipeline(&self) -> Option<Rc<PipelineCacheEntry>> {
         let file_id = FileId::from_url(&self.uri);
-        self.queries.get_pipeline_result(&file_id).cloned()
-    }
-
-    /// Parse and check whether the green node changed; if so, cancel
-    /// any previous pipeline run and schedule a new one.
-    fn maybe_spawn_pipeline(&mut self) {
-        let parse = parse_unit(&self.content);
-        let new_green = parse.syntax_node().green().into_owned();
-
-        let file_id = FileId::from_url(&self.uri);
-        let changed = match self.queries.last_green(&file_id) {
-            Some(prev) => *prev != new_green,
-            None => true,
-        };
-
-        if !changed {
-            return;
-        }
-
-        // Update the query store: set file text (bumps revision) and store the parse result.
-        self.queries
-            .set_file_text(file_id.clone(), std::sync::Arc::new(self.content.clone()));
-        self.queries
-            .store_parse(file_id, new_green, parse.errors().clone());
-
-        // Cancel any in-flight run.
-        self.cancel.store(true, Ordering::SeqCst);
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.cancel = cancel.clone();
-
-        let path: Option<PathBuf> = self.uri.to_file_path().ok();
-        let text = self.content.clone();
-        let tx = self.pipeline_tx.clone();
-        let uri = self.uri.clone();
-
-        super::schedule_pipeline(&self.debouncer, uri, text, path, tx, cancel);
+        self.state.queries.get_pipeline_result(&file_id).cloned()
     }
 
     // ── Query store accessors for tests ─────────────────────────────────────
@@ -588,7 +546,8 @@ impl LspTestSession {
     /// the query store after the last completed pipeline run.
     pub fn recorded_imports(&self) -> Vec<Url> {
         let file_id = FileId::from_url(&self.uri);
-        self.queries
+        self.state
+            .queries
             .imports_of(&file_id)
             .map(|f| f.uri.clone())
             .collect()
@@ -598,34 +557,35 @@ impl LspTestSession {
     /// in the query store.
     pub fn is_recorded_importer(&self, importer_uri: &Url, dependency_uri: &Url) -> bool {
         let dep_id = FileId::from_url(dependency_uri);
-        self.queries
+        self.state
+            .queries
             .importers_of(&dep_id)
             .any(|f| &f.uri == importer_uri)
     }
 
     /// Return the current revision of the query store.
     pub fn query_revision(&self) -> super::query::Revision {
-        self.queries.revision()
+        self.state.queries.revision()
     }
 
     /// Return whether the query store has a parse result for the primary document.
     pub fn has_parse_cache(&self) -> bool {
         let file_id = FileId::from_url(&self.uri);
-        self.queries.last_green(&file_id).is_some()
+        self.state.queries.last_green(&file_id).is_some()
     }
 
     /// Return whether the parse result for the primary document is still current
     /// (i.e. file text hash matches the stored parse hash).
     pub fn parse_is_current(&self) -> bool {
         let file_id = FileId::from_url(&self.uri);
-        self.queries.get_parse(&file_id).is_some()
+        self.state.queries.get_parse(&file_id).is_some()
     }
 
     /// Return whether the pipeline result for the primary document is still
     /// current (i.e. computed from the current file text).
     pub fn pipeline_result_is_current(&self) -> bool {
         let file_id = FileId::from_url(&self.uri);
-        self.queries.pipeline_result_is_current(&file_id)
+        self.state.queries.pipeline_result_is_current(&file_id)
     }
 
     /// Return the per-stage hashes for the last completed pipeline run, if any.

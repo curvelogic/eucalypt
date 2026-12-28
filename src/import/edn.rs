@@ -239,7 +239,7 @@ fn value_to_core(edn: &Value, file_id: usize, data_only: bool) -> Result<RcExpr,
             .map(Number::from)
             .or_else(|_| u64::try_from(i).map(Number::from))
             .map(acore::num)
-            .map_err(|_| SourceError::InvalidNumber(i.to_string(), file_id, Span::default())),
+            .map_err(|_| SourceError::IntegerTooLarge(i.to_string(), file_id, Span::default())),
         Value::BigDec(d) => Err(SourceError::InvalidNumber(
             d.to_string(),
             file_id,
@@ -370,11 +370,11 @@ mod tests {
         // As for the suffixed form: no eucalypt number holds these exactly.
         assert!(matches!(
             read("18446744073709551616"),
-            Err(SourceError::InvalidNumber(..))
+            Err(SourceError::IntegerTooLarge(..))
         ));
         assert!(matches!(
             read("-9223372036854775809"),
-            Err(SourceError::InvalidNumber(..))
+            Err(SourceError::IntegerTooLarge(..))
         ));
     }
 
@@ -439,11 +439,11 @@ mod tests {
         // No eucalypt number holds these exactly; rounding would corrupt.
         assert!(matches!(
             read("18446744073709551616N"),
-            Err(SourceError::InvalidNumber(..))
+            Err(SourceError::IntegerTooLarge(..))
         ));
         assert!(matches!(
             read("-9223372036854775809N"),
-            Err(SourceError::InvalidNumber(..))
+            Err(SourceError::IntegerTooLarge(..))
         ));
     }
 }

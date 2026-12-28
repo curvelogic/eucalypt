@@ -1,16 +1,15 @@
 //! Type-alias reference tooling for the eucalypt LSP (§A7).
 //!
-//! Implements go-to-definition, hover, and rename for type-alias names
-//! written inside `type:` annotation strings.  The approach is:
+//! Implements go-to-definition, references, hover, and rename for
+//! type-alias names, which are written inside strings.  The approach is:
 //!
 //! 1. **`AliasIndex`** — a per-document map from alias name to every
-//!    LSP range where it is *defined* (from `type-def:` metadata and
-//!    `types:` blocks).
+//!    LSP range where it is *defined*: the name itself, as the string of a
+//!    `type-def:` or a key of a `types:` block.
 //!
-//! 2. **Cursor detection** — given a cursor position, walk the CST to
-//!    find if the cursor is inside a plain `type:` string literal.  If
-//!    so, parse it with [`parse_type_with_refs`] to obtain the alias
-//!    reference at that byte offset.
+//! 2. **References** — the strings that hold a type (a `type:`, a value in
+//!    a `types:` block, and any `s"…"`) are parsed with
+//!    [`parse_type_with_refs`], which gives the place of each alias.
 //!
 //! **Limitation (documented per spec §A7.2)**: this module handles only
 //! *plain, unescaped* type strings.  A `type:` value built from a string
@@ -21,7 +20,7 @@ use std::collections::HashMap;
 
 use lsp_types::{Position, PrepareRenameResponse, Range, TextEdit, Url, WorkspaceEdit};
 
-use crate::core::typecheck::parse::{parse_type_with_refs, AliasRef};
+use crate::core::typecheck::parse::parse_type_with_refs;
 use crate::syntax::rowan::ast::{
     AstToken, Block, Declaration, DeclarationKind, Element, HasSoup, NormalIdentifier, Soup, Unit,
 };
@@ -43,22 +42,12 @@ use super::selection::position_to_offset;
 #[derive(Debug, Default)]
 pub struct AliasIndex {
     /// alias name → all definition-site ranges in this document.
-    definitions: HashMap<String, Vec<AliasDefinition>>,
-}
-
-/// One place that defines a type alias.
-#[derive(Debug, Clone, Copy)]
-struct AliasDefinition {
-    /// Where go-to-definition leads: the name of the declaration that
-    /// carries `type-def:`, or the key in a `types:` block.
-    target: Range,
-    /// Where the alias's own name is written.
-    name_range: Range,
+    definitions: HashMap<String, Vec<Range>>,
 }
 
 impl AliasIndex {
     /// Return the definition ranges for an alias, if any.
-    fn definitions(&self, alias: &str) -> &[AliasDefinition] {
+    fn definitions(&self, alias: &str) -> &[Range] {
         self.definitions
             .get(alias)
             .map(Vec::as_slice)
@@ -67,10 +56,10 @@ impl AliasIndex {
 
     /// Return the first (primary) definition range for an alias.
     pub fn primary_definition(&self, alias: &str) -> Option<Range> {
-        self.definitions(alias).first().map(|d| d.target)
+        self.definitions(alias).first().copied()
     }
 
-    fn add(&mut self, name: String, definition: AliasDefinition) {
+    fn add(&mut self, name: String, definition: Range) {
         self.definitions.entry(name).or_default().push(definition);
     }
 }
@@ -80,8 +69,8 @@ impl AliasIndex {
 /// Walk the parsed unit and build an alias definition index.
 ///
 /// Collects:
-/// - `type-def: "Name"` on any declaration → the declaration's name
-///   token range is the definition site of `Name`.
+/// - `type-def: "Name"` on any declaration → the text of the string is the
+///   definition site of `Name`.
 /// - `types: { Name: "...", ... }` inside any metadata block → each
 ///   `Name` key's token range is the definition site of `Name`.
 pub fn build_alias_index(source: &str, root: &SyntaxNode, uri: &Url) -> AliasIndex {
@@ -106,28 +95,10 @@ pub fn build_alias_index(source: &str, root: &SyntaxNode, uri: &Url) -> AliasInd
 fn collect_from_declaration(lines: &LineIndex, decl: &Declaration, index: &mut AliasIndex) {
     // ── type-def: "Name" ────────────────────────────────────────────────
     //
-    // When a binding carries `type-def: "Name"`, the definition site is
-    // the binding's own name token (or the declaration's full range if
-    // the name is unavailable).
+    // The alias's name is written in the string. The declaration that
+    // carries it has a name of its own.
     if let Some((name, name_range)) = extract_meta_string_value(decl, "type-def") {
-        let def_range = decl
-            .head()
-            .and_then(|h| {
-                let kind = h.classify_declaration();
-                match kind {
-                    DeclarationKind::Property(id) => Some(lines.range(normal_id_range(&id))),
-                    DeclarationKind::Function(id, _) => Some(lines.range(normal_id_range(&id))),
-                    _ => None,
-                }
-            })
-            .unwrap_or_else(|| lines.range(decl.syntax().text_range()));
-        index.add(
-            name,
-            AliasDefinition {
-                target: def_range,
-                name_range: lines.range(name_range),
-            },
-        );
+        index.add(name, lines.range(name_range));
     }
 
     // ── types: { Name: "...", ... } ─────────────────────────────────────
@@ -193,13 +164,7 @@ fn collect_from_types_block_decl(lines: &LineIndex, decl: &Declaration, index: &
     };
     let alias_name = normal_id_name(&id);
     let def_range = lines.range(normal_id_range(&id));
-    index.add(
-        alias_name,
-        AliasDefinition {
-            target: def_range,
-            name_range: def_range,
-        },
-    );
+    index.add(alias_name, def_range);
 }
 
 /// Get the text content of a `NormalIdentifier`.
@@ -224,104 +189,97 @@ fn normal_id_range(id: &NormalIdentifier) -> rowan::TextRange {
     }
 }
 
-// ── Cursor-in-type-string detection ──────────────────────────────────────────
+// ── Finding aliases in type strings ──────────────────────────────────────────
 
-/// Describes the alias reference the cursor falls on inside a `type:` string.
+/// The type alias at a cursor position.
 #[derive(Debug)]
-pub struct TypeStringAlias {
-    /// The alias name (e.g. `"Person"`).
+pub struct AliasAtPosition {
+    /// The alias's name.
     pub alias_name: String,
-    /// The LSP range of the alias name token inside the `type:` string.
-    pub reference_range: Range,
+    /// LSP range of the name in the source document.
+    pub range: Range,
 }
 
-/// Find the type-alias reference (if any) at the given cursor position.
+/// Find the type alias at `position`: a reference inside a type string, or
+/// the name where the alias is defined.
 ///
-/// Returns `Some(TypeStringAlias)` if:
-/// 1. The cursor is inside a plain string literal that is the value of a
-///    `type:` key in metadata.
-/// 2. That string parses successfully with [`parse_type_with_refs`].
-/// 3. One of the resulting [`AliasRef`]s spans the cursor's byte offset
-///    within the string content.
-///
-/// Returns `None` for escaped/interpolated strings (graceful degradation,
-/// §A7.2) and for any cursor not inside a type: annotation.
+/// Returns `None` if the cursor is not on one, or if the string has escape
+/// sequences, which break the mapping from its value to its text (§A7.2).
 pub fn alias_at_position(
     source: &str,
     root: &SyntaxNode,
     position: &Position,
-) -> Option<TypeStringAlias> {
-    let lines = &LineIndex::new(source);
-    let cursor_offset = usize::from(position_to_offset(source, position));
-
-    // Walk every STRING token in the tree.
-    for tok in root.descendants_with_tokens() {
-        let Some(tok) = tok.as_token() else { continue };
-        if tok.kind() != SyntaxKind::STRING {
-            continue;
-        }
-
-        let tok_range = tok.text_range();
-        let tok_start = usize::from(tok_range.start());
-        let tok_end = usize::from(tok_range.end());
-
-        // Is the cursor inside this string token?
-        if cursor_offset < tok_start || cursor_offset >= tok_end {
-            continue;
-        }
-
-        // Is this string the value of a `type:` key in metadata?
-        if !is_type_annotation_string(tok.parent()) {
-            continue;
-        }
-
-        // Compute offset within string content (skip the opening `"`).
-        let content_start = tok_start + 1;
-        if cursor_offset < content_start {
-            continue;
-        }
-        let content_offset = cursor_offset - content_start;
-
-        // Extract the string content.  We only handle plain strings;
-        // escape sequences break the linear byte mapping (§A7.2).
-        let raw_text = tok.text();
-        let content = raw_text
-            .strip_prefix('"')
-            .and_then(|s| s.strip_suffix('"'))
-            .unwrap_or(raw_text);
-
-        // Degrade gracefully if the content contains escape sequences.
-        if content.contains('\\') {
-            return None;
-        }
-
-        // Parse and find the alias ref whose span contains the cursor.
-        let (_, alias_refs) = parse_type_with_refs(content).ok()?;
-        let alias_ref = find_alias_at_offset(&alias_refs, content_offset)?;
-
-        // Convert the alias ref's byte span back to an LSP range within
-        // the source document.
-        let ref_start = content_start + alias_ref.span.0;
-        let ref_end = content_start + alias_ref.span.1;
-        let reference_range = byte_range_to_lsp_range(lines, ref_start, ref_end);
-
-        return Some(TypeStringAlias {
-            alias_name: alias_ref.name.clone(),
-            reference_range,
+    alias_index: &AliasIndex,
+) -> Option<AliasAtPosition> {
+    let defined = alias_index
+        .definitions
+        .iter()
+        .flat_map(|(name, ranges)| ranges.iter().map(move |r| (name, *r)))
+        .find(|(_, r)| r.start <= *position && *position <= r.end);
+    if let Some((name, range)) = defined {
+        return Some(AliasAtPosition {
+            alias_name: name.clone(),
+            range,
         });
     }
 
-    None
+    let lines = &LineIndex::new(source);
+    let cursor = usize::from(position_to_offset(source, position));
+    alias_references_in_type_strings(root)
+        .into_iter()
+        .find(|(_, (start, end))| (*start..=*end).contains(&cursor))
+        .map(|(alias_name, (start, end))| AliasAtPosition {
+            alias_name,
+            range: byte_range_to_lsp_range(lines, start, end),
+        })
 }
 
-/// Whether a string token's parent `node` is in the value of a `type:` key
-/// in declaration metadata.
+/// Every reference to a type alias in the type strings of the document,
+/// with its byte range.
+fn alias_references_in_type_strings(root: &SyntaxNode) -> Vec<(String, (usize, usize))> {
+    let mut references = Vec::new();
+    for token in root
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+    {
+        // `s"…"` is a type wherever it is written.
+        let quote = match token.kind() {
+            SyntaxKind::S_STRING => "s\"",
+            SyntaxKind::STRING if is_type_annotation_string(token.parent()) => "\"",
+            _ => continue,
+        };
+        let content = token
+            .text()
+            .strip_prefix(quote)
+            .and_then(|s| s.strip_suffix('"'));
+        let Some(content) = content.filter(|c| !c.contains('\\')) else {
+            continue;
+        };
+        let Ok((_, refs)) = parse_type_with_refs(content) else {
+            continue;
+        };
+        let start = usize::from(token.text_range().start()) + quote.len();
+        references.extend(
+            refs.into_iter()
+                .map(|r| (r.name, (start + r.span.0, start + r.span.1))),
+        );
+    }
+    references
+}
+
+/// Whether a string token's parent `node` is in the value of a `type:` key,
+/// or of an alias in a `types:` block, in declaration metadata.
 fn is_type_annotation_string(node: Option<SyntaxNode>) -> bool {
-    metadata_key(node).is_some_and(|key| key == "type")
+    let Some(node) = node else { return false };
+    let declaration = node
+        .ancestors()
+        .find(|n| n.kind() == SyntaxKind::DECLARATION);
+    metadata_key(Some(node)).is_some_and(|key| key == "type")
+        || metadata_key(declaration.and_then(|d| d.parent())).is_some_and(|key| key == "types")
 }
 
-/// The key in the metadata of a declaration, block or unit whose value `node` is in, taking the
-/// nearest key where blocks are nested.
+/// The key whose value `node` is in, in the metadata of a declaration, block
+/// or unit, taking the nearest key where blocks are nested.
 pub(super) fn metadata_key(node: Option<SyntaxNode>) -> Option<String> {
     let body = node?
         .ancestors()
@@ -348,12 +306,6 @@ fn is_inside_metadata(
         cur = n.parent();
     }
     false
-}
-
-/// Find the [`AliasRef`] whose span contains `offset`, if any.
-fn find_alias_at_offset(refs: &[AliasRef], offset: usize) -> Option<&AliasRef> {
-    refs.iter()
-        .find(|r| offset >= r.span.0 && offset < r.span.1)
 }
 
 /// Convert a byte range in the source `lines` indexes to an LSP `Range`.
@@ -422,7 +374,7 @@ pub fn goto_definition_for_alias(
     alias_index: &AliasIndex,
     uri: &Url,
 ) -> Option<lsp_types::GotoDefinitionResponse> {
-    let at = alias_at_position(source, root, position)?;
+    let at = alias_at_position(source, root, position, alias_index)?;
     let def_range = alias_index.primary_definition(&at.alias_name)?;
     Some(lsp_types::GotoDefinitionResponse::Scalar(
         lsp_types::Location {
@@ -446,7 +398,7 @@ pub fn hover_for_alias(
     alias_index: &AliasIndex,
     alias_types: Option<&HashMap<String, crate::core::typecheck::types::Type>>,
 ) -> Option<lsp_types::Hover> {
-    let at = alias_at_position(source, root, position)?;
+    let at = alias_at_position(source, root, position, alias_index)?;
 
     // Only produce hover when the alias is indexed (i.e. defined in scope).
     alias_index.primary_definition(&at.alias_name)?;
@@ -463,8 +415,43 @@ pub fn hover_for_alias(
             kind: lsp_types::MarkupKind::Markdown,
             value: content,
         }),
-        range: Some(at.reference_range),
+        range: Some(at.range),
     })
+}
+
+// ── References ────────────────────────────────────────────────────────────────
+
+/// Every reference to the type alias at the cursor, and its definitions if
+/// `include_declaration`.  `None` if the cursor is not on an alias.
+pub fn alias_references(
+    source: &str,
+    root: &SyntaxNode,
+    position: &Position,
+    alias_index: &AliasIndex,
+    uri: &Url,
+    include_declaration: bool,
+) -> Option<Vec<lsp_types::Location>> {
+    let at = alias_at_position(source, root, position, alias_index)?;
+    let mut ranges = references_to(source, root, &at.alias_name);
+    if include_declaration {
+        ranges.extend(alias_index.definitions(&at.alias_name));
+    }
+    ranges.sort_by_key(|r| (r.start, r.end));
+    let locations = ranges.into_iter().map(|range| lsp_types::Location {
+        uri: uri.clone(),
+        range,
+    });
+    Some(locations.collect())
+}
+
+/// The LSP ranges of every reference to `alias_name`.
+fn references_to(source: &str, root: &SyntaxNode, alias_name: &str) -> Vec<Range> {
+    let lines = &LineIndex::new(source);
+    alias_references_in_type_strings(root)
+        .into_iter()
+        .filter(|(name, _)| name == alias_name)
+        .map(|(_, (start, end))| byte_range_to_lsp_range(lines, start, end))
+        .collect()
 }
 
 // ── Rename ────────────────────────────────────────────────────────────────────
@@ -472,9 +459,8 @@ pub fn hover_for_alias(
 /// Rename a type alias across the document.
 ///
 /// Edits the name where the alias is defined (the text of its `type-def:`
-/// string, or its key in a `types:` block) and every reference to it in a
-/// plain `type:` string.  `Ok(None)` means that the position is not on an
-/// alias in such a string.
+/// string, or its key in a `types:` block) and every reference to it in
+/// a type string.  `Ok(None)` means that the position is not on an alias.
 ///
 /// The rename is refused if it would be incomplete or ambiguous: if the
 /// alias is defined twice or in another file, if it is named in a kind of
@@ -489,7 +475,7 @@ pub fn rename_alias(
     uri: &Url,
 ) -> Result<Option<WorkspaceEdit>, RenameRefused> {
     let root = &parse.syntax_node();
-    let Some(at) = alias_at_position(source, root, position) else {
+    let Some(at) = alias_at_position(source, root, position, alias_index) else {
         return Ok(None);
     };
     let ranges = alias_ranges(source, parse, &at.alias_name, alias_index)?;
@@ -528,19 +514,20 @@ pub fn rename_alias(
 
 /// Prepare to rename the type alias at `position`: its range and name, or
 /// why [`rename_alias`] would refuse. `Ok(None)` means that the position is
-/// not on an alias in a plain `type:` string.
+/// not on an alias.
 pub fn prepare_rename_alias(
     source: &str,
     parse: &Parse<Unit>,
     position: &Position,
     alias_index: &AliasIndex,
 ) -> Result<Option<PrepareRenameResponse>, RenameRefused> {
-    let Some(at) = alias_at_position(source, &parse.syntax_node(), position) else {
+    let root = &parse.syntax_node();
+    let Some(at) = alias_at_position(source, root, position, alias_index) else {
         return Ok(None);
     };
     alias_ranges(source, parse, &at.alias_name, alias_index)?;
     Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
-        range: at.reference_range,
+        range: at.range,
         placeholder: at.alias_name,
     }))
 }
@@ -573,10 +560,8 @@ fn alias_ranges(
             ))
         }
     };
-    let mut ranges = vec![definition.name_range];
-    ranges.extend(collect_alias_references_in_type_strings(
-        source, root, alias_name,
-    ));
+    let mut ranges = vec![*definition];
+    ranges.extend(references_to(source, root, alias_name));
     let lines = LineIndex::new(source);
     let edited = |token: &SyntaxToken| {
         let range = lines.range(token.text_range());
@@ -605,26 +590,30 @@ fn type_strings_naming(root: &SyntaxNode, alias: &str) -> Vec<SyntaxToken> {
         .collect()
 }
 
-/// Whether the name of `declaration` is that of a type as well, which some
-/// string in the file uses: `:type-def` and `:result-def`, or `true` as the
-/// value of either key, give a type the name of the declaration.
-pub(super) fn is_named_as_alias(root: &SyntaxNode, declaration: &SyntaxNode, name: &str) -> bool {
-    let Some(meta) = Declaration::cast(declaration.clone()).and_then(|d| d.meta()) else {
+/// Whether a string in the file may name the type `name`.
+pub(super) fn is_type_in_strings(root: &SyntaxNode, name: &str) -> bool {
+    !type_strings_naming(root, name).is_empty()
+}
+
+/// Whether the name of `declaration` is that of a type as well:
+/// `:type-def` and `:result-def`, or `true` as the value of either key, give
+/// a type the name of the declaration.
+pub(super) fn defines_type_by_name(declaration: &Declaration) -> bool {
+    let Some(meta) = declaration.meta() else {
         return false;
     };
     let mut tokens = meta
         .syntax()
         .descendants_with_tokens()
         .filter_map(|e| e.into_token());
-    let defines = tokens.any(|t| match t.kind() {
+    tokens.any(|t| match t.kind() {
         SyntaxKind::SYMBOL => matches!(t.text(), ":type-def" | ":result-def"),
         SyntaxKind::UNQUOTED_IDENTIFIER => {
             t.text() == "true"
                 && metadata_key(t.parent()).is_some_and(|k| k == "type-def" || k == "result-def")
         }
         _ => false,
-    });
-    defines && !type_strings_naming(root, name).is_empty()
+    })
 }
 
 /// Whether `token` is a string that may be a type: any `s"…"`, and any
@@ -659,60 +648,13 @@ pub(super) fn type_words(text: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
-/// Collect the LSP ranges of every occurrence of `alias_name` inside
-/// plain `type:` strings in the document.
-fn collect_alias_references_in_type_strings(
-    source: &str,
-    root: &SyntaxNode,
-    alias_name: &str,
-) -> Vec<Range> {
-    let lines = &LineIndex::new(source);
-    let mut ranges = Vec::new();
-
-    for tok in root.descendants_with_tokens() {
-        let Some(tok) = tok.as_token() else { continue };
-        if tok.kind() != SyntaxKind::STRING {
-            continue;
-        }
-        if !is_type_annotation_string(tok.parent()) {
-            continue;
-        }
-
-        let raw_text = tok.text();
-        let content = match raw_text.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-            Some(c) => c,
-            None => continue,
-        };
-
-        // Skip escaped strings (§A7.2).
-        if content.contains('\\') {
-            continue;
-        }
-
-        let content_start = usize::from(tok.text_range().start()) + 1;
-
-        let Ok((_, alias_refs)) = parse_type_with_refs(content) else {
-            continue;
-        };
-        for alias_ref in alias_refs {
-            if alias_ref.name == alias_name {
-                let start = content_start + alias_ref.span.0;
-                let end = content_start + alias_ref.span.1;
-                ranges.push(byte_range_to_lsp_range(lines, start, end));
-            }
-        }
-    }
-
-    ranges
-}
-
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::syntax::rowan::parse_unit;
-    use lsp_types::Url;
+    use lsp_types::{GotoDefinitionResponse, Location, Url};
 
     fn test_uri() -> Url {
         Url::parse("file:///test/file.eu").unwrap()
@@ -812,9 +754,12 @@ mod tests {
         };
 
         let result = goto_definition_for_alias(source, &root, &position, &index, &uri);
-        assert!(
-            result.is_some(),
-            "should find definition of Point from type: string"
+        assert_eq!(
+            result,
+            Some(GotoDefinitionResponse::Scalar(Location {
+                uri: test_uri(),
+                range: Range::new(Position::new(0, 15), Position::new(0, 20)),
+            }))
         );
     }
 
@@ -905,17 +850,22 @@ mod tests {
             let reason = refusal(&[TYPE_DEF, USE, other], "Coord");
             assert!(reason.contains("already used"), "{reason}");
         }
-        for unedited in [
-            "` { type: s\"[Point]\" }\nc: 1\n",
-            "` { types: { Points: \"[Point]\" } }\nc: 1\n",
-            "` { type: \"{{x: Point}}\" }\nc: 1\n",
-            "c: match?(s\"Point\")\n",
+        let reason = refusal(
+            &[TYPE_DEF, USE, "` { type: \"{{x: Point}}\" }\nc: 1\n"],
+            "Coord",
+        );
+        assert!(reason.contains("is also used in"), "{reason}");
+        // Any `s"…"` is a type, and so is a value in a `types:` block.
+        for (edited, column) in [
+            ("` { type: s\"[Point]\" }\nc: 1\n", 13),
+            ("` { types: { Points: \"[Point]\" } }\nc: 1\n", 23),
+            ("c: match?(s\"Point\")\n", 12),
         ] {
-            let reason = refusal(&[TYPE_DEF, USE, unedited], "Coord");
-            assert!(reason.contains("is also used in"), "{unedited}: {reason}");
+            assert_eq!(
+                alias_edits(&[TYPE_DEF, USE, edited].concat(), "Point -> any", "Coord"),
+                Ok(vec![edit(0, 15), edit(2, 11), edit(4, column)])
+            );
         }
-        let reason = refusal(&[TYPE_DEF, USE, "x: (\n"], "Coord");
-        assert!(reason.contains("syntax errors"), "{reason}");
 
         // Documentation, or the path of an import, can mention the alias.
         for other in ["{ doc: \"A Point\" }", "{ import: \"Point.eu\" }"] {
@@ -935,8 +885,10 @@ mod tests {
         let source = format!(
             "{{ types: {{ Points: \"[Point]\" }} }}\n` {{ type-def: \"Point\" }}\npoint: 1\n{USE}"
         );
-        let reason = alias_edits(&source, "Point -> any", "Coord").unwrap_err();
-        assert!(reason.contains("is also used in \"[Point]\""), "{reason}");
+        assert_eq!(
+            alias_edits(&source, "Point -> any", "Coord"),
+            Ok(vec![edit(0, 21), edit(1, 15), edit(3, 11)])
+        );
     }
 
     #[test]
@@ -947,8 +899,10 @@ mod tests {
             "` { type: \"Geo-Point -> Point\" }\nf(x): x\n",
             "c: match?(s\"[Geo-Point]\")\n",
         );
-        let reason = alias_edits(source, "Geo-Point ->", "Coord").unwrap_err();
-        assert!(reason.contains("is also used in s\""), "{reason}");
+        assert_eq!(
+            alias_edits(source, "Geo-Point ->", "Coord"),
+            Ok(vec![edit(0, 15), edit(4, 11), edit(6, 13)])
+        );
         assert_eq!(
             alias_edits(source, "Point\" }\nf", "Coord"),
             Ok(vec![edit(2, 15), edit(4, 24)])
@@ -994,8 +948,9 @@ mod tests {
             line: 0,
             character: 13,
         };
+        let index = build_alias_index(source, &root, &test_uri());
         // Should return None gracefully, not panic.
-        let result = alias_at_position(source, &root, &position);
+        let result = alias_at_position(source, &root, &position, &index);
         assert!(
             result.is_none(),
             "escaped type strings should degrade gracefully"

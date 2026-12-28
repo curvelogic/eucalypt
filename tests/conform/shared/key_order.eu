@@ -1,0 +1,12 @@
+"Blocks whose keys are not in alphabetical order. Every format writes them in
+the order given, but TOML puts a block's plain values first, then its lists of
+blocks, then its blocks."
+
+` "Letters of both cases, and digits."
+written: { zebra: 1 apple: 2 Mango: 3 '10': 4 '9': 5 'é': 6 }
+
+` "Blocks inside a block and inside a list."
+nested: { b: { d: 1 c: 2 } a: [{ y: 1 x: 2 }, { x: 1 y: 2 }] }
+
+` "A key given again keeps its first place and takes the last value."
+merged: { b: 1 a: 2 } { c: 3 a: 4 } { b: 5 }

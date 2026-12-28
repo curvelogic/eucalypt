@@ -295,6 +295,8 @@ pub struct PipelineStageHashes {
 /// imported names.  Stored as part of `PipelineCacheEntry`.
 #[derive(Clone)]
 pub struct ImportedFile {
+    /// The path as the import gives it.
+    pub path: std::path::PathBuf,
     /// URI of the imported file.
     pub uri: Url,
     /// Source text of the imported file.

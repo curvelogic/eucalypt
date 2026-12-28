@@ -101,6 +101,12 @@ pub enum ParseError {
         /// The literal as written
         text: String,
     },
+    /// An integer literal that does not fit in 64 bits
+    IntegerTooLarge {
+        range: TextRange,
+        /// The literal as written
+        text: String,
+    },
     InvalidDoubleColon {
         range: TextRange,
     },
@@ -222,6 +228,13 @@ impl fmt::Display for ParseError {
                  help: write {text}0 for a float, or leave out the point"
             ),
             ParseError::InvalidNumber { text, .. } => write!(f, "invalid number literal {text}"),
+            ParseError::IntegerTooLarge { text, .. } => {
+                write!(
+                    f,
+                    "{}",
+                    crate::common::integer::integer_too_large_message(text)
+                )
+            }
             ParseError::InvalidDoubleColon { .. } => write!(
                 f,
                 "'::' is not valid syntax in eucalypt\n  \

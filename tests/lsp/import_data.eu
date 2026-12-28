@@ -1,0 +1,3 @@
+{ import: "import_data.yaml" }
+
+data-version: 1

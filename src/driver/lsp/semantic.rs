@@ -466,10 +466,12 @@ mod tests {
         let root = parse.syntax_node();
         let table = make_table(source);
         let tokens = semantic_tokens_full(source, &root, &table);
-        if !tokens.data.is_empty() {
-            // First token should have delta_line and delta_start relative to (0,0)
-            assert_eq!(tokens.data[0].delta_line, 0, "first token on first line");
-        }
+        // The first token's place is relative to the start of the document.
+        let first = tokens.data.first().expect("a token for `x`");
+        assert_eq!(
+            (first.delta_line, first.delta_start, first.length),
+            (0, 0, 1)
+        );
     }
 
     /// Decode the delta-encoded tokens of `source` into
