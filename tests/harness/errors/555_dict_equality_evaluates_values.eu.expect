@@ -1,0 +1,3 @@
+exit: 1
+stderr: "division by zero"
+location: 2:27

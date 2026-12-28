@@ -3267,8 +3267,8 @@ pub fn test_io_binds_nested_to_the_left() {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "199990000");
 }
 
-/// eu-ewvw2 — an array renders in memory in proportion to its dimensions, not
-/// to their square, so one with far too many is refused within 3 GiB.
+/// eu-ewvw2 — an array with far too many dimensions is refused, by their
+/// number, within 3 GiB.
 #[test]
 #[cfg(target_os = "linux")]
 pub fn test_array_of_many_dimensions_is_refused_in_little_memory() {
@@ -3278,7 +3278,7 @@ pub fn test_array_of_many_dimensions_is_refused_in_little_memory() {
         .args(["-e", "arr.zeros(repeat(1) take(30000))"]);
     let out = run_with_deadline(cmd, std::time::Duration::from_secs(300)).expect("eu finishes");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("nested too deeply"), "{stderr}");
+    assert!(stderr.contains("at most 32 dimensions"), "{stderr}");
 }
 
 #[test]
@@ -6929,6 +6929,31 @@ pub fn test_tester_fails_unrun_checked_target() {
     assert_eq!(exit_code, 1);
 }
 
+/// A target with nothing in it checks nothing, so it must not pass
+/// (eu-xind0.1).
+#[test]
+pub fn test_tester_fails_target_without_checks() {
+    let exit_code = tester::test(&opts("testdata/target_without_checks.eu")).unwrap();
+    assert_eq!(exit_code, 1);
+}
+
+/// A `verify` function that does not look at `exit` cannot pass a target
+/// that stopped with an error (eu-xind0.1).
+#[test]
+pub fn test_tester_fails_verified_target_that_crashed() {
+    let exit_code = tester::test(&opts("testdata/verified_target_crashes.eu")).unwrap();
+    assert_eq!(exit_code, 1);
+}
+
+/// One that does can, on its own or with others that do not: a test may
+/// expect an error, or accept one. It is not run on evidence that no run
+/// gave, which it may not be able to read.
+#[test]
+pub fn test_tester_passes_target_that_expects_an_error() {
+    let exit_code = tester::test(&opts("testdata/verified_target_expects_error.eu")).unwrap();
+    assert_eq!(exit_code, 0);
+}
+
 /// A checked target nested inside a target that runs is still reported:
 /// its failing `RESULT` does not decide the outer verdict, so it would
 /// otherwise pass silently (eu-oaz72.69).
@@ -8366,7 +8391,8 @@ pub fn test_300_strict_prelude_sites() {
 /// branch and whose `any-true?` answers false on its true branch (so `all`
 /// and `any` are wrong too).  A target with `RESULT: FAIL`, a block with a
 /// false value and no `RESULT`, and a hardcoded `RESULT: PASS` beside an
-/// `EXPECT FAILED` diagnostic must each still be judged FAIL, and the overall
+/// `EXPECT FAILED` diagnostic and one that crashed must each still be judged
+/// FAIL, and the overall
 /// verdict FAIL; a passing target must still pass.  The same evidence is
 /// also run against the real prelude and with no prelude at all, which
 /// must agree: the no-prelude run fails if any prelude name is used on the
@@ -8394,24 +8420,34 @@ pub fn test_verdict_independent_of_prelude_faults() {
         dir.path().join("evidence.yaml"),
         r#"tests:
   explicit-fail:
+    exit: 0
     stderr: []
     result: { a: true, RESULT: FAIL }
     expectations: [{ function-key: default-expectation }]
   auto-false:
+    exit: 0
     stderr: []
     result: { a: true, b: false }
     expectations: [{ function-key: default-expectation }]
   masked-assertion:
+    exit: 0
     stderr: ["EXPECT FAILED: 1 //=> 2"]
     result: { RESULT: PASS }
     expectations: [{ function-key: default-expectation }]
+  crashed:
+    exit: 1
+    stderr: []
+    result: { RESULT: PASS }
+    expectations: [{ function-key: default-expectation }]
   passing:
+    exit: 0
     stderr: []
     result: { a: true, RESULT: PASS }
     expectations: [{ function-key: default-expectation }]
 "#,
     )
     .expect("write evidence");
+    std::fs::write(dir.path().join("exit-checked.json"), "[]").expect("write exit-checked");
 
     // "" runs with no prelude at all: any prelude name left on the
     // verdict path is then an unresolved variable and the run fails.
@@ -8426,6 +8462,7 @@ pub fn test_verdict_independent_of_prelude_faults() {
             .args([
                 "evidence=evidence.yaml",
                 "subject=subject.eu",
+                "exit-checked=exit-checked.json",
                 "resource:test",
                 "-t",
                 "verify",
@@ -8443,6 +8480,7 @@ pub fn test_verdict_independent_of_prelude_faults() {
             ("explicit-fail", "FAIL"),
             ("auto-false", "FAIL"),
             ("masked-assertion", "FAIL"),
+            ("crashed", "FAIL"),
             ("passing", "PASS"),
         ] {
             assert_eq!(
@@ -9810,6 +9848,66 @@ pub fn test_error_549_date_seconds_out_of_range() {
 #[test]
 pub fn test_error_550_pp_array_not_serialisable() {
     run_error_test(&error_opts("550_pp_array_not_serialisable.eu"));
+}
+
+#[test]
+pub fn test_error_551_shift_left_overflow() {
+    run_error_test(&error_opts("551_shift_left_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_552_array_too_many_dimensions() {
+    run_error_test(&error_opts("552_array_too_many_dimensions.eu"));
+}
+
+#[test]
+pub fn test_error_553_array_of_too_many_dimensions() {
+    run_error_test(&error_opts("553_array_of_too_many_dimensions.eu"));
+}
+
+#[test]
+pub fn test_error_554_array_stack_too_many_dimensions() {
+    run_error_test(&error_opts("554_array_stack_too_many_dimensions.eu"));
+}
+
+#[test]
+pub fn test_error_555_dict_equality_evaluates_values() {
+    run_error_test(&error_opts("555_dict_equality_evaluates_values.eu"));
+}
+
+#[test]
+pub fn test_error_566_colon_in_list() {
+    run_error_test(&error_opts("566_colon_in_list.eu"));
+}
+
+#[test]
+pub fn test_error_567_unterminated_list() {
+    run_error_test(&error_opts("567_unterminated_list.eu"));
+}
+
+#[test]
+pub fn test_error_568_unterminated_list_argument() {
+    run_error_test(&error_opts("568_unterminated_list_argument.eu"));
+}
+
+#[test]
+pub fn test_error_569_unterminated_string_quote_only() {
+    run_error_test(&error_opts("569_unterminated_string_quote_only.eu"));
+}
+
+#[test]
+pub fn test_error_570_unterminated_symbol() {
+    run_error_test(&error_opts("570_unterminated_symbol.eu"));
+}
+
+#[test]
+pub fn test_error_571_unterminated_cstring_escaped_quote() {
+    run_error_test(&error_opts("571_unterminated_cstring_escaped_quote.eu"));
+}
+
+#[test]
+pub fn test_error_572_number_without_decimals() {
+    run_error_test(&error_opts("572_number_without_decimals.eu"));
 }
 
 /// Sorting does not depend on the order of its input: a list already in order,

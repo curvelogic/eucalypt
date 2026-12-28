@@ -28,6 +28,9 @@ verdict-kernel: {
   ` "list of `f` applied to each item of list `xs`"
   each(f, xs): __IF(__NILP(xs), xs, __CONS(f(__HEAD(xs)), each(f, __TAIL(xs))))
 
+  ` "list of the items of list `xs` for which `p?` holds"
+  select(p?, xs): __IF(__NILP(xs), xs, __IF(p?(__HEAD(xs)), __CONS(__HEAD(xs), select(p?, __TAIL(xs))), select(p?, __TAIL(xs))))
+
   ` "key of a block element (a key / value pair)"
   key-of(el): __HEAD(el)
 
@@ -60,7 +63,8 @@ validation: {
   `unguarded-expectation`: if `result` is a block containing a RESULT
   key, the verdict is that key's value (true/false mapped to
   :PASS/:FAIL, anything else used directly); otherwise if `result` is
-  a block, the verdict is whether every value in it is true;
+  a block, the verdict is whether it has any values and every one is
+  true, so a target with no checks fails;
   otherwise `result` is treated as a bare boolean. Uses only
   `verdict-kernel` and intrinsics (eu-v52oy)."
   compute-verdict(r): {
@@ -70,7 +74,8 @@ validation: {
     has-result: __IF(is-block, k.has-key?(:RESULT, r), __FALSE)
     explicit: as-verdict(__LOOKUPOR(:RESULT, __NULL, r))
     is-true?(v): __EQ(v, __TRUE)
-    auto: __IF(k.every?(is-true?, k.values-of(r)), :PASS, :FAIL)
+    values: k.values-of(r)
+    auto: __IF(__NILP(values), :FAIL, __IF(k.every?(is-true?, values), :PASS, :FAIL))
     bare: __IF(__EQ(r, __TRUE), :PASS, __IF(__EQ(r, __FALSE), :FAIL, __NULL))
     verdict: __IF(has-result, explicit, __IF(is-block, auto, bare))
   }.verdict
@@ -103,7 +108,12 @@ validation: {
   125_expectations.eu."
   unguarded-expectation(context): compute-verdict(context.result)
 
-  ` "Benchmark targets without explicit validations are report-only and always pass"
+  ` "Added to the validations of a target that stopped with an error,
+  unless one of them reads `exit` for itself."
+  clean-exit(context): __IF(__EQ(context.exit, 0), :PASS, :FAIL)
+
+  ` "Benchmark targets without explicit validations are report-only: they
+  pass unless they stop with an error (see `clean-exit`)"
   bench-expectation(context): :PASS
 }
 
@@ -138,14 +148,41 @@ verification: {
   }.out
 
   ` "validate a single test (a key / value element of the evidence
-  `tests` block) by applying its expectations to its content"
+  `tests` block) by applying its expectations to its content. A test that
+  stopped with an error fails, whatever its expectations make of the
+  evidence, unless one of them reads `exit`: the tester lists the tests
+  for which one does in `exit-checked`."
   validate-test(el): {
     k: verdict-kernel.key-of(el)
     content: verdict-kernel.value-of(el)
     applied: verdict-kernel.each(apply-to-content(content), content.expectations)
-    v: __MERGE(content, { validation: applied })
+    clean-exit: apply-to-content(content, { name: "clean-exit" function-key: "clean-exit" })
+    is-this?(name): __EQ(name, __STR(k))
+    accounted?: __IF(stopped?(el), verdict-kernel.some?(is-this?, exit-checked), __TRUE)
+    all-applied: __IF(accounted?, applied, __CONS(clean-exit, applied))
+    v: __MERGE(content, { validation: all-applied })
     pair: [k, v]
   }.pair
+
+  ` "true when a test (an element of the evidence `tests` block) stopped
+  with an error"
+  stopped?(el): __IF(__EQ((verdict-kernel.value-of(el)).exit, 0), __FALSE, __TRUE)
+
+  ` "the names of the tests that stopped with an error, for the tester"
+  stopped-tests: {
+    k: verdict-kernel
+    name-of(el): __STR(k.key-of(el))
+    names: k.each(name-of, k.select(stopped?, __ELEMENTS(evidence.tests)))
+  }.names
+
+  ` "whether the test `name` passes its expectations, for the tester: an
+  error, not an answer, when one of them reads `exit`"
+  passes-unread-exit?(name): {
+    recorded: __LOOKUP(__SYM(name), evidence.tests)
+    content: __MERGE(recorded, { exit: __PANIC("exit was read") })
+    passes?(expectation): is-pass?(apply-to-content(content, expectation).result)
+    verdict: verdict-kernel.every?(passes?, content.expectations)
+  }.verdict
 
   ` "on a validation key found in neither the library nor the subject"
   unknown-validation(content): :FAIL

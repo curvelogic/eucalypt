@@ -130,8 +130,8 @@ available without a separate import.
 ## Lens Operators
 
 The `=!` and `%!` operators provide concise syntax for lens-based
-state updates. When the left operand is a symbol, it is
-automatically wrapped in `at()`:
+state updates. A symbol on the left names a key of the state, which
+`=!` adds if it is absent:
 
 ```eu
 { import: "state.eu" }
@@ -151,6 +151,7 @@ result: 2
 
 | Operator | Meaning | Equivalent to |
 |----------|---------|---------------|
+| `:key =! val` | Set a key | `state.put(:key, val)` |
 | `lens =! val` | Set at lens | `state.lift(over(lens, -> val))` |
 | `lens %! fn` | Modify at lens | `state.lift(over(lens, fn))` |
 

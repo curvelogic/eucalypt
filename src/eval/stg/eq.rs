@@ -9,8 +9,11 @@ use crate::{
     eval::{
         emit::Emitter,
         error::ExecutionError,
-        machine::intrinsic::{CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic},
+        machine::intrinsic::{
+            AbiClosure, CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic,
+        },
         memory::{
+            dict::{Dict, Tree},
             mutator::MutatorHeapView,
             number::ExactNum,
             string::HeapString,
@@ -22,7 +25,7 @@ use crate::{
 use super::{
     block::{ExtractKey, ExtractValue},
     boolean::And,
-    support::machine_return_bool,
+    support::{list_value, machine_return_bool},
     syntax::StgSyn,
     tags::DataConstructor,
 };
@@ -92,6 +95,32 @@ fn str_eq(view: MutatorHeapView, x: RefPtr<HeapString>, y: RefPtr<HeapString>) -
     let sx = view.scoped(x);
     let sy = view.scoped(y);
     (*sx).as_str() == (*sy).as_str()
+}
+
+/// The comparison `=` still has to make of two dicts, or `None` when their
+/// keys already differ.
+///
+/// The values may be unevaluated, so they are not compared here: the result
+/// is the lazy `EQ(xs, ys)` over the two lists of values, both in key order,
+/// which stops at the first pair that differs.
+fn dict_values_eq(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    x: Tree,
+    y: Tree,
+) -> Result<Option<AbiClosure>, ExecutionError> {
+    let d = Dict::new(view, machine.symbol_pool());
+    if !d.same_keys(x, y) {
+        return Ok(None);
+    }
+    let values = |t| {
+        let values = d.nodes(t).map(|n| AbiClosure::Byte(n.value().clone()));
+        list_value(machine, view, values.collect())
+    };
+    let eq = machine.resolve_closure(view, &Ref::G(Eq.index()))?;
+    machine
+        .apply2_thunk(view, eq, values(x)?, values(y)?)
+        .map(Some)
 }
 
 impl StgIntrinsic for Eq {
@@ -276,6 +305,17 @@ impl StgIntrinsic for Eq {
             (Native::Num(ref nx), Native::Num(ref ny)) => num_eq(nx, ny),
             (Native::Str(sx), Native::Str(sy)) => str_eq(view, sx, sy),
             (Native::Sym(id_x), Native::Sym(id_y)) => id_x == id_y,
+            (Native::Set(sx), Native::Set(sy)) => {
+                let (rx, ry) = (view.scoped(sx).root(), view.scoped(sy).root());
+                Dict::new(view, machine.symbol_pool()).same_keys(rx, ry)
+            }
+            // One tree is equal to itself without reading its values.
+            (Native::Dict(dx), Native::Dict(dy)) if dx != dy => {
+                let Some(comparison) = dict_values_eq(machine, view, dx, dy)? else {
+                    return machine_return_bool(machine, view, false);
+                };
+                return machine.set_result(comparison);
+            }
             (l, r) => l == r,
         };
         machine_return_bool(machine, view, eq)

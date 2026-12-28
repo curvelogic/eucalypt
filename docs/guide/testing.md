@@ -65,7 +65,8 @@ verdict from `result` as follows:
   key's value — `true` gives `:PASS`, `false` gives `:FAIL`, and any
   other value is used as the verdict directly;
 - otherwise, if `result` is a block, it passes when every value in the
-  block is `true`;
+  block is `true` and there is at least one: a target with no checks
+  fails;
 - otherwise `result` is treated as a bare boolean, passing on `true`.
 
 Because the `RESULT` key takes precedence, a target that defines
@@ -211,3 +212,17 @@ the following keys:
 - `stderr` text as a list of strings
 - `result` (the stdout parsed back)
 - `stats` some statistics from the run
+
+A target that stops with an error fails, even if its validator passes
+the evidence, unless the validator reads `exit`. So a test that expects
+or allows an error must say so:
+
+```eu,notest
+` "the run fails with the right message"
+rejected(context):
+  ((context.exit ≠ 0) ∧ (context.stderr any(str.contains?("bad number format"))))
+    then(:PASS, :FAIL)
+
+` { target: :test-hex verify: [:rejected] }
+hex: "0x1f" num
+```
