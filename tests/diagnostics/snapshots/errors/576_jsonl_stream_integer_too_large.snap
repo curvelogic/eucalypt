@@ -1,6 +1,6 @@
 # eucalypt diagnostic snapshot v1
-fixture: errors/563_jsonl_stream_integer_too_large
-argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/563_jsonl_stream_integer_too_large.eu
+fixture: errors/576_jsonl_stream_integer_too_large
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/576_jsonl_stream_integer_too_large.eu
 prelude-modes: identical
 
 === both prelude modes ===
@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/563_jsonl_stream_integer_too_large.eu:4:12
+primary: user tests/harness/errors/576_jsonl_stream_integer_too_large.eu:4:12
 help-lines: 1
 note-lines: 0
 secondary-labels: 0
@@ -20,10 +20,10 @@ rust-panic: no
 --- stderr ---
 error: malformed JSON in stream: integer 99999999999999999999 does not fit in 64 bits
   help: write it with a decimal point, as in 100000000000000000000.0, if a rounded value will do, or as a string to keep every digit
-  ┌─ tests/harness/errors/563_jsonl_stream_integer_too_large.eu:4:12
+  ┌─ tests/harness/errors/576_jsonl_stream_integer_too_large.eu:4:12
   │
 4 │ main: data count
   │            ^^^^^
   │
   = while evaluating (outermost first):
-    - main at 563_jsonl_stream_integer_too_large.eu:4:12
+    - main at 576_jsonl_stream_integer_too_large.eu:4:12

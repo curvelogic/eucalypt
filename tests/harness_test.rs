@@ -9931,23 +9931,23 @@ pub fn test_error_559_yaml_hex_integer_too_large() {
 }
 
 #[test]
-pub fn test_error_560_jsonl_integer_too_large() {
-    run_error_test(&error_opts("560_jsonl_integer_too_large.eu"));
+pub fn test_error_573_jsonl_integer_too_large() {
+    run_error_test(&error_opts("573_jsonl_integer_too_large.eu"));
 }
 
 #[test]
-pub fn test_error_561_edn_integer_too_large() {
-    run_error_test(&error_opts("561_edn_integer_too_large.eu"));
+pub fn test_error_574_edn_integer_too_large() {
+    run_error_test(&error_opts("574_edn_integer_too_large.eu"));
 }
 
 #[test]
-pub fn test_error_562_toml_integer_too_large() {
-    run_error_test(&error_opts("562_toml_integer_too_large.eu"));
+pub fn test_error_575_toml_integer_too_large() {
+    run_error_test(&error_opts("575_toml_integer_too_large.eu"));
 }
 
 #[test]
-pub fn test_error_563_jsonl_stream_integer_too_large() {
-    run_error_test(&error_opts("563_jsonl_stream_integer_too_large.eu"));
+pub fn test_error_576_jsonl_stream_integer_too_large() {
+    run_error_test(&error_opts("576_jsonl_stream_integer_too_large.eu"));
 }
 
 /// Sorting does not depend on the order of its input: a list already in order,
