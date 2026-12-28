@@ -38,6 +38,14 @@ pub enum MonadSpec {
     Namespace(String),
 }
 
+/// An import whose names are visible (see [`Desugarer::visible_imports`]).
+#[derive(Debug, Clone, PartialEq)]
+struct VisibleImport {
+    file_id: usize,
+    format: String,
+    name: Option<String>,
+}
+
 /// State kept during desugaring pass
 pub struct Desugarer<'smap> {
     /// Whether an `s"…"` type string may end in `→ _` (an inferred return):
@@ -100,36 +108,11 @@ pub struct Desugarer<'smap> {
     /// declarations.  Consulted during monadic block desugaring to inject
     /// `__type_hint` metadata on binding values.
     monad_type_registry: HashMap<String, String>,
-    /// Import guard — direct imports (depth == 1, i.e. imported directly
-    /// by the top-level unit being desugared).
-    ///
-    /// Files in this set are NOT deduplicated when re-imported directly again
-    /// (because a file may intentionally be imported at multiple positions in the
-    /// same unit to bring its bindings into different scopes).  They ARE
-    /// suppressed if encountered again as a *nested* import (depth > 1), which
-    /// is the classic diamond-dependency case.
-    ///
-    /// The key is `(file_id, format, import_name)`.
-    import_seen_direct: HashSet<(usize, String, Option<String>)>,
-    /// Import guard — nested (transitive) imports (depth > 1).
-    ///
-    /// Files in this set are suppressed unconditionally on any subsequent
-    /// encounter, whether direct or nested.  This handles the case where a
-    /// transitive dependency is pulled in first and a later direct import of
-    /// the same file would create a duplicate.
-    import_seen_nested: HashSet<(usize, String, Option<String>)>,
-    /// Rule 3 — alias table for same-file-different-name direct imports.
-    ///
-    /// When a file is imported directly (depth == 1) under a name for the
-    /// first time, its `((file_id, format) → name)` is recorded here.  A subsequent
-    /// direct import of the same file under a *different* name emits an
-    /// alias binding `let { new_name = old_name }` instead of re-desugaring.
-    import_first_direct: HashMap<(usize, String), String>,
-    /// Nesting depth of named imports.  Incremented when entering a named
-    /// import (`a=a.eu`), decremented on exit.  When > 0, transitive
-    /// imports are "namespaced" — their bindings won't be visible at the
-    /// top level, so they must not suppress later unnamed encounters.
-    named_import_depth: usize,
+    /// The imports whose names are visible where the next import goes, with
+    /// nothing but other imports between: those earlier in the same list, and
+    /// what they import in turn for the whole of their own file. A nested
+    /// import that is already here is not repeated.
+    visible_imports: Vec<VisibleImport>,
     /// How many levels the binds of the monadic blocks around the current
     /// expression nest it.
     bind_levels: usize,
@@ -159,10 +142,7 @@ impl<'smap> Desugarer<'smap> {
             monad_registry: HashMap::new(),
             monad_namespace_registry: HashMap::new(),
             monad_type_registry: HashMap::new(),
-            import_seen_direct: HashSet::new(),
-            import_seen_nested: HashSet::new(),
-            import_first_direct: HashMap::new(),
-            named_import_depth: 0,
+            visible_imports: Vec::new(),
             bind_levels: 0,
         }
     }
@@ -291,6 +271,37 @@ impl<'smap> Desugarer<'smap> {
         }
     }
 
+    /// Desugar the imports in the metadata of a file, in order.
+    pub fn translate_unit_imports(
+        &mut self,
+        smid: Smid,
+        imports: Vec<Input>,
+    ) -> Result<Vec<RcExpr>, CoreError> {
+        let mut exprs = Vec::with_capacity(imports.len());
+        for import in imports {
+            // Propagate rather than panic: any `CoreError` raised while
+            // translating an import (an invalid embedding in the imported
+            // unit, a failed version requirement) is the user's to see
+            // (eu-mqlkv).
+            exprs.extend(self.translate_import(smid, import)?);
+        }
+        Ok(exprs)
+    }
+
+    /// Desugar the imports in the metadata of a block or declaration, in
+    /// order. They are visible only there, and the names around it may hide
+    /// what is imported for the whole file.
+    pub fn translate_inner_imports(
+        &mut self,
+        smid: Smid,
+        imports: Vec<Input>,
+    ) -> Result<Vec<RcExpr>, CoreError> {
+        let outer = std::mem::take(&mut self.visible_imports);
+        let exprs = self.translate_unit_imports(smid, imports);
+        self.visible_imports = outer;
+        exprs
+    }
+
     /// Used during translation to switch context and desugar an
     /// import.
     ///
@@ -300,26 +311,14 @@ impl<'smap> Desugarer<'smap> {
     /// can exclude them from `own_targets`, preventing the test runner
     /// from auto-discovering targets that belong to imported files).
     ///
-    /// Returns `Ok(None)` when the import is suppressed by the import
-    /// guard (diamond-deduplication semantics):
+    /// Returns `Ok(None)` for an import made by an imported file when the same
+    /// is already visible: a diamond of imports holds each file once.
     ///
-    /// - A file first seen **transitively** (depth > 1) is suppressed on
-    ///   any subsequent encounter (direct or nested).
-    /// - A file first seen **directly** (depth == 1) is suppressed only
-    ///   when encountered again as a nested import.  Multiple direct
-    ///   imports of the same file are allowed because each may serve a
-    ///   different scope position in the unit.
-    ///
-    /// **Rule 3**: when a file is imported directly a second time under a
-    /// *different* name, an alias binding is emitted instead of re-desugaring.
-    /// For example, if `lens=lens.eu` was already imported, a subsequent
-    /// `optics=lens.eu` emits `let { optics = lens }` referencing the
-    /// already-bound name.
-    pub fn translate_import(
-        &mut self,
-        smid: Smid,
-        import: Input,
-    ) -> Result<Option<RcExpr>, CoreError> {
+    /// When the top-level file imports a file that is already visible under a
+    /// *different* name, an alias binding is emitted instead of desugaring it
+    /// again: for `["lens=lens.eu", "optics=lens.eu"]`, the second gives
+    /// `let { optics = lens }`.
+    fn translate_import(&mut self, smid: Smid, import: Input) -> Result<Option<RcExpr>, CoreError> {
         let import = match (self.file.last(), self.resolved_imports) {
             (Some(file), Some(resolved)) => resolved
                 .get(&(*file, import.clone()))
@@ -338,65 +337,32 @@ impl<'smap> Desugarer<'smap> {
         });
         if let Some(source) = source_lookup {
             let file_id = source.file_id();
-            let import_name = import.name().clone();
-            let content_key = (file_id, import.format().to_string());
-            let guard_key = (file_id, content_key.1.clone(), import_name.clone());
+            let this = VisibleImport {
+                file_id,
+                format: import.format().to_string(),
+                name: import.name().clone(),
+            };
 
-            // `file.len()` is the current nesting depth:
-            //   1 = direct import from the top-level unit
-            //   2+ = nested/transitive import
-            let is_nested = self.file.len() > 1;
-
-            // Rule 3: if this file was already imported *directly* under a
-            // different name, emit an alias binding rather than re-desugaring.
-            // This avoids duplicating content and prevents nested imports from
-            // being incorrectly suppressed on the second pass.
-            if !is_nested {
-                if let Some(first_name) = self.import_first_direct.get(&content_key).cloned() {
-                    if let Some(new_name) = &import_name {
-                        if &first_name != new_name {
-                            let alias_rhs =
-                                RcExpr::from(Expr::Var(smid, Var::Free(first_name.clone())));
-                            return Ok(Some(alias_rhs.apply_name(smid, new_name)));
-                        }
-                    }
+            // `file.len()` is the current nesting depth: 1 for an import made
+            // by the top-level unit itself.
+            if self.file.len() > 1 {
+                if self.visible_imports.contains(&this) {
+                    return Ok(None);
                 }
-            }
-
-            // Suppress if already seen transitively, OR if already seen
-            // directly and we're now inside a nested import.
-            if self.import_seen_nested.contains(&guard_key)
-                || (is_nested && self.import_seen_direct.contains(&guard_key))
-            {
-                return Ok(None);
-            }
-
-            // Record this import in the appropriate guard set.
-            // Only record nested imports when NOT inside a named import
-            // chain — namespaced bindings are invisible to sibling
-            // importers, so recording would incorrectly suppress later
-            // unnamed encounters of the same file.
-            if is_nested {
-                if self.named_import_depth == 0 {
-                    self.import_seen_nested.insert(guard_key);
-                }
-            } else {
-                self.import_seen_direct.insert(guard_key);
-                // Record the first direct named import for Rule 3 alias resolution.
-                if let Some(ref name) = import_name {
-                    self.import_first_direct
-                        .entry(content_key)
-                        .or_insert_with(|| name.clone());
+            } else if let Some(name) = import.name() {
+                let other = self.visible_imports.iter().find_map(|v| {
+                    (v.file_id == file_id && v.format == this.format)
+                        .then(|| v.name.clone())
+                        .flatten()
+                });
+                if let Some(other) = other.filter(|other| other != name) {
+                    let alias = RcExpr::from(Expr::Var(smid, Var::Free(other)));
+                    return Ok(Some(alias.apply_name(smid, name)));
                 }
             }
 
             self.file.push(file_id);
-
-            // Track named import depth so transitive imports know their
-            // bindings will be namespaced.
-            if import.name().is_some() {
-                self.named_import_depth += 1;
-            }
+            let visible_before = self.visible_imports.len();
 
             // Snapshot targets before desugaring the import so we can
             // identify which targets were added by the imported file.
@@ -410,9 +376,11 @@ impl<'smap> Desugarer<'smap> {
             self.imported_targets.extend(newly_added);
 
             if let Some(name) = import.name() {
-                self.named_import_depth -= 1;
+                // What a named import itself imports is not visible outside.
+                self.visible_imports.truncate(visible_before);
                 expr = expr.apply_name(smid, name);
             }
+            self.visible_imports.push(this);
 
             self.file.pop();
             Ok(Some(expr))

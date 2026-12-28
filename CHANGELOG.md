@@ -62,6 +62,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A key called `import` in data is data** — `rule: { import: "goods" }` tried to read a file called `goods`.
 - **One file imported in two formats is read as each** — with `{ import: ["t=text@d.csv", "c=csv@d.csv"] }`, `c` was the text as well.
 - **An input that cannot be read says why** — a file that was not text was passed over for another of the same name, or reported only as `could not read`.
+- **A file imported for one declaration no longer hides it from others** — a declaration that imported a file failed with an unresolved variable if another declaration, or an import of an import, used that file as well. A name defined in the importing file could also replace the same name inside a file it imported.
 - **A path may contain `=` and `@`** — either is part of the path after a `/`, so `./a=b.csv` names a file.
 - **`.xml` files are read as XML.**
 - **A chain of imports that share files loads each once** — a file reached by many routes was loaded again for each, which could take exponential time.

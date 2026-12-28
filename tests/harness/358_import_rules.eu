@@ -53,3 +53,32 @@ test-import-in-nested-metadata: {
   names: [block.name, declaration.name] //= ["one", "two"]
   RESULT: names then(:PASS, :FAIL)
 }
+
+` { doc: "A file that another import uses only in one declaration is still imported" target: :test-shared-file
+    import: ["testdata/import_rules/scoped.eu", "testdata/import_rules/one/h.eu"] }
+test-shared-file: {
+  used: scoped-name //= "one"
+  own: which //= "one"
+  RESULT: [used, own] all-true? then(:PASS, :FAIL)
+}
+
+which: "a name defined here"
+
+` { import: "testdata/import_rules/one/h.eu" }
+first-use: which
+
+` { import: "testdata/import_rules/one/main.eu" }
+second-use: one
+
+` { import: "alias=testdata/import_rules/one/h.eu" }
+third-use: alias.which
+
+` { import: "other=testdata/import_rules/one/h.eu" }
+fourth-use: other.which
+
+` { doc: "Each declaration that imports a file has it, whatever the others import" target: :test-separate-declarations }
+test-separate-declarations: {
+  uses: [first-use, second-use, third-use, fourth-use] //= ["one", "one", "one", "one"]
+  outside: which //= "a name defined here"
+  RESULT: [uses, outside] all-true? then(:PASS, :FAIL)
+}

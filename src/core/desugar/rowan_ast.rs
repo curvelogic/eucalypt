@@ -2877,17 +2877,13 @@ fn rowan_declaration_to_binding(
     }
 
     // Handle imports
-    let mut imports = Vec::new();
-    if let Some(inputs) = metadata.imports {
-        for input in inputs {
+    let imports = match metadata.imports {
+        Some(inputs) => {
             let import_smid = desugarer.new_smid(components.span);
-            // Propagate rather than panic (eu-mqlkv): see the note on the
-            // `Unit` import loop below.
-            if let Some(import_expr) = desugarer.translate_import(import_smid, input)? {
-                imports.push(import_expr);
-            }
+            desugarer.translate_inner_imports(import_smid, inputs)?
         }
-    }
+        None => Vec::new(),
+    };
 
     // Register monad spec from BracketBlockDef body (new-style: ⟦{}⟧: { :monad bind: f return: r })
     // The body is a block with :monad block metadata and bind/return declarations.
@@ -3128,17 +3124,10 @@ impl Desugarable for rowan_ast::Block {
         };
 
         // Handle imports
-        let mut imports = Vec::new();
-        if let Some(inputs) = block_meta.imports {
-            let meta_smid = metadata.as_ref().unwrap().smid();
-            for input in inputs {
-                // Propagate rather than panic (eu-mqlkv): see the note on
-                // the `Unit` import loop below.
-                if let Some(import_expr) = desugarer.translate_import(meta_smid, input)? {
-                    imports.push(import_expr);
-                }
-            }
-        }
+        let imports = match (block_meta.imports, metadata.as_ref()) {
+            (Some(inputs), Some(meta)) => desugarer.translate_inner_imports(meta.smid(), inputs)?,
+            _ => Vec::new(),
+        };
 
         // Collect declaration names for environment
         let keys: Vec<_> = self
@@ -3263,23 +3252,10 @@ impl Desugarable for rowan_ast::Unit {
         }
 
         // Handle imports
-        let mut imports = Vec::new();
-        if let Some(inputs) = unit_meta.imports {
-            let meta_smid = metadata.as_ref().unwrap().smid();
-            for input in inputs {
-                // Propagate rather than panic: any `CoreError` raised
-                // while translating an import — an invalid embedding in the
-                // imported unit, an unresolvable locator, a failed version
-                // requirement — is a user-facing problem that the caller
-                // already renders as a codespan diagnostic. `.expect` here
-                // aborted the process with exit 101 instead, so the *same*
-                // malformed file diagnosed cleanly when evaluated directly
-                // but panicked when imported (eu-mqlkv).
-                if let Some(import_expr) = desugarer.translate_import(meta_smid, input)? {
-                    imports.push(import_expr);
-                }
-            }
-        }
+        let imports = match (unit_meta.imports, metadata.as_ref()) {
+            (Some(inputs), Some(meta)) => desugarer.translate_unit_imports(meta.smid(), inputs)?,
+            _ => Vec::new(),
+        };
 
         // Collect declaration names for environment
         let keys: Vec<_> = self
