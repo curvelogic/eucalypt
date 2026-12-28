@@ -315,6 +315,9 @@ pub fn prepare(
         }
     }
 
+    // Nothing after this reads the types of the library's operators.
+    loader.drop_library_operator_types();
+
     // Hoist inlinable namespace members to top-level bindings.
     //
     // This pass lifts `Lam(_, true, _)` and `Intrinsic` members of namespace

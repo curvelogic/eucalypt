@@ -1,10 +1,10 @@
 //! Distribute fixity metadata from definition site to call site.
 use crate::common::environment::SimpleEnvironment;
-use crate::common::sourcemap::Smid;
+use crate::common::sourcemap::{Smid, SourceMap};
 use crate::core::binding::Var;
 use crate::core::error::CoreError;
 use crate::core::expr::*;
-use crate::core::typecheck::check::{extract_string_literal, is_bool_true};
+use crate::core::typecheck::check::{extract_string_literal, is_bool_true, is_normal_identifier};
 use std::collections::HashMap;
 
 pub fn distribute(expr: RcExpr) -> Result<RcExpr, CoreError> {
@@ -139,6 +139,44 @@ fn typing_metadata(meta: &RcExpr) -> Option<RcExpr> {
     (!typing.is_empty()).then(|| RcExpr::from(Expr::Block(*smid, typing)))
 }
 
+/// Take the typing metadata off the library operators in the lets around the
+/// program, once the type checker has read it.
+///
+/// A program that passes `+` as a value would otherwise go through the
+/// metadata each time the operator is called.
+pub fn drop_library_operator_types(expr: &RcExpr, source_map: &SourceMap) -> RcExpr {
+    let in_library = |smid: Smid| {
+        source_map
+            .source_info_for_smid(smid)
+            .and_then(|info| info.file)
+            .is_none_or(|file| !source_map.is_user_file(file))
+    };
+    match &*expr.inner {
+        Expr::Let(smid, scope, kind) => {
+            let mut scope = scope.clone();
+            for binding in &mut scope.pattern {
+                if is_normal_identifier(&binding.name) {
+                    continue;
+                }
+                while let Expr::Meta(smid, operator, meta) = &*binding.expr.inner {
+                    if !in_library(*smid) || typing_metadata(meta).as_ref() != Some(meta) {
+                        break;
+                    }
+                    binding.expr = operator.clone();
+                }
+            }
+            scope.body = drop_library_operator_types(&scope.body, source_map);
+            RcExpr::from(Expr::Let(*smid, scope, *kind))
+        }
+        Expr::Meta(smid, inner, meta) => RcExpr::from(Expr::Meta(
+            *smid,
+            drop_library_operator_types(inner, source_map),
+            meta.clone(),
+        )),
+        _ => expr.clone(),
+    }
+}
+
 /// Distribute maintains state as we traverse through the tree
 /// accumulating correspondence between names and operator metadata
 #[derive(Default)]
@@ -152,9 +190,11 @@ impl Distributor {
     ///
     /// An operator keeps the part of its metadata that the type checker reads
     /// (see [`typing_metadata`]), so the checker treats it as any other
-    /// declaration. `meta` shows that part at run time unless the operator is
-    /// inlined, as for a function. The rest goes, as it always has: evaluation
-    /// must not see an `export:` or `tag:` it ignored before.
+    /// declaration. `meta` shows that part of a user's operator at run time
+    /// unless the operator is inlined, as for a function; a library operator
+    /// loses it after the check (see [`drop_library_operator_types`]). The rest
+    /// goes, as it always has: evaluation must not see an `export:` or `tag:`
+    /// it ignored before.
     fn expose_definition(&self, expr: RcExpr) -> (RcExpr, Option<OpMeta>) {
         match &*expr.inner {
             Expr::Meta(s, e, meta) => {
@@ -317,5 +357,33 @@ pub mod tests {
         );
 
         assert_eq!(distribute(expr).unwrap(), expected);
+    }
+
+    #[test]
+    fn library_operators_lose_their_types_and_others_keep_them() {
+        let mut source_map = SourceMap::new();
+        let user = source_map.add(0, codespan::Span::new(0, 1));
+        let typed = |at: Smid| {
+            let metadata = Expr::Block(
+                Smid::default(),
+                [("type".to_string(), str("any → any"))]
+                    .into_iter()
+                    .collect(),
+            );
+            RcExpr::from(Expr::Meta(at, num(1), RcExpr::from(metadata)))
+        };
+        let program = |library_operator: RcExpr| {
+            let_(
+                vec![
+                    (free("+"), library_operator),
+                    (free("f"), typed(Smid::default())),
+                ],
+                let_(vec![(free("-"), typed(user))], num(2)),
+            )
+        };
+        assert_eq!(
+            drop_library_operator_types(&program(typed(Smid::default())), &source_map),
+            program(num(1))
+        );
     }
 }

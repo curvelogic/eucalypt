@@ -4641,7 +4641,7 @@ fn has_true_metadata_key(value: &RcExpr, key: &str) -> bool {
 /// Normal identifiers start with an alphabetic character or `_` and contain
 /// only alphanumeric characters, `_`, or `-`.  Operator names (e.g. `+`, `<=`)
 /// fail this test.
-fn is_normal_identifier(name: &str) -> bool {
+pub(crate) fn is_normal_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
         Some(c) if c.is_alphabetic() || c == '_' => {
