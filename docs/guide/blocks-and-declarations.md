@@ -64,11 +64,23 @@ These declare names bound to values. The values can be any expression:
 numbers, strings, booleans, `null`, lists, blocks, or computed
 expressions.
 
-A block declares each key once. If the same key (a property, function
-or operator) is declared twice in one block, the first declaration is
-used and the later one is ignored, with a "duplicate key" warning at
-the later one; `--strict` makes the warning fail the run. To replace a
-key's value, merge another block over it (`base << { a: 3 }`) instead.
+A block, or a file, declares each key once. A key (a property,
+function or operator) declared twice in one block is an error:
+
+```eu,notest
+{ a: 1 a: 2 }  # error: duplicate key in block: 'a'
+```
+
+To replace a key's value, merge another block over it
+(`base << { a: 3 }`). Wherever a key gets two values other than in one
+literal, the last wins, however the block is then read: in a merge, in
+a block made from a list with `block`, and in imported JSON, YAML and
+CSV. EDN, TOML and XML forbid the repeat themselves, so importing one is
+an error. The key keeps its first place in the order.
+
+```eu
+from-list: ([[:a, 1], [:b, 2], [:a, 3]] block).a //=> 3
+```
 
 ### Commas are Optional
 

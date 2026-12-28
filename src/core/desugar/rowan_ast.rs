@@ -18,14 +18,13 @@ use crate::{
     core::{
         anaphora::{numbered_anaphor, BLOCK_ANAPHORA, EXPR_ANAPHORA},
         binding::{BoundVar, Scope, Var},
-        error::CoreError,
+        error::{CoreError, RepeatedIn},
         expr::*,
         rt,
         transform::dynamise,
         typecheck::parse::{
             deprecation_notes, parse_scheme, parse_scheme_inferring, render_scheme,
         },
-        unit::DuplicateKey,
     },
     syntax::rowan::{
         ast::{self as rowan_ast, AstToken, Element, HasSoup},
@@ -1037,13 +1036,18 @@ fn find_monad_spec_in_bindings(expr: &RcExpr) -> Option<super::desugarer::MonadS
 /// 4. `{ :monad bind: f return: r }` — :monad-tagged block with explicit bind/return
 ///
 /// Returns `None` if no monadic metadata is detected.
+///
+/// Forms 3 and 4 say outright that the block is monadic, so it is an error if
+/// they do not then name the monad.
 fn extract_block_monad_spec_from_raw(
     block: &rowan_ast::Block,
-) -> Option<super::desugarer::MonadSpec> {
+    desugarer: &mut Desugarer,
+) -> Result<Option<super::desugarer::MonadSpec>, CoreError> {
     use super::desugarer::MonadSpec;
 
-    let meta = block.meta()?;
-    let soup = meta.soup()?;
+    let Some(soup) = block.meta().and_then(|meta| meta.soup()) else {
+        return Ok(None);
+    };
     let elements: Vec<rowan_ast::Element> = soup.elements().collect();
 
     // Form 1: bare symbol `:name` — namespace reference
@@ -1053,7 +1057,7 @@ fn extract_block_monad_spec_from_raw(
             if let Some(name) = text.strip_prefix(':') {
                 // Exclude known non-monad desugar-phase metadata symbols
                 if !matches!(name, "main" | "suppress") {
-                    return Some(MonadSpec::Namespace(name.to_string()));
+                    return Ok(Some(MonadSpec::Namespace(name.to_string())));
                 }
             }
         }
@@ -1121,24 +1125,26 @@ fn extract_block_monad_spec_from_raw(
         // Form 2: `{ monad: name }` — namespace reference via `monad` key (no :monad marker)
         if !has_monad_marker {
             if let Some(ns) = monad_key {
-                return Some(MonadSpec::Namespace(ns));
+                return Ok(Some(MonadSpec::Namespace(ns)));
             }
-            return None;
+            return Ok(None);
         }
 
         // Forms 3 and 4: has :monad marker
         if let Some(ns) = namespace_val {
-            return Some(MonadSpec::Namespace(ns));
+            return Ok(Some(MonadSpec::Namespace(ns)));
         }
         if let (Some(b), Some(r)) = (bind_val, return_val) {
-            return Some(MonadSpec::Explicit {
+            return Ok(Some(MonadSpec::Explicit {
                 bind_name: b,
                 return_name: r,
-            });
+            }));
         }
+        let smid = desugarer.new_smid(text_range_to_span(meta_block.syntax().text_range()));
+        return Err(CoreError::MonadNotNamed(smid));
     }
 
-    None
+    Ok(None)
 }
 
 /// Desugar a slice of soup elements forming a (possibly dot-chained) return
@@ -1284,6 +1290,7 @@ fn desugar_monadic_block(
         return Err(CoreError::EmptyMonadicBlock(smid));
     }
     check_bind_chain_depth(&decls, desugarer)?;
+    check_monadic_declarations(&decls, desugarer)?;
     let outer_levels = desugarer.bind_levels();
 
     // We need to push all bind-names into the environment before desugaring
@@ -1421,6 +1428,7 @@ fn desugar_monadic_block_implicit(
         return Err(CoreError::EmptyMonadicBlock(smid));
     }
     check_bind_chain_depth(&decls, desugarer)?;
+    check_monadic_declarations(&decls, desugarer)?;
     let outer_levels = desugarer.bind_levels();
 
     // Push all bind names into scope first.
@@ -1588,7 +1596,7 @@ impl Desugarable for Element {
                 // Check for monadic block with implicit return (no following .expr).
                 // When a block is desugared as a single-element soup, we must apply
                 // the same implicit-return logic as desugar_rowan_soup's Block path.
-                if let Some(spec) = extract_block_monad_spec_from_raw(block) {
+                if let Some(spec) = extract_block_monad_spec_from_raw(block, desugarer)? {
                     let ns_registered = if let super::desugarer::MonadSpec::Namespace(ref ns) = spec
                     {
                         desugarer.monad_namespace_spec(ns).is_some()
@@ -1903,6 +1911,8 @@ fn extract_rowan_declaration_components(
                     .items()
                     .filter_map(|soup| parse_param_pattern(&soup, desugarer).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
+                let parameters = args_tuple.items().map(|soup| soup.syntax().clone());
+                check_distinct_parameters(parameters, desugarer)?;
 
                 // If all patterns are Simple (no destructuring), use the
                 // existing fast path so as not to disturb existing behaviour.
@@ -1979,6 +1989,11 @@ fn extract_rowan_declaration_components(
             }
             rowan_ast::DeclarationKind::Binary(_, left, op, right) => {
                 let args = vec![left.value().to_string(), right.value().to_string()];
+                let parameters = [&left, &right]
+                    .into_iter()
+                    .filter(|id| id.value() != "_")
+                    .map(|id| (id.value().to_string(), id.syntax().text_range()));
+                check_distinct(parameters, RepeatedIn::Parameters, desugarer)?;
                 let (body, arg_vars) = desugar_declaration_body(decl, desugarer, &args, span)?;
 
                 Ok(RowanDeclarationComponents {
@@ -2022,6 +2037,7 @@ fn extract_rowan_declaration_components(
                     )
                 })?;
 
+                check_distinct_parameters([param_soup.syntax().clone()], desugarer)?;
                 let (body, args, arg_vars) =
                     desugar_declaration_body_with_patterns(decl, desugarer, &[pattern], span)?;
 
@@ -2506,7 +2522,7 @@ fn desugar_rowan_soup_inner(
         // - If followed by `.expr`, desugar with explicit return
         // - Otherwise use implicit return if the namespace is registered
         if let Element::Block(ref block) = elements[idx] {
-            if let Some(spec) = extract_block_monad_spec_from_raw(block) {
+            if let Some(spec) = extract_block_monad_spec_from_raw(block, desugarer)? {
                 let block_span = text_range_to_span(block.syntax().text_range());
                 let smid = desugarer.new_smid(block_span);
 
@@ -3062,47 +3078,97 @@ fn declaration_key(decl: &rowan_ast::Declaration) -> Option<String> {
     }
 }
 
-/// Record every declaration in one block or unit whose key an earlier
-/// declaration of the same block already binds (eu-oaz72.201).
+/// The range of a declaration's head, or of the whole if it has none.
+fn head_range(decl: &rowan_ast::Declaration) -> TextRange {
+    decl.head()
+        .map(|h| h.syntax().text_range())
+        .unwrap_or_else(|| decl.syntax().text_range())
+}
+
+/// Check that no name is there twice. `names` are in source order.
 ///
-/// The first declaration wins: only it is placed in the block, and every
-/// reference resolves to it, so a later one is never evaluated.  Dead-code
-/// pruning then removes it before the type checker runs, so the duplicate
-/// is found here, while both are still in the syntax, and reported as a
-/// warning by `type_check_loaded_core`.  A key overridden by block merge
-/// (`<<`) is in a different block and is not a duplicate.  A monadic
-/// block (`{ :let … }`) is desugared elsewhere, as a sequence of steps in
-/// which a later binding shadows an earlier one, and is not checked.
-fn record_duplicate_keys(
+/// This has to be done here, while both are still in the syntax: later there
+/// is one name in a scope or a block, and the other is out of reach.
+fn check_distinct(
+    names: impl IntoIterator<Item = (String, TextRange)>,
+    place: RepeatedIn,
+    desugarer: &mut Desugarer,
+) -> Result<(), CoreError> {
+    let mut seen: HashMap<String, TextRange> = HashMap::new();
+    for (name, range) in names {
+        if let Some(first) = seen.get(&name) {
+            let first = desugarer.new_smid(text_range_to_span(*first));
+            let smid = desugarer.new_smid(text_range_to_span(range));
+            return Err(CoreError::RepeatedName(smid, first, name, place));
+        }
+        seen.insert(name, range);
+    }
+    Ok(())
+}
+
+/// Check that each key of one block or file is declared once.
+///
+/// A key that a merge (`<<`) overrides is in another block, and is no repeat.
+fn check_distinct_keys(
     declarations: impl Iterator<Item = rowan_ast::Declaration>,
     desugarer: &mut Desugarer,
-) {
-    // Each key's first head, and its Smid once a duplicate needs one.
-    let mut first_seen: HashMap<String, (TextRange, Option<Smid>)> = HashMap::new();
-    for decl in declarations {
-        let Some(key) = declaration_key(&decl) else {
+) -> Result<(), CoreError> {
+    let keys: Vec<_> = declarations
+        .filter_map(|decl| Some((declaration_key(&decl)?, head_range(&decl))))
+        .collect();
+    check_distinct(keys, RepeatedIn::Block, desugarer)
+}
+
+/// Check that each parameter in `patterns`, which have been read as parameter
+/// patterns, has a name of its own. `_` is no name, and can be repeated.
+fn check_distinct_parameters(
+    patterns: impl IntoIterator<Item = SyntaxNode>,
+    desugarer: &mut Desugarer,
+) -> Result<(), CoreError> {
+    let names: Vec<_> = patterns
+        .into_iter()
+        .flat_map(|pattern| pattern.descendants())
+        .filter(|node| {
+            // In `{x: a}` the parameter is `a`, and `x` is the field it is read from.
+            node.parent()
+                .is_none_or(|p| p.kind() != SyntaxKind::DECL_HEAD)
+        })
+        .filter_map(|node| {
+            let range = node.text_range();
+            match rowan_ast::Name::cast(node)?.identifier()? {
+                rowan_ast::Identifier::NormalIdentifier(id) => {
+                    Some((id.value().to_string(), range))
+                }
+                _ => None,
+            }
+        })
+        .filter(|(name, _)| name != "_")
+        .collect();
+    check_distinct(names, RepeatedIn::Parameters, desugarer)
+}
+
+/// Check the declarations of a monadic block. Each is a step whose result has
+/// the name for the steps after it, so it can have no parameters, and a name
+/// used twice would hide the first result. `_` is for a result not wanted.
+fn check_monadic_declarations(
+    decls: &[rowan_ast::Declaration],
+    desugarer: &mut Desugarer,
+) -> Result<(), CoreError> {
+    let mut names = vec![];
+    for decl in decls {
+        let kind = decl.head().map(|head| head.classify_declaration());
+        let Some(name) = declaration_key(decl) else {
             continue;
         };
-        let range = decl
-            .head()
-            .map(|h| h.syntax().text_range())
-            .unwrap_or_else(|| decl.syntax().text_range());
-        match first_seen.get_mut(&key) {
-            Some((first_range, first_smid)) => {
-                let first = *first_smid
-                    .get_or_insert_with(|| desugarer.new_smid(text_range_to_span(*first_range)));
-                let smid = desugarer.new_smid(text_range_to_span(range));
-                desugarer.record_duplicate_key(DuplicateKey {
-                    name: key,
-                    smid,
-                    first,
-                });
-            }
-            None => {
-                first_seen.insert(key, (range, None));
-            }
+        if !matches!(kind, Some(rowan_ast::DeclarationKind::Property(_))) {
+            let smid = desugarer.new_smid(text_range_to_span(head_range(decl)));
+            return Err(CoreError::FunctionInMonadicBlock(smid, name));
+        }
+        if name != "_" {
+            names.push((name, head_range(decl)));
         }
     }
+    check_distinct(names, RepeatedIn::MonadicBlock, desugarer)
 }
 
 /// Block desugaring - proper implementation following legacy architecture
@@ -3145,7 +3211,7 @@ impl Desugarable for rowan_ast::Block {
             .declarations()
             .filter_map(|decl| declaration_key(&decl))
             .collect();
-        record_duplicate_keys(self.declarations(), desugarer);
+        check_distinct_keys(self.declarations(), desugarer)?;
 
         desugarer.env_mut().push_keys(keys);
 
@@ -3286,7 +3352,7 @@ impl Desugarable for rowan_ast::Unit {
             .declarations()
             .filter_map(|decl| declaration_key(&decl))
             .collect();
-        record_duplicate_keys(self.declarations(), desugarer);
+        check_distinct_keys(self.declarations(), desugarer)?;
 
         desugarer.env_mut().push_keys(keys);
 

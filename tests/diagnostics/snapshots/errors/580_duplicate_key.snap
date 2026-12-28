@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/580_duplicate_key
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/580_duplicate_key.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/580_duplicate_key.eu:5:3
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: duplicate key in block: 'value'
+  ┌─ tests/harness/errors/580_duplicate_key.eu:5:3
+  │
+3 │   value: 8
+  │   ----- first declared here
+4 │   other: 1
+5 │   value: panic("never evaluated")
+  │   ^^^^^
+  │
+  = remove or rename one of the declarations; to override a key, merge a second block: `{ x: 1 } << { x: 2 }`

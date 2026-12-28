@@ -1,0 +1,6 @@
+# The second would be out of reach, whatever it is (eu-xind0.4)
+data: {
+  value: 8
+  other: 1
+  value: panic("never evaluated")
+}

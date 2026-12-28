@@ -1,0 +1,73 @@
+{ title: "358 of two values for one key the last wins, and what may be repeated" }
+
+pairs: [[:a, 1], [:b, 2], [:a, 3]] block
+
+last-wins: {
+  dot: pairs.a = 3
+  looked-up: (pairs lookup-or(:a, 0)) = 3
+  safe-lookup: (pairs ~ :a) = 3
+  listed: (pairs elements) = [[:a, 3], [:b, 2]]
+  key-list: (pairs keys) = [:a, :b]
+  same: pairs = { a: 3 b: 2 }
+  rendered: (pairs render-as(:yaml)) = c"---\na: 3\nb: 2\n"
+  merged: ((pairs { c: 4 }) elements) = [[:a, 3], [:b, 2], [:c, 4]]
+  merged-over: (({ a: 0 } pairs) elements) = [[:a, 3], [:b, 2]]
+  deep-merged: ((pairs << { c: 4 }) elements) = [[:a, 3], [:b, 2], [:c, 4]]
+  mapped: ((pairs map-values(* 10)) elements) = [[:a, 30], [:b, 20]]
+  zipped: (zip-kv([:x, :y, :x], [1, 2, 3])).x = 3
+  renamed: ({ a: 1 b: 2 } map-keys(const(:k))).k = 2
+  parsed-yaml: (c"a: 1\nb: 2\na: 3" parse-as(:yaml)).a = 3
+  parsed-json: (c"\u007b\"a\": 1, \"b\": 2, \"a\": 3\u007d" parse-as(:json)).a = 3
+}
+
+# Keys that are not symbols: numbers and `true` are keys like any other, and a
+# string is the same key as a symbol with its text.
+` { type: s"any → any" }
+untyped(x): x
+other-keys: ([[1, :x], [true, :y], ["a", :z], [1, :p], [true, :q], [:a, :r]] untyped block) render-as(:yaml)
+
+# Making a block does not calculate its keys.
+` :suppress
+unread: [[panic("not read"), 1]] block
+
+` "A key in an outer block, in another block or in a merge is no repeat."
+scopes: {
+  a: 1
+  inner: { a: 2 }
+  over: { a: 1 } << { a: 3 }
+  steps: { :let _: 0 a: 4 _: 1 }.a
+}
+
+ignore-both(_, _): :ignored
+ignore-in-pattern([_, x, _], {k: _}): x
+(_ <+> _): :operator
+
+parameters: {
+  names: ignore-both(1, 2) = :ignored
+  pattern: ignore-in-pattern([1, 2, 3], { k: 4 }) = 2
+  # The field `x` is read, and `y` is the parameter.
+  field: field-and-name(1, { x: 2 }) = 3
+  operator: (1 <+> 2) = :operator
+}
+field-and-name(x, {x: y}): x + y
+
+# A block may hold any number of blocks with `•`, if it has none of its own.
+functions: { plain: 0 f: { x: • } deeper: { g: { y: • z: • } } }
+outer-only: { x: • y: { z: 1 } l: [•] }
+
+anaphora: {
+  one: functions.f(1) = { x: 1 }
+  two: (functions.deeper.g)(1, 2) = { y: 1 z: 2 }
+  outer: outer-only(1, 2) = { x: 1 y: { z: 1 } l: [2] }
+}
+
+checks: [
+  last-wins values all-true?
+  , other-keys = c"---\n1: p\ntrue: q\na: r\n"
+  , ([unread] count) = 1
+  , scopes = { a: 1 inner: { a: 2 } over: { a: 3 } steps: 4 }
+  , parameters values all-true?
+  , anaphora values all-true?
+]
+
+RESULT: checks all-true? then(:PASS, :FAIL)

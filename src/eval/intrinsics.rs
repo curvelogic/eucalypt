@@ -1402,6 +1402,14 @@ lazy_static! {
             ty: function(vec![num(), unk(), unk(), bool_()]).unwrap(),
             strict: vec![0, 1, 2],
     },
+    Intrinsic { // 263
+            // DISTINCT_ENTRIES(packed): internal, for BLOCK's wrapper. The
+            // entries of a list packed with their keys, the later of any two
+            // with the same key.
+            name: "DISTINCT_ENTRIES",
+            ty: function(vec![list(), list()]).unwrap(),
+            strict: vec![],
+    },
     ];
 }
 

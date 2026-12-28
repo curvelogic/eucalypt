@@ -265,7 +265,6 @@ fn inject_blob_unit(
         docs: Vec::new(),
         deprecations: unit_deprecations,
         blame: Default::default(),
-        duplicate_keys: Vec::new(),
     };
     loader.inject_prelude_units(vec![(input.clone(), unit)]);
     true
@@ -647,7 +646,6 @@ pub(crate) fn type_check_loaded_core(
     };
     add_negative_literal_hints(&mut result.warnings, loader);
     result.warnings.extend(deprecation_warnings);
-    result.warnings.extend(duplicate_key_warnings(loader));
     result
 }
 
@@ -668,70 +666,6 @@ fn collect_annotated_bindings<'a>(expr: &'a RcExpr, out: &mut HashSet<&'a str>) 
         Expr::Meta(_, inner, _) => collect_annotated_bindings(inner, out),
         _ => {}
     }
-}
-
-/// A warning for each declaration whose key an earlier declaration of the
-/// same block already binds (eu-oaz72.201), recorded during desugaring
-/// because pruning has removed the ignored declaration by now.
-///
-/// The warning is at the ignored declaration's head, and a note gives
-/// the line and column of the first, which is used.
-fn duplicate_key_warnings(
-    loader: &SourceLoader,
-) -> Vec<crate::core::typecheck::error::TypeWarning> {
-    use crate::core::typecheck::error::TypeWarning;
-    use codespan_reporting::files::Files;
-
-    // A library imported by several inputs is desugared once per input,
-    // with fresh Smids each time, so the same duplicate can be recorded
-    // more than once: report each source position and key once.
-    let position = |smid| {
-        loader
-            .source_map()
-            .source_info_for_smid(smid)
-            .map(|info| (info.file, info.span.map(|s| s.start().to_usize())))
-    };
-    let mut seen = std::collections::HashSet::new();
-    loader
-        .core()
-        .duplicate_keys
-        .iter()
-        .filter(|duplicate| {
-            seen.insert((
-                position(duplicate.smid).unwrap_or_default(),
-                duplicate.name.clone(),
-            ))
-        })
-        .map(|duplicate| {
-            let first_at = loader
-                .source_map()
-                .source_info_for_smid(duplicate.first)
-                .and_then(|info| info.file.zip(info.span))
-                .and_then(|(file, span)| {
-                    loader
-                        .files()
-                        .location(file, span.start().to_usize())
-                        .ok()
-                });
-            let first_note = match first_at {
-                Some(location) => format!(
-                    "the first declaration of '{}', at line {} column {}, is used and this one is ignored",
-                    duplicate.name, location.line_number, location.column_number
-                ),
-                None => format!(
-                    "the first declaration of '{}' is used and this one is ignored",
-                    duplicate.name
-                ),
-            };
-            TypeWarning::new(format!(
-                "duplicate key '{}' in block",
-                duplicate.name
-            ))
-            .at(duplicate.smid)
-            .with_note(first_note)
-            .with_note("remove or rename one of the declarations")
-        })
-        .collect()
 }
 
 /// Add the section hint to each warning about a parenthesised negative
@@ -984,13 +918,56 @@ pub fn run_type_checker(
     // as `prepare()` does.
     loader.detect_and_load_prelude_override(opt.explicit_inputs())?;
 
+    match run_type_checker_in(&mut loader, opt, scope) {
+        // The files are not wholly checked, but the source map knows where
+        // the mistake is, so `check` can show it as it does the others.
+        Err(EucalyptError::Core(error)) if scope == CheckScope::NamedFiles => {
+            let (files, source_map, _, _, _) = loader.complete();
+            Ok(PipelineCheckResult {
+                checked_files: vec![],
+                parse_error_count: 0,
+                warnings: vec![],
+                core_errors: vec![error],
+                files,
+                source_map,
+            })
+        }
+        Err(error) => Err(error),
+        Ok(progress) => {
+            let (files, source_map, _, _, _) = loader.complete();
+            Ok(PipelineCheckResult {
+                checked_files: progress.checked_files,
+                parse_error_count: progress.parse_error_count,
+                warnings: progress.warnings,
+                core_errors: progress.core_errors,
+                files,
+                source_map,
+            })
+        }
+    }
+}
+
+/// What [`run_type_checker_in`] finds.
+struct Checked {
+    checked_files: Vec<usize>,
+    parse_error_count: usize,
+    warnings: Vec<crate::core::typecheck::error::TypeWarning>,
+    core_errors: Vec<CoreError>,
+}
+
+/// The work of [`run_type_checker`], after the prelude is settled.
+fn run_type_checker_in(
+    loader: &mut SourceLoader,
+    opt: &EucalyptOptions,
+    scope: CheckScope,
+) -> Result<Checked, EucalyptError> {
     // Load all inputs (prelude + user files).
     let loaded: Vec<_> = opt
         .inputs()
         .iter()
         .map(|input| loader.load(input))
         .collect();
-    let parse_error_count = report_parse_errors(&mut loader);
+    let parse_error_count = report_parse_errors(loader);
     loaded.into_iter().collect::<Result<Vec<_>, _>>()?;
 
     // Honour a `prelude:` unit-metadata override found while loading, exactly
@@ -1034,23 +1011,19 @@ pub fn run_type_checker(
 
     // Run the deprecation reference checker and the type checker, seeded
     // with the pre-cook operator overloads.
-    let mut warnings = type_check_loaded_core(&loader, CoreCheckMode::Operators).warnings;
+    let mut warnings = type_check_loaded_core(loader, CoreCheckMode::Operators).warnings;
     if scope == CheckScope::NamedFiles {
-        remove_repeated_warnings(&mut warnings, &loader);
+        remove_repeated_warnings(&mut warnings, loader);
     }
 
     // Run content verifier to catch static errors (e.g. trivial self-assignment).
     let core_errors = loader.verify()?;
 
-    let checked_files = loader.checked_files().to_vec();
-    let (files, source_map, _, _, _) = loader.complete();
-    Ok(PipelineCheckResult {
-        checked_files,
+    Ok(Checked {
+        checked_files: loader.checked_files().to_vec(),
         parse_error_count,
         warnings,
         core_errors,
-        files,
-        source_map,
     })
 }
 

@@ -104,6 +104,12 @@ metadata:
 result: ⟦ x: some-action  y: other-action(x) ⟧.(x + y)
 ```
 
+**Names:** each step has a name of its own, or `_` if its result is not
+used; a repeated name is an error, and so is a step with parameters
+(`f(x): …`), which has no place in a chain of actions. In form 4 `bind`
+and `return` each give a single name: `bind: my.bind` is an error, and
+`{ :monad namespace: my }` is the way to say it.
+
 **Restrictions:** monad brackets cannot be empty (at least one
 declaration is required), and cannot contain block metadata — the monad
 tag goes on the outer block or in the bracket pair definition.

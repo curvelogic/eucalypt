@@ -1,0 +1,3 @@
+exit: 1
+stderr: "duplicate key in block: 'f'"
+location: 2:1

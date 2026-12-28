@@ -6,9 +6,9 @@
 # lazy in the old value. Each check pins one property: key order,
 # missing-key behaviour, metadata, duplicate keys, a stored value equal
 # to the internal presence sentinel, laziness, and keys that are not
-# symbols (which `merge` and `lookup-or` do not take). On a block with a
-# duplicate key the result has one entry for it, at its first position,
-# and `f` sees the first value (the one `lookup` returns).
+# symbols (which `merge` and `lookup-or` do not take). A block made from
+# a list with a key twice has one entry for it, with the later value in the
+# place of the first.
 
 base: { a: 1, b: 2, c: 3 }
 tagged: { a: 1, b: 2 } with-meta({ tag: :t })
@@ -37,7 +37,7 @@ test: {
   uv-missing: (base update-value(:z, inc)) = base
   uv-missing-keys: (base update-value(:z, inc) keys) = [:a, :b, :c]
   uv-meta: (tagged update-value(:a, inc) meta) = { tag: :t }
-  uv-dup: (dup update-value(:a, inc) elements) = [[:a, 2], [:b, 2]]
+  uv-dup: (dup update-value(:a, inc) elements) = [[:a, 4], [:b, 2]]
   uv-sentinel: ({ a: :__eu-block-absent } update-value(:a, const(0))) = { a: 0 }
   uv-recheck: ({ a: :__eu-block-absent-recheck } update-value(:a, const(0))) = { a: 0 }
 
@@ -63,7 +63,7 @@ test: {
   uvo-present: (base update-value-or(:b, inc, 0) elements) = [[:a, 1], [:b, 3], [:c, 3]]
   uvo-missing: (base update-value-or(:z, inc, 0) elements) = [[:a, 1], [:b, 2], [:c, 3], [:z, 0]]
   uvo-meta: (tagged update-value-or(:a, inc, 0) meta) = { tag: :t }
-  uvo-dup: (dup update-value-or(:a, inc, 0) elements) = [[:a, 2], [:b, 2]]
+  uvo-dup: (dup update-value-or(:a, inc, 0) elements) = [[:a, 4], [:b, 2]]
   uvo-sentinel: ({ a: :__eu-block-absent } update-value-or(:a, const(1), 2)) = { a: 1 }
   uvo-recheck: ({ a: :__eu-block-absent-recheck } update-value-or(:a, const(1), 2)) = { a: 1 }
   uvo-lazy: ({ a: panic("not forced"), b: 1 } update-value-or(:a, const(0), 0)).b = 1
