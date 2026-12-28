@@ -7,9 +7,9 @@
 # because that is how nullable data actually reaches an export and because
 # the lookup carries a source location for the diagnostic to point at.
 #
-# Kept at the document root rather than inside a block literal: under
-# HeapSyn a value nested in a block literal loses its primary label
-# entirely, so the block form would assert a location the bytecode engine
-# produces and HeapSyn does not (eu-1tkk.7.26). Same reason as fixture 194.
+# Kept at the document root rather than inside a block literal, where a
+# value used to lose its primary label entirely (eu-1tkk.7.26). Same
+# reason as fixture 194. This file's expected location is in its
+# `.expect` sidecar, so keep the line count.
 ` { target: :main format: :toml import: "data=testdata/nullable.json" }
 main: data.absent

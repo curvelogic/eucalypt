@@ -5,8 +5,7 @@
 //! `par-map` into the exact sequential prelude reducer, so they are
 //! byte-for-byte identical to their sequential forms by construction.
 //!
-//! The driver runs entirely against the neutral [`IntrinsicMachine`] ABI, so it
-//! behaves identically on the HeapSyn and bytecode engines. On unix, above a
+//! The driver runs entirely against the [`IntrinsicMachine`] ABI. On unix, above a
 //! size threshold and with more than one worker, it forks workers who each
 //! deep-force and serialise their contiguous index chunk into a shared arena;
 //! the parent deserialises in index order. Below threshold, with W ≤ 1, on a
@@ -351,7 +350,6 @@ fn chunk_bounds(n: usize, w: usize, i: usize) -> (usize, usize) {
 /// sequential path (fork/serialisation issue). A genuine user error surfaces on
 /// the sequential re-run, so this never returns `Err` for a worker fault.
 #[cfg(unix)]
-#[allow(clippy::too_many_arguments)]
 fn try_parallel(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,

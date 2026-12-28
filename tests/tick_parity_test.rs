@@ -50,9 +50,8 @@
 //! correct strictness-demand visibility for them on the source path as a
 //! side effect. Confirmed by direct measurement on master post-#1016
 //! (bead eu-npp9, closed 2026-07-15): `fib(30)`, clean release build, blob
-//! vs `EU_SOURCE_PRELUDE=1`, both engines —
-//! bytecode 88,853,753 vs 88,853,755 ticks (ratio 1.0000000225), HeapSyn
-//! 115,779,125 vs 115,779,127 ticks (ratio 1.0000000173). The residual
+//! vs `EU_SOURCE_PRELUDE=1`:
+//! 88,853,753 vs 88,853,755 ticks (ratio 1.0000000225). The residual
 //! +2-tick gap is Smid/annotation bookkeeping, not an algorithmic
 //! divergence — this is full parity, not merely "improved." See
 //! `docs/development/prelude-blob.md` for the user-facing summary.
@@ -172,9 +171,7 @@ fn source_prelude_tick_parity_tripwire() {
     //
     // Since Phase 2 (eu-vcr8) pre-decoded dispatch is the *default*: it is
     // selected unless `EU_PREDECODE=0` opts out (eu-1hcw retains the
-    // byte-dispatch path through its soak period). The HeapSyn engine this
-    // comment used to also branch on was deleted by the Phase 4 collapse
-    // (eu-oufc); bytecode is now the sole engine.
+    // byte-dispatch path through its soak period).
     let predecode = std::env::var("EU_PREDECODE").as_deref() != Ok("0");
     let cap = if predecode {
         MAX_SOURCE_PRELUDE_RATIO_PREDECODE

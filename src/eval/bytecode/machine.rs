@@ -21,9 +21,9 @@ use crate::eval::emit::{Emitter, NullEmitter};
 use crate::eval::error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION};
 use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::crash;
+use crate::eval::machine::interrupt::interrupted;
 use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, StgIntrinsic};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
-use crate::eval::machine::vm::interrupted;
 use crate::eval::memory::alloc::ScopedAllocator;
 use crate::eval::memory::array::Array;
 use crate::eval::memory::collect::{
@@ -150,8 +150,7 @@ pub fn resolve_ref(
     }
 }
 
-/// Describe a non-native closure for a "not a value" error, mirroring the
-/// HeapSyn `HeapNavigator::resolve_native` discrimination (vm.rs): the head
+/// Describe a non-native closure for a "not a value" error: the head
 /// opcode names the shape, and a `Cons` opcode's tag distinguishes the data
 /// constructors (a boolean, a list, a block, …). `pc` must sit just past the
 /// opcode byte; for a `Cons` the tag byte that follows is read here. The
@@ -243,10 +242,7 @@ pub fn read_branch_table(code: &[u8], pc: &mut usize) -> (Tag, Vec<Option<CodeRe
 /// collection triggered mid-`execute` (an intrinsic force → `run_to_whnf` →
 /// `gc_collect`) forwards the env frame and any `Ref::V` heap-backed constant
 /// the still-running intrinsic dereferences afterwards (eu-zryh). Re-entrant:
-/// one frame per nested dispatch, innermost on top. This is the bytecode
-/// analogue of the HeapSyn engine reading env/args back through the rooted
-/// `state.closure` Bif node (`vm.rs`), which never go stale because the node
-/// itself is a heap root the collector updates.
+/// one frame per nested dispatch, innermost on top.
 pub struct BifFrame {
     /// The dispatching Bif closure's env frame.
     pub env: RefPtr<BcEnvFrame>,
@@ -270,8 +266,7 @@ pub struct BifFrame {
 /// The current value, the continuation stack, and the two environment
 /// roots range over `BcValue`; the constant pool holds prepared native
 /// values (`Ref::V`). The heap / intrinsics / emitter / metrics are held
-/// alongside (added with the `run`/`step` loop in a later increment),
-/// mirroring `MachineCore` on the HeapSyn side.
+/// alongside.
 pub struct BcMachineState {
     /// The value currently being evaluated or returned.
     pub current: BcValue,
@@ -371,7 +366,7 @@ pub struct BcMachineState {
     pub pending_bif: Option<IntrinsicIndex>,
     /// The deferred BIF's decoded argument refs (spec §6.3): captured by the
     /// `Bif` arm and read by the deferred dispatch (there is no live node to
-    /// re-read, unlike the HeapSyn path).
+    /// re-read).
     pub pending_bif_args: ArgRefs,
     /// Set by a `CaptureEnd` continuation to signal `step` to finish an
     /// emitter capture.
@@ -413,16 +408,13 @@ pub struct BcMachineState {
     pub bif_arg_pool: Vec<Vec<Ref>>,
     /// Closures allocated by `let`/`letrec` bindings, accumulated across every
     /// execution phase (main run, io-run drives, nested `evaluate_to_whnf`).
-    /// Counted the same way as the HeapSyn machine's `Metrics::allocs`
-    /// (`vm.rs` — one per `let`/`letrec` binding) so `-S` allocation counts
-    /// are cross-engine comparable.
+    /// One per `let`/`letrec` binding; reported by `-S`.
     pub allocs: u64,
     /// Diagnostic messages recorded during this run (e.g. `EXPECT FAILED`
-    /// from `__EXPECT`) — mirrors `MachineState::diagnostics` in `vm.rs`.
+    /// from `__EXPECT`).
     pub diagnostics: Vec<String>,
-    /// Metadata stripped by the most recent top-of-stack `Meta` return —
-    /// mirrors `MachineState::stripped_meta` in `vm.rs`. A live heap handle,
-    /// so it is scanned and pointer-updated with the other roots.
+    /// Metadata stripped by the most recent top-of-stack `Meta` return.
+    /// A live heap handle, so it is scanned and pointer-updated with the other roots.
     pub stripped_meta: Option<BcValue>,
     /// Source-level profiler (`eu run --profile`, eu-oaz72.37). `None` —
     /// the default — selects the unprofiled dispatch loops, which never
@@ -560,9 +552,8 @@ impl BcMachineState {
     }
 
     /// Collect the annotation trace of the environment chain currently in
-    /// scope, for error diagnostics. Mirrors `MachineState::env_trace`
-    /// (vm.rs), which walks the environment of the closure being evaluated.
-    /// The current value is that closure while an op or BIF is executing; a
+    /// scope, for error diagnostics: the environment of the closure being
+    /// evaluated. The current value is that closure while an op or BIF is executing; a
     /// native `current` has no environment and yields an empty trace.
     pub fn env_trace(&self, view: MutatorHeapView<'_>) -> Vec<Smid> {
         match self.current.as_closure() {
@@ -571,18 +562,17 @@ impl BcMachineState {
         }
     }
 
-    /// Collect the annotation trace of the continuation stack (innermost
-    /// first, de-duplicating adjacent repeats), for error diagnostics.
-    /// Mirrors `MachineState::stack_trace` / `stack_trace_iter` (vm.rs) over
-    /// the `BcContinuation` variants: the case/apply/seq/lookup continuations
-    /// carry a source annotation directly; `Update` now also carries the
-    /// annotation live at the point the thunk was forced (the user's call
-    /// site), preferred over its captured environment's stamped-at-creation
-    /// (definition-site) annotation — the latter is used only as a fallback
-    /// when the force-site annotation is invalid (eu-1tkk.7.18). `DeMeta`
-    /// carries its push-time annotation (eu-oaz72.122), but only to restore
-    /// the live annotation when it resumes; its trace frame still borrows
-    /// its environment's, so traces are unchanged by that fix.
+    /// Collect the annotation trace of the continuation stack (innermost first,
+    /// de-duplicating adjacent repeats), for error diagnostics. The
+    /// case/apply/seq/lookup continuations carry a source annotation directly;
+    /// `Update` now also carries the annotation live at the point the thunk was
+    /// forced (the user's call site), preferred over its captured environment's
+    /// stamped-at-creation (definition-site) annotation — the latter is used
+    /// only as a fallback when the force-site annotation is invalid
+    /// (eu-1tkk.7.18). `DeMeta` carries its push-time annotation
+    /// (eu-oaz72.122), but only to restore the live annotation when it resumes;
+    /// its trace frame still borrows its environment's, so traces are unchanged
+    /// by that fix.
     pub fn stack_trace(&self, view: MutatorHeapView<'_>) -> Vec<Smid> {
         self.stack_trace_capped(view, usize::MAX)
     }
@@ -697,14 +687,12 @@ fn profile_enter_force(state: &mut BcMachineState, heap: &Heap, location: Smid) 
 }
 
 /// Wrap a raised machine error with the environment and continuation-stack
-/// annotation traces captured from the current state. Mirrors the HeapSyn
-/// `handle_instruction` / BIF `map_err` sites (vm.rs): building the traces
-/// here — before the Rust stack unwinds — captures the environment and
-/// continuation stack live at the raise point, so `to_diagnostic` can walk
-/// them to recover the user call site when the error's own Smid is synthetic
-/// or points into the prelude. As on the HeapSyn side, the wrap is
-/// unconditional (a nested sub-evaluation error may be wrapped twice; the
-/// outer traces then win in `to_diagnostic`, matching HeapSyn).
+/// annotation traces captured from the current state. Building the traces here
+/// — before the Rust stack unwinds — captures the environment and continuation
+/// stack live at the raise point, so `to_diagnostic` can walk them to recover
+/// the user call site when the error's own Smid is synthetic or points into the
+/// prelude. The wrap is unconditional (a nested sub-evaluation error may be
+/// wrapped twice; the outer traces then win in `to_diagnostic`).
 ///
 /// [`BcMachineState::last_annotation`] rides along as a third element. It is
 /// deliberately *not* a trace frame — it is not a pending call and has no
@@ -1186,12 +1174,11 @@ impl GcScannable for BcMachineState {
     }
 }
 
-/// Physical-slot pattern for the shared-env optimisation (bytecode mirror of
-/// `vm.rs` `ArgPattern`). Sharing the constructor's backing frame with the
-/// case branch — rather than copying field values — lets a thunk update
-/// (memoisation) in one traversal be visible to every other reference to the
-/// same data value. This is required for the correctness of side-effecting
-/// thunks such as `PRODUCER_NEXT`'s tail, and matches the HeapSyn engine.
+/// Physical-slot pattern for the shared-env optimisation. Sharing the
+/// constructor's backing frame with the case branch — rather than copying field
+/// values — lets a thunk update (memoisation) in one traversal be visible to
+/// every other reference to the same data value. This is required for the
+/// correctness of side-effecting thunks such as `PRODUCER_NEXT`'s tail.
 enum BcArgPattern {
     /// Physical slots are `0, 1, ..., n-1` covering the full backing — share
     /// with an identity mapping (no remap).
@@ -1204,8 +1191,7 @@ enum BcArgPattern {
     RequiresCopy,
 }
 
-/// Classify a constructor's arg slice for the shared-env optimisation
-/// (bytecode mirror of `vm.rs` `classify_args`).
+/// Classify a constructor's arg slice for the shared-env optimisation.
 fn bc_classify_args(
     args: &[DecodedRef],
     logical_len: usize,
@@ -1243,8 +1229,7 @@ fn bc_classify_args(
 }
 
 /// Build a branch/handler env frame from the constructor's fields, sharing
-/// the constructor's backing array where the arg pattern allows (mirror of
-/// `vm.rs` `env_from_data_args`, `:923`). Sharing preserves thunk
+/// the constructor's backing array where the arg pattern allows. Sharing preserves thunk
 /// memoisation across traversals; the `RequiresCopy` cases fall back to
 /// `env_from_data_args_copy`.
 fn env_from_data_args(
@@ -1294,10 +1279,9 @@ fn env_from_data_args(
     }
 }
 
-/// Build a branch/handler env frame by copying the constructor's field
-/// values (the copy path of `vm.rs` `env_from_data_args_copy`, `:978`). Used
-/// when the arg pattern cannot share backing (non-local refs, > 4 args, or an
-/// index reaching a deeper frame).
+/// Build a branch/handler env frame by copying the constructor's field values.
+/// Used when the arg pattern cannot share backing (non-local refs, > 4 args, or
+/// an index reaching a deeper frame).
 ///
 /// A `Local` or `Global` field whose slot still holds an unevaluated update thunk is not
 /// copied: a copy would be forced and updated in the branch frame while the
@@ -1368,7 +1352,7 @@ fn env_from_data_args_copy(
 }
 
 /// Return a data constructor (`current` is the constructor closure) into
-/// the top continuation. Translated from `vm.rs` `return_data` (`:1014`).
+/// the top continuation.
 ///
 /// `args` are the constructor's field refs (decoded from its `OP_CONS`).
 /// The block-application (`ApplyTo` → `MERGE`) and `LookupLitForce`
@@ -1594,7 +1578,7 @@ pub fn return_data(
             } else if let Some(fb) = fallback {
                 state.set_annotation(annotation);
                 let cur = state.current.clone();
-                let env = view.from_value(cur, environment, state.annotation)?;
+                let env = view.frame_from_value(cur, environment, state.annotation)?;
                 state.current = BcValue::Closure(BcClosure::new(fb, env));
             } else {
                 let expected: Vec<u8> = (0..branch_table.len())
@@ -1631,7 +1615,7 @@ pub fn return_data(
             } else if fallback != NO_BRANCH {
                 state.set_annotation(annotation);
                 let cur = state.current.clone();
-                let env = view.from_value(cur, environment, state.annotation)?;
+                let env = view.frame_from_value(cur, environment, state.annotation)?;
                 state.current = BcValue::Closure(BcClosure::new(fallback, env));
             } else {
                 let expected = branch_pool_expected(decoded, branch_start, branch_len, min_tag);
@@ -1660,7 +1644,6 @@ pub fn return_data(
             // semantics. Append the block (the callable, held in
             // `state.current`) as MERGE's final argument, re-push the ApplyTo,
             // and enter MERGE — it is then applied to [applied-args…, block].
-            // Mirrors `vm.rs` return_data.
             if tag == DataConstructor::Block.tag() {
                 let block_val = state.current.clone();
                 let mut merged: Vec<BcValue> = apply_args.as_slice().to_vec();
@@ -1702,7 +1685,7 @@ pub fn return_data(
             // (eu-oaz72.122).
             state.set_annotation(annotation);
             let cur = state.current.clone();
-            let env = view.from_value(cur, environment, state.annotation)?;
+            let env = view.frame_from_value(cur, environment, state.annotation)?;
             state.current = BcValue::Closure(BcClosure::new(or_else, env));
         }
         BcContinuation::SeqBind {
@@ -1914,8 +1897,7 @@ fn finish_fused_primop(
 
 /// Return a native WHNF value into the top continuation (or terminate).
 ///
-/// Translated from `vm.rs` `return_native` (`:816-897`) for the `BcValue`
-/// model: the native is carried directly rather than via an `Atom` closure.
+/// The native is carried directly rather than via an `Atom` closure.
 pub fn return_native(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
@@ -1937,7 +1919,8 @@ pub fn return_native(
             // Case fallbacks handle natives; the native is bound as slot 0.
             if let Some(fb) = fallback {
                 state.set_annotation(annotation);
-                let env = view.from_value(BcValue::Native(value), environment, state.annotation)?;
+                let env =
+                    view.frame_from_value(BcValue::Native(value), environment, state.annotation)?;
                 state.current = BcValue::Closure(BcClosure::new(fb, env));
             } else {
                 // Blame the case's own push-time annotation, as the
@@ -1964,7 +1947,8 @@ pub fn return_native(
             // the branch pool is not consulted here.
             if fallback != NO_BRANCH {
                 state.set_annotation(annotation);
-                let env = view.from_value(BcValue::Native(value), environment, state.annotation)?;
+                let env =
+                    view.frame_from_value(BcValue::Native(value), environment, state.annotation)?;
                 state.current = BcValue::Closure(BcClosure::new(fallback, env));
             } else {
                 // Blame the case's own push-time annotation, as the
@@ -2000,7 +1984,8 @@ pub fn return_native(
             ..
         } => {
             state.set_annotation(annotation);
-            let env = view.from_value(BcValue::Native(value), environment, state.annotation)?;
+            let env =
+                view.frame_from_value(BcValue::Native(value), environment, state.annotation)?;
             state.current = BcValue::Closure(BcClosure::new(or_else, env));
         }
         BcContinuation::SeqBind {
@@ -2072,7 +2057,7 @@ pub fn return_native(
 }
 
 /// Return a function value (`current` is a closure of arity > 0) into the
-/// top continuation. Translated from `vm.rs` `return_fun` (`:1167`).
+/// top continuation.
 ///
 /// The partial-application (`ApplyTo` with too few args) case needs the
 /// PAP trampoline templates and is stubbed until those land.
@@ -2131,7 +2116,8 @@ pub fn return_fun(
             // Dynamic typing: code may `case` a value and find it is a lambda.
             if let Some(body) = fallback {
                 state.set_annotation(annotation);
-                let env = view.from_value(BcValue::Closure(fun), environment, state.annotation)?;
+                let env =
+                    view.frame_from_value(BcValue::Closure(fun), environment, state.annotation)?;
                 state.current = BcValue::Closure(BcClosure::new(body, env));
             } else {
                 let expected: Vec<u8> = (0..branch_table.len())
@@ -2163,7 +2149,8 @@ pub fn return_fun(
             // takes the fallback, or errors listing the branched tags.
             if fallback != NO_BRANCH {
                 state.set_annotation(annotation);
-                let env = view.from_value(BcValue::Closure(fun), environment, state.annotation)?;
+                let env =
+                    view.frame_from_value(BcValue::Closure(fun), environment, state.annotation)?;
                 state.current = BcValue::Closure(BcClosure::new(fallback, env));
             } else {
                 let expected = branch_pool_expected(decoded, branch_start, branch_len, min_tag);
@@ -2194,7 +2181,8 @@ pub fn return_fun(
             ..
         } => {
             state.set_annotation(annotation);
-            let env = view.from_value(BcValue::Closure(fun), environment, state.annotation)?;
+            let env =
+                view.frame_from_value(BcValue::Closure(fun), environment, state.annotation)?;
             state.current = BcValue::Closure(BcClosure::new(or_else, env));
         }
         BcContinuation::SeqBind {
@@ -2222,7 +2210,7 @@ pub fn return_fun(
             // "tried to call a function as a function" (eu-m93j). The key
             // name is not included here: this dispatch-loop free function
             // has no access to the symbol pool (see `format_lookup_on_function`
-            // doc comment) — the HeapSyn engine's equivalent path resolves it.
+            // doc comment).
             let ann = if smid.is_valid() {
                 smid
             } else {
@@ -2273,11 +2261,10 @@ pub fn return_fun(
     Ok(())
 }
 
-/// Handle a metadata-annotated value (`OP_META`) reaching the top of the
-/// stack. Translated from `vm.rs` `return_meta`: a `DeMeta` continuation
-/// binds `[meta, body]` into its handler; otherwise the metadata is stripped
-/// and the body flows on. `meta_ref`/`body_ref` resolve in `env` (the Meta
-/// node's environment).
+/// Handle a metadata-annotated value (`OP_META`) reaching the top of the stack:
+/// a `DeMeta` continuation binds `[meta, body]` into its handler; otherwise the
+/// metadata is stripped and the body flows on. `meta_ref`/`body_ref` resolve in
+/// `env` (the Meta node's environment).
 ///
 /// The metadata-transparent branches (no continuation, or any continuation
 /// other than `DeMeta`/`Update`) must *enter* `body_ref` through
@@ -2292,8 +2279,7 @@ pub fn return_fun(
 /// thunk without ever black-holing its slot or pushing an `Update`
 /// continuation for it, so the underlying computation never memoises: every
 /// reader of the `Meta` node independently re-runs and re-allocates it in
-/// full, rather than only the first paying the cost. Mirrors the identical
-/// HeapSyn-engine fix in `vm.rs`'s `return_meta`/`enter_meta_body`.
+/// full, rather than only the first paying the cost.
 fn return_meta(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
@@ -2304,14 +2290,13 @@ fn return_meta(
     body_ref: DecodedRef,
 ) -> Result<(), ExecutionError> {
     let Some(cont) = state.pop_continuation() else {
-        // Nothing consumes the metadata: strip it and continue with the
-        // body. Record the metadata first — an intrinsic that forced this
-        // value (the PP serialiser) needs the metadata it carried, and this
-        // is the one point at which it is discarded (mirrors `vm.rs`
-        // `return_meta`). No continuation is on the stack here, so there is
-        // no eu-bc34x push-ordering concern — `enter_meta_body` still forces
-        // `body_ref` properly (black-hole + `Update`) rather than the bare
-        // `resolve_ref` this branch used before that fix.
+        // Nothing consumes the metadata: strip it and continue with the body.
+        // Record the metadata first — an intrinsic that forced this value (the
+        // PP serialiser) needs the metadata it carried, and this is the one
+        // point at which it is discarded. No continuation is on the stack here,
+        // so there is no eu-bc34x push-ordering concern — `enter_meta_body`
+        // still forces `body_ref` properly (black-hole + `Update`) rather than
+        // the bare `resolve_ref` this branch used before that fix.
         state.stripped_meta = Some(resolve_ref(
             view,
             &state.constants,
@@ -2332,7 +2317,7 @@ fn return_meta(
             state.set_annotation(annotation);
             let meta_v = resolve_ref(view, &state.constants, env, state.globals, meta_ref)?;
             let body_v = resolve_ref(view, &state.constants, env, state.globals, body_ref)?;
-            let frame = view.from_values(
+            let frame = view.frame_from_values(
                 [meta_v, body_v].into_iter(),
                 2,
                 environment,
@@ -2347,7 +2332,7 @@ fn return_meta(
         } => {
             // Memoise the metadata-annotated value itself (the current Meta
             // closure); it is re-processed against the next continuation on
-            // the following step (mirrors the HeapSyn `update` path).
+            // the following step.
             let cur = state.current.clone();
             BcContinuation::update_slot(&mut bindings, index, cur)?;
         }
@@ -2404,10 +2389,8 @@ fn enter_meta_body(
 /// Build a partial-application (PAP) trampoline closure for a function
 /// applied to too few args. The result closes `[f, supplied…]` over `f`'s
 /// env and points at the pre-encoded `App(L(pending), …)` template
-/// (`prog.pap`); its arity is the count still pending. Mirrors the deleted
-/// HeapSyn `partially_apply` (`machine::env_builder`, eu-oufc). `pub` so
-/// `benches/alloc.rs` can measure it directly, matching the deleted
-/// HeapSyn benchmark's coverage.
+/// (`prog.pap`); its arity is the count still pending. `pub` so
+/// `benches/alloc.rs` can measure it directly.
 pub fn partially_apply(
     view: MutatorHeapView<'_>,
     prog: &BytecodeProgram,
@@ -2419,7 +2402,7 @@ pub fn partially_apply(
     let tmpl = prog.pap_offset(supplied, pending).ok_or_else(|| {
         ExecutionError::PartialApplicationTooLarge(fun.annotation(), supplied, pending)
     })?;
-    let env = view.from_values(
+    let env = view.frame_from_values(
         std::iter::once(BcValue::Closure(*fun)).chain(args.as_slice().iter().cloned()),
         supplied + 1,
         fun.env(),
@@ -2528,7 +2511,7 @@ fn box_thunk_arg(
     cell_template: CodeRef,
 ) -> Result<BcValue, ExecutionError> {
     let annotation = view.scoped(env).annotation();
-    let frame = view.from_value(thunk, root_env, annotation)?;
+    let frame = view.frame_from_value(thunk, root_env, annotation)?;
     let cell = BcValue::Closure(BcClosure::new(cell_template, frame));
     view.scoped(env).update(&view, i, cell.clone())?;
     Ok(cell)
@@ -2704,8 +2687,7 @@ fn push_update(
 }
 
 /// Enter a local env slot, black-holing it and pushing an `Update`
-/// continuation if it is a thunk (memoisation + cycle detection). Mirrors
-/// the `Atom{L}` thunk dance in `vm.rs`.
+/// continuation if it is a thunk (memoisation + cycle detection).
 fn enter_local(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
@@ -2797,9 +2779,7 @@ fn enter_callable(
     }
 }
 
-/// Execute the code node of the current (arity-0) closure. Translated from
-/// `vm.rs` `handle_instruction` (`:390`) for the opcode subset implemented
-/// so far; the remaining opcodes error explicitly.
+/// Execute the code node of the current (arity-0) closure.
 ///
 /// A thunk entered from a frame slot is memoised (black hole + `Update`)
 /// through [`enter_slot`].
@@ -3247,9 +3227,8 @@ pub fn step(
             // whatever internal node was last stepped then leaks into any
             // error raised against this value by its caller (e.g. `export`'s
             // `native_from_value`), rather than the value's own call-site
-            // smid. Mirrors `vm.rs` `handle_instruction`, which refreshes
-            // `self.annotation` from `closure_ann` unconditionally, before
-            // its `remaining_arity > 0` check (eu-gvci).
+            // smid. So the annotation is refreshed unconditionally, before
+            // the arity check (eu-gvci).
             if annotation.is_valid() {
                 state.set_annotation(annotation);
             }
@@ -3743,8 +3722,7 @@ fn peek_code_ref(decoded: &DecodedProgram, byte_off: CodeRef) -> CodeRef {
 /// argument-sharing `Let` (eu-gua64) wraps `Ann(App)` as `Let(...,
 /// Ann(App))` when a callee's non-duplicable argument is used more than
 /// once — which hides the leading `Ann` from a single-node peek and
-/// silently drops the annotation (eu-7fjiq, matching the identical fix in
-/// `machine::vm::Machine::target_annotation`). Unlike `Op::Ann`, `Op::Let`/
+/// silently drops the annotation (eu-7fjiq). Unlike `Op::Ann`, `Op::Let`/
 /// `Op::LetRec` are NOT folded out of dispatch — they allocate bindings and
 /// must still run — so this walks *past* them to find the annotation without
 /// touching how `ordinal_for`/`step`/`step_predecoded` treat them. Repeated
@@ -3827,8 +3805,7 @@ pub fn step_predecoded(
         Dispatch::Native(n) => return_native(state, view, n),
         Dispatch::Fun(annotation) => {
             // See the identical fix in `step` (eu-gvci) — refresh before
-            // dispatch, mirroring `vm.rs` `handle_instruction`'s
-            // unconditional-before-arity-check ordering.
+            // dispatch.
             if annotation.is_valid() {
                 state.set_annotation(annotation);
             }
@@ -3885,13 +3862,9 @@ fn resolve_predecode() -> bool {
 }
 
 /// The bytecode execution machine: owns the heap, program and machine state,
-/// and drives the `step` dispatch loop with periodic GC (spec §6). The
-/// parallel-engine counterpart to the HeapSyn `Machine`.
+/// and drives the `step` dispatch loop with periodic GC (spec §6).
 ///
-/// Intrinsic (`Bif`) dispatch runs through a neutral [`BcBifContext`]. The
-/// emitter/capture lifecycle and re-entrant `evaluate_to_whnf` are wired in
-/// following increments; intrinsics that reach those (or the HeapSyn-typed
-/// ABI methods) surface via the differential harness for migration.
+/// Intrinsic (`Bif`) dispatch runs through a [`BcBifContext`].
 pub struct BytecodeMachine<'a> {
     heap: Heap,
     program: BytecodeProgram,
@@ -3978,7 +3951,7 @@ impl<'a> BytecodeMachine<'a> {
             let globals = if global_forms.is_empty() {
                 root_env
             } else {
-                view.from_values(
+                view.frame_from_values(
                     global_forms.iter().enumerate().map(|(i, gf)| {
                         let entry = if predecode {
                             decoded.global_entries[i]
@@ -4110,8 +4083,7 @@ impl<'a> BytecodeMachine<'a> {
     }
 
     /// Closures allocated by `let`/`letrec` across every execution phase,
-    /// counted equivalently to the HeapSyn `Metrics::allocs` so `-S`
-    /// allocation figures are comparable across engines.
+    /// as reported by `-S`.
     pub fn allocs(&self) -> u64 {
         self.state.allocs
     }
@@ -4121,8 +4093,7 @@ impl<'a> BytecodeMachine<'a> {
         &self.clock
     }
 
-    /// Heap statistics (blocks, LOBs, collection counts) — the same
-    /// `HeapStats` the HeapSyn machine reports.
+    /// Heap statistics (blocks, LOBs, collection counts).
     pub fn heap_stats(&self) -> HeapStats {
         self.heap.stats()
     }
@@ -4135,8 +4106,8 @@ impl<'a> BytecodeMachine<'a> {
         self.metrics.stack(self.state.stack.len());
         {
             let view = MutatorHeapView::new(&self.heap);
-            // Mirror the HeapSyn `handle_instruction` map_err (vm.rs): attach
-            // the env/stack traces at the raise point before unwinding.
+            // Attach the env/stack traces at the raise point, before
+            // unwinding.
             let res = if self.predecode {
                 step_predecoded(&mut self.state, view, &self.program, &self.decoded)
             } else {
@@ -4149,7 +4120,7 @@ impl<'a> BytecodeMachine<'a> {
 
         if let Some(idx) = self.state.pending_bif.take() {
             // Materialise the captured arg refs (there is no live code node to
-            // re-read, unlike HeapSyn) and push a rooted `BifFrame` holding the
+            // re-read) and push a rooted `BifFrame` holding the
             // env + args, so a collection triggered by an intrinsic force
             // forwards both across the dispatch (eu-zryh). The Bif closure is
             // still `current`; its env holds the (strict, pre-evaluated) args
@@ -4165,15 +4136,13 @@ impl<'a> BytecodeMachine<'a> {
             let bif = self.intrinsics[idx as usize];
             // SAFETY: the view borrows the heap only for the `execute` call and
             // is not retained; `ctx` also holds `&mut heap` for a possible
-            // nested `evaluate_to_whnf`. This mirrors the HeapSyn `bif_view`
-            // aliasing in `vm.rs`.
+            // nested `evaluate_to_whnf`.
             let view = unsafe { MutatorHeapView::from_raw_heap(&self.heap as *const Heap) };
             // Borrow the rooted args by raw pointer so the `&mut state` in `ctx`
             // can coexist. A GC during `execute` rewrites the `BifFrame` in
             // place (the `Vec<Ref>` buffer address is stable — pushing a nested
             // frame may move the `BifFrame` struct but not its args buffer), so
             // the slice stays valid and its `Ref::V` pointers are forwarded.
-            // Mirrors HeapSyn re-deriving args from the rooted Bif node (vm.rs).
             let args_ptr: *const [Ref] = self
                 .state
                 .bif_frames
@@ -4213,8 +4182,8 @@ impl<'a> BytecodeMachine<'a> {
             if let Some(frame) = self.state.bif_frames.pop() {
                 recycle_bif_args(&mut self.state, frame);
             }
-            // Mirror the HeapSyn BIF-result map_err (vm.rs): the Bif closure is
-            // still `current`, so its env yields the trace at the raise point.
+            // The Bif closure is still `current`, so its env yields the trace
+            // at the raise point.
             if let Err(e) = bif_result {
                 let e = e.locate_heap_limit(self.state.annotation);
                 let view = MutatorHeapView::new(&self.heap);
@@ -4222,10 +4191,9 @@ impl<'a> BytecodeMachine<'a> {
             }
         }
 
-        // Capture lifecycle (mirrors `Machine::step`, vm.rs). A `render-as`
-        // intrinsic sets `pending_capture_start`; `CaptureEnd` sets
-        // `capture_end_pending`, whereupon the captured string becomes the
-        // machine's current value.
+        // Capture lifecycle. A `render-as` intrinsic sets
+        // `pending_capture_start`; `CaptureEnd` sets `capture_end_pending`,
+        // whereupon the captured string becomes the machine's current value.
         if let Some(format) = self.state.pending_capture_start.take() {
             let mut capture = OwnedCaptureEmitter::new(&format, self.state.annotation)?;
             capture.stream_start();
@@ -4255,8 +4223,7 @@ impl<'a> BytecodeMachine<'a> {
     }
 
     /// The events recorded by the active emitter (empty unless it is a
-    /// `CapturingEmitter`, e.g. under test). Test-only assertion helper,
-    /// mirroring the deleted HeapSyn `vm.rs` `Machine::captures` (eu-oufc).
+    /// `CapturingEmitter`, e.g. under test). Test-only assertion helper.
     #[cfg(test)]
     pub fn captures(&self) -> &[crate::eval::emit::Event] {
         self.emitter.captures()
@@ -4304,9 +4271,7 @@ impl<'a> BytecodeMachine<'a> {
 // The public surface the bytecode io-run driver (`driver::bytecode_io_run`)
 // needs to drive the IO monad: yield inspection, GC-safe stashing, re-entry,
 // re-entrant WHNF sub-evaluation, and the data-synthesis / navigation helpers
-// that build IO result values and read IO action spec blocks. This mirrors the
-// HeapSyn `Machine` surface used by `driver::io_run` (`vm.rs`), one method per
-// analogue, kept in a single additive block to localise the addition.
+// that build IO result values and read IO action spec blocks.
 impl BytecodeMachine<'_> {
     /// Whether the machine has yielded on an IO constructor at the top.
     pub fn io_yielded(&self) -> bool {
@@ -4350,19 +4315,16 @@ impl BytecodeMachine<'_> {
     }
 
     /// Whether the machine has terminated (reached WHNF with an empty
-    /// continuation stack). Test-only assertion helper, mirroring the
-    /// deleted HeapSyn `vm.rs` `MachineState::terminated` (eu-oufc).
+    /// continuation stack). Test-only assertion helper.
     #[cfg(test)]
     pub fn terminated(&self) -> bool {
         self.state.terminated
     }
 
-    /// The terminated machine's current value as a bare native, if it is
-    /// one (a data-constructor closure, e.g. a boxed number, is not).
-    /// Test-only assertion helper, mirroring the deleted HeapSyn `vm.rs`
-    /// `Machine::native_return` (eu-oufc): unlike HeapSyn, a bytecode
-    /// native has no code to live in, so there is no indirection to
-    /// follow — it is simply the current value or it isn't.
+    /// The terminated machine's current value as a bare native, if it is one (a
+    /// data-constructor closure, e.g. a boxed number, is not). Test-only
+    /// assertion helper: a bytecode native has no code to live in, so there is
+    /// no indirection to follow — it is simply the current value or it isn't.
     #[cfg(test)]
     pub fn native_return(&self) -> Option<Native> {
         if !self.state.terminated {
@@ -4375,8 +4337,7 @@ impl BytecodeMachine<'_> {
     }
 
     /// Retrieve a native string return value if it exists. Test-only
-    /// assertion helper, mirroring the deleted HeapSyn `vm.rs`
-    /// `Machine::string_return` (eu-oufc).
+    /// assertion helper.
     #[cfg(test)]
     pub fn string_return(&self) -> Option<String> {
         if !self.state.terminated {
@@ -4390,8 +4351,8 @@ impl BytecodeMachine<'_> {
         }
     }
 
-    /// Test-only assertion helper, mirroring the deleted HeapSyn `vm.rs`
-    /// `Machine::bool_return` (eu-oufc).
+    /// The current value as a boolean, if it is one. Test-only assertion
+    /// helper.
     #[cfg(test)]
     pub fn bool_return(&self) -> Option<bool> {
         if !self.state.terminated {
@@ -4408,8 +4369,7 @@ impl BytecodeMachine<'_> {
         }
     }
 
-    /// Test-only assertion helper, mirroring the deleted HeapSyn `vm.rs`
-    /// `Machine::unit_return` (eu-oufc).
+    /// Whether the current value is unit. Test-only assertion helper.
     #[cfg(test)]
     pub fn unit_return(&self) -> bool {
         if !self.state.terminated {
@@ -4454,8 +4414,8 @@ impl BytecodeMachine<'_> {
     }
 
     /// Resume execution with a new value after an IO yield: clear the
-    /// terminated / yielded flags and re-seat `current` (mirrors `vm.rs`
-    /// `resume`). A subsequent `run` drives from the new value.
+    /// terminated / yielded flags and re-seat `current`. A subsequent `run`
+    /// drives from the new value.
     pub fn resume(&mut self, value: BcValue) {
         self.state.terminated = false;
         self.state.yielded_io = false;
@@ -4499,9 +4459,9 @@ impl BytecodeMachine<'_> {
     }
 
     /// Evaluate `value` to WHNF on a fresh continuation stack, then restore the
-    /// IO yield state so the driver sees a consistent post-yield machine
-    /// (mirrors `vm.rs` `evaluate_to_whnf_for_io`). Errors if the
-    /// sub-evaluation itself yields an IO constructor (spec fields are pure).
+    /// IO yield state so the driver sees a consistent post-yield machine.
+    /// Errors if the sub-evaluation itself yields an IO constructor (spec
+    /// fields are pure).
     pub fn evaluate_to_whnf_for_io(&mut self, value: BcValue) -> Result<BcValue, ExecutionError> {
         // Shared suspend/stash/swap choreography (eu-apn7). The io path forces
         // the yield state (`terminated`/`yielded_io` = true) on exit so the
@@ -4530,10 +4490,8 @@ impl BytecodeMachine<'_> {
     /// mutator segment (as it was before eu-yhih), that blocking wait would be
     /// committed to VM-Mutator on the next `switch`, so an IO-dominated
     /// program's whole subprocess wait would be mis-attributed to the mutator —
-    /// contradicting the `-S` top bar's "IO ~100%" and diverging from HeapSyn,
-    /// whose `evaluate_to_whnf_for_io` delegates to `run` and so stops its clock
-    /// on return. Mirroring `run`'s tail here keeps `-S` clock semantics
-    /// identical across the two engines.
+    /// contradicting the `-S` top bar's "IO ~100%". So the clock stops
+    /// here, as it does at the tail of `run`.
     fn drive_whnf(&mut self) -> Result<(), ExecutionError> {
         if self.state.profiler.is_some() {
             self.drive_whnf_loop::<true>()
@@ -4678,11 +4636,9 @@ impl BytecodeMachine<'_> {
     ///
     /// This mirrors the navigation of [`Self::peel_io_spec`] but resolves the
     /// `Meta` node's *meta* ref (rather than its body) to a symbol name. It is
-    /// a purely additive, read-only accessor introduced for the cross-engine IO
-    /// action dispatch parity fix (eu-xqab): forcing the spec block strips the
+    /// a read-only accessor (eu-xqab): forcing the spec block strips the
     /// `Meta` wrapper, so the tag must be read statically here — before forcing
-    /// — for the bytecode driver to dispatch on the tag exactly as the HeapSyn
-    /// driver's `peel_meta` does.
+    /// — for the driver to dispatch on it.
     ///
     /// Returns `None` for parameterised (App-thunk) spec blocks
     /// (`io.shell-with` / `io.exec-with`) whose `Meta` is not statically
@@ -4770,7 +4726,7 @@ impl BytecodeMachine<'_> {
         let env = if fields.is_empty() {
             self.state.root_env
         } else {
-            view.from_values(
+            view.frame_from_values(
                 fields.iter().cloned(),
                 fields.len(),
                 self.state.root_env,
@@ -4787,7 +4743,7 @@ impl BytecodeMachine<'_> {
     /// updatable (`apply1_thunk`), or every read re-runs it (eu-282w4).
     pub fn build_apply1(&self, f: BcValue, arg: BcValue) -> Result<BcValue, ExecutionError> {
         let view = MutatorHeapView::new(&self.heap);
-        let env = view.from_values(
+        let env = view.frame_from_values(
             [f, arg].into_iter(),
             2,
             self.state.root_env,
@@ -4811,7 +4767,7 @@ impl BytecodeMachine<'_> {
         a1: BcValue,
     ) -> Result<BcValue, ExecutionError> {
         let view = MutatorHeapView::new(&self.heap);
-        let env = view.from_values(
+        let env = view.frame_from_values(
             [f, a0, a1].into_iter(),
             3,
             self.state.root_env,
@@ -5289,10 +5245,7 @@ fn scalar_from_native(
 /// It implements the neutral, code-type-agnostic ABI methods to operate over
 /// `BcValue`s (resolving refs against the Bif closure's env / the globals
 /// frame / the constant pool, and returning results by mutating the machine
-/// `current`). This is the sole implementor since the Phase 4 collapse
-/// (eu-oufc) deleted the HeapSyn engine and the HeapSyn-typed escape-hatch
-/// methods (`nav`/`set_closure`/`root_env`/`env`/`evaluate_to_whnf`) that
-/// used to panic here on the bytecode path.
+/// `current`). This is the sole implementor.
 struct BcBifContext<'ctx, 'a> {
     state: &'ctx mut BcMachineState,
     program: &'ctx BytecodeProgram,
@@ -5368,9 +5321,8 @@ impl BcBifContext<'_, '_> {
             let op = Op::from_u8(read_u8(code, &mut pc));
             if op != Some(Op::Atom) {
                 // Classify the non-native closure so the diagnostic names
-                // what was found (a boolean, a list, a block, …). Mirrors
-                // the HeapSyn `HeapNavigator::resolve_native` discrimination
-                // (vm.rs): decode the head opcode, reading a `Cons` tag to
+                // what was found (a boolean, a list, a block, …):
+                // decode the head opcode, reading a `Cons` tag to
                 // distinguish the data constructors. `pc` already sits just
                 // past the opcode byte.
                 let description = not_value_description(op, code, &mut pc);
@@ -5438,7 +5390,7 @@ impl BcBifContext<'_, '_> {
         let env = if fields.is_empty() {
             self.state.root_env
         } else {
-            view.from_values(
+            view.frame_from_values(
                 fields.iter().cloned(),
                 fields.len(),
                 self.state.root_env,
@@ -5460,8 +5412,7 @@ impl BcBifContext<'_, '_> {
     }
 
     /// Evaluate `value` to WHNF on a fresh continuation stack, restoring the
-    /// caller's stack/current afterwards. The bytecode analogue of
-    /// `Machine::evaluate_to_whnf` (`vm.rs`). Used by `force`.
+    /// caller's stack/current afterwards. Used by `force`.
     fn run_to_whnf(&mut self, value: BcValue) -> Result<BcValue, ExecutionError> {
         // Shared suspend/stash/swap choreography (eu-apn7). `exit_whnf_subrun`
         // restores the caller's stack/current/flags BEFORE propagating a
@@ -5557,9 +5508,8 @@ impl BcBifContext<'_, '_> {
 
     /// The re-entrant dispatch loop for `run_to_whnf`: drives `step` (with a
     /// NullEmitter and the `Bif` dispatch tail) until the sub-evaluation
-    /// terminates. Mirrors `evaluate_to_whnf_impl` (`vm.rs`).
-    /// `force_site` is `Some` exactly when profiling: the location of the
-    /// intrinsic's dispatch that is forcing.
+    /// terminates. `force_site` is `Some` exactly when profiling: the location
+    /// of the intrinsic's dispatch that is forcing.
     ///
     /// The heap limit's count of what the forcing intrinsic has itself
     /// allocated is suspended meanwhile ([`Heap::suspend_call`]).
@@ -5625,14 +5575,11 @@ impl BcBifContext<'_, '_> {
     fn subrun_dispatch(&mut self, null: &mut NullEmitter) -> Result<(), ExecutionError> {
         {
             // SAFETY: the view borrows the heap for this scope only and is
-            // dropped before any `&mut self.heap` use; this mirrors the
-            // HeapSyn `bif_view` aliasing (`vm.rs`).
+            // dropped before any `&mut self.heap` use.
             let view = unsafe { MutatorHeapView::from_raw_heap(self.heap as *const Heap) };
-            // Mirror the sub-evaluation step map_err (vm.rs
-            // `evaluate_to_whnf_impl`): wrap the step error with traces
-            // here. The nested BIF error (below) is left raw, matching the
-            // HeapSyn sub-evaluation loop — it is wrapped once at the outer
-            // BIF site when it unwinds.
+            // Wrap the step error with traces here. The nested BIF error
+            // (below) is left raw: it is wrapped once at the outer BIF site
+            // when it unwinds.
             let res = if self.predecode {
                 step_predecoded(self.state, view, self.program, self.decoded)
             } else {
@@ -5649,22 +5596,17 @@ impl BcBifContext<'_, '_> {
         // A `render-as` forced by an intrinsic sets `pending_capture_start`;
         // consume it here (previously the sub-loop ignored it, letting it
         // leak into the outer dispatch, which then pushed a spurious late
-        // capture emitter — a divergence from HeapSyn). This mirrors
-        // HeapSyn's `evaluate_to_whnf_impl` (vm.rs) exactly, keeping the two
-        // engines byte-identical.
+        // capture emitter).
         self.run_subrun_capture_lifecycle()
     }
 
-    /// Consume any `pending_capture_start` that fired during a force sub-run,
-    /// mirroring HeapSyn's `evaluate_to_whnf_impl` (vm.rs) for byte-identical
-    /// behaviour: BIF-internal forcing runs against a `NullEmitter`, so a nested
+    /// Consume any `pending_capture_start` that fired during a force sub-run:
+    /// BIF-internal forcing runs against a `NullEmitter`, so a nested
     /// `render-as` is created only to validate its format and then discarded.
     ///
-    /// `capture_end_pending` is deliberately left untouched — HeapSyn also
-    /// leaves it, so it surfaces in the outer dispatch identically on both
-    /// engines. (Fully capturing a render-as forced inside a force sub-run is a
-    /// shared limitation of both engines and out of scope for this bug, which
-    /// concerns the bytecode/HeapSyn divergence, not the shared limitation.)
+    /// `capture_end_pending` is deliberately left untouched, so it surfaces
+    /// in the outer dispatch. (Fully capturing a render-as forced inside a force
+    /// sub-run is a known limitation.)
     fn run_subrun_capture_lifecycle(&mut self) -> Result<(), ExecutionError> {
         if let Some(format) = self.state.pending_capture_start.take() {
             let mut capture = OwnedCaptureEmitter::new(&format, self.state.annotation)?;
@@ -5884,8 +5826,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
 
     fn take_capture_result(&mut self) -> Result<String, ExecutionError> {
         // The captured string is installed as the machine value directly by
-        // the capture-end handler, so this hook is unused on the bytecode
-        // path (as on the HeapSyn path).
+        // the capture-end handler, so this hook is unused.
         Err(ExecutionError::Panic(
             self.state.annotation,
             "bytecode: take_capture_result is unused (result flows via current)".to_string(),
@@ -6162,7 +6103,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
             let AbiClosure::Byte(v) = c;
             v
         };
-        let env = view.from_values(
+        let env = view.frame_from_values(
             [unwrap(meta), unwrap(body)].into_iter(),
             2,
             self.state.root_env,
@@ -6200,7 +6141,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
     ) -> Result<AbiClosure, ExecutionError> {
         let (AbiClosure::Byte(fv), AbiClosure::Byte(av)) = (f, a);
         // A GC-heap env frame `[f, a]` over the fixed `App(L0,[L1])` template.
-        let env = view.from_values(
+        let env = view.frame_from_values(
             [fv, av].into_iter(),
             2,
             self.state.root_env,
@@ -6223,7 +6164,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         let (AbiClosure::Byte(fv), AbiClosure::Byte(a0v), AbiClosure::Byte(a1v)) = (f, a0, a1);
         // A GC-heap env frame `[f, a0, a1]` over the fixed `App(L0,[L1,L2])`
         // template — zero arena growth.
-        let env = view.from_values(
+        let env = view.frame_from_values(
             [fv, a0v, a1v].into_iter(),
             3,
             self.state.root_env,
@@ -6249,8 +6190,8 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
     ) -> Result<AbiClosure, ExecutionError> {
         // The template already targets PRODUCER_NEXT; the handle is slot 0.
         // `InfoTagged::thunk` marks it updatable, so entering it black-holes
-        // and pushes `Update` (memoisation), matching the HeapSyn thunk.
-        let env = view.from_value(
+        // and pushes `Update` (memoisation).
+        let env = view.frame_from_value(
             BcValue::Native(Native::Num(handle.into())),
             self.state.root_env,
             self.state.annotation,
@@ -6511,8 +6452,12 @@ impl BcBifContext<'_, '_> {
                         .iter()
                         .map(|&i| value_of(&built, i))
                         .collect::<Result<SmallVec<[BcValue; 4]>, _>>()?;
-                    let env =
-                        view.from_values(values.into_iter(), fields.len(), root_env, *annotation)?;
+                    let env = view.frame_from_values(
+                        values.into_iter(),
+                        fields.len(),
+                        root_env,
+                        *annotation,
+                    )?;
                     DetachBuilt::Value(BcValue::Closure(BcClosure::new(*code, env)))
                 }
                 DetachStep::Env {
@@ -6534,8 +6479,12 @@ impl BcBifContext<'_, '_> {
                     let mut end = values.len();
                     for &(len, ann) in frames.iter().rev() {
                         let start = end - len;
-                        parent =
-                            view.from_values(values[start..end].iter().cloned(), len, parent, ann)?;
+                        parent = view.frame_from_values(
+                            values[start..end].iter().cloned(),
+                            len,
+                            parent,
+                            ann,
+                        )?;
                         end = start;
                     }
                     DetachBuilt::Env(parent)
@@ -6562,7 +6511,7 @@ impl BcBifContext<'_, '_> {
                         &InfoTagged::thunk_annotated(thunk.code(), thunk.annotation()),
                         env,
                     ));
-                    let frame = view.from_value(thunk, root_env, *annotation)?;
+                    let frame = view.frame_from_value(thunk, root_env, *annotation)?;
                     let cell = BcClosure::new(self.program.cell_template, frame);
                     if let Some((slot_env, slot_idx)) = slot {
                         view.scoped(*slot_env)
@@ -6996,7 +6945,7 @@ mod tests {
 
         // A frame with one closure slot (code offset 3) over root.
         let frame = view
-            .from_saturation(
+            .frame_from_saturation(
                 view.array(&[BcValue::Closure(BcClosure::new(3, root))])
                     .unwrap(),
                 root,
@@ -7323,7 +7272,7 @@ mod tests {
         assert_eq!(state.annotation, Smid::from(11));
 
         let fun_env = view
-            .from_saturation(view.array(&[]).unwrap(), root, Default::default())
+            .frame_from_saturation(view.array(&[]).unwrap(), root, Default::default())
             .unwrap();
         let mut state = BcMachineState::new(
             BcValue::Closure(BcClosure::new(0, fun_env)),
@@ -7350,7 +7299,7 @@ mod tests {
 
         // Constructor env holding one field: native 5.
         let cons_env = view
-            .from_saturation(
+            .frame_from_saturation(
                 view.array(&[BcValue::Native(num(5))]).unwrap(),
                 root,
                 Default::default(),
@@ -7791,13 +7740,11 @@ mod tests {
         // regression), that blocking wait would be committed to VM-Mutator on
         // the next `switch`, so an IO-dominated program's whole subprocess wait
         // would be mis-attributed to the mutator — contradicting the `-S` top
-        // bar's "IO ~100%" and diverging from HeapSyn, whose
-        // `evaluate_to_whnf_for_io` delegates to `run` (which stops its clock).
-        // This test asserts the invariant the bug violated: the clock is
-        // stopped when each io-run sub-evaluation returns, so a blocking wait
-        // before the next one is charged to no segment. It checks the clock's
-        // state rather than timing a sleep, so a loaded machine cannot fail
-        // it (eu-5zqwo).
+        // bar's "IO ~100%". This test asserts the invariant the bug violated:
+        // the clock is stopped when each io-run sub-evaluation returns, so a
+        // blocking wait before the next one is charged to no segment. It checks
+        // the clock's state rather than timing a sleep, so a loaded machine
+        // cannot fail it (eu-5zqwo).
         let syn = dsl::let_(vec![dsl::value(dsl::atom(dsl::num(5)))], dsl::local(0));
         let (prog, root, gforms) = encode(&syn, &[]);
         let mut m = bare_machine(prog, root, &gforms);
@@ -7958,8 +7905,7 @@ mod tests {
         // result is shared by every reference — exactly as the source pipeline
         // shares prelude bindings compiled as `Ref::L` letrec-locals. Without
         // memoisation each reference recomputes the global, which on real
-        // programs (day08) meant ~5.6× the allocation of the source prelude and
-        // tipped HeapSyn into a GC death-spiral.
+        // programs (day08) meant ~5.6× the allocation of the source prelude.
         //
         // Here a single global thunk (whose body performs a measurable ADD) is
         // forced `N` times via nested `seq` scrutinees (each an `Atom{G0}` that
@@ -8302,7 +8248,7 @@ mod tests {
             // The env frame is allocated last (in the bump area) with one
             // closure slot (code offset 3 over root).
             let env = view
-                .from_saturation(
+                .frame_from_saturation(
                     view.array(&[BcValue::Closure(BcClosure::new(3, root))])
                         .unwrap(),
                     root,
@@ -8356,7 +8302,7 @@ mod tests {
         let view = MutatorHeapView::new(heap);
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let frame = view
-            .from_saturation(
+            .frame_from_saturation(
                 view.array(&[
                     BcValue::Closure(BcClosure::new(3, root)),
                     BcValue::Closure(BcClosure::new(4, root)),
@@ -8744,7 +8690,7 @@ mod tests {
         let (env, old_backings) = {
             let view = MutatorHeapView::new(&heap);
             let env = view
-                .from_saturation(
+                .frame_from_saturation(
                     view.array(&[
                         BcValue::Native(Native::Vec(vec)),
                         BcValue::Native(Native::NdArray(arr)),
@@ -8844,16 +8790,13 @@ mod tests {
     fn drive_to_whnf_consumes_pending_capture_start() {
         // eu-fgl0: a `render-as` forced inside a force sub-run sets
         // `pending_capture_start`. The bytecode `drive_to_whnf` sub-loop must
-        // consume it (via `run_subrun_capture_lifecycle`) exactly as HeapSyn's
-        // `evaluate_to_whnf_impl` does — BIF-internal render-as runs against a
-        // NullEmitter and its capture is discarded — so nothing leaks into the
-        // outer dispatch to push a spurious late capture emitter. `pending_bif`
-        // handling is unchanged.
+        // consume it (via `run_subrun_capture_lifecycle`): BIF-internal
+        // render-as runs against a NullEmitter and its capture is discarded, so
+        // nothing leaks into the outer dispatch to push a spurious late capture
+        // emitter.
         //
-        // This locks in the helper's HeapSyn-parity semantics (consume start,
-        // leave end): flip either behaviour and an assert below fails. The
-        // call-site wiring in `drive_to_whnf` is covered by the full
-        // both-engines harness parity run.
+        // This locks in the helper's semantics (consume start, leave end):
+        // flip either behaviour and an assert below fails.
         let (prog, root, gforms) = encode(&dsl::atom(dsl::num(0)), &[]);
         let mut m = bare_machine(prog, root, &gforms);
         m.state.pending_capture_start = Some("json".to_string());
@@ -8879,11 +8822,10 @@ mod tests {
             m.state.pending_capture_start.is_none(),
             "the sub-loop must consume pending_capture_start (was leaking to the outer dispatch)"
         );
-        // `capture_end_pending` is deliberately left for the outer dispatch,
-        // mirroring HeapSyn's `evaluate_to_whnf_impl` for byte-identical parity.
+        // `capture_end_pending` is deliberately left for the outer dispatch.
         assert!(
             m.state.capture_end_pending,
-            "capture_end_pending must be left untouched (HeapSyn parity)"
+            "capture_end_pending must be left untouched"
         );
     }
 
@@ -9350,7 +9292,7 @@ mod tests {
         let sym = m.intern_symbol("not-the-argument");
         let view = MutatorHeapView::new(&m.heap);
         let env = view
-            .from_values(
+            .frame_from_values(
                 [BcValue::Native(Native::Sym(sym))].into_iter(),
                 1,
                 m.state.root_env,
@@ -9382,7 +9324,7 @@ mod tests {
             let view = MutatorHeapView::new(&m.heap);
             let spec = BcValue::Closure(BcClosure::new(meta, m.state.root_env));
             let env = view
-                .from_values(
+                .frame_from_values(
                     [spec, BcValue::Native(Native::Sym(tag))].into_iter(),
                     2,
                     m.state.root_env,
@@ -9421,7 +9363,7 @@ mod tests {
         let mut current = base;
         for _ in 0..len {
             let env = view
-                .from_values([current].into_iter(), 1, m.state.root_env, Smid::default())
+                .frame_from_values([current].into_iter(), 1, m.state.root_env, Smid::default())
                 .unwrap();
             current = BcValue::Closure(BcClosure::new(l0, env));
         }
@@ -9713,7 +9655,7 @@ mod tests {
         fn atom_thunk(m: &BytecodeMachine<'static>, atom: CodeRef, value: BcValue) -> BcValue {
             let view = MutatorHeapView::new(&m.heap);
             let env = view
-                .from_values([value].into_iter(), 1, m.state.root_env, Smid::default())
+                .frame_from_values([value].into_iter(), 1, m.state.root_env, Smid::default())
                 .unwrap();
             BcValue::Closure(BcClosure::close(&InfoTagged::thunk(atom), env))
         }
@@ -9779,7 +9721,7 @@ mod tests {
         /// one-slot frame.
         fn next_alloc(view: MutatorHeapView<'_>, root: RefPtr<BcEnvFrame>) -> usize {
             let one = BcValue::Native(Native::Num(Number::from(1)));
-            view.from_value(one, root, Smid::default())
+            view.frame_from_value(one, root, Smid::default())
                 .unwrap()
                 .as_ptr() as usize
         }
@@ -9854,12 +9796,12 @@ mod tests {
                 let view = MutatorHeapView::new(&m.heap);
                 let root = m.state.root_env;
                 let e = view
-                    .from_values([t].into_iter(), 1, root, Smid::default())
+                    .frame_from_values([t].into_iter(), 1, root, Smid::default())
                     .unwrap();
                 let over = |n: i64| {
                     let head = BcValue::Native(Native::Num(Number::from(n)));
                     let env = view
-                        .from_values([head].into_iter(), 1, e, Smid::default())
+                        .frame_from_values([head].into_iter(), 1, e, Smid::default())
                         .unwrap();
                     BcValue::Closure(BcClosure::new(cons, env))
                 };
@@ -9915,11 +9857,11 @@ mod tests {
                 let root = m.state.root_env;
                 let num = |n: i64| BcValue::Native(Native::Num(Number::from(n)));
                 let e = view
-                    .from_values([num(0)].into_iter(), 1, root, Smid::default())
+                    .frame_from_values([num(0)].into_iter(), 1, root, Smid::default())
                     .unwrap();
                 let over = |n: i64| {
                     let env = view
-                        .from_values([num(n)].into_iter(), 1, e, Smid::default())
+                        .frame_from_values([num(n)].into_iter(), 1, e, Smid::default())
                         .unwrap();
                     BcValue::Closure(BcClosure::new(cons, env))
                 };

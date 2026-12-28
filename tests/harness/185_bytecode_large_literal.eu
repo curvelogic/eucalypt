@@ -6,8 +6,8 @@
 # bindings the encoder's `u16` binding-count field truncated, misaligning every
 # downstream form header and corrupting the byte stream. The fixture below has
 # 3000 eight-field records — well over 65536 STG bindings once imported — so the
-# whole document would have failed to evaluate on the default (bytecode) engine
-# before the count field was widened to `u32`. HeapSyn was always unaffected.
+# whole document would have failed to evaluate on the bytecode engine
+# before the count field was widened to `u32`.
 #
 # Regenerate the fixture (short field names keep it small; the binding count
 # comes from record structure, not string length):

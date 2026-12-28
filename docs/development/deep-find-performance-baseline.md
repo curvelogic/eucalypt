@@ -59,9 +59,8 @@ This dominates wall-clock time for small queries on large data.
 
 ### Inline benchmark (20 services)
 
-The `bench/010_deep_find_perf.eu` harness test exercises deep-find,
-deep-query with bare keys, dotted paths, and wildcards on 20 inline
-service blocks:
+A benchmark, since deleted, exercised deep-find, deep-query with bare
+keys, dotted paths, and wildcards on 20 inline service blocks:
 
 - **Ticks**: 102,550
 - **Allocs**: 12,738

@@ -1,30 +1,22 @@
 //! IO monad interpret loop for the bytecode engine (BV1; eu-lka7).
 //!
-//! A faithful mirror of the HeapSyn io-run driver (`driver::io_run`) over the
-//! [`BytecodeMachine`] instead of the HeapSyn `Machine`. It interprets the IO
-//! data constructors (`IoReturn`, `IoBind`, `IoAction`, `IoFail`) that the
-//! bytecode machine yields on, drives the shell-execution side effects (via the
-//! shared [`crate::driver::io_common`] executor), and re-enters the machine
-//! with results.
+//! Drives a [`BytecodeMachine`]: interprets the IO data constructors
+//! (`IoReturn`, `IoBind`, `IoAction`, `IoFail`) that the machine yields on,
+//! runs the shell-execution side effects (via the [`crate::driver::io_common`]
+//! executor), and re-enters the machine with results. Values are [`BcValue`]s
+//! navigated and synthesised via the `BytecodeMachine` io-run API.
 //!
-//! The control flow, GC-stash discipline, and world-injection / RENDER_DOC
-//! render steps match the HeapSyn driver one-for-one. The differences are all
-//! in the *representation*: values are [`BcValue`]s navigated / synthesised via
-//! the `BytecodeMachine` io-run API rather than HeapSyn `SynClosure`s built by
-//! heap mutators.
+//! ## Recovering the action tag
 //!
-//! ## Deviation from HeapSyn (deliberate)
-//!
-//! The HeapSyn driver extracts the action tag (`io-shell` / `io-exec` /
-//! `io-fail`) from the spec block's metadata symbol via `peel_meta`. In the
-//! bytecode engine a metadata-annotated value has its `Meta` wrapper **stripped
-//! during forcing** (a `Meta` reaching the top of an empty continuation stack
-//! flows straight to its body — `machine::return_meta`), so the tag symbol is
-//! gone by the time the block is in WHNF. We therefore infer the tag from the
-//! evaluated field set, which is unambiguous for the four prelude IO actions:
-//! `io-exec` has an `args` field, `io-shell` has `cmd` (no `args`), and
-//! `io-fail` has `message` (no `cmd`). This matches the HeapSyn driver's own
-//! field-based fallback for parameterised (App-thunk) spec blocks.
+//! A metadata-annotated value has its `Meta` wrapper **stripped during
+//! forcing** (a `Meta` reaching the top of an empty continuation stack flows
+//! straight to its body — `machine::return_meta`), so the action tag
+//! (`io-shell` / `io-exec` / `io-fail`) is gone by the time the spec block is
+//! in WHNF. It is read from the metadata before forcing where the `Meta` is
+//! statically visible. For parameterised (App-thunk) spec blocks it is
+//! inferred from the evaluated field set, which is unambiguous for the
+//! prelude IO actions: `io-exec` has an `args` field, `io-shell` has `cmd`
+//! (no `args`), and `io-fail` has `message` (no `cmd`).
 
 use std::collections::HashMap;
 
@@ -39,20 +31,17 @@ use crate::eval::stg::tags::DataConstructor;
 // ─── Spec-block evaluation ────────────────────────────────────────────────────
 
 /// Build an [`ActionSpec`] from an `IoAction` spec block by forcing it to WHNF
-/// (a `Block`, metadata stripped) and evaluating each field. Mirrors
-/// `io_run::evaluate_spec_block`.
+/// (a `Block`, metadata stripped) and evaluating each field.
 fn evaluate_spec_block(
     machine: &mut BytecodeMachine<'_>,
     spec_block: BcValue,
 ) -> Result<ActionSpec, IoRunError> {
     // Recover the spec block's meta tag (`io-shell` / `io-exec` / `io-fail`)
-    // statically, BEFORE forcing strips the `Meta` wrapper. This lets the
-    // bytecode engine dispatch on the actual tag exactly as the HeapSyn driver
-    // does, so a spec whose field set disagrees with its tag (e.g.
-    // `{:io-shell cmd: ..., args: []}`) runs the SAME action on both engines
-    // (eu-xqab). `None` for App-thunk specs (`io.shell-with` / `io.exec-with`)
-    // whose `Meta` is not statically visible — the shared policy then falls
-    // back to field inference, matching HeapSyn's `peel_meta` behaviour.
+    // statically, BEFORE forcing strips the `Meta` wrapper, so that dispatch
+    // follows the actual tag even when a spec's field set disagrees with it
+    // (e.g. `{:io-shell cmd: ..., args: []}`, eu-xqab). `None` for App-thunk
+    // specs (`io.shell-with` / `io.exec-with`) whose `Meta` is not statically
+    // visible — the policy then falls back to field inference.
     let tag = machine.peel_io_spec_tag(spec_block.clone());
 
     // The io call site, taken before any field is forced: forcing a field
@@ -234,7 +223,6 @@ fn non_scalar_error(
 
 /// Force a spec-block field to WHNF, peeling a boxed scalar whose inner field
 /// is still an unevaluated thunk (e.g. a `BoxedString` wrapping a format-expr).
-/// Mirrors the `peel_box_inner` re-evaluation in `io_run::evaluate_spec_block`.
 fn force_field(machine: &mut BytecodeMachine<'_>, value: BcValue) -> Result<BcValue, IoRunError> {
     let whnf = machine
         .evaluate_to_whnf_for_io(value)
@@ -435,7 +423,7 @@ fn build_render_doc(machine: &BytecodeMachine<'_>, value: BcValue) -> Result<BcV
 /// Apply the initial world token (unit) to an IO function and re-run so the
 /// first IO constructor is produced and the machine yields. Returns `false` if
 /// the closure is not a function (a plain document value) or if injection did
-/// not result in an IO yield. Mirrors `io_run::inject_world_and_run`.
+/// not result in an IO yield.
 pub fn inject_world_and_run(machine: &mut BytecodeMachine<'_>) -> Result<bool, IoRunError> {
     let io_fn = machine.current();
 
@@ -460,8 +448,7 @@ pub fn inject_world_and_run(machine: &mut BytecodeMachine<'_>) -> Result<bool, I
 }
 
 /// Render the result of a headless evaluation that did not yield an IO
-/// constructor: build `RENDER_DOC(value)` and re-run. Mirrors
-/// `io_run::render_headless_result`.
+/// constructor: build `RENDER_DOC(value)` and re-run.
 pub fn render_headless_result(machine: &mut BytecodeMachine<'_>) -> Result<Option<u8>, IoRunError> {
     let value = machine.current();
     let render_c = build_render_doc(machine, value)?;
@@ -470,7 +457,7 @@ pub fn render_headless_result(machine: &mut BytecodeMachine<'_>) -> Result<Optio
 }
 
 /// Run the IO monad interpret loop and render the final pure value. The main
-/// integration point called from `eval.rs`. Mirrors `io_run::io_run_and_render`.
+/// integration point called from `eval.rs`.
 pub fn io_run_and_render(
     machine: &mut BytecodeMachine<'_>,
     allow_io: bool,

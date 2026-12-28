@@ -66,7 +66,8 @@ Type checking runs **unconditionally** on every `eu` invocation (evaluate, dump,
 - `analyse/` - Demand analysis (strictness/usage), feeding codegen decisions
 
 **Evaluation (`src/eval/`)**:
-- `machine/` - Virtual machine implementation with garbage collection
+- `bytecode/` - Bytecode engine: encoder, pre-decoding and the virtual machine
+- `machine/` - Parts the engine shares: environments, intrinsic interface, metrics, crash diagnostics
 - `memory/` - Memory management, heap, and GC
 - `stg/` - STG (Spineless Tagless G-machine) backend
 - `intrinsics.rs` - Built-in functions and primitives
@@ -108,7 +109,6 @@ Single-generation, stop-the-world, Immix-style mark-region GC over a custom memo
 | `EU_GC_VERIFY=1` | After each GC mark phase, re-traverse from roots and verify no reachable objects were missed. Panics if any unmarked-but-reachable objects are found, or if marking meets a stale forwarded pointer: any forwarded header in a non-evacuating collection; in an evacuating one, a header this collection did not mark, or one outside its candidate blocks. |
 | `EU_GC_VERIFY=2` | Full multi-checkpoint structural verification: header validity, pointer validity, line consistency (post-mark), forwarding pointer lifecycle (post-evacuate/update), and block list integrity (post-sweep). After the update phase of an evacuating collection it also traverses from the roots and panics on any reference still pointing at a forwarded (old) copy; this is the full check for missed updates, and level 1 is a cheaper backstop (`docs/development/gc-implementation.md`, "Verifying forwarding"). Level 2 implies level 1. |
 | `EU_GC_SAFEPOINT_COLLECT=1` | Collect (retiring the head and overflow blocks first, sweeping every block after) at each intrinsic allocation safepoint, where an intrinsic declares all its live handles rooted (`IntrinsicMachine::gc_alloc_safepoint`). Allocation never collects otherwise, so this is how a test forces a collection into a run of intrinsic allocations. Combine with `EU_GC_STRESS=1 EU_GC_POISON=1`. |
-| `EU_STACK_DIAG=1` | Log continuation stack composition to stderr whenever a new max stack depth is reached. |
 | `EU_ERROR_TRACE_DUMP=1` | Dump full env trace and stack trace Smid details as diagnostic notes on every execution error. Useful for debugging which source locations are available at error time. |
 | `EU_IO_TRACE=1` | Trace all `io.shell` and `io.exec` commands to stderr before execution. Shows the command string and whether stdin is piped. |
 | `EU_PREDECODE=0` | Opt out of pre-decoded dispatch within the bytecode engine, selecting the byte-dispatch path instead (lever a, eu-2sa6.13). Pre-decoded dispatch is the **default** since Phase 2 (eu-vcr8) — unset or `EU_PREDECODE=1` selects it. The byte-dispatch path is retained through a soak period (CI job `test-byte-dispatch-baseline`) before Phase 3 deletes it. |
@@ -166,11 +166,9 @@ tree-walk machine was deleted by the Phase 4 collapse, eu-oufc, once the
 eu-7oshh A/B study showed parity or a bytecode win everywhere that mattered
 — see `docs/superpowers/reports/2026-08-03-engine-ab-study.md`). There is no
 longer a second engine to compare against, so the bc-vs-hs protocol below is
-historical: `cargo xtask engine-ab`'s live A/B run was removed (it now
-refuses rather than silently comparing bytecode to itself) and `--check`
-only reads the existing ledger. A post-collapse redesign of this tooling —
-e.g. a predecoded-vs-byte-dispatch A/B, since that axis (eu-1hcw) is still a
-real second configuration — is tracked by follow-up bead eu-hn3j0.
+historical, and the `cargo xtask engine-ab` command that automated it is
+deleted. Run comparisons by hand, for example of predecoded against byte
+dispatch.
 
 - **Protocol (historical bc/hs form):** `docs/superpowers/engine-ab/PROTOCOL.md`
   — interleaved pairs on a quiet machine, ticks-first, wall median-of-N with
@@ -183,8 +181,7 @@ real second configuration — is tracked by follow-up bead eu-hn3j0.
 - **Canonical suite:** the eight `tests/harness/bench/{015..022}` benches (run
   under `cargo test`).
 - **Ledger:** `docs/superpowers/engine-ab/results.jsonl` (historical rows
-  retained); `cargo xtask engine-ab --check` flags regressions vs the
-  previous run in a lineage.
+  retained).
 
 ## Code Quality, Style, and Security
 

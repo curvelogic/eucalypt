@@ -1,164 +1,55 @@
 # GC Benchmarking Workflow
 
-This document describes the procedure for measuring GC performance when
-making changes to the garbage collector or memory management code.
-
-## Prerequisites
-
-Build the release binary (benchmarks should always run against optimised
-builds):
-
-```bash
-cargo build --release
-```
+This document describes how to measure GC performance when changing the
+garbage collector or memory management code.
 
 ## Tools
 
-### gc-bench.sh — End-to-end benchmarking
+### Statistics from `eu`
 
-The `scripts/gc-bench.sh` script runs three GC stress benchmark programs
-multiple times, collects statistics via `--statistics-file`, computes
-medians, and compares against a saved baseline.
+`eu -S` prints the statistics of a run to stderr, and `--statistics-file
+FILE` writes them as JSON. The ones that matter to the collector:
 
-**Benchmark programs** (in `tests/harness/bench/`):
+- `machine_ticks`: VM instruction count (deterministic)
+- `machine_allocs`: heap allocation count (deterministic)
+- `collections_count`: number of GC collections
+- `total_mark_time_secs`, `total_sweep_time_secs`: wall-clock time in the
+  mark and sweep phases
+- `peak_heap_blocks`: most heap blocks in use at any point
 
-| File | Target | What it tests |
-|------|--------|---------------|
-| `007_short_lived.eu` | `bench-short-lived` | High allocation churn — many temporary lists created and immediately discarded |
-| `008_long_lived_graph.eu` | `bench-long-lived-graph` | Long-lived persistent structure surviving alongside temporary garbage |
-| `009_fragmentation.eu` | `bench-fragmentation` | Interleaved retained/discarded allocations producing heap fragmentation |
-
-**Metrics collected** per benchmark:
-
-- `machine_ticks` — VM instruction count (deterministic)
-- `machine_allocs` — heap allocation count (deterministic)
-- `collections_count` — number of GC collections triggered
-- `total_mark_time_secs` — wall-clock time in mark phase
-- `total_sweep_time_secs` — wall-clock time in sweep phase
-- `peak_heap_blocks` — maximum heap blocks in use at any point
+The programs to run are the ones in `tests/harness/bench/`, which
+`cargo test` also runs, or any program whose allocation pattern the change
+affects. `eu test` prints ticks and allocations for a `bench-*` target.
 
 ### Criterion benchmarks
 
-`cargo bench` runs Criterion microbenchmarks defined in `benches/gc.rs`.
-These measure low-level GC operations:
+`cargo bench` runs the Criterion microbenchmarks in `benches/`. Those in
+`benches/gc.rs` measure low-level GC operations:
 
-- **Allocate then collect** — allocation + full collection cycle
-- **Collect with survivors** — collection with varying survival rates (0% to 100%)
-- **Allocate into recycled** — allocation into previously-collected blocks
+- **Allocate then collect**: allocation and a full collection cycle
+- **Collect with survivors**: collection with survival rates of 0% to 100%
+- **Allocate into recycled**: allocation into previously collected blocks
 
-## Step-by-step procedure
+## Procedure
 
-### 1. Establish baseline
+1. On a clean tree, build a release binary (`cargo build --release`) and
+   copy it aside. Debug builds are 10 to 50 times slower.
+2. Record the baseline: run the same programs several times with the saved
+   binary, and `cargo bench -- gc --save-baseline before`.
+3. Make the change, rebuild, and run the tests (`cargo test`).
+4. Run the same programs with the new binary, alternating it with the
+   saved one, and compare medians. Then
+   `cargo bench -- gc --baseline before`.
+5. Put a summary in the pull request. A figure that compares execution
+   configurations follows `docs/superpowers/engine-ab/PROTOCOL.md`.
 
-Before making any GC changes, on a clean working tree:
+## Interpreting results
 
-```bash
-scripts/gc-bench.sh baseline --runs 5
-```
-
-This saves median statistics to `gc-bench-baseline.json` (git-ignored).
-
-### 2. Make your change
-
-Implement the GC modification, then rebuild:
-
-```bash
-cargo build --release
-```
-
-### 3. Run tests
-
-Verify correctness is not broken:
-
-```bash
-cargo test --lib
-cargo test --test harness_test
-```
-
-### 4. Compare against baseline
-
-```bash
-scripts/gc-bench.sh compare --runs 5
-```
-
-This runs the same benchmarks and reports percentage change for each
-metric. Regressions above the threshold (default 5%) are flagged.
-
-Example output:
-
-```
---- bench-short-lived ---
-  machine_ticks                  baseline=167037166    current=167037166    change=0.0%
-  machine_allocs                 baseline=11178642     current=11178642     change=0.0%
-  total_mark_time_secs           baseline=0.308        current=0.295       change=-4.2%
-  total_sweep_time_secs          baseline=0.073        current=0.068       change=-6.8%
-```
-
-### 5. Investigate with Criterion if needed
-
-If gc-bench.sh shows unexpected results, use Criterion for detailed
-analysis:
-
-```bash
-# Run all GC benchmarks
-cargo bench -- gc
-
-# Run a specific benchmark group
-cargo bench -- gc_alloc_then_collect
-
-# Compare against saved Criterion baseline
-cargo bench -- gc --save-baseline before
-# ... make change, rebuild ...
-cargo bench -- gc --baseline before
-```
-
-### 6. Include results in commit message
-
-When committing GC changes, include a summary of benchmark results in
-the commit message body. For example:
-
-```
-feat(eu-xxx): implement lazy sweeping
-
-gc-bench.sh results (5 runs, median):
-  bench-short-lived:    mark -12%, sweep -45%, ticks 0%
-  bench-long-lived:     mark -8%, sweep -38%, ticks 0%
-  bench-fragmentation:  mark -5%, sweep -42%, ticks 0%
-```
-
-## Options reference
-
-### gc-bench.sh
-
-```
-Usage: scripts/gc-bench.sh {baseline|compare} [OPTIONS]
-
-Options:
-  --runs N         Number of runs per benchmark (default: 5)
-  --heap-limit MIB Heap limit in MiB (default: no limit)
-  --threshold PCT  Regression threshold percentage (default: 5)
-
-Environment:
-  EU_BIN           Path to eu binary (default: target/release/eu)
-```
-
-### Interpreting results
-
-- **Deterministic metrics** (ticks, allocs) should show 0% change unless
-  the GC change affects the allocation path or triggers collections at
-  different points.
-- **Timing metrics** (mark, sweep) naturally vary by a few percent
-  between runs. Use `--runs 5` or higher for reliable medians.
-- **collections_count** changes indicate the GC is triggering at
-  different points, which may be expected for threshold or heuristic
-  changes.
-- **peak_heap_blocks** changes indicate different peak memory usage.
-
-## Notes
-
-- Always benchmark release builds — debug builds are 10-50x slower.
-- The `--heap-limit-mib` flag forces a smaller heap, which can trigger
-  more frequent collections. However, there is a known GC assertion
-  issue under very small heap limits, so use this flag with caution.
-- The baseline file (`gc-bench-baseline.json`) is git-ignored and
-  local to each worktree.
+- **Ticks and allocations** should not change unless the change affects the
+  allocation path.
+- **Mark and sweep times** vary by a few percent between runs, so compare
+  medians of five runs or more.
+- **`collections_count`** changes when the collector triggers at different
+  points, which a change of threshold or heuristic is expected to do.
+- **`peak_heap_blocks`** shows a change in peak memory use.
+- `--heap-limit-mib` forces a smaller heap, and so more collections.

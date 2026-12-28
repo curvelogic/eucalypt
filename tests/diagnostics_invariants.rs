@@ -10,18 +10,10 @@
 //! a bead lands and flips one to passing, the gate fails and tells you to
 //! drop the engine from the list, so the gain is locked in forever.
 //!
-//! It used to be a single engine-blind `xfail = true`, relaxed under
-//! `EU_HEAPSYN=1` by an `assert!(heapsyn || …)`. That is unsound in both
-//! directions: a fixture violating on one engine only is either marked and
-//! silently un-ratcheted on the other, or unmarked and hard-failing on the
-//! one where the bug lives. The blanket relaxation additionally meant the
-//! ratchet asserted nothing at all under HeapSyn (eu-1tkk.7.17).
-//!
-//! HeapSyn itself was deleted by the Phase 4 collapse (eu-oufc); `Engine`
-//! below is now single-variant. It stays a named enum rather than
-//! collapsing to a bool because `xfail_engines` is a named list in the
-//! sidecar format, ready for a future engine axis (e.g. eu-1hcw's
-//! predecoded-vs-byte-dispatch split) without a format change.
+//! Bytecode is the sole engine, so `Engine` below is single-variant. It stays
+//! a named enum because `xfail_engines` is a named list in the sidecar format,
+//! ready for a future engine axis (e.g. eu-1hcw's predecoded-vs-byte-dispatch
+//! split) without a format change.
 //!
 //! Two further hazards this file defends against, both instances of a gate
 //! that cannot fail (eu-oxtcq):
@@ -50,12 +42,7 @@ use eucalypt::eval::error::TRACE_BUDGET;
 
 /// The evaluation engine the fixture sweep is running under.
 ///
-/// Bytecode is the sole surviving engine (eu-oufc Phase 4 collapse deleted
-/// HeapSyn and its `EU_HEAPSYN` selector). This stays an enum — rather than
-/// collapsing straight to a bare bool — because `xfail_engines` is a named
-/// list in the sidecar format, and a future engine axis (e.g. the
-/// predecoded-vs-byte-dispatch split, eu-1hcw) would add a variant here
-/// exactly as HeapSyn once did.
+/// See the module doc for why this is an enum with one variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Engine {
     Bytecode,
@@ -167,7 +154,7 @@ fn parse_meta(name: &str, toml_src: &str) -> Meta {
     }
 }
 
-/// Parse `["bytecode", "heapsyn"]`, rejecting an unknown engine name.
+/// Parse `["bytecode"]`, rejecting an unknown engine name.
 fn parse_engine_list(name: &str, line_no: usize, value: &str) -> Vec<Engine> {
     let inner = value
         .strip_prefix('[')
@@ -303,12 +290,7 @@ fn frames(v: &serde_json::Value) -> Vec<(String, String)> {
 /// The default trace is curated and `--debug-trace` restores the raw,
 /// uncurated continuation dump (design spec §4.3, eu-1tkk.7.12).
 ///
-/// Every assertion here holds on both engines. The two engines annotate
-/// differently enough that *which* fixtures carry a transparent frame in
-/// the raw dump varies (see the `hof_bad_arg` note on the unexpected-pass
-/// assertion below), so the fixture-specific assertions use `swap_args`
-/// and `nth_out_of_range`, measured to behave identically under the
-/// default engine and under `EU_HEAPSYN=1`.
+/// The fixture-specific assertions use `swap_args` and `nth_out_of_range`.
 #[test]
 fn debug_trace_restores_the_uncurated_trace() {
     let dir = std::path::Path::new(concat!(
@@ -541,25 +523,12 @@ fn a_run_that_only_warns_violates_the_invariants() {
 
 /// Sweep the corpus on whichever engine this process was launched under.
 ///
-/// Both arms bind on both engines. `hard_failures` always did; `unexpected_pass`
-/// now does too, because the marker it ratchets is itself per-engine — a
-/// fixture listed for `bytecode` only is a live guard under HeapSyn, and one
-/// listed for both is ratcheted on whichever engine fixes it first
-/// (eu-1tkk.7.17).
-///
-/// Historical note, for why the old relaxation existed: `hof_bad_arg.eu` used
-/// to violate invariants (i)/(iii)/(iv) on the default (bytecode) engine only
-/// — its error Smid was a `[prelude]` `map` Smid with no user Smid anywhere in
-/// either trace, while HeapSyn's error Smid was already the user's own
-/// `result` binding. Root cause: `step`/`step_predecoded` routed an arity>0
+/// `hof_bad_arg.eu` is the fixture to watch. It used to violate invariants
+/// (i)/(iii)/(iv): `step`/`step_predecoded` routed an arity>0
 /// (partial-application) WHNF value straight to `return_fun` without first
-/// refreshing `state.annotation` from the value's own closure annotation —
-/// unlike `vm.rs` `handle_instruction`, which does that refresh
-/// unconditionally, before its `remaining_arity > 0` check. A stale
-/// prelude-internal annotation therefore leaked into any error raised against
-/// that value by its caller. Fixed by eu-gvci. That is exactly the shape
-/// `xfail_engines = ["bytecode"]` now expresses precisely, instead of
-/// switching the whole ratchet off under HeapSyn.
+/// refreshing `state.annotation` from the value's own closure annotation, so a
+/// stale prelude-internal annotation leaked into any error raised against that
+/// value by its caller (eu-gvci).
 #[test]
 fn corpus_satisfies_invariants() {
     let engine = Engine::current();

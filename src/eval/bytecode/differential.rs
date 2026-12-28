@@ -3,13 +3,8 @@
 //! (`EU_PREDECODE`, eu-2sa6.13) — and assert they agree (spec §9, REFINEMENT
 //! B — harness-first on synthetic programs, before the prelude).
 //!
-//! This used to be a 3-mode gate also covering the legacy HeapSyn tree-walk
-//! machine as the reference engine (design doc §6 Step A, eu-ntwg.3).
-//! HeapSyn was deleted by the Phase 4 collapse (eu-oufc); [`assert_two_way`]
-//! is what remains of [`assert_three_way`] with the HeapSyn leg removed —
-//! the byte-vs-pre-decoded comparison is still a genuinely different
-//! execution path (eu-1hcw retains it through a soak period) and is not a
-//! comparison of the default engine against itself.
+//! The two are genuinely different execution paths; the byte path is retained
+//! through a soak period (eu-1hcw).
 //!
 //! This validates the bytecode machine's two dispatch paths agree at the
 //! value level (exit code) using the same runtime globals for both.
@@ -27,9 +22,7 @@ use crate::eval::machine::intrinsic::StgIntrinsic;
 use crate::eval::stg::runtime::{Runtime, StandardRuntime};
 use crate::eval::stg::syntax::StgSyn;
 
-/// The 2-mode agreement mechanism (was the 3-mode gate of design doc §6 Step
-/// A, eu-ntwg.3, before the Phase 4 collapse deleted the HeapSyn leg):
-/// given the same case's result from both bytecode dispatch configurations,
+/// Given the same case's result from both bytecode dispatch configurations,
 /// assert they are equal. Kept as a named function (rather than inlining
 /// `assert_eq!`) so every call site's failure message names the two
 /// configurations consistently.
@@ -152,11 +145,8 @@ fn assert_engines_render_agree(syntax: Rc<StgSyn>) -> String {
 /// Run `syntax` — which must raise a `LookupFailure` — through both
 /// bytecode dispatch configurations and assert they agree on the failing
 /// key, its suggestions and the available keys via [`assert_two_way`].
-/// Regression guard for the `LOOKUP_FAIL` diagnostic path on the bytecode
-/// engine (eu-ter9): its key collection must go through the neutral ABI,
-/// not the HeapSyn-only `nav` navigator (which panicked on the bytecode
-/// engine, back when HeapSyn was a second engine to panic relative to —
-/// deleted by the Phase 4 collapse, eu-oufc).
+/// Regression guard for the `LOOKUP_FAIL` diagnostic path (eu-ter9): its key
+/// collection must go through the intrinsic ABI.
 fn assert_engines_lookup_fail_agree(syntax: Rc<StgSyn>, bifs: Vec<Box<dyn StgIntrinsic>>) {
     use crate::eval::error::ExecutionError;
 

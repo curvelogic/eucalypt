@@ -547,13 +547,10 @@ pub fn test_harness_070() {
 // The seven new class-coverage benches plus the frozen env-walk fold. Each
 // carries a PASS/FAIL RESULT gated by an explicit `verify: ["default-expectation"]`
 // (a bare `bench-*` target would otherwise auto-pass). These run under `cargo
-// test` on the sole remaining (bytecode) engine — they used to also run under
-// `EU_HEAPSYN=1 cargo test` on HeapSyn, deleted by the Phase 4 collapse
-// (eu-oufc). See docs/superpowers/engine-ab/.
+// test`.
 //
 // They are >1s each by design (to escape the startup-noise floor), so the whole
-// group adds ~15-20s to the suite. The full interleaved timing run lives in
-// `cargo xtask engine-ab`, not here.
+// group adds ~15-20s to the suite.
 
 #[test]
 pub fn test_bench_015_block_merge() {

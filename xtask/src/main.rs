@@ -19,14 +19,12 @@ use eucalypt::{
 };
 
 mod diag_snapshot;
-mod engine_ab;
 mod highlight_html;
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("prelude-compile") => cmd_prelude_compile(),
-        Some("engine-ab") => engine_ab::run(&mut args),
         Some("diag-snapshot") => diag_snapshot::run(&mut args),
         Some("highlight-html") => highlight_html::run(&mut args),
         Some(cmd) => bail!("unknown xtask command: {cmd}"),
@@ -34,8 +32,6 @@ fn main() -> Result<()> {
             eprintln!("Usage: cargo xtask <command>");
             eprintln!("Commands:");
             eprintln!("  prelude-compile   Compile lib/prelude.eu → lib/prelude.blob");
-            eprintln!("  engine-ab         Run the engine A/B suite; append results.jsonl");
-            eprintln!("  engine-ab --check Flag regressions vs the previous ledger run");
             eprintln!(
                 "  diag-snapshot     Golden diagnostic snapshots (--bless/--capture/--compare)"
             );

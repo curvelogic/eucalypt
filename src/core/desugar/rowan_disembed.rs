@@ -1,7 +1,4 @@
-//! Support desugaring embedded core syntax from Rowan AST
-//!
-//! This mirrors the functionality in disembed.rs but works directly with Rowan AST
-//! instead of legacy AST.
+//! Support desugaring embedded core syntax from Rowan AST.
 
 use crate::{
     common::sourcemap::Smid,
