@@ -20,8 +20,8 @@
 | `pos?` | Return true if and only if number `n` is strictly positive |
 | `neg?` | Return true if and only if number `n` is strictly negative |
 | `num` | Parse number from string |
-| `floor` | Round number downwards to nearest integer |
-| `ceiling` | Round number upwards to nearest integer |
+| `floor` | Round `n` downwards to an integer: `floor(2.7)` is 2 and `floor(-2.7)` is -3. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
+| `ceiling` | Round `n` upwards to an integer: `ceiling(2.2)` is 3 and `ceiling(-2.2)` is -2. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |
 | `⌈⌉` | Ceiling bracket notation, round `n` upwards to nearest integer |
 | `⌊⌋` | Floor bracket notation, round `n` downwards to nearest integer |
 | `round(x)` | The integer nearest to `x`, rounding a half away from zero (as C's `round` and Rust's `f64::round` do, not to even): `round(2.5)` is 3, `round(-2.5)` is -3 and `round(0.5)` is 1. An integer argument is returned unchanged. The result is an integer whenever it lies in the 64-bit signed integer range; a float beyond that range is already whole and is returned as it is |

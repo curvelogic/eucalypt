@@ -2,9 +2,13 @@
 
 use crate::{
     common::sourcemap::Smid,
-    core::{error::CoreError, expr::*},
+    core::{
+        error::CoreError,
+        export::embed::{FIXITIES, LET_KINDS},
+        expr::*,
+    },
     syntax::rowan::{
-        ast::{self as rowan_ast, AstToken, Element, HasSoup},
+        ast::{self as rowan_ast, Element, HasSoup},
         lex,
     },
 };
@@ -73,6 +77,7 @@ fn dispatch_rowan(
                     "c-let" => c_let_rowan(desugarer, smid, &items[1..]),
                     "c-bif" => c_bif_rowan(desugarer, smid, &items[1..]),
                     "c-lit" => c_lit_rowan(desugarer, smid, &items[1..]),
+                    "c-type" => c_type_rowan(smid, &items[1..]),
                     "c-lookup" => c_lookup_rowan(desugarer, smid, &items[1..]),
                     "c-name" => c_name_rowan(desugarer, smid, &items[1..]),
                     "c-bk-ana" => c_bk_ana_rowan(desugarer, smid, &items[1..]),
@@ -83,7 +88,8 @@ fn dispatch_rowan(
                     "c-args" => c_args_rowan(desugarer, smid, &items[1..]),
                     "c-lam" => c_lam_rowan(desugarer, smid, &items[1..]),
                     "c-app" => c_app_rowan(desugarer, smid, &items[1..]),
-                    "c-soup" => c_soup_rowan(desugarer, smid, &items[1..]),
+                    "c-soup" => c_soup_rowan(desugarer, smid, &items[1..], false),
+                    "c-bracket-soup" => c_soup_rowan(desugarer, smid, &items[1..], true),
                     "c-op" => c_op_rowan(desugarer, smid, &items[1..]),
                     "e-unresolved" => e_unresolved_rowan(desugarer, smid, &items[1..]),
                     "e-redeclaration" => e_redeclaration_rowan(desugarer, smid, &items[1..]),
@@ -116,38 +122,52 @@ fn dispatch_rowan(
     }
 }
 
+/// The text of a string literal of any kind that holds text.
+fn literal_text(literal: &rowan_ast::Literal, smid: Smid) -> Result<String, CoreError> {
+    let invalid = |what: &str| CoreError::InvalidEmbedding(what.to_string(), smid);
+    let text = match literal.value() {
+        Some(rowan_ast::LiteralValue::Str(s)) => s.value().map(str::to_string),
+        Some(rowan_ast::LiteralValue::RawStr(s)) => s.value().map(str::to_string),
+        Some(rowan_ast::LiteralValue::CStr(s)) => match s.raw_value() {
+            Some(raw) => Some(super::escape::process_escapes(raw).map_err(|e| {
+                CoreError::InvalidEmbedding(format!("invalid c-string escape: {e}"), smid)
+            })?),
+            None => None,
+        },
+        _ => return Err(invalid("not a string literal")),
+    };
+    text.ok_or_else(|| invalid("invalid string literal"))
+}
+
 /// Helper to extract string from a soup that should contain a single string literal
 fn extract_string_from_soup(soup: &rowan_ast::Soup) -> Result<String, CoreError> {
     let elements: Vec<_> = soup.elements().collect();
-    if elements.len() != 1 {
-        return Err(CoreError::InvalidEmbedding(
-            "expected single string element".to_string(),
-            Smid::default(),
-        ));
-    }
-
-    if let Element::Lit(literal) = &elements[0] {
-        if let Some(rowan_ast::LiteralValue::Str(s)) = literal.value() {
-            if let Some(text) = s.value() {
-                Ok(text.to_string())
-            } else {
-                Err(CoreError::InvalidEmbedding(
-                    "invalid string literal".to_string(),
-                    Smid::default(),
-                ))
-            }
-        } else {
-            Err(CoreError::InvalidEmbedding(
-                "not a string literal".to_string(),
-                Smid::default(),
-            ))
-        }
-    } else {
-        Err(CoreError::InvalidEmbedding(
+    match elements.as_slice() {
+        [Element::Lit(literal)] => literal_text(literal, Smid::default()),
+        [_] => Err(CoreError::InvalidEmbedding(
             "not a literal".to_string(),
             Smid::default(),
-        ))
+        )),
+        _ => Err(CoreError::InvalidEmbedding(
+            "expected single string element".to_string(),
+            Smid::default(),
+        )),
     }
+}
+
+/// The word that a tagged list may end with, if `soup` is there: a symbol.
+fn trailing_word(soup: Option<&rowan_ast::Soup>, smid: Smid) -> Result<Option<String>, CoreError> {
+    let Some(soup) = soup else { return Ok(None) };
+    let elements: Vec<_> = soup.elements().collect();
+    if let [Element::Lit(literal)] = elements.as_slice() {
+        if let Some(rowan_ast::LiteralValue::Sym(sym)) = literal.value() {
+            return Ok(sym.value().map(str::to_string));
+        }
+    }
+    Err(CoreError::InvalidEmbedding(
+        "expected a symbol at the end".to_string(),
+        smid,
+    ))
 }
 
 /// [:c-var "x"]
@@ -242,48 +262,29 @@ fn c_lit_rowan(
         ));
     }
 
+    // These are names to the parser
+    if let Element::Name(name) = &elements[0] {
+        let primitive = match name.syntax().text().to_string().trim() {
+            "true" => Primitive::Bool(true),
+            "false" => Primitive::Bool(false),
+            "null" => Primitive::Null,
+            _ => {
+                return Err(CoreError::InvalidEmbedding(
+                    "not a literal".to_string(),
+                    smid,
+                ))
+            }
+        };
+        return Ok(RcExpr::from(Expr::Literal(smid, primitive)));
+    }
+
     if let Element::Lit(literal) = &elements[0] {
         if let Some(value) = literal.value() {
             let primitive = match value {
-                rowan_ast::LiteralValue::Str(s) => {
-                    if let Some(text) = s.value() {
-                        Primitive::Str(text.to_string())
-                    } else {
-                        return Err(CoreError::InvalidEmbedding(
-                            "invalid string literal".to_string(),
-                            smid,
-                        ));
-                    }
-                }
-                rowan_ast::LiteralValue::CStr(s) => {
-                    if let Some(raw_text) = s.raw_value() {
-                        // Process escape sequences for c-strings
-                        use super::escape;
-                        match escape::process_escapes(raw_text) {
-                            Ok(processed) => Primitive::Str(processed),
-                            Err(e) => {
-                                return Err(CoreError::InvalidEmbedding(
-                                    format!("invalid c-string escape: {}", e),
-                                    smid,
-                                ));
-                            }
-                        }
-                    } else {
-                        return Err(CoreError::InvalidEmbedding(
-                            "invalid c-string literal".to_string(),
-                            smid,
-                        ));
-                    }
-                }
-                rowan_ast::LiteralValue::RawStr(s) => {
-                    if let Some(text) = s.value() {
-                        Primitive::Str(text.to_string())
-                    } else {
-                        return Err(CoreError::InvalidEmbedding(
-                            "invalid raw string literal".to_string(),
-                            smid,
-                        ));
-                    }
+                rowan_ast::LiteralValue::Str(_)
+                | rowan_ast::LiteralValue::CStr(_)
+                | rowan_ast::LiteralValue::RawStr(_) => {
+                    Primitive::Str(literal_text(literal, smid)?)
                 }
                 rowan_ast::LiteralValue::Sym(sym) => {
                     if let Some(text) = sym.value() {
@@ -347,6 +348,15 @@ fn c_lit_rowan(
     }
 }
 
+/// [:c-type "type"], for a type that has no literal
+fn c_type_rowan(smid: Smid, args: &[rowan_ast::Soup]) -> Result<RcExpr, CoreError> {
+    let text_soup = args
+        .first()
+        .ok_or_else(|| CoreError::InvalidEmbedding("missing type".to_string(), smid))?;
+    let text = extract_string_from_soup(text_soup)?;
+    Ok(RcExpr::from(Expr::Literal(smid, Primitive::TypeData(text))))
+}
+
 /// Placeholder implementations for less critical embedding types
 /// These can be expanded as needed
 ///
@@ -379,7 +389,9 @@ fn c_let_rowan(
                 if let Some(head) = decl.head() {
                     let kind = head.classify_declaration();
                     match kind {
-                        rowan_ast::DeclarationKind::Property(prop) => Some(prop.text().to_string()),
+                        rowan_ast::DeclarationKind::Property(prop) => {
+                            Some(prop.value().to_string())
+                        }
                         _ => None,
                     }
                 } else {
@@ -396,7 +408,7 @@ fn c_let_rowan(
                 let name = if let Some(head) = decl.head() {
                     let kind = head.classify_declaration();
                     match kind {
-                        rowan_ast::DeclarationKind::Property(prop) => prop.text().to_string(),
+                        rowan_ast::DeclarationKind::Property(prop) => prop.value().to_string(),
                         _ => {
                             return Err(CoreError::InvalidEmbedding(
                                 "complex declaration not supported in let embedding".to_string(),
@@ -438,7 +450,22 @@ fn c_let_rowan(
 
         desugarer.env_mut().pop();
 
-        Ok(core::let_(smid, items, body_expr))
+        let kind = match trailing_word(args.get(2), smid)? {
+            None => LetType::OtherLet,
+            Some(word) => LET_KINDS
+                .iter()
+                .find(|(w, _)| *w == word)
+                .map(|(_, kind)| *kind)
+                .ok_or_else(|| {
+                    CoreError::InvalidEmbedding(format!("unknown kind of let: {word}"), smid)
+                })?,
+        };
+
+        let expr = core::let_(smid, items, body_expr);
+        Ok(match &*expr.inner {
+            Expr::Let(smid, scope, _) => RcExpr::from(Expr::Let(*smid, scope.clone(), kind)),
+            _ => expr,
+        })
     } else {
         Err(CoreError::InvalidEmbedding(
             "bindings not a block".to_string(),
@@ -447,7 +474,23 @@ fn c_let_rowan(
     }
 }
 
+/// The name in `[:c-var "name"]`, if that is what `soup` is.
+fn variable_name(soup: &rowan_ast::Soup) -> Option<String> {
+    let elements: Vec<_> = soup.elements().collect();
+    let [Element::List(list)] = elements.as_slice() else {
+        return None;
+    };
+    let [tag, name] = list.items().collect::<Vec<_>>().try_into().ok()?;
+    let tag = trailing_word(Some(&tag), Smid::default()).ok()??;
+    let is_variable = tag == "c-var";
+    is_variable.then(|| extract_string_from_soup(&name).ok())?
+}
+
 /// [:c-lookup expr "k" fallback]
+///
+/// `block.(x + y)` is a lookup of each name in the block that falls back on
+/// the variable of that name, whether or not there is one. As only a failed
+/// lookup needs it, a fallback may be a variable that nothing binds.
 fn c_lookup_rowan(
     desugarer: &mut Desugarer,
     smid: Smid,
@@ -467,9 +510,22 @@ fn c_lookup_rowan(
 
     let fb = args
         .get(2)
-        .and_then(|soup| core_from_rowan_embedding(desugarer, soup).ok());
+        .map(|soup| match variable_name(soup) {
+            Some(name) if desugarer.env().get(&name).is_none() => Ok(core::var(smid, name)),
+            _ => core_from_rowan_embedding(desugarer, soup),
+        })
+        .transpose()?;
 
     Ok(core::lookup(smid, obj, &name, fb))
+}
+
+/// The side of an anaphor that a section implies
+fn implicit_side(anaphor: &str) -> Option<ImplicitAnaphorSide> {
+    match anaphor {
+        "left" => Some(ImplicitAnaphorSide::Left),
+        "right" => Some(ImplicitAnaphorSide::Right),
+        _ => None,
+    }
 }
 
 /// [:c-bk-ana "anaphor-string"]
@@ -487,7 +543,12 @@ fn c_bk_ana_rowan(
 
     // Parse the anaphor string to create the appropriate anaphor type
     use crate::core::anaphora::BLOCK_ANAPHORA;
-    if BLOCK_ANAPHORA.is_anaphor(&anaphor_str) {
+    if let Some(side) = implicit_side(&anaphor_str) {
+        Ok(RcExpr::from(Expr::BlockAnaphor(
+            smid,
+            Anaphor::Implicit(smid, side),
+        )))
+    } else if BLOCK_ANAPHORA.is_anaphor(&anaphor_str) {
         let anaphor = BLOCK_ANAPHORA.to_explicit_anaphor(smid, &anaphor_str)?;
         Ok(RcExpr::from(Expr::BlockAnaphor(smid, anaphor)))
     } else {
@@ -513,7 +574,12 @@ fn c_ex_ana_rowan(
 
     // Parse the anaphor string to create the appropriate anaphor type
     use crate::core::anaphora::EXPR_ANAPHORA;
-    if EXPR_ANAPHORA.is_anaphor(&anaphor_str) {
+    if let Some(side) = implicit_side(&anaphor_str) {
+        Ok(RcExpr::from(Expr::ExprAnaphor(
+            smid,
+            Anaphor::Implicit(smid, side),
+        )))
+    } else if EXPR_ANAPHORA.is_anaphor(&anaphor_str) {
         let anaphor = EXPR_ANAPHORA.to_explicit_anaphor(smid, &anaphor_str)?;
         Ok(RcExpr::from(Expr::ExprAnaphor(smid, anaphor)))
     } else {
@@ -562,7 +628,7 @@ fn c_block_rowan(
                 let name = if let Some(head) = decl.head() {
                     let kind = head.classify_declaration();
                     match kind {
-                        rowan_ast::DeclarationKind::Property(prop) => prop.text().to_string(),
+                        rowan_ast::DeclarationKind::Property(prop) => prop.value().to_string(),
                         _ => {
                             return Err(CoreError::InvalidEmbedding(
                                 "complex declaration not supported in block embedding".to_string(),
@@ -598,6 +664,24 @@ fn c_block_rowan(
             .collect();
 
         Ok(core::block(smid, entries?))
+    } else if let Element::List(pairs) = &elements[0] {
+        let entry = |desugarer: &mut Desugarer, pair: &rowan_ast::Soup| {
+            if let [Element::List(pair)] = pair.elements().collect::<Vec<_>>().as_slice() {
+                if let [key, value] = pair.items().collect::<Vec<_>>().as_slice() {
+                    let key = extract_string_from_soup(key)?;
+                    return Ok((key, core_from_rowan_embedding(desugarer, value)?));
+                }
+            }
+            Err(CoreError::InvalidEmbedding(
+                "block content is a list of something other than pairs".to_string(),
+                smid,
+            ))
+        };
+        let entries = pairs
+            .items()
+            .map(|pair| entry(desugarer, &pair))
+            .collect::<Result<Vec<(String, RcExpr)>, CoreError>>()?;
+        Ok(core::block(smid, entries))
     } else {
         Err(CoreError::InvalidEmbedding(
             "bad block content".to_string(),
@@ -685,7 +769,14 @@ fn c_lam_rowan(
 
     desugarer.env_mut().pop();
 
-    Ok(core::lam(smid, vars, body))
+    match trailing_word(args.get(2), smid)?.as_deref() {
+        None => Ok(core::lam(smid, vars, body)),
+        Some("inline") => Ok(core::inline(smid, vars, body)),
+        Some(word) => Err(CoreError::InvalidEmbedding(
+            format!("unknown kind of lambda: {word}"),
+            smid,
+        )),
+    }
 }
 
 /// [:c-app f [x y z]]
@@ -730,12 +821,13 @@ fn c_soup_rowan(
     desugarer: &mut Desugarer,
     smid: Smid,
     args: &[rowan_ast::Soup],
+    in_brackets: bool,
 ) -> Result<RcExpr, CoreError> {
     let exprs = args
         .iter()
         .map(|soup| core_from_rowan_embedding(desugarer, soup))
         .collect::<Result<Vec<RcExpr>, CoreError>>()?;
-    Ok(core::soup(smid, exprs))
+    Ok(RcExpr::from(Expr::Soup(smid, exprs, in_brackets)))
 }
 
 /// [:c-op :unary-prefix 88 expr]
@@ -768,16 +860,11 @@ fn c_op_rowan(
     let fixity = if let Element::Lit(literal) = &fixity_elements[0] {
         if let Some(rowan_ast::LiteralValue::Sym(sym)) = literal.value() {
             if let Some(fixity_name) = sym.value() {
-                match fixity_name {
-                    "unary-prefix" => Ok(Fixity::UnaryPrefix),
-                    "unary-postfix" => Ok(Fixity::UnaryPostfix),
-                    "infix-left" => Ok(Fixity::InfixLeft),
-                    "infix-right" => Ok(Fixity::InfixRight),
-                    _ => Err(CoreError::InvalidEmbedding(
-                        "unknown fixity".to_string(),
-                        smid,
-                    )),
-                }
+                FIXITIES
+                    .iter()
+                    .find(|(word, _)| *word == fixity_name)
+                    .map(|(_, fixity)| *fixity)
+                    .ok_or_else(|| CoreError::InvalidEmbedding("unknown fixity".to_string(), smid))
             } else {
                 Err(CoreError::InvalidEmbedding(
                     "bad fixity symbol".to_string(),

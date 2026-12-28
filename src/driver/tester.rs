@@ -886,6 +886,99 @@ impl InProcessTester {
 }
 
 impl InProcessTester {
+    /// The path on which the test subject finds its imports.
+    fn lib_path(plan: &TestPlan) -> Vec<PathBuf> {
+        vec![plan
+            .file()
+            .parent()
+            .expect("test plan file should have a parent directory")
+            .to_path_buf()]
+    }
+
+    /// What `lib/test.eu` needs to judge the evidence: the evidence itself,
+    /// the test subject, which may define validators, the names of the tests
+    /// that `tests_that_check_exit` finds, and the library.
+    ///
+    /// Error tests are handled separately (`validate_error_test`), so a
+    /// subject that does not load is a test failure.
+    fn verification_inputs(plan: &TestPlan, exit_checked: &[String]) -> Vec<Input> {
+        vec![
+            Input::new(
+                Locator::Fs(plan.evidence_file_name()),
+                Some("evidence".to_string()),
+                "yaml",
+            ),
+            Input::new(
+                Locator::Fs(plan.file().to_path_buf()),
+                Some("subject".to_string()),
+                plan.input_format(),
+            ),
+            Input::new(
+                Locator::Literal(serde_json::json!(exit_checked).to_string()),
+                Some("exit-checked".to_string()),
+                "json",
+            ),
+            Input::from(Locator::Resource("test".to_string())),
+        ]
+    }
+
+    /// Evaluate `opts` and return what is written to stdout.
+    fn evaluate(opts: &EucalyptOptions, lib_path: Vec<PathBuf>) -> Result<String, EucalyptError> {
+        let mut loader = SourceLoader::new(lib_path);
+        prepare::prepare(opts, &mut loader, &mut Timings::default())?;
+
+        let mut outbuf = Vec::new();
+        let mut errbuf = Vec::new();
+        {
+            let mut executor = eval::Executor::from(loader);
+            executor.capture_output(Box::new(&mut outbuf), Box::new(&mut errbuf));
+            executor
+                .execute(opts, &mut Statistics::default(), "text".to_string())
+                .map_err(|e| EucalyptError::Execution(Box::new(e)))?;
+        }
+        Ok(String::from_utf8(outbuf).expect("validation output should be valid UTF-8"))
+    }
+
+    /// The tests that stopped with an error and have a validator that reads
+    /// `exit`, and so accounts for it.
+    ///
+    /// Each is found by judging the test's evidence with an `exit` that is
+    /// an error to read. The rest of the evidence is as the run left it, so
+    /// the validators do what they do when the test is judged, up to there.
+    fn tests_that_check_exit(&self, plan: &TestPlan) -> Result<Vec<String>, EucalyptError> {
+        let evaluate = |expression: String| {
+            let opts = EucalyptOptions::default()
+                .with_explicit_inputs(Self::verification_inputs(plan, &[]))
+                .with_lib_path(Self::lib_path(plan))
+                .with_export_type("text".to_string())
+                .to_evaluate(expression)
+                .build();
+            Self::evaluate(&opts, Self::lib_path(plan))
+        };
+
+        // Nearly every test completes: don't evaluate anything for those.
+        let evidence = fs::read_to_string(plan.evidence_file_name())?;
+        let stopped = |line: &str| {
+            line.trim()
+                .strip_prefix("exit: ")
+                .is_some_and(|code| code != "0")
+        };
+        if !evidence.lines().any(stopped) {
+            return Ok(vec![]);
+        }
+
+        let stopped = evaluate("verification.stopped-tests".to_string())?;
+        let mut names = vec![];
+        for test in stopped.lines() {
+            match evaluate(format!("verification.passes-unread-exit?({})", quote(test))) {
+                Ok(_) => {}
+                Err(EucalyptError::Execution(_)) => names.push(test.to_string()),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(names)
+    }
+
     /// Validate an error test by checking exit code and stderr against
     /// the `.expect` sidecar expectations.
     ///
@@ -1217,32 +1310,10 @@ impl Tester for InProcessTester {
             return self.validate_error_test(plan);
         }
 
-        // Adding test subject back in, we may need to set the lib
-        // path for imports again
-        let lib_path = vec![plan
-            .file()
-            .parent()
-            .expect("test plan file should have a parent directory")
-            .to_path_buf()];
-
+        let inputs = Self::verification_inputs(plan, &self.tests_that_check_exit(plan)?);
+        let lib_path = Self::lib_path(plan);
         let validate_opts = EucalyptOptions::default()
-            .with_explicit_inputs(vec![
-                Input::new(
-                    Locator::Fs(plan.evidence_file_name()),
-                    Some("evidence".to_string()),
-                    "yaml",
-                ),
-                // Re-import test subject so validation expressions
-                // can reference it. Error tests are handled separately
-                // (validate_error_test) so parse/compile failures here
-                // propagate as test failures, which is correct.
-                Input::new(
-                    Locator::Fs(plan.file().to_path_buf()),
-                    Some("subject".to_string()),
-                    plan.input_format(),
-                ),
-                Input::from(Locator::Resource("test".to_string())),
-            ])
+            .with_explicit_inputs(inputs)
             .with_lib_path(lib_path.clone())
             .with_export_type("yaml".to_string())
             .with_target(Some("verify".to_string()))
@@ -1265,26 +1336,7 @@ impl Tester for InProcessTester {
             .with_export_type("text".to_string())
             .to_evaluate("overall")
             .build();
-        let mut check_loader = SourceLoader::new(vec![]);
-        prepare::prepare(&check_opts, &mut check_loader, &mut Timings::default())?;
-
-        let mut outbuf = Vec::new();
-        let mut errbuf = Vec::new();
-
-        {
-            let out = Box::new(&mut outbuf);
-            let err = Box::new(&mut errbuf);
-            let mut executor = eval::Executor::from(check_loader);
-            let mut stats = Statistics::default();
-            executor.capture_output(out, err);
-            executor
-                .execute(&check_opts, &mut stats, "text".to_string())
-                .map_err(|e| EucalyptError::Execution(Box::new(e)))?;
-        }
-        let output = std::str::from_utf8(outbuf.as_slice())
-            .expect("validation output should be valid UTF-8")
-            .to_string();
-        Ok(output)
+        Self::evaluate(&check_opts, vec![])
     }
 
     /// Generate a combined HTML test report for all specified tests

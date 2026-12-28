@@ -1,0 +1,2 @@
+` "eu-xind0.1: stacking arrays of 32 dimensions would add one more"
+result: [repeat(1) take(32) arr.zeros] arr.stack(0) arr.rank

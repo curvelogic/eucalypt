@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/553_array_of_too_many_dimensions
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/553_array_of_too_many_dimensions.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/553_array_of_too_many_dimensions.eu:2:9
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: arr.of: an array may have at most 32 dimensions, found 200000
+  ┌─ tests/harness/errors/553_array_of_too_many_dimensions.eu:2:9
+  │
+2 │ result: arr.of(range(0, 200000) foldl(wrap, 1)) arr.rank
+  │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - result at 553_array_of_too_many_dimensions.eu:2:49

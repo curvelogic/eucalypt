@@ -61,6 +61,8 @@ where
     token_buffer: VecDeque<(SyntaxKind, Span)>,
     /// pending string prefix (c or r) to be absorbed by next string
     pending_string_prefix: Option<(StringPrefix, ByteIndex)>,
+    /// the string or quoted name that the input ended inside, if any
+    unterminated: Option<(SyntaxKind, Span)>,
 }
 
 /// is c a character which can start a normal identifier?
@@ -222,6 +224,7 @@ impl<'text> Lexer<Chars<'text>> {
             whitespace_since_last_token: false,
             token_buffer: VecDeque::new(),
             pending_string_prefix: None,
+            unterminated: None,
         }
     }
 }
@@ -230,6 +233,19 @@ impl<C> Lexer<C>
 where
     C: Iterator<Item = char>,
 {
+    /// The string or quoted name left open at the end of the input, once
+    /// every token has been read.
+    pub fn unterminated(&self) -> Option<(SyntaxKind, Span)> {
+        self.unterminated
+    }
+
+    /// Mark the token at the end of the input as left open, and return it.
+    fn leave_open(&mut self, kind: SyntaxKind, start: ByteIndex) -> (SyntaxKind, Span) {
+        let token = (kind, Span::new(start, self.location));
+        self.unterminated = Some(token);
+        token
+    }
+
     /// move one character forward, returning index of the read char
     /// and the char
     fn bump(&mut self) -> Option<(ByteIndex, char)> {
@@ -319,7 +335,7 @@ where
                 self.bump();
                 (SINGLE_QUOTE_IDENTIFIER, Span::new(i, e + ONE_BYTE))
             }
-            Err(e) => (SINGLE_QUOTE_IDENTIFIER, Span::new(i, e)),
+            Err(_) => self.leave_open(SINGLE_QUOTE_IDENTIFIER, i),
         }
     }
 
@@ -372,7 +388,7 @@ where
                         StringPrefix::TString => T_STRING,
                         StringPrefix::SString => S_STRING,
                     };
-                    return (kind, Span::new(prefix_start, self.location));
+                    return self.leave_open(kind, prefix_start);
                 }
             }
         }
@@ -499,9 +515,7 @@ where
                         self.bump();
                         return (SYMBOL, Span::new(i, e + ONE_BYTE));
                     }
-                    Err(e) => {
-                        return (SYMBOL, Span::new(i, e));
-                    }
+                    Err(_) => return self.leave_open(SYMBOL, i),
                 }
             } else {
                 panic!("peek and next disagree");

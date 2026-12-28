@@ -8,3 +8,6 @@ e: ⌈5.0⌉ //= 5
 f: ⌊5.0⌋ //= 5
 g: ⌈0.1⌉ //= 1
 h: ⌊-0.1⌋ //= -1
+
+` "The result is an integer (eu-xind0.1), checked as JSON because 1 = 1.0. A float beyond the 64-bit range stays a float."
+i: ([⌈3.2⌉, ⌊3.8⌋, ceiling(-1.5), floor(-1.5), ⌊5.0⌋, (2.0 ^ 63) floor] render-as(:json)) = ([4, 3, -1, -2, 5, 2.0 ^ 63] render-as(:json)) //= true

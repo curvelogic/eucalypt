@@ -106,7 +106,8 @@ impl FromPrimitive for yaml_rust::Yaml {
                 }
             }
             Primitive::ZonedDateTime(dt) => {
-                yaml_rust::Yaml::String(metadata.into(), format!("{dt}"))
+                // Plain, so that it is read back as a date-time
+                yaml_rust::Yaml::Real(metadata.into(), super::iso8601(dt))
             }
         }
     }

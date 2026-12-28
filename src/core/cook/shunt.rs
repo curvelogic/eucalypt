@@ -157,6 +157,10 @@ struct Shunter<'smap> {
     source_map: &'smap mut SourceMap,
 }
 
+fn is_postfix(op: &RcExpr) -> bool {
+    matches!(&*op.inner, Expr::Operator(_, Fixity::UnaryPostfix, _, _))
+}
+
 impl<'smap> Shunter<'smap> {
     pub fn new(mut input: Vec<Atom>, source_map: &'smap mut SourceMap) -> Self {
         input.reverse();
@@ -263,6 +267,12 @@ impl<'smap> Shunter<'smap> {
 
             match top {
                 None => self.push_op(op),
+                // A prefix operator starts the right operand of the infix or
+                // prefix operator below it, which has nothing to apply to
+                // until that operand is complete, whatever the precedences.
+                Some(top) if *this_fixity == Fixity::UnaryPrefix && !is_postfix(&top) => {
+                    self.push_op(op)
+                }
                 Some(top) => match &*top.inner {
                     Expr::Operator(_, top_fixity, top_prec, _) => {
                         if *top_fixity == Fixity::InfixLeft {

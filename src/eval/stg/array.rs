@@ -1583,6 +1583,9 @@ const fn element_limit(max_alloc: usize, isize_max: usize) -> usize {
     bytes / std::mem::size_of::<f64>()
 }
 
+/// The most dimensions an array may have.
+const MAX_ARRAY_RANK: usize = 32;
+
 /// Extract an array shape from a cons-list of numbers, for the array
 /// function `function` (named in any error).
 ///
@@ -1600,8 +1603,10 @@ fn num_list_to_shape(
     validate_shape(smid, function, &dims)
 }
 
-/// Check a shape given as numbers: each dimension a non-negative whole
-/// number, and the shape no larger than any array can be.
+/// Check a shape given as numbers: at most [`MAX_ARRAY_RANK`] dimensions,
+/// each a non-negative whole number, and the shape no larger than any array
+/// can be. Every function that can create an array of a higher rank than
+/// its arguments calls this.
 ///
 /// The product of the dimensions, counting a zero dimension as 1, is held
 /// to [`MAX_ARRAY_ELEMENTS`]. For an array with elements that product is
@@ -1617,6 +1622,14 @@ fn num_list_to_shape(
 /// `[1e5, 1e5, 0]`, which would never finish rendering. Bounding the shape
 /// where it is built keeps every rearrangement of it safe.
 fn validate_shape(smid: Smid, function: &str, dims: &[f64]) -> Result<Vec<usize>, ExecutionError> {
+    if dims.len() > MAX_ARRAY_RANK {
+        return Err(ExecutionError::ArrayTooManyDimensions(
+            smid,
+            function.to_string(),
+            dims.len(),
+            MAX_ARRAY_RANK,
+        ));
+    }
     let empty = dims.contains(&0.0);
     let too_large = || {
         let rendered: Vec<String> = dims.iter().map(|d| display_f64(*d)).collect();

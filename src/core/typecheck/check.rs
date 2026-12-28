@@ -1837,6 +1837,12 @@ impl Checker {
     /// We flatten `func` into `(head, prefix_args)` and prepend to `args` so
     /// the full argument list `[a, b, x]` is visible for recognition.
     fn synthesise_app(&mut self, smid: Smid, func: &RcExpr, args: &[RcExpr]) -> Type {
+        // Core that was cooked before it was written out has its calls already,
+        // and cooking it again leaves the fixity on the operator called.
+        let func = match &*func.inner {
+            Expr::Operator(_, _, _, operator) => operator,
+            _ => func,
+        };
         let ty = self.synthesise_app_inner(smid, func, args);
         // Drop any argument type a precise path stored but the generic path
         // did not consume, so it cannot leak to a later synthesis of the same

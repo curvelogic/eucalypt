@@ -1,0 +1,2 @@
+` "eu-xind0.1: dicts with the same keys compare values in key order, so an equal first pair leads to the second"
+result: ([[:a, 1], [:b, 7 / 0]] dict.of) = ([[:a, 1], [:b, 2]] dict.of)

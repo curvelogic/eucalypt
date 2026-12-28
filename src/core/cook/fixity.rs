@@ -125,18 +125,36 @@ type Env = SimpleEnvironment<String, OpMeta>;
 /// Only an entry written as a string or `true` counts, since the checker
 /// ignores any other. So what is kept names nothing that could be unresolved.
 fn typing_metadata(meta: &RcExpr) -> Option<RcExpr> {
+    filter_metadata(meta, is_typing_entry)
+}
+
+/// Whether the type checker reads this entry of a declaration's metadata.
+fn is_typing_entry(key: &str, value: &RcExpr) -> bool {
+    matches!(key, "type" | "type-def" | "result-def")
+        && (extract_string_literal(value).is_some() || is_bool_true(value))
+}
+
+/// The entries of the metadata block `meta` to `keep`, or `None` if it is no
+/// block or that leaves none.
+fn filter_metadata(meta: &RcExpr, keep: impl Fn(&str, &RcExpr) -> bool) -> Option<RcExpr> {
     let Expr::Block(smid, block) = &*meta.inner else {
         return None;
     };
-    let typing: BlockMap<RcExpr> = block
+    let kept: BlockMap<RcExpr> = block
         .iter()
-        .filter(|(key, value)| {
-            matches!(key.as_str(), "type" | "type-def" | "result-def")
-                && (extract_string_literal(value).is_some() || is_bool_true(value))
-        })
+        .filter(|(key, value)| keep(key, value))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    (!typing.is_empty()).then(|| RcExpr::from(Expr::Block(*smid, typing)))
+    (!kept.is_empty()).then(|| RcExpr::from(Expr::Block(*smid, kept)))
+}
+
+/// Whether `smid` is not a location in a user's file, but in a library that
+/// comes with `eu`.
+fn is_in_library(smid: Smid, source_map: &SourceMap) -> bool {
+    source_map
+        .source_info_for_smid(smid)
+        .and_then(|info| info.file)
+        .is_none_or(|file| !source_map.is_user_file(file))
 }
 
 /// Take the typing metadata off the library operators in the lets around the
@@ -145,12 +163,6 @@ fn typing_metadata(meta: &RcExpr) -> Option<RcExpr> {
 /// A program that passes `+` as a value would otherwise go through the
 /// metadata each time the operator is called.
 pub fn drop_library_operator_types(expr: &RcExpr, source_map: &SourceMap) -> RcExpr {
-    let in_library = |smid: Smid| {
-        source_map
-            .source_info_for_smid(smid)
-            .and_then(|info| info.file)
-            .is_none_or(|file| !source_map.is_user_file(file))
-    };
     match &*expr.inner {
         Expr::Let(smid, scope, kind) => {
             let mut scope = scope.clone();
@@ -159,7 +171,9 @@ pub fn drop_library_operator_types(expr: &RcExpr, source_map: &SourceMap) -> RcE
                     continue;
                 }
                 while let Expr::Meta(smid, operator, meta) = &*binding.expr.inner {
-                    if !in_library(*smid) || typing_metadata(meta).as_ref() != Some(meta) {
+                    if !is_in_library(*smid, source_map)
+                        || typing_metadata(meta).as_ref() != Some(meta)
+                    {
                         break;
                     }
                     binding.expr = operator.clone();

@@ -1,0 +1,25 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/561_yaml_infinity
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/561_yaml_infinity.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user testdata/infinity.yaml:2:8
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: could not parse number .inf: a eucalypt number cannot be infinite or NaN
+  ┌─ testdata/infinity.yaml:2:8
+  │
+2 │ large: .inf
+  │        ^
