@@ -591,7 +591,7 @@ fn every_advertised_request_is_answered() {
             let response = client.response_to(id);
             assert!(response.error.is_none(), "{method}: {:?}", response.error);
             let result = response.result.unwrap_or_default();
-            let pointer = pointer.replace("{uri}", &uri.replace('/', "~1"));
+            let pointer = pointer.replace("{uri}", &uri.replace('~', "~0").replace('/', "~1"));
             let found = result
                 .pointer(&pointer)
                 .unwrap_or_else(|| panic!("{method}: no {pointer} in {result}"));
