@@ -74,6 +74,8 @@ pub struct MetadataKey {
     /// because nothing has been evaluated yet.
     desugar_only: bool,
     value: ValueKind,
+    /// Sites where something else reports a wrong value
+    unchecked: &'static [MetadataSite],
     /// Other names it is mistaken for that are not near misses
     mistaken_for: &'static [&'static str],
 }
@@ -96,6 +98,7 @@ const fn desugar(
         sites,
         desugar_only: true,
         value,
+        unchecked: &[],
         mistaken_for: &[],
     }
 }
@@ -107,6 +110,7 @@ const fn kept(name: &'static str, sites: &'static [MetadataSite], value: ValueKi
         sites,
         desugar_only: false,
         value,
+        unchecked: &[],
         mistaken_for: &[],
     }
 }
@@ -153,9 +157,12 @@ pub static TYPE: MetadataKey = kept("type", DECLARATION, ValueKind::TypeStr);
 pub static TYPE_DEF: MetadataKey = kept("type-def", DECLARATION, ValueKind::TrueOrTypeStr);
 pub static RESULT_DEF: MetadataKey = kept("result-def", DECLARATION, ValueKind::TrueOrTypeStr);
 pub static TYPES: MetadataKey = kept("types", BLOCKS, ValueKind::Block);
-// A block can also have a `monad:`, the name of a namespace. That one is not
-// checked here, because a name that is not a namespace is an error.
-pub static MONAD: MetadataKey = kept("monad", DECLARATION, ValueKind::TrueOrTypeStr);
+pub static MONAD: MetadataKey = MetadataKey {
+    // On a block it is the name of a namespace, and a name that is not a
+    // namespace is an error.
+    unchecked: &[Block],
+    ..kept("monad", &[Declaration, Block], ValueKind::TrueOrTypeStr)
+};
 pub static TAG: MetadataKey = kept("tag", EVERYWHERE, ValueKind::Text);
 pub static EXAMPLE: MetadataKey = kept("example", DECLARATION, ValueKind::Any);
 pub static SEE_ALSO: MetadataKey = kept("see-also", DECLARATION, ValueKind::Any);
@@ -439,7 +446,7 @@ pub fn metadata_mistakes(
             .iter()
             .find(|k| k.name == name && k.sites.contains(&site));
         if let Some(key) = known {
-            if key.rejects(value) {
+            if !key.unchecked.contains(&site) && key.rejects(value) {
                 let smid = smid_of(name, MetadataPart::Value).unwrap_or_else(|| value.smid());
                 let mut warning =
                     TypeWarning::new(format!("wrong value for the metadata key '{name}'"))

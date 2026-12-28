@@ -150,7 +150,7 @@ pub fn extract_unit_doc(unit: &Unit) -> Option<String> {
     // not in regular declarations.
     let meta = unit.meta()?;
     let soup = meta.soup()?;
-    for el in soup.elements() {
+    for el in soup.unwrapped_elements() {
         match el {
             ast::Element::Block(block) => {
                 if let Some(doc_str) = extract_block_str(&block, keys::DOC.name) {
@@ -281,7 +281,7 @@ fn extract_doc(decl: &ast::Declaration) -> Option<String> {
     let meta = decl.meta()?;
     let soup = meta.soup()?;
 
-    for element in soup.elements() {
+    for element in soup.unwrapped_elements() {
         match element {
             ast::Element::Block(block) => {
                 if let Some(s) = extract_block_str(&block, keys::DOC.name) {
@@ -306,7 +306,7 @@ fn extract_doc(decl: &ast::Declaration) -> Option<String> {
 fn extract_meta_str(decl: &ast::Declaration, key: &str) -> Option<String> {
     let meta = decl.meta()?;
     let soup = meta.soup()?;
-    for element in soup.elements() {
+    for element in soup.unwrapped_elements() {
         if let ast::Element::Block(block) = element {
             if let Some(s) = extract_block_str(&block, key) {
                 return Some(s);
@@ -321,7 +321,7 @@ pub(crate) fn extract_block_str(block: &ast::Block, key: &str) -> Option<String>
     for inner_decl in block.declarations() {
         let head = inner_decl.head()?;
         if let DeclarationKind::Property(prop) = head.classify_declaration() {
-            if prop.text() != key {
+            if prop.value() != key {
                 continue;
             }
             let body = inner_decl.body()?;
@@ -349,7 +349,7 @@ fn extract_block_sym(block: &ast::Block, key: &str) -> Option<String> {
     for inner_decl in block.declarations() {
         let head = inner_decl.head()?;
         if let DeclarationKind::Property(prop) = head.classify_declaration() {
-            if prop.text() != key {
+            if prop.value() != key {
                 continue;
             }
             let body = inner_decl.body()?;
@@ -373,7 +373,7 @@ fn block_value(block: &ast::Block, key: &str) -> Option<ast::Soup> {
         .find(|decl| {
             matches!(
                 decl.head().map(|head| head.classify_declaration()),
-                Some(DeclarationKind::Property(prop)) if prop.text() == key
+                Some(DeclarationKind::Property(prop)) if prop.value() == key
             )
         })?
         .body()?
@@ -424,40 +424,32 @@ fn lit_to_str(lit: &ast::Literal) -> Option<String> {
 
 /// Extract deprecation information from metadata.
 fn extract_deprecation(decl: &ast::Declaration) -> Option<DeprecationInfo> {
-    let meta = decl.meta()?;
-    let soup = meta.soup()?;
-
-    for element in soup.elements() {
-        match element {
-            // ` :deprecated shorthand — symbols appear as Lit(Sym), not Name
-            ast::Element::Name(_) => {}
-            ast::Element::Lit(lit) => {
-                if let Some(LiteralValue::Sym(s)) = lit.value() {
-                    let key = s.value().and_then(keys::shorthand).map(|(key, _)| key);
-                    if key == Some(&keys::DEPRECATED) {
-                        return Some(DeprecationInfo {
-                            message: None,
-                            replaced_by: None,
-                        });
-                    }
-                }
-            }
-            ast::Element::Block(block) => {
-                let message = extract_block_text(&block, keys::DEPRECATED.name);
-                let replaced_by = extract_block_text(&block, keys::REPLACED_BY.name);
-                // As in `extract_deprecation_spec`: `false` wins, and a
-                // replacement alone is enough.
-                if extract_deprecated_flag(&block).unwrap_or(replaced_by.is_some()) {
-                    return Some(DeprecationInfo {
-                        message,
-                        replaced_by,
-                    });
-                }
-            }
-            _ => {}
+    match decl.meta()?.soup()?.unwrapped_singleton()? {
+        // ` :deprecated shorthand
+        ast::Element::Lit(lit) => {
+            let Some(LiteralValue::Sym(s)) = lit.value() else {
+                return None;
+            };
+            let (key, _) = s.value().and_then(keys::shorthand)?;
+            (key == &keys::DEPRECATED).then_some(DeprecationInfo {
+                message: None,
+                replaced_by: None,
+            })
         }
+        ast::Element::Block(block) => {
+            let message = extract_block_text(&block, keys::DEPRECATED.name);
+            let replaced_by = extract_block_text(&block, keys::REPLACED_BY.name);
+            // As in `extract_deprecation_spec`: `false` wins, and a
+            // replacement alone is enough.
+            extract_deprecated_flag(&block)
+                .unwrap_or(replaced_by.is_some())
+                .then_some(DeprecationInfo {
+                    message,
+                    replaced_by,
+                })
+        }
+        _ => None,
     }
-    None
 }
 
 /// Extract visibility from metadata (`:internal`, `:suppress`, `export: :suppress`).
@@ -471,7 +463,7 @@ fn extract_visibility(decl: &ast::Declaration) -> DocVisibility {
         None => return DocVisibility::Normal,
     };
 
-    for element in soup.elements() {
+    for element in soup.unwrapped_elements() {
         match element {
             ast::Element::Lit(lit) => {
                 if let Some(LiteralValue::Sym(s)) = lit.value() {
@@ -525,7 +517,7 @@ fn extract_see_also(decl: &ast::Declaration) -> Vec<String> {
         None => return vec![],
     };
 
-    for element in soup.elements() {
+    for element in soup.unwrapped_elements() {
         if let ast::Element::Block(block) = element {
             if let Some(refs) = extract_see_also_from_block(&block) {
                 return refs;
@@ -540,7 +532,7 @@ fn extract_see_also_from_block(block: &ast::Block) -> Option<Vec<String>> {
     for inner_decl in block.declarations() {
         let head = inner_decl.head()?;
         if let DeclarationKind::Property(prop) = head.classify_declaration() {
-            if prop.text() != "see-also" {
+            if prop.value() != "see-also" {
                 continue;
             }
             let body = inner_decl.body()?;

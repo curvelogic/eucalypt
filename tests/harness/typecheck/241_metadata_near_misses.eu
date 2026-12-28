@@ -12,3 +12,9 @@ b: {
 }
 
 result: a <+> b.c
+
+pairs: {
+  { mond: for }
+  x: [1, 2]
+  y: [x, 3]
+}.([x, y])

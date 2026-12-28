@@ -10115,38 +10115,42 @@ pub fn test_metadata_mistake_in_shared_import_warns_once() {
 #[test]
 pub fn test_doc_and_check_agree_on_deprecation() {
     let metadata = [
-        "deprecated: true",
-        "deprecated: false",
-        "deprecated: (false)",
-        "deprecated: (true)",
-        "deprecated: null",
-        "deprecated: 3",
-        "deprecated: [1]",
-        "deprecated: {a: 1}",
-        "deprecated: 1 + 2",
-        "deprecated: \"m\"",
-        "deprecated: (\"m\")",
-        "deprecated: r\"m\"",
-        "deprecated: c\"m \\\"q\\\"\"",
-        "deprecated: s\"m\"",
-        "deprecated: :m",
-        "deprecated: \"m {{n}}\"",
-        "deprecated: r\"m {{n}}\"",
-        "deprecated: \"m {n}\"",
-        "replaced-by: \"m\"",
-        "replaced-by: r\"m\"",
-        "replaced-by: c\"m\"",
-        "replaced-by: s\"m\"",
-        "replaced-by: (:m)",
-        "replaced-by: n",
-        "deprecated: false replaced-by: \"m\"",
-        "deprecated: 3 replaced-by: \"m\"",
+        "{ doc: \"D\" deprecated: true }",
+        "{ doc: \"D\" deprecated: false }",
+        "{ doc: \"D\" deprecated: (false) }",
+        "{ doc: \"D\" deprecated: (true) }",
+        "{ doc: \"D\" deprecated: null }",
+        "{ doc: \"D\" deprecated: 3 }",
+        "{ doc: \"D\" deprecated: [1] }",
+        "{ doc: \"D\" deprecated: {a: 1} }",
+        "{ doc: \"D\" deprecated: 1 + 2 }",
+        "{ doc: \"D\" deprecated: \"m\" }",
+        "{ doc: \"D\" deprecated: (\"m\") }",
+        "{ doc: \"D\" deprecated: r\"m\" }",
+        "{ doc: \"D\" deprecated: c\"m \\\"q\\\"\" }",
+        "{ doc: \"D\" deprecated: s\"m\" }",
+        "{ doc: \"D\" deprecated: :m }",
+        "{ doc: \"D\" deprecated: \"m {{n}}\" }",
+        "{ doc: \"D\" deprecated: r\"m {{n}}\" }",
+        "{ doc: \"D\" deprecated: \"m {n}\" }",
+        "{ doc: \"D\" replaced-by: \"m\" }",
+        "{ doc: \"D\" replaced-by: r\"m\" }",
+        "{ doc: \"D\" replaced-by: c\"m\" }",
+        "{ doc: \"D\" replaced-by: s\"m\" }",
+        "{ doc: \"D\" replaced-by: (:m) }",
+        "{ doc: \"D\" replaced-by: n }",
+        "{ doc: \"D\" deprecated: false replaced-by: \"m\" }",
+        "{ doc: \"D\" deprecated: 3 replaced-by: \"m\" }",
+        "{ doc: \"D\" 'deprecated': true }",
+        "{ doc: \"D\" 'replaced-by': \"m\" }",
+        "({ doc: \"D\" deprecated: true })",
+        "(({ doc: \"D\" replaced-by: \"m\" }))",
+        ":deprecated",
+        "(:deprecated)",
     ];
     let mut source = "n: 1\n".to_string();
     for (i, entry) in metadata.iter().enumerate() {
-        source.push_str(&format!(
-            "` {{ doc: \"D\" {entry} }}\nold{i}(x): x\nuse{i}: old{i}(1)\n"
-        ));
+        source.push_str(&format!("` {entry}\nold{i}(x): x\nuse{i}: old{i}(1)\n"));
     }
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("a.eu"), source).unwrap();
@@ -10191,7 +10195,7 @@ pub fn test_doc_and_check_agree_on_deprecation() {
             assert_eq!(marked, expected, "{entry}: {warned:?}");
         }
     }
-    assert_eq!(deprecated, 17);
+    assert_eq!(deprecated, 23);
 }
 
 #[test]
