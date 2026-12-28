@@ -118,6 +118,12 @@ pub(crate) fn nested_too_deeply(
     )
 }
 
+/// A date-time as ISO 8601 writes it, for formats with no date-time of their
+/// own.
+fn iso8601(dt: &chrono::DateTime<chrono::FixedOffset>) -> String {
+    dt.to_rfc3339()
+}
+
 /// Create an emitter for the format specified
 ///
 /// Return None if the format is not recognised.

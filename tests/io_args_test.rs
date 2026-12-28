@@ -204,6 +204,11 @@ fn test_dump_does_not_leak_process_env() {
         "runtime",
     ] {
         for extra in [&[][..], &["--embed"][..]] {
+            // Only the phases that write core can be embedded
+            let core = ["desugared", "cooked", "split", "inlined", "pruned"];
+            if !extra.is_empty() && !core.contains(&phase) {
+                continue;
+            }
             let out = eu_dump_with_secret(phase, extra);
             assert!(
                 !out.contains(SECRET_MARKER),

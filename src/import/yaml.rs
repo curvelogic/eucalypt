@@ -12,9 +12,12 @@ use codespan_reporting::files::SimpleFiles;
 use lazy_static::lazy_static;
 use regex::{Regex, RegexSet};
 use std::str::FromStr;
-use std::{collections::HashMap, iter};
+use std::{
+    collections::{HashMap, HashSet},
+    iter,
+};
 use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
-use yaml_rust::scanner::{Marker, TScalarStyle, TokenType};
+use yaml_rust::scanner::{Marker, Scanner, TScalarStyle, TokenType};
 
 /// Read the YAML into a core expression
 ///
@@ -47,6 +50,7 @@ pub fn read_yaml_part<'smap>(
     let offsets = Offsets::new(text);
     let mut receiver = Receiver::new(files, source_map, file_id, &offsets, data_only);
     receiver.aliased = *aliased;
+    receiver.suppressed = suppressed_collections(text, &offsets);
     let mut parser = Parser::new(text.chars());
     let mut documents = 0;
     // Take events one by one, as `Parser::load` recurses for each level of
@@ -95,6 +99,46 @@ pub fn read_yaml_part<'smap>(
     Ok(receiver.core())
 }
 
+/// The tag that keeps a value out of the output.
+const SUPPRESS: &str = "eu::suppress";
+
+/// Where the mappings and lists tagged `!eu::suppress` start.
+///
+/// The parser drops the tag of a mapping or a list, so this reads the tokens
+/// of a text that has the tag.
+fn suppressed_collections(text: &str, offsets: &Offsets) -> HashSet<ByteIndex> {
+    let mut found = HashSet::new();
+    if !text.contains(SUPPRESS) {
+        return found;
+    }
+    let mut tagged = false;
+    for token in Scanner::new(text.chars()) {
+        tagged = match token.1 {
+            TokenType::Tag(_, suffix) => suffix == SUPPRESS,
+            TokenType::Anchor(_) => tagged,
+            // A list at the indentation of its key begins with an entry
+            TokenType::BlockMappingStart
+            | TokenType::FlowMappingStart
+            | TokenType::BlockSequenceStart
+            | TokenType::FlowSequenceStart
+            | TokenType::BlockEntry => {
+                if tagged {
+                    found.insert(offsets.byte_index(token.0));
+                }
+                false
+            }
+            _ => false,
+        };
+    }
+    found
+}
+
+/// Annotate `expr` so that it is left out of the output.
+fn suppress(smid: Smid, expr: RcExpr) -> RcExpr {
+    let metadata = iter::once(("export".to_string(), acore::sym("suppress")));
+    core::meta(smid, expr, acore::block(metadata))
+}
+
 /// How the parser's own error for text nested past its limit begins.
 const RECURSION_LIMIT: &str = "recursion limit exceeded";
 
@@ -138,6 +182,14 @@ impl Entries {
     }
 }
 
+/// The value that `expr` annotates, if `!eu::suppress` hides it.
+fn unsuppressed(mut expr: &RcExpr) -> &RcExpr {
+    while let Expr::Meta(_, value, _) = &*expr.inner {
+        expr = value;
+    }
+    expr
+}
+
 /// How many values the entries of the block `expr` hold, or those of each block
 /// if it is a list of them, as a merge takes them in. Stops counting at
 /// `enough`.
@@ -154,7 +206,7 @@ fn entries_size(expr: &RcExpr, enough: usize) -> usize {
             _ => 1 + entries_size(value, enough),
         }
     }
-    match &*expr.inner {
+    match &*unsuppressed(expr).inner {
         Expr::Let(_, scope, LetType::DefaultBlockLet) => {
             sum(scope.pattern.iter().map(|b| &b.expr), enough)
         }
@@ -192,6 +244,8 @@ struct Receiver<'smap> {
     offsets: &'smap Offsets<'smap>,
     /// Map from anchor IDs to what they name (for alias support)
     anchors: HashMap<usize, Anchor>,
+    /// Where the mappings and lists to leave out of the output start
+    suppressed: HashSet<ByteIndex>,
     /// Error encountered during parsing (deferred because on_event can't return Result)
     error: Option<SourceError>,
     /// When true, suppress all code-execution paths (`!eu` tags, timestamps as ZDT)
@@ -217,6 +271,7 @@ impl<'smap> Receiver<'smap> {
             source_map,
             offsets,
             anchors: HashMap::new(),
+            suppressed: HashSet::new(),
             error: None,
             data_only,
         }
@@ -290,7 +345,7 @@ impl<'smap> Receiver<'smap> {
     fn depth_added(&self, expr: &RcExpr, depth: usize) -> usize {
         match self.merging() {
             Some(_) => {
-                let outside_entries = match &*expr.inner {
+                let outside_entries = match &*unsuppressed(expr).inner {
                     Expr::List(..) => 2,
                     _ => 1,
                 };
@@ -323,6 +378,26 @@ impl<'smap> Receiver<'smap> {
         self.feed(expr);
     }
 
+    /// Feed the list or mapping that starts at `start`.
+    ///
+    /// `!eu::suppress` hides it only where it is written, not where an alias
+    /// repeats it. A merge takes the entries of a hidden mapping as they are.
+    fn feed_collection(
+        &mut self,
+        smid: Smid,
+        start: ByteIndex,
+        expr: RcExpr,
+        depth: usize,
+        size: usize,
+    ) {
+        let expr = if self.suppressed.contains(&start) {
+            suppress(smid, expr)
+        } else {
+            expr
+        };
+        self.feed_nested(expr, depth, size);
+    }
+
     /// Complete the currently accumulating list
     fn complete_list(&mut self, end: ByteIndex) {
         if let Some(Expectation::ListAccumulation(start, items, anchor_id)) = self.stack.pop() {
@@ -335,7 +410,7 @@ impl<'smap> Receiver<'smap> {
                 let expr = expr.clone();
                 self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_nested(expr, depth, size);
+            self.feed_collection(smid, start, expr, depth, size);
         } else {
             self.unbalanced_event("end of sequence", end);
         }
@@ -371,7 +446,7 @@ impl<'smap> Receiver<'smap> {
                 let expr = expr.clone();
                 self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_nested(expr, depth, size);
+            self.feed_collection(smid, start, expr, depth, size);
         } else {
             self.unbalanced_event("end of mapping", end);
         }
@@ -449,7 +524,7 @@ impl<'smap> Receiver<'smap> {
         expr: &RcExpr,
         error_span: Span,
     ) -> Result<Vec<(String, RcExpr)>, SourceError> {
-        match &*expr.inner {
+        match &*unsuppressed(expr).inner {
             Expr::Let(_, scope, LetType::DefaultBlockLet) => {
                 let entries: Vec<(String, RcExpr)> = scope
                     .pattern
@@ -544,11 +619,7 @@ impl<'smap> Receiver<'smap> {
                     // In data-only mode, treat !eu and !eu::fn as plain strings
                     Ok(core::str(smid, text))
                 }
-                "eu::suppress" => Ok(core::meta(
-                    smid,
-                    core::str(smid, text),
-                    acore::block(iter::once(("export".to_string(), acore::sym("suppress")))),
-                )),
+                SUPPRESS => Ok(suppress(smid, core::str(smid, text))),
                 t => Ok(core::meta(
                     smid,
                     core::str(smid, text),
@@ -1202,6 +1273,10 @@ pub mod tests {
         };
         try_parse(&merges(1_000)).unwrap();
         assert!(try_parse(&merges(1_001)).is_err());
+        // Hiding a value makes no difference.
+        let hidden = |merges_: usize| merges(merges_).replace("b: [", "b: !eu::suppress [");
+        try_parse(&hidden(1_000)).unwrap();
+        assert!(try_parse(&hidden(1_001)).is_err());
         // Values with no alias are not limited.
         try_parse(&format!("[{}]", "1, ".repeat(1_000_001))).unwrap();
     }

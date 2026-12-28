@@ -10056,6 +10056,11 @@ pub fn test_356_data_import_details() {
 }
 
 #[test]
+pub fn test_357_written_forms() {
+    run_test(&opts("357_written_forms.eu"));
+}
+
+#[test]
 pub fn test_error_560_yaml_several_documents() {
     run_error_test(&error_opts("560_yaml_several_documents.eu"));
 }

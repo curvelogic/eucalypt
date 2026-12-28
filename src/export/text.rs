@@ -35,6 +35,6 @@ fn as_text(prim: &Primitive) -> String {
         Primitive::Sym(s) => s.to_string(),
         Primitive::Str(s) => s.to_string(),
         Primitive::Num(n) => format!("{n}"),
-        Primitive::ZonedDateTime(dt) => format!("{dt}"),
+        Primitive::ZonedDateTime(dt) => super::iso8601(dt),
     }
 }

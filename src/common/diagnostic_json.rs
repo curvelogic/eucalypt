@@ -195,9 +195,9 @@ impl JsonDiagnostic {
     pub fn to_line(&self) -> String {
         // Through `Value`, so that keys are in the same (sorted) order in
         // every line.
-        serde_json::to_value(self)
-            .expect("failed to serialise diagnostic as JSON")
-            .to_string()
+        let mut value = serde_json::to_value(self).expect("failed to serialise diagnostic as JSON");
+        value.sort_all_objects();
+        value.to_string()
     }
 }
 
