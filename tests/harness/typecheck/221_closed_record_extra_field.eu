@@ -23,4 +23,15 @@ open-param(r): r.a
 ` { type: s"{a: number, ..r} → {a: number, ..r}" }
 row-param(r): r
 
+` { type: s"{a: number, b?: number}" }
+may-have-b: { a: 1 }
+
+` { type: s"{a: number, b?: number, ..}" }
+open-may-have-b: { a: 1 }
+
+` { type: s"{a: number}" }
+annotated: may-have-b
+
+optional-extras: [closed-param(may-have-b), closed-param(open-may-have-b)]
+
 fine: [closed-param{ a: 1 }, open-param(two), row-param(two), closed-param(open)]
