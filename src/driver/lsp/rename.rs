@@ -266,10 +266,7 @@ fn strings_naming<'a>(
         matches!(
             alias_index::metadata_key(token.parent()).as_deref(),
             Some("parse-embed" | "replaced-by")
-        ) && token
-            .text()
-            .split(|c: char| c == '.' || c == '"')
-            .any(|part| part == name)
+        ) && token.text().split(['.', '"']).any(|part| part == name)
     };
     let has_field = move |token: &SyntaxToken| {
         alias_index::may_be_type(token)

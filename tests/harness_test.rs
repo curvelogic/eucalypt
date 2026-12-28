@@ -6152,6 +6152,40 @@ pub fn test_typecheck_206_imported_aliases_registered() {
     run_typecheck_test("206_imported_aliases_registered.eu");
 }
 
+/// A test inside a branch narrows what the branch already knows.
+#[test]
+pub fn test_typecheck_207_nested_narrowing() {
+    run_typecheck_test("207_nested_narrowing.eu");
+}
+
+/// `list?` and `block?` keep the element and field types already known.
+#[test]
+pub fn test_typecheck_208_narrowing_keeps_known_type() {
+    run_typecheck_test("208_narrowing_keeps_known_type.eu");
+}
+
+/// A user's own `head`, `drop` or `lookup` has the type it declares.
+#[test]
+pub fn test_typecheck_209_own_function_named_as_prelude() {
+    run_typecheck_test("209_own_function_named_as_prelude.eu");
+}
+
+/// A block type inferred from use is shown by the fields read.
+#[test]
+pub fn test_typecheck_210_inferred_block_names_its_fields() {
+    run_typecheck_test("210_inferred_block_names_its_fields.eu");
+}
+
+#[test]
+pub fn test_typecheck_211_recursive_type_narrowing() {
+    run_typecheck_test("211_recursive_type_narrowing.eu");
+}
+
+#[test]
+pub fn test_typecheck_212_name_defined_by_itself() {
+    run_typecheck_test("212_name_defined_by_itself.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]

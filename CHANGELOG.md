@@ -25,8 +25,16 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A name defined in two nested scopes can give a different, correct result** (see *Fixed*): code in the outer scope that used the outer definition was sometimes given the inner one.
 - **A call with more than 255 arguments is an error** (see *Fixed*): it was left out of the output, or failed with an unrelated message.
 
+- **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
+- **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
+
 ### Fixed
 
+- **`eu check` checks every declaration in every file named** — `eu check a.eu b.eu` reported only what the last file used, and nothing in an imported file that its importer did not use. It now also fails, with or without `--strict`, when a file imported does not parse.
+- **`--suppress-type-warnings` hides warnings, not the verdict** — with `--strict`, a file with type warnings was run. It is now refused, with the number of warnings hidden. A check that could not be made also fails under `--strict`.
+- **Fewer false type warnings** — a type test inside a branch forgot what the tests around it had settled, as did each clause of a `cond` after the second; a file's own `head`, `drop`, `lookup` and such were given the types of the prelude's; and a list read from standard input was taken for a block. A type test also keeps the detail already known, so `[number]` stays so after `list?`.
+- **`eu check` reports an error once** — a syntax error or a malformed annotation was printed twice.
+- **A type warning names the fields of an inferred block** — `expected {.._r0, ..}` is now `expected {name: any, ..}`.
 - **A name keeps the definition it was written against** — when a scope redefined a name from the scope around it, values in the outer scope could be given the inner definition: with `f(n): n * 10`, `{ a: f(1) b: a }.({ a: f(2) c: b }.[a, b, c])` gave `[10, 10, 10]` where it should give `[20, 10, 10]`.
 - **`eu dump split` and `eu dump stg` give the same output from run to run** — bindings that depend on each other could change order.
 - **Too many arguments is a clear error** — a call with more than 255 arguments could vanish from the output with exit code 0. That, a function of more than 255 parameters, and a partial application that supplies or leaves more than 16 arguments now stop with a message that states the limit and shows the place.

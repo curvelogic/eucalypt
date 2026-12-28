@@ -4,6 +4,7 @@
 //! Includes block-level DCE: for `DefaultBlockLet` bindings that are
 //! only accessed via static `Lookup` patterns (`ns.member`), inner
 //! members that are never looked up are eliminated from the Block body.
+use crate::common::sourcemap::{HasSmid, Smid};
 use crate::core::binding::{BoundVar, Scope, Var};
 use crate::core::demand::{Cardinality, Demand};
 use crate::core::expr::*;
@@ -17,8 +18,14 @@ use std::rc::Rc;
 /// are only accessed via static `Lookup` patterns, unreferenced
 /// members are eliminated from the Block body.
 pub fn prune(expr: &RcExpr) -> RcExpr {
+    prune_keeping(expr, &|_| false)
+}
+
+/// Prune as [`prune`] does, but remove no definition whose value's location
+/// `keep` accepts, whether or not anything uses it.
+pub fn prune_keeping(expr: &RcExpr, keep: &dyn Fn(Smid) -> bool) -> RcExpr {
     let markable_expression = RcMarkExpr::from(expr);
-    let mut tracker = ScopeTracker::default();
+    let mut tracker = ScopeTracker::new(keep);
     tracker.mark_reachable(&markable_expression);
     tracker.blank_unseen(&markable_expression)
 }
@@ -194,8 +201,9 @@ impl BlockAccessTracker {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct ScopeTracker<'expr> {
+struct ScopeTracker<'expr> {
+    /// Which definitions to treat as used, by the location of their values.
+    keep: &'expr dyn Fn(Smid) -> bool,
     scopes: VecDeque<&'expr RcMarkExpr>,
     reachable: bool,
     marked_count: usize,
@@ -203,6 +211,16 @@ pub struct ScopeTracker<'expr> {
 }
 
 impl<'expr> ScopeTracker<'expr> {
+    fn new(keep: &'expr dyn Fn(Smid) -> bool) -> Self {
+        ScopeTracker {
+            keep,
+            scopes: VecDeque::new(),
+            reachable: false,
+            marked_count: 0,
+            block_tracker: BlockAccessTracker::default(),
+        }
+    }
+
     pub fn mark_reachable(&mut self, expr: &'expr RcMarkExpr) {
         Self::mark_body(expr);
         while self.pass(expr) > 0 {}
@@ -370,6 +388,9 @@ impl<'expr> ScopeTracker<'expr> {
                     if b.expr.inner.is_default_let() {
                         let id: BindingId = Rc::as_ptr(&b.expr.inner);
                         self.block_tracker.register(id);
+                    }
+                    if (self.keep)(b.expr.inner.smid()) {
+                        b.expr.mark();
                     }
                 }
                 self.enter(expr);
