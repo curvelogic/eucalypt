@@ -63,3 +63,29 @@ show-sum(n, m): "x"
 ` { doc: "The final return of `number → Show` is that of `Show`."
     type: s"Shown" }
 shown: "abc"
+
+` { doc: "The type inferred for `Early` has that of an alias declared later." }
+later: {
+  ` { type-def: "Early" }
+  early: { v: mk(1) }
+  ` { type: s"number → Late" }
+  mk(n): late
+  ` { type-def: "Late" }
+  late: { q: 1 }
+  ` { type: s"Early → number" }
+  of(p): p.v.q
+  r: of{ v: { q: 3 } }
+}
+
+` { doc: "Aliases that refer to each other and have a type variable." }
+generic: {
+  ` { type-def: "A" type: s"{v: t, a: A | null, b: B | null, c: C | null}" }
+  x: { v: 1 a: null b: null c: null }
+  ` { type-def: "B" type: s"{v: t, a: A | null, b: B | null, c: C | null}" }
+  y: { v: 1 a: null b: null c: null }
+  ` { type-def: "C" type: s"{v: t, a: A | null, b: B | null, c: C | null}" }
+  z: { v: 1 a: x b: y c: null }
+  ` { type: s"A → C → number" }
+  u(p, q): 1
+  r: u(x, z)
+}

@@ -1127,6 +1127,7 @@ impl Checker {
             self.push_annotated_frame(pattern);
             self.synthesise_bindings(pattern);
             self.pop_scope();
+            self.aliases.forget_undecided();
             self.aliases.set_exported(exported);
             self.aliases.export_current();
             self.warnings.truncate(reported);
@@ -1143,6 +1144,10 @@ impl Checker {
     /// would multiply the size of aliases that refer to each other.
     fn declare_found_alias(&mut self, name: String, smid: Smid, alias: ScopedType) {
         if self.finding_aliases || !self.aliases.declares(&name) {
+            let alias = ScopedType {
+                ty: self.aliases.fold(alias.ty),
+                ..alias
+            };
             self.aliases.declare(name, smid, alias);
         }
     }
@@ -1150,25 +1155,33 @@ impl Checker {
     /// Declare those aliases of the bindings of a let that have a type of their
     /// own. Returns whether there are others, to be inferred.
     fn register_annotated_aliases(&mut self, pattern: &[CoreBinding<RcExpr>]) -> bool {
-        let mut any_inferred = false;
+        let mut declared = Vec::new();
         for b in pattern {
             let Expr::Meta(_, _, meta) = &*b.expr.inner else {
                 continue;
             };
             let type_def = Self::extract_type_def_name(&b.expr, &b.name);
             let result_def = Self::extract_result_def_name(&b.expr, &b.name);
-            if type_def.is_none() && result_def.is_none() {
-                continue;
+            // All are declared before any annotation is read, so that none is
+            // taken for one of the same name outside.
+            for name in [&type_def, &result_def].into_iter().flatten() {
+                self.aliases.declare_undecided(name.clone(), b.expr.smid());
             }
+            if type_def.is_some() || result_def.is_some() {
+                declared.push((b.expr.smid(), meta, type_def, result_def));
+            }
+        }
+        let mut any_inferred = false;
+        for (smid, meta, type_def, result_def) in declared {
             match self.annotated_alias_type(meta) {
                 Some(ty) if !annotation_infers_return(meta) => {
                     if let Some(name) = result_def {
                         if let Some(result) = self.annotated_result_type(meta) {
-                            self.aliases.declare(name, b.expr.smid(), result);
+                            self.aliases.declare(name, smid, result);
                         }
                     }
                     if let Some(name) = type_def {
-                        self.aliases.declare(name, b.expr.smid(), ty);
+                        self.aliases.declare(name, smid, ty);
                     }
                 }
                 _ => any_inferred = true,
