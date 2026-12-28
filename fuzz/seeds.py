@@ -50,7 +50,7 @@ def eu_files():
 
 def type_strings():
     for source in eu_files():
-        yield from re.findall(rb'type: "([^"\n]+)"', source)
+        yield from re.findall(rb'type: s?"([^"\n]+)"', source)
 
 
 def data_files():

@@ -21,6 +21,17 @@ if [ $# -ne 2 ]; then
 fi
 target=$1
 seconds=$2
+# libFuzzer takes 0 to mean no limit.
+if ! [[ $seconds =~ ^[1-9][0-9]*$ ]]; then
+  echo "SECONDS must be a whole number above 0, not '$seconds'." >&2
+  exit 2
+fi
+# With no number, libFuzzer would leave fork mode, and with it the flags below.
+workers=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN) || workers=
+if ! [[ $workers =~ ^[1-9][0-9]*$ ]]; then
+  echo "Cannot tell how many processors there are." >&2
+  exit 2
+fi
 cd "$(dirname "$0")/.."
 
 corpus=fuzz/corpus/$target
@@ -34,7 +45,9 @@ python3 fuzz/seeds.py "$target" "$corpus"
 
 toolchain=${FUZZ_TOOLCHAIN:-nightly}
 triple=$(rustc +"$toolchain" -vV | sed -n 's/^host: //p')
-cargo +"$toolchain" fuzz build "$target"
+cargo +"$toolchain" fuzz build --target-dir fuzz/target "$target"
+fuzzer=fuzz/target/$triple/release/$target
+export ASAN_OPTIONS=detect_odr_violation=0
 
 # With -fork, libFuzzer ignores timeouts and lack of memory unless told not to.
 ignore=0
@@ -50,11 +63,17 @@ fi
 ulimit -s 1048576 2>/dev/null || ulimit -s "$(ulimit -H -s)"
 
 # Not `cargo fuzz run`, which builds again after a crash, to print the input.
-started=$(mktemp)
-trap 'rm -f "$started"' EXIT
+work=$(mktemp -d)
+started=$work/started
+touch "$started"
+# Runs too if the script is stopped, so that only findings are ever reported.
+tidy() {
+  find "$artifacts" -type f -newer "$started" ! \( "${findings[@]}" \) -delete
+  rm -rf "$work"
+}
+trap tidy EXIT
 status=0
-ASAN_OPTIONS=detect_odr_violation=0 \
-  "fuzz/target/$triple/release/$target" -fork="$(nproc)" \
+"$fuzzer" -fork="$workers" \
   -artifact_prefix="$artifacts/" -max_total_time="$seconds" -max_len=4096 \
   -timeout=30 -rss_limit_mb=2560 \
   -ignore_timeouts="$ignore" -ignore_ooms="$ignore" "$corpus" || status=$?
@@ -63,7 +82,6 @@ ASAN_OPTIONS=detect_odr_violation=0 \
 # a crash on an input that was already in the corpus, and 70 or 71 if the last
 # worker to stop met a timeout or ran out of memory, even one to be ignored.
 found=$(find "$artifacts" -type f -newer "$started" \( "${findings[@]}" \))
-find "$artifacts" -type f -newer "$started" ! \( "${findings[@]}" \) -delete
 if [ -n "$found" ]; then
   printf 'Inputs that %s failed on:\n%s\n' "$target" "$found" >&2
   exit 1
@@ -75,3 +93,19 @@ case $ignore$status in
     exit "$status"
     ;;
 esac
+
+# Keep only the inputs that add coverage. The next run replays them all before
+# it fuzzes, and that counts towards its time. After a finding the corpus is
+# left as it is, so that the next run meets the same input.
+mkdir "$work/corpus" "$work/artifacts"
+if "$fuzzer" -merge=1 -artifact_prefix="$work/artifacts/" -max_len=4096 \
+  -timeout=30 -rss_limit_mb=2560 "$work/corpus" "$corpus" >"$work/log" 2>&1 &&
+  [ -n "$(ls -A "$work/corpus")" ]; then
+  before=$(find "$corpus" -type f | wc -l)
+  rm -rf "$corpus"
+  mv "$work/corpus" "$corpus"
+  echo "$target: kept $(find "$corpus" -type f | wc -l) of $before inputs."
+else
+  tail -n 20 "$work/log" >&2
+  echo "$target: could not minimise the corpus; kept it all." >&2
+fi

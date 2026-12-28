@@ -34,8 +34,8 @@ jobs:
   fuzz:
     name: ${{ matrix.target }}
     runs-on: ubuntu-latest
-    # The fuzzing itself is bounded by its own time limit. This also bounds
-    # the build and a target that will not stop.
+    # The Fuzz step has a shorter limit of its own, which leaves time to report
+    # what it found.
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -71,13 +71,14 @@ jobs:
           echo "No earlier corpus: starting from the seeds alone."
 
       - name: Fuzz
+        timeout-minutes: 45
         env:
           TARGET: ${{ matrix.target }}
           SECONDS_TO_RUN: ${{ inputs.seconds || '1200' }}
         run: fuzz/run.sh "$TARGET" "$SECONDS_TO_RUN"
 
       - name: Report crashes
-        if: failure()
+        if: failure() || cancelled()
         env:
           TARGET: ${{ matrix.target }}
         run: |
@@ -93,14 +94,15 @@ jobs:
               base64 "$input"
               echo "END"
               echo "ulimit -s 1048576"
-              echo "cp Cargo.lock fuzz/ && cargo +nightly fuzz run $TARGET input"
+              echo "cp Cargo.lock fuzz/"
+              echo "cargo +$FUZZ_TOOLCHAIN fuzz run $TARGET input -- -timeout=30 -rss_limit_mb=2560"
               echo '```'
               echo
             } >> "$GITHUB_STEP_SUMMARY"
           done
 
       - name: Keep the crashes
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: crashes-${{ matrix.target }}

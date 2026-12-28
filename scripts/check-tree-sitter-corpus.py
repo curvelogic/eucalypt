@@ -475,15 +475,16 @@ def main():
         print(f"  {os.path.relpath(EXPECTED_FAILURES_FILE, REPO_ROOT)}")
         print("with a comment explaining why.")
 
+    status = 0
     if new_divergences or resolved or stale_entries:
-        return 1
-
-    print("OK: the files that fail to parse are the expected ones.")
+        status = 1
+    else:
+        print("OK: the files that fail to parse are the expected ones.")
     if args.eu:
         print()
         parsed = [f for f in corpus if f not in failing_set]
-        return check_structure(os.path.abspath(args.eu), parsed)
-    return 0
+        status = check_structure(os.path.abspath(args.eu), parsed) or status
+    return status
 
 
 if __name__ == "__main__":

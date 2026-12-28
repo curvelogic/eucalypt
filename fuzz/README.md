@@ -16,6 +16,9 @@ and its summary gives the input and how to reproduce it. So does an input that
 takes 30 seconds or 2.5 GB, except in `fuzz_evaluator`, where a program may
 rightly run for ever.
 
+After a run with no findings, only the inputs that add coverage are kept, as the
+next run replays them all before it fuzzes.
+
 To run one yourself, with a nightly toolchain and `cargo install cargo-fuzz`:
 
 ```sh
