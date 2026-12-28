@@ -308,32 +308,13 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
         return Ok(1);
     }
 
-    // ── Phase 1: annotation syntax validation ──────────────────────────────
-    //
-    // Only a file read as eucalypt has annotations. One that cannot be read is
-    // reported by the pipeline below, which searches for it as evaluation does.
-    let t_phase1 = Instant::now();
-    let mut annotation_errors: Vec<AnnotationError> = Vec::new();
-    for input in files.iter().filter(|input| input.format() == "eu") {
-        let path_str = input.locator().to_string();
-        if let Ok(source) = input::read_file(Path::new(&path_str)) {
-            annotation_errors.extend(check_annotation_syntax(&path_str, &source));
-        }
-    }
-    let phase1_elapsed = t_phase1.elapsed();
-
-    // ── Phase 2: bidirectional type check + content verifier via pipeline ─────
-    let t_phase2 = Instant::now();
+    let t_check = Instant::now();
     // A failure here is a type warning only, unless `--strict`.
     let mut has_warnings = false;
     // These fail the check whatever the options.
-    let mut has_errors = !annotation_errors.is_empty();
+    let mut has_errors = false;
     match run_type_checker(opt, None, CheckScope::NamedFiles) {
         Ok(result) => {
-            // The checker reports a malformed annotation too, with an excerpt:
-            // report here only those it did not reach.
-            annotation_errors.retain(|e| !e.is_reported_in(&result));
-
             let writer = codespan_reporting::term::termcolor::StandardStream::stderr(
                 codespan_reporting::term::termcolor::ColorChoice::Auto,
             );
@@ -363,6 +344,20 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
             // An always-divergent binding or a parse error is more fundamental
             // than a type warning, and evaluation stops on either (eu-3621).
             has_errors |= !result.core_errors.is_empty() || result.parse_error_count > 0;
+
+            // So is an annotation that is not a type. The checker reports one
+            // too, with an excerpt: report here only those it did not reach.
+            for file in &result.checked_files {
+                let Ok(f) = result.files.get(*file) else {
+                    continue;
+                };
+                for e in check_annotation_syntax(f.name(), f.source()) {
+                    has_errors = true;
+                    if !e.is_reported_in(&result, f.source()) {
+                        eprintln!("{e}");
+                    }
+                }
+            }
         }
         Err(e) => {
             // A file that could not be checked must never pass silently,
@@ -371,18 +366,11 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
             has_errors = true;
         }
     };
-    let phase2_elapsed = t_phase2.elapsed();
-
-    for e in &annotation_errors {
-        eprintln!("{e}");
-    }
-
     // Report timings when --statistics is active
     if opt.statistics() {
         eprintln!(
-            "eu check: annotation syntax: {:.3}s, type check: {:.3}s",
-            phase1_elapsed.as_secs_f64(),
-            phase2_elapsed.as_secs_f64(),
+            "eu check: type check: {:.3}s",
+            t_check.elapsed().as_secs_f64(),
         );
     }
 
@@ -785,6 +773,8 @@ fn add_negative_literal_hints(
 
 /// Result of running the type checker through the full pipeline.
 pub struct PipelineCheckResult {
+    /// The files checked in full ([`CheckScope::NamedFiles`]), in `files`.
+    pub checked_files: Vec<usize>,
     /// How many parse errors the files read had, each already reported.
     pub parse_error_count: usize,
     pub warnings: Vec<crate::core::typecheck::error::TypeWarning>,
@@ -997,21 +987,20 @@ pub fn run_type_checker(
     // as evaluation does (`driver/prepare.rs`): substitute it for the default
     // prelude, or prepend it under `--no-prelude`.  Without this, `check`
     // merged the standard prelude and the override's bindings were unknown.
-    let prologue = crate::driver::prepare::substitute_prelude_override(
-        opt.prologue_inputs(),
+    let inputs = crate::driver::prepare::substitute_prelude_override(
+        &opt.inputs(),
         loader.prelude_override(),
         true,
     );
-    let others = [opt.explicit_inputs(), opt.epilogue_inputs()].concat();
 
     // Translate each input to core, and merge into a single expression.
-    for input in prologue.iter().chain(&others) {
+    for input in &inputs {
         loader.translate(input)?;
     }
-    match scope {
-        CheckScope::Reached => loader.merge_units(&[prologue, others].concat())?,
-        CheckScope::NamedFiles => loader.merge_units_for_check(&prologue, &others)?,
+    if scope == CheckScope::NamedFiles {
+        loader.check_in_full(opt.explicit_inputs())?;
     }
+    loader.merge_units(&inputs)?;
 
     // Extract operator metadata BEFORE cook strips Meta wrappers.
     //
@@ -1043,8 +1032,10 @@ pub fn run_type_checker(
     // Run content verifier to catch static errors (e.g. trivial self-assignment).
     let core_errors = loader.verify()?;
 
+    let checked_files = loader.checked_files().to_vec();
     let (files, source_map, _, _, _) = loader.complete();
     Ok(PipelineCheckResult {
+        checked_files,
         parse_error_count,
         warnings,
         core_errors,
@@ -1069,14 +1060,12 @@ fn report_parse_errors(loader: &mut SourceLoader) -> usize {
 /// Remove all but the first of the warnings that say the same of the same
 /// place.
 ///
-/// A file is desugared once for each input that imports it, and once more to be
-/// checked in full, with fresh `Smid`s each time.
+/// A file is desugared once for each input that imports it, with fresh `Smid`s
+/// each time.
 fn remove_repeated_warnings(
     warnings: &mut Vec<crate::core::typecheck::error::TypeWarning>,
     loader: &SourceLoader,
 ) {
-    use codespan_reporting::files::Files;
-
     let mut seen = HashSet::new();
     warnings.retain(|w| {
         let place = loader
@@ -1087,13 +1076,12 @@ fn remove_repeated_warnings(
         let Some((file, span)) = place else {
             return true;
         };
-        // A file reached by two paths is loaded twice: tell it by its text.
-        let name = loader.files().name(file).unwrap_or_default();
-        let name = Path::new(&name).file_name().map(|n| n.to_os_string());
-        let source = loader.files().source(file).unwrap_or_default();
+        // A file reached by two paths is loaded twice.
+        let path = loader.real_path(file).map(Path::to_path_buf);
+        let loaded_as = path.is_none().then_some(file);
         seen.insert((
-            name,
-            source,
+            path,
+            loaded_as,
             span,
             w.message.clone(),
             w.expected.clone(),
@@ -1260,6 +1248,7 @@ pub fn run_type_checker_from_blob_core(
 
     let (files, source_map, _, _, _) = loader.complete();
     Ok(PipelineCheckResult {
+        checked_files: Vec::new(),
         parse_error_count,
         warnings,
         core_errors,
@@ -1292,8 +1281,9 @@ impl std::fmt::Display for AnnotationError {
 }
 
 impl AnnotationError {
-    /// Whether the checker's own warnings include this error.
-    fn is_reported_in(&self, result: &PipelineCheckResult) -> bool {
+    /// Whether the checker's own warnings include this error, in the file whose
+    /// text is `source` (which may be loaded twice, by different paths).
+    fn is_reported_in(&self, result: &PipelineCheckResult, source: &str) -> bool {
         use codespan_reporting::files::Files;
 
         let message = crate::core::typecheck::check::invalid_annotation_message(&self.error);
@@ -1304,7 +1294,7 @@ impl AnnotationError {
                     .source_info_for_smid(w.smid)
                     .and_then(|info| info.file.zip(info.span))
                     .is_some_and(|(file, span)| {
-                        result.files.name(file).is_ok_and(|n| n == self.filename)
+                        result.files.source(file).is_ok_and(|s| s == source)
                             && (span.start().to_usize()..span.end().to_usize())
                                 .contains(&self.offset)
                     })
@@ -1524,8 +1514,7 @@ bad(x): x
     /// error is a more fundamental failure than a type warning (the file
     /// produced no syntax tree at all) and the plain `eu` eval path already
     /// aborts unconditionally on one, so `eu check` must not report success
-    /// either way — see the rationale comment on the `parse_errors > 0`
-    /// branch in `check`.
+    /// either way.
     #[test]
     fn check_exits_nonzero_on_genuine_parse_error_strict_and_non_strict() {
         use crate::driver::options::EucalyptCli;

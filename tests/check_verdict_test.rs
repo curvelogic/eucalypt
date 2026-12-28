@@ -134,6 +134,74 @@ fn a_malformed_annotation_is_reported_once() {
     assert_reports(dir.path(), &["check", "a.eu"], 1, &expected);
 }
 
+/// So is one in a file imported.
+#[test]
+fn a_malformed_annotation_in_an_import_fails() {
+    let dir = dir_of(&[
+        ("a.eu", "` { type: \"number →\" }\nx: 1\n"),
+        ("use.eu", "{ import: \"a.eu\" }\ny: 1\n"),
+    ]);
+    let expected = ["invalid type annotation"];
+    assert_reports(dir.path(), &["check", "use.eu"], 1, &expected);
+}
+
+/// A declaration kept from importers is checked, though it is in no output.
+#[test]
+fn an_internal_declaration_is_checked() {
+    let internal = "` { export: :internal type: s\"number\" }";
+    let unit = format!("{internal}\nhelper: \"a\"\n\nx: 1\n");
+    let nested = format!("b: {{ {internal}\n helper: \"a\"\n x: 1 }}\n");
+    let dir = dir_of(&[
+        ("unit.eu", &unit),
+        ("nested.eu", &nested),
+        ("use.eu", "{ import: \"d=unit.eu\" }\ny: 1\n"),
+    ]);
+    for (file, place) in [
+        ("unit.eu", "unit.eu:2:1"),
+        ("nested.eu", "nested.eu:2:2"),
+        ("use.eu", "unit.eu:2:1"),
+    ] {
+        assert_reports(dir.path(), &["check", "--strict", file], 1, &[place]);
+    }
+}
+
+/// A prelude named after the files that use it supplies their names, in a
+/// check as in a run.
+#[test]
+fn a_prelude_named_last_is_seen_by_the_files_before_it() {
+    let dir = dir_of(&[("n.eu", "` { type: s\"string\" }\nn: [1, 2] count\n")]);
+    for command in [&["check", "--strict"][..], &["--strict"]] {
+        let args = [command, &["n.eu", "resource:prelude"]].concat();
+        assert_reports(dir.path(), &args, 1, &["n.eu:2:1"]);
+    }
+}
+
+/// Two files of one name and one text are two files; one file reached by two
+/// paths is one.
+#[test]
+fn files_are_told_apart_by_their_paths() {
+    let dir = dir_of(&[]);
+    for (path, text) in [
+        ("a/same.eu", BAD),
+        ("b/same.eu", BAD),
+        ("a/use.eu", "{ import: \"same.eu\" }\nx: 1\n"),
+    ] {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(path, text).expect("write");
+    }
+    let args = ["check", "a/same.eu", "b/same.eu"];
+    let found = [
+        "a/same.eu:2:1",
+        "a/same.eu:5:1",
+        "b/same.eu:2:1",
+        "b/same.eu:5:1",
+    ];
+    assert_reports(dir.path(), &args, 0, &found);
+    let args = ["check", "a/same.eu", "a/use.eu"];
+    assert_reports(dir.path(), &args, 0, &["same.eu:2:1", "same.eu:5:1"]);
+}
+
 /// Data files named are read as data.
 #[test]
 fn a_data_file_is_not_parsed_as_eucalypt() {

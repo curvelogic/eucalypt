@@ -219,6 +219,11 @@ pub struct SourceLoader {
     /// cache: see [`Self::without_git_fetch`].
     #[cfg(not(target_arch = "wasm32"))]
     fetch_git_imports: bool,
+    /// The files to be type checked in full, whatever uses their declarations
+    /// ([`Self::check_in_full`]).
+    checked_files: Vec<usize>,
+    /// The path each of the user's own files was read from, in canonical form.
+    real_paths: HashMap<usize, PathBuf>,
     /// The text of standard input, when another loader has already read it
     /// ([`Self::share_stdin`]).
     stdin: Option<String>,
@@ -255,6 +260,8 @@ impl Default for SourceLoader {
             current_git_context: None,
             #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
+            checked_files: Vec::new(),
+            real_paths: HashMap::new(),
             stdin: None,
             json_diagnostics: false,
         }
@@ -290,6 +297,8 @@ impl SourceLoader {
             current_git_context: None,
             #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
+            checked_files: Vec::new(),
+            real_paths: HashMap::new(),
             stdin: None,
             json_diagnostics: false,
         }
@@ -875,6 +884,12 @@ impl SourceLoader {
         // not write and cannot change.
         if is_library {
             self.source_map.mark_resource_file(id);
+        } else if let Locator::Fs(path) = locator {
+            // On WASM there is no such path.
+            let path = self.resolve_fs_path(path).ok();
+            if let Some(real) = path.and_then(|p| Path::new(&p).canonicalize().ok()) {
+                self.real_paths.insert(id, real);
+            }
         }
         Ok(id)
     }
@@ -1200,8 +1215,16 @@ impl SourceLoader {
     /// block-level DCE (filtering unreferenced members from
     /// `DefaultBlockLet` bindings that are only accessed via static
     /// Lookup patterns).
+    ///
+    /// The definitions in [`Self::checked_files`] are all kept.
     pub fn eliminate(&mut self) -> Result<(), EucalyptError> {
-        self.core.expr = prune::prune(&self.core.expr);
+        let checked = |smid| {
+            self.source_map
+                .source_info_for_smid(smid)
+                .and_then(|info| info.file)
+                .is_some_and(|file| self.checked_files.contains(&file))
+        };
+        self.core.expr = prune::prune_keeping(&self.core.expr, &checked);
         self.core.expr = compress::compress(&self.core.expr)?;
         Ok(())
     }
@@ -1231,67 +1254,56 @@ impl SourceLoader {
         Ok(())
     }
 
-    /// Merge the units as [`Self::merge_units`] does, but keep every
-    /// declaration of the `explicit` inputs, and of the files of the user's
-    /// that they import, for the type checker to visit
-    /// ([`TranslationUnit::merge_keeping_bodies`]).
+    /// Keep every declaration of the `named` inputs, and of the files of the
+    /// user's that they import, for the type checker to visit.
     ///
     /// A git import is left out: its text is fixed by a commit, so a warning
     /// in a part of it that nothing uses is not one the reader can act on.
-    pub fn merge_units_for_check(
-        &mut self,
-        prologue: &[Input],
-        explicit: &[Input],
-    ) -> Result<(), EucalyptError> {
-        let mut imported: Vec<Input> = Vec::new();
-        for input in explicit {
-            for import in self.imports.unit_inputs(input)? {
+    pub fn check_in_full(&mut self, named: &[Input]) -> Result<(), EucalyptError> {
+        for input in named {
+            for unit in self.imports.unit_inputs(input)? {
+                let Some(id) = self.locators.get(unit.locator()) else {
+                    continue;
+                };
                 // A file that a git import itself imports is read from the git
                 // cache, so it is held under another name than its locator's.
-                let is_users_file = matches!(import.locator(), Locator::Fs(_))
-                    && import.format() == "eu"
-                    && self.locators.get(import.locator()).is_some_and(|id| {
-                        self.source_map.is_user_file(*id)
-                            && self
-                                .files
-                                .get(*id)
-                                .is_ok_and(|f| *f.name() == import.locator().to_string())
-                    });
-                let same_file = |other: &Input| self.same_file(import.locator(), other.locator());
-                if is_users_file
-                    && !explicit.iter().any(same_file)
-                    && !imported.iter().any(same_file)
+                let is_own_name = self
+                    .files
+                    .get(*id)
+                    .is_ok_and(|f| *f.name() == unit.locator().to_string());
+                if unit.format() == "eu"
+                    && !matches!(unit.locator(), Locator::Git { .. } | Locator::Pseudo(_))
+                    && self.source_map.is_user_file(*id)
+                    && is_own_name
+                    && !self
+                        .checked_files
+                        .iter()
+                        .any(|other| self.same_file(*other, *id))
                 {
-                    imported.push(import.clone());
+                    self.checked_files.push(*id);
                 }
             }
         }
-        for input in &imported {
-            self.translate(input)?;
-        }
-        let units = |inputs: &[Input]| -> Vec<TranslationUnit> {
-            inputs
-                .iter()
-                .map(|i| self.translation_units.get(i).expect("merging unknown unit"))
-                .cloned()
-                .collect()
-        };
-        self.core = TranslationUnit::merge_keeping_bodies(
-            units(prologue),
-            units(explicit),
-            units(&imported),
-        )?;
         Ok(())
     }
 
-    /// Whether two loaded locators are one file reached by different paths
-    /// (`lib/a.eu` on the command line, `a.eu` in an import beside it): the
-    /// same file name and the same text.
-    pub fn same_file(&self, a: &Locator, b: &Locator) -> bool {
+    /// The files [`Self::check_in_full`] chose.
+    pub fn checked_files(&self) -> &[usize] {
+        &self.checked_files
+    }
+
+    /// The canonical path of a file of the user's own.
+    pub fn real_path(&self, file: usize) -> Option<&Path> {
+        self.real_paths.get(&file).map(PathBuf::as_path)
+    }
+
+    /// Whether two loaded files are one, perhaps reached by different paths
+    /// (`lib/a.eu` on the command line, `a.eu` in an import beside it).
+    fn same_file(&self, a: usize, b: usize) -> bool {
         a == b
-            || matches!((a, b), (Locator::Fs(p), Locator::Fs(q)) if p.file_name() == q.file_name())
-                && self.source_text(a).is_some()
-                && self.source_text(a) == self.source_text(b)
+            || self
+                .real_path(a)
+                .is_some_and(|path| self.real_path(b) == Some(path))
     }
 
     /// Collect all explicit inputs into a named collection then merge

@@ -1,0 +1,13 @@
+{ doc: "A recursive type is unfolded to see whether a type test holds of it, so
+        the branch where `list?` fails has only the string left."
+  types: { Element: s"[symbol, block, (string | Element)…]"
+           Tree: s"string | [Tree]" } }
+
+` { type: s"string → string" }
+up(s): s str.to-upper
+
+` { type: s"(string | Element) → string" }
+from-element(x): if(x list?, "list", up(x))
+
+` { type: s"Tree → string" }
+from-tree(x): if(x list?, "list", up(x))

@@ -1,0 +1,6 @@
+{ doc: "A `first` or `key` defined through itself, or through the other, is not
+        the prelude's, and looking for what it is ends." }
+
+p(a, b): { first: first last: b }
+
+q: { first: key key: first both: [first, key] }

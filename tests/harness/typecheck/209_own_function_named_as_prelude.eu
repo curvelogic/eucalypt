@@ -1,4 +1,5 @@
-{ doc: "`head`, `drop` and `lookup` are the prelude's only where they are
+{ doc: "`head`, `tail`, `drop`, `lookup`, `first`, `key` and `=>` are the
+        prelude's only where they are
         bound to its definitions: a file's own have the types it gives." }
 
 ` { type: s"[number] → string" }
@@ -18,3 +19,23 @@ drop(n, xs): "s"
 
 ` { type: s"string" }
 c: drop(1, [1, 2])
+
+` { type: s"[number] → string" }
+tail(xs): "s"
+
+` { type: s"string" }
+d: tail([1, 2])
+
+` { type: s"bool → number → (bool, string)" }
+(c => r): [c, "s"]
+
+` { type: s"(bool, string)" }
+e: cond([true => 1, 2])
+
+` { type: s"[number] → string" }
+first(xs): "s"
+
+` { type: s"string" }
+f: first([1, 2])
+
+g: { key(xs): "s", ` { type: s"string" } h: key([1, 2]) }

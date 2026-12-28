@@ -3118,7 +3118,9 @@ impl Checker {
         match name {
             "head" => is_def(SpecialFn::Head, &|_, body, _| is_intrinsic(body, "HEAD")),
             "first" | "key" => is_def(SpecialFn::Head, &|c, body, len| {
-                c.special_fn_at(body, len, len) == Some(SpecialFn::Head)
+                c.is_prelude_def(body, len, len, "head", &|_, body, _| {
+                    is_intrinsic(body, "HEAD")
+                })
             }),
             "tail" => is_def(SpecialFn::Tail, &|_, body, _| is_intrinsic(body, "TAIL")),
             "drop" => is_def(SpecialFn::Drop, &|_, body, _| is_drop_def(body)),
@@ -4119,7 +4121,7 @@ fn passes_test(ty: &Type, pred: &PredicateKind) -> Option<bool> {
     let is_block = |ty: &Type| matches!(ty, Type::Record { .. }) || ty.as_block().is_some();
     match ty {
         Type::Any | Type::Top | Type::Var(..) | Type::Forall(..) | Type::Lam(..) => None,
-        // A union within a union, or a recursive type, is not taken apart.
+        // A union or recursive type here is one that `variants_of` left whole.
         Type::Union(_) | Type::Mu(..) => None,
         // Of the applied constructors, only these are known not to stand for
         // something else.
@@ -4134,6 +4136,23 @@ fn passes_test(ty: &Type, pred: &PredicateKind) -> Option<bool> {
             PredicateKind::Block => is_block(ty),
             PredicateKind::Nil | PredicateKind::NonNil => return None,
         }),
+    }
+}
+
+/// Add to `variants` the alternatives of `ty`: those of a union, and of a
+/// recursive type that stands for a union or for a type with a shape of its
+/// own. `depth` bounds the unfolding, which a type such as `μX. X` never ends.
+fn variants_of(ty: &Type, depth: usize, variants: &mut Vec<Type>) {
+    match ty {
+        Type::Union(types) => {
+            for ty in types {
+                variants_of(ty, depth, variants);
+            }
+        }
+        Type::Mu(x, body) if depth > 0 => {
+            variants_of(&unfold_mu(x, body, ty), depth - 1, variants);
+        }
+        _ => variants.push(ty.clone()),
     }
 }
 
@@ -4158,10 +4177,8 @@ fn narrow_by_test(current: &Type, pred: &PredicateKind) -> (Type, Type) {
         },
         PredicateKind::Nil | PredicateKind::NonNil => return (Type::Any, Type::Any),
     };
-    let variants = match current {
-        Type::Union(variants) => variants.as_slice(),
-        other => std::slice::from_ref(other),
-    };
+    let mut variants = Vec::new();
+    variants_of(current, 4, &mut variants);
     let holds = Type::union(variants.iter().filter_map(|v| match passes_test(v, pred) {
         Some(true) => Some(v.clone()),
         Some(false) => None,

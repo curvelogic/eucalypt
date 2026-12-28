@@ -6176,6 +6176,16 @@ pub fn test_typecheck_210_inferred_block_names_its_fields() {
     run_typecheck_test("210_inferred_block_names_its_fields.eu");
 }
 
+#[test]
+pub fn test_typecheck_211_recursive_type_narrowing() {
+    run_typecheck_test("211_recursive_type_narrowing.eu");
+}
+
+#[test]
+pub fn test_typecheck_212_name_defined_by_itself() {
+    run_typecheck_test("212_name_defined_by_itself.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]
