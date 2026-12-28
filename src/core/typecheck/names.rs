@@ -144,35 +144,40 @@ fn count_free_names<'t>(
 }
 
 /// Call `f` on `expr` and on every expression in it, metadata included.
-fn for_each_part<'e>(expr: &'e RcExpr, f: &mut dyn FnMut(&'e RcExpr)) {
+pub(super) fn for_each_part<'e>(expr: &'e RcExpr, f: &mut dyn FnMut(&'e RcExpr)) {
     f(expr);
+    for_each_child(expr, &mut |child| for_each_part(child, f));
+}
+
+/// Call `f` on each expression directly inside `expr`, metadata included.
+pub(super) fn for_each_child<'e>(expr: &'e RcExpr, f: &mut dyn FnMut(&'e RcExpr)) {
     match &*expr.inner {
         Expr::Let(_, scope, _) => {
             for b in &scope.pattern {
-                for_each_part(&b.expr, f);
+                f(&b.expr);
             }
-            for_each_part(&scope.body, f);
+            f(&scope.body);
         }
         Expr::Lookup(_, object, _, fallback) => {
-            for_each_part(object, f);
+            f(object);
             if let Some(fallback) = fallback {
-                for_each_part(fallback, f);
+                f(fallback);
             }
         }
         Expr::List(_, items) | Expr::ArgTuple(_, items) | Expr::Soup(_, items, _) => {
-            items.iter().for_each(|item| for_each_part(item, f));
+            items.iter().for_each(f);
         }
-        Expr::Block(_, entries) => entries.values().for_each(|e| for_each_part(e, f)),
+        Expr::Block(_, entries) => entries.values().for_each(f),
         Expr::Meta(_, inner, meta) => {
-            for_each_part(inner, f);
-            for_each_part(meta, f);
+            f(inner);
+            f(meta);
         }
-        Expr::Lam(_, _, scope) => for_each_part(&scope.body, f),
+        Expr::Lam(_, _, scope) => f(&scope.body),
         Expr::App(_, function, args) => {
-            for_each_part(function, f);
-            args.iter().for_each(|arg| for_each_part(arg, f));
+            f(function);
+            args.iter().for_each(f);
         }
-        Expr::Operator(_, _, _, body) => for_each_part(body, f),
+        Expr::Operator(_, _, _, body) => f(body),
         _ => {}
     }
 }

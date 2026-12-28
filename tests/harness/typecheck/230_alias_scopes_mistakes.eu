@@ -1,0 +1,23 @@
+{ doc: "Mistakes that depend on which scope an alias is from." }
+
+` { types: { T: "string" } type: s"T → string" }
+f(x): x
+` { types: { T: "number" } type: s"T → number" }
+g(x): x
+a: f(1)
+
+` { type-def: "Point" type: s"{x: number}" }
+o: { x: 1 }
+inner: {
+  ` { type-def: "Point" type: s"{q: string}" }
+  o2: { q: "s" }
+  ` { type: s"Point → string" }
+  h(p): p.q
+  b: h("in")
+}
+` { type: s"Point → number" }
+k(p): p.x
+c: k("out")
+
+` { types: { Unknown: "any" } result-def: "R" type: s"number → Unknown" }
+d(n): n

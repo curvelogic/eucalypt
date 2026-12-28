@@ -1,0 +1,65 @@
+{ doc: "Each alias belongs to the block, or the `types:` metadata, that declares
+        it: it has its own meaning wherever it is used, and those that refer to
+        each other are checked without comparing every way to reach them." }
+
+` { doc: "Four aliases that refer to each other, one of them inferred." }
+mutual: {
+  ` { type-def: "A" type: s"{a: A | null, b: B | null, c: C | null, d: D | null}" }
+  x: { a: null b: null c: null d: null }
+  ` { type-def: "B" type: s"{a: A | null, b: B | null, c: C | null, d: D | null}" }
+  y: { a: null b: null c: null d: null }
+  ` { type-def: "C" type: s"{a: A | null, b: B | null, c: C | null, d: D | null}" }
+  z: { a: null b: null c: null d: null }
+  ` { type-def: "D" }
+  w: { a: x b: y }
+  ` { type: s"A → D → number" }
+  u(t, v): 1
+  r: u(x, w)
+}
+
+` { doc: "The same as lists, which are compared another way." }
+lists: {
+  ` { type-def: "A" type: s"{a: [A], b: [B], c: [C], d: [D]}" }
+  x: { a: [] b: [] c: [] d: [] }
+  ` { type-def: "B" type: s"{a: [A], b: [B], c: [C], d: [D]}" }
+  y: { a: [] b: [] c: [] d: [] }
+  ` { type-def: "C" type: s"{a: [A], b: [B], c: [C], d: [D]}" }
+  z: { a: [] b: [] c: [] d: [] }
+  ` { type-def: "D" type: s"{a: [A], b: [B], c: [C], d: [D]}" }
+  w: { a: [] b: [] c: [] d: [] }
+  ` { type: s"A → number" }
+  u(t): 1
+  r: u(x)
+}
+
+` { type-def: "Point" type: s"{x: number}" }
+o: { x: 1 }
+` { type-def: "Line" type: s"{from: Point}" }
+line: { from: { x: 1 } }
+
+` { doc: "`Line` still has the outer `Point` in it here." }
+inner: {
+  ` { type-def: "Point" type: s"{q: string}" }
+  o2: { q: "s" }
+  ` { type: s"Line → number" }
+  start(l): l.from.x
+  r: start{ from: { x: 1 } }
+}
+
+` { types: { T: "string" } type: s"T → string" }
+f(x): x
+` { types: { T: "number" } type: s"T → number" }
+g(x): x
+` { types: { T: "number" } type-def: "Ts" type: s"[T]" }
+ts: [1]
+` { type: s"Ts → number" }
+h(xs): xs head
+r: [f("a"), g(1), h(ts)]
+
+` { type-def: "Show" type: s"number → string" }
+show(n): "a"
+` { result-def: "Shown" type: s"number → Show" }
+show-sum(n, m): "x"
+` { doc: "The final return of `number → Show` is that of `Show`."
+    type: s"Shown" }
+shown: "abc"

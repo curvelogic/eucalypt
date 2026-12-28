@@ -6232,7 +6232,13 @@ repository. If one is not in the cache, a diagnostic says so: run
 - Semantic tokens (syntax highlighting)
 - Document highlight (matching bracket pairs)
 - Find references
-- Rename symbol
+- Rename symbol, within one file. A rename that could change a different
+  name, or miss a use, is refused with the reason: for example, when the
+  name is defined or used in more than one scope, or the new name is
+  already in use. Only the names in the file itself are looked at. It does
+  not see a use in another file that imports this one, a field that a
+  library function reads by its name, or that a block is compared or merged
+  with one that has the same field
 - Selection range
 - Formatting
 
@@ -9195,7 +9201,9 @@ distance(a, b): ((b.x - a.x)^2 + (b.y - a.y)^2) abs
 ```
 
 An alias may be used in the same block before the declaration that
-defines it.
+defines it. It belongs to that block: one of the same name in a block
+inside it is another alias, for that block alone, and does not change what
+the outer one means.
 
 Combine `type:` and `type-def:` to override inference:
 

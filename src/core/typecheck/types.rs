@@ -21,9 +21,37 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::common::sourcemap::Smid;
+
 /// A unique identifier for a type variable within a `TypeScheme`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TypeVarId(pub String);
+
+/// Separates the name in a binder that [`TypeVarId::for_alias`] makes from the
+/// alias's declaration. No type string can hold it.
+const DECLARATION: char = '#';
+
+impl TypeVarId {
+    /// The binder of the recursive type that the alias `name` declared at `smid`
+    /// expands to. It displays as `name`.
+    ///
+    /// Two recursive types with the same such binder are one type: they come
+    /// from one declaration, which their names alone do not show. Aliases that
+    /// refer to each other expand to a different tree for each order in which
+    /// they are reached, and there are too many of those to compare.
+    pub fn for_alias(name: &str, smid: Smid) -> Self {
+        TypeVarId(if smid.is_valid() {
+            format!("{name}{DECLARATION}{}", u32::from(smid))
+        } else {
+            name.to_string()
+        })
+    }
+
+    /// Whether [`Self::for_alias`] made this binder.
+    pub fn is_for_alias(&self) -> bool {
+        self.0.contains(DECLARATION)
+    }
+}
 
 // ── FieldPresence ─────────────────────────────────────────────────────────────
 
@@ -67,7 +95,8 @@ impl FieldPresence {
 
 impl fmt::Display for TypeVarId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        let name = self.0.split(DECLARATION).next().unwrap_or_default();
+        write!(f, "{name}")
     }
 }
 
@@ -360,11 +389,7 @@ impl PartialEq for Type {
     fn eq(&self, other: &Self) -> bool {
         use Type::*;
         match (self, other) {
-            (Union(a), Union(b)) => {
-                a.len() == b.len()
-                    && a.iter().all(|t| b.contains(t))
-                    && b.iter().all(|t| a.contains(t))
-            }
+            (Union(a), Union(b)) => a.len() == b.len() && same_variants(a, b),
             (Con(a), Con(b))
             | (LiteralSymbol(a), LiteralSymbol(b))
             | (LiteralString(a), LiteralString(b)) => a == b,
@@ -416,7 +441,40 @@ impl PartialEq for Type {
 
 impl Eq for Type {}
 
+/// Whether two unions of as many variants have the same ones.
+///
+/// Those in the same place are compared once and first: comparing each variant
+/// with all the others takes time exponential in the depth of the type.
+fn same_variants(a: &[Type], b: &[Type]) -> bool {
+    let in_place: Vec<bool> = a.iter().zip(b).map(|(x, y)| x == y).collect();
+    let elsewhere = |from: &[Type], to: &[Type]| {
+        (0..from.len())
+            .filter(|&i| !in_place[i])
+            .all(|i| (0..to.len()).any(|j| i != j && from[i] == to[j]))
+    };
+    elsewhere(a, b) && elsewhere(b, a)
+}
+
 impl Type {
+    /// Whether the type has no free type or row variables.
+    pub fn is_closed(&self) -> bool {
+        fn closed<'t>(ty: &'t Type, bound: &mut Vec<&'t TypeVarId>) -> bool {
+            let outer = bound.len();
+            match ty {
+                Type::Var(id, _) if !bound.contains(&id) => return false,
+                Type::Record { rows, .. } if !rows.is_empty() => return false,
+                Type::Mu(id, _) | Type::Lam(id, _) => bound.push(id),
+                Type::Forall(binders, _) => bound.extend(binders.iter().map(|(id, _)| id)),
+                _ => {}
+            }
+            let mut all = true;
+            ty.for_each_child(&mut |child| all = all && closed(child, bound));
+            bound.truncate(outer);
+            all
+        }
+        closed(self, &mut Vec::new())
+    }
+
     /// Call `f` with each type directly inside this one.
     pub fn for_each_child<'t>(&'t self, f: &mut dyn FnMut(&'t Type)) {
         match self {

@@ -436,6 +436,75 @@ fn invalid_params_answered_with_invalid_params_error() {
     assert_eq!(symbols[0]["name"], "x", "unexpected symbols: {symbols}");
 }
 
+// ── Rename ───────────────────────────────────────────────────────────────────
+
+/// Editors show the message of an error response, so a rename that is
+/// refused must say why in one, from either request.
+#[test]
+fn rename_is_prepared_applied_and_refused_with_a_reason() {
+    let mut client = StdioClient::start(json!({}));
+    let uri = doc_uri("rename.eu");
+    client.open(
+        &uri,
+        "one: 1\ntwo: one\nf(two): two\n` { type: \"[Num]\" type-def: \"Num\" } n: 1\n",
+    );
+    let at = |line: u32| {
+        json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": line, "character": 0 }
+        })
+    };
+    let rename = |line: u32| {
+        let mut params = at(line);
+        params["newName"] = json!("uno");
+        params
+    };
+
+    client.request(1, "textDocument/prepareRename", at(0));
+    let prepared = client.response_to(1).result.expect("prepareRename result");
+    assert_eq!(prepared["placeholder"], "one", "unexpected: {prepared}");
+
+    client.request(2, "textDocument/rename", rename(0));
+    let edit = client.response_to(2).result.expect("rename result");
+    let edits = &edit["changes"][&uri];
+    assert_eq!(
+        edits.as_array().map(Vec::len),
+        Some(2),
+        "unexpected: {edit}"
+    );
+    assert_eq!(edits[1]["newText"], "uno");
+    assert_eq!(
+        edits[1]["range"],
+        json!({
+            "start": { "line": 1, "character": 5 },
+            "end": { "line": 1, "character": 8 }
+        })
+    );
+
+    client.request(3, "textDocument/prepareRename", at(1));
+    client.request(4, "textDocument/rename", rename(1));
+    for id in [3, 4] {
+        let error = client.response_to(id).error.expect("a refusal");
+        assert_eq!(error.code, lsp_server::ErrorCode::RequestFailed as i32);
+        assert!(
+            error.message.contains("more than one scope"),
+            "unexpected message: {}",
+            error.message
+        );
+    }
+
+    // A type alias, in the text of a type.
+    let mut alias = at(3);
+    alias["position"]["character"] = json!(12);
+    client.request(5, "textDocument/prepareRename", alias.clone());
+    let prepared = client.response_to(5).result.expect("prepareRename result");
+    assert_eq!(prepared["placeholder"], "Num", "unexpected: {prepared}");
+    alias["newName"] = json!("Number");
+    client.request(6, "textDocument/rename", alias);
+    let edit = client.response_to(6).result.expect("rename result");
+    assert_eq!(edit["changes"][&uri].as_array().map(Vec::len), Some(2));
+}
+
 // ── Crashes ──────────────────────────────────────────────────────────────────
 
 /// A document checked on a pipeline thread overflows that thread's stack, and

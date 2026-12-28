@@ -2,6 +2,7 @@
 //!
 //! This module provides the full type-checking infrastructure:
 //!
+//! - [`aliases`] — type aliases and the scopes that declare them
 //! - [`types`] — `Type` enum, `TypeScheme`, and `TypeVarId`
 //! - [`parse`] — recursive descent parser for type annotation strings
 //! - [`env`] — scoped type environment (`TypeEnv`)
@@ -14,6 +15,7 @@
 //! Type issues are always reported as warnings — they never prevent evaluation.
 //! See `docs/development/gradual-typing-spec.md` for the full specification.
 
+pub mod aliases;
 pub mod check;
 pub mod env;
 pub mod error;

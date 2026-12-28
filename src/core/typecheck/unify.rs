@@ -20,6 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::core::typecheck::subtype::is_subtype;
 use crate::core::typecheck::types::{
     kind_of, unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId,
 };
@@ -536,6 +537,11 @@ fn unify_co(
         (Type::Mu(x, body), other) | (other, Type::Mu(x, body)) => {
             let pair = (t1.clone(), t2.clone());
             if assumed.contains(&pair) {
+                return Ok(());
+            }
+            // With no variable to solve, two ways of writing one type unify,
+            // which subtyping finds without writing the unfolded type out.
+            if t1.is_closed() && t2.is_closed() && is_subtype(&t1, &t2) && is_subtype(&t2, &t1) {
                 return Ok(());
             }
             let mark = assumed.len();
