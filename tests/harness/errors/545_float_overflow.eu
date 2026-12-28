@@ -1,0 +1,2 @@
+` "eu-xind0.1: a float result too large was reported as a mix of integer and float"
+result: (10.0 ^ 200) * (10.0 ^ 200)

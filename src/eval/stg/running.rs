@@ -6,13 +6,14 @@ use crate::{
         emit::Emitter,
         error::ExecutionError,
         machine::intrinsic::{CallGlobal1, IntrinsicMachine, StgIntrinsic},
-        memory::{mutator::MutatorHeapView, syntax::Ref},
+        memory::{mutator::MutatorHeapView, number::ExactNum, syntax::Ref},
     },
 };
 
 use super::{
+    arith::add_numbers,
     force::SeqNumList,
-    support::{collect_num_list, machine_return_num_list},
+    support::{collect_numbers, machine_return_numbers},
     syntax::{
         dsl::{app_bif, force, lambda, lref},
         LambdaForm,
@@ -53,14 +54,13 @@ impl StgIntrinsic for RunningMax {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let nums = collect_num_list(machine, view, args[0].clone())?;
-        let mut result = Vec::with_capacity(nums.len());
-        let mut acc = f64::NEG_INFINITY;
-        for &n in &nums {
-            acc = acc.max(n);
-            result.push(acc);
+        let mut nums = collect_numbers(machine, view, args[0].clone())?;
+        for i in 1..nums.len() {
+            if ExactNum::from_number(&nums[i]) <= ExactNum::from_number(&nums[i - 1]) {
+                nums[i] = nums[i - 1].clone();
+            }
         }
-        machine_return_num_list(machine, view, result)
+        machine_return_numbers(machine, view, nums)
     }
 }
 
@@ -86,14 +86,13 @@ impl StgIntrinsic for RunningMin {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let nums = collect_num_list(machine, view, args[0].clone())?;
-        let mut result = Vec::with_capacity(nums.len());
-        let mut acc = f64::INFINITY;
-        for &n in &nums {
-            acc = acc.min(n);
-            result.push(acc);
+        let mut nums = collect_numbers(machine, view, args[0].clone())?;
+        for i in 1..nums.len() {
+            if ExactNum::from_number(&nums[i]) >= ExactNum::from_number(&nums[i - 1]) {
+                nums[i] = nums[i - 1].clone();
+            }
         }
-        machine_return_num_list(machine, view, result)
+        machine_return_numbers(machine, view, nums)
     }
 }
 
@@ -119,14 +118,11 @@ impl StgIntrinsic for RunningSum {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let nums = collect_num_list(machine, view, args[0].clone())?;
-        let mut result = Vec::with_capacity(nums.len());
-        let mut acc = 0.0_f64;
-        for &n in &nums {
-            acc += n;
-            result.push(acc);
+        let mut nums = collect_numbers(machine, view, args[0].clone())?;
+        for i in 1..nums.len() {
+            nums[i] = add_numbers(machine.annotation(), &nums[i - 1], &nums[i])?;
         }
-        machine_return_num_list(machine, view, result)
+        machine_return_numbers(machine, view, nums)
     }
 }
 

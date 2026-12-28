@@ -1,0 +1,3 @@
+exit: 1
+stderr: "binding 'first' refers to itself"
+stderr-absent: "overflow"

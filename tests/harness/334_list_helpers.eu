@@ -65,7 +65,20 @@ permutations-checks: [
   (permutations(range(0, 100000)) head take(3)) = [0, 1, 2]
 ]
 
+` "eu-xind0.1: no rows, and rows with nothing in them, transpose to no rows."
+transpose-checks: [
+  transpose([]) = [],
+  transpose([[], []]) = [],
+  transpose([[1, 2, 3], [4, 5, 6]]) = [[1, 4], [2, 5], [3, 6]],
+  (transpose([iterate(inc, 0), iterate(inc, 5)]) take(2)) = [[0, 5], [1, 6]],
+  # An infinite list of rows is read only as far as the result is
+  (transpose(iterate(identity, [1, 2])) map(take(3))) = [[1, 1, 1], [2, 2, 2]],
+  count(transpose(iterate(identity, [1, 2]))) = 2,
+  (transpose(repeat([])) take(2)) = []
+]
+
 RESULT: [
+  transpose-checks,
   enumerate-checks,
   find-checks,
   frequencies-checks,

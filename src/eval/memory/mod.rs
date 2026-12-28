@@ -11,7 +11,6 @@ pub mod header;
 pub mod heap;
 pub mod infotable;
 pub mod lob;
-pub mod mark;
 pub mod mutator;
 pub mod ndarray;
 pub mod number;

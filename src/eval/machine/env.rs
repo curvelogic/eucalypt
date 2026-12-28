@@ -445,19 +445,6 @@ where
         self.bindings.clone()
     }
 
-    /// Return a shared view of the bindings array with the given logical length.
-    ///
-    /// The returned `Array` shares backing storage with this frame, so
-    /// mutations through the returned handle are visible through this frame
-    /// and vice versa.  Used to create shared-backing environment frames for
-    /// data constructor destructuring without copying thunks.
-    ///
-    /// For GC correctness the returned array length should equal the
-    /// constructor frame's full binding count so all live slots are traced.
-    pub fn shared_bindings(&self, n: usize) -> Array<C> {
-        self.bindings.clone_with_length(n)
-    }
-
     /// Navigate down the environment stack to find the referenced cell
     fn cell(&self, guard: &dyn MutatorScope, idx: usize) -> Option<(Array<C>, usize)> {
         let len = self.logical_len();

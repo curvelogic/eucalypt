@@ -146,7 +146,7 @@ by-age: people sort-by-num(.age)         # sorted by age
 | Function | Description |
 |----------|-------------|
 | `rotate(n, l)` | Rotate list `l` left by `n` positions, wrapping when `n` exceeds the length; `l` unchanged when `n` <= 0; a non-integer `n` is an error |
-| `transpose(rows)` | Transpose a matrix (list of lists) |
+| `transpose(rows)` | Transpose a matrix (list of lists). If the rows are not all the same length, it is an error to read the column where one ends |
 | `update-nth(n, f, l)` | Apply `f` to element at index `n` in list `l`. An error if `n` is out of range, negative or not an integer |
 | `update-first(p?, f, l)` | Apply `f` to the first element matching `p?` in list `l`. Returns `l` unchanged if no element matches |
 | `reduce(op, l)` | Left fold with no initial value; uses first element as seed. Panics on empty list. Strict, as `foldl-strict`: each step's result is evaluated to weak head normal form, so a long list runs in constant stack, and an error in a step surfaces even where `op` would have discarded it |

@@ -6232,7 +6232,13 @@ repository. If one is not in the cache, a diagnostic says so: run
 - Semantic tokens (syntax highlighting)
 - Document highlight (matching bracket pairs)
 - Find references
-- Rename symbol
+- Rename symbol, within one file. A rename that could change a different
+  name, or miss a use, is refused with the reason: for example, when the
+  name is defined or used in more than one scope, or the new name is
+  already in use. Only the names in the file itself are looked at. It does
+  not see a use in another file that imports this one, a field that a
+  library function reads by its name, or that a block is compared or merged
+  with one that has the same field
 - Selection range
 - Formatting
 
@@ -7314,10 +7320,10 @@ worker raises a boundary error rather than corrupting the stream — but it
 cannot detect every impurity, so keep `f` pure.
 
 **Results must be data.** Only the serialisable subset crosses between
-processes: numbers, strings, symbols, booleans, null, lists of those, and
-blocks of those. A function, an IO action or an opaque value (a set, a vector,
-a PRNG, a producer handle) is a boundary error naming the value's kind and the
-combinator, not a silent misinterpretation:
+processes: numbers, strings, symbols, booleans, null, dates, types, lists of
+those, and blocks of those. A function, an IO action or an opaque value (an
+array, a vec, a set, a dict, a PRNG, a producer handle) is a boundary error
+naming the value's kind and the combinator, not a silent misinterpretation:
 
 ```
 par-map: cannot serialise a function across the parallel boundary
@@ -8212,7 +8218,7 @@ common mistakes before they become confusing runtime errors.
 eu check file.eu              # check-only: report warnings, don't evaluate
 eu check file.eu --strict     # treat type warnings as errors (exit 1)
 eu file.eu --strict           # evaluate, but abort first if there are warnings
-eu file.eu --suppress-type-warnings  # evaluate, silencing warning output
+eu file.eu --suppress-type-warnings  # evaluate, showing no type warnings
 ```
 
 Type issues are reported as **warnings**, not errors, and only abort
@@ -8220,10 +8226,20 @@ evaluation when `--strict` is passed. `--type-check` is a deprecated
 no-op flag kept for backwards compatibility — type checking already
 runs whether or not it is passed.
 
-A genuine parse error is a different matter: `eu check` always exits
-non-zero on one, with or without `--strict` — a file that never
-produced a syntax tree cannot be meaningfully type-checked, so this is
-not gated the way an ordinary type warning is.
+`--suppress-type-warnings` hides the warnings but does not change what
+`--strict` decides: with both, a file that has type warnings is still
+not run, and `eu` says how many it hid.
+
+`eu check` checks **every declaration in every file you name**, used or
+not, and in the files of yours that they import. Files fetched by a git
+import are checked only as far as your own files use them. Files named
+together see each other as they do in a run, so `b.eu` in
+`eu check a.eu b.eu` can use the names that `a.eu` declares; check
+unrelated files one at a time. A run checks only what its output needs.
+
+A file that could not be checked always fails the check, with or
+without `--strict`: one that is missing, that does not parse, or that
+has an annotation which is not a type, and likewise a file it imports.
 
 ---
 
@@ -9248,6 +9264,10 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
 `block?`, `nil?`, `null?`, `non-nil?`. The prelude's `not` (or `¬`)
 applied to a condition swaps its true-branch and false-branch narrowing.
+A test inside a branch adds to what the branch already knows, and each
+clause of a `cond` knows that the ones before it failed. A test never
+loses detail: where `xs` is `[number] | null`, `xs list?` leaves
+`[number]`.
 Only the prelude's predicates and `not` are recognised, identified by
 what each name is bound to: a local binding of the same name to anything
 else narrows nothing, while a binding to the same definition as the
@@ -12312,7 +12332,7 @@ by-age: people sort-by-num(.age)         # sorted by age
 | Function | Description |
 |----------|-------------|
 | `rotate(n, l)` | Rotate list `l` left by `n` positions, wrapping when `n` exceeds the length; `l` unchanged when `n` <= 0; a non-integer `n` is an error |
-| `transpose(rows)` | Transpose a matrix (list of lists) |
+| `transpose(rows)` | Transpose a matrix (list of lists). If the rows are not all the same length, it is an error to read the column where one ends |
 | `update-nth(n, f, l)` | Apply `f` to element at index `n` in list `l`. An error if `n` is out of range, negative or not an integer |
 | `update-first(p?, f, l)` | Apply `f` to the first element matching `p?` in list `l`. Returns `l` unchanged if no element matches |
 | `reduce(op, l)` | Left fold with no initial value; uses first element as seed. Panics on empty list. Strict, as `foldl-strict`: each step's result is evaluated to weak head normal form, so a long list runs in constant stack, and an error in a step surfaces even where `op` would have discarded it |
@@ -12715,8 +12735,8 @@ character.
 | `cal.ifields` | Break an epoch time `t` (seconds) into a block of date-time fields (`y`, `m`, `d`, `H`, `M`, `S`, ...) |
 | `cal.now` | The current time as a block of date-time fields (as `cal.ifields`), taken from `io.epoch-time` |
 | `cal.epoch` | The Unix epoch (time 0) as a block of date-time fields |
-| `cal.zdt` | Create zoned date time from datetime components and timezone string (e.g. '+0100') |
-| `cal.datetime(b)` | Convert block of time fields to zoned datetime (defaults: y=1, m=1, d=1, H=0, M=0, S=0, Z=UTC) |
+| `cal.zdt` | Create zoned date time from datetime components and timezone string: an offset (e.g. '+0100') or a name (e.g. 'Europe/London'), which stands for the zone's offset at that local time, to the nearest minute. `S` may have a fraction. Of a local time that happens twice, when the clocks go back, the first is meant; one that the clocks skip is an error |
+| `cal.datetime(b)` | Convert block of time fields to zoned datetime (defaults: y=1, m=1, d=1, H=0, M=0, S=0, Z=UTC), as `cal.zdt` does. In a named zone whose clocks skip midnight on that day, a date with no time is an error |
 | `cal.parse` | Parse an ISO8601 formatted date string into a zoned date time |
 | `cal.format` | Format a zoned date time as ISO8601 |
 | `cal.fields` | Decompose a zoned date time into a block of its component fields (y,m,d,H,M,S,Z) |
@@ -14115,8 +14135,11 @@ warnings are reported to stderr but do not abort evaluation unless
 ```sh
 eu file.eu                          # warn on type issues, then evaluate
 eu file.eu --strict                 # abort before evaluation on first type warning
-eu file.eu --suppress-type-warnings # evaluate, silencing warning output (checker still runs)
+eu file.eu --suppress-type-warnings # evaluate, showing no type warnings
 ```
+
+With both `--strict` and `--suppress-type-warnings`, a file that has type
+warnings is not run: `eu` prints only how many it hid.
 
 `--type-check` is a deprecated no-op flag (kept for backwards
 compatibility) — type checking already runs whether or not it is
@@ -14224,7 +14247,13 @@ The `check` subcommand runs the type checker without evaluating:
 ```sh
 eu check file.eu             # report type annotation warnings
 eu check --strict file.eu    # treat warnings as errors (exit 1 if any)
+eu check a.eu b.eu           # check both in full, b.eu using a.eu's names
 ```
+
+Every declaration in the files named, and in the files of yours that they
+import, is checked whether or not anything uses it. The exit code is 1,
+with or without `--strict`, if any of them could not be checked: a file
+that is missing or does not parse, or an annotation that is not a type.
 
 Type annotations in eucalypt are gradual — the checker only reports issues
 where annotations are present and their constraints are violated. Use `check`
@@ -14876,10 +14905,10 @@ Pass `--strict` to promote type warnings to errors and abort:
 | Command | Behaviour | Exit |
 |---|---|---|
 | `eu file.eu` | evaluate; type issues are warnings only | `0` |
-| `eu check file.eu` | type-check only, report warnings, do not evaluate | `0` |
+| `eu check file.eu` | type-check only, report warnings, do not evaluate | `0`, or `1` if a file could not be checked |
 | `eu check file.eu --strict` | type-check only; any warning is an error | `1` |
 | `eu file.eu --strict` | abort before evaluation if there are type warnings | `1` |
-| `eu file.eu --suppress-type-warnings` | evaluate, silencing warning output | `0` |
+| `eu file.eu --suppress-type-warnings` | evaluate, showing no type warnings (with `--strict`, their number, and exit `1`) | `0` |
 
 `--type-check` is a deprecated no-op kept for backwards compatibility —
 the checker already runs whether or not it is passed. See
@@ -18300,7 +18329,7 @@ forwarded object, then free the candidate blocks' evacuated lines.
   volume the last collection left; under `--heap-limit-mib`, also by the
   blocks held
 - Check performed every 500 VM execution steps
-- An allocation failure gets one emergency sweep of unswept blocks
+- Allocation itself never collects; one that fails is an error
 
 See `gc-implementation.md` for detailed analysis.
 
@@ -18351,8 +18380,8 @@ The prelude (~29KB) is written entirely in eucalypt, wrapping intrinsics with er
 
 ### The Pre-Compiled Prelude Blob
 
-*Implementation*: `src/eval/stg/blob.rs`, generated by
-`cargo xtask prelude-compile`
+*Implementation*: `src/eval/stg/blob.rs`, built by
+`src/driver/prelude_blob.rs`, which `cargo xtask prelude-compile` calls
 
 Compiling ~2,200 lines of prelude source on every `eu` invocation would
 dominate startup, so the prelude is pre-compiled once, at development time,
@@ -18379,7 +18408,7 @@ hashed inputs are:
   nothing on disk reveals. This constant is hand-bumped, and only when the
   encoder's byte layout changes; intrinsic-table changes need no bump.
 - **The sources that build the blob** — the demand analysis, re-flattening,
-  bytecode encoder and the `xtask` generator itself
+  bytecode encoder and the blob build itself, `src/driver/prelude_blob.rs`
   (`DEMAND_ANALYSIS_PATHS`), every STG source including the
   hand-written intrinsic wrappers (`STG_SOURCE_ROOTS`), and the parser and
   core front end with the driver, source-map and import code that runs it
@@ -19901,7 +19930,7 @@ eu -Q file.eu               # Suppress prelude
 eu fmt file.eu              # Format source
 eu dump stg file.eu         # Dump STG syntax
 eu -- arg1 arg2             # Pass arguments (io.args)
-eu check file.eu            # Type-check only, report warnings
+eu check a.eu b.eu          # Type-check only, every file in full
 eu check --strict file.eu   # Treat type warnings as errors
 eu file.eu --strict         # Evaluate, abort first if type warnings
 eu file.eu --suppress-type-warnings  # Evaluate, silence warnings

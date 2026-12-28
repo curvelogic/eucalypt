@@ -3,6 +3,10 @@
 - **Bead:** eu-2sa6.14 (0.13.1, parent epic eu-ntwg)
 - **Author:** Furnace
 - **Date:** 2026-07-16
+- **Withdrawn 2026-12-27:** the capture tool and gating suite were never
+  built, and the prototype script and `tests/oracle-corpus/` have been
+  deleted because nothing ran them. The conformance suite
+  (`tests/conform/`) is the gate. The rest of this note is kept as a record.
 - **Status:** DESIGN NOTE + PROTOTYPE CAPTURE. No CI wiring, no conformance
   test suite yet — this is the plan for owner sign-off, plus a working
   capture prototype run against the real corpus to ground the plan in

@@ -144,6 +144,11 @@ pub const BLOB_PATH: &str = "lib/prelude.blob";
 /// drift out of step with the file it parses.
 pub const INTRINSIC_TABLE_PATH: &str = "src/eval/intrinsics.rs";
 
+/// Path, relative to the workspace root, of the code that builds the blob
+/// (`eucalypt::driver::prelude_blob`). `cargo xtask prelude-compile` only
+/// writes out what it returns, so xtask's own sources are not hashed.
+pub const PRELUDE_BUILD_PATH: &str = "src/driver/prelude_blob.rs";
+
 /// Paths, relative to the workspace root, of the demand analysis that derives
 /// the blob's per-slot demand signatures (`PreludeBlob::demand_signatures`,
 /// eu-oaz72.77), and of the bytecode encoder and closedness analysis (with
@@ -173,7 +178,7 @@ pub const DEMAND_ANALYSIS_PATHS: &[&str] = &[
     "src/eval/bytecode/mod.rs",
     // The generator that runs the analysis over each prelude body
     // (eu-oaz72.175): a change to what it compiles changes the blob's code.
-    "xtask/src/main.rs",
+    PRELUDE_BUILD_PATH,
     "src/core/reflatten.rs",
 ];
 
@@ -406,7 +411,7 @@ pub const BUILD_RERUN_PATHS: &[&str] = &[
     "src/eval/bytecode/opcode.rs",
     "src/eval/bytecode/program.rs",
     "src/eval/bytecode/mod.rs",
-    "xtask/src/main.rs",
+    PRELUDE_BUILD_PATH,
     "src/core/reflatten.rs",
     // A directory: cargo re-runs the build script when any file under it
     // changes. See `STG_SOURCE_ROOTS`.

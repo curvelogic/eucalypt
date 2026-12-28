@@ -91,6 +91,29 @@ computed-args: {
   i: computed-str(1) str.len //= 1
 }
 
-RESULT: (checks.trues ++ checks2.trues ++ checks3.trues ++ checks4.trues ++ checks5.trues ++ (case-tests values) ++ (computed-args values))
+` "eu-xind0.1: the anchor applies to every alternative of the pattern."
+anchored: [
+  "xb" str.starts-with?("a|b") not,
+  "bx" str.starts-with?("a|b"),
+  "abc" str.starts-with?("(?x) a # letter"),
+  "bx" str.starts-with?("(?x)a|b # either"),
+  "xb" str.starts-with?("(?x)a|b # either") not,
+  "xa" str.ends-with?("(?ix)A|b # either"),
+  "ax" str.ends-with?("(?x)a|b # either") not,
+  c"a\n" str.ends-with?("a") not,
+  "abc" str.starts-with?("(?i)(?x) A # letter"),
+  "abc" str.starts-with?("a(?x) b # letter"),
+  "zb" str.starts-with?("(?s)(?x)a|z # either"),
+  "bz" str.starts-with?("(?s)(?x)a|z # either") not,
+  "ab" str.starts-with?("(?x)a(?-x)b"),
+  "ab" str.ends-with?("(?x)a(?-x)b"),
+  "ab" str.starts-with?("(?x)a(?-x)b|c"),
+  "xc" str.starts-with?("(?x)a(?-x)b|c") not,
+  "a#" str.ends-with?("((?x)a )#"),
+  "ax" str.ends-with?("a|b") not,
+  "xa" str.ends-with?("a|b")
+]
+
+RESULT: (anchored ++ checks.trues ++ checks2.trues ++ checks3.trues ++ checks4.trues ++ checks5.trues ++ (case-tests values) ++ (computed-args values))
         all-true?
         then(:PASS, :FAIL)

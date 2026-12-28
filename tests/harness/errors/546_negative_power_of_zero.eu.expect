@@ -1,0 +1,4 @@
+exit: 1
+stderr: "division by zero in a negative power"
+stderr-absent: "numeric domain"
+location: 2:11

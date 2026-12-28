@@ -220,6 +220,14 @@ pub struct SourceLoader {
     /// cache: see [`Self::without_git_fetch`].
     #[cfg(not(target_arch = "wasm32"))]
     fetch_git_imports: bool,
+    /// The files to be type checked in full, whatever uses their declarations
+    /// ([`Self::check_in_full`]).
+    checked_files: Vec<usize>,
+    /// The path each of the user's own files was read from, in canonical form.
+    real_paths: HashMap<usize, PathBuf>,
+    /// The text of standard input, when another loader has already read it
+    /// ([`Self::share_stdin`]).
+    stdin: Option<String>,
     /// Whether [`Self::diagnose_to_stderr`] writes JSON Lines
     /// (`--error-format json`) rather than the human-readable form.
     json_diagnostics: bool,
@@ -253,6 +261,9 @@ impl Default for SourceLoader {
             current_git_context: None,
             #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
+            checked_files: Vec::new(),
+            real_paths: HashMap::new(),
+            stdin: None,
             json_diagnostics: false,
         }
     }
@@ -287,6 +298,9 @@ impl SourceLoader {
             current_git_context: None,
             #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
+            checked_files: Vec::new(),
+            real_paths: HashMap::new(),
+            stdin: None,
             json_diagnostics: false,
         }
     }
@@ -295,6 +309,12 @@ impl SourceLoader {
     pub fn with_args(mut self, args: Vec<String>) -> Self {
         self.args = args;
         self
+    }
+
+    /// Take the text of standard input from `other`, which has read it: a
+    /// second read would find it empty.
+    pub fn share_stdin(&mut self, other: &SourceLoader) {
+        self.stdin = other.source_text(&Locator::StdIn).map(str::to_string);
     }
 
     /// Read git imports from the cache only, and make one that is not there an
@@ -865,6 +885,12 @@ impl SourceLoader {
         // not write and cannot change.
         if is_library {
             self.source_map.mark_resource_file(id);
+        } else if let Locator::Fs(path) = locator {
+            // On WASM there is no such path.
+            let path = self.resolve_fs_path(path).ok();
+            if let Some(real) = path.and_then(|p| Path::new(&p).canonicalize().ok()) {
+                self.real_paths.insert(id, real);
+            }
         }
         Ok(id)
     }
@@ -1190,8 +1216,16 @@ impl SourceLoader {
     /// block-level DCE (filtering unreferenced members from
     /// `DefaultBlockLet` bindings that are only accessed via static
     /// Lookup patterns).
+    ///
+    /// The definitions in [`Self::checked_files`] are all kept.
     pub fn eliminate(&mut self) -> Result<(), EucalyptError> {
-        self.core.expr = prune::prune(&self.core.expr);
+        let checked = |smid| {
+            self.source_map
+                .source_info_for_smid(smid)
+                .and_then(|info| info.file)
+                .is_some_and(|file| self.checked_files.contains(&file))
+        };
+        self.core.expr = prune::prune_keeping(&self.core.expr, &checked);
         self.core.expr = compress::compress(&self.core.expr)?;
         Ok(())
     }
@@ -1219,6 +1253,58 @@ impl SourceLoader {
             .map(|i| self.translation_units.get(i).expect("merging unknown unit"));
         self.core = TranslationUnit::merge(units.cloned())?;
         Ok(())
+    }
+
+    /// Keep every declaration of the `named` inputs, and of the files of the
+    /// user's that they import, for the type checker to visit.
+    ///
+    /// A git import is left out: its text is fixed by a commit, so a warning
+    /// in a part of it that nothing uses is not one the reader can act on.
+    pub fn check_in_full(&mut self, named: &[Input]) -> Result<(), EucalyptError> {
+        for input in named {
+            for unit in self.imports.unit_inputs(input)? {
+                let Some(id) = self.locators.get(unit.locator()) else {
+                    continue;
+                };
+                // A file that a git import itself imports is read from the git
+                // cache, so it is held under another name than its locator's.
+                let is_own_name = self
+                    .files
+                    .get(*id)
+                    .is_ok_and(|f| *f.name() == unit.locator().to_string());
+                if unit.format() == "eu"
+                    && !matches!(unit.locator(), Locator::Git { .. } | Locator::Pseudo(_))
+                    && self.source_map.is_user_file(*id)
+                    && is_own_name
+                    && !self
+                        .checked_files
+                        .iter()
+                        .any(|other| self.same_file(*other, *id))
+                {
+                    self.checked_files.push(*id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The files [`Self::check_in_full`] chose.
+    pub fn checked_files(&self) -> &[usize] {
+        &self.checked_files
+    }
+
+    /// The canonical path of a file of the user's own.
+    pub fn real_path(&self, file: usize) -> Option<&Path> {
+        self.real_paths.get(&file).map(PathBuf::as_path)
+    }
+
+    /// Whether two loaded files are one, perhaps reached by different paths
+    /// (`lib/a.eu` on the command line, `a.eu` in an import beside it).
+    fn same_file(&self, a: usize, b: usize) -> bool {
+        a == b
+            || self
+                .real_path(a)
+                .is_some_and(|path| self.real_path(b) == Some(path))
     }
 
     /// Collect all explicit inputs into a named collection then merge
@@ -1275,7 +1361,7 @@ impl SourceLoader {
     /// vocabulary (eu-1tkk.7.12).
     ///
     /// Mirrors the reconciliation `cargo xtask prelude-compile` performs
-    /// when building `PreludeBlob::blame` (`xtask/src/main.rs`) — this is
+    /// when building `PreludeBlob::blame` (`src/driver/prelude_blob.rs`) — this is
     /// the same conversion, but for the source-compiled-prelude path
     /// (`cargo test`'s default, and any dev build without a generated
     /// blob). Callable any time after loading, since it only borrows
@@ -1447,6 +1533,9 @@ impl SourceLoader {
 
     /// Read source from stdin
     fn read_stdin(&mut self) -> Result<String, EucalyptError> {
+        if let Some(text) = &self.stdin {
+            return Ok(text.clone());
+        }
         input::read_stdin().map_err(|e| match e.kind() {
             input::TOO_LONG => could_not_be_read("standard input", e),
             _ => e.into(),
@@ -1710,7 +1799,7 @@ pub mod tests {
     /// A plain string does not process `\"`, so a prelude doc string
     /// written with it ends at the `\` and leaves stray names behind.
     /// `cargo xtask prelude-compile` rejects that (see the matching test
-    /// in `xtask/src/main.rs`); the source path must too, rather than
+    /// in `src/driver/prelude_blob.rs`); the source path must too, rather than
     /// letting pruning hide it (eu-oaz72.125).
     #[test]
     fn source_prelude_rejects_doc_string_with_escaped_quote() {

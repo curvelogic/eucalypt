@@ -6152,6 +6152,40 @@ pub fn test_typecheck_206_imported_aliases_registered() {
     run_typecheck_test("206_imported_aliases_registered.eu");
 }
 
+/// A test inside a branch narrows what the branch already knows.
+#[test]
+pub fn test_typecheck_207_nested_narrowing() {
+    run_typecheck_test("207_nested_narrowing.eu");
+}
+
+/// `list?` and `block?` keep the element and field types already known.
+#[test]
+pub fn test_typecheck_208_narrowing_keeps_known_type() {
+    run_typecheck_test("208_narrowing_keeps_known_type.eu");
+}
+
+/// A user's own `head`, `drop` or `lookup` has the type it declares.
+#[test]
+pub fn test_typecheck_209_own_function_named_as_prelude() {
+    run_typecheck_test("209_own_function_named_as_prelude.eu");
+}
+
+/// A block type inferred from use is shown by the fields read.
+#[test]
+pub fn test_typecheck_210_inferred_block_names_its_fields() {
+    run_typecheck_test("210_inferred_block_names_its_fields.eu");
+}
+
+#[test]
+pub fn test_typecheck_211_recursive_type_narrowing() {
+    run_typecheck_test("211_recursive_type_narrowing.eu");
+}
+
+#[test]
+pub fn test_typecheck_212_name_defined_by_itself() {
+    run_typecheck_test("212_name_defined_by_itself.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]
@@ -9714,6 +9748,41 @@ pub fn test_error_542_partial_application_too_many_pending() {
 #[test]
 pub fn test_error_543_partial_application_too_many_supplied() {
     run_error_test(&error_opts("543_partial_application_too_many_supplied.eu"));
+}
+
+#[test]
+pub fn test_error_544_running_sum_overflow() {
+    run_error_test(&error_opts("544_running_sum_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_545_float_overflow() {
+    run_error_test(&error_opts("545_float_overflow.eu"));
+}
+
+#[test]
+pub fn test_error_546_negative_power_of_zero() {
+    run_error_test(&error_opts("546_negative_power_of_zero.eu"));
+}
+
+#[test]
+pub fn test_error_547_transpose_ragged_rows() {
+    run_error_test(&error_opts("547_transpose_ragged_rows.eu"));
+}
+
+#[test]
+pub fn test_error_548_local_time_skipped() {
+    run_error_test(&error_opts("548_local_time_skipped.eu"));
+}
+
+#[test]
+pub fn test_error_549_date_seconds_out_of_range() {
+    run_error_test(&error_opts("549_date_seconds_out_of_range.eu"));
+}
+
+#[test]
+pub fn test_error_550_pp_array_not_serialisable() {
+    run_error_test(&error_opts("550_pp_array_not_serialisable.eu"));
 }
 
 /// Sorting does not depend on the order of its input: a list already in order,

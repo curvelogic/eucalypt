@@ -84,14 +84,6 @@ pub fn verify_level() -> u8 {
     GC_VERIFY_LEVEL.load(Ordering::Relaxed)
 }
 
-/// Returns `true` when post-mark verification is enabled (level >= 1).
-///
-/// Backward-compatible wrapper around `verify_level()`.
-#[inline]
-pub fn verify_enabled() -> bool {
-    verify_level() >= 1
-}
-
 /// Fill a memory region with the poison pattern.
 ///
 /// # Safety
