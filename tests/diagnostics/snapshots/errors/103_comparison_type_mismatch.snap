@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: -
 primary: user tests/harness/errors/103_comparison_type_mismatch.eu:2:11
 help-lines: 0
@@ -18,11 +18,17 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '>'
+  ┌─ tests/harness/errors/103_comparison_type_mismatch.eu:2:13
+  │
+2 │ result: 5 > "hello"
+  │             ^^^^^^^ expected number, found "hello"
+
 error: cannot compare incompatible types with '>': operands must both be numbers, strings, symbols, or datetimes
   ┌─ tests/harness/errors/103_comparison_type_mismatch.eu:2:11
   │
 2 │ result: 5 > "hello"
-  │           ^
+  │           ^ ------- expected number, found "hello"
   │
   = while evaluating (outermost first):
     - result at 103_comparison_type_mismatch.eu:2:11

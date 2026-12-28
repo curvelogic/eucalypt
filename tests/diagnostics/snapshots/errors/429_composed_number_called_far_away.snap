@@ -18,11 +18,11 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-warning: type mismatch calling ';'
+warning: type mismatch calling ';': no matching overload
   ┌─ tests/harness/errors/429_composed_number_called_far_away.eu:2:19
   │
 2 │ fs: { a: (+ 1) ; (-1), b: inc }
-  │                   ^^ expected b → c, found number
+  │                   ^^ expected a → b | Lens(c, a) | Traversal(c, a), found number
   │
   = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
 
