@@ -1,8 +1,8 @@
 name: Weekly fuzz run
 
 # Runs each cargo-fuzz target in fuzz/ for a fixed time, starting from the
-# inputs the last run on master kept. A crash fails the job, and the job's
-# summary gives the input that caused it. See fuzz/README.md.
+# inputs the last run on master kept. A crash, or outside fuzz_evaluator a hang
+# or a lack of memory, fails the job, and the job's summary gives the input. See fuzz/README.md.
 #
 # The repository is public, so a crash found here is public too.
 
@@ -91,6 +91,7 @@ jobs:
               echo "base64 -d > input <<'END'"
               base64 "$input"
               echo "END"
+              echo "ulimit -s 1048576"
               echo "cp Cargo.lock fuzz/ && cargo +nightly fuzz run $TARGET input"
               echo '```'
               echo

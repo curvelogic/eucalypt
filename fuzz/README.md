@@ -12,7 +12,9 @@ Each takes arbitrary bytes and must never panic.
 
 `.github/workflows/fuzz.yaml` runs them every Sunday, for 20 minutes each, and
 keeps the inputs that reached new code for the next run. A crash fails the run,
-and its summary gives the input and how to reproduce it.
+and its summary gives the input and how to reproduce it. So does an input that
+takes 30 seconds or 2.5 GB, except in `fuzz_evaluator`, where a program may
+rightly run for ever.
 
 To run one yourself, with a nightly toolchain and `cargo install cargo-fuzz`:
 
