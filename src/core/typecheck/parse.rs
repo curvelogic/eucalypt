@@ -377,6 +377,29 @@ impl<'a> Lexer<'a> {
     }
 }
 
+/// The names of the built-in types, for suggestions.
+pub(super) const TYPE_KEYWORDS: &[&str] = &[
+    "number",
+    "string",
+    "symbol",
+    "bool",
+    "null",
+    "datetime",
+    "any",
+    "top",
+    "never",
+    "set",
+    "vec",
+    "array",
+    "block",
+    "dict",
+    "IO",
+    "Lens",
+    "Traversal",
+    "NonEmpty",
+    "ExecutionError",
+];
+
 // ── AliasRef ────────────────────────────────────────────────────────────────
 
 /// A reference to a type alias inside a type-annotation string.
@@ -1166,7 +1189,7 @@ impl<'a> Parser<'a> {
                             }
                         }
                     }
-                    self.advance()?; // consume '}'
+                    self.expect(&Token::RBrace)?;
                     break;
                 }
                 Token::RBrace => {
@@ -1592,6 +1615,19 @@ mod tests {
     }
 
     // ── Primitives ──────────────────────────────────────────────────────────
+
+    #[test]
+    fn an_open_record_has_to_end() {
+        for text in [
+            "{a: number, ..",
+            "{a: number, .. ]",
+            "{a: number, .., b: number}",
+        ] {
+            assert!(parse_type(text).is_err(), "{text}");
+        }
+        assert!(parse_type("{a: number, ..}").is_ok());
+        assert!(parse_type("{a: number, ..r}").is_ok());
+    }
 
     #[test]
     fn parse_primitives() {

@@ -1417,6 +1417,7 @@ fn run_pipeline(
     // would otherwise be lost before the type checker runs on the pruned expr.
     let alias_types_pre = crate::core::typecheck::check::extract_aliases(&loader.core().expr);
 
+    loader.extract_type_names();
     if let Err(e) = loader.eliminate() {
         return Err(make_pipeline_error(&loader, &e));
     }

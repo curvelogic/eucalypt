@@ -409,7 +409,7 @@ binding warns and registers nothing.
 | `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
-| `a`, `b`           | type variable (kind `*`)               |
+| `a`, `b`           | type variable (kind `*`); a longer name must be used twice or bound by `forall`, or it is an unknown type |
 | `m a`              | constructor application (`m` of kind `* -> *` applied to `a`) |
 | `forall a. T`      | explicit quantification over kind-`*` variable |
 | `forall (m :: * -> *) a. T` | explicit quantification with kind annotation |

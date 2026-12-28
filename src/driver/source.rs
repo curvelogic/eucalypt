@@ -80,7 +80,10 @@ use codespan_reporting::term::termcolor::{ColorChoice, NoColor, StandardStream};
 use std::io;
 use std::iter;
 use std::path::PathBuf;
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use super::io::{
     create_args_pseudoblock, create_io_pseudoblock, create_io_pseudoblock_deterministic,
@@ -205,6 +208,9 @@ pub struct SourceLoader {
     /// resolution (the `eu` binary, the tester) retrieve these via
     /// `type_aliases()` after `prepare()` completes.
     early_type_aliases: HashMap<String, crate::core::typecheck::types::Type>,
+    /// The names of the type aliases that the full (unpruned) expression
+    /// declares.
+    declared_type_names: HashSet<String>,
     /// Git repository/commit context for cached files, keyed by their
     /// absolute cache path — see [`GitContext`].
     #[cfg(not(target_arch = "wasm32"))]
@@ -254,6 +260,7 @@ impl Default for SourceLoader {
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
             early_type_aliases: HashMap::new(),
+            declared_type_names: HashSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -291,6 +298,7 @@ impl SourceLoader {
             prelude_blob: None,
             pending_parse_errors: Vec::new(),
             early_type_aliases: HashMap::new(),
+            declared_type_names: HashSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -1425,6 +1433,21 @@ impl SourceLoader {
     pub fn extract_visibility(&mut self) {
         let expr = self.core.expr.clone();
         self.unit_interface.extract_visibility_from_expr(&expr);
+    }
+
+    /// Record the names of the type aliases that the merged core expression
+    /// declares, for [`Self::declared_type_names`].
+    ///
+    /// Must be called BEFORE `eliminate()`, which removes a declaration that
+    /// only annotations refer to.
+    pub fn extract_type_names(&mut self) {
+        self.declared_type_names =
+            crate::core::typecheck::names::declared_type_names(&self.core.expr);
+    }
+
+    /// The type aliases found by [`Self::extract_type_names`].
+    pub fn declared_type_names(&self) -> &HashSet<String> {
+        &self.declared_type_names
     }
 
     /// Extract demand (cardinality/strictness) annotations for exported bindings

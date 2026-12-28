@@ -417,6 +417,24 @@ impl Eq for Type {}
 
 impl Type {
     /// Call `f` with each type directly inside this one.
+    pub fn for_each_child<'t>(&'t self, f: &mut dyn FnMut(&'t Type)) {
+        match self {
+            Type::App(a, b) | Type::Function(a, b) => {
+                f(a);
+                f(b);
+            }
+            Type::Tuple(parts) | Type::Union(parts) => parts.iter().for_each(f),
+            Type::PrefixList { prefix, tail } => {
+                prefix.iter().for_each(&mut *f);
+                f(tail);
+            }
+            Type::Record { fields, .. } => fields.values().for_each(|fp| f(fp.ty())),
+            Type::Mu(_, body) | Type::Lam(_, body) | Type::Forall(_, body) => f(body),
+            _ => {}
+        }
+    }
+
+    /// [`Self::for_each_child`], to change them.
     pub fn for_each_child_mut(&mut self, f: &mut dyn FnMut(&mut Type)) {
         match self {
             Type::App(a, b) | Type::Function(a, b) => {

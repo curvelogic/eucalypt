@@ -31,7 +31,7 @@ use crate::{
     common::sourcemap::{intrinsic_display_name, HasSmid, Smid},
     core::{
         binding::{BoundVar, Var},
-        expr::{BlockMap, Expr, LetType, Primitive, RcExpr},
+        expr::{BlockMap, CoreBinding, Expr, LetType, Primitive, RcExpr},
         typecheck::{
             error::{CallSite, TypeWarning, UncallableOperand},
             parse,
@@ -374,6 +374,10 @@ pub struct Checker {
     /// parse failure from being reported more than once.
     warned_annotation_smids: HashSet<Smid>,
 
+    /// Whether the bindings of an enclosing let are being synthesised for the
+    /// aliases they declare alone (see [`Self::register_sibling_aliases`]).
+    finding_aliases: bool,
+
     /// The fields each parameter inferred to be a block is read for, by the
     /// row variable standing for the rest of the block, to name them in a
     /// message.
@@ -405,6 +409,7 @@ impl Checker {
             seed_branch_shapes: HashMap::new(),
             operator_overloads: HashMap::new(),
             warned_annotation_smids: HashSet::new(),
+            finding_aliases: false,
             inferred_row_fields: HashMap::new(),
         }
     }
@@ -520,7 +525,7 @@ impl Checker {
     /// Shared by let synthesis and the block-parameter scan, which pushes
     /// the frames of a lambda body to recognise the branchers it defines
     /// (eu-oaz72.204).
-    fn classify_let_frame(&mut self, pattern: &[crate::core::expr::CoreBinding<RcExpr>]) {
+    fn classify_let_frame(&mut self, pattern: &[CoreBinding<RcExpr>]) {
         // BranchShape + ProjectionShape classification.
         //
         // Eagerly classify each binding as a branch combinator (§A5.3)
@@ -774,66 +779,16 @@ impl Checker {
         resolve_aliases(ty, &self.aliases)
     }
 
-    /// Register aliases from a `types:` sub-block in a metadata expression.
+    /// Register the aliases of a `types:` sub-block in a metadata expression.
     ///
-    /// Looks for a `types: { Name: "type string", … }` entry in `meta`.
-    /// Each key becomes an alias name; each value is parsed as a type string
-    /// and registered.  Entries with unparseable type strings are skipped
-    /// (see [`Checker::register_alias_string`]).
+    /// Entries that are not type strings are skipped (see
+    /// [`Checker::register_alias_string`]).
     fn register_aliases_from_meta(&mut self, meta: &RcExpr) {
-        let meta_block = match &*meta.inner {
-            Expr::Block(_, b) => b,
-            _ => return,
-        };
-
-        let types_expr = match meta_block.get("types") {
-            Some(e) => e,
-            None => return,
-        };
-
-        // In source, `types: { Point: "string" }` desugars the inner block to
-        // `let Point = "string" in { Point: Point }`.  Walk the Let chain to
-        // collect bindings, then fall back to direct Block iteration for
-        // expressions that were constructed directly (e.g. in unit tests).
-        self.register_aliases_from_types_expr(types_expr);
-    }
-
-    /// Extract alias entries from a `types:` value expression.
-    ///
-    /// Handles both:
-    /// - Desugared form: `let Name = "type" in { … }` (normal source code)
-    /// - Direct block form: `{ Name: "type" }` (unit-test core construction)
-    fn register_aliases_from_types_expr(&mut self, expr: &RcExpr) {
-        match &*expr.inner {
-            // A `types:` block that computes an entry is wrapped in the earlier
-            // units' lets that the entry uses (`RcExpr::merge_in`). What they
-            // bind are not aliases.
-            Expr::Let(_, scope, LetType::UnitScopeLet) => {
-                self.register_aliases_from_types_expr(&scope.body);
+        for_each_types_entry(meta, &mut |name, value| {
+            if let Some(type_str) = extract_string_literal(value) {
+                self.register_alias_string(name, &type_str, value.smid());
             }
-            // An imported file with metadata of its own, such as a doc string,
-            // gives it to the block.
-            Expr::Meta(_, e, _) => self.register_aliases_from_types_expr(e),
-            Expr::Let(_, scope, _) => {
-                // Each binding in the scope corresponds to one alias declaration.
-                for b in &scope.pattern {
-                    if let Some(type_str) = extract_string_literal(&b.expr) {
-                        self.register_alias_string(&b.name, &type_str, b.expr.smid());
-                    }
-                }
-                // Continue into the body in case of nested let-chains.
-                self.register_aliases_from_types_expr(&scope.body);
-            }
-            Expr::Block(_, b) => {
-                // Direct block form (unit tests / hand-built core expressions).
-                for (alias_name, type_str_expr) in b.iter() {
-                    if let Some(type_str) = extract_string_literal(type_str_expr) {
-                        self.register_alias_string(alias_name, &type_str, type_str_expr.smid());
-                    }
-                }
-            }
-            _ => {}
-        }
+        });
     }
 
     /// Register the alias `name` for the type string at `smid`.
@@ -859,7 +814,7 @@ impl Checker {
     /// - `type-def: true` — returns `binding_name` (the declaration's own name).
     ///
     /// Returns `None` when no `type-def` key is present.
-    fn extract_type_def_name(value: &RcExpr, binding_name: &str) -> Option<String> {
+    pub(super) fn extract_type_def_name(value: &RcExpr, binding_name: &str) -> Option<String> {
         let meta = match &*value.inner {
             Expr::Meta(_, _, m) => m,
             _ => return None,
@@ -885,7 +840,7 @@ impl Checker {
     /// - `result-def: true` — returns `binding_name` (the declaration's own name).
     ///
     /// Returns `None` when no `result-def` key is present.
-    fn extract_result_def_name(value: &RcExpr, binding_name: &str) -> Option<String> {
+    pub(super) fn extract_result_def_name(value: &RcExpr, binding_name: &str) -> Option<String> {
         let meta = match &*value.inner {
             Expr::Meta(_, _, m) => m,
             _ => return None,
@@ -931,7 +886,17 @@ impl Checker {
         };
 
         let (type_str, is_hint): (String, bool) = if let Some(e) = block.get("type") {
-            (extract_string_literal(e)?, false)
+            let Some(type_str) = extract_string_literal(e) else {
+                if is_interpolated(e) && self.warned_annotation_smids.insert(e.smid()) {
+                    self.warnings.push(
+                        TypeWarning::new("type annotation ignored: it is an interpolated string")
+                            .at(e.smid())
+                            .with_note("write a type that has braces as s\"{…}\""),
+                    );
+                }
+                return None;
+            };
+            (type_str, false)
         } else {
             let e = block.get("__type_hint")?;
             (extract_string_literal(e)?, true)
@@ -1059,150 +1024,9 @@ impl Checker {
 
             // ── Let ───────────────────────────────────────────────────────────
             Expr::Let(_, scope, _) => {
-                // Two-pass approach so that annotated bindings are visible when
-                // synthesising the values of their sibling bindings.
-                //
-                // Pass 1: pre-seed the frame with annotation schemes (or a
-                // `mono(any)` placeholder for unannotated bindings).
-                let mut frame: HashMap<String, TypeScheme> = HashMap::new();
-                for b in &scope.pattern {
-                    let scheme = self
-                        .annotation_scheme_of(&b.expr)
-                        .unwrap_or(TypeScheme::mono(Type::Any));
-                    frame.insert(b.name.clone(), scheme);
-                }
-
-                self.push_scope(frame);
-                self.classify_let_frame(&scope.pattern);
-
-                // Pass 1b: a `result-def` binding whose `type:` ends in `→ _`
-                // exposes its inferred return type to callers, wherever they
-                // are in the block (decision 69, eu-7c6er).  Pass 2 refines it
-                // once earlier siblings have their synthesised types.
-                for b in &scope.pattern {
-                    self.expose_inferred_result_def(&b.name, &b.expr);
-                }
-
-                // Pass 2: synthesise each binding value — triggers consistency
-                // checks against any annotations.  For unannotated bindings,
-                // replace the placeholder with the synthesised mono type so
-                // later sibling bindings and the body can use it.
-                for b in &scope.pattern {
-                    let name = &b.name;
-                    let value = &b.expr;
-                    let synthesised = self.synthesise_binding_value(value);
-                    let synthesised = self.resolve_monad_constructors(value, synthesised);
-                    let placeholder = TypeScheme::mono(Type::Any);
-                    if let Some(frame) = self.scope_stack.front_mut() {
-                        if frame.get(name) == Some(&placeholder) {
-                            frame.insert(name.clone(), TypeScheme::mono(synthesised.clone()));
-                        }
-                    }
-                    let value_smid = value.smid();
-                    // Register `type-def:` alias when present.
-                    if has_true_metadata_key(value, "type-def") && !is_normal_identifier(name) {
-                        // `:type-def` / `type-def: true` on an operator binding —
-                        // no meaningful alias name; warn and skip.
-                        self.warnings.push(
-                            TypeWarning::new(
-                                "`type-def: true` requires a normal-identifier binding name",
-                            )
-                            .at(value_smid),
-                        );
-                    } else if matches!(&*value.inner, Expr::Meta(_, _, meta)
-                        if annotation_infers_return(meta))
-                        && Self::extract_type_def_name(value, name).is_some()
-                    {
-                        // `→ _` is a `result-def` request; it has no meaning
-                        // for the full function type `type-def` registers.
-                        self.warnings.push(
-                            TypeWarning::new(
-                                "`type-def` cannot use a `type:` ending in `→ _`, which only \
-                                 `result-def` infers — give a concrete return type",
-                            )
-                            .at(value_smid),
-                        );
-                    } else if let Some(alias_name) = Self::extract_type_def_name(value, name) {
-                        // Use the explicit `type:` annotation if given; otherwise
-                        // the synthesised type (inferred from the value shape),
-                        // widening literal types to their base types so that
-                        // e.g. `:circle` becomes `symbol`.
-                        let alias_ty = if let Expr::Meta(_, _, meta) = &*value.inner {
-                            self.extract_annotation(meta).map(|(ty, _, _, _)| ty)
-                        } else {
-                            None
-                        }
-                        .unwrap_or_else(|| synthesised.clone().widen_literals());
-                        self.register_alias(alias_name, alias_ty);
-                    }
-                    // Register `result-def:` alias when present.
-                    if has_true_metadata_key(value, "result-def") && !is_normal_identifier(name) {
-                        // `result-def: true` on an operator binding — no meaningful
-                        // alias name; warn and skip.
-                        self.warnings.push(
-                            TypeWarning::new(
-                                "`result-def: true` requires a normal-identifier binding name",
-                            )
-                            .at(value_smid),
-                        );
-                    } else if let Some(alias_name) = Self::extract_result_def_name(value, name) {
-                        // Use the explicit `type:` annotation if given; otherwise
-                        // the type inferred from the value, widening literal
-                        // types to their base types.
-                        let (annotated, infers) = match &*value.inner {
-                            Expr::Meta(_, _, meta) => (
-                                self.extract_annotation(meta).map(|(ty, _, _, _)| ty),
-                                annotation_infers_return(meta),
-                            ),
-                            _ => (None, false),
-                        };
-                        let return_ty = match annotated {
-                            Some(ty) if infers => {
-                                self.infer_result_def_return(value, Some(&ty), &synthesised)
-                            }
-                            Some(ty) => final_return_type(ty),
-                            None => self.infer_result_def_return(value, None, &synthesised),
-                        };
-                        match return_ty {
-                            Some(Type::Any) => {
-                                self.warnings.push(
-                                    TypeWarning::new(
-                                        "`result-def` on a function annotated to return `any` \
-                                         registers nothing useful — write `→ _` as the return \
-                                         type to infer it from the body",
-                                    )
-                                    .at(value_smid),
-                                );
-                            }
-                            Some(return_ty) => {
-                                if infers {
-                                    self.expose_return_type(name, return_ty.clone());
-                                }
-                                self.register_alias(alias_name, return_ty)
-                            }
-                            None if infers => {
-                                self.warnings.push(
-                                    TypeWarning::new(
-                                        "`result-def` inferred only `any` for `_` — give a \
-                                         concrete return type in its place",
-                                    )
-                                    .at(value_smid),
-                                );
-                            }
-                            None => {
-                                self.warnings.push(
-                                    TypeWarning::new(
-                                        "`result-def` found no return type to capture — give a \
-                                         function binding a `type:` annotation, or use `type-def` \
-                                         for a non-function binding",
-                                    )
-                                    .at(value_smid),
-                                );
-                            }
-                        }
-                    }
-                }
-
+                self.register_sibling_aliases(&scope.pattern);
+                self.push_annotated_frame(&scope.pattern);
+                self.synthesise_bindings(&scope.pattern);
                 let body_type = self.synthesise(&scope.body);
                 self.pop_scope();
                 body_type
@@ -1233,6 +1057,200 @@ impl Checker {
 
             // ── Everything else ───────────────────────────────────────────────
             _ => Type::Any,
+        }
+    }
+
+    /// Register the type aliases that the bindings of a let declare, so that
+    /// an annotation may use one declared after it.
+    ///
+    /// An alias with a type of its own is read from its metadata. One inferred
+    /// from its value needs the types of its siblings, so for those the
+    /// bindings are synthesised once in advance, for the aliases alone.
+    fn register_sibling_aliases(&mut self, pattern: &[CoreBinding<RcExpr>]) {
+        let mut any_inferred = false;
+        for b in pattern {
+            let Expr::Meta(_, _, meta) = &*b.expr.inner else {
+                continue;
+            };
+            self.register_aliases_from_meta(meta);
+            let type_def = Self::extract_type_def_name(&b.expr, &b.name);
+            let result_def = Self::extract_result_def_name(&b.expr, &b.name);
+            if type_def.is_none() && result_def.is_none() {
+                continue;
+            }
+            match self.extract_annotation(meta) {
+                Some((ty, _, _, _)) if !annotation_infers_return(meta) => {
+                    if let Some((name, ty)) = result_def.zip(final_return_type(ty.clone())) {
+                        self.register_alias(name, ty);
+                    }
+                    if let Some(name) = type_def {
+                        self.register_alias(name, ty);
+                    }
+                }
+                _ => any_inferred = true,
+            }
+        }
+
+        // Within such a pass the aliases of inner lets are found in order, so
+        // that nesting does not double the work at each level.
+        if any_inferred && !self.finding_aliases {
+            self.finding_aliases = true;
+            let reported = self.warnings.len();
+            let lambda_params = self.lambda_params.clone();
+            let warned_annotation_smids = self.warned_annotation_smids.clone();
+            self.push_annotated_frame(pattern);
+            self.synthesise_bindings(pattern);
+            self.pop_scope();
+            self.warnings.truncate(reported);
+            self.lambda_params = lambda_params;
+            self.warned_annotation_smids = warned_annotation_smids;
+            self.finding_aliases = false;
+        }
+    }
+
+    /// Push the frame of a let: the annotated type of each binding, or an
+    /// `any` placeholder for one that has none, so that annotated bindings are
+    /// visible when synthesising their siblings.
+    fn push_annotated_frame(&mut self, pattern: &[CoreBinding<RcExpr>]) {
+        let mut frame: HashMap<String, TypeScheme> = HashMap::new();
+        for b in pattern {
+            let scheme = self
+                .annotation_scheme_of(&b.expr)
+                .unwrap_or(TypeScheme::mono(Type::Any));
+            frame.insert(b.name.clone(), scheme);
+        }
+        self.push_scope(frame);
+        self.classify_let_frame(pattern);
+    }
+
+    /// Synthesise the bindings of the let whose frame has just been pushed,
+    /// checking each against its annotation, recording the types of the others
+    /// in the frame, and registering the aliases they declare.
+    fn synthesise_bindings(&mut self, pattern: &[CoreBinding<RcExpr>]) {
+        // Pass 1b: a `result-def` binding whose `type:` ends in `→ _`
+        // exposes its inferred return type to callers, wherever they
+        // are in the block (decision 69, eu-7c6er).  Pass 2 refines it
+        // once earlier siblings have their synthesised types.
+        for b in pattern {
+            self.expose_inferred_result_def(&b.name, &b.expr);
+        }
+
+        // Pass 2: synthesise each binding value — triggers consistency
+        // checks against any annotations.  For unannotated bindings,
+        // replace the placeholder with the synthesised mono type so
+        // later sibling bindings and the body can use it.
+        for b in pattern {
+            let name = &b.name;
+            let value = &b.expr;
+            let synthesised = self.synthesise_binding_value(value);
+            let synthesised = self.resolve_monad_constructors(value, synthesised);
+            let placeholder = TypeScheme::mono(Type::Any);
+            if let Some(frame) = self.scope_stack.front_mut() {
+                if frame.get(name) == Some(&placeholder) {
+                    frame.insert(name.clone(), TypeScheme::mono(synthesised.clone()));
+                }
+            }
+            let value_smid = value.smid();
+            // Register `type-def:` alias when present.
+            if has_true_metadata_key(value, "type-def") && !is_normal_identifier(name) {
+                // `:type-def` / `type-def: true` on an operator binding —
+                // no meaningful alias name; warn and skip.
+                self.warnings.push(
+                    TypeWarning::new("`type-def: true` requires a normal-identifier binding name")
+                        .at(value_smid),
+                );
+            } else if matches!(&*value.inner, Expr::Meta(_, _, meta)
+                if annotation_infers_return(meta))
+                && Self::extract_type_def_name(value, name).is_some()
+            {
+                // `→ _` is a `result-def` request; it has no meaning
+                // for the full function type `type-def` registers.
+                self.warnings.push(
+                    TypeWarning::new(
+                        "`type-def` cannot use a `type:` ending in `→ _`, which only \
+                         `result-def` infers — give a concrete return type",
+                    )
+                    .at(value_smid),
+                );
+            } else if let Some(alias_name) = Self::extract_type_def_name(value, name) {
+                // Use the explicit `type:` annotation if given; otherwise
+                // the synthesised type (inferred from the value shape),
+                // widening literal types to their base types so that
+                // e.g. `:circle` becomes `symbol`.
+                let alias_ty = if let Expr::Meta(_, _, meta) = &*value.inner {
+                    self.extract_annotation(meta).map(|(ty, _, _, _)| ty)
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| synthesised.clone().widen_literals());
+                self.register_alias(alias_name, alias_ty);
+            }
+            // Register `result-def:` alias when present.
+            if has_true_metadata_key(value, "result-def") && !is_normal_identifier(name) {
+                // `result-def: true` on an operator binding — no meaningful
+                // alias name; warn and skip.
+                self.warnings.push(
+                    TypeWarning::new(
+                        "`result-def: true` requires a normal-identifier binding name",
+                    )
+                    .at(value_smid),
+                );
+            } else if let Some(alias_name) = Self::extract_result_def_name(value, name) {
+                // Use the explicit `type:` annotation if given; otherwise
+                // the type inferred from the value, widening literal
+                // types to their base types.
+                let (annotated, infers) = match &*value.inner {
+                    Expr::Meta(_, _, meta) => (
+                        self.extract_annotation(meta).map(|(ty, _, _, _)| ty),
+                        annotation_infers_return(meta),
+                    ),
+                    _ => (None, false),
+                };
+                let return_ty = match annotated {
+                    Some(ty) if infers => {
+                        self.infer_result_def_return(value, Some(&ty), &synthesised)
+                    }
+                    Some(ty) => final_return_type(ty),
+                    None => self.infer_result_def_return(value, None, &synthesised),
+                };
+                match return_ty {
+                    Some(Type::Any) => {
+                        self.warnings.push(
+                            TypeWarning::new(
+                                "`result-def` on a function annotated to return `any` \
+                                 registers nothing useful — write `→ _` as the return \
+                                 type to infer it from the body",
+                            )
+                            .at(value_smid),
+                        );
+                    }
+                    Some(return_ty) => {
+                        if infers {
+                            self.expose_return_type(name, return_ty.clone());
+                        }
+                        self.register_alias(alias_name, return_ty)
+                    }
+                    None if infers => {
+                        self.warnings.push(
+                            TypeWarning::new(
+                                "`result-def` inferred only `any` for `_` — give a \
+                                 concrete return type in its place",
+                            )
+                            .at(value_smid),
+                        );
+                    }
+                    None => {
+                        self.warnings.push(
+                            TypeWarning::new(
+                                "`result-def` found no return type to capture — give a \
+                                 function binding a `type:` annotation, or use `type-def` \
+                                 for a non-function binding",
+                            )
+                            .at(value_smid),
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -1697,11 +1715,12 @@ impl Checker {
         //
         // The desugarer produces `App(Intrinsic("JOIN"), [List(…), sep])` for
         // interpolated strings.  The result is always a string regardless of
-        // the interpolated values, so return `String` directly.
-        if let Expr::Intrinsic(_, name) = &*func.inner {
-            if name == "JOIN" {
-                return Type::String;
+        // the interpolated values, which are checked for themselves alone.
+        if is_intrinsic(func, "JOIN") {
+            for arg in args {
+                self.synthesise(arg);
             }
+            return Type::String;
         }
 
         // ── Spine flattening + branch recognition (§A5.2, §A5.3) ─────────────
@@ -1711,9 +1730,16 @@ impl Checker {
         let (head, prefix_args) = flatten_app_spine(func);
         let spine_args: Vec<&RcExpr> = prefix_args.iter().copied().chain(args.iter()).collect();
 
+        // The call site this application represents, carried on every
+        // argument-mismatch warning it emits so a later runtime error blamed
+        // on the same call can pick the warning up (eu-1tkk.7.40).
+        let call_site = CallSite::new(head.smid(), smid);
+
         if let Some(shape) = self.recognise_brancher(head) {
             if spine_args.len() == shape.arity {
-                if let Some(ty) = self.synthesise_branch_with_shape(&shape, head, &spine_args) {
+                if let Some(ty) =
+                    self.synthesise_branch_with_shape(&shape, head, &spine_args, call_site)
+                {
                     return ty;
                 }
             }
@@ -1734,14 +1760,24 @@ impl Checker {
         let special = self.special_fn(head);
         if spine_args.len() == 2 && matches!(special, Some(SpecialFn::Lookup | SpecialFn::LookupIn))
         {
-            let key_type = self.synthesise(spine_args[0]);
-            if let Type::LiteralSymbol(key) = key_type {
-                let block_type = self.synthesise(spine_args[1]);
-                let smid = spine_args[0].smid();
-                return self.synthesise_lookup_with_literal_key(&key, &block_type, smid);
-            }
-            // Non-literal key — gradual (key may be absent at runtime).
-            return Type::Any;
+            let (key, block) = match special {
+                Some(SpecialFn::LookupIn) => (spine_args[1], spine_args[0]),
+                _ => (spine_args[0], spine_args[1]),
+            };
+            let any_block = Type::Record {
+                fields: BTreeMap::new(),
+                open: true,
+                rows: vec![],
+            };
+            let key_type = self.expect_argument(key, &Type::Symbol, head, call_site);
+            let block_type = self.expect_argument(block, &any_block, head, call_site);
+            // A key that is not literal may be absent at run time: gradual.
+            return match key_type {
+                Type::LiteralSymbol(name) => {
+                    self.synthesise_lookup_with_literal_key(&name, &block_type, key.smid())
+                }
+                _ => Type::Any,
+            };
         }
 
         // ── HEAD/TAIL-on-Tuple precise typing (§A6.8) ────────────────────────
@@ -1812,7 +1848,7 @@ impl Checker {
         // is applied to a `Tuple([T₀,…,Tₙ])`, return `Tᵢ` precisely.
         // This handles `second(Tuple([K,V])) → V`, `value(Tuple([K,V])) → V`, etc.
         //
-        // Head/first/key at index 0 are already handled by is_head_or_tail above;
+        // Head/first/key at index 0 are already handled by `special_fn` above;
         // this path covers index ≥ 1 (and also 0 for completeness via bound vars).
         if spine_args.len() == 1 {
             if let Some(index) = self.recognise_projection_index(head) {
@@ -1873,11 +1909,6 @@ impl Checker {
             }
             _ => None,
         };
-
-        // The call site this application represents, carried on every
-        // argument-mismatch warning it emits so a later runtime error blamed
-        // on the same call can pick the warning up (eu-1tkk.7.40).
-        let call_site = CallSite::new(head.smid(), smid);
 
         // ── Uncallable argument to an operator's function parameter ─────────
         //
@@ -2405,6 +2436,25 @@ impl Checker {
 
     // ── Flow-sensitive narrowing ──────────────────────────────────────────────
 
+    /// Synthesise `arg`, an argument of `func` in a call typed by a rule of its
+    /// own, and warn if it is not an `expected`, as [`Self::apply_one`] does in
+    /// any other call.
+    fn expect_argument(
+        &mut self,
+        arg: &RcExpr,
+        expected: &Type,
+        func: &RcExpr,
+        call_site: CallSite,
+    ) -> Type {
+        let found = self.synthesise(arg);
+        let is_partial = is_partial_type(&found) && !is_partial_type(expected);
+        if is_informative(&found) && (is_partial || !is_arg_subtype(&found, expected)) {
+            let message = build_arg_mismatch_message(var_name(func));
+            self.emit_arg_mismatch(arg.smid(), call_site, expected, &found, &message);
+        }
+        found
+    }
+
     /// Dispatch to the appropriate narrowing-aware branch synthesiser using
     /// a `BranchShape` extracted from the flattened application spine.
     ///
@@ -2418,27 +2468,34 @@ impl Checker {
         shape: &BranchShape,
         func: &RcExpr,
         spine_args: &[&RcExpr],
+        call_site: CallSite,
     ) -> Option<Type> {
         match shape.kind {
             BranchKind::If => {
                 let condition = spine_args[shape.condition];
                 let true_branch = spine_args[shape.branches[0]];
                 let false_branch = spine_args[shape.branches[1]];
-                Some(self.synthesise_branch_if(func, condition, true_branch, false_branch))
+                Some(self.synthesise_branch_if(
+                    func,
+                    condition,
+                    true_branch,
+                    false_branch,
+                    call_site,
+                ))
             }
             BranchKind::And => {
                 let left = spine_args[shape.condition];
                 let right = spine_args[shape.branches[0]];
-                Some(self.synthesise_branch_and(func, left, right))
+                Some(self.synthesise_branch_and(func, left, right, call_site))
             }
             BranchKind::Or => {
                 let left = spine_args[shape.condition];
                 let right = spine_args[shape.branches[0]];
-                Some(self.synthesise_branch_or(func, left, right))
+                Some(self.synthesise_branch_or(func, left, right, call_site))
             }
             BranchKind::Cond => {
                 let clause_list = spine_args[shape.branches[0]];
-                Some(self.synthesise_branch_cond(func, clause_list))
+                Some(self.synthesise_branch_cond(func, clause_list, call_site))
             }
         }
     }
@@ -2454,13 +2511,13 @@ impl Checker {
         condition: &RcExpr,
         true_branch: &RcExpr,
         false_branch: &RcExpr,
+        call_site: CallSite,
     ) -> Type {
         // Synthesise the function itself (for its type — not used for the
         // result but needed so any warnings on the function position fire).
         self.synthesise(func);
 
-        // Synthesise the condition normally (validates condition type).
-        self.synthesise(condition);
+        self.expect_argument(condition, &Type::Bool, func, call_site);
 
         // Derive narrowing facts from the condition structure.
         let facts = self.analyse_condition(condition);
@@ -2483,12 +2540,18 @@ impl Checker {
     ///
     /// `right` is synthesised under the positive facts from `left`.
     /// Returns `Bool`.
-    fn synthesise_branch_and(&mut self, func: &RcExpr, left: &RcExpr, right: &RcExpr) -> Type {
+    fn synthesise_branch_and(
+        &mut self,
+        func: &RcExpr,
+        left: &RcExpr,
+        right: &RcExpr,
+        call_site: CallSite,
+    ) -> Type {
         self.synthesise(func);
-        self.synthesise(left);
+        self.expect_argument(left, &Type::Bool, func, call_site);
         let facts = self.analyse_condition(left);
         self.narrowing.push(facts.positive);
-        self.synthesise(right);
+        self.expect_argument(right, &Type::Bool, func, call_site);
         self.narrowing.pop();
         Type::Bool
     }
@@ -2497,12 +2560,18 @@ impl Checker {
     ///
     /// `right` is synthesised under the negative facts from `left`.
     /// Returns `Bool`.
-    fn synthesise_branch_or(&mut self, func: &RcExpr, left: &RcExpr, right: &RcExpr) -> Type {
+    fn synthesise_branch_or(
+        &mut self,
+        func: &RcExpr,
+        left: &RcExpr,
+        right: &RcExpr,
+        call_site: CallSite,
+    ) -> Type {
         self.synthesise(func);
-        self.synthesise(left);
+        self.expect_argument(left, &Type::Bool, func, call_site);
         let facts = self.analyse_condition(left);
         self.narrowing.push(facts.negative);
-        self.synthesise(right);
+        self.expect_argument(right, &Type::Bool, func, call_site);
         self.narrowing.pop();
         Type::Bool
     }
@@ -2515,7 +2584,12 @@ impl Checker {
     ///
     /// When the clause list is not statically readable (a runtime-computed
     /// list), falls back to generic synthesis without narrowing.
-    fn synthesise_branch_cond(&mut self, func: &RcExpr, clause_list: &RcExpr) -> Type {
+    fn synthesise_branch_cond(
+        &mut self,
+        func: &RcExpr,
+        clause_list: &RcExpr,
+        call_site: CallSite,
+    ) -> Type {
         self.synthesise(func);
 
         // Try to read a static clause list.
@@ -2539,7 +2613,7 @@ impl Checker {
                     // Synthesise the condition, and derive its facts, under
                     // the current accumulated negations.
                     self.narrowing.push(acc.clone());
-                    self.synthesise(condition);
+                    self.expect_argument(condition, &Type::Bool, func, call_site);
                     let facts = self.analyse_condition(condition);
                     self.narrowing.pop();
 
@@ -2649,6 +2723,22 @@ impl Checker {
         if !is_informative(expected) {
             self.synthesise(expr);
             return;
+        }
+
+        if let Expr::Lam(_, _, scope) = &*expr.inner {
+            let params = scope.pattern.len();
+            if !accepts_function(expected, params) {
+                let found = match params {
+                    1 => "a function of 1 parameter".to_string(),
+                    n => format!("a function of {n} parameters"),
+                };
+                let warning = TypeWarning::new("expression type does not match annotation")
+                    .at(smid)
+                    .with_types(self.describe(expected), found);
+                self.warnings.push(warning);
+                self.synthesise(expr);
+                return;
+            }
         }
 
         // Lambda checking: bind parameter types when the target is known.
@@ -3621,7 +3711,7 @@ impl Checker {
     /// at index `n`.  Like `recognise_brancher`, this covers:
     /// - Bound variables whose `projection_shapes` entry is `Some(n)`.
     ///
-    /// `head`/`first`/`key` at index 0 are already handled by `is_head_or_tail`
+    /// `head`/`first`/`key` at index 0 are already handled by `special_fn`
     /// earlier in `synthesise_app`; this function covers index ≥ 1 (e.g.
     /// `second`/`value`) and any user-defined projectors.
     fn recognise_projection_index(&self, func: &RcExpr) -> Option<usize> {
@@ -4385,6 +4475,43 @@ pub(crate) fn extract_string_literal(expr: &RcExpr) -> Option<String> {
     None
 }
 
+/// Call `f` on the name and value of each entry in the `types:` block of the
+/// metadata `meta`, if it has one.
+///
+/// In source, `types: { Point: "string" }` desugars the inner block to
+/// `let Point = "string" in { Point: Point }`; core built directly may hold the
+/// strings in the block itself.
+pub(super) fn for_each_types_entry(meta: &RcExpr, f: &mut dyn FnMut(&str, &RcExpr)) {
+    fn visit(expr: &RcExpr, f: &mut dyn FnMut(&str, &RcExpr)) {
+        match &*expr.inner {
+            // A `types:` block that computes an entry is wrapped in the earlier
+            // units' lets that the entry uses (`RcExpr::merge_in`). What they
+            // bind are not aliases.
+            Expr::Let(_, scope, LetType::UnitScopeLet) => visit(&scope.body, f),
+            // An imported file with metadata of its own, such as a doc string,
+            // gives it to the block.
+            Expr::Meta(_, e, _) => visit(e, f),
+            Expr::Let(_, scope, _) => {
+                for b in &scope.pattern {
+                    f(&b.name, &b.expr);
+                }
+                visit(&scope.body, f);
+            }
+            Expr::Block(_, entries) => {
+                for (name, value) in entries.iter() {
+                    f(name, value);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Expr::Block(_, entries) = &*meta.inner {
+        if let Some(types) = entries.get("types") {
+            visit(types, f);
+        }
+    }
+}
+
 /// Unwrap any `Expr::Meta` wrappers to reach the underlying expression.
 fn unwrap_meta(expr: &RcExpr) -> &RcExpr {
     let mut e = expr;
@@ -4392,6 +4519,11 @@ fn unwrap_meta(expr: &RcExpr) -> &RcExpr {
         e = inner;
     }
     e
+}
+
+/// Whether `expr` is a string with interpolations in it.
+fn is_interpolated(expr: &RcExpr) -> bool {
+    matches!(&*unwrap_meta(expr).inner, Expr::App(_, func, _) if is_intrinsic(func, "JOIN"))
 }
 
 /// Extract a plain string literal (no interpolation) from a core expression.
@@ -4585,6 +4717,22 @@ fn normalise_tuple_to_list(ty: Type) -> Type {
 /// - `never` represents empty or unreachable code.
 fn is_informative(ty: &Type) -> bool {
     !matches!(ty, Type::Any | Type::Never)
+}
+
+/// Whether a function of `params` parameters may be a `ty`, as far as `ty` says.
+///
+/// Only a type known to hold no function rules it out. Constructors such as
+/// `Lens` or a monad's may stand for functions.
+fn accepts_function(ty: &Type, params: usize) -> bool {
+    match ty {
+        _ if params == 0 => true,
+        Type::Function(_, result) => accepts_function(result, params - 1),
+        Type::Union(variants) => variants.iter().any(|v| accepts_function(v, params)),
+        Type::Forall(_, body) | Type::Mu(_, body) => accepts_function(body, params),
+        Type::Any | Type::Top | Type::Var(_, _) | Type::Con(_) | Type::Lam(_, _) => true,
+        Type::App(_, _) => ty.as_list().is_none() && ty.as_block().is_none(),
+        _ => false,
+    }
 }
 
 /// Returns `true` when `ty` is a partial type — i.e. a union that includes

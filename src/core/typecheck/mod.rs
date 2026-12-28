@@ -6,6 +6,7 @@
 //! - [`parse`] — recursive descent parser for type annotation strings
 //! - [`env`] — scoped type environment (`TypeEnv`)
 //! - [`error`] — `TypeWarning` diagnostic produced by the type checker
+//! - [`names`] — names in annotations that name no type
 //! - [`subtype`] — subtyping (`<:`) and consistency (`~`) relations
 //! - [`check`] — bidirectional type checker over core expressions
 //! - [`unify`] — first-order unification and polymorphic scheme instantiation
@@ -16,6 +17,7 @@
 pub mod check;
 pub mod env;
 pub mod error;
+pub mod names;
 pub mod parse;
 pub mod resolve_typedata;
 pub mod subtype;
