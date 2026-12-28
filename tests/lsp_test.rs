@@ -1347,6 +1347,35 @@ fn code_action_promote_metadata_suppress() {
     );
 }
 
+/// Each symbol gives the key that `eu` reads it as, both when it is written
+/// out and when another key is added beside it.
+#[test]
+fn code_action_metadata_symbols_mean_what_eu_reads() {
+    for (symbol, written_out) in [
+        ("internal", "export: :internal"),
+        ("trace", "trace: :lazy"),
+        ("deprecated", "deprecated: true"),
+        ("target", "target: :x"),
+        ("report", "target: :report"),
+    ] {
+        let mut s = LspTestSession::new();
+        s.open(&format!("` :{symbol}\nx: 1\n"));
+        for title in ["Promote metadata to block form", "Add `doc:` metadata"] {
+            let action = s
+                .all_code_actions()
+                .into_iter()
+                .find(|a| a.title == title)
+                .unwrap();
+            let changes = action.edit.unwrap().changes.unwrap();
+            let new_text = &changes.values().next().unwrap()[0].new_text;
+            assert!(
+                new_text.contains(written_out),
+                "{title} on :{symbol}: {new_text:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn code_action_demote_metadata() {
     let mut s = LspTestSession::new();

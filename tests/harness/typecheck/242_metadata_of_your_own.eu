@@ -1,0 +1,31 @@
+{ doc: "A user's own keys, and the values that eu accepts, give no warning."
+  requires: ">=0.8"
+  owner: "me"
+  track: 3 }
+
+` { doc: "Keys like none of eu's." colour: :red docs: [1, 2] short: :s }
+a: 1
+
+` { target: :supress }
+named-like-a-symbol: 2
+
+` :report
+output: 3
+
+` { precedence: 60 associates: :right }
+(x <+> y): x - y
+
+` { precedence: :sum associates: "left" export: :normal trace: "lazy" }
+(x <-> y): x - y
+
+` { doc: "Computed: {suffix}" note: suffix }
+b: 4
+
+suffix: "later"
+
+tagged: { :supress c: 1 }
+
+` { requires: 3 title: 4 }
+read-elsewhere: 5
+
+result: a <+> b <-> 1

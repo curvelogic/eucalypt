@@ -80,6 +80,11 @@ Key metadata properties:
 - `associates` / `precedence` -- operator fixity (see
   [Operators](operators.md) for details)
 
+`eu` warns if one of its own keys has a value it cannot use, or if a key or
+symbol is nearly one of its own (`` ` :supress ``). Any other key is yours.
+See [Keys that `eu` reads](../reference/agent-reference.md#keys-that-eu-reads)
+for the full list.
+
 ### YAML Tags
 
 Metadata can carry a `tag` key which renders as a YAML tag:

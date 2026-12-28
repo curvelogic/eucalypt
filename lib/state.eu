@@ -39,12 +39,12 @@ set-at(lens, v, s): { value: null, state: over(lens, -> v, s) }
 mod-at(lens, f, s): { value: null, state: over(lens, f, s) }
 
 ` { doc: "l =! v — state action: set the focus of lens l to v.  If l is a symbol, wraps with at."
-    fixity: "infix-left"
+    associates: :left
     precedence: 10 }
 (l =! v): if(l symbol?, set-at(at(l), v), set-at(l, v))
 
 ` { doc: "l %! f — state action: modify the focus of lens l with f.  If l is a symbol, wraps with at."
-    fixity: "infix-left"
+    associates: :left
     precedence: 10 }
 (l %! f): if(l symbol?, mod-at(at(l), f), mod-at(l, f))
 

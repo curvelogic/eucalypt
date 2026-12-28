@@ -9393,14 +9393,15 @@ pub fn test_unit_metadata_and_named_prelude_in_both_prelude_modes() {
          ` { type: \"Count\" }\ntotal: \"nope\"\n",
     );
     let mismatch = "expected number, found \"nope\"";
+    let leading = "the expression at the start of this file is taken as metadata";
     // A deprecated name is reported in metadata as it is elsewhere.
     file("old.eu", "` { deprecated: \"use new\" }\nold(x): x\n");
     file("uses-old.eu", "{ n: { m: old(3) } }\nx: 1\n");
 
     // Arguments, exit code, stdout, and a part of stderr (empty: no stderr).
     let cases: [(&[&str], i32, &str, &str); 17] = [
-        (&["bare.eu"], 0, "---\n{}\n", ""),
-        (&["check", "--strict", "long.eu"], 0, "", ""),
+        (&["bare.eu"], 0, "---\n{}\n", leading),
+        (&["check", "long.eu"], 0, "", leading),
         (&["too-long.eu"], 1, "", "expression nested too deeply"),
         (&["meta.eu"], 0, "---\nx: 1\n", ""),
         (&["check", "--strict", "alias.eu"], 1, "", mismatch),
@@ -9894,4 +9895,54 @@ pub fn test_explain_does_not_evaluate() {
         "{stdout}"
     );
     assert!(stdout.contains(path), "{stdout}");
+}
+
+#[test]
+pub fn test_typecheck_240_metadata_wrong_values() {
+    run_typecheck_test("240_metadata_wrong_values.eu");
+}
+
+#[test]
+pub fn test_typecheck_241_metadata_near_misses() {
+    run_typecheck_test("241_metadata_near_misses.eu");
+}
+
+#[test]
+pub fn test_typecheck_242_metadata_of_your_own() {
+    run_typecheck_test("242_metadata_of_your_own.eu");
+}
+
+#[test]
+pub fn test_typecheck_243_deprecated_false() {
+    run_typecheck_test("243_deprecated_false.eu");
+}
+
+#[test]
+pub fn test_typecheck_244_leading_comparison() {
+    run_typecheck_test("244_leading_comparison.eu");
+}
+
+#[test]
+pub fn test_typecheck_245_leading_list() {
+    run_typecheck_test("245_leading_list.eu");
+}
+
+#[test]
+pub fn test_typecheck_246_leading_blocks() {
+    run_typecheck_test("246_leading_blocks.eu");
+}
+
+#[test]
+pub fn test_typecheck_247_leading_expression_in_block() {
+    run_typecheck_test("247_leading_expression_in_block.eu");
+}
+
+#[test]
+pub fn test_typecheck_248_leading_metadata_accepted() {
+    run_typecheck_test("248_leading_metadata_accepted.eu");
+}
+
+#[test]
+pub fn test_typecheck_249_leading_monadic_result() {
+    run_typecheck_test("249_leading_monadic_result.eu");
 }

@@ -33,8 +33,17 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
 
+- **`eu` warns about mistakes in metadata and about an expression at the start of a file or block** (see *Fixed*): these passed in silence, so `eu check --strict` can fail on a file that it accepted.
+- **`deprecated: false` means not deprecated** (see *Fixed*): it marked the declaration as deprecated.
+- **An unknown `associates:` value is ignored, with a warning** (see *Fixed*): anything but `:left` was taken as `:right`.
+- **`meta` does not show `associates:` and `verify:`** (see *Fixed*): `eu` uses them up when it reads the file, as it does `precedence:` and `target:`, which were hidden already.
+
 ### Fixed
 
+- **Mistakes in metadata are reported** — `` ` :supress `` made a target called `supress`, and `precedence: :summ`, `trace: :srict` and `precedance: 60` did nothing, all in silence. `eu` now warns about a wrong value for a key that it reads, and about a key or symbol that is nearly one of its own. It says nothing about any other key of yours.
+- **An expression before the declarations gives a warning** — it is the metadata of the file or block, and `eu` reads only a single block, a string or a symbol there. So `count = 3` alone in a file gave `{}`, as did `[1, 2] map(inc)`, and of two blocks side by side neither was read, imports and all.
+- **`deprecated: false` is no longer taken as `deprecated: true`** — and `eu doc` marks a declaration that has only `replaced-by:` as deprecated, as `eu` does.
+- **The editor writes metadata symbols out correctly** — *Promote metadata to block form* turned `` ` :internal `` into `target: :internal`, and *Add … metadata* turned most symbols into a `tag:`.
 - **`eu check` checks every declaration in every file named** — `eu check a.eu b.eu` reported only what the last file used, and nothing in an imported file that its importer did not use. It now also fails, with or without `--strict`, when a file imported does not parse.
 - **`--suppress-type-warnings` hides warnings, not the verdict** — with `--strict`, a file with type warnings was run. It is now refused, with the number of warnings hidden. A check that could not be made also fails under `--strict`.
 - **Fewer false type warnings** — a type test inside a branch forgot what the tests around it had settled, as did each clause of a `cond` after the second; a file's own `head`, `drop`, `lookup` and such were given the types of the prelude's; and a list read from standard input was taken for a block. A type test also keeps the detail already known, so `[number]` stays so after `list?`.

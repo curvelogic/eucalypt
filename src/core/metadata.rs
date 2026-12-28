@@ -4,6 +4,7 @@ use crate::common::sourcemap::*;
 use crate::core::binding::Var;
 use crate::core::error::*;
 use crate::core::expr::*;
+use crate::core::metadata_keys::{self as keys, ShorthandValue};
 use crate::syntax::input::*;
 
 /// Deprecation specification for a declaration.
@@ -98,30 +99,19 @@ fn extract_blame_spec(expr: &RcExpr) -> Option<BlameSpec> {
 /// - `{ deprecated: "message" }` — deprecation with an explanation
 /// - `{ replaced-by: "new-fn" }` — pointer to replacement (implies deprecated)
 ///
-/// Returns `None` if neither `deprecated` nor `replaced-by` keys are present.
+/// Returns `None` for `{ deprecated: false }`, whatever `replaced-by` says,
+/// and if there is no usable value for either key.
 fn extract_deprecation_spec(imap: &BlockMap<RcExpr>) -> Option<DeprecationSpec> {
-    let deprecated_val = imap.get("deprecated");
-    let replaced_by: Option<String> = imap.get("replaced-by").and_then(|e| e.extract());
+    let deprecated = keys::DEPRECATED.get(imap);
+    let flag = deprecated.and_then(keys::extract_bool);
+    let message: Option<String> = deprecated.and_then(|e| e.extract());
+    let replacement: Option<String> = keys::REPLACED_BY.get(imap).and_then(|e| e.extract());
 
-    match deprecated_val {
-        Some(e) => {
-            // `deprecated: "message"` — string value is the message
-            // `deprecated: true` — bool true means no message
-            let message: Option<String> = (e as &dyn Extract<String>).extract();
-            Some(DeprecationSpec {
-                message,
-                replacement: replaced_by,
-            })
-        }
-        None if replaced_by.is_some() => {
-            // `replaced-by:` alone implies deprecated
-            Some(DeprecationSpec {
-                message: None,
-                replacement: replaced_by,
-            })
-        }
-        None => None,
-    }
+    let is_deprecated = flag.unwrap_or(message.is_some() || replacement.is_some());
+    is_deprecated.then_some(DeprecationSpec {
+        message,
+        replacement,
+    })
 }
 
 /// Extract a function name from a metadata value.
@@ -153,98 +143,35 @@ pub fn normalise_metadata(expr: &RcExpr, decl_name: Option<&str>) -> RcExpr {
             Primitive::Str(_) => {
                 core::block(*smid, [("doc".to_string(), expr.clone())].iter().cloned())
             }
-            Primitive::Sym(s) => match s.as_ref() {
-                "suppress" | "internal" => core::block(
-                    *smid,
-                    [("export".to_string(), expr.clone())].iter().cloned(),
-                ),
-                "trace" => core::block(
-                    *smid,
-                    [("trace".to_string(), core::sym(*smid, "lazy"))]
-                        .iter()
-                        .cloned(),
-                ),
-                "deprecated" => core::block(
-                    *smid,
-                    [("deprecated".to_string(), core::bool_(*smid, true))]
-                        .iter()
-                        .cloned(),
-                ),
-                // Blame annotation shorthand (eu-1tkk.7.11): `:transparent`
-                // / `:boundary` ≡ `{ blame: :transparent }` / `{ blame: :boundary }`.
-                "transparent" => core::block(
-                    *smid,
-                    [("blame".to_string(), core::sym(*smid, "transparent"))]
-                        .iter()
-                        .cloned(),
-                ),
-                "boundary" => core::block(
-                    *smid,
-                    [("blame".to_string(), core::sym(*smid, "boundary"))]
-                        .iter()
-                        .cloned(),
-                ),
-                // Lone-keyword shorthand: `:type-def` ≡ `{ type-def: true }`,
-                // `:result-def` ≡ `{ result-def: true }`.
-                "type-def" => core::block(
-                    *smid,
-                    [("type-def".to_string(), core::bool_(*smid, true))]
-                        .iter()
-                        .cloned(),
-                ),
-                "result-def" => core::block(
-                    *smid,
-                    [("result-def".to_string(), core::bool_(*smid, true))]
-                        .iter()
-                        .cloned(),
-                ),
-                "target" => {
-                    if let Some(name) = decl_name {
-                        let target_sym = core::sym(*smid, name);
-                        core::block(*smid, [("target".to_string(), target_sym)].iter().cloned())
-                    } else {
-                        // Unit-level :target — no declaration name, pass through
-                        expr.clone()
+            Primitive::Sym(s) => {
+                let (key, value) = match (keys::shorthand(s), decl_name) {
+                    (Some((key, ShorthandValue::True)), _) => (key, core::bool_(*smid, true)),
+                    (Some((key, ShorthandValue::Symbol(value))), _) => {
+                        (key, core::sym(*smid, value))
                     }
-                }
-                _ if decl_name.is_some() => {
-                    // Unrecognised symbol on a declaration → target shortcut
-                    core::block(
-                        *smid,
-                        [("target".to_string(), expr.clone())].iter().cloned(),
-                    )
-                }
-                _ => expr.clone(),
-            },
+                    (Some((key, ShorthandValue::OwnName)), Some(name)) => {
+                        (key, core::sym(*smid, name))
+                    }
+                    // Any other symbol on a declaration → target shortcut
+                    (None, Some(_)) => (&keys::TARGET, expr.clone()),
+                    // A symbol of the user's own on a block or unit
+                    _ => return expr.clone(),
+                };
+                core::block(*smid, [(key.name.to_string(), value)])
+            }
             _ => expr.clone(),
         },
         _ => expr.clone(),
     }
 }
 
+/// Remove the metadata that desugaring uses up, leaving what a program sees.
 pub fn strip_desugar_phase_metadata(expr: &RcExpr) -> RcExpr {
     match &*expr.inner {
         Expr::Block(s, entries) => {
             let imap: BlockMap<RcExpr> = entries
                 .iter()
-                .filter(|(k, _)| {
-                    !matches!(
-                        k.as_str(),
-                        "fixity"
-                            | "precedence"
-                            | "target"
-                            | "format"
-                            | "import"
-                            | "embedding"
-                            | "parse-embed"
-                            | "trace"
-                            | "prelude"
-                            | "requires"
-                            | "deprecated"
-                            | "replaced-by"
-                            | "blame"
-                    )
-                })
+                .filter(|(k, _)| !keys::is_desugar_only(k))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
 
@@ -302,17 +229,19 @@ impl ReadMetadata<DesugarPhaseDeclarationMetadata> for RcExpr {
     fn read_metadata(&mut self) -> Result<DesugarPhaseDeclarationMetadata, CoreError> {
         match &*self.inner {
             Expr::Block(_, imap) => Ok(DesugarPhaseDeclarationMetadata {
-                fixity: imap.get("associates").and_then(|e| e.extract()),
-                precedence: imap.get("precedence").and_then(extract_precedence),
-                target: imap.get("target").and_then(|e| e.extract()),
-                format: imap.get("format").and_then(|e| e.extract()),
-                validations: imap.get("verify").and_then(|e| e.extract()),
-                imports: imap.get("import").and_then(|e| e.extract()),
-                doc: imap.get("doc").and_then(|e| e.extract()),
-                embedding: imap.get("embedding").and_then(|e| e.extract()),
-                trace: imap.get("trace").and_then(extract_trace_spec),
+                fixity: keys::ASSOCIATES.get(imap).and_then(|e| e.extract()),
+                precedence: keys::PRECEDENCE
+                    .get(imap)
+                    .and_then(keys::extract_precedence),
+                target: keys::TARGET.get(imap).and_then(|e| e.extract()),
+                format: keys::FORMAT.get(imap).and_then(|e| e.extract()),
+                validations: keys::VERIFY.get(imap).and_then(|e| e.extract()),
+                imports: keys::IMPORT.get(imap).and_then(|e| e.extract()),
+                doc: keys::DOC.get(imap).and_then(|e| e.extract()),
+                embedding: keys::EMBEDDING.get(imap).and_then(|e| e.extract()),
+                trace: keys::TRACE.get(imap).and_then(extract_trace_spec),
                 deprecated: extract_deprecation_spec(imap),
-                blame: imap.get("blame").and_then(extract_blame_spec),
+                blame: keys::BLAME.get(imap).and_then(extract_blame_spec),
             }),
             Expr::Let(_, _, _) => {
                 self.inner = self.clone().instantiate_lets().inner;
@@ -349,11 +278,11 @@ impl ReadMetadata<DesugarPhaseBlockMetadata> for RcExpr {
     fn read_metadata(&mut self) -> Result<DesugarPhaseBlockMetadata, CoreError> {
         match &*self.inner {
             Expr::Block(_, imap) => Ok(DesugarPhaseBlockMetadata {
-                imports: imap.get("import").and_then(|e| e.extract()),
-                doc: imap.get("doc").and_then(|e| e.extract()),
-                parse_embed: imap.get("parse-embed").and_then(|e| e.extract()),
-                prelude: imap.get("prelude").and_then(|e| e.extract()),
-                requires: imap.get("requires").and_then(|e| e.extract()),
+                imports: keys::IMPORT.get(imap).and_then(|e| e.extract()),
+                doc: keys::DOC.get(imap).and_then(|e| e.extract()),
+                parse_embed: keys::PARSE_EMBED.get(imap).and_then(|e| e.extract()),
+                prelude: keys::PRELUDE.get(imap).and_then(|e| e.extract()),
+                requires: keys::REQUIRES.get(imap).and_then(|e| e.extract()),
             }),
             Expr::Let(_, _, _) => {
                 self.inner = self.clone().instantiate_lets().inner;
@@ -365,14 +294,8 @@ impl ReadMetadata<DesugarPhaseBlockMetadata> for RcExpr {
     }
 }
 
-/// Extract an operator precedence which can be numeric or symbolic
-fn extract_precedence(expr: &RcExpr) -> Option<i32> {
-    expr.extract()
-        .or_else(|| expr.extract().and_then(named_precedence))
-}
-
 /// Resolve a named precedence to its precedence value
-fn named_precedence(name: String) -> Option<i32> {
+pub(crate) fn named_precedence(name: String) -> Option<i32> {
     match name.as_str() {
         "lookup" => Some(90),
         "call" => Some(90),
@@ -419,14 +342,14 @@ impl ReadMetadata<TestHeaderMetadata> for RcExpr {
     fn read_metadata(&mut self) -> Result<TestHeaderMetadata, CoreError> {
         match &*self.inner {
             Expr::Block(_, imap) => Ok(TestHeaderMetadata {
-                title: imap.get("title").and_then(|e| e.extract()),
-                formats: imap
-                    .get("test-formats")
+                title: keys::TITLE.get(imap).and_then(|e| e.extract()),
+                formats: keys::TEST_FORMATS
+                    .get(imap)
                     .and_then(|e| e.extract())
                     .unwrap_or_default(),
-                shell: imap.get("test-shell").and_then(|e| e.extract()),
-                requires_io: imap
-                    .get("requires-io")
+                shell: keys::TEST_SHELL.get(imap).and_then(|e| e.extract()),
+                requires_io: keys::REQUIRES_IO
+                    .get(imap)
                     .and_then(|e| e.extract())
                     .unwrap_or(false),
             }),

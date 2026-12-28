@@ -13,6 +13,7 @@
 //! - Let-block toggle
 
 use crate::common::sourcemap::SourceMap;
+use crate::core::metadata_keys::shorthand;
 use crate::core::typecheck::error::TypeWarning;
 use crate::syntax::rowan::ast::{
     AstToken, Block, Declaration, DeclarationKind, DeclarationMetadata, Element, HasSoup, Unit,
@@ -358,6 +359,15 @@ fn classify_shortcut_meta(meta: &DeclarationMetadata) -> Option<MetadataShortcut
     }
 }
 
+/// The name of a property or function declaration.
+fn declared_name(decl: &Declaration) -> String {
+    match decl.head().map(|h| h.classify_declaration()) {
+        Some(DeclarationKind::Property(id)) => id.text().to_string(),
+        Some(DeclarationKind::Function(id, _)) => id.text().to_string(),
+        _ => "unknown".to_string(),
+    }
+}
+
 /// If the declaration has shortcut metadata, offer to promote it to
 /// block form.
 fn collect_promote_metadata_actions(
@@ -378,22 +388,14 @@ fn collect_promote_metadata_actions(
 
     let promoted = match &shortcut {
         MetadataShortcut::DocString(s) => format!("{{ doc: \"{s}\" }}"),
-        MetadataShortcut::Symbol(s) => match s.as_str() {
-            "suppress" => "{ export: :suppress }".to_string(),
-            "target" => {
+        MetadataShortcut::Symbol(s) => match shorthand(s) {
+            Some((key, value)) => {
                 // :target uses the declaration's own name
-                let decl_name = decl
-                    .head()
-                    .map(|h| match h.classify_declaration() {
-                        DeclarationKind::Property(id) => id.text().to_string(),
-                        DeclarationKind::Function(id, _) => id.text().to_string(),
-                        _ => "unknown".to_string(),
-                    })
-                    .unwrap_or_else(|| "unknown".to_string());
-                format!("{{ target: :{decl_name} }}")
+                let decl_name = declared_name(decl);
+                format!("{{ {}: {} }}", key.name, value.source(&decl_name))
             }
             // Any other symbol is a target shortcut
-            _ => format!("{{ target: :{s} }}"),
+            None => format!("{{ target: :{s} }}"),
         },
     };
 
@@ -691,10 +693,11 @@ fn compute_add_metadata_edit(
                     // Shortcut metadata: promote to block and add field
                     let promoted_field = match &shortcut {
                         MetadataShortcut::DocString(s) => format!("doc: \"{s}\""),
-                        MetadataShortcut::Symbol(s) => match s.as_str() {
-                            "suppress" => "export: :suppress".to_string(),
-                            "main" => "target: :main".to_string(),
-                            _ => format!("tag: :{s}"),
+                        MetadataShortcut::Symbol(s) => match shorthand(s) {
+                            Some((key, value)) => {
+                                format!("{}: {}", key.name, value.source(&declared_name(decl)))
+                            }
+                            None => format!("target: :{s}"),
                         },
                     };
 

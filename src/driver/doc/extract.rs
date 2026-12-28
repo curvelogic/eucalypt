@@ -3,6 +3,7 @@
 //! Defines the documentation entry types (`DocEntry`, `DocKind`, etc.) and
 //! the functions that walk a parsed `Unit` AST to extract them.
 
+use crate::core::metadata_keys::{self as keys, ShorthandValue};
 use crate::syntax::rowan::ast::{self, AstToken, DeclarationKind, HasSoup, LiteralValue, Unit};
 use rowan::ast::AstNode;
 
@@ -151,7 +152,7 @@ pub fn extract_unit_doc(unit: &Unit) -> Option<String> {
     for el in soup.elements() {
         match el {
             ast::Element::Block(block) => {
-                if let Some(doc_str) = extract_block_str(&block, "doc") {
+                if let Some(doc_str) = extract_block_str(&block, keys::DOC.name) {
                     return Some(collapse_whitespace(&doc_str));
                 }
             }
@@ -250,10 +251,10 @@ fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
     };
 
     let doc = extract_doc(decl);
-    let type_annotation = extract_meta_str(decl, "type");
+    let type_annotation = extract_meta_str(decl, keys::TYPE.name);
     let deprecated = extract_deprecation(decl);
     let visibility = extract_visibility(decl);
-    let example = extract_meta_str(decl, "example");
+    let example = extract_meta_str(decl, keys::EXAMPLE.name);
     let see_also = extract_see_also(decl);
     let children = extract_children(decl);
 
@@ -282,7 +283,7 @@ fn extract_doc(decl: &ast::Declaration) -> Option<String> {
     for element in soup.elements() {
         match element {
             ast::Element::Block(block) => {
-                if let Some(s) = extract_block_str(&block, "doc") {
+                if let Some(s) = extract_block_str(&block, keys::DOC.name) {
                     return Some(s);
                 }
             }
@@ -364,30 +365,22 @@ fn extract_block_sym(block: &ast::Block, key: &str) -> Option<String> {
     None
 }
 
-/// Check if a block has a boolean-true field with the given key.
-fn extract_block_bool(block: &ast::Block, key: &str) -> bool {
-    for inner_decl in block.declarations() {
-        if let Some(head) = inner_decl.head() {
-            if let DeclarationKind::Property(prop) = head.classify_declaration() {
-                if prop.text() == key {
-                    if let Some(body) = inner_decl.body() {
-                        if let Some(body_soup) = body.soup() {
-                            for el in body_soup.elements() {
-                                if let ast::Element::Name(n) = el {
-                                    if let Some(id) = n.identifier() {
-                                        if id.text() == "true" {
-                                            return true;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+/// Extract `true` or `false` for `key` from within a block.
+fn extract_block_bool(block: &ast::Block, key: &str) -> Option<bool> {
+    let decl = block.declarations().find(|decl| {
+        matches!(
+            decl.head().map(|head| head.classify_declaration()),
+            Some(DeclarationKind::Property(prop)) if prop.text() == key
+        )
+    })?;
+    match decl.body()?.soup()?.singleton()? {
+        ast::Element::Name(name) => match name.identifier()?.text() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        },
+        _ => None,
     }
-    false
 }
 
 /// Extract a string value from a `Literal` node, accepting Str and SStr.
@@ -411,7 +404,8 @@ fn extract_deprecation(decl: &ast::Declaration) -> Option<DeprecationInfo> {
             ast::Element::Name(_) => {}
             ast::Element::Lit(lit) => {
                 if let Some(LiteralValue::Sym(s)) = lit.value() {
-                    if s.value() == Some("deprecated") {
+                    let key = s.value().and_then(keys::shorthand).map(|(key, _)| key);
+                    if key == Some(&keys::DEPRECATED) {
                         return Some(DeprecationInfo {
                             message: None,
                             replaced_by: None,
@@ -420,10 +414,13 @@ fn extract_deprecation(decl: &ast::Declaration) -> Option<DeprecationInfo> {
                 }
             }
             ast::Element::Block(block) => {
-                let deprecated_val = extract_block_str(&block, "deprecated");
-                if deprecated_val.is_some() || extract_block_bool(&block, "deprecated") {
-                    let message = deprecated_val;
-                    let replaced_by = extract_block_str(&block, "replaced-by");
+                let message = extract_block_str(&block, keys::DEPRECATED.name);
+                let replaced_by = extract_block_str(&block, keys::REPLACED_BY.name);
+                // As in `extract_deprecation_spec`: `false` wins, and a
+                // replacement alone is enough.
+                if extract_block_bool(&block, keys::DEPRECATED.name)
+                    .unwrap_or(message.is_some() || replaced_by.is_some())
+                {
                     return Some(DeprecationInfo {
                         message,
                         replaced_by,
@@ -451,9 +448,13 @@ fn extract_visibility(decl: &ast::Declaration) -> DocVisibility {
         match element {
             ast::Element::Lit(lit) => {
                 if let Some(LiteralValue::Sym(s)) = lit.value() {
-                    match s.value() {
-                        Some("suppress") => return DocVisibility::Suppress,
-                        Some("internal") => return DocVisibility::Internal,
+                    match s.value().and_then(keys::shorthand) {
+                        Some((_, ShorthandValue::Symbol("suppress"))) => {
+                            return DocVisibility::Suppress
+                        }
+                        Some((_, ShorthandValue::Symbol("internal"))) => {
+                            return DocVisibility::Internal
+                        }
                         _ => {}
                     }
                 }
@@ -461,13 +462,13 @@ fn extract_visibility(decl: &ast::Declaration) -> DocVisibility {
             ast::Element::Block(block) => {
                 // `export:` key accepts a symbol value (:internal, :suppress)
                 // or a string value ("internal", "suppress").
-                if let Some(sym) = extract_block_sym(&block, "export") {
+                if let Some(sym) = extract_block_sym(&block, keys::EXPORT.name) {
                     match sym.as_str() {
                         "suppress" => return DocVisibility::Suppress,
                         "internal" => return DocVisibility::Internal,
                         _ => {}
                     }
-                } else if let Some(s) = extract_block_str(&block, "export") {
+                } else if let Some(s) = extract_block_str(&block, keys::EXPORT.name) {
                     match s.as_str() {
                         "suppress" => return DocVisibility::Suppress,
                         "internal" => return DocVisibility::Internal,
@@ -639,4 +640,40 @@ fn qualify_namespace(entry: &mut DocEntry, ns: &str) {
 /// strings) into single spaces.
 pub(crate) fn collapse_whitespace(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::syntax::rowan::parse_unit;
+
+    fn declarations(source: &str) -> Vec<ast::Declaration> {
+        parse_unit(source).tree().declarations().collect()
+    }
+
+    /// The same rule as `eu` itself uses to warn (`extract_deprecation_spec`).
+    #[test]
+    fn deprecation_as_eu_reads_it() {
+        let found: Vec<Option<(Option<String>, Option<String>)>> = declarations(
+            "` :deprecated\na: 1\n\
+             ` { deprecated: true }\nb: 1\n\
+             ` { deprecated: \"why\" replaced-by: \"x\" }\nc: 1\n\
+             ` { replaced-by: \"x\" }\nd: 1\n\
+             ` { deprecated: false replaced-by: \"x\" }\ne: 1\n",
+        )
+        .iter()
+        .map(|decl| extract_deprecation(decl).map(|d| (d.message, d.replaced_by)))
+        .collect();
+        let x = Some("x".to_string());
+        assert_eq!(
+            found,
+            vec![
+                Some((None, None)),
+                Some((None, None)),
+                Some((Some("why".to_string()), x.clone())),
+                Some((None, x)),
+                None,
+            ]
+        );
+    }
 }

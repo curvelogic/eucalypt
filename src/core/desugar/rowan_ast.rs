@@ -10,6 +10,8 @@ use crate::core::metadata::{
     normalise_metadata, strip_desugar_phase_metadata, DesugarPhaseBlockMetadata,
     DesugarPhaseDeclarationMetadata, ReadMetadata, TraceSpec,
 };
+use crate::core::metadata_keys::{metadata_mistakes, MetadataSite};
+use crate::core::typecheck::error::TypeWarning;
 use crate::{
     common::{
         depth::MAX_EXPRESSION_DEPTH,
@@ -2805,6 +2807,115 @@ fn extract_declaration_name(decl: &rowan_ast::Declaration) -> Result<String, Cor
     }
 }
 
+/// Record a warning for each mistake in one piece of metadata.
+///
+/// `metadata` is `written`, from `soup`, once its values have been read.
+fn check_metadata(
+    metadata: &RcExpr,
+    written: &RcExpr,
+    soup: &rowan_ast::Soup,
+    site: MetadataSite,
+    desugarer: &mut Desugarer,
+) {
+    let block = match soup.singleton() {
+        Some(Element::Block(block)) => Some(block),
+        _ => None,
+    };
+    let warnings = metadata_mistakes(metadata, written, site, |key| {
+        let decl = block
+            .as_ref()?
+            .declarations()
+            .find(|decl| declaration_key(decl).as_deref() == Some(key))?;
+        let span = name_identifier_span(&decl)?;
+        Some(desugarer.new_smid(span))
+    });
+    desugarer.record_warnings(warnings);
+}
+
+/// Record a warning for an expression before the declarations of a file or
+/// block that is not metadata in any form that `eu` reads: a block, a string
+/// or a symbol.
+///
+/// It is no error. The grammar lets metadata be any expression, a catenation
+/// among them, and `meta` shows its value. But most often it was meant as a
+/// declaration (`count = 3`), a result (`[1, 2] map(inc)`) or a second block
+/// of metadata, and then what was written is lost.
+fn check_leading_expression(
+    soup: &rowan_ast::Soup,
+    place: &str,
+    has_declarations: bool,
+    desugarer: &mut Desugarer,
+) {
+    let mut elements: Vec<Element> = soup.elements().collect();
+    while let [Element::ParenExpr(paren)] = elements.as_slice() {
+        match paren.soup() {
+            Some(inner) => elements = inner.elements().collect(),
+            None => return,
+        }
+    }
+    let is_metadata = match elements.as_slice() {
+        [] => true,
+        [Element::Lit(lit)] => lit
+            .value()
+            .is_none_or(|v| !matches!(v, rowan_ast::LiteralValue::Num(_))),
+        [element] => matches!(
+            element,
+            Element::Block(_)
+                | Element::StringPattern(_)
+                | Element::CStringPattern(_)
+                | Element::RawStringPattern(_)
+        ),
+        _ => false,
+    };
+    if is_metadata {
+        return;
+    }
+
+    let range = match elements.as_slice() {
+        [first, .., last] => first
+            .syntax()
+            .text_range()
+            .cover(last.syntax().text_range()),
+        _ => soup.syntax().text_range(),
+    };
+    let smid = desugarer.new_smid(text_range_to_span(range));
+
+    let all_blocks = elements.iter().all(|e| matches!(e, Element::Block(_)));
+    let mut warning = if all_blocks {
+        TypeWarning::new(format!(
+            "more than one block at the start of a {place}: eu reads none of them as metadata"
+        ))
+        .at(smid)
+        .with_note(
+            "blocks side by side are one expression; put all the keys in a single block, \
+             such as '{ import: [\"a.eu\", \"b.eu\"] doc: \"…\" }'",
+        )
+    } else {
+        TypeWarning::new(format!(
+            "the expression at the start of this {place} is taken as metadata, not as content"
+        ))
+        .at(smid)
+    };
+    if let [Element::Name(name), op, ..] = elements.as_slice() {
+        let is_equals = op
+            .as_operator_identifier()
+            .is_some_and(|op| op.text() == "=");
+        if let (Some(name), true) = (name.identifier(), is_equals) {
+            let name = name.value();
+            warning = warning.with_note(format!(
+                "'=' compares; to declare '{name}', write '{name}: …'"
+            ));
+        }
+    }
+    if !has_declarations {
+        warning = warning.with_note(format!(
+            "this {place} has no declarations, so its value is {{}}; \
+             to give it content, name the value, as in 'result: …'"
+        ));
+    }
+    desugarer.record_warnings([warning]);
+}
+
 /// Convert Rowan declaration to binding for let expression
 fn rowan_declaration_to_binding(
     decl: &rowan_ast::Declaration,
@@ -2837,6 +2948,9 @@ fn rowan_declaration_to_binding(
             let mut core_meta = normalise_metadata(&m, Some(&name));
             let metadata: DesugarPhaseDeclarationMetadata =
                 core_meta.read_metadata().unwrap_or_default();
+            if let Some(soup) = decl.meta().and_then(|meta| meta.soup()) {
+                check_metadata(&core_meta, &m, &soup, MetadataSite::Declaration, desugarer);
+            }
             (Some(core_meta), metadata)
         }
         None => {
@@ -3111,21 +3225,23 @@ impl Desugarable for rowan_ast::Block {
         let span = text_range_to_span(self.syntax().text_range());
 
         // Transform metadata for attachment later
-        let mut metadata = if let Some(meta) = self.meta() {
-            if let Some(meta_soup) = meta.soup() {
-                Some(normalise_metadata(&meta_soup.desugar(desugarer)?, None))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let leading = self.meta().and_then(|meta| meta.soup());
+        let written = leading
+            .as_ref()
+            .map(|soup| soup.desugar(desugarer))
+            .transpose()?;
+        let mut metadata = written.as_ref().map(|m| normalise_metadata(m, None));
 
         // Extract block metadata for desugar-phase processing
         let block_meta: DesugarPhaseBlockMetadata = match metadata {
             Some(ref mut concrete_meta) => concrete_meta.read_metadata().unwrap_or_default(),
             None => DesugarPhaseBlockMetadata::default(),
         };
+        if let (Some(soup), Some(written), Some(metadata)) = (&leading, &written, &metadata) {
+            check_metadata(metadata, written, soup, MetadataSite::Block, desugarer);
+            let has_declarations = self.declarations().next().is_some();
+            check_leading_expression(soup, "block", has_declarations, desugarer);
+        }
 
         // Handle imports
         let mut imports = Vec::new();
@@ -3229,21 +3345,27 @@ impl Desugarable for rowan_ast::Unit {
         let span = text_range_to_span(self.syntax().text_range());
 
         // Transform metadata for attachment later
-        let mut metadata = if let Some(meta) = self.meta() {
-            if let Some(meta_soup) = meta.soup() {
-                Some(normalise_metadata(&meta_soup.desugar(desugarer)?, None))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let leading = self.meta().and_then(|meta| meta.soup());
+        let written = leading
+            .as_ref()
+            .map(|soup| soup.desugar(desugarer))
+            .transpose()?;
+        let mut metadata = written.as_ref().map(|m| normalise_metadata(m, None));
 
         // Extract unit metadata for desugar-phase processing
         let unit_meta: DesugarPhaseBlockMetadata = match metadata {
             Some(ref mut concrete_meta) => concrete_meta.read_metadata().unwrap_or_default(),
             None => DesugarPhaseBlockMetadata::default(),
         };
+        if let (Some(soup), Some(written), Some(metadata)) = (&leading, &written, &metadata) {
+            check_metadata(metadata, written, soup, MetadataSite::Unit, desugarer);
+            let has_declarations = self.declarations().next().is_some();
+            // On its own in a file, `{ … }.(…)` is what the file evaluates to.
+            let is_evaluand = !has_declarations && unit_meta_starts_with_block(self);
+            if !is_evaluand {
+                check_leading_expression(soup, "file", has_declarations, desugarer);
+            }
+        }
 
         // Check version constraint
         if let Some(ref constraint_str) = unit_meta.requires {

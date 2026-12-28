@@ -597,11 +597,14 @@ The wrong pattern is legal, and that is the trap. Everything before the
 first declaration is the unit's metadata, and here that is a catenation of
 two blocks rather than one block. `eu` finds no keys to act on, so
 **neither** block does its job: names from both files are unresolved, and
-a `requires:` or `types:` in either is not applied. Nothing warns you. (The
-files are still loaded, so a missing one is an error.)
+a `requires:` or `types:` in either is not applied. `eu` warns that there is
+more than one block. (The files are still loaded, so a missing one is an
+error.)
 
-The same goes for any other expression at the start of a file. `count = 3`
-above the first declaration is read as metadata and has no effect.
+The same goes for any other expression at the start of a file or block.
+`count = 3` above the first declaration is read as metadata, with a warning.
+A file that holds only `[1, 2] map(inc)` is `{}`, also with a warning: name
+the result (`result: [1, 2] map(inc)`) or use `eu -e`.
 
 ## Writing Types in Annotations
 

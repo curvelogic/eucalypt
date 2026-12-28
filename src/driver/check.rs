@@ -266,6 +266,7 @@ fn inject_blob_unit(
         deprecations: unit_deprecations,
         blame: Default::default(),
         duplicate_keys: Vec::new(),
+        warnings: Vec::new(),
     };
     loader.inject_prelude_units(vec![(input.clone(), unit)]);
     true
@@ -648,6 +649,7 @@ pub(crate) fn type_check_loaded_core(
     add_negative_literal_hints(&mut result.warnings, loader);
     result.warnings.extend(deprecation_warnings);
     result.warnings.extend(duplicate_key_warnings(loader));
+    result.warnings.extend(desugar_warnings(loader));
     result
 }
 
@@ -668,6 +670,26 @@ fn collect_annotated_bindings<'a>(expr: &'a RcExpr, out: &mut HashSet<&'a str>) 
         Expr::Meta(_, inner, _) => collect_annotated_bindings(inner, out),
         _ => {}
     }
+}
+
+/// The warnings found while the inputs were desugared, each source position
+/// and message once: a library that several inputs import is desugared once
+/// for each of them, with new Smids each time.
+fn desugar_warnings(loader: &SourceLoader) -> Vec<crate::core::typecheck::error::TypeWarning> {
+    let mut seen = HashSet::new();
+    loader
+        .core()
+        .warnings
+        .iter()
+        .filter(|warning| {
+            let position = loader
+                .source_map()
+                .source_info_for_smid(warning.smid)
+                .map(|info| (info.file, info.span.map(|s| s.start().to_usize())));
+            seen.insert((position, warning.message.clone()))
+        })
+        .cloned()
+        .collect()
 }
 
 /// A warning for each declaration whose key an earlier declaration of the
