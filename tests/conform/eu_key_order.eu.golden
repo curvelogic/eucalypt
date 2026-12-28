@@ -1,0 +1,5 @@
+{
+  written: { zebra: 1, apple: 2, Mango: 3, '10': 4, '9': 5, é: 6 },
+  nested: { b: { d: 1, c: 2 }, a: [{ y: 1, x: 2 }, { x: 1, y: 2 }] },
+  merged: { b: 5, a: 4, c: 3 }
+}

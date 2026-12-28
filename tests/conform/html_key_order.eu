@@ -1,0 +1,5 @@
+{ import: "s=shared/key_order.eu" }
+
+` { target: :conform format: :html }
+conform: [:div, { title: "t" lang: "en" class: "c" id: "i" },
+          [:p, s.merged, "attributes"]]

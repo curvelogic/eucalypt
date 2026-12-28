@@ -1,0 +1,4 @@
+{ import: "data=testdata/huge_integer.json" }
+
+` "eu-xind0.1: an imported integer over 64 bits was rounded to a float"
+result: data.id

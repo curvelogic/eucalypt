@@ -49,6 +49,8 @@ struct StdioClient {
     stderr: Arc<Mutex<Vec<u8>>>,
     /// The thread draining stderr; it ends when the server's stderr closes.
     stderr_thread: Option<std::thread::JoinHandle<()>>,
+    /// The capabilities the server advertised when initialised.
+    capabilities: Value,
 }
 
 impl StdioClient {
@@ -112,6 +114,7 @@ impl StdioClient {
             closed,
             stderr,
             stderr_thread: Some(stderr_thread),
+            capabilities: Value::Null,
         };
         client.request(
             0,
@@ -120,6 +123,7 @@ impl StdioClient {
         );
         let resp = client.response_to(0);
         assert!(resp.error.is_none(), "initialize failed: {:?}", resp.error);
+        client.capabilities = resp.result.expect("initialize result")["capabilities"].take();
         client.notify("initialized", json!({}));
         client
     }
@@ -436,6 +440,167 @@ fn invalid_params_answered_with_invalid_params_error() {
     assert_eq!(symbols[0]["name"], "x", "unexpected symbols: {symbols}");
 }
 
+// ── Every request ────────────────────────────────────────────────────────────
+
+/// The document the requests below are about.
+const EVERY_REQUEST_SOURCE: &str = concat!(
+    "one: 1\n",
+    "two: ⟦ one ⟧\n",
+    "three: {\n",
+    "  a:   one\n",
+    "}\n",
+    "⟦ x ⟧: x\n",
+    "f(n): n\n",
+    "four: f(three.a)\n",
+    "(a +++ b): a\n",
+);
+
+/// The requests that each capability stands for, with their params beyond
+/// the document, and a part of the answer: a JSON pointer, in which `{uri}`
+/// is the document's, and its value.
+fn requests_for(capability: &str) -> Vec<(&'static str, Value, &'static str, Value)> {
+    let range = |line: u32, from: u32, to: u32| {
+        json!({
+            "start": { "line": line, "character": from },
+            "end": { "line": line, "character": to }
+        })
+    };
+    let options = json!({ "tabSize": 2, "insertSpaces": true });
+    // `one` where it is used, in line 1.
+    let on_use = json!({ "position": { "line": 1, "character": 8 } });
+    let whole = json!({
+        "start": { "line": 0, "character": 0 },
+        "end": { "line": 9, "character": 0 }
+    });
+    match capability {
+        "documentSymbolProvider" => vec![(
+            "textDocument/documentSymbol",
+            json!({}),
+            "/2/children/0/name",
+            json!("a"),
+        )],
+        "foldingRangeProvider" => vec![(
+            "textDocument/foldingRange",
+            json!({}),
+            "/0/startLine",
+            json!(2),
+        )],
+        "selectionRangeProvider" => vec![(
+            "textDocument/selectionRange",
+            json!({ "positions": [{ "line": 1, "character": 8 }] }),
+            "/0/range",
+            range(1, 7, 10),
+        )],
+        "definitionProvider" => vec![("textDocument/definition", on_use, "/range", range(0, 0, 3))],
+        "hoverProvider" => vec![(
+            "textDocument/hover",
+            on_use,
+            "/contents/kind",
+            json!("markdown"),
+        )],
+        "completionProvider" => vec![(
+            "textDocument/completion",
+            json!({ "position": { "line": 7, "character": 14 } }),
+            "/0/label",
+            json!("a"),
+        )],
+        "semanticTokensProvider" => vec![(
+            "textDocument/semanticTokens/full",
+            json!({}),
+            "/data/2",
+            json!(3),
+        )],
+        "documentFormattingProvider" => vec![(
+            "textDocument/formatting",
+            json!({ "options": options }),
+            "/0/range/start/line",
+            json!(0),
+        )],
+        "documentRangeFormattingProvider" => vec![(
+            "textDocument/rangeFormatting",
+            json!({ "options": options, "range": range(3, 0, 10) }),
+            "/0/range/start/line",
+            json!(2),
+        )],
+        "referencesProvider" => vec![(
+            "textDocument/references",
+            json!({
+                "position": { "line": 1, "character": 8 },
+                "context": { "includeDeclaration": false }
+            }),
+            "/0/range",
+            range(1, 7, 10),
+        )],
+        "codeActionProvider" => vec![(
+            "textDocument/codeAction",
+            json!({ "range": range(0, 0, 0), "context": { "diagnostics": [] } }),
+            "/0/edit/changes/{uri}/0/newText",
+            json!("` { type: \"<type>\" }\n"),
+        )],
+        "inlayHintProvider" => vec![(
+            "textDocument/inlayHint",
+            json!({ "range": whole }),
+            "/0/label",
+            json!(": binary"),
+        )],
+        "documentHighlightProvider" => vec![(
+            "textDocument/documentHighlight",
+            json!({ "position": { "line": 1, "character": 5 } }),
+            "/1/range",
+            range(1, 11, 12),
+        )],
+        "renameProvider" => vec![
+            (
+                "textDocument/prepareRename",
+                on_use.clone(),
+                "/range",
+                range(1, 7, 10),
+            ),
+            (
+                "textDocument/rename",
+                json!({ "position": on_use["position"], "newName": "uno" }),
+                "/changes/{uri}/1/range",
+                range(1, 7, 10),
+            ),
+        ],
+        other => panic!("the server advertises `{other}`: add its requests here"),
+    }
+}
+
+/// Every request the server advertises works over a real connection. An
+/// answer is checked in one place only: what each should hold is for the
+/// tests of its handler.
+#[test]
+fn every_advertised_request_is_answered() {
+    let mut client = StdioClient::start(json!({}));
+    let uri = doc_uri("every-request.eu");
+    client.open(&uri, EVERY_REQUEST_SOURCE);
+
+    let capabilities = client.capabilities.as_object().expect("capabilities");
+    let advertised: Vec<String> = capabilities
+        .keys()
+        .filter(|name| *name != "textDocumentSync")
+        .cloned()
+        .collect();
+    let mut id = 0;
+    for capability in advertised {
+        for (method, mut params, pointer, expected) in requests_for(&capability) {
+            id += 1;
+            params["textDocument"] = json!({ "uri": uri });
+            client.request(id, method, params);
+            let response = client.response_to(id);
+            assert!(response.error.is_none(), "{method}: {:?}", response.error);
+            let result = response.result.unwrap_or_default();
+            let pointer = pointer.replace("{uri}", &uri.replace('~', "~0").replace('/', "~1"));
+            let found = result
+                .pointer(&pointer)
+                .unwrap_or_else(|| panic!("{method}: no {pointer} in {result}"));
+            assert_eq!(*found, expected, "{method}: {pointer} of {result}");
+        }
+    }
+    assert!(id >= 15, "only {id} requests were advertised");
+}
+
 // ── Rename ───────────────────────────────────────────────────────────────────
 
 /// Editors show the message of an error response, so a rename that is
@@ -446,7 +611,7 @@ fn rename_is_prepared_applied_and_refused_with_a_reason() {
     let uri = doc_uri("rename.eu");
     client.open(
         &uri,
-        "one: 1\ntwo: one\nf(two): two\n` { type: \"[Num]\" type-def: \"Num\" } n: 1\n",
+        "one: 1\ntwo: one\nf(o): o.(two)\n` { type: \"[Num]\" type-def: \"Num\" } n: 1\n",
     );
     let at = |line: u32| {
         json!({
@@ -487,7 +652,7 @@ fn rename_is_prepared_applied_and_refused_with_a_reason() {
         let error = client.response_to(id).error.expect("a refusal");
         assert_eq!(error.code, lsp_server::ErrorCode::RequestFailed as i32);
         assert!(
-            error.message.contains("more than one scope"),
+            error.message.contains("may or may not refer"),
             "unexpected message: {}",
             error.message
         );

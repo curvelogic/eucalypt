@@ -1,0 +1,4 @@
+{ import: "s=shared/numbers.eu" }
+
+` { target: :conform format: :yaml }
+conform: { integers: s.integers fractions: s.fractions }

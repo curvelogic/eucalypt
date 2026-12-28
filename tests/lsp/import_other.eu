@@ -1,0 +1,4 @@
+{ import: "import_lib.eu" }
+
+triple(x): x * 3
+double(x): x + x

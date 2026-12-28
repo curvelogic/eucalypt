@@ -3007,6 +3007,13 @@ impl Heap {
         self.gc_stress
     }
 
+    /// Force the stress mode on or off for this heap, whatever
+    /// `EU_GC_STRESS` says (test-only).
+    #[cfg(test)]
+    pub fn set_gc_stress(&mut self, stress: bool) {
+        self.gc_stress = stress;
+    }
+
     /// The GC verification level this heap's collections run at: the
     /// `EU_GC_VERIFY` level when the heap was made (0 when unset).
     pub fn gc_verify_level(&self) -> u8 {
@@ -3234,12 +3241,17 @@ pub mod tests {
 
     #[test]
     pub fn test_several_blocks() {
+        const N: i64 = 32000;
         let heap = Heap::new();
+        let ptrs: Vec<_> = (0..N).map(|i| heap.alloc(Ref::num(i)).unwrap()).collect();
 
-        for i in 0..32000 {
-            let ptr = heap.alloc(Ref::num(i)).unwrap();
-            unsafe { assert_eq!(*ptr.as_ref(), Ref::num(i)) };
+        // Read back only once all are allocated, so that an allocation that
+        // overlaps an earlier one is seen.
+        for (i, ptr) in ptrs.iter().enumerate() {
+            unsafe { assert_eq!(*ptr.as_ref(), Ref::num(i as i64)) };
         }
+        let bytes = N as usize * Heap::alloc_size_of(size_of::<AllocHeader>() + size_of::<Ref>());
+        assert_eq!(heap.blocks_held(), bytes.div_ceil(BLOCK_SIZE_BYTES));
     }
 
     #[test]
@@ -3278,125 +3290,82 @@ pub mod tests {
         assert_eq!(heap.mark_misses(), 0, "a line mark found no block");
     }
 
+    /// A heap of `sparse` blocks with 32 marked lines (or, every other one,
+    /// 100, which makes it `Fragmented`) and `dense` ones with 250, under a
+    /// limit of `limit_mib` (32 blocks a MiB) if there is one.
+    /// `EU_GC_STRESS` is turned off, as it overrides the choice of strategy.
+    fn heap_of_blocks(sparse: usize, dense: usize, limit_mib: Option<usize>) -> Heap {
+        let mut heap = limit_mib.map_or_else(Heap::new, Heap::with_limit);
+        heap.set_gc_stress(false);
+        let state = heap.state.get_mut();
+        for _ in 0..dense {
+            state.unswept.push_back(block_with_marked_lines(250));
+        }
+        for i in 0..sparse {
+            let lines = if i % 2 == 0 { 32 } else { 100 };
+            state.recycled.push_back(block_with_marked_lines(lines));
+        }
+        heap
+    }
+
+    /// Where the choice between marking in place and evacuating changes: at
+    /// a tenth of the blocks fragmented, and, unless the footprint presses
+    /// on the limit, again at three tenths.
     #[test]
-    pub fn test_collection_strategy_mark_in_place() {
-        let heap = Heap::new();
-
-        // Create a heap with dense blocks by allocating many objects
-        let mut ptrs = Vec::new();
-        for i in 0..5000 {
-            let ptr = heap.alloc(Ref::num(i)).unwrap();
-            ptrs.push(ptr);
-        }
-
-        // Mark objects to simulate dense utilisation after GC
-        let state = unsafe { &mut *heap.state.get() };
-        if let Some(ref mut head) = state.head {
-            // Mark most lines using actual allocated object addresses
-            for (_idx, ptr) in ptrs.iter().enumerate().take(200) {
-                head.mark_line(std::ptr::NonNull::new(ptr.as_ptr() as *mut u8).unwrap());
-            }
-        }
-
-        let strategy = heap.analyze_collection_strategy();
-
-        // eu-swbz: under EU_GC_STRESS=1, `analyze_collection_strategy` skips
-        // the fragmentation-based analysis this test otherwise exercises and
-        // unconditionally forces `SelectiveEvacuation` over every unpinned
-        // block, precisely so evacuation pointer-update bugs surface on every
-        // platform (see the stress-mode branch's doc comment). A dense heap
-        // choosing `MarkInPlace` is a real property of the non-stressed
-        // fragmentation heuristic; assert that heuristic only when stress
-        // mode isn't overriding it, and assert the override's own documented
-        // behaviour when it is — so this test still exercises something real
-        // in both configurations rather than being skipped under stress.
-        if heap.gc_stress() {
-            match strategy {
-                CollectionStrategy::SelectiveEvacuation(blocks) => {
-                    assert!(
-                        !blocks.is_empty(),
-                        "EU_GC_STRESS=1 must select every unpinned block for evacuation, \
-                         got an empty candidate list"
-                    );
-                }
-                other => panic!(
-                    "EU_GC_STRESS=1 must force SelectiveEvacuation regardless of density, \
-                     got {other:?}"
-                ),
-            }
-        } else {
-            assert_eq!(strategy, CollectionStrategy::MarkInPlace);
+    pub fn test_collection_strategy_boundaries() {
+        // 1 MiB is 32 blocks, so 30 held is past 3/4 of it.
+        const PRESSED: Option<usize> = Some(1);
+        for (sparse, limit, evacuates) in [
+            (0, PRESSED, false),
+            (2, PRESSED, false),
+            (3, PRESSED, true),
+            (9, PRESSED, true),
+            (0, None, false),
+            (2, None, false),
+            (3, None, true),
+            (8, None, true),
+            (9, None, false),
+        ] {
+            let heap = heap_of_blocks(sparse, 30 - sparse, limit);
+            let strategy = heap.analyze_collection_strategy();
+            let state = unsafe { &*heap.state.get() };
+            let expected: BlockBaseSet = if evacuates {
+                state.recycled.iter().map(BumpBlock::base_address).collect()
+            } else {
+                BlockBaseSet::default()
+            };
+            assert_eq!(
+                candidate_bases_of(&heap, &strategy),
+                expected,
+                "{sparse} of 30 blocks sparse or fragmented, limit {limit:?}: got {strategy:?}"
+            );
+            assert_eq!(strategy == CollectionStrategy::MarkInPlace, !evacuates);
         }
     }
 
+    /// Neither the ordinary choice nor `EU_GC_STRESS`, which takes every
+    /// other block however dense (eu-swbz), evacuates a pinned block.
     #[test]
-    pub fn test_collection_strategy_selective_evacuation() {
-        let heap = Heap::new();
-
-        // Create a heap with moderate fragmentation across multiple blocks
-        let mut ptrs = Vec::new();
-        for i in 0..10000 {
-            // Ensure we get multiple blocks
-            let ptr = heap.alloc(Ref::num(i)).unwrap();
-            ptrs.push(ptr);
-        }
-
-        // Create moderate fragmentation by making most blocks sparse/fragmented
-        let state = unsafe { &mut *heap.state.get() };
-
-        // Mark head block as sparse (25% utilisation)
-        if let Some(ref mut head) = state.head {
-            for (_idx, ptr) in ptrs.iter().enumerate().step_by(4).take(64) {
-                head.mark_line(std::ptr::NonNull::new(ptr.as_ptr() as *mut u8).unwrap());
-            }
-        }
-
-        // Mark rest blocks as sparse too to increase fragmentation ratio
-        let mut ptr_idx = 256;
-        for block in state.rest.iter_mut() {
-            for _ in 0..64 {
-                // 25% utilisation
-                if ptr_idx < ptrs.len() {
-                    block.mark_line(
-                        std::ptr::NonNull::new(ptrs[ptr_idx].as_ptr() as *mut u8).unwrap(),
-                    );
-                    ptr_idx += 4;
-                }
-            }
-            ptr_idx += 200; // Skip ahead for next block
-        }
+    pub fn test_collection_strategy_leaves_pinned_blocks() {
+        let mut heap = heap_of_blocks(5, 25, None);
+        let state = unsafe { &*heap.state.get() };
+        let pinned = state.recycled[2].base_address();
+        let sparse: Vec<usize> = state.recycled.iter().map(BumpBlock::base_address).collect();
+        let all: Vec<usize> = state
+            .indexed_bump_blocks()
+            .map(|(_, block)| block.base_address())
+            .collect();
+        let without_pinned = |bases: Vec<usize>| -> BlockBaseSet {
+            bases.into_iter().filter(|base| *base != pinned).collect()
+        };
+        heap.pin_block(NonNull::new(pinned as *mut u8).unwrap());
 
         let strategy = heap.analyze_collection_strategy();
-        let state = unsafe { &*heap.state.get() };
-        let total = state.indexed_bump_blocks().count();
-        let fragmented = state
-            .indexed_bump_blocks()
-            .filter(|(_, block)| {
-                matches!(
-                    block.analyze_density(),
-                    BlockDensity::Sparse | BlockDensity::Fragmented
-                )
-            })
-            .count();
-        let fragmentation_ratio = fragmented as f64 / total as f64;
+        assert_eq!(candidate_bases_of(&heap, &strategy), without_pinned(sparse));
 
-        // Should get SelectiveEvacuation once 10% or more of blocks are fragmented
-        match strategy {
-            CollectionStrategy::SelectiveEvacuation(blocks) => {
-                assert!(!blocks.is_empty(), "Should identify blocks for evacuation");
-                assert!(
-                    fragmentation_ratio >= 0.10,
-                    "Should have fragmentation for SelectiveEvacuation"
-                );
-            }
-            CollectionStrategy::MarkInPlace => {
-                // If fragmentation is very low, MarkInPlace is acceptable
-                assert!(
-                    fragmentation_ratio < 0.10,
-                    "MarkInPlace should only be used for low fragmentation"
-                );
-            }
-        }
+        heap.set_gc_stress(true);
+        let strategy = heap.analyze_collection_strategy();
+        assert_eq!(candidate_bases_of(&heap, &strategy), without_pinned(all));
     }
 
     /// A bump block with its first `lines` lines marked, as the last mark
@@ -3454,7 +3423,8 @@ pub mod tests {
             }
         };
 
-        let pressed = Heap::with_limit(1); // 32 blocks; 30 held
+        let mut pressed = Heap::with_limit(1); // 32 blocks; 30 held
+        pressed.set_gc_stress(false);
         fill(&pressed);
         let strategy = pressed.analyze_collection_strategy();
         assert_eq!(
@@ -3463,25 +3433,22 @@ pub mod tests {
             "a fully fragmented heap past 3/4 of its limit should evacuate, got {strategy:?}"
         );
 
-        if !pressed.gc_stress() {
-            let roomy = Heap::with_limit(2); // 64 blocks; 30 held
-            fill(&roomy);
-            assert_eq!(
-                roomy.analyze_collection_strategy(),
-                CollectionStrategy::MarkInPlace,
-                "a fragmented heap well under its limit should mark in place"
-            );
-        }
+        let mut roomy = Heap::with_limit(2); // 64 blocks; 30 held
+        roomy.set_gc_stress(false);
+        fill(&roomy);
+        assert_eq!(
+            roomy.analyze_collection_strategy(),
+            CollectionStrategy::MarkInPlace,
+            "a fragmented heap well under its limit should mark in place"
+        );
     }
 
     /// Candidates go sparsest first and stop at the evacuation budget, so
     /// each collection copies a bounded amount (eu-oaz72.90).
     #[test]
     pub fn test_evacuation_takes_sparsest_blocks_within_budget() {
-        let heap = Heap::with_limit(1); // 32 blocks; 40 held
-        if heap.gc_stress() {
-            return; // stress mode evacuates every block regardless
-        }
+        let mut heap = Heap::with_limit(1); // 32 blocks; 40 held
+        heap.set_gc_stress(false);
         let state = unsafe { &mut *heap.state.get() };
         // Fragmented blocks in `unswept`, which is indexed before
         // `recycled`, so block order alone would pick them.
@@ -3502,41 +3469,6 @@ pub mod tests {
             sparse,
             "expected exactly the sparse blocks, got {strategy:?}"
         );
-    }
-
-    #[test]
-    pub fn test_collection_strategy_boundary_conditions() {
-        let heap = Heap::new();
-
-        // Test exactly at fragmentation boundaries
-        let mut ptrs = Vec::new();
-        for i in 0..5000 {
-            let ptr = heap.alloc(Ref::num(i)).unwrap();
-            ptrs.push(ptr);
-        }
-
-        let state = unsafe { &mut *heap.state.get() };
-
-        // Test 15% fragmentation (should be SelectiveEvacuation boundary)
-        if let Some(ref mut head) = state.head {
-            // Create pattern for exactly 15% sparse blocks
-            // Mark ~10% of objects to make it sparse
-            for (_idx, ptr) in ptrs.iter().enumerate().step_by(10).take(25) {
-                head.mark_line(std::ptr::NonNull::new(ptr.as_ptr() as *mut u8).unwrap());
-            }
-        }
-
-        let strategy = heap.analyze_collection_strategy();
-
-        // At boundary conditions, should prefer SelectiveEvacuation over MarkInPlace
-        match strategy {
-            CollectionStrategy::SelectiveEvacuation(_) => {
-                // Acceptable at boundary conditions
-            }
-            CollectionStrategy::MarkInPlace => {
-                // This might happen if fragmentation is calculated as just under threshold
-            }
-        }
     }
 
     #[test]
@@ -3632,37 +3564,36 @@ pub mod tests {
         );
     }
 
+    /// A block whose only free lines are the first `lines`.
+    fn block_with_free_lines(lines: usize) -> BumpBlock {
+        let mut block = BumpBlock::new();
+        for line in lines..LINE_COUNT {
+            block.mark_line_for_test(line);
+        }
+        block
+    }
+
+    /// The head is replaced by the recycled block whose largest hole fits
+    /// the allocation most closely, and the old head retires to `rest`.
     #[test]
     fn test_targeted_block_replacement() {
-        let heap = Heap::new();
-        let _view = MutatorHeapView::new(&heap);
-
-        // Create several recycled blocks with different characteristics
-        let mut blocks = Vec::new();
-        for _ in 0..3 {
-            let mut block = BumpBlock::new();
-            // Simulate some allocations and markings to create holes
-            for i in 0..50 {
-                block.mark_line_for_test(i);
-            }
-            // Leave different sized holes in each block
-            blocks.push(block);
+        let mut state = HeapState::new();
+        state.replace_head();
+        let old_head = state.head.as_ref().unwrap().base_address();
+        // Lines are 128 bytes: 1024 bytes do not fit in 4 free lines.
+        for lines in [4, 200, 12, 100] {
+            state.recycled.push_back(block_with_free_lines(lines));
         }
+        let bases: Vec<usize> = state.recycled.iter().map(BumpBlock::base_address).collect();
 
-        let state = unsafe { &mut *heap.state.get() };
+        let head = state.replace_head_targeted(1024).base_address();
 
-        // Add blocks to recycled list
-        for block in blocks {
-            state.recycled.push_back(block);
-        }
-
-        let recycled_count_before = state.recycled.len();
-
-        // Test targeted replacement
-        let _best_block = state.replace_head_targeted(1024);
-
-        // Should have consumed one recycled block
-        assert_eq!(state.recycled.len(), recycled_count_before - 1);
+        assert_eq!(head, bases[2], "the closest fit should be the head");
+        assert_eq!(state.head.as_ref().unwrap().base_address(), head);
+        let left: Vec<usize> = state.recycled.iter().map(BumpBlock::base_address).collect();
+        assert_eq!(left, [bases[0], bases[1], bases[3]]);
+        let rest: Vec<usize> = state.rest.iter().map(BumpBlock::base_address).collect();
+        assert_eq!(rest, [old_head]);
     }
 
     /// eu-oaz72.59: a deferred sweep runs outside the mark phase, so a
@@ -3720,47 +3651,34 @@ pub mod tests {
 
     #[test]
     fn test_find_best_recycled_block() {
-        use crate::eval::memory::bump::LINE_COUNT;
-
-        let heap = Heap::new();
-        let state = unsafe { &mut *heap.state.get() };
-
-        // Create blocks with different hole sizes
-        let mut small_hole_block = BumpBlock::new();
-        let mut large_hole_block = BumpBlock::new();
-
-        // Small hole block: mark most lines, leave small hole
-        for i in 10..LINE_COUNT {
-            small_hole_block.mark_line_for_test(i);
+        // The block whose hole holds the allocation, wherever it is in the
+        // list, and the closer fit where both do.
+        for (size, expected_lines) in [(5000, 100), (1000, 10)] {
+            for order in [[10, 100], [100, 10]] {
+                let mut state = HeapState::new();
+                for lines in order {
+                    state.recycled.push_back(block_with_free_lines(lines));
+                }
+                let selected = state.find_best_recycled_block(size).unwrap();
+                assert_eq!(selected.free_lines(), expected_lines, "for {size} bytes");
+                assert_eq!(state.recycled.len(), 1);
+                assert_ne!(state.recycled[0].free_lines(), expected_lines);
+            }
         }
-
-        // Large hole block: mark fewer lines, leave large hole
-        for i in 100..LINE_COUNT {
-            large_hole_block.mark_line_for_test(i);
-        }
-
-        state.recycled.push_back(small_hole_block);
-        state.recycled.push_back(large_hole_block);
-
-        // Request large allocation - should prefer large hole block
-        let selected = state.find_best_recycled_block(5000);
-        assert!(selected.is_some());
-
-        // Should have removed one block (the better one) from recycled list
-        assert_eq!(state.recycled.len(), 1);
     }
 
     #[test]
     fn test_block_targeting_empty_recycled_list() {
-        let heap = Heap::new();
-        let state = unsafe { &mut *heap.state.get() };
-
-        // Empty recycled list
+        let mut state = HeapState::new();
+        state.replace_head();
+        let old_head = state.head.as_ref().unwrap().base_address();
         assert!(state.recycled.is_empty());
 
-        // Should create new block when no recycled blocks available
-        let _block = state.replace_head_targeted(1024);
-        assert!(state.head.is_some());
+        // With nothing to reuse, the head is a new, wholly free block.
+        let head = state.replace_head_targeted(1024);
+        assert_eq!(head.free_lines(), LINE_COUNT);
+        assert_ne!(head.base_address(), old_head);
+        assert_eq!(state.rest.len(), 1);
     }
 
     /// A line mark that finds no block is reported at the heap's own
