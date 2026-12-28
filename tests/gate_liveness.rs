@@ -488,6 +488,34 @@ fn a_blob_generating_job_runs_the_mode_sensitive_sweep() {
     );
 }
 
+/// The sweep looks for its markers in `tests/*.rs` alone. A test file that
+/// left its marker to a shared helper would drop out of the sweep unnoticed,
+/// so a helper takes the `eu` binary's path from the test that calls it.
+#[test]
+fn no_shared_helper_holds_a_sweep_marker() {
+    let mut dirs = vec![repo_root().join("tests/common")];
+    let mut checked = 0;
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read tests/common") {
+            let path = entry.expect("read tests/common").path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("read a shared helper");
+            for marker in SWEEP_MARKERS {
+                assert!(
+                    !source.contains(marker),
+                    "{} holds `{marker}`, which {SWEEP_SCRIPT} looks for in tests/*.rs only",
+                    path.display()
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no shared helper was read");
+}
+
 /// The sweep's discovery rule and this file's model of it must not drift.
 ///
 /// [`SWEEP_MARKERS`] is how the checks above answer "would the sweep pick this

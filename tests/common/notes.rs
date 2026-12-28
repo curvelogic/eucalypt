@@ -11,12 +11,12 @@ pub struct Run {
     pub notes: Vec<String>,
 }
 
-/// Run `x: <expr>` after `prelude`, with `args` added to `eu`'s.
-pub fn run(prelude: &str, args: &[&str], expr: &str) -> Run {
+/// Run `x: <expr>` after `prelude` with the `eu` binary, adding `args`.
+pub fn run(eu: &str, prelude: &str, args: &[&str], expr: &str) -> Run {
     let dir = tempfile::tempdir().expect("temporary directory");
     let file = dir.path().join("note.eu");
     std::fs::write(&file, format!("{prelude}x: {expr}\n")).expect("write program");
-    let out = Command::new(env!("CARGO_BIN_EXE_eu"))
+    let out = Command::new(eu)
         .args(["--heap-limit-mib", "1024", "--error-format", "json"])
         .args(args)
         .arg(&file)

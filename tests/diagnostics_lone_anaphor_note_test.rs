@@ -25,7 +25,7 @@ xs: [1, 2, 3]
 fn run(expr: &str) -> Run {
     // The whole file is rendered, not `-e x`: an error under `-e`
     // currently has no user frame to label.
-    notes::run(PRELUDE, &[], expr)
+    notes::run(env!("CARGO_BIN_EXE_eu"), PRELUDE, &[], expr)
 }
 
 /// `expr` fails and its notes include exactly `note`.

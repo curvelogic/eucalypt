@@ -28,7 +28,7 @@ xss: [[1], [2]]
 
 /// Run `x: <expr>` after the shared declarations.
 fn run(expr: &str) -> Run {
-    notes::run(PRELUDE, &["-e", "x"], expr)
+    notes::run(env!("CARGO_BIN_EXE_eu"), PRELUDE, &["-e", "x"], expr)
 }
 
 /// `expr` fails and its notes include exactly `note`.

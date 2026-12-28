@@ -59,8 +59,11 @@ Then review the diff (`git diff tests/conform/`) before committing.
 | `yaml_strings.eu`, `json_strings.eu`, `toml_strings.eu`, `edn_strings.eu` | Quoting, escaping and Unicode in values and keys |
 | `text_strings.eu`, `html_strings.eu` | The same strings as lines of text, and as HTML attributes and contents |
 
-The `*_strings.eu` files all render `shared/strings.eu`. Files in `shared/` are
-imported, not run.
+The `*_strings.eu` files all render `shared/strings.eu`. The YAML, JSON and TOML
+ones add control characters. Files in `shared/` are imported, not run.
+
+Not covered yet: the `eu` export format, whose output does not always read back
+(eu-xind0.5).
 
 ## Stability promise
 
