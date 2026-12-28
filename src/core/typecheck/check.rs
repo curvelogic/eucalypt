@@ -23,7 +23,7 @@
 //!
 //! Type issues are always warnings — they never prevent evaluation.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -36,8 +36,8 @@ use crate::{
             error::{CallSite, TypeWarning, UncallableOperand},
             parse,
             resolve_typedata::resolve_aliases,
-            subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent, is_subtype},
-            types::{unfold_mu, Constraint, Kind, Type, TypeScheme, TypeVarId},
+            subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent},
+            types::{unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId},
             unify::{
                 apply_subst, free_higher_kinded_vars, fresh_var_id, freshen, freshen_forall,
                 freshen_with_constraints, infer_scheme, unify, Substitution,
@@ -373,6 +373,11 @@ pub struct Checker {
     /// `type-def:`/`result-def:` metadata — so this set prevents the same
     /// parse failure from being reported more than once.
     warned_annotation_smids: HashSet<Smid>,
+
+    /// The fields each parameter inferred to be a block is read for, by the
+    /// row variable standing for the rest of the block, to name them in a
+    /// message.
+    inferred_row_fields: HashMap<TypeVarId, BTreeSet<String>>,
 }
 
 impl Default for Checker {
@@ -400,6 +405,7 @@ impl Checker {
             seed_branch_shapes: HashMap::new(),
             operator_overloads: HashMap::new(),
             warned_annotation_smids: HashSet::new(),
+            inferred_row_fields: HashMap::new(),
         }
     }
 
@@ -523,6 +529,11 @@ impl Checker {
         //
         // anchored = scope_stack.len() - 1 (the newly-pushed innermost frame).
         let anchored = self.scope_stack.len() - 1;
+        // Store every body first: a definition may use any of its siblings.
+        for b in pattern {
+            let body = peel_meta(&b.expr).clone();
+            self.binding_bodies.insert((anchored, b.name.clone()), body);
+        }
         for b in pattern {
             let key: BoundKey = (anchored, b.name.clone());
             // Tentative `None` entries double as recursion guards: if
@@ -531,10 +542,8 @@ impl Checker {
             self.branch_shapes.insert(key.clone(), None);
             self.projection_shapes.insert(key.clone(), None);
             self.drop_shapes.insert(key.clone(), None);
-            // Store the body for later structural analysis.
-            let body = peel_meta(&b.expr).clone();
-            self.binding_bodies.insert(key.clone(), body.clone());
             // Classify and update.
+            let body = peel_meta(&b.expr).clone();
             let shape = self.classify_binding_shape(&body, self.scope_stack.len());
             self.branch_shapes.insert(key.clone(), shape);
             let proj = self.classify_projection_body(&body, self.scope_stack.len());
@@ -611,11 +620,8 @@ impl Checker {
         if idx < self.scope_stack.len() {
             let anchored = self.scope_stack.len() - 1 - idx;
             let key = (anchored, name.to_string());
-            // Innermost narrowing frame wins.
-            for frame in self.narrowing.iter().rev() {
-                if let Some(narrowed_ty) = frame.entries.get(&key) {
-                    return narrowed_ty.clone();
-                }
+            if let Some(narrowed_ty) = self.narrowed_type(&key) {
+                return narrowed_ty;
             }
         }
 
@@ -637,6 +643,16 @@ impl Checker {
         // outside the checker's root (e.g. prelude globals).  Fall back to
         // name-based search which covers pre-seeded outer scopes.
         self.lookup_name(name)
+    }
+
+    /// The type the enclosing guards have narrowed the binding `key` to, if
+    /// any has. The innermost narrowing frame wins.
+    fn narrowed_type(&self, key: &BoundKey) -> Option<Type> {
+        self.narrowing
+            .iter()
+            .rev()
+            .find_map(|frame| frame.entries.get(key))
+            .cloned()
     }
 
     // ── Constraint support (B2) ──────────────────────────────────────────────
@@ -965,7 +981,7 @@ impl Checker {
     fn warn_invalid_annotation(&mut self, smid: Smid, err: &parse::ParseError) {
         if self.warned_annotation_smids.insert(smid) {
             self.warnings
-                .push(TypeWarning::new(format!("invalid type annotation: {err}")).at(smid));
+                .push(TypeWarning::new(invalid_annotation_message(err)).at(smid));
         }
     }
 
@@ -1585,7 +1601,6 @@ impl Checker {
     /// The record is always marked **open** (`{k: T, ..}`) because a block
     /// may have additional unannotated members beyond what we can enumerate.
     fn synthesise_block(&mut self, fields: &BlockMap<RcExpr>) -> Type {
-        use crate::core::typecheck::types::FieldPresence;
         let mut field_types: BTreeMap<String, FieldPresence> = BTreeMap::new();
         for (key, value) in fields.iter() {
             let ty = self.synthesise(value);
@@ -1716,7 +1731,9 @@ impl Checker {
         // The type checker runs before inlining, so the head may be either:
         // - `Expr::Intrinsic(_, "LOOKUP")` — the raw intrinsic (post-inline context)
         // - `Expr::Var(Bound, "lookup" | "lookup-in")` — the prelude alias
-        if spine_args.len() == 2 && is_lookup_fn(head) {
+        let special = self.special_fn(head);
+        if spine_args.len() == 2 && matches!(special, Some(SpecialFn::Lookup | SpecialFn::LookupIn))
+        {
             let key_type = self.synthesise(spine_args[0]);
             if let Type::LiteralSymbol(key) = key_type {
                 let block_type = self.synthesise(spine_args[1]);
@@ -1740,7 +1757,7 @@ impl Checker {
         // This is checked AFTER branch recognition (which takes priority) and
         // only fires when there is exactly one argument.
         if spine_args.len() == 1 {
-            if let Some(proj) = is_head_or_tail(head) {
+            if let Some(proj @ (SpecialFn::Head | SpecialFn::Tail)) = special {
                 let arg_type = self.synthesise_once(spine_args[0]);
                 if let Some(result) = apply_head_tail_to_tuple(proj, &arg_type) {
                     return result;
@@ -1752,8 +1769,8 @@ impl Checker {
                 // downstream checks can continue without cascading errors.
                 if arg_type.as_list().is_some_and(|e| matches!(e, Type::Never)) {
                     let proj_name = match proj {
-                        HeadTailProjection::Head => "head",
-                        HeadTailProjection::Tail => "tail",
+                        SpecialFn::Tail => "tail",
+                        _ => "head",
                     };
                     let smid = func.smid();
                     let warning = TypeWarning::new(format!("{proj_name} of empty list"))
@@ -2502,7 +2519,8 @@ impl Checker {
         self.synthesise(func);
 
         // Try to read a static clause list.
-        let clauses = match extract_clause_list(clause_list) {
+        let is_clause = |func: &RcExpr| self.special_fn(func) == Some(SpecialFn::Clause);
+        let clauses = match extract_clause_list(clause_list, &is_clause) {
             Some(cs) => cs,
             None => {
                 // Not statically readable — synthesise the list arg normally.
@@ -2518,13 +2536,12 @@ impl Checker {
         for clause in &clauses {
             match clause {
                 Clause::Case { condition, result } => {
-                    // Synthesise condition under current accumulated negations.
+                    // Synthesise the condition, and derive its facts, under
+                    // the current accumulated negations.
                     self.narrowing.push(acc.clone());
                     self.synthesise(condition);
-                    self.narrowing.pop();
-
-                    // Derive facts from condition.
                     let facts = self.analyse_condition(condition);
+                    self.narrowing.pop();
 
                     // Synthesise result under positive facts + accumulated negations.
                     let mut branch_frame = facts.positive.clone();
@@ -2535,8 +2552,11 @@ impl Checker {
 
                     result_types.push(branch_type);
 
-                    // Accumulate negative facts for subsequent clauses.
-                    acc.merge_from(facts.negative);
+                    // Accumulate negative facts for subsequent clauses. They
+                    // were derived from the earlier ones, so they replace them.
+                    let mut negative = facts.negative;
+                    negative.merge_from(acc);
+                    acc = negative;
                 }
                 Clause::Default(default_expr) => {
                     // Synthesise default under accumulated negations.
@@ -2593,41 +2613,20 @@ impl Checker {
         let anchored = self.scope_stack.len() - 1 - idx;
         let key = (anchored, name.clone());
 
-        // Current type of the variable (without narrowing) — for subtraction.
-        let current_ty = if let Some(frame) = self.scope_stack.get(idx) {
-            if let Some(scheme) = frame.get(&name) {
-                scheme.body.clone()
-            } else {
-                Type::Any
-            }
-        } else {
-            Type::Any
-        };
+        // The variable's type here, as an enclosing guard has narrowed it: the
+        // facts of this guard add to that one's.
+        let current_ty = self
+            .narrowed_type(&key)
+            .or_else(|| Some(self.scope_stack.get(idx)?.get(&name)?.body.clone()))
+            .unwrap_or(Type::Any);
 
         let (positive_ty, negative_ty) = match pred {
-            PredicateKind::Number => (Type::Number, subtract_type(&current_ty, &Type::Number)),
-            PredicateKind::String => (Type::String, subtract_type(&current_ty, &Type::String)),
-            PredicateKind::Symbol => (Type::Symbol, subtract_type(&current_ty, &Type::Symbol)),
-            PredicateKind::Bool => (Type::Bool, subtract_type(&current_ty, &Type::Bool)),
-            PredicateKind::List => (
-                Type::list(Type::Any),
-                subtract_type(&current_ty, &Type::list(Type::Any)),
-            ),
-            PredicateKind::Block => (
-                Type::Record {
-                    fields: Default::default(),
-                    open: true,
-                    rows: vec![],
-                },
-                Type::Any,
-            ),
             // `nil?` narrows to NonEmpty in the NEGATIVE branch (§A6.4).
             // Positive branch: no useful narrowing — leave as Any (suppressed).
             PredicateKind::Nil => (Type::Any, narrow_to_nonempty(&current_ty)),
             // `non-nil?` narrows to NonEmpty in the POSITIVE branch (§A6.4).
             PredicateKind::NonNil => (narrow_to_nonempty(&current_ty), Type::Any),
-            // `null?` narrows to Null (positive) / subtracts Null (negative).
-            PredicateKind::Null => (Type::Null, subtract_type(&current_ty, &Type::Null)),
+            _ => narrow_by_test(&current_ty, &pred),
         };
 
         let mut positive = NarrowFrame::new();
@@ -2770,18 +2769,19 @@ impl Checker {
         let block_flags = self.detect_block_params(scope);
 
         // Fast path: no block-shaped params → keep `any` (unchanged behaviour).
-        if !full && block_flags.iter().all(|&b| !b) {
+        if !full && block_flags.iter().all(Option::is_none) {
             return Type::Any;
         }
 
         // Allocate a fresh open record type for each block-shaped parameter,
         // `any` for the rest.
         let param_types: Vec<Type> = block_flags
-            .iter()
-            .map(|&is_block| {
-                if is_block {
+            .into_iter()
+            .map(|block_use| {
+                if let Some(fields) = block_use {
                     let row_id = TypeVarId(format!("_r{}", self.var_counter));
                     self.var_counter += 1;
+                    self.inferred_row_fields.insert(row_id.clone(), fields);
                     Type::Record {
                         fields: BTreeMap::new(),
                         open: true,
@@ -2876,18 +2876,21 @@ impl Checker {
     /// parameter is already a block, so it says nothing about what callers
     /// may pass.
     ///
-    /// Returns a `Vec<bool>` of length `scope.pattern.len()`.  `true` at index `i`
-    /// means parameter `i` is block-shaped and should receive a fresh row-variable
-    /// record type during synthesis.
+    /// Returns a `BlockUse` for each parameter.  `Some` means that it is
+    /// block-shaped and should receive a fresh row-variable record type during
+    /// synthesis.
     ///
     /// Called before the lambda's own frame is pushed.  The scan pushes that
     /// frame and every frame inside the body as it goes — classifying let
     /// bindings as let synthesis does — so a brancher defined inside the
     /// body is recognised like any other (eu-oaz72.204), and pops them
     /// again before returning.
-    fn detect_block_params(&mut self, scope: &crate::core::expr::LamScope<RcExpr>) -> Vec<bool> {
+    fn detect_block_params(
+        &mut self,
+        scope: &crate::core::expr::LamScope<RcExpr>,
+    ) -> Vec<BlockUse> {
         let n = scope.pattern.len();
-        let mut flags = vec![false; n];
+        let mut flags = vec![None; n];
         self.push_scope(placeholder_frame(scope.pattern.iter()));
         self.collect_block_uses(&scope.body, 0, &mut flags);
         self.pop_scope();
@@ -2900,11 +2903,13 @@ impl Checker {
     /// `depth` is the number of additional binding scopes (lambdas and lets)
     /// entered since the original lambda boundary.  The original parameters
     /// are referenced by `Var::Bound { scope: depth, binder: i }`.
-    fn collect_block_uses(&mut self, expr: &RcExpr, depth: usize, flags: &mut Vec<bool>) {
+    fn collect_block_uses(&mut self, expr: &RcExpr, depth: usize, flags: &mut Vec<BlockUse>) {
         match &*expr.inner {
             // Projection: the object expression is used as a block.
-            Expr::Lookup(_, obj, _, fallback) => {
-                mark_block_param(obj, depth, flags);
+            Expr::Lookup(_, obj, field, fallback) => {
+                if let Some(fields) = mark_block_param(obj, depth, flags) {
+                    fields.insert(field.clone());
+                }
                 self.collect_block_uses(obj, depth, flags);
                 if let Some(f) = fallback {
                     self.collect_block_uses(f, depth, flags);
@@ -2937,11 +2942,11 @@ impl Checker {
                                 self.collect_block_uses(arg, depth, flags);
                                 continue;
                             }
-                            let mut branch_flags = vec![false; flags.len()];
+                            let mut branch_flags = vec![None; flags.len()];
                             self.collect_block_uses(arg, depth, &mut branch_flags);
                             for (j, used) in branch_flags.into_iter().enumerate() {
-                                if used && j != param {
-                                    flags[j] = true;
+                                if let Some(fields) = used.filter(|_| j != param) {
+                                    flags[j].get_or_insert_default().extend(fields);
                                 }
                             }
                         }
@@ -3079,6 +3084,57 @@ impl Checker {
             return None;
         }
         Some(self.bound_body_at(bv, stack_len))
+    }
+
+    /// The prelude function with a typing rule of its own that `expr` is, if
+    /// any: the intrinsic, a free name (prelude-cached checks), or a bound name
+    /// whose binding is the prelude's definition. The user's own `head`, `drop`
+    /// or `lookup` is typed by its definition like any other function
+    /// (eu-xind0.6).
+    fn special_fn(&self, expr: &RcExpr) -> Option<SpecialFn> {
+        let len = self.scope_stack.len();
+        self.special_fn_at(expr, len, len)
+    }
+
+    /// [`Self::special_fn`] for an expression inside a definition being
+    /// inspected; `stack_len` and `real_len` are as for
+    /// [`Self::is_prelude_def`].
+    fn special_fn_at(&self, expr: &RcExpr, stack_len: usize, real_len: usize) -> Option<SpecialFn> {
+        let expr = peel_meta(expr);
+        if let Expr::Intrinsic(_, name) = &*expr.inner {
+            return match name.as_str() {
+                "HEAD" => Some(SpecialFn::Head),
+                "TAIL" => Some(SpecialFn::Tail),
+                "LOOKUP" => Some(SpecialFn::Lookup),
+                "CLAUSE" => Some(SpecialFn::Clause),
+                _ => None,
+            };
+        }
+        let name = var_name(expr)?;
+        let is_def = |special: SpecialFn, is_def: &dyn Fn(&Self, &RcExpr, usize) -> bool| {
+            self.is_prelude_def(expr, stack_len, real_len, name, is_def)
+                .then_some(special)
+        };
+        match name {
+            "head" => is_def(SpecialFn::Head, &|_, body, _| is_intrinsic(body, "HEAD")),
+            "first" | "key" => is_def(SpecialFn::Head, &|c, body, len| {
+                c.is_prelude_def(body, len, len, "head", &|_, body, _| {
+                    is_intrinsic(body, "HEAD")
+                })
+            }),
+            "tail" => is_def(SpecialFn::Tail, &|_, body, _| is_intrinsic(body, "TAIL")),
+            "drop" => is_def(SpecialFn::Drop, &|_, body, _| is_drop_def(body)),
+            "lookup" => is_def(SpecialFn::Lookup, &|_, body, _| {
+                is_binary_call_of(body, "LOOKUP", [0, 1])
+            }),
+            "lookup-in" => is_def(SpecialFn::LookupIn, &|_, body, _| {
+                is_binary_call_of(body, "LOOKUP", [1, 0])
+            }),
+            "=>" | "⇒" => is_def(SpecialFn::Clause, &|_, body, _| {
+                is_binary_call_of(body, "CLAUSE", [0, 1])
+            }),
+            _ => None,
+        }
     }
 
     /// Whether `func` is the prelude's `block?`: the intrinsic, a free
@@ -3386,11 +3442,33 @@ impl Checker {
 
     // ── Warning emission ─────────────────────────────────────────────────────
 
+    /// `ty` as a message shows it: no internal variable name, and a parameter
+    /// inferred to be a block with the fields it is read for.
+    fn describe(&self, ty: &Type) -> String {
+        let mut ty = ty.clone();
+        self.name_inferred_fields(&mut ty);
+        super::types::humanise(&ty).to_string()
+    }
+
+    fn name_inferred_fields(&self, ty: &mut Type) {
+        if let Type::Record { fields, rows, .. } = ty {
+            for name in rows
+                .iter()
+                .filter_map(|row| self.inferred_row_fields.get(row))
+                .flatten()
+            {
+                fields
+                    .entry(name.clone())
+                    .or_insert(FieldPresence::Required(Type::Any));
+            }
+        }
+        ty.for_each_child_mut(&mut |child| self.name_inferred_fields(child));
+    }
+
     fn emit_type_mismatch(&mut self, smid: Smid, expected: &Type, found: &Type, message: &str) {
-        use super::types::humanise;
         let warning = TypeWarning::new(message)
             .at(smid)
-            .with_types(humanise(expected).to_string(), humanise(found).to_string());
+            .with_types(self.describe(expected), self.describe(found));
         self.warnings.push(warning);
     }
 
@@ -3447,7 +3525,6 @@ impl Checker {
             if matches!(**param, Type::Function(_, _)) {
                 let arg_type = self.synthesise_once(arg);
                 if let Some(kind) = never_callable_kind(&arg_type) {
-                    use super::types::humanise;
                     let operand = UncallableOperand {
                         callee: name.to_string(),
                         kind,
@@ -3457,7 +3534,7 @@ impl Checker {
                     let warning = TypeWarning::new(build_arg_mismatch_message(Some(name)))
                         .at(arg.smid())
                         .at_call(call_site)
-                        .with_types(humanise(param).to_string(), humanise(&arg_type).to_string())
+                        .with_types(self.describe(param), self.describe(&arg_type))
                         .with_uncallable(operand);
                     self.warnings.push(warning);
                 }
@@ -3480,11 +3557,10 @@ impl Checker {
         found: &Type,
         message: &str,
     ) {
-        use super::types::humanise;
         let warning = TypeWarning::new(message)
             .at(smid)
             .at_call(call_site)
-            .with_types(humanise(expected).to_string(), humanise(found).to_string());
+            .with_types(self.describe(expected), self.describe(found));
         self.warnings.push(warning);
     }
 
@@ -3552,17 +3628,10 @@ impl Checker {
         match &*func.inner {
             Expr::Var(_, Var::Bound(bv)) => {
                 let name = bv.name.as_deref()?;
-                // head/first/key at index 0 — covered by is_head_or_tail, but
-                // included here for completeness so the classifier is self-contained.
-                match name {
-                    "head" | "first" | "key" => Some(0),
-                    _ => {
-                        let idx = bv.scope as usize;
-                        let anchored = self.scope_stack.len().saturating_sub(1 + idx);
-                        let key = (anchored, name.to_string());
-                        *self.projection_shapes.get(&key)?
-                    }
-                }
+                let idx = bv.scope as usize;
+                let anchored = self.scope_stack.len().saturating_sub(1 + idx);
+                let key = (anchored, name.to_string());
+                *self.projection_shapes.get(&key)?
             }
             _ => None,
         }
@@ -3584,22 +3653,20 @@ impl Checker {
             Expr::Intrinsic(_, name) if name == "HEAD" => Some(0),
             // Alias of a bound variable: inherit from projection_shapes or classify by name.
             Expr::Var(_, Var::Bound(bv)) => {
-                let name = bv.name.as_deref()?;
-                match name {
-                    "head" | "first" | "key" => Some(0),
-                    _ => {
-                        let anchored = stack_len.checked_sub(1 + bv.scope as usize)?;
-                        let key = (anchored, name.to_string());
-                        // Returns None if the binding hasn't been classified yet
-                        // (the tentative-None recursion guard handles this).
-                        *self.projection_shapes.get(&key)?
-                    }
+                if self.special_fn_at(peeled, stack_len, stack_len) == Some(SpecialFn::Head) {
+                    return Some(0);
                 }
+                let name = bv.name.as_deref()?;
+                let anchored = stack_len.checked_sub(1 + bv.scope as usize)?;
+                let key = (anchored, name.to_string());
+                // Returns None if the binding hasn't been classified yet
+                // (the tentative-None recursion guard handles this).
+                *self.projection_shapes.get(&key)?
             }
             // Single-parameter lambda — inspect body for HEAD(TAIL^n(param)).
             Expr::Lam(_, _, scope) if scope.pattern.len() == 1 => {
                 let param_name = &scope.pattern[0];
-                self.classify_proj_lam_body(param_name, &scope.body)
+                self.classify_proj_lam_body(param_name, &scope.body, stack_len)
             }
             _ => None,
         }
@@ -3616,7 +3683,9 @@ impl Checker {
         spine_args: &[&'e RcExpr],
     ) -> Option<(usize, &'e RcExpr)> {
         match spine_args {
-            [count, target] if is_drop_fn(head) => Some((literal_count(count)?, target)),
+            [count, target] if self.special_fn(head) == Some(SpecialFn::Drop) => {
+                Some((literal_count(count)?, target))
+            }
             [target] => {
                 let Expr::Var(_, Var::Bound(bv)) = &*peel_meta(head).inner else {
                     return None;
@@ -3640,7 +3709,12 @@ impl Checker {
             Expr::App(_, func, args) => {
                 let (head, prefix) = flatten_app_spine(func);
                 match (prefix.as_slice(), args.as_slice()) {
-                    ([], [count]) if is_drop_fn(head) => literal_count(count),
+                    ([], [count])
+                        if self.special_fn_at(head, stack_len, stack_len)
+                            == Some(SpecialFn::Drop) =>
+                    {
+                        literal_count(count)
+                    }
                     _ => None,
                 }
             }
@@ -3656,18 +3730,24 @@ impl Checker {
     /// Classify a single-param lambda body as a projection of its parameter.
     ///
     /// Matches `HEAD_fn(TAIL_fn^n(param))` and returns the index `n`.
-    fn classify_proj_lam_body(&self, param_name: &str, body: &RcExpr) -> Option<usize> {
+    /// `stack_len` is the depth outside the lambda.
+    fn classify_proj_lam_body(
+        &self,
+        param_name: &str,
+        body: &RcExpr,
+        stack_len: usize,
+    ) -> Option<usize> {
         let peeled = peel_meta(body);
         // Body must be App(head_fn, [inner]).
         let (app_head, app_args) = match &*peeled.inner {
             Expr::App(_, h, a) if a.len() == 1 => (h, a),
             _ => return None,
         };
-        if !is_head_fn(peel_meta(app_head)) {
+        if self.special_fn_at(app_head, stack_len + 1, stack_len) != Some(SpecialFn::Head) {
             return None;
         }
         // inner must be TAIL^n(param).
-        self.count_tail_wraps_to_param(&app_args[0], param_name)
+        self.count_tail_wraps_to_param(&app_args[0], param_name, stack_len)
     }
 
     /// Count the number of TAIL wraps leading to `param_name`.
@@ -3675,7 +3755,12 @@ impl Checker {
     /// - Returns `Some(0)` when `expr` IS the parameter variable.
     /// - Returns `Some(n)` when `expr` is `TAIL_fn(TAIL_fn(…(param)…))` with `n` tails.
     /// - Returns `None` when the pattern does not match.
-    fn count_tail_wraps_to_param(&self, expr: &RcExpr, param_name: &str) -> Option<usize> {
+    fn count_tail_wraps_to_param(
+        &self,
+        expr: &RcExpr,
+        param_name: &str,
+        stack_len: usize,
+    ) -> Option<usize> {
         let peeled = peel_meta(expr);
         // Base case: the expression is the parameter itself.
         if let Expr::Var(_, Var::Bound(bv)) = &*peeled.inner {
@@ -3688,10 +3773,10 @@ impl Checker {
             Expr::App(_, h, a) if a.len() == 1 => (h, a),
             _ => return None,
         };
-        if !is_tail_fn(peel_meta(app_head)) {
+        if self.special_fn_at(app_head, stack_len + 1, stack_len) != Some(SpecialFn::Tail) {
             return None;
         }
-        let inner_count = self.count_tail_wraps_to_param(&app_args[0], param_name)?;
+        let inner_count = self.count_tail_wraps_to_param(&app_args[0], param_name, stack_len)?;
         Some(inner_count + 1)
     }
 }
@@ -3772,17 +3857,23 @@ fn placeholder_frame<'n>(names: impl Iterator<Item = &'n String>) -> HashMap<Str
 
 /// If `expr` is a direct `Var::Bound` reference to one of the lambda's own
 /// parameters (at de Bruijn `scope == depth`), set the corresponding flag.
-fn mark_block_param(expr: &RcExpr, depth: usize, flags: &mut [bool]) {
-    let peeled = peel_meta(expr);
-    if let Expr::Var(_, Var::Bound(bv)) = &*peeled.inner {
-        if bv.scope as usize == depth {
-            let idx = bv.binder as usize;
-            if idx < flags.len() {
-                flags[idx] = true;
-            }
+fn mark_block_param<'f>(
+    expr: &RcExpr,
+    depth: usize,
+    flags: &'f mut [BlockUse],
+) -> Option<&'f mut BTreeSet<String>> {
+    match &*peel_meta(expr).inner {
+        Expr::Var(_, Var::Bound(bv)) if bv.scope as usize == depth => {
+            let block_use = flags.get_mut(bv.binder as usize)?;
+            Some(block_use.get_or_insert_default())
         }
+        _ => None,
     }
 }
+
+/// Whether a lambda parameter is used as a block, and if so the fields read
+/// from it by name.
+type BlockUse = Option<BTreeSet<String>>;
 
 /// The name of `expr` if it is a variable (bound or free).
 fn var_name(expr: &RcExpr) -> Option<&str> {
@@ -3826,6 +3917,12 @@ fn is_compose_def(body: &RcExpr) -> bool {
 
 /// Whether `body` is the prelude's `=` definition, `(l = r): __EQ(l, r)`.
 fn is_eq_def(body: &RcExpr) -> bool {
+    is_binary_call_of(body, "EQ", [0, 1])
+}
+
+/// Whether `body` is `λ(a, b). __NAME(…)`, passing the two parameters on to
+/// the intrinsic in the order `order` gives.
+fn is_binary_call_of(body: &RcExpr, intrinsic: &str, order: [u32; 2]) -> bool {
     let Expr::Lam(_, _, scope) = &*body.inner else {
         return false;
     };
@@ -3833,8 +3930,30 @@ fn is_eq_def(body: &RcExpr) -> bool {
         return false;
     };
     scope.pattern.len() == 2
-        && is_intrinsic(peel_meta(f), "EQ")
-        && matches!(args.as_slice(), [l, r] if is_param(l, 0) && is_param(r, 1))
+        && is_intrinsic(peel_meta(f), intrinsic)
+        && matches!(args.as_slice(), [l, r] if is_param(l, order[0]) && is_param(r, order[1]))
+}
+
+/// Whether `body` is the prelude's definition of `drop`,
+/// `λ(n, l). __require-int("drop count", n, __drop(n, l))`.
+fn is_drop_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+        return false;
+    };
+    let [_, count, dropped] = args.as_slice() else {
+        return false;
+    };
+    let Expr::App(_, g, inner) = &*peel_meta(dropped).inner else {
+        return false;
+    };
+    scope.pattern.len() == 2
+        && var_name(f) == Some("__require-int")
+        && is_param(count, 0)
+        && var_name(g) == Some("__drop")
+        && matches!(inner.as_slice(), [n, l] if is_param(n, 0) && is_param(l, 1))
 }
 
 /// Classify a function expression as a type predicate.
@@ -3902,65 +4021,20 @@ fn narrow_to_nonempty(ty: &Type) -> Type {
     }
 }
 
-/// Which projection is being applied to a list/tuple.
-#[derive(Debug, Clone, Copy)]
-enum HeadTailProjection {
+/// A prelude function to which the checker gives a more precise type than its
+/// annotation can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpecialFn {
+    /// `head`, and its aliases `first` and `key`.
     Head,
     Tail,
-}
-
-/// Recognise `head` / `tail` applied in user code.
-///
-/// Returns `Some(projection)` for:
-/// - `Expr::Intrinsic` with name `"HEAD"` or `"TAIL"`.
-/// - `Expr::Var(Bound)` whose name is `"head"` / `"first"` / `"key"` / `"tail"`.
-/// - `Expr::Var(Free)` with the same names, except `"key"` (prelude-cached mode).
-fn is_head_or_tail(func: &RcExpr) -> Option<HeadTailProjection> {
-    match &*func.inner {
-        Expr::Intrinsic(_, name) => match name.as_str() {
-            "HEAD" => Some(HeadTailProjection::Head),
-            "TAIL" => Some(HeadTailProjection::Tail),
-            _ => None,
-        },
-        Expr::Var(_, Var::Bound(bv)) => match bv.name.as_deref() {
-            Some("head" | "first" | "key") => Some(HeadTailProjection::Head),
-            Some("tail") => Some(HeadTailProjection::Tail),
-            _ => None,
-        },
-        // Free variable — prelude-cached mode.
-        Expr::Var(_, Var::Free(name)) => match name.as_str() {
-            "head" | "first" => Some(HeadTailProjection::Head),
-            "tail" => Some(HeadTailProjection::Tail),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Return `true` when `expr` is the lookup function.
-///
-/// Matches:
-/// - `Expr::Intrinsic(_, "LOOKUP")` — the raw intrinsic.
-/// - `Expr::Var(Bound, "lookup" | "lookup-in")` — the prelude aliases.
-fn is_lookup_fn(expr: &RcExpr) -> bool {
-    let peeled = peel_meta(expr);
-    match &*peeled.inner {
-        Expr::Intrinsic(_, name) => name == "LOOKUP",
-        Expr::Var(_, Var::Bound(bv)) => matches!(bv.name.as_deref(), Some("lookup" | "lookup-in")),
-        _ => false,
-    }
-}
-
-/// Return `true` when `expr` is a HEAD-like function (HEAD intrinsic or a bound
-/// variable named `"head"`, `"first"`, or `"key"`).
-fn is_head_fn(expr: &RcExpr) -> bool {
-    matches!(is_head_or_tail(expr), Some(HeadTailProjection::Head))
-}
-
-/// Return `true` when `expr` is a TAIL-like function (TAIL intrinsic or a bound
-/// variable named `"tail"`).
-fn is_tail_fn(expr: &RcExpr) -> bool {
-    matches!(is_head_or_tail(expr), Some(HeadTailProjection::Tail))
+    Drop,
+    /// `lookup(key, block)`.
+    Lookup,
+    /// `lookup-in(block, key)`.
+    LookupIn,
+    /// `=>`, which pairs a condition and a result for `cond`.
+    Clause,
 }
 
 /// Apply a `head`/`tail` projection to a known `Tuple` or `PrefixList` type.
@@ -3977,9 +4051,9 @@ fn is_tail_fn(expr: &RcExpr) -> bool {
 ///
 /// Returns `None` when `arg_type` is neither shape (caller falls through to the
 /// generic annotation path).
-fn apply_head_tail_to_tuple(proj: HeadTailProjection, arg_type: &Type) -> Option<Type> {
+fn apply_head_tail_to_tuple(proj: SpecialFn, arg_type: &Type) -> Option<Type> {
     // `tail` is `drop(1)`.
-    if let HeadTailProjection::Tail = proj {
+    if proj == SpecialFn::Tail {
         return apply_drop_to_tuple(1, arg_type);
     }
     // Unfold a recursive alias one step so projection sees the underlying shape
@@ -4001,16 +4075,6 @@ fn apply_head_tail_to_tuple(proj: HeadTailProjection, arg_type: &Type) -> Option
 /// the checked tree (see `Checker::presynthesised`).
 fn expr_key(expr: &RcExpr) -> usize {
     std::rc::Rc::as_ptr(&expr.inner) as usize
-}
-
-/// Return `true` when `expr` is the prelude `drop` (a bound or, in
-/// prelude-cached mode, free variable named `"drop"`).
-fn is_drop_fn(expr: &RcExpr) -> bool {
-    match &*peel_meta(expr).inner {
-        Expr::Var(_, Var::Bound(bv)) => bv.name.as_deref() == Some("drop"),
-        Expr::Var(_, Var::Free(name)) => name == "drop",
-        _ => false,
-    }
 }
 
 /// The value of a non-negative integer literal, or `None` for anything else.
@@ -4046,25 +4110,90 @@ fn apply_drop_to_tuple(count: usize, arg_type: &Type) -> Option<Type> {
     }
 }
 
-fn subtract_type(ty: &Type, remove: &Type) -> Type {
+/// Whether every value, or no value, of `ty` passes the type test `pred`, or
+/// `None` when that is not known.
+fn passes_test(ty: &Type, pred: &PredicateKind) -> Option<bool> {
+    let is_list = |ty: &Type| {
+        matches!(ty, Type::Tuple(_) | Type::PrefixList { .. })
+            || ty.as_list().is_some()
+            || ty.as_non_empty().is_some()
+    };
+    let is_block = |ty: &Type| matches!(ty, Type::Record { .. }) || ty.as_block().is_some();
     match ty {
-        Type::Union(variants) => {
-            let remaining: Vec<Type> = variants
-                .iter()
-                .filter(|v| !is_subtype(v, remove))
-                .cloned()
-                .collect();
-            match remaining.len() {
-                0 => Type::Never,
-                1 => remaining.into_iter().next().unwrap(),
-                _ => Type::Union(remaining),
+        Type::Any | Type::Top | Type::Var(..) | Type::Forall(..) | Type::Lam(..) => None,
+        // A union or recursive type here is one that `variants_of` left whole.
+        Type::Union(_) | Type::Mu(..) => None,
+        // Of the applied constructors, only these are known not to stand for
+        // something else.
+        Type::App(..) if !is_list(ty) && !is_block(ty) => None,
+        _ => Some(match pred {
+            PredicateKind::Number => matches!(ty, Type::Number),
+            PredicateKind::String => matches!(ty, Type::String | Type::LiteralString(_)),
+            PredicateKind::Symbol => matches!(ty, Type::Symbol | Type::LiteralSymbol(_)),
+            PredicateKind::Bool => matches!(ty, Type::Bool),
+            PredicateKind::Null => matches!(ty, Type::Null),
+            PredicateKind::List => is_list(ty),
+            PredicateKind::Block => is_block(ty),
+            PredicateKind::Nil | PredicateKind::NonNil => return None,
+        }),
+    }
+}
+
+/// Add to `variants` the alternatives of `ty`: those of a union, and of a
+/// recursive type that stands for a union or for a type with a shape of its
+/// own. `depth` bounds the unfolding, which a type such as `μX. X` never ends.
+fn variants_of(ty: &Type, depth: usize, variants: &mut Vec<Type>) {
+    match ty {
+        Type::Union(types) => {
+            for ty in types {
+                variants_of(ty, depth, variants);
             }
         }
-        // Exact match: subtracting the whole type gives Never.
-        t if is_subtype(t, remove) => Type::Never,
-        // Opaque or unrelated type: leave unchanged.
-        t => t.clone(),
+        Type::Mu(x, body) if depth > 0 => {
+            variants_of(&unfold_mu(x, body, ty), depth - 1, variants);
+        }
+        _ => variants.push(ty.clone()),
     }
+}
+
+/// The types of a variable of type `current` where the type test `pred` on it
+/// holds, and where it does not.
+///
+/// What is already known is kept: `list?` on a `[number]` leaves `[number]`,
+/// not a list of anything. A variant the test says nothing of may be the type
+/// tested for, and may equally not be.
+fn narrow_by_test(current: &Type, pred: &PredicateKind) -> (Type, Type) {
+    let tested = match pred {
+        PredicateKind::Number => Type::Number,
+        PredicateKind::String => Type::String,
+        PredicateKind::Symbol => Type::Symbol,
+        PredicateKind::Bool => Type::Bool,
+        PredicateKind::Null => Type::Null,
+        PredicateKind::List => Type::list(Type::Any),
+        PredicateKind::Block => Type::Record {
+            fields: Default::default(),
+            open: true,
+            rows: vec![],
+        },
+        PredicateKind::Nil | PredicateKind::NonNil => return (Type::Any, Type::Any),
+    };
+    let mut variants = Vec::new();
+    variants_of(current, 4, &mut variants);
+    let holds = Type::union(variants.iter().filter_map(|v| match passes_test(v, pred) {
+        Some(true) => Some(v.clone()),
+        Some(false) => None,
+        None => Some(tested.clone()),
+    }));
+    // The test cannot hold of the declared type: go by what it tests for.
+    let holds = match holds {
+        Type::Never => tested,
+        other => other,
+    };
+    let fails = variants
+        .iter()
+        .filter(|v| passes_test(v, pred) != Some(true))
+        .cloned();
+    (holds, Type::union(fails))
 }
 
 /// Build a union type from two branch result types.
@@ -4091,7 +4220,10 @@ enum Clause<'a> {
 /// Returns `Some(clauses)` when the argument is a list literal (or a small
 /// tuple that is equivalent) whose elements are `__CLAUSE(c, r)` applications
 /// or a trailing default value.  Returns `None` for runtime-computed lists.
-fn extract_clause_list(expr: &RcExpr) -> Option<Vec<Clause<'_>>> {
+fn extract_clause_list<'a>(
+    expr: &'a RcExpr,
+    is_clause: &dyn Fn(&RcExpr) -> bool,
+) -> Option<Vec<Clause<'a>>> {
     let items = match &*expr.inner {
         Expr::List(_, items) => items,
         _ => return None,
@@ -4101,7 +4233,7 @@ fn extract_clause_list(expr: &RcExpr) -> Option<Vec<Clause<'_>>> {
     for (i, item) in items.iter().enumerate() {
         match &*item.inner {
             Expr::App(_, func, args) if args.len() == 2 => {
-                if is_clause_intrinsic(func) {
+                if is_clause(func) {
                     clauses.push(Clause::Case {
                         condition: &args[0],
                         result: &args[1],
@@ -4127,18 +4259,12 @@ fn extract_clause_list(expr: &RcExpr) -> Option<Vec<Clause<'_>>> {
     Some(clauses)
 }
 
-/// Return `true` if `func` is the `CLAUSE` intrinsic or its prelude alias `=>`.
-fn is_clause_intrinsic(func: &RcExpr) -> bool {
-    match &*func.inner {
-        Expr::Intrinsic(_, name) => name == "CLAUSE",
-        Expr::Var(_, Var::Bound(bv)) => matches!(bv.name.as_deref(), Some("=>" | "⇒")),
-        // Free variable — prelude-cached mode.
-        Expr::Var(_, Var::Free(name)) => matches!(name.as_str(), "=>" | "⇒"),
-        _ => false,
-    }
-}
-
 // ── Helpers ─────────────────────────────────────────────────────────────────
+
+/// The warning for a `type:` annotation that does not parse.
+pub fn invalid_annotation_message(err: &parse::ParseError) -> String {
+    format!("invalid type annotation: {err}")
+}
 
 /// Return `true` if `ty` contains a free `Type::Var` whose name matches `name`.
 ///
@@ -4682,7 +4808,7 @@ pub fn parse_operator_overloads(
                 overloads.insert(name.clone(), scheme);
             }
             Err(e) => {
-                warnings.push(TypeWarning::new(format!("invalid type annotation: {e}")).at(*smid));
+                warnings.push(TypeWarning::new(invalid_annotation_message(&e)).at(*smid));
             }
         }
     }
@@ -5981,7 +6107,7 @@ mod tests {
     fn prefix_list_head_is_first_prefix_element() {
         let pl = Type::prefix_list(vec![Type::Symbol, Type::Number], Type::String);
         assert_eq!(
-            apply_head_tail_to_tuple(HeadTailProjection::Head, &pl),
+            apply_head_tail_to_tuple(SpecialFn::Head, &pl),
             Some(Type::Symbol)
         );
     }
@@ -5991,7 +6117,7 @@ mod tests {
         // tail([symbol, number, string…]) → [number, string…]
         let pl = Type::prefix_list(vec![Type::Symbol, Type::Number], Type::String);
         assert_eq!(
-            apply_head_tail_to_tuple(HeadTailProjection::Tail, &pl),
+            apply_head_tail_to_tuple(SpecialFn::Tail, &pl),
             Some(Type::prefix_list(vec![Type::Number], Type::String))
         );
     }
@@ -6001,7 +6127,7 @@ mod tests {
         // tail([symbol, string…]) → [string] (residual prefix empty → List).
         let pl = Type::prefix_list(vec![Type::Symbol], Type::String);
         assert_eq!(
-            apply_head_tail_to_tuple(HeadTailProjection::Tail, &pl),
+            apply_head_tail_to_tuple(SpecialFn::Tail, &pl),
             Some(Type::list(Type::String))
         );
     }
@@ -6015,7 +6141,7 @@ mod tests {
         );
         let mu = Type::Mu(TypeVarId("Element".to_string()), Box::new(inner));
         assert_eq!(
-            apply_head_tail_to_tuple(HeadTailProjection::Head, &mu),
+            apply_head_tail_to_tuple(SpecialFn::Head, &mu),
             Some(Type::Symbol)
         );
     }

@@ -670,8 +670,11 @@ warnings are reported to stderr but do not abort evaluation unless
 ```sh
 eu file.eu                          # warn on type issues, then evaluate
 eu file.eu --strict                 # abort before evaluation on first type warning
-eu file.eu --suppress-type-warnings # evaluate, silencing warning output (checker still runs)
+eu file.eu --suppress-type-warnings # evaluate, showing no type warnings
 ```
+
+With both `--strict` and `--suppress-type-warnings`, a file that has type
+warnings is not run: `eu` prints only how many it hid.
 
 `--type-check` is a deprecated no-op flag (kept for backwards
 compatibility) — type checking already runs whether or not it is
@@ -779,7 +782,13 @@ The `check` subcommand runs the type checker without evaluating:
 ```sh
 eu check file.eu             # report type annotation warnings
 eu check --strict file.eu    # treat warnings as errors (exit 1 if any)
+eu check a.eu b.eu           # check both in full, b.eu using a.eu's names
 ```
+
+Every declaration in the files named, and in the files of yours that they
+import, is checked whether or not anything uses it. The exit code is 1,
+with or without `--strict`, if any of them could not be checked: a file
+that is missing or does not parse, or an annotation that is not a type.
 
 Type annotations in eucalypt are gradual — the checker only reports issues
 where annotations are present and their constraints are violated. Use `check`

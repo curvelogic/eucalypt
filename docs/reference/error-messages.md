@@ -77,10 +77,10 @@ Pass `--strict` to promote type warnings to errors and abort:
 | Command | Behaviour | Exit |
 |---|---|---|
 | `eu file.eu` | evaluate; type issues are warnings only | `0` |
-| `eu check file.eu` | type-check only, report warnings, do not evaluate | `0` |
+| `eu check file.eu` | type-check only, report warnings, do not evaluate | `0`, or `1` if a file could not be checked |
 | `eu check file.eu --strict` | type-check only; any warning is an error | `1` |
 | `eu file.eu --strict` | abort before evaluation if there are type warnings | `1` |
-| `eu file.eu --suppress-type-warnings` | evaluate, silencing warning output | `0` |
+| `eu file.eu --suppress-type-warnings` | evaluate, showing no type warnings (with `--strict`, their number, and exit `1`) | `0` |
 
 `--type-check` is a deprecated no-op kept for backwards compatibility —
 the checker already runs whether or not it is passed. See

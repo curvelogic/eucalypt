@@ -10,7 +10,7 @@ common mistakes before they become confusing runtime errors.
 eu check file.eu              # check-only: report warnings, don't evaluate
 eu check file.eu --strict     # treat type warnings as errors (exit 1)
 eu file.eu --strict           # evaluate, but abort first if there are warnings
-eu file.eu --suppress-type-warnings  # evaluate, silencing warning output
+eu file.eu --suppress-type-warnings  # evaluate, showing no type warnings
 ```
 
 Type issues are reported as **warnings**, not errors, and only abort
@@ -18,10 +18,20 @@ evaluation when `--strict` is passed. `--type-check` is a deprecated
 no-op flag kept for backwards compatibility — type checking already
 runs whether or not it is passed.
 
-A genuine parse error is a different matter: `eu check` always exits
-non-zero on one, with or without `--strict` — a file that never
-produced a syntax tree cannot be meaningfully type-checked, so this is
-not gated the way an ordinary type warning is.
+`--suppress-type-warnings` hides the warnings but does not change what
+`--strict` decides: with both, a file that has type warnings is still
+not run, and `eu` says how many it hid.
+
+`eu check` checks **every declaration in every file you name**, used or
+not, and in the files of yours that they import. Files fetched by a git
+import are checked only as far as your own files use them. Files named
+together see each other as they do in a run, so `b.eu` in
+`eu check a.eu b.eu` can use the names that `a.eu` declares; check
+unrelated files one at a time. A run checks only what its output needs.
+
+A file that could not be checked always fails the check, with or
+without `--strict`: one that is missing, that does not parse, or that
+has an annotation which is not a type, and likewise a file it imports.
 
 ---
 
@@ -1046,6 +1056,10 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
 `block?`, `nil?`, `null?`, `non-nil?`. The prelude's `not` (or `¬`)
 applied to a condition swaps its true-branch and false-branch narrowing.
+A test inside a branch adds to what the branch already knows, and each
+clause of a `cond` knows that the ones before it failed. A test never
+loses detail: where `xs` is `[number] | null`, `xs list?` leaves
+`[number]`.
 Only the prelude's predicates and `not` are recognised, identified by
 what each name is bound to: a local binding of the same name to anything
 else narrows nothing, while a binding to the same definition as the

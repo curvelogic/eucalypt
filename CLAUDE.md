@@ -40,7 +40,7 @@ Type checking runs **unconditionally** on every `eu` invocation (evaluate, dump,
 - `eu check file.eu` - check-only: validate type annotations and run the checker without evaluating; reports warnings
 - `eu check --strict file.eu` - same, but promote warnings to errors and exit 1 (use for CI gates)
 - `eu file.eu --strict` / `eu run --strict file.eu` - evaluate, but abort before evaluation with exit 1 if there are type warnings
-- `eu file.eu --suppress-type-warnings` - evaluate normally, silencing warning output (the checker still runs)
+- `eu file.eu --suppress-type-warnings` - evaluate normally, showing no type warnings; with `--strict` as well, any warning still stops the run
 - `--type-check` is a **deprecated no-op** kept for backwards compatibility — type checking used to be opt-in via this flag; it always runs now
 - A genuine parse error always exits non-zero under `eu check`, with or without `--strict` — unlike an ordinary type warning, it is never gated behind `--strict`
 
