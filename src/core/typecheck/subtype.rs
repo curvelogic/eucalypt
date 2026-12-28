@@ -807,6 +807,10 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         // is treated as gradual — consistent with anything.
         (Type::Lam(_, _), _) | (_, Type::Lam(_, _)) => true,
 
+        // A block may be used as a function (see `is_subtype_co`), but a function
+        // where a block is wanted is a mistake, such as a missing argument.
+        (Type::Function(_, _), Type::Record { .. }) => false,
+
         // Fall through to subtyping — check both directions to preserve symmetry.
         //
         // `is_subtype(s, t)` alone is not symmetric (e.g. `Never <: Top` but

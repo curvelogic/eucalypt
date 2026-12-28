@@ -35,3 +35,22 @@ own-not-equals: {
   ` { type: s"number? → number" }
   own(n): if(n != null, n + 1, 0)
 }
+
+# A type of the operand that no overload takes, and a function that lacks its
+# last argument where a block, or a list of them, is wanted.
+` { type: s"(number | bool) → any" }
+no-overload(x): x + 1
+
+` { type: s"{a: number}" }
+unfinished: merge({ a: 1 })
+
+` { type: s"[{a: number}]" }
+unfinished-items: [merge({ a: 1 })]
+
+# A `✓` that is not the prelude's.
+own-tick: {
+  (x ✓): true
+
+  ` { type: s"number? → number" }
+  own(n): if(n ✓, n + 1, 0)
+}

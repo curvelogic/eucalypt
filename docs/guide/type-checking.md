@@ -271,7 +271,8 @@ The checker assigns precise types to list literals:
 | `[42, "hello"]` | `Tuple([number, string])` | Heterogeneous; `head` gives `number` |
 | `[e1..e17, ...]`| `NonEmpty([T])`       | >16 elements → non-empty homogeneous   |
 
-`cons(h, t)` and `h ‖ t` both return `NonEmpty([a])`.
+`cons(h, t)` and `h ‖ t` both return a `NonEmpty` list, of the types of `h` and
+of the items of `t`.
 
 ### Tuples
 
@@ -1135,7 +1136,7 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
 `block?`, `nil?`, `null?`, `non-nil?`. `x = null` narrows as `x null?`
-does, and `x != null` (or `≠`) as its opposite. The prelude's `not` (or `¬`)
+does, and `x ✓` and `x != null` (or `≠`) as its opposite. The prelude's `not` (or `¬`)
 applied to a condition swaps its true-branch and false-branch narrowing.
 A test inside a branch adds to what the branch already knows, and each
 clause of a `cond` knows that the ones before it failed. A test never

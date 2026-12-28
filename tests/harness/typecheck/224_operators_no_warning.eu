@@ -12,7 +12,7 @@ mixed: [1 = "one", :a = "a", null ≠ 1, [1] = { a: 1 }]
 second-doubled: ["x", 2, :c] !! 1 * 2
 
 # Filtering by a type test leaves only values of that type.
-numbers: [1, "a", 2] filter(number?) map(+ 1)
+numbers: [1, "a", 2] filter(number?) map(inc)
 
 # Composition, of functions, blocks and lenses.
 shown: 3 (inc ; str.of ; str.to-upper)
@@ -33,13 +33,44 @@ described: 3 when(pos?, str.of)
 
 # `= null`, `!= null` and `≠ null` say what `null?` does.
 ` { type: s"number? → number" }
-or-zero(n): if(n = null, 0, n + 1)
+or-zero(n): n = null then(0, n + 1)
 
 ` { type: s"number? → number" }
-unless-null(n): if(null != n, n + 1, 0)
+unless-null(n): null != n then(n + 1, 0)
 
 ` { type: s"number? → bool" }
 above-two?(n): n ≠ null ∧ (n > 2)
+
+# So does `✓`.
+` { type: s"number? → number" }
+if-present(n): n ✓ then(n + 1, 0)
+
+` { type: s"number? → bool" }
+above-one?(n): (n ✓) ∧ (n > 1)
+
+# The overloads take the types of an operand that may be of several between them.
+` { type: s"(number | array) → any" }
+shift(x): x + 1
+
+` { type: s"(number | array) → any" }
+shift-by(x): 1 + x
+
+` { type: s"(number | string) → bool" }
+below-itself?(n): n < n
+
+` { type: s"bool → any" }
+one-or-array(c): (c then(1, a)) + 1
+
+` { type: s"number → string | string → string" }
+label: str.of
+` { type: s"(number | string) → string" }
+labelled(x): label(x)
+
+# A list may be built from items of different types.
+built: [1 ‖ ["a"], :h1 ‖ [{ a: 1 }, "t"], null ‖ [1], [1] ‖ [[]], cons(1, ["a"]), snoc("a", [1])]
+
+# The key of a pair need not be a symbol.
+pair: { value: ["k", 1] view(_value) key: ["k", 1] view(_key) }
 
 # A deep merge may have the fields that are wanted.
 ` { type: s"{x: number, y?: number} → number" }

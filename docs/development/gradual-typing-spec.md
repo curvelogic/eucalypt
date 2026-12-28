@@ -647,7 +647,7 @@ max-of-by: (a -> number) -> [a] -> a
 | `+` `-` `*` `/` | `number -> number -> number \| array -> array -> array \| array -> number -> array \| number -> array -> array` |
 | `<` `>` `<=` `>=` | `number -> number -> bool \| string -> string -> bool \| symbol -> symbol -> bool \| datetime -> datetime -> bool` |
 | `=` `!=` | `any -> any -> bool` (values of different types are unequal) |
-| `++` | `[a] -> [a] -> [a]` (list-only) |
+| `++` | `[a] -> [b] -> [(a \| b)]` (list-only) |
 | `!!` | `[a] -> number -> a \| array -> [number] -> number` |
 
 **Implicit comparison** — `max`/`min` use `<` implicitly. Without

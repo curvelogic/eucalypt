@@ -1,11 +1,11 @@
 # Correct functions without annotations, which must not warn, and calls to them,
 # which are not checked.
 double(x): x + x
-either(x): if(x number?, x + 1, x str.len)
+either(x): x number? then(x + 1, x str.len)
 size(b): b.w * b.h
 rows(xs): [:table, {}] ++ (xs map(row))
 row(x): [:tr, {}, str.of(x)]
-countdown(n): if(n = 0, [], n ‖ countdown(n - 1))
+countdown(n): n = 0 then([], n ‖ countdown(n - 1))
 apply-to(f, x): f(x) + 1
 pick(xs): xs !! ((xs count) - 1)
 

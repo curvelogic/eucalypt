@@ -172,6 +172,8 @@ enum PredicateKind {
     /// Positive branch: `Type::Null`.
     /// Negative branch: subtract `Null` from union.
     Null,
+    /// `✓` — not-null check, `null?` with its branches exchanged.
+    NonNull,
 }
 
 // ── Prelude summary ──────────────────────────────────────────────────────────
@@ -2538,7 +2540,9 @@ impl Checker {
     ///
     /// The result is that of the variant whose parameter takes the argument.
     /// When several do, as for an argument of unknown type, it is what
-    /// [`overload_result`] makes of them.  If none does, emits a type warning.
+    /// [`overload_result`] makes of them.  When the argument may be of several
+    /// types, each may be taken by a different variant.  If none takes the
+    /// argument, or one of its types, emits a type warning.
     /// `func_name` is included in the warning message when present.
     fn apply_union(
         &mut self,
@@ -2550,29 +2554,24 @@ impl Checker {
     ) -> Type {
         let arg_type = self.synthesise(arg);
 
-        // The substitution and result of each overload that takes `arg`. One
-        // of unknown type may suit them all.
-        let mut taken: Vec<(Substitution, Type)> = Vec::new();
-        for variant in &variants {
-            if let Type::Function(param_type, result_type) = variant {
-                let param_applied = apply_subst(param_type, subst);
-                let arg_type = widen_tuple_for(&param_applied, arg_type.clone());
-                let gradual = !is_informative(&arg_type) || !is_informative(&param_applied);
-                let mut trial = subst.clone();
-                if !gradual && unify(&param_applied, &arg_type, &mut trial).is_err() {
-                    trial = subst.clone();
-                    if !takes_argument(&param_applied, &arg_type) {
-                        continue;
-                    }
-                }
-                let result = apply_subst(result_type, &trial);
-                taken.push((trial, result));
-            }
-        }
+        // An argument of unknown type may suit every overload.
+        let mut taken = overloads_taking(&variants, &arg_type, subst);
         if taken.len() == 1 {
             let (trial, result) = taken.remove(0);
             *subst = trial;
             return result;
+        }
+        if taken.is_empty() {
+            // The overloads may take each type of the argument between them.
+            let mut members = Vec::new();
+            variants_of(&arg_type, 4, &mut members);
+            let by_member: Vec<_> = members
+                .iter()
+                .map(|member| overloads_taking(&variants, member, subst))
+                .collect();
+            if by_member.iter().all(|taken| !taken.is_empty()) {
+                taken = by_member.into_iter().flatten().collect();
+            }
         }
         if !taken.is_empty() {
             return overload_result(taken.into_iter().map(|(_, result)| result).collect());
@@ -3456,9 +3455,10 @@ impl Checker {
     /// narrows nothing.
     ///
     /// The intrinsic-backed predicates must be bound to their intrinsic.
-    /// `non-nil?` must be bound to `nil? complement` and `null?` to
-    /// `= null`, with every name in those definitions resolved through its
-    /// own binding in turn (`is_non_nil_def`, `is_null_test_def`).
+    /// `non-nil?` must be bound to `nil? complement`, `null?` to `= null` and
+    /// `✓` to `not(x = null)`, with every name in those definitions resolved
+    /// through its own binding in turn (`is_non_nil_def`, `is_null_test_def`,
+    /// `is_non_null_test_def`).
     fn prelude_predicate(&self, func: &RcExpr) -> Option<PredicateKind> {
         let kind = classify_predicate(func)?;
         let name = var_name(func).unwrap_or("");
@@ -3469,6 +3469,9 @@ impl Checker {
             }
             PredicateKind::Null => {
                 self.is_prelude_def(func, len, len, name, &Self::is_null_test_def)
+            }
+            PredicateKind::NonNull => {
+                self.is_prelude_def(func, len, len, name, &Self::is_non_null_test_def)
             }
             _ => self.is_prelude_def(func, len, len, name, &|_, body, _| {
                 matches!(&*body.inner, Expr::Intrinsic(..))
@@ -3577,7 +3580,30 @@ impl Checker {
         let Expr::Lam(_, _, scope) = &*body.inner else {
             return false;
         };
+        scope.pattern.len() == 1 && self.is_null_test_of_param(&scope.body, stack_len)
+    }
+
+    /// Whether `body` is the prelude's `✓` definition, `(x ✓): not(x = null)`,
+    /// each name the prelude's.
+    fn is_non_null_test_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
         let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        scope.pattern.len() == 1
+            && self.is_prelude_def(f, stack_len + 1, stack_len, "not", &|_, body, _| {
+                is_intrinsic(body, "NOT")
+            })
+            && matches!(args.as_slice(), [test] if self.is_null_test_of_param(test, stack_len))
+    }
+
+    /// Whether `expr`, the body of a lambda `stack_len` frames deep, is
+    /// `=(e, null)` for its first parameter `e`.
+    fn is_null_test_of_param(&self, expr: &RcExpr, stack_len: usize) -> bool {
+        let Expr::App(_, f, args) = &*peel_meta(expr).inner else {
             return false;
         };
         let [e, null] = args.as_slice() else {
@@ -3585,8 +3611,7 @@ impl Checker {
         };
         // The lambda's body is one frame deeper than the lambda.
         let inner_len = stack_len + 1;
-        scope.pattern.len() == 1
-            && is_param(e, 0)
+        is_param(e, 0)
             && self.is_prelude_def(f, inner_len, stack_len, "=", &|_, body, _| {
                 is_eq_def(body) || is_intrinsic(body, "EQ")
             })
@@ -4321,6 +4346,7 @@ fn classify_predicate(func: &RcExpr) -> Option<PredicateKind> {
             Some("nil?") => Some(PredicateKind::Nil),
             Some("non-nil?") => Some(PredicateKind::NonNil),
             Some("null?") => Some(PredicateKind::Null),
+            Some("✓") => Some(PredicateKind::NonNull),
             _ => None,
         },
         // Free variable — occurs in prelude-cached checks where
@@ -4335,6 +4361,7 @@ fn classify_predicate(func: &RcExpr) -> Option<PredicateKind> {
             "nil?" => Some(PredicateKind::Nil),
             "non-nil?" => Some(PredicateKind::NonNil),
             "null?" => Some(PredicateKind::Null),
+            "✓" => Some(PredicateKind::NonNull),
             _ => None,
         },
         _ => None,
@@ -4474,6 +4501,7 @@ fn passes_test(ty: &Type, pred: &PredicateKind) -> Option<bool> {
             PredicateKind::Symbol => matches!(ty, Type::Symbol | Type::LiteralSymbol(_)),
             PredicateKind::Bool => matches!(ty, Type::Bool),
             PredicateKind::Null => matches!(ty, Type::Null),
+            PredicateKind::NonNull => !matches!(ty, Type::Null),
             PredicateKind::List => is_list(ty),
             PredicateKind::Block => is_block(ty),
             PredicateKind::Nil | PredicateKind::NonNil => return None,
@@ -4517,6 +4545,10 @@ fn narrow_by_test(current: &Type, pred: &PredicateKind) -> (Type, Type) {
             open: true,
             rows: vec![],
         },
+        PredicateKind::NonNull => {
+            let (null, other) = narrow_by_test(current, &PredicateKind::Null);
+            return (other, null);
+        }
         PredicateKind::Nil | PredicateKind::NonNil => return (Type::Any, Type::Any),
     };
     let mut variants = Vec::new();
@@ -5024,6 +5056,34 @@ fn widen_tuple_for(param: &Type, arg: Type) -> Type {
     }
 }
 
+/// The substitution and result of each of the overloads `variants` that takes
+/// an argument of type `arg`.
+fn overloads_taking(
+    variants: &[Type],
+    arg: &Type,
+    subst: &Substitution,
+) -> Vec<(Substitution, Type)> {
+    let mut taken = Vec::new();
+    for variant in variants {
+        let Type::Function(param, result) = variant else {
+            continue;
+        };
+        let param = apply_subst(param, subst);
+        let arg = widen_tuple_for(&param, arg.clone());
+        let gradual = !is_informative(&arg) || !is_informative(&param);
+        let mut trial = subst.clone();
+        if !gradual && unify(&param, &arg, &mut trial).is_err() {
+            trial = subst.clone();
+            if !takes_argument(&param, &arg) {
+                continue;
+            }
+        }
+        let result = apply_subst(result, &trial);
+        taken.push((trial, result));
+    }
+    taken
+}
+
 /// The type of a call that several overloads accept so far, given the result of
 /// each: the overloads that are left when these are functions still to be
 /// applied, or else the most specific result. Where no result is a subtype of
@@ -5136,7 +5196,7 @@ fn constraint_overload_matches(op_type: &Type, args: &[Type]) -> bool {
             if args.is_empty() {
                 return true;
             }
-            if !is_consistent(param, &args[0]) {
+            if !is_consistent(&args[0], param) {
                 return false;
             }
             constraint_overload_matches(rest, &args[1..])

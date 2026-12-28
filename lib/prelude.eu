@@ -292,15 +292,15 @@ when(p?, f, x): if(x p?, x f, x)
 ##
 
 ` { doc: "`cons(h, t)` - construct new list by prepending item `h` to list `t`."
-    type: s"a → [a] → NonEmpty([a])" }
+    type: s"a → [b] → NonEmpty([(a | b)])" }
 cons: __CONS
 
 ` { doc: "`snoc(x, l)` - append element `x` to the end of list `l`."
-    type: s"a → [a] → [a]" }
+    type: s"a → [b] → [(a | b)]" }
 snoc(x, l): l ++ [x]
 
 ` { doc: "`x ‖ xs` - prepend element `x` to list `xs`. Right-associative cons operator."
-    type: s"a → [a] → NonEmpty([a])"
+    type: s"a → [b] → NonEmpty([(a | b)])"
     associates: :right
     precedence: 55 }
 (x ‖ xs): __CONS(x, xs)
