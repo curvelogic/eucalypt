@@ -99,46 +99,40 @@ fn stdout_dump_error(error: std::io::Error) -> ExecutionError {
     }
 }
 
-/// The file that `-o` names, open for writing with its contents untouched
-/// until [`OutputFile::write`].
+/// The file that `-o` names.
 struct OutputFile<'a> {
     path: &'a std::path::Path,
-    file: std::fs::File,
-    /// Whether opening it made the file, and nothing has been written to it:
-    /// it goes again if the run fails.
-    unused: bool,
+    /// A pipe or a device, which can be opened only once.
+    special: Option<std::fs::File>,
 }
 
 impl<'a> OutputFile<'a> {
-    fn open(path: &'a std::path::Path) -> std::io::Result<Self> {
+    /// Check that `path` can be written, and leave it as it was: the program
+    /// may fail, and what is there by then may be another's.
+    fn check(path: &'a std::path::Path) -> std::io::Result<Self> {
         let mut options = std::fs::OpenOptions::new();
         options.write(true);
-        let (file, unused) = match options.clone().create_new(true).open(path) {
-            Ok(file) => (file, true),
-            // It may also be a link to a file that is yet to be made.
+        let special = match options.clone().create_new(true).open(path) {
+            Ok(file) => {
+                drop(file);
+                std::fs::remove_file(path)?;
+                None
+            }
+            // A link to a file that is yet to be made also exists.
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                (options.create(true).truncate(false).open(path)?, false)
+                let file = options.create(true).truncate(false).open(path)?;
+                (!file.metadata()?.is_file()).then_some(file)
             }
             Err(e) => return Err(e),
         };
-        Ok(OutputFile { path, file, unused })
+        Ok(OutputFile { path, special })
     }
 
     /// Replace what the file holds with `contents`.
-    fn write(mut self, contents: &[u8]) -> std::io::Result<()> {
-        self.unused = false;
-        // A pipe or a device has no length to set.
-        if self.file.metadata()?.is_file() {
-            self.file.set_len(0)?;
-        }
-        self.file.write_all(contents)
-    }
-}
-
-impl Drop for OutputFile<'_> {
-    fn drop(&mut self) {
-        if self.unused {
-            let _ = std::fs::remove_file(self.path);
+    fn write(self, contents: &[u8]) -> std::io::Result<()> {
+        match self.special {
+            Some(mut file) => file.write_all(contents),
+            None => std::fs::write(self.path, contents),
         }
     }
 }
@@ -483,9 +477,9 @@ impl<'a> Executor<'a> {
                 format!("{}: {e}", outfile.display()),
             )
         };
-        // Opened first, so that a path that cannot be written is found before
+        // Checked first, so that a path that cannot be written is found before
         // the program has any effect.
-        let file = OutputFile::open(outfile).map_err(write_error)?;
+        let file = OutputFile::check(outfile).map_err(write_error)?;
         let exit_code = self.evaluate_to(opt, stats, format, &mut rendered)?;
         file.write(&rendered).map_err(write_error)?;
         Ok(exit_code)

@@ -52,6 +52,18 @@ fn a_failed_run_leaves_the_output_file_as_it_was() {
     assert_eq!(out(), "---\na: 1\n");
 }
 
+/// What is at the path when a run fails may have been put there since it began.
+#[test]
+fn a_failed_run_does_not_remove_a_file_it_did_not_write() {
+    let dir = scratch();
+    let program = "{ :io r: io.shell(\"echo kept >> late.txt\") }.(r.stdout + 1)\n";
+    std::fs::write(dir.path().join("late.eu"), program).unwrap();
+    let output = eu(dir.path(), &["-I", "-o", "late.txt", "late.eu"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let late = std::fs::read_to_string(dir.path().join("late.txt"));
+    assert_eq!(late.expect("the file is kept"), "kept\n");
+}
+
 #[test]
 fn an_output_file_that_cannot_be_written_is_named() {
     let dir = scratch();
