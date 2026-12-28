@@ -663,7 +663,9 @@ pub(super) fn import_names(root: &SyntaxNode) -> Vec<(String, TextRange)> {
 
 #[cfg(test)]
 mod tests {
-    use lsp_types::{GotoDefinitionResponse, Position, Range};
+    use std::path::Path;
+
+    use lsp_types::{GotoDefinitionResponse, Position, Range, Url};
 
     use super::super::diagnostics::LineIndex;
     use super::super::testing::LspTestSession;
@@ -874,15 +876,15 @@ mod tests {
     /// A session with a document that can import `tests/lsp/import_lib.eu`.
     fn importing_session() -> LspTestSession {
         let mut session = LspTestSession::new();
-        session.set_uri(LIBRARY.replace("import_lib", "importer").as_str());
+        session.set_uri(test_uri("importer.eu").as_str());
         session
     }
 
-    const LIBRARY: &str = concat!(
-        "file://",
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/lsp/import_lib.eu"
-    );
+    /// The URI of a file in `tests/lsp`.
+    fn test_uri(name: &str) -> Url {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
+        Url::from_file_path(directory.join(name)).expect("an absolute path")
+    }
 
     #[test]
     fn names_from_an_import_are_defined_in_its_file() {
@@ -897,7 +899,7 @@ mod tests {
             let expected = check_places(&session, marked);
             for name in &expected.names {
                 let (uri, range) = definition(&session, name.start).expect("a definition");
-                assert_eq!(uri.as_str(), LIBRARY);
+                assert_eq!(uri, test_uri("import_lib.eu"));
                 // `double(x)`, in the third line.
                 assert_eq!(range, Range::new(Position::new(2, 0), Position::new(2, 6)));
                 let refusal = session

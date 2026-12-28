@@ -744,6 +744,14 @@ mod tests {
     }
 
     #[test]
+    fn quotes_are_added_only_where_there_were_some() {
+        assert_eq!(
+            renamed("'ab': 1\ny: ab + 'ab'\n", "'ab'", 0, "cd").unwrap(),
+            "'cd': 1\ny: cd + 'cd'\n"
+        );
+    }
+
+    #[test]
     fn a_quoted_name_has_no_quotes_in_an_interpolation() {
         let source = "'ab': 1\nz: \"{ab} {ab:%03d}\"\n";
         for new in ["cd", "'cd'"] {
