@@ -61,7 +61,7 @@ pub const HEAP_LIMIT_MIB: &str = "2048";
 
 /// Corpus roots, as (directory relative to the repo root, snapshot subdirectory).
 ///
-/// * `tests/harness/errors` — the 179-fixture error corpus. Its `.expect`
+/// * `tests/harness/errors` — the error corpus. Its `.expect`
 ///   sidecars assert regexes; the snapshots capture what the user actually sees.
 /// * `tests/diagnostics/corpus` — the provocation corpus behind the objective
 ///   invariant gate (eu-1tkk.7.2).
@@ -1073,13 +1073,23 @@ pub fn write_capture(dir: &Path, snapshots: &[Snapshot]) -> std::io::Result<Vec<
     Ok(written)
 }
 
-/// Remove `.snap` files under `dir` that no longer correspond to a fixture.
-pub fn prune_orphans(dir: &Path, snapshots: &[Snapshot]) -> std::io::Result<Vec<PathBuf>> {
+/// What a rendered `.snap` document says of itself before its first section:
+/// its format version, fixture and arguments. `prelude-modes:` is left out,
+/// since a build with no blob captures only one mode.
+pub fn preamble(doc: &str) -> Vec<&str> {
+    doc.lines()
+        .take_while(|l| !l.starts_with("==="))
+        .filter(|l| !l.is_empty() && !l.starts_with("prelude-modes:"))
+        .collect()
+}
+
+/// The `.snap` files under `dir` that no longer correspond to a fixture.
+pub fn orphans(dir: &Path, snapshots: &[Snapshot]) -> Vec<PathBuf> {
     let keep: std::collections::BTreeSet<PathBuf> = snapshots
         .iter()
         .map(|s| snapshot_path(dir, &s.id))
         .collect();
-    let mut removed = Vec::new();
+    let mut found = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&d) else {
@@ -1090,12 +1100,21 @@ pub fn prune_orphans(dir: &Path, snapshots: &[Snapshot]) -> std::io::Result<Vec<
             if p.is_dir() {
                 stack.push(p);
             } else if p.extension().and_then(|e| e.to_str()) == Some("snap") && !keep.contains(&p) {
-                std::fs::remove_file(&p)?;
-                removed.push(p);
+                found.push(p);
             }
         }
     }
-    Ok(removed)
+    found.sort();
+    found
+}
+
+/// Remove the [`orphans`], returning them.
+pub fn prune_orphans(dir: &Path, snapshots: &[Snapshot]) -> std::io::Result<Vec<PathBuf>> {
+    let orphans = orphans(dir, snapshots);
+    for p in &orphans {
+        std::fs::remove_file(p)?;
+    }
+    Ok(orphans)
 }
 
 /// Render the divergence inventory: every fixture whose blob-prelude and

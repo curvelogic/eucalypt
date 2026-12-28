@@ -1,15 +1,18 @@
 ---
-shallow-merge:
+meta-merge:
+  a: 1
+  b: 3
+  c: 4
+block-keeps-left:
+  note: left
+value-kept:
+  doc: one
+value-kept-deep:
+  doc: one
+value-overridden: {}
+suppressed-stays-hidden:
   a: 1
   b: 2
-override:
-  a: 100
-  b: 2
-three-way:
+suppressed-overridden:
   a: 1
-  b: 2
-  c: 3
-deep-merge:
-  a:
-    x: 1
-    y: 2
+  hidden: rendered

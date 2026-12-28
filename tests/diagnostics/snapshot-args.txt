@@ -8,7 +8,7 @@
 # A `--heap-limit-mib` here replaces the baseline's 2048, since `eu` refuses
 # the flag twice.
 #
-# Deliberately absent: `--allow-io`. Four fixtures (072, 106, 124, 125, 168)
+# Deliberately absent: `--allow-io`. Five fixtures (072, 106, 124, 125, 168)
 # execute a shell command when IO is permitted, and the resulting OS error text
 # differs between Linux and macOS, which would make the golden platform-
 # dependent. Captured without the flag they still lock a real diagnostic — the

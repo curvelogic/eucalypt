@@ -1,0 +1,76 @@
+---
+ambiguous:
+  - ""
+  - " "
+  - " lead"
+  - "trail "
+  - "true"
+  - "null"
+  - "~"
+  - "no"
+  - "42"
+  - "1.0"
+  - "1e3"
+  - "0x1f"
+  - "NaN"
+  - ":sym"
+  - nil
+  - "#t"
+controls:
+  - "cr\rlf\r\n"
+  - "bell\u0007"
+  - "nul\u0000"
+  - "del\u007f"
+  - "nel\u0085"
+escapes:
+  - "it's"
+  - "say \"hi\""
+  - "'both' \"kinds\""
+  - "back\\slash"
+  - "\\n is not a newline"
+  - "tab\there"
+  - "two\nlines"
+  - "ends\n"
+keys:
+  " a b": spaces
+  "42": digits
+  a.b: dot
+  "a: b": colon
+  "true": boolean
+  "~": tilde
+  é: accent
+  日本: kanji
+punctuation:
+  - "a: b"
+  - "a #b"
+  - "# c"
+  - "- d"
+  - "? e"
+  - "[f]"
+  - "{g}"
+  - "&h"
+  - "*i"
+  - "!j"
+  - "|"
+  - ">"
+  - "%k"
+  - "@l"
+  - "`m"
+  - ","
+  - "<n>"
+  - a & b
+  - "&amp;"
+  - $o
+  - "=p"
+unicode:
+  - café
+  - café
+  - Ω≈ç
+  - 日本語
+  - שלום
+  - 👩‍🚀 🎉
+  - no break
+  - zero​width
+  - "line\u2028sep"
+  - "\ufeffbom"
+  - 􏿿

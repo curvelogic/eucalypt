@@ -36,6 +36,9 @@
 //! CI jobs do generate the blob first and so do exercise this file.
 #![cfg(prelude_blob_ok)]
 
+mod common;
+
+use common::BoundedOutput;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -54,8 +57,7 @@ fn run_eu(src: &str, extra: &[&str]) -> String {
         .args(["--heap-limit-mib", "2048"])
         .args(extra)
         .arg(&path)
-        .output()
-        .expect("run eu");
+        .bounded_output();
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -75,8 +77,7 @@ fn run_trace_dump(src: &str) -> String {
         .env("EU_ERROR_TRACE_DUMP", "1")
         .args(["--heap-limit-mib", "2048"])
         .arg(&path)
-        .output()
-        .expect("run eu");
+        .bounded_output();
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);

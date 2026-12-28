@@ -27,6 +27,12 @@
 //!   The verdict is therefore a pure function, [`verdict`], with a unit test
 //!   for each of its four cases — the arm is provably reachable whatever the
 //!   corpus happens to contain.
+mod common;
+#[path = "common/json_error.rs"]
+mod json_error;
+
+use common::BoundedOutput;
+use json_error::last_json_error;
 use std::process::Command;
 
 /// Invariant (v)'s budget, taken from the crate rather than restated here.
@@ -198,37 +204,11 @@ fn verdict(is_xfail_on_this_engine: bool, violates: bool) -> Verdict {
     }
 }
 
-/// Extract the JSON error from a process's combined output.
-///
-/// `eu --error-format json` writes one JSON object per line, any type
-/// warnings (e.g. for `swap_args`) first and the error last, and a program
-/// may write lines of its own to stderr. So scan each stream from the bottom
-/// and return the first line that parses as an object whose `level` is
-/// `"error"`. A run that only warns has no error, so it cannot satisfy the
-/// invariants in place of the error a fixture is there to check.
-fn last_json_error(streams: &[&str]) -> Option<serde_json::Value> {
-    for stream in streams {
-        for line in stream.lines().rev() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                if v["level"] == "error" {
-                    return Some(v);
-                }
-            }
-        }
-    }
-    None
-}
-
 fn run(path: &std::path::Path) -> (serde_json::Value, String, Option<i32>) {
     let out = Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["--error-format", "json", "--heap-limit-mib", "2048"])
         .arg(path)
-        .output()
-        .expect("run eu");
+        .bounded_output();
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     // JSON diagnostic may land on stdout or stderr depending on wiring; check both,
@@ -256,8 +236,7 @@ fn run_debug_trace_with(path: &std::path::Path, extra: &[&str]) -> serde_json::V
         ])
         .args(extra)
         .arg(path)
-        .output()
-        .expect("run eu --debug-trace");
+        .bounded_output();
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     last_json_error(&[&stderr, &stdout]).unwrap_or(serde_json::Value::Null)
@@ -423,8 +402,7 @@ fn secondary_labels_do_not_excerpt_library_internals() {
         let out = Command::new(env!("CARGO_BIN_EXE_eu"))
             .args(["--heap-limit-mib", "2048"])
             .arg(dir.join(fixture))
-            .output()
-            .expect("run eu");
+            .bounded_output();
         let stderr = String::from_utf8_lossy(&out.stderr).to_string();
         let bracketed = stderr.matches("[prelude]").count();
         assert_eq!(
@@ -730,8 +708,7 @@ fn json_and_human_traces_name_the_same_frames() {
                 .arg(&p)
                 .current_dir(env!("CARGO_MANIFEST_DIR"))
                 .env("NO_COLOR", "1")
-                .output()
-                .expect("run eu")
+                .bounded_output()
         };
         let out = eu(false);
         let stderr = String::from_utf8_lossy(&out.stderr);

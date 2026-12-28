@@ -12,6 +12,9 @@
 //! broken pipe against a genuine write failure is unit-tested separately in
 //! `src/export/mod.rs::write_failure_tests`.
 
+mod common;
+
+use common::BoundedOutput;
 use std::io::Read;
 use std::process::{Command, Stdio};
 
@@ -227,8 +230,7 @@ fn eu_test_with_a_closed_pipe_still_reports_failure() {
     let with_reader = Command::new(env!("CARGO_BIN_EXE_eu"))
         .args(["test", failing.to_str().unwrap()])
         .current_dir(dir.path())
-        .output()
-        .expect("run eu test");
+        .bounded_output();
     assert_eq!(
         with_reader.status.code(),
         Some(1),

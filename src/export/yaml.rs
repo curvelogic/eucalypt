@@ -43,6 +43,35 @@ impl From<RenderMetadata> for Option<Tag> {
     }
 }
 
+/// `s` as a double-quoted scalar, if it has a character that YAML either
+/// refuses in a stream or takes for a line break or byte-order mark. The
+/// emitter writes such characters as they are, some of them unquoted.
+fn escaped(s: &str) -> Option<String> {
+    let must_escape = |c: char| match c {
+        '\t' | '\n' | '\r' => false,
+        '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}' => true,
+        c => c.is_control(),
+    };
+    if !s.contains(must_escape) {
+        return None;
+    }
+    let mut quoted = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\t' => quoted.push_str("\\t"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            // Every character that must be escaped is in the BMP.
+            c if must_escape(c) => quoted.push_str(&format!("\\u{:04x}", c as u32)),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    Some(quoted)
+}
+
 impl AsKey<yaml_rust::Yaml> for yaml_rust::Yaml {
     fn as_key(&self) -> yaml_rust::Yaml {
         self.clone()
@@ -54,8 +83,11 @@ impl FromPrimitive for yaml_rust::Yaml {
         match primitive {
             Primitive::Null => yaml_rust::Yaml::Null(metadata.into()),
             Primitive::Bool(b) => yaml_rust::Yaml::Boolean(metadata.into(), *b),
-            Primitive::Sym(s) => yaml_rust::Yaml::String(metadata.into(), s.clone()),
-            Primitive::Str(s) => yaml_rust::Yaml::String(metadata.into(), s.clone()),
+            Primitive::Sym(s) | Primitive::Str(s) => match escaped(s) {
+                // `Yaml::Real` is written unaltered.
+                Some(quoted) => yaml_rust::Yaml::Real(metadata.into(), quoted),
+                None => yaml_rust::Yaml::String(metadata.into(), s.clone()),
+            },
             Primitive::Num(n) => {
                 if yaml_integer_overflow(n).is_some() {
                     // Unreachable through the emit intrinsics, which reject

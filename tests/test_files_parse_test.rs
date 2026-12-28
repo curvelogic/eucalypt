@@ -1,16 +1,10 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! Regression tests for fuzz targets.
+//! The repository's own test files go through the type-annotation parser,
+//! the eucalypt parser and the data importers without a panic.
 //!
-//! Each test exercises the fuzz target function on inputs derived from the
-//! existing test suite — the same files that would populate the seed corpus
-//! for a real fuzz run.  This ensures that:
-//!
-//! - The fuzz entry points accept all existing test inputs without panicking.
-//! - Any refactoring that introduces a panic on valid input is caught in CI.
-//!
-//! Seeds are NOT checked into the repo.  For actual fuzzing, run
-//! `cargo xtask fuzz-seed` to populate `fuzz/corpus/` from existing tests,
-//! then `cargo fuzz run <target>`.
+//! These are the entry points of the fuzz targets in `fuzz/`, but nothing
+//! here is fuzzed and no fuzzing corpus is replayed: only panics are caught,
+//! and only on well-formed files.
 
 use codespan_reporting::files::SimpleFiles;
 use eucalypt::{common::sourcemap::SourceMap, import, syntax::rowan};
@@ -19,7 +13,7 @@ use std::path::Path;
 /// Extract type annotation strings from `.eu` files and run each through
 /// `parse_type`.
 #[test]
-fn fuzz_type_dsl_regression() {
+fn type_annotations_parse_without_panicking() {
     let mut count = 0usize;
 
     // Scan all .eu files in tests/harness/ and lib/ for type: annotations.
@@ -58,7 +52,7 @@ fn fuzz_type_dsl_regression() {
         }
     }
 
-    eprintln!("fuzz_type_dsl: tested {count} type annotations");
+    eprintln!("tested {count} type annotations");
     assert!(
         count > 50,
         "expected at least 50 type annotations, found {count}"
@@ -67,7 +61,7 @@ fn fuzz_type_dsl_regression() {
 
 /// Run all `.eu` files from the test harness through the parser.
 #[test]
-fn fuzz_parser_regression() {
+fn eucalypt_files_parse_without_panicking() {
     let mut count = 0usize;
 
     let dirs = &["tests/harness", "lib"];
@@ -92,7 +86,7 @@ fn fuzz_parser_regression() {
         }
     }
 
-    eprintln!("fuzz_parser: tested {count} .eu files");
+    eprintln!("tested {count} .eu files");
     assert!(
         count > 100,
         "expected at least 100 .eu files, found {count}"
@@ -101,7 +95,7 @@ fn fuzz_parser_regression() {
 
 /// Run all data files (YAML, JSON, TOML, CSV, XML) through the import loaders.
 #[test]
-fn fuzz_loader_regression() {
+fn data_files_import_without_panicking() {
     let mut count = 0usize;
 
     let harness = Path::new("tests/harness");
@@ -145,6 +139,6 @@ fn fuzz_loader_regression() {
         }
     }
 
-    eprintln!("fuzz_loader: tested {count} data files");
+    eprintln!("tested {count} data files");
     assert!(count > 5, "expected at least 5 data files, found {count}");
 }
