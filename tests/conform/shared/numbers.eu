@@ -1,8 +1,9 @@
 "Numbers at the limits of what a format or its readers can hold."
 
-` "Integers up to the largest, past the 53 bits that a float holds exactly."
+` "Integers to both ends of the signed 64-bit range, past the 53 bits that a float
+  holds exactly."
 integers: [0, 1, -1, 9007199254740993, 9223372036854775807,
-           -9223372036854775807]
+           -9223372036854775807 - 1]
 
 ` "Floats with a fractional part, to the last digit and the smallest size."
 fractions: [-2.5, 0.1, 0.1 + 0.2, 1 ÷ 3] ++ (small map(num))

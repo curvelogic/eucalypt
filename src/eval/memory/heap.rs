@@ -3290,8 +3290,9 @@ pub mod tests {
         assert_eq!(heap.mark_misses(), 0, "a line mark found no block");
     }
 
-    /// A heap of `sparse` blocks with 32 marked lines and `dense` ones with
-    /// 250, under a limit of `limit_mib` (32 blocks a MiB) if there is one.
+    /// A heap of `sparse` blocks with 32 marked lines (or, every other one,
+    /// 100, which makes it `Fragmented`) and `dense` ones with 250, under a
+    /// limit of `limit_mib` (32 blocks a MiB) if there is one.
     /// `EU_GC_STRESS` is turned off, as it overrides the choice of strategy.
     fn heap_of_blocks(sparse: usize, dense: usize, limit_mib: Option<usize>) -> Heap {
         let mut heap = limit_mib.map_or_else(Heap::new, Heap::with_limit);
@@ -3300,8 +3301,9 @@ pub mod tests {
         for _ in 0..dense {
             state.unswept.push_back(block_with_marked_lines(250));
         }
-        for _ in 0..sparse {
-            state.recycled.push_back(block_with_marked_lines(32));
+        for i in 0..sparse {
+            let lines = if i % 2 == 0 { 32 } else { 100 };
+            state.recycled.push_back(block_with_marked_lines(lines));
         }
         heap
     }
@@ -3335,7 +3337,7 @@ pub mod tests {
             assert_eq!(
                 candidate_bases_of(&heap, &strategy),
                 expected,
-                "{sparse} of 30 blocks sparse, limit {limit:?}: got {strategy:?}"
+                "{sparse} of 30 blocks sparse or fragmented, limit {limit:?}: got {strategy:?}"
             );
             assert_eq!(strategy == CollectionStrategy::MarkInPlace, !evacuates);
         }
@@ -3421,7 +3423,8 @@ pub mod tests {
             }
         };
 
-        let pressed = Heap::with_limit(1); // 32 blocks; 30 held
+        let mut pressed = Heap::with_limit(1); // 32 blocks; 30 held
+        pressed.set_gc_stress(false);
         fill(&pressed);
         let strategy = pressed.analyze_collection_strategy();
         assert_eq!(
@@ -3430,25 +3433,22 @@ pub mod tests {
             "a fully fragmented heap past 3/4 of its limit should evacuate, got {strategy:?}"
         );
 
-        if !pressed.gc_stress() {
-            let roomy = Heap::with_limit(2); // 64 blocks; 30 held
-            fill(&roomy);
-            assert_eq!(
-                roomy.analyze_collection_strategy(),
-                CollectionStrategy::MarkInPlace,
-                "a fragmented heap well under its limit should mark in place"
-            );
-        }
+        let mut roomy = Heap::with_limit(2); // 64 blocks; 30 held
+        roomy.set_gc_stress(false);
+        fill(&roomy);
+        assert_eq!(
+            roomy.analyze_collection_strategy(),
+            CollectionStrategy::MarkInPlace,
+            "a fragmented heap well under its limit should mark in place"
+        );
     }
 
     /// Candidates go sparsest first and stop at the evacuation budget, so
     /// each collection copies a bounded amount (eu-oaz72.90).
     #[test]
     pub fn test_evacuation_takes_sparsest_blocks_within_budget() {
-        let heap = Heap::with_limit(1); // 32 blocks; 40 held
-        if heap.gc_stress() {
-            return; // stress mode evacuates every block regardless
-        }
+        let mut heap = Heap::with_limit(1); // 32 blocks; 40 held
+        heap.set_gc_stress(false);
         let state = unsafe { &mut *heap.state.get() };
         // Fragmented blocks in `unswept`, which is indexed before
         // `recycled`, so block order alone would pick them.

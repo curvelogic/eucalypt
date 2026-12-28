@@ -58,7 +58,7 @@ Then review the diff (`git diff tests/conform/`) before committing.
 | `edn_output.eu` | EDN export format |
 | `yaml_strings.eu`, `json_strings.eu`, `toml_strings.eu`, `edn_strings.eu`, `eu_strings.eu` | Quoting, escaping and Unicode in values and keys |
 | `text_strings.eu`, `html_strings.eu` | The same strings as lines of text, and as HTML attributes and contents |
-| `*_numbers.eu`, for all seven formats | The largest integers, and the largest, smallest and longest floats |
+| `*_numbers.eu`, for all seven formats | The ends of the signed 64-bit integers, and the largest, smallest and longest floats |
 | `*_key_order.eu`, for every format but text | Keys keep their written order (for HTML, attributes) |
 
 The `*_strings.eu` files all render `shared/strings.eu`, the `*_numbers.eu` files
