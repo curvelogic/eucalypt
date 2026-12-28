@@ -101,13 +101,17 @@ fn unknown_name_warning(name: &str, declared: &HashSet<String>) -> TypeWarning {
     known.extend(TYPE_KEYWORDS.iter().map(|k| k.to_string()));
     known.sort_unstable();
     let warning = TypeWarning::new(format!("unknown type '{name}'"));
-    let similar = suggest_similar(name, &known, 1, 2).pop().or_else(|| {
-        // An abbreviation or a longer form, such as `num` or `boolean`.
-        let mut longer = known.iter().filter(|k| name.len() > 2 && k.len() > 2);
-        longer
-            .find(|k| k.starts_with(name) || name.starts_with(k.as_str()))
-            .cloned()
-    });
+    // Two slips in a short name leave little of it to go by.
+    let max_distance = if name.chars().count() < 5 { 1 } else { 2 };
+    let similar = suggest_similar(name, &known, 1, max_distance)
+        .pop()
+        .or_else(|| {
+            // An abbreviation or a longer form, such as `num` or `boolean`.
+            let mut longer = known.iter().filter(|k| name.len() > 2 && k.len() > 2);
+            longer
+                .find(|k| k.starts_with(name) || name.starts_with(k.as_str()))
+                .cloned()
+        });
     if let Some(similar) = similar {
         warning.with_note(format!("did you mean '{similar}'?"))
     } else if name.starts_with(|c: char| c.is_ascii_uppercase()) {
@@ -183,6 +187,32 @@ mod tests {
             .into_iter()
             .map(|w| w.message)
             .collect()
+    }
+
+    #[test]
+    fn suggestions_are_near_the_name() {
+        let note = |name: &str| unknown_name_warning(name, &HashSet::new()).notes.join(" ");
+        for (name, near) in [
+            ("nubmer", "number"),
+            ("boool", "bool"),
+            ("num", "number"),
+            ("boolean", "bool"),
+        ] {
+            assert!(note(name).contains(&format!("did you mean '{near}'?")));
+        }
+        for name in ["key", "Foo", "Nope"] {
+            assert!(!note(name).contains("did you mean"), "{}", note(name));
+        }
+    }
+
+    #[test]
+    fn every_type_keyword_is_a_built_in_type() {
+        for keyword in TYPE_KEYWORDS {
+            assert!(
+                !matches!(parse_scheme_inferring(keyword), Ok((Type::Var(_, _), _, _))),
+                "'{keyword}' is not a built-in type"
+            );
+        }
     }
 
     #[test]
