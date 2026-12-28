@@ -12,9 +12,12 @@ use codespan_reporting::files::SimpleFiles;
 use lazy_static::lazy_static;
 use regex::{Regex, RegexSet};
 use std::str::FromStr;
-use std::{collections::HashMap, iter};
+use std::{
+    collections::{HashMap, HashSet},
+    iter,
+};
 use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
-use yaml_rust::scanner::{Marker, TScalarStyle, TokenType};
+use yaml_rust::scanner::{Marker, Scanner, TScalarStyle, TokenType};
 
 /// Read the YAML into a core expression
 ///
@@ -47,6 +50,7 @@ pub fn read_yaml_part<'smap>(
     let offsets = Offsets::new(text);
     let mut receiver = Receiver::new(files, source_map, file_id, &offsets, data_only);
     receiver.aliased = *aliased;
+    receiver.suppressed = suppressed_collections(text, &offsets);
     let mut parser = Parser::new(text.chars());
     let mut documents = 0;
     // Take events one by one, as `Parser::load` recurses for each level of
@@ -93,6 +97,46 @@ pub fn read_yaml_part<'smap>(
     }
 
     Ok(receiver.core())
+}
+
+/// The tag that keeps a value out of the output.
+const SUPPRESS: &str = "eu::suppress";
+
+/// Where the mappings and lists tagged `!eu::suppress` start.
+///
+/// The parser drops the tag of a mapping or a list, so this reads the tokens
+/// of a text that has the tag.
+fn suppressed_collections(text: &str, offsets: &Offsets) -> HashSet<ByteIndex> {
+    let mut found = HashSet::new();
+    if !text.contains(SUPPRESS) {
+        return found;
+    }
+    let mut tagged = false;
+    for token in Scanner::new(text.chars()) {
+        tagged = match token.1 {
+            TokenType::Tag(_, suffix) => suffix == SUPPRESS,
+            TokenType::Anchor(_) => tagged,
+            // A list at the indentation of its key begins with an entry
+            TokenType::BlockMappingStart
+            | TokenType::FlowMappingStart
+            | TokenType::BlockSequenceStart
+            | TokenType::FlowSequenceStart
+            | TokenType::BlockEntry => {
+                if tagged {
+                    found.insert(offsets.byte_index(token.0));
+                }
+                false
+            }
+            _ => false,
+        };
+    }
+    found
+}
+
+/// Annotate `expr` so that it is left out of the output.
+fn suppress(smid: Smid, expr: RcExpr) -> RcExpr {
+    let metadata = iter::once(("export".to_string(), acore::sym("suppress")));
+    core::meta(smid, expr, acore::block(metadata))
 }
 
 /// How the parser's own error for text nested past its limit begins.
@@ -192,6 +236,8 @@ struct Receiver<'smap> {
     offsets: &'smap Offsets<'smap>,
     /// Map from anchor IDs to what they name (for alias support)
     anchors: HashMap<usize, Anchor>,
+    /// Where the mappings and lists to leave out of the output start
+    suppressed: HashSet<ByteIndex>,
     /// Error encountered during parsing (deferred because on_event can't return Result)
     error: Option<SourceError>,
     /// When true, suppress all code-execution paths (`!eu` tags, timestamps as ZDT)
@@ -217,6 +263,7 @@ impl<'smap> Receiver<'smap> {
             source_map,
             offsets,
             anchors: HashMap::new(),
+            suppressed: HashSet::new(),
             error: None,
             data_only,
         }
@@ -323,6 +370,26 @@ impl<'smap> Receiver<'smap> {
         self.feed(expr);
     }
 
+    /// Feed the list or mapping that starts at `start`.
+    ///
+    /// `!eu::suppress` hides it only where it is written, not where an alias
+    /// repeats it or a merge takes its entries.
+    fn feed_collection(
+        &mut self,
+        smid: Smid,
+        start: ByteIndex,
+        expr: RcExpr,
+        depth: usize,
+        size: usize,
+    ) {
+        let expr = if self.suppressed.contains(&start) && self.merging().is_none() {
+            suppress(smid, expr)
+        } else {
+            expr
+        };
+        self.feed_nested(expr, depth, size);
+    }
+
     /// Complete the currently accumulating list
     fn complete_list(&mut self, end: ByteIndex) {
         if let Some(Expectation::ListAccumulation(start, items, anchor_id)) = self.stack.pop() {
@@ -335,7 +402,7 @@ impl<'smap> Receiver<'smap> {
                 let expr = expr.clone();
                 self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_nested(expr, depth, size);
+            self.feed_collection(smid, start, expr, depth, size);
         } else {
             self.unbalanced_event("end of sequence", end);
         }
@@ -371,7 +438,7 @@ impl<'smap> Receiver<'smap> {
                 let expr = expr.clone();
                 self.anchors.insert(id, Anchor { expr, depth, size });
             }
-            self.feed_nested(expr, depth, size);
+            self.feed_collection(smid, start, expr, depth, size);
         } else {
             self.unbalanced_event("end of mapping", end);
         }
@@ -544,11 +611,7 @@ impl<'smap> Receiver<'smap> {
                     // In data-only mode, treat !eu and !eu::fn as plain strings
                     Ok(core::str(smid, text))
                 }
-                "eu::suppress" => Ok(core::meta(
-                    smid,
-                    core::str(smid, text),
-                    acore::block(iter::once(("export".to_string(), acore::sym("suppress")))),
-                )),
+                SUPPRESS => Ok(suppress(smid, core::str(smid, text))),
                 t => Ok(core::meta(
                     smid,
                     core::str(smid, text),

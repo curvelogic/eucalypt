@@ -1,0 +1,18 @@
+base: &b !eu::suppress
+  x: 1
+  y: 2
+alias: *b
+merged: { <<: *b, z: 3 }
+flow: !eu::suppress { q: 1 }
+tag-first: !eu::suppress &t
+  q: 1
+level-list: !eu::suppress
+- 1
+indented-list: !eu::suppress
+  - 1
+flow-list: !eu::suppress [1]
+scalar: !eu::suppress hidden
+not-a-tag: "!eu::suppress"
+# !eu::suppress
+seen:
+  a: 1

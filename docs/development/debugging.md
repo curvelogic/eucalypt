@@ -241,13 +241,20 @@ tool** for investigating compiler and core expression issues.
 
 - `--debug-format` — Rust Debug representation showing full structure
   including de Bruijn indices
-- `--embed` — eucalypt source representation
+- `--embed` — a core phase (desugared, cooked, split, inlined or pruned) as
+  eucalypt source, which `eu` reads back with `parse-embed: :CORE`
+  ([Embed Format Reference](embed-format.md)). It is not supported yet for
+  the syntax tree, STG and the other phases
 
 ### Examples
 
 ```sh
 # See how an expression desugars
 eu dump desugared myfile.eu --embed
+
+# Write desugared core that runs by itself, prelude included
+eu --source-prelude dump desugared --embed myfile.eu > dump.eu
+eu -Q dump.eu
 
 # Inspect STG output for a specific file
 eu dump stg myfile.eu --debug-format

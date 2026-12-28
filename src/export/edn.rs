@@ -4,20 +4,54 @@ use super::error::RenderError;
 use super::table::{AsKey, FromPairs, FromPrimitive, FromVec, TableAccumulator};
 use crate::eval::emit::{Emitter, Event, Rejection, RenderMetadata};
 use crate::eval::primitive::Primitive;
-use edn_format::{emit_str, Keyword, Value};
+use edn_format::{Keyword, Value};
 use num_bigint::BigInt;
 use ordered_float::OrderedFloat;
+use std::fmt;
 use std::io::Write;
 
-impl AsKey<Value> for Value {
-    fn as_key(&self) -> Value {
+/// An EDN value whose maps keep the order they were written in, which
+/// `edn_format::Value` does not.
+#[derive(Clone, Debug)]
+pub enum Ordered {
+    Scalar(Value),
+    Vector(Vec<Ordered>),
+    Map(Vec<(Ordered, Ordered)>),
+}
+
+impl fmt::Display for Ordered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Ordered::Scalar(value) => write!(f, "{value}"),
+            Ordered::Vector(items) => {
+                f.write_str("[")?;
+                for (i, item) in items.iter().enumerate() {
+                    let gap = if i > 0 { " " } else { "" };
+                    write!(f, "{gap}{item}")?;
+                }
+                f.write_str("]")
+            }
+            Ordered::Map(entries) => {
+                f.write_str("{")?;
+                for (i, (key, value)) in entries.iter().enumerate() {
+                    let gap = if i > 0 { " " } else { "" };
+                    write!(f, "{gap}{key} {value}")?;
+                }
+                f.write_str("}")
+            }
+        }
+    }
+}
+
+impl AsKey<Ordered> for Ordered {
+    fn as_key(&self) -> Ordered {
         self.clone()
     }
 }
 
-impl FromPrimitive for Value {
+impl FromPrimitive for Ordered {
     fn from_primitive(_metadata: RenderMetadata, primitive: &Primitive) -> Self {
-        match primitive {
+        Ordered::Scalar(match primitive {
             Primitive::Null => Value::Nil,
             Primitive::Bool(b) => Value::Boolean(*b),
             // Written as a keyword, any other text would read back as
@@ -45,19 +79,19 @@ impl FromPrimitive for Value {
                 }
             }
             Primitive::ZonedDateTime(dt) => Value::Inst(*dt),
-        }
+        })
     }
 }
 
-impl FromVec<Value> for Value {
-    fn from_vec(_metadata: RenderMetadata, slice: Vec<Value>) -> Self {
-        Value::Vector(slice)
+impl FromVec<Ordered> for Ordered {
+    fn from_vec(_metadata: RenderMetadata, slice: Vec<Ordered>) -> Self {
+        Ordered::Vector(slice)
     }
 }
 
-impl FromPairs<Value, Value> for Value {
-    fn from_pairs(_metadata: RenderMetadata, pairs: Vec<(Value, Value)>) -> Self {
-        Value::Map(pairs.into_iter().collect())
+impl FromPairs<Ordered, Ordered> for Ordered {
+    fn from_pairs(_metadata: RenderMetadata, pairs: Vec<(Ordered, Ordered)>) -> Self {
+        Ordered::Map(pairs)
     }
 }
 
@@ -83,7 +117,7 @@ fn is_keyword_name(name: &str) -> bool {
 
 /// Emitter for EDN
 pub struct EdnEmitter<'a> {
-    accum: TableAccumulator<Value, Value>,
+    accum: TableAccumulator<Ordered, Ordered>,
     out: &'a mut (dyn Write + 'a),
 }
 
@@ -108,7 +142,7 @@ impl Emitter for EdnEmitter<'_> {
     fn emit(&mut self, event: Event) -> Result<(), RenderError> {
         self.accum.consume(event);
         if let Some(result) = self.accum.result() {
-            writeln!(self.out, "{}", emit_str(result))?;
+            writeln!(self.out, "{result}")?;
         }
         Ok(())
     }
@@ -117,11 +151,11 @@ impl Emitter for EdnEmitter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use edn_format::parse_str;
+    use edn_format::{emit_str, parse_str};
 
     fn written(symbol: &str) -> String {
         let symbol = Primitive::Sym(symbol.to_string());
-        emit_str(&Value::from_primitive(RenderMetadata::empty(), &symbol))
+        Ordered::from_primitive(RenderMetadata::empty(), &symbol).to_string()
     }
 
     #[test]

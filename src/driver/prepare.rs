@@ -533,7 +533,13 @@ fn dump_ast(ast: &ParsedAst, opt: &EucalyptOptions, out: &mut dyn Write) -> io::
 fn dump_core(expr: RcExpr, opt: &EucalyptOptions) -> io::Result<()> {
     let mut out = io::stdout().lock();
     if opt.quote_embed() {
-        writeln!(out, "{}\n\n", export::quote_embed_core_unit(&expr))?;
+        let quoted = export::quote_embed_core_unit(&expr).ok_or_else(|| {
+            io::Error::other(
+                "this core expression cannot be written with --embed: it holds a type whose \
+                 text has a double quote",
+            )
+        })?;
+        write!(out, "{quoted}")?;
     } else if opt.quote_debug() {
         writeln!(out, "{expr:#?}")?;
     } else {

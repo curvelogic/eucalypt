@@ -1,14 +1,14 @@
 {
-  "config": {
-    "format": "json",
-    "pretty": true
-  },
-  "enabled": true,
   "name": "eucalypt",
+  "version": 1,
+  "enabled": true,
   "tags": [
     "fast",
     "functional",
     "data"
   ],
-  "version": 1
+  "config": {
+    "format": "json",
+    "pretty": true
+  }
 }
