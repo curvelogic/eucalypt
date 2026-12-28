@@ -4,7 +4,7 @@ use crate::common::sourcemap::*;
 use crate::core::binding::Var;
 use crate::core::error::*;
 use crate::core::expr::*;
-use crate::core::metadata_keys::{self as keys, ShorthandValue};
+use crate::core::metadata_keys::{self as keys, MetadataSite, ShorthandValue};
 use crate::syntax::input::*;
 
 /// Deprecation specification for a declaration.
@@ -170,13 +170,14 @@ pub fn normalise_metadata(expr: &RcExpr, decl_name: Option<&str>) -> RcExpr {
     }
 }
 
-/// Remove the metadata that desugaring uses up, leaving what a program sees.
-pub fn strip_desugar_phase_metadata(expr: &RcExpr) -> RcExpr {
+/// Remove the metadata that desugaring uses up at `site`, leaving what a
+/// program sees: a key that `eu` reads elsewhere is the user's own here.
+pub fn strip_desugar_phase_metadata(expr: &RcExpr, site: MetadataSite) -> RcExpr {
     match &*expr.inner {
         Expr::Block(s, entries) => {
             let imap: BlockMap<RcExpr> = entries
                 .iter()
-                .filter(|(k, _)| !keys::is_desugar_only(k))
+                .filter(|(k, _)| !keys::is_used_up(k, site))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
 
@@ -473,7 +474,7 @@ mod blame_spec_tests {
     fn strip_desugar_phase_metadata_removes_blame() {
         let smid = Smid::default();
         let normalised = normalise_metadata(&core::sym(smid, "boundary"), Some("nth"));
-        let stripped = strip_desugar_phase_metadata(&normalised);
+        let stripped = strip_desugar_phase_metadata(&normalised, MetadataSite::Declaration);
         assert!(matches!(&*stripped.inner, Expr::ErrEliminated));
     }
 }

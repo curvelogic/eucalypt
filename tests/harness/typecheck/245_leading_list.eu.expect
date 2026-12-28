@@ -2,5 +2,7 @@ exit: 1
 stderr: "the expression at the start of this file is taken as metadata, not as content"
 stderr: "245_leading_list.eu:1:1"
 stderr: "245_leading_list.eu:5:7"
+stderr: "245_leading_list.eu:7:6"
+stderr: "245_leading_list.eu:9:6"
 stderr-absent: "not part of it"
 stderr-absent: "'=' compares"

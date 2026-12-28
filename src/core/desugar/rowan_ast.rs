@@ -6,11 +6,12 @@
 use super::{
     desugarable::Desugarable, desugarer::Desugarer, rowan_disembed::core_from_rowan_embedding,
 };
+use crate::core::desugar::literal::written_text;
 use crate::core::metadata::{
     normalise_metadata, strip_desugar_phase_metadata, DesugarPhaseBlockMetadata,
     DesugarPhaseDeclarationMetadata, ReadMetadata, TraceSpec,
 };
-use crate::core::metadata_keys::{metadata_mistakes, MetadataSite};
+use crate::core::metadata_keys::{metadata_mistakes, MetadataPart, MetadataSite, MONAD};
 use crate::core::typecheck::error::TypeWarning;
 use crate::{
     common::{
@@ -879,69 +880,27 @@ impl Desugarable for rowan_ast::Literal {
 /// for: monad(…)
 /// ```
 fn extract_monad_meta(decl: &rowan_ast::Declaration) -> Option<Option<String>> {
-    let meta = decl.meta()?;
-    let soup = meta.soup()?;
-    let elements: Vec<rowan_ast::Element> = soup.elements().collect();
-
-    // The metadata soup must contain exactly one Block element.
-    if let Some(rowan_ast::Element::Block(meta_block)) = elements.first() {
-        for inner_decl in meta_block.declarations() {
-            if let Some(head) = inner_decl.head() {
-                if let rowan_ast::DeclarationKind::Property(prop) = head.classify_declaration() {
-                    if prop.text() != "monad" {
-                        continue;
-                    }
-                    if let Some(body) = inner_decl.body() {
-                        if let Some(body_soup) = body.soup() {
-                            let elems: Vec<rowan_ast::Element> = body_soup.elements().collect();
-                            if elems.len() == 1 {
-                                // monad: true (identifier)
-                                if let rowan_ast::Element::Name(name_elem) = &elems[0] {
-                                    if let Some(id) = name_elem.identifier() {
-                                        if id.text() == "true" {
-                                            return Some(None);
-                                        }
-                                    }
-                                }
-                                // monad: "[a]" (simple string literal)
-                                if let rowan_ast::Element::Lit(lit) = &elems[0] {
-                                    if let Some(rowan_ast::LiteralValue::Str(s)) = lit.value() {
-                                        if let Some(v) = s.value() {
-                                            return Some(Some(v.to_string()));
-                                        }
-                                    }
-                                    if let Some(rowan_ast::LiteralValue::RawStr(s)) = lit.value() {
-                                        if let Some(v) = s.value() {
-                                            return Some(Some(v.to_string()));
-                                        }
-                                    }
-                                    if let Some(rowan_ast::LiteralValue::CStr(s)) = lit.value() {
-                                        let text = s.syntax().text();
-                                        let text =
-                                            text.trim_start_matches("c\"").trim_end_matches('"');
-                                        return Some(Some(text.to_string()));
-                                    }
-                                    // monad: s"{value: a}" (type-data s-string)
-                                    if let Some(rowan_ast::LiteralValue::SStr(s)) = lit.value() {
-                                        if let Some(v) = s.value() {
-                                            return Some(Some(v.to_string()));
-                                        }
-                                    }
-                                }
-                                // monad: "{{value: a}}" (string pattern with escapes)
-                                if let rowan_ast::Element::StringPattern(pat) = &elems[0] {
-                                    if let Some(s) = pat.plain_value() {
-                                        return Some(Some(s));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+    let Element::Block(meta_block) = decl.meta()?.soup()?.unwrapped_singleton()? else {
+        return None;
+    };
+    let value = meta_block
+        .declarations()
+        .find(|inner| declaration_key(inner).as_deref() == Some(MONAD.name))?
+        .body()?
+        .soup()?
+        .unwrapped_singleton()?;
+    match &value {
+        Element::Name(name) if name.identifier()?.text() == "true" => Some(None),
+        // monad: s"{value: a}"
+        Element::Lit(lit) if matches!(lit.value(), Some(rowan_ast::LiteralValue::SStr(_))) => {
+            match lit.value()? {
+                rowan_ast::LiteralValue::SStr(s) => Some(Some(s.value()?.to_string())),
+                _ => None,
             }
         }
+        // monad: "[a]", or any other kind of string
+        text => written_text(text).map(Some),
     }
-    None
 }
 
 /// Extract a MonadSpec from a desugared block body used in a bracket pair definition.
@@ -2832,6 +2791,13 @@ fn extract_declaration_name(decl: &rowan_ast::Declaration) -> Result<String, Cor
     }
 }
 
+/// Where `elements` are, from the start of the first to the end of the last.
+fn extent(elements: &[Element]) -> Option<rowan::TextRange> {
+    let first = elements.first()?.syntax().text_range();
+    let last = elements.last()?.syntax().text_range();
+    Some(first.cover(last))
+}
+
 /// Record a warning for each mistake in one piece of metadata.
 ///
 /// `metadata` is `written`, from `soup`, once its values have been read.
@@ -2842,16 +2808,22 @@ fn check_metadata(
     site: MetadataSite,
     desugarer: &mut Desugarer,
 ) {
-    let block = match soup.singleton() {
+    let block = match soup.unwrapped_singleton() {
         Some(Element::Block(block)) => Some(block),
         _ => None,
     };
-    let warnings = metadata_mistakes(metadata, written, site, |key| {
+    let warnings = metadata_mistakes(metadata, written, site, |key, part| {
         let decl = block
             .as_ref()?
             .declarations()
             .find(|decl| declaration_key(decl).as_deref() == Some(key))?;
-        let span = name_identifier_span(&decl)?;
+        let span = match part {
+            MetadataPart::Key => name_identifier_span(&decl)?,
+            MetadataPart::Value => {
+                let elements: Vec<Element> = decl.body()?.soup()?.elements().collect();
+                text_range_to_span(extent(&elements)?)
+            }
+        };
         Some(desugarer.new_smid(span))
     });
     desugarer.record_warnings(warnings);
@@ -2871,18 +2843,18 @@ fn check_leading_expression(
     has_declarations: bool,
     desugarer: &mut Desugarer,
 ) {
-    let mut elements: Vec<Element> = soup.elements().collect();
-    while let [Element::ParenExpr(paren)] = elements.as_slice() {
-        match paren.soup() {
-            Some(inner) => elements = inner.elements().collect(),
-            None => return,
-        }
-    }
+    let elements = soup.unwrapped_elements();
     let is_metadata = match elements.as_slice() {
         [] => true,
-        [Element::Lit(lit)] => lit
-            .value()
-            .is_none_or(|v| !matches!(v, rowan_ast::LiteralValue::Num(_))),
+        [Element::Lit(lit)] => matches!(
+            lit.value(),
+            None | Some(
+                rowan_ast::LiteralValue::Sym(_)
+                    | rowan_ast::LiteralValue::Str(_)
+                    | rowan_ast::LiteralValue::CStr(_)
+                    | rowan_ast::LiteralValue::RawStr(_)
+            )
+        ),
         [element] => matches!(
             element,
             Element::Block(_)
@@ -2896,13 +2868,8 @@ fn check_leading_expression(
         return;
     }
 
-    let range = match elements.as_slice() {
-        [first, .., last] => first
-            .syntax()
-            .text_range()
-            .cover(last.syntax().text_range()),
-        [only] => only.syntax().text_range(),
-        [] => return,
+    let Some(range) = extent(&elements) else {
+        return;
     };
     let smid = desugarer.new_smid(text_range_to_span(range));
 
@@ -3152,7 +3119,7 @@ fn rowan_declaration_to_binding(
 
     // Attach metadata if present
     if let Some(m) = core_meta {
-        let stripped_meta = strip_desugar_phase_metadata(&m);
+        let stripped_meta = strip_desugar_phase_metadata(&m, MetadataSite::Declaration);
         if !matches!(&*stripped_meta.inner, Expr::ErrEliminated) {
             expr = RcExpr::from(Expr::Meta(
                 desugarer.new_smid(components.span),
@@ -3330,7 +3297,7 @@ impl Desugarable for rowan_ast::Block {
 
         // Attach metadata if present
         if let Some(m) = metadata {
-            let stripped_meta = strip_desugar_phase_metadata(&m);
+            let stripped_meta = strip_desugar_phase_metadata(&m, MetadataSite::Block);
             if !matches!(&*stripped_meta.inner, Expr::ErrEliminated) {
                 expr = RcExpr::from(Expr::Meta(desugarer.new_smid(span), expr, stripped_meta));
             }
@@ -3492,7 +3459,7 @@ impl Desugarable for rowan_ast::Unit {
         // assignment-style mistakes like `result = 42` whose first element is
         // a name.
         if let Some(m) = metadata {
-            let stripped_meta = strip_desugar_phase_metadata(&m);
+            let stripped_meta = strip_desugar_phase_metadata(&m, MetadataSite::Unit);
             if !matches!(&*stripped_meta.inner, Expr::ErrEliminated) {
                 let is_bare_expression =
                     may_be_evaluand && !matches!(&*stripped_meta.inner, Expr::Block(_, _));

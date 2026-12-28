@@ -3,3 +3,7 @@
 # not part of it
 
 a: { (3) b: 1 }
+
+c: { t"2020-01-01" b: 1 }
+
+d: { s"number" b: 1 }

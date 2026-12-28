@@ -24,6 +24,13 @@ pub enum MetadataSite {
     Unit,
 }
 
+/// A part of an entry in a metadata block, to give the location of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataPart {
+    Key,
+    Value,
+}
+
 /// The values that a key can take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ValueKind {
@@ -264,9 +271,11 @@ impl MetadataKey {
     }
 }
 
-/// Whether desugaring uses up the key `name`, so that a program cannot see it.
-pub fn is_desugar_only(name: &str) -> bool {
-    KEYS.iter().any(|k| k.desugar_only && k.name == name)
+/// Whether desugaring uses up the key `name` at `site`, so that a program
+/// cannot see it.
+pub fn is_used_up(name: &str, site: MetadataSite) -> bool {
+    KEYS.iter()
+        .any(|k| k.desugar_only && k.name == name && k.sites.contains(&site))
 }
 
 /// Read `true` or `false`, which are names from the prelude until they are
@@ -391,14 +400,14 @@ fn near_miss_key(written: &str, site: MetadataSite) -> Option<&'static MetadataK
 ///
 /// `metadata` is the metadata after [`normalise_metadata`] and after
 /// `read_metadata` has put its values in place. `written` is what it was
-/// before that. `key_smid` gives the location of a key.
+/// before that. `smid_of` gives the location of a key or its value.
 ///
 /// [`normalise_metadata`]: crate::core::metadata::normalise_metadata
 pub fn metadata_mistakes(
     metadata: &RcExpr,
     written: &RcExpr,
     site: MetadataSite,
-    mut key_smid: impl FnMut(&str) -> Option<Smid>,
+    mut smid_of: impl FnMut(&str, MetadataPart) -> Option<Smid>,
 ) -> Vec<TypeWarning> {
     // A symbol at the start of a block can be a tag of the user's own, but
     // before a declaration it does something, whatever it is.
@@ -431,10 +440,7 @@ pub fn metadata_mistakes(
             .find(|k| k.name == name && k.sites.contains(&site));
         if let Some(key) = known {
             if key.rejects(value) {
-                let smid = Some(value.smid())
-                    .filter(|smid| *smid != Smid::default())
-                    .or_else(|| key_smid(name))
-                    .unwrap_or_default();
+                let smid = smid_of(name, MetadataPart::Value).unwrap_or_else(|| value.smid());
                 let mut warning =
                     TypeWarning::new(format!("wrong value for the metadata key '{name}'"))
                         .at(smid)
@@ -449,7 +455,7 @@ pub fn metadata_mistakes(
         } else if let Some(key) = near_miss_key(name, site) {
             warnings.push(
                 TypeWarning::new(format!("the metadata key '{name}' means nothing to eu"))
-                    .at(key_smid(name).unwrap_or_else(|| value.smid()))
+                    .at(smid_of(name, MetadataPart::Key).unwrap_or_else(|| value.smid()))
                     .with_note(format!("did you mean '{}'?", key.name)),
             );
         }

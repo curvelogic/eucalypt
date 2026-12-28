@@ -59,3 +59,8 @@ tests/harness/typecheck/248_leading_metadata_accepted.eu
 ## (tests/harness/, minus tests/harness/errors/) and doesn't know this
 ## nuance.
 tests/harness/typecheck/112_check_strict_parse_error_exits_nonzero.eu
+
+## Metadata in parentheses before a declaration (`` ` ({ … }) ``): the grammar
+## takes only a block, a string or a symbol after the backtick. Rare in
+## practice; it is the subject of this fixture.
+tests/harness/typecheck/253_metadata_in_parentheses.eu

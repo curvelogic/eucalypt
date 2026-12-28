@@ -3,6 +3,7 @@
 //! Defines the documentation entry types (`DocEntry`, `DocKind`, etc.) and
 //! the functions that walk a parsed `Unit` AST to extract them.
 
+use crate::core::desugar::literal::written_text;
 use crate::core::metadata_keys::{self as keys, ShorthandValue};
 use crate::syntax::rowan::ast::{self, AstToken, DeclarationKind, HasSoup, LiteralValue, Unit};
 use rowan::ast::AstNode;
@@ -365,32 +366,48 @@ fn extract_block_sym(block: &ast::Block, key: &str) -> Option<String> {
     None
 }
 
-/// Extract a string or a symbol for `key` from within a block.
-fn extract_block_text(block: &ast::Block, key: &str) -> Option<String> {
-    extract_block_str(block, key).or_else(|| extract_block_sym(block, key))
+/// The expression given for `key` in a block.
+fn block_value(block: &ast::Block, key: &str) -> Option<ast::Soup> {
+    block
+        .declarations()
+        .find(|decl| {
+            matches!(
+                decl.head().map(|head| head.classify_declaration()),
+                Some(DeclarationKind::Property(prop)) if prop.text() == key
+            )
+        })?
+        .body()?
+        .soup()
 }
 
-/// Whether the value of `deprecated:` in a block deprecates, if it is there:
-/// all do but `false` and what is neither text nor `true`.
+/// The value of `key` in a block if it is a string or a symbol, as `eu` reads
+/// it. A type (`s"…"`) is neither.
+fn extract_block_text(block: &ast::Block, key: &str) -> Option<String> {
+    let value = block_value(block, key)?.unwrapped_singleton()?;
+    if let ast::Element::Lit(lit) = &value {
+        if let Some(LiteralValue::Sym(s)) = lit.value() {
+            return s.value().map(|v| v.to_string());
+        }
+    }
+    written_text(&value)
+}
+
+/// Whether the value of `deprecated:` in a block deprecates, if it is there.
+/// As in `extract_deprecation_spec`: `true` does and `false` does not; text
+/// does, and so does what is still to be calculated; no other value counts.
 fn extract_deprecated_flag(block: &ast::Block) -> Option<bool> {
-    let decl = block.declarations().find(|decl| {
-        matches!(
-            decl.head().map(|head| head.classify_declaration()),
-            Some(DeclarationKind::Property(prop)) if prop.text() == keys::DEPRECATED.name
-        )
-    })?;
-    match decl.body()?.soup()?.singleton() {
+    let value = block_value(block, keys::DEPRECATED.name)?;
+    match value.unwrapped_singleton() {
         Some(ast::Element::Name(name)) => match name.identifier()?.text() {
             "false" => Some(false),
             "null" => None,
             _ => Some(true),
         },
         Some(ast::Element::Lit(lit)) => match lit.value()? {
-            LiteralValue::Num(_) => None,
+            LiteralValue::Num(_) | LiteralValue::SStr(_) => None,
             _ => Some(true),
         },
-        Some(ast::Element::List(_) | ast::Element::Block(_)) => None,
-        // text with something to calculate in it, or an expression
+        Some(ast::Element::List(_)) => None,
         _ => Some(true),
     }
 }

@@ -10079,3 +10079,122 @@ pub fn test_error_562_nested_past_yaml_parser() {
 pub fn test_error_563_malformed_jsonl_import() {
     run_error_test(&error_opts("563_malformed_jsonl_import.eu"));
 }
+
+#[test]
+pub fn test_typecheck_252_monad_type_in_any_string() {
+    run_typecheck_test("252_monad_type_in_any_string.eu");
+}
+
+/// A library that two inputs import is desugared for each of them, but a
+/// mistake in its metadata is one mistake.
+#[test]
+pub fn test_metadata_mistake_in_shared_import_warns_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("lib.eu"), "` { precedance: 3 }\nq: 1\n").unwrap();
+    std::fs::write(dir.path().join("in1.eu"), "{ import: \"lib.eu\" }\na: q\n").unwrap();
+    std::fs::write(dir.path().join("in2.eu"), "{ import: \"lib.eu\" }\nb: q\n").unwrap();
+    for args in [
+        &["check", "in1.eu", "in2.eu"][..],
+        &["in1.eu", "in2.eu"][..],
+    ] {
+        let output = std::process::Command::new(eu_binary())
+            .args(args)
+            .current_dir(dir.path())
+            .bounded_output();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.matches("'precedance'").count(),
+            1,
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
+/// `eu doc` marks as deprecated just what `eu` warns about, with the same
+/// message, however the metadata is written.
+#[test]
+pub fn test_doc_and_check_agree_on_deprecation() {
+    let metadata = [
+        "deprecated: true",
+        "deprecated: false",
+        "deprecated: (false)",
+        "deprecated: (true)",
+        "deprecated: null",
+        "deprecated: 3",
+        "deprecated: [1]",
+        "deprecated: {a: 1}",
+        "deprecated: 1 + 2",
+        "deprecated: \"m\"",
+        "deprecated: (\"m\")",
+        "deprecated: r\"m\"",
+        "deprecated: c\"m \\\"q\\\"\"",
+        "deprecated: s\"m\"",
+        "deprecated: :m",
+        "deprecated: \"m {{n}}\"",
+        "deprecated: r\"m {{n}}\"",
+        "deprecated: \"m {n}\"",
+        "replaced-by: \"m\"",
+        "replaced-by: r\"m\"",
+        "replaced-by: c\"m\"",
+        "replaced-by: s\"m\"",
+        "replaced-by: (:m)",
+        "replaced-by: n",
+        "deprecated: false replaced-by: \"m\"",
+        "deprecated: 3 replaced-by: \"m\"",
+    ];
+    let mut source = "n: 1\n".to_string();
+    for (i, entry) in metadata.iter().enumerate() {
+        source.push_str(&format!(
+            "` {{ doc: \"D\" {entry} }}\nold{i}(x): x\nuse{i}: old{i}(1)\n"
+        ));
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("a.eu"), source).unwrap();
+    let run = |command: &str| {
+        std::process::Command::new(eu_binary())
+            .args([command, "a.eu"])
+            .current_dir(dir.path())
+            .bounded_output()
+    };
+    let check = String::from_utf8_lossy(&run("check").stderr).to_string();
+    let doc = String::from_utf8_lossy(&run("doc").stdout).to_string();
+
+    let mut deprecated = 0;
+    for (i, entry) in metadata.iter().enumerate() {
+        let warned = check
+            .split_once(&format!("'old{i}' is deprecated"))
+            .map(|(_, rest)| {
+                rest.lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches("\u{1b}[0m")
+            });
+        let section = doc
+            .split_once(&format!("`old{i}("))
+            .map(|(_, rest)| rest.split("\n### ").next().unwrap_or_default())
+            .unwrap_or_else(|| panic!("old{i} is not in: {doc}"));
+        let marked = section.lines().find(|line| line.contains("Deprecated"));
+        assert_eq!(
+            warned.is_some(),
+            marked.is_some(),
+            "{entry}: {warned:?} {marked:?}"
+        );
+        if let (Some(warned), Some(marked)) = (warned, marked) {
+            deprecated += 1;
+            let expected = if entry.contains("replaced-by") {
+                "**Deprecated.** Use `m` instead.".to_string()
+            } else if let Some(message) = warned.strip_prefix(": ") {
+                format!("**Deprecated:** {message}")
+            } else {
+                "**Deprecated.**".to_string()
+            };
+            assert_eq!(marked, expected, "{entry}: {warned:?}");
+        }
+    }
+    assert_eq!(deprecated, 17);
+}
+
+#[test]
+pub fn test_typecheck_253_metadata_in_parentheses() {
+    run_typecheck_test("253_metadata_in_parentheses.eu");
+}

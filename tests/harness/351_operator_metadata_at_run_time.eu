@@ -22,6 +22,9 @@ add(a, b): a + b + offset
 ` { associates: :left verify: :some-check note: 1 }
 used-up: 2
 
+# `eu` reads these on a declaration alone, so on a block they are your own
+your-own: { { verify: "yes" associates: 3 requires: :any note: 4 import: [] } a: 1 }
+
 shown: {
   ` { type: "number" export: :suppress tag: "answer" }
   (∅∅): 42
@@ -33,6 +36,7 @@ checks: {
   own: meta(<+>) = { type: "number -> number -> number" }
   as-function: (meta(add) lookup(:type)) = (meta(<+>) lookup(:type))
   read-by-eu: meta(used-up) = { note: 1 }
+  not-read: meta(your-own) = { verify: "yes" associates: 3 requires: :any note: 4 }
   still-works: (1 <+> 2) = 3
   unhidden: (shown render-as(:yaml)) = c"---\n∅∅: 42\nuses: 43\n"
 }
