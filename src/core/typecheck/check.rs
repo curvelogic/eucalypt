@@ -354,6 +354,10 @@ pub struct Checker {
     /// Keyed by operator name (e.g. `"<"`, `">"`, `"+"`).
     operator_overloads: HashMap<String, TypeScheme>,
 
+    /// The aliases replaced by another of the same name, in order, with the
+    /// types they had (see [`Checker::with_inner_aliases`]).
+    replaced_aliases: Vec<(String, Type)>,
+
     /// BranchShape classification seeded from a pre-checked prelude (§B7).
     ///
     /// Maps prelude binding name → `BranchShape`.  Consulted by
@@ -404,6 +408,7 @@ impl Checker {
             drop_shapes: HashMap::new(),
             presynthesised: HashMap::new(),
             keep_root_scope: false,
+            replaced_aliases: Vec::new(),
             seed_branch_shapes: HashMap::new(),
             operator_overloads: HashMap::new(),
             warned_annotation_smids: HashSet::new(),
@@ -764,7 +769,20 @@ impl Checker {
 
     /// Register a type alias.
     fn register_alias(&mut self, name: String, ty: Type) {
-        self.aliases.insert(name, ty);
+        if let Some(replaced) = self.aliases.insert(name.clone(), ty) {
+            self.replaced_aliases.push((name, replaced));
+        }
+    }
+
+    /// Run `f` over an inner scope, giving the aliases of the scopes around it
+    /// back their types where one of the inner scope's has the same name.
+    fn with_inner_aliases<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = self.replaced_aliases.len();
+        let result = f(self);
+        for (name, ty) in self.replaced_aliases.drain(outer..).rev() {
+            self.aliases.insert(name, ty);
+        }
+        result
     }
 
     /// Replace every `Type::Var(name)` in `ty` that names an alias with the
@@ -878,6 +896,37 @@ impl Checker {
     ///   annotation is for checking only, not for overriding the
     ///   synthesised type
     fn extract_annotation(&mut self, meta: &RcExpr) -> Option<(Type, Vec<Constraint>, bool, bool)> {
+        let (ty, constraints, asserted, is_hint) = self.parse_annotation(meta)?;
+        match self.resolve_aliases_in_type(ty) {
+            Ok(ty) => Some((ty, constraints, asserted, is_hint)),
+            Err(e) => {
+                self.warn_invalid_annotation(meta.smid(), &e);
+                None
+            }
+        }
+    }
+
+    /// The type that the annotation in `meta` gives a `type-def:` alias, with
+    /// the aliases in it by name, as `types:` keeps them. Expanding them here
+    /// as well as where the alias is used would multiply the size of aliases
+    /// that refer to each other.
+    fn annotated_alias_type(&mut self, meta: &RcExpr) -> Option<Type> {
+        self.extract_annotation(meta)?;
+        self.parse_annotation(meta).map(|(ty, _, _, _)| ty)
+    }
+
+    /// The type that the annotation in `meta` gives a `result-def:` alias.
+    fn annotated_result_type(&mut self, meta: &RcExpr) -> Option<Type> {
+        let named = self.annotated_alias_type(meta)?;
+        match final_return_type(named) {
+            Some(ty) => Some(ty),
+            // The whole type may be an alias for a function's.
+            None => final_return_type(self.extract_annotation(meta)?.0),
+        }
+    }
+
+    /// [`Self::extract_annotation`] with the aliases in the type by name.
+    fn parse_annotation(&mut self, meta: &RcExpr) -> Option<(Type, Vec<Constraint>, bool, bool)> {
         let block = match &*meta.inner {
             Expr::Block(_, b) => b,
             _ => return None,
@@ -913,10 +962,7 @@ impl Checker {
         } else {
             parse::parse_scheme(&type_str)
         };
-        let resolved = parsed.and_then(|(parsed, constraints)| {
-            Ok((self.resolve_aliases_in_type(parsed)?, constraints))
-        });
-        match resolved {
+        match parsed {
             Ok((ty, constraints)) => {
                 self.warn_deprecated_syntax(meta.smid(), &type_str);
                 Some((ty, constraints, asserted, is_hint))
@@ -1032,8 +1078,8 @@ impl Checker {
 
             // ── Lambda ────────────────────────────────────────────────────────
             // B9: attempt row-variable inference for unannotated lambdas whose
-            // parameters are used as blocks.  Falls back to `any` when no
-            // block usage is detected (preserving the gradual boundary).
+            // parameters are used as blocks.  Gives `any` when no block usage
+            // is detected (preserving the gradual boundary), but checks the body.
             Expr::Lam(_, _, scope) => self.synthesise_lam(scope),
 
             // ── Application ──────────────────────────────────────────────────
@@ -1066,6 +1112,7 @@ impl Checker {
     /// bindings are synthesised once in advance, for the aliases alone.
     fn register_sibling_aliases(&mut self, pattern: &[CoreBinding<RcExpr>]) {
         let mut any_inferred = false;
+        let mut declared = Vec::new();
         for b in pattern {
             let Expr::Meta(_, _, meta) = &*b.expr.inner else {
                 continue;
@@ -1076,9 +1123,11 @@ impl Checker {
             if type_def.is_none() && result_def.is_none() {
                 continue;
             }
-            match self.extract_annotation(meta) {
-                Some((ty, _, _, _)) if !annotation_infers_return(meta) => {
-                    if let Some((name, ty)) = result_def.zip(final_return_type(ty.clone())) {
+            declared.extend(result_def.iter().chain(&type_def).cloned());
+            match self.annotated_alias_type(meta) {
+                Some(ty) if !annotation_infers_return(meta) => {
+                    let result = result_def.zip(self.annotated_result_type(meta));
+                    if let Some((name, ty)) = result {
                         self.register_alias(name, ty);
                     }
                     if let Some(name) = type_def {
@@ -1090,15 +1139,23 @@ impl Checker {
         }
 
         // Within such a pass the aliases of inner lets are found in order, so
-        // that nesting does not double the work at each level.
+        // that nesting does not double the work at each level. Only this let's
+        // own aliases are kept.
         if any_inferred && !self.finding_aliases {
             self.finding_aliases = true;
             let reported = self.warnings.len();
             let lambda_params = self.lambda_params.clone();
             let warned_annotation_smids = self.warned_annotation_smids.clone();
+            let aliases = self.aliases.clone();
             self.push_annotated_frame(pattern);
             self.synthesise_bindings(pattern);
             self.pop_scope();
+            let mut found = std::mem::replace(&mut self.aliases, aliases);
+            for name in declared {
+                if let Some(ty) = found.remove(&name) {
+                    self.register_alias(name, ty);
+                }
+            }
             self.warnings.truncate(reported);
             self.lambda_params = lambda_params;
             self.warned_annotation_smids = warned_annotation_smids;
@@ -1140,7 +1197,8 @@ impl Checker {
         for b in pattern {
             let name = &b.name;
             let value = &b.expr;
-            let synthesised = self.synthesise_binding_value(value);
+            let synthesised =
+                self.with_inner_aliases(|checker| checker.synthesise_binding_value(value));
             let synthesised = self.resolve_monad_constructors(value, synthesised);
             let placeholder = TypeScheme::mono(Type::Any);
             if let Some(frame) = self.scope_stack.front_mut() {
@@ -1176,7 +1234,7 @@ impl Checker {
                 // widening literal types to their base types so that
                 // e.g. `:circle` becomes `symbol`.
                 let alias_ty = if let Expr::Meta(_, _, meta) = &*value.inner {
-                    self.extract_annotation(meta).map(|(ty, _, _, _)| ty)
+                    self.annotated_alias_type(meta)
                 } else {
                     None
                 }
@@ -1208,7 +1266,10 @@ impl Checker {
                     Some(ty) if infers => {
                         self.infer_result_def_return(value, Some(&ty), &synthesised)
                     }
-                    Some(ty) => final_return_type(ty),
+                    Some(_) => match &*value.inner {
+                        Expr::Meta(_, _, meta) => self.annotated_result_type(meta),
+                        _ => None,
+                    },
                     None => self.infer_result_def_return(value, None, &synthesised),
                 };
                 match return_ty {
@@ -2203,14 +2264,7 @@ impl Checker {
                         // Fall back to subtyping (e.g. Lens <: Traversal, or
                         // a block literal whose field types are subtypes of
                         // the parameter's, eu-lrybm).
-                        // An abstract `m a` parameter (unresolved higher-kinded
-                        // head, e.g. a derived monad combinator on an
-                        // identity-like monad) may be any concrete type, so
-                        // a concrete argument is not a mismatch.
-                        if !is_arg_subtype(&arg_type, &param_applied)
-                            && !(is_abstract_hkt_app(&param_applied)
-                                && !matches!(arg_type, Type::App(_, _)))
-                        {
+                        if !takes_argument(&param_applied, &arg_type) {
                             let message = build_arg_mismatch_message(func_name);
                             self.emit_arg_mismatch(
                                 arg,
@@ -2410,7 +2464,7 @@ impl Checker {
                 let mut trial = subst.clone();
                 if !gradual && unify(&param_applied, &arg_type, &mut trial).is_err() {
                     trial = subst.clone();
-                    if !is_arg_subtype(&arg_type, &param_applied) {
+                    if !takes_argument(&param_applied, &arg_type) {
                         continue;
                     }
                 }
@@ -2463,7 +2517,7 @@ impl Checker {
     ) -> Type {
         let found = self.synthesise(arg);
         let is_partial = is_partial_type(&found) && !is_partial_type(expected);
-        if is_informative(&found) && (is_partial || !is_arg_subtype(&found, expected)) {
+        if is_informative(&found) && (is_partial || !takes_argument(expected, &found)) {
             let name = var_name(func);
             let message = build_arg_mismatch_message(name);
             self.emit_arg_mismatch(arg, call_site, expected, &found, (name, &message));
@@ -2856,17 +2910,18 @@ impl Checker {
     /// (appear in a projection or `merge` argument position).  Block-shaped
     /// parameters receive a fresh open record type `{..rN}` instead of `any`.
     ///
-    /// If no parameter is block-shaped, falls back to `any` immediately,
-    /// preserving the existing gradual boundary for non-block lambdas.
+    /// If no parameter is block-shaped, the function's type is `any`, which
+    /// preserves the gradual boundary for non-block lambdas. Its body is still
+    /// checked, with parameters of unknown type.
     fn synthesise_lam(&mut self, scope: &crate::core::expr::LamScope<RcExpr>) -> Type {
         self.synthesise_lam_with(scope, false)
     }
 
-    /// `synthesise_lam`, optionally synthesising the body even when no
+    /// `synthesise_lam`, optionally giving a function type even when no
     /// parameter is block-shaped (`full`).  With `full`, such a lambda gets
     /// `any → … → body-type` rather than `any`.  Used only for a binding
     /// whose `result-def:` has no `type:` to take the return type from, so
-    /// that other unannotated lambdas keep the gradual fast path.
+    /// that calls to other unannotated lambdas stay unchecked.
     fn synthesise_lam_with(
         &mut self,
         scope: &crate::core::expr::LamScope<RcExpr>,
@@ -4589,6 +4644,21 @@ fn is_normal_identifier(name: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a parameter of type `param` takes an argument of type `arg`, where
+/// neither has a type variable left to solve.
+///
+/// An abstract `m a` (unresolved higher-kinded head, e.g. a derived monad
+/// combinator on an identity-like monad) may be any concrete type, so it does
+/// not conflict with one, on either side.
+fn takes_argument(param: &Type, arg: &Type) -> bool {
+    is_arg_subtype(arg, param)
+        || match (is_abstract_hkt_app(param), is_abstract_hkt_app(arg)) {
+            (true, false) => !matches!(arg, Type::App(_, _)),
+            (false, abstract_arg) => abstract_arg,
+            (true, true) => false,
+        }
 }
 
 /// Peel `Function(_, …)` layers to find the final codomain type.

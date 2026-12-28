@@ -74,9 +74,10 @@ your pipelines automatically.
   its type depends on a runtime value, like `lookup`), the checker
   makes no assumptions about the result. This is correct — eucalypt
   is gradual, not fully statically typed.
-- **Unannotated functions.** Code without `type:` annotations is
-  treated as `any -> any -> ... -> any`. The checker stays silent
-  rather than guessing.
+- **Calls to unannotated functions.** A function without a `type:`
+  annotation is treated as `any -> any -> ... -> any`, so its
+  arguments and result are not checked at a call. Its body is, with
+  parameters of unknown type: `f(x): x + "a"` warns.
 - **Dynamic block construction.** `block(kvs)` constructs a block
   from a list of pairs at runtime; the checker cannot know its shape.
 

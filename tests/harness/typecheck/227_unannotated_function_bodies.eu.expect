@@ -1,0 +1,10 @@
+exit: 1
+stderr: "227_unannotated_function_bodies.eu:3:17"
+stderr: "227_unannotated_function_bodies.eu:4:19"
+stderr: "227_unannotated_function_bodies.eu:5:21"
+stderr: "227_unannotated_function_bodies.eu:6:15"
+stderr: "227_unannotated_function_bodies.eu:7:16"
+stderr: "227_unannotated_function_bodies.eu:8:28"
+stderr: "227_unannotated_function_bodies.eu:9:24"
+stderr: "227_unannotated_function_bodies.eu:10:35"
+stderr: "227_unannotated_function_bodies.eu:11:25"

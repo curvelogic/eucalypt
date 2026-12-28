@@ -1,0 +1,11 @@
+# The body of a function without an annotation is checked, with parameters of
+# unknown type. Each declaration here has one mistake.
+literal(x): x + "a"
+mapped(xs): xs map(1)
+in-a-field(x): { a: "z" * x }
+of-a-call(x): str.of(x) - 1
+inner: { f(x): "a" / x }
+narrowed(x): if(x string?, x + 1, 0)
+lambda(xs): xs map(_ + "a")
+from-a-local(x): { y: x str.of }.(y + 1)
+of-a-block(b): b.size + "a"

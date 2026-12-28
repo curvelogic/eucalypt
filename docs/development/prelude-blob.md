@@ -21,6 +21,24 @@ running user code. There are two ways this happens:
    translated, and merged into the user's core expression like any other
    input, then compiled from scratch on every invocation.
 
+## Where the blob is built
+
+`build_prelude_blob` in `src/driver/prelude_blob.rs` builds the blob, in the
+main crate beside the driver code that compiles the prelude from source. Its
+module comment lists the steps. It reads its inputs from the workspace it is
+given and returns a `PreludeBlob`; it writes nothing. `cargo xtask
+prelude-compile` calls it and writes `lib/prelude.blob`, and must do nothing
+else that shapes the blob: the freshness hash covers
+`src/driver/prelude_blob.rs`, not xtask.
+
+The same inputs give the same bytes, wherever the workspace is. In a build
+with a blob, `tests/wire_format_enforcement_test.rs` builds it again and
+compares it with the embedded one byte for byte.
+
+To check that a change leaves the blob's contents alone, build it before and
+after from the same `lib/prelude.eu` and compare all but the first 32 bytes,
+which hold the freshness hash (`cmp -i 32 before.blob after.blob`).
+
 ## The two paths are correctness-equivalent but not performance-equivalent
 
 Both paths produce identical results for identical eucalypt programs — the

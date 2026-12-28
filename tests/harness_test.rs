@@ -6258,6 +6258,30 @@ pub fn test_typecheck_224_operators_no_warning() {
     run_typecheck_test("224_operators_no_warning.eu");
 }
 
+/// Test 225: mutually recursive aliases, and an inner alias of an outer's name
+#[test]
+pub fn test_typecheck_225_aliases_that_share_names() {
+    run_typecheck_test("225_aliases_that_share_names.eu");
+}
+
+/// Test 226: a value of an unresolved `m a` type as an argument
+#[test]
+pub fn test_typecheck_226_abstract_constructor_argument() {
+    run_typecheck_test("226_abstract_constructor_argument.eu");
+}
+
+/// Test 227: the bodies of functions without annotations are checked
+#[test]
+pub fn test_typecheck_227_unannotated_function_bodies() {
+    run_typecheck_test("227_unannotated_function_bodies.eu");
+}
+
+/// Test 228: correct functions without annotations do not warn
+#[test]
+pub fn test_typecheck_228_unannotated_function_bodies_no_warning() {
+    run_typecheck_test("228_unannotated_function_bodies_no_warning.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]

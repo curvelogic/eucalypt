@@ -340,7 +340,7 @@ impl StgArena {
     /// Flatten a [`LambdaForm`] into this arena and return its [`FormIdx`].
     ///
     /// The form's body is added to `self.nodes`; the form itself is added to
-    /// `self.forms`.  Used by the xtask to flatten individual prelude binding
+    /// `self.forms`.  Used by the blob build to flatten individual prelude binding
     /// lambda forms into a shared node pool.
     pub fn flatten_form(&mut self, lf: &LambdaForm) -> FormIdx {
         self.alloc_form(lf)
@@ -416,7 +416,7 @@ impl StgArena {
     /// source-compiled-prelude path.
     ///
     /// Used only at the two blob-mode global-reconstruction chokepoints
-    /// (`StandardRuntime::globals()` and the xtask bytecode pre-encode
+    /// (`StandardRuntime::globals()` and the blob build's bytecode pre-encode
     /// loop) — every other caller of `reconstruct`/`reconstruct_form`
     /// (the pretty-printer, `__args`/`__io` runtime overrides) is
     /// unaffected and keeps the historical `Smid::default()` behaviour.

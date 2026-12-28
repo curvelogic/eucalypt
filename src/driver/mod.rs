@@ -19,6 +19,8 @@ pub mod lsp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod options;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod prelude_blob;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod prepare;
 pub mod resources;
 #[cfg(not(target_arch = "wasm32"))]
