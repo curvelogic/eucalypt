@@ -1,5 +1,0 @@
----
-checks:
-  trues:
-    - true
-RESULT: PASS
