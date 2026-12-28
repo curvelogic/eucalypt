@@ -8319,7 +8319,8 @@ pub fn test_300_strict_prelude_sites() {
 /// branch and whose `any-true?` answers false on its true branch (so `all`
 /// and `any` are wrong too).  A target with `RESULT: FAIL`, a block with a
 /// false value and no `RESULT`, and a hardcoded `RESULT: PASS` beside an
-/// `EXPECT FAILED` diagnostic must each still be judged FAIL, and the overall
+/// `EXPECT FAILED` diagnostic and one that crashed must each still be judged
+/// FAIL, and the overall
 /// verdict FAIL; a passing target must still pass.  The same evidence is
 /// also run against the real prelude and with no prelude at all, which
 /// must agree: the no-prelude run fails if any prelude name is used on the
@@ -8347,18 +8348,27 @@ pub fn test_verdict_independent_of_prelude_faults() {
         dir.path().join("evidence.yaml"),
         r#"tests:
   explicit-fail:
+    exit: 0
     stderr: []
     result: { a: true, RESULT: FAIL }
     expectations: [{ function-key: default-expectation }]
   auto-false:
+    exit: 0
     stderr: []
     result: { a: true, b: false }
     expectations: [{ function-key: default-expectation }]
   masked-assertion:
+    exit: 0
     stderr: ["EXPECT FAILED: 1 //=> 2"]
     result: { RESULT: PASS }
     expectations: [{ function-key: default-expectation }]
+  crashed:
+    exit: 1
+    stderr: []
+    result: { RESULT: PASS }
+    expectations: [{ function-key: default-expectation }]
   passing:
+    exit: 0
     stderr: []
     result: { a: true, RESULT: PASS }
     expectations: [{ function-key: default-expectation }]
@@ -8397,6 +8407,7 @@ pub fn test_verdict_independent_of_prelude_faults() {
             ("explicit-fail", "FAIL"),
             ("auto-false", "FAIL"),
             ("masked-assertion", "FAIL"),
+            ("crashed", "FAIL"),
             ("passing", "PASS"),
         ] {
             assert_eq!(

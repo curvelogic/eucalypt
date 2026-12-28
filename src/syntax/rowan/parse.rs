@@ -1865,7 +1865,7 @@ mod tests {
     use std::path::Path;
 
     use crate::syntax::rowan::kind::SyntaxKind::{DECLARATION, DECL_HEAD};
-    use crate::syntax::rowan::{parse_expr, parse_unit};
+    use crate::syntax::rowan::{parse_expr, parse_unit, ParseError};
     use rowan::ast::AstNode;
 
     fn verify_expr(text: &str, parse_repr: &str) {
@@ -3296,9 +3296,16 @@ UNIT@0..105
             parse.errors()
         );
 
-        // Verify the shape: LIST with COLON token child
-        verify_expr(
-            "[x : xs]",
+        // Verify the shape: LIST with COLON token child. As an expression, it
+        // is an error.
+        let parse = parse_expr("[x : xs]");
+        assert!(matches!(
+            parse.ok(),
+            Err(errors) if matches!(errors[..], [ParseError::ColonInList { .. }])
+        ));
+        let parse = parse_expr("[x : xs]");
+        assert_eq!(
+            format!("\n{:#?}", parse.syntax_node()),
             r#"
 SOUP@0..8
   LIST@0..8
