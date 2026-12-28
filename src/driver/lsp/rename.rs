@@ -513,10 +513,9 @@ mod tests {
             renamed(source, "up", 0, "low").unwrap(),
             "low(v): v\ns: \"{s:low} {s: low } {s:%up}\"\n"
         );
-        let quoted = source.replacen("up", "'up'", 1);
         assert_eq!(
-            renamed(&quoted, "'up'", 0, "low").unwrap(),
-            "'low'(v): v\ns: \"{s:low} {s: low } {s:%up}\"\n"
+            renamed("'up': inc\ns: \"{s:up}\"\n", "'up'", 0, "low").unwrap(),
+            "'low': inc\ns: \"{s:low}\"\n"
         );
         assert_refused(source, "s", 0, "up", "is already used in this file");
         assert_refused(source, "up", 0, "'a b'", "cannot be written everywhere");
