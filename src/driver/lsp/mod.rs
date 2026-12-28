@@ -19,6 +19,7 @@ mod navigation;
 pub mod query;
 mod references;
 mod rename;
+mod resolve;
 mod scope;
 mod selection;
 mod semantic;
@@ -59,6 +60,7 @@ use self::query::{
     PipelineStageHashes, QueryStore, TypeEnv,
 };
 use self::rename::RenameRefused;
+use self::resolve::{ImportedUnit, Resolver};
 use self::symbol_table::{SymbolSource, SymbolTable};
 
 /// A pipeline error with a message and optional source location.
@@ -422,6 +424,16 @@ impl ServerState {
         }
 
         table
+    }
+
+    /// The names of the files that a document imports, from the last check
+    /// of it.
+    fn imported_units(&self, uri: &Url) -> Vec<ImportedUnit> {
+        self.cached_pipeline(uri)
+            .iter()
+            .flat_map(|cached| cached.imports.iter())
+            .map(ImportedUnit::new)
+            .collect()
     }
 
     /// Apply a pipeline result: store in QueryStore and publish type diagnostics.
@@ -989,7 +1001,9 @@ fn on_goto_definition(
     }
 
     let table = state.build_symbol_table(uri, text);
-    navigation::goto_definition(text, &root, position, &table)
+    let imports = state.imported_units(uri);
+    let resolver = Resolver::new(&root, &imports, &state.prelude_table);
+    navigation::goto_definition(text, &root, position, uri, &table, &resolver)
 }
 
 /// Handle textDocument/hover — return hover information for the symbol at cursor.
@@ -1019,13 +1033,20 @@ fn on_references(state: &ServerState, params: lsp_types::ReferenceParams) -> Opt
     let text = state.store.get(uri)?;
     let parse = crate::syntax::rowan::parse_unit(text);
     let root = parse.syntax_node();
-    references::find_references(
-        text,
-        &root,
-        &params.text_document_position.position,
-        uri,
-        params.context.include_declaration,
-    )
+    let position = &params.text_document_position.position;
+    let include_declaration = params.context.include_declaration;
+
+    // Check for a type alias first, as go-to-definition and rename do.
+    let alias_idx = alias_index::build_alias_index(text, &root, uri);
+    if let Some(found) =
+        alias_index::alias_references(text, &root, position, &alias_idx, uri, include_declaration)
+    {
+        return Some(found);
+    }
+
+    let imports = state.imported_units(uri);
+    let resolver = Resolver::new(&root, &imports, &state.prelude_table);
+    references::find_references(text, &root, position, uri, &resolver, include_declaration)
 }
 
 /// Handle textDocument/completion — return completion items at the cursor position.
@@ -1175,7 +1196,13 @@ fn on_rename(
         return Ok(Some(edit));
     }
 
-    rename::rename(text, &parse, position, &params.new_name, uri)
+    let document = rename::Document {
+        source: text,
+        parse: &parse,
+        imports: &state.imported_units(uri),
+        prelude: &state.prelude_table,
+    };
+    rename::rename(&document, position, &params.new_name, uri)
 }
 
 /// Handle textDocument/prepareRename — validate the rename target.
@@ -1193,7 +1220,13 @@ fn on_prepare_rename(
     if alias.is_some() {
         return Ok(alias);
     }
-    rename::prepare_rename(text, &parse, &params.position)
+    let document = rename::Document {
+        source: text,
+        parse: &parse,
+        imports: &state.imported_units(uri),
+        prelude: &state.prelude_table,
+    };
+    rename::prepare_rename(&document, &params.position)
 }
 
 /// Extract binding names from the core expression's nested Lets
@@ -1520,6 +1553,8 @@ fn run_pipeline(
                 let abs_path = std::path::absolute(loader.found_file(fs_path)?).ok()?;
                 let import_uri = Url::from_file_path(&abs_path).ok()?;
                 Some(ImportedFile {
+                    path: fs_path.clone(),
+                    imported_as: loader.imported_as(fs_path),
                     uri: import_uri,
                     source: source.to_string(),
                 })

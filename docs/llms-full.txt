@@ -3618,6 +3618,12 @@ b: 2.0 ^ 63  # a float, as an operand is a float
 c: 2 ^ 63    # error: numeric overflow
 ```
 
+An integer written in source, or read from JSON, YAML, TOML or EDN, must
+also fit in 64 bits: `99999999999999999999` is an error. Write
+`99999999999999999999.0` for a float, which is rounded, or a string to keep
+every digit. An integer from 2^63 to 2^64 - 1 is accepted, as an unsigned
+one, except in TOML, whose largest integer is 2^63 - 1.
+
 An integer raised to a negative integer power, such as `2 ^ (0 - 1)`, is
 a float (`0.5`).
 
@@ -6232,8 +6238,12 @@ repository. If one is not in the cache, a diagnostic says so: run
 
 ### Go-to-definition
 
-- Jump to declaration in the current file
-- Jump into imported files
+- Jump to what a name refers to where it is written: the nearest
+  declaration, parameter, part of a pattern, or field of a block that is
+  written out, also from an interpolation such as `"{x}"`
+- Jump into imported files, and from `lib` to the import that names it
+  (`"lib=lib.eu"`)
+- Jump to a type alias from a type string
 - Jump to prelude source (via temp file)
 - Jump to bracket pair definitions from bracket delimiters
 
@@ -6265,14 +6275,18 @@ repository. If one is not in the cache, a diagnostic says so: run
 - Folding ranges
 - Semantic tokens (syntax highlighting)
 - Document highlight (matching bracket pairs)
-- Find references
-- Rename symbol, within one file. A rename that could change a different
-  name, or miss a use, is refused with the reason: for example, when the
-  name is defined or used in more than one scope, or the new name is
-  already in use. Only the names in the file itself are looked at. It does
-  not see a use in another file that imports this one, a field that a
-  library function reads by its name, or that a block is compared or merged
-  with one that has the same field
+- Find references, within one file: the uses of the same declaration or
+  parameter, and not other names that are spelt the same
+- Rename symbol, within one file. It changes the same places that
+  references finds. A rename that could change what a name refers to, or
+  miss a use, is refused with the reason: for example, when `x` in
+  `p.(x + 1)` might be a field of the parameter `p`, or when the new name
+  is a parameter where the old one is used. The same goes for `x` in
+  `io.(x + 1)`, and after any other name whose fields are not all written
+  out in one block. Only the names in the
+  file itself are looked at. It does not see a use in another file that
+  imports this one, a field that a library function reads by its name, or
+  that a block is compared or merged with one that has the same field
 - Selection range
 - Formatting
 
@@ -12705,7 +12719,7 @@ character.
 | `log(b, x)` | The logarithm of `x` to base `b`, as a float, so `1000 log(10)` is 3; uses `log2` or `log10` when `b` is 2 or 10, and `ln(x) ÷ ln(b)` otherwise; `log(b, 1)` is 0. An error when `b <= 0`, `b = 1` or `x <= 0` |
 | `exp(x)` | `e` raised to the power `x`, as a float; a numeric-overflow error when the result is too large to represent |
 | `sqrt(x)` | The square root of `x`, as a float; an error when `x < 0` |
-| `ilog(b, n)` | The exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error. A whole-valued float such as `1000.0` is accepted and taken at its stored value: a literal too large for an integer, such as `99999999999999999999`, is stored as the float `1e20`, so its `ilog` is that of `1e20` |
+| `ilog(b, n)` | The exact integer floor logarithm of `n` to base `b`: the largest integer `k` with `b^k <= n`, computed with integer arithmetic only, so `ilog(10, 999)` is 2 and `ilog(10, 1000)` is 3. `b` must be an integer of at least 2 and `n` an integer of at least 1; anything else is an error. A whole-valued float such as `1000.0` is accepted and taken at its stored value: `99999999999999999999.0` is stored as `1e20`, so its `ilog` is that of `1e20` |
 | `div(a, b)` | Floor division; same as `a / b` |
 | `mod(a, b)` | Floor modulus; same as `a % b` |
 | `quot(a, b)` | Truncation division; rounds toward zero |

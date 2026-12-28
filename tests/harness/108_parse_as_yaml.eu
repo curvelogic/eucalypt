@@ -18,6 +18,8 @@ tests: {
   hex: a-of("a: 0x1F") //= "31"
   quoted-stays-string: (c"a: \"07\"" parse-as(:yaml)).a //= "07"
   bare-point: a-of("a: .5") //= "0.5"
+  # eu-xind0.1: written without its point, this would be too large an integer
+  large-float: ({ a: 10.0 ^ 20 } render-as(:yaml) parse-as(:yaml)).a //= 10.0 ^ 20
 }
 
 RESULT: tests values all-true? then(:PASS, :FAIL)

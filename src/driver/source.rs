@@ -407,6 +407,25 @@ impl SourceLoader {
         self.locators.get(locator).and_then(|id| self.asts.get(id))
     }
 
+    /// Where the file at `path` is imported, and the path as written there: the
+    /// path of the importing file, or `None` for one that is not a file.
+    pub fn imported_as(&self, path: &Path) -> Vec<(Option<PathBuf>, PathBuf)> {
+        let importer = |id: usize| {
+            self.locators.iter().find_map(|(locator, i)| match locator {
+                Locator::Fs(path) if *i == id => Some(path.clone()),
+                _ => None,
+            })
+        };
+        self.resolved_imports
+            .iter()
+            .filter(|(_, resolved)| matches!(resolved.locator(), Locator::Fs(p) if p == path))
+            .filter_map(|((id, written), _)| match written.locator() {
+                Locator::Fs(written) => Some((importer(*id), written.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Whether anything loaded so far reads standard input.
     pub fn reads_stdin(&self) -> bool {
         self.locators.contains_key(&Locator::StdIn)

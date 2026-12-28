@@ -979,6 +979,7 @@ fn parse_error_range(error: &rowan::ParseError) -> Option<::rowan::TextRange> {
         PE::UnclosedList { range } => Some(*range),
         PE::ColonInList { range } => Some(*range),
         PE::InvalidNumber { range, .. } => Some(*range),
+        PE::IntegerTooLarge { range, .. } => Some(*range),
         PE::InvalidDoubleColon { range } => Some(*range),
         PE::NestedTooDeeply { range } => Some(*range),
         PE::UnclosedBracketExpr { range } => Some(*range),

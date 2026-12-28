@@ -1,0 +1,3 @@
+{ import: ["import_lib.eu", "import_other.eu"] }
+
+both: double(3)

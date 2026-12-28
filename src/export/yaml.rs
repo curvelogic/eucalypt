@@ -1,6 +1,7 @@
 //! YAML export
 use yaml_rust::yaml::Tag;
 
+use crate::common::integer::float_text;
 use crate::eval::emit::{Emitter, Event, Rejection, RenderMetadata};
 use crate::eval::primitive::Primitive;
 
@@ -100,7 +101,7 @@ impl FromPrimitive for yaml_rust::Yaml {
                 } else if let Some(i) = n.as_i64() {
                     yaml_rust::Yaml::Integer(metadata.into(), i)
                 } else if let Some(f) = n.as_f64() {
-                    yaml_rust::Yaml::Real(metadata.into(), format!("{f}"))
+                    yaml_rust::Yaml::Real(metadata.into(), float_text(f))
                 } else {
                     yaml_rust::Yaml::Real(metadata.into(), n.to_string())
                 }
