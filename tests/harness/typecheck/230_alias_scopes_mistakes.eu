@@ -21,3 +21,25 @@ c: k("out")
 
 ` { types: { Unknown: "any" } result-def: "R" type: s"number → Unknown" }
 d(n): n
+
+` { type-def: "Tree" type: s"{value: a, children: [Tree]}" }
+tree: { value: 1 children: [] }
+trees: {
+  ` { type: s"a → Tree" }
+  mk(v): { value: v children: [] }
+  ` { type: s"Tree → Tree → a" }
+  two(v, t): v.value
+  e: two(mk(1), mk("x"))
+}
+
+later: {
+  ` { type-def: "Early" }
+  early: { v: mk(1) }
+  ` { type: s"number → Late" }
+  mk(n): late
+  ` { type-def: "Late" }
+  late: { q: 1 }
+  ` { type: s"Early → number" }
+  of(p): p.v.q
+  g: of{ v: "wrong" }
+}

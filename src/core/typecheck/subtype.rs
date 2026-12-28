@@ -84,6 +84,25 @@ struct SubCtx {
     /// target with the same or more fields (see [`is_arg_subtype`]).
     literal_rows: bool,
     recursive: RecursiveAliases,
+    /// How much work the comparison has done inside recursive types.
+    work: usize,
+}
+
+/// The most work one comparison does before it takes the types to agree.
+///
+/// Recursive types that refer to each other and have a type variable in them
+/// can only be compared part by part, in time exponential in their number.
+const MAX_COMPARISON_WORK: usize = 10_000;
+
+impl SubCtx {
+    /// Whether to go no further, counting the look at another pair of types.
+    ///
+    /// Outside recursive types there is nothing to count: the size of the types
+    /// bounds the work, and a mistake in a large one is still found.
+    fn is_exhausted(&mut self) -> bool {
+        self.work += self.pairs.len();
+        self.work > MAX_COMPARISON_WORK
+    }
 }
 
 /// The recursive types of aliases that a comparison has unfolded, by binder.
@@ -148,7 +167,7 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     let (s, t) = (s_def.as_ref().unwrap_or(s), t_def.as_ref().unwrap_or(t));
 
     // Reflexivity.
-    if is_same(s, t) {
+    if assumed.is_exhausted() || is_same(s, t) {
         return true;
     }
 
@@ -538,7 +557,7 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     let (s, t) = (s_def.as_ref().unwrap_or(s), t_def.as_ref().unwrap_or(t));
 
     // Reflexivity, for a recursive type.
-    if matches!(s, Type::Mu(_, _)) && is_same(s, t) {
+    if assumed.is_exhausted() || matches!(s, Type::Mu(_, _)) && is_same(s, t) {
         return true;
     }
 
