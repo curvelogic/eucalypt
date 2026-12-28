@@ -10000,6 +10000,11 @@ pub fn test_356_data_import_details() {
 }
 
 #[test]
+pub fn test_358_import_rules() {
+    run_test(&opts("358_import_rules.eu"));
+}
+
+#[test]
 pub fn test_357_written_forms() {
     run_test(&opts("357_written_forms.eu"));
 }

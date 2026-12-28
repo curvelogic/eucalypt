@@ -1510,21 +1510,14 @@ fn run_pipeline(
     // Extract imported file sources before consuming the loader.
     // Skip the prelude (resource locator) and the primary document
     // (buffer/literal locator) — we only want actual filesystem imports.
-    // Determine the document's directory for resolving relative imports.
-    let doc_dir = path.and_then(|p| p.parent());
-
     let imports: Vec<ImportedFile> = loader
         .loaded_locators()
         .iter()
         .filter_map(|loc| {
             if let Locator::Fs(fs_path) = loc {
                 let source = loader.source_text(loc)?;
-                // Resolve relative paths against the document's directory.
-                let abs_path = if fs_path.is_relative() {
-                    doc_dir?.join(fs_path)
-                } else {
-                    fs_path.clone()
-                };
+                // A shipped library is in no file.
+                let abs_path = std::path::absolute(loader.found_file(fs_path)?).ok()?;
                 let import_uri = Url::from_file_path(&abs_path).ok()?;
                 Some(ImportedFile {
                     uri: import_uri,

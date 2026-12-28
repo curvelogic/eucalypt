@@ -1,0 +1,55 @@
+{ import: [ "first=testdata/import_rules/one/main.eu",
+            "second=testdata/import_rules/two/main.eu",
+            "page=testdata/import_rules/page.xml",
+            "rows=testdata/import_rules/table.csv",
+            "lines=text@testdata/import_rules/table.csv",
+            "this=text@358_import_rules.eu",
+            "awkward=testdata/import_rules/k=v@w.txt" ]
+  doc: "Which file an import names, and what is an import (eu-xind0.5)." }
+
+` { doc: "Each file imports the file of that name in its own directory" target: :test-beside-importer }
+test-beside-importer: {
+  in-one: first.one //= "one"
+  in-two: second.two //= "two"
+  up: second.round //= "one"
+  RESULT: [in-one, in-two, up] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "One file imported in two formats is read as each, even the importing file" target: :test-two-formats }
+test-two-formats: {
+  as-csv: rows map(.q) //= ["2"]
+  as-text: lines //= ["p,q", "1,2"]
+  own-source: this last //= "}"
+  RESULT: [as-csv, as-text, own-source] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "A file that ends in .xml is read as XML" target: :test-xml-extension }
+test-xml-extension: {
+  tag: page head //= :a
+  RESULT: tag then(:PASS, :FAIL)
+}
+
+` { doc: "= and @ after a path separator are part of the path" target: :test-separators-in-path }
+test-separators-in-path: {
+  text: awkward //= ["one line"]
+  RESULT: text then(:PASS, :FAIL)
+}
+
+` { doc: "A key called import in data is not an import" target: :test-import-key-in-data }
+test-import-key-in-data: {
+  data: { import: "no-such-file.eu" more: [{ import: "nor-this.eu" }] }
+  key: data.import //= "no-such-file.eu"
+  nested: (data.more head).import //= "nor-this.eu"
+  RESULT: [key, nested] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "A block or a declaration inside data can still import" target: :test-import-in-nested-metadata }
+test-import-in-nested-metadata: {
+  block: { { import: "testdata/import_rules/one/h.eu" } name: which }
+  declaration: {
+    ` { import: "testdata/import_rules/two/h.eu" }
+    name: which
+  }
+  names: [block.name, declaration.name] //= ["one", "two"]
+  RESULT: names then(:PASS, :FAIL)
+}

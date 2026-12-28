@@ -14,7 +14,7 @@ use crate::{
         target::*,
         unit::{DuplicateKey, TranslationUnit},
     },
-    syntax::input::*,
+    syntax::{import::ResolvedImports, input::*},
 };
 use codespan::Span;
 use std::collections::{HashMap, HashSet};
@@ -73,6 +73,9 @@ pub struct Desugarer<'smap> {
     stack: Vec<String>,
     /// All parsed content for translation
     contents: &'smap HashMap<Input, Content<'smap>>,
+    /// What each import, as written in each file, names in `contents`. One
+    /// that is not here is there as written.
+    resolved_imports: Option<&'smap ResolvedImports>,
     /// SourceMap
     source_map: &'smap mut SourceMap,
     /// Track variable names so we mint appropriate names
@@ -106,22 +109,22 @@ pub struct Desugarer<'smap> {
     /// suppressed if encountered again as a *nested* import (depth > 1), which
     /// is the classic diamond-dependency case.
     ///
-    /// The key is `(file_id, import_name)`.
-    import_seen_direct: HashSet<(usize, Option<String>)>,
+    /// The key is `(file_id, format, import_name)`.
+    import_seen_direct: HashSet<(usize, String, Option<String>)>,
     /// Import guard — nested (transitive) imports (depth > 1).
     ///
     /// Files in this set are suppressed unconditionally on any subsequent
     /// encounter, whether direct or nested.  This handles the case where a
     /// transitive dependency is pulled in first and a later direct import of
     /// the same file would create a duplicate.
-    import_seen_nested: HashSet<(usize, Option<String>)>,
+    import_seen_nested: HashSet<(usize, String, Option<String>)>,
     /// Rule 3 — alias table for same-file-different-name direct imports.
     ///
     /// When a file is imported directly (depth == 1) under a name for the
-    /// first time, its `(file_id → name)` is recorded here.  A subsequent
+    /// first time, its `((file_id, format) → name)` is recorded here.  A subsequent
     /// direct import of the same file under a *different* name emits an
     /// alias binding `let { new_name = old_name }` instead of re-desugaring.
-    import_first_direct: HashMap<usize, String>,
+    import_first_direct: HashMap<(usize, String), String>,
     /// Nesting depth of named imports.  Incremented when entering a named
     /// import (`a=a.eu`), decremented on exit.  When > 0, transitive
     /// imports are "namespaced" — their bindings won't be visible at the
@@ -149,6 +152,7 @@ impl<'smap> Desugarer<'smap> {
             duplicate_keys: Vec::new(),
             stack: vec![],
             contents,
+            resolved_imports: None,
             source_map,
             env: DefaultingEnvironment::new(|k: &String| k.clone()),
             file: vec![],
@@ -161,6 +165,12 @@ impl<'smap> Desugarer<'smap> {
             named_import_depth: 0,
             bind_levels: 0,
         }
+    }
+
+    /// Look up each import by the file it is written in.
+    pub fn with_resolved_imports(mut self, imports: &'smap ResolvedImports) -> Self {
+        self.resolved_imports = Some(imports);
+        self
     }
 
     /// How many levels the binds of the monadic blocks around the current
@@ -310,20 +320,27 @@ impl<'smap> Desugarer<'smap> {
         smid: Smid,
         import: Input,
     ) -> Result<Option<RcExpr>, CoreError> {
-        // Look up content by exact Input key, falling back to locator match.
-        // The fallback is needed when the same file is imported under multiple
-        // names (eu-v0t6): the ImportGraph deduplicates by locator, so only the
-        // first-registered Input is in the contents map.
+        let import = match (self.file.last(), self.resolved_imports) {
+            (Some(file), Some(resolved)) => resolved
+                .get(&(*file, import.clone()))
+                .cloned()
+                .unwrap_or(import),
+            _ => import,
+        };
+        // Look up content by exact Input key, falling back to the same content
+        // under another name (eu-v0t6): the ImportGraph holds each once, so
+        // only the first-registered Input is in the contents map.
         let source_lookup = self.contents.get(&import).or_else(|| {
             self.contents
                 .iter()
-                .find(|(k, _)| k.locator() == import.locator())
+                .find(|(k, _)| k.same_content(&import))
                 .map(|(_, v)| v)
         });
         if let Some(source) = source_lookup {
             let file_id = source.file_id();
             let import_name = import.name().clone();
-            let guard_key = (file_id, import_name.clone());
+            let content_key = (file_id, import.format().to_string());
+            let guard_key = (file_id, content_key.1.clone(), import_name.clone());
 
             // `file.len()` is the current nesting depth:
             //   1 = direct import from the top-level unit
@@ -335,7 +352,7 @@ impl<'smap> Desugarer<'smap> {
             // This avoids duplicating content and prevents nested imports from
             // being incorrectly suppressed on the second pass.
             if !is_nested {
-                if let Some(first_name) = self.import_first_direct.get(&file_id).cloned() {
+                if let Some(first_name) = self.import_first_direct.get(&content_key).cloned() {
                     if let Some(new_name) = &import_name {
                         if &first_name != new_name {
                             let alias_rhs =
@@ -368,7 +385,7 @@ impl<'smap> Desugarer<'smap> {
                 // Record the first direct named import for Rule 3 alias resolution.
                 if let Some(ref name) = import_name {
                     self.import_first_direct
-                        .entry(file_id)
+                        .entry(content_key)
                         .or_insert_with(|| name.clone());
                 }
             }

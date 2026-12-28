@@ -217,7 +217,7 @@ pub struct RunArgs {
     pub common: CommonArgs,
 
     /// Target to run (identified by target metadata in eucalypt source)
-    #[arg(short = 't', long = "target")]
+    #[arg(short = 't', long = "target", conflicts_with = "evaluate")]
     pub target: Option<String>,
 
     /// Expression to evaluate
@@ -1029,6 +1029,20 @@ impl EucalyptCli {
     }
 }
 
+/// Standard input as an input.
+fn stdin_input() -> Input {
+    Input::from(Locator::StdIn)
+}
+
+/// Whether standard input is piped and holds anything. An expression needs no
+/// input, and `eu -e` is often run by a program that leaves standard input
+/// empty. Standard input that cannot be read counts as holding something, so
+/// that loading it reports why.
+fn has_piped_text() -> bool {
+    !std::io::stdin().is_terminal()
+        && crate::common::input::read_stdin().map_or(true, |text| !text.trim().is_empty())
+}
+
 impl EucalyptOptions {
     /// If the user has specified an evaluand (`-e`), we render a
     /// fragment rather than doc
@@ -1354,6 +1368,9 @@ impl EucalyptOptions {
     pub fn from_args() -> Self {
         let cli = EucalyptCli::parse_with_fallback();
         let mut options = EucalyptOptions::from(cli);
+        if options.evaluate.is_some() && options.explicit_inputs.is_empty() && has_piped_text() {
+            options.prepend_input(stdin_input());
+        }
         options
             .process_defaults()
             .expect("failed to process CLI defaults");
@@ -1510,12 +1527,12 @@ impl EucalyptOptions {
             }
         }
 
-        // For pipes, default json stdin (but not if -e evaluand provided)
+        // For pipes, default json stdin (`from_args` decides for `-e`)
         if self.explicit_inputs.is_empty()
             && self.evaluate.is_none()
             && !std::io::stdin().is_terminal()
         {
-            self.prepend_input(Input::from_str("-").expect("stdin locator '-' is valid"));
+            self.prepend_input(stdin_input());
         }
 
         // add prelude by default
