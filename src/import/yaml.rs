@@ -201,7 +201,7 @@ fn entries_size(expr: &RcExpr, enough: usize) -> usize {
         })
     }
     fn size(value: &RcExpr, enough: usize) -> usize {
-        match &*unsuppressed(value).inner {
+        match &*value.inner {
             Expr::List(_, items) => 1 + sum(items.iter(), enough),
             _ => 1 + entries_size(value, enough),
         }
