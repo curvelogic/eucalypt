@@ -1481,6 +1481,7 @@ fn run_pipeline(
     // would otherwise be lost before the type checker runs on the pruned expr.
     let alias_types_pre = crate::core::typecheck::check::extract_aliases(&loader.core().expr);
 
+    loader.extract_type_names();
     if let Err(e) = loader.eliminate() {
         return Err(make_pipeline_error(&loader, &e));
     }
@@ -1843,6 +1844,27 @@ mod tests {
         let fresh = Arc::new(AtomicBool::new(false));
         state.apply_pipeline_result(&server, error_result(&uri, fresh));
         assert_eq!(published(&client), 0, "result published for closed file");
+    }
+
+    /// Pruning drops the declaration of an alias that only an annotation uses.
+    #[test]
+    fn declared_alias_is_not_an_unknown_type() {
+        let uri = Url::parse("file:///tmp/eu_lsp_declared_alias_test.eu").unwrap();
+        let text = "` { type-def: \"Point\" type: s\"{x: number}\" }\n\
+                    origin: { x: 0 }\n\
+                    ` { type: s\"Point → Pointt → number\" }\n\
+                    f(p, q): p.x\n\
+                    r: f({ x: 1 }, 2)\n";
+        let Ok(entry) = run_pipeline(&uri, text, None) else {
+            panic!("the file should load");
+        };
+        let unknown: Vec<&str> = entry
+            .warnings
+            .iter()
+            .map(|w| w.message.as_str())
+            .filter(|m| m.starts_with("unknown type"))
+            .collect();
+        assert_eq!(unknown, ["unknown type 'Pointt'"]);
     }
 
     /// A missing `prelude:` path is published to the client as an ERROR

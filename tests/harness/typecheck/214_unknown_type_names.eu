@@ -1,0 +1,12 @@
+{ doc: "A name in a type that is not a type, an alias or a type variable is
+        reported, in a contract and in an alias as in an annotation." }
+
+{ types: { Pair: s"(nubmer, number)" } }
+
+` { type: s"Nonexistent" }
+a: 3
+
+` { type: s"strnig → number" }
+b(x): 1
+
+c: [1, "a"] map(match?(s"boolean"))

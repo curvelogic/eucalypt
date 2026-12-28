@@ -1,0 +1,16 @@
+{ doc: "A function may have an annotation with more parameters than it, or one
+        that a function type is part of, or that names no value." }
+
+` { type: s"number → number → number" }
+adder(x): x +
+
+` { type: s"null | (number → number)" }
+maybe(x): x
+
+` { type: s"any" }
+gradual(x): x
+
+` { type: s"Step(number)" types: { Step: s"number → number" } }
+opaque(x): x
+
+result: [adder(1, 2), maybe(1), gradual(1)]
