@@ -14401,7 +14401,7 @@ from disk or direct from git repositories.
 
 A file, or standard input, may hold at most 1 GiB. A
 [stream](#streaming-imports) may be any length, but one line of it may hold
-at most 1 GiB.
+at most 1 GiB. Text is UTF-8, and a byte-order mark at its start is ignored.
 
 ## Import scopes
 
@@ -14735,6 +14735,22 @@ actual_date: 2023-01-15
 # As string:
 date_label: "2023-01-15"
 ```
+
+### Limits
+
+- A YAML file must hold a single document: a second one, after another
+  `---`, is an error.
+- `.inf` and `.nan` are errors, as a eucalypt number cannot be infinite.
+- YAML and JSON may nest at most 255 levels deep.
+
+## TOML and EDN import features
+
+- TOML dates and date-times become ZDT expressions, as YAML timestamps do. A
+  time with no date, such as `07:32:00`, is a string.
+- An EDN `#inst` becomes a ZDT expression.
+- EDN namespaces are kept: `{:db/id 1}` has the key `db/id`.
+- EDN text with several top-level forms is read as a list of them. A single
+  form is read as itself.
 
 ## Streaming imports
 
