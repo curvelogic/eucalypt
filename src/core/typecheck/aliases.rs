@@ -44,6 +44,10 @@ impl Alias {
     }
 }
 
+/// A type depends on an alias that [`AliasScopes::declare_undecided`] declared.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Undecided;
+
 #[derive(Default)]
 struct Scope {
     parent: Option<ScopeId>,
@@ -139,6 +143,12 @@ impl AliasScopes {
     pub fn declare_undecided(&mut self, name: String, smid: Smid) {
         let itself = self.here(Type::var(TypeVarId::for_alias(&name, smid)));
         self.declare_unexported(name, smid, itself);
+    }
+
+    /// Whether the current scope declares `name` and its type is yet to be found.
+    pub fn is_undecided(&self, name: &str) -> bool {
+        let aliases = &self.scopes[self.current.0].aliases;
+        aliases.get(name).is_some_and(Alias::is_undecided)
     }
 
     /// Forget those aliases of the current scope whose type was not found.
@@ -320,8 +330,8 @@ impl AliasScopes {
     ///
     /// The result keeps its aliases by name: expanding them here as well as
     /// where the type is used would multiply the size of aliases that refer to
-    /// each other.
-    pub fn final_return(&self, of: ScopedType) -> Option<ScopedType> {
+    /// each other. `Err` if it depends on an alias yet to be decided.
+    pub fn final_return(&self, of: ScopedType) -> Result<Option<ScopedType>, Undecided> {
         let mut returned = None;
         let mut current = of;
         let mut seen = Vec::new();
@@ -330,17 +340,20 @@ impl AliasScopes {
             let mut target = current.clone();
             while let Type::Var(name, _) = &target.ty {
                 let Some((declared_in, alias)) = self.find(&name.0, target.scope) else {
-                    return returned;
+                    return Ok(returned);
                 };
+                if alias.is_undecided() {
+                    return Err(Undecided);
+                }
                 let key = (declared_in, alias.binder.to_string());
                 if seen.contains(&key) {
-                    return returned;
+                    return Ok(returned);
                 }
                 seen.push(key);
                 target = alias.of.clone();
             }
             let Type::Function(_, result) = target.ty else {
-                return returned;
+                return Ok(returned);
             };
             current = ScopedType {
                 ty: *result,
@@ -662,11 +675,53 @@ mod tests {
         let mut scopes = AliasScopes::default();
         declare(&mut scopes, "F", "number → string");
         declare(&mut scopes, "Loop", "number → Loop");
-        let returned = |text: &str| scopes.final_return(scopes.here(ty(text))).map(|r| r.ty);
+        let returned = |text: &str| {
+            scopes
+                .final_return(scopes.here(ty(text)))
+                .unwrap()
+                .map(|r| r.ty)
+        };
         assert_eq!(returned("number → F"), Some(ty("string")));
         assert_eq!(returned("F"), Some(ty("string")));
         assert_eq!(returned("number → a"), Some(ty("a")));
         assert_eq!(returned("Loop"), Some(ty("Loop")));
         assert_eq!(returned("[F]"), None);
+    }
+
+    #[test]
+    fn a_final_return_type_waits_for_an_undecided_alias() {
+        let mut scopes = AliasScopes::default();
+        scopes.declare_undecided("Later".into(), Smid::fake(900));
+        for text in ["Later", "number → Later"] {
+            assert!(scopes.final_return(scopes.here(ty(text))).is_err());
+        }
+    }
+
+    /// Only pairs of recursive types count towards the limit on comparing.
+    #[test]
+    fn a_mistake_in_a_large_tree_is_found() {
+        use crate::core::typecheck::subtype::{is_consistent, is_subtype};
+        let mut scopes = AliasScopes::default();
+        declare(&mut scopes, "Plain", "{name: string, of: [Plain], ..}");
+        declare(
+            &mut scopes,
+            "Generic",
+            "{name: string, of: [Generic], v: a, ..}",
+        );
+        let tree = |last: &str| {
+            let child = |i, name| format!("{{name: {name}, of: [any], v: number, x{i}: any}}");
+            let mut of: Vec<String> = (0..2_000).map(|i| child(i, "string")).collect();
+            of.push(child(2_000, last));
+            ty(&format!(
+                "{{name: string, of: ({}), v: number}}",
+                of.join(", ")
+            ))
+        };
+        for name in ["Plain", "Generic"] {
+            let alias = resolve(&scopes, name);
+            assert!(is_subtype(&tree("string"), &alias), "{name}");
+            assert!(!is_subtype(&tree("number"), &alias), "{name}");
+            assert!(!is_consistent(&tree("number"), &alias), "{name}");
+        }
     }
 }
