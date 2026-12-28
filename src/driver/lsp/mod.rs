@@ -19,6 +19,7 @@ mod navigation;
 pub mod query;
 mod references;
 mod rename;
+mod scope;
 mod selection;
 mod semantic;
 pub mod symbol_table;
@@ -57,6 +58,7 @@ use self::query::{
     hash_combine, hash_str, ContentHash, FileId, ImportedFile, PipelineCacheEntry,
     PipelineStageHashes, QueryStore, TypeEnv,
 };
+use self::rename::RenameRefused;
 use self::symbol_table::{SymbolSource, SymbolTable};
 
 /// A pipeline error with a message and optional source location.
@@ -639,9 +641,27 @@ where
     R: lsp_types::request::Request,
     T: serde::Serialize,
 {
+    try_respond::<R, T>(req, |params| Ok(handler(params)))
+}
+
+/// As [`respond`], for a handler that can refuse the request: the reason
+/// is the message of a `RequestFailed` error, which editors show.
+fn try_respond<R, T>(
+    req: Request,
+    handler: impl FnOnce(R::Params) -> Result<T, RenameRefused>,
+) -> Response
+where
+    R: lsp_types::request::Request,
+    T: serde::Serialize,
+{
     // The caller has already matched `req.method` against `R::METHOD`.
     match serde_json::from_value::<R::Params>(req.params) {
-        Ok(params) => Response::new_ok(req.id, handler(params)),
+        Ok(params) => match handler(params) {
+            Ok(result) => Response::new_ok(req.id, result),
+            Err(RenameRefused(reason)) => {
+                Response::new_err(req.id, ErrorCode::RequestFailed as i32, reason)
+            }
+        },
         Err(error) => {
             let method = req.method;
             eprintln!("invalid params for {method}: {error}");
@@ -698,9 +718,9 @@ fn handle_request(
         DocumentHighlightRequest::METHOD => {
             respond::<DocumentHighlightRequest, _>(req, |p| on_document_highlight(state, p))
         }
-        Rename::METHOD => respond::<Rename, _>(req, |p| on_rename(state, p)),
+        Rename::METHOD => try_respond::<Rename, _>(req, |p| on_rename(state, p)),
         PrepareRenameRequest::METHOD => {
-            respond::<PrepareRenameRequest, _>(req, |p| on_prepare_rename(state, p))
+            try_respond::<PrepareRenameRequest, _>(req, |p| on_prepare_rename(state, p))
         }
         _ => {
             eprintln!("unhandled request: {}", req.method);
@@ -1135,9 +1155,14 @@ fn on_document_highlight(
 }
 
 /// Handle textDocument/rename — rename the symbol at cursor across the file.
-fn on_rename(state: &ServerState, params: lsp_types::RenameParams) -> Option<WorkspaceEdit> {
+fn on_rename(
+    state: &ServerState,
+    params: lsp_types::RenameParams,
+) -> Result<Option<WorkspaceEdit>, RenameRefused> {
     let uri = &params.text_document_position.text_document.uri;
-    let text = state.store.get(uri)?;
+    let Some(text) = state.store.get(uri) else {
+        return Ok(None);
+    };
     let parse = crate::syntax::rowan::parse_unit(text);
     let root = parse.syntax_node();
     let position = &params.text_document_position.position;
@@ -1145,24 +1170,30 @@ fn on_rename(state: &ServerState, params: lsp_types::RenameParams) -> Option<Wor
     // If cursor is on an alias reference inside a type: string, rename the alias (§A7).
     let alias_idx = alias_index::build_alias_index(text, &root, uri);
     if let Some(edit) =
-        alias_index::rename_alias(text, &root, position, &params.new_name, &alias_idx, uri)
+        alias_index::rename_alias(text, &parse, position, &params.new_name, &alias_idx, uri)?
     {
-        return Some(edit);
+        return Ok(Some(edit));
     }
 
-    rename::rename(text, &root, position, &params.new_name, uri)
+    rename::rename(text, &parse, position, &params.new_name, uri)
 }
 
 /// Handle textDocument/prepareRename — validate the rename target.
 fn on_prepare_rename(
     state: &ServerState,
     params: lsp_types::TextDocumentPositionParams,
-) -> Option<lsp_types::PrepareRenameResponse> {
+) -> Result<Option<lsp_types::PrepareRenameResponse>, RenameRefused> {
     let uri = &params.text_document.uri;
-    let text = state.store.get(uri)?;
+    let Some(text) = state.store.get(uri) else {
+        return Ok(None);
+    };
     let parse = crate::syntax::rowan::parse_unit(text);
-    let root = parse.syntax_node();
-    rename::prepare_rename(text, &root, &params.position)
+    let index = alias_index::build_alias_index(text, &parse.syntax_node(), uri);
+    let alias = alias_index::prepare_rename_alias(text, &parse, &params.position, &index)?;
+    if alias.is_some() {
+        return Ok(alias);
+    }
+    rename::prepare_rename(text, &parse, &params.position)
 }
 
 /// Extract binding names from the core expression's nested Lets
