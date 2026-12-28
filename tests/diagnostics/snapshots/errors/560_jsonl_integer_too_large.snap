@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/560_jsonl_integer_too_large
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/560_jsonl_integer_too_large.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/560_jsonl_integer_too_large.eu:2:40
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: parse-as(jsonl): invalid jsonl: invalid JSON on line 2: integer 99999999999999999999 does not fit in 64 bits
+  help: write it as a float, such as 1.0e20, if a rounded value will do, or as a string to keep every digit
+  ┌─ tests/harness/errors/560_jsonl_integer_too_large.eu:2:40
+  │
+2 │ result: c"[1]\n[99999999999999999999]" parse-as(:jsonl)
+  │                                        ^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - result at 560_jsonl_integer_too_large.eu:2:40

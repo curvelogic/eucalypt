@@ -18,9 +18,9 @@ pub fn oversized_integer_in_json(json: &str) -> Option<&str> {
     loop {
         let start = rest.find(|c: char| c == '"' || c == '-' || c.is_ascii_digit())?;
         rest = &rest[start..];
-        let end = if rest.starts_with('"') {
+        let end = if let Some(string) = rest.strip_prefix('"') {
             let mut escaped = false;
-            let close = rest[1..].find(|c| {
+            let close = string.find(|c| {
                 let closes = c == '"' && !escaped;
                 escaped = c == '\\' && !escaped;
                 closes
@@ -41,9 +41,21 @@ pub fn oversized_integer_in_json(json: &str) -> Option<&str> {
 pub fn integer_too_large_message(text: &str) -> String {
     format!(
         "integer {text} does not fit in 64 bits\n  \
-         help: write it as a float, such as 1.0e20, if a rounded value will do, \
-         or as a string to keep every digit"
+         help: write it with a decimal point, as in 100000000000000000000.0, if a \
+         rounded value will do, or as a string to keep every digit"
     )
+}
+
+/// The text of a float for a format that writes a whole one without a
+/// decimal point. One that would then read back as an oversized integer
+/// keeps it.
+pub fn float_text(f: f64) -> String {
+    let text = f.to_string();
+    if is_oversized_integer(&text) {
+        text + ".0"
+    } else {
+        text
+    }
 }
 
 #[cfg(test)]
@@ -66,6 +78,14 @@ mod tests {
         ] {
             assert!(!is_oversized_integer(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_large_float_stays_one() {
+        assert_eq!(float_text(1e20), "100000000000000000000.0");
+        assert_eq!(float_text(-1e20), "-100000000000000000000.0");
+        assert_eq!(float_text(2.0), "2");
+        assert_eq!(float_text(2.5), "2.5");
     }
 
     #[test]
