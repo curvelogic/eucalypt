@@ -7,7 +7,6 @@ pub mod dotted_lookup_tests;
 pub mod error;
 pub mod kind;
 pub mod lex;
-pub mod make;
 pub mod parse;
 pub mod string_lex;
 pub mod validate;

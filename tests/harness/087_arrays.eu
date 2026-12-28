@@ -637,6 +637,13 @@ integer-checks: {
          ]
 }
 
+# eu-xind0.10: `arr` held a second, private name for ten of its functions
+# (`sum-raw` and so on). `slice` uses `slice-raw`, so that one stays.
+private-name-checks: {
+  trues: [ (arr keys map(str.of) filter(str.matches?("-raw$"))) = ["slice-raw"]
+         ]
+}
+
 pass: [
   deep-nesting-checks.trues all-true?,
   nested-checks.trues all-true?,
@@ -669,7 +676,8 @@ pass: [
   product-checks.trues all-true?,
   close-checks.trues all-true?,
   shadowing-checks.trues all-true?,
-  integer-checks.trues all-true?
+  integer-checks.trues all-true?,
+  private-name-checks.trues all-true?
 ] all-true?
 
 RESULT: pass then(:PASS, :FAIL)

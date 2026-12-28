@@ -476,9 +476,7 @@ impl StgIntrinsic for ListNth {
         };
         let smid = machine.annotation();
 
-        // Bounded traversal via the engine-neutral data_tag/data_field ABI
-        // (works on both engines; the HeapSyn-only navigator is not used).
-        // Forcing only the n+1 cells we visit restores the lazy invariant: a
+        // Bounded traversal through data_tag/data_field. Forcing only the n+1 cells we visit restores the lazy invariant: a
         // list well-formed up to index n succeeds even when its tail beyond n
         // would error if forced (eu-xk49). No handle is held across a force —
         // each force consumes the handle it is given — so it is GC-safe. Each
@@ -566,10 +564,9 @@ impl StgIntrinsic for ListDrop {
         let smid = machine.annotation();
 
         // Walk the cons spine, skipping n elements, then return the remaining
-        // cell. Uses the engine-neutral data_tag/data_field ABI (the strict
-        // wrapper has forced the spine), so it runs on both engines rather
-        // than the HeapSyn-only navigator, which panics on the bytecode engine
-        // (eu-mr5e). No handle is held across an allocation, so it is GC-safe.
+        // cell, reading each through data_tag/data_field (the strict wrapper
+        // has forced the spine). No handle is held across an allocation, so it
+        // is GC-safe.
         let mut current = machine.resolve_closure(view, &args[1])?;
         for _ in 0..n {
             match machine.data_tag(view, &current) {
