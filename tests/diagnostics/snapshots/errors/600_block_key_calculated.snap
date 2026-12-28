@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/600_block_key_calculated
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/600_block_key_calculated.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/600_block_key_calculated.eu:2:19
+help-lines: 0
+note-lines: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: panic: this key is calculated
+  ┌─ tests/harness/errors/600_block_key_calculated.eu:2:19
+  │
+2 │ pairs: [[:a, 1], [panic("this key is calculated"), 2]] block
+  │                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^      ----- called from here
+  │
+  = while evaluating (outermost first):
+    - RESULT at 600_block_key_calculated.eu:3:9
