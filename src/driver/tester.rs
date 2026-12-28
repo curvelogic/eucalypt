@@ -551,6 +551,9 @@ pub fn run_plans(
     let tester = InProcessTester {};
     let mut exit: i32 = 0;
 
+    // What is run, and so what the report covers.
+    let mut ran: Vec<TestPlan> = vec![];
+
     for test in tests {
         let mut lib_path = opt.lib_path().to_vec();
         lib_path.push(test.test_directory().to_path_buf());
@@ -574,22 +577,39 @@ pub fn run_plans(
             writeln!(stdout, "{}...SKIP (requires --allow-io)", test.title())?;
             continue;
         }
+        let test = &if opt.allow_io() {
+            test.clone()
+        } else {
+            let (test, skipped) = test.clone().without_io_targets();
+            for target in &skipped {
+                writeln!(
+                    stdout,
+                    "{} (target `{}`)...SKIP (requires --allow-io)",
+                    test.title(),
+                    target.name()
+                )?;
+            }
+            test
+        };
+        if !test.targets().is_empty() {
+            ran.push(test.clone());
 
-        test.prepare_directory()?;
+            test.prepare_directory()?;
 
-        write!(stdout, "{}...", test.title())?;
+            write!(stdout, "{}...", test.title())?;
 
-        let mut execution_opts = test_opts.clone();
-        if !test.is_error_test() {
-            execution_opts = execution_opts.with_test_mode();
-        }
-        tester.run(test, &execution_opts)?;
-        tester.validate(test)?;
-        let summary = tester.summary(test)?.to_string();
-        write!(stdout, "{summary}")?;
+            let mut execution_opts = test_opts.clone();
+            if !test.is_error_test() {
+                execution_opts = execution_opts.with_test_mode();
+            }
+            tester.run(test, &execution_opts)?;
+            tester.validate(test)?;
+            let summary = tester.summary(test)?.to_string();
+            write!(stdout, "{summary}")?;
 
-        if !summary.starts_with("PASS") {
-            exit = 1;
+            if !summary.starts_with("PASS") {
+                exit = 1;
+            }
         }
 
         // A target whose checks never run would pass silently: fail it.
@@ -604,7 +624,12 @@ pub fn run_plans(
         }
     }
 
-    let report = tester.report(tests, opt.output().map(PathBuf::as_path))?;
+    if ran.is_empty() && !tests.is_empty() {
+        writeln!(stdout, "Every test was skipped, so there is no report")?;
+        return Ok(exit);
+    }
+
+    let report = tester.report(&ran, opt.output().map(PathBuf::as_path))?;
     // A relative `-o` is reported as the absolute path it names.
     let report = std::path::absolute(&report).unwrap_or(report);
     writeln!(stdout, "Report generated at {}", report.to_string_lossy())?;

@@ -316,7 +316,10 @@ pub fn io_run(
             }
 
             Ok(DataConstructor::IoAction) => {
-                if !allow_io {
+                // `io.fail` performs nothing: it stops with its message
+                // whether or not IO is allowed.
+                let fails = machine.peel_io_spec_tag(args[1].clone()).as_deref() == Some("io-fail");
+                if !allow_io && !fails {
                     // The live annotation register has typically been reset
                     // to invalid by unstamped prelude code between the user
                     // call site and this yield point (io.shell/io.fail/etc.

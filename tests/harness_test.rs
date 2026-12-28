@@ -2937,26 +2937,23 @@ pub fn test_error_168() {
 /// (`094`'s uses the `.expect` sidecar; the other three run *with*
 /// `--allow-io` and assert on a completely different failure — the io.fail /
 /// io.check / io.shell body error) — so none of them exercised the
-/// not-permitted path with a location assertion. These four run the
-/// relevant fixture *without* `--allow-io` directly against the binary and
+/// not-permitted path with a location assertion. Those after `072`'s, whose
+/// `io.fail` needs no permission, run the relevant fixture *without* `--allow-io` directly against the binary and
 /// assert the primary label names the fixture's own file and the call
 /// site's line:column, matching blob-mode 0.13.2 exactly.
 #[test]
-pub fn test_error_072_not_allowed_has_location() {
+pub fn test_error_072_fails_with_its_message_when_io_is_not_allowed() {
+    // `io.fail` performs nothing, so it needs no permission.
     let output = std::process::Command::new(eu_binary())
         .args(["tests/harness/errors/072_io_fail.eu"])
         .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
     assert!(
-        stderr.contains("IO operations are not permitted"),
+        stderr.contains("io.fail: deliberate test failure"),
         "stderr was:\n{stderr}"
     );
-    assert!(
-        stderr.contains("072_io_fail.eu:3:7"),
-        "expected the not-permitted error to carry the io.fail call site \
-         (072_io_fail.eu:3:7), but stderr was:\n{stderr}"
-    );
+    assert!(!stderr.contains("not permitted"), "stderr was:\n{stderr}");
 }
 
 #[test]
