@@ -794,7 +794,7 @@ impl<'p> DemandAnalyser<'p> {
             // (including recursive higher-order combinators such as
             // `foldl`) is `Meta(Lam(_, true, _), {doc, type})`, not a bare
             // `Lam`. The blob path's `inlinable_bindings` are peeled at
-            // blob-gen time (`xtask`), so their injected values are already
+            // blob-gen time, so their injected values are already
             // bare `Lam`s here.
             let signature = match &*peel_meta(&new_rhs_exprs[i]).inner {
                 Expr::Lam(_, _, lam_scope) => self

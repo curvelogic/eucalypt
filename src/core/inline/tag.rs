@@ -30,7 +30,7 @@ pub fn tag_combinators(expr: &RcExpr) -> Result<RcExpr, CoreError> {
 /// `expr` is (when known), so a self-recursive higher-order combinator can be
 /// recognised by the [`recursive_combinator`] criterion (design §1.1). The
 /// source path supplies each binding's name through the `Let` arm below;
-/// xtask's blob-gen fixed-point passes the binding name directly for the bare
+/// the blob build's fixed point passes the binding name directly for the bare
 /// lambda it holds.
 pub fn tag_combinators_named(expr: &RcExpr, self_name: Option<&str>) -> Result<RcExpr, CoreError> {
     match &*expr.inner {
@@ -227,7 +227,7 @@ fn destructuring(lam_scope: &LamScope<RcExpr>) -> bool {
 ///
 /// Returns `true` if the expression's free variables are all known
 /// (i.e. will be resolvable when injected alongside the set members).
-/// Used by xtask's fixed-point collection to determine which prelude
+/// Used by the blob build's fixed-point collection to determine which prelude
 /// bindings are safe to include as inline cores.
 pub fn all_free_vars_in_set(expr: &RcExpr, set: &HashSet<String>) -> bool {
     all_free_vars_resolvable(expr, set, None)
@@ -592,7 +592,7 @@ pub mod tests {
         assert_eq!(binding_inlinable(&tagged, "bigfold"), Some(false));
     }
 
-    /// A bare lambda passed without a self-name (xtask style) is only tagged when
+    /// A bare lambda passed without a self-name (blob build style) is only tagged when
     /// the name is supplied via [`tag_combinators_named`].
     #[test]
     fn test_named_entry_point_required_for_recursion() {
@@ -628,7 +628,7 @@ pub mod tests {
         if let Expr::Lam(_, inl, _) = &*tag_combinators(&lam_expr).unwrap().inner {
             assert!(!*inl, "bare lambda without self-name must not be tagged");
         }
-        // With the name (xtask path), it is.
+        // With the name (blob build path), it is.
         if let Expr::Lam(_, inl, _) = &*tag_combinators_named(&lam_expr, Some("g")).unwrap().inner {
             assert!(*inl, "named entry must tag the recursive combinator");
         }
