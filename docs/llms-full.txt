@@ -6241,7 +6241,9 @@ repository. If one is not in the cache, a diagnostic says so: run
   references finds. A rename that could change what a name refers to, or
   miss a use, is refused with the reason: for example, when `x` in
   `p.(x + 1)` might be a field of the parameter `p`, or when the new name
-  is a parameter where the old one is used. Only the names in the
+  is a parameter where the old one is used. The same goes for `x` in
+  `io.(x + 1)`, and after any other name whose fields are not all written
+  out in one block. Only the names in the
   file itself are looked at. It does not see a use in another file that
   imports this one, a field that a library function reads by its name, or
   that a block is compared or merged with one that has the same field
