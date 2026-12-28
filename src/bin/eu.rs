@@ -23,7 +23,7 @@ pub fn main() {
     eucalypt::eval::machine::crash::install_crash_handler();
 
     ctrlc::set_handler(|| {
-        eucalypt::eval::machine::vm::set_interrupted();
+        eucalypt::eval::machine::interrupt::set_interrupted();
     })
     .expect("failed to set Ctrl-C handler");
 

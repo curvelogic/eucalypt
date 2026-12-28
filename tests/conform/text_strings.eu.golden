@@ -1,0 +1,58 @@
+
+ 
+ lead
+trail 
+true
+null
+~
+no
+42
+1.0
+1e3
+0x1f
+NaN
+:sym
+nil
+#t
+a: b
+a #b
+# c
+- d
+? e
+[f]
+{g}
+&h
+*i
+!j
+|
+>
+%k
+@l
+`m
+,
+<n>
+a & b
+&amp;
+$o
+=p
+it's
+say "hi"
+'both' "kinds"
+back\slash
+\n is not a newline
+tab	here
+two
+lines
+ends
+
+café
+café
+Ω≈ç
+日本語
+שלום
+👩‍🚀 🎉
+no break
+zero​width
+line sep
+﻿bom
+􏿿

@@ -170,8 +170,8 @@ The build runs the lockfile-pinned `tree-sitter build --wasm`, which uses its
 pinned `emscripten/emsdk` image under docker or podman when `emcc` is
 absent; with the same CLI and image the output is byte-for-byte
 reproducible. It compiles the committed `src/parser.c`, so after changing
-`grammar.js` run `npm run build` (`tree-sitter generate`) first. Commit
-both files.
+`grammar.js` run `npm run build` (`tree-sitter generate --no-bindings`)
+first. Commit both files.
 
 ### Example page
 

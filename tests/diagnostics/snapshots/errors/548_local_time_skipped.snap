@@ -1,0 +1,26 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/548_local_time_skipped
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/548_local_time_skipped.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/548_local_time_skipped.eu:2:9
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: the time 2024-03-31 01:30:00 does not exist in Europe/London: the clocks go forward past it
+  help: give a time after the change, or an offset such as '+0100' in place of the zone
+  ┌─ tests/harness/errors/548_local_time_skipped.eu:2:9
+  │
+2 │ result: cal.zdt(2024, 3, 31, 1, 30, 0, "Europe/London")
+  │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

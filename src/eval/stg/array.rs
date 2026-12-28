@@ -30,7 +30,7 @@ use super::{
     force::{SeqKey, SeqList, SeqNumList},
     support::{
         machine_return_bool, machine_return_boxed_num, machine_return_heap_ndarray,
-        machine_return_num, machine_return_num_list_of_lists, native_type, ndarray_arg, num_arg,
+        machine_return_integer_lists, machine_return_num, native_type, ndarray_arg, num_arg,
     },
     syntax::{
         dsl::{app_bif, case, data, force, lambda, let_, local, lref, unbox_num, value},
@@ -632,17 +632,17 @@ impl CallGlobal2 for ArrayDiv {}
 ///
 /// Made one at a time, since the list of them all is far larger than the
 /// array.
-fn row_major_coordinates(shape: Vec<usize>) -> impl Iterator<Item = Vec<f64>> {
+fn row_major_coordinates(shape: Vec<usize>) -> impl Iterator<Item = Vec<usize>> {
     let len: usize = shape.iter().product();
     (0..len).map(move |flat| {
         let mut rest = flat;
-        let mut coords: Vec<f64> = shape
+        let mut coords: Vec<usize> = shape
             .iter()
             .rev()
             .map(|&extent| {
                 let c = rest % extent;
                 rest /= extent;
-                c as f64
+                c
             })
             .collect();
         coords.reverse();
@@ -671,7 +671,7 @@ impl StgIntrinsic for ArrayIndices {
     ) -> Result<(), ExecutionError> {
         let arr = ndarray_arg(machine, view, &args[0])?;
         let coordinates = row_major_coordinates(arr.shape().to_vec());
-        machine_return_num_list_of_lists(machine, view, coordinates)
+        machine_return_integer_lists(machine, view, coordinates)
     }
 }
 
@@ -1666,8 +1666,7 @@ fn usize_slice_to_list(
     view: MutatorHeapView<'_>,
     values: &[usize],
 ) -> Result<(), ExecutionError> {
-    let nums: Vec<f64> = values.iter().map(|&n| n as f64).collect();
-    super::support::machine_return_num_list(machine, view, nums)
+    super::support::machine_return_integers(machine, view, values.to_vec())
 }
 
 /// Build a cons-list of numbers from array elements read by `func`.

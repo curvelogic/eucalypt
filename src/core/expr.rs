@@ -1,4 +1,3 @@
-#![allow(clippy::type_complexity)]
 //! Core expression syntax
 use crate::common::environment::SimpleEnvironment;
 use crate::common::sourcemap::HasSmid;

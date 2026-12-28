@@ -10,7 +10,7 @@ warnings: 0
 code: -
 primary: user tests/harness/errors/226_pp_concat_non_serialisable.eu:5:11
 help-lines: 0
-note-lines: 0
+note-lines: 1
 secondary-labels: 1
 trace-frames: 1
 trace-user-frames: 1
@@ -26,6 +26,7 @@ error: par-concat: cannot serialise a function across the parallel boundary
 6 │ result: [1, 2, 3] par-concat(mkfn)
   │                   ---------------- called from here
   │
+  = only numbers, strings, symbols, booleans, null, dates and types, and lists and blocks of these, can be passed to or from a worker
   = while evaluating (outermost first):
     - result at 226_pp_concat_non_serialisable.eu:6:19
 
@@ -36,7 +37,7 @@ warnings: 0
 code: -
 primary: user tests/harness/errors/226_pp_concat_non_serialisable.eu:5:11
 help-lines: 0
-note-lines: 0
+note-lines: 1
 secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
@@ -50,5 +51,6 @@ error: par-concat: cannot serialise a function across the parallel boundary
 5 │ mkfn(x): (+ x)
   │           ^
   │
+  = only numbers, strings, symbols, booleans, null, dates and types, and lists and blocks of these, can be passed to or from a worker
   = while evaluating (outermost first):
     - result at 226_pp_concat_non_serialisable.eu:6:19

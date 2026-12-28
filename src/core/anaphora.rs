@@ -35,7 +35,7 @@ pub fn numbered_anaphor(smid: Smid, n: i32) -> Result<Anaphor<Smid, i32>, CoreEr
 pub fn to_binding_pattern(
     anaphora: &HashMap<Anaphor<Smid, i32>, String>,
 ) -> Result<Vec<String>, CoreError> {
-    let (numberless, numbered, section) = sort_anaphora(anaphora.keys().cloned());
+    let [numberless, numbered, section] = sort_anaphora(anaphora.keys().cloned());
 
     let mut types = 0;
     if !numberless.is_empty() {
@@ -77,12 +77,9 @@ pub fn to_binding_pattern(
     }
 }
 
-/// Sort anaphora into ordered sequences of explicit numberless,
-/// explicit, number and section anaphora.
-#[allow(clippy::type_complexity)]
-fn sort_anaphora<U, T, N>(
-    anaphora: U,
-) -> (Vec<Anaphor<T, N>>, Vec<Anaphor<T, N>>, Vec<Anaphor<T, N>>)
+/// Sort anaphora into ordered sequences of explicit numberless, explicit
+/// numbered and section anaphora, in that order.
+fn sort_anaphora<U, T, N>(anaphora: U) -> [Vec<Anaphor<T, N>>; 3]
 where
     U: Iterator<Item = Anaphor<T, N>>,
     N: Ord + Hash + Clone,
@@ -104,7 +101,7 @@ where
     numbered.sort();
     section.sort();
 
-    (numberless, numbered, section)
+    [numberless, numbered, section]
 }
 
 /// A means of specifying an anaphor by prefix character

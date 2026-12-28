@@ -11,10 +11,6 @@
 .cache/
 test.eu
 
-# Benchmark results
-benchmark_results/
-gc-bench-baseline.json
-
 .runtime/
 
 # Gas Town (added by gt). Project skills are tracked.

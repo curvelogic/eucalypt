@@ -7320,10 +7320,10 @@ worker raises a boundary error rather than corrupting the stream — but it
 cannot detect every impurity, so keep `f` pure.
 
 **Results must be data.** Only the serialisable subset crosses between
-processes: numbers, strings, symbols, booleans, null, lists of those, and
-blocks of those. A function, an IO action or an opaque value (a set, a vector,
-a PRNG, a producer handle) is a boundary error naming the value's kind and the
-combinator, not a silent misinterpretation:
+processes: numbers, strings, symbols, booleans, null, dates, types, lists of
+those, and blocks of those. A function, an IO action or an opaque value (an
+array, a vec, a set, a dict, a PRNG, a producer handle) is a boundary error
+naming the value's kind and the combinator, not a silent misinterpretation:
 
 ```
 par-map: cannot serialise a function across the parallel boundary
@@ -12358,7 +12358,7 @@ by-age: people sort-by-num(.age)         # sorted by age
 | Function | Description |
 |----------|-------------|
 | `rotate(n, l)` | Rotate list `l` left by `n` positions, wrapping when `n` exceeds the length; `l` unchanged when `n` <= 0; a non-integer `n` is an error |
-| `transpose(rows)` | Transpose a matrix (list of lists) |
+| `transpose(rows)` | Transpose a matrix (list of lists). If the rows are not all the same length, it is an error to read the column where one ends |
 | `update-nth(n, f, l)` | Apply `f` to element at index `n` in list `l`. An error if `n` is out of range, negative or not an integer |
 | `update-first(p?, f, l)` | Apply `f` to the first element matching `p?` in list `l`. Returns `l` unchanged if no element matches |
 | `reduce(op, l)` | Left fold with no initial value; uses first element as seed. Panics on empty list. Strict, as `foldl-strict`: each step's result is evaluated to weak head normal form, so a long list runs in constant stack, and an error in a step surfaces even where `op` would have discarded it |
@@ -12761,8 +12761,8 @@ character.
 | `cal.ifields` | Break an epoch time `t` (seconds) into a block of date-time fields (`y`, `m`, `d`, `H`, `M`, `S`, ...) |
 | `cal.now` | The current time as a block of date-time fields (as `cal.ifields`), taken from `io.epoch-time` |
 | `cal.epoch` | The Unix epoch (time 0) as a block of date-time fields |
-| `cal.zdt` | Create zoned date time from datetime components and timezone string (e.g. '+0100') |
-| `cal.datetime(b)` | Convert block of time fields to zoned datetime (defaults: y=1, m=1, d=1, H=0, M=0, S=0, Z=UTC) |
+| `cal.zdt` | Create zoned date time from datetime components and timezone string: an offset (e.g. '+0100') or a name (e.g. 'Europe/London'), which stands for the zone's offset at that local time, to the nearest minute. `S` may have a fraction. Of a local time that happens twice, when the clocks go back, the first is meant; one that the clocks skip is an error |
+| `cal.datetime(b)` | Convert block of time fields to zoned datetime (defaults: y=1, m=1, d=1, H=0, M=0, S=0, Z=UTC), as `cal.zdt` does. In a named zone whose clocks skip midnight on that day, a date with no time is an error |
 | `cal.parse` | Parse an ISO8601 formatted date string into a zoned date time |
 | `cal.format` | Format a zoned date time as ISO8601 |
 | `cal.fields` | Decompose a zoned date time into a block of its component fields (y,m,d,H,M,S,Z) |
@@ -18339,7 +18339,7 @@ forwarded object, then free the candidate blocks' evacuated lines.
   volume the last collection left; under `--heap-limit-mib`, also by the
   blocks held
 - Check performed every 500 VM execution steps
-- An allocation failure gets one emergency sweep of unswept blocks
+- Allocation itself never collects; one that fails is an error
 
 See `gc-implementation.md` for detailed analysis.
 

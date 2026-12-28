@@ -1,0 +1,3 @@
+exit: 1
+stderr: "transpose: the rows are not all the same length"
+location: 2:9

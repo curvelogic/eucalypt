@@ -1,3 +1,2 @@
 exit: 0
-stderr: ""
 stderr-absent: "warning"

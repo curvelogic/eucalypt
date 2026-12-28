@@ -3,10 +3,8 @@
 //! The shell / exec side of the IO monad driver: the action spec extracted
 //! from an `IoAction` spec block, its execution (`sh -c` / direct binary with
 //! stdin + timeout), the command result, and the driver error type. These are
-//! shared verbatim by both the HeapSyn io-run driver (`driver::io_run`) and
-//! the bytecode io-run driver (`driver::bytecode_io_run`) — only the heap
-//! navigation that *builds* an `ActionSpec` and consumes a `CommandResult`
-//! differs between the two engines.
+//! used by the io-run driver (`driver::bytecode_io_run`), which navigates the
+//! heap to build an `ActionSpec` and consume a `CommandResult`.
 
 use std::{
     collections::HashMap,
@@ -92,18 +90,16 @@ fn whole_seconds(text: &str) -> Option<u64> {
     })
 }
 
-// ─── Action-spec policy (shared by both engine drivers) ──────────────────────
+// ─── Action-spec policy ──────────────────────────────────────────────────────
 
 /// Resolve an [`ActionSpec`] (or an io-fail) from the statically-recovered meta
 /// tag and the evaluated spec-block field set.
 ///
-/// This is the single, representation-agnostic IO-action policy shared by the
-/// HeapSyn ([`crate::driver::io_run`]) and bytecode
-/// ([`crate::driver::bytecode_io_run`]) drivers. Each driver navigates its own
-/// heap representation to (a) recover the spec block's meta tag — `io-shell` /
-/// `io-exec` / `io-fail` — when it is statically visible, and (b) evaluate each
-/// field to a [`SpecField`]; it then hands both to this function, which owns
-/// all the actual *policy*:
+/// This is the single, representation-agnostic IO-action policy. The driver
+/// ([`crate::driver::bytecode_io_run`]) navigates the heap to (a) recover the
+/// spec block's meta tag — `io-shell` / `io-exec` / `io-fail` — when it is
+/// statically visible, and (b) evaluate each field to a [`SpecField`]; it then
+/// hands both to this function, which owns all the actual *policy*:
 ///
 /// - `timeout` defaults to 30 seconds when absent or `null`, and is an error
 ///   when it is not a whole number of seconds;
@@ -112,11 +108,8 @@ fn whole_seconds(text: &str) -> Option<u64> {
 /// - the action is chosen by the meta **tag** when present, falling back to
 ///   field inference only when the tag is genuinely unavailable (App-thunk spec
 ///   blocks — `io.shell-with` / `io.exec-with` — whose `Meta` wrapper is
-///   stripped during forcing). Both engines therefore dispatch identically;
+///   stripped during forcing);
 /// - a missing `cmd` is a hard error; an `io-fail` becomes `IoRunError::Fail`.
-///
-/// Keeping this here guarantees the two engines cannot drift (they previously
-/// hand-rolled subtly different copies of this logic).
 pub fn action_spec_from_fields(
     tag: Option<&str>,
     fields: &HashMap<String, SpecField>,

@@ -13,6 +13,9 @@
 //! directory, `-L` directories are searched past one that lacks the file,
 //! and the error-test runner runs every input.
 
+mod common;
+
+use common::BoundedOutput;
 use eucalypt::driver::{options::EucalyptOptions, tester};
 use eucalypt::syntax::input::Input;
 use std::path::{Path, PathBuf};
@@ -38,8 +41,7 @@ fn eu_test(dir: &Path, files: &[&Path]) -> (Option<i32>, String) {
         .arg("-o")
         .arg(dir.join("report"))
         .args(files)
-        .output()
-        .expect("run eu test");
+        .bounded_output();
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).to_string(),
@@ -100,8 +102,7 @@ fn no_test_files_is_an_error_not_a_panic() {
         .arg("-L")
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/lib"))
         .arg(dir.path())
-        .output()
-        .expect("run eu test");
+        .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "stderr:\n{stderr}");
     assert!(!stderr.contains("panicked"), "panicked:\n{stderr}");
@@ -119,8 +120,7 @@ fn eu_test_args(cwd: &Path, args: &[&std::ffi::OsStr]) -> (Option<i32>, String) 
         .arg("-L")
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/lib"))
         .args(args)
-        .output()
-        .expect("run eu test");
+        .bounded_output();
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).to_string(),

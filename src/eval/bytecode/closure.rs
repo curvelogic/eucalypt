@@ -7,11 +7,9 @@
 //! BcClosure = { InfoTagged<CodeRef>, env: RefPtr<EnvironmentFrame<BcValue>> }
 //! ```
 //!
-//! Unlike the HeapSyn engine — where a native value hides inside a
-//! heap-allocated `Atom{V(native)}` *code* node — a bytecode native has no
-//! code to live in (a `CodeRef` is an inert `u32` offset). So env slots,
-//! continuations and the machine's current value range over `BcValue`, and
-//! natives are carried directly.
+//! A bytecode native has no code to live in (a `CodeRef` is an inert `u32`
+//! offset). So env slots, continuations and the machine's current value range
+//! over `BcValue`, and natives are carried directly.
 //!
 //! GC: a `BcClosure` scans only its env pointer (the code offset never
 //! moves); a `BcValue::Native` marks only the heap-pointer natives

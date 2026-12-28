@@ -270,6 +270,10 @@ pub fn error_fixture_verdict(
             limits.deadline.as_secs_f64(),
             stderr_tail(&stderr)
         )),
+        BoundedRun::Killed { status, stderr } => Err(format!(
+            "fixture {fixture}: eu did not exit but was killed ({status}){}",
+            stderr_tail(&stderr)
+        )),
         BoundedRun::Exited { code, stderr } => {
             if hit_heap_limit_unexpectedly(&expectation, &stderr) {
                 Err(format!(
@@ -346,9 +350,14 @@ const STDERR_CAP: usize = 16 * 1024 * 1024;
 
 /// How an error-fixture run ended.
 enum BoundedRun {
-    /// The child exited with this code (1 if killed by a signal) and
-    /// wrote this to stderr
+    /// The child exited with this code and wrote this to stderr
     Exited { code: i32, stderr: String },
+    /// A signal ended the child (a crash, say), so it has no exit code: it
+    /// reported no error, whatever the sidecar expects
+    Killed {
+        status: std::process::ExitStatus,
+        stderr: String,
+    },
     /// The child was still running at the deadline and was killed,
     /// having written this to stderr by then
     TimedOut { stderr: String },
@@ -437,9 +446,9 @@ fn run_bounded(mut cmd: std::process::Command, deadline: Duration) -> std::io::R
     let stderr = String::from_utf8_lossy(&stderr).into_owned();
 
     Ok(match status {
-        Some(status) => BoundedRun::Exited {
-            code: status.code().unwrap_or(1),
-            stderr,
+        Some(status) => match status.code() {
+            Some(code) => BoundedRun::Exited { code, stderr },
+            None => BoundedRun::Killed { status, stderr },
         },
         None => BoundedRun::TimedOut { stderr },
     })

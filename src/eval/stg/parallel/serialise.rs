@@ -9,11 +9,11 @@
 //!
 //! [`force_and_serialise`] forces a value, deep-forces it (driving the machine
 //! to force nested thunks) and byte-encodes it; [`deserialise_value`] rebuilds
-//! an equivalent WHNF value on the parent's heap through the neutral intrinsic
-//! ABI, so both engines produce byte-identical results.
+//! an equivalent WHNF value on the parent's heap through the intrinsic
+//! ABI.
 //!
 //! Metadata travels with its value. Forcing a value *strips* any metadata
-//! nothing consumes (`return_meta` in both engines), so a copying boundary
+//! nothing consumes (`return_meta`), so a copying boundary
 //! that ignored it would silently drop a `:suppress` or `:doc` annotation and
 //! change what the value renders as — `map` preserves it, and `par-map`
 //! promises to be identical to `map`. [`force_and_serialise`] recovers it
@@ -409,12 +409,16 @@ fn encode_scalar(
             write_len_bytes(out, dt.to_rfc3339().as_bytes());
             Ok(())
         }
-        Native::Set(_)
-        | Native::Dict(_)
-        | Native::NdArray(_)
-        | Native::Vec(_)
-        | Native::Prng(_)
-        | Native::Producer(_) => Err(not_serialisable(smid, combinator, "opaque value")),
+        Native::Set(_) => Err(not_serialisable(smid, combinator, "set")),
+        Native::Dict(_) => Err(not_serialisable(smid, combinator, "dict")),
+        Native::NdArray(_) => Err(not_serialisable(smid, combinator, "array")),
+        Native::Vec(_) => Err(not_serialisable(smid, combinator, "vec")),
+        Native::Prng(_) => Err(not_serialisable(
+            smid,
+            combinator,
+            "random number generator",
+        )),
+        Native::Producer(_) => Err(not_serialisable(smid, combinator, "stream")),
     }
 }
 

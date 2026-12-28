@@ -1,0 +1,7 @@
+{ import: "s=shared/strings.eu" }
+
+` "One list item with `text` as an attribute and as its contents."
+item(text): [:li, { title: text }, text]
+
+` { target: :conform format: :html }
+conform: [:ul, {}] ++ ([s.punctuation, s.escapes, s.unicode] concat map(item))
