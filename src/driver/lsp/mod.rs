@@ -1188,6 +1188,11 @@ fn on_prepare_rename(
         return Ok(None);
     };
     let parse = crate::syntax::rowan::parse_unit(text);
+    let index = alias_index::build_alias_index(text, &parse.syntax_node(), uri);
+    let alias = alias_index::prepare_rename_alias(text, &parse, &params.position, &index)?;
+    if alias.is_some() {
+        return Ok(alias);
+    }
     rename::prepare_rename(text, &parse, &params.position)
 }
 

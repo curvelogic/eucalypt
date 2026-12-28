@@ -13,6 +13,7 @@ use crate::syntax::rowan::{parse_unit, Parse};
 use lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
 use std::collections::HashMap;
 
+use super::alias_index;
 use super::diagnostics::LineIndex;
 use super::navigation::find_identifier_at;
 use super::scope::{self, Binder};
@@ -69,13 +70,25 @@ pub fn rename(
     let name = scope::name_text(&token).unwrap_or_default();
     let tokens = occurrences(parse, root, name)?;
 
+    // What `prepare_rename` offers for `'x y'` is `x y`.
     let new_name = new_name.trim();
+    let quoted = format!("'{new_name}'");
+    let is_quoted = token.kind() == SyntaxKind::SINGLE_QUOTE_IDENTIFIER;
+    let new_name = if is_quoted && check_new_name(&quoted, false).is_ok() {
+        &quoted
+    } else {
+        new_name
+    };
     let new_kind = check_new_name(new_name, token.kind() == SyntaxKind::OPERATOR_IDENTIFIER)?;
     let bare_name = match new_kind {
         SyntaxKind::SINGLE_QUOTE_IDENTIFIER => &new_name[1..new_name.len() - 1],
         _ => new_name,
     };
-    if bare_name != name && all_names(root).any(|t| scope::name_text(&t) == Some(bare_name)) {
+    let is_used = || {
+        all_names(root).any(|t| scope::name_text(&t) == Some(bare_name))
+            || is_written_as_symbol(root, bare_name)
+    };
+    if bare_name != name && is_used() {
         return Err(RenameRefused::new(format!(
             "`{bare_name}` is already used in this file"
         )));
@@ -174,7 +187,7 @@ fn occurrences(
     }
 
     let bound_in = match &binder {
-        Binder::Declared { scope } => {
+        Binder::Declared { scope, .. } => {
             if is_written_as_symbol(root, name) {
                 return Err(RenameRefused::new(format!(
                     "`:{name}` is also used as a symbol in this file, \
@@ -184,6 +197,18 @@ fn occurrences(
             if in_metadata(scope) {
                 return Err(RenameRefused::new(format!(
                     "`{name}` is a metadata key and cannot be renamed"
+                )));
+            }
+            if matches!(name, "bind" | "return") {
+                return Err(RenameRefused::new(format!(
+                    "`{name}` may be part of a monad, which is found by that name, \
+                     so it cannot be renamed"
+                )));
+            }
+            if let Some(string) = strings_naming(root, name).next() {
+                return Err(RenameRefused::new(format!(
+                    "`{name}` is also used in {}, which a rename cannot change",
+                    string.text()
                 )));
             }
             scope
@@ -229,6 +254,31 @@ fn is_written_as_symbol(root: &SyntaxNode, name: &str) -> bool {
                 .unwrap_or(text)
                 == name
         })
+}
+
+/// The strings that refer to the declaration `name`: a `parse-embed:` or
+/// `replaced-by:` that names it, or a type with a field of that name.
+fn strings_naming<'a>(
+    root: &SyntaxNode,
+    name: &'a str,
+) -> impl Iterator<Item = SyntaxToken> + use<'a> {
+    let is_reference = move |token: &SyntaxToken| {
+        matches!(
+            alias_index::metadata_key(token.parent()).as_deref(),
+            Some("parse-embed" | "replaced-by")
+        ) && token
+            .text()
+            .split(|c: char| c == '.' || c == '"')
+            .any(|part| part == name)
+    };
+    let has_field = move |token: &SyntaxToken| {
+        alias_index::may_be_type(token)
+            && alias_index::type_words(token.text())
+                .any(|(word, rest)| word == name && rest.trim_start().starts_with(':'))
+    };
+    root.descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(move |t| is_reference(t) || has_field(t))
 }
 
 /// Whether `scope` is in the metadata of a declaration, block or unit.
@@ -402,6 +452,91 @@ mod tests {
             renamed("x: 1\nz: x\n", "x", 0, "'x y'").unwrap(),
             "'x y': 1\nz: 'x y'\n"
         );
+    }
+
+    #[test]
+    fn a_quoted_name_is_offered_and_taken_without_its_quotes() {
+        let source = "'x y': 1\nz: 'x y'\n";
+        let at = Position::new(0, 1);
+        let Ok(Some(PrepareRenameResponse::RangeWithPlaceholder { placeholder, .. })) =
+            prepare_rename(source, &parse_unit(source), &at)
+        else {
+            panic!("the rename is refused");
+        };
+        assert_eq!(renamed(source, "'x y'", 0, &placeholder).unwrap(), source);
+        for new in ["x z", "'x z'"] {
+            assert_eq!(
+                renamed(source, "'x y'", 0, new).unwrap(),
+                "'x z': 1\nz: 'x z'\n"
+            );
+        }
+        assert_refused("x: 1\n", "x", 0, "x z", "is not a valid name");
+    }
+
+    #[test]
+    fn refuses_a_monadic_bind_used_before_it_is_bound() {
+        // Such a use is of a name from outside the block.
+        for source in [
+            "y: { :for rev: [1, 2] rev }\n",
+            "y: { :for rev: [1, 2] rev z: 1 }.(z)\n",
+            "y: { :for a: rev rev: [1] }.(a)\n",
+            "y: ⟦ rev: [1, 2] rev ⟧.(1)\n",
+        ] {
+            assert_refused(source, "rev", 0, "n", SEVERAL);
+        }
+        assert_eq!(
+            renamed("y: { :for a: [1] b: [a] }.(b)\n", "a", 0, "n").unwrap(),
+            "y: { :for n: [1] b: [n] }.(b)\n"
+        );
+        // Every name of a plain block can be seen throughout it.
+        assert_eq!(
+            renamed("y: { a: b b: 1 }\n", "b", 0, "n").unwrap(),
+            "y: { a: n n: 1 }\n"
+        );
+    }
+
+    #[test]
+    fn refuses_a_new_name_that_is_a_symbol_in_the_file() {
+        let source = "x: 1\ny: { :let a: 2 }.(a + 1)\n";
+        assert_refused(source, "x", 0, "let", "is already used in this file");
+        assert_refused(source, "x", 0, "'let'", "is already used in this file");
+    }
+
+    #[test]
+    fn refuses_the_functions_of_a_monad() {
+        let source = "mm: { bind(m, f): f(m) return(a): a }\nz: { :mm a: 2 }.(a)\n";
+        for name in ["bind", "return"] {
+            assert_refused(source, name, 0, "other", "may be part of a monad");
+        }
+        // A parameter of that name is an ordinary name.
+        assert_eq!(
+            renamed("f(bind): bind\n", "bind", 0, "b").unwrap(),
+            "f(b): b\n"
+        );
+    }
+
+    #[test]
+    fn refuses_a_declaration_named_in_a_string() {
+        for source in [
+            "{ parse-embed: \"x\" }\nx: 1\n",
+            "x: 1\n` { replaced-by: \"x\" }\ny: 1\n",
+            "x: { a: 1 }\n` { replaced-by: \"x.a\" }\ny: 1\n",
+        ] {
+            let n = source[..source.find("x: ").unwrap()].matches('x').count();
+            assert_refused(source, "x", n, "z", "is also used in \"x");
+        }
+        assert!(renamed("x: 1\n` { doc: \"x\" }\ny: 1\n", "x", 0, "z").is_ok());
+    }
+
+    #[test]
+    fn refuses_a_field_named_in_a_record_type() {
+        for record in ["\"{{name: string}} -> any\"", "s\"{name : string} -> any\""] {
+            let source = format!("` {{ type: {record} }}\nf(b): b\nname: 1\n");
+            assert_refused(&source, "name", 1, "id", "is also used in");
+        }
+        // `name` is a variable here, and `my-name` is another field.
+        let source = "` { type: \"{{my-name: name}} -> any\" }\nf(b): b\nname: 1\n";
+        assert!(renamed(source, "name", 2, "id").is_ok());
     }
 
     #[test]

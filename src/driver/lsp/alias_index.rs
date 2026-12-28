@@ -19,11 +19,11 @@
 
 use std::collections::HashMap;
 
-use lsp_types::{Position, Range, TextEdit, Url, WorkspaceEdit};
+use lsp_types::{Position, PrepareRenameResponse, Range, TextEdit, Url, WorkspaceEdit};
 
 use crate::core::typecheck::parse::{parse_type_with_refs, AliasRef};
 use crate::syntax::rowan::ast::{
-    AstToken, Declaration, DeclarationKind, HasSoup, NormalIdentifier, Unit,
+    AstToken, Block, Declaration, DeclarationKind, Element, HasSoup, NormalIdentifier, Soup, Unit,
 };
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::syntax::rowan::Parse;
@@ -91,6 +91,9 @@ pub fn build_alias_index(source: &str, root: &SyntaxNode, uri: &Url) -> AliasInd
 
     // Walk all top-level and nested declarations via the Unit node.
     if let Some(unit) = Unit::cast(root.clone()) {
+        if let Some(soup) = unit.meta().and_then(|m| m.soup()) {
+            collect_from_types_metadata(lines, &soup, &mut index);
+        }
         for decl in unit.declarations() {
             collect_from_declaration(lines, &decl, &mut index);
         }
@@ -132,40 +135,8 @@ fn collect_from_declaration(lines: &LineIndex, decl: &Declaration, index: &mut A
     // Walk the metadata soup for a `types:` block.  Each key declared
     // inside the block is a type-alias name; its definition site is the
     // range of the key token.
-    if let Some(meta) = decl.meta() {
-        if let Some(soup) = meta.soup() {
-            for element in soup.elements() {
-                if let crate::syntax::rowan::ast::Element::Block(block) = element {
-                    for inner_decl in block.declarations() {
-                        if let Some(head) = inner_decl.head() {
-                            if let DeclarationKind::Property(prop) = head.classify_declaration() {
-                                if prop.text() == "types" {
-                                    // Found `types: { ... }` — walk its body.
-                                    if let Some(body) = inner_decl.body() {
-                                        if let Some(body_soup) = body.soup() {
-                                            for body_el in body_soup.elements() {
-                                                if let crate::syntax::rowan::ast::Element::Block(
-                                                    types_block,
-                                                ) = body_el
-                                                {
-                                                    for alias_decl in types_block.declarations() {
-                                                        collect_from_types_block_decl(
-                                                            lines,
-                                                            &alias_decl,
-                                                            index,
-                                                        );
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    if let Some(soup) = decl.meta().and_then(|m| m.soup()) {
+        collect_from_types_metadata(lines, &soup, index);
     }
 
     // Recurse into block bodies (namespace blocks).
@@ -178,6 +149,35 @@ fn collect_from_declaration(lines: &LineIndex, decl: &Declaration, index: &mut A
                     }
                 }
             }
+        }
+    }
+}
+
+/// Collect the alias definitions of a `types: { … }` in the metadata `soup`.
+fn collect_from_types_metadata(lines: &LineIndex, soup: &Soup, index: &mut AliasIndex) {
+    let blocks = |soup: &Soup| {
+        let blocks: Vec<Block> = soup
+            .elements()
+            .filter_map(|e| match e {
+                Element::Block(block) => Some(block),
+                _ => None,
+            })
+            .collect();
+        blocks
+    };
+    let is_types = |decl: &Declaration| {
+        matches!(
+            decl.head().map(|h| h.classify_declaration()),
+            Some(DeclarationKind::Property(p)) if p.text() == "types"
+        )
+    };
+    let types = blocks(soup)
+        .into_iter()
+        .flat_map(|block| block.declarations().filter(is_types).collect::<Vec<_>>())
+        .filter_map(|decl| decl.body()?.soup());
+    for alias_block in types.flat_map(|soup| blocks(&soup)) {
+        for alias in alias_block.declarations() {
+            collect_from_types_block_decl(lines, &alias, index);
         }
     }
 }
@@ -320,9 +320,9 @@ fn is_type_annotation_string(node: Option<SyntaxNode>) -> bool {
     metadata_key(node).is_some_and(|key| key == "type")
 }
 
-/// The key in declaration metadata whose value `node` is in, taking the
+/// The key in the metadata of a declaration, block or unit whose value `node` is in, taking the
 /// nearest key where blocks are nested.
-fn metadata_key(node: Option<SyntaxNode>) -> Option<String> {
+pub(super) fn metadata_key(node: Option<SyntaxNode>) -> Option<String> {
     let body = node?
         .ancestors()
         .find(|n| n.kind() == SyntaxKind::DECL_BODY)?;
@@ -336,13 +336,13 @@ fn metadata_key(node: Option<SyntaxNode>) -> Option<String> {
     }
 }
 
-/// Check whether `node` is inside a `DECLARATION_METADATA` subtree.
+/// Check whether `node` is inside metadata, of a declaration, block or unit.
 fn is_inside_metadata(
     node: &rowan::SyntaxNode<crate::syntax::rowan::kind::EucalyptLanguage>,
 ) -> bool {
     let mut cur = node.parent();
     while let Some(n) = cur {
-        if n.kind() == SyntaxKind::DECL_META {
+        if matches!(n.kind(), SyntaxKind::DECL_META | SyntaxKind::BLOCK_META) {
             return true;
         }
         cur = n.parent();
@@ -492,19 +492,71 @@ pub fn rename_alias(
     let Some(at) = alias_at_position(source, root, position) else {
         return Ok(None);
     };
-    let alias_name = &at.alias_name;
-    let refuse = |reason: String| Err(RenameRefused(reason));
+    let ranges = alias_ranges(source, parse, &at.alias_name, alias_index)?;
 
-    if !parse.errors().is_empty() {
-        return refuse("this file has syntax errors: correct them before renaming".to_string());
-    }
     let new_name = new_name.trim();
     let is_type_name = matches!(
         parse_type_with_refs(new_name),
         Ok((_, refs)) if refs.len() == 1 && refs[0].span == (0, new_name.len())
     );
     if !is_type_name || check_new_name(new_name, false).is_err() {
-        return refuse(format!("`{new_name}` is not a valid name for a type"));
+        return Err(RenameRefused(format!(
+            "`{new_name}` is not a valid name for a type"
+        )));
+    }
+    if new_name != at.alias_name
+        && (!type_strings_naming(root, new_name).is_empty()
+            || !alias_index.definitions(new_name).is_empty())
+    {
+        return Err(RenameRefused(format!(
+            "`{new_name}` is already used in this file"
+        )));
+    }
+
+    let edits: Vec<TextEdit> = ranges
+        .into_iter()
+        .map(|range| TextEdit {
+            range,
+            new_text: new_name.to_string(),
+        })
+        .collect();
+    Ok(Some(WorkspaceEdit {
+        changes: Some(HashMap::from([(uri.clone(), edits)])),
+        ..WorkspaceEdit::default()
+    }))
+}
+
+/// Prepare to rename the type alias at `position`: its range and name, or
+/// why [`rename_alias`] would refuse. `Ok(None)` means that the position is
+/// not on an alias in a plain `type:` string.
+pub fn prepare_rename_alias(
+    source: &str,
+    parse: &Parse<Unit>,
+    position: &Position,
+    alias_index: &AliasIndex,
+) -> Result<Option<PrepareRenameResponse>, RenameRefused> {
+    let Some(at) = alias_at_position(source, &parse.syntax_node(), position) else {
+        return Ok(None);
+    };
+    alias_ranges(source, parse, &at.alias_name, alias_index)?;
+    Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
+        range: at.reference_range,
+        placeholder: at.alias_name,
+    }))
+}
+
+/// Where the name of an alias is written: its definition, then every
+/// reference. An error if there may be others, which a rename would miss.
+fn alias_ranges(
+    source: &str,
+    parse: &Parse<Unit>,
+    alias_name: &str,
+    alias_index: &AliasIndex,
+) -> Result<Vec<Range>, RenameRefused> {
+    let root = &parse.syntax_node();
+    let refuse = |reason: String| Err(RenameRefused(reason));
+    if !parse.errors().is_empty() {
+        return refuse("this file has syntax errors: correct them before renaming".to_string());
     }
     let definition = match alias_index.definitions(alias_name) {
         [definition] => definition,
@@ -520,20 +572,16 @@ pub fn rename_alias(
             ))
         }
     };
-    if new_name != alias_name
-        && (!type_strings_naming(root, new_name).is_empty()
-            || !alias_index.definitions(new_name).is_empty())
-    {
-        return refuse(format!("`{new_name}` is already used in this file"));
-    }
-
-    let references = collect_alias_references_in_type_strings(source, root, alias_name);
-    let definition_string = definition.name_range;
+    let mut ranges = vec![definition.name_range];
+    ranges.extend(collect_alias_references_in_type_strings(
+        source, root, alias_name,
+    ));
     let lines = LineIndex::new(source);
     let edited = |token: &SyntaxToken| {
         let range = lines.range(token.text_range());
-        let within = |r: &Range| range.start <= r.start && r.end <= range.end;
-        within(&definition_string) || references.iter().any(within)
+        ranges
+            .iter()
+            .any(|r| range.start <= r.start && r.end <= range.end)
     };
     if let Some(missed) = type_strings_naming(root, alias_name)
         .iter()
@@ -544,22 +592,7 @@ pub fn rename_alias(
             missed.text()
         ));
     }
-
-    let mut edits: Vec<TextEdit> = vec![TextEdit {
-        range: definition_string,
-        new_text: new_name.to_string(),
-    }];
-    edits.extend(references.into_iter().map(|range| TextEdit {
-        range,
-        new_text: new_name.to_string(),
-    }));
-
-    let mut changes = HashMap::new();
-    changes.insert(uri.clone(), edits);
-    Ok(Some(WorkspaceEdit {
-        changes: Some(changes),
-        ..WorkspaceEdit::default()
-    }))
+    Ok(ranges)
 }
 
 /// The strings that name `alias` in what may be a type: any `s"…"`, and
@@ -567,24 +600,41 @@ pub fn rename_alias(
 fn type_strings_naming(root: &SyntaxNode, alias: &str) -> Vec<SyntaxToken> {
     root.descendants_with_tokens()
         .filter_map(|e| e.into_token())
-        .filter(|t| match t.kind() {
-            SyntaxKind::S_STRING => true,
-            SyntaxKind::STRING
-            | SyntaxKind::C_STRING
-            | SyntaxKind::RAW_STRING
-            | SyntaxKind::T_STRING
-            | SyntaxKind::STRING_LITERAL_CONTENT => {
-                metadata_key(t.parent()).is_some_and(|key| key != "doc")
-            }
-            _ => false,
-        })
-        .filter(|t| {
-            // `Point->number` names `Point`, so `-` ends a word here.
-            t.text()
-                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .any(|word| word == alias)
-        })
+        .filter(|t| may_be_type(t) && type_words(t.text()).any(|(word, _)| word == alias))
         .collect()
+}
+
+/// Whether `token` is a string that may be a type: any `s"…"`, and any
+/// other string in metadata that is not documentation.
+pub(super) fn may_be_type(token: &SyntaxToken) -> bool {
+    match token.kind() {
+        SyntaxKind::S_STRING => true,
+        SyntaxKind::STRING
+        | SyntaxKind::C_STRING
+        | SyntaxKind::RAW_STRING
+        | SyntaxKind::T_STRING
+        | SyntaxKind::STRING_LITERAL_CONTENT => {
+            metadata_key(token.parent()).is_some_and(|key| key != "doc")
+        }
+        _ => false,
+    }
+}
+
+/// The names in the text of a type, each with the text after it. A name can
+/// have hyphens in it (`Geo-Point`), but `Point->number` names `Point`.
+pub(super) fn type_words(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let is_in_word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        rest = rest.trim_start_matches(|c| !is_in_word(c) || c == '-');
+        let end = rest
+            .char_indices()
+            .find(|(i, c)| !is_in_word(*c) || rest[*i..].starts_with("->"))
+            .map_or(rest.len(), |(i, _)| i);
+        let (word, after) = rest.split_at(end);
+        rest = after;
+        (!word.is_empty()).then_some((word, after))
+    })
 }
 
 /// Collect the LSP ranges of every occurrence of `alias_name` inside
@@ -848,6 +898,63 @@ mod tests {
         // Documentation can mention the alias.
         let source = [TYPE_DEF, USE, "` { doc: \"A Point\" }\nc: 1\n"].concat();
         assert!(alias_edits(&source, "Point -> any", "Coord").is_ok());
+    }
+
+    #[test]
+    fn rename_alias_reads_the_metadata_of_the_unit() {
+        const USE: &str = "` { type: \"Point -> any\" }\nf(p): p\n";
+        let source = format!("{{ types: {{ Point: \"number\" }} }}\n{USE}");
+        assert_eq!(
+            alias_edits(&source, "Point -> any", "Coord"),
+            Ok(vec![edit(0, 11), edit(1, 11)])
+        );
+        let source = format!(
+            "{{ types: {{ Points: \"[Point]\" }} }}\n` {{ type-def: \"Point\" }}\npoint: 1\n{USE}"
+        );
+        let reason = alias_edits(&source, "Point -> any", "Coord").unwrap_err();
+        assert!(reason.contains("is also used in \"[Point]\""), "{reason}");
+    }
+
+    #[test]
+    fn rename_alias_takes_a_hyphen_as_part_of_a_name() {
+        let source = concat!(
+            "` { type-def: \"Geo-Point\" }\ng: 1\n",
+            "` { type-def: \"Point\" }\np: 1\n",
+            "` { type: \"Geo-Point -> Point\" }\nf(x): x\n",
+            "c: match?(s\"[Geo-Point]\")\n",
+        );
+        let reason = alias_edits(source, "Geo-Point ->", "Coord").unwrap_err();
+        assert!(reason.contains("is also used in s\""), "{reason}");
+        assert_eq!(
+            alias_edits(source, "Point\" }\nf", "Coord"),
+            Ok(vec![edit(2, 15), edit(4, 24)])
+        );
+        let words = |text| type_words(text).map(|(word, _)| word).collect::<Vec<_>>();
+        assert_eq!(
+            words("Point->number|a-b→-c"),
+            ["Point", "number", "a-b", "c"]
+        );
+        assert_eq!(words("->"), [""; 0]);
+    }
+
+    #[test]
+    fn prepare_rename_alias_answers_as_rename_does() {
+        let prepare = |source: &str| {
+            let parse = parse_unit(source);
+            let index = build_alias_index(source, &parse.syntax_node(), &test_uri());
+            prepare_rename_alias(source, &parse, &Position::new(0, 13), &index)
+        };
+        let used = "` { type: \"[Point]\" } a: 1\n";
+        assert_eq!(
+            prepare(&format!("{used}` {{ type-def: \"Point\" }} b: 1\n")),
+            Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
+                range: Range::new(Position::new(0, 12), Position::new(0, 17)),
+                placeholder: "Point".to_string(),
+            }))
+        );
+        let refusal = prepare(used).unwrap_err().0;
+        assert!(refusal.contains("not defined in this file"), "{refusal}");
+        assert_eq!(prepare("point: 1 + 2 + 3 + 4\n"), Ok(None));
     }
 
     // ── Graceful degradation tests ───────────────────────────────────────

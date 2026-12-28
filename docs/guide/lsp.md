@@ -86,7 +86,9 @@ repository. If one is not in the cache, a diagnostic says so: run
 - Rename symbol, within one file. A rename that could change a different
   name, or miss a use, is refused with the reason: for example, when the
   name is defined or used in more than one scope, or the new name is
-  already in use
+  already in use. Only the file itself is looked at: a use in another file
+  that imports it, or a field that a library function reads by its name, is
+  not seen
 - Selection range
 - Formatting
 

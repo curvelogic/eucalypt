@@ -15,9 +15,13 @@ use rowan::ast::AstNode;
 /// What an identifier in a declaration head does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Binder {
-    /// The name a declaration defines, visible throughout `scope` (a
-    /// `UNIT`, `BLOCK` or `BRACKET_BLOCK`).
-    Declared { scope: SyntaxNode },
+    /// The name that `declaration` defines, visible throughout `scope` (a
+    /// `UNIT`, `BLOCK` or `BRACKET_BLOCK`), or in a block that may be
+    /// monadic, in what follows the declaration.
+    Declared {
+        scope: SyntaxNode,
+        declaration: SyntaxNode,
+    },
     /// A parameter, or a name in a parameter pattern, visible throughout
     /// `scope` (a `DECL_BODY`).
     Parameter { scope: SyntaxNode },
@@ -30,17 +34,36 @@ impl Binder {
     /// Whether the name can be seen from `token`, if nothing between the
     /// two binds it again.
     pub(super) fn is_visible_from(&self, token: &SyntaxToken) -> bool {
-        let (Binder::Declared { scope }
+        let (Binder::Declared { scope, .. }
         | Binder::Parameter { scope }
         | Binder::Shorthand { scope }) = self;
-        let mut inner = None;
-        for node in token.parent_ancestors() {
-            if node == *scope {
-                return inner != Some(SyntaxKind::BLOCK_META);
+        // The part of `scope` that `token` is in.
+        let Some(part) = token
+            .parent_ancestors()
+            .take_while(|n| n != scope)
+            .last()
+            .filter(|n| n.parent().as_ref() == Some(scope))
+        else {
+            return token.parent().as_ref() == Some(scope);
+        };
+        match self {
+            _ if part.kind() == SyntaxKind::BLOCK_META => false,
+            Binder::Declared { declaration, .. } if binds_in_order(scope) => {
+                part.text_range().start() > declaration.text_range().start()
             }
-            inner = Some(node.kind());
+            _ => true,
         }
-        false
+    }
+}
+
+/// Whether the names of `scope` may be bound one after another, as those of
+/// a monadic block are. Its metadata may say so (`{ :for … }`), or its
+/// brackets.
+fn binds_in_order(scope: &SyntaxNode) -> bool {
+    match scope.kind() {
+        SyntaxKind::BRACKET_BLOCK => true,
+        SyntaxKind::BLOCK => scope.children().any(|n| n.kind() == SyntaxKind::BLOCK_META),
+        _ => false,
     }
 }
 
@@ -69,6 +92,7 @@ pub(super) fn binder(token: &SyntaxToken) -> Option<Binder> {
     if name.as_ref() == Some(token) {
         return Some(Binder::Declared {
             scope: declaration.parent()?,
+            declaration,
         });
     }
 

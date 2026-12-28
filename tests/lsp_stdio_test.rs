@@ -444,7 +444,10 @@ fn invalid_params_answered_with_invalid_params_error() {
 fn rename_is_prepared_applied_and_refused_with_a_reason() {
     let mut client = StdioClient::start(json!({}));
     let uri = doc_uri("rename.eu");
-    client.open(&uri, "one: 1\ntwo: one\nf(two): two\n");
+    client.open(
+        &uri,
+        "one: 1\ntwo: one\nf(two): two\n` { type: \"[Num]\" type-def: \"Num\" } n: 1\n",
+    );
     let at = |line: u32| {
         json!({
             "textDocument": { "uri": uri },
@@ -489,6 +492,17 @@ fn rename_is_prepared_applied_and_refused_with_a_reason() {
             error.message
         );
     }
+
+    // A type alias, in the text of a type.
+    let mut alias = at(3);
+    alias["position"]["character"] = json!(12);
+    client.request(5, "textDocument/prepareRename", alias.clone());
+    let prepared = client.response_to(5).result.expect("prepareRename result");
+    assert_eq!(prepared["placeholder"], "Num", "unexpected: {prepared}");
+    alias["newName"] = json!("Number");
+    client.request(6, "textDocument/rename", alias);
+    let edit = client.response_to(6).result.expect("rename result");
+    assert_eq!(edit["changes"][&uri].as_array().map(Vec::len), Some(2));
 }
 
 // ── Crashes ──────────────────────────────────────────────────────────────────
