@@ -5,10 +5,9 @@
 //! files.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
 use std::rc::Rc;
 
-use crate::common::input::LimitedLines;
+use crate::common::input::{LimitedLines, TextLines};
 use crate::common::integer::{integer_too_large_message, oversized_integer_in_json};
 use crate::common::sourcemap::Smid;
 use crate::eval::error::ExecutionError;
@@ -20,17 +19,14 @@ use crate::eval::stg::syntax::StgSyn;
 /// Streams JSON Lines (JSONL) files, yielding one parsed JSON value
 /// per line.
 pub struct JsonlProducer {
-    reader: BufReader<LimitedLines<File>>,
-    line_buf: String,
+    lines: TextLines<File>,
 }
 
 impl JsonlProducer {
     /// Create a new JSONL producer from a file path.
     pub fn open(path: &str) -> std::io::Result<Self> {
-        let file = File::open(path)?;
         Ok(JsonlProducer {
-            reader: BufReader::new(LimitedLines::new(file)),
-            line_buf: String::new(),
+            lines: TextLines::new(File::open(path)?),
         })
     }
 }
@@ -38,11 +34,10 @@ impl JsonlProducer {
 impl LazyProducer for JsonlProducer {
     fn next(&mut self) -> Option<Result<Rc<StgSyn>, ExecutionError>> {
         loop {
-            self.line_buf.clear();
-            match self.reader.read_line(&mut self.line_buf) {
-                Ok(0) => return None, // EOF
-                Ok(_) => {
-                    let trimmed = self.line_buf.trim();
+            match self.lines.next_line() {
+                Ok(None) => return None,
+                Ok(Some(line)) => {
+                    let trimmed = line.trim();
                     if trimmed.is_empty() {
                         continue; // skip blank lines
                     }
@@ -129,35 +124,27 @@ impl LazyProducer for CsvProducer {
 
 /// Streams text files line by line, yielding one string per line.
 pub struct TextProducer {
-    reader: BufReader<LimitedLines<Box<dyn std::io::Read>>>,
-    line_buf: String,
+    lines: TextLines<Box<dyn std::io::Read>>,
 }
 
 impl TextProducer {
     /// Create a text producer from a file path, or stdin if path is "-".
     pub fn open(path: &str) -> std::io::Result<Self> {
-        let reader: Box<dyn std::io::Read> = if path == "-" {
+        let input: Box<dyn std::io::Read> = if path == "-" {
             Box::new(std::io::stdin())
         } else {
             Box::new(File::open(path)?)
         };
         Ok(TextProducer {
-            reader: BufReader::new(LimitedLines::new(reader)),
-            line_buf: String::new(),
+            lines: TextLines::new(input),
         })
     }
 }
 
 impl LazyProducer for TextProducer {
     fn next(&mut self) -> Option<Result<Rc<StgSyn>, ExecutionError>> {
-        self.line_buf.clear();
-        match self.reader.read_line(&mut self.line_buf) {
-            Ok(0) => None, // EOF
-            Ok(_) => {
-                // Strip trailing newline
-                let line = self.line_buf.trim_end_matches('\n').trim_end_matches('\r');
-                Some(Ok(dsl::box_str(line)))
-            }
+        match self.lines.next_line() {
+            Ok(line) => line.map(|line| Ok(dsl::box_str(line))),
             Err(e) => Some(Err(ExecutionError::Io(e))),
         }
     }

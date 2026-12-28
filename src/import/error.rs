@@ -16,7 +16,7 @@ use thiserror::Error;
 /// XML, EDN, CSV, …) loaded as eucalypt sources.
 #[derive(Debug, Error)]
 pub enum SourceError {
-    #[error("invalid yaml or json syntax {0}")]
+    #[error("invalid yaml or json syntax: {0}")]
     InvalidYaml(String, usize, Span),
     #[error("invalid jsonl: {0}")]
     InvalidJsonl(String, usize, Span),
