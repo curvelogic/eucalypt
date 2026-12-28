@@ -6234,6 +6234,18 @@ pub fn test_typecheck_220_interpolated_type_string() {
     run_typecheck_test("220_interpolated_type_string.eu");
 }
 
+/// Test 225: mutually recursive aliases, and an inner alias of an outer's name
+#[test]
+pub fn test_typecheck_225_aliases_that_share_names() {
+    run_typecheck_test("225_aliases_that_share_names.eu");
+}
+
+/// Test 226: a value of an unresolved `m a` type as an argument
+#[test]
+pub fn test_typecheck_226_abstract_constructor_argument() {
+    run_typecheck_test("226_abstract_constructor_argument.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]

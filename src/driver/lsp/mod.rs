@@ -1783,6 +1783,27 @@ mod tests {
 
     /// A missing `prelude:` path is published to the client as an ERROR
     /// diagnostic (eu-oaz72.181).
+    /// Pruning drops the declaration of an alias that only an annotation uses.
+    #[test]
+    fn declared_alias_is_not_an_unknown_type() {
+        let uri = Url::parse("file:///tmp/eu_lsp_declared_alias_test.eu").unwrap();
+        let text = "` { type-def: \"Point\" type: s\"{x: number}\" }\n\
+                    origin: { x: 0 }\n\
+                    ` { type: s\"Point → Pointt → number\" }\n\
+                    f(p, q): p.x\n\
+                    r: f({ x: 1 }, 2)\n";
+        let Ok(entry) = run_pipeline(&uri, text, None) else {
+            panic!("the file should load");
+        };
+        let unknown: Vec<&str> = entry
+            .warnings
+            .iter()
+            .map(|w| w.message.as_str())
+            .filter(|m| m.starts_with("unknown type"))
+            .collect();
+        assert_eq!(unknown, ["unknown type 'Pointt'"]);
+    }
+
     #[test]
     fn missing_prelude_path_is_published_as_error_diagnostic() {
         let (server, client) = Connection::memory();
