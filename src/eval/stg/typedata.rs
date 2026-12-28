@@ -124,13 +124,13 @@ fn type_to_rcexpr(ty: &Type) -> RcExpr {
         }
 
         Type::Union(ts) => {
-            // Re-sugar `Union([T, ExecutionError])` or `Union([ExecutionError, T])`
-            // to `[:t-partial T']` — matching the `T?` display sugar.
-            if ts.len() == 2 && ts[1] == Type::ExecutionError {
-                return expr::core::list(s, vec![sym("t-partial"), type_to_rcexpr(&ts[0])]);
+            // `T | ExecutionError` is `[:t-fallible T']` and `T | null` is
+            // `[:t-partial T']`, matching the `T!` and `T?` display sugar.
+            if let Some(t) = ty.as_fallible() {
+                return expr::core::list(s, vec![sym("t-fallible"), type_to_rcexpr(&t)]);
             }
-            if ts.len() == 2 && ts[0] == Type::ExecutionError {
-                return expr::core::list(s, vec![sym("t-partial"), type_to_rcexpr(&ts[1])]);
+            if let Some(t) = ty.as_nullable() {
+                return expr::core::list(s, vec![sym("t-partial"), type_to_rcexpr(t)]);
             }
             let mut elems = vec![sym("t-union")];
             elems.extend(ts.iter().map(type_to_rcexpr));

@@ -8558,7 +8558,7 @@ Subtyping is covariant throughout. A literal element `[:div, {}, "a", "b"]`
 `Tuple <: PrefixList`. Projection is precise: `head` gives the first prefix
 element, `second` the next, and `tail` drops one prefix element (eventually
 normalising to `[tail]`). A named projection **past** the fixed prefix lands in
-the tail, which may be empty at runtime, so it synthesises as `T?` (`T |
+the tail, which may be empty at runtime, so it synthesises as `T!` (`T |
 ExecutionError`) rather than bare `T`.
 
 An unstructured `[T]` list is **not** a subtype of a prefix-list with a
@@ -8572,7 +8572,7 @@ Records describe the shape of blocks:
 
 | Syntax           | Meaning                                             |
 |------------------|-----------------------------------------------------|
-| `{k: T}`         | closed record — exactly the key `k` of type `T`    |
+| `{k: T}`         | closed record — the key `k` of type `T` and no other |
 | `{k: T, ..}`     | open record — at least `k: T`, may have more        |
 | `{k: T, ..r}`    | named row variable — `r` captures the extra fields  |
 | `{..r, ..s}`     | row concatenation — union of row `r` and row `s`    |
@@ -8585,6 +8585,23 @@ greet-person(p): "Hello, {p.name}!"
 
 Open records are more commonly useful — most block-processing functions
 don't require a specific shape.
+
+A **closed** record rejects any field it does not name, in an annotation, in an
+argument and inside a list or another record. `validate` applies the same rule
+to data when the program runs ([Structural Contracts](contracts.md)). Write `..`
+when more fields are welcome:
+
+```eu,notest
+` { type: s"{host: string}" }
+closed: { host: "a", port: 80 }   # warning: expected {host: string}
+
+` { type: s"{host: string, ..}" }
+open: { host: "a", port: 80 }     # accepted
+```
+
+The checker warns about fields it knows of. A value whose type is itself open,
+such as `{host: string, ..}`, is accepted for `{host: string}`, because it may
+have no other field.
 
 #### `lookup` with a literal key
 
@@ -8872,28 +8889,46 @@ and `State` all have kind `* -> *`.  `Lens` and `Traversal` have kind
 | `any`            | gradual/dynamic — no errors involving `any`           |
 | `top`            | supertype of everything — nothing useful can be done with it |
 | `never`          | bottom type — unreachable code, empty collections     |
-| `ExecutionError` | the type of a raised runtime error (see Partial types below) |
+| `ExecutionError` | the type of a raised runtime error (see `T!` below) |
 
-### Partial types
+### `T?`: null or `T`
+
+`T?` is short for `T | null`, and a warning writes that union as `T?`:
+
+```eu,notest
+` { type: s"number → string?" }
+name(n): (n = 1) then("one", null)
+
+` { type: s"string → number" }
+size(s): s str.letters count
+
+result: size(name(1))   # warning: expected string, found string?
+```
+
+An optional field is something else: in `{port?: number}` the key may be absent,
+but if it is there its value is a number. Write `{port: number?}` for a key that
+is always there and may be null, and `{port?: number?}` for both.
+
+### `T!`: a `T` that may fail
 
 Some functions can fail at runtime — for example `nth` raises an error
 when the index is out of range, and `parse-as` raises an error when the
 string is not valid in the given format.  These are called **partial
 functions**.
 
-Partial functions use the postfix `?` sugar in their type signatures:
+Their type signatures end in `!`:
 
 ```
-nth      : number → [a] → a?         # may raise an error if index out of range
-parse-as : symbol → string → any?    # may raise an error if string is not valid
-lookup   : symbol → block(a) → a?     # may raise an error if key not found
+nth      : number → [a] → a!         # may raise an error if index out of range
+parse-as : symbol → string → any!    # may raise an error if string is not valid
+lookup   : symbol → block(a) → a!     # may raise an error if key not found
 ```
 
-`T?` is display sugar for `T | ExecutionError`.  The two forms are
+`T!` is short for `T | ExecutionError`.  The two forms are
 completely interchangeable in type annotations:
 
 ```eu,notest
-` { type: s"number → [a] → a?" }
+` { type: s"number → [a] → a!" }
 safe-nth(n, l): l nth(n)       # explicitly partial
 
 ` { type: s"number → [a] → a | ExecutionError" }
@@ -8907,12 +8942,16 @@ annotated as total:
 
 ```eu,notest
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number?
+result: [1, 2, 3] nth(0)   # warning: expected number, found number!
 ```
 
 Functions that A6 made total by input refinement (`head`/`tail` require
 `NonEmpty([a])`) are **not** partial — they keep their total types.
-`T?` documents the *residual* partiality that refinement cannot remove.
+`T!` documents the *residual* partiality that refinement cannot remove.
+
+A `!` at the **start** of a type is different: it marks an annotation that the
+checker trusts without checking the body
+([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)).
 
 ---
 
@@ -9373,7 +9412,7 @@ t: s"{ name: string, age: number }"
 `to-data(v)` projects a type-data value into a structured, tagged list
 you can traverse with ordinary list and block functions. Each node is a
 list whose head is a `:t-*` symbol tag (`:t-prim`, `:t-list`, `:t-fn`,
-`:t-union`, `:t-record`, `:t-field`, `:t-tuple`, `:t-partial`, and so on):
+`:t-union`, `:t-record`, `:t-field`, `:t-tuple`, `:t-partial` for `T?`, `:t-fallible` for `T!`, and so on):
 
 ```eu,notest
 { import: "reflect.eu" }
@@ -9697,9 +9736,8 @@ branch is lazy, so nothing is rendered when there is nothing to report.
 
 ## Open and closed records
 
-A spec literal means the **same thing** statically and at runtime. The
-checker treats `s"{a: number}"` as a closed record, so the validator does
-too:
+A spec literal means the **same thing** statically and at runtime. In both,
+`s"{a: number}"` is a closed record, which rejects any field it does not name:
 
 ```eu,notest
 { import: "contract.eu" }
@@ -9728,6 +9766,21 @@ a: { host: "x" }              validate(schema)   # [] — absence is conformant
 b: { host: "x", port: 80 }    validate(schema)   # [] — present and correct
 c: { host: "x", port: "80" }  validate(schema)   # one :type-mismatch at "port"
 ```
+
+A field that is there and may be null is `k: T?`. `T?` means null or `T`, here as
+in an annotation:
+
+```eu,notest
+{ import: "contract.eu" }
+
+schema: s"{ host: string, port: number? }"
+
+a: { host: "x", port: null }  validate(schema)   # []
+b: { host: "x" }              validate(schema)   # one :missing entry for port
+```
+
+`T!`, a `T` whose evaluation may fail, is checked as `T`: if the evaluation does
+fail, so does `validate`.
 
 ## Cost is paid only where written
 
@@ -15804,14 +15857,15 @@ binding warns and registers nothing.
 | `{k: T, ..}`       | open record (at least k: T)            |
 | `{k: T, ..r}`      | named row variable (extra fields in r) |
 | `{..r, ..s}`       | row concatenation (union of r and s)   |
-| `{k: T}`           | closed record                          |
+| `{k: T}`           | closed record — no other field allowed |
 | `block`            | any block (no known shape), = `{..}`   |
 | `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
 | `"value"`          | literal string — subtype of `string`; c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol — subtype of `symbol`   |
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
-| `T?`               | partial — sugar for `T \| ExecutionError` |
+| `T?`               | null or `T` — sugar for `T \| null`    |
+| `T!`               | a `T` that may fail — sugar for `T \| ExecutionError` |
 | `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
@@ -15843,13 +15897,13 @@ rejects, so use a plain string, where record braces are doubled:
 position: `c"(\"a\" | \"b\") -> bool"`.
 
 **Partial functions**: functions that may raise a runtime error use the
-`T?` postfix sugar — equivalent to `T | ExecutionError`.  Several
+`T!` postfix sugar — equivalent to `T | ExecutionError`.  Several
 prelude functions are partial by nature:
 
 ```
-nth      : number → [a] → a?         # out-of-range index
-parse-as : symbol → string → any?    # invalid input format
-lookup   : symbol → block(a) → a?     # key not found
+nth      : number → [a] → a!         # out-of-range index
+parse-as : symbol → string → any!    # invalid input format
+lookup   : symbol → block(a) → a!     # key not found
 ```
 
 A partial result flowing into `any` (unannotated code) is **silent** —
@@ -15858,7 +15912,7 @@ as total:
 
 ```eu,notest
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number?
+result: [1, 2, 3] nth(0)   # warning: expected number, found number!
 ```
 
 **Flow-sensitive narrowing**: when a type-predicate test (`number?`,
@@ -16560,7 +16614,8 @@ schema: s"{ name: string, age: number }" as-spec
 | `{ k: T }` record | Block pattern `{k: T-spec, …}` (open matching, extra keys ignored) |
 | `[T]` list | Predicate: `list? ∧ all(T-spec)` |
 | `A \| B` union | Predicate: true if value matches any branch |
-| `T?` partial/nullable | Predicate: `null?` or `T-spec` |
+| `T?` nullable | Predicate: `null?` or `T-spec` |
+| `T!` fallible | `T-spec` |
 | `(T1, T2, …)` tuple | List pattern `[T1-spec, T2-spec, …]` (exact length) |
 | `[A, B, C…]` prefix-list | Predicate: `list?` of length ≥ prefix, each prefix element matches, remainder matches the tail spec |
 | `A → B` function | Predicate: `__SATURATED not` (checks it is a function) |
@@ -19990,7 +20045,7 @@ origin: { x: 0, y: 0 }
 | `(A, B)`           | 2-tuple; `(A, B, C)` for triple        |
 | `(A,)`             | 1-tuple                                |
 | `[A, B, C…]`       | prefix-list: fixed A, B then zero+ C (`...` = `…`) |
-| `{k: T}`           | closed record                          |
+| `{k: T}`           | closed record — no other field allowed |
 | `{k: T, ..}`       | open record (at least k: T)            |
 | `{k: T, ..r}`      | named row variable |
 | `{..r, ..s}`       | row concatenation |
@@ -19999,7 +20054,8 @@ origin: { x: 0, y: 0 }
 | `Name` (capitalised) | type alias — defined via `types: { Name: s"..." }` |
 | `"value"`          | literal string type (subtype of `string`); c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol type (subtype of `symbol`)      |
-| `T?`               | partial — sugar for `T \| ExecutionError`; marks functions that may raise an error |
+| `T?`               | null or `T` — sugar for `T \| null`    |
+| `T!`               | a `T` that may fail — sugar for `T \| ExecutionError`; the result of a function that may raise an error |
 | `!T` (leading `!`) | asserted — checker trusts the annotation without verifying the body ([gotcha](syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
 | `A -> B`           | function                               |

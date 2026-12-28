@@ -17,6 +17,7 @@
 //! `Type::Forall` provides explicit, potentially rank-N quantification.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -266,7 +267,7 @@ pub enum Type {
     Never,
     /// The type of a raised `ExecutionError` — produced by partial functions.
     ///
-    /// `T?` is display sugar for `T | ExecutionError`.
+    /// `T!` is display sugar for `T | ExecutionError`.
     ExecutionError,
 
     // ── Opaque collection singletons (nullary, kind `*`) ────────────────────
@@ -533,9 +534,47 @@ impl Type {
         )
     }
 
-    /// `T?` — `T | ExecutionError` (partial function return type).
-    pub fn partial(inner: Type) -> Self {
+    /// `T?` — `T | null`.
+    ///
+    /// Failure stays outermost, so `T!?` is the same type as `T?!`.
+    pub fn nullable(inner: Type) -> Self {
+        match inner.as_fallible() {
+            Some(t) => Type::fallible(Type::nullable(t.into_owned())),
+            None => Type::Union(vec![inner, Type::Null]),
+        }
+    }
+
+    /// `T!` — `T | ExecutionError`, the result of a function that can fail.
+    pub fn fallible(inner: Type) -> Self {
         Type::Union(vec![inner, Type::ExecutionError])
+    }
+
+    /// The `T` of a union `T!`: what is left without `ExecutionError`.
+    pub fn as_fallible(&self) -> Option<Cow<'_, Type>> {
+        let Type::Union(variants) = self else {
+            return None;
+        };
+        let rest: Vec<&Type> = variants
+            .iter()
+            .filter(|t| !matches!(t, Type::ExecutionError))
+            .collect();
+        match rest.as_slice() {
+            [] => None,
+            _ if rest.len() == variants.len() => None,
+            [t] => Some(Cow::Borrowed(t)),
+            _ => Some(Cow::Owned(Type::Union(rest.into_iter().cloned().collect()))),
+        }
+    }
+
+    /// The `T` of a union `T?` of two variants.
+    pub fn as_nullable(&self) -> Option<&Type> {
+        match self {
+            Type::Union(variants) => match variants.as_slice() {
+                [t, Type::Null] | [Type::Null, t] => Some(t),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// `[A, B, C…]` — prefix-list with a fixed `prefix` and homogeneous `tail`.
@@ -822,13 +861,17 @@ impl fmt::Display for Type {
                 }
             }
             Type::Union(variants) => {
-                // Re-sugar `T | ExecutionError` or `ExecutionError | T` → `T?`.
-                // `?` binds tighter than `→` and `|`: `(a → b)?`, not `a → b?`.
-                if let [t, Type::ExecutionError] | [Type::ExecutionError, t] = variants.as_slice() {
-                    return if matches!(t, Type::Function(_, _) | Type::Union(_)) || is_binder(t) {
-                        write!(f, "({t})?")
+                // Re-sugar `T | ExecutionError` → `T!` and `T | null` → `T?`.
+                // Both bind tighter than `→` and `|`: `(a → b)?`, not `a → b?`.
+                let postfix = match self.as_fallible() {
+                    Some(t) => Some((t, '!')),
+                    None => self.as_nullable().map(|t| (Cow::Borrowed(t), '?')),
+                };
+                if let Some((t, mark)) = postfix {
+                    return if matches!(*t, Type::Function(_, _) | Type::Union(_)) || is_binder(&t) {
+                        write!(f, "({t}){mark}")
                     } else {
-                        write!(f, "{t}?")
+                        write!(f, "{t}{mark}")
                     };
                 }
                 for (i, t) in variants.iter().enumerate() {

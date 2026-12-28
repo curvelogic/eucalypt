@@ -5946,7 +5946,7 @@ pub fn test_typecheck_175_set_element_access_no_warning() {
 
 /// Blocks in a list literal check against a list of closed records, as a
 /// lone block does against a closed record: directly, nested, through a
-/// record alias, from `then` branches and with an extra field (eu-b15bq).
+/// record alias and from `then` branches (eu-b15bq).
 #[test]
 pub fn test_typecheck_176_list_literal_closed_records_no_warning() {
     run_typecheck_test("176_list_literal_closed_records_no_warning.eu");
@@ -6232,6 +6232,18 @@ pub fn test_typecheck_219_unterminated_record_type() {
 #[test]
 pub fn test_typecheck_220_interpolated_type_string() {
     run_typecheck_test("220_interpolated_type_string.eu");
+}
+
+/// A closed record type rejects a field it does not name.
+#[test]
+pub fn test_typecheck_221_closed_record_extra_field() {
+    run_typecheck_test("221_closed_record_extra_field.eu");
+}
+
+/// `T?` is null or `T`, and `T!` is a `T` that may fail.
+#[test]
+pub fn test_typecheck_222_nullable_and_fallible() {
+    run_typecheck_test("222_nullable_and_fallible.eu");
 }
 
 /// A key overridden by block merge, or repeated in another block, is not a

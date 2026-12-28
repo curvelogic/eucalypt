@@ -721,7 +721,7 @@ origin: { x: 0, y: 0 }
 | `(A, B)`           | 2-tuple; `(A, B, C)` for triple        |
 | `(A,)`             | 1-tuple                                |
 | `[A, B, C…]`       | prefix-list: fixed A, B then zero+ C (`...` = `…`) |
-| `{k: T}`           | closed record                          |
+| `{k: T}`           | closed record — no other field allowed |
 | `{k: T, ..}`       | open record (at least k: T)            |
 | `{k: T, ..r}`      | named row variable |
 | `{..r, ..s}`       | row concatenation |
@@ -730,7 +730,8 @@ origin: { x: 0, y: 0 }
 | `Name` (capitalised) | type alias — defined via `types: { Name: s"..." }` |
 | `"value"`          | literal string type (subtype of `string`); c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol type (subtype of `symbol`)      |
-| `T?`               | partial — sugar for `T \| ExecutionError`; marks functions that may raise an error |
+| `T?`               | null or `T` — sugar for `T \| null`    |
+| `T!`               | a `T` that may fail — sugar for `T \| ExecutionError`; the result of a function that may raise an error |
 | `!T` (leading `!`) | asserted — checker trusts the annotation without verifying the body ([gotcha](syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
 | `A -> B`           | function                               |

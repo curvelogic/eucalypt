@@ -1,0 +1,9 @@
+exit: 1
+stderr: "221_closed_record_extra_field.eu:4:1"
+stderr: "221_closed_record_extra_field.eu:7:15"
+stderr: "221_closed_record_extra_field.eu:15:31"
+stderr: "expected {a: number}, found {a: number, b: number, ..}"
+stderr: "expected [{a: number}], found ({a: number, b: number, ..},)"
+stderr: "expected {a: number}, found {a: number, b: number}"
+stderr-absent: "eu:17:"
+stderr-absent: "eu:26:"
