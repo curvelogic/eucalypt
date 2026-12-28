@@ -97,15 +97,19 @@ pub fn rename(
     let replacements: Vec<(SyntaxToken, String)> = tokens
         .into_iter()
         .map(|tok| {
-            // A single-quoted identifier keeps its quotes.
-            let text = if tok.kind() == SyntaxKind::SINGLE_QUOTE_IDENTIFIER {
-                format!("'{bare_name}'")
-            } else {
-                new_name.to_string()
+            let text = match tok.kind() {
+                // A single-quoted identifier keeps its quotes.
+                SyntaxKind::SINGLE_QUOTE_IDENTIFIER => format!("'{bare_name}'"),
+                // An interpolation cannot have any.
+                SyntaxKind::STRING_INTERPOLATION_TARGET => {
+                    check_new_name(bare_name, false).map_err(|_| not_everywhere(new_name))?;
+                    bare_name.to_string()
+                }
+                _ => new_name.to_string(),
             };
-            (tok, text)
+            Ok((tok, text))
         })
-        .collect();
+        .collect::<Result<_, RenameRefused>>()?;
     check_result_parses(source, root, &replacements, new_name)?;
 
     let lines = LineIndex::new(source);
@@ -178,7 +182,7 @@ fn occurrences(
     })?;
     let several_scopes = || {
         RenameRefused::new(format!(
-            "`{name}` is used in more than one scope in this file, \
+            "`{name}` is, or may be, used in more than one scope in this file, \
              so renaming it could change a different `{name}`"
         ))
     };
@@ -269,9 +273,15 @@ fn strings_naming<'a>(
         ) && token.text().split(['.', '"']).any(|part| part == name)
     };
     let has_field = move |token: &SyntaxToken| {
+        // `name: …`, or `name?: …` for a field that may be missing.
+        let is_key = |rest: &str| {
+            let rest = rest.trim_start();
+            let rest = rest.strip_prefix('?').unwrap_or(rest);
+            rest.trim_start().starts_with(':')
+        };
         alias_index::may_be_type(token)
             && alias_index::type_words(token.text())
-                .any(|(word, rest)| word == name && rest.trim_start().starts_with(':'))
+                .any(|(word, rest)| word == name && is_key(rest))
     };
     root.descendants_with_tokens()
         .filter_map(|e| e.into_token())
@@ -283,6 +293,12 @@ fn in_metadata(scope: &SyntaxNode) -> bool {
     scope
         .ancestors()
         .any(|n| matches!(n.kind(), SyntaxKind::DECL_META | SyntaxKind::BLOCK_META))
+}
+
+fn not_everywhere(new_name: &str) -> RenameRefused {
+    RenameRefused::new(format!(
+        "`{new_name}` cannot be written everywhere that the old name is used"
+    ))
 }
 
 /// Check that the renamed file has the same tokens as before, but for the
@@ -311,9 +327,7 @@ fn check_result_parses(
     if result.errors().is_empty() && shape(root) == shape(&result.syntax_node()) {
         Ok(())
     } else {
-        Err(RenameRefused::new(format!(
-            "`{new_name}` cannot be written everywhere that the old name is used"
-        )))
+        Err(not_everywhere(new_name))
     }
 }
 
@@ -471,6 +485,35 @@ mod tests {
     }
 
     #[test]
+    fn a_quoted_name_has_no_quotes_in_an_interpolation() {
+        let source = "'ab': 1\nz: \"{ab} {ab:%03d}\"\n";
+        for new in ["cd", "'cd'"] {
+            assert_eq!(
+                renamed(source, "'ab'", 0, new).unwrap(),
+                "'cd': 1\nz: \"{cd} {cd:%03d}\"\n"
+            );
+        }
+        for new in ["c d", "'c d'"] {
+            assert_refused(source, "'ab'", 0, new, "cannot be written everywhere");
+        }
+        let source = "ab: 1\nz: \"{ab}\"\n";
+        assert_refused(source, "ab", 0, "'c d'", "cannot be written everywhere");
+    }
+
+    #[test]
+    fn a_name_is_found_from_its_end() {
+        // The end of `o` is the start of the dot.
+        let source = "o: { x: 1 }\ny: o.x\n";
+        assert_eq!(
+            prepare_rename(source, &parse_unit(source), &Position::new(1, 4)),
+            Ok(Some(PrepareRenameResponse::RangeWithPlaceholder {
+                range: lsp_types::Range::new(Position::new(1, 3), Position::new(1, 4)),
+                placeholder: "o".to_string(),
+            }))
+        );
+    }
+
+    #[test]
     fn refuses_a_monadic_bind_used_before_it_is_bound() {
         // Such a use is of a name from outside the block.
         for source in [
@@ -527,7 +570,12 @@ mod tests {
 
     #[test]
     fn refuses_a_field_named_in_a_record_type() {
-        for record in ["\"{{name: string}} -> any\"", "s\"{name : string} -> any\""] {
+        for record in [
+            "\"{{name: string}} -> any\"",
+            "s\"{name : string} -> any\"",
+            "\"{{name?: string}} -> any\"",
+            "s\"{name ?: string} -> any\"",
+        ] {
             let source = format!("` {{ type: {record} }}\nf(b): b\nname: 1\n");
             assert_refused(&source, "name", 1, "id", "is also used in");
         }

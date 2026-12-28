@@ -596,7 +596,7 @@ fn alias_ranges(
 }
 
 /// The strings that name `alias` in what may be a type: any `s"…"`, and
-/// any other string in metadata that is not documentation.
+/// any other string in metadata that is not documentation or an import.
 fn type_strings_naming(root: &SyntaxNode, alias: &str) -> Vec<SyntaxToken> {
     root.descendants_with_tokens()
         .filter_map(|e| e.into_token())
@@ -605,7 +605,7 @@ fn type_strings_naming(root: &SyntaxNode, alias: &str) -> Vec<SyntaxToken> {
 }
 
 /// Whether `token` is a string that may be a type: any `s"…"`, and any
-/// other string in metadata that is not documentation.
+/// other string in metadata that is not documentation or an import.
 pub(super) fn may_be_type(token: &SyntaxToken) -> bool {
     match token.kind() {
         SyntaxKind::S_STRING => true,
@@ -613,9 +613,8 @@ pub(super) fn may_be_type(token: &SyntaxToken) -> bool {
         | SyntaxKind::C_STRING
         | SyntaxKind::RAW_STRING
         | SyntaxKind::T_STRING
-        | SyntaxKind::STRING_LITERAL_CONTENT => {
-            metadata_key(token.parent()).is_some_and(|key| key != "doc")
-        }
+        | SyntaxKind::STRING_LITERAL_CONTENT => metadata_key(token.parent())
+            .is_some_and(|key| !matches!(key.as_str(), "doc" | "import")),
         _ => false,
     }
 }
@@ -895,9 +894,11 @@ mod tests {
         let reason = refusal(&[TYPE_DEF, USE, "x: (\n"], "Coord");
         assert!(reason.contains("syntax errors"), "{reason}");
 
-        // Documentation can mention the alias.
-        let source = [TYPE_DEF, USE, "` { doc: \"A Point\" }\nc: 1\n"].concat();
-        assert!(alias_edits(&source, "Point -> any", "Coord").is_ok());
+        // Documentation, or the path of an import, can mention the alias.
+        for other in ["{ doc: \"A Point\" }", "{ import: \"Point.eu\" }"] {
+            let source = format!("{TYPE_DEF}{USE}` {other}\nc: 1\n");
+            assert!(alias_edits(&source, "Point -> any", "Coord").is_ok());
+        }
     }
 
     #[test]
