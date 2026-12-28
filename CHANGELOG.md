@@ -126,7 +126,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`!eu::suppress` hides YAML mappings and lists**, not only single values.
 - **A number literal is the nearest number that eucalypt can hold** — one with many digits could be one step away from it.
 - **`requires-io: true` works** — `eu test` is documented to skip a target with it when `--allow-io` is not given, but ran the target. It is now read in the metadata of a target, which skips that target alone, and of a file, which skips the whole file.
-- **`io.fail` gives its message without `--allow-io`** — it performs nothing, but was reported as an IO operation that is not permitted, and the message was lost.
+- **`io.fail` gives its message without `--allow-io`** — it performs nothing, but was reported as an IO operation that is not permitted, and the message was lost. The message now shows where `io.fail` was called, too.
 - **YAML output of a string such as `2024-03-15` or `0o17` reads back as a string** — it was written without quotes, so eucalypt and other readers took it for a date or a number.
 - **EDN output of a float of 2^63 or more reads back** — a whole one was written as digits alone, which EDN import refuses as an integer that is too large. It is now written as `1e20`.
 

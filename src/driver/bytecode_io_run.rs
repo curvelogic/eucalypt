@@ -303,6 +303,7 @@ pub fn io_run(
             }
 
             Ok(DataConstructor::IoFail) => {
+                let call_site = machine.fallback_annotation();
                 let error_value = args
                     .into_iter()
                     .nth(1)
@@ -312,7 +313,7 @@ pub fn io_run(
                     .ok()
                     .and_then(|c| machine.whnf_scalar_string(&c))
                     .unwrap_or_else(|| "IO monad failure".to_string());
-                return Err(IoRunError::Fail(msg));
+                return Err(IoRunError::Fail(call_site, msg));
             }
 
             Ok(DataConstructor::IoAction) => {

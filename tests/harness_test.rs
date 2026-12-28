@@ -2950,7 +2950,8 @@ pub fn test_error_072_fails_with_its_message_when_io_is_not_allowed() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
     assert!(
-        stderr.contains("io.fail: deliberate test failure"),
+        stderr.contains("io.fail: deliberate test failure")
+            && stderr.contains("072_io_fail.eu:3:7"),
         "stderr was:\n{stderr}"
     );
     assert!(!stderr.contains("not permitted"), "stderr was:\n{stderr}");
