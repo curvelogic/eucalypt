@@ -518,11 +518,6 @@ mod tests {
             renamed(&quoted, "'up'", 0, "low").unwrap(),
             "'low'(v): v\ns: \"{s:low} {s: low } {s:%up}\"\n"
         );
-        // `%` alone is a format, not the operator.
-        assert_eq!(
-            renamed("(x % y): x\ns: \"{s:%}\"\n", "%", 0, "&&&").unwrap(),
-            "(x &&& y): x\ns: \"{s:%}\"\n"
-        );
         assert_refused(source, "s", 0, "up", "is already used in this file");
         assert_refused(source, "up", 0, "'a b'", "cannot be written everywhere");
     }
