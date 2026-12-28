@@ -145,6 +145,18 @@ fn a_malformed_annotation_in_an_import_fails() {
     assert_reports(dir.path(), &["check", "use.eu"], 1, &expected);
 }
 
+/// One is reported though another file named cannot be read.
+#[test]
+fn a_malformed_annotation_is_reported_beside_a_missing_file() {
+    let dir = dir_of(&[("a.eu", "` { type: \"number →\" }\nx: 1\n")]);
+    let expected = [
+        "could not check",
+        "a.eu:1:11: error: invalid type annotation",
+    ];
+    let args = ["check", "a.eu", "missing.eu"];
+    assert_reports(dir.path(), &args, 1, &expected);
+}
+
 /// A declaration kept from importers is checked, though it is in no output.
 #[test]
 fn an_internal_declaration_is_checked() {

@@ -364,6 +364,16 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
             // strict or not (e.g. an unreadable `prelude:` override).
             eprintln!("eu check: error: could not check: {e}");
             has_errors = true;
+
+            // The annotations of the files that can be read are still checked.
+            for input in files.iter().filter(|input| input.format() == "eu") {
+                let name = input.locator().to_string();
+                if let Ok(source) = input::read_file(Path::new(&name)) {
+                    for e in check_annotation_syntax(&name, &source) {
+                        eprintln!("{e}");
+                    }
+                }
+            }
         }
     };
     // Report timings when --statistics is active
