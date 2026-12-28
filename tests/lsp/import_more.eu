@@ -1,0 +1,14 @@
+{ import: ["import_lib.eu", "named=import_lib.eu"] }
+
+mk(n): { x: n }
+made: mk(10)
+merged: { a: 1 } << mk(10)
+plain: { a: 1 }
+embedded: { { parse-embed: "core" } core: { x: 3 } a: 1 }
+opened: { { import: "import_lib.eu" } a: 1 }
+in-turn: { { monad: let } a: { x: 1 } }
+
+` { monad: true }
+step: { bind(m, f): f(m + 1) return(v): v }
+
+⟦{}⟧: { :monad namespace: step }

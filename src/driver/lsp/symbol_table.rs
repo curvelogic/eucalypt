@@ -78,6 +78,9 @@ pub struct SymbolInfo {
     pub parameters: Vec<String>,
     /// Child symbols (for namespace blocks)
     pub children: Vec<SymbolInfo>,
+    /// Whether the value is one block that is written out, so that it holds
+    /// nothing but its `children`.
+    pub is_whole: bool,
     /// If this is a bracket pair definition, its open/close chars (e.g. `"⟦⟧"`).
     pub bracket_pair_name: Option<String>,
     /// Mode of the bracket pair definition (expression or block).
@@ -331,12 +334,17 @@ fn symbol_from_declaration(
     };
 
     let range = lines.range(decl.syntax().text_range());
-    let selection_range = lines.range(head.syntax().text_range());
+    let selection_range = lines.range(
+        super::scope::declared_name(&head)
+            .map_or_else(|| head.syntax().text_range(), |name| name.text_range()),
+    );
     let documentation = extract_documentation(decl);
     let type_annotation = extract_type_annotation(decl);
     let type_def = extract_meta_string(decl, "type-def");
     let (is_monad, monad_type) = extract_monad_metadata(decl);
     let children = extract_children(decl, lines, uri, source);
+
+    let is_whole = decl_kind == DeclKind::Property && super::resolve::is_whole_block(decl);
 
     Some(SymbolInfo {
         name,
@@ -352,6 +360,7 @@ fn symbol_from_declaration(
         is_monad,
         parameters,
         children,
+        is_whole,
         bracket_pair_name,
         bracket_mode,
     })
@@ -463,6 +472,11 @@ fn extract_meta_string(decl: &Declaration, key: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Whether `decl` declares a monad: it has a `monad:` field in its metadata.
+pub(super) fn is_monad(decl: &Declaration) -> bool {
+    extract_monad_metadata(decl).0
 }
 
 /// Extract monad metadata from a declaration.

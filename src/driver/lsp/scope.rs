@@ -1,4 +1,5 @@
 //! Which names a document binds, and where each of them can be seen.
+//! `resolve` uses this to say what the others refer to.
 //!
 //! Follows the scopes the desugarer creates (`core::desugar::rowan_ast`): a
 //! declaration is visible throughout the unit or block that holds it, but
@@ -11,60 +12,20 @@ use crate::syntax::rowan::ast::{
 };
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use rowan::ast::AstNode;
+use rowan::TextSize;
 
 /// What an identifier in a declaration head does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Binder {
-    /// The name that `declaration` defines, visible throughout `scope` (a
-    /// `UNIT`, `BLOCK` or `BRACKET_BLOCK`), or in a block that may be
-    /// monadic, in what follows the declaration.
-    Declared {
-        scope: SyntaxNode,
-        declaration: SyntaxNode,
-    },
+    /// The name a declaration defines, visible throughout `scope` (a
+    /// `UNIT`, `BLOCK` or `BRACKET_BLOCK`).
+    Declared { scope: SyntaxNode },
     /// A parameter, or a name in a parameter pattern, visible throughout
     /// `scope` (a `DECL_BODY`).
     Parameter { scope: SyntaxNode },
     /// A name such as `x` in the block pattern `{x}`, which is a parameter
     /// and the name of the field it reads, both at once.
     Shorthand { scope: SyntaxNode },
-}
-
-impl Binder {
-    /// Whether the name can be seen from `token`, if nothing between the
-    /// two binds it again.
-    pub(super) fn is_visible_from(&self, token: &SyntaxToken) -> bool {
-        let (Binder::Declared { scope, .. }
-        | Binder::Parameter { scope }
-        | Binder::Shorthand { scope }) = self;
-        // The part of `scope` that `token` is in.
-        let Some(part) = token
-            .parent_ancestors()
-            .take_while(|n| n != scope)
-            .last()
-            .filter(|n| n.parent().as_ref() == Some(scope))
-        else {
-            return token.parent().as_ref() == Some(scope);
-        };
-        match self {
-            _ if part.kind() == SyntaxKind::BLOCK_META => false,
-            Binder::Declared { declaration, .. } if binds_in_order(scope) => {
-                part.text_range().start() > declaration.text_range().start()
-            }
-            _ => true,
-        }
-    }
-}
-
-/// Whether the names of `scope` may be bound one after another, as those of
-/// a monadic block are. Its metadata may say so (`{ :for … }`), or its
-/// brackets.
-fn binds_in_order(scope: &SyntaxNode) -> bool {
-    match scope.kind() {
-        SyntaxKind::BRACKET_BLOCK => true,
-        SyntaxKind::BLOCK => scope.children().any(|n| n.kind() == SyntaxKind::BLOCK_META),
-        _ => false,
-    }
 }
 
 /// The binder that `token` is, or `None` if it binds nothing: a reference,
@@ -78,21 +39,12 @@ pub(super) fn binder(token: &SyntaxToken) -> Option<Binder> {
         .last()?;
     let declaration = head.syntax().parent()?;
 
-    let name = match head.classify_declaration() {
-        DeclarationKind::Property(id) | DeclarationKind::Function(id, _) => {
-            Some(id.syntax().clone())
-        }
-        DeclarationKind::Nullary(_, op)
-        | DeclarationKind::Prefix(_, op, _)
-        | DeclarationKind::Postfix(_, _, op)
-        | DeclarationKind::Binary(_, _, op, _) => Some(op.syntax().clone()),
-        DeclarationKind::BracketPair(..) | DeclarationKind::BracketBlockDef(..) => None,
-        DeclarationKind::MalformedHead(_) => return None,
-    };
-    if name.as_ref() == Some(token) {
+    if let DeclarationKind::MalformedHead(_) = head.classify_declaration() {
+        return None;
+    }
+    if declared_name(&head).as_ref() == Some(token) {
         return Some(Binder::Declared {
             scope: declaration.parent()?,
-            declaration,
         });
     }
 
@@ -102,6 +54,23 @@ pub(super) fn binder(token: &SyntaxToken) -> Option<Binder> {
     match pattern_role(token)? {
         PatternRole::Name => Some(Binder::Parameter { scope }),
         PatternRole::Shorthand => Some(Binder::Shorthand { scope }),
+    }
+}
+
+/// The name that the declaration with this head defines. A bracket pair
+/// has none.
+pub(super) fn declared_name(head: &DeclarationHead) -> Option<SyntaxToken> {
+    match head.classify_declaration() {
+        DeclarationKind::Property(id) | DeclarationKind::Function(id, _) => {
+            Some(id.syntax().clone())
+        }
+        DeclarationKind::Nullary(_, op)
+        | DeclarationKind::Prefix(_, op, _)
+        | DeclarationKind::Postfix(_, _, op)
+        | DeclarationKind::Binary(_, _, op, _) => Some(op.syntax().clone()),
+        DeclarationKind::BracketPair(..)
+        | DeclarationKind::BracketBlockDef(..)
+        | DeclarationKind::MalformedHead(_) => None,
     }
 }
 
@@ -162,52 +131,59 @@ pub(super) fn is_reserved_name(name: &str) -> bool {
         || (name.starts_with("__") && name.chars().nth(2).is_some_and(|c| c.is_uppercase()))
 }
 
-/// Whether some part of the code between `token` and `scope` may take its
-/// names from a block that cannot be seen here: what follows a dot
-/// (`o.(x + 1)`, `o.x`), or a block or declaration with imports of its
-/// own.
-pub(super) fn may_be_looked_up(token: &SyntaxToken, scope: &SyntaxNode) -> bool {
-    token
-        .parent_ancestors()
-        .take_while(|n| n != scope)
-        .any(|n| follows_dot(&n) || has_imports(&n))
+/// Every token under `node` that holds a name.
+pub(super) fn all_names(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
+    node.descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| name_text(t).is_some())
 }
 
-fn follows_dot(node: &SyntaxNode) -> bool {
-    let mut previous = node.prev_sibling_or_token();
-    while previous.as_ref().is_some_and(|e| e.kind().is_trivial()) {
-        previous = previous.and_then(|e| e.prev_sibling_or_token());
-    }
-    previous
-        .and_then(|e| e.into_node())
-        .and_then(Element::cast)
-        .and_then(|e| e.as_operator_identifier())
-        .is_some_and(|op| op.text() == ".")
+/// The token with a name at `offset`, which may be just after it.
+pub(super) fn name_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
+    let tokens = root.token_at_offset(offset);
+    let after = tokens.clone().right_biased();
+    let before = tokens.left_biased();
+    after
+        .into_iter()
+        .chain(before)
+        // In `a.b` the end of `a` is the start of the dot.
+        .find(|t| name_text(t).is_some_and(|name| name != "."))
 }
 
-/// Whether `node` is a block, or the body of a declaration, whose metadata
-/// imports names into it.
-fn has_imports(node: &SyntaxNode) -> bool {
-    let meta = match node.kind() {
-        SyntaxKind::BLOCK => Block::cast(node.clone())
-            .and_then(|b| b.meta())
-            .and_then(|m| m.soup()),
-        SyntaxKind::DECL_BODY => node
-            .parent()
-            .and_then(Declaration::cast)
-            .and_then(|d| d.meta())
-            .and_then(|m| m.soup()),
+/// The keys that say which monad a block tagged `:monad` is for.
+pub(super) const MONAD_KEYS: [&str; 3] = ["bind", "return", "namespace"];
+
+/// The name that the value of `declaration` is, written as a name or as a
+/// symbol.
+pub(super) fn named_by(declaration: &Declaration) -> Option<String> {
+    match declaration.body()?.soup()?.singleton()? {
+        Element::Lit(lit) => {
+            let text = lit.syntax().text().to_string();
+            Some(text.strip_prefix(':').unwrap_or(&text).to_string())
+        }
+        Element::Name(name) => Some(name.identifier()?.value().to_string()),
         _ => None,
-    };
-    meta.is_some_and(|soup| {
-        soup.elements().any(|e| match e {
-            Element::Block(b) => b.declarations().any(|d| {
-                matches!(
-                    d.head().map(|h| h.classify_declaration()),
-                    Some(DeclarationKind::Property(p)) if p.value() == "import"
-                )
-            }),
-            _ => false,
-        })
-    })
+    }
+}
+
+/// Whether the metadata of `block` is `:monad`.
+pub(super) fn is_tagged_monad(block: &Block) -> bool {
+    let meta = block.meta().and_then(|m| m.soup());
+    matches!(meta.and_then(|s| s.singleton()),
+        Some(Element::Lit(lit)) if lit.syntax().text() == ":monad")
+}
+
+/// The block that says which monad a bracket pair is for, if `declaration`
+/// defines one: `⟦{}⟧: { :monad … }`.
+pub(super) fn monad_of_pair(declaration: &Declaration) -> Option<Block> {
+    if !matches!(
+        declaration.head()?.classify_declaration(),
+        DeclarationKind::BracketBlockDef(..)
+    ) {
+        return None;
+    }
+    match declaration.body()?.soup()?.singleton()? {
+        Element::Block(block) => Some(block),
+        _ => None,
+    }
 }

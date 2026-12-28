@@ -1,0 +1,1 @@
+part: { { import: "import_lib.eu" } a: double(1) }
