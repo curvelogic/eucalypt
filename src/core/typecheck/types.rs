@@ -818,20 +818,24 @@ impl Type {
     /// Canonical union constructor implementing the §6.1 smart-constructor algorithm.
     ///
     /// Steps (in order):
-    /// 1. Flatten nested unions.
+    /// 1. Flatten nested unions, however deep. The sets of overloads that a call
+    ///    with a union operand leaves (a union of unions) become one set.
     /// 2. Absorb `Any` — if any member is `Any`, return `Any`.
     /// 3. Drop `Never`.
     /// 4. Deduplicate.
     /// 5. Absorb literals into bases.
     /// 6. Normalise — empty → `Never`; singleton → unwrap; else `Union`.
     pub fn union(types: impl IntoIterator<Item = Type>) -> Type {
-        let mut flat: Vec<Type> = Vec::new();
-        for ty in types {
-            match ty {
-                Type::Union(vs) => flat.extend(vs),
-                other => flat.push(other),
+        fn flatten(types: Vec<Type>, flat: &mut Vec<Type>) {
+            for ty in types {
+                match ty {
+                    Type::Union(variants) => flatten(variants, flat),
+                    other => flat.push(other),
+                }
             }
         }
+        let mut flat: Vec<Type> = Vec::new();
+        flatten(types.into_iter().collect(), &mut flat);
 
         if flat.iter().any(|t| matches!(t, Type::Any)) {
             return Type::Any;

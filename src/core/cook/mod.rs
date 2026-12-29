@@ -40,7 +40,7 @@ pub fn cook_with_prelude(
     source_map: &mut SourceMap,
 ) -> Result<RcExpr, CoreError> {
     height::check(&expr)?;
-    let prepped = fixity::distribute_with_prelude(expr, prelude_operators, source_map)?;
+    let prepped = fixity::distribute_with_prelude(expr, prelude_operators)?;
     Cooker::new(source_map).cook_(prepped)
 }
 
@@ -222,7 +222,7 @@ impl<'smap> Cooker<'smap> {
     /// definition site to call site so the shunting yard algo can do
     /// its work.
     fn distribute_fixities(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
-        fixity::distribute(expr, self.source_map)
+        fixity::distribute(expr)
     }
 
     /// Infer anaphora in gaps and insert them explicitly.

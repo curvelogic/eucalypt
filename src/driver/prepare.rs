@@ -1,5 +1,4 @@
 //! Prepare core expression for evaluation
-use crate::core::cook::fixity::untype_library_operators;
 use crate::core::expr::RcExpr;
 use crate::core::target::Target;
 use crate::core::typecheck::check::resolve_type_strings;
@@ -302,6 +301,9 @@ pub fn prepare(
         loader.set_resolved_typedata(resolved);
     }
 
+    // Nothing after this reads the types of the library's operators.
+    loader.drop_library_operator_types();
+
     // Hoist inlinable namespace members to top-level bindings.
     //
     // This pass lifts `Lam(_, true, _)` and `Intrinsic` members of namespace
@@ -532,7 +534,6 @@ fn dump_core(
         // The definition of a type that `expr` names may have been pruned, so
         // write what the name stands for, as evaluation would use it.
         let expr = resolve_typedata_aliases(expr, loader.resolved_typedata())?;
-        let expr = untype_library_operators(&expr, loader.source_map());
         let quoted = export::quote_embed_core_unit(&expr).map_err(|reason| {
             io::Error::other(format!(
                 "this core expression cannot be written with --embed: {reason}"

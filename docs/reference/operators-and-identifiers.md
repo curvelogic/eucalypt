@@ -31,14 +31,14 @@ identifier by surrounding them in single quotes. This is the only use
 of single quotes in eucalypt. This can be useful when you want to use
 file paths or other external identifiers as block keys for instance:
 
-```eu,notest
+```eu
 home: {
   '.bashrc': false
   '.emacs.d': false
   'notes.txt': true
 }
 
-z: home.'notes.txt'
+z: home.'notes.txt'  # => true
 ```
 
 ## Normal identifiers
@@ -84,9 +84,14 @@ y: { z: 100 r: z //=> 100 }
 
 But beware trying to access the outer value:
 
-```eu,notest
+```eu,fails
 name: "foo"
-x: { name: name }   # error: binding 'name' refers to itself
+x: { name: name }
+```
+
+```text
+error: binding 'name' refers to itself — this will always diverge
+...
 ```
 
 Accessing shadowed values is not yet easily possible unless you can
@@ -194,7 +199,7 @@ table is verified against `named_precedence` in
 **User-defined operators** default to left-associative, precedence 50.
 Set custom values via metadata:
 
-```eu,notest
+```eu
 ` { associates: :right precedence: :sum }
 (x +++ y): x + y
 ```

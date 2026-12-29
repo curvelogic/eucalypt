@@ -70,16 +70,12 @@ your pipelines automatically.
   its type depends on a runtime value, like `lookup`), the checker
   makes no assumptions about the result. This is correct — eucalypt
   is gradual, not fully statically typed.
-- **Unannotated functions.** Code without `type:` annotations is
-  treated as `any -> any -> ... -> any`. The checker stays silent
-  rather than guessing.
+- **Calls to unannotated functions.** A function without a `type:`
+  annotation is treated as `any -> any -> ... -> any`, so its
+  arguments and result are not checked at a call. Its body is, with
+  parameters of unknown type: `f(x): x + "a"` warns.
 - **Dynamic block construction.** `block(kvs)` constructs a block
   from a list of pairs at runtime; the checker cannot know its shape.
-- **Most mismatches at calls to the prelude's operators.** The `type:`
-  of `+`, `;` and the like is checked at a call site only for a value
-  that can never be called — a number, string, symbol, boolean, null or
-  date-time — passed where the operator's type takes a function (see
-  [Operators](#operators)).
 
 ---
 
@@ -132,13 +128,30 @@ Operators use the same metadata syntax:
 An operator you define is checked as a function is: its body against its
 `type:`, and the operands at each call.
 
-At a call to one of the prelude's operators, the checker uses its type
-for one check only: a value that can never be called — a number, string,
-symbol, boolean, null or date-time — passed where the type takes a
-function is a warning. `inc ; 5` warns, since `;` composes two
-functions; `5 + "a"` does not. When such a value is later called, the
-runtime error names it and points back at the operand it came from,
-however far away the call is:
+The prelude's operators are checked in the same way, wherever they
+appear: `5 + "a"`, `xs map(+ "a")` and `str.of ; (+ 1)` all warn.
+
+```
+warning: type mismatch calling '+': no matching overload
+  ┌─ m.eu:1:8
+  │
+1 │ x: 5 + "a"
+  │        ^^^ expected number | array, found "a"
+```
+
+- An operand of unknown type is accepted, as an argument is.
+- An operand whose type says that it may fail, such as `nth(0, xs) + 1`,
+  warns: `nth` gives a `T!` (see [`T!`](#t-a-t-that-may-fail)).
+- `=` and `≠` compare values of any types, so they never warn.
+- `t !! 1`, with a literal index, has the type of that element of a
+  tuple, and `filter` with one of the prelude's type tests, such as
+  `number?`, gives a list of that type.
+
+A value that can never be called — a number, string, symbol, boolean,
+null or date-time — passed where an operator takes a function is also
+remembered. `inc ; 5` warns, since `;` composes two functions, and when
+the value is later called, the runtime error names it and points back at
+the operand it came from, however far away the call is:
 
 ```
 error: tried to call the number -1 as a function
@@ -254,7 +267,8 @@ The checker assigns precise types to list literals:
 | `[42, "hello"]` | `Tuple([number, string])` | Heterogeneous; `head` gives `number` |
 | `[e1..e17, ...]`| `NonEmpty([T])`       | >16 elements → non-empty homogeneous   |
 
-`cons(h, t)` and `h ‖ t` both return `NonEmpty([a])`.
+`cons(h, t)` and `h ‖ t` both return a `NonEmpty` list, of the types of `h` and
+of the items of `t`.
 
 ### Tuples
 
@@ -583,8 +597,24 @@ to-upper-or-double: ...
 
 Overloaded operators use union types:
 ```
-+   : number -> number -> number | [a] -> [a] -> [a] | array -> array -> array
++   : number -> number -> number | array -> array -> array
+      | array -> number -> array | number -> array -> array
 <   : number -> number -> bool | string -> string -> bool | symbol -> symbol -> bool
+      | datetime -> datetime -> bool
+```
+
+A call uses the overload whose parameters take the arguments. When an argument
+of unknown type suits several, the result is the type they agree on, or `any`.
+When an argument may be of several types, each must suit an overload. So must
+the arguments after it, whichever type it is, and the result may be that of any
+of those overloads:
+
+```eu,notest
+` { type: s"(number | string) → bool" }
+f(x): x < 1       # warns: a string cannot be compared with 1
+
+` { type: s"(number | array) → (number | array)" }
+g(x): x + 1       # a number or an array
 ```
 
 ### Recursive types
@@ -1112,7 +1142,8 @@ describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
 ```
 
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
-`block?`, `nil?`, `null?`, `non-nil?`. The prelude's `not` (or `¬`)
+`block?`, `nil?`, `null?`, `non-nil?`. `x = null` narrows as `x null?`
+does, and `x ✓` and `x != null` (or `≠`) as its opposite. The prelude's `not` (or `¬`)
 applied to a condition swaps its true-branch and false-branch narrowing.
 A test inside a branch adds to what the branch already knows, and each
 clause of a `cond` knows that the ones before it failed. A test never

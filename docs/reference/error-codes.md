@@ -33,7 +33,7 @@ the value was evaluated.
 
 **Example:**
 
-```eucalypt
+```eu,fails
 a: "3"
 result: a + 1
 ```
@@ -47,6 +47,8 @@ error[EU-EVAL-TYPE]: type mismatch: expected number, found string "3"
   │
   = to convert a string to a number, use 'num', e.g. 's num'
   = to concatenate strings, use string interpolation or 'str.join-on' instead of '+'
+  = while evaluating (outermost first):
+    - result at example.eu:2:11
 ```
 
 **How to fix it:** convert the value to the type the operator expects
@@ -65,7 +67,7 @@ to look.
 
 **Example:**
 
-```eucalypt
+```eu,fails
 { import: "contract.eu" }
 schema: s"{ name: string, port: number }"
 config: { name: "web", port: "8080", debug: true } ensure(schema)
@@ -73,13 +75,15 @@ config: { name: "web", port: "8080", debug: true } ensure(schema)
 
 ```text
 error[EU-EVAL-CONTRACT]: contract violation: 2 violations against {name: string, port: number}
-  ┌─ example.eu:3:51
+  ┌─ example.eu:3:52
   │
 3 │ config: { name: "web", port: "8080", debug: true } ensure(schema)
-  │                                                   ^^^^^^^^^^^^^^
+  │                                                    ^^^^^^^^^^^^^^
   │
   = port: expected number, found string
   = (root): unexpected keys: debug
+  = while evaluating (outermost first):
+    - config at example.eu:3:52
 ```
 
 **How to fix it:** correct the data at each path the notes name, or widen
@@ -101,7 +105,10 @@ value cannot be rendered as TOML either.
 
 **Example:** given `big.json` holding `{"n": 9999999999999999999}`,
 
-```eucalypt
+<!-- doctest file=big.json
+{"n": 9999999999999999999}
+-->
+```eu,fails
 ` { target: :main output: :yaml import: "data=big.json" }
 main: data.n
 ```
@@ -111,10 +118,12 @@ error[EU-RENDER-UNREPRESENTABLE]: cannot represent this value in YAML output: th
   ┌─ example.eu:2:7
   │
 2 │ main: data.n
-  │       ^^^^^^
+  │       ^^^^
   │
   = render to a format that can carry the value — 'json', 'edn', 'text' and 'eu' output all keep integers of this magnitude
   = to keep the exact digits in this format, convert the value to a string first with 'str', e.g. 'n str'
+  = while evaluating (outermost first):
+    - main at example.eu:2:7
 ```
 
 **How to fix it:** render to a format that can carry the value — `-x
@@ -162,54 +171,60 @@ itself has no end to its nesting, so it always passes the limit.
 
 **Example (document shape):**
 
-```eucalypt
+```eu,fails
 ` { target: :main format: :html }
 main: { a: 1 b: 2 }
 ```
 
 ```text
 error[EU-RENDER-SHAPE]: cannot render this document as html: the value to render is a block, but markup output needs a hiccup element — a list whose first item is the tag
-  = html output renders hiccup markup: a list of tag, attribute block and contents, e.g. '[:div, { id: "top" }, "hello"]'
-  = select the markup value with a target or '-e', e.g. 'eu -x html -e page.eu'; rendering a whole unit gives html the unit's block, which is not markup
-  = to render arbitrary data instead, choose a format that accepts any shape, such as 'yaml', 'json' or 'text'
+ = html output renders hiccup markup: a list of tag, attribute block and contents, e.g. '[:div, { id: "top" }, "hello"]'
+ = select the markup value with a target or '-e', e.g. 'eu -x html -e page.eu'; rendering a whole unit gives html the unit's block, which is not markup
+ = to render arbitrary data instead, choose a format that accepts any shape, such as 'yaml', 'json' or 'text'
 ```
 
 **Example (name in html):**
 
-```eucalypt
+```eu,fails
 ` { target: :main format: :html }
 main: [:p, { 'data id': 1 }, "text"]
 ```
 
 ```text
 error[EU-RENDER-SHAPE]: cannot render this document as html: "data id" cannot be the name of an attribute
-  = the name of an attribute must not be empty and must not contain white space, control characters, quotes, '<', '>', '/' or '='
-  = html has no way to escape a character in a name, only in text and attribute values
+ = the name of an attribute must not be empty and must not contain white space, control characters, quotes, '<', '>', '/' or '='
+ = html has no way to escape a character in a name, only in text and attribute values
 ```
 
 **Example (block key):**
 
-```eucalypt
+```eu,fails
 ` { target: :main format: :json }
 main: kv-block(1, "a")
 ```
 
 ```text
+warning: type mismatch calling 'kv-block'
+  ┌─ example.eu:2:16
+  │
+2 │ main: kv-block(1, "a")
+  │                ^ expected symbol, found number
+
 error[EU-RENDER-SHAPE]: cannot render this document as JSON: a block key is the number 1, but JSON object keys must be text
-  = give the block symbol keys, e.g. 'kv-block(:one, "a")', or convert the key to text with 'str' before rendering
-  = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged
+ = give the block symbol keys, e.g. 'kv-block(:one, "a")', or convert the key to text with 'str' before rendering
+ = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged
 ```
 
 **Example (nesting):**
 
-```eucalypt
+```eu,fails
 main: { name: "loop" self: main }
 ```
 
 ```text
 error[EU-RENDER-SHAPE]: cannot render this document as YAML: the value is nested too deeply: more than 10000 levels of lists and blocks
-  = a list or block that contains itself nests without end
-  = a chain built as nested pairs renders as one level when it is made a flat list instead
+ = a list or block that contains itself nests without end
+ = a chain built as nested pairs renders as one level when it is made a flat list instead
 ```
 
 **How to fix it:** for a shape mismatch, build the value as hiccup

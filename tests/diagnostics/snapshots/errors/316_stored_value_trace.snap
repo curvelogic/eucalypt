@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/316_stored_value_trace.eu:3:8
 help-lines: 0
@@ -18,12 +18,18 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+  ┌─ tests/harness/errors/316_stored_value_trace.eu:3:10
+  │
+3 │   v: n + "x"
+  │          ^^^ expected number | array, found "x"
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found string "x"
   ┌─ tests/harness/errors/316_stored_value_trace.eu:3:8
   │
 2 │ ╭ g(n): {
 3 │ │   v: n + "x"
-  │ │        ^
+  │ │        ^ --- expected number | array, found "x"
 4 │ │   d: dict.empty dict.assoc(:v, v)
 5 │ │ }.d dict.get(:v)
   │ │   - ------------ called from here
