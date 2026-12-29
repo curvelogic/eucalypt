@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       seconds:
-        description: 'Seconds to fuzz each target'
+        description: 'Seconds to fuzz each target, at most 1500'
         required: false
         default: '1200'
 
@@ -75,7 +75,13 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           SECONDS_TO_RUN: ${{ inputs.seconds || '1200' }}
-        run: fuzz/run.sh "$TARGET" "$SECONDS_TO_RUN"
+        run: |
+          # More would not leave the step time to build and to minimise.
+          if [ "$SECONDS_TO_RUN" -gt 1500 ]; then
+            echo "seconds must be at most 1500, not $SECONDS_TO_RUN." >&2
+            exit 2
+          fi
+          fuzz/run.sh "$TARGET" "$SECONDS_TO_RUN"
 
       - name: Report crashes
         if: failure() || cancelled()
@@ -83,6 +89,13 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           shopt -s nullglob
+          # A step that is cut short can leave the fuzzer running, and files
+          # that fuzz/run.sh would have deleted because they are not findings.
+          pkill -KILL -x "$TARGET" || true
+          rm -f "fuzz/artifacts/$TARGET"/slow-unit-*
+          if [ "$TARGET" = fuzz_evaluator ]; then
+            rm -f "fuzz/artifacts/$TARGET"/{timeout,oom}-*
+          fi
           for input in fuzz/artifacts/"$TARGET"/*; do
             {
               echo "### $TARGET: $(basename "$input")"

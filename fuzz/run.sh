@@ -69,7 +69,7 @@ touch "$started"
 # Runs too if the script is stopped, so that only findings are ever reported.
 tidy() {
   find "$artifacts" -type f -newer "$started" ! \( "${findings[@]}" \) -delete
-  rm -rf "$work"
+  rm -rf "$work" "$corpus.minimised"
 }
 trap tidy EXIT
 status=0
@@ -81,13 +81,17 @@ status=0
 # The exit status alone does not say whether there was a finding. It is 0 after
 # a crash on an input that was already in the corpus, and 70 or 71 if the last
 # worker to stop met a timeout or ran out of memory, even one to be ignored.
-found=$(find "$artifacts" -type f -newer "$started" \( "${findings[@]}" \))
-if [ -n "$found" ]; then
-  printf 'Inputs that %s failed on:\n%s\n' "$target" "$found" >&2
-  exit 1
-fi
+fail_on_findings() {
+  local found
+  found=$(find "$artifacts" -type f -newer "$started" \( "${findings[@]}" \))
+  if [ -n "$found" ]; then
+    printf 'Inputs that %s failed on:\n%s\n' "$target" "$found" >&2
+    exit 1
+  fi
+}
+fail_on_findings
 case $ignore$status in
-  00 | 10 | 170 | 171) echo "$target: no findings." ;;
+  00 | 10 | 170 | 171) ;;
   *)
     echo "$target stopped with status $status and left no input." >&2
     exit "$status"
@@ -95,17 +99,28 @@ case $ignore$status in
 esac
 
 # Keep only the inputs that add coverage. The next run replays them all before
-# it fuzzes, and that counts towards its time. After a finding the corpus is
-# left as it is, so that the next run meets the same input.
-mkdir "$work/corpus" "$work/artifacts"
-if "$fuzzer" -merge=1 -artifact_prefix="$work/artifacts/" -max_len=4096 \
-  -timeout=30 -rss_limit_mb=2560 "$work/corpus" "$corpus" >"$work/log" 2>&1 &&
-  [ -n "$(ls -A "$work/corpus")" ]; then
+# it fuzzes, and that counts towards its time. After a finding, which this can
+# make too, the corpus is left as it is, so that the next run meets the same
+# input. It gets ten minutes at most, where there is a `timeout`.
+limit=()
+if command -v timeout >/dev/null; then
+  limit=(timeout -s KILL 600)
+fi
+minimised=$corpus.minimised
+rm -rf "$minimised"
+mkdir "$minimised"
+status=0
+${limit[@]+"${limit[@]}"} "$fuzzer" -merge=1 -artifact_prefix="$artifacts/" -max_len=4096 \
+  -timeout=30 -rss_limit_mb=2560 "$minimised" "$corpus" >"$work/log" 2>&1 ||
+  status=$?
+fail_on_findings
+if [ "$status" -eq 0 ] && [ -n "$(ls -A "$minimised")" ]; then
   before=$(find "$corpus" -type f | wc -l)
-  rm -rf "$corpus"
-  mv "$work/corpus" "$corpus"
+  mv "$corpus" "$work/corpus"
+  mv "$minimised" "$corpus"
   echo "$target: kept $(find "$corpus" -type f | wc -l) of $before inputs."
 else
   tail -n 20 "$work/log" >&2
   echo "$target: could not minimise the corpus; kept it all." >&2
 fi
+echo "$target: no findings."
