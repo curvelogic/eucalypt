@@ -1,0 +1,36 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/617_wrong_argument_head
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/617_wrong_argument_head.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/617_wrong_argument_head.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling 'head'
+  ┌─ tests/harness/errors/617_wrong_argument_head.eu:2:9
+  │
+2 │ r: head(identity)
+  │         ^^^^^^^^ expected [a], found a → a
+
+error[EU-EVAL-TYPE]: head requires a list, found <function>
+  ┌─ tests/harness/errors/617_wrong_argument_head.eu:2:4
+  │
+2 │ r: head(identity)
+  │    ^^^^^^^^^^^^^^
+  │         │
+  │         expected [a], found a → a
+  │
+  = while evaluating (outermost first):
+    - r at 617_wrong_argument_head.eu:2:4

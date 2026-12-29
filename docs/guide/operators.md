@@ -48,7 +48,7 @@ declaration, so (unlike a function) it *is* rendered in the output.
 The empty set `∅` is the only nullary operator in the standard prelude,
 but you can define your own:
 
-```eu,notest
+```eu
 (★): 42
 answer: ★
 ```
@@ -159,10 +159,18 @@ Integers are signed 64-bit. When `+`, `-`, `*` or `^` on two such integers
 gives a result outside that range, evaluation stops with a `numeric overflow` error
 pointing at the operator, rather than losing precision:
 
-```eu,notest
+```eu
 a: 2 ^ 62    # 4611686018427387904, an integer
 b: 2.0 ^ 63  # a float, as an operand is a float
-c: 2 ^ 63    # error: numeric overflow
+```
+
+```eu,fails
+c: 2 ^ 63
+```
+
+```text
+error: numeric overflow: result of operating on 2 and 63 is out of range
+...
 ```
 
 An integer written in source, or read from JSON, YAML, TOML or EDN, must
@@ -183,11 +191,13 @@ with `numeric overflow` once `a * b` passes 2^63. Each returns the
 residue in `[0, m)`, so negative operands are normalised:
 
 ```eu
-big: mulmod(9223372036854775807, 9223372036854775806, 9223372036854775783)  # 552
-pow: powmod(3, 1000000000000, 1000000007)                                   # 570188345
-inv: modinv(3, 7)                                                           # 5, as 3 * 5 = 15 = 1 (mod 7)
-neg: mulmod(-1, 1, 7)                                                       # 6
+big: mulmod(9223372036854775807, 9223372036854775806, 9223372036854775783)  # => 552
+pow: powmod(3, 1000000000000, 1000000007)                                   # => 570188345
+inv: modinv(3, 7)                                                           # => 5
+neg: mulmod(-1, 1, 7)                                                       # => 6
 ```
+
+Here `inv` is 5 because `3 * 5` is 15, which is 1 modulo 7.
 
 The modulus must be at least 1 and the operands whole numbers: a float
 such as `7.0` is read as `7`, and a fractional operand such as `2.5` is
@@ -243,7 +253,7 @@ tagged: 42 // { note: "the answer" }
 
 The metadata can be retrieved with `meta`:
 
-```eu,notest
+```eu,continues
 note: meta(tagged).note
 ```
 

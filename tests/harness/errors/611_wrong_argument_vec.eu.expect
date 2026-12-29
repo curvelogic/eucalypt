@@ -1,0 +1,3 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*type mismatch: expected vec, found list"
+location: 2:4

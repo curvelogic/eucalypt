@@ -12,7 +12,9 @@ use std::fs;
 
 /// Signatures that deliberately express alternative arrow types.
 const OVERLOADS: &[&str] = &[
-    "number → number → number | array → array → array",
+    "number → number → number | array → array → array | array → number → array | number → array → array",
+    "(b → c) → (a → b) → a → c | Lens(a, b) → Lens(b, c) → Lens(a, c) | Traversal(a, b) → Traversal(b, c) → Traversal(a, c)",
+    "(a → b) → (b → c) → a → c | Lens(b, c) → Lens(a, b) → Lens(a, c) | Traversal(b, c) → Traversal(a, b) → Traversal(a, c)",
     "number → number → bool | string → string → bool | symbol → symbol → bool | datetime → datetime → bool",
     "[a] → number → a | array → [number] → number",
 ];

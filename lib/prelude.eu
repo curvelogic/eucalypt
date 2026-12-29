@@ -180,7 +180,7 @@ random: monad{bind: random-bind, return: random-ret} {
     rest: pair tail head
   }
 
-  ` { doc: "random.int(n) - state-monad action returning a random integer in [0,n)."
+  ` { doc: "random.int(n) - state-monad action returning a random integer in [0,n); an error unless `n` is a whole number above 0 and below 2^64."
       type: s"number → any → {value: number, rest: any, ..}" }
   int(n, s): {
     pair: __STREAM_INT(n, s)
@@ -284,7 +284,7 @@ seq: __SEQ
 then(t, f, c): if(c, t, f)
 
 ` { doc: "`when(p?, f, x)` - when `x` satisfies `p?` apply `f` else pass through unchanged."
-    type: s"(a → bool) → (a → a) → a → a" }
+    type: s"(a → bool) → (a → b) → a → (a | b)" }
 when(p?, f, x): if(x p?, x f, x)
 
 ##
@@ -292,15 +292,15 @@ when(p?, f, x): if(x p?, x f, x)
 ##
 
 ` { doc: "`cons(h, t)` - construct new list by prepending item `h` to list `t`."
-    type: s"a → [a] → NonEmpty([a])" }
+    type: s"a → [b] → NonEmpty([(a | b)])" }
 cons: __CONS
 
 ` { doc: "`snoc(x, l)` - append element `x` to the end of list `l`."
-    type: s"a → [a] → [a]" }
+    type: s"a → [b] → [(a | b)]" }
 snoc(x, l): l ++ [x]
 
 ` { doc: "`x ‖ xs` - prepend element `x` to list `xs`. Right-associative cons operator."
-    type: s"a → [a] → NonEmpty([a])"
+    type: s"a → [b] → NonEmpty([(a | b)])"
     associates: :right
     precedence: 55 }
 (x ‖ xs): __CONS(x, xs)
@@ -311,6 +311,7 @@ snoc(x, l): l ++ [x]
 head: __HEAD
 
 ` { doc: "`↑xs` - return first element of list `xs`. Tight-binding prefix operator."
+    type: s"[a] → a"
     precedence: 95 }
 (↑ xs): xs head
 
@@ -327,6 +328,7 @@ non-nil?: nil? complement
 null?: = null
 
 ` { doc: "`x✓` - `true` if `x` is not null, `false` otherwise. Postfix not-null check operator."
+    type: s"any → bool"
     precedence: :bool-unary }
 (x ✓): not(x = null)
 
@@ -376,11 +378,11 @@ sym: __SYM
 merge: __MERGE
 
 ` { doc: "`deep-merge(b1, b2)` - deep merge block `b2` on top of `b1`, merges nested blocks but not lists."
-    type: s"{..} → {..} → {..}" }
+    type: s"{..} → {..} → any" }
 deep-merge: __DEEPMERGE
 
 ` { doc: "`l << r` - deep merge block `r` on top of `l`, merging nested blocks, not lists."
-    type: s"{..} → {..} → {..}"
+    type: s"{..} → {..} → any"
     export: :suppress
     associates: :left
     precedence: :append }
@@ -588,10 +590,12 @@ match?(pat, target): {
 not: __NOT
 
 ` { doc: "`!x` - not x, toggle boolean."
+    type: s"bool → bool"
     precedence: :bool-unary }
 (! b): b not
 
 ` { doc: "`¬x` - not x, toggle boolean."
+    type: s"bool → bool"
     precedence: :bool-unary }
 (¬ b): b not
 
@@ -638,21 +642,21 @@ or: __OR
 ##
 
 ` { doc: "`l = r` - `true` if and only if value `l` equals value `r`. Sets and dicts are equal when their contents are; two blocks must also have their keys in the same order."
-    type: s"a → a → bool"
+    type: s"any → any → bool"
     export: :suppress
     associates: :left
     precedence: :eq }
 (l = r): __EQ(l, r)
 
 ` { doc: "`l != r` - `true` if and only if value `l` is not equal to value `r`."
-    type: s"a → a → bool"
+    type: s"any → any → bool"
     export: :suppress
     associates: :left
     precedence: :eq }
 (l != r): not(__EQ(l, r))
 
 ` { doc: "`l ≠ r` - `true` if and only if value `l` is not equal to value `r`."
-    type: s"a → a → bool"
+    type: s"any → any → bool"
     export: :suppress
     associates: :left
     precedence: :eq }
@@ -663,14 +667,14 @@ or: __OR
 ##
 
 ` { doc: "`l + r` - adds `l` and `r`. For numbers, both must be numeric. For arrays, performs element-wise addition; one operand may be a scalar."
-    type: s"number → number → number | array → array → array"
+    type: s"number → number → number | array → array → array | array → number → array | number → array → array"
     export: :suppress
     associates: :left
     precedence: :sum }
 (l + r): __ADD(l, r)
 
 ` { doc: "`l - r` - subtracts `r` from `l`. For numbers, both must be numeric. For arrays, performs element-wise subtraction; one operand may be a scalar."
-    type: s"number → number → number | array → array → array"
+    type: s"number → number → number | array → array → array | array → number → array | number → array → array"
     export: :suppress
     associates: :left
     precedence: :sum }
@@ -684,14 +688,14 @@ or: __OR
 (l ^ r): __POW(l, r)
 
 ` { doc: "`l * r` - multiplies `l` and `r`. For numbers, both must be numeric. For arrays, performs element-wise multiplication; one operand may be a scalar."
-    type: s"number → number → number | array → array → array"
+    type: s"number → number → number | array → array → array | array → number → array | number → array → array"
     export: :suppress
     associates: :left
     precedence: :prod }
 (l * r): __MUL(l, r)
 
 ` { doc: "`l / r` - floor division of `l` by `r` for numbers (rounds toward negative infinity; always returns integer). For arrays, performs element-wise division; one operand may be a scalar."
-    type: s"number → number → number | array → array → array"
+    type: s"number → number → number | array → array → array | array → number → array | number → array → array"
     export: :suppress
     associates: :left
     precedence: :prod }
@@ -1222,7 +1226,7 @@ str: {
       type: s"string → number" }
   len: count ∘ letters
 
-  ` { doc: "`format(spec, x)` - format `x` using printf-style format `spec` (`%d`, `%x`, `%X`, `%o`, `%b`, `%f`, `%e`, `%s`, with width and flags). Pipeline-friendly: `255 str.format` with a spec argument."
+  ` { doc: "`format(spec, x)` - format `x` using printf-style format `spec` (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%b`, `%f`, `%F`, `%e`, `%E`, `%g`, `%G`, `%c`, `%s` or `%%`, with flags `-`, `0` and `+`, a width and a precision); anything else is an error. Pipeline-friendly: `255 str.format` with a spec argument."
       type: s"string → any → string" }
   format(spec, x): __FMT(x, spec)
 
@@ -1344,14 +1348,14 @@ const(k, _): k
 compose(f, g, x): x g f
 
 ` { doc: "`(f ∘ g)` - return composition of `f` and `g` (`g` then `f`)"
-    type: s"(b → c) → (a → b) → (a → c)"
+    type: s"(b → c) → (a → b) → a → c | Lens(a, b) → Lens(b, c) → Lens(a, c) | Traversal(a, b) → Traversal(b, c) → Traversal(a, c)"
     export: :suppress
     associates: :right
     precedence: 88 }
 (f ∘ g): compose(f, g)
 
 ` { doc: "`(f ; g)` - return composition of `f` then `g`"
-    type: s"(a → b) → (b → c) → (a → c)"
+    type: s"(a → b) → (b → c) → a → c | Lens(b, c) → Lens(a, b) → Lens(a, c) | Traversal(b, c) → Traversal(a, b) → Traversal(a, c)"
     export: :suppress
     associates: :left
     precedence: 88 }
@@ -1413,11 +1417,11 @@ fnil(f, v, x): if(x = null, f(v), f(x))
 #
 
 ` { doc: "`with-meta(m, e)` - add metadata block `m` to expression `e`."
-    type: s"{..} → a → a" }
+    type: s"({..} | symbol | string) → a → a" }
 with-meta: __WITHMETA
 
 ` { doc: "`e // m` - add metadata block `m` to expression `e`."
-    type: s"a → {..} → a"
+    type: s"a → ({..} | symbol | string) → a"
     export: :suppress
     associates: :left
     precedence: :meta }
@@ -1460,7 +1464,7 @@ assert(p?, s, v): if(v p?, v, panic(s))
     On success: return true.
     On failure (normal mode): panic with diagnostic.
     On failure (test mode): emit diagnostic to stderr, return false."
-    type: s"a → a → bool"
+    type: s"any → any → bool"
     export: :suppress
     associates: :left
     precedence: :meta }
@@ -1492,7 +1496,7 @@ assert(p?, s, v): if(v p?, v, panic(s))
     On success: return e (pass-through).
     On failure (normal mode): panic with diagnostic.
     On failure (test mode): emit diagnostic to stderr, return false."
-    type: s"a → a → a"
+    type: s"a → any → a"
     export: :suppress
     associates: :left
     precedence: :meta }
@@ -1804,15 +1808,15 @@ __filter-loop(p?, keep): {
 remove(p?, l): l filter(p? complement)
 
 ` { doc: "`append(l1, l2)` - concatenate two lists `l1` and `l2`."
-    type: s"[a] → [a] → [a]" }
+    type: s"[a] → [b] → [(a | b)]" }
 append(l1, l2): foldr(cons, l2, l1)
 
 ` { doc: "`prepend(l1, l2)` - concatenate two lists with `l1` after `l2`."
-    type: s"[a] → [a] → [a]" }
+    type: s"[a] → [b] → [(a | b)]" }
 prepend: flip(append)
 
 ` { doc: "`l1 ++ l2` - concatenate lists `l1` and `l2`."
-    type: s"[a] → [a] → [a]"
+    type: s"[a] → [b] → [(a | b)]"
     export: :suppress
     associates: :left
     precedence: :append }
@@ -2482,42 +2486,42 @@ set: {
 (∅): '__SET.EMPTY'
 
 ` { doc: "`v ∈ s` - true if element `v` is a member of set `s`."
-    fixity: "infix-left"
+    associates: :left
     precedence: 40 }
 (v ∈ s): s set.contains?(v)
 
 ` { doc: "`v ∉ s` - true if element `v` is not a member of set `s`."
-    fixity: "infix-left"
+    associates: :left
     precedence: 40 }
 (v ∉ s): not(v ∈ s)
 
 ` { doc: "`a ∪ b` - union of sets `a` and `b`, as `set.union(a, b)`."
     type: s"any → any → any"
-    fixity: "infix-left"
+    associates: :left
     precedence: 75 }
 (a ∪ b): set.union(a, b)
 
 ` { doc: "`a ∩ b` - intersection of sets `a` and `b`, as `set.intersect(a, b)`. Binds tighter than `∪`."
     type: s"any → any → any"
-    fixity: "infix-left"
+    associates: :left
     precedence: 80 }
 (a ∩ b): set.intersect(a, b)
 
 ` { doc: "`a ∖ b` - elements of set `a` that are not in set `b`, as `set.diff(b, a)`. `∖` is U+2216 SET MINUS, not a backslash."
     type: s"any → any → any"
-    fixity: "infix-left"
+    associates: :left
     precedence: 75 }
 (a ∖ b): set.diff(b, a)
 
 ` { doc: "`a ⊆ b` - true if set `a` is a subset of set `b`, as `a set.subset?(b)`."
     type: s"any → any → bool"
-    fixity: "infix-left"
+    associates: :left
     precedence: 50 }
 (a ⊆ b): a set.subset?(b)
 
 ` { doc: "`a ⊇ b` - true if set `a` is a superset of set `b`, as `b set.subset?(a)`."
     type: s"any → any → bool"
-    fixity: "infix-left"
+    associates: :left
     precedence: 50 }
 (a ⊇ b): b set.subset?(a)
 
@@ -2797,20 +2801,20 @@ arr: {
       type: s"number → array → [array]" }
   unstack: '__ARRAY.UNSTACK'
 
-  ` { doc: "`arr.add(a, b)` - element-wise addition; `b` may be a scalar."
-      type: s"array → (array | number) → array" }
+  ` { doc: "`arr.add(a, b)` - element-wise addition; `a` or `b` may be a scalar, but not both."
+      type: s"(array | number) → (array | number) → array" }
   add: '__ARRAY.ADD'
 
-  ` { doc: "`arr.sub(a, b)` - element-wise subtraction; `b` may be a scalar."
-      type: s"array → (array | number) → array" }
+  ` { doc: "`arr.sub(a, b)` - element-wise subtraction; `a` or `b` may be a scalar, but not both."
+      type: s"(array | number) → (array | number) → array" }
   sub: '__ARRAY.SUB'
 
-  ` { doc: "`arr.mul(a, b)` - element-wise multiplication; `b` may be a scalar."
-      type: s"array → (array | number) → array" }
+  ` { doc: "`arr.mul(a, b)` - element-wise multiplication; `a` or `b` may be a scalar, but not both."
+      type: s"(array | number) → (array | number) → array" }
   mul: '__ARRAY.MUL'
 
-  ` { doc: "`arr.div(a, b)` - element-wise division; `b` may be a scalar."
-      type: s"array → (array | number) → array" }
+  ` { doc: "`arr.div(a, b)` - element-wise division; `a` or `b` may be a scalar, but not both."
+      type: s"(array | number) → (array | number) → array" }
   div: '__ARRAY.DIV'
 
   ` { doc: "`arr.sum(axis, a)` - sum the elements of `a` along `axis`, dropping that axis: a matrix gives a vector and a vector gives a number. An empty axis sums to 0. A number result that is not finite (from an infinity or NaN in `a`, or overflow) is an error; an array result may hold such elements, but reading one as a number (with `arr.get`, `arr.to-list` and the like) is an error. Pipeline: `a arr.sum(axis)`."

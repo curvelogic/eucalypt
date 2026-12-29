@@ -9,5 +9,5 @@ names(b): b keys
 
 bumped: scores map-values(_ + 10)
 total: scores values sum
-alice: scores lookup(:alice) + 1
+alice: scores lookup(:alice)
 all: names(scores)

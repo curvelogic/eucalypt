@@ -52,8 +52,9 @@ eu --version
 
 ...prints the version, e.g.:
 
-```text
-eu - Eucalypt v0.12.1
+<!-- notest: the version changes -->
+```text,notest
+eu - Eucalypt v0.17.0
 ```
 
 ...and...
@@ -80,6 +81,7 @@ Commands:
   lsp           Start the Language Server Protocol server
   check         Check type annotations in eucalypt source files
   doc           Extract documentation from eucalypt source files
+  error         Look up a stable error code in the catalogue (see docs/reference/error-codes.md)
   help          Print this message or the help of the given subcommand(s)
 
 Arguments:
@@ -102,30 +104,32 @@ Use `eu <command> --help` for detailed help on each subcommand.
 
 Create a file called `hello.eu`:
 
-```eu
+```eu,file=hello.eu
 greeting: "Hello, World!"
 ```
 
 Run it:
 
-```shell
+```sh
 eu hello.eu
 ```
 
 Output:
 
 ```yaml
-greeting: Hello, World!
+greeting: "Hello, World!"
 ```
 
 Try JSON output:
 
-```shell
+```sh
 eu hello.eu -j
 ```
 
 ```json
-{"greeting": "Hello, World!"}
+{
+  "greeting": "Hello, World!"
+}
 ```
 
 ## Next steps

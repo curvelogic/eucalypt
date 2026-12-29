@@ -3,7 +3,7 @@
 Eucalypt provides an optional state monad library for threading
 block-valued state through a sequence of operations. Import it with:
 
-```eu,notest
+```eu
 { import: "state.eu" }
 ```
 
@@ -41,7 +41,7 @@ A *state action* is a function from a state block to a block with
 `value` and `state` fields — the same pattern as the random monad's
 `value`/`rest` blocks:
 
-```eu,notest
+```eu
 # An action that reads the count and increments it
 count-and-inc(s): { value: s.count, state: s merge({count: s.count + 1}) }
 ```
@@ -178,7 +178,7 @@ count-item(item): { :state
   _: state.put(item, current fnil(+ 1, 0))
 }
 
-count-items(s, item): state.exec(count-item(item), s)
+count-items(s, item): state.run(count-item(item), s).state
 
 result: [:a, :b, :a, :c, :a, :b] foldl(count-items, {})
 ```
@@ -194,7 +194,7 @@ result:
 
 Under the hood, `state-bind` and `state-ret` are:
 
-```eu,notest
+```eu
 state-ret(v, s): { value: v, state: s }
 
 state-bind(action, f, s): {

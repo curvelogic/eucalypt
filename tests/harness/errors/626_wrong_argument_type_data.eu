@@ -1,0 +1,2 @@
+` "A number where type data is taken: an error that says so, with a code and a place"
+r: __TYPE_TO_DATA(3)

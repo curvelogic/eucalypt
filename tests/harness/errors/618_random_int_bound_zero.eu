@@ -1,0 +1,2 @@
+` "A random integer below 0 cannot be drawn: the bound is refused, not taken as 1"
+r: random.eval(random.int(0), random.stream(1))

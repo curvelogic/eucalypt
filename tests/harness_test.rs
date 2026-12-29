@@ -2592,8 +2592,8 @@ pub fn test_typecheck_041_narrowing_cond_no_warn() {
 }
 
 #[test]
-pub fn test_typecheck_042_narrowing_rebind_no_false_positive() {
-    run_typecheck_test("042_narrowing_rebind_no_false_positive.eu");
+pub fn test_typecheck_042_narrowing_rebind_not_narrowed() {
+    run_typecheck_test("042_narrowing_rebind_not_narrowed.eu");
 }
 
 #[test]
@@ -6264,6 +6264,18 @@ pub fn test_typecheck_222_nullable_and_fallible() {
     run_typecheck_test("222_nullable_and_fallible.eu");
 }
 
+/// Test 223: the prelude's operators check their operands
+#[test]
+pub fn test_typecheck_223_operator_operands() {
+    run_typecheck_test("223_operator_operands.eu");
+}
+
+/// Test 224: correct uses of the prelude's operators do not warn
+#[test]
+pub fn test_typecheck_224_operators_no_warning() {
+    run_typecheck_test("224_operators_no_warning.eu");
+}
+
 /// Test 225: mutually recursive aliases, and an inner alias of an outer's name
 #[test]
 pub fn test_typecheck_225_aliases_that_share_names() {
@@ -6274,6 +6286,18 @@ pub fn test_typecheck_225_aliases_that_share_names() {
 #[test]
 pub fn test_typecheck_226_abstract_constructor_argument() {
     run_typecheck_test("226_abstract_constructor_argument.eu");
+}
+
+/// Test 227: the bodies of functions without annotations are checked
+#[test]
+pub fn test_typecheck_227_unannotated_function_bodies() {
+    run_typecheck_test("227_unannotated_function_bodies.eu");
+}
+
+/// Test 228: correct functions without annotations do not warn
+#[test]
+pub fn test_typecheck_228_unannotated_function_bodies_no_warning() {
+    run_typecheck_test("228_unannotated_function_bodies_no_warning.eu");
 }
 
 /// Test 229: aliases mean what they do in the scope that declares them, and
@@ -9121,6 +9145,46 @@ pub fn test_error_506_format_precision_out_of_range() {
     run_error_test(&error_opts("506_format_precision_out_of_range.eu"));
 }
 
+#[test]
+pub fn test_error_592_format_fraction_as_integer() {
+    run_error_test(&error_opts("592_format_fraction_as_integer.eu"));
+}
+
+#[test]
+pub fn test_error_593_format_negative_as_unsigned() {
+    run_error_test(&error_opts("593_format_negative_as_unsigned.eu"));
+}
+
+#[test]
+pub fn test_error_594_format_unknown_flag() {
+    run_error_test(&error_opts("594_format_unknown_flag.eu"));
+}
+
+#[test]
+pub fn test_error_595_format_length_modifier() {
+    run_error_test(&error_opts("595_format_length_modifier.eu"));
+}
+
+#[test]
+pub fn test_error_596_format_text_as_number() {
+    run_error_test(&error_opts("596_format_text_as_number.eu"));
+}
+
+#[test]
+pub fn test_error_597_format_flag_without_meaning() {
+    run_error_test(&error_opts("597_format_flag_without_meaning.eu"));
+}
+
+#[test]
+pub fn test_error_598_format_checked_for_any_value() {
+    run_error_test(&error_opts("598_format_checked_for_any_value.eu"));
+}
+
+#[test]
+pub fn test_error_599_format_several_characters_as_one() {
+    run_error_test(&error_opts("599_format_several_characters_as_one.eu"));
+}
+
 /// An epoch time past the last year is an error, not a panic (eu-tdelk).
 #[test]
 pub fn test_error_507_epoch_timestamp_out_of_range() {
@@ -9489,14 +9553,15 @@ pub fn test_unit_metadata_and_named_prelude_in_both_prelude_modes() {
          ` { type: \"Count\" }\ntotal: \"nope\"\n",
     );
     let mismatch = "expected number, found \"nope\"";
+    let leading = "the expression at the start of this file is taken as metadata";
     // A deprecated name is reported in metadata as it is elsewhere.
     file("old.eu", "` { deprecated: \"use new\" }\nold(x): x\n");
     file("uses-old.eu", "{ n: { m: old(3) } }\nx: 1\n");
 
     // Arguments, exit code, stdout, and a part of stderr (empty: no stderr).
     let cases: [(&[&str], i32, &str, &str); 17] = [
-        (&["bare.eu"], 0, "---\n{}\n", ""),
-        (&["check", "--strict", "long.eu"], 0, "", ""),
+        (&["bare.eu"], 0, "---\n{}\n", leading),
+        (&["check", "long.eu"], 0, "", leading),
         (&["too-long.eu"], 1, "", "expression nested too deeply"),
         (&["meta.eu"], 0, "---\nx: 1\n", ""),
         (&["check", "--strict", "alias.eu"], 1, "", mismatch),
@@ -10103,6 +10168,61 @@ pub fn test_explain_does_not_evaluate() {
 }
 
 #[test]
+pub fn test_typecheck_240_metadata_wrong_values() {
+    run_typecheck_test("240_metadata_wrong_values.eu");
+}
+
+#[test]
+pub fn test_typecheck_241_metadata_near_misses() {
+    run_typecheck_test("241_metadata_near_misses.eu");
+}
+
+#[test]
+pub fn test_typecheck_242_metadata_of_your_own() {
+    run_typecheck_test("242_metadata_of_your_own.eu");
+}
+
+#[test]
+pub fn test_typecheck_243_deprecated_false() {
+    run_typecheck_test("243_deprecated_false.eu");
+}
+
+#[test]
+pub fn test_typecheck_244_leading_comparison() {
+    run_typecheck_test("244_leading_comparison.eu");
+}
+
+#[test]
+pub fn test_typecheck_245_leading_list() {
+    run_typecheck_test("245_leading_list.eu");
+}
+
+#[test]
+pub fn test_typecheck_246_leading_blocks() {
+    run_typecheck_test("246_leading_blocks.eu");
+}
+
+#[test]
+pub fn test_typecheck_247_leading_expression_in_block() {
+    run_typecheck_test("247_leading_expression_in_block.eu");
+}
+
+#[test]
+pub fn test_typecheck_248_leading_metadata_accepted() {
+    run_typecheck_test("248_leading_metadata_accepted.eu");
+}
+
+#[test]
+pub fn test_typecheck_249_leading_monadic_result() {
+    run_typecheck_test("249_leading_monadic_result.eu");
+}
+
+#[test]
+pub fn test_typecheck_251_deprecated_messages() {
+    run_typecheck_test("251_deprecated_messages.eu");
+}
+
+#[test]
 pub fn test_356_data_import_details() {
     run_test(&opts("356_data_import_details.eu"));
 }
@@ -10135,4 +10255,290 @@ pub fn test_error_562_nested_past_yaml_parser() {
 #[test]
 pub fn test_error_563_malformed_jsonl_import() {
     run_error_test(&error_opts("563_malformed_jsonl_import.eu"));
+}
+
+#[test]
+pub fn test_typecheck_252_monad_type_in_any_string() {
+    run_typecheck_test("252_monad_type_in_any_string.eu");
+}
+
+/// A library that two inputs import is desugared for each of them, but a
+/// mistake in its metadata is one mistake.
+#[test]
+pub fn test_metadata_mistake_in_shared_import_warns_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("lib.eu"), "` { precedance: 3 }\nq: 1\n").unwrap();
+    std::fs::write(dir.path().join("in1.eu"), "{ import: \"lib.eu\" }\na: q\n").unwrap();
+    std::fs::write(dir.path().join("in2.eu"), "{ import: \"lib.eu\" }\nb: q\n").unwrap();
+    for args in [
+        &["check", "in1.eu", "in2.eu"][..],
+        &["in1.eu", "in2.eu"][..],
+    ] {
+        let output = std::process::Command::new(eu_binary())
+            .args(args)
+            .current_dir(dir.path())
+            .bounded_output();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.matches("'precedance'").count(),
+            1,
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
+/// `eu doc` marks as deprecated just what `eu` warns about, with the same
+/// message, however the metadata is written.
+#[test]
+pub fn test_doc_and_check_agree_on_deprecation() {
+    let metadata = [
+        "{ doc: \"D\" deprecated: true }",
+        "{ doc: \"D\" deprecated: false }",
+        "{ doc: \"D\" deprecated: (false) }",
+        "{ doc: \"D\" deprecated: (true) }",
+        "{ doc: \"D\" deprecated: null }",
+        "{ doc: \"D\" deprecated: 3 }",
+        "{ doc: \"D\" deprecated: [1] }",
+        "{ doc: \"D\" deprecated: {a: 1} }",
+        "{ doc: \"D\" deprecated: 1 + 2 }",
+        "{ doc: \"D\" deprecated: \"m\" }",
+        "{ doc: \"D\" deprecated: (\"m\") }",
+        "{ doc: \"D\" deprecated: r\"m\" }",
+        "{ doc: \"D\" deprecated: c\"m \\\"q\\\"\" }",
+        "{ doc: \"D\" deprecated: s\"m\" }",
+        "{ doc: \"D\" deprecated: :m }",
+        "{ doc: \"D\" deprecated: \"m {{n}}\" }",
+        "{ doc: \"D\" deprecated: r\"m {{n}}\" }",
+        "{ doc: \"D\" deprecated: \"m {n}\" }",
+        "{ doc: \"D\" replaced-by: \"m\" }",
+        "{ doc: \"D\" replaced-by: r\"m\" }",
+        "{ doc: \"D\" replaced-by: c\"m\" }",
+        "{ doc: \"D\" replaced-by: s\"m\" }",
+        "{ doc: \"D\" replaced-by: (:m) }",
+        "{ doc: \"D\" replaced-by: n }",
+        "{ doc: \"D\" deprecated: false replaced-by: \"m\" }",
+        "{ doc: \"D\" deprecated: 3 replaced-by: \"m\" }",
+        "{ doc: \"D\" 'deprecated': true }",
+        "{ doc: \"D\" 'replaced-by': \"m\" }",
+        "({ doc: \"D\" deprecated: true })",
+        "(({ doc: \"D\" replaced-by: \"m\" }))",
+        ":deprecated",
+        "(:deprecated)",
+    ];
+    let mut source = "n: 1\n".to_string();
+    for (i, entry) in metadata.iter().enumerate() {
+        source.push_str(&format!("` {entry}\nold{i}(x): x\nuse{i}: old{i}(1)\n"));
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("a.eu"), source).unwrap();
+    let run = |command: &str| {
+        std::process::Command::new(eu_binary())
+            .args([command, "a.eu"])
+            .current_dir(dir.path())
+            .bounded_output()
+    };
+    let check = String::from_utf8_lossy(&run("check").stderr).to_string();
+    let doc = String::from_utf8_lossy(&run("doc").stdout).to_string();
+
+    let mut deprecated = 0;
+    for (i, entry) in metadata.iter().enumerate() {
+        let warned = check
+            .split_once(&format!("'old{i}' is deprecated"))
+            .map(|(_, rest)| {
+                rest.lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches("\u{1b}[0m")
+            });
+        let section = doc
+            .split_once(&format!("`old{i}("))
+            .map(|(_, rest)| rest.split("\n### ").next().unwrap_or_default())
+            .unwrap_or_else(|| panic!("old{i} is not in: {doc}"));
+        let marked = section.lines().find(|line| line.contains("Deprecated"));
+        assert_eq!(
+            warned.is_some(),
+            marked.is_some(),
+            "{entry}: {warned:?} {marked:?}"
+        );
+        if let (Some(warned), Some(marked)) = (warned, marked) {
+            deprecated += 1;
+            let expected = if entry.contains("replaced-by") {
+                "**Deprecated.** Use `m` instead.".to_string()
+            } else if let Some(message) = warned.strip_prefix(": ") {
+                format!("**Deprecated:** {message}")
+            } else {
+                "**Deprecated.**".to_string()
+            };
+            assert_eq!(marked, expected, "{entry}: {warned:?}");
+        }
+    }
+    assert_eq!(deprecated, 23);
+}
+
+#[test]
+pub fn test_typecheck_253_metadata_in_parentheses() {
+    run_typecheck_test("253_metadata_in_parentheses.eu");
+}
+
+/// A number where a string function takes a string: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_601_wrong_argument_string() {
+    run_error_test(&error_opts("601_wrong_argument_string.eu"));
+}
+
+/// A function where a string function takes a string: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_602_wrong_argument_string_function() {
+    run_error_test(&error_opts("602_wrong_argument_string_function.eu"));
+}
+
+/// A number in a list of strings: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_603_wrong_argument_string_list() {
+    run_error_test(&error_opts("603_wrong_argument_string_list.eu"));
+}
+
+/// A string where a symbol names the format: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_604_wrong_argument_symbol() {
+    run_error_test(&error_opts("604_wrong_argument_symbol.eu"));
+}
+
+/// A number where a date-time is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_605_wrong_argument_datetime() {
+    run_error_test(&error_opts("605_wrong_argument_datetime.eu"));
+}
+
+/// A string where a number is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_606_wrong_argument_code_point() {
+    run_error_test(&error_opts("606_wrong_argument_code_point.eu"));
+}
+
+/// A string where a bitwise function takes a number: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_607_wrong_argument_bitwise() {
+    run_error_test(&error_opts("607_wrong_argument_bitwise.eu"));
+}
+
+/// A number where a set is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_608_wrong_argument_set() {
+    run_error_test(&error_opts("608_wrong_argument_set.eu"));
+}
+
+/// A list where a dict is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_609_wrong_argument_dict() {
+    run_error_test(&error_opts("609_wrong_argument_dict.eu"));
+}
+
+/// A list where an array is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_610_wrong_argument_array() {
+    run_error_test(&error_opts("610_wrong_argument_array.eu"));
+}
+
+/// A list where a vec is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_611_wrong_argument_vec() {
+    run_error_test(&error_opts("611_wrong_argument_vec.eu"));
+}
+
+/// A list where a vec index is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_612_wrong_argument_vec_index() {
+    run_error_test(&error_opts("612_wrong_argument_vec_index.eu"));
+}
+
+/// A string in a list of numbers: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_613_wrong_argument_number_list() {
+    run_error_test(&error_opts("613_wrong_argument_number_list.eu"));
+}
+
+/// A number where a list of numbers is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_614_wrong_argument_not_a_list() {
+    run_error_test(&error_opts("614_wrong_argument_not_a_list.eu"));
+}
+
+/// A function where a graph's size is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_615_wrong_argument_graph() {
+    run_error_test(&error_opts("615_wrong_argument_graph.eu"));
+}
+
+/// A number where a random number stream is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_616_wrong_argument_random_stream() {
+    run_error_test(&error_opts("616_wrong_argument_random_stream.eu"));
+}
+
+/// A function where a list is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_617_wrong_argument_head() {
+    run_error_test(&error_opts("617_wrong_argument_head.eu"));
+}
+
+/// A random integer below 0 cannot be drawn: the bound is refused, not taken as 1.
+#[test]
+pub fn test_error_618_random_int_bound_zero() {
+    run_error_test(&error_opts("618_random_int_bound_zero.eu"));
+}
+
+/// The bound of a random integer is refused, not rounded, when it is a fraction.
+#[test]
+pub fn test_error_619_random_int_bound_fraction() {
+    run_error_test(&error_opts("619_random_int_bound_fraction.eu"));
+}
+
+/// Nothing can be chosen from an empty list, and the error says that.
+#[test]
+pub fn test_error_620_random_choice_empty() {
+    run_error_test(&error_opts("620_random_choice_empty.eu"));
+}
+
+/// A vec where a string function takes a string.
+#[test]
+pub fn test_error_621_wrong_argument_vec_for_string() {
+    run_error_test(&error_opts("621_wrong_argument_vec_for_string.eu"));
+}
+
+/// A vec where a list of numbers is taken.
+#[test]
+pub fn test_error_622_wrong_argument_vec_for_list() {
+    run_error_test(&error_opts("622_wrong_argument_vec_for_list.eu"));
+}
+
+/// A set where a date-time is taken.
+#[test]
+pub fn test_error_623_wrong_argument_set_for_datetime() {
+    run_error_test(&error_opts("623_wrong_argument_set_for_datetime.eu"));
+}
+
+/// An array where true or false is taken.
+#[test]
+pub fn test_error_624_wrong_argument_array_for_boolean() {
+    run_error_test(&error_opts("624_wrong_argument_array_for_boolean.eu"));
+}
+
+/// A bound over the largest integer is refused, and the error gives the limit.
+#[test]
+pub fn test_error_625_random_int_bound_too_large() {
+    run_error_test(&error_opts("625_random_int_bound_too_large.eu"));
+}
+
+/// A number where type data is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_626_wrong_argument_type_data() {
+    run_error_test(&error_opts("626_wrong_argument_type_data.eu"));
+}
+
+/// A datetime literal, whose box has an unevaluated content, where type data is
+/// taken: the same error as any other value.
+#[test]
+pub fn test_error_627_wrong_argument_datetime_for_type_data() {
+    run_error_test(&error_opts("627_wrong_argument_datetime_for_type_data.eu"));
 }

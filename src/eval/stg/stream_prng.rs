@@ -27,31 +27,9 @@ use crate::{
 
 use super::{
     prng::{seed_to_u64, splitmix64},
-    support::{machine_return_num, num_arg},
+    support::{machine_return_num, num_arg, prng_arg},
     tags::DataConstructor,
 };
-
-/// Extract a `Native::Prng` state word from a ref, or return a
-/// `TypeMismatch` error.
-fn prng_arg(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    arg: &Ref,
-) -> Result<u64, ExecutionError> {
-    let native = machine.resolve_native(view, arg)?;
-    if let Native::Prng(state) = native {
-        Ok(state)
-    } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((
-                crate::eval::types::IntrinsicType::Unknown,
-                crate::eval::types::IntrinsicType::Unknown,
-                None,
-            )),
-        ))
-    }
-}
 
 /// Return a `Native::Prng(state)` atom as the machine result.
 fn machine_return_stream(
@@ -103,7 +81,7 @@ fn machine_return_int_stream(
     int_val: u64,
     stream_state: u64,
 ) -> Result<(), ExecutionError> {
-    let num = machine.native_value(view, Native::Num(Number::from(int_val as i64)))?;
+    let num = machine.native_value(view, Native::Num(Number::from(int_val)))?;
     let boxed = machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[num])?;
     let stream = machine.native_value(view, Native::Prng(stream_state))?;
     machine.return_closure_list(view, vec![boxed, stream])
@@ -227,9 +205,21 @@ impl CallGlobal1 for StreamFloat {}
 
 // ─── STREAM_INT ───────────────────────────────────────────────────────────────
 
+/// The bound of a random integer: a whole number greater than 0. An integral
+/// float such as `5.0` is accepted.
+fn int_bound(n: &Number) -> Option<u64> {
+    n.as_u64()
+        .or_else(|| {
+            let f = n.as_f64()?;
+            (f.fract() == 0.0 && (0.0..u64::MAX as f64).contains(&f)).then_some(f as u64)
+        })
+        .filter(|n| *n > 0)
+}
+
 /// `STREAM_INT(n, stream)` — return `[random_int_in_0_to_n, advanced_stream]`.
 ///
-/// The random integer is computed as `splitmix64_output % n`.
+/// The random integer is computed as `splitmix64_output % n`; `n` must be a
+/// whole number greater than 0.
 /// Returns the advanced stream alongside the integer.
 pub struct StreamInt;
 
@@ -246,7 +236,8 @@ impl StgIntrinsic for StreamInt {
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
         let n_num = num_arg(machine, view, &args[0])?;
-        let n = n_num.as_u64().unwrap_or(1).max(1);
+        let n = int_bound(&n_num)
+            .ok_or_else(|| ExecutionError::RandomIntBound(machine.annotation(), n_num))?;
         let state = prng_arg(machine, view, &args[1])?;
         let (next_state, z) = splitmix64(state);
         let int_val = z % n;
@@ -283,3 +274,25 @@ impl StgIntrinsic for StreamSplit {
 }
 
 impl CallGlobal1 for StreamSplit {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_random_integer_bound_is_a_whole_number_above_zero() {
+        let float = |f| Number::from_f64(f).unwrap();
+        assert_eq!(int_bound(&Number::from(7)), Some(7));
+        assert_eq!(int_bound(&float(5.0)), Some(5));
+        for n in [
+            Number::from(0),
+            Number::from(-2),
+            float(0.0),
+            float(1.5),
+            float(-3.0),
+            float(1e30),
+        ] {
+            assert_eq!(int_bound(&n), None, "{n}");
+        }
+    }
+}

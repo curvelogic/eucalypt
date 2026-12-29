@@ -22,7 +22,7 @@ warning: type mismatch calling '∘'
   ┌─ tests/harness/errors/432_called_number_other_value_not_traced.eu:2:10
   │
 2 │ g: inc ∘ 5
-  │          ^ expected a → b, found number
+  │          ^ expected a → number, found number
 
 warning: type mismatch calling 'map'
   ┌─ tests/harness/errors/432_called_number_other_value_not_traced.eu:5:12

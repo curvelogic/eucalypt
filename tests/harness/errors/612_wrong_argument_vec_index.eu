@@ -1,0 +1,2 @@
+` "A list where a vec index is taken: an error that says so, with a code and a place"
+r: vec.nth([1], vec.of([1, 2]))

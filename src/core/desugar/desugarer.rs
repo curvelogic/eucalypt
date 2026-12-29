@@ -12,6 +12,7 @@ use crate::{
         expr::*,
         metadata::{BlameSpec, DeprecationSpec},
         target::*,
+        typecheck::error::TypeWarning,
         unit::{DuplicateKey, TranslationUnit},
     },
     syntax::{import::ResolvedImports, input::*},
@@ -144,6 +145,8 @@ pub struct Desugarer<'smap> {
     /// Declarations whose key an earlier declaration of the same block
     /// already binds (eu-oaz72.201). See `TranslationUnit::duplicate_keys`.
     duplicate_keys: Vec<DuplicateKey>,
+    /// Warnings found on the way. See `TranslationUnit::warnings`.
+    warnings: Vec<TypeWarning>,
     /// Stack of names
     stack: Vec<String>,
     /// All parsed content for translation
@@ -207,6 +210,7 @@ impl<'smap> Desugarer<'smap> {
             deprecations: HashMap::new(),
             blame: HashMap::new(),
             duplicate_keys: Vec::new(),
+            warnings: Vec::new(),
             stack: vec![],
             contents,
             resolved_imports: None,
@@ -354,6 +358,7 @@ impl<'smap> Desugarer<'smap> {
                 deprecations: self.deprecations.clone(),
                 blame: self.blame.clone(),
                 duplicate_keys: self.duplicate_keys.clone(),
+                warnings: self.warnings.clone(),
             };
             self.file.pop();
             Ok(unit)
@@ -858,5 +863,10 @@ impl<'smap> Desugarer<'smap> {
     /// block already binds (eu-oaz72.201).
     pub fn record_duplicate_key(&mut self, duplicate: DuplicateKey) {
         self.duplicate_keys.push(duplicate);
+    }
+
+    /// Record warnings to be shown with those of the type checker.
+    pub fn record_warnings(&mut self, warnings: impl IntoIterator<Item = TypeWarning>) {
+        self.warnings.extend(warnings);
     }
 }

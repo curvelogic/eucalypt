@@ -1,0 +1,5 @@
+exit: 1
+stderr: "did you mean 'precedence'?"
+stderr: "253_metadata_in_parentheses.eu:3:6"
+stderr: "wrong value for the metadata key 'trace'"
+stderr: "253_metadata_in_parentheses.eu:6:13"

@@ -18,8 +18,8 @@ const CATALOGUE: &[(&str, &str)] = &[
      A value of one type was used where a different type was required — for\n\
      example, a string was passed to an arithmetic operator that expects a\n\
      number, or a number was used where a block was expected. This is a\n\
-     runtime error: the mismatch was only discovered when the value was\n\
-     evaluated.\n\
+     runtime error, raised when the value is evaluated. The type checker\n\
+     may warn of the mismatch first.\n\
      \n\
      Example:\n\
      \n\

@@ -644,10 +644,10 @@ max-of-by: (a -> number) -> [a] -> a
 
 | Operator | Type |
 |----------|------|
-| `+` `-` `*` `/` | `number -> number -> number \| [a] -> [a] -> [a] \| array -> array -> array` |
+| `+` `-` `*` `/` | `number -> number -> number \| array -> array -> array \| array -> number -> array \| number -> array -> array` |
 | `<` `>` `<=` `>=` | `number -> number -> bool \| string -> string -> bool \| symbol -> symbol -> bool \| datetime -> datetime -> bool` |
-| `=` `!=` | `a -> a -> bool` (polymorphic equality) |
-| `++` | `[a] -> [a] -> [a]` (list-only) |
+| `=` `!=` | `any -> any -> bool` (values of different types are unequal) |
+| `++` | `[a] -> [b] -> [(a \| b)]` (list-only) |
 | `!!` | `[a] -> number -> a \| array -> [number] -> number` |
 
 **Implicit comparison** — `max`/`min` use `<` implicitly. Without
@@ -897,10 +897,10 @@ likely via option 1 or 2.
    (l + r): __ADD(l, r)
    ```
 
-4. **Overloaded operators** — `+` works on numbers, lists, and arrays.
+4. **Overloaded operators** — `+` works on numbers and arrays.
    Union of function types:
    ```
-   type: "number -> number -> number | [a] -> [a] -> [a] | array -> array -> array"
+   type: "number -> number -> number | array -> array -> array | array -> number -> array | number -> array -> array"
    ```
    The checker tries each alternative and succeeds if any match. This
    is equivalent to TypeScript's function overloads.

@@ -80,6 +80,11 @@ Key metadata properties:
 - `associates` / `precedence` -- operator fixity (see
   [Operators](operators.md) for details)
 
+`eu` warns if one of its own keys has a value it cannot use, or if a key or
+symbol is nearly one of its own (`` ` :supress ``). Any other key is yours.
+See [Keys that `eu` reads](../reference/agent-reference.md#keys-that-eu-reads)
+for the full list.
+
 ### YAML Tags
 
 Metadata can carry a `tag` key which renders as a YAML tag:
@@ -640,34 +645,11 @@ results:
   hex: ff
 ```
 
-### Available Format Codes
-
 The value in the braces must be a name (or a dotted lookup): a literal such
-as `{42:%d}` is not formatted. In this table `n` has the value shown.
+as `{42:%d}` is not formatted.
 
-| Code | Description | `n` | String | Result |
-|------|-------------|-----|--------|--------|
-| `%d`, `%i` | Signed decimal integer | `42` | `"{n:%d}"` | `42` |
-| `%u` | Unsigned decimal integer | `42` | `"{n:%u}"` | `42` |
-| `%o` | Octal | `255` | `"{n:%o}"` | `377` |
-| `%x`, `%X` | Hexadecimal (lower/upper) | `255` | `"{n:%x}"` | `ff` |
-| `%b` | Binary (negatives as 64-bit two's complement) | `5` | `"{n:%08b}"` | `00000101` |
-| `%f`, `%F` | Decimal notation | `3.14` | `"{n:%.1f}"` | `3.1` |
-| `%e`, `%E` | Scientific notation | `1000` | `"{n:%e}"` | `1e3` |
-| `%g`, `%G` | Auto (decimal or scientific) | `0.001` | `"{n:%g}"` | `0.001` |
-| `%s` | String | `:hello` | `"{n:%s}"` | `hello` |
-
-### Flags and Modifiers
-
-- `%-` — left-align
-- `%+` — prepend `+` for positive numbers
-- `%0` — zero-padding (e.g. `%06d`)
-- `%#` — alternate form (e.g. `0x` prefix for hex)
-- Width: `%10s` — minimum field width
-- Precision: `%.2f` — decimal places for floats
-
-See also the [Strings and Text](string-interpolation.md) chapter for
-more on string interpolation.
+The conversions, flags, widths and precisions are listed in
+[Format Specifiers](string-interpolation.md#format-specifiers).
 
 ## Version Assertions
 

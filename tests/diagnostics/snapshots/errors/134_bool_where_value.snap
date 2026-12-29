@@ -6,8 +6,8 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
-code: -
+warnings: 1
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/134_bool_where_value.eu:2:14
 help-lines: 2
 note-lines: 0
@@ -18,13 +18,21 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: expected a primitive number, string, or symbol but found a boolean
+warning: type mismatch calling '>': no matching overload
+  ┌─ tests/harness/errors/134_bool_where_value.eu:2:9
+  │
+2 │ result: true > 5
+  │         ^^^^ expected number | string | symbol | datetime, found bool
+
+error[EU-EVAL-TYPE]: expected a primitive number, string, or symbol but found a boolean
   help: use 'if(condition, then_value, else_value)' to convert a boolean to a value
   help: eucalypt booleans cannot be used in arithmetic or as strings directly
   ┌─ tests/harness/errors/134_bool_where_value.eu:2:14
   │
 2 │ result: true > 5
-  │              ^
+  │         ---- ^
+  │         │
+  │         expected number | string | symbol | datetime, found bool
   │
   = while evaluating (outermost first):
     - result at 134_bool_where_value.eu:2:14

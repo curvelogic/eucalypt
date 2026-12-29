@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/596_format_text_as_number
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/596_format_text_as_number.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/596_format_text_as_number.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: bad value for a format: '%5d' needs a whole number, and was given 'Ada'
+  ┌─ tests/harness/errors/596_format_text_as_number.eu:2:4
+  │
+2 │ x: "{name:%5d}"
+  │    ^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 596_format_text_as_number.eu:2:4

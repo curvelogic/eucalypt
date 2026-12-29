@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 1
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/diagnostics/corpus/lazy_demand_site.eu:6:15
 help-lines: 0
 note-lines: 1
@@ -24,7 +24,7 @@ warning: argument type does not match function parameter
 6 │ result: count map((+ 1))
   │         ^^^^^ expected [a], found number
 
-error: head requires a list, found 42
+error[EU-EVAL-TYPE]: head requires a list, found 42
   ┌─ tests/diagnostics/corpus/lazy_demand_site.eu:6:15
   │
 6 │ result: count map((+ 1))

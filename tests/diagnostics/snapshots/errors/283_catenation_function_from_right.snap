@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/283_catenation_function_from_right.eu:5:9
 help-lines: 0
@@ -18,11 +18,17 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+  ┌─ tests/harness/errors/283_catenation_function_from_right.eu:5:11
+  │
+5 │ r: xs k + nth(0) = 1
+  │           ^^^^^^ expected number | array, found [a] → (a!)
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
   ┌─ tests/harness/errors/283_catenation_function_from_right.eu:5:9
   │
 5 │ r: xs k + nth(0) = 1
-  │         ^
+  │         ^ ------ expected number | array, found [a] → (a!)
   │
   = a function value cannot be used directly here; it must first be called with all of its remaining arguments
   = while evaluating (outermost first):

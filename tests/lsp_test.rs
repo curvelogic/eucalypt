@@ -1415,6 +1415,8 @@ fn code_action_promote_and_demote_metadata() {
         (r#""a {{b}}""#, r#"{ doc: "a {{b}}" }"#),
         (r#""docs""#, r#"{ doc: "docs" }"#),
         (":suppress", "{ export: :suppress }"),
+        (":internal", "{ export: :internal }"),
+        (":trace", "{ trace: :lazy }"),
         (":target", "{ target: :x }"),
         (":main", "{ target: :main }"),
         (":other", "{ target: :other }"),
@@ -1474,6 +1476,28 @@ fn code_action_add_metadata() {
         "x: 1\n",
         "` \"<documentation>\"\nx: 1\n",
     );
+}
+
+/// A second `target:` would be ignored, so it is not offered.
+#[test]
+fn code_action_adds_only_metadata_that_is_not_there() {
+    for (metadata, field) in [
+        (":report", "target"),
+        (":internal", "export"),
+        (":type-def", "type-def"),
+        ("\"text\"", "doc"),
+        ("{ target: :report }", "target"),
+    ] {
+        let mut s = LspTestSession::new();
+        s.open(&format!("` {metadata}\nx: 1\n"));
+        let titles: Vec<String> = s.all_code_actions().into_iter().map(|a| a.title).collect();
+        // The declarations inside the metadata have actions of their own.
+        let count = |field: &str| {
+            let title = format!("Add `{field}:` metadata");
+            titles.iter().filter(|t| **t == title).count()
+        };
+        assert_eq!(count(field) + 1, count("format"), "{metadata}: {titles:?}");
+    }
 }
 
 #[test]
