@@ -584,7 +584,10 @@ x.some-function()
 
 **Import resolution order**: relative paths are resolved by searching:
 1. The directory containing the importing `.eu` file (source-relative)
-2. The directories on the lib path (`-L` flags and CWD)
+2. The current working directory, then the `-L` directories
+
+The first file found is used. Only metadata imports: an `import` key in
+ordinary data is just a key.
 
 This means a file at `lib/utils.eu` that imports `"helpers/misc.eu"` will find
 `lib/helpers/misc.eu` without needing `-L lib` on the command line. This works

@@ -6,12 +6,19 @@
 use crate::driver::source::ParsedAst;
 use crate::syntax::error::SyntaxError;
 use crate::syntax::input::Input;
+use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode};
 use petgraph::algo;
 use petgraph::graph::Graph;
 use petgraph::graph::NodeIndex;
 use petgraph::visit::{Bfs, Walker};
+use std::collections::HashMap;
 use std::str::FromStr;
 use thiserror::Error;
+
+/// What each import names, by the id of the file it is written in and the
+/// import as written there: one relative path may name a different file in
+/// each file that imports it.
+pub type ResolvedImports = HashMap<(usize, Input), Input>;
 
 /// Analyse and load an import graph
 pub struct ImportGraph {
@@ -28,26 +35,9 @@ impl Default for ImportGraph {
 }
 
 impl ImportGraph {
-    /// Analyse the Rowan AST for imports and add to graph, returning
-    /// inputs for further load and analysis.
-    ///
-    /// Import paths are taken verbatim from the AST. For source-relative
-    /// resolution, scrape imports with `scrape_rowan_ast_imports`, resolve
-    /// them, then call `register_imports`.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn analyse_rowan_ast(
-        &mut self,
-        input: Input,
-        ast: &ParsedAst,
-    ) -> Result<Vec<Input>, ImportError> {
-        let mut imports: Vec<Input> = vec![];
-        read_rowan_ast_imports(ast, &mut imports)?;
-        self.register_imports(input, imports)
-    }
-
     /// Scrape import `Input`s from a Rowan AST without registering them in
-    /// the graph. Allows the caller to resolve paths (e.g. to absolute
-    /// paths for source-relative imports) before registration.
+    /// the graph. The caller finds what each names (see
+    /// [`ResolvedImports`]) before registering it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn scrape_rowan_ast_imports(ast: &ParsedAst) -> Result<Vec<Input>, ImportError> {
         let mut imports = Vec::new();
@@ -100,19 +90,18 @@ impl ImportGraph {
         }
     }
 
-    /// Find the node index for the specified input by locator identity.
+    /// Find the node index for the specified input.
     ///
-    /// Two inputs with the same locator (file path / URL) but different names
-    /// are treated as the same graph node — the locator is the stable identity
-    /// after resolution.
+    /// Two inputs with the same locator (file path / URL) and format but
+    /// different names are the same graph node.
     fn find_index(&self, input: &Input) -> Option<NodeIndex> {
         self.graph
             .node_indices()
-            .find(|&i| self.graph[i].locator() == input.locator())
+            .find(|&i| self.graph[i].same_content(input))
     }
 
     /// Add an input to the graph if it isn't already there and return
-    /// the node index.  Deduplication is by locator, so `lens=lens.eu`
+    /// the node index.  Deduplication is by content, so `lens=lens.eu`
     /// and `optics=lens.eu` resolve to the same node.
     fn encounter_input(&mut self, input: Input) -> NodeIndex {
         match self.find_index(&input) {
@@ -147,164 +136,73 @@ pub enum ImportError {
 /// Read all imports specified in the Rowan AST and add them to imports
 #[cfg(not(target_arch = "wasm32"))]
 fn read_rowan_ast_imports(ast: &ParsedAst, imports: &mut Vec<Input>) -> Result<(), ImportError> {
+    use rowan::ast::AstNode;
     match ast {
-        ParsedAst::Unit(unit) => read_rowan_unit_imports(unit, imports),
-        ParsedAst::Soup(soup) => read_rowan_soup_imports(soup, imports),
+        ParsedAst::Unit(unit) => read_imports(unit.syntax(), imports),
+        ParsedAst::Soup(soup) => read_imports(soup.syntax(), imports),
     }
 }
 
-/// Scrape the imports a parsed unit declares, without registering them
-/// in any graph. Available on every target: the WASM pipeline, which has
-/// no `ParsedAst`, uses it to find the embedded libraries a unit imports.
-pub fn scrape_unit_imports(
-    unit: &crate::syntax::rowan::ast::Unit,
-) -> Result<Vec<Input>, ImportError> {
+/// Scrape the imports a parsed unit or expression declares, without
+/// registering them in any graph. Available on every target: the WASM
+/// pipeline, which has no `ParsedAst`, uses it to find the embedded libraries
+/// a unit imports.
+pub fn scrape_imports(syntax: &SyntaxNode) -> Result<Vec<Input>, ImportError> {
     let mut imports = Vec::new();
-    read_rowan_unit_imports(unit, &mut imports)?;
+    read_imports(syntax, &mut imports)?;
     Ok(imports)
 }
 
-/// Scrape the imports a parsed expression declares (as
-/// [`scrape_unit_imports`] does for a unit).
-pub fn scrape_soup_imports(
-    soup: &crate::syntax::rowan::ast::Soup,
-) -> Result<Vec<Input>, ImportError> {
-    let mut imports = Vec::new();
-    read_rowan_soup_imports(soup, &mut imports)?;
-    Ok(imports)
-}
+/// Read the imports in the metadata of every unit, block and declaration at or
+/// below `syntax`. A key called `import` anywhere else is ordinary data.
+fn read_imports(syntax: &SyntaxNode, imports: &mut Vec<Input>) -> Result<(), ImportError> {
+    use crate::syntax::rowan::ast::{BlockMetadata, DeclarationMetadata, HasSoup};
+    use rowan::ast::AstNode;
 
-/// Read all imports specified in a Rowan unit and add them to imports
-fn read_rowan_unit_imports(
-    unit: &crate::syntax::rowan::ast::Unit,
-    imports: &mut Vec<Input>,
-) -> Result<(), ImportError> {
-    use crate::syntax::rowan::ast::HasSoup;
-
-    // Check unit metadata for imports
-    if let Some(meta) = unit.meta() {
-        if let Some(meta_soup) = meta.soup() {
-            read_rowan_soup_imports(&meta_soup, imports)?;
-        }
-    }
-
-    // Check each declaration for imports
-    for decl in unit.declarations() {
-        // Check declaration metadata
-        if let Some(meta) = decl.meta() {
-            if let Some(meta_soup) = meta.soup() {
-                read_rowan_soup_imports(&meta_soup, imports)?;
-            }
-        }
-
-        // Check declaration body for imports
-        if let Some(body) = decl.body() {
-            if let Some(body_soup) = body.soup() {
-                read_rowan_soup_imports(&body_soup, imports)?;
-            }
-        }
-    }
-
-    Ok(())
-}
-
-/// Read imports from a Rowan Soup expression
-fn read_rowan_soup_imports(
-    soup: &crate::syntax::rowan::ast::Soup,
-    imports: &mut Vec<Input>,
-) -> Result<(), ImportError> {
-    use crate::syntax::rowan::ast::{AstToken, Element, HasSoup};
-
-    for element in soup.elements() {
-        match element {
-            Element::Block(block) => {
-                // Check if this block contains import declarations
-                for decl in block.declarations() {
-                    if let Some(head) = decl.head() {
-                        let kind = head.classify_declaration();
-                        if let crate::syntax::rowan::ast::DeclarationKind::Property(prop) = kind {
-                            let name = prop.text();
-                            if name == "import" {
-                                if let Some(body) = decl.body() {
-                                    if let Some(body_soup) = body.soup() {
-                                        scrape_rowan_imports(&body_soup, imports)?;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Check block metadata for imports (recursive)
-                if let Some(meta) = block.meta() {
-                    if let Some(meta_soup) = meta.soup() {
-                        read_rowan_soup_imports(&meta_soup, imports)?;
-                    }
-                }
-
-                // Check declaration metadata (recursive)
-                for decl in block.declarations() {
-                    if let Some(meta) = decl.meta() {
-                        if let Some(meta_soup) = meta.soup() {
-                            read_rowan_soup_imports(&meta_soup, imports)?;
-                        }
-                    }
-
-                    // Check declaration body for imports (recursive) — but
-                    // skip `import:` declarations themselves. Those are
-                    // already fully handled by the dedicated scrape above
-                    // (`scrape_rowan_imports`), which understands plain
-                    // paths, lists of paths, and git-import descriptor
-                    // blocks. Recursing into an `import:` declaration's own
-                    // body here would misinterpret a git-import block's
-                    // `git`/`commit`/`import` fields as further, unrelated
-                    // import declarations — the in-repository file path
-                    // field is coincidentally also named `import`, and
-                    // would otherwise be scraped a second time as a bogus
-                    // plain filesystem import.
-                    let is_import_decl = decl
-                        .head()
-                        .map(|head| {
-                            matches!(
-                                head.classify_declaration(),
-                                crate::syntax::rowan::ast::DeclarationKind::Property(prop)
-                                    if prop.text() == "import"
-                            )
-                        })
-                        .unwrap_or(false);
-                    if is_import_decl {
-                        continue;
-                    }
-
-                    // Check declaration body for imports (recursive)
-                    if let Some(body) = decl.body() {
-                        if let Some(body_soup) = body.soup() {
-                            read_rowan_soup_imports(&body_soup, imports)?;
-                        }
-                    }
-                }
-            }
-            Element::List(list) => {
-                for item in list.items() {
-                    read_rowan_soup_imports(&item, imports)?;
-                }
-            }
-            Element::ParenExpr(paren) => {
-                if let Some(soup) = paren.soup() {
-                    read_rowan_soup_imports(&soup, imports)?;
-                }
-            }
-            Element::ApplyTuple(tuple) => {
-                for item in tuple.items() {
-                    read_rowan_soup_imports(&item, imports)?;
-                }
-            }
-            _ => {
-                // Other elements (literals, names, string patterns) don't contain imports
-            }
+    for node in syntax.descendants() {
+        let soup = match node.kind() {
+            SyntaxKind::DECL_META => DeclarationMetadata::cast(node).and_then(|m| m.soup()),
+            SyntaxKind::BLOCK_META => BlockMetadata::cast(node).and_then(|m| m.soup()),
+            _ => None,
+        };
+        if let Some(soup) = soup {
+            read_metadata_imports(&soup, imports)?;
         }
     }
     Ok(())
+}
+
+/// Read the `import` key of a metadata block.
+fn read_metadata_imports(
+    soup: &crate::syntax::rowan::ast::Soup,
+    imports: &mut Vec<Input>,
+) -> Result<(), ImportError> {
+    use crate::syntax::rowan::ast::{AstToken, DeclarationKind, Element, HasSoup};
+
+    let mut elements = soup.elements();
+    let (Some(element), None) = (elements.next(), elements.next()) else {
+        // Metadata that has to be evaluated declares no imports.
+        return Ok(());
+    };
+    match element {
+        Element::Block(block) => {
+            for decl in block.declarations() {
+                let is_import = decl.head().is_some_and(|head| {
+                    matches!(head.classify_declaration(),
+                        DeclarationKind::Property(prop) if prop.text() == "import")
+                });
+                if let Some(value) = decl.body().filter(|_| is_import).and_then(|b| b.soup()) {
+                    scrape_rowan_imports(&value, imports)?;
+                }
+            }
+            Ok(())
+        }
+        Element::ParenExpr(paren) => match paren.soup() {
+            Some(soup) => read_metadata_imports(&soup, imports),
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
 }
 
 /// Extract import values from a Rowan soup

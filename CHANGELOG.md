@@ -46,6 +46,13 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A list left open at the end of the input is an error** (see *Fixed*): it was read as if it were closed.
 - **An operator before its operand can follow any other operator** (see *Fixed*): `3 * ∸ 2` is `-6`, where it was an error or a different result.
 - **`eu test` fails a target with no checks, and one that stops with an error** (see *Fixed*): the second passed if its `verify` function did not look at `exit`.
+- **An import is looked for beside the importing file first** (see *Fixed*), then in the working directory, then in the `-L` directories. The working directory and `-L` came first. The directory of a file further up the chain of imports is no longer searched. The browser build follows the same order.
+- **`import` is an import only in metadata** (see *Fixed*): the metadata of a file, a block or a declaration.
+- **`eu -e` reads piped input when no input is named** (see *Fixed*). It therefore waits for standard input to end: a program that runs `eu -e` with standard input left open, or in a shell `while read` loop whose lines it would take, should redirect it from `/dev/null`.
+- **Importing standard input or a pipe as a stream in two declarations is an error** (see *Fixed*): the first to be read got the lines and the other got none.
+- **`-t` with `-e` is a usage error** (see *Fixed*).
+- **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
+- **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
 - **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it with a decimal point (`99999999999999999999.0`) to accept the rounding, or as a string to keep its digits. YAML output keeps the point of a float that large, so that it can be read back.
 
@@ -58,6 +65,17 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Fixed
 
+- **An import names the file beside the one that imports it** — with an `h.eu` in the working directory, `a/main.eu` was given that rather than `a/h.eu`, and two files in different directories that each imported `h.eu` were given the same one. Messages now give such a file's path, such as `a/h.eu`.
+- **A key called `import` in data is data** — `rule: { import: "goods" }` tried to read a file called `goods`.
+- **One file imported in two formats is read as each** — with `{ import: ["t=text@d.csv", "c=csv@d.csv"] }`, `c` was the text as well.
+- **An input that cannot be read says why** — a file that was not text was passed over for another of the same name, or reported only as `could not read`.
+- **A file imported for one declaration no longer hides it from others** — a declaration that imported a file failed with an unresolved variable if another declaration, or an import of an import, used that file as well. A name defined in the importing file could also replace the same name inside a file it imported.
+- **A file imported as a stream in two declarations gives each all its rows** — they silently shared them. Standard input and pipes can be read only once, so importing one in two declarations is an error: import it once for the whole file.
+- **A path may contain `=` and `@`** — either is part of the path after a `/`, so `./a=b.csv` names a file.
+- **`.xml` files are read as XML.**
+- **A chain of imports that share files loads each once** — a file reached by many routes was loaded again for each, which could take exponential time.
+- **`eu -e` reads piped input**, as the documentation said: `echo '{"a": 1}' | eu -e a` was an unresolved variable. Empty input counts as none.
+- **`-t` with `-e` is refused** — the expression was ignored.
 - **`eu check` checks every declaration in every file named** — `eu check a.eu b.eu` reported only what the last file used, and nothing in an imported file that its importer did not use. It now also fails, with or without `--strict`, when a file imported does not parse.
 - **`--suppress-type-warnings` hides warnings, not the verdict** — with `--strict`, a file with type warnings was run. It is now refused, with the number of warnings hidden. A check that could not be made also fails under `--strict`.
 - **Fewer false type warnings** — a type test inside a branch forgot what the tests around it had settled, as did each clause of a `cond` after the second; a file's own `head`, `drop`, `lookup` and such were given the types of the prelude's; and a list read from standard input was taken for a block. A type test also keeps the detail already known, so `[number]` stays so after `list?`.
