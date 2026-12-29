@@ -28,8 +28,8 @@ given input files rather than looking up a code.
 **What it means:** a value of one type was used where a different type
 was required — for example, a string was passed to an arithmetic
 operator that expects a number, or a number was used where a block was
-expected. This is a runtime error: the mismatch was only discovered when
-the value was evaluated.
+expected. This is a runtime error, raised when the value is evaluated. The
+type checker may warn of the mismatch first, as it does here.
 
 **Example:**
 
@@ -39,11 +39,19 @@ result: a + 1
 ```
 
 ```text
+warning: type mismatch calling '+': no matching overload
+  ┌─ example.eu:2:9
+  │
+2 │ result: a + 1
+  │         ^ expected number | array, found "3"
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found string "3"
   ┌─ example.eu:2:11
   │
 2 │ result: a + 1
-  │           ^
+  │         - ^
+  │         │
+  │         expected number | array, found "3"
   │
   = to convert a string to a number, use 'num', e.g. 's num'
   = to concatenate strings, use string interpolation or 'str.join-on' instead of '+'
