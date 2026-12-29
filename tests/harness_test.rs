@@ -10407,6 +10407,12 @@ pub fn test_typecheck_253_metadata_in_parentheses() {
     run_typecheck_test("253_metadata_in_parentheses.eu");
 }
 
+/// Test 254: a list, whose length its type does not say, given for a tuple
+#[test]
+pub fn test_typecheck_254_list_where_tuple_wanted() {
+    run_typecheck_test("254_list_where_tuple_wanted.eu");
+}
+
 /// A number where a string function takes a string: an error that says so, with a code and a place.
 #[test]
 pub fn test_error_601_wrong_argument_string() {

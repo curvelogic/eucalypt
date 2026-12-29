@@ -263,6 +263,12 @@ pub struct Checker {
     /// Counter for generating unique fresh type-variable names (`_t0`, `_t1`, …).
     var_counter: u32,
 
+    /// The type variables of the annotations whose bodies are being checked.
+    /// In the body of an `(a → b) → [a] → b`, `a` is a type that the caller has
+    /// chosen, where a variable of a function that the body calls is still to
+    /// be solved.
+    given_vars: Vec<TypeVarId>,
+
     /// Accumulated warnings.
     warnings: Vec<TypeWarning>,
 
@@ -393,6 +399,7 @@ impl Checker {
         Checker {
             scope_stack: VecDeque::new(),
             var_counter: 0,
+            given_vars: Vec::new(),
             warnings: Vec::new(),
             aliases: AliasScopes::default(),
             let_scopes: HashMap::new(),
@@ -1755,7 +1762,10 @@ impl Checker {
                     working_type
                 }
             } else if !asserted {
+                let outer = self.given_vars.len();
+                working_type.for_each_name(&mut |var| self.given_vars.push(var.clone()));
                 self.check_against(inner, &working_type, smid);
+                self.given_vars.truncate(outer);
                 working_type
             } else {
                 working_type
@@ -2351,8 +2361,9 @@ impl Checker {
                 // B5.3 — Partial argument in total parameter position.
                 // When the caller passes a partial result (`T!`) where the function
                 // expects a total value, warn.  The Union consistency rule would
-                // otherwise suppress the warning.
-                if is_partial_type(&arg_type) && !is_partial_type(&param_applied) {
+                // otherwise suppress the warning.  A type variable still to be
+                // solved takes the `T!` whole, so the call may give one.
+                if self.fails_where_total(&arg_type, &param_applied) {
                     let message = build_arg_mismatch_message(func_name);
                     self.emit_arg_mismatch(
                         arg,
@@ -2635,7 +2646,7 @@ impl Checker {
         call_site: CallSite,
     ) -> Type {
         let found = self.synthesise(arg);
-        let is_partial = is_partial_type(&found) && !is_partial_type(expected);
+        let is_partial = self.fails_where_total(&found, expected);
         if is_informative(&found) && (is_partial || !takes_argument(expected, &found)) {
             let name = var_name(func);
             let message = build_arg_mismatch_message(name);
@@ -2994,7 +3005,7 @@ impl Checker {
         // ExecutionError) and `expected` is *not* partial (and not `any`), emit a
         // warning instead of relying on the consistency check which would silently
         // succeed.
-        if is_partial_type(&found) && !is_partial_type(expected) && is_informative(expected) {
+        if self.fails_where_total(&found, expected) && is_informative(expected) {
             self.emit_type_mismatch(
                 smid,
                 expected,
@@ -3012,6 +3023,17 @@ impl Checker {
                 "expression type does not match annotation",
             );
         }
+    }
+
+    /// Whether a value of type `found` may fail where `wanted` does not allow it.
+    ///
+    /// A type variable still to be solved allows it, since it may stand for any
+    /// type, `T!` included: `identity(nth(0, xs))` is as good as `nth(0, xs)`,
+    /// and what uses its result is checked in turn.  A type variable that the
+    /// caller chooses ([`Self::given_vars`]) does not.
+    fn fails_where_total(&self, found: &Type, wanted: &Type) -> bool {
+        let is_unsolved = matches!(wanted, Type::Var(id, _) if !self.given_vars.contains(id));
+        is_partial_type(found) && !is_partial_type(wanted) && !is_unsolved
     }
 
     /// Check a lambda body against an expected function type.
