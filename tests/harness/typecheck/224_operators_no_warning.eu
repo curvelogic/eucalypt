@@ -97,3 +97,16 @@ overloaded: {
 
   results: [second-of(1, 2), second-of("a", "b")]
 }
+
+# A function that a call left with several sets of overloads, joined with
+# another function, may be either.
+` { type: s"number → number → symbol | string → number → bool" }
+kind(x, y): if(x number?, :s, true)
+` { type: s"number → string → symbol | string → string → bool" }
+sort(x, y): if(x number?, :s, true)
+` { type: s"string → number" }
+length(s): str.len(s)
+` { type: s"bool → (number | string) → any" }
+kind-or-length(c, x): if(c, kind(x), length)(1)
+` { type: s"bool → (number | string) → any" }
+kind-or-sort(c, x): if(c, kind(x), sort(x))(1)

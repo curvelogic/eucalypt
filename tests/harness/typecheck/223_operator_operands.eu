@@ -87,3 +87,9 @@ steps: [merge({ a: 1 }), 2]
 
 ` { type: s"({..}, number)" }
 steps-as-blocks: steps
+
+# A function that a call left with several sets of overloads, joined with null.
+` { type: s"number → number → symbol | string → number → bool" }
+labelled(x, y): if(x number?, :s, true)
+` { type: s"bool → (number | string) → any" }
+labelled-or-null(c, x): if(c, labelled(x), null)("bad")
