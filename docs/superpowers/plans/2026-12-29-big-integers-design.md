@@ -98,8 +98,8 @@ they can be read, and `9223372036854775808 + 1` works, but
 `9223372036854775807 + 1` is an error, and YAML refuses to write them. They
 become big numbers like any other.
 
-**The type checker** needs no change. Its type is `number`, for whole numbers and
-floats alike.
+**The type checker** needs no change. Its type is `number`, for whole numbers
+and floats alike.
 
 **Exact fractions** would be a new kind of number, to be printed in formats that
 have none, and compared, sorted and used as keys. They also grow quickly, since
@@ -120,14 +120,14 @@ enough. If fractions are wanted later, they can be a library over pairs.
 | CSV | As now: text until the program converts it | |
 | `num("…")` | Any length, exactly. Today it quietly gives a float past 2⁶⁴ [ran] | |
 
-**The reader at the other end** may round. JavaScript keeps 53 bits, and has done
-so with eucalypt's 64-bit output all along. Someone who needs the digits to
+**The reader at the other end** may round. JavaScript keeps 53 bits, and has
+done so with eucalypt's 64-bit output all along. Someone who needs the digits to
 survive writes `str.of`. The guide will say so.
 
 **A size limit.** A number may have up to 1 million bits, about 301,000 digits.
-Past that is an error that names the limit. Without one, `10 ^ 10 ^ 10` would try
-to fill memory. A built-in also cannot answer Ctrl-C until it finishes, so the
-limit is set where one operation takes about a tenth of a second [ran]:
+Past that is an error that names the limit. Without one, `10 ^ 10 ^ 10` would
+try to fill memory. A built-in also cannot answer Ctrl-C until it finishes, so
+the limit is set where one operation takes about a tenth of a second [ran]:
 
 | | 1 million bits | 4 million bits |
 |---|---|---|
@@ -140,7 +140,8 @@ limit is set where one operation takes about a tenth of a second [ran]:
 compare it with the heap limit too. The importers apply the same limit to the
 digits they read.
 
-**`powmod` and `modinv` need a lower one,** because their cost grows much faster:
+**`powmod` and `modinv` need a lower one,** because their cost grows much
+faster:
 
 | | 4,096 bits | 8,192 bits | 16,384 bits | Longer |
 |---|---|---|---|---|
@@ -148,10 +149,11 @@ digits they read.
 | `modinv` | | 0.007 s | | 0.84 s at 65,536, 24 s at 262,144 |
 
 Both take a modulus of up to 4,096 bits, and `powmod` an exponent of up to 4,096
-bits. When the modulus fits in 64 bits the exponent may be of any size: 4 million
-bits took 0.24 s. A number to be raised or inverted is first reduced by the
-modulus, so it may be of any size. `crt` uses `modinv`, so its running product
-has the same limit. Past it is an error that names the function and the limit.
+bits. When the modulus fits in 64 bits the exponent may be of any size: 4
+million bits took 0.24 s. A number to be raised or inverted is first reduced by
+the modulus, so it may be of any size. `crt` uses `modinv`, so its running
+product has the same limit. Past it is an error that names the function and the
+limit.
 
 ## 5. How it is held, and what it costs
 
@@ -171,8 +173,8 @@ different kinds are never equal, and the common path never looks at a big one.
 length, but does it by turning every number into a string. A Rust enum with a
 `BigInt` inside breaks the rule above.
 
-**The 64-bit path.** `ADD`, `SUB`, `MUL` and `DIV` already test for overflow, and
-raise the error in the branch that fails. That branch now calls a separate
+**The 64-bit path.** `ADD`, `SUB`, `MUL` and `DIV` already test for overflow,
+and raise the error in the branch that fails. That branch now calls a separate
 function, marked cold. The prototype also moved the test for two 64-bit operands
 to the front, before the test for arrays.
 
@@ -187,22 +189,21 @@ The engine takes the same number of ticks in every program tried. The times vary
 too much to show a difference this small; the instruction counts repeat to
 within 0.1%.
 
-**A warning for the build.** At first the standard benches took up to 3.4% *more*
-instructions on the prototype, start-up removed, though they do little
-arithmetic. The cause was
-not the new code. The compiler had stopped inlining `Array::push`, which the
-engine calls at every step. With `#[inline(always)]` on it, in both builds, the
-prototype takes 0.8% to 3.4% *fewer* on the same benches, and the table above
-gives the four loops. (`021_io_loop` is not counted here: nearly all of it is
-start-up, which varies by more than its own work could show.) Differences of this size come from the compiler's choices
-as much as from the design. What they show is that the design adds no cost of its
-own.
+**A warning for the build.** At first the standard benches took up to 3.4%
+*more* instructions on the prototype, start-up removed, though they do little
+arithmetic. The cause was not the new code. The compiler had stopped inlining
+`Array::push`, which the engine calls at every step. With `#[inline(always)]` on
+it, in both builds, the prototype takes 0.8% to 3.4% *fewer* on the same
+benches, and the table above gives the four loops. (`021_io_loop` is not counted
+here: nearly all of it is start-up, which varies by more than its own work could
+show.) Differences of this size come from the compiler's choices as much as from
+the design. What they show is that the design adds no cost of its own.
 
 So the gate in §7 counts instructions on the benches and not only on arithmetic.
 
 **Cost of big numbers.** 100,000 additions of a Fibonacci sequence, up to 20,899
-digits, take 0.68 s and peak at 1,030 blocks, about the least any long run uses [ran].
-The factorial of 2,000 takes 0.04 s.
+digits, take 0.68 s and peak at 1,030 blocks, about the least any long run uses
+[ran]. The factorial of 2,000 takes 0.04 s.
 
 ## 6. What else has to know
 
@@ -236,10 +237,11 @@ machine, with the compiled prelude that users run and with the source prelude:
 | Big results, against another implementation on random operands | Equal, in every operation, around 0, ±2⁶³, ±2⁶⁴ and the size limits |
 | Under `EU_GC_VERIFY=2`, `EU_GC_STRESS=1` and `EU_GC_POISON=1` | Clean |
 
-The prototype meets all five for what it covers, with the source prelude only. On random operands, 1,500
-results in `+`, `-`, `*`, `/`, `%`, `=`, `<` and `>` agree with Python's, also
-under the collector's checks [ran]. It does not cover keys, sets and vecs,
-literals, importers, the size limit, or comparing a big number with a float.
+The prototype meets all five for what it covers, with the source prelude only.
+On random operands, 1,500 results in `+`, `-`, `*`, `/`, `%`, `=`, `<` and `>`
+agree with Python's, also under the collector's checks [ran]. It does not cover
+keys, sets and vecs, literals, importers, the size limit, or comparing a big
+number with a float.
 
 ## 8. Decisions for the owner
 
@@ -262,8 +264,8 @@ literals, importers, the size limit, or comparing a big number with a float.
 ## 9. Building it
 
 Three beads, in order. The first two must ship in the same release, or a big
-number would be refused as a key. The first two touch the heap, so each needs two
-reviews.
+number would be refused as a key. The first two touch the heap, so each needs
+two reviews.
 
 1. **The value and its arithmetic:** the heap object, the operators, comparison,
    `str.of` and formats, source and importers, output, the size limit, and the
