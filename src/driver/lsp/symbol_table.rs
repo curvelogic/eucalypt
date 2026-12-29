@@ -10,13 +10,14 @@
 //! 4. Prelude declarations
 
 use crate::syntax::rowan::ast::{
-    AstToken, Block, Declaration, DeclarationKind, HasSoup, NormalIdentifier, Unit,
+    AstToken, Block, Declaration, DeclarationKind, Element, HasSoup, NormalIdentifier, Unit,
 };
 use lsp_types::Url;
 use rowan::ast::AstNode;
 use std::collections::HashMap;
 
 use super::diagnostics::LineIndex;
+use super::metadata;
 
 /// The kind of a symbol declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,7 +162,8 @@ impl SymbolTable {
     pub fn find_qualified_matches(&self, name: &str) -> Vec<(String, &SymbolInfo)> {
         let mut matches = Vec::new();
         for syms in self.symbols.values() {
-            for sym in syms {
+            // What a function returns is not a namespace.
+            for sym in syms.iter().filter(|s| s.kind == DeclKind::Property) {
                 for child in &sym.children {
                     if child.name == name {
                         matches.push((format!("{}.{}", sym.name, child.name), child));
@@ -338,9 +340,9 @@ fn symbol_from_declaration(
         super::scope::declared_name(&head)
             .map_or_else(|| head.syntax().text_range(), |name| name.text_range()),
     );
-    let documentation = extract_documentation(decl);
-    let type_annotation = extract_type_annotation(decl);
-    let type_def = extract_meta_string(decl, "type-def");
+    let documentation = metadata::documentation(decl);
+    let type_annotation = metadata::string(decl, "type");
+    let type_def = metadata::string(decl, "type-def");
     let (is_monad, monad_type) = extract_monad_metadata(decl);
     let children = extract_children(decl, lines, uri, source);
 
@@ -366,114 +368,6 @@ fn symbol_from_declaration(
     })
 }
 
-/// Extract documentation from declaration metadata.
-///
-/// Looks for `` ` { doc: "..." } `` in the declaration's metadata.
-fn extract_documentation(decl: &Declaration) -> Option<String> {
-    let meta = decl.meta()?;
-    let soup = meta.soup()?;
-
-    for element in soup.elements() {
-        match element {
-            // Block form: ` { doc: "..." }
-            crate::syntax::rowan::ast::Element::Block(block) => {
-                for inner_decl in block.declarations() {
-                    if let Some(head) = inner_decl.head() {
-                        if let DeclarationKind::Property(prop) = head.classify_declaration() {
-                            if prop.text() == "doc" {
-                                if let Some(body) = inner_decl.body() {
-                                    if let Some(body_soup) = body.soup() {
-                                        for el in body_soup.elements() {
-                                            if let crate::syntax::rowan::ast::Element::Lit(lit) = el
-                                            {
-                                                if let Some(
-                                                    crate::syntax::rowan::ast::LiteralValue::Str(s),
-                                                ) = lit.value()
-                                                {
-                                                    return s.value().map(|v| v.to_string());
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // Bare string form: ` "docstring"
-            crate::syntax::rowan::ast::Element::Lit(lit) => {
-                if let Some(crate::syntax::rowan::ast::LiteralValue::Str(s)) = lit.value() {
-                    return s.value().map(|v| v.to_string());
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-/// Extract a type annotation from declaration metadata.
-///
-/// Looks for `` ` { type: "..." } `` in the declaration's metadata.
-fn extract_type_annotation(decl: &Declaration) -> Option<String> {
-    extract_meta_string(decl, "type")
-}
-
-/// Extract a string-valued metadata field by key name.
-///
-/// Handles both plain string literals and string patterns (which
-/// contain escaped braces like `"{{ ... }}"`).
-fn extract_meta_string(decl: &Declaration, key: &str) -> Option<String> {
-    let meta = decl.meta()?;
-    let soup = meta.soup()?;
-
-    for element in soup.elements() {
-        if let crate::syntax::rowan::ast::Element::Block(block) = element {
-            for inner_decl in block.declarations() {
-                if let Some(head) = inner_decl.head() {
-                    if let DeclarationKind::Property(prop) = head.classify_declaration() {
-                        if prop.text() == key {
-                            if let Some(body) = inner_decl.body() {
-                                if let Some(body_soup) = body.soup() {
-                                    for el in body_soup.elements() {
-                                        match el {
-                                            crate::syntax::rowan::ast::Element::Lit(lit) => {
-                                                if let Some(
-                                                    crate::syntax::rowan::ast::LiteralValue::Str(s),
-                                                ) = lit.value()
-                                                {
-                                                    return s.value().map(|v| v.to_string());
-                                                }
-                                                // type: s"..." (type-data s-string)
-                                                if let Some(
-                                                    crate::syntax::rowan::ast::LiteralValue::SStr(
-                                                        s,
-                                                    ),
-                                                ) = lit.value()
-                                                {
-                                                    return s.value().map(|v| v.to_string());
-                                                }
-                                            }
-                                            crate::syntax::rowan::ast::Element::StringPattern(
-                                                sp,
-                                            ) => {
-                                                return sp.plain_value();
-                                            }
-                                            _ => {}
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    None
-}
-
 /// Whether `decl` declares a monad: it has a `monad:` field in its metadata.
 pub(super) fn is_monad(decl: &Declaration) -> bool {
     extract_monad_metadata(decl).0
@@ -486,67 +380,14 @@ pub(super) fn is_monad(decl: &Declaration) -> bool {
 /// - `(true, None)` — `monad: true` (untyped)
 /// - `(true, Some(type_str))` — `monad: "[a]"` or similar (typed)
 fn extract_monad_metadata(decl: &Declaration) -> (bool, Option<String>) {
-    let meta = match decl.meta() {
-        Some(m) => m,
-        None => return (false, None),
+    let monad_type = metadata::string(decl, "monad");
+    let untyped = || {
+        metadata::field(decl, "monad").iter().any(|element| {
+            matches!(element, Element::Name(name)
+                if name.identifier().is_some_and(|id| id.text() == "true"))
+        })
     };
-    let soup = match meta.soup() {
-        Some(s) => s,
-        None => return (false, None),
-    };
-
-    for element in soup.elements() {
-        if let crate::syntax::rowan::ast::Element::Block(block) = element {
-            for inner_decl in block.declarations() {
-                if let Some(head) = inner_decl.head() {
-                    if let DeclarationKind::Property(prop) = head.classify_declaration() {
-                        if prop.text() == "monad" {
-                            if let Some(body) = inner_decl.body() {
-                                if let Some(body_soup) = body.soup() {
-                                    for el in body_soup.elements() {
-                                        // monad: "type" (simple string)
-                                        if let crate::syntax::rowan::ast::Element::Lit(lit) = &el {
-                                            if let Some(
-                                                crate::syntax::rowan::ast::LiteralValue::Str(s),
-                                            ) = lit.value()
-                                            {
-                                                return (true, s.value().map(|v| v.to_string()));
-                                            }
-                                            // monad: s"type" (type-data s-string)
-                                            if let Some(
-                                                crate::syntax::rowan::ast::LiteralValue::SStr(s),
-                                            ) = lit.value()
-                                            {
-                                                return (true, s.value().map(|v| v.to_string()));
-                                            }
-                                        }
-                                        // monad: "{{...}}" (string pattern with escapes)
-                                        if let crate::syntax::rowan::ast::Element::StringPattern(
-                                            pat,
-                                        ) = &el
-                                        {
-                                            if let Some(s) = pat.plain_value() {
-                                                return (true, Some(s));
-                                            }
-                                        }
-                                        // monad: true (untyped)
-                                        if let crate::syntax::rowan::ast::Element::Name(n) = &el {
-                                            if let Some(id) = n.identifier() {
-                                                if id.text() == "true" {
-                                                    return (true, None);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    (false, None)
+    (monad_type.is_some() || untyped(), monad_type)
 }
 
 /// Extract child symbols from a declaration's body block.
