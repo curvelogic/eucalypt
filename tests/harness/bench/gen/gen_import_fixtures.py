@@ -15,7 +15,7 @@ Regenerate with:  python3 tests/harness/bench/gen/gen_import_fixtures.py
 
 import os
 
-N = 1600  # records; kept below the bytecode large-TOML-import panic threshold (~1900 full-schema records, see 017 bench + PROTOCOL exception). Both benches reach >1.5s via reshape rounds, not record count.
+N = 1600  # records. Both benches reach >1.5s via reshape rounds, not record count.
 
 ZONES = ["north", "south", "east", "west"]
 KINDS = ["proxy", "cache", "worker", "db"]
