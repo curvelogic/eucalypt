@@ -1,5 +1,8 @@
 # Advent of Code
 
+<!-- The examples marked `warns` print false or doubtful type warnings:
+unmark them once eu-xind0.27 is settled. -->
+
 This chapter is a cookbook for solving [Advent of Code](https://adventofcode.com)
 puzzles in eucalypt: how to lay out a day, parse the input, work with grids,
 search, memoise, iterate, and find out why a solution is slow. Each recipe
@@ -40,7 +43,7 @@ worked example:
 10   30
 20   10
 -->
-```eu,file=day01.eu
+```eu,warns,file=day01.eu
 ` "the two columns of numbers in `lines`"
 columns(lines): lines map(str.matches-of("\d+") ; map(num)) transpose
 
@@ -59,7 +62,7 @@ test: {
 answer-1: input part-1
 ```
 
-```sh
+```sh,warns
 eu test day01.eu            # check the worked example
 eu day01.eu -t part-1       # solve part 1 with your input
 eu check day01.eu           # type-check without running
@@ -81,7 +84,7 @@ eu input=inputs/day01.txt -e 'input map(str.len) max-of'
 The same check, with the example inline rather than in a file, looks like
 this:
 
-```eu
+```eu,warns
 ` "the two columns of numbers in `lines`"
 columns(lines): lines map(str.matches-of("\d+") ; map(num)) transpose
 
@@ -437,7 +440,7 @@ than building up unevaluated sums. These stones split when they have an
 even number of digits; after 75 steps there are 65 trillion of them, but
 only 54 distinct numbers:
 
-```eu
+```eu,warns
 ` "the stones that stone `x` becomes in one step"
 blink-stone(x): {
   s: str.of(x)
@@ -603,7 +606,7 @@ final: times(+ 3, 100000, 0) //=> 300000
 Or skip the hand-written loop: `iterate` evaluates each element as its cell
 is reached, so `iterate(f, x) nth(n)` runs in constant stack too:
 
-```eu
+```eu,warns
 final: iterate(+ 3, 0) nth(100000) //=> 300000
 ```
 
