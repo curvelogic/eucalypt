@@ -22,7 +22,7 @@ warning: type mismatch calling '∘'
   ┌─ tests/harness/errors/430_composed_named_number_call.eu:4:10
   │
 4 │ g: inc ∘ n
-  │          ^ expected a → b, found number
+  │          ^ expected a → number, found number
 
 error: tried to call the number 5 as a function
   help: only functions and blocks can be called with arguments

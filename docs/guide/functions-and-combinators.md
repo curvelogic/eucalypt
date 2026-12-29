@@ -21,7 +21,7 @@ greet(name, greeting): "{greeting}, {name}!"
 
 Functions can be called with arguments in parentheses:
 
-```eu,notest
+```eu,continues
 a: square(5)
 b: add(3, 4)
 c: greet("Alice", "Hello")
@@ -30,16 +30,22 @@ c: greet("Alice", "Hello")
 ```yaml
 a: 25
 b: 7
-c: Hello, Alice!
+c: "Hello, Alice!"
 ```
 
 Or via catenation (see [Expressions and
 Pipelines](expressions-and-pipelines.md)):
 
-```eu,notest
-a: 5 square
-b: 4 add(3)
+<!-- doctest setup
+square(x): x * x
+add(x, y): x + y
+-->
+```eu
+a: 5 square    # => 25
+b: 4 add(3)    # => 7
 ```
+
+<!-- doctest setup none -->
 
 ## Destructuring Parameters
 
@@ -52,7 +58,7 @@ variables in the function body.
 A block pattern binds named fields from a block argument. Shorthand
 form binds the field name directly:
 
-```eu,notest
+```eu
 sum-of-point({x y}): x + y
 
 p: { x: 3 y: 4 }
@@ -60,6 +66,9 @@ result: sum-of-point(p)
 ```
 
 ```yaml
+p:
+  x: 3
+  y: 4
 result: 7
 ```
 
@@ -145,7 +154,9 @@ b: rest-of([1, 2, 3])
 
 ```yaml
 a: 1
-b: [2, 3]
+b:
+  - 2
+  - 3
 ```
 
 Multiple heads are separated by commas before the colon:
@@ -198,7 +209,7 @@ result: greet{name: "Alice" greeting: "Hello"}
 ```
 
 ```yaml
-result: Hello, Alice!
+result: "Hello, Alice!"
 ```
 
 ### Juxtaposed definition syntax
@@ -227,9 +238,16 @@ c: 1 ‖ []              # [1]
 ```
 
 ```yaml
-a: [1, 2, 3]
-b: [1, 2, 3]
-c: [1]
+a:
+  - 1
+  - 2
+  - 3
+b:
+  - 1
+  - 2
+  - 3
+c:
+  - 1
 ```
 
 The precedence of `‖` (55) is between comparison (50) and arithmetic
@@ -322,9 +340,9 @@ results: [1, 2, 3] map(triple)
 
 ```yaml
 results:
-- 3
-- 6
-- 9
+  - 3
+  - 6
+  - 9
 ```
 
 ## Sections
@@ -442,7 +460,7 @@ eu -e '(str.prefix("<") ∘ str.suffix(">"))("x")'
 ```
 
 ```yaml
-<x>
+"<x>"
 ```
 
 ### Forward composition `;`
@@ -603,15 +621,15 @@ directory: people
 
 ```yaml
 people:
-- name: alice
-  age: 30
-- name: bob
-  age: 25
-- name: charlie
-  age: 35
+  - name: alice
+    age: 30
+  - name: bob
+    age: 25
+  - name: charlie
+    age: 35
 directory:
-- 'alice: age 30'
-- 'charlie: age 35'
+  - "alice: age 30"
+  - "charlie: age 35"
 ```
 
 ## Key Concepts

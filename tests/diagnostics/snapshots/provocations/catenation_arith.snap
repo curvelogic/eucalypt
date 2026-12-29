@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/diagnostics/corpus/catenation_arith.eu:2:7
 help-lines: 0
@@ -18,6 +18,12 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+  ┌─ tests/diagnostics/corpus/catenation_arith.eu:2:7
+  │
+2 │ n: xs foldl(+, 0) + 1
+  │       ^^^^^^^^^^^ expected number | array, found [a] → number
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
   ┌─ tests/diagnostics/corpus/catenation_arith.eu:2:7
   │
