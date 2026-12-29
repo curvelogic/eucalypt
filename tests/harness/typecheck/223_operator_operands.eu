@@ -54,3 +54,36 @@ own-tick: {
   ` { type: s"number? → number" }
   own(n): if(n ✓, n + 1, 0)
 }
+
+# An operand of either type must suit what follows, whichever it is.
+` { type: s"(number | string) → bool" }
+below-one?(x): x < 1
+
+` { type: s"(number | string) → bool" }
+before-a?(x): x < "a"
+
+` { type: s"number → bool → number | string → number → string" }
+first-of(x, y): x
+
+` { type: s"(number | string) → any" }
+piped(x): 1 first-of(x)
+
+# A call may give the result of any overload that takes a type of its argument.
+` { type: s"number → string | string → number" }
+swapped(x): if(x number?, "a", 1)
+
+` { type: s"(number | string) → bool" }
+not-swapped(x): not(swapped(x))
+
+` { type: s"number → number | string → number?" }
+looked-up(x): if(x number?, x, null)
+
+` { type: s"(number | string) → any" }
+more-than-found(x): looked-up(x) + 1
+
+# A function where a block is wanted, in a list with a known start.
+` { type: s"[({..} → {..}), number…]" }
+steps: [merge({ a: 1 }), 2]
+
+` { type: s"({..}, number)" }
+steps-as-blocks: steps

@@ -770,7 +770,9 @@ impl Checker {
     /// `erase_type_vars` still handles them. It is an error for the result to
     /// be too deep for the checker's recursion.
     fn resolve_aliases_in_type(&self, ty: Type) -> Result<Type, parse::ParseError> {
-        self.aliases.resolve(self.aliases.here(ty))
+        self.aliases
+            .resolve(self.aliases.here(ty))
+            .map(flatten_unions)
     }
 
     /// Run `f` with the aliases of the `types:` block of `meta` in scope.
@@ -2541,8 +2543,11 @@ impl Checker {
     /// The result is that of the variant whose parameter takes the argument.
     /// When several do, as for an argument of unknown type, it is what
     /// [`overload_result`] makes of them.  When the argument may be of several
-    /// types, each may be taken by a different variant.  If none takes the
-    /// argument, or one of its types, emits a type warning.
+    /// types that no one variant takes, each may be taken by a variant of its
+    /// own, and the call may give the result of any of them; if arguments are
+    /// still to come, each must suit the variants left for every type of this
+    /// one (see [`overload_sets`]).  If there is no such variant, emits a type
+    /// warning.
     /// `func_name` is included in the warning message when present.
     fn apply_union(
         &mut self,
@@ -2553,45 +2558,58 @@ impl Checker {
         call_site: CallSite,
     ) -> Type {
         let arg_type = self.synthesise(arg);
+        let sets = overload_sets(variants);
 
-        // An argument of unknown type may suit every overload.
-        let mut taken = overloads_taking(&variants, &arg_type, subst);
-        if taken.len() == 1 {
-            let (trial, result) = taken.remove(0);
-            *subst = trial;
-            return result;
-        }
-        if taken.is_empty() {
-            // The overloads may take each type of the argument between them.
-            let mut members = Vec::new();
-            variants_of(&arg_type, 4, &mut members);
-            let by_member: Vec<_> = members
-                .iter()
-                .map(|member| overloads_taking(&variants, member, subst))
-                .collect();
-            if by_member.iter().all(|taken| !taken.is_empty()) {
-                taken = by_member.into_iter().flatten().collect();
+        if let [set] = sets.as_slice() {
+            let mut taken = overloads_taking(set, &arg_type, subst);
+            if taken.len() == 1 {
+                let (trial, result) = taken.remove(0);
+                *subst = trial;
+                return result;
             }
         }
-        if !taken.is_empty() {
-            return overload_result(taken.into_iter().map(|(_, result)| result).collect());
+
+        let mut members = Vec::new();
+        variants_of(&arg_type, 4, &mut members);
+        let mut suited = vec![false; members.len()];
+        let mut results: Vec<Type> = Vec::new();
+        // The parameters of a set that takes no type of the argument.
+        let mut unsuited: Option<Vec<Type>> = None;
+        for set in &sets {
+            // An argument of unknown type may suit every overload.
+            let whole = overloads_taking(set, &arg_type, subst);
+            let given = if whole.is_empty() {
+                let mut given = Vec::new();
+                for (member, suited) in members.iter().zip(&mut suited) {
+                    let taken = overloads_taking(set, member, subst);
+                    if !taken.is_empty() {
+                        *suited = true;
+                        given.push(overload_result(taken));
+                    }
+                }
+                given
+            } else {
+                suited.fill(true);
+                vec![overload_result(whole)]
+            };
+            if given.is_empty() && unsuited.is_none() {
+                unsuited = Some(overload_params(set, subst));
+            }
+            results.extend(given);
+        }
+        if !suited.contains(&false) && unsuited.is_none() {
+            return any_result_of(results);
         }
 
-        // No variant matched — build a union of expected parameter types for
-        // the error message.
-        let param_types: Vec<Type> = variants
-            .iter()
-            .filter_map(|v| {
-                if let Type::Function(p, _) = v {
-                    Some(apply_subst(p, subst))
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        if !param_types.is_empty() {
-            let expected = Type::union(param_types);
+        let expected = match unsuited {
+            Some(params) if !suited.contains(&false) => params,
+            _ => sets
+                .iter()
+                .flat_map(|set| overload_params(set, subst))
+                .collect(),
+        };
+        if !expected.is_empty() {
+            let expected = Type::union(expected);
             let message = build_overload_mismatch_message(func_name);
             self.emit_arg_mismatch(arg, call_site, &expected, &arg_type, (func_name, &message));
         }
@@ -5084,11 +5102,92 @@ fn overloads_taking(
     taken
 }
 
+/// The parameter types of the overloads in `set`.
+fn overload_params(set: &[Type], subst: &Substitution) -> Vec<Type> {
+    set.iter()
+        .filter_map(|variant| match variant {
+            Type::Function(param, _) => Some(apply_subst(param, subst)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The sets of overloads that a function of the union type `variants` may be.
+///
+/// A union of function types is one set, and a call may use any of them.  When
+/// an earlier argument may be of several types, each may leave a set of its own
+/// ([`any_result_of`]): the type is then a union of unions, and a call must suit
+/// every set.  No annotation has a union directly in another
+/// ([`flatten_unions`]).
+fn overload_sets(variants: Vec<Type>) -> Vec<Vec<Type>> {
+    if !variants.iter().all(|v| matches!(v, Type::Union(_))) {
+        return vec![variants];
+    }
+    variants
+        .into_iter()
+        .map(|v| match v {
+            Type::Union(set) => set,
+            other => vec![other],
+        })
+        .collect()
+}
+
+/// The type of a call that may give any of `results`, one for each type that an
+/// argument may be of.  Those that are functions still to be applied stay apart,
+/// as [`overload_sets`] reads them.
+fn any_result_of(results: Vec<Type>) -> Type {
+    let mut distinct: Vec<Type> = Vec::new();
+    for result in results {
+        if !distinct.contains(&result) {
+            distinct.push(result);
+        }
+    }
+    let is_function = |ty: &Type| matches!(ty, Type::Function(_, _));
+    let is_applicable = |ty: &Type| match ty {
+        Type::Union(set) => set.iter().all(is_function),
+        _ => is_function(ty),
+    };
+    if distinct.len() < 2 || !distinct.iter().all(is_applicable) {
+        return Type::union(distinct);
+    }
+    Type::Union(
+        distinct
+            .into_iter()
+            .map(|ty| match ty {
+                Type::Union(_) => ty,
+                _ => Type::Union(vec![ty]),
+            })
+            .collect(),
+    )
+}
+
+/// `ty` with each union written directly in another made part of it, so that
+/// `A | B` is one set of overloads when the aliases `A` and `B` are unions too.
+fn flatten_unions(mut ty: Type) -> Type {
+    fn flatten(ty: &mut Type) {
+        ty.for_each_child_mut(&mut flatten);
+        if let Type::Union(variants) = ty {
+            if variants.iter().any(|v| matches!(v, Type::Union(_))) {
+                *variants = std::mem::take(variants)
+                    .into_iter()
+                    .flat_map(|v| match v {
+                        Type::Union(inner) => inner,
+                        other => vec![other],
+                    })
+                    .collect();
+            }
+        }
+    }
+    flatten(&mut ty);
+    ty
+}
+
 /// The type of a call that several overloads accept so far, given the result of
 /// each: the overloads that are left when these are functions still to be
 /// applied, or else the most specific result. Where no result is a subtype of
 /// all the others, nothing says which one the call gives, so it is `any`.
-fn overload_result(results: Vec<Type>) -> Type {
+fn overload_result(taken: Vec<(Substitution, Type)>) -> Type {
+    let results: Vec<Type> = taken.into_iter().map(|(_, result)| result).collect();
     if results.iter().all(|t| matches!(t, Type::Function(_, _))) {
         return Type::union(results);
     }

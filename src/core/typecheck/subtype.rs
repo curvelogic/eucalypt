@@ -83,6 +83,9 @@ struct SubCtx {
     /// Accept a source's open, row-variable-free record against a closed
     /// target with the same or more fields (see [`is_arg_subtype`]).
     literal_rows: bool,
+    /// Whether consistency is asking if the type wanted is a subtype of the type
+    /// found, not the type found of the type wanted.
+    reversed: bool,
     recursive: RecursiveAliases,
     /// The work that [`SubCtx::gives_up`] has counted.
     work: usize,
@@ -436,8 +439,9 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         }
 
         // A block applied to another is merged into it, so it is a function from
-        // block to block.
-        (Type::Record { .. }, Type::Function(c, d)) => {
+        // block to block. A function where a block is wanted is a mistake, such as
+        // a missing argument, so this does not hold the other way round.
+        (Type::Record { .. }, Type::Function(c, d)) if !assumed.reversed => {
             let block = Type::Record {
                 fields: Default::default(),
                 open: true,
@@ -499,22 +503,20 @@ fn tuple_matches_prefix_list(
             .all(|e| is_subtype_co(e, tail, assumed))
 }
 
-/// Gradual consistency between a `Tuple` and a `PrefixList` (§4.4), symmetric in
-/// the two arguments.
+/// Gradual consistency between a `Tuple` and a `PrefixList` (§4.4).
+/// `is_item_consistent` compares an item of the tuple with its counterpart in
+/// the prefix list, in the order in which the two types are compared.
 fn tuple_consistent_with_prefix_list(
     elems: &[Type],
     prefix: &[Type],
     tail: &Type,
-    assumed: &mut SubCtx,
+    mut is_item_consistent: impl FnMut(&Type, &Type) -> bool,
 ) -> bool {
     elems.len() >= prefix.len()
         && elems
             .iter()
-            .zip(prefix.iter())
-            .all(|(e, p)| is_consistent_co(e, p, assumed))
-        && elems[prefix.len()..]
-            .iter()
-            .all(|e| is_consistent_co(e, tail, assumed))
+            .zip(prefix.iter().chain(std::iter::repeat(tail)))
+            .all(|(e, p)| is_item_consistent(e, p))
 }
 
 /// Subtyping for `App` types.
@@ -717,10 +719,14 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         // Tuple ~ PrefixList in both directions — a literal tuple is consistent
         // with a prefix-list annotation under the gradual relation.
         (Type::Tuple(elems), Type::PrefixList { prefix, tail }) => {
-            tuple_consistent_with_prefix_list(elems, prefix, tail, assumed)
+            tuple_consistent_with_prefix_list(elems, prefix, tail, |e, p| {
+                is_consistent_co(e, p, assumed)
+            })
         }
         (Type::PrefixList { prefix, tail }, Type::Tuple(elems)) => {
-            tuple_consistent_with_prefix_list(elems, prefix, tail, assumed)
+            tuple_consistent_with_prefix_list(elems, prefix, tail, |e, p| {
+                is_consistent_co(p, e, assumed)
+            })
         }
         // PrefixList ~ List(U) in both directions — homogenise.
         (Type::PrefixList { prefix, tail }, _) if s_is_app_con(t, "List") => {
@@ -807,10 +813,6 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
         // is treated as gradual — consistent with anything.
         (Type::Lam(_, _), _) | (_, Type::Lam(_, _)) => true,
 
-        // A block may be used as a function (see `is_subtype_co`), but a function
-        // where a block is wanted is a mistake, such as a missing argument.
-        (Type::Function(_, _), Type::Record { .. }) => false,
-
         // Fall through to subtyping — check both directions to preserve symmetry.
         //
         // `is_subtype(s, t)` alone is not symmetric (e.g. `Never <: Top` but
@@ -854,7 +856,14 @@ fn is_app_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
 /// being decided. What is assumed consistent is not assumed a subtype.
 fn is_subtype_either(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
     let consistent = std::mem::take(&mut assumed.pairs);
-    let related = is_subtype_co(s, t, assumed) || is_subtype_co(t, s, assumed);
+    let mut related = is_subtype_co(s, t, assumed);
+    if !related {
+        // What holds one way need not hold the other.
+        assumed.pairs.clear();
+        assumed.reversed = true;
+        related = is_subtype_co(t, s, assumed);
+        assumed.reversed = false;
+    }
     assumed.pairs = consistent;
     related
 }

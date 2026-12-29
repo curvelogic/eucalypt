@@ -8887,6 +8887,17 @@ Overloaded operators use union types:
 
 A call uses the overload whose parameters take the arguments. When an argument
 of unknown type suits several, the result is the type they agree on, or `any`.
+When an argument may be of several types, each must suit an overload. So must
+the arguments after it, whichever type it is, and the result may be that of any
+of those overloads:
+
+```eu,notest
+` { type: s"(number | string) → bool" }
+f(x): x < 1       # warns: a string cannot be compared with 1
+
+` { type: s"(number | array) → (number | array)" }
+g(x): x + 1       # a number or an array
+```
 
 ### Recursive types
 

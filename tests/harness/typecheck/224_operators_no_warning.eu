@@ -76,3 +76,24 @@ pair: { value: ["k", 1] view(_value) key: ["k", 1] view(_key) }
 ` { type: s"{x: number, y?: number} → number" }
 x-of(p): p.x
 merged-x: [x-of({ x: 1 } << { y: 2 }), x-of({ x: 1 } deep-merge({ y: 2 }))]
+
+# A block may be used as a function in a list with a known start.
+` { type: s"[{..}, number…]" }
+blocks: [{ a: 1 }, 2]
+
+` { type: s"(({..} → {..}), number)" }
+blocks-as-steps: blocks
+
+# What a call may give for each type of its operand suits the next.
+` { type: s"(number | array) → any" }
+scaled(x): (x + 1) * x
+
+# Overloads written as aliases that are overloads themselves.
+overloaded: {
+  ` { types: { OfNumbers: s"number → number → number | array → array → array"
+               OfText: s"string → string → string | symbol → symbol → symbol" }
+      type: s"OfNumbers | OfText" }
+  second-of(x, y): y
+
+  results: [second-of(1, 2), second-of("a", "b")]
+}
