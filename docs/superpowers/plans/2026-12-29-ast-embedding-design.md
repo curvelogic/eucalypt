@@ -1,8 +1,9 @@
 # The AST embedding: design
 
-- **Status:** Proposed. Nothing is built until the owner approves it
+- **Status:** Agreed 2026-12-29: the owner accepted every recommendation in §9.
+  To be built in 0.18
 - **Date:** 2026-12-29
-- **Bead:** eu-xind0.16. Decisions for the owner: §9
+- **Bead:** eu-xind0.16. Decisions: §9
 - **Background:** ROADMAP, *EC-embed*; `docs/development/embed-format.md`
 
 "[ran]" marks what was run, on `f66dd281`. The format was tried with a
@@ -318,7 +319,9 @@ room for each:
 | Point an error at the code that called the macro | Locations in the metadata of any node |
 | Templates with holes | `quote:` on a function (§6) |
 
-## 9. Decisions for the owner
+## 9. Decisions
+
+The owner accepted all five recommendations on 2026-12-29.
 
 1. **The format in §2:** tagged lists, with a tag on every node.
    *Recommended: yes.* The alternatives are bare values for literals (`42` for
@@ -338,9 +341,9 @@ room for each:
 5. **When to build it.** *Recommended: 0.18.* Nothing in 0.17 needs it, and
    destructuring in 0.17 changes the declaration heads that it has to read.
 
-## 10. If approved
+## 10. Building it
 
-Three beads, in this order, each a PR:
+Three beads for 0.18, in this order, each a PR:
 
 1. **Write trees:** `-x code` and `render-as(:code, …)`, the errors in §7, and
    the format reference. The writer checks its output by reading it back, so
