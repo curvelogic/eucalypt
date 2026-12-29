@@ -216,6 +216,33 @@ not-a-symbol: io.return(5)
 }
 
 #[test]
+fn metadata_that_is_written_out_and_exports_nothing_gives_a_warning() {
+    for metadata in [
+        "[1, 2]",
+        "[]",
+        "[[:a, 1]]",
+        "true",
+        "null",
+        "3",
+        "1.5",
+        ":export",
+        "\"text\"",
+        "{}",
+        "{ export: { a: 1 } }",
+        "{ export: [:suppress] }",
+        "{ export: null }",
+        "{ export: true }",
+        "{ export: \"suppress\" }",
+        "{ a: { export: :suppress } }",
+        "named",
+    ] {
+        let program = format!("named: {{ t: 1 }}\nx: io.return(1) // {metadata}\n");
+        let (_, warnings) = rendered("f.eu", &program, &[]);
+        assert_eq!(warnings, [unperformed("x", "f.eu:2:4")], "{metadata}");
+    }
+}
+
+#[test]
 fn suppression_in_any_metadata_is_respected() {
     let program = r#"` :suppress
 base: io.return(1)
@@ -228,6 +255,9 @@ i: io.return(4)
 hide: :suppress
 x: io.return(5) // { export: hide }
 computed: io.return(6) // ({ t: 1 } << { export: hide })
+` { export: :suppress }
+documented: { t: 1 }
+y: io.return(7) // documented
 "#;
     let (stdout, warnings) = rendered("f.eu", program, &["-x", "json"]);
     assert_eq!(

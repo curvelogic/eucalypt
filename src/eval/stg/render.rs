@@ -574,20 +574,34 @@ pub struct MaySuppress;
 /// The most entries of a metadata block that [`MaySuppress`] looks at.
 const METADATA_ENTRY_LIMIT: usize = 1000;
 
+/// The data that a closure stands for, unless finding it takes evaluation that
+/// could fail or not end.
+fn known_data(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    closure: &AbiClosure,
+) -> Option<AbiClosure> {
+    let mut data = machine.named_value(view, closure);
+    if machine.only_builds_data(&data) {
+        data = machine.force(data).ok()?;
+    }
+    let known =
+        machine.data_tag(view, &data).is_some() || machine.value_native(view, &data).is_some();
+    known.then_some(data)
+}
+
 /// The value of `export` in metadata: `None` if finding it takes evaluation
-/// that could fail or not end, `Some(None)` if there is none.
+/// that could fail or not end, `Some(None)` if there is none, or none that is
+/// a scalar.
 fn known_export(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     meta: &AbiClosure,
 ) -> Option<Option<Native>> {
-    let mut meta = machine.named_value(view, meta);
-    if machine.only_builds_data(&meta) {
-        meta = machine.force(meta).ok()?;
-    }
+    let meta = known_data(machine, view, meta)?;
     if machine.data_tag(view, &meta) != Some(DataConstructor::Block.tag()) {
-        // Metadata that is a string, a symbol or a number exports nothing.
-        return machine.value_native(view, &meta).map(|_| None);
+        // Metadata that is a list or a scalar exports nothing.
+        return Some(None);
     }
     let mut entries = machine.named_value(view, &machine.data_field(view, &meta, 0)?);
     for _ in 0..METADATA_ENTRY_LIMIT {
@@ -605,7 +619,8 @@ fn known_export(
         let key = machine.value_native(view, &machine.data_field(view, &pair, 0)?)?;
         if matches!(key, Native::Sym(id) if machine.symbol_pool().resolve(id) == "export") {
             let value = machine.data_field(view, &pair, 1)?;
-            return machine.value_native(view, &value).map(Some);
+            let value = known_data(machine, view, &value)?;
+            return Some(machine.value_native(view, &value));
         }
         entries = machine.named_value(view, &machine.data_field(view, &entries, 1)?);
     }
