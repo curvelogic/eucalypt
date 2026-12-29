@@ -82,9 +82,10 @@ limit in §4 stops a runaway in the end.
 
 | | Rule |
 |---|---|
-| `+` `-` `*` `^`, `negate`, `abs`, `bit.shl` | Exact |
+| `+` `-` `*`, `negate`, `abs`, `bit.shl`, and `^` with a power of zero or more | Exact |
 | `/` and `%` | Exact, rounding down as now |
 | `quot` and `rem` | Exact, rounding towards zero as now |
+| `^` with a negative power, or with a float on either side | A float, as now: each operand is rounded to a float first. `18446744073709551615 ^ -1` and `((10.0 ^ 20) floor) ^ 0.5` still work. Past the largest float it is an error |
 | `÷` | A float, worked out as now: each operand is rounded to a float and then divided. When an operand is beyond the range of a float, the nearest float to the true quotient |
 | `floor`, `ceiling`, `round`, `trunc`, and `/` and `quot` on floats | Always a whole number. Today a result past 2⁶³ is a float (§2) |
 | A big and a float in `+`, `-`, `*`, `/`, `%`, `quot`, `rem` | The big is rounded to a float, as whole numbers past 2⁵³ are now. Past the largest float it is an error |
