@@ -725,8 +725,9 @@ def shell_commands(code: str) -> list[str]:
     """Return the first word of every command in a shell example.
 
     Commands inside `$(…)` count, in double quotes as well. Backticks,
-    `$'…'`, `${…}`, `$[…]` and here-documents are not read: each gives a word
-    that is no known command, so the example is skipped.
+    `$'…'`, `${…}`, `$[…]`, here-documents, an escaped `>` and a line that
+    goes on inside double quotes are not read: each gives a word that is no
+    known command, so the example is skipped.
     """
     words: list[str] = []
 
@@ -754,6 +755,8 @@ def shell_commands(code: str) -> list[str]:
                         i = commands(i + 2, ")")
                     elif code[i] == "`" or code[i : i + 2] in ("${", "$["):
                         words.append(code[i : i + 2])
+                    elif code.startswith("\\\n", i):
+                        words.append("\\")
                     elif code[i] == "\\":
                         i += 1
                     i += 1
@@ -767,6 +770,9 @@ def shell_commands(code: str) -> list[str]:
                 return len(code)
             elif code.startswith("<<", i):
                 words.append("<<")
+                return len(code)
+            elif code.startswith("\\>", i):
+                words.append("\\>")
                 return len(code)
             elif char == "\\":
                 i += 1
@@ -941,8 +947,8 @@ def fails_alone(block: Block, runner: Runner) -> bool:
         try:
             if way(block, runner) != block.has("fails"):
                 return False
-        except Problem:  # such as no result in time
-            return True
+        except Problem:  # such as no result in time: try the other way
+            continue
     return True
 
 
