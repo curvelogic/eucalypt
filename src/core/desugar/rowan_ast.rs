@@ -2873,6 +2873,7 @@ fn rowan_declaration_to_binding(
             metadata.format,
             metadata.validations.unwrap_or_default(),
             declaration_has_checks(decl),
+            metadata.requires_io,
         );
     }
 

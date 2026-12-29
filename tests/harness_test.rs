@@ -2932,31 +2932,25 @@ pub fn test_error_168() {
 /// (blob, and no blob — the source prelude); they also pass with a blob
 /// present under `EU_SOURCE_PRELUDE=1`, which no CI job runs today.
 ///
-/// `072_io_fail.eu`, `094_io_no_flag.eu`, `106_io_check_fail.eu` and
-/// `168_io_shell_missing_cmd.eu` each already have a `test_error_*` function
-/// (`094`'s uses the `.expect` sidecar; the other three run *with*
-/// `--allow-io` and assert on a completely different failure — the io.fail /
-/// io.check / io.shell body error) — so none of them exercised the
-/// not-permitted path with a location assertion. These four run the
-/// relevant fixture *without* `--allow-io` directly against the binary and
-/// assert the primary label names the fixture's own file and the call
-/// site's line:column, matching blob-mode 0.13.2 exactly.
+/// Each fixture also has a `test_error_*` function with its `.expect`
+/// sidecar, but only `094`'s runs without `--allow-io`. These all do, against
+/// the binary itself, and check where the primary label points: at the call
+/// in the fixture. `io.fail` needs no permission, so `072` fails with its own
+/// message; the others say that IO is not permitted.
 #[test]
-pub fn test_error_072_not_allowed_has_location() {
+pub fn test_error_072_fails_with_its_message_when_io_is_not_allowed() {
+    // `io.fail` performs nothing, so it needs no permission.
     let output = std::process::Command::new(eu_binary())
         .args(["tests/harness/errors/072_io_fail.eu"])
         .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
     assert!(
-        stderr.contains("IO operations are not permitted"),
+        stderr.contains("io.fail: deliberate test failure")
+            && stderr.contains("072_io_fail.eu:3:7"),
         "stderr was:\n{stderr}"
     );
-    assert!(
-        stderr.contains("072_io_fail.eu:3:7"),
-        "expected the not-permitted error to carry the io.fail call site \
-         (072_io_fail.eu:3:7), but stderr was:\n{stderr}"
-    );
+    assert!(!stderr.contains("not permitted"), "stderr was:\n{stderr}");
 }
 
 #[test]
