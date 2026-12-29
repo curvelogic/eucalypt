@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: vec.nth index -1.0715086071862673e+301 out of range: vec indices start at 0
+error: vec.nth index -1.0715086071862673e+301 must be non-negative
   ┌─ tests/harness/errors/308_vec_index_huge.eu:2:19
   │
 2 │ r: vec.of[10, 20] vec.nth(0 - (2.0 ^ 1000))

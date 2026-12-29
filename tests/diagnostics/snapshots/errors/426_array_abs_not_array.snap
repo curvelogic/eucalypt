@@ -24,7 +24,7 @@ warning: argument type does not match function parameter
 2 │ r: -3 arr.abs
   │    ^^ expected array, found number
 
-error[EU-EVAL-TYPE]: type mismatch: expected array, found number
+error[EU-EVAL-TYPE]: type mismatch: expected array, found number -3
   ┌─ tests/harness/errors/426_array_abs_not_array.eu:2:7
   │
 2 │ r: -3 arr.abs

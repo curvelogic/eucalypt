@@ -1,0 +1,35 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/611_wrong_argument_vec
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/611_wrong_argument_vec.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/611_wrong_argument_vec.eu:2:4
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/611_wrong_argument_vec.eu:2:12
+  │
+2 │ r: vec.len([1])
+  │            ^^^ expected vec, found (number,)
+
+error[EU-EVAL-TYPE]: type mismatch: expected vec, found list
+  ┌─ tests/harness/errors/611_wrong_argument_vec.eu:2:4
+  │
+2 │ r: vec.len([1])
+  │    ^^^^^^^^^^^^
+  │            │
+  │            expected vec, found (number,)
+  │
+  = to make a vec from a list, use 'vec.of'

@@ -13077,7 +13077,7 @@ eu --seed 42 example.eu
 | `random.stream(seed)` | Create an opaque PRNG stream from integer seed |
 | `random.as-list(s)` | Convert an opaque random stream to a lazy cons-list of floats |
 | `random.float(s)` | State-monad action returning a random float in [0,1) |
-| `random.int(n, s)` | State-monad action returning a random integer in [0,n) |
+| `random.int(n, s)` | State-monad action returning a random integer in [0,n); an error unless `n` is a whole number above 0 and below 2^64 |
 | `random.split(s)` | State-monad action that splits the stream into two independent streams. Returns a value/rest block where value and rest are each independent streams |
 | `random.choice(lst, stream)` | State-monad action returning a random element from list |
 | `random.shuffle(lst)` | State-monad action returning a shuffled copy of list |
@@ -18655,7 +18655,7 @@ Built-in functions are implemented in Rust and indexed by position:
 
 **Categories:**
 - **Control flow**: `__IF`, `__PANIC`, `__TRUE`, `__FALSE`, `__NULL`
-- **Lists**: `__CONS`, `__HEAD`, `__TAIL`, `__NIL`, `__REVERSE`
+- **Lists**: `__CONS`, `__HEAD`, `__TAIL`, `__NIL`
 - **Blocks**: `__MERGE`, `__DEEPMERGE`, `__ELEMENTS`, `__BLOCK`, `__LOOKUP`
 - **Arithmetic**: `__ADD`, `__SUB`, `__MUL`, `__DIV`, `__MOD`, comparisons
 - **Strings**: `__STR`, `__SPLIT`, `__JOIN`, `__MATCH`, `__FMT`

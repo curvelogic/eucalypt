@@ -7,7 +7,7 @@ prelude-modes: divergent
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/367_function_operand_string_intrinsic.eu:3:17
 help-lines: 0
 note-lines: 0
@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: type mismatch: received a function where string was expected
+error[EU-EVAL-TYPE]: type mismatch: received a function where string was expected
   ┌─ tests/harness/errors/367_function_operand_string_intrinsic.eu:3:17
   │
 3 │ p: str.to-upper(add(1))
@@ -31,7 +31,7 @@ error: type mismatch: received a function where string was expected
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/367_function_operand_string_intrinsic.eu:3:17
 help-lines: 0
 note-lines: 0
@@ -42,7 +42,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: type mismatch: received a function where string was expected
+error[EU-EVAL-TYPE]: type mismatch: received a function where string was expected
   ┌─ tests/harness/errors/367_function_operand_string_intrinsic.eu:3:17
   │
 3 │ p: str.to-upper(add(1))

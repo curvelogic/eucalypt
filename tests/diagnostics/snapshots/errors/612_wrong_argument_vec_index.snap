@@ -1,0 +1,37 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/612_wrong_argument_vec_index
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/612_wrong_argument_vec_index.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/612_wrong_argument_vec_index.eu:2:4
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/612_wrong_argument_vec_index.eu:2:12
+  │
+2 │ r: vec.nth([1], vec.of([1, 2]))
+  │            ^^^ expected number, found (number,)
+
+error[EU-EVAL-TYPE]: type mismatch: expected number, found list
+  ┌─ tests/harness/errors/612_wrong_argument_vec_index.eu:2:4
+  │
+2 │ r: vec.nth([1], vec.of([1, 2]))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │            │
+  │            expected number, found (number,)
+  │
+  = arithmetic operators like '+' work on numbers, not lists
+  = while evaluating (outermost first):
+    - r at 612_wrong_argument_vec_index.eu:2:4
