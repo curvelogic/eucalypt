@@ -157,6 +157,7 @@ fn build_standard_runtime(
     rt.add(Box::new(render::RenderItems));
     rt.add(Box::new(render::RenderBlockItems));
     rt.add(Box::new(render::RenderKv));
+    rt.add(Box::new(render::RenderOmit));
     rt.add(Box::new(render::RenderDoc));
     rt.add(Box::new(render::Saturated));
     rt.add(Box::new(render::Suppresses));

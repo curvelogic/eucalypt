@@ -954,6 +954,15 @@ impl<'a> LetBinder<'a> {
         self.add_deferred(Box::new(Holder::new(syntax)))
     }
 
+    /// Add a value that the source gives at `smid`.
+    fn add_written_at(&mut self, syntax: Rc<StgSyn>, smid: Smid) -> Result<Ref, CompileError> {
+        if smid.is_valid() {
+            self.add_deferred(Box::new(WrittenValue(syntax, smid)))
+        } else {
+            self.add(syntax)
+        }
+    }
+
     /// Mark the binding at the given index as strict for eager
     /// evaluation via Seq in non-recursive lets.
     pub fn mark_strict(&mut self, index: usize) {
@@ -1197,6 +1206,27 @@ impl ProtoSyntax for Holder {
             .syntax
             .take()
             .expect("Holder syntax must not be taken twice"))
+    }
+}
+
+/// A value and where the source gives it.
+struct WrittenValue(Rc<StgSyn>, Smid);
+
+impl ProtoSyntax for WrittenValue {
+    fn take_syntax(
+        &mut self,
+        _compiler: &Compiler,
+        _context: &Context,
+    ) -> Result<Rc<StgSyn>, CompileError> {
+        Ok(self.0.clone())
+    }
+
+    fn take_lambda_form(
+        &mut self,
+        _compiler: &Compiler,
+        _context: &Context,
+    ) -> Result<LambdaForm, CompileError> {
+        Ok(LambdaForm::new(0, self.0.clone(), self.1))
     }
 }
 
@@ -2334,7 +2364,9 @@ impl<'rt> Compiler<'rt> {
         let mut index = KEmptyList.gref();
         for (k, v) in block_map.iter().rev() {
             let v_index = self.compile_binding(binder, v.clone(), smid, Demand::default(), None)?;
-            let kv_index = binder.add(dsl::pair(k, v_index))?;
+            // The pair says where its value is written, so that rendering can
+            // point at a field that it leaves out.
+            let kv_index = binder.add_written_at(dsl::pair(k, v_index), v.smid())?;
             index = binder.add(dsl::cons(kv_index, index))?;
         }
         Ok(Holder::new(dsl::block(index)))

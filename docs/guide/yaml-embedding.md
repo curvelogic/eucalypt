@@ -88,6 +88,31 @@ result: !eu values.greet(values.y, values.x)
 result: hello world!
 ```
 
+A function is not data, so the output has no `greet`, with or without
+`!eu::suppress` on what holds it. An `!eu` expression that turns out to be a
+function is usually a mistake, such as a missing argument, so that gives a
+warning:
+
+```yaml
+x: 2
+double: !eu "(_ * x)"
+four: !eu double(2)
+```
+
+...will render as:
+
+```yaml
+x: 2
+four: 4
+```
+
+...with this on standard error:
+
+```text
+warning: the '!eu' value 'double' is a function, so the output leaves it out
+  ┌─ f.yaml:2:13
+```
+
 ## The escape hatch
 
 Larger chunks of eucalypt syntax can be embedded using YAML's support

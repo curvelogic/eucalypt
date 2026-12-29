@@ -6,9 +6,13 @@ use crate::{
         emit::Emitter,
         error::ExecutionError,
         machine::intrinsic::{
-            CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, StgIntrinsic,
+            CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, Omission, OmittedValue,
+            StgIntrinsic,
         },
-        memory::{mutator::MutatorHeapView, syntax::Ref},
+        memory::{
+            mutator::MutatorHeapView,
+            syntax::{Native, Ref},
+        },
         stg::{runtime::NativeVariant, support::call},
     },
 };
@@ -477,7 +481,10 @@ impl StgIntrinsic for RenderKv {
                                         Render.global(lref(2)),
                                     ),
                                 ),
-                                (DataConstructor::BoolFalse.tag(), unit()),
+                                (
+                                    DataConstructor::BoolFalse.tag(),
+                                    RenderOmit.global(lref(2), lref(1)),
+                                ),
                             ],
                         ),
                     ),
@@ -493,6 +500,66 @@ impl StgIntrinsic for RenderKv {
 }
 
 impl CallGlobal1 for RenderKv {}
+
+/// RENDER_OMIT(kv, value): note a field that the output leaves out because
+/// its value is a function, unless its metadata asks for that. An IO action
+/// that nothing has performed is a function too, of the world.
+pub struct RenderOmit;
+
+impl StgIntrinsic for RenderOmit {
+    fn name(&self) -> &str {
+        "RENDER_OMIT"
+    }
+
+    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+        lambda(
+            2, // [kv v]
+            demeta(
+                local(1),
+                // [meta body] [kv v]
+                switch(
+                    Suppresses.global(lref(0)),
+                    vec![
+                        (DataConstructor::BoolTrue.tag(), unit()),
+                        (
+                            DataConstructor::BoolFalse.tag(),
+                            app_bif(self.bif_index(), vec![lref(2), lref(1)]),
+                        ),
+                    ],
+                ),
+                // [body] [kv v]
+                app_bif(self.bif_index(), vec![lref(1), lref(0)]),
+            ),
+        )
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let kv = machine.resolve_closure(view, &args[0])?;
+        let value = machine.resolve_closure(view, &args[1])?;
+        if let (true, Some(Native::Sym(key))) =
+            (value.arity() > 0, machine.field_native(view, &kv, 0))
+        {
+            let omission = Omission {
+                key: machine.symbol_pool().resolve(key).to_string(),
+                smid: machine.written_at(&kv),
+                value: match machine.is_unperformed_io(view, &value) {
+                    true => OmittedValue::IoAction,
+                    false => OmittedValue::Function,
+                },
+            };
+            machine.record_omission(omission);
+        }
+        machine.return_unit(view)
+    }
+}
+
+impl CallGlobal2 for RenderOmit {}
 
 #[cfg(test)]
 pub mod tests {
@@ -527,6 +594,7 @@ pub mod tests {
             Box::new(RenderItems),
             Box::new(RenderBlockItems),
             Box::new(RenderKv),
+            Box::new(RenderOmit),
             Box::new(Saturated),
             Box::new(Suppresses),
             Box::new(block::Kv),

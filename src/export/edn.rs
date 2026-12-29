@@ -2,11 +2,11 @@
 
 use super::error::RenderError;
 use super::table::{one_per_key, AsKey, FromPairs, FromPrimitive, FromVec, TableAccumulator};
+use crate::common::integer::float_text;
 use crate::eval::emit::{Emitter, Event, Rejection, RenderMetadata};
 use crate::eval::primitive::Primitive;
 use edn_format::{Keyword, Value};
 use num_bigint::BigInt;
-use ordered_float::OrderedFloat;
 use std::fmt;
 use std::io::Write;
 
@@ -15,9 +15,8 @@ use std::io::Write;
 #[derive(Clone, Debug)]
 pub enum Ordered {
     Scalar(Value),
-    /// A whole number, too large for an integer, that must read back as a
-    /// float
-    LargeFloat(f64),
+    /// A float, which `Value` would write without a point if it is whole
+    Float(f64),
     Vector(Vec<Ordered>),
     Map(Vec<(Ordered, Ordered)>),
 }
@@ -26,7 +25,8 @@ impl fmt::Display for Ordered {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Ordered::Scalar(value) => write!(f, "{value}"),
-            Ordered::LargeFloat(n) => write!(f, "{n:e}"),
+            Ordered::Float(n) if n.abs() >= 2f64.powi(63) => write!(f, "{n:e}"),
+            Ordered::Float(n) => f.write_str(&float_text(*n)),
             Ordered::Vector(items) => {
                 f.write_str("[")?;
                 for (i, item) in items.iter().enumerate() {
@@ -55,14 +55,9 @@ impl AsKey<Ordered> for Ordered {
 
 impl FromPrimitive for Ordered {
     fn from_primitive(_metadata: RenderMetadata, primitive: &Primitive) -> Self {
-        // A whole float is written without a point, as in every other format,
-        // but past 64 bits that would be an integer no reader here takes.
         if let Primitive::Num(n) = primitive {
-            if let Some(f) = n
-                .as_f64()
-                .filter(|f| n.is_f64() && f.abs() >= 2f64.powi(63))
-            {
-                return Ordered::LargeFloat(f);
+            if let Some(f) = n.as_f64().filter(|_| n.is_f64()) {
+                return Ordered::Float(f);
             }
         }
         Ordered::Scalar(match primitive {
@@ -83,8 +78,6 @@ impl FromPrimitive for Ordered {
                     // arbitrary-precision integer, which emits the exact
                     // digits with an `N` suffix (eu-1tkk.7.23).
                     Value::BigInt(BigInt::from(u))
-                } else if let Some(f) = n.as_f64() {
-                    Value::Float(OrderedFloat(f))
                 } else {
                     // serde_json::Number is always PosInt/NegInt/Float, and
                     // all three are covered above; keep the digits rather

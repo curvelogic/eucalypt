@@ -39,6 +39,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`str.starts-with?` and `str.ends-with?` anchor the whole pattern** (see *Fixed*): `"xb" str.starts-with?("a|b")` was true.
 - **`=` and `!=` compare sets and dicts by contents** (see *Fixed*): two built separately were never equal, and now are if they hold the same.
 - **`floor`, `ceiling`, `⌊n⌋` and `⌈n⌉` give an integer** (see *Fixed*): `floor(2.7)` was `2.0` in JSON.
+- **YAML and EDN output write a whole float with its decimal point** (see *Fixed*): `1.0`, where they wrote `1`, in lists too. JSON, TOML, text and eucalypt output already did.
+- **A field that holds an IO action nobody performed, or an `!eu` value that is a function, gives a warning** (see *Fixed*) on standard error. The output and the exit code are as before.
 - **A left shift that overflows is an error** (see *Fixed*): bits shifted past the 64th were lost, so `1 ≪ 63` was negative and `2 ≪ 63` was 0.
 - **An array has at most 32 dimensions** (see *Fixed*): one with more is an error when it is created.
 - **Ten undocumented names in `arr` are gone**: `sum-raw`, `max-raw`, `min-raw`, `argmax-raw`, `argmin-raw`, `abs-raw`, `neg-raw`, `dot-raw`, `matmul-raw` and `close-raw`. Each was the same function as the name without `-raw` (`close?` for `close-raw`), so use that.
@@ -67,6 +69,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Fixed
 
+- **A whole float keeps its type in YAML and EDN output** — it was written as `1`, which reads back as an integer, while other formats wrote `1.0`.
+- **Output says when it leaves out an IO action** — a field such as `commit: io.shell("git rev-parse HEAD")` disappeared without a word unless something performed the action. A warning names the field and shows where it is written.
+- **Output says when it leaves out an `!eu` value** — a YAML field whose `!eu` expression is a function, for example for want of an argument, disappeared in the same way. A function defined with `!eu::fn` is still left out silently.
 - **An import names the file beside the one that imports it** — with an `h.eu` in the working directory, `a/main.eu` was given that rather than `a/h.eu`, and two files in different directories that each imported `h.eu` were given the same one. Messages now give such a file's path, such as `a/h.eu`.
 - **A key called `import` in data is data** — `rule: { import: "goods" }` tried to read a file called `goods`.
 - **One file imported in two formats is read as each** — with `{ import: ["t=text@d.csv", "c=csv@d.csv"] }`, `c` was the text as well.

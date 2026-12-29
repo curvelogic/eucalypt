@@ -22,6 +22,13 @@ A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
 as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and
 as text in JSON, HTML and plain text.
 
+Every format writes a float with a decimal point or an exponent, `1.0` for a
+whole one, so that it reads back as a float. An integer has neither.
+
+Output leaves out a field whose value is a function. If the value is an IO
+action that nothing performed, or a YAML file gives it with an `!eu` tag, a
+warning on standard error names the field.
+
 EDN output writes a symbol as a keyword (`:name`), or as a string if that
 could not be read back. A keyword cannot hold a space, for example. EDN
 allows a `:` or `#` inside one, but eucalypt's own EDN import does not, so

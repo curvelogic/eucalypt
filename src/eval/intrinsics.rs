@@ -1402,6 +1402,11 @@ lazy_static! {
             ty: function(vec![num(), unk(), unk(), bool_()]).unwrap(),
             strict: vec![0, 1, 2],
     },
+    Intrinsic { // 263
+            name: "RENDER_OMIT",
+            ty: function(vec![any(), any(), unit()]).unwrap(),
+            strict: vec![],
+    },
     ];
 }
 

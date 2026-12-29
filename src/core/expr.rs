@@ -2196,10 +2196,20 @@ pub mod core {
 
     /// Create a default let
     pub fn default_let(smid: Smid, bindings: Vec<(String, RcExpr)>) -> RcExpr {
-        let block_map = bindings.iter().map(|(name, _)| {
+        default_let_located(smid, bindings, |_| Smid::default())
+    }
+
+    /// Create a default let in which `locate` says where the value of a
+    /// binding is written, for reports about the block's fields
+    pub fn default_let_located(
+        smid: Smid,
+        bindings: Vec<(String, RcExpr)>,
+        locate: impl Fn(&RcExpr) -> Smid,
+    ) -> RcExpr {
+        let block_map = bindings.iter().map(|(name, value)| {
             (
                 name.clone(),
-                RcExpr::from(Expr::Var(Smid::default(), Var::Free(name.clone()))),
+                RcExpr::from(Expr::Var(locate(value), Var::Free(name.clone()))),
             )
         });
         let body_block = block(smid, block_map);
