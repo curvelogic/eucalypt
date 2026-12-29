@@ -3331,8 +3331,7 @@ pub fn test_error_172() {
 
 #[test]
 /// A failing numeric assertion must render actual/expected through the
-/// engine-neutral ABI and raise `AssertionFailed`, not panic in the
-/// HeapSyn-only navigator on the default (bytecode) engine (eu-mr5e).
+/// intrinsic ABI and raise `AssertionFailed`, not panic (eu-mr5e).
 pub fn test_error_179() {
     run_error_test(&error_opts("179_assert_fail_scalar.eu"));
 }
@@ -3358,11 +3357,7 @@ pub fn test_error_181() {
 /// block) used to report the self-contradictory "tried to call a function
 /// as a function" (NotCallable with actual_type = "function"). After the
 /// fix it raises `LookupOnFunction`, reporting the actual mistake — a key
-/// lookup on a non-block — instead of a fabricated call (eu-m93j). Checked
-/// on both engines (`cargo test` for bytecode, `EU_HEAPSYN=1 cargo test`
-/// for HeapSyn); the pattern accepts either engine's wording, since only
-/// the HeapSyn engine's `return_fun` has the symbol pool available to
-/// resolve the key name into the message.
+/// lookup on a non-block — instead of a fabricated call (eu-m93j).
 pub fn test_191_lookup_on_function() {
     run_error_test(&error_opts("191_lookup_on_function.eu"));
 }
@@ -3392,10 +3387,6 @@ pub fn test_192_function_not_block() {
 /// continuation dump alone no longer carries — `nth` raises at its own
 /// edge, so its frame lives in the env (lexical scope) trace and is
 /// recovered by `curate_trace_with_env`.
-///
-/// Engine-agnostic: this is presentation-layer curation over Smids both
-/// engines record identically, and it is verified under `cargo test`
-/// (bytecode) and `EU_HEAPSYN=1 cargo test` (HeapSyn).
 pub fn test_193_curated_trace() {
     run_error_test(&error_opts("193_curated_trace.eu"));
 }
@@ -4980,13 +4971,8 @@ pub fn test_223_max_of_linear() {
 /// dispatch configurations (default pre-decoded, and `EU_PREDECODE=0`
 /// byte-dispatch). Their stdout must be byte-identical to the sequential
 /// (oracle) run — the core "never semantically observable" guarantee (spec
-/// §8) plus dispatch-config equivalence (spike R5).
-///
-/// This used to also cover the HeapSyn engine (`EU_HEAPSYN=1`); HeapSyn was
-/// deleted by the Phase 4 collapse (eu-oufc), so that leg was re-axised onto
-/// the byte-dispatch path — a still-real second configuration (eu-1hcw
-/// retains it through a soak period) — rather than left comparing the
-/// default engine against itself.
+/// §8) plus dispatch-config equivalence (spike R5). eu-1hcw retains the
+/// byte-dispatch path through a soak period.
 ///
 /// GC verification of the fork path is not forced here (a blob-less debug
 /// binary compiling the prelude from source under `EU_GC_VERIFY=2`, spawned
@@ -5060,9 +5046,7 @@ pub fn test_pp_fork_path_equivalence_both_dispatch_configs() {
         true,
     );
     // eu-1hcw: the byte-dispatch path within the bytecode engine, retained
-    // through a soak period. Re-axised here from the deleted HeapSyn engine
-    // (eu-oufc) — still a genuinely different execution path, unlike a
-    // repeat of the default config.
+    // through a soak period.
     let fork_byte_dispatch = run(
         &[
             ("EU_PREDECODE", "0"),
@@ -5286,12 +5270,10 @@ pub fn test_pp_arena_overflow_falls_back_to_sequential() {
 /// Rust stack across the forces (the pre-fix shape) makes this SIGSEGV or
 /// panic 3/3 in both configurations; restoring the root set makes it pass.
 ///
-/// The sequential configuration runs on the default engine only. The driver
-/// and serialiser are written entirely against the neutral `IntrinsicMachine`
-/// ABI, so there is one implementation for both engines, and HeapSyn is
-/// covered by the fork configuration below — running the sequential shape
-/// under HeapSyn as well costs about two minutes in a debug build for no
-/// additional code coverage.
+/// The sequential configuration runs with the default dispatch only. The
+/// driver and serialiser are written entirely against the `IntrinsicMachine`
+/// ABI, so there is one implementation for both dispatch paths, and byte
+/// dispatch is covered by the fork configuration below.
 #[test]
 pub fn test_pp_gc_collects_during_par_map() {
     let seq_fixture = "tests/harness/testdata/pp_gc_stress_fixture.eu";
@@ -5360,11 +5342,8 @@ pub fn test_pp_gc_collects_during_par_map() {
     // Only unix has a fork path; elsewhere this is a second sequential run and
     // the flag has no effect.
     //
-    // This used to also loop over the HeapSyn engine (`EU_HEAPSYN=1`); HeapSyn
-    // was deleted by the Phase 4 collapse (eu-oufc). Re-axised onto the
-    // byte-dispatch path (`EU_PREDECODE=0`, eu-1hcw) — a still-real second
-    // execution path — rather than left looping over the default dispatch
-    // config against itself.
+    // Both dispatch paths: the default, and byte dispatch (`EU_PREDECODE=0`),
+    // which eu-1hcw retains through a soak period.
     for dispatch in [None, Some(("EU_PREDECODE", "0"))] {
         let mut env = vec![
             ("EU_GC_STRESS", "1"),
