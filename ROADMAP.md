@@ -820,12 +820,14 @@ types reuse one `GcScannable` array impl, so the collector surface is small.
   O(log n). Constructors follow the collection naming rule (`dict.of`, alias
   `dict.from-list`, as `vec.of`/`set.of`, eu-oaz72.32). A hash structure (CHAMP) may
   follow later as a separate decision, e.g. for DS1.
-- **DS4 Effect-constrained mutable storage, transients or a memo combinator**
-  *(design, eu-kc98.1; 0.17 — out of 0.16 by owner decision 60)*. O(1) in-place update for 1e7+-update workloads that no
-  persistent structure reaches, and memoisation over states discovered during
-  recursion. Compares ST-style storage confined to `{ :do }`/`{ :state }`,
-  Clojure-style transients and a `memo(f)` combinator. Gated on per-step loop cost
-  first being brought well below a microsecond (eu-oaz72.4, eu-oaz72.27).
+- **DS4 Fast vec updates and a memo combinator** *(design drafted 2026-12-29,
+  eu-kc98.1; building it is proposed for 0.18)*. `vec.assoc`, a pure update done
+  in place on the newest version of a vec, and `memo(f)`, for states discovered
+  during recursion. The design advises against ST-style storage confined to a
+  block and against Clojure-style transients: neither can beat `vec.assoc`, and
+  under laziness a transient's validity would depend on evaluation order. 1e7+
+  updates stay out of reach until a loop step costs far less, whatever the
+  storage. See `docs/superpowers/plans/2026-12-29-mutable-storage-design.md`.
 - **DS5 Arbitrary-precision integers** *(design, eu-kc98.2; 0.17 — out of 0.16 by owner decision 60)*. Exact arithmetic beyond
   64 bits: automatic promotion versus an explicit bigint type, digit storage under
   §4.8, ordering for dict keys, rendering, and no regression on the i64 path. The
@@ -1164,7 +1166,7 @@ sequencing.)*
 | **DS1** | Persistent O(log n) blocks (GC-native CHAMP+RRB) *(deferred; independent of DS3 — eu-iv2j.1)* | 0.17+ |
 | **DS2 (W14)** | Generalise `vec` to arbitrary values; GC-native persistent vector (eu-oaz72.23, after December) | 0.17 for the persistent vector (eu-oaz72.23, owner decision 61); generalising `vec` 0.17+ |
 | **DS3** | `dict`: GC-native persistent ordered tree; sets and priority queue on it (eu-oaz72.21) | 0.16 |
-| **DS4** | Effect-constrained mutable storage / transients / memo combinator — design (eu-kc98.1) | 0.17 |
+| **DS4** | Fast vec updates and a memo combinator — design (eu-kc98.1) | 0.17 |
 | **DS5** | Arbitrary-precision integers — design (eu-kc98.2) | 0.17 |
 | **EC-hl** | Unified syntax highlighting: rowan reference + tree-sitter + TextMate (eu-ioz21) | 0.16 → 0.17+ |
 | **PP** | Process parallelism (`par-map`/`par-fold`, mmap arena) | 0.14+ |

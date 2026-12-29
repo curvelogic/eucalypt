@@ -1,0 +1,284 @@
+# Fast updates and remembered results: design
+
+- **Status:** Draft for the owner. Decisions: §8
+- **Date:** 2026-12-29
+- **Bead:** eu-kc98.1 (ROADMAP DS4). Agreed for 0.17 as a design only
+- **Measurements:** [the report](../reports/2026-12-29-mutable-storage-prototype.md),
+  which has every program and run
+
+"[ran]" marks what was run, on `c5779c72` and a throwaway prototype that is
+not part of this change. All figures are **measured-single**.
+
+## 1. Summary
+
+The bead asks how programs could update an array in place, and how to remember
+results found during a recursion. It names three candidates. The answer is:
+
+| Candidate | Recommendation |
+|---|---|
+| (a) Mutable arrays inside a `{ :do }`-style block | **No.** The sequencing costs more than the updates save |
+| (b) Transients | **No.** Under laziness, whether a program is correct depends on evaluation order |
+| (d) `vec.assoc`, a pure update that is done in place (new here) | **Yes** |
+| (c) `memo(f)` | **Yes**, with two rules that keep it pure |
+
+- **`vec.assoc(i, x, v)`** gives vec `v` with `x` at index `i`. It means what a
+  copy would mean, and costs O(1) when `v` is the newest version, which in a
+  loop it always is. It needs no new syntax, type or block.
+- **`memo(f)`** is `f`, remembering its answers.
+- **Neither reaches ten million updates.** The bead's example, 10 million moves
+  of 2020 day 23, would take about 5 minutes even with storage that cost
+  nothing extra. The rest is the evaluator (§6). So the case for `vec.assoc`
+  is a loop 1.3 to 1.9 times faster than on a dict, not a new
+  class of program.
+
+## 2. Why laziness decides this
+
+In eucalypt a value is computed when it is first needed, not where it is
+written. The prototype has a plain in-place write, `vec.poke`. This function
+reads element 0, and writes 9 to it:
+
+```eu,notest
+pokes(x): { old: x vec.nth(0) new: x vec.poke(0, 9) vec.nth(0) }
+
+pokes(vec.of[1, 2, 3]).[old, new]   # [1, 9]
+pokes(vec.of[1, 2, 3]).[new, old]   # [9, 9]
+```
+
+Asking for `new` first changes `old` [ran]. Each candidate is a different way
+to stop that.
+
+**(a) Confine it to a block.** Actions run in order, and the array cannot be
+seen outside. That is sound, as in Haskell's `ST`, but:
+
+- every read and write becomes a bind. A step of the `:state` monad, with two
+  binds, takes 147 ticks and keeps 7 stack frames until the end [ran]. A cups
+  move makes eight reads and writes, and takes 446 ticks in all, so at that
+  rate the binds alone would cost more than the whole move does now. A built-in
+  bind would be cheaper, and is not measured, but cannot beat no bind;
+- nothing stops an array being returned from its block. Haskell uses a type for
+  that. Eucalypt's types are advisory, so each access needs a check at run
+  time;
+- the algorithm has to be written in another style, and cannot use `foldl`,
+  `map` or an ordinary recursive function on the array.
+
+**(b) Transients.** An update makes the old handle unusable, and using it is an
+error. In the function above, `[old, new]` would work and `[new, old]` would
+fail. The user cannot see which order they get: it depends on demand, and can
+change when the compiler gets better at finding strict arguments.
+
+**(d) Let the old version answer too.** This is a known technique, called
+*rerooting* or version arrays (Baker, 1978; Conchon and Filliâtre, 2007). The
+newest version owns the storage. An update writes in place, and turns the
+version before it into a note: "as the next one, but with 1 at index 0". Both
+orders above give 1 and 9 [ran], because reading an old version still finds the
+old value. The meaning is that of a copy. Only the cost differs.
+
+## 3. `vec.assoc`
+
+```eu,notest
+vec.assoc : number → any → vec → vec        # vec.assoc(i, x, v)
+vec.update : number → (any → any) → vec → vec   # vec.update(i, f, v)
+```
+
+The names and the argument order follow `dict.assoc` and `dict.update`. The prototype has only `vec.assoc`.
+
+- **Errors** are those of `vec.nth`: an index that is negative, not whole, or
+  past the end. It never extends a vec.
+- **Strict** in all its arguments, as vecs hold evaluated single values. A long
+  loop still needs `foldl-strict` or `seq`, as with a dict.
+- **Everything else on vecs** (`vec.to-list`, `vec.slice`, …) works on any
+  version.
+
+**What reading an old version costs.** The first read moves the storage back to
+the version asked for, one step per update in between. That suits a search that
+backtracks: 4,096 boards of 16,000 cells took 0.2 s [ran]. It is bad for a
+program that goes back and forth, such as one that reads the old row while it
+writes the new one. There, each read undoes and redoes every write so far.
+
+So each version counts the steps spent on it. When they reach the length of the
+vec, that version takes a copy of its own, and is direct from then on. No
+version costs more than about two copies, however it is used. On that program,
+at 16,000 cells:
+
+| | time |
+|---|---|
+| Rerooting only | 25.0 s |
+| **With the copy rule** | **0.37 s** |
+| The same on a dict | 0.54 s |
+
+**Memory.** An old version that nothing refers to is garbage at once: the
+newest never points to it. One that is still held keeps one small object for
+each update since. In the usual loop there are none.
+
+### The cups program
+
+The labels are linked in a ring, and `next` says which cup follows each. A move
+lifts three cups and puts them down elsewhere: five reads and three writes.
+
+```eu,notest
+` "one move from cup `cur`: the new links and the next cup"
+turn(m, next, cur): {
+  a: next vec.nth(cur)
+  b: next vec.nth(a)
+  c: next vec.nth(b)
+  t: next vec.nth(c)
+  e: destination(m, cur - 1, a, b, c)
+  f: next vec.nth(e)
+}.(moved(t, seq(f, next vec.assoc(c, f)) vec.assoc(cur, t) vec.assoc(e, a)))
+
+moved(t, next): [next, t]
+
+` "the links after `n` moves"
+play(m, n, [next, cur]): (n = 0) then(next, { s: turn(m, next, cur) }.(seq(s first, seq(s second, play(m, n - 1, s)))))
+```
+
+It gives the published answer for 100 moves of the puzzle's example [ran].
+The `dict` version is the same with `dict.get` and `dict.assoc`.
+
+| 100,000 moves, without set-up | 1,000 cups | 100,000 cups |
+|---|---|---|
+| `dict` | 3.7 s | 7.6 s |
+| `vec.assoc` | 3.0 s | 4.0 s |
+| `vec.poke`, plain mutation | 3.0 s | 4.6 s |
+
+The last row is the most that (a) or (b) could give, before the cost of their
+binds or checks. `vec.assoc` is already there, within the spread of the runs.
+
+## 4. `memo`
+
+```eu,notest
+memo : (a → b) → a → b
+```
+
+The stones of 2024 day 11, whose states turn up only as the recursion finds
+them:
+
+```eu,notest
+stones: memo(count-stones)
+
+` "how many stones `x` becomes after `n` blinks"
+count-stones([n, x]): (n = 0) then(1, blink-stone(x) map({ y: • }.(stones([n - 1, y]))) sum)
+```
+
+Written without `memo` this is the plain recursion. Today's way is to pass a
+dict through every call and return `[answer, dict]` from each, which the
+Advent of Code guide needs a page to explain.
+
+| 75 blinks of two stones | ticks | peak blocks |
+|---|---|---|
+| `memo` | 3.87 million | 1,079 |
+| a dict passed through | 4.43 million | 3,500 |
+| no memo (25 blinks only) | 82.6 million | 1,038 |
+
+**How it works.** `memo(f)` holds a dict in a cell that no program can reach.
+A call evaluates the argument fully and looks it up. If it is new, it stores
+the unevaluated `f(k)` and returns it, so nothing runs inside the built-in.
+
+- **A result that needs itself** meets its own unfinished entry, and gives
+  today's error, "infinite loop detected" [ran].
+- **Several arguments** go in a list, as above. The argument must be a valid
+  dict key: a number, string or symbol, or a list of them. Anything else is an
+  error that names `memo`.
+- **`f` becomes strict** in its argument, since that is the key.
+- **`par-map` and friends:** each worker has its own copy of the cell. Work can
+  be repeated, and answers are the same.
+- **Lifetime.** The answers live as long as the function. At the top level that
+  is the whole run, and there is no eviction. A `memo` made inside a function is
+  collected with it.
+
+**Two rules keep it pure.** A dict treats `1` and `1.0` as one key, but
+`str.of` tells them apart. In the prototype `memo(str.of)` gave `"1"` for both,
+or `"1.0"` for both, depending on which was asked first [ran]. A value's
+metadata could leak in the same way. So:
+
+1. The table keeps `1` and `1.0` as different keys, and `0.0` and `-0.0` too.
+2. `f` is given the key as the table holds it, without metadata, and not the
+   caller's own value. It cannot see anything the table does not compare.
+
+**The trap for users** is `g(x): memo(f)(x)`, which makes a new, empty table at
+each call. It is correct and saves nothing. The documentation says to give the
+memo a name of its own, and `eu check` warns when `memo(…)` is called on the
+spot. The compiler must not make that mistake either: it may not copy
+`memo(f)` into the places that use it. The rule against copying work under a
+function already prevents this (eu-w2oi8), and a test will hold it.
+
+**Without a built-in,** the choices are passing a dict, as above, or an
+infinite lazy tree over the keys. The tree works for whole numbers, and is
+awkward for strings and lists. States that can be listed in advance need
+nothing new: a dict that refers to itself already does it.
+
+## 5. The collector and the engine
+
+- **Every value stays in the managed heap** (ROADMAP §4.8). An old version is
+  its index, its value there and a pointer to the next version. The memo cell is
+  one pointer to a dict.
+- **No write barrier is needed.** The collector stops the program, traces
+  everything and has no generations. If it ever gets them, the barrier goes in
+  two places: where a version changes, and where the memo cell does.
+- **A replaced value must be traced** in the version that keeps it. The
+  prototype forgot this for strings.
+- **Rooting (eu-xind0.15).** Both built-ins allocate first and change the heap
+  last, with nothing allocated in between, so they fit that design's builders.
+  The copy rule makes one large allocation.
+- **The bytecode engine** needs no change. These are ordinary built-ins, and
+  there is no new kind of evaluation.
+
+## 6. Speed: what stands in the way
+
+A cups move takes about 446 ticks, of which the storage is a small part: its
+five reads and three writes are one built-in call each. On the machine used:
+
+| | per step |
+|---|---|
+| A loop that only counts down | 1.7 µs |
+| A cups move, 1,000 cups, `vec.assoc` | 30 µs |
+| 10 million moves at that rate | about 5 minutes |
+| Needed for 10 million in a minute | 6 µs |
+
+The bead's gate is a loop step well below a microsecond. It is **not met**, and
+no form of storage changes that. A fault found on the way matters more to such
+loops than either built-in: a loop whose state comes from `%` or `&` keeps
+about 1 GB for each million steps (eu-awt2c).
+
+## 7. Go or no-go
+
+| Step | Go if | Now |
+|---|---|---|
+| `vec.assoc` | It is faster than a dict on the cups program, at both sizes, and within 10% of plain mutation | **Go** |
+| `memo` | It takes no more ticks than passing a dict by hand | **Go** |
+| (a), mutable arrays in a block | A cups move on `vec.assoc` is under 6 µs, **and** a profile shows more than half of it in vec updates | **No-go** |
+| (b), transients | Never, while evaluation is lazy | **No-go** |
+
+The third row is the only one to look at again. It is a check on the engine
+work, and needs no work of its own.
+
+## 8. Decisions for the owner
+
+1. **Rule out mutable arrays in a block and transients?**
+   *Recommended: yes*, with the gate in §7 for the first.
+2. **Add `vec.assoc` and `vec.update`, done in place with the copy rule (§3)?**
+   *Recommended: yes.* The alternative is the tree of 32-way nodes in
+   eu-oaz72.23, whose cost is the same for every version but which copies
+   several nodes at each update. That bead would become this one, and keep its
+   other two parts for later: growing a vec at its end, and vecs of any value
+   (eu-iv2j.2).
+3. **Add `memo(f)` as a function (§4)?** *Recommended: yes*, with the two
+   rules. The alternative is metadata on a declaration, `` ` :memo ``. It would
+   avoid the trap in §4, but could not be applied to a function you are given.
+4. **When to build them?** *Recommended: 0.18.* They are small and separate, and
+   nothing in 0.17 needs them. eu-awt2c should be fixed in 0.17.
+
+## 9. Building it
+
+Two beads for 0.18, a PR each, in either order. Both touch memory management,
+so each needs two reviews.
+
+1. **`vec.assoc` and `vec.update`:** the version field on a vec, the copy rule,
+   and the types and documentation. A property test compares random updates and
+   reads of random versions with a model that copies. The programs in §3 are
+   benches.
+2. **`memo`:** the cell, keys that keep `1` and `1.0` apart, the types, the
+   warning, and the guide's *Memoising discovered states* rewritten to use it.
+
+Both run under `EU_GC_VERIFY=2`, `EU_GC_POISON=1` and `EU_GC_STRESS=1`, with
+strings among the replaced values.
