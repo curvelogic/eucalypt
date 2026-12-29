@@ -6,7 +6,8 @@
 
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode};
 use lsp_types::{
-    SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens, SemanticTokensLegend,
+    Position, SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens,
+    SemanticTokensLegend,
 };
 use rowan::WalkEvent;
 
@@ -102,7 +103,10 @@ pub fn semantic_tokens_full(
             }
 
             let length = line_index.utf16_text_len(start_offset, end_offset);
-            let (line, col) = line_index.offset_to_line_col(start_offset);
+            let Position {
+                line,
+                character: col,
+            } = line_index.position(start_offset.into());
 
             let delta_line = line - prev_line;
             let delta_start = if delta_line == 0 {
@@ -155,8 +159,7 @@ fn classify_token(
         | SyntaxKind::C_STRING_PATTERN_END
         | SyntaxKind::RAW_STRING_PATTERN_START
         | SyntaxKind::RAW_STRING_PATTERN_END
-        | SyntaxKind::STRING_FORMAT_SPEC
-        | SyntaxKind::STRING_CONVERSION_SPEC => Some((token_type::STRING, 0)),
+        | SyntaxKind::STRING_FORMAT_SPEC => Some((token_type::STRING, 0)),
         SyntaxKind::SYMBOL => Some((token_type::ENUM_MEMBER, 0)),
         SyntaxKind::OPERATOR_IDENTIFIER => {
             // Check context: is this in a declaration head (definition)?
@@ -173,9 +176,7 @@ fn classify_token(
         SyntaxKind::UNQUOTED_IDENTIFIER | SyntaxKind::SINGLE_QUOTE_IDENTIFIER => {
             classify_identifier(token, table)
         }
-        SyntaxKind::STRING_INTERPOLATION_TARGET | SyntaxKind::STRING_DOTTED_REFERENCE => {
-            Some((token_type::VARIABLE, 0))
-        }
+        SyntaxKind::STRING_INTERPOLATION_TARGET => Some((token_type::VARIABLE, 0)),
         SyntaxKind::BACKTICK => {
             // Backtick introduces metadata — classify as decorator
             if is_metadata_context(token) {

@@ -124,6 +124,21 @@ fn extract_deprecation_spec(imap: &BlockMap<RcExpr>) -> Option<DeprecationSpec> 
     }
 }
 
+/// Read `true` or `false`, which are names from the prelude until they are
+/// evaluated. In the metadata of a unit, the prelude's bindings can be
+/// wrapped round the name.
+fn extract_bool(expr: &RcExpr) -> Option<bool> {
+    match &*expr.inner {
+        Expr::Var(_, Var::Free(name)) if name == "true" => Some(true),
+        Expr::Var(_, Var::Free(name)) if name == "false" => Some(false),
+        Expr::Intrinsic(_, name) if name == "TRUE" => Some(true),
+        Expr::Intrinsic(_, name) if name == "FALSE" => Some(false),
+        Expr::Let(_, _, _) => extract_bool(&expr.clone().instantiate_lets()),
+        Expr::Meta(_, inner, _) => extract_bool(inner),
+        _ => expr.extract(),
+    }
+}
+
 /// Extract a function name from a metadata value.
 ///
 /// Accepts:
@@ -274,6 +289,8 @@ pub struct DesugarPhaseDeclarationMetadata {
     pub format: Option<String>,
     /// Target validations
     pub validations: Option<Vec<String>>,
+    /// Whether testing the target requires `--allow-io`
+    pub requires_io: bool,
     /// Import specification
     pub imports: Option<Vec<Input>>,
     /// Documentation
@@ -307,6 +324,10 @@ impl ReadMetadata<DesugarPhaseDeclarationMetadata> for RcExpr {
                 target: imap.get("target").and_then(|e| e.extract()),
                 format: imap.get("format").and_then(|e| e.extract()),
                 validations: imap.get("verify").and_then(|e| e.extract()),
+                requires_io: imap
+                    .get("requires-io")
+                    .and_then(extract_bool)
+                    .unwrap_or(false),
                 imports: imap.get("import").and_then(|e| e.extract()),
                 doc: imap.get("doc").and_then(|e| e.extract()),
                 embedding: imap.get("embedding").and_then(|e| e.extract()),
@@ -367,14 +388,22 @@ impl ReadMetadata<DesugarPhaseBlockMetadata> for RcExpr {
 
 /// Extract an operator precedence which can be numeric or symbolic
 fn extract_precedence(expr: &RcExpr) -> Option<i32> {
-    expr.extract()
-        .or_else(|| expr.extract().and_then(named_precedence))
+    expr.extract().or_else(|| {
+        let name: Option<String> = expr.extract();
+        named_precedence(&name?)
+    })
 }
 
+/// The precedence of an operator whose metadata does not give one.
+pub(crate) const DEFAULT_PRECEDENCE: i32 = 50;
+
+/// The precedence of the dot in `a.b`.
+pub(crate) const LOOKUP_PRECEDENCE: i32 = 90;
+
 /// Resolve a named precedence to its precedence value
-fn named_precedence(name: String) -> Option<i32> {
-    match name.as_str() {
-        "lookup" => Some(90),
+pub(crate) fn named_precedence(name: &str) -> Option<i32> {
+    match name {
+        "lookup" => Some(LOOKUP_PRECEDENCE),
         "call" => Some(90),
         "bool-unary" => Some(88),
         "exp" => Some(85),
@@ -427,7 +456,7 @@ impl ReadMetadata<TestHeaderMetadata> for RcExpr {
                 shell: imap.get("test-shell").and_then(|e| e.extract()),
                 requires_io: imap
                     .get("requires-io")
-                    .and_then(|e| e.extract())
+                    .and_then(extract_bool)
                     .unwrap_or(false),
             }),
             Expr::Let(_, _, _) => {

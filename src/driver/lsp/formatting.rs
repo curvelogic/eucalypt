@@ -11,9 +11,11 @@
 //! requested range and reformats only those declarations, returning
 //! edits scoped to the affected ranges.
 
-use lsp_types::{Position, Range, TextEdit};
+use lsp_types::{Range, TextEdit};
 use rowan::ast::AstNode;
+use rowan::{TextRange, TextSize};
 
+use super::diagnostics::LineIndex;
 use crate::syntax::export::format::{format_source, Formatter, FormatterConfig};
 
 /// Format an entire document, returning edits to replace the full text.
@@ -53,8 +55,9 @@ pub fn format_range(
     let config = options_to_config(options);
     let formatter = Formatter::new(config);
 
-    let request_start = lsp_position_to_offset(source, &range.start);
-    let request_end = lsp_position_to_offset(source, &range.end);
+    let lines = LineIndex::new(source);
+    let request_start = usize::from(lines.offset(&range.start));
+    let request_end = usize::from(lines.offset(&range.end));
 
     let mut edits = Vec::new();
 
@@ -78,13 +81,8 @@ pub fn format_range(
         let original = &source[node_start..node_end];
         if let Ok(formatted) = formatter.format_declaration(&decl) {
             if formatted != original {
-                let start_pos = offset_to_lsp_position(source, node_start);
-                let end_pos = offset_to_lsp_position(source, node_end);
                 edits.push(TextEdit {
-                    range: Range {
-                        start: start_pos,
-                        end: end_pos,
-                    },
+                    range: lines.range(node_range),
                     new_text: formatted,
                 });
             }
@@ -92,56 +90,6 @@ pub fn format_range(
     }
 
     edits
-}
-
-/// Convert an LSP `Position` (line, character in UTF-16 code units)
-/// to a byte offset in the source string.
-fn lsp_position_to_offset(source: &str, position: &Position) -> usize {
-    let mut current_line = 0u32;
-    let mut current_char = 0u32;
-    let mut byte_offset = 0;
-
-    for ch in source.chars() {
-        if current_line == position.line && current_char == position.character {
-            return byte_offset;
-        }
-        if ch == '\n' {
-            if current_line == position.line {
-                // Position is beyond the end of this line; clamp to newline
-                return byte_offset;
-            }
-            current_line += 1;
-            current_char = 0;
-        } else {
-            current_char += ch.len_utf16() as u32;
-        }
-        byte_offset += ch.len_utf8();
-    }
-
-    byte_offset
-}
-
-/// Convert a byte offset to an LSP `Position` (line, character in
-/// UTF-16 code units).
-fn offset_to_lsp_position(source: &str, offset: usize) -> Position {
-    let mut line = 0u32;
-    let mut character = 0u32;
-    let mut byte_offset = 0;
-
-    for ch in source.chars() {
-        if byte_offset >= offset {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            character = 0;
-        } else {
-            character += ch.len_utf16() as u32;
-        }
-        byte_offset += ch.len_utf8();
-    }
-
-    Position { line, character }
 }
 
 /// The widest indent the server formats with, whatever a client asks for: each
@@ -157,41 +105,21 @@ fn options_to_config(options: &lsp_types::FormattingOptions) -> FormatterConfig 
 
 /// Create a `TextEdit` replacing the entire document.
 fn whole_document_edit(source: &str, formatted: &str) -> TextEdit {
-    let end = end_of_document(source);
+    let whole = TextRange::up_to(TextSize::of(source));
     TextEdit {
-        range: Range {
-            start: Position {
-                line: 0,
-                character: 0,
-            },
-            end,
-        },
+        range: LineIndex::new(source).range(whole),
         new_text: formatted.to_string(),
     }
-}
-
-/// Compute the LSP `Position` at the end of the document.
-///
-/// Character offsets are counted in UTF-16 code units as required
-/// by the LSP protocol.
-fn end_of_document(source: &str) -> Position {
-    let mut line = 0u32;
-    let mut character = 0u32;
-    for ch in source.chars() {
-        if ch == '\n' {
-            line += 1;
-            character = 0;
-        } else {
-            character += ch.len_utf16() as u32;
-        }
-    }
-    Position { line, character }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lsp_types::FormattingOptions;
+    use lsp_types::{FormattingOptions, Position};
+
+    fn end_of_document(source: &str) -> Position {
+        whole_document_edit(source, "").range.end
+    }
 
     fn default_options() -> FormattingOptions {
         FormattingOptions {
@@ -444,76 +372,5 @@ mod tests {
         };
         let edits = format_range(source, &range, &default_options());
         assert!(edits.is_empty(), "no edits for already-formatted source");
-    }
-
-    #[test]
-    fn lsp_position_to_offset_basic() {
-        let source = "abc\ndef\n";
-        assert_eq!(
-            lsp_position_to_offset(
-                source,
-                &Position {
-                    line: 0,
-                    character: 0
-                }
-            ),
-            0
-        );
-        assert_eq!(
-            lsp_position_to_offset(
-                source,
-                &Position {
-                    line: 0,
-                    character: 3
-                }
-            ),
-            3
-        );
-        assert_eq!(
-            lsp_position_to_offset(
-                source,
-                &Position {
-                    line: 1,
-                    character: 0
-                }
-            ),
-            4
-        );
-        assert_eq!(
-            lsp_position_to_offset(
-                source,
-                &Position {
-                    line: 1,
-                    character: 3
-                }
-            ),
-            7
-        );
-    }
-
-    #[test]
-    fn offset_to_lsp_position_basic() {
-        let source = "abc\ndef\n";
-        assert_eq!(
-            offset_to_lsp_position(source, 0),
-            Position {
-                line: 0,
-                character: 0
-            }
-        );
-        assert_eq!(
-            offset_to_lsp_position(source, 4),
-            Position {
-                line: 1,
-                character: 0
-            }
-        );
-        assert_eq!(
-            offset_to_lsp_position(source, 7),
-            Position {
-                line: 1,
-                character: 3
-            }
-        );
     }
 }

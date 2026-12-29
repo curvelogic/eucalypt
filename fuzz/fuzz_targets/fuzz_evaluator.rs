@@ -51,6 +51,7 @@ fuzz_target!(|data: &[u8]| {
             ..StgSettings::default()
         },
         ..EucalyptOptions::default()
+            .without_prelude()
             .with_explicit_inputs(vec![input])
             .build()
     };

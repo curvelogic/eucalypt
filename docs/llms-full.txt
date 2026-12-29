@@ -6084,6 +6084,9 @@ home: io.env lookup-or(:HOME, "/tmp")
 path: io.env lookup(:PATH)
 ```
 
+This needs no flag: any `.eu` file, an imported one included, can read every
+environment variable that `eu` was started with.
+
 ## Random Seed
 
 By default, random numbers use system entropy. Use `--seed` for
@@ -6224,6 +6227,9 @@ language server automatically.
   (300ms after the last keystroke)
 - Pipeline errors (e.g. invalid monad spec) surface as warnings
   with source locations
+- A file is checked against the files it imports as they are in the
+  editor, saved or not, and again when one of them changes or is saved,
+  directly or through another import
 
 Opening a file loads its imports, but does not fetch a
 [git import](../reference/import-formats.md#git-imports) from its
@@ -6265,17 +6271,25 @@ repository. If one is not in the cache, a diagnostic says so: run
 
 ### Code Actions
 
-- **Wrap as namespace** — wrap a single declaration's value into
-  a block, or wrap multiple selected declarations into a new
-  namespace with reference prefixing
+- **Wrap as namespace** — turn `x: 1` into `x: { value: 1 }`, and the
+  uses of `x` in the file into `x.value`. Its metadata stays on `x`
+- **Wrap selection into namespace** — put the selected declarations in a
+  new namespace, and its name before their uses in the rest of the file
 - **Promote metadata** — expand shortcut form to block
   (e.g. `` ` "doc" `` → `` ` { doc: "doc" } ``)
 - **Demote metadata** — collapse single-field block to shortcut
 - **Add metadata field** — add type, doc, target, export, monad,
-  format, or type-def metadata
+  format, or type-def metadata, where the declaration does not have it
 - **Let-block toggle** — convert between `{ x: 1 }` and
-  `{ :let x: 1 }`
-- **Qualify name** — suggest `str.split` for unresolved `split`
+  `{ :let x: 1 }`, for a block that means the same either way: each
+  field uses only the ones before it, and none is a function or has
+  metadata of its own
+- **Qualify name** — suggest `str.letters` for `letters`, if nothing
+  defines `letters`
+- **Replace a deprecated name** — with the one its `replaced-by:` gives
+
+The two that wrap change the same places that references finds. They are
+not offered where a use cannot be told from another name.
 
 ### Other
 
@@ -6307,8 +6321,7 @@ The LSP server uses a two-tier architecture:
    input
 2. **Pipeline-level** (debounced): type checking, import
    resolution, monadic binding types — runs the full
-   desugarer/type checker pipeline after 300ms of no changes,
-   with green node comparison to skip unchanged documents
+   desugarer/type checker pipeline after 300ms of no changes
 
 ---
 
@@ -7014,7 +7027,10 @@ functional paradigm) allows much more flexibility.
 IO operations are sequenced strictly by the runtime and the monad
 idiom. 
 
-**All IO operations require the `--allow-io` / `-I` flag.**
+**All IO operations that run a command require the `--allow-io` / `-I`
+flag.** `io.fail` performs nothing, so it stops with its message with or
+without the flag. Nor does `io.env` need it: any `.eu` file, an imported one
+included, can read the environment variables that `eu` was started with.
 
 ---
 
@@ -7294,7 +7310,8 @@ io.sequence[io.shell("date +%s") io.map(.stdout),
 
 Test targets that use IO should include `requires-io: true` in their
 target metadata. The test runner (`eu test`) skips these tests
-gracefully when `--allow-io` is not set:
+gracefully when `--allow-io` is not set, and runs the file's other targets.
+In the metadata of the file itself, `requires-io: true` skips the whole file:
 
 ```eu,notest
 ` { target: :test requires-io: true }
@@ -14003,6 +14020,9 @@ the program you are running may perform shell execution.
 
 ### Usage with IO targets
 
+`io.env` is not behind the flag: any `.eu` file, an imported one included, can
+read the environment variables that `eu` was started with.
+
 IO programmes typically use the `:io` monadic block syntax and are run with a
 named target:
 
@@ -14422,6 +14442,24 @@ directory of the repository.
 A failed send of diagnostics or a refresh request does not end the server
 by itself: it logs the drop to stderr and carries on until the client ends
 the session.
+
+## Exit Codes
+
+| Command | 0 | 1 | 2 |
+|---------|---|---|---|
+| `eu run` and a bare `eu file.eu` | the output was written | an input could not be read or parsed, evaluation or output failed, or `--strict` found a warning | the `--statistics-file` could not be written |
+| `eu dump` | the dump was written; up to `demands`, eucalypt source that does not parse is dumped without the part that could not be parsed | an input could not be read or parsed, except as in the 0 column | |
+| `eu list-targets` | the listing was written | an input could not be read or parsed | |
+| `eu test` | every test passed or was skipped | a test failed | no tests were found, or a file could not be read or parsed |
+| `eu check` | the files were checked | a file could not be checked, or `--strict` found a warning | |
+| `eu fmt` | the files were formatted, or need no formatting | with `--check`, a file would be reformatted | a file could not be read, parsed or written |
+| `eu doc` | the documentation was written | no file was named | a file could not be read |
+| `eu error` | the code was explained | there is no such code | |
+| `eu lsp` | see [Language Server Protocol](#language-server-protocol) | | |
+
+A usage error, such as an option that does not exist, is 2 for every command.
+A command whose output pipe is closed, as by `eu file.eu | head`, exits with 0,
+except that `eu test` still exits with the result of its tests.
 
 ## Version Assertions
 

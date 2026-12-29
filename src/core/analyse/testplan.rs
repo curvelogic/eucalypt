@@ -413,6 +413,15 @@ impl TestPlan {
         &self.unrun_checked_targets
     }
 
+    /// This plan without the targets whose metadata has `requires-io: true`,
+    /// and those targets.
+    pub fn without_io_targets(mut self) -> (Self, Vec<Target>) {
+        let (skipped, kept): (Vec<_>, Vec<_>) =
+            self.targets.into_iter().partition(|(t, _)| t.requires_io());
+        self.targets = kept;
+        (self, skipped.into_iter().map(|(t, _)| t).collect())
+    }
+
     /// Whether this plan contains any benchmark targets
     pub fn has_benchmarks(&self) -> bool {
         self.targets.iter().any(|(t, _)| t.is_benchmark())

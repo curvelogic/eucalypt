@@ -332,9 +332,8 @@ mod tests {
         use crate::eval::stg::block::LookupFail;
 
         // A block `{ foo: 1, bar: 2 }`; look up the missing key `bax`. Both
-        // engines must raise the same `LookupFailure`, with `bar` suggested
-        // (edit distance 1). This exercises `collect_block_keys` on the
-        // bytecode engine, which pre-fix panicked in `nav` (eu-ter9).
+        // paths must raise the same `LookupFailure`, with `bar` suggested
+        // (edit distance 1). This exercises `collect_block_keys` (eu-ter9).
         let lookup_fail = crate::eval::intrinsics::bif_index_of("LOOKUP_FAIL");
         let syn = dsl::letrec_(
             vec![
@@ -394,7 +393,7 @@ mod tests {
     #[test]
     fn agree_on_not_value_block() {
         // Ann(S, __STR({})) — passing a block where a native is expected. Both
-        // engines classify it as "a block" and agree on the annotation `S`.
+        // paths classify it as "a block" and agree on the annotation `S`.
         use crate::common::sourcemap::Smid;
         use crate::eval::stg::string::Str;
         let str_idx = crate::eval::intrinsics::bif_index_of("STR");
@@ -723,7 +722,7 @@ mod tests {
     fn agree_on_type_to_data() {
         // RENDER_DOC(TYPE_TO_DATA(s"number")) — project a type-data value to a
         // `[:t-prim :number]` tagged list, rebuilt via the neutral ABI. Both
-        // engines must render byte-identically.
+        // paths must render byte-identically.
         let ttd = crate::eval::intrinsics::index("TYPE_TO_DATA").expect("TYPE_TO_DATA");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");
         let syn = dsl::letrec_(
