@@ -1,0 +1,3 @@
+exit: 1
+stderr: "'%u' needs a whole number that is not negative, and was given -5"
+location: 1:7

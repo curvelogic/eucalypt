@@ -1,0 +1,3 @@
+exit: 1
+stderr: "'%c' needs one character, or its code point, and was given 'Ada'"
+location: 1:10

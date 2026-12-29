@@ -1,0 +1,3 @@
+exit: 1
+stderr: "'%d' needs a whole number, and was given 1.5"
+location: 1:8
