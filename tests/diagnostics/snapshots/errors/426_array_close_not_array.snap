@@ -10,7 +10,7 @@ warnings: 2
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/426_array_close_not_array.eu:2:4
 help-lines: 0
-note-lines: 0
+note-lines: 1
 secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
@@ -39,5 +39,6 @@ error[EU-EVAL-TYPE]: type mismatch: expected array, found list
   │                    │       expected array, found (number, number)
   │                    expected array, found (number, number)
   │
+  = to make an array from a list, use 'arr.of'
   = while evaluating (outermost first):
     - r at 426_array_close_not_array.eu:2:4

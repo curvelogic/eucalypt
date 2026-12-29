@@ -269,6 +269,9 @@ fn type_mismatch_notes(
 ) -> Vec<String> {
     use IntrinsicType::*;
     match (expected, actual) {
+        (Array, List(_)) => vec!["to make an array from a list, use 'arr.of'".to_string()],
+        (Vec, List(_)) => vec!["to make a vec from a list, use 'vec.of'".to_string()],
+        (Set, List(_)) => vec!["to make a set from a list, use 'set.of'".to_string()],
         // The '.' notes need a '.' lookup in the source (eu-oaz72.28).
         (Record(_), _) if !ev.has_lookup() => vec![],
         (Record(_), List(_)) => vec![
@@ -352,6 +355,19 @@ const STR_NAMESPACE_NUMBER_NOTE: &str = "note: 'str' is a namespace of string fu
 const STR_NAMESPACE_STRING_NOTE: &str = "note: 'str' is a namespace of string functions, \
      not a type conversion function; use 'str.of(x)' or string interpolation to convert \
      values to strings";
+
+/// The notes for a native of type `found` where a value with one of the data
+/// tags `expected` was wanted: for a scalar, those for the same scalar boxed.
+fn native_mismatch_notes(found: &str, expected: &[u8], ev: &Evidence) -> Vec<String> {
+    let boxed = match found {
+        "number" => DataConstructor::BoxedNumber,
+        "string" => DataConstructor::BoxedString,
+        "symbol" => DataConstructor::BoxedSymbol,
+        "datetime" => DataConstructor::BoxedZdt,
+        _ => return vec![],
+    };
+    data_tag_mismatch_notes(boxed.tag(), expected, ev)
+}
 
 /// Generate contextual help notes for data tag mismatch errors
 fn data_tag_mismatch_notes(actual: u8, expected: &[u8], ev: &Evidence) -> Vec<String> {
@@ -1043,6 +1059,22 @@ fn format_cannot_return_fun(expected_tags: &[u8]) -> String {
     msg
 }
 
+/// Format the error for a native of type `found` where a value with one of
+/// the data tags `expected` was wanted.
+fn format_native_mismatch(found: &str, expected: &[u8]) -> String {
+    if expected.is_empty() {
+        format!(
+            "type mismatch: received {} {found} where a block or list was expected",
+            article(found)
+        )
+    } else {
+        format!(
+            "type mismatch: expected {}, found {found}",
+            display_expected_tags(expected)
+        )
+    }
+}
+
 /// Format a division by zero error message with the operation context
 fn format_division_by_zero(operation: &str) -> String {
     if operation.is_empty() {
@@ -1414,8 +1446,11 @@ pub enum ExecutionError {
     ExpectedBranchContinuation,
     #[error("type mismatch: expected {}, found {}", display_expected_tags(.2), display_data_tag(*.1))]
     NoBranchForDataTag(Smid, u8, Vec<u8>),
-    #[error("type mismatch: received a {1} where a structured value (block or list) was expected")]
-    NoBranchForNative(Smid, String),
+    /// `NoBranchForDataTag` where the value found is held as a native: a set
+    /// or a vec, say, or a number just computed. The type found and the data
+    /// tags expected.
+    #[error("{}", format_native_mismatch(.1.0, &.1.1))]
+    NoBranchForNative(Smid, Box<(&'static str, Vec<u8>)>),
     /// The third field is the function's own annotation, used as the
     /// primary location when it lies in a user file (eu-oaz72.151), as for
     /// `UnexpectedFunction`; invalid when the function has none.
@@ -1531,7 +1566,7 @@ pub enum ExecutionError {
     #[error("vec.nth index {} out of range for vec of length {2}", display_f64(*.1))]
     VecIndexOutOfRange(Smid, f64, usize),
     /// A bound that no random integer is below, or that is not an integer.
-    #[error("random.int bound must be a whole number greater than 0, found {}", display_number(.1))]
+    #[error("random.int bound must be a whole number greater than 0 and less than 2^64, found {}", display_number(.1))]
     RandomIntBound(Smid, Number),
     /// A number of nodes no graph may have: `(function, number given,
     /// maximum)`.
@@ -2183,7 +2218,10 @@ impl ExecutionError {
             ExecutionError::NoBranchForDataTag(_, actual, expected) => {
                 data_tag_mismatch_notes(*actual, expected, &ev)
             }
-            ExecutionError::NoBranchForNative(_, type_desc) => {
+            ExecutionError::NoBranchForNative(_, detail)
+                if detail.1.is_empty() || detail.1.contains(&DataConstructor::ListCons.tag()) =>
+            {
+                let type_desc = detail.0;
                 let mut notes = vec![
                     "list operations such as 'head', 'tail', '++', 'map', 'filter' require \
                      list arguments"
@@ -2220,6 +2258,9 @@ impl ExecutionError {
                     );
                 }
                 notes
+            }
+            ExecutionError::NoBranchForNative(_, detail) => {
+                native_mismatch_notes(detail.0, &detail.1, &ev)
             }
             ExecutionError::BlackHole(_) => {
                 vec![
@@ -2326,7 +2367,7 @@ impl ExecutionError {
             }
             ExecutionError::RandomIntBound(_, bound) if bound.as_f64() == Some(0.0) => {
                 vec![
-                    "'random.choice' of an empty list asks for one below 0: test the list with \
+                    "if the call is to 'random.choice', its list is empty: test the list with \
                      'nil?' first"
                         .to_string(),
                 ]
@@ -2554,6 +2595,7 @@ impl ExecutionError {
             // All three are ordinary "wrong type of value" mistakes a user
             // would recognise as a type mismatch (eu-1tkk.7.44).
             ExecutionError::NoBranchForDataTag(..) => Some("EU-EVAL-TYPE"),
+            ExecutionError::NoBranchForNative(..) => Some("EU-EVAL-TYPE"),
             // The same mistake where the value found is a function: "type
             // mismatch: received a function where X was expected".
             ExecutionError::CannotReturnFunToCase(..) => Some("EU-EVAL-TYPE"),

@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: random.int bound must be a whole number greater than 0, found 0
+error: random.int bound must be a whole number greater than 0 and less than 2^64, found 0
   ┌─ tests/harness/errors/618_random_int_bound_zero.eu:2:4
   │
 2 │ r: random.eval(random.int(0), random.stream(1))
@@ -26,7 +26,7 @@ error: random.int bound must be a whole number greater than 0, found 0
   │    │
   │    called from here
   │
-  = 'random.choice' of an empty list asks for one below 0: test the list with 'nil?' first
+  = if the call is to 'random.choice', its list is empty: test the list with 'nil?' first
   = while evaluating (outermost first):
     - r at 618_random_int_bound_zero.eu:2:4
 
@@ -45,12 +45,12 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: random.int bound must be a whole number greater than 0, found 0
+error: random.int bound must be a whole number greater than 0 and less than 2^64, found 0
   ┌─ tests/harness/errors/618_random_int_bound_zero.eu:2:4
   │
 2 │ r: random.eval(random.int(0), random.stream(1))
   │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   │
-  = 'random.choice' of an empty list asks for one below 0: test the list with 'nil?' first
+  = if the call is to 'random.choice', its list is empty: test the list with 'nil?' first
   = while evaluating (outermost first):
     - r at 618_random_int_bound_zero.eu:2:4

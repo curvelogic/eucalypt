@@ -55,7 +55,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu test` skips what has `requires-io: true` when it is run without `--allow-io`** (see *Fixed*): it was run.
 - **The type checker finds more mistakes** (see *Fixed*), so `--strict` can fail on code that passed: a misspelt type name, a condition that is not a boolean, a wrong argument to `lookup`, a function annotated as something else, and a wrong call through a type alias.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
-- **`random.int` refuses a bound that is not a whole number above 0** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
+- **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
 
 ### Fixed
 

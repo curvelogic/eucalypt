@@ -10,7 +10,7 @@ warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/610_wrong_argument_array.eu:2:4
 help-lines: 0
-note-lines: 0
+note-lines: 1
 secondary-labels: 0
 trace-frames: 1
 trace-user-frames: 1
@@ -32,5 +32,6 @@ error[EU-EVAL-TYPE]: type mismatch: expected array, found list
   │              │
   │              expected array, found (number,)
   │
+  = to make an array from a list, use 'arr.of'
   = while evaluating (outermost first):
     - r at 610_wrong_argument_array.eu:2:4

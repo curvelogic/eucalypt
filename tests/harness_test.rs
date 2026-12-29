@@ -10234,3 +10234,33 @@ pub fn test_error_619_random_int_bound_fraction() {
 pub fn test_error_620_random_choice_empty() {
     run_error_test(&error_opts("620_random_choice_empty.eu"));
 }
+
+/// A vec where a string function takes a string.
+#[test]
+pub fn test_error_621_wrong_argument_vec_for_string() {
+    run_error_test(&error_opts("621_wrong_argument_vec_for_string.eu"));
+}
+
+/// A vec where a list of numbers is taken.
+#[test]
+pub fn test_error_622_wrong_argument_vec_for_list() {
+    run_error_test(&error_opts("622_wrong_argument_vec_for_list.eu"));
+}
+
+/// A set where a date-time is taken.
+#[test]
+pub fn test_error_623_wrong_argument_set_for_datetime() {
+    run_error_test(&error_opts("623_wrong_argument_set_for_datetime.eu"));
+}
+
+/// An array where true or false is taken.
+#[test]
+pub fn test_error_624_wrong_argument_array_for_boolean() {
+    run_error_test(&error_opts("624_wrong_argument_array_for_boolean.eu"));
+}
+
+/// A bound over the largest integer is refused, and the error gives the limit.
+#[test]
+pub fn test_error_625_random_int_bound_too_large() {
+    run_error_test(&error_opts("625_random_int_bound_too_large.eu"));
+}
