@@ -826,16 +826,16 @@ impl Type {
     /// 5. Absorb literals into bases.
     /// 6. Normalise — empty → `Never`; singleton → unwrap; else `Union`.
     pub fn union(types: impl IntoIterator<Item = Type>) -> Type {
-        fn flatten(types: impl IntoIterator<Item = Type>, flat: &mut Vec<Type>) {
+        fn flatten(types: Vec<Type>, flat: &mut Vec<Type>) {
             for ty in types {
                 match ty {
-                    Type::Union(variants) => flatten(variants.into_iter(), flat),
+                    Type::Union(variants) => flatten(variants, flat),
                     other => flat.push(other),
                 }
             }
         }
         let mut flat: Vec<Type> = Vec::new();
-        flatten(types.into_iter().collect::<Vec<_>>(), &mut flat);
+        flatten(types.into_iter().collect(), &mut flat);
 
         if flat.iter().any(|t| matches!(t, Type::Any)) {
             return Type::Any;
