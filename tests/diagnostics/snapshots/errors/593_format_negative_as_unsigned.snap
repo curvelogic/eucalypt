@@ -1,0 +1,25 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/593_format_negative_as_unsigned
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/593_format_negative_as_unsigned.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/593_format_negative_as_unsigned.eu:1:7
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: bad value for a format: '%u' needs a whole number that is not negative, and was given -5
+  ┌─ tests/harness/errors/593_format_negative_as_unsigned.eu:1:7
+  │
+1 │ x: -5 str.format("%u")
+  │       ^^^

@@ -2577,6 +2577,40 @@ formatted: '3.14'
 padded: '000042'
 ```
 
+A format is one conversion letter after a `%`, with flags, a width and a
+precision between them if wanted. [`str.format`](../reference/prelude/strings.md)
+takes the same formats: `255 str.format("%x")`.
+
+### Conversions
+
+| Conversion | Writes | Accepts | Precision |
+|------------|--------|---------|-----------|
+| `%d`, `%i` | A whole number, exactly | Whole numbers (`2.0` is one) | Fewest digits: `5` with `%.3d` is `005` |
+| `%u` | The same | Whole numbers that are not negative | As `%d` |
+| `%b`, `%o` | Binary, octal | Whole numbers of at most 64 bits; a negative one as its 64-bit two's complement | As `%d` |
+| `%x`, `%X` | Hexadecimal, in lower or upper case | As `%b` | As `%d` |
+| `%f`, `%F` | Decimal: `1.5` | Numbers | Digits after the point; without one, as many as are needed |
+| `%e`, `%E` | Scientific: `1.5e3`, `1.5E3` | Numbers | As `%f` |
+| `%g`, `%G` | Whichever of the two suits: scientific for a number below 0.0001, or with more digits before the point than the precision (without one, 16, and never for an integer). Zeros that end a fraction are dropped | Numbers | Significant digits |
+| `%c` | One character | A string or symbol of one character, or its code point | Not allowed |
+| `%s` | Text | Numbers, strings, symbols, `true`, `false` and `null` | Most characters: `Hello` with `%.2s` is `He` |
+| `%%` | A `%`, whatever the value. It takes no flag or width | Anything but a list or a block | Not allowed |
+
+Between the `%` and the letter come, in this order and all optional:
+
+- Flags: `-` puts the value at the left of its width, `0` fills a number to its
+  width with zeros, and `+` writes a plus sign on a number that is not negative
+  (`%d`, `%i`, `%f`, `%e` and `%g`). `-` wins over `0`, and so does a precision
+  on a whole number.
+- Width: the fewest characters to write, filled with spaces at the left. A width
+  of 0 is accepted everywhere, as a calculated width can be (`"%-{w}s"`).
+- Precision: `.` and a number (none is 0).
+
+Anything else is an error: another flag, such as `#`, a length such as `l`, a
+flag or precision that the conversion has no use for, or a value it does not
+accept. A fraction given to `%d` is not rounded: use `floor`, `round` or
+`%.0f`.
+
 A width or precision can be at most 65,535.
 
 Bind the value to a name first, as above — a bare numeral inside the
@@ -11434,34 +11468,11 @@ results:
   hex: ff
 ```
 
-### Available Format Codes
-
 The value in the braces must be a name (or a dotted lookup): a literal such
-as `{42:%d}` is not formatted. In this table `n` has the value shown.
+as `{42:%d}` is not formatted.
 
-| Code | Description | `n` | String | Result |
-|------|-------------|-----|--------|--------|
-| `%d`, `%i` | Signed decimal integer | `42` | `"{n:%d}"` | `42` |
-| `%u` | Unsigned decimal integer | `42` | `"{n:%u}"` | `42` |
-| `%o` | Octal | `255` | `"{n:%o}"` | `377` |
-| `%x`, `%X` | Hexadecimal (lower/upper) | `255` | `"{n:%x}"` | `ff` |
-| `%b` | Binary (negatives as 64-bit two's complement) | `5` | `"{n:%08b}"` | `00000101` |
-| `%f`, `%F` | Decimal notation | `3.14` | `"{n:%.1f}"` | `3.1` |
-| `%e`, `%E` | Scientific notation | `1000` | `"{n:%e}"` | `1e3` |
-| `%g`, `%G` | Auto (decimal or scientific) | `0.001` | `"{n:%g}"` | `0.001` |
-| `%s` | String | `:hello` | `"{n:%s}"` | `hello` |
-
-### Flags and Modifiers
-
-- `%-` — left-align
-- `%+` — prepend `+` for positive numbers
-- `%0` — zero-padding (e.g. `%06d`)
-- `%#` — alternate form (e.g. `0x` prefix for hex)
-- Width: `%10s` — minimum field width
-- Precision: `%.2f` — decimal places for floats
-
-See also the [Strings and Text](string-interpolation.md) chapter for
-more on string interpolation.
+The conversions, flags, widths and precisions are listed in
+[Format Specifiers](string-interpolation.md#format-specifiers).
 
 ## Version Assertions
 
@@ -12722,7 +12733,7 @@ hosts: data deep-query("*.config.host")
 | `str.letters` | Return individual letters of `s` as list of strings |
 | `str.reverse(s)` | Reverse string `s` by character, as `letters` splits it |
 | `str.len` | Return length of string in characters |
-| `str.format(spec, x)` | Format `x` using printf-style format `spec` (`%d`, `%x`, `%X`, `%o`, `%b`, `%f`, `%e`, `%s`, with width and flags). Pipeline-friendly: `255 str.format` with a spec argument |
+| `str.format(spec, x)` | Format `x` using printf-style format `spec` (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%b`, `%f`, `%F`, `%e`, `%E`, `%g`, `%G`, `%c`, `%s` or `%%`, with flags `-`, `0` and `+`, a width and a precision); anything else is an error. Pipeline-friendly: `255 str.format` with a spec argument |
 | `str.fmt` | DEPRECATED: use `str.format(spec, x)`, which takes the spec first so it works in pipelines |
 | `str.to-upper` | Convert string `s` to upper case |
 | `str.to-lower` | Convert string `s` to lower case |
@@ -17567,7 +17578,7 @@ All functions verified against `lib/prelude.eu`:
 | `str.letters` | `letters(s)` | List of individual characters |
 | `str.len` | `len(s)` | String length in characters |
 | `str.reverse` | `reverse(s)` | Reverse by character |
-| `str.format` | `format(spec, x)` | Printf-style format (`%d %x %X %o %b %f %e %s`); `255 str.format("%x")` |
+| `str.format` | `format(spec, x)` | Printf-style format (`%d %i %u %x %X %o %b %f %F %e %E %g %G %c %s %%`, flags `-` `0` `+`, width, precision; anything else, or a fraction given to `%d`, is an error); `255 str.format("%x")` |
 | `str.fmt` | `fmt(x, spec)` | DEPRECATED — use `str.format` |
 | `str.to-upper` | `to-upper(s)` | Convert to upper case |
 | `str.to-lower` | `to-lower(s)` | Convert to lower case |
@@ -19038,6 +19049,23 @@ When in doubt, ask: "how will this function most commonly be called?" and put th
 
 - Predicates end with `?`: `vertical?`, `nil?`, `spans?`.
 - Use descriptive names: `vertical-edges` not `v-edges`.
+
+### New prelude functions
+
+The names in the prelude today follow several schemes, and stay as they are.
+A function added to it follows this one:
+
+- **One name.** No alias, and no second spelling of a function that an
+  operator or an existing name already gives.
+- **The value worked on comes last**, so that the function reads well in a
+  pipeline: `xs take(3)`. No twin with the arguments the other way round
+  either: a caller who needs one writes `flip` or a section.
+- **Whole words, joined with `-`**, and lower case. In a namespace, the name
+  does not repeat the namespace: `str.pad`, not `str.pad-str`.
+- **Endings mean the same everywhere**: `?` for a function that returns a
+  boolean, `-or` for one that takes a default to give in place of an error
+  (`lookup-or`), and `-by` for one that takes a function giving the key to
+  compare or group by (`sort-by`).
 
 ## Recursion
 
