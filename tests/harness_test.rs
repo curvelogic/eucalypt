@@ -10292,3 +10292,10 @@ pub fn test_error_625_random_int_bound_too_large() {
 pub fn test_error_626_wrong_argument_type_data() {
     run_error_test(&error_opts("626_wrong_argument_type_data.eu"));
 }
+
+/// A datetime literal, whose box has an unevaluated content, where type data is
+/// taken: the same error as any other value.
+#[test]
+pub fn test_error_627_wrong_argument_datetime_for_type_data() {
+    run_error_test(&error_opts("627_wrong_argument_datetime_for_type_data.eu"));
+}

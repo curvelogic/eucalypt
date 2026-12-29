@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/627_wrong_argument_datetime_for_type_data
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/627_wrong_argument_datetime_for_type_data.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/627_wrong_argument_datetime_for_type_data.eu:2:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: type mismatch: expected type data, found datetime
+  ┌─ tests/harness/errors/627_wrong_argument_datetime_for_type_data.eu:2:4
+  │
+2 │ r: __TYPE_TO_DATA(t"2020-01-01")
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 627_wrong_argument_datetime_for_type_data.eu:2:4
