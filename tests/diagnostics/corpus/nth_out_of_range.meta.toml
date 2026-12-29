@@ -3,7 +3,7 @@ description = "index past end of list"
 region_start_line = 2
 region_end_line = 2
 expected_class = "range"
-# eu-1tkk.7.18 fixed this: Continuation::Update (both engines) now carries the
+# eu-1tkk.7.18 fixed this: Continuation::Update now carries the
 # force-site annotation (falling back to a peek of the target thunk's own
 # wrapping Ann when the force site itself has none live), so the user's
 # `result: xs nth(10)` call site now reaches the stack trace and becomes the

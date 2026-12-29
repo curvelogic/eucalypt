@@ -1437,8 +1437,8 @@ impl EucalyptOptions {
         self
     }
 
-    #[allow(clippy::wrong_self_convention)]
-    pub fn to_evaluate<S: Into<String>>(mut self, evaluand: S) -> Self {
+    /// Evaluate `evaluand` against the inputs (`-e`)
+    pub fn with_evaluand<S: Into<String>>(mut self, evaluand: S) -> Self {
         self.evaluate = Some(evaluand.into());
         self
     }

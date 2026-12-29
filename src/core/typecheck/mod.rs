@@ -5,7 +5,6 @@
 //! - [`aliases`] — type aliases and the scopes that declare them
 //! - [`types`] — `Type` enum, `TypeScheme`, and `TypeVarId`
 //! - [`parse`] — recursive descent parser for type annotation strings
-//! - [`env`] — scoped type environment (`TypeEnv`)
 //! - [`error`] — `TypeWarning` diagnostic produced by the type checker
 //! - [`names`] — names in annotations that name no type
 //! - [`subtype`] — subtyping (`<:`) and consistency (`~`) relations
@@ -17,7 +16,6 @@
 
 pub mod aliases;
 pub mod check;
-pub mod env;
 pub mod error;
 pub mod names;
 pub mod parse;

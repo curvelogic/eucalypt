@@ -159,8 +159,7 @@ fn classify_token(
         | SyntaxKind::C_STRING_PATTERN_END
         | SyntaxKind::RAW_STRING_PATTERN_START
         | SyntaxKind::RAW_STRING_PATTERN_END
-        | SyntaxKind::STRING_FORMAT_SPEC
-        | SyntaxKind::STRING_CONVERSION_SPEC => Some((token_type::STRING, 0)),
+        | SyntaxKind::STRING_FORMAT_SPEC => Some((token_type::STRING, 0)),
         SyntaxKind::SYMBOL => Some((token_type::ENUM_MEMBER, 0)),
         SyntaxKind::OPERATOR_IDENTIFIER => {
             // Check context: is this in a declaration head (definition)?
@@ -177,9 +176,7 @@ fn classify_token(
         SyntaxKind::UNQUOTED_IDENTIFIER | SyntaxKind::SINGLE_QUOTE_IDENTIFIER => {
             classify_identifier(token, table)
         }
-        SyntaxKind::STRING_INTERPOLATION_TARGET | SyntaxKind::STRING_DOTTED_REFERENCE => {
-            Some((token_type::VARIABLE, 0))
-        }
+        SyntaxKind::STRING_INTERPOLATION_TARGET => Some((token_type::VARIABLE, 0)),
         SyntaxKind::BACKTICK => {
             // Backtick introduces metadata — classify as decorator
             if is_metadata_context(token) {

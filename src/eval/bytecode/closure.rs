@@ -238,8 +238,7 @@ mod tests {
 
     /// A `BcClosure`'s code field is plain inert data: constructing it
     /// with an arbitrary large offset and then redirecting its env leaves
-    /// the code offset untouched. (Full `scan_and_update` under a live
-    /// collector is exercised by the Phase 2/3 GC-stress differential runs.)
+    /// the code offset untouched.
     #[test]
     fn bcclosure_code_field_is_inert() {
         let heap = Heap::new();
