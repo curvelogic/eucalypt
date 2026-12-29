@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: IO operations are not permitted; use the --allow-io (-I) flag to enable
+error: io.fail: deliberate test failure
   ┌─ tests/harness/errors/072_io_fail.eu:3:7
   │
 3 │ main: io.fail("deliberate test failure")
