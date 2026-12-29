@@ -1314,7 +1314,6 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
         "TAIL" => Some("tail"),
         "CONS" => Some("cons"),
         "NIL" => Some("nil"),
-        "REVERSE" => Some("reverse"),
         "MERGE" => Some("merge"),
         "MERGEWITH" => Some("merge-with"),
         "DEEPMERGE" => Some("deep-merge"),
@@ -1342,7 +1341,6 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
         "IF" => Some("if"),
         "SEQ" => Some("seq"),
         "PANIC" => Some("panic"),
-        "ASSERT_FAIL" => Some("assert.fail"),
 
         // Date/time
         "ZDT" => Some("zdt"),
@@ -1409,18 +1407,16 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
         //
         // Emit and render pipeline
         "EMIT0" | "EMITx" | "EMITT" | "EMITF" | "EMIT[" | "EMIT]" | "EMIT{" | "EMIT}" | "EMIT<"
-        | "EMIT>" | "EMITTAGx" | "EMITTAG[" | "EMITTAG{" | "NV.EMIT[*]" | "NV.EMIT{*}"
-        | "Emit.RenderKV" | "RENDER" | "RENDER_ITEMS" | "RENDER_BLOCK_ITEMS" | "RENDER_KV"
-        | "RENDER_OMIT" | "RENDER_DOC" | "DICT.RENDER_VIEW" => None,
+        | "EMIT>" | "EMITTAGx" | "EMITTAG[" | "EMITTAG{" | "RENDER" | "RENDER_ITEMS"
+        | "RENDER_BLOCK_ITEMS" | "RENDER_KV" | "RENDER_OMIT" | "RENDER_DOC"
+        | "DICT.RENDER_VIEW" => None,
         // Boolean / saturation / internal control
         "AND" | "OR" | "SATURATED" => None,
         // Internal block/list helpers
         "LOOKUPOR#" | "MATCHES_KEY" | "EXTRACT_VALUE" | "EXTRACT_KEY" | "PACK_PAIR"
-        | "BLOCK_PAIR" | "seqStrList" | "seqKey" | "seqDictPairs" | "seqListThen" | "NV.ALL[*]" => {
-            None
-        }
+        | "BLOCK_PAIR" | "seqStrList" | "seqKey" | "seqDictPairs" | "seqListThen" => None,
         // Internal constants and data constructors
-        "KNIL" | "K[]" | "K{}" | "DQ" | "IFIELDS" | "SUPPRESSES" | "REQUIRES" => None,
+        "K[]" | "K{}" | "DQ" | "IFIELDS" | "SUPPRESSES" | "REQUIRES" => None,
 
         // Unknown — not an intrinsic
         _ => None,

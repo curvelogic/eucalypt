@@ -5,7 +5,6 @@ pub mod arena;
 pub mod arith;
 pub mod arity;
 pub mod array;
-pub mod assert;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod blob;
 pub mod block;
@@ -66,7 +65,9 @@ pub mod wrap;
 
 use std::{collections::HashMap, fmt, rc::Rc, str::FromStr};
 
-use crate::{common::sourcemap::SourceMap, core::expr::RcExpr};
+use crate::{
+    common::sourcemap::SourceMap, core::expr::RcExpr, eval::machine::intrinsic::StgIntrinsic,
+};
 
 use self::{
     compiler::CompileError,
@@ -95,6 +96,16 @@ fn build_standard_runtime(
 ) -> Result<Box<runtime::StandardRuntime>, crate::eval::error::ExecutionError> {
     crate::eval::intrinsics::check_catalogue_size(catalogue_len)?;
     let mut rt = runtime::StandardRuntime::default();
+    for intrinsic in standard_intrinsics() {
+        rt.add(intrinsic);
+    }
+    rt.prepare(source_map);
+    Ok(Box::new(rt))
+}
+
+/// The implementation of every entry in the intrinsic catalogue, once each.
+fn standard_intrinsics() -> Vec<Box<dyn StgIntrinsic>> {
+    let mut rt = Registrations(vec![]);
     rt.add(Box::new(arith::Add));
     rt.add(Box::new(arith::Sub));
     rt.add(Box::new(arith::Mul));
@@ -122,7 +133,6 @@ fn build_standard_runtime(
     rt.add(Box::new(boolean::Clause));
     rt.add(Box::new(panic::Panic));
     rt.add(Box::new(contract::ContractFail));
-    rt.add(Box::new(assert::AssertFail));
     rt.add(Box::new(block::Block));
     rt.add(Box::new(block::Kv));
     rt.add(Box::new(block::Dekv));
@@ -196,7 +206,6 @@ fn build_standard_runtime(
     rt.add(Box::new(time::ZdtIFields));
     rt.add(Box::new(time::ZdtParse8601));
     rt.add(Box::new(time::ZdtFormat8601));
-    rt.add(Box::new(constant::KNil));
     rt.add(Box::new(constant::KEmptyList));
     rt.add(Box::new(constant::KEmptyBlock));
     rt.add(Box::new(version::Requires));
@@ -354,8 +363,16 @@ fn build_standard_runtime(
     rt.add(Box::new(array::ArrayDot));
     rt.add(Box::new(array::ArrayMatmul));
     rt.add(Box::new(array::ArrayClose));
-    rt.prepare(source_map);
-    Ok(Box::new(rt))
+    rt.0
+}
+
+/// The intrinsics registered so far, in the order they were added.
+struct Registrations(Vec<Box<dyn StgIntrinsic>>);
+
+impl Registrations {
+    fn add(&mut self, intrinsic: Box<dyn StgIntrinsic>) {
+        self.0.push(intrinsic);
+    }
 }
 
 /// What type of render-wrapping to apply to the compiled code
@@ -516,6 +533,29 @@ mod tests {
             Ok(_) => panic!("an oversize catalogue must not build a runtime"),
             Err(e) => panic!("expected IntrinsicCatalogueTooLarge, found {e}"),
         }
+    }
+
+    /// Every catalogue entry has a name of its own and exactly one
+    /// implementation: none is left to `Unimplemented`, and none is replaced
+    /// by a second registration (eu-xind0.9).
+    ///
+    /// Fault injection: removing or repeating an `rt.add` line of
+    /// `standard_intrinsics`, repeating a catalogue entry, or adding one that
+    /// is not registered, fails this test.
+    #[test]
+    fn every_catalogue_entry_is_registered_exactly_once() {
+        let mut counts: HashMap<String, (usize, usize)> = HashMap::new();
+        for entry in catalogue() {
+            counts.entry(entry.name().to_string()).or_default().0 += 1;
+        }
+        for intrinsic in standard_intrinsics() {
+            counts.entry(intrinsic.name().to_string()).or_default().1 += 1;
+        }
+        counts.retain(|_, entries_and_registrations| *entries_and_registrations != (1, 1));
+        assert!(
+            counts.is_empty(),
+            "not in the catalogue once and registered once: {counts:?}"
+        );
     }
 
     /// `compile`, the entry point the driver calls, takes the prelude

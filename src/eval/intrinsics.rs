@@ -47,57 +47,42 @@ impl Intrinsic {
 
 lazy_static! {
     static ref INTRINSICS: Vec<Intrinsic> = vec![
-        Intrinsic { // 0
+        Intrinsic {
             name: "LOOKUP", // allows str or sym?
             ty: function(vec![block(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
         },
-        Intrinsic { // 1
+        Intrinsic {
             name: "LOOKUPOR", // boxed sym
             ty: function(vec![block(), unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
         },
-        Intrinsic { // 2
+        Intrinsic {
             name: "RENDER",
             ty: arrow(any(), unit()),
             strict: vec![0],
         },
-        Intrinsic { // 3
+        Intrinsic {
             name: "EMIT0",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 4
+        Intrinsic {
             name: "EMITT",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 5
+        Intrinsic {
             name: "EMITF",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 6
+        Intrinsic {
             name: "EMITx",
             ty: function(vec![any(), unit()]).unwrap(),
             strict: vec![0],
         },
-        Intrinsic { // 7
-            name: "NV.EMIT[*]", // not implemented
-            ty: function(vec![list(), unit()]).unwrap(),
-            strict: vec![0],
-        },
-        Intrinsic { // 8
-            name: "NV.EMIT{*}", // not implemented
-            ty: function(vec![block(), unit()]).unwrap(),
-            strict: vec![0],
-        },
-        Intrinsic { // 9
-            name: "Emit.RenderKV",
-            ty: function(vec![sym(), any(), unit()]).unwrap(),
-            strict: vec![0, 1],
-        },
-        Intrinsic { // 10
+        Intrinsic {
             name: "IF",
             ty: function(vec![bool_(), any(), any(), any()]).unwrap(),
             strict: vec![0],
@@ -108,940 +93,915 @@ lazy_static! {
             // O(N) Update-continuation accumulation in tail-
             // recursive conditionals.
         },
-        Intrinsic { // 11
+        Intrinsic {
             name: "EQ",
             ty: function(vec![any(), any(), bool_()]).unwrap(),
             strict: vec![0, 1],
         },
-        Intrinsic { // 12
-            name: "NV.ALL[*]",
-            ty: unit(),
-            strict: vec![], // special case handling
-        },
-    Intrinsic { //13
+    Intrinsic {
             name: "NULL",
             ty: unit(),
             strict: vec![],
     },
-    Intrinsic { // 14
+    Intrinsic {
             name: "ADD",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 15
+    Intrinsic {
             name: "SUB",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 16
+    Intrinsic {
             name: "MUL",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 17
+    Intrinsic {
             name: "DIV",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 18
+    Intrinsic {
             name: "PANIC",
             ty: function(vec![str_(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 19
+    Intrinsic {
             name: "BLOCK",
             ty: function(vec![list(), block()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 20
+    Intrinsic {
             name: "KV", // KV can take block KV or list and return block KV
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 21
+    Intrinsic {
             name: "MATCHES_KEY",
             ty: function(vec![unk(), sym(), bool_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 22
+    Intrinsic {
             name: "EXTRACT_VALUE", // can take any key-value form
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 23
+    Intrinsic {
             name: "AND",
             ty: function(vec![bool_(), bool_(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 24
+    Intrinsic {
             name: "OR",
             ty: function(vec![bool_(), bool_(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 25
+    Intrinsic {
             name: "NOT",
             ty: function(vec![bool_(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 26
+    Intrinsic {
             name: "TRUE",
             ty: bool_(),
             strict: vec![],
     },
-    Intrinsic { // 27
+    Intrinsic {
             name: "FALSE",
             ty: bool_(),
             strict: vec![],
     },
-        Intrinsic { // 28
+        Intrinsic {
             name: "RENDER_ITEMS",
             ty: arrow(any(), unit()),
             strict: vec![0],
         },
-        Intrinsic { // 29
+        Intrinsic {
             name: "RENDER_BLOCK_ITEMS",
             ty: arrow(any(), unit()),
             strict: vec![0],
         },
-        Intrinsic { // 30
+        Intrinsic {
             name: "RENDER_KV",
             ty: arrow(any(), unit()),
             strict: vec![0],
          },
-        Intrinsic { // 31
+        Intrinsic {
             name: "EMIT[",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 32
+        Intrinsic {
             name: "EMIT]",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 33
+        Intrinsic {
             name: "EMIT{",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 34
+        Intrinsic {
             name: "EMIT}",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 35
+        Intrinsic {
             name: "SATURATED",
             ty: arrow(any(), bool_()),
             strict: vec![0],
         },
-        Intrinsic { // 36
+        Intrinsic {
             name: "RENDER_DOC",
             ty: arrow(any(), unit()),
             strict: vec![0],
         },
-        Intrinsic { // 37
+        Intrinsic {
             name: "EMIT<",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 38
+        Intrinsic {
             name: "EMIT>",
             ty: unit(),
             strict: vec![],
         },
-        Intrinsic { // 39
+        Intrinsic {
             name: "LOOKUPOR#",
             ty: function(vec![block(), unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
         },
-        Intrinsic { // 40
+        Intrinsic {
             name: "CONS",
             ty: function(vec![any(), list(), list()]).unwrap(),
             strict: vec![],
         },
-    Intrinsic { //41
+    Intrinsic {
             name: "NIL",
             ty: list(),
             strict: vec![],
     },
-    Intrinsic { //42
+    Intrinsic {
             name: "HEAD",
             ty: function(vec![list(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { //43
+    Intrinsic {
             name: "TAIL",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { //44
-            name: "REVERSE",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic { //45
+    Intrinsic {
             name: "MERGE",
             ty: function(vec![record(), record(), record()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { //46
+    Intrinsic {
             name: "ELEMENTS",
             ty: function(vec![record(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { //47
+    Intrinsic {
             name: "META",
             ty: function(vec![any(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { //48
+    Intrinsic {
             name: "WITHMETA",
             ty: function(vec![any(), any(), unk()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 49
+    Intrinsic {
             name: "LT",
             ty: function(vec![num(), num(), bool_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 50
+    Intrinsic {
             name: "GT",
             ty: function(vec![num(), num(), bool_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 51
+    Intrinsic {
             name: "LTE",
             ty: function(vec![num(), num(), bool_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 52
+    Intrinsic {
             name: "GTE",
             ty: function(vec![num(), num(), bool_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 53
+    Intrinsic {
             name: "MOD",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 54
+    Intrinsic {
             name: "FLOOR",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 55
+    Intrinsic {
             name: "CEILING",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 56
+    Intrinsic {
             name: "STR",
             ty: function(vec![any(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 57
+    Intrinsic {
             name: "SPLIT",
             ty: function(vec![str_(), str_(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 58
+    Intrinsic {
             name: "MATCH",
             ty: function(vec![str_(), str_(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 59
+    Intrinsic {
             name: "MATCHES",
             ty: function(vec![str_(), str_(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 60
+    Intrinsic {
             name: "JOIN",
             ty: function(vec![list(), str_(), str_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 61
+    Intrinsic {
             name: "LETTERS",
             ty: function(vec![str_(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 62
+    Intrinsic {
             name: "FMT",
             ty: function(vec![any(), str_(), str_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 63
+    Intrinsic {
             name: "UPPER",
             ty: function(vec![str_(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 64
+    Intrinsic {
             name: "LOWER",
             ty: function(vec![str_(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 65
+    Intrinsic {
             name: "SYM",
             ty: function(vec![str_(), sym()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 66
+    Intrinsic {
             name: "seqStrList",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 67
+    Intrinsic {
             name: "DEKV",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 68
+    Intrinsic {
             name: "EXTRACT_KEY", // can take any key-value form
             ty: function(vec![unk(), sym()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 69
+    Intrinsic {
             name: "PACK_PAIR", // can take any key-value form
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 70
+    Intrinsic {
             name: "BLOCK_PAIR", // can take any key-value form
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 71
+    Intrinsic {
             name: "MERGEWITH",
             ty: function(vec![record(), record(), unk(), record()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 72
+    Intrinsic {
             name: "DEEPMERGE",
             ty: function(vec![any(), any(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 73
+    Intrinsic {
             name: "NUMPARSE",
             ty: function(vec![str_(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 74
+    Intrinsic {
             name: "ZDT",
             ty: function(vec![num(), num(), num(), num(), num(), num(), str_(), zdt()]).unwrap(),
             strict: vec![0, 1, 2, 3, 4, 5, 6],
     },
-    Intrinsic { // 75
+    Intrinsic {
             name: "ZDT.FROM_EPOCH",
             ty: function(vec![num(), zdt()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 76
+    Intrinsic {
             name: "ZDT.FIELDS",
             ty: function(vec![zdt(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 77
+    Intrinsic {
             name: "IFIELDS",
             ty: function(vec![num(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 78
+    Intrinsic {
             name: "ZDT.PARSE",
             ty: function(vec![str_(), zdt()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 79
+    Intrinsic {
             name: "ZDT.FORMAT",
             ty: function(vec![zdt(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 80
+    Intrinsic {
             name: "SUPPRESSES",
             ty: function(vec![record(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 81
-            name: "KNIL",
-            ty: unit(),
-            strict: vec![],
-    },
-    Intrinsic { // 82
+    Intrinsic {
             name: "K[]",
             ty: list(),
             strict: vec![],
     },
-    Intrinsic { // 83
+    Intrinsic {
             name: "K{}",
             ty: record(),
             strict: vec![],
     },
-    Intrinsic { // 84
+    Intrinsic {
             name: "DQ",
             ty: str_(),
             strict: vec![],
     },
-    Intrinsic { // 85
+    Intrinsic {
             name: "EMITTAGx",
             ty: function(vec![str_(), any(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 86
+    Intrinsic {
             name: "EMITTAG[",
             ty: function(vec![str_(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 87
+    Intrinsic {
             name: "EMITTAG{",
             ty: function(vec![str_(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 88
+    Intrinsic {
             name: "TAG",
             ty: function(vec![record(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 89
+    Intrinsic {
             name: "REQUIRES",
             ty: function(vec![str_(), unit()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 90
+    Intrinsic {
             name: "BASE64_ENCODE",
             ty: function(vec![str_(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 91
+    Intrinsic {
             name: "BASE64_DECODE",
             ty: function(vec![str_(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 92
+    Intrinsic {
             name: "SHA256",
             ty: function(vec![str_(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 93
+    Intrinsic {
             name: "SET.EMPTY",
             ty: unk(),
             strict: vec![],
     },
-    Intrinsic { // 94
+    Intrinsic {
             name: "SET.OF",
             ty: function(vec![list(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 95
+    Intrinsic {
             name: "SET.TO_LIST",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 96
+    Intrinsic {
             name: "SET.ADD",
             ty: function(vec![unk(), any(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 97
+    Intrinsic {
             name: "SET.REMOVE",
             ty: function(vec![unk(), any(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 98
+    Intrinsic {
             name: "SET.CONTAINS",
             ty: function(vec![unk(), any(), bool_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 99
+    Intrinsic {
             name: "SET.SIZE",
             ty: function(vec![unk(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 100
+    Intrinsic {
             name: "SET.UNION",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 101
+    Intrinsic {
             name: "SET.INTERSECT",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 102
+    Intrinsic {
             name: "SET.DIFF",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 103
+    Intrinsic {
             name: "ISBLOCK",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 104
+    Intrinsic {
             name: "ISLIST",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 105
+    Intrinsic {
             name: "RAWMETA",
             ty: function(vec![any(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 106
+    Intrinsic {
             name: "PRODUCER_NEXT",
             ty: function(vec![num(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 107
+    Intrinsic {
             name: "LOOKUP_FAIL",
             ty: function(vec![sym(), block(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 108
+    Intrinsic {
             name: "POW",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 109
+    Intrinsic {
             name: "PDIV",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 110
+    Intrinsic {
             name: "QUOT",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 111
+    Intrinsic {
             name: "REM",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 112
+    Intrinsic {
             name: "seqNumList",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 113
+    Intrinsic {
             name: "SORT_NUM_LIST",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 114
+    Intrinsic {
             name: "GRAPH_UNION_FIND",
             ty: function(vec![list(), num(), list()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 115
+    Intrinsic {
             name: "GRAPH_TOPO_SORT",
             ty: function(vec![list(), num(), list()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 116
+    Intrinsic {
             name: "GRAPH_KRUSKAL_EDGES",
             ty: function(vec![list(), num(), list()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 117
+    Intrinsic {
             name: "RUNNING_MAX",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 118
+    Intrinsic {
             name: "RUNNING_MIN",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 119
+    Intrinsic {
             name: "RUNNING_SUM",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 120
+    Intrinsic {
             name: "BITAND",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 121
+    Intrinsic {
             name: "BITOR",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 122
+    Intrinsic {
             name: "BITXOR",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 123
+    Intrinsic {
             name: "BITNOT",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 124
+    Intrinsic {
             name: "SHL",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 125
+    Intrinsic {
             name: "SHR",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 126
+    Intrinsic {
             name: "POPCOUNT",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 127
+    Intrinsic {
             name: "CTZ",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 128
+    Intrinsic {
             name: "CLZ",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 129
+    Intrinsic {
             name: "LIST.NTH",
             ty: function(vec![list(), num(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 130
+    Intrinsic {
             name: "LIST.DROP",
             ty: function(vec![num(), list(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 131
-            name: "ASSERT_FAIL",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic { // 132
+    Intrinsic {
             name: "ARRAY.ZEROS",
             ty: function(vec![list(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 133
+    Intrinsic {
             name: "ARRAY.FILL",
             ty: function(vec![list(), num(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 134
+    Intrinsic {
             name: "ARRAY.FROM_FLAT",
             ty: function(vec![list(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 135
+    Intrinsic {
             name: "ARRAY.GET",
             ty: function(vec![unk(), list(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 136
+    Intrinsic {
             name: "ARRAY.SET",
             ty: function(vec![unk(), list(), num(), unk()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 137
+    Intrinsic {
             name: "ARRAY.SHAPE",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 138
+    Intrinsic {
             name: "ARRAY.RANK",
             ty: function(vec![unk(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 139
+    Intrinsic {
             name: "ARRAY.LENGTH",
             ty: function(vec![unk(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 140
+    Intrinsic {
             name: "ARRAY.TO_LIST",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 141
+    Intrinsic {
             name: "ARRAY.ISARRAY",
             ty: function(vec![unk(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 142
+    Intrinsic {
             name: "ARRAY.TRANSPOSE",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 143
+    Intrinsic {
             name: "ARRAY.RESHAPE",
             ty: function(vec![unk(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 144
+    Intrinsic {
             name: "ARRAY.SLICE",
             ty: function(vec![unk(), num(), num(), unk()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 145
+    Intrinsic {
             name: "ARRAY.ADD",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 146
+    Intrinsic {
             name: "ARRAY.SUB",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 147
+    Intrinsic {
             name: "ARRAY.MUL",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 148
+    Intrinsic {
             name: "ARRAY.DIV",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 149
+    Intrinsic {
             name: "ARRAY_INDICES",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 150
+    Intrinsic {
             name: "ARRAY_NEIGHBOURS",
             ty: function(vec![list(), list(), num(), unk(), list()]).unwrap(),
             strict: vec![0, 1, 2, 3],
     },
-    Intrinsic { // 151
+    Intrinsic {
             name: "IO_RETURN",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 152
+    Intrinsic {
             name: "IO_BIND",
             ty: function(vec![unk(), unk(), unk(), unk()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 153
+    Intrinsic {
             name: "IO_ACTION",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 154
+    Intrinsic {
             name: "RENDER_TO_STRING",
             ty: function(vec![any(), sym(), str_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 155
+    Intrinsic {
             name: "PARSE_STRING",
             ty: function(vec![sym(), str_(), any()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 156
+    Intrinsic {
             name: "STR_REPLACE",
             ty: function(vec![str_(), str_(), str_(), str_()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 157
+    Intrinsic {
             name: "STR_CONTAINS",
             ty: function(vec![str_(), str_(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 158
+    Intrinsic {
             name: "STR_TRIM",
             ty: function(vec![str_(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 159
+    Intrinsic {
             name: "DBG_REPR",
             ty: function(vec![unk(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 160
+    Intrinsic {
             name: "EXPECT",
             ty: function(vec![unk(), str_(), bool_(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 161
+    Intrinsic {
             name: "DBG",
             ty: function(vec![str_(), str_(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 162
+    Intrinsic {
             name: "ISNUMBER",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 163
+    Intrinsic {
             name: "ISSTRING",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 164
+    Intrinsic {
             name: "ISSYMBOL",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 165
+    Intrinsic {
             name: "ISBOOL",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 166
+    Intrinsic {
             name: "ISTYPEDATA",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 167
+    Intrinsic {
             name: "VEC.OF",
             ty: function(vec![list(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 167
+    Intrinsic {
             name: "VEC.LEN",
             ty: function(vec![unk(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 168
+    Intrinsic {
             name: "VEC.NTH",
             ty: function(vec![num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 169
+    Intrinsic {
             name: "VEC.SLICE",
             ty: function(vec![num(), num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 170
+    Intrinsic {
             name: "VEC.SAMPLE",
             ty: function(vec![list(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 171
+    Intrinsic {
             name: "VEC.SHUFFLE",
             ty: function(vec![list(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 172
+    Intrinsic {
             name: "VEC.TO_LIST",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 173
+    Intrinsic {
             name: "OS",
             ty: str_(),
             strict: vec![],
     },
-    Intrinsic { // 174
+    Intrinsic {
             name: "ARCH",
             ty: str_(),
             strict: vec![],
     },
-    Intrinsic { // 175
+    Intrinsic {
             name: "SET.SAMPLE",
             ty: function(vec![list(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 176
+    Intrinsic {
             name: "seqList",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 177
+    Intrinsic {
             name: "SAFE_LOOKUP",
             ty: function(vec![any(), any(), any()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 178
+    Intrinsic {
             name: "STREAM_NEW",
             ty: function(vec![num(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 179
+    Intrinsic {
             name: "STREAM_VALUE",
             ty: function(vec![unk(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 180
+    Intrinsic {
             name: "STREAM_ADVANCE",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 181
+    Intrinsic {
             name: "STREAM_FLOAT",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 182
+    Intrinsic {
             name: "STREAM_INT",
             ty: function(vec![num(), unk(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 183
+    Intrinsic {
             name: "STREAM_SPLIT",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 184 — test-only, not registered in production runtime
-            name: "__FORCE_WHNF",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic { // 185
+    Intrinsic {
             name: "HEAD_EMPTY_ERR",
             ty: function(vec![unk()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 186
+    Intrinsic {
             name: "TAIL_EMPTY_ERR",
             ty: function(vec![unk()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 187
+    Intrinsic {
             name: "COND",
             ty: function(vec![list(), any()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 188
+    Intrinsic {
             name: "CLAUSE",
             ty: function(vec![any(), any(), any()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 189
+    Intrinsic {
             name: "NILP",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 190
+    Intrinsic {
             name: "TRACE_ENTRY",
             // name_str -> args_list -> strict_bool -> body -> body
             ty: function(vec![str_(), list(), bool_(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 191
+    Intrinsic {
             name: "TRACE_EXIT",
             // name_str -> value -> strict_bool -> value
             // value (arg 1) is NOT strict — kept lazy so peek mode works
             ty: function(vec![str_(), unk(), bool_(), unk()]).unwrap(),
             strict: vec![0, 2],
     },
-    Intrinsic { // 192
+    Intrinsic {
             name: "TYPE_TO_DATA",
             ty: function(vec![any(), any()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 193
+    Intrinsic {
             name: "TYPE_FROM_STRING",
             ty: function(vec![str_(), any()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 194
+    Intrinsic {
             name: "ISZDT",
             ty: function(vec![any(), bool_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 195
+    Intrinsic {
             name: "CONTRACT_FAIL",
             ty: function(vec![str_(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 196
+    Intrinsic {
             // par-map: sym -> (a -> b) -> [a] -> [b]. The leading symbol names
             // the surface combinator (`:par-map`, `:par-sum`, ...) so a boundary
             // error reports the one the user actually wrote — the reductions are
@@ -1052,7 +1012,7 @@ lazy_static! {
             ty: function(vec![sym(), any(), list(), list()]).unwrap(),
             strict: vec![0, 2],
     },
-    Intrinsic { // 197
+    Intrinsic {
             // Spine-only forcing sibling of seqList: walks a list to its end
             // via the compile-time force DSL, without touching/unboxing
             // element heads and without rebuilding. Used by PARMAP's own
@@ -1061,157 +1021,157 @@ lazy_static! {
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 198
+    Intrinsic {
             name: "seqKey",
             ty: function(vec![any(), any()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 199
+    Intrinsic {
             name: "seqDictPairs",
             ty: function(vec![list(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 200
+    Intrinsic {
             name: "DICT.OF",
             ty: function(vec![list(), dict_type()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 201
+    Intrinsic {
             name: "DICT.TO_LIST",
             ty: function(vec![dict_type(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 202
+    Intrinsic {
             name: "DICT.GET",
             ty: function(vec![any(), dict_type(), any()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 203
+    Intrinsic {
             name: "DICT.GET_OR",
             ty: function(vec![any(), any(), dict_type(), any()]).unwrap(),
             strict: vec![0, 2],
     },
-    Intrinsic { // 204
+    Intrinsic {
             name: "DICT.ASSOC",
             ty: function(vec![any(), any(), dict_type(), dict_type()]).unwrap(),
             strict: vec![0, 2],
     },
-    Intrinsic { // 205
+    Intrinsic {
             name: "DICT.DISSOC",
             ty: function(vec![any(), dict_type(), dict_type()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 206
+    Intrinsic {
             name: "DICT.CONTAINS",
             ty: function(vec![any(), dict_type(), bool_()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 207
+    Intrinsic {
             name: "DICT.SIZE",
             ty: function(vec![dict_type(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 208
+    Intrinsic {
             name: "DICT.KEYS",
             ty: function(vec![dict_type(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 209
+    Intrinsic {
             name: "DICT.VALUES",
             ty: function(vec![dict_type(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 210
+    Intrinsic {
             name: "DICT.MIN",
             ty: function(vec![dict_type(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 211
+    Intrinsic {
             name: "DICT.MAX",
             ty: function(vec![dict_type(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 212
+    Intrinsic {
             name: "DICT.POP_MIN",
             ty: function(vec![dict_type(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 213
+    Intrinsic {
             name: "DICT.POP_MAX",
             ty: function(vec![dict_type(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 214
+    Intrinsic {
             name: "DICT.RANGE",
             ty: function(vec![any(), any(), dict_type(), dict_type()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 215
+    Intrinsic {
             name: "DICT.UPDATE",
             ty: function(vec![any(), any(), any(), dict_type(), dict_type()]).unwrap(),
             strict: vec![0, 3],
     },
-    Intrinsic { // 216
+    Intrinsic {
             name: "DICT.UPDATE_STRICT",
             ty: function(vec![any(), any(), any(), dict_type(), dict_type()]).unwrap(),
             strict: vec![0, 3],
     },
-    Intrinsic { // 217
+    Intrinsic {
             name: "DICT.MERGE_WITH",
             ty: function(vec![any(), dict_type(), dict_type(), dict_type()]).unwrap(),
             strict: vec![1, 2],
     },
-    Intrinsic { // 218
+    Intrinsic {
             name: "DICT.TO_BLOCK",
             ty: function(vec![dict_type(), block()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 219
+    Intrinsic {
             name: "DICT.RENDER_VIEW",
             ty: function(vec![any(), any()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 220
+    Intrinsic {
             name: "MULMOD",
             ty: function(vec![num(), num(), num(), num()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 221
+    Intrinsic {
             name: "POWMOD",
             ty: function(vec![num(), num(), num(), num()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 222
+    Intrinsic {
             name: "MODINV",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 223
+    Intrinsic {
             name: "MD5",
             ty: function(vec![str_(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 224
+    Intrinsic {
             name: "CODE_POINTS",
             ty: function(vec![str_(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 225
+    Intrinsic {
             name: "FROM_CODE_POINTS",
             ty: function(vec![list(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 226
+    Intrinsic {
             name: "CODE_POINT",
             ty: function(vec![str_(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 227
+    Intrinsic {
             name: "OF_CODE_POINT",
             ty: function(vec![num(), str_()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 228
+    Intrinsic {
             // SEQ(a, b): force `a` to weak head normal form, return `b`.
             // Strict in arg 0 only; `b` is entered in tail position, so
             // it is demanded lazily-once (see analyse_demand).
@@ -1219,58 +1179,58 @@ lazy_static! {
             ty: function(vec![any(), any(), any()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 229
+    Intrinsic {
             // MATCHES_WITH(s, re): all matches of `re` in `s` in one pass,
             // each as [whole, g1, ...].
             name: "MATCHES_WITH",
             ty: function(vec![str_(), str_(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 230
+    Intrinsic {
             // DICT.MERGE_WITH_STRICT(f, a, b): as DICT.MERGE_WITH, with
             // each combined value evaluated before the dict is returned.
             name: "DICT.MERGE_WITH_STRICT",
             ty: function(vec![any(), dict_type(), dict_type(), dict_type()]).unwrap(),
             strict: vec![1, 2],
     },
-    Intrinsic { // 231
+    Intrinsic {
             // seqListThen(xs, r): force each element of xs, then return r.
             name: "seqListThen",
             ty: function(vec![list(), any(), any()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 232
+    Intrinsic {
             name: "LN",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 233
+    Intrinsic {
             name: "LOG2",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 234
+    Intrinsic {
             name: "LOG10",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 235
+    Intrinsic {
             name: "EXP",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 236
+    Intrinsic {
             name: "SQRT",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 237
+    Intrinsic {
             // ILOG(b, n): exact integer floor logarithm.
             name: "ILOG",
             ty: function(vec![num(), num(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 238
+    Intrinsic {
             // MERGE_FAST(lcons, rcons): internal fast path tried first by
             // MERGE's wrapper (eu-5ehp6). Returns the merged entry list
             // when both entry lists can be read without forcing anything,
@@ -1280,129 +1240,129 @@ lazy_static! {
             ty: function(vec![list(), list(), unk()]).unwrap(),
             strict: vec![],
     },
-    Intrinsic { // 239
+    Intrinsic {
             name: "SET.MIN",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 240
+    Intrinsic {
             name: "SET.MAX",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 241
+    Intrinsic {
             name: "SET.POP_MIN",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 242
+    Intrinsic {
             name: "SET.POP_MAX",
             ty: function(vec![unk(), list()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 243
+    Intrinsic {
             name: "ARRAY.OF",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 244
+    Intrinsic {
             name: "ARRAY.PUT",
             ty: function(vec![num(), num(), unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2, 3],
     },
-    Intrinsic { // 245
+    Intrinsic {
             name: "ARRAY.SWAP",
             ty: function(vec![num(), num(), num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1, 2, 3],
     },
-    Intrinsic { // 246
+    Intrinsic {
             name: "ARRAY.DIM",
             ty: function(vec![num(), unk(), num()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 247
+    Intrinsic {
             name: "ARRAY.UNSTACK",
             ty: function(vec![num(), unk(), list()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 248
+    Intrinsic {
             name: "ARRAY.STACK",
             ty: function(vec![num(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 249
+    Intrinsic {
             name: "ARRAY.CONCAT",
             ty: function(vec![num(), list(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 250
+    Intrinsic {
             name: "ARRAY.EYE",
             ty: function(vec![num(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 251
+    Intrinsic {
             // ROUND(x): nearest integer, halves away from zero.
             name: "ROUND",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 252
+    Intrinsic {
             // TRUNC(x): integer part, truncating towards zero.
             name: "TRUNC",
             ty: function(vec![num(), num()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 253
+    Intrinsic {
             name: "ARRAY.SUM",
             ty: function(vec![num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 254
+    Intrinsic {
             name: "ARRAY.MAX",
             ty: function(vec![num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 255
+    Intrinsic {
             name: "ARRAY.MIN",
             ty: function(vec![num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 256
+    Intrinsic {
             name: "ARRAY.ARGMAX",
             ty: function(vec![num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 257
+    Intrinsic {
             name: "ARRAY.ARGMIN",
             ty: function(vec![num(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 258
+    Intrinsic {
             name: "ARRAY.ABS",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 259
+    Intrinsic {
             name: "ARRAY.NEG",
             ty: function(vec![unk(), unk()]).unwrap(),
             strict: vec![0],
     },
-    Intrinsic { // 260
+    Intrinsic {
             name: "ARRAY.DOT",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 261
+    Intrinsic {
             name: "ARRAY.MATMUL",
             ty: function(vec![unk(), unk(), unk()]).unwrap(),
             strict: vec![0, 1],
     },
-    Intrinsic { // 262
+    Intrinsic {
             name: "ARRAY.CLOSE",
             ty: function(vec![num(), unk(), unk(), bool_()]).unwrap(),
             strict: vec![0, 1, 2],
     },
-    Intrinsic { // 263
+    Intrinsic {
             name: "RENDER_OMIT",
             ty: function(vec![any(), any(), unit()]).unwrap(),
             strict: vec![],

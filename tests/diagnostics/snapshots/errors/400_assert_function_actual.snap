@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/400_assert_function_actual.eu:3:4
+primary: user tests/harness/errors/400_assert_function_actual.eu:3:8
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -18,11 +18,12 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+EXPECT FAILED: expected 2, got <function>
 error: assertion failed: expected 2, got <function>
-  ┌─ tests/harness/errors/400_assert_function_actual.eu:3:4
+  ┌─ tests/harness/errors/400_assert_function_actual.eu:3:8
   │
-3 │ r: __ASSERT_FAIL(inc, 2)
-  │    ^^^^^^^^^^^^^^^^^^^^^
+3 │ r: inc //=> 2
+  │        ^^^^
   │
   = while evaluating (outermost first):
-    - r at 400_assert_function_actual.eu:3:4
+    - r at 400_assert_function_actual.eu:3:8
