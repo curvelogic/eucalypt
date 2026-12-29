@@ -580,7 +580,7 @@ See the [Dicts guide](../guide/dicts.md).
 | `arrays arr.stack(axis)` | Join equal shapes along a new axis |
 | `arrays arr.concat(axis)` | Join along an existing axis |
 | `a arr.unstack(axis)` | List of slices along `axis` |
-| `arr.add(a, b)` / `arr.sub` / `arr.mul` / `arr.div` | Element-wise arithmetic; `b` may be scalar |
+| `arr.add(a, b)` / `arr.sub` / `arr.mul` / `arr.div` | Element-wise arithmetic; `a` or `b` may be a scalar |
 | `a !! coords` | Index operator; for arrays, `coords` is a list e.g. `[row, col]` |
 | `arr.indices(a)` | List of coordinate lists for every element (row-major) |
 | `arr.map(f, a)` | Apply `f` to each element; same shape |

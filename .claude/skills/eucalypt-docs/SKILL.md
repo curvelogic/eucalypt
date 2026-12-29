@@ -30,9 +30,11 @@ description: Writing or changing eucalypt's user documentation — the guide, re
   `lib/prelude.eu` (or a supplement) and regenerate with
   `./target/release/eu doc --prelude --output-dir docs/reference/prelude/`.
   CI fails on stale prelude docs.
-- Code examples are tested: `python3 scripts/test-doc-examples.py --eu
-  ./target/release/eu --timeout 30` (CI runs it). Tag a block that cannot
-  run as `eu,notest`; prefer `//=>` assertions so an example checks itself.
+- Code examples are tested, output blocks and `# =>` values included:
+  `python3 scripts/test-doc-examples.py [PAGE...]` (CI runs it). Read
+  `docs/development/doc-examples.md` for the fence names, options and
+  comments. Prefer an example that runs; a block tagged `eu,notest` needs a
+  reason above it.
 - Regenerate `docs/llms-full.txt` with `scripts/generate-llms-full.sh` when
   pages are added, removed or reordered in `docs/SUMMARY.md`.
 - Use UK English.

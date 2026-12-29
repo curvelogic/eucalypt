@@ -1,0 +1,13 @@
+# Correct functions without annotations, which must not warn, and calls to them,
+# which are not checked.
+double(x): x + x
+either(x): x number? then(x + 1, x str.len)
+size(b): b.w * b.h
+rows(xs): [:table, {}] ++ (xs map(row))
+row(x): [:tr, {}, str.of(x)]
+countdown(n): n = 0 then([], n ‖ countdown(n - 1))
+apply-to(f, x): f(x) + 1
+pick(xs): xs !! ((xs count) - 1)
+
+results: [double(2), either("ab"), size({ w: 2 h: 3 }), countdown(3), apply-to(inc, 1), pick([1, 2])]
+markup: rows([1, 2])

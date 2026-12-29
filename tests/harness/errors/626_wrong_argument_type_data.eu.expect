@@ -1,0 +1,3 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*type mismatch: expected type data, found number"
+location: 2:4

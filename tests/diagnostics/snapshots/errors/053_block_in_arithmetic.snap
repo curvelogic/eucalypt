@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/053_block_in_arithmetic.eu:3:16
 help-lines: 0
@@ -18,11 +18,19 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+  ┌─ tests/harness/errors/053_block_in_arithmetic.eu:3:9
+  │
+3 │ result: config + 5
+  │         ^^^^^^ expected number | array, found {timeout: number, ..}
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found block
   ┌─ tests/harness/errors/053_block_in_arithmetic.eu:3:16
   │
 3 │ result: config + 5
-  │                ^
+  │         ------ ^
+  │         │
+  │         expected number | array, found {timeout: number, ..}
   │
   = blocks (structured values) cannot be used in arithmetic
   = did you mean to access a specific field? use 'block.field' to extract a value before applying arithmetic

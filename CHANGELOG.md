@@ -40,6 +40,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`=` and `!=` compare sets and dicts by contents** (see *Fixed*): two built separately were never equal, and now are if they hold the same.
 - **`floor`, `ceiling`, `⌊n⌋` and `⌈n⌉` give an integer** (see *Fixed*): `floor(2.7)` was `2.0` in JSON.
 - **A left shift that overflows is an error** (see *Fixed*): bits shifted past the 64th were lost, so `1 ≪ 63` was negative and `2 ≪ 63` was 0.
+- **`str.format` and `"{x:%d}"` accept a stated set of formats, and nothing else** (see *Fixed*): the flags `#`, space and `'`, a length such as `%ld`, `%a`, text after the conversion (`%d items`), and a flag or precision with no meaning for the conversion (`%05s`, `%+x`) were ignored and are errors. So is a value that the conversion does not take: a fraction or a string given to `%d`, or a negative number to `%u`. Seconds from `cal.fields` can have a fraction: use `floor`.
+- **Some formats give different text** (see *Fixed*): `5` with `%.2d` is `05` (was `5.00`), `65` with `%c` is `A` (was `65`), `3.14159` with `%.2s` is `3.` (was `3.14`), `true` with `%6s` is padded, and `%g` with a precision counts significant digits and can choose scientific notation.
 - **An array has at most 32 dimensions** (see *Fixed*): one with more is an error when it is created.
 - **Ten undocumented names in `arr` are gone**: `sum-raw`, `max-raw`, `min-raw`, `argmax-raw`, `argmin-raw`, `abs-raw`, `neg-raw`, `dot-raw`, `matmul-raw` and `close-raw`. Each was the same function as the name without `-raw` (`close?` for `close-raw`), so use that.
 - **A `:` in a list is an error, except in a parameter** (see *Fixed*): `[1 : [2, 3]]` was read as `[1, [2, 3]]`.
@@ -55,7 +57,6 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
 - **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it with a decimal point (`99999999999999999999.0`) to accept the rounding, or as a string to keep its digits. YAML output keeps the point of a float that large, so that it can be read back.
-
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
 - **YAML output quotes strings that read as dates or numbers** (see *Fixed*): `2024-03-15`, `0o17`, `0b11` and `1_000`, as values and as keys, were written bare.
@@ -63,6 +64,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The type checker finds more mistakes** (see *Fixed*), so `--strict` can fail on code that passed: a misspelt type name, a condition that is not a boolean, a wrong argument to `lookup`, a function annotated as something else, and a wrong call through a type alias.
 - **A closed record type rejects extra fields in the type checker too** (see *Fixed*): `--strict` can fail on a value with a field that its annotation does not name. Add `..` to the type to allow more fields.
 - **`T?` means null or `T`, and `T!` is new**: in an annotation, `T?` meant a `T` whose evaluation might fail, while `validate` and `as-spec` read it as null or `T`. It is now null or `T` everywhere, and `T!` is a `T` that may fail. Change `T?` to `T!` where the function can fail, as in `number → [a] → a!`. The prelude's `nth`, `lookup`, `lookup-in` and `parse-as` now have `T!` types. Warnings write `T | null` as `T?`, and `to-data` gives `[:t-partial, T]` for it and `[:t-fallible, T]` for `T!`.
+- **The operands of the prelude's operators are type checked** (see *Fixed*): `--strict` can fail on `1 + "a"`, on an operand that may fail, such as `nth(0, xs) + 1`, and on the result of an operator that is used as another type.
+- **The bodies of functions without annotations are type checked** (see *Fixed*): `--strict` can fail on a mistake in one that it passed over before.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
 - **`eu` warns about mistakes in metadata and about an expression at the start of a file or block** (see *Fixed*): these passed in silence, so `eu check --strict` can fail on a file that it accepted.
 - **`deprecated: false` means not deprecated** (see *Fixed*): it marked the declaration as deprecated.
@@ -82,6 +85,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An input that cannot be read says why** — a file that was not text was passed over for another of the same name, or reported only as `could not read`.
 - **A file imported for one declaration no longer hides it from others** — a declaration that imported a file failed with an unresolved variable if another declaration, or an import of an import, used that file as well. A name defined in the importing file could also replace the same name inside a file it imported.
 - **A file imported as a stream in two declarations gives each all its rows** — they silently shared them. Standard input and pipes can be read only once, so importing one in two declarations is an error: import it once for the whole file.
+- **Formats do what they say, or stop** — `%d` rounded integers above 2^53 and wrote a fraction as it was; `%u` wrote a minus sign; and flags, lengths and letters that did nothing were accepted in silence. Integers are now exact with every conversion, `%g` and `%c` work as the guide's new table states, and anything outside it is an error that says what the format needs.
 - **A path may contain `=` and `@`** — either is part of the path after a `/`, so `./a=b.csv` names a file.
 - **`.xml` files are read as XML.**
 - **A chain of imports that share files loads each once** — a file reached by many routes was loaded again for each, which could take exponential time.
@@ -94,6 +98,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A type alias does not switch checking off** — an annotation that used an alias defined by a `type-def:` or `result-def:` in the same block was not checked at its calls.
 - **One rule for closed records** — `{ a: 1, b: 2 }` was accepted by the type checker where `{a: number}` was declared, and only an argument written as a block was checked. A field the type does not name is now reported in an annotation, in any argument and inside a list, as `validate` does with data.
 - **`validate` checks a union with `ExecutionError`** — such a type accepted any value; the rest of the union is now checked.
+- **The prelude's operators are type checked** — a wrong operand, as in `5 + "a"`, `xs map(+ "a")` or `true > false`, passed without a warning, and the result of an operator had no known type. Operators are now checked as functions are.
+- **The bodies of functions without annotations are type checked** — `f(x): x + "a"` was passed over. Parameters are of unknown type, and calls to such a function are still not checked.
+- **Types of library functions and operators that were too narrow** — `++`, `append` and `prepend` join lists of different types, and `‖`, `cons` and `snoc` add an item of another type; `=` and `≠` take values of any two types; the arithmetic operators and `arr.add`, `arr.sub`, `arr.mul` and `arr.div` take a scalar on either side; `∘` and `;` compose lenses and traversals; `//` and `with-meta` take a symbol or string as metadata; and `when` may change the type of its value. `t !! 1` and `filter(number?)` give the type of what they select, `<<` and `deep-merge` give `any`, and `n = null` and `n ✓` tell the branches of an `if` what `n null?` does.
 - **A type alias means what it does where it is declared** — one of the same name in an inner or a later block took its place, in annotations and in an `s"…"` that the program uses, as did a name in the `types:` of another declaration. So `match?` could test a value against the wrong type.
 - **More arguments are type checked** — the conditions of `if`, `then` and `cond`, both sides of `and` and `or`, the key and block of `lookup` and `lookup-in`, and references in an interpolated string.
 - **A function annotated with a type that is not a function's is reported** — `f(x)` with the type `number`, or with fewer parameters than it takes. So is an annotation in a plain string whose braces are an interpolation, which was ignored in silence.

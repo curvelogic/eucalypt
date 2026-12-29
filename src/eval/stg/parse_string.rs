@@ -9,8 +9,6 @@
 //! Supported format symbols: `yaml`, `json`, `toml`, `csv`, `xml`, `edn`,
 //! `jsonl`, `text`.  `:json` and `:yaml` share the same parser.
 
-use std::rc::Rc;
-
 use codespan_reporting::files::SimpleFiles;
 
 use crate::{
@@ -21,10 +19,8 @@ use crate::{
         machine::intrinsic::{CallGlobal2, IntrinsicMachine, StgIntrinsic},
         memory::{mutator::MutatorHeapView, syntax::Ref},
         stg::{
-            compiler::Compiler,
-            materialise::materialise_data,
+            materialise::return_core_data,
             support::{str_arg, sym_arg},
-            RenderType,
         },
     },
     import,
@@ -54,7 +50,6 @@ impl StgIntrinsic for ParseString {
     ) -> Result<(), ExecutionError> {
         // args[0] = format symbol (strict)
         // args[1] = string to parse (strict)
-        let smid = machine.annotation();
         let format_name = sym_arg(machine, view, &args[0])?;
         let input = str_arg(machine, view, &args[1])?;
 
@@ -72,35 +67,7 @@ impl StgIntrinsic for ParseString {
                     )
                 })?;
 
-        // Compile the data-only RcExpr to STG.
-        // We use an empty intrinsics list because data-only expressions
-        // contain no bif references (all code-execution paths are suppressed).
-        // suppress_inlining=true and suppress_optimiser=false are safe choices
-        // for data literals.
-        let compiler = Compiler::new(
-            false, // generate_annotations
-            RenderType::Headless,
-            false,  // suppress_updates
-            true,   // suppress_inlining (no intrinsics to inline)
-            false,  // suppress_optimiser
-            vec![], // intrinsics (none needed for data literals)
-            None,   // prelude_globals (data literals have no free prelude refs)
-        );
-        let syntax: Rc<_> = compiler
-            .compile(core_expr)
-            .map_err(|e| ExecutionError::Panic(smid, format!("parse-as compile error: {e}")))?;
-
-        // The compiled STG is a pure data literal. Rebuild it directly on the
-        // GC heap through the value-construction ABI, with no runtime code
-        // synthesis.
-        let mut pool = machine.symbol_pool_mut().clone();
-        let value = materialise_data(&*machine, view, &mut pool, &syntax, &[])
-            .map_err(|e| ExecutionError::Panic(smid, format!("parse-as materialise error: {e}")))?;
-
-        // Publish any symbols interned while materialising the value.
-        *machine.symbol_pool_mut() = pool;
-
-        machine.set_result(value)
+        return_core_data(machine, view, core_expr, "parse-as")
     }
 }
 

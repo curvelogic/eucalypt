@@ -56,8 +56,13 @@ machinery in a little more detail.
 A simple IO action that doesn't perform any IO at all but represents a
 constant value, can be created with `io.return`.  e.g.
 
-``` eu,notest
+```eu,io
+` :main
 greeting: io.return("hello")
+```
+
+```yaml
+hello
 ```
 
 To create more interesting IO actions, read on.
@@ -66,7 +71,8 @@ To create more interesting IO actions, read on.
 
 The simplest way to run a command is `io.shell`:
 
-```eu,notest
+```eu,io
+` :main
 result: "echo hello" io.shell
 ```
 
@@ -82,14 +88,23 @@ exit-code: 0
 To extract a specific field, either use generalised lookup syntax on
 an `:io` monad block...
 
-```eu,notest
+```eu,io
 { :io r: io.shell("echo hello") }.(r.stdout)
+```
+
+```yaml
+"hello\n"
 ```
 
 ... or use `io.map` to apply a section within the IO monad chain.
 
-``` eu,notest
-"echo hello" io.shell io.map(.stdout)
+```eu,io
+` :main
+greeting: "echo hello" io.shell io.map(.stdout)
+```
+
+```yaml
+"hello\n"
 ```
 
 ---
@@ -100,7 +115,7 @@ A block tagged `:io` desugars into nested `io.bind` calls. Each field
 is a bind step; the name becomes available in all subsequent steps.
 The `.()` expression after the closing brace is the return value.
 
-```eu,notest
+```eu,io
 { :io
   r: io.shell("echo hello")
   _: io.check(r)
@@ -121,7 +136,10 @@ binding constraint.
 it fails the IO monad with the stderr message. Otherwise it returns
 the result unchanged:
 
-```eu,notest
+<!-- doctest file=file.txt
+nothing of interest
+-->
+```eu,io,fails
 { :io
   r: io.shell("grep pattern file.txt")
   _: io.check(r)
@@ -129,7 +147,12 @@ the result unchanged:
 ```
 
 If `grep` finds no matches (exit code 1), this produces an
-`io.fail` error with whatever was on stderr.
+`io.fail` error with whatever was on stderr, which for `grep` is nothing:
+
+```text
+error: io.fail:
+...
+```
 
 ---
 
@@ -139,6 +162,7 @@ If `grep` finds no matches (exit code 1), this produces an
 list where the first element is the command and the rest are
 arguments:
 
+<!-- notest: its output depends on the repository it runs in -->
 ```eu,notest
 { :io
   r: io.exec(["git", "rev-parse", "HEAD"])
@@ -162,8 +186,13 @@ Both `io.shell-with` and `io.exec-with` accept an options block as
 the first argument. This is merged into the spec block, overriding
 defaults:
 
-```eu,notest
-"cat" io.shell-with{stdin: "hello world", timeout: 60} io.map(.stdout)
+```eu,io
+` :main
+copy: "cat" io.shell-with{stdin: "hello world", timeout: 60} io.map(.stdout)
+```
+
+```yaml
+hello world
 ```
 
 Available options:
@@ -199,10 +228,15 @@ is killed, and the run stops with an error.
 `io.bind` chains two actions. The continuation receives the result of
 the first action:
 
-```eu,notest
+```eu,io
 say(r): io.shell("echo got: {r.stdout}")
 
-io.bind(io.shell("echo hello"), say)
+` :main
+reply: io.bind(io.shell("echo hello"), say) io.map(.stdout)
+```
+
+```yaml
+"got: hello\n"
 ```
 
 (Eucalypt has no anonymous-lambda syntax — `_(r): expr` is
@@ -218,6 +252,7 @@ The `{ :io ... }` block is almost always preferable to explicit
 needing a new IO step. The function can, of course, be a composition
 of several functions:
 
+<!-- notest: needs the network -->
 ```eu,notest
 ` :main
 result: "curl https://example.com/test.json" io.shell io.map((.stdout) ; parse-as(:json))
@@ -228,19 +263,28 @@ result: "curl https://example.com/test.json" io.shell io.map((.stdout) ; parse-a
 `io.fail` aborts the IO monad with an error message (a block or a
 function as the message is an `EU-EVAL-TYPE` error):
 
-```eu,notest
+```eu,io,fails
 { :io
-  r: io.shell("some-command")
+  r: io.shell("echo no such luck >&2; exit 3")
   _: (r.exit-code = 0) then(io.return(r), io.fail("command failed: {r.stderr}"))
 }.(r.stdout)
 ```
 
-This is what `io.check` does internally — it is a convenience wrapper
-around this pattern:
+```text
+error: io.fail: command failed: no such luck
+...
+```
 
-``` eu,notest
+This is what `io.check` does internally. In a pipeline, use `io.checked`,
+which applies `io.check` to the result of the action before it:
+
+```eu,io
 ` :main
-greeting: "echo hello world" io.shell io.check io.map(.stdout)
+greeting: "echo hello world" io.shell io.checked io.map(.stdout)
+```
+
+```yaml
+"hello world\n"
 ```
 
 ---
@@ -249,33 +293,41 @@ greeting: "echo hello world" io.shell io.check io.map(.stdout)
 
 ### Git commit hash
 
+<!-- notest: its output depends on the repository it runs in -->
 ```eu,notest
 ` :main
-hash: "git rev-parse --short HEAD" io.shell io.check io.map(.stdout)
+hash: "git rev-parse --short HEAD" io.shell io.checked io.map(.stdout)
 ```
 
 ### Run a command and parse the output as JSON
 
+<!-- notest: needs the network -->
 ```eu,notest
 ` :main
-data: "curl -s https://api.example.com/data" 
-  io.shell 
-  io.check 
+data: "curl -s https://api.example.com/data"
+  io.shell
+  io.checked
   io.map((.stdout) ; parse-as(:json))
 ```
 
 ### Pipe data through a command
 
-```eu,notest
+```eu,io
+data: { name: "Alice", age: 30 }
+
 ` :main
 text: { :io
-  r: "jq '.name'" io.shell-with({stdin: render-as(:json, data)})
+  r: "grep name" io.shell-with({stdin: render-as(:json, data)})
 }.(r.stdout)
+```
+
+```yaml
+"  \"name\": \"Alice\",\n"
 ```
 
 ### Multiple commands in sequence
 
-```eu,notest
+```eu,io
 ` :main
 main: { :io
   a: io.shell("date +%s")
@@ -288,10 +340,11 @@ main: { :io
 
 or, equivalently:
 
-``` eu,notest
-io.sequence[io.shell("date +%s") io.map(.stdout),
-            io.shell("hostname") io.map(.stdout)] with-keys[:timestamp, :host]
-
+```eu,io
+` :main
+main: io.sequence[io.shell("date +%s") io.map(.stdout),
+                  io.shell("hostname") io.map(.stdout)]
+  io.map(with-keys[:timestamp, :host])
 ```
 
 ---
@@ -303,13 +356,19 @@ target metadata. The test runner (`eu test`) skips these tests
 gracefully when `--allow-io` is not set, and runs the file's other targets.
 In the metadata of the file itself, `requires-io: true` skips the whole file:
 
-```eu,notest
+```eu,io,file=hello.eu
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec(["echo", "hello"]) }.(
     if(r.stdout str.matches?("hello.*"),
       { RESULT: :PASS },
       { RESULT: :FAIL }))
+```
+
+```console
+$ eu test --allow-io hello.eu
+hello...PASS
+...
 ```
 
 ---

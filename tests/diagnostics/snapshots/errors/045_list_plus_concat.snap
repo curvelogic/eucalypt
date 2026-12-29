@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/045_list_plus_concat.eu:4:11
 help-lines: 0
@@ -18,11 +18,19 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+  ┌─ tests/harness/errors/045_list_plus_concat.eu:4:9
+  │
+4 │ result: a + b
+  │         ^ expected number | array, found (number, number, number)
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found list
   ┌─ tests/harness/errors/045_list_plus_concat.eu:4:11
   │
 4 │ result: a + b
-  │           ^
+  │         - ^
+  │         │
+  │         expected number | array, found (number, number, number)
   │
   = arithmetic operators like '+' work on numbers, not lists
   = to concatenate two lists, use 'append(xs, ys)' or the '++' operator

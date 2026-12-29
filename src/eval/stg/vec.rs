@@ -19,15 +19,12 @@ use crate::eval::{
 };
 
 use super::{
-    force::{SeqList, SeqNumList},
     support::{
         closure_to_element, collect_num_list, data_list_arg, index_value, machine_return_heap_vec,
         machine_return_num, machine_return_vec, num_arg, set_primitive_to_native, vec_arg,
     },
-    syntax::{
-        dsl::{app_bif, force, lambda, lref},
-        LambdaForm,
-    },
+    syntax::LambdaForm,
+    wrap::{wrap_prepared, Prepare},
 };
 
 /// VEC.OF — convert a list of primitives to a vec.
@@ -39,16 +36,7 @@ impl StgIntrinsic for VecOf {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index = self.bif_index();
-        // Deep-force the list so all elements are at WHNF before execute()
-        lambda(
-            1, // [list]
-            force(
-                SeqList.global(lref(0)),
-                // [forced_list] [list]
-                app_bif(bif_index, vec![lref(0)]),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::List)])
     }
 
     fn execute(
@@ -202,22 +190,7 @@ impl StgIntrinsic for VecSample {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        use super::syntax::dsl::local;
-        let bif_index = self.bif_index();
-        // lambda args: [floats, vec]
-        // Force vec first (WHNF), then deep-force floats via SeqNumList
-        lambda(
-            2,
-            force(
-                local(1), // force vec
-                // [forced_vec] [floats, vec]
-                force(
-                    SeqNumList.global(lref(1)),
-                    // [forced_floats] [forced_vec] [floats, vec]
-                    app_bif(bif_index, vec![lref(0), lref(1)]),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(1, Prepare::Whnf), (0, Prepare::NumList)])
     }
 
     fn execute(
@@ -258,18 +231,7 @@ impl StgIntrinsic for VecShuffle {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        use super::syntax::dsl::local;
-        let bif_index = self.bif_index();
-        lambda(
-            2,
-            force(
-                local(1),
-                force(
-                    SeqNumList.global(lref(1)),
-                    app_bif(bif_index, vec![lref(0), lref(1)]),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(1, Prepare::Whnf), (0, Prepare::NumList)])
     }
 
     fn execute(

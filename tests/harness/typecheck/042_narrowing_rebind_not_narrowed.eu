@@ -1,0 +1,8 @@
+# Only the prelude's `if` narrows. `my-if` is the user's own function, and it
+# may run either branch whatever the condition, so `x` is still a number or a
+# string in the branch, and `+` does not take a string.
+my-if(c, t, _f): t
+` { type: "(number | string) → number" }
+safe(x): my-if(x number?, x + 1, 0)
+
+result: safe(42)

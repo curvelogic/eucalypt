@@ -12,27 +12,10 @@ use crate::{
 
 use super::{
     arith::add_numbers,
-    force::SeqNumList,
     support::{collect_numbers, machine_return_numbers},
-    syntax::{
-        dsl::{app_bif, force, lambda, lref},
-        LambdaForm,
-    },
+    syntax::LambdaForm,
+    wrap::{wrap_prepared, Prepare},
 };
-
-/// Shared wrapper for single-list intrinsics: force via SeqNumList
-/// then call the intrinsic.
-fn num_list_wrapper(intrinsic: &dyn StgIntrinsic) -> LambdaForm {
-    let bif_index = intrinsic.bif_index();
-    lambda(
-        1, // [nums]
-        force(
-            SeqNumList.global(lref(0)),
-            // [concrete_nums] [nums]
-            app_bif(bif_index, vec![lref(0)]),
-        ),
-    )
-}
 
 /// `running-max(nums)` — running maximum over a number list.
 /// `[3, 1, 4, 1]` → `[3, 3, 4, 4]`
@@ -44,7 +27,7 @@ impl StgIntrinsic for RunningMax {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        num_list_wrapper(self)
+        wrap_prepared(self, &[(0, Prepare::NumList)])
     }
 
     fn execute(
@@ -76,7 +59,7 @@ impl StgIntrinsic for RunningMin {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        num_list_wrapper(self)
+        wrap_prepared(self, &[(0, Prepare::NumList)])
     }
 
     fn execute(
@@ -108,7 +91,7 @@ impl StgIntrinsic for RunningSum {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        num_list_wrapper(self)
+        wrap_prepared(self, &[(0, Prepare::NumList)])
     }
 
     fn execute(

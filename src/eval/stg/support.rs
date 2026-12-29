@@ -431,24 +431,25 @@ pub fn machine_return_boxed_num(
     machine.return_boxed_num(view, n)
 }
 
-/// Resolve a native value from a Ref, looking through boxed constructors
-/// if necessary. This handles both raw `Atom(Ref::V(native))` chains and
-/// boxed values like `Cons { tag: BoxedNumber, args: [Ref::V(native)] }`.
+/// Read type data's native from a Ref. Any scalar's native is returned, boxed
+/// or not, for the caller to check. Anything else is reported as not being
+/// type data, as is a box whose content is not evaluated (a datetime
+/// literal's, say).
 pub fn resolve_native_unboxing(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<Native, ExecutionError> {
-    // First try the standard resolve path
     if let Ok(native) = machine.resolve_native(view, arg) {
         return Ok(native);
     }
-
-    // If that failed, the value may be a boxed constructor — resolve the
-    // closure and, if it is a boxed scalar, read its inner native via the
-    // neutral ABI (`value_native` unboxes a boxed Cons's field 0).
-    let closure = machine.resolve_closure(view, arg)?;
-    closure_native_unboxing(machine, view, &closure)
+    let value = machine.resolve_closure(view, arg)?;
+    let is_type_data = machine.data_tag(view, &value) == Some(DataConstructor::BoxedTypeData.tag());
+    is_type_data
+        .then(|| machine.value_native(view, &value))
+        .flatten()
+        .or_else(|| scalar_native(machine, view, &value))
+        .ok_or_else(|| wrong_type(machine, view, &value, IntrinsicType::TypeData))
 }
 
 /// Read the native value of an already-resolved value handle (a list
