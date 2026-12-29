@@ -251,7 +251,7 @@ for env in({},{'EU_GC_VERIFY':'2','EU_GC_STRESS':'1','EU_GC_POISON':'1'}):
 
 ## 5. How long one operation takes near the limit
 
-`num-bigint` 0.4 on its own, one run each. The operand has the number of bits
+`num-bigint` 0.4.8 on its own, one run each. The operand has the number of bits
 given; the division is of its square by itself:
 
 | bits | multiply | divide | to digits | from digits |
@@ -277,6 +277,45 @@ given; the division is of its square by itself:
 | `modinv` | | 8,192 | 7 ms |
 | `modinv` | | 65,536 | 0.84 s |
 | `modinv` | | 262,144 | 24.1 s |
+
+The version matters. At 1 million bits, on another machine, one run each:
+
+| version | divide | to digits | from digits |
+|---|---|---|---|
+| 0.4.6, as in `Cargo.lock` | 350 ms | 193 ms | 94 ms |
+| 0.4.8 | 57 ms | 55 ms | 90 ms |
+
+`ilog` of 2^1,000,000 − 1 on the same machine with 0.4.8, one run each:
+
+| base | today's method | repeated squaring |
+|---|---|---|
+| 2 | 2.62 s | 2.1 ms |
+| 3 | | 13 ms |
+| 10 | | 7.9 ms |
+| 2^64 − 1 | | 19 ms |
+
+The two methods agree on 200,000 random pairs, with arguments of up to 192 bits,
+and the second is right at `b^e` and `b^e − 1` for each base. For `b ≥ 2` and
+`n ≥ 1`:
+
+```rust
+fn ilog(b: &BigUint, n: &BigUint) -> u64 {
+    if b > n { return 0; }
+    let mut powers = vec![b.clone()]; // b^1, b^2, b^4, ...
+    loop {
+        let last = powers.last().unwrap();
+        if 2 * last.bits() - 1 > n.bits() { break; }
+        let square = last * last;
+        if square > *n { break; }
+        powers.push(square);
+    }
+    let (mut rest, mut k) = (n.clone(), 0u64);
+    for i in (0..powers.len()).rev() {
+        if rest >= powers[i] { rest /= &powers[i]; k += 1 << i; }
+    }
+    k
+}
+```
 
 ## 6. Sizes
 

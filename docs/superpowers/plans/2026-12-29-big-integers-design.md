@@ -61,11 +61,14 @@ fail are the ones that expect `numeric overflow` [ran].
 
 | | Today [ran] | Proposed |
 |---|---|---|
-| `floor`, `ceiling`, `round` or `trunc` of a float past 2⁶³, and `/` on floats when the result is past it: `10000000000000000000.0 floor str.of` | `"1e+19"`, still a float | `"10000000000000000000"`, a whole number |
+| `floor`, `ceiling`, `round` or `trunc` of a float past 2⁶³, and `/` or `quot` on floats when the result is past it: `10000000000000000000.0 floor str.of` | `"1e+19"`, still a float | `"10000000000000000000"`, a whole number |
 | `num` of a long run of digits: `num("99999999999999999999")` | A float, silently rounded, so equal to `num("100000000000000000000")` | Exact, so not equal |
 
-Such values are then written with all their digits, and TOML, which writes them
-as floats today, refuses them. A program that wants the float can say so, by
+Such values are then written with all their digits, later sums on them are exact
+where they were rounded, and TOML, which writes them as floats today, refuses
+them. A random stream seeded with one between 2⁶³ and 2⁶⁴ is a different stream,
+as a float and a whole number are read differently as seeds (`seed_to_u64`). A
+program that wants the float can say so, by
 adding `0.0` or writing `num("99999999999999999999.0")`.
 
 **What is lost** is overflow as an alarm. A loop that was meant to reduce its
@@ -81,23 +84,28 @@ limit in §4 stops a runaway in the end.
 |---|---|
 | `+` `-` `*` `^`, `negate`, `abs`, `bit.shl` | Exact |
 | `/` and `%` | Exact, rounding down as now |
+| `quot` and `rem` | Exact, rounding towards zero as now |
 | `÷` | A float, worked out as now: each operand is rounded to a float and then divided. When an operand is beyond the range of a float, the nearest float to the true quotient |
-| `floor`, `ceiling`, `round`, `trunc`, and `/` on floats | Always a whole number. Today a result past 2⁶³ is a float (§2) |
-| A big and a float in `+`, `-`, `*`, `/`, `%` | The big is rounded to a float, as whole numbers past 2⁵³ are now. Past the largest float it is an error |
+| `floor`, `ceiling`, `round`, `trunc`, and `/` and `quot` on floats | Always a whole number. Today a result past 2⁶³ is a float (§2) |
+| A big and a float in `+`, `-`, `*`, `/`, `%`, `quot`, `rem` | The big is rounded to a float, as whole numbers past 2⁵³ are now. Past the largest float it is an error |
 | `=` `<` `max` `sort-nums` … | By exact value, never by rounding, as now (`ExactNum`) |
 | `sqrt`, `ln`, `arr` elements | Rounded to a float first |
 | `mulmod` | Any size. It is then `a * b % m`, but faster within 64 bits |
-| `powmod`, `modinv`, `crt` | Up to the lower limit in §4. `crt` no longer overflows |
+| `powmod`, `modinv`, `crt` | Up to the lower limit in §4. `crt` no longer overflows: only each modulus is limited, not their product |
+| `ilog` | Any size, by the faster method in §4 |
 | `bit.and`, `bit.or`, `bit.xor`, `bit.not`, `bit.shr`, `bit.ctz` | As if the sign repeated for ever to the left, which agrees with today's answers. `bit.ctz(0)` stays 64 |
 | `bit.popcount`, `bit.clz` | Need a width. They stay 64-bit, and refuse a big |
-| `str.of`, `%d` | All the digits |
+| `str.of`, and `%d`, `%u`, `%e`, `%f`, `%g` | From the exact value, as now for 64-bit numbers (#1496) |
 | `%x`, `%o`, `%b` | A positive big in full. A negative one is refused, as these use 64-bit two's complement |
-| Indexes, lengths, counts, seeds | Refuse a big, with today's "out of range" errors |
+| Indexes, lengths, counts, seeds, the bound of `random.int` | As now: read exactly up to 2⁶⁴ − 1, and past that as the nearest float. Whatever is accepted, clamped or refused today still is. Past the largest float it is an error |
 
 **One oddity goes.** Whole numbers from 2⁶³ to 2⁶⁴ − 1 are half supported now:
 they can be read, and `9223372036854775808 + 1` works, but
 `9223372036854775807 + 1` is an error, and YAML refuses to write them. They
-become big numbers like any other.
+become big numbers like any other. What works with them today still works and
+gives the same answer: `random.stream(18446744073709551615)`,
+`random.int(10000000000000000000)` and `[1, 2, 3] take(9223372036854775808)`
+[ran].
 
 **The type checker** needs no change. Its type is `number`, for whole numbers
 and floats alike.
@@ -130,6 +138,8 @@ Past that is an error that names the limit. Without one, `10 ^ 10 ^ 10` would
 try to fill memory. A built-in also cannot answer Ctrl-C until it finishes, so
 the limit is set where one operation takes about a tenth of a second [ran]:
 
+With `num-bigint` 0.4.8:
+
 | | 1 million bits | 4 million bits |
 |---|---|---|
 | multiply | 0.02 s | 0.16 s |
@@ -152,9 +162,14 @@ faster:
 Both take a modulus of up to 4,096 bits, and `powmod` an exponent of up to 4,096
 bits. When the modulus fits in 64 bits the exponent may be of any size: 4
 million bits took 0.24 s. A number to be raised or inverted is first reduced by
-the modulus, so it may be of any size. `crt` uses `modinv`, so its running
-product has the same limit. Past it is an error that names the function and the
-limit.
+the modulus, so it may be of any size. `crt` inverts its running product by each
+modulus in turn, so only the moduli have this limit. Past it is an error that
+names the function and the limit.
+
+**`ilog` needs a faster method.** It multiplies by the base once for each step
+today, all inside one built-in: 2.6 s for base 2 at 1 million bits. Squaring the
+base repeatedly, then dividing by those powers from the largest down, takes
+0.02 s at most, and agrees with today's method on 200,000 random cases [ran].
 
 ## 5. How it is held, and what it costs
 
@@ -258,7 +273,8 @@ number with a float.
    *Recommended: yes.* The alternative is to refuse in YAML and JSON too, to
    protect readers that round, and make the user choose `str.of`.
 5. **Limit a number to 1 million bits, and `powmod` and `modinv` to 4,096
-   (§4)?** *Recommended: yes*, so that no single operation is a long pause. The
+   (§4)?** *Recommended: yes*, so that, with the faster `ilog`, no single
+   operation is a long pause. The
    alternative is the heap limit alone, which allows pauses of minutes.
 6. **When to build it?** *Recommended: 0.18*, as nothing in 0.17 needs it.
 
@@ -270,8 +286,10 @@ two reviews.
 
 1. **The value and its arithmetic:** the heap object, the operators, comparison,
    `str.of` and formats, source and importers, output, the size limit, and the
-   end of the 2⁶³ to 2⁶⁴ oddity. The six overflow tests become tests of answers,
+   end of the 2⁶³ to 2⁶⁴ oddity. `Cargo.lock` has `num-bigint` 0.4.6, which
+   divides and writes digits several times slower at the limit, so this step
+   raises it to 0.4.8 or later. The six overflow tests become tests of answers,
    and new error tests cover the limit.
 2. **Everywhere else:** dict keys, sets and vecs, `par-map`, `bit`, the modular
-   functions, and the guide's *Integer Overflow* section rewritten.
+   functions, `ilog`, and the guide's *Integer Overflow* section rewritten.
 3. **Our own number type** in place of `serde_json::Number`, with eu-xind0.18.
