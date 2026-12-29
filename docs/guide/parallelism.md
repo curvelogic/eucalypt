@@ -24,9 +24,12 @@ performance decision, never a semantic one.
 | `xs par-min(f)` | `xs map(f) min-of` |
 | `xs par-concat(f)` | `xs map(f) concat` |
 
-```eu,notest
-scores: candidates par-map(expensive-score)
-best:   candidates par-max(expensive-score)
+```eu
+candidates: range(1, 6)
+expensive-score(n): n * n
+
+scores: candidates par-map(expensive-score)  # => [1, 4, 9, 16, 25]
+best:   candidates par-max(expensive-score)  # => 25
 ```
 
 Results come back in input order, always. The mechanism is deterministic:
@@ -71,11 +74,22 @@ result before returning. So:
   at that element — is raised by `par-map`;
 - taking the head of a parallel map costs the whole map.
 
-```eu,notest
+```eu
 g(x): if(x = 3, panic("boom"), x)
 
-[1, 2, 3] map(g) head        # 1 — the third element is never forced
-[1, 2, 3] par-map(g) head    # error: boom
+# The third element is never forced
+[1, 2, 3] map(g) head  # => 1
+```
+
+```eu,fails
+g(x): if(x = 3, panic("boom"), x)
+
+first: [1, 2, 3] par-map(g) head
+```
+
+```text
+error: panic: boom
+...
 ```
 
 **`f` must be pure.** Workers run in separate processes, so a side effect in
@@ -91,8 +105,13 @@ those, and blocks of those. A function, an IO action or an opaque value (an
 array, a vec, a set, a dict, a PRNG, a producer handle) is a boundary error
 naming the value's kind and the combinator, not a silent misinterpretation:
 
+```eu,fails
+adders: [1, 2] par-map(+)
 ```
-par-map: cannot serialise a function across the parallel boundary
+
+```text
+error: par-map: cannot serialise a function across the parallel boundary
+...
 ```
 
 That is a programmer error at the boundary and it is reported as one, on the
@@ -118,7 +137,7 @@ Because every parallel path has a sequential fallback that produces the
 identical answer, a build that silently never forks looks exactly like one
 that does. `EU_PP_TRACE=1` says which path each call took:
 
-```
+```text
 par-map: 20000 elements — forked 13 workers
 par-sum: 12 elements — sequential (below threshold)
 ```

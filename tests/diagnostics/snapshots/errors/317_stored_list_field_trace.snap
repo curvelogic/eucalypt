@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/317_stored_list_field_trace.eu:2:22
 help-lines: 0
@@ -18,13 +18,20 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+  ┌─ tests/harness/errors/317_stored_list_field_trace.eu:2:24
+  │
+2 │ f(i): { v: [i + 1, i + "a"]  d: dict.empty dict.assoc(:k, v) }.d
+  │                        ^^^ expected number | array, found "a"
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found string "a"
   ┌─ tests/harness/errors/317_stored_list_field_trace.eu:2:22
   │
 2 │ f(i): { v: [i + 1, i + "a"]  d: dict.empty dict.assoc(:k, v) }.d
   │ ---------------------^------------------------------------------
-  │ │                                                              │
-  │ │                                                              called from here
+  │ │                      │                                       │
+  │ │                      │                                       called from here
+  │ │                      expected number | array, found "a"
   │ called from here
   │
   = to convert a string to a number, use 'num', e.g. 's num'

@@ -6,8 +6,6 @@
 //!
 //! Together these power the `to-data` / `from-data` round-trip in the prelude.
 
-use std::rc::Rc;
-
 use crate::eval::memory::syntax::{Native, StgBuilder};
 use crate::{
     common::sourcemap::Smid,
@@ -21,12 +19,11 @@ use crate::{
         machine::intrinsic::{CallGlobal1, IntrinsicMachine, StgIntrinsic},
         memory::{mutator::MutatorHeapView, syntax::Ref},
         stg::{
-            compiler::Compiler,
-            materialise::materialise_data,
-            support::{resolve_native_unboxing, str_arg},
+            materialise::return_core_data,
+            support::{resolve_native_unboxing, str_arg, wrong_type},
             tags::DataConstructor,
-            RenderType,
         },
+        types::IntrinsicType,
     },
 };
 
@@ -197,11 +194,9 @@ impl StgIntrinsic for TypeToData {
         let native = resolve_native_unboxing(machine, view, &args[0])?;
         let type_str = match native {
             Native::Str(ptr) => (*view.scoped(ptr)).as_str().to_string(),
-            other => {
-                return Err(ExecutionError::Panic(
-                    smid,
-                    format!("TYPE_TO_DATA: expected type-data value, got {other:?}"),
-                ));
+            _ => {
+                let value = machine.resolve_closure(view, &args[0])?;
+                return Err(wrong_type(machine, view, &value, IntrinsicType::TypeData));
             }
         };
 
@@ -213,33 +208,7 @@ impl StgIntrinsic for TypeToData {
         // Convert to t-* core expression.
         let core_expr = type_to_rcexpr(&ty);
 
-        // Compile to STG.  Data-literal expressions have no free variables or
-        // intrinsic references, so we can use an empty intrinsics list.
-        let compiler = Compiler::new(
-            false, // generate_annotations
-            RenderType::Headless,
-            false,  // suppress_updates
-            true,   // suppress_inlining
-            false,  // suppress_optimiser
-            vec![], // intrinsics — none needed for data literals
-            None,   // prelude_globals
-        );
-        let syntax: Rc<_> = compiler.compile(core_expr).map_err(|e| {
-            ExecutionError::Panic(smid, format!("TYPE_TO_DATA: compile error: {e}"))
-        })?;
-
-        // `type_to_rcexpr` emits only data constructors (lists of symbols/
-        // strings + record blocks) — never function applications — so the
-        // compiled STG is a pure data literal. Rebuild it directly on the GC
-        // heap through the neutral value-construction ABI (engine-agnostic, no
-        // runtime code synthesis).
-        let mut pool = machine.symbol_pool_mut().clone();
-        let value = materialise_data(&*machine, view, &mut pool, &syntax, &[]).map_err(|e| {
-            ExecutionError::Panic(smid, format!("TYPE_TO_DATA: materialise error: {e}"))
-        })?;
-        *machine.symbol_pool_mut() = pool;
-
-        machine.set_result(value)
+        return_core_data(machine, view, core_expr, "TYPE_TO_DATA")
     }
 }
 

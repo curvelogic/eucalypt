@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: -
 primary: user tests/harness/errors/434_operand_call_nth_left.eu:5:8
 help-lines: 0
@@ -18,6 +18,12 @@ trace-prelude-frames: 1
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+  ┌─ tests/harness/errors/434_operand_call_nth_left.eu:5:8
+  │
+5 │ x: (xs nth(5)) + 1
+  │        ^^^^^^ expected number | array, found number!
+
 error: index 5 out of range for list of length 2
   ┌─ tests/harness/errors/434_operand_call_nth_left.eu:5:8
   │

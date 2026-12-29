@@ -24,12 +24,16 @@ Eucalypt expressions can be evaluated using the `!eu` tag and have
 access to all the names defined in the YAML unit and any others
 brought into scope by specifying inputs on the command line.
 
-```yaml
+```yaml,file=example.yaml
 values:
   x: world
   y: hello
 
 result: !eu '"{values.y} {values.x}!"'
+```
+
+```sh
+eu example.yaml
 ```
 
 ...will render as:
@@ -51,12 +55,16 @@ Items can be hidden using the `!eu::suppress` tag. This is equivalent
 to `:suppress` metadata in the eucalypt syntax. It hides a mapping, a list or
 a single value, which expressions can still use.
 
-```yaml
+```yaml,file=example.yaml
 values: !eu::suppress
   x: world
   y: hello
 
 result: !eu '"{values.y} {values.x}!"'
+```
+
+```sh
+eu example.yaml
 ```
 
 ...will render as:
@@ -73,13 +81,17 @@ mapping, or a merge (`<<: *name`) of its entries, is still rendered.
 Functions can be defined using `!eu::fn` and supplying an argument
 list:
 
-```yaml
+```yaml,file=example.yaml
 values: !eu::suppress
   x: world
   y: hello
   greet: !eu::fn (h, w) "{h} {w}!"
 
 result: !eu values.greet(values.y, values.x)
+```
+
+```sh
+eu example.yaml
 ```
 
 ...will render as:
@@ -97,7 +109,7 @@ the YAML embedding. (Although operators cannot be made available in
 YAML blocks because of the way that operator names are bound - see
 [Operator Precedence Table](../reference/operators-and-identifiers.md).)
 
-```yaml
+```yaml,file=example.yaml
 block: !eu |
   {
     x: 99
@@ -106,6 +118,10 @@ block: !eu |
   }
 
 result: !eu block.f(99)
+```
+
+```sh
+eu example.yaml
 ```
 
 ...will render as:

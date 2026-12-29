@@ -30,6 +30,9 @@ the key `xmlns:foo` is written `"xmlns:foo"`.
 The output format can also be inferred from the output file extension
 when using `-o`:
 
+<!-- doctest file=input.eu
+a: 1
+-->
 ```sh
 eu input.eu -o output.json  # infers JSON format
 eu input.eu -o output.toml  # infers TOML format
@@ -63,9 +66,12 @@ metadata for an empty unit.
 HTML output renders an element written as a list: its tag, a block of
 attributes if it has any, and its contents.
 
-```eu,notest
-[:p, { class: "note" }, "Read ", [:a, { href: "/more" }, "more"]]
-[:p, "No attributes"]
+```eu
+[:div, [:p, { class: "note" }, "Read ", [:a, { href: "/more" }, "more"]], [:p, "No attributes"]]
+```
+
+```html
+<!DOCTYPE html><div><p class="note">Read <a href="/more">more</a></p><p>No attributes</p></div>
 ```
 
 A block anywhere but straight after the tag is an error.
@@ -75,6 +81,10 @@ A block anywhere but straight after the tag is an error.
 A list of blocks renders as `[[key]]` sections. TOML has no such form for a
 list that holds a block beside anything else, or for a list of lists of
 blocks, so there each block renders as an inline table:
+
+```eu
+servers: ["localhost", { host: "example.com", port: 80 }]
+```
 
 ```toml
 servers = ["localhost", { host = "example.com", port = 80 }]

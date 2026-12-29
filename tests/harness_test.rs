@@ -2592,8 +2592,8 @@ pub fn test_typecheck_041_narrowing_cond_no_warn() {
 }
 
 #[test]
-pub fn test_typecheck_042_narrowing_rebind_no_false_positive() {
-    run_typecheck_test("042_narrowing_rebind_no_false_positive.eu");
+pub fn test_typecheck_042_narrowing_rebind_not_narrowed() {
+    run_typecheck_test("042_narrowing_rebind_not_narrowed.eu");
 }
 
 #[test]
@@ -6264,6 +6264,18 @@ pub fn test_typecheck_222_nullable_and_fallible() {
     run_typecheck_test("222_nullable_and_fallible.eu");
 }
 
+/// Test 223: the prelude's operators check their operands
+#[test]
+pub fn test_typecheck_223_operator_operands() {
+    run_typecheck_test("223_operator_operands.eu");
+}
+
+/// Test 224: correct uses of the prelude's operators do not warn
+#[test]
+pub fn test_typecheck_224_operators_no_warning() {
+    run_typecheck_test("224_operators_no_warning.eu");
+}
+
 /// Test 225: mutually recursive aliases, and an inner alias of an outer's name
 #[test]
 pub fn test_typecheck_225_aliases_that_share_names() {
@@ -6274,6 +6286,18 @@ pub fn test_typecheck_225_aliases_that_share_names() {
 #[test]
 pub fn test_typecheck_226_abstract_constructor_argument() {
     run_typecheck_test("226_abstract_constructor_argument.eu");
+}
+
+/// Test 227: the bodies of functions without annotations are checked
+#[test]
+pub fn test_typecheck_227_unannotated_function_bodies() {
+    run_typecheck_test("227_unannotated_function_bodies.eu");
+}
+
+/// Test 228: correct functions without annotations do not warn
+#[test]
+pub fn test_typecheck_228_unannotated_function_bodies_no_warning() {
+    run_typecheck_test("228_unannotated_function_bodies_no_warning.eu");
 }
 
 /// Test 229: aliases mean what they do in the scope that declares them, and
@@ -9121,6 +9145,46 @@ pub fn test_error_506_format_precision_out_of_range() {
     run_error_test(&error_opts("506_format_precision_out_of_range.eu"));
 }
 
+#[test]
+pub fn test_error_592_format_fraction_as_integer() {
+    run_error_test(&error_opts("592_format_fraction_as_integer.eu"));
+}
+
+#[test]
+pub fn test_error_593_format_negative_as_unsigned() {
+    run_error_test(&error_opts("593_format_negative_as_unsigned.eu"));
+}
+
+#[test]
+pub fn test_error_594_format_unknown_flag() {
+    run_error_test(&error_opts("594_format_unknown_flag.eu"));
+}
+
+#[test]
+pub fn test_error_595_format_length_modifier() {
+    run_error_test(&error_opts("595_format_length_modifier.eu"));
+}
+
+#[test]
+pub fn test_error_596_format_text_as_number() {
+    run_error_test(&error_opts("596_format_text_as_number.eu"));
+}
+
+#[test]
+pub fn test_error_597_format_flag_without_meaning() {
+    run_error_test(&error_opts("597_format_flag_without_meaning.eu"));
+}
+
+#[test]
+pub fn test_error_598_format_checked_for_any_value() {
+    run_error_test(&error_opts("598_format_checked_for_any_value.eu"));
+}
+
+#[test]
+pub fn test_error_599_format_several_characters_as_one() {
+    run_error_test(&error_opts("599_format_several_characters_as_one.eu"));
+}
+
 /// An epoch time past the last year is an error, not a panic (eu-tdelk).
 #[test]
 pub fn test_error_507_epoch_timestamp_out_of_range() {
@@ -10464,4 +10528,17 @@ pub fn test_error_624_wrong_argument_array_for_boolean() {
 #[test]
 pub fn test_error_625_random_int_bound_too_large() {
     run_error_test(&error_opts("625_random_int_bound_too_large.eu"));
+}
+
+/// A number where type data is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_626_wrong_argument_type_data() {
+    run_error_test(&error_opts("626_wrong_argument_type_data.eu"));
+}
+
+/// A datetime literal, whose box has an unevaluated content, where type data is
+/// taken: the same error as any other value.
+#[test]
+pub fn test_error_627_wrong_argument_datetime_for_type_data() {
+    run_error_test(&error_opts("627_wrong_argument_datetime_for_type_data.eu"));
 }

@@ -38,7 +38,7 @@ use crate::{
             names::{for_each_child, for_each_part},
             parse,
             resolve_typedata::ResolvedTypeData,
-            subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent},
+            subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent, is_subtype},
             types::{unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId},
             unify::{
                 apply_subst, free_higher_kinded_vars, fresh_var_id, freshen, freshen_forall,
@@ -172,6 +172,8 @@ enum PredicateKind {
     /// Positive branch: `Type::Null`.
     /// Negative branch: subtract `Null` from union.
     Null,
+    /// `✓` — not-null check, `null?` with its branches exchanged.
+    NonNull,
 }
 
 // ── Prelude summary ──────────────────────────────────────────────────────────
@@ -211,11 +213,10 @@ pub struct PreludeSummary {
 
     /// Pre-cook operator type overloads for constraint discharge (§B2).
     ///
-    /// Operator definitions (e.g. `(l < r): __LT(l, r)`) have their `Meta`
-    /// wrapper stripped by cook, making their type annotations invisible to
-    /// the type checker.  This map captures the annotations before cook and
-    /// allows `discharge_constraint` to verify operator constraints even when
-    /// the scope-stack entry for the operator is `Any`.
+    /// An operator that a file does not use, but that a constraint names, has
+    /// been eliminated before the check.  This map captures its annotation
+    /// beforehand, so that `discharge_constraint` can still verify the
+    /// constraint.
     #[serde(with = "crate::common::serde_sorted")]
     pub operator_overloads: HashMap<String, TypeScheme>,
 }
@@ -345,10 +346,9 @@ pub struct Checker {
     /// Pre-cook operator overload types for constraint discharge (§B2).
     ///
     /// Populated from type annotations extracted from the raw (pre-cook)
-    /// expression before `distribute_fixities` strips `Meta` wrappers from
-    /// operator definitions.  Cook strips these wrappers, leaving operators
-    /// with `mono(any)` in the scope stack.  `discharge_constraint` consults
-    /// this map as a fallback when the scope lookup returns `Any`.
+    /// expression, before dead code elimination removes the operators that the
+    /// file does not use.  `discharge_constraint` consults this map as a
+    /// fallback when the scope has no type for the operator.
     ///
     /// Keyed by operator name (e.g. `"<"`, `">"`, `"+"`).
     operator_overloads: HashMap<String, TypeScheme>,
@@ -715,9 +715,9 @@ impl Checker {
         }
 
         // Look up the operator's declared type (body without freshening).
-        // First check the scope stack; if the scope gives `Any` (because cook
-        // stripped the operator's Meta annotation), fall back to the pre-cook
-        // operator overload map which was populated before distribute_fixities.
+        // First check the scope stack; if it has no type for the operator
+        // (because the operator was unused and so eliminated), fall back to the
+        // operator overload map, which was populated before that.
         let op_type_from_scope = self
             .scope_stack
             .iter()
@@ -771,6 +771,13 @@ impl Checker {
     /// be too deep for the checker's recursion.
     fn resolve_aliases_in_type(&self, ty: Type) -> Result<Type, parse::ParseError> {
         self.aliases.resolve(self.aliases.here(ty))
+    }
+
+    /// [`Self::resolve_aliases_in_type`], for a type that the checker is to
+    /// check against, with its unions flattened ([`flatten_unions`]). A type
+    /// string that the program uses as data keeps the form it was written in.
+    fn resolve_annotation(&self, ty: Type) -> Result<Type, parse::ParseError> {
+        self.resolve_aliases_in_type(ty).map(flatten_unions)
     }
 
     /// Run `f` with the aliases of the `types:` block of `meta` in scope.
@@ -888,7 +895,7 @@ impl Checker {
     /// scope already.
     fn annotation_in_scope(&mut self, meta: &RcExpr) -> Option<ParsedAnnotation> {
         let (type_str, (ty, constraints, asserted, is_hint)) = self.parse_annotation(meta)?;
-        match self.resolve_aliases_in_type(ty) {
+        match self.resolve_annotation(ty) {
             Ok(ty) => {
                 self.warn_deprecated_syntax(meta.smid(), &type_str);
                 Some((ty, constraints, asserted, is_hint))
@@ -1071,8 +1078,8 @@ impl Checker {
 
             // ── Lambda ────────────────────────────────────────────────────────
             // B9: attempt row-variable inference for unannotated lambdas whose
-            // parameters are used as blocks.  Falls back to `any` when no
-            // block usage is detected (preserving the gradual boundary).
+            // parameters are used as blocks.  Gives `any` when no block usage
+            // is detected (preserving the gradual boundary), but checks the body.
             Expr::Lam(_, _, scope) => self.synthesise_lam(scope),
 
             // ── Application ──────────────────────────────────────────────────
@@ -1451,7 +1458,7 @@ impl Checker {
         // differently worded diagnostic.
         let parsed = parse::parse_type(&type_str).ok()?;
         let wrapper = self
-            .with_types_of(meta, |checker| checker.resolve_aliases_in_type(parsed))
+            .with_types_of(meta, |checker| checker.resolve_annotation(parsed))
             .ok()?;
         let mut free = infer_scheme(wrapper.clone()).vars;
         let mut seen = HashSet::new();
@@ -1839,6 +1846,12 @@ impl Checker {
     /// We flatten `func` into `(head, prefix_args)` and prepend to `args` so
     /// the full argument list `[a, b, x]` is visible for recognition.
     fn synthesise_app(&mut self, smid: Smid, func: &RcExpr, args: &[RcExpr]) -> Type {
+        // Core that was cooked before it was written out has its calls already,
+        // and cooking it again leaves the fixity on the operator called.
+        let func = match &*func.inner {
+            Expr::Operator(_, _, _, operator) => operator,
+            _ => func,
+        };
         let ty = self.synthesise_app_inner(smid, func, args);
         // Drop any argument type a precise path stored but the generic path
         // did not consume, so it cannot leak to a later synthesis of the same
@@ -1978,6 +1991,39 @@ impl Checker {
             }
         }
 
+        // ── FILTER by a type test ───────────────────────────────────────────
+        //
+        // The elements that `filter(number?)` keeps are numbers, as `x` is in
+        // the branch of `if(x number?, …)`.
+        if let ([pred, target], Some(SpecialFn::Filter)) = (spine_args.as_slice(), special) {
+            let test = self
+                .prelude_predicate(pred)
+                .filter(|test| !matches!(test, PredicateKind::Nil | PredicateKind::NonNil));
+            if let Some(test) = test {
+                let elem = match self.synthesise_once(target) {
+                    Type::Tuple(elems) => Some(Type::union(elems)),
+                    ty => ty.as_list().or_else(|| ty.as_non_empty()).cloned(),
+                };
+                if let Some(elem) = elem.filter(is_informative) {
+                    return Type::list(narrow_by_test(&elem, &test).0);
+                }
+            }
+        }
+
+        // ── `!!` on a tuple ─────────────────────────────────────────────────
+        //
+        // `t !! 2` with a literal index is the third element of a tuple. Any
+        // other is an element of some type in it.
+        if let ([target, index], Some(SpecialFn::Index)) = (spine_args.as_slice(), special) {
+            if let Some(index) = literal_count(index) {
+                if let Type::Tuple(elems) = self.synthesise_once(target) {
+                    if let Some(elem) = elems.get(index) {
+                        return elem.clone();
+                    }
+                }
+            }
+        }
+
         // ── DROP-on-Tuple precise typing (§A6.8) ───────────────────────────
         //
         // `drop(n)` with a literal count, applied to a `Tuple`, keeps the
@@ -2061,12 +2107,6 @@ impl Checker {
             }
             _ => None,
         };
-
-        // ── Uncallable argument to an operator's function parameter ─────────
-        //
-        // Cook strips a library operator's `Meta`, so its `type:` never reaches
-        // the scope and its applications are otherwise unchecked (eu-cro39).
-        self.check_uncallable_operator_args(head, &spine_args, func_name.as_deref(), call_site);
 
         // ── §A10: Monadic bind element-type pre-pass ─────────────────────────
         //
@@ -2206,7 +2246,7 @@ impl Checker {
     /// the unification fails (e.g. `val_type = string` vs wrapper `[a]`).
     fn infer_elem_type_from_hint_str(&mut self, hint_str: &str, val_type: &Type) -> Option<Type> {
         let parsed = parse::parse_type(hint_str).ok()?;
-        let resolved = self.resolve_aliases_in_type(parsed).ok()?;
+        let resolved = self.resolve_annotation(parsed).ok()?;
         let scheme = infer_scheme(resolved);
         let freshened = freshen(&scheme, &mut self.var_counter);
 
@@ -2301,23 +2341,7 @@ impl Checker {
 
                 let arg_type = self.synthesise(arg);
 
-                // A small list literal (≤ LIST_TUPLE_CAP items) synthesises as a tuple
-                // type rather than a list type.  When the parameter expects a constructor
-                // application — e.g. `[a]`, `IO(a)`, or an HKT variable `m a` — widen a
-                // homogeneous tuple to a list so that calls like `hk-id([1, 2, 3])` do
-                // not produce a spurious type mismatch.  Heterogeneous tuples are widened
-                // to `List(union)` to avoid masking head/tail precision elsewhere.
-                let arg_type = match (&arg_type, &param_applied) {
-                    (Type::Tuple(elems), Type::App(_, _)) if !elems.is_empty() => {
-                        let first = &elems[0];
-                        if elems.iter().all(|e| e == first) {
-                            Type::list(first.clone())
-                        } else {
-                            Type::list(Type::union(elems.iter().cloned()))
-                        }
-                    }
-                    _ => arg_type,
-                };
+                let arg_type = widen_tuple_for(&param_applied, arg_type);
 
                 if !is_informative(&arg_type) || !is_informative(&param_applied) {
                     // Gradual boundary — no warning.
@@ -2330,7 +2354,13 @@ impl Checker {
                 // otherwise suppress the warning.
                 if is_partial_type(&arg_type) && !is_partial_type(&param_applied) {
                     let message = build_arg_mismatch_message(func_name);
-                    self.emit_arg_mismatch(smid, call_site, &param_applied, &arg_type, &message);
+                    self.emit_arg_mismatch(
+                        arg,
+                        call_site,
+                        &param_applied,
+                        &arg_type,
+                        (func_name, &message),
+                    );
                     return apply_subst(&result_type, subst);
                 }
 
@@ -2343,11 +2373,11 @@ impl Checker {
                         if !takes_argument(&param_applied, &arg_type) {
                             let message = build_arg_mismatch_message(func_name);
                             self.emit_arg_mismatch(
-                                smid,
+                                arg,
                                 call_site,
                                 &param_applied,
                                 &arg_type,
-                                &message,
+                                (func_name, &message),
                             );
                         }
                         apply_subst(&result_type, subst)
@@ -2356,9 +2386,7 @@ impl Checker {
             }
 
             // Union-typed function — try each overload variant.
-            Type::Union(variants) => {
-                self.apply_union(smid, variants, arg, subst, func_name, call_site)
-            }
+            Type::Union(variants) => self.apply_union(variants, arg, subst, func_name, call_site),
 
             // Block application (catenation): record type applied to an argument.
             //
@@ -2517,13 +2545,17 @@ impl Checker {
 
     /// Apply a single argument to a union-typed (overloaded) function.
     ///
-    /// Tries each variant in order.  Commits to the first variant whose
-    /// parameter type unifies with the argument type.  If no variant matches
-    /// and the argument type is informative, emits a type warning.
+    /// The result is that of the variant whose parameter takes the argument.
+    /// When several do, as for an argument of unknown type, it is what
+    /// [`overload_result`] makes of them.  When the argument may be of several
+    /// types that no one variant takes, each may be taken by a variant of its
+    /// own, and the call may give the result of any of them; if arguments are
+    /// still to come, each must suit the variants left for every type of this
+    /// one (see [`overload_sets`]).  If there is no such variant, emits a type
+    /// warning.
     /// `func_name` is included in the warning message when present.
     fn apply_union(
         &mut self,
-        smid: Smid,
         variants: Vec<Type>,
         arg: &RcExpr,
         subst: &mut Substitution,
@@ -2531,49 +2563,60 @@ impl Checker {
         call_site: CallSite,
     ) -> Type {
         let arg_type = self.synthesise(arg);
+        let sets = overload_sets(variants);
 
-        if !is_informative(&arg_type) {
-            // Gradual boundary — cannot determine which overload applies.
-            return Type::Any;
-        }
-
-        for variant in &variants {
-            if let Type::Function(param_type, result_type) = variant {
-                let param_applied = apply_subst(param_type, subst);
-                let mut trial = subst.clone();
-                // Try unification first (binds type variables)
-                if unify(&param_applied, &arg_type, &mut trial).is_ok() {
-                    *subst = trial;
-                    return apply_subst(result_type, subst);
-                }
-                // Fall back to consistency (e.g. Lens <: Traversal, or any ~ T)
-                if is_consistent(&arg_type, &param_applied) {
-                    return apply_subst(result_type, subst);
-                }
+        if let [set] = sets.as_slice() {
+            let mut taken = overloads_taking(set, &arg_type, subst);
+            if taken.len() == 1 {
+                let (trial, result) = taken.remove(0);
+                *subst = trial;
+                return result;
             }
         }
 
-        // No variant matched — build a union of expected parameter types for
-        // the error message.
-        let param_types: Vec<Type> = variants
-            .iter()
-            .filter_map(|v| {
-                if let Type::Function(p, _) = v {
-                    Some(apply_subst(p, subst))
-                } else {
-                    None
+        let mut members = Vec::new();
+        variants_of(&arg_type, 4, &mut members);
+        let mut suited = vec![false; members.len()];
+        let mut results: Vec<Type> = Vec::new();
+        // The parameters of a set that takes no type of the argument.
+        let mut unsuited: Option<Vec<Type>> = None;
+        for set in &sets {
+            // An argument of unknown type may suit every overload.
+            let whole = overloads_taking(set, &arg_type, subst);
+            let given = if whole.is_empty() {
+                let mut given = Vec::new();
+                for (member, suited) in members.iter().zip(&mut suited) {
+                    let taken = overloads_taking(set, member, subst);
+                    if !taken.is_empty() {
+                        *suited = true;
+                        given.push(overload_result(taken));
+                    }
                 }
-            })
-            .collect();
-
-        if !param_types.is_empty() {
-            let expected = if param_types.len() == 1 {
-                param_types.into_iter().next().unwrap()
+                given
             } else {
-                Type::Union(param_types)
+                suited.fill(true);
+                vec![overload_result(whole)]
             };
+            if given.is_empty() && unsuited.is_none() {
+                unsuited = Some(overload_params(set, subst));
+            }
+            results.extend(given);
+        }
+        if !suited.contains(&false) && unsuited.is_none() {
+            return any_result_of(results);
+        }
+
+        let expected = match unsuited {
+            Some(params) if !suited.contains(&false) => params,
+            _ => sets
+                .iter()
+                .flat_map(|set| overload_params(set, subst))
+                .collect(),
+        };
+        if !expected.is_empty() {
+            let expected = Type::union(expected);
             let message = build_overload_mismatch_message(func_name);
-            self.emit_arg_mismatch(smid, call_site, &expected, &arg_type, &message);
+            self.emit_arg_mismatch(arg, call_site, &expected, &arg_type, (func_name, &message));
         }
 
         Type::Any
@@ -2594,8 +2637,9 @@ impl Checker {
         let found = self.synthesise(arg);
         let is_partial = is_partial_type(&found) && !is_partial_type(expected);
         if is_informative(&found) && (is_partial || !takes_argument(expected, &found)) {
-            let message = build_arg_mismatch_message(var_name(func));
-            self.emit_arg_mismatch(arg.smid(), call_site, expected, &found, &message);
+            let name = var_name(func);
+            let message = build_arg_mismatch_message(name);
+            self.emit_arg_mismatch(arg, call_site, expected, &found, (name, &message));
         }
         found
     }
@@ -2812,6 +2856,34 @@ impl Checker {
                 }
                 ConditionFacts::empty()
             }
+            // `x = null` or `x != null`, either way round, says what `x null?`
+            // does or its opposite.
+            Expr::App(_, func, args) => {
+                let [l, r] = args.as_slice() else {
+                    return ConditionFacts::empty();
+                };
+                let Some(equal) = self.prelude_equality(func) else {
+                    return ConditionFacts::empty();
+                };
+                let tested = if self.is_prelude_null(r) {
+                    l
+                } else if self.is_prelude_null(l) {
+                    r
+                } else {
+                    return ConditionFacts::empty();
+                };
+                match &*tested.inner {
+                    Expr::Var(_, Var::Bound(bv)) => {
+                        let facts = self.facts_for_predicate(PredicateKind::Null, bv);
+                        if equal {
+                            facts
+                        } else {
+                            facts.negated()
+                        }
+                    }
+                    _ => ConditionFacts::empty(),
+                }
+            }
             _ => ConditionFacts::empty(),
         }
     }
@@ -2985,17 +3057,18 @@ impl Checker {
     /// (appear in a projection or `merge` argument position).  Block-shaped
     /// parameters receive a fresh open record type `{..rN}` instead of `any`.
     ///
-    /// If no parameter is block-shaped, falls back to `any` immediately,
-    /// preserving the existing gradual boundary for non-block lambdas.
+    /// If no parameter is block-shaped, the function's type is `any`, which
+    /// preserves the gradual boundary for non-block lambdas. Its body is still
+    /// checked, with parameters of unknown type.
     fn synthesise_lam(&mut self, scope: &crate::core::expr::LamScope<RcExpr>) -> Type {
         self.synthesise_lam_with(scope, false)
     }
 
-    /// `synthesise_lam`, optionally synthesising the body even when no
+    /// `synthesise_lam`, optionally giving a function type even when no
     /// parameter is block-shaped (`full`).  With `full`, such a lambda gets
     /// `any → … → body-type` rather than `any`.  Used only for a binding
     /// whose `result-def:` has no `type:` to take the return type from, so
-    /// that other unannotated lambdas keep the gradual fast path.
+    /// that calls to other unannotated lambdas stay unchecked.
     fn synthesise_lam_with(
         &mut self,
         scope: &crate::core::expr::LamScope<RcExpr>,
@@ -3003,8 +3076,10 @@ impl Checker {
     ) -> Type {
         let block_flags = self.detect_block_params(scope);
 
-        // Fast path: no block-shaped params → keep `any` (unchanged behaviour).
+        // No block-shaped params → check the body for its own mistakes, but keep
+        // `any` as the type of the function.
         if !full && block_flags.iter().all(Option::is_none) {
+            self.synthesise_lam_body(scope, &vec![Type::Any; scope.pattern.len()]);
             return Type::Any;
         }
 
@@ -3361,6 +3436,8 @@ impl Checker {
             }),
             "tail" => is_def(SpecialFn::Tail, &|_, body, _| is_intrinsic(body, "TAIL")),
             "drop" => is_def(SpecialFn::Drop, &|_, body, _| is_drop_def(body)),
+            "filter" => is_def(SpecialFn::Filter, &|_, body, _| is_filter_def(body)),
+            "!!" => is_def(SpecialFn::Index, &|_, body, _| is_index_def(body)),
             "lookup" => is_def(SpecialFn::Lookup, &|_, body, _| {
                 is_binary_call_of(body, "LOOKUP", [0, 1])
             }),
@@ -3401,9 +3478,10 @@ impl Checker {
     /// narrows nothing.
     ///
     /// The intrinsic-backed predicates must be bound to their intrinsic.
-    /// `non-nil?` must be bound to `nil? complement` and `null?` to
-    /// `= null`, with every name in those definitions resolved through its
-    /// own binding in turn (`is_non_nil_def`, `is_null_test_def`).
+    /// `non-nil?` must be bound to `nil? complement`, `null?` to `= null` and
+    /// `✓` to `not(x = null)`, with every name in those definitions resolved
+    /// through its own binding in turn (`is_non_nil_def`, `is_null_test_def`,
+    /// `is_non_null_test_def`).
     fn prelude_predicate(&self, func: &RcExpr) -> Option<PredicateKind> {
         let kind = classify_predicate(func)?;
         let name = var_name(func).unwrap_or("");
@@ -3414,6 +3492,9 @@ impl Checker {
             }
             PredicateKind::Null => {
                 self.is_prelude_def(func, len, len, name, &Self::is_null_test_def)
+            }
+            PredicateKind::NonNull => {
+                self.is_prelude_def(func, len, len, name, &Self::is_non_null_test_def)
             }
             _ => self.is_prelude_def(func, len, len, name, &|_, body, _| {
                 matches!(&*body.inner, Expr::Intrinsic(..))
@@ -3522,7 +3603,30 @@ impl Checker {
         let Expr::Lam(_, _, scope) = &*body.inner else {
             return false;
         };
+        scope.pattern.len() == 1 && self.is_null_test_of_param(&scope.body, stack_len)
+    }
+
+    /// Whether `body` is the prelude's `✓` definition, `(x ✓): not(x = null)`,
+    /// each name the prelude's.
+    fn is_non_null_test_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
         let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        scope.pattern.len() == 1
+            && self.is_prelude_def(f, stack_len + 1, stack_len, "not", &|_, body, _| {
+                is_intrinsic(body, "NOT")
+            })
+            && matches!(args.as_slice(), [test] if self.is_null_test_of_param(test, stack_len))
+    }
+
+    /// Whether `expr`, the body of a lambda `stack_len` frames deep, is
+    /// `=(e, null)` for its first parameter `e`.
+    fn is_null_test_of_param(&self, expr: &RcExpr, stack_len: usize) -> bool {
+        let Expr::App(_, f, args) = &*peel_meta(expr).inner else {
             return false;
         };
         let [e, null] = args.as_slice() else {
@@ -3530,12 +3634,53 @@ impl Checker {
         };
         // The lambda's body is one frame deeper than the lambda.
         let inner_len = stack_len + 1;
-        scope.pattern.len() == 1
-            && is_param(e, 0)
+        is_param(e, 0)
             && self.is_prelude_def(f, inner_len, stack_len, "=", &|_, body, _| {
                 is_eq_def(body) || is_intrinsic(body, "EQ")
             })
             && self.is_prelude_def(null, inner_len, stack_len, "null", &|_, body, _| {
+                is_intrinsic(body, "NULL")
+            })
+    }
+
+    /// Whether `func` is the prelude's `=` (`Some(true)`) or its `!=` or `≠`
+    /// (`Some(false)`).
+    fn prelude_equality(&self, func: &RcExpr) -> Option<bool> {
+        let len = self.scope_stack.len();
+        let name = var_name(func)?;
+        let is = |is_def: &dyn Fn(&Self, &RcExpr, usize) -> bool| {
+            self.is_prelude_def(func, len, len, name, is_def)
+        };
+        match name {
+            "=" if is(&|_, body, _| is_eq_def(body)) => Some(true),
+            "!=" if is(&|_, body, _| is_ne_def(body)) => Some(false),
+            "≠" if is(&Self::is_ne_alias_def) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Whether `body` is the prelude's `≠` definition, `(l ≠ r): l != r`:
+    /// `λ(l, r). !=(l, r)` with the prelude's `!=`.
+    fn is_ne_alias_def(&self, body: &RcExpr, stack_len: usize) -> bool {
+        let Expr::Lam(_, _, scope) = &*body.inner else {
+            return false;
+        };
+        let Expr::App(_, f, args) = &*peel_meta(&scope.body).inner else {
+            return false;
+        };
+        // The lambda's body is one frame deeper than the lambda.
+        scope.pattern.len() == 2
+            && matches!(args.as_slice(), [l, r] if is_param(l, 0) && is_param(r, 1))
+            && self.is_prelude_def(f, stack_len + 1, stack_len, "!=", &|_, body, _| {
+                is_ne_def(body)
+            })
+    }
+
+    /// Whether `expr` is the prelude's `null`, or a literal one.
+    fn is_prelude_null(&self, expr: &RcExpr) -> bool {
+        let len = self.scope_stack.len();
+        matches!(&*expr.inner, Expr::Literal(_, Primitive::Null))
+            || self.is_prelude_def(expr, len, len, "null", &|_, body, _| {
                 is_intrinsic(body, "NULL")
             })
     }
@@ -3721,83 +3866,38 @@ impl Checker {
         literal_text(body)
     }
 
-    /// Warn when an operator whose declared type takes a function at some
-    /// parameter is applied to a value that can never be called there — a
-    /// number, string, symbol, boolean, null or date-time — as in
-    /// `(+ 1) ; (-1)`, where `(-1)` is the number -1 (eu-cro39).
-    ///
-    /// Cook strips a library operator's `Meta`, so the operator is `any` in
-    /// scope and its declared type survives only in
-    /// [`Checker::operator_overloads`]. (An operator defined in a user's file
-    /// keeps its `Meta` and is checked as any other function is.) Only this
-    /// one mismatch is reported against it: checking operator applications in
-    /// full against those annotations is a wider change (it trips, among
-    /// others, on lenses composed with `∘`, which the annotations do not type
-    /// as functions).
-    /// The arguments' types are recorded so the generic path reuses them.
-    fn check_uncallable_operator_args(
-        &mut self,
-        head: &RcExpr,
-        args: &[&RcExpr],
-        func_name: Option<&str>,
-        call_site: CallSite,
-    ) {
-        let Some(name) = func_name else {
-            return;
-        };
-        let in_scope_is_any = self
-            .lookup_scheme_for_expr(head)
-            .is_none_or(|scheme| matches!(scheme.body, Type::Any));
-        if !in_scope_is_any {
-            return;
-        }
-        let Some(declared) = self.operator_overloads.get(name).map(|s| s.body.clone()) else {
-            return;
-        };
-        let mut remaining = &declared;
-        for arg in args {
-            let Type::Function(param, rest) = remaining else {
-                return;
-            };
-            if matches!(**param, Type::Function(_, _)) {
-                let arg_type = self.synthesise_once(arg);
-                if let Some(kind) = never_callable_kind(&arg_type) {
-                    let operand = UncallableOperand {
-                        callee: name.to_string(),
-                        kind,
-                        literal: literal_text(arg).or_else(|| self.bound_literal_text(arg)),
-                        hint: None,
-                    };
-                    let warning = TypeWarning::new(build_arg_mismatch_message(Some(name)))
-                        .at(arg.smid())
-                        .at_call(call_site)
-                        .with_types(self.describe(param), self.describe(&arg_type))
-                        .with_uncallable(operand);
-                    self.warnings.push(warning);
-                }
-            }
-            remaining = rest;
-        }
-    }
-
-    /// Emit a type mismatch for an argument passed to a call, recording the
-    /// call site alongside the argument location (eu-1tkk.7.40).
+    /// Emit a type mismatch for `arg`, passed to a call of `callee`, recording
+    /// the call site alongside the argument location (eu-1tkk.7.40).
     ///
     /// Identical to [`Self::emit_type_mismatch`] except for the `call_site`,
     /// which is what lets a runtime error blamed on the same call recover the
-    /// argument-level span this warning already knows.
+    /// argument-level span this warning already knows, and for the record of a
+    /// value that can never be called where a function is expected, as in
+    /// `(+ 1) ; (-1)`, where `(-1)` is the number -1 (eu-cro39).
     fn emit_arg_mismatch(
         &mut self,
-        smid: Smid,
+        arg: &RcExpr,
         call_site: CallSite,
         expected: &Type,
         found: &Type,
-        message: &str,
+        (callee, message): (Option<&str>, &str),
     ) {
-        let warning = TypeWarning::new(message)
-            .at(smid)
+        let mut warning = TypeWarning::new(message)
+            .at(arg.smid())
             .at_call(call_site)
             .with_types(self.describe(expected), self.describe(found));
+        if let (Some(callee), Some(kind), true) = (
+            callee,
+            never_callable_kind(found),
+            expects_function(expected),
+        ) {
+            warning = warning.with_uncallable(UncallableOperand {
+                callee: callee.to_string(),
+                kind,
+                literal: literal_text(arg).or_else(|| self.bound_literal_text(arg)),
+                hint: None,
+            });
+        }
         self.warnings.push(warning);
     }
 
@@ -4157,6 +4257,27 @@ fn is_eq_def(body: &RcExpr) -> bool {
     is_binary_call_of(body, "EQ", [0, 1])
 }
 
+/// Whether `body` is the prelude's `!=` definition,
+/// `(l != r): not(__EQ(l, r))`.
+fn is_ne_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let Expr::App(_, not, args) = &*peel_meta(&scope.body).inner else {
+        return false;
+    };
+    let [eq] = args.as_slice() else {
+        return false;
+    };
+    let Expr::App(_, f, args) = &*peel_meta(eq).inner else {
+        return false;
+    };
+    scope.pattern.len() == 2
+        && var_name(peel_meta(not)) == Some("not")
+        && is_intrinsic(peel_meta(f), "EQ")
+        && matches!(args.as_slice(), [l, r] if is_param(l, 0) && is_param(r, 1))
+}
+
 /// Whether `body` is `λ(a, b). __NAME(…)`, passing the two parameters on to
 /// the intrinsic in the order `order` gives.
 fn is_binary_call_of(body: &RcExpr, intrinsic: &str, order: [u32; 2]) -> bool {
@@ -4193,6 +4314,34 @@ fn is_drop_def(body: &RcExpr) -> bool {
         && matches!(inner.as_slice(), [n, l] if is_param(n, 0) && is_param(l, 1))
 }
 
+/// Whether `body` is the prelude's definition of `!!`,
+/// `λ(l, n). if(…, …, nth(n)(l))`.
+fn is_index_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let (_, branches) = flatten_app_spine(peel_meta(&scope.body));
+    let [_, _, item] = branches.as_slice() else {
+        return false;
+    };
+    let (f, args) = flatten_app_spine(peel_meta(item));
+    scope.pattern.len() == 2
+        && var_name(f) == Some("nth")
+        && matches!(args.as_slice(), [n, l] if is_param(n, 1) && is_param(l, 0))
+}
+
+/// Whether `body` is the prelude's definition of `filter`,
+/// `λ(p?, l). __filter-by(p?)(l)`.
+fn is_filter_def(body: &RcExpr) -> bool {
+    let Expr::Lam(_, _, scope) = &*body.inner else {
+        return false;
+    };
+    let (f, args) = flatten_app_spine(peel_meta(&scope.body));
+    scope.pattern.len() == 2
+        && var_name(f) == Some("__filter-by")
+        && matches!(args.as_slice(), [p, l] if is_param(p, 0) && is_param(l, 1))
+}
+
 /// Classify a function expression as a type predicate.
 ///
 /// Recognised predicates are the standard type-test functions from the prelude.
@@ -4220,6 +4369,7 @@ fn classify_predicate(func: &RcExpr) -> Option<PredicateKind> {
             Some("nil?") => Some(PredicateKind::Nil),
             Some("non-nil?") => Some(PredicateKind::NonNil),
             Some("null?") => Some(PredicateKind::Null),
+            Some("✓") => Some(PredicateKind::NonNull),
             _ => None,
         },
         // Free variable — occurs in prelude-cached checks where
@@ -4234,6 +4384,7 @@ fn classify_predicate(func: &RcExpr) -> Option<PredicateKind> {
             "nil?" => Some(PredicateKind::Nil),
             "non-nil?" => Some(PredicateKind::NonNil),
             "null?" => Some(PredicateKind::Null),
+            "✓" => Some(PredicateKind::NonNull),
             _ => None,
         },
         _ => None,
@@ -4270,6 +4421,10 @@ enum SpecialFn {
     Lookup,
     /// `lookup-in(block, key)`.
     LookupIn,
+    /// `l !! n`.
+    Index,
+    /// `filter(p?, l)`.
+    Filter,
     /// `=>`, which pairs a condition and a result for `cond`.
     Clause,
 }
@@ -4369,6 +4524,7 @@ fn passes_test(ty: &Type, pred: &PredicateKind) -> Option<bool> {
             PredicateKind::Symbol => matches!(ty, Type::Symbol | Type::LiteralSymbol(_)),
             PredicateKind::Bool => matches!(ty, Type::Bool),
             PredicateKind::Null => matches!(ty, Type::Null),
+            PredicateKind::NonNull => !matches!(ty, Type::Null),
             PredicateKind::List => is_list(ty),
             PredicateKind::Block => is_block(ty),
             PredicateKind::Nil | PredicateKind::NonNil => return None,
@@ -4412,6 +4568,10 @@ fn narrow_by_test(current: &Type, pred: &PredicateKind) -> (Type, Type) {
             open: true,
             rows: vec![],
         },
+        PredicateKind::NonNull => {
+            let (null, other) = narrow_by_test(current, &PredicateKind::Null);
+            return (other, null);
+        }
         PredicateKind::Nil | PredicateKind::NonNil => return (Type::Any, Type::Any),
     };
     let mut variants = Vec::new();
@@ -4721,7 +4881,7 @@ fn has_true_metadata_key(value: &RcExpr, key: &str) -> bool {
 /// Normal identifiers start with an alphabetic character or `_` and contain
 /// only alphanumeric characters, `_`, or `-`.  Operator names (e.g. `+`, `<=`)
 /// fail this test.
-fn is_normal_identifier(name: &str) -> bool {
+pub(crate) fn is_normal_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
         Some(c) if c.is_alphabetic() || c == '_' => {
@@ -4897,6 +5057,152 @@ fn accepts_function(ty: &Type, params: usize) -> bool {
     }
 }
 
+/// The type of an argument as a parameter of type `param` sees it.
+///
+/// A small list literal (≤ `LIST_TUPLE_CAP` items) synthesises as a tuple type
+/// rather than a list type.  When the parameter expects a constructor
+/// application — `[a]`, `IO(a)`, or an HKT variable `m a` — a homogeneous tuple
+/// is widened to a list so that calls like `hk-id([1, 2, 3])` do not produce a
+/// spurious type mismatch, and a heterogeneous one to `List(union)`, so as not
+/// to mask head/tail precision elsewhere.
+fn widen_tuple_for(param: &Type, arg: Type) -> Type {
+    match (&arg, param) {
+        (Type::Tuple(elems), Type::App(_, _)) if !elems.is_empty() => {
+            let first = &elems[0];
+            if elems.iter().all(|e| e == first) {
+                Type::list(first.clone())
+            } else {
+                Type::list(Type::union(elems.iter().cloned()))
+            }
+        }
+        _ => arg,
+    }
+}
+
+/// The substitution and result of each of the overloads `variants` that takes
+/// an argument of type `arg`.
+fn overloads_taking(
+    variants: &[Type],
+    arg: &Type,
+    subst: &Substitution,
+) -> Vec<(Substitution, Type)> {
+    let mut taken = Vec::new();
+    for variant in variants {
+        let Type::Function(param, result) = variant else {
+            continue;
+        };
+        let param = apply_subst(param, subst);
+        let arg = widen_tuple_for(&param, arg.clone());
+        let gradual = !is_informative(&arg) || !is_informative(&param);
+        let mut trial = subst.clone();
+        if !gradual && unify(&param, &arg, &mut trial).is_err() {
+            trial = subst.clone();
+            if !takes_argument(&param, &arg) {
+                continue;
+            }
+        }
+        let result = apply_subst(result, &trial);
+        taken.push((trial, result));
+    }
+    taken
+}
+
+/// The parameter types of the overloads in `set`.
+fn overload_params(set: &[Type], subst: &Substitution) -> Vec<Type> {
+    set.iter()
+        .filter_map(|variant| match variant {
+            Type::Function(param, _) => Some(apply_subst(param, subst)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The sets of overloads that a function of the union type `variants` may be.
+///
+/// A union of function types is one set, and a call may use any of them.  When
+/// an earlier argument may be of several types, each may leave a set of its own
+/// ([`any_result_of`]): the type is then a union of unions, and a call must suit
+/// every set.  No annotation has a union directly in another
+/// ([`flatten_unions`]).
+fn overload_sets(variants: Vec<Type>) -> Vec<Vec<Type>> {
+    if !variants.iter().all(|v| matches!(v, Type::Union(_))) {
+        return vec![variants];
+    }
+    variants
+        .into_iter()
+        .map(|v| match v {
+            Type::Union(set) => set,
+            other => vec![other],
+        })
+        .collect()
+}
+
+/// The type of a call that may give any of `results`, one for each type that an
+/// argument may be of.  Those that are functions still to be applied stay apart,
+/// as [`overload_sets`] reads them.
+fn any_result_of(results: Vec<Type>) -> Type {
+    let mut distinct: Vec<Type> = Vec::new();
+    for result in results {
+        if !distinct.contains(&result) {
+            distinct.push(result);
+        }
+    }
+    let is_function = |ty: &Type| matches!(ty, Type::Function(_, _));
+    let is_applicable = |ty: &Type| match ty {
+        Type::Union(set) => set.iter().all(is_function),
+        _ => is_function(ty),
+    };
+    if distinct.len() < 2 || !distinct.iter().all(is_applicable) {
+        return Type::union(distinct);
+    }
+    Type::Union(
+        distinct
+            .into_iter()
+            .map(|ty| match ty {
+                Type::Union(_) => ty,
+                _ => Type::Union(vec![ty]),
+            })
+            .collect(),
+    )
+}
+
+/// `ty` with each union written directly in another made part of it, so that
+/// `A | B` is one set of overloads when the aliases `A` and `B` are unions too.
+fn flatten_unions(mut ty: Type) -> Type {
+    fn flatten(ty: &mut Type) {
+        ty.for_each_child_mut(&mut flatten);
+        if let Type::Union(variants) = ty {
+            if variants.iter().any(|v| matches!(v, Type::Union(_))) {
+                *variants = std::mem::take(variants)
+                    .into_iter()
+                    .flat_map(|v| match v {
+                        Type::Union(inner) => inner,
+                        other => vec![other],
+                    })
+                    .collect();
+            }
+        }
+    }
+    flatten(&mut ty);
+    ty
+}
+
+/// The type of a call that several overloads accept so far, given the result of
+/// each: the overloads that are left when these are functions still to be
+/// applied, or else the most specific result. Where no result is a subtype of
+/// all the others, nothing says which one the call gives, so it is `any`.
+fn overload_result(taken: Vec<(Substitution, Type)>) -> Type {
+    let results: Vec<Type> = taken.into_iter().map(|(_, result)| result).collect();
+    if results.iter().all(|t| matches!(t, Type::Function(_, _))) {
+        return Type::union(results);
+    }
+    results
+        .iter()
+        .find(|t| results.iter().all(|other| is_subtype(t, other)))
+        .cloned()
+        .unwrap_or(Type::Any)
+}
+
 /// Returns `true` when `ty` is a partial type — i.e. a union that includes
 /// `ExecutionError`.
 ///
@@ -4929,6 +5235,15 @@ fn never_callable_kind(ty: &Type) -> Option<&'static str> {
             kinds.all(|k| k == Some(first)).then_some(first)
         }
         _ => None,
+    }
+}
+
+/// Whether `ty` is a function type, or a union with one in it.
+fn expects_function(ty: &Type) -> bool {
+    match ty {
+        Type::Function(_, _) => true,
+        Type::Union(variants) => variants.iter().any(expects_function),
+        _ => false,
     }
 }
 
@@ -4985,7 +5300,7 @@ fn constraint_overload_matches(op_type: &Type, args: &[Type]) -> bool {
             if args.is_empty() {
                 return true;
             }
-            if !is_consistent(param, &args[0]) {
+            if !is_consistent(&args[0], param) {
                 return false;
             }
             constraint_overload_matches(rest, &args[1..])
@@ -5080,8 +5395,8 @@ pub fn resolve_type_strings(expr: &RcExpr, prelude: Option<&PreludeSummary>) -> 
 /// `operator_overloads` maps operator names (e.g. `"<"`, `">"`) to their
 /// annotated `TypeScheme`s, extracted from the raw (pre-cook) expression.
 /// The checker consults this map in `discharge_constraint` when the normal
-/// scope-stack lookup returns `Any` (because cook stripped the operator's
-/// `Meta` annotation).
+/// scope-stack lookup finds no type (because the operator was unused and so
+/// eliminated).
 pub fn type_check_with_operator_overloads(
     expr: &RcExpr,
     operator_overloads: HashMap<String, TypeScheme>,
@@ -5099,9 +5414,9 @@ pub fn type_check_with_operator_overloads(
 /// (eu-5q08) instead of being silently skipped; the constraint stays
 /// gradual for that operator. Operator annotations are captured from the
 /// pre-cook expression (see `UnitInterface::extract_operators_from_expr`)
-/// because cook's `distribute_fixities` strips the `Meta` wrapper that
-/// carries `type:` from a library operator. One in a user's file keeps it and
-/// is checked in place, so the caller leaves out the warnings for those.
+/// because an unused operator has been eliminated by the time of the check. One
+/// that is still there is checked in place, so the caller leaves out the
+/// warnings for those.
 pub fn parse_operator_overloads(
     raw: &HashMap<String, (String, Smid)>,
 ) -> (HashMap<String, TypeScheme>, Vec<TypeWarning>) {

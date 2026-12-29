@@ -24,7 +24,7 @@
 | `str.letters` | Return individual letters of `s` as list of strings |
 | `str.reverse(s)` | Reverse string `s` by character, as `letters` splits it |
 | `str.len` | Return length of string in characters |
-| `str.format(spec, x)` | Format `x` using printf-style format `spec` (`%d`, `%x`, `%X`, `%o`, `%b`, `%f`, `%e`, `%s`, with width and flags). Pipeline-friendly: `255 str.format` with a spec argument |
+| `str.format(spec, x)` | Format `x` using printf-style format `spec` (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%b`, `%f`, `%F`, `%e`, `%E`, `%g`, `%G`, `%c`, `%s` or `%%`, with flags `-`, `0` and `+`, a width and a precision); anything else is an error. Pipeline-friendly: `255 str.format` with a spec argument |
 | `str.fmt` | DEPRECATED: use `str.format(spec, x)`, which takes the spec first so it works in pipelines |
 | `str.to-upper` | Convert string `s` to upper case |
 | `str.to-lower` | Convert string `s` to lower case |
