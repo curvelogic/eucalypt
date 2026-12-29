@@ -1,0 +1,33 @@
+"The type of a monad can be a string of any kind."
+
+first(v, k): k(v head)
+one(v): [v]
+
+` { monad: "[string]" }
+m0: { bind: first return: one }
+` { monad: c"[\"a\"]" }
+m1: { bind: first return: one }
+` { monad: r"[string]" }
+m2: { bind: first return: one }
+` { monad: ("[string]") }
+m3: { bind: first return: one }
+` { monad: r"[{{v: string}}]" }
+m4: { bind: first return: one }
+` { monad: "[{{v: string}}]" }
+m5: { bind: first return: one }
+` { monad: s"[string]" }
+m6: { bind: first return: one }
+
+# The value of each step has the wrong type
+w0: { :m0 x: [1] }.(x)
+w1: { :m1 x: [1] }.(x)
+w2: { :m2 x: [1] }.(x)
+w3: { :m3 x: [1] }.(x)
+w4: { :m4 x: [1] }.(x)
+w5: { :m5 x: [1] }.(x)
+w6: { :m6 x: [1] }.(x)
+
+right: { :m1 x: ["a"] }.(x)
+as-block: { :m4 x: [{ v: "a" }] }.(x.v)
+
+result: right ++ [as-block]

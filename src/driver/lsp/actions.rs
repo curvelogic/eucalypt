@@ -25,6 +25,7 @@ use rowan::{TextRange, TextSize};
 use crate::common::sourcemap::SourceMap;
 use crate::core::anaphora::BLOCK_ANAPHORA;
 use crate::core::metadata::{named_precedence, DEFAULT_PRECEDENCE, LOOKUP_PRECEDENCE};
+use crate::core::metadata_keys::{shorthand, ShorthandValue};
 use crate::core::typecheck::error::TypeWarning;
 use crate::driver::resources::Resources;
 use crate::syntax::rowan::ast::{
@@ -457,27 +458,26 @@ fn sole_element(meta: &DeclarationMetadata) -> Option<Element> {
     meta.soup()?.singleton()
 }
 
-/// The field that shorthand metadata, given as its text, stands for on
-/// `decl` (see `normalise_metadata` in `core::metadata`).
-fn expand_shorthand(shorthand: &str, decl: &Declaration) -> Option<(String, String)> {
-    let Some(symbol) = shorthand.strip_prefix(':') else {
-        return Some(("doc".to_string(), shorthand.to_string()));
+/// The field that shorthand metadata, given as its text, stands for on `decl`.
+fn expand_shorthand(text: &str, decl: &Declaration) -> Option<(String, String)> {
+    let Some(symbol) = text.strip_prefix(':') else {
+        return Some(("doc".to_string(), text.to_string()));
     };
-    let (key, value) = match symbol {
-        "suppress" | "internal" => ("export", shorthand.to_string()),
-        "trace" => ("trace", ":lazy".to_string()),
-        "deprecated" | "type-def" | "result-def" => (symbol, "true".to_string()),
-        "transparent" | "boundary" => ("blame", shorthand.to_string()),
-        "target" => {
+    let Some((key, value)) = shorthand(symbol) else {
+        return Some(("target".to_string(), text.to_string()));
+    };
+    let value = match value {
+        ShorthandValue::True => "true".to_string(),
+        ShorthandValue::Symbol(name) => format!(":{name}"),
+        ShorthandValue::OwnName => {
             let name = scope::declared_name(&decl.head()?)?;
             if name.kind() == SyntaxKind::OPERATOR_IDENTIFIER {
                 return None;
             }
-            ("target", format!(":{}", name.text()))
+            format!(":{}", name.text())
         }
-        _ => ("target", shorthand.to_string()),
     };
-    Some((key.to_string(), value))
+    Some((key.name.to_string(), value))
 }
 
 /// The fields that the metadata of `decl` has, shorthand included; `None` if

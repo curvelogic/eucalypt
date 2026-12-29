@@ -398,6 +398,7 @@ fn run_pipeline(
         deprecations: HashMap::new(),
         blame: HashMap::new(),
         duplicate_keys: Vec::new(),
+        warnings: Vec::new(),
     };
     let io_unit = TranslationUnit {
         expr: create_io_pseudoblock(None).apply_name(Smid::default(), "__io"),
@@ -407,6 +408,7 @@ fn run_pipeline(
         deprecations: HashMap::new(),
         blame: HashMap::new(),
         duplicate_keys: Vec::new(),
+        warnings: Vec::new(),
     };
     let build_unit = TranslationUnit {
         expr: build_meta_core.apply_name(Smid::default(), "__build"),
@@ -416,6 +418,7 @@ fn run_pipeline(
         deprecations: HashMap::new(),
         blame: HashMap::new(),
         duplicate_keys: Vec::new(),
+        warnings: Vec::new(),
     };
 
     // 7. Merge all units

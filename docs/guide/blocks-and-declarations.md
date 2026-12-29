@@ -254,6 +254,10 @@ host: "localhost"
 port: 8080
 ```
 
+Write a single block, a string or a symbol there. Any other expression is
+legal but does nothing, so `eu` warns about it: two blocks side by side, or
+`port = 8080` where `port: 8080` was meant.
+
 Unit metadata can use the prelude and the names of any inputs before the
 file, but not the file's own declarations.
 

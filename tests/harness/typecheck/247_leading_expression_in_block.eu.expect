@@ -1,0 +1,8 @@
+exit: 1
+stderr: "the expression at the start of this block is taken as metadata, not as content"
+stderr: "247_leading_expression_in_block.eu:3:3"
+stderr: "'=' compares; to declare 'size', write 'size: …'"
+stderr: "more than one block at the start of a block: eu reads none of them as metadata"
+stderr: "247_leading_expression_in_block.eu:7:6"
+stderr: "247_leading_expression_in_block.eu:9:6"
+stderr: "this block has no declarations, so its value is {}"
