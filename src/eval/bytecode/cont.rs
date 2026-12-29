@@ -94,10 +94,10 @@ pub enum BcContinuation {
     /// Once callable is evaluated, apply to args.
     ApplyTo {
         args: Array<BcValue>,
-        /// The outermost metadata met on the way to the callable, in slot 0
-        /// of a frame of its own (a pointer keeps continuations small). A
-        /// function has no use for it; a block, whose application is a
-        /// merge, keeps it as the right operand's metadata.
+        /// The metadata met on the way to the callable: a chain of frames
+        /// with one layer each, the innermost first (a pointer keeps
+        /// continuations small). A function has no use for it; a block,
+        /// whose application is a merge, gets it back as the right operand.
         callable_meta: Option<RefPtr<BcEnvFrame>>,
         annotation: Smid,
     },

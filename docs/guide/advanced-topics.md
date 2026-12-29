@@ -104,12 +104,11 @@ diagnostic to stderr on failure:
 result: 2 + 2 //= 4  # returns true; on failure, returns false and prints to stderr
 ```
 
-The `//=>` operator asserts equality and panics on failure, also storing the
-assertion as metadata:
+The `//=>` operator asserts equality and panics on failure, and otherwise
+returns the value it checked:
 
 ```eu
 checked: 2 + 2 //=> 4
-m: meta(checked)  # contains the assertion
 ```
 
 The `//!` operator tests that a value is `true`, returning a boolean and

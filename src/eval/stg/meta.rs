@@ -6,26 +6,22 @@ use crate::{
 };
 
 use super::{
-    block::Merge,
+    block::combine_metadata,
     constant::KEmptyBlock,
     syntax::{
-        dsl::{case, demeta, lambda, let_, local, lref, thunk, with_meta},
+        dsl::{demeta, lambda, let_, local, lref, thunk, with_meta},
         LambdaForm,
     },
-    tags::DataConstructor,
 };
 
 /// META(obj) - return metadata of object or empty block
 ///
 /// A value may carry several stacked metadata layers, so META recurses
 /// into the body and combines the result with the outermost layer.
-/// Layers combine according to a single rule:
-///
-/// - **both layers are blocks** — merge them, with the outer (later
-///   applied) layer winning on key conflicts;
-/// - **either layer is not a block** — non-block metadata is *opaque*.
-///   It cannot be merged, so the outer layer stands as the answer on
-///   its own.
+/// Layers combine by the rule of [`combine_metadata`], which merges use too:
+/// block layers merge, the outer (later applied) winning, and where either
+/// layer is not a block, the outer stands alone. Non-block metadata is
+/// *opaque*.
 ///
 /// The opaque case is what makes `{ :sym … }` shorthand blocks work:
 /// the shorthand attaches a bare symbol, and merging a symbol into a
@@ -56,32 +52,7 @@ impl StgIntrinsic for Meta {
                     // time, it would double the work at every layer
                     vec![thunk(Meta.global(lref(1)))],
                     // [inner-meta meta body] [...]
-                    case(
-                        // scrutinise the outer metadata layer
-                        local(1),
-                        vec![(
-                            DataConstructor::Block.tag(),
-                            // outer layer is a block
-                            // [kvs idx] [inner-meta meta body] [...]
-                            case(
-                                // scrutinise the accumulated inner metadata
-                                local(2),
-                                vec![(
-                                    DataConstructor::Block.tag(),
-                                    // both blocks: merge, outer layer wins
-                                    // [kvs' idx'] [kvs idx] [inner-meta meta body] [...]
-                                    Merge.global(lref(4), lref(5)),
-                                )],
-                                // inner metadata is opaque (non-block): the
-                                // outer block layer stands alone
-                                // [inner-meta'] [kvs idx] [inner-meta meta body] [...]
-                                local(4),
-                            ),
-                        )],
-                        // outer layer is opaque (non-block): return it as-is
-                        // [meta'] [inner-meta meta body] [...]
-                        local(0),
-                    ),
+                    combine_metadata(0, 1),
                 ),
                 KEmptyBlock.global(),
             ),

@@ -1504,9 +1504,10 @@ the LHS bindings:
   replace those in `a`
 - `deep-merge(a, b)` / `a << b` — recursively merges nested blocks,
   but lists are still replaced entirely
-- Both, and catenation (`a b`), keep the metadata of `b`, or that of `a` if
-  `b` has none; the two are not combined, and only the outermost layer is
-  kept
+- Both, and catenation (`a b`), combine all the metadata of `a` and `b`, doc
+  strings and `:suppress` included, key by key; `b` wins. Metadata that is
+  not a block cannot be combined: then that of `b` stands alone, or that of
+  `a` if `b` has none
 
 ### 5.7 has Takes a Symbol, Not a String
 

@@ -54,7 +54,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
-- **`left right` keeps the metadata of the right-hand block** (see *Changed*): it kept the left's. Where the right-hand block is a `:suppress` declaration, the result is now left out of the output too, and where it has a YAML tag, the result is written with that tag, as with `left << right` and `merge(left, right)`.
+- **A merge keeps the metadata of both blocks** (see *Changed*): `left right` kept only the left's, and `left << right` and `merge(left, right)` only the right's. Where either block is a `:suppress` declaration, the result is now left out of the output, and where either has a YAML tag, the result is written with it. Declare the result with `{ export: :normal }` to show it.
 - **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it with a decimal point (`99999999999999999999.0`) to accept the rounding, or as a string to keep its digits. YAML output keeps the point of a float that large, so that it can be read back.
 
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
@@ -69,7 +69,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Changed
 
-- **Every way to merge two blocks keeps the same metadata** — when both blocks have metadata, `left right` kept that of the left, where `left << right`, `merge(left, right)` and `deep-merge(left, right)` kept that of the right; and when only the right had any, `left right` dropped it. All four now keep the right's, as they do its values, or the left's if the right has none. The two are not combined, and of metadata in several layers only the outermost is kept. A loop that merges in a block with newly calculated metadata at each step, such as `st ({ a: 1 } // { step: i })`, now holds that metadata until it is read, so its memory can grow, as with the other three.
+- **A merge combines the metadata of both blocks** — `left right`, `left << right`, `merge(left, right)` and `deep-merge(left, right)` give the result all the metadata of both, key by key, and the right's wins, as its values do. When both blocks had metadata, `left right` kept only that of the left and the others only that of the right; when only the right had any, `left right` dropped it. Every layer counts: a doc string on a declaration no longer displaces a `//` on its value. Metadata that is not a block cannot be combined, so then the right's stands alone, or the left's if the right has none. Combining evaluates the metadata, though not the values in it. A loop that merges in a block with metadata written out at each step, such as `st ({ a: 1 } // { step: i })`, can use memory that grows, as it already could with `<<` and `merge`.
 
 ### Fixed
 

@@ -1065,6 +1065,7 @@ pub fn test_harness_127_merge_retention() {
         "merge-chain-meta",
         "merge-chain-rmeta",
         "merge-chain-both-meta",
+        "merge-chain-fresh-meta",
         "deep-merge-chain",
         "deep-merge-chain-meta",
         "deep-merge-chain-rmeta",

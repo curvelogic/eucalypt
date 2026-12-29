@@ -1,10 +1,15 @@
----
 meta-merge:
   a: 1
   b: 3
   c: 4
-block-keeps-right:
+right-wins:
   note: right
+both-kept:
+  note: left
+  other: right
+layers-kept:
+  note: unrendered
+  export: suppress
 value-kept:
   doc: one
 value-kept-deep:
@@ -15,6 +20,9 @@ suppressed-stays-hidden:
   b: 2
 suppressed-block-on-right:
   kept: 1
+suppressed-block-shown:
+  c: 3
+  d: 4
 suppressed-overridden:
   a: 1
   hidden: rendered

@@ -1637,21 +1637,24 @@ pub fn return_data(
             // `state.current`) as MERGE's final argument, re-push the ApplyTo,
             // and enter MERGE — it is then applied to [applied-args…, block].
             // Any metadata taken off the block on the way here goes back on
-            // it, as whose metadata the result keeps is for MERGE to say.
+            // it, as what becomes of it is for MERGE to say.
             if tag == DataConstructor::Block.tag() {
                 let mut block_val = state.current.clone();
                 if let Some(frame) = callable_meta {
-                    let meta = view
-                        .scoped(frame)
-                        .get(&view, 0)
-                        .ok_or(ExecutionError::BadEnvironmentIndex(0))?;
-                    let env = view.frame_from_values(
-                        [meta, block_val].into_iter(),
-                        2,
-                        state.root_env,
-                        annotation,
-                    )?;
-                    block_val = BcValue::Closure(BcClosure::new(prog.meta_template, env));
+                    // The chain ends at the root frame, which is empty. Its
+                    // first layer is the innermost, so goes back on first.
+                    let layers = view.scoped(frame);
+                    let mut layer = 0;
+                    while let Some(meta) = layers.get(&view, layer) {
+                        let env = view.frame_from_values(
+                            [meta, block_val].into_iter(),
+                            2,
+                            state.root_env,
+                            annotation,
+                        )?;
+                        block_val = BcValue::Closure(BcClosure::new(prog.meta_template, env));
+                        layer += 1;
+                    }
                 }
                 let mut merged: Vec<BcValue> = apply_args.as_slice().to_vec();
                 merged.push(block_val);
@@ -2354,7 +2357,7 @@ fn return_meta(
             BcContinuation::update_slot(&mut bindings, index, cur)?;
         }
         mut other => {
-            // An application keeps the outermost metadata, for a callable
+            // An application keeps each layer of metadata, for a callable
             // that turns out to be a block. A body that is already a
             // function, as a documented one is, has no use for it.
             if let BcContinuation::ApplyTo {
@@ -2365,10 +2368,10 @@ fn return_meta(
             {
                 let body = resolve_ref(view, &state.constants, env, state.globals, body_ref)?;
                 let is_function = matches!(&body, BcValue::Closure(c) if c.arity() > 0);
-                if callable_meta.is_none() && !is_function {
+                if !is_function {
                     let meta = resolve_ref(view, &state.constants, env, state.globals, meta_ref)?;
-                    *callable_meta =
-                        Some(view.frame_from_value(meta, state.root_env, *annotation)?);
+                    let outer = callable_meta.unwrap_or(state.root_env);
+                    *callable_meta = Some(view.frame_from_value(meta, outer, *annotation)?);
                 }
             }
             // Any other continuation is metadata-transparent: strip and
