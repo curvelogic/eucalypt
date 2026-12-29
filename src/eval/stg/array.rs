@@ -26,7 +26,7 @@ use crate::{
 };
 
 use super::{
-    force::{SeqKey, SeqList, SeqNumList},
+    force::SeqList,
     support::{
         index_value, list_of_any, machine_return_bool, machine_return_boxed_num,
         machine_return_heap_ndarray, machine_return_integer_lists, machine_return_num, native_type,
@@ -37,6 +37,7 @@ use super::{
         LambdaForm,
     },
     tags::DataConstructor,
+    wrap::{prepare_args, wrap_prepared, Prepare},
 };
 
 // ---------------------------------------------------------------------------
@@ -52,16 +53,7 @@ impl StgIntrinsic for ArrayZeros {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        // Force SeqNumList on the shape arg before calling execute
-        let bif_index = self.bif_index();
-        lambda(
-            1, // [shape]
-            force(
-                SeqNumList.global(lref(0)),
-                // [concrete_shape] [shape]
-                app_bif(bif_index, vec![lref(0)]),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::NumList)])
     }
 
     fn execute(
@@ -87,26 +79,7 @@ impl StgIntrinsic for ArrayFill {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        // Force SeqNumList on shape arg, then unbox+force value arg.
-        //
-        // Env trace (force uses from_closure, unbox uses env_from_data_args):
-        // lambda:              lref(0)=shape, lref(1)=val
-        // force(SeqNumList(shape)): lref(0)=concrete_shape, lref(1)=shape, lref(2)=val
-        // unbox_num(val=lref(2)):   lref(0)=inner_num, lref(1)=concrete_shape, lref(2)=shape, lref(3)=val
-        // force(inner_num):         lref(0)=raw_num, lref(1)=inner_num, lref(2)=concrete_shape, ...
-        //
-        // execute args: (shape=lref(2), val=lref(0))
-        let bif_index = self.bif_index();
-        lambda(
-            2, // [shape, val]
-            force(
-                SeqNumList.global(lref(0)),
-                unbox_num(
-                    local(2),
-                    force(local(0), app_bif(bif_index, vec![lref(2), lref(0)])),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::Number)])
     }
 
     fn execute(
@@ -133,20 +106,7 @@ impl StgIntrinsic for ArrayFromFlat {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        // Force SeqNumList on both shape and values args.
-        // After first force: lref(0)=concrete_shape, lref(1)=shape, lref(2)=vals
-        // After second force: lref(0)=concrete_vals, lref(1)=concrete_shape, lref(2)=shape, lref(3)=vals
-        let bif_index = self.bif_index();
-        lambda(
-            2, // [shape, vals]
-            force(
-                SeqNumList.global(lref(0)),
-                force(
-                    SeqNumList.global(lref(2)),
-                    app_bif(bif_index, vec![lref(1), lref(0)]),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::NumList)])
     }
 
     fn execute(
@@ -193,26 +153,13 @@ impl StgIntrinsic for ArrayGet {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        // SeqNumList on coords (lref(0)), force array (lref(1)).
-        // After SeqNumList force: lref(0)=concrete_coords, lref(1)=coords, lref(2)=array
-        // After force(array):     lref(0)=forced_array, lref(1)=concrete_coords, lref(2)=coords, lref(3)=array
-        //
-        // execute args: (coords=lref(1), array=lref(0))
-        // Result is boxed as BoxedNumber to match the default wrapper convention.
-        let bif_index = self.bif_index();
-        lambda(
-            2, // [coords, array]
-            force(
-                SeqNumList.global(lref(0)),
-                force(
-                    local(2),
-                    let_(
-                        vec![value(app_bif(bif_index, vec![lref(1), lref(0)]))],
-                        data(DataConstructor::BoxedNumber.tag(), vec![lref(0)]),
-                    ),
-                ),
-            ),
-        )
+        prepare_args(2, &[(0, Prepare::NumList), (1, Prepare::Whnf)], |args| {
+            // The default wrapper boxes a number the same way.
+            let_(
+                vec![value(app_bif(self.bif_index(), args))],
+                data(DataConstructor::BoxedNumber.tag(), vec![lref(0)]),
+            )
+        })
     }
 
     fn execute(
@@ -243,33 +190,13 @@ impl StgIntrinsic for ArraySet {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        // Arg order: (coords, val, array) for pipeline use.
-        // SeqNumList on coords (lref(0)), unbox+force val (lref(1)), force array (lref(2)).
-        //
-        // Env trace:
-        // lambda:                    lref(0)=coords, lref(1)=val, lref(2)=array
-        // force(SeqNumList(coords)): lref(0)=concrete_coords, lref(1)=coords, lref(2)=val, lref(3)=array
-        // unbox_num(val=lref(2)):    lref(0)=inner_num, lref(1)=concrete_coords, lref(2)=coords, lref(3)=val, lref(4)=array
-        // force(inner_num):          lref(0)=raw_num, lref(1)=inner_num, lref(2)=concrete_coords, lref(3)=coords, lref(4)=val, lref(5)=array
-        // force(array=lref(5)):      lref(0)=forced_array, lref(1)=raw_num, lref(2)=inner_num, lref(3)=concrete_coords, ...
-        //
-        // execute args: (coords=lref(3), val=lref(1), array=lref(0))
-        let bif_index = self.bif_index();
-        lambda(
-            3, // [coords, val, array]
-            force(
-                SeqNumList.global(lref(0)),
-                unbox_num(
-                    local(2),
-                    force(
-                        local(0),
-                        force(
-                            local(5),
-                            app_bif(bif_index, vec![lref(3), lref(1), lref(0)]),
-                        ),
-                    ),
-                ),
-            ),
+        wrap_prepared(
+            self,
+            &[
+                (0, Prepare::NumList),
+                (1, Prepare::Number),
+                (2, Prepare::Whnf),
+            ],
         )
     }
 
@@ -446,23 +373,7 @@ impl StgIntrinsic for ArrayReshape {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        // Arg order: (new_shape, array) for pipeline use.
-        // SeqNumList on new_shape (lref(0)), force array (lref(1)).
-        //
-        // Env trace:
-        // lambda:                       lref(0)=new_shape, lref(1)=array
-        // force(SeqNumList(new_shape)): lref(0)=concrete_shape, lref(1)=new_shape, lref(2)=array
-        // force(array=lref(2)):         lref(0)=forced_array, lref(1)=concrete_shape, lref(2)=new_shape, lref(3)=array
-        //
-        // execute args: (new_shape=lref(1), array=lref(0))
-        let bif_index = self.bif_index();
-        lambda(
-            2, // [new_shape, array]
-            force(
-                SeqNumList.global(lref(0)),
-                force(local(2), app_bif(bif_index, vec![lref(1), lref(0)])),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::Whnf)])
     }
 
     fn execute(
@@ -694,36 +605,14 @@ impl StgIntrinsic for ArrayNeighbours {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        // Args: (coords, offsets_flat, rank, array)
-        //
-        // Env trace:
-        // lambda(4):                    lref(0)=coords, lref(1)=offsets_flat, lref(2)=rank, lref(3)=array
-        // force(SeqNumList(coords)):    lref(0)=c_coords, lref(1)=coords, lref(2)=offsets_flat, lref(3)=rank, lref(4)=array
-        // force(SeqNumList(offsets)):   lref(0)=c_offsets, lref(1)=c_coords, lref(2)=coords, lref(3)=offsets_flat, lref(4)=rank, lref(5)=array
-        // unbox_num(rank=local(4)):     lref(0)=inner_rank, lref(1)=c_offsets, lref(2)=c_coords, lref(3)=coords, lref(4)=offsets_flat, lref(5)=rank, lref(6)=array
-        // force(inner_rank=local(0)):   lref(0)=forced_rank, lref(1)=inner_rank, lref(2)=c_offsets, lref(3)=c_coords, lref(4)=coords, lref(5)=offsets_flat, lref(6)=rank, lref(7)=array
-        // force(array=local(7)):        lref(0)=forced_array, lref(1)=forced_rank, lref(2)=inner_rank, lref(3)=c_offsets, lref(4)=c_coords, ...
-        //
-        // execute args: (coords=lref(4), offsets=lref(3), rank=lref(1), array=lref(0))
-        let bif_index = self.bif_index();
-        lambda(
-            4, // [coords, offsets_flat, rank, array]
-            force(
-                SeqNumList.global(lref(0)),
-                force(
-                    SeqNumList.global(lref(2)),
-                    unbox_num(
-                        local(4),
-                        force(
-                            local(0),
-                            force(
-                                local(7),
-                                app_bif(bif_index, vec![lref(4), lref(3), lref(1), lref(0)]),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
+        wrap_prepared(
+            self,
+            &[
+                (0, Prepare::NumList),
+                (1, Prepare::NumList),
+                (2, Prepare::Number),
+                (3, Prepare::Whnf),
+            ],
         )
     }
 
@@ -759,7 +648,7 @@ impl StgIntrinsic for ArrayNeighbours {
 /// ARRAY.OF(xss) — build an array from nested lists of numbers, taking the
 /// shape from the nesting.
 ///
-/// The wrapper deep-forces the argument with [`SeqKey`], which unboxes
+/// The wrapper deep-forces the argument with [`Prepare::Key`], which unboxes
 /// every number and rebuilds every list at any depth, so `execute` reads
 /// the whole structure without forcing. The extent of each axis is the
 /// length of the first list at that depth; any list of another length, or
@@ -773,13 +662,7 @@ impl StgIntrinsic for ArrayOf {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        // lambda:                lref(0)=xss
-        // force(SeqKey(xss)):    lref(0)=forced, lref(1)=xss
-        let bif_index = self.bif_index();
-        lambda(
-            1, // [xss]
-            force(SeqKey.global(lref(0)), app_bif(bif_index, vec![lref(0)])),
-        )
+        wrap_prepared(self, &[(0, Prepare::Key)])
     }
 
     fn execute(
