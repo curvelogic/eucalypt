@@ -1867,7 +1867,7 @@ All functions verified against `lib/prelude.eu`:
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `str.of` | `of(e)` | Convert any value to string |
+| `str.of` | `of(e)` | Convert a number, symbol, string, boolean, null or datetime to string; a datetime as `cal.format` writes it |
 | `str.split` | `split(s, re)` | Split string `s` on regex `re` |
 | `str.split-on` | `split-on(re, s)` | Split `s` on regex `re` (pipeline-friendly) |
 | `str.join` | `join(l, sep)` | Join list `l` with separator `sep` |

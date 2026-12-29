@@ -73,6 +73,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`meta` does not show `associates:` and `verify:`** (see *Fixed*): `eu` uses them up when it reads the file, as it does `precedence:` and `target:`, which were hidden already. On a block they, and the other keys that `eu` reads only before a declaration, are your own, so `meta` now shows them there.
 - **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
 
+### Added
+
+- **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.
+
 ### Fixed
 
 - **Mistakes in metadata are reported** — `` ` :supress `` made a target called `supress`, and `precedence: :summ`, `trace: :srict` and `precedance: 60` did nothing, all in silence. `eu` now warns about a wrong value for a key that it reads, and about a key or symbol that is nearly one of its own. It says nothing about any other key of yours.

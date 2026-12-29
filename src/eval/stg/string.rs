@@ -79,7 +79,7 @@ impl StgIntrinsic for Sym {
 
 impl CallGlobal1 for Sym {}
 
-/// STR(x) to convert symbols and numbers to strings
+/// STR(x) to convert symbols, numbers and datetimes to strings
 pub struct Str;
 
 impl StgIntrinsic for Str {
@@ -100,6 +100,10 @@ impl StgIntrinsic for Str {
                         ),
                         (
                             DataConstructor::BoxedSymbol.tag(),
+                            force(local(0), call::bif::str(lref(0))),
+                        ),
+                        (
+                            DataConstructor::BoxedZdt.tag(),
                             force(local(0), call::bif::str(lref(0))),
                         ),
                         (DataConstructor::BoxedString.tag(), local(0)),
@@ -127,7 +131,8 @@ impl StgIntrinsic for Str {
             Native::Sym(id) => machine.symbol_pool().resolve(id).to_string(),
             Native::Str(s) => (*view.scoped(s)).as_str().to_string(),
             Native::Num(n) => format!("{n}"),
-            Native::Zdt(d) => format!("{d}"),
+            // As `cal.format` and output write it.
+            Native::Zdt(d) => d.to_rfc3339(),
             Native::Set(_) => "<set>".to_string(),
             d @ Native::Dict(_) => d.to_string(),
             Native::NdArray(_) => "<array>".to_string(),
@@ -387,8 +392,7 @@ fn strip_leading_zeros(s: &str) -> Cow<'_, str> {
     }
 }
 
-/// FMT(obj, fmtstring) - format an object using platform fmt
-/// only supports number right now
+/// FMT(obj, fmtstring) - format a value by a printf-style format
 pub struct Fmt;
 
 impl StgIntrinsic for Fmt {
@@ -461,6 +465,15 @@ impl StgIntrinsic for Fmt {
                             force(
                                 local(0),
                                 // [s'] [s] [x fmtstring]
+                                unbox_fmt_and_call(3, 0),
+                            ),
+                        ),
+                        (
+                            DataConstructor::BoxedZdt.tag(),
+                            // [t] [x fmtstring]
+                            force(
+                                local(0),
+                                // [t'] [t] [x fmtstring]
                                 unbox_fmt_and_call(3, 0),
                             ),
                         ),
