@@ -31,7 +31,7 @@ The `t"..."` syntax accepts ISO 8601 formats:
 The `cal` namespace provides functions for working with date-time
 values:
 
-```eu,notest
+```eu
 # Parse from a string
 d: cal.parse("2024-03-15T14:30:00Z")
 
@@ -44,15 +44,16 @@ label: t"2024-03-15" cal.format  # "2024-03-15T00:00:00+00:00"
 ZDT values support comparison operators:
 
 ```eu
-before: t"2024-01-01" < t"2024-12-31"   # true
-same: t"2024-03-15" = t"2024-03-15"     # true
+before: t"2024-01-01" < t"2024-12-31"   # => true
+same: t"2024-03-15" = t"2024-03-15"     # => true
 ```
 
 ### Sorting Date-Times
 
 ```eu
 dates: [t"2024-12-25", t"2024-01-01", t"2024-07-04"]
-sorted: dates sort-zdts  # [Jan 1, Jul 4, Dec 25]
+sorted: dates sort-zdts
+# => [t"2024-01-01", t"2024-07-04", t"2024-12-25"]
 ```
 
 ### YAML Timestamps
@@ -60,7 +61,7 @@ sorted: dates sort-zdts  # [Jan 1, Jul 4, Dec 25]
 When importing YAML files, unquoted timestamp values are automatically
 converted to ZDT values:
 
-```yaml
+```yaml,file=dates.yaml
 created: 2024-03-15
 updated: 2024-03-15T14:30:00Z
 ```
@@ -88,6 +89,9 @@ namespace, which is a state monad over a PRNG stream.
 A random stream is provided at startup as `io.random`. Each run
 produces different values unless you supply a seed:
 
+<!-- doctest file=example.eu
+roll: random.int(6, io.random).value
+-->
 ```sh
 eu --seed 42 example.eu
 ```
@@ -96,13 +100,14 @@ eu --seed 42 example.eu
 
 For a single random value, pass `io.random` as the stream:
 
-```eu,notest
+```eu
 roll: random.int(6, io.random).value + 1
 colour: random.choice(["red", "green", "blue"], io.random).value
 ```
 
 Each operation returns a `{value, rest}` block — extract `.value`
-to get the result.
+to get the result. `rest` is a stream, which cannot be rendered, so
+suppress a whole block that you give a name to.
 
 ### Multiple random values
 
@@ -110,13 +115,15 @@ When you need several random values, you must propagate the stream
 from each call to the next. Reusing `io.random` would give the same
 value each time:
 
-```eu,notest
+```eu
 # WRONG — both use the same stream, so d1 = d2
 d1: random.int(6, io.random).value
 d2: random.int(6, io.random).value
 
 # RIGHT — thread the stream manually
+` :suppress
 r1: random.int(6, io.random)
+` :suppress
 r2: random.int(6, r1.rest)
 total: r1.value + r2.value + 2
 ```
@@ -125,7 +132,7 @@ This manual threading is error-prone. The `random` monad can ease the
 overhead somewhat — use a `{ :random ... }` monadic block or
 combinators like `sequence` and `map-m`:
 
-```eu,notest
+```eu
 # Monadic block — stream threads automatically
 dice: { :random
   d6: random.int(6)
@@ -140,7 +147,7 @@ two-dice: random.sequence([random.int(6), random.int(6)], io.random).value
 
 ### Other operations
 
-```eu,notest
+```eu
 shuffled: random.shuffle(["a", "b", "c", "d"], io.random).value
 picked: random.sample(3, range(1, 50), io.random).value
 ```

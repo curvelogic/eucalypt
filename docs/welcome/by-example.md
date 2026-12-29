@@ -53,7 +53,7 @@ in whatever the argument is".
 **Problem:** From a list of products, find those over a price
 threshold and format them.
 
-```eu
+```eu,file=products.eu
 # products.eu
 products: [
   { name: "Widget" price: 9.99 },
@@ -83,7 +83,7 @@ eu products.eu -e expensive
 **Problem:** Generate environment-specific configs that share common
 defaults.
 
-```eu
+```eu,file=config.eu
 # config.eu
 base: {
   app: "my-service"
@@ -128,7 +128,8 @@ are preserved while `db.host` is overridden.
 **Problem:** Read a CSV file and output as a JSON array.
 
 Given `people.csv`:
-```csv
+
+```csv,file=people.csv
 name,age,city
 Alice,30,London
 Bob,25,Manchester
@@ -142,13 +143,36 @@ eu rows=people.csv -j -e 'rows map(.name)'
 **Output:**
 
 ```json
-["Alice", "Bob", "Charlie"]
+[
+  "Alice",
+  "Bob",
+  "Charlie"
+]
 ```
 
 Or to transform the data:
 
 ```sh
 eu rows=people.csv -j -e 'rows map{ name: •0.name age: •0.age num }'
+```
+
+**Output:**
+
+```json
+[
+  {
+    "name": "Alice",
+    "age": 30
+  },
+  {
+    "name": "Bob",
+    "age": 25
+  },
+  {
+    "name": "Charlie",
+    "age": 35
+  }
+]
 ```
 
 This converts age from string to number (CSV values are always
@@ -180,13 +204,15 @@ that takes one argument.
 output.
 
 Given `defaults.yaml`:
-```yaml
+
+```yaml,file=defaults.yaml
 timeout: 30
 retries: 3
 ```
 
 Given `overrides.yaml`:
-```yaml
+
+```yaml,file=overrides.yaml
 timeout: 60
 debug: true
 ```
@@ -214,7 +240,7 @@ supply names to later ones.
 
 **Problem:** Compute summary statistics from structured data.
 
-```eu
+```eu,file=sales.eu
 # sales.eu
 sales: [
   { region: "North" amount: 1200 },
@@ -281,7 +307,7 @@ finds only a `port` directly inside a `db`. `*` stands for any one key.
 
 **Problem:** Extract timestamps and levels from log lines.
 
-```eu
+```eu,file=logs.eu
 # logs.eu
 lines: [
   "2024-03-15 10:30:00 ERROR Connection timeout",
@@ -321,7 +347,7 @@ eu logs.eu -e errors
 
 **Problem:** Generate YAML with custom tags for CloudFormation.
 
-```eu
+```eu,file=cfn.eu
 # cfn.eu
 resource(type, props): {
   Type: type
@@ -345,7 +371,7 @@ repetitive structure.
 
 **Problem:** Filter events by date and format the output.
 
-```eu
+```eu,file=events.eu
 # events.eu
 events: [
   { name: "Launch" date: t"2024-01-15" },
@@ -400,10 +426,10 @@ or block argument, the outer parentheses can be omitted.
 **Problem:** Write a reusable script that accepts command-line
 arguments.
 
-```eu,notest
+```eu,file=greet.eu
 # greet.eu
 name: io.args head-or("World")
-times: io.args tail head-or("1") num
+times: io.args drop(1) head-or("1") num
 
 greetings: repeat("Hello, {name}!") take(times)
 ```
@@ -415,9 +441,9 @@ eu greet.eu -e greetings -- Alice 3
 **Output:**
 
 ```yaml
-- Hello, Alice!
-- Hello, Alice!
-- Hello, Alice!
+- "Hello, Alice!"
+- "Hello, Alice!"
+- "Hello, Alice!"
 ```
 
 Arguments after `--` are available via `io.args` as a list of
@@ -428,7 +454,8 @@ strings. Use `num` to convert to numbers.
 **Problem:** Find the unique tags across multiple items and compute
 overlaps.
 
-```eu
+```eu,file=tags.eu
+# tags.eu
 items: [
   { name: "A" tags: ["fast", "reliable", "cheap"] },
   { name: "B" tags: ["fast", "expensive"] },
@@ -455,11 +482,11 @@ eu tags.eu -e result
 
 ```yaml
 all:
-- cheap
-- expensive
-- fast
-- reliable
-- slow
+  - cheap
+  - expensive
+  - fast
+  - reliable
+  - slow
 common: []
 ```
 

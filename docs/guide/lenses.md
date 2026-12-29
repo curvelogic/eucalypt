@@ -12,7 +12,10 @@ In this chapter you will learn:
 
 Reading a value deep inside a structure is easy with dot-lookup:
 
-```eu,notest
+<!-- doctest setup
+config: { server: { db: { host: "localhost", port: 5432 } } }
+-->
+```eu
 config.server.db.host   # => "localhost"
 ```
 
@@ -20,9 +23,11 @@ But modifying it is painful. If you want to change just that one field
 and keep the rest of the structure intact, you must manually reconstruct
 every layer:
 
-```eu,notest
+```eu
 config { server: config.server { db: config.server.db { host: "10.0.0.5" } } }
+# => { server: { db: { host: "10.0.0.5", port: 5432 } } }
 ```
+<!-- doctest setup none -->
 
 This is verbose, error-prone, and breaks whenever the structure changes.
 Lenses solve this.
@@ -31,7 +36,7 @@ Lenses solve this.
 
 Lenses are not built into the prelude — they live in `lib/lens.eu`:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 ```
 
@@ -49,7 +54,7 @@ Once you have a lens, you can:
 Crucially, `over` always returns the *complete* updated structure — you never
 lose the surrounding data.
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 config: { server: { db: { host: "localhost", port: 5432 } } }
@@ -77,7 +82,7 @@ combination of reading and modifying. Everything else in `config` — the
 
 `at(key)` creates a lens that focuses on a block value at the given symbol key:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: { name: "Alice", score: 95 }
@@ -90,7 +95,7 @@ data over(at(:score), + 5)      # => { name: "Alice", score: 100 }
 
 `ix(n)` creates a lens that focuses on a list element at index `n` (zero-based):
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 items: ["a", "b", "c"]
@@ -103,7 +108,7 @@ items over(ix(0), str.to-upper) # => ["A", "b", "c"]
 
 `item(pred)` focuses on the *first* list element matching a predicate:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 records: [{id: 1, value: "a"}, {id: 2, value: "b"}]
@@ -118,7 +123,7 @@ records over(item(_.id = 1) ∘ at(:value), str.to-upper)
 Compose lenses with `∘` (right-to-left) to navigate deeper into a structure.
 A lens composed with another lens is still a lens:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # Navigate to a nested field step by step
@@ -137,10 +142,11 @@ The `‹›` shorthand accepts:
 
 Mixed paths are fine:
 
-```eu,notest
-# Lens function inside a path
-‹element(by-key(_ = :b)) _value›
-# => element(by-key(_ = :b)) ∘ _value
+```eu
+{ import: "lens.eu" }
+
+# Lens function inside a path: element(by-key(_ = :b)) ∘ _value
+{a: 1, b: 2} view(‹element(by-key(_ = :b)) _value›)   # => 2
 ```
 
 ## Traversals
@@ -153,7 +159,7 @@ foci into a list.
 
 `each` traverses all elements of a list:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 items: [1, 2, 3, 4, 5]
@@ -164,7 +170,7 @@ items over(each, * 2)           # => [2, 4, 6, 8, 10]
 
 Compose `each` with `at` to reach a field inside every element:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 records: [{name: "alice", score: 10}, {name: "bob", score: 20}]
@@ -182,7 +188,7 @@ records over(each ∘ at(:score), * 2)
 `filtered(pred)` traverses only the list elements that satisfy the predicate.
 Non-matching elements are left untouched by `over`:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 [1, 2, 3, 4, 5] over(filtered(_ > 3), negate)
@@ -198,7 +204,7 @@ For blocks, `each-element` traverses all `[key, value]` pairs, and
 `filtered-elements(pred)` traverses only those matching the predicate.
 Pair with `_value` (focus on index 1) or `_key` (focus on index 0):
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: {a: 1, b: 2, c: 3}
@@ -220,7 +226,7 @@ A lens composed with a traversal yields a traversal. This lets you
 navigate into a specific part of a structure and then traverse *within*
 that part:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: {x: [{y: 1}, {y: 2}, {y: 3}]}
@@ -235,7 +241,7 @@ data over(at(:x) ∘ each ∘ at(:y), * 10)
 
 The same applies to `filtered`:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: {x: [{y: 1}, {y: 2}, {y: 3}]}
@@ -252,7 +258,7 @@ and apply a list-level operation — sorting, reversing, replacing with a
 given list. `parts-of(traversal)` turns a traversal into a lens that
 focuses on the list of all foci.
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # Sort all elements
@@ -272,7 +278,7 @@ focuses on the list of all foci.
 
 Works equally well on deep compositions:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: {x: [{y: 1}, {y: 2}, {y: 3}]}
@@ -313,12 +319,19 @@ opaque types. Passing a traversal to `view` triggers a type warning —
 use `to-list-of` instead. Composing optics with incompatible inner and
 outer types also produces a warning.
 
-```eu,notest
-` { type: s"Lens(a, b) → a → b" }
-view: ...
+```eu,fails
+{ import: "lens.eu" }
 
-# Type warning: each is Traversal([a], a), not Lens
-[1, 2, 3] view(each)       # warning: use to-list-of for traversals
+first: [1, 2, 3] view(each)
+```
+
+```text
+warning: type mismatch calling 'view'
+  ┌─ example.eu:3:23
+  │
+3 │ first: [1, 2, 3] view(each)
+  │                       ^^^^ expected Lens(a, b), found Traversal([a], a)
+...
 ```
 
 See [Navigating Nested Data](navigating-nested-data.md) for a tutorial
