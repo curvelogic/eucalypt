@@ -25,11 +25,11 @@ results found during a recursion. It names three candidates. The answer is:
   copy would mean, and costs O(1) when `v` is the newest version, which in a
   loop it always is. It needs no new syntax, type or block.
 - **`memo(f)`** is `f`, remembering its answers.
-- **Neither reaches ten million updates.** The bead's example, 10 million moves
-  of 2020 day 23, would take about 5 minutes even with storage that cost
-  nothing extra. The rest is the evaluator (§6). So the case for `vec.assoc`
-  is a loop 1.3 to 1.9 times faster than on a dict, not a new
-  class of program.
+- **It is faster than a dict, but not a new class of program.** A loop that
+  does nothing but update does 10 million updates in 64 s, against 97 s on a
+  dict. The bead's example, 10 million *moves* of 2020 day 23, is 30 million
+  updates and 50 million reads, and would take at least 5 minutes even with
+  storage that cost nothing extra. The rest is the evaluator (§6).
 
 ## 2. Why laziness decides this
 
@@ -80,14 +80,15 @@ vec.assoc : number → any → vec → vec        # vec.assoc(i, x, v)
 vec.update : number → (any → any) → vec → vec   # vec.update(i, f, v)
 ```
 
-The names and the argument order follow `dict.assoc` and `dict.update`. The prototype has only `vec.assoc`.
+The names and the argument order follow `dict.assoc` and `dict.update`. The
+prototype has only `vec.assoc`.
 
 - **Errors** are those of `vec.nth`: an index that is negative, not whole, or
   past the end. It never extends a vec.
 - **Strict** in all its arguments, as vecs hold evaluated single values. A long
   loop still needs `foldl-strict` or `seq`, as with a dict.
-- **Everything else on vecs** (`vec.to-list`, `vec.slice`, …) works on any
-  version.
+- **Everything else that reads a vec** (`vec.to-list`, `vec.slice`, output, …)
+  works on any version. §5 says how that is enforced.
 
 **What reading an old version costs.** The first read moves the storage back to
 the version asked for, one step per update in between. That suits a search that
@@ -95,20 +96,45 @@ backtracks: 4,096 boards of 16,000 cells took 0.2 s [ran]. It is bad for a
 program that goes back and forth, such as one that reads the old row while it
 writes the new one. There, each read undoes and redoes every write so far.
 
-So each version counts the steps spent on it. When they reach the length of the
-vec, that version takes a copy of its own, and is direct from then on. No
-version costs more than about two copies, however it is used. On that program,
-at 16,000 cells:
+So storage is copied, rather than shared, in two cases. In both, the copying
+costs no more than the work already done.
+
+1. **Reading.** Each version counts the steps spent on reading it. When they
+   reach the length of the vec, it takes a copy of its own, and is direct from
+   then on.
+2. **Writing.** Each version knows how many updates have been made since its
+   storage was last copied. When they reach the length of the vec, the next
+   update takes a fresh copy, and leaves the old version its storage. That is
+   one element copied for each update, on average.
+
+On the program that reads the old row and writes the new, at 16,000 cells:
 
 | | time |
 |---|---|
 | Rerooting only | 25.0 s |
-| **With the copy rule** | **0.37 s** |
-| The same on a dict | 0.54 s |
+| **With both rules** | **0.34 s** |
+| The same on a dict | 0.60 s |
 
 **Memory.** An old version that nothing refers to is garbage at once: the
-newest never points to it. One that is still held keeps one small object for
-each update since. In the usual loop there are none.
+newest never points to it. One that is still held keeps a small object for each
+update since, and the second rule stops that at the length of the vec. It
+matters in ordinary programs, because giving the starting vec a name at the top
+level holds it for the whole run:
+
+| 1,000,000 updates of 1,000 cells | time | peak blocks |
+|---|---|---|
+| start named, first rule only | 15 to 19 s | 15,775 |
+| **start named, both rules** | **5.9 s** | **1,038** |
+| start written inline, both rules | 6.5 s | 1,028 |
+| `dict`, start named | 7.8 s | 1,166 |
+
+At three million updates the second row still peaks at 1,038 blocks.
+
+**The worst case** is a program that keeps many old versions and reads them in
+no particular order. Each can end up with a copy of its own, so the memory is
+the number of versions times the length. A dict shares structure between
+versions and does not do this, and is the better choice there. So would be the
+32-way tree in §8.
 
 ### The cups program
 
@@ -137,9 +163,9 @@ The `dict` version is the same with `dict.get` and `dict.assoc`.
 
 | 100,000 moves, without set-up | 1,000 cups | 100,000 cups |
 |---|---|---|
-| `dict` | 3.7 s | 7.6 s |
-| `vec.assoc` | 3.0 s | 4.0 s |
-| `vec.poke`, plain mutation | 3.0 s | 4.6 s |
+| `dict` | 4.7 s | 8.8 s |
+| `vec.assoc` | 3.4 s | 4.4 s |
+| `vec.poke`, plain mutation | 3.2 s | 4.3 s |
 
 The last row is the most that (a) or (b) could give, before the cost of their
 binds or checks. `vec.assoc` is already there, within the spread of the runs.
@@ -217,9 +243,15 @@ nothing new: a dict that refers to itself already does it.
   two places: where a version changes, and where the memo cell does.
 - **A replaced value must be traced** in the version that keeps it. The
   prototype forgot this for strings.
+- **Every reader must go through one door.** An old version has no storage of
+  its own, so code that looks straight at a vec's elements sees none. The first
+  prototype printed old versions as `[]` for this reason, since output does not
+  use the usual argument helper. In the real one the elements are private to
+  the vec's module, and the only way to them takes the heap view and makes the
+  version direct first. A missed reader then does not compile.
 - **Rooting (eu-xind0.15).** Both built-ins allocate first and change the heap
   last, with nothing allocated in between, so they fit that design's builders.
-  The copy rule makes one large allocation.
+  A copy is one large allocation, made before anything is changed.
 - **The bytecode engine** needs no change. These are ordinary built-ins, and
   there is no new kind of evaluation.
 
@@ -230,10 +262,15 @@ five reads and three writes are one built-in call each. On the machine used:
 
 | | per step |
 |---|---|
-| A loop that only counts down | 1.7 µs |
-| A cups move, 1,000 cups, `vec.assoc` | 30 µs |
-| 10 million moves at that rate | about 5 minutes |
+| A loop that only counts down | 1.8 µs |
+| A cups move, 1,000 cups, `vec.assoc` | 30 to 34 µs |
+| 10 million moves at that rate | 5 to 6 minutes |
+| One update in a loop that only updates | 6 µs |
 | Needed for 10 million in a minute | 6 µs |
+
+Five minutes is a lower bound: the puzzle has 1,000,000 cups, where memory is
+slower to reach. Setting up a vec that long takes over 20 s, and two runs of
+100,000 moves came to 30 and 90 µs a move.
 
 The bead's gate is a loop step well below a microsecond. It is **not met**, and
 no form of storage changes that. A fault found on the way matters more to such
@@ -244,7 +281,7 @@ about 1 GB for each million steps (eu-awt2c).
 
 | Step | Go if | Now |
 |---|---|---|
-| `vec.assoc` | It is faster than a dict on the cups program, at both sizes, and within 10% of plain mutation | **Go** |
+| `vec.assoc` | It is faster than a dict on the cups program, at both sizes, and within 10% of plain mutation; and with the starting vec named, 3 million updates peak at no more than 1.1 times the blocks of 1 million | **Go** |
 | `memo` | It takes no more ticks than passing a dict by hand | **Go** |
 | (a), mutable arrays in a block | A cups move on `vec.assoc` is under 6 µs, **and** a profile shows more than half of it in vec updates | **No-go** |
 | (b), transients | Never, while evaluation is lazy | **No-go** |
@@ -256,10 +293,11 @@ work, and needs no work of its own.
 
 1. **Rule out mutable arrays in a block and transients?**
    *Recommended: yes*, with the gate in §7 for the first.
-2. **Add `vec.assoc` and `vec.update`, done in place with the copy rule (§3)?**
+2. **Add `vec.assoc` and `vec.update`, done in place with the two copy rules (§3)?**
    *Recommended: yes.* The alternative is the tree of 32-way nodes in
    eu-oaz72.23, whose cost is the same for every version but which copies
-   several nodes at each update. That bead would become this one, and keep its
+   several nodes at each update. It is better only for programs that keep many
+   old versions and read them in no particular order. That bead would become this one, and keep its
    other two parts for later: growing a vec at its end, and vecs of any value
    (eu-iv2j.2).
 3. **Add `memo(f)` as a function (§4)?** *Recommended: yes*, with the two
@@ -273,10 +311,12 @@ work, and needs no work of its own.
 Two beads for 0.18, a PR each, in either order. Both touch memory management,
 so each needs two reviews.
 
-1. **`vec.assoc` and `vec.update`:** the version field on a vec, the copy rule,
-   and the types and documentation. A property test compares random updates and
-   reads of random versions with a model that copies. The programs in §3 are
-   benches.
+1. **`vec.assoc` and `vec.update`:** the version field on a vec, the two copy
+   rules, the one door for readers (§5), and the types and documentation. A
+   property test compares random updates and reads of random versions with a
+   model that copies. Another puts old versions through every reader: output in
+   each format, conversion, slices, sampling and error messages. The programs
+   in §3 are benches, the one with a named start included.
 2. **`memo`:** the cell, keys that keep `1` and `1.0` apart, the types, the
    warning, and the guide's *Memoising discovered states* rewritten to use it.
 

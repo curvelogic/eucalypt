@@ -6,15 +6,19 @@ The prototype is throwaway and in no branch; its patch is at the end.
 
 **Set-up.** Base `c5779c72`, `cargo build --release`, source prelude (no blob),
 one binary for every row. Linux cloud VM, 4 cores, Xeon 2.80 GHz, 15 GB. Nothing
-else was running during the eight rounds. Times are `bytecode-eval` from `-S`.
+else was running during the eight rounds. Each run is `eu -S FILE -t r`, and times
+are its `bytecode-eval`. Peak blocks depend on the output format: with
+`-x json`, `m_baker_100000_100000` peaks at about half the figure here.
 Confidence: **measured-single**, one machine and one session. Ticks and peak
 blocks are deterministic.
 
-**The prototype** adds `vec.assoc` (rerooting, with the copy rule),
+**The prototype** adds `vec.assoc` (rerooting, with both copy rules),
 `vec.poke` (plain mutation), and `memo`. In program names, `baker` is
 `vec.assoc` and `poke` is `vec.poke`. Known gaps: the value kept by an old
 version is not traced when it is a string, and `memo` does not keep `1` and
-`1.0` apart. No measured program holds a string in a vec.
+`1.0` apart. Of the readers that do not use `vec_arg`, only output was made to
+work on old versions; two debugging printers still show such a vec's length as
+0. No measured program holds a string in a vec.
 
 ## 1. Cups: eight interleaved rounds
 
@@ -23,17 +27,20 @@ Seconds, by round:
 
 | program | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
-| `m_dict_1000_100000` | 3.76 | 3.58 | 3.66 | 5.14 | 3.74 | 3.79 | 4.55 | 3.69 |
-| `m_baker_1000_100000` | 2.90 | 2.91 | 2.92 | 4.14 | 3.95 | 3.20 | 3.00 | 2.95 |
-| `m_poke_1000_100000` | 2.90 | 2.94 | 3.00 | 2.98 | 2.92 | 2.96 | 3.58 | 2.99 |
-| `m_dict_1000_1` | 0.01 | 0.02 | 0.01 | 0.01 | 0.01 | 0.01 | 0.02 | 0.01 |
-| `m_baker_1000_1` | 0.01 | 0.01 | 0.02 | 0.01 | 0.01 | 0.02 | 0.01 | 0.01 |
-| `m_dict_100000_100000` | 9.94 | 8.79 | 9.79 | 12.45 | 11.29 | 10.55 | 8.95 | 9.63 |
-| `m_baker_100000_100000` | 6.88 | 5.40 | 5.44 | 5.52 | 8.53 | 8.73 | 5.68 | 5.26 |
-| `m_poke_100000_100000` | 6.46 | 6.40 | 5.55 | 5.69 | 6.60 | 6.01 | 5.98 | 6.46 |
-| `m_dict_100000_1` | 2.26 | 2.87 | 2.25 | 2.40 | 2.30 | 2.28 | 3.03 | 2.28 |
-| `m_baker_100000_1` | 1.54 | 1.53 | 1.55 | 1.55 | 2.12 | 1.69 | 1.67 | 1.68 |
-| `m_countdown` | 1.71 | 1.63 | 1.68 | 1.68 | 1.92 | 2.23 | 1.70 | 1.64 |
+| `m_dict_1000_100000` | 4.02 | 5.42 | 4.38 | 5.26 | 5.05 | 6.30 | 4.45 | 4.32 |
+| `m_baker_1000_100000` | 3.38 | 3.37 | 2.95 | 3.07 | 3.59 | 5.33 | 3.18 | 3.53 |
+| `m_poke_1000_100000` | 4.12 | 3.51 | 2.96 | 3.04 | 3.24 | 3.91 | 3.00 | 3.16 |
+| `m_dict_1000_1` | 0.02 | 0.02 | 0.02 | 0.01 | 0.02 | 0.02 | 0.02 | 0.02 |
+| `m_baker_1000_1` | 0.01 | 0.01 | 0.01 | 0.01 | 0.01 | 0.01 | 0.01 | 0.01 |
+| `m_dict_100000_100000` | 12.47 | 13.38 | 9.17 | 11.00 | 11.39 | 15.70 | 14.18 | 11.53 |
+| `m_baker_100000_100000` | 5.84 | 5.93 | 6.65 | 5.85 | 10.45 | 6.61 | 8.28 | 5.69 |
+| `m_poke_100000_100000` | 6.14 | 6.17 | 7.17 | 6.22 | 5.84 | 6.06 | 9.03 | 7.06 |
+| `m_dict_100000_1` | 3.14 | 2.41 | 3.20 | 3.99 | 2.45 | 2.67 | 3.44 | 5.22 |
+| `m_baker_100000_1` | 1.77 | 1.75 | 1.67 | 1.59 | 1.97 | 1.95 | 2.10 | 3.00 |
+| `m_countdown` | 1.70 | 1.67 | 1.87 | 2.05 | 1.69 | 1.71 | 2.03 | 2.67 |
+| `s_named` | 5.52 | 5.80 | 6.06 | 5.77 | 6.45 | 5.70 | 8.11 | 7.35 |
+| `s_inline` | 8.46 | 6.10 | 6.27 | 6.82 | 6.84 | 5.93 | 8.22 | 5.48 |
+| `s_dict` | 6.96 | 7.88 | 6.55 | 6.67 | 9.69 | 8.69 | 7.95 | 7.79 |
 
 | program | ticks | peak blocks |
 |---|---|---|
@@ -48,22 +55,26 @@ Seconds, by round:
 | `m_dict_100000_1` | 17,600,519 | 10,129 |
 | `m_baker_100000_1` | 11,600,613 | 11,614 |
 | `m_countdown` | 31,000,073 | 1,026 |
+| `s_named` | 91,084,164 | 1,038 |
+| `s_inline` | 91,084,165 | 1,028 |
+| `s_dict` | 87,143,182 | 1,166 |
 
 Medians, less the median of the one-move run at the same size:
 
 | 100,000 moves | 1,000 cups | 100,000 cups |
 |---|---|---|
-| `dict` | 3.73 s | 7.57 s |
-| `vec.assoc` | 2.97 s | 3.99 s |
-| `vec.poke` | 2.96 s | 4.59 s |
+| `dict` | 4.73 s | 8.83 s |
+| `vec.assoc` | 3.36 s | 4.41 s |
+| `vec.poke` | 3.19 s | 4.33 s |
 
 `vec.poke` uses the one-move run of `vec.assoc`, as making the vec is the same.
-It cannot really be slower than `vec.assoc`, so differences of 15% at 100,000
-cups are noise.
+Rounds vary by a third or more, so a difference of 5% between those two rows
+means nothing.
 
 With 1,000,000 cups, two runs each: making the vec took 22.6 and 23.8 s, and
 with 100,000 moves 31.2 and 26.8 s. Making the dict took 40.5 and 41.4 s, and
-with 100,000 moves it did not finish in 100 s.
+with 100,000 moves it did not finish in 100 s. (These six runs are from a build
+without the second copy rule.)
 
 The program for `vec.assoc`, 100,000 cups and 100,000 moves. The others differ
 in the names of the two functions, the two numbers and, for a dict, `ring`,
@@ -107,15 +118,15 @@ r: go(1000000)
 
 ## 2. Reading an old version
 
-One run each. "Rerooting only" is a build without the copy rule.
+One run each. "Rerooting only" is a build with neither copy rule.
 
-| program | rerooting only | with the copy rule |
+| program | rerooting only | with both rules |
 |---|---|---|
-| `auto`, 4,000 cells | 0.79 s | 0.09 s |
-| `auto`, 16,000 cells | 24.95 s | 0.37 s |
-| `auto`, 16,000 cells, on a dict | 0.56 s | 0.54 s |
-| `back`, 4,000 cells | 0.08 s | 0.08 s |
-| `back`, 16,000 cells | 0.20 s | 0.20 s |
+| `auto`, 4,000 cells | 0.79 s | 0.16 s |
+| `auto`, 16,000 cells | 24.95 s | 0.34 s |
+| `auto`, 16,000 cells, on a dict | 0.56 s | 0.60 s |
+| `back`, 4,000 cells | 0.08 s | 0.09 s |
+| `back`, 16,000 cells | 0.20 s | 0.25 s |
 
 `auto` reads two cells of the old row for each cell it writes to the new one:
 
@@ -158,6 +169,67 @@ v2: v1 vec.assoc(3, :y) vec.assoc(4, "z")
 v3: v0 vec.assoc(3, :w)
 ` :target
 r: [v2 vec.nth(3), v0 vec.nth(3), v1 vec.nth(3), v3 vec.nth(3), v2 vec.to-list, v0 vec.to-list, v1 vec.to-list]
+```
+
+**Many versions, in any order.** Each of 300 steps updates one version chosen
+by a pseudo-random sequence, reads another, and keeps all of them. The 301 vecs
+then equal 301 dicts updated in the same way, also under `EU_GC_VERIFY=2`,
+`EU_GC_STRESS=1` and `EU_GC_POISON=1`:
+
+```eu,notest
+` :suppress
+rs(s): (s * 1103 + 12345) % 65536
+` "versions list grows; each step updates a pseudo-random version"
+step(k, s, vs, ds): (k = 0) then({ a: vs map(vec.to-list) b: ds map(vals) },
+  { j: s % (vs count) i: rs(s) % 5 nv: vs nth(j) vec.assoc(i, k) nd: ds nth(j) dict.assoc(i, k) rd: vs nth(rs(s) % (vs count)) vec.nth(i) }.(seq(rd, seq(nv, seq(nd, step(k - 1, rs(rs(s)), vs ++ [nv], ds ++ [nd]))))))
+` :suppress
+vals(d): range(0, 5) map({ i: • }.(d dict.get(i)))
+` :suppress
+chk(x): [x.a = x.b, x.a count]
+` :target
+r: step(300, 7, [range(0, 5) vec.of], [range(0, 5) map({ k: • }.([k, k])) dict.of]) chk
+```
+
+**Output.** This prints `[[9,2,3],[1,2,3]]` and `[[1,2,3],[9,2,3]]`. Before
+output was made to work on old versions, the first ended in `[]`:
+
+```eu,notest
+` :suppress
+f(v): { n: v vec.assoc(0, 9) }.[n, v]
+` :suppress
+g(v): { n: v vec.assoc(0, 9) }.[v, n]
+` :target
+r: { x: f(vec.of[1, 2, 3]) y: g(vec.of[1, 2, 3]) }
+```
+
+### Holding the starting vec
+
+A name at the top level keeps the starting vec alive for the whole run. The
+`s_*` programs are in the rounds of §1; the others were run once, or twice
+where two times are given.
+
+| program | time | ticks | peak blocks |
+|---|---|---|---|
+| `s_named`, without the second copy rule | 15.24, 19.08 s | 91,084,164 | 15,775 |
+| `s_named` | 5.93 s (median) | 91,084,164 | 1,038 |
+| `s_inline` | 6.54 s (median) | 91,084,165 | 1,028 |
+| `s_dict` | 7.84 s (median) | 87,143,182 | 1,166 |
+| `s_named`, 3 million updates | 22.88, 30.28 s | 273,084,164 | 1,038 |
+| `s_named`, 10 million updates | 64.17 s | 910,084,164 | 1,038 |
+| `s_dict`, 10 million updates | 97.50 s | 870,143,182 | 1,167 |
+
+`s_named`. `s_inline` writes `range(0, n) vec.of` in place of `start` in the
+last line. `s_dict` starts from `range(0, n) map({ k: • }.([k, k])) dict.of`:
+
+```eu,notest
+` :suppress
+n: 1000
+` :suppress
+start: range(0, n) vec.of
+` :suppress
+go(i, v): (i = 0) then(v, seq(v, go(i - 1, v vec.assoc(i % n, i))))
+` :target
+r: go(1000000, start) vec.nth(5)
 ```
 
 ## 3. Evaluation order
@@ -336,7 +408,7 @@ index 6260cd7..5223844 100644
          &self.value
      }
 diff --git a/src/eval/memory/vec.rs b/src/eval/memory/vec.rs
-index 9e849ea..89deef5 100644
+index 9e849ea..9e495a4 100644
 --- a/src/eval/memory/vec.rs
 +++ b/src/eval/memory/vec.rs
 @@ -12,6 +12,7 @@ use super::{
@@ -347,7 +419,7 @@ index 9e849ea..89deef5 100644
  };
  use crate::eval::error::ExecutionError;
  
-@@ -22,6 +23,10 @@ pub struct HeapVec {
+@@ -22,6 +23,12 @@ pub struct HeapVec {
      /// no heap pointer, so a vec without strings needs no per-element
      /// tracing or updating at GC (eu-oaz72.52).
      has_strings: bool,
@@ -355,10 +427,12 @@ index 9e849ea..89deef5 100644
 +    diff: Option<(usize, Primitive, RefPtr<HeapVec>)>,
 +    /// PROTOTYPE: rerooting steps spent on reading this version
 +    charge: usize,
++    /// PROTOTYPE: updates since the storage was last copied
++    age: usize,
  }
  
  impl StgObject for HeapVec {}
-@@ -34,14 +39,80 @@ impl GcScannable for HeapVec {
+@@ -34,14 +41,87 @@ impl GcScannable for HeapVec {
          out: &mut Vec<ScanPtr<'a>>,
      ) {
          scan_primitive_array(&self.elements, self.has_strings, scope, marker, out);
@@ -421,11 +495,18 @@ index 9e849ea..89deef5 100644
 +    /// PROTOTYPE: O(1) update; `v` becomes a difference from the result.
 +    pub fn assoc<'guard, A: ScopedAllocator<'guard>>(mem: &'guard A, v: RefPtr<HeapVec>, i: usize, x: Primitive) -> Result<RefPtr<HeapVec>, ExecutionError> {
 +        Self::access(mem, v)?;
-+        let new = mem.alloc(HeapVec { elements: Array::default(), has_strings: false, diff: None, charge: 0 })?.as_ptr();
++        let new = mem.alloc(HeapVec { elements: Array::default(), has_strings: false, diff: None, charge: 0, age: 0 })?.as_ptr();
 +        unsafe {
 +            let o = &mut *v.as_ptr();
 +            let n = &mut *new.as_ptr();
 +            n.has_strings = o.has_strings || matches!(x, Primitive::Str(_));
++            if o.age >= o.elements.len() {
++                // `len` updates since the last copy: leave `v` its storage
++                n.elements = Array::from_slice(mem, o.elements.as_slice())?;
++                n.elements.as_mut_slice()[i] = x;
++                return Ok(new);
++            }
++            n.age = o.age + 1;
 +            std::mem::swap(&mut n.elements, &mut o.elements);
 +            let was = std::mem::replace(&mut n.elements.as_mut_slice()[i], x);
 +            o.diff = Some((i, was, new));
@@ -439,11 +520,11 @@ index 9e849ea..89deef5 100644
      /// Create a vec by copying a slice of primitives into the heap.
      pub fn from_slice<'guard, A: ScopedAllocator<'guard>>(
          mem: &A,
-@@ -50,6 +121,7 @@ impl HeapVec {
+@@ -50,6 +130,7 @@ impl HeapVec {
          Ok(HeapVec {
              elements: Array::from_slice(mem, elements)?,
              has_strings: elements.iter().any(|p| matches!(p, Primitive::Str(_))),
-+            diff: None, charge: 0,
++            diff: None, charge: 0, age: 0,
          })
      }
  
@@ -494,6 +575,18 @@ index 97f5acd..a245ce1 100644
 +    }
 +}
 +impl CallGlobal3 for MemoGet {}
+diff --git a/src/eval/stg/emit.rs b/src/eval/stg/emit.rs
+index 3953b92..80dd32d 100644
+--- a/src/eval/stg/emit.rs
++++ b/src/eval/stg/emit.rs
+@@ -235,6 +235,7 @@ fn emit_vec(
+     vec_ref: RefPtr<HeapVec>,
+     metadata: &RenderMetadata,
+ ) -> Result<(), ExecutionError> {
++    HeapVec::access(&view, vec_ref)?;
+     let vec: crate::eval::memory::alloc::ScopedPtr<'_, HeapVec> = view.scoped(vec_ref);
+     emit_event(
+         machine,
 diff --git a/src/eval/stg/mod.rs b/src/eval/stg/mod.rs
 index 87c0db1..0a00665 100644
 --- a/src/eval/stg/mod.rs

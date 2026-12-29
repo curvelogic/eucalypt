@@ -825,9 +825,10 @@ types reuse one `GcScannable` array impl, so the collector surface is small.
   in place on the newest version of a vec, and `memo(f)`, for states discovered
   during recursion. The design advises against ST-style storage confined to a
   block and against Clojure-style transients: neither can beat `vec.assoc`, and
-  under laziness a transient's validity would depend on evaluation order. 1e7+
-  updates stay out of reach until a loop step costs far less, whatever the
-  storage. See `docs/superpowers/plans/2026-12-29-mutable-storage-design.md`.
+  under laziness a transient's validity would depend on evaluation order. A plain
+  loop reaches 1e7 updates in about a minute; a program doing real work at each
+  of 1e7 steps takes several, whatever the storage, until a loop step costs far
+  less. See `docs/superpowers/plans/2026-12-29-mutable-storage-design.md`.
 - **DS5 Arbitrary-precision integers** *(design, eu-kc98.2; 0.17 — out of 0.16 by owner decision 60)*. Exact arithmetic beyond
   64 bits: automatic promotion versus an explicit bigint type, digit storage under
   §4.8, ordering for dict keys, rendering, and no regression on the i64 path. The
