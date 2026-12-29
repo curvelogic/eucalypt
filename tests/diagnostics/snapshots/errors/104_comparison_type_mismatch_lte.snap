@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 1
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/104_comparison_type_mismatch_lte.eu:2:14
 help-lines: 0
 note-lines: 0
@@ -24,7 +24,7 @@ warning: type mismatch calling '<='
 2 │ result: :foo <= 42
   │                 ^^ expected symbol, found number
 
-error: cannot compare incompatible types with '<=': operands must both be numbers, strings, symbols, or datetimes
+error[EU-EVAL-TYPE]: cannot compare incompatible types with '<=': operands must both be numbers, strings, symbols, or datetimes
   ┌─ tests/harness/errors/104_comparison_type_mismatch_lte.eu:2:14
   │
 2 │ result: :foo <= 42

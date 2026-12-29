@@ -1,7 +1,5 @@
 //! Common definitions of frequent constants
 
-use dsl::nil;
-
 use crate::{
     common::sourcemap::Smid,
     eval::machine::intrinsic::{Const, StgIntrinsic},
@@ -9,26 +7,11 @@ use crate::{
 
 use super::{
     syntax::{
-        dsl::{self, data, let_, lref, no_index, value},
+        dsl::{data, let_, lref, no_index, value},
         LambdaForm,
     },
     tags::DataConstructor,
 };
-
-/// KNIL - unit
-pub struct KNil;
-
-impl StgIntrinsic for KNil {
-    fn name(&self) -> &str {
-        "KNIL"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        value(nil())
-    }
-}
-
-impl Const for KNil {}
 
 /// K[] - empty list
 pub struct KEmptyList;

@@ -7,10 +7,10 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 0
-code: -
-primary: user tests/harness/errors/error_173.eu:10:9
-help-lines: 1
-note-lines: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/error_173.eu:5:9
+help-lines: 0
+note-lines: 1
 secondary-labels: 1
 trace-frames: 1
 trace-user-frames: 1
@@ -18,14 +18,14 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: expected a primitive value but found non-numeric value in number list
-  help: this can occur when a function or structured value appears where a primitive (number, string, etc.) was expected
-   ┌─ tests/harness/errors/error_173.eu:10:9
-   │
-10 │ result: graph.topo-sort(3, [["a", 1], [1, 2]])
-   │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   │         │
-   │         called from here
-   │
-   = while evaluating (outermost first):
-     - result at error_173.eu:10:9
+error[EU-EVAL-TYPE]: type mismatch: expected number, found string "a"
+  ┌─ tests/harness/errors/error_173.eu:5:9
+  │
+5 │ result: graph.topo-sort(3, [["a", 1], [1, 2]])
+  │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │         │
+  │         called from here
+  │
+  = to convert a string to a number, use 'num', e.g. 's num'
+  = while evaluating (outermost first):
+    - result at error_173.eu:5:9

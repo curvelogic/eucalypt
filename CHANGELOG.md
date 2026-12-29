@@ -66,6 +66,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The operands of the prelude's operators are type checked** (see *Fixed*): `--strict` can fail on `1 + "a"`, on an operand that may fail, such as `nth(0, xs) + 1`, and on the result of an operator that is used as another type.
 - **The bodies of functions without annotations are type checked** (see *Fixed*): `--strict` can fail on a mistake in one that it passed over before.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
+- **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
 
 ### Fixed
 
@@ -171,6 +172,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`io.fail` gives its message without `--allow-io`** — it performs nothing, but was reported as an IO operation that is not permitted, and the message was lost. The message now shows where `io.fail` was called, too.
 - **YAML output of a string such as `2024-03-15` or `0o17` reads back as a string** — it was written without quotes, so eucalypt and other readers took it for a date or a number.
 - **EDN output of a float of 2^63 or more reads back** — a whole one was written as digits alone, which EDN import refuses as an integer that is too large. It is now written as `1e20`.
+- **A wrong argument to a built-in function is an `EU-EVAL-TYPE` error that names both types** — a function given to a string function, a list given to `vec.len` and a string in the list given to `sort-nums` had no code, and a number given as a random number stream was `expected unknown, found unknown`. An index into a vec that is negative or a fraction is described as one into an array is.
+- **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
 
 ## [0.16.4] - 2026-12-25
 

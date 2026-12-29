@@ -1,0 +1,2 @@
+` "The bound of a random integer is refused, not rounded, when it is a fraction"
+r: random.eval(random.int(1.5), random.stream(1))

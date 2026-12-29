@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 2
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/047_str_plus_plus.eu:2:21
 help-lines: 0
 note-lines: 2
@@ -30,7 +30,7 @@ warning: type mismatch calling '++'
 2 │ greeting: "Hello, " ++ "World!"
   │                        ^^^^^^^^ expected [a], found "World!"
 
-error: head requires a list, found "Hello, "
+error[EU-EVAL-TYPE]: head requires a list, found "Hello, "
   ┌─ tests/harness/errors/047_str_plus_plus.eu:2:21
   │
 2 │ greeting: "Hello, " ++ "World!"

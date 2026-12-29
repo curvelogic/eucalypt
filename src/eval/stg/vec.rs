@@ -21,69 +21,14 @@ use crate::eval::{
 use super::{
     force::{SeqList, SeqNumList},
     support::{
-        closure_to_element, collect_num_list, data_list_arg, machine_return_heap_vec,
-        machine_return_num, machine_return_vec, resolve_native_unboxing, set_primitive_to_native,
-        vec_arg,
+        closure_to_element, collect_num_list, data_list_arg, index_value, machine_return_heap_vec,
+        machine_return_num, machine_return_vec, num_arg, set_primitive_to_native, vec_arg,
     },
     syntax::{
         dsl::{app_bif, force, lambda, lref},
         LambdaForm,
     },
 };
-use crate::eval::error::display_number;
-
-/// Convert the index argument `what` of vec function `func` to a `usize`.
-///
-/// A non-number, a non-integer (`0.5`) and a negative number are errors
-/// naming the function and the value, never clamped or truncated. An
-/// integral float such as `2.0` is accepted.
-fn vec_index(func: &str, what: &str, native: &Native, smid: Smid) -> Result<usize, ExecutionError> {
-    let Native::Num(num) = native else {
-        return Err(ExecutionError::Panic(
-            smid,
-            format!("{func}: {what} must be a number"),
-        ));
-    };
-    if let Some(n) = num.as_u64() {
-        // Beyond `usize` (only on 32-bit targets) it is out of range anyway.
-        return Ok(usize::try_from(n).unwrap_or(usize::MAX));
-    }
-    if num.as_i64().is_some() {
-        return Err(ExecutionError::Panic(
-            smid,
-            format!(
-                "{func} {what} {} out of range: vec indices start at 0",
-                display_number(num)
-            ),
-        ));
-    }
-    let f = num.as_f64().unwrap_or(f64::NAN);
-    if f.fract() != 0.0 || !f.is_finite() {
-        return Err(ExecutionError::Panic(
-            smid,
-            format!("{func} {what} {} must be an integer", display_number(num)),
-        ));
-    }
-    if f < 0.0 {
-        return Err(ExecutionError::Panic(
-            smid,
-            format!(
-                "{func} {what} {} out of range: vec indices start at 0",
-                display_number(num)
-            ),
-        ));
-    }
-    Ok(f as usize)
-}
-
-/// The index as the user wrote it, rather than as converted to `usize`
-/// (which saturates a huge value such as `1e20`).
-fn num_display(native: &Native) -> String {
-    match native {
-        Native::Num(num) => display_number(num),
-        _ => String::new(),
-    }
-}
 
 /// VEC.OF — convert a list of primitives to a vec.
 pub struct VecOf;
@@ -173,23 +118,18 @@ impl StgIntrinsic for VecNth {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
+        let index = num_arg(machine, view, &args[0])?
+            .as_f64()
+            .unwrap_or(f64::NAN);
         // `Smid::default()` lets the error take its location from the call
         // site on the stack (`vec.nth(…)`); the intrinsic's annotation
         // would point at the vec argument instead.
         let smid = Smid::default();
-        let native_n = resolve_native_unboxing(machine, view, &args[0])?;
-        let n = vec_index("vec.nth", "index", &native_n, smid)?;
+        let n = index_value("vec.nth", "index", index, smid)?;
         let v = vec_arg(machine, view, &args[1])?;
-        let prim = v.get(n).ok_or_else(|| {
-            ExecutionError::Panic(
-                smid,
-                format!(
-                    "vec.nth index {} out of range for vec of length {}",
-                    num_display(&native_n),
-                    v.len()
-                ),
-            )
-        })?;
+        let prim = v
+            .get(n)
+            .ok_or_else(|| ExecutionError::VecIndexOutOfRange(smid, index, v.len()))?;
         let native = set_primitive_to_native(&prim);
         // Return a boxed value (BoxedNumber/BoxedString/BoxedSymbol) so that the
         // result is comparable via the EQ wrapper's Cons branches, matching the
@@ -231,12 +171,16 @@ impl StgIntrinsic for VecSlice {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
+        let from = num_arg(machine, view, &args[0])?
+            .as_f64()
+            .unwrap_or(f64::NAN);
+        let to = num_arg(machine, view, &args[1])?
+            .as_f64()
+            .unwrap_or(f64::NAN);
         // As for VEC.NTH: locate the error at the call site.
         let smid = Smid::default();
-        let native_from = resolve_native_unboxing(machine, view, &args[0])?;
-        let native_to = resolve_native_unboxing(machine, view, &args[1])?;
-        let from = vec_index("vec.slice", "from", &native_from, smid)?;
-        let to = vec_index("vec.slice", "to", &native_to, smid)?;
+        let from = index_value("vec.slice", "from", from, smid)?;
+        let to = index_value("vec.slice", "to", to, smid)?;
         let v = vec_arg(machine, view, &args[2])?;
         machine_return_vec(machine, view, v.slice(from, to))
     }

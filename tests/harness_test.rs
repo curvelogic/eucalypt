@@ -7722,7 +7722,7 @@ pub fn test_error_397_constructor_body_function_operand() {
     run_error_test(&error_opts("397_constructor_body_function_operand.eu"));
 }
 
-/// `ASSERT_FAIL` reports a function as `<function>`, not as unevaluated
+/// A failed assertion reports a function as `<function>`, not as unevaluated
 /// (eu-cvntu).
 #[test]
 pub fn test_error_400_assert_function_actual() {
@@ -10159,4 +10159,154 @@ pub fn test_error_562_nested_past_yaml_parser() {
 #[test]
 pub fn test_error_563_malformed_jsonl_import() {
     run_error_test(&error_opts("563_malformed_jsonl_import.eu"));
+}
+
+/// A number where a string function takes a string: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_601_wrong_argument_string() {
+    run_error_test(&error_opts("601_wrong_argument_string.eu"));
+}
+
+/// A function where a string function takes a string: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_602_wrong_argument_string_function() {
+    run_error_test(&error_opts("602_wrong_argument_string_function.eu"));
+}
+
+/// A number in a list of strings: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_603_wrong_argument_string_list() {
+    run_error_test(&error_opts("603_wrong_argument_string_list.eu"));
+}
+
+/// A string where a symbol names the format: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_604_wrong_argument_symbol() {
+    run_error_test(&error_opts("604_wrong_argument_symbol.eu"));
+}
+
+/// A number where a date-time is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_605_wrong_argument_datetime() {
+    run_error_test(&error_opts("605_wrong_argument_datetime.eu"));
+}
+
+/// A string where a number is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_606_wrong_argument_code_point() {
+    run_error_test(&error_opts("606_wrong_argument_code_point.eu"));
+}
+
+/// A string where a bitwise function takes a number: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_607_wrong_argument_bitwise() {
+    run_error_test(&error_opts("607_wrong_argument_bitwise.eu"));
+}
+
+/// A number where a set is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_608_wrong_argument_set() {
+    run_error_test(&error_opts("608_wrong_argument_set.eu"));
+}
+
+/// A list where a dict is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_609_wrong_argument_dict() {
+    run_error_test(&error_opts("609_wrong_argument_dict.eu"));
+}
+
+/// A list where an array is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_610_wrong_argument_array() {
+    run_error_test(&error_opts("610_wrong_argument_array.eu"));
+}
+
+/// A list where a vec is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_611_wrong_argument_vec() {
+    run_error_test(&error_opts("611_wrong_argument_vec.eu"));
+}
+
+/// A list where a vec index is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_612_wrong_argument_vec_index() {
+    run_error_test(&error_opts("612_wrong_argument_vec_index.eu"));
+}
+
+/// A string in a list of numbers: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_613_wrong_argument_number_list() {
+    run_error_test(&error_opts("613_wrong_argument_number_list.eu"));
+}
+
+/// A number where a list of numbers is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_614_wrong_argument_not_a_list() {
+    run_error_test(&error_opts("614_wrong_argument_not_a_list.eu"));
+}
+
+/// A function where a graph's size is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_615_wrong_argument_graph() {
+    run_error_test(&error_opts("615_wrong_argument_graph.eu"));
+}
+
+/// A number where a random number stream is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_616_wrong_argument_random_stream() {
+    run_error_test(&error_opts("616_wrong_argument_random_stream.eu"));
+}
+
+/// A function where a list is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_617_wrong_argument_head() {
+    run_error_test(&error_opts("617_wrong_argument_head.eu"));
+}
+
+/// A random integer below 0 cannot be drawn: the bound is refused, not taken as 1.
+#[test]
+pub fn test_error_618_random_int_bound_zero() {
+    run_error_test(&error_opts("618_random_int_bound_zero.eu"));
+}
+
+/// The bound of a random integer is refused, not rounded, when it is a fraction.
+#[test]
+pub fn test_error_619_random_int_bound_fraction() {
+    run_error_test(&error_opts("619_random_int_bound_fraction.eu"));
+}
+
+/// Nothing can be chosen from an empty list, and the error says that.
+#[test]
+pub fn test_error_620_random_choice_empty() {
+    run_error_test(&error_opts("620_random_choice_empty.eu"));
+}
+
+/// A vec where a string function takes a string.
+#[test]
+pub fn test_error_621_wrong_argument_vec_for_string() {
+    run_error_test(&error_opts("621_wrong_argument_vec_for_string.eu"));
+}
+
+/// A vec where a list of numbers is taken.
+#[test]
+pub fn test_error_622_wrong_argument_vec_for_list() {
+    run_error_test(&error_opts("622_wrong_argument_vec_for_list.eu"));
+}
+
+/// A set where a date-time is taken.
+#[test]
+pub fn test_error_623_wrong_argument_set_for_datetime() {
+    run_error_test(&error_opts("623_wrong_argument_set_for_datetime.eu"));
+}
+
+/// An array where true or false is taken.
+#[test]
+pub fn test_error_624_wrong_argument_array_for_boolean() {
+    run_error_test(&error_opts("624_wrong_argument_array_for_boolean.eu"));
+}
+
+/// A bound over the largest integer is refused, and the error gives the limit.
+#[test]
+pub fn test_error_625_random_int_bound_too_large() {
+    run_error_test(&error_opts("625_random_int_bound_too_large.eu"));
 }
