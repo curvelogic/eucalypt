@@ -1386,6 +1386,12 @@ fn code_action_wrap_leaves_the_text_of_strings() {
     let after = "my-ns: {\n  n: 1\n  a: \"x\n{n}\ny\"\n  b: c\"x\n{n}\n\"\n  c: r\"\n{n}\"\n}\n";
     do_action("Wrap selection into namespace", (0, 7), before, after);
     assert_eq!(evaluate(after)["my-ns"], evaluate(before));
+
+    // Nor does it change a name or a symbol, and after a comment it does indent.
+    let before = "'a\nb': 2 # why\nc: :'x\ny'\n";
+    let after = "my-ns: {\n  'a\nb': 2 # why\n  c: :'x\ny'\n}\n";
+    do_action("Wrap selection into namespace", (0, 3), before, after);
+    assert_eq!(evaluate(after)["my-ns"], evaluate(before));
 }
 
 #[test]

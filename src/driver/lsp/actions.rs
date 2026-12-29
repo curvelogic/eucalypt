@@ -266,30 +266,27 @@ fn wrap_declarations(
     actions.rewrite("Wrap selection into namespace", edits);
 }
 
-/// The offsets at which a line starts inside a string, where white space is
-/// part of the text.
+/// The offsets at which a line starts inside a string, a symbol or a quoted
+/// name, where white space is part of the text.
 fn line_starts_in_strings(root: &SyntaxNode) -> HashSet<TextSize> {
-    let is_string = |element: &SyntaxElement| {
-        matches!(
-            element.kind(),
-            SyntaxKind::STRING
-                | SyntaxKind::C_STRING
-                | SyntaxKind::RAW_STRING
-                | SyntaxKind::T_STRING
-                | SyntaxKind::S_STRING
-                | SyntaxKind::STRING_PATTERN
-                | SyntaxKind::C_STRING_PATTERN
-                | SyntaxKind::RAW_STRING_PATTERN
-        )
+    let is_text = |element: &SyntaxElement| match element.kind() {
+        // The tokens of a pattern can end where a line does.
+        SyntaxKind::STRING_PATTERN
+        | SyntaxKind::C_STRING_PATTERN
+        | SyntaxKind::RAW_STRING_PATTERN => true,
+        kind => element.as_token().is_some() && kind != SyntaxKind::WHITESPACE,
     };
     root.descendants_with_tokens()
-        .filter(is_string)
-        .flat_map(|string| {
-            let start = string.text_range().start();
-            let text = string.to_string();
-            let ends: Vec<usize> = text.match_indices('\n').map(|(at, _)| at + 1).collect();
-            ends.into_iter()
-                .map(move |at| start + TextSize::from(at as u32))
+        .filter(is_text)
+        .flat_map(|element| {
+            let range = element.text_range();
+            let text = element.to_string();
+            let starts: Vec<TextSize> = text
+                .match_indices('\n')
+                .map(|(at, _)| range.start() + TextSize::from(at as u32 + 1))
+                .filter(|start| *start < range.end())
+                .collect();
+            starts
         })
         .collect()
 }
