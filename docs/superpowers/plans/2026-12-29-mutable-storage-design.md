@@ -22,11 +22,11 @@ results found during a recursion. It names three candidates. The answer is:
 | (c) `memo(f)` | **Yes**, with two rules that keep it pure |
 
 - **`vec.assoc(i, x, v)`** gives vec `v` with `x` at index `i`. It means what a
-  copy would mean, and costs O(1) when `v` is the newest version, which in a
-  loop it always is. It needs no new syntax, type or block.
+  copy would mean, and costs O(1) on average when `v` is the newest version,
+  which in a loop it always is. It needs no new syntax, type or block.
 - **`memo(f)`** is `f`, remembering its answers.
 - **It is faster than a dict, but not a new class of program.** A loop that
-  does nothing but update does 10 million updates in 64 s, against 97 s on a
+  does nothing but update does 10 million updates in 65 s, against 97 s on a
   dict. The bead's example, 10 million *moves* of 2020 day 23, is 30 million
   updates and 50 million reads, and would take at least 5 minutes even with
   storage that cost nothing extra. The rest is the evaluator (§6).
@@ -96,16 +96,29 @@ backtracks: 4,096 boards of 16,000 cells took 0.2 s [ran]. It is bad for a
 program that goes back and forth, such as one that reads the old row while it
 writes the new one. There, each read undoes and redoes every write so far.
 
-So storage is copied, rather than shared, in two cases. In both, the copying
-costs no more than the work already done.
+So storage is copied, rather than shared, in two cases.
 
 1. **Reading.** Each version counts the steps spent on reading it. When they
    reach the length of the vec, it takes a copy of its own, and is direct from
    then on.
-2. **Writing.** Each version knows how many updates have been made since its
-   storage was last copied. When they reach the length of the vec, the next
-   update takes a fresh copy, and leaves the old version its storage. That is
-   one element copied for each update, on average.
+2. **Writing.** The *storage* counts the updates made to it, by whichever
+   version. When there have been enough, the next update takes a fresh copy,
+   leaves the old version its storage, and starts both counts again. Enough is
+   a number between one and two lengths of the vec, which changes after each
+   copy.
+
+The second rule copies at most one element for each update, on average, because
+every copy starts its count again and no update is counted twice. The first
+means that going back and forth between versions costs no more, in the end, than
+a copy for each version that is read. The first read of an old version still
+costs its distance from the newest.
+
+The count belongs to the storage because a count kept by each version can be
+spent many times: a hundred updates made from one well-used version would take
+a hundred copies. The number changes because a fixed one can fall in step with
+the program. In a loop that tries an update, drops it, and makes another, every
+copy could go to the one that is dropped. The numbers come from a fixed
+sequence, so runs repeat exactly.
 
 On the program that reads the old row and writes the new, at 16,000 cells:
 
@@ -117,18 +130,34 @@ On the program that reads the old row and writes the new, at 16,000 cells:
 
 **Memory.** An old version that nothing refers to is garbage at once: the
 newest never points to it. One that is still held keeps a small object for each
-update since, and the second rule stops that at the length of the vec. It
+update since, until the second rule gives the newest its own storage. That
 matters in ordinary programs, because giving the starting vec a name at the top
 level holds it for the whole run:
 
 | 1,000,000 updates of 1,000 cells | time | peak blocks |
 |---|---|---|
 | start named, first rule only | 15 to 19 s | 15,775 |
-| **start named, both rules** | **5.9 s** | **1,038** |
-| start written inline, both rules | 6.5 s | 1,028 |
-| `dict`, start named | 7.8 s | 1,166 |
+| **start named, both rules** | **5.8 s** | **1,046** |
+| start written inline, both rules | 5.6 s | 1,029 |
+| `dict`, start named | 6.6 s | 1,166 |
 
-At three million updates the second row still peaks at 1,038 blocks.
+At three million updates the second row still peaks at 1,046 blocks. The other
+shapes that could go wrong, all measured on the prototype:
+
+| | time | memory, max RSS |
+|---|---|---|
+| 3,000 results held, all made from one vec of 16,000 cells that has had 16,000 updates | 0.28 s | 86 MB |
+| the same with a count for each version | 0.80 s | 833 MB |
+| the same on a dict | 0.65 s | 194 MB |
+| 40,000 such results, each dropped | 0.87 s | 86 MB |
+| the same with a count for each version | 3.2 s | 116 MB |
+| the same on a dict | 0.99 s | 194 MB |
+| start named, 1,000 cells, 1,000,000 steps that each try an update, drop it and make another | 11.6 s | 66 MB |
+
+With two, three or four tries dropped at each step, memory stays at 66 MB too.
+The bound on copying holds for every program. The one on memory is not a proof: a
+program whose dropped updates happened to match the sequence would keep one
+small object for each update, as with the first rule alone.
 
 **The worst case** is a program that keeps many old versions and reads them in
 no particular order. Each can end up with a copy of its own, so the memory is
@@ -163,9 +192,9 @@ The `dict` version is the same with `dict.get` and `dict.assoc`.
 
 | 100,000 moves, without set-up | 1,000 cups | 100,000 cups |
 |---|---|---|
-| `dict` | 4.7 s | 8.8 s |
-| `vec.assoc` | 3.4 s | 4.4 s |
-| `vec.poke`, plain mutation | 3.2 s | 4.3 s |
+| `dict` | 4.4 s | 8.0 s |
+| `vec.assoc` | 3.0 s | 4.6 s |
+| `vec.poke`, plain mutation | 2.9 s | 4.4 s |
 
 The last row is the most that (a) or (b) could give, before the cost of their
 binds or checks. `vec.assoc` is already there, within the spread of the runs.
@@ -281,7 +310,7 @@ about 1 GB for each million steps (eu-awt2c).
 
 | Step | Go if | Now |
 |---|---|---|
-| `vec.assoc` | It is faster than a dict on the cups program, at both sizes, and within 10% of plain mutation; and with the starting vec named, 3 million updates peak at no more than 1.1 times the blocks of 1 million | **Go** |
+| `vec.assoc` | It is faster than a dict on the cups program, at both sizes, and within 10% of plain mutation; and with the starting vec named, 3 million updates of 1,000 cells use no more than 1.1 times the memory (max RSS) of 1 million; and 3,000 results held from one well-used version use less than on a dict | **Go** |
 | `memo` | It takes no more ticks than passing a dict by hand | **Go** |
 | (a), mutable arrays in a block | A cups move on `vec.assoc` is under 6 µs, **and** a profile shows more than half of it in vec updates | **No-go** |
 | (b), transients | Never, while evaluation is lazy | **No-go** |
@@ -293,13 +322,14 @@ work, and needs no work of its own.
 
 1. **Rule out mutable arrays in a block and transients?**
    *Recommended: yes*, with the gate in §7 for the first.
-2. **Add `vec.assoc` and `vec.update`, done in place with the two copy rules (§3)?**
+2. **Add `vec.assoc` and `vec.update`, done in place with the two copy rules
+   (§3)?**
    *Recommended: yes.* The alternative is the tree of 32-way nodes in
    eu-oaz72.23, whose cost is the same for every version but which copies
    several nodes at each update. It is better only for programs that keep many
-   old versions and read them in no particular order. That bead would become this one, and keep its
-   other two parts for later: growing a vec at its end, and vecs of any value
-   (eu-iv2j.2).
+   old versions and read them in no particular order. That bead would become
+   this one, and keep its other two parts for later: growing a vec at its end,
+   and vecs of any value (eu-iv2j.2).
 3. **Add `memo(f)` as a function (§4)?** *Recommended: yes*, with the two
    rules. The alternative is metadata on a declaration, `` ` :memo ``. It would
    avoid the trap in §4, but could not be applied to a function you are given.
@@ -316,7 +346,9 @@ so each needs two reviews.
    property test compares random updates and reads of random versions with a
    model that copies. Another puts old versions through every reader: output in
    each format, conversion, slices, sampling and error messages. The programs
-   in §3 are benches, the one with a named start included.
+   in §3 are benches: the cups, the named start, the results held and dropped,
+   and the loop that tries and drops. Memory is compared by max RSS, since peak
+   blocks leave out a copy larger than a block.
 2. **`memo`:** the cell, keys that keep `1` and `1.0` apart, the types, the
    warning, and the guide's *Memoising discovered states* rewritten to use it.
 
