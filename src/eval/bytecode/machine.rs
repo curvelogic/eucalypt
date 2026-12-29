@@ -34,7 +34,7 @@ use crate::eval::memory::string::HeapString;
 use crate::eval::memory::symbol::{SymbolId, SymbolPool};
 use crate::eval::memory::syntax::{Native, Ref, RefPtr};
 use crate::eval::stg::render_to_string::OwnedCaptureEmitter;
-use crate::eval::stg::support::native_type;
+use crate::eval::stg::support::{machine_return_str, native_type};
 use crate::eval::stg::tags::{DataConstructor, Tag};
 
 use super::program::{read_u16, read_u32, read_u8};
@@ -984,6 +984,35 @@ fn safepoint_collect_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("EU_GC_SAFEPOINT_COLLECT").as_deref() == Ok("1"))
 }
 
+/// Start or end a `render-as` capture, as the last dispatch asks, and give the
+/// text of one that ended.
+///
+/// A `render-as` intrinsic sets `pending_capture_start`; the `CaptureEnd` it
+/// left on the stack sets `capture_end_pending`, whereupon the captured text is
+/// to become the machine's current value. `captures` holds the captures under
+/// way in the run whose stack that is, innermost last.
+fn step_captures(
+    state: &mut BcMachineState,
+    captures: &mut Vec<OwnedCaptureEmitter>,
+) -> Result<Option<String>, ExecutionError> {
+    if let Some(format) = state.pending_capture_start.take() {
+        let mut capture = OwnedCaptureEmitter::new(&format, state.annotation)?;
+        capture.stream_start();
+        captures.push(capture);
+    }
+    if !std::mem::take(&mut state.capture_end_pending) {
+        return Ok(None);
+    }
+    let mut capture = captures.pop().ok_or_else(|| {
+        ExecutionError::Panic(
+            state.annotation,
+            "bytecode: no active capture emitter".to_string(),
+        )
+    })?;
+    capture.stream_end();
+    capture.into_string(state.annotation).map(Some)
+}
+
 /// Enter a WHNF sub-evaluation: suspend the caller's continuation stack and
 /// stash its `current` value (both become GC roots for the sub-run), seat
 /// `value` as the new `current`, and clear the termination / yield flags.
@@ -1541,6 +1570,16 @@ pub fn return_data(
         DataConstructor::try_from(tag).map_or(true, |c| c.arity() == args.len()),
         "constructor arity differs from the node's argument count (tag {tag})"
     );
+    // A constructor with no fields (`true`, `[]`) reads nothing from its
+    // environment, so it is closed over the root frame. Otherwise the frame it
+    // was reached in, and all that frame holds, would live as long as the
+    // value does: a loop whose state is a boolean would keep every step
+    // (eu-awt2c).
+    if args.is_empty() {
+        if let BcValue::Closure(c) = &mut state.current {
+            c.set_env(state.root_env);
+        }
+    }
     let Some(cont) = state.pop_continuation() else {
         state.terminated = true;
         if DataConstructor::is_io_constructor(tag) {
@@ -4197,27 +4236,15 @@ impl<'a> BytecodeMachine<'a> {
             }
         }
 
-        // Capture lifecycle. A `render-as` intrinsic sets
-        // `pending_capture_start`; `CaptureEnd` sets `capture_end_pending`,
-        // whereupon the captured string becomes the machine's current value.
-        if let Some(format) = self.state.pending_capture_start.take() {
-            let mut capture = OwnedCaptureEmitter::new(&format, self.state.annotation)?;
-            capture.stream_start();
-            self.capture_emitters.push(capture);
-        }
-        if self.state.capture_end_pending {
-            self.state.capture_end_pending = false;
-            let mut capture = self.capture_emitters.pop().ok_or_else(|| {
-                ExecutionError::Panic(
-                    self.state.annotation,
-                    "bytecode: no active capture emitter".to_string(),
-                )
-            })?;
-            capture.stream_end();
-            let result = capture.into_string(self.state.annotation)?;
+        if let Some(result) = step_captures(&mut self.state, &mut self.capture_emitters)? {
             let view = MutatorHeapView::new(&self.heap);
             let ptr = view.alloc(HeapString::from_str(&view, &result)?)?.as_ptr();
-            self.state.current = BcValue::Native(Native::Str(ptr));
+            // `RENDER_TO_STRING` returns here, not through its wrapper: box the
+            // string as `machine_return_str` does.
+            self.state.current = self.build_data(
+                DataConstructor::BoxedString.tag(),
+                &[BcValue::Native(Native::Str(ptr))],
+            )?;
         }
         Ok(())
     }
@@ -5539,7 +5566,9 @@ impl BcBifContext<'_, '_> {
     }
 
     fn drive_to_whnf_loop<const PROFILE: bool>(&mut self) -> Result<(), ExecutionError> {
-        let mut null = NullEmitter;
+        // The `render-as` calls under way in this sub-run. Each run has its own,
+        // as it has its own stack: the `CaptureEnd` that ends one is there.
+        let mut captures: Vec<OwnedCaptureEmitter> = Vec::new();
         let gc_check_freq: u32 = 500;
         let mut gc_countdown: u32 = if self.heap.take_poll_request() {
             1
@@ -5563,7 +5592,7 @@ impl BcBifContext<'_, '_> {
             // As in `run_loop`, a dispatch is profiled before its error
             // propagates, so a failing dispatch is still charged
             // (eu-oaz72.146).
-            let dispatched = self.subrun_dispatch(&mut null);
+            let dispatched = self.subrun_dispatch(&mut captures);
             if PROFILE {
                 profile_tick(self.state, self.heap);
             }
@@ -5577,7 +5606,13 @@ impl BcBifContext<'_, '_> {
 
     /// One dispatch of the `run_to_whnf` sub-run: a step, the intrinsic it
     /// left pending, and the capture lifecycle.
-    fn subrun_dispatch(&mut self, null: &mut NullEmitter) -> Result<(), ExecutionError> {
+    ///
+    /// What an intrinsic emits goes to the innermost of `captures`, and
+    /// nowhere when there is none.
+    fn subrun_dispatch(
+        &mut self,
+        captures: &mut Vec<OwnedCaptureEmitter>,
+    ) -> Result<(), ExecutionError> {
         {
             // SAFETY: the view borrows the heap for this scope only and is
             // dropped before any `&mut self.heap` use.
@@ -5595,28 +5630,15 @@ impl BcBifContext<'_, '_> {
             }
         }
         if let Some(idx) = self.state.pending_bif.take() {
-            self.dispatch_pending_bif(idx, null)?;
+            match captures.last_mut() {
+                Some(capture) => self.dispatch_pending_bif(idx, capture)?,
+                None => self.dispatch_pending_bif(idx, &mut NullEmitter)?,
+            }
         }
-        // Capture-emitter lifecycle inside the force sub-run (eu-fgl0).
-        // A `render-as` forced by an intrinsic sets `pending_capture_start`;
-        // consume it here (previously the sub-loop ignored it, letting it
-        // leak into the outer dispatch, which then pushed a spurious late
-        // capture emitter).
-        self.run_subrun_capture_lifecycle()
-    }
-
-    /// Consume any `pending_capture_start` that fired during a force sub-run:
-    /// BIF-internal forcing runs against a `NullEmitter`, so a nested
-    /// `render-as` is created only to validate its format and then discarded.
-    ///
-    /// `capture_end_pending` is deliberately left untouched, so it surfaces
-    /// in the outer dispatch. (Fully capturing a render-as forced inside a force
-    /// sub-run is a known limitation.)
-    fn run_subrun_capture_lifecycle(&mut self) -> Result<(), ExecutionError> {
-        if let Some(format) = self.state.pending_capture_start.take() {
-            let mut capture = OwnedCaptureEmitter::new(&format, self.state.annotation)?;
-            capture.stream_start();
-            drop(capture);
+        if let Some(result) = step_captures(self.state, captures)? {
+            // SAFETY: as above.
+            let view = unsafe { MutatorHeapView::from_raw_heap(self.heap as *const Heap) };
+            machine_return_str(self, view, result)?;
         }
         Ok(())
     }
@@ -8791,47 +8813,28 @@ mod tests {
         );
     }
 
+    /// eu-fgl0, eu-awt2c: a capture starts and ends in the list it is given, so
+    /// that of a force sub-run leaves nothing pending for the run around it.
     #[test]
-    fn drive_to_whnf_consumes_pending_capture_start() {
-        // eu-fgl0: a `render-as` forced inside a force sub-run sets
-        // `pending_capture_start`. The bytecode `drive_to_whnf` sub-loop must
-        // consume it (via `run_subrun_capture_lifecycle`): BIF-internal
-        // render-as runs against a NullEmitter and its capture is discarded, so
-        // nothing leaks into the outer dispatch to push a spurious late capture
-        // emitter.
-        //
-        // This locks in the helper's semantics (consume start, leave end):
-        // flip either behaviour and an assert below fails.
+    fn step_captures_starts_and_ends_a_capture() {
         let (prog, root, gforms) = encode(&dsl::atom(dsl::num(0)), &[]);
         let mut m = bare_machine(prog, root, &gforms);
-        m.state.pending_capture_start = Some("json".to_string());
+        let mut captures = Vec::new();
+
+        m.state.pending_capture_start = Some("text".to_string());
+        assert_eq!(step_captures(&mut m.state, &mut captures).unwrap(), None);
+        assert!(m.state.pending_capture_start.is_none());
+        assert_eq!(captures.len(), 1);
+
         m.state.capture_end_pending = true;
-        {
-            let mut ctx = BcBifContext {
-                state: &mut m.state,
-                program: &m.program,
-                symbol_pool: &mut m.symbol_pool,
-                rcache: &mut m.rcache,
-                test_mode: m.test_mode,
-                heap: &mut m.heap,
-                intrinsics: &m.intrinsics,
-                metrics: &mut m.metrics,
-                clock: &mut m.clock,
-                dump_heap: m.dump_heap,
-                predecode: m.predecode,
-                decoded: &m.decoded,
-            };
-            ctx.run_subrun_capture_lifecycle().unwrap();
-        }
-        assert!(
-            m.state.pending_capture_start.is_none(),
-            "the sub-loop must consume pending_capture_start (was leaking to the outer dispatch)"
-        );
-        // `capture_end_pending` is deliberately left for the outer dispatch.
-        assert!(
-            m.state.capture_end_pending,
-            "capture_end_pending must be left untouched"
-        );
+        let text = step_captures(&mut m.state, &mut captures).unwrap();
+        assert_eq!(text, Some(String::new()));
+        assert!(!m.state.capture_end_pending);
+        assert!(captures.is_empty());
+
+        // An end with no capture under way is an error, not a panic.
+        m.state.capture_end_pending = true;
+        assert!(step_captures(&mut m.state, &mut captures).is_err());
     }
 
     /// eu-oaz72.37: a profiled force sub-run (`BcBifContext::force` →

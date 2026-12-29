@@ -11,9 +11,9 @@ code: -
 primary: user tests/harness/errors/593_format_negative_as_unsigned.eu:1:7
 help-lines: 0
 note-lines: 0
-secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -22,4 +22,9 @@ error: bad value for a format: '%u' needs a whole number that is not negative, a
   ┌─ tests/harness/errors/593_format_negative_as_unsigned.eu:1:7
   │
 1 │ x: -5 str.format("%u")
-  │       ^^^
+  │       ^^^^^^^^^^^^^^^^
+  │       │
+  │       called from here
+  │
+  = while evaluating (outermost first):
+    - x at 593_format_negative_as_unsigned.eu:1:7

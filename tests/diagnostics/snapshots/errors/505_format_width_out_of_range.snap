@@ -11,9 +11,9 @@ code: -
 primary: user tests/harness/errors/505_format_width_out_of_range.eu:2:4
 help-lines: 1
 note-lines: 0
-secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,4 +23,9 @@ error: bad format string: '%65536d' has a width or precision over 65535
   ┌─ tests/harness/errors/505_format_width_out_of_range.eu:2:4
   │
 2 │ r: str.format("%65536d", 42)
-  │    ^^^
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^
+  │    │
+  │    called from here
+  │
+  = while evaluating (outermost first):
+    - r at 505_format_width_out_of_range.eu:2:4

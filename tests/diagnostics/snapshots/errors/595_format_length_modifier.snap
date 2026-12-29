@@ -11,9 +11,9 @@ code: -
 primary: user tests/harness/errors/595_format_length_modifier.eu:1:8
 help-lines: 1
 note-lines: 0
-secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,4 +23,9 @@ error: bad format string: '%ld' is not a recognised printf specifier: 'l' is not
   ┌─ tests/harness/errors/595_format_length_modifier.eu:1:8
   │
 1 │ x: 255 str.format("%ld")
-  │        ^^^
+  │        ^^^^^^^^^^^^^^^^^
+  │        │
+  │        called from here
+  │
+  = while evaluating (outermost first):
+    - x at 595_format_length_modifier.eu:1:8

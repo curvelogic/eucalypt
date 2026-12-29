@@ -12,8 +12,8 @@ primary: user tests/harness/errors/296_bitwise_float_out_of_range.eu:2:26
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,3 +23,6 @@ error: bitwise operations require integer arguments (9223372036854775808 is out 
   │
 2 │ x: 9223372036854775808.0 & 1
   │                          ^
+  │
+  = while evaluating (outermost first):
+    - x at 296_bitwise_float_out_of_range.eu:2:26
