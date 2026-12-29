@@ -80,6 +80,16 @@ class DocExamples(unittest.TestCase):
         self.fails(fence("eu", "x: 1") + "\n## Next\n\n" + fence("yaml", "x: 1"),
                    "not the output of an example")
 
+    def test_expression_alone(self):
+        page = fence("eu", '"a" str.to-upper') + fence("yaml", "A")
+        self.passes(page)
+        self.fails(page.replace("\nA\n", "\nB\n"), "differs")
+        self.fails(fence("eu", '"a" missing'), "unresolved")
+        both = page.replace("upper", 'upper  # => "A"')
+        self.passes(both)
+        self.fails(both.replace('=> "A"', '=> "B"'), "value on line 1")
+        self.passes(fence("eu", "{ doc: \"d\" }"))
+
     # Values beside `# =>`
 
     def test_value_of_expression(self):
