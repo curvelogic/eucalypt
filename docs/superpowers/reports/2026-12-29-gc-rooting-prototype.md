@@ -77,13 +77,23 @@ the order swapped in alternate rounds:
 | `raw` | 1.106 | 1.076 1.067 1.193 1.511 1.071 1.057 1.189 1.176 1.110 1.541 1.103 1.092 |
 | leaf 256 | 1.117 | 1.114 1.095 1.280 1.066 1.119 1.085 1.097 1.126 1.372 1.293 1.106 1.254 |
 
+The assoc runs were too few and too noisy to tell the configurations apart, so
+they were run again: 24 rounds, with the order rotated.
+
+| Configuration | Median | Quartiles | Runs |
+|---|---|---|---|
+| `raw` | 1.571 | 1.552–1.613 | 1.642 1.567 1.572 1.609 2.161 1.647 1.601 1.528 1.536 1.568 1.529 1.521 1.559 1.674 1.531 1.614 2.259 1.576 1.550 1.559 1.589 1.570 1.567 1.597 |
+| `handles` | 1.702 | 1.631–1.948 | 2.332 2.479 2.465 1.930 1.662 1.883 1.926 1.694 1.689 1.962 1.617 1.624 1.629 1.628 1.711 1.638 1.646 1.681 1.627 1.954 1.612 1.814 2.430 1.711 |
+| `scope` | 1.569 | 1.543–1.727 | 1.570 2.094 1.548 1.751 1.529 1.582 2.310 1.648 1.536 2.244 1.549 1.559 1.534 1.524 1.799 1.654 1.543 1.869 1.569 1.546 1.538 1.569 1.626 1.548 |
+
 What this supports:
 
 - A union that roots every node is about 24% slower. The ranges do not overlap.
 - With the opt-out at 256 entries, union differs from today by about 1%, less
   than the spread.
-- `dict.assoc` with rooting at every node is about 4% slower, less than the
-  spread; with one check for each insert there is no measurable cost.
+- `dict.assoc` with rooting at every node is about 8% slower: the medians
+  differ by 8%, and the fastest runs by 6%. With one check for each insert
+  there is no measurable cost.
 - `merge` shows no measurable difference.
 
 It does not show the cost of converting a whole module, or of any other
@@ -99,8 +109,8 @@ calculation, not a measurement.
 
 The same census over the harness (`cargo test --test harness_test`) gave
 28 MiB for the largest call (`LETTERS`), then `PARSE_STRING` 10 MiB, `SET.OF`
-9 MiB and `DICT.MERGE_WITH` 5.6 MiB. It also counted 43,868 `DICT.ASSOC` calls
-that took at least one fresh block, a lower bound on the calls made. The output
+9 MiB and `DICT.MERGE_WITH` 5.6 MiB. It also counted about 21,900 `DICT.ASSOC`
+calls that took at least one fresh block, a lower bound on the calls made. The output
 of that run is not kept.
 
 ## A collection at every allocation

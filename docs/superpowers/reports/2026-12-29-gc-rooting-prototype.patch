@@ -1,5 +1,5 @@
 diff --git a/src/eval/bytecode/machine.rs b/src/eval/bytecode/machine.rs
-index 5f7f0b3..7435d3b 100644
+index 5f7f0b3..ecbc705 100644
 --- a/src/eval/bytecode/machine.rs
 +++ b/src/eval/bytecode/machine.rs
 @@ -979,6 +979,16 @@ fn collect_within_limit(
@@ -19,16 +19,15 @@ index 5f7f0b3..7435d3b 100644
      static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
      *ENABLED.get_or_init(|| std::env::var("EU_GC_SAFEPOINT_COLLECT").as_deref() == Ok("1"))
  }
-@@ -4169,6 +4179,8 @@ impl<'a> BytecodeMachine<'a> {
+@@ -4169,6 +4179,7 @@ impl<'a> BytecodeMachine<'a> {
                  bif.execute(&mut ctx, view, emitter, unsafe { &*args_ptr })
              };
              self.heap.leave_call(call);
 +        census(bif.name(), self.heap.last_call_lines.get());
-+            census(bif.name(), self.heap.last_call_lines.get());
              if let Some(frame) = self.state.bif_frames.pop() {
                  recycle_bif_args(&mut self.state, frame);
              }
-@@ -5983,6 +5995,18 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
+@@ -5983,6 +5994,18 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
          }
      }
  

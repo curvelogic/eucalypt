@@ -229,7 +229,7 @@ builder calls, and that each type is traced fully.
 
 Collecting at every allocation is too slow to run over the whole harness. In
 the prototype 2,042 collections took 80 seconds under full verification, and
-the harness makes at least 43,868 `DICT.ASSOC` calls. So:
+the harness makes at least 21,900 `DICT.ASSOC` calls. So:
 
 - one small fixture for each converted module runs at `=1`, and its test
   requires a minimum number of collections, as
@@ -270,11 +270,11 @@ publish.
 
 | Program | Today | Handles only | With the opt-out |
 |---|---|---|---|
-| 100,000 `dict.assoc` | 1.63 s | 1.70 s, +4%, within the spread | 1.58 s, no slower |
-| 20 unions of 60,000-element sets | 1.07 s | 1.34 s, **+24%** | +1%, within the spread ¹ |
+| 100,000 `dict.assoc` ¹ | 1.57 s | 1.70 s, **+8%** | 1.57 s, no slower |
+| 20 unions of 60,000-element sets | 1.07 s | 1.34 s, **+24%** | +1%, within the spread ² |
 | 400 merges into a 3,000-key block | 2.55 s | 2.58 s, within the spread | not needed |
 
-¹ Measured separately over twelve rounds: 1.106 s today, 1.117 s with it.
+¹ Over 24 rounds. ² Measured separately over twelve rounds: 1.106 s today, 1.117 s with it.
 
 **How conversion is measured.** Ticks do not move, since a tick is a machine
 step and this work is inside one. So each PR reports, before and after, on
@@ -344,7 +344,8 @@ unconditional.
 
 1. **May bounded work opt out of collecting (§6)?**
    Recommended: **yes**, limited to 1,024 allocations and checked by the
-   stress mode. Without it, large set unions are about 24% slower.
+   stress mode. Without it, large set unions are about 24% slower and dict inserts
+   about 8%, both over the budget of decision 3.
 2. **Convert every built-in, or stop after the large ones (step 5)?**
    Recommended: **every one.** The small ones gain no memory, but only when
    the last is done can the compiler refuse a raw pointer everywhere, which is
