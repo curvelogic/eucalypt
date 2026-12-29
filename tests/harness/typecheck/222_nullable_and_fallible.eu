@@ -27,3 +27,29 @@ null-to-fallible: takes-fallible(may-be-null(1))
 both: may-fail(1)
 
 fine: [takes-fallible(may-fail(1)), takes-null(null), takes-null(1), takes-null(may-be-null(1))]
+
+# A type variable that a call has still to solve takes any type, `T!` included,
+# so none of these warns.
+passed-on: [
+  [1, 2] nth(1) //=> 2,
+  [1, 2] nth(1) identity,
+  pair(:a, nth(0, [1])),
+  cons(nth(0, [1, 2]), [3]),
+  uncurry(const, [nth(0, [1]), 2]),
+  if(true, nth(0, [1]), 2) identity
+]
+
+` { type: s"[a] → a!" }
+first-if-any(xs): xs nth(0) identity
+
+# The result may still fail, so it warns where it must not.
+used-after: ([1] nth(0) //=> 1) + 1
+returned: [1] nth(0) identity total
+
+# In the body of a function, a variable of its own type is one that the caller
+# has chosen, which is not a `T!`.
+` { type: s"[a] → a" }
+first-of(xs): xs nth(0)
+
+` { type: s"(a → b) → [a] → b" }
+apply-to-first(f, xs): f(xs nth(0))

@@ -1,0 +1,32 @@
+{ doc: "The type of a list does not say how long it is, so an argument that is a list is accepted for a tuple when its items suit, and only then (eu-xind0.27)." }
+
+` { type: s"[[number]]" }
+rows: [[1, 2], [3, 4]]
+
+` { type: s"[number]" }
+row: [1, 2]
+
+` { type: s"[number | string]" }
+mixed: [1, "a"]
+
+` { type: s"(number, number) → number" }
+sum-pair(p): p foldl(+, 0)
+
+` { type: s"(number, string) → any" }
+labelled(p): p
+
+accepted: [
+  rows map(sort-nums) uncurry(zip-with(-)),
+  uncurry(zip-with(-), rows),
+  sum-pair(row),
+  rows map(sum-pair),
+  labelled(mixed),
+  if(row nil?, 0, sum-pair(row)),
+  rows dict.of
+]
+
+wrong-items: labelled(row)
+wrong-items-within: rows map(labelled)
+empty-pair: dict.of[[1, 2], []]
+wrong-length: sum-pair([1, 2, 3])
+wrong-among-items: sum-pair(mixed)
