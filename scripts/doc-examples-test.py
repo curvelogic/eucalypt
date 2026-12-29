@@ -289,6 +289,7 @@ class DocExamples(unittest.TestCase):
                      "echo `echo a # b` ; rm x", "echo \\$'a\\' | rm x",
                      "echo \"`echo \\`rm x\\``\"", "echo a\\`; rm x",
                      "echo ${x:- #} ; rm x", 'echo "${x:-" #"}" ; rm x',
+                     'echo "$\\\n(rm x)"', "echo a \\>& rm x",
                      "cat <<E\necho it's\nE\nrm x; echo '",
                      "echo \"\\\"\" | rm x"):
             self.passes(fence("sh", code) + fence("eu", "x: 1"),
@@ -393,6 +394,7 @@ class DocExamples(unittest.TestCase):
         check(fence("eu,typo", "x: missing"), 1)
         check(fence("eu", "x:", "1 + 1"), 0)
         check(fence("eu,typo", "x: 1"), 0)
+        check(fence("eu", "xs: iterate(+ 1, 0)", "take(3)"), 0)
         check(fence("eu,typo,notest", "x: missing"), 0)
         check(fence("eu,fails", "x: missing") + fence("text", "wrong"), 0)
         check(fence("eu,fails", "x: 1"), 1)
