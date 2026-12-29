@@ -45,7 +45,7 @@ drops the layers that carry no meaning: `[:a-lit [:a-num 42]]` becomes
 | `[:a-op, "+"]` | an operator |
 | `[:a-soup, e, …]` | items in a row, precedence not yet applied: `x + 1` |
 | `[:a-paren, e]` | `(e)` |
-| `[:a-args, e, …]` | the arguments of the item before: `(1, 2)`, `[1, 2]`, `{a: 1}` |
+| `[:a-args, e, …]` | the arguments of the item before: `(1, 2)` in `f(1, 2)`. `f[1, 2]` is the same as `f([1, 2])`: one argument, an `a-list` |
 | `[:a-list, e, …]` | `[1, 2]` |
 | `[:a-block, item, …]` | `{ … }`; the items are below |
 | `[:a-string, part, …]` | a string with interpolation; a part is a string or an `a-interp` |
@@ -187,16 +187,32 @@ table: {
 
 | To | Write |
 |----|-------|
-| read a file as a tree | `code@lib.eu` as an input or in `import:` |
+| read a file as a tree | `lib=code@lib.eu`, as an input or in `import:` |
 | read some text | `"x + 1" parse-as(:code)` |
 | write a program's result as source | `eu gen.eu -x code` |
 | write source to a string | `tree render-as(:code)` |
 | look at the tree of a file | `eu dump ast --embed lib.eu`, or `eu code@lib.eu -x eu` |
 
 `code` joins the formats that these commands already take, and reading it runs
-nothing, as with any other data. `parse-as(:code)` reads a unit if the text is
-one and an expression otherwise. `eu dump ast --embed` writes the trees of the
-files named and not of the prelude, whose tree is 620 kB [ran].
+nothing, as with any other data. An import needs its name (`lib=`), because a
+tree is a list, and a list imported without a name is dropped today [ran].
+`eu dump ast --embed` writes the trees of the files named and not of the
+prelude, whose tree is 620 kB [ran].
+
+**A file is always a unit; text is an expression if it can be.** The parser
+accepts `x + 1` as a unit too, one with metadata and no declarations, so
+`parse-as(:code)` tries an expression first:
+
+| Text | Tree |
+|------|------|
+| `x + 1` | an `a-soup` |
+| `{ a: 1 }` | an `a-block` |
+| `a: 1` | an `a-unit`, as it is not an expression |
+| nothing, or only comments | `[:a-unit]` |
+
+So text that holds only a unit's metadata is read as that expression. A program
+that needs a unit in every case can read a file with `code@`. If the text is
+neither, the error is the one for a unit.
 
 **The result is checked before it is written.** The writer parses its own
 output and compares the trees, as `eu fmt` does, allowing for the two rules in
@@ -272,8 +288,8 @@ under a declaration of the same name, or in a string, so it is left out.
 **What the trial showed** [ran]. The throwaway reader and writer were run over
 all 1,237 `.eu` files in the repository.
 
-- 36 do not parse. Of the other 1,201, 1,194 came back as the same tree. The
-  remaining 7 are tests of errors, and hold syntax that is wrong on purpose.
+- 39 do not parse. Of the other 1,198, 1,194 came back as the same tree. The
+  remaining 4 are tests of errors, and hold syntax that is wrong on purpose.
 - The rewritten top-level harness programs were then run with `eu test`: 220 of
   222 pass. The other two behave the same before they are rewritten: one fails
   here, and one takes over the 20 seconds allowed.
@@ -310,7 +326,9 @@ room for each:
    and blocks (`{ tag: :name, name: "x" }`), which are longer and unlike the
    other embeddings.
 2. **One new format, `code`, for reading and writing (§5),** and no
-   `parse-embed: :AST` in the first version. *Recommended: yes.*
+   `parse-embed: :AST` in the first version. `parse-as(:code)` reads text as an
+   expression if it can, and as a unit if not. *Recommended: yes.* The
+   alternative for text is two formats, one for each.
 3. **Comments, spacing and locations are lost on reading (§4).**
    *Recommended: yes.* Locations can be added later without breaking anything.
    Keeping comments later would add nodes that programs must skip.
@@ -325,10 +343,12 @@ room for each:
 Three beads, in this order, each a PR:
 
 1. **Write trees:** `-x code` and `render-as(:code, …)`, the errors in §7, and
-   the format reference. It fills in the stubs in `src/syntax/export/embed.rs`
-   and `pretty.rs`.
-2. **Read trees:** `code@`, `parse-as(:code, …)` and `eu dump ast --embed`, the
-   conformance tests, and a guide page with the examples in §3.
+   the format reference. The writer checks its output by reading it back, so
+   this builds the reader too, inside `eu` only. It fills in the stubs in
+   `src/syntax/export/embed.rs` and `pretty.rs`.
+2. **Let programs read trees:** `code@`, `parse-as(:code, …)` and
+   `eu dump ast --embed`, the conformance tests, and a guide page with the
+   examples in §3.
 3. **`quote: :ast`** on a declaration.
 
 Steps 2 and 3 are what eu-qvk (*Quote-embed inputs*) asks for, so it closes
