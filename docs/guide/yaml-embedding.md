@@ -105,10 +105,14 @@ A function is not data, so the output has no `greet`, with or without
 function is usually a mistake, such as a missing argument, so that gives a
 warning:
 
-```yaml
+```yaml,file=f.yaml
 x: 2
 double: !eu "(_ * x)"
 four: !eu double(2)
+```
+
+```sh,warns
+eu f.yaml
 ```
 
 ...will render as:
@@ -123,6 +127,7 @@ four: 4
 ```text
 warning: the '!eu' value 'double' is a function, so the output leaves it out
   ┌─ f.yaml:2:13
+...
 ```
 
 ## The escape hatch
