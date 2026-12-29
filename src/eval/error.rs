@@ -358,12 +358,12 @@ const STR_NAMESPACE_STRING_NOTE: &str = "note: 'str' is a namespace of string fu
 
 /// The notes for a native of type `found` where a value with one of the data
 /// tags `expected` was wanted: for a scalar, those for the same scalar boxed.
-fn native_mismatch_notes(found: &str, expected: &[u8], ev: &Evidence) -> Vec<String> {
+fn native_mismatch_notes(found: &IntrinsicType, expected: &[u8], ev: &Evidence) -> Vec<String> {
     let boxed = match found {
-        "number" => DataConstructor::BoxedNumber,
-        "string" => DataConstructor::BoxedString,
-        "symbol" => DataConstructor::BoxedSymbol,
-        "datetime" => DataConstructor::BoxedZdt,
+        IntrinsicType::Number => DataConstructor::BoxedNumber,
+        IntrinsicType::String => DataConstructor::BoxedString,
+        IntrinsicType::Symbol => DataConstructor::BoxedSymbol,
+        IntrinsicType::ZonedDateTime => DataConstructor::BoxedZdt,
         _ => return vec![],
     };
     data_tag_mismatch_notes(boxed.tag(), expected, ev)
@@ -1061,11 +1061,11 @@ fn format_cannot_return_fun(expected_tags: &[u8]) -> String {
 
 /// Format the error for a native of type `found` where a value with one of
 /// the data tags `expected` was wanted.
-fn format_native_mismatch(found: &str, expected: &[u8]) -> String {
+fn format_native_mismatch(found: &IntrinsicType, expected: &[u8]) -> String {
     if expected.is_empty() {
         format!(
-            "type mismatch: received {} {found} where a block or list was expected",
-            article(found)
+            "type mismatch: received {} where a block or list was expected",
+            crate::eval::stg::support::with_article(found)
         )
     } else {
         format!(
@@ -1449,8 +1449,8 @@ pub enum ExecutionError {
     /// `NoBranchForDataTag` where the value found is held as a native: a set
     /// or a vec, say, or a number just computed. The type found and the data
     /// tags expected.
-    #[error("{}", format_native_mismatch(.1.0, &.1.1))]
-    NoBranchForNative(Smid, Box<(&'static str, Vec<u8>)>),
+    #[error("{}", format_native_mismatch(&.1.0, &.1.1))]
+    NoBranchForNative(Smid, Box<(IntrinsicType, Vec<u8>)>),
     /// The third field is the function's own annotation, used as the
     /// primary location when it lies in a user file (eu-oaz72.151), as for
     /// `UnexpectedFunction`; invalid when the function has none.
@@ -2221,13 +2221,13 @@ impl ExecutionError {
             ExecutionError::NoBranchForNative(_, detail)
                 if detail.1.is_empty() || detail.1.contains(&DataConstructor::ListCons.tag()) =>
             {
-                let type_desc = detail.0;
+                let is_string = detail.0 == IntrinsicType::String;
                 let mut notes = vec![
                     "list operations such as 'head', 'tail', '++', 'map', 'filter' require \
                      list arguments"
                         .to_string(),
                 ];
-                if type_desc == "string" && (ev.line_has_word("head") || ev.line_has_word("tail")) {
+                if is_string && (ev.line_has_word("head") || ev.line_has_word("tail")) {
                     // This type description arises in two common scenarios:
                     // 1. The user passed an actual string to a list operation (e.g. '++').
                     // 2. The user called 'head' or 'tail' on an empty list — eucalypt
@@ -2243,14 +2243,14 @@ impl ExecutionError {
                          'if(xs nil?, default, xs head)'"
                             .to_string(),
                     );
-                } else if type_desc != "string" {
+                } else if !is_string {
                     notes.push(
                         "check that the value is a list before applying list operations; \
                          use 'nil?' to test for an empty list"
                             .to_string(),
                     );
                 }
-                if type_desc == "string" && ev.line_has_operator("++") {
+                if is_string && ev.line_has_operator("++") {
                     notes.push(
                         "note: to concatenate strings, use string interpolation \
                          or 'str.join-on' on a list of strings; '++' is for list append"
@@ -2260,7 +2260,7 @@ impl ExecutionError {
                 notes
             }
             ExecutionError::NoBranchForNative(_, detail) => {
-                native_mismatch_notes(detail.0, &detail.1, &ev)
+                native_mismatch_notes(&detail.0, &detail.1, &ev)
             }
             ExecutionError::BlackHole(_) => {
                 vec![

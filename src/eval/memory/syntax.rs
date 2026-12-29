@@ -79,8 +79,8 @@ impl Native {
             Native::Dict(_) => "dict",
             Native::NdArray(_) => "array",
             Native::Vec(_) => "vec",
-            Native::Prng(_) => "random number stream",
-            Native::Producer(_) => "stream",
+            Native::Prng(_) => "prng",
+            Native::Producer(_) => "producer",
         }
     }
 }

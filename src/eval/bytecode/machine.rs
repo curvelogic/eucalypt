@@ -34,6 +34,7 @@ use crate::eval::memory::string::HeapString;
 use crate::eval::memory::symbol::{SymbolId, SymbolPool};
 use crate::eval::memory::syntax::{Native, Ref, RefPtr};
 use crate::eval::stg::render_to_string::OwnedCaptureEmitter;
+use crate::eval::stg::support::native_type;
 use crate::eval::stg::tags::{DataConstructor, Tag};
 
 use super::program::{read_u16, read_u32, read_u8};
@@ -1927,7 +1928,7 @@ pub fn return_native(
                 return Err(ExecutionError::NoBranchForNative(
                     ann,
                     Box::new((
-                        value.type_description(),
+                        native_type(&value),
                         branch_table_expected(&branch_table, min_tag),
                     )),
                 ));
@@ -1961,7 +1962,7 @@ pub fn return_native(
                 return Err(ExecutionError::NoBranchForNative(
                     ann,
                     Box::new((
-                        value.type_description(),
+                        native_type(&value),
                         branch_pool_expected(decoded, branch_start, branch_len, min_tag),
                     )),
                 ));
@@ -2017,7 +2018,7 @@ pub fn return_native(
             };
             return Err(ExecutionError::NoBranchForNative(
                 ann,
-                Box::new((value.type_description(), vec![DataConstructor::Block.tag()])),
+                Box::new((native_type(&value), vec![DataConstructor::Block.tag()])),
             ));
         }
         BcContinuation::CaptureEnd => {
