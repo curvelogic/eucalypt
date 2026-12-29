@@ -991,7 +991,22 @@ fn safepoint_collect_enabled() -> bool {
 /// left on the stack sets `capture_end_pending`, whereupon the captured text is
 /// to become the machine's current value. `captures` holds the captures under
 /// way in the run whose stack that is, innermost last.
+///
+/// It runs after every step, so the usual answer, nothing to do, is inlined.
+#[inline(always)]
 fn step_captures(
+    state: &mut BcMachineState,
+    captures: &mut Vec<OwnedCaptureEmitter>,
+) -> Result<Option<String>, ExecutionError> {
+    if state.pending_capture_start.is_none() && !state.capture_end_pending {
+        return Ok(None);
+    }
+    change_captures(state, captures)
+}
+
+/// The work of [`step_captures`] when a capture starts or ends.
+#[cold]
+fn change_captures(
     state: &mut BcMachineState,
     captures: &mut Vec<OwnedCaptureEmitter>,
 ) -> Result<Option<String>, ExecutionError> {
