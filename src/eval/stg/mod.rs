@@ -168,6 +168,7 @@ fn standard_intrinsics() -> Vec<Box<dyn StgIntrinsic>> {
     rt.add(Box::new(render::RenderBlockItems));
     rt.add(Box::new(render::RenderKv));
     rt.add(Box::new(render::RenderOmit));
+    rt.add(Box::new(render::MaySuppress));
     rt.add(Box::new(render::RenderDoc));
     rt.add(Box::new(render::Saturated));
     rt.add(Box::new(render::Suppresses));

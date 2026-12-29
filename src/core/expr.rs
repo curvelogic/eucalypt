@@ -1908,6 +1908,14 @@ pub fn renumber_bound_vars<F: Fn(u32, u32) -> (u32, u32)>(
     }
 }
 
+/// Where the value of a declaration is written, without its metadata.
+pub fn written_smid(expr: &RcExpr) -> Smid {
+    match &*expr.inner {
+        Expr::Meta(_, body, _) => written_smid(body),
+        _ => expr.smid(),
+    }
+}
+
 /// Return `true` if `expr` has `export: :internal` in its outermost `Meta` wrapper.
 ///
 /// Used by:

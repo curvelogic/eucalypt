@@ -6082,6 +6082,39 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         self.cons_of(closure).map(|(tag, _, _)| tag)
     }
 
+    fn named_value(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> AbiClosure {
+        let AbiClosure::Byte(value) = closure;
+        self.follow_aliases(view, value.clone(), true)
+            .map_or_else(|_| closure.clone(), AbiClosure::Byte)
+    }
+
+    fn only_builds_data(&self, closure: &AbiClosure) -> bool {
+        let AbiClosure::Byte(BcValue::Closure(c)) = closure else {
+            return false;
+        };
+        if c.arity() > 0 {
+            return false;
+        }
+        let code = self.program.code.as_slice();
+        let mut pc = peek_pc(self.decoded, c);
+        // A node comes after its body in the code, so this ends.
+        loop {
+            match Op::from_u8(read_u8(code, &mut pc)) {
+                Some(Op::Cons) => return true,
+                Some(Op::Let | Op::LetRec) => {
+                    for _ in 0..read_u32(code, &mut pc) {
+                        read_form_header(code, &mut pc);
+                    }
+                }
+                Some(Op::Ann) => {
+                    read_u32(code, &mut pc);
+                }
+                _ => return false,
+            }
+            pc = read_u32(code, &mut pc) as usize;
+        }
+    }
+
     fn written_at(&self, closure: &AbiClosure) -> Smid {
         match closure {
             AbiClosure::Byte(BcValue::Closure(c)) => self

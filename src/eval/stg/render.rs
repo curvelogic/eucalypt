@@ -6,8 +6,8 @@ use crate::{
         emit::Emitter,
         error::ExecutionError,
         machine::intrinsic::{
-            CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, Omission, OmittedValue,
-            StgIntrinsic,
+            AbiClosure, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, Omission,
+            OmittedValue, StgIntrinsic,
         },
         memory::{
             mutator::MutatorHeapView,
@@ -504,6 +504,10 @@ impl CallGlobal1 for RenderKv {}
 /// RENDER_OMIT(kv, value): note a field that the output leaves out because
 /// its value is a function, unless its metadata asks for that. An IO action
 /// that nothing has performed is a function too, of the world.
+///
+/// The value has been evaluated already, to find that it is a function. Its
+/// metadata has not, and evaluating it here could fail a run whose output
+/// never needed it, so `MAY_SUPPRESS` does no evaluation that could fail.
 pub struct RenderOmit;
 
 impl StgIntrinsic for RenderOmit {
@@ -518,12 +522,13 @@ impl StgIntrinsic for RenderOmit {
                 local(1),
                 // [meta body] [kv v]
                 switch(
-                    Suppresses.global(lref(0)),
+                    MaySuppress.global(lref(0)),
                     vec![
                         (DataConstructor::BoolTrue.tag(), unit()),
+                        // The body can have metadata of its own.
                         (
                             DataConstructor::BoolFalse.tag(),
-                            app_bif(self.bif_index(), vec![lref(2), lref(1)]),
+                            self.global(lref(2), lref(1)),
                         ),
                     ],
                 ),
@@ -561,6 +566,78 @@ impl StgIntrinsic for RenderOmit {
 
 impl CallGlobal2 for RenderOmit {}
 
+/// MAY_SUPPRESS(meta): whether metadata asks for its value to be left out of
+/// the output, or could if it were evaluated. It evaluates no more than a
+/// block literal, whose values it leaves alone, so it cannot fail.
+pub struct MaySuppress;
+
+/// The most entries of a metadata block that [`MaySuppress`] looks at.
+const METADATA_ENTRY_LIMIT: usize = 1000;
+
+/// The value of `export` in metadata: `None` if finding it takes evaluation
+/// that could fail or not end, `Some(None)` if there is none.
+fn known_export(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    meta: &AbiClosure,
+) -> Option<Option<Native>> {
+    let mut meta = machine.named_value(view, meta);
+    if machine.only_builds_data(&meta) {
+        meta = machine.force(meta).ok()?;
+    }
+    if machine.data_tag(view, &meta) != Some(DataConstructor::Block.tag()) {
+        // Metadata that is a string, a symbol or a number exports nothing.
+        return machine.value_native(view, &meta).map(|_| None);
+    }
+    let mut entries = machine.named_value(view, &machine.data_field(view, &meta, 0)?);
+    for _ in 0..METADATA_ENTRY_LIMIT {
+        let tag = machine.data_tag(view, &entries)?;
+        if tag == DataConstructor::ListNil.tag() {
+            return Some(None);
+        }
+        if tag != DataConstructor::ListCons.tag() {
+            return None;
+        }
+        let pair = machine.named_value(view, &machine.data_field(view, &entries, 0)?);
+        if machine.data_tag(view, &pair)? != DataConstructor::BlockPair.tag() {
+            return None;
+        }
+        let key = machine.value_native(view, &machine.data_field(view, &pair, 0)?)?;
+        if matches!(key, Native::Sym(id) if machine.symbol_pool().resolve(id) == "export") {
+            let value = machine.data_field(view, &pair, 1)?;
+            return machine.value_native(view, &value).map(Some);
+        }
+        entries = machine.named_value(view, &machine.data_field(view, &entries, 1)?);
+    }
+    None
+}
+
+impl StgIntrinsic for MaySuppress {
+    fn name(&self) -> &str {
+        "MAY_SUPPRESS"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let meta = machine.resolve_closure(view, &args[0])?;
+        let may = match known_export(machine, view, &meta) {
+            Some(Some(Native::Sym(id))) => {
+                matches!(machine.symbol_pool().resolve(id), "suppress" | "internal")
+            }
+            Some(_) => false,
+            None => true,
+        };
+        machine_return_bool(machine, view, may)
+    }
+}
+
+impl CallGlobal1 for MaySuppress {}
+
 #[cfg(test)]
 pub mod tests {
 
@@ -595,6 +672,7 @@ pub mod tests {
             Box::new(RenderBlockItems),
             Box::new(RenderKv),
             Box::new(RenderOmit),
+            Box::new(MaySuppress),
             Box::new(Saturated),
             Box::new(Suppresses),
             Box::new(block::Kv),

@@ -1408,7 +1408,7 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
         // Emit and render pipeline
         "EMIT0" | "EMITx" | "EMITT" | "EMITF" | "EMIT[" | "EMIT]" | "EMIT{" | "EMIT}" | "EMIT<"
         | "EMIT>" | "EMITTAGx" | "EMITTAG[" | "EMITTAG{" | "RENDER" | "RENDER_ITEMS"
-        | "RENDER_BLOCK_ITEMS" | "RENDER_KV" | "RENDER_OMIT" | "RENDER_DOC"
+        | "RENDER_BLOCK_ITEMS" | "RENDER_KV" | "RENDER_OMIT" | "MAY_SUPPRESS" | "RENDER_DOC"
         | "DICT.RENDER_VIEW" => None,
         // Boolean / saturation / internal control
         "AND" | "OR" | "SATURATED" => None,

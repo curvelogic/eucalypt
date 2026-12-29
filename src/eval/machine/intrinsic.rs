@@ -177,6 +177,14 @@ pub trait IntrinsicMachine {
     /// data constructor; `None` otherwise.
     fn data_tag(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> Option<Tag>;
 
+    /// The value that a closure stands for, when it only names another.
+    /// Nothing is evaluated.
+    fn named_value(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> AbiClosure;
+
+    /// Whether evaluating a closure only builds a data value, as evaluating a
+    /// block literal does: that cannot fail, nor go on for ever.
+    fn only_builds_data(&self, closure: &AbiClosure) -> bool;
+
     /// Where the source gives the value of a block pair, if that is known.
     fn written_at(&self, pair: &AbiClosure) -> Smid;
 

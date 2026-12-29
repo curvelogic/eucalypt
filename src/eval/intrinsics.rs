@@ -1367,6 +1367,11 @@ lazy_static! {
             ty: function(vec![any(), any(), unit()]).unwrap(),
             strict: vec![],
     },
+    Intrinsic {
+            name: "MAY_SUPPRESS",
+            ty: function(vec![any(), bool_()]).unwrap(),
+            strict: vec![],
+    },
     ];
 }
 

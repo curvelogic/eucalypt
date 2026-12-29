@@ -27,7 +27,11 @@ whole one, so that it reads back as a float. An integer has neither.
 
 Output leaves out a field whose value is a function. If the value is an IO
 action that nothing performed, or a YAML file gives it with an `!eu` tag, a
-warning on standard error names the field.
+warning on standard error names the field and shows where it is written.
+There is no warning if the field's metadata has `export: :suppress`, or is
+the result of a function or a merge, which `eu` does not evaluate to find
+out. If a deep merge (`<<`) combines two values of the field, the warning
+shows no place, and there is none for an `!eu` function.
 
 EDN output writes a symbol as a keyword (`:name`), or as a string if that
 could not be read back. A keyword cannot hold a space, for example. EDN
