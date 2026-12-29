@@ -451,6 +451,9 @@ the program you are running may perform shell execution.
 
 ### Usage with IO targets
 
+`io.env` is not behind the flag: any `.eu` file, an imported one included, can
+read the environment variables that `eu` was started with.
+
 IO programmes typically use the `:io` monadic block syntax and are run with a
 named target:
 
@@ -870,6 +873,24 @@ directory of the repository.
 A failed send of diagnostics or a refresh request does not end the server
 by itself: it logs the drop to stderr and carries on until the client ends
 the session.
+
+## Exit Codes
+
+| Command | 0 | 1 | 2 |
+|---------|---|---|---|
+| `eu run` and a bare `eu file.eu` | the output was written | an input could not be read or parsed, evaluation or output failed, or `--strict` found a warning | the `--statistics-file` could not be written |
+| `eu dump` | the dump was written; up to `demands`, eucalypt source that does not parse is dumped without the part that could not be parsed | an input could not be read or parsed, except as in the 0 column | |
+| `eu list-targets` | the listing was written | an input could not be read or parsed | |
+| `eu test` | every test passed or was skipped | a test failed | no tests were found, or a file could not be read or parsed |
+| `eu check` | the files were checked | a file could not be checked, or `--strict` found a warning | |
+| `eu fmt` | the files were formatted, or need no formatting | with `--check`, a file would be reformatted | a file could not be read, parsed or written |
+| `eu doc` | the documentation was written | no file was named | a file could not be read |
+| `eu error` | the code was explained | there is no such code | |
+| `eu lsp` | see [Language Server Protocol](#language-server-protocol) | | |
+
+A usage error, such as an option that does not exist, is 2 for every command.
+A command whose output pipe is closed, as by `eu file.eu | head`, exits with 0,
+except that `eu test` still exits with the result of its tests.
 
 ## Version Assertions
 

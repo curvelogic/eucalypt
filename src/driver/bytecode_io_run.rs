@@ -303,6 +303,7 @@ pub fn io_run(
             }
 
             Ok(DataConstructor::IoFail) => {
+                let call_site = machine.fallback_annotation();
                 let error_value = args
                     .into_iter()
                     .nth(1)
@@ -312,11 +313,14 @@ pub fn io_run(
                     .ok()
                     .and_then(|c| machine.whnf_scalar_string(&c))
                     .unwrap_or_else(|| "IO monad failure".to_string());
-                return Err(IoRunError::Fail(msg));
+                return Err(IoRunError::Fail(call_site, msg));
             }
 
             Ok(DataConstructor::IoAction) => {
-                if !allow_io {
+                // `io.fail` performs nothing: it stops with its message
+                // whether or not IO is allowed.
+                let fails = machine.peel_io_spec_tag(args[1].clone()).as_deref() == Some("io-fail");
+                if !allow_io && !fails {
                     // The live annotation register has typically been reset
                     // to invalid by unstamped prelude code between the user
                     // call site and this yield point (io.shell/io.fail/etc.

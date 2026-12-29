@@ -939,7 +939,6 @@ const YAML_FLOAT_REGEX: &str = r"^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-
 lazy_static! {
     /// Compiled regex set for YAML scalar tag inference.
     /// Compiled once and reused for all plain scalar processing.
-    #[allow(clippy::trivial_regex)]
     static ref YAML_SCALAR_PATTERNS: RegexSet = RegexSet::new([
         r"^[nN]ull$",
         r"^NULL$",

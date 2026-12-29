@@ -790,6 +790,7 @@ impl<'smap> Desugarer<'smap> {
         fmt: Option<String>,
         validations: Vec<String>,
         has_checks: bool,
+        requires_io: bool,
     ) {
         let tgt = Target::new(
             target,
@@ -798,7 +799,8 @@ impl<'smap> Desugarer<'smap> {
             self.stack.iter().map(String::clone).collect(),
             validations,
         )
-        .with_checks(has_checks);
+        .with_checks(has_checks)
+        .with_requires_io(requires_io);
         self.targets.insert(tgt);
     }
 

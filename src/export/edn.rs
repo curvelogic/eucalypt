@@ -15,6 +15,9 @@ use std::io::Write;
 #[derive(Clone, Debug)]
 pub enum Ordered {
     Scalar(Value),
+    /// A whole number, too large for an integer, that must read back as a
+    /// float
+    LargeFloat(f64),
     Vector(Vec<Ordered>),
     Map(Vec<(Ordered, Ordered)>),
 }
@@ -23,6 +26,7 @@ impl fmt::Display for Ordered {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Ordered::Scalar(value) => write!(f, "{value}"),
+            Ordered::LargeFloat(n) => write!(f, "{n:e}"),
             Ordered::Vector(items) => {
                 f.write_str("[")?;
                 for (i, item) in items.iter().enumerate() {
@@ -51,6 +55,16 @@ impl AsKey<Ordered> for Ordered {
 
 impl FromPrimitive for Ordered {
     fn from_primitive(_metadata: RenderMetadata, primitive: &Primitive) -> Self {
+        // A whole float is written without a point, as in every other format,
+        // but past 64 bits that would be an integer no reader here takes.
+        if let Primitive::Num(n) = primitive {
+            if let Some(f) = n
+                .as_f64()
+                .filter(|f| n.is_f64() && f.abs() >= 2f64.powi(63))
+            {
+                return Ordered::LargeFloat(f);
+            }
+        }
         Ordered::Scalar(match primitive {
             Primitive::Null => Value::Nil,
             Primitive::Bool(b) => Value::Boolean(*b),

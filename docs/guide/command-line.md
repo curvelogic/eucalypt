@@ -230,6 +230,9 @@ home: io.env lookup-or(:HOME, "/tmp")
 path: io.env lookup(:PATH)
 ```
 
+This needs no flag: any `.eu` file, an imported one included, can read every
+environment variable that `eu` was started with.
+
 ## Random Seed
 
 By default, random numbers use system entropy. Use `--seed` for

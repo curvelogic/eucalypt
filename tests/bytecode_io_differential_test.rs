@@ -98,12 +98,11 @@ fn io_shell_with_stdin_pipes_the_option_block_field() {
     // refuses piped stdin outright ("missing mandatory parameter: Path"),
     // so it cannot stand in for Unix's `cat`. Rather than gate the
     // assertion away on Windows (which would silently resurrect the exact
-    // vacuous-differential defect this PR eliminates — the old bc-vs-hs
-    // form "passed" there too, because both engines drove the identical
-    // failing `pwsh` invocation and "agreed"), pick a platform-appropriate
-    // stdin-consuming command so the property under test — the `stdin`
-    // option-block field is genuinely piped into the shelled-out process —
-    // is exercised for real on both platforms.
+    // vacuous-differential defect: a comparison "passes" there when both
+    // sides drive the identical failing `pwsh` invocation and "agree"), pick
+    // a platform-appropriate stdin-consuming command so the property under
+    // test — the `stdin` option-block field is genuinely piped into the
+    // shelled-out process — is exercised for real on both platforms.
     let cmd = if cfg!(windows) {
         // Reads the raw redirected stdin stream directly (no dependence on
         // PowerShell's `$input` pipeline-object semantics).

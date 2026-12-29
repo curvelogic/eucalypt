@@ -87,6 +87,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::iter;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use super::io::{
     create_args_pseudoblock, create_io_pseudoblock, create_io_pseudoblock_deterministic,
@@ -111,7 +112,11 @@ enum FsInput {
     /// inside it is fair to blame — including a library they have deliberately
     /// shadowed on the lib path, or are running directly, since in both cases
     /// they are working on it.
-    UserFile(String),
+    UserFile {
+        text: String,
+        /// Where it was found.
+        path: PathBuf,
+    },
     /// Served from a library baked into the binary, because the filesystem had
     /// no such file. The user has never seen this text, so a location inside it
     /// must never become a diagnostic's primary label.
@@ -127,7 +132,7 @@ impl FsInput {
     /// The text, discarding its origin.
     fn into_text(self) -> String {
         match self {
-            FsInput::UserFile(text) | FsInput::BakedInResource(text) => text,
+            FsInput::UserFile { text, .. } | FsInput::BakedInResource(text) => text,
         }
     }
 }
@@ -168,6 +173,17 @@ fn tidy_path(path: &Path) -> PathBuf {
     tidy
 }
 
+/// The one name by which to know the file at `path`, whatever links or `..`
+/// lead to it. The file itself need not exist.
+pub fn canonical_path(path: &Path) -> PathBuf {
+    path.canonicalize()
+        .or_else(|error| match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => Ok(parent.canonicalize()?.join(name)),
+            _ => Err(error),
+        })
+        .unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// A loader for source code that stores the bytes for error reporting
 /// and manages the evolution of code through parse, translation to
 /// core and manipulation as the final core expression syntax which
@@ -179,6 +195,10 @@ pub struct SourceLoader {
     locators: HashMap<Locator, usize>,
     /// Access to source file text
     files: SimpleFiles<String, String>,
+    /// Where each of the user's files was read from, by its id in `files`
+    paths: HashMap<usize, PathBuf>,
+    /// Text to read in place of what is on disk: see [`Self::with_open_files`]
+    open_files: HashMap<PathBuf, Arc<str>>,
     /// Parsed ASTs  pending core translation
     asts: HashMap<usize, ParsedAst>,
     /// Parsed core exprs pending core translation (YAML, JSON etc.)
@@ -276,6 +296,8 @@ impl Default for SourceLoader {
             resources: Resources::default(),
             locators: HashMap::new(),
             files: SimpleFiles::new(),
+            paths: HashMap::new(),
+            open_files: HashMap::new(),
             asts: HashMap::new(),
             cores: HashMap::new(),
             imports: ImportGraph::default(),
@@ -317,6 +339,8 @@ impl SourceLoader {
             resources: Resources::default(),
             locators: HashMap::new(),
             files: SimpleFiles::new(),
+            paths: HashMap::new(),
+            open_files: HashMap::new(),
             asts: HashMap::new(),
             cores: HashMap::new(),
             imports: ImportGraph::default(),
@@ -348,6 +372,14 @@ impl SourceLoader {
             stdin: None,
             json_diagnostics: false,
         }
+    }
+
+    /// Read these texts in place of the files that have them as their
+    /// [`canonical_path`]. For the language server, where an imported file
+    /// may be open, with edits that are not saved.
+    pub fn with_open_files(mut self, open_files: HashMap<PathBuf, Arc<str>>) -> Self {
+        self.open_files = open_files;
+        self
     }
 
     /// Set the command-line arguments for the __ARGS pseudoblock
@@ -583,7 +615,7 @@ impl SourceLoader {
             .iter()
             .map(|dir| dir.join(path))
             .chain(std::iter::once(path.to_path_buf()))
-            .find(|p| p.exists() && !p.is_dir())
+            .find(|p| self.is_file_at(p))
     }
 
     /// Where the file that `path` names is.
@@ -677,13 +709,11 @@ impl SourceLoader {
             Some((name.parent()?.join(path), at.parent()?.join(path)))
         });
         let cwd = std::env::current_dir().unwrap_or_default();
-        let found = beside
-            .filter(|(_, at)| at.exists() && !at.is_dir())
-            .or_else(|| {
-                let at = self.search_lib_path(path)?;
-                let name = at.strip_prefix(&cwd).unwrap_or(&at).to_path_buf();
-                Some((name, at))
-            });
+        let found = beside.filter(|(_, at)| self.is_file_at(at)).or_else(|| {
+            let at = self.search_lib_path(path)?;
+            let name = at.strip_prefix(&cwd).unwrap_or(&at).to_path_buf();
+            Some((name, at))
+        });
         let Some((name, at)) = found else {
             return import.clone();
         };
@@ -887,6 +917,7 @@ impl SourceLoader {
         // shipped library rather than the user's own code. Every arm
         // answers both questions, so there is one place to look for
         // either and no way to add a locator that answers only one.
+        let mut read_from = None;
         let (source, is_library) = match locator {
             Locator::Fs(path) => {
                 // A filename import may resolve to the user's file *or*
@@ -894,6 +925,9 @@ impl SourceLoader {
                 // only `read_fs_input` knows which happened (eu-8a49h).
                 let input = self.read_fs_input(path, library_fallback)?;
                 let is_library = input.is_baked_in_resource();
+                if let FsInput::UserFile { path, .. } = &input {
+                    read_from = Some(path.clone());
+                }
                 (input.into_text(), is_library)
             }
             Locator::Resource(name) => (
@@ -919,6 +953,9 @@ impl SourceLoader {
         // store text and map locator to fileid
         let id = self.files.add(locator.to_string(), source);
         self.locators.insert(locator.clone(), id);
+        if let Some(path) = read_from {
+            self.paths.insert(id, path);
+        }
         // A shipped library is not the user's code: mark it so a
         // diagnostic prefers a user-code location as its primary error
         // site rather than excerpting library internals the reader did
@@ -1495,6 +1532,14 @@ impl SourceLoader {
             .map(|f| f.source().as_str())
     }
 
+    /// Where the file `locator` was read from: `None` if it is not one of
+    /// the user's files.
+    pub fn source_path(&self, locator: &Locator) -> Option<&Path> {
+        self.paths
+            .get(self.locators.get(locator)?)
+            .map(PathBuf::as_path)
+    }
+
     /// Return all loaded locators (including imports).
     pub fn loaded_locators(&self) -> Vec<&Locator> {
         self.locators.keys().collect()
@@ -1547,9 +1592,12 @@ impl SourceLoader {
         // The first file found is the one meant: if it cannot be read, that
         // is an error, not a reason to look for another.
         if let Some(found) = self.find_file(path) {
-            return input::read_file(&found)
-                .map(FsInput::UserFile)
-                .map_err(|e| could_not_be_read(&path.to_string_lossy(), e));
+            let text = match self.open_text(&found) {
+                Some(text) => text.to_string(),
+                None => input::read_file(&found)
+                    .map_err(|e| could_not_be_read(&path.to_string_lossy(), e))?,
+            };
+            return Ok(FsInput::UserFile { text, path: found });
         }
 
         // Fall back to a library baked into the binary, but only when the
@@ -1570,6 +1618,19 @@ impl SourceLoader {
             path.to_string_lossy().to_string(),
             path.is_dir().then(|| "it is a directory".to_string()),
         ))
+    }
+
+    /// The text given for the file at `path`, if it is open.
+    fn open_text(&self, path: &Path) -> Option<&str> {
+        if self.open_files.is_empty() {
+            return None;
+        }
+        self.open_files.get(&canonical_path(path)).map(|t| &**t)
+    }
+
+    /// Whether there is a file at `path`, which may be open and not saved yet.
+    fn is_file_at(&self, path: &Path) -> bool {
+        (path.exists() && !path.is_dir()) || self.open_text(path).is_some()
     }
 
     /// Read source from stdin
@@ -1935,7 +1996,7 @@ pub mod tests {
 
         let input = result.expect("the on-disk copy resolves");
         assert!(
-            matches!(input, FsInput::UserFile(_)),
+            matches!(input, FsInput::UserFile { .. }),
             "a library found on the lib path is the user's file, not a resource"
         );
         assert!(

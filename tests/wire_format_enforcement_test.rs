@@ -355,7 +355,6 @@ const FRONT_END_UNHASHED: &[(&str, &str)] = &[
     ("src/core/typecheck/mod.rs", "module declarations"),
     ("src/core/typecheck/aliases.rs", "checker; result not baked"),
     ("src/core/typecheck/check.rs", "checker; result not baked"),
-    ("src/core/typecheck/env.rs", "checker; result not baked"),
     ("src/core/typecheck/error.rs", "checker diagnostics"),
     ("src/core/typecheck/names.rs", "checker; result not baked"),
     (

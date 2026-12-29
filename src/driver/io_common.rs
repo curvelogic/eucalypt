@@ -23,8 +23,8 @@ use crate::eval::error::ExecutionError;
 /// Error from running the IO monad interpret loop.
 #[derive(Debug, thiserror::Error)]
 pub enum IoRunError {
-    #[error("io.fail: {0}")]
-    Fail(String),
+    #[error("io.fail: {1}")]
+    Fail(Smid, String),
     #[error("IO operations are not permitted; use the --allow-io (-I) flag to enable")]
     IoNotAllowed(Smid),
     #[error("io.shell-with: command timed out after {0} seconds")]
@@ -175,7 +175,7 @@ pub fn action_spec_from_fields(
                 Some(SpecField::List(parts)) if !parts.is_empty() => parts.join(", "),
                 _ => "io.fail".to_string(),
             };
-            Err(IoRunError::Fail(message))
+            Err(IoRunError::Fail(call_smid, message))
         }
         _ => Err(IoRunError::MachineError(Box::new(ExecutionError::IoFail(
             call_smid,
