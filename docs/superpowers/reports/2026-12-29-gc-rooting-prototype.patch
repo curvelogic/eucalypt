@@ -1,0 +1,805 @@
+diff --git a/src/eval/bytecode/machine.rs b/src/eval/bytecode/machine.rs
+index 5f7f0b3..7435d3b 100644
+--- a/src/eval/bytecode/machine.rs
++++ b/src/eval/bytecode/machine.rs
+@@ -979,6 +979,16 @@ fn collect_within_limit(
+ /// collect in, so a test can show that every handle held there is rooted
+ /// (eu-gd3d2). Combine with `EU_GC_STRESS=1` so each collection evacuates.
+ fn safepoint_collect_enabled() -> bool {
++    safepoint_collect_enabled_()
++}
++#[inline]
++fn census(name: &str, lines: usize) {
++    static E: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    if lines >= 256 && *E.get_or_init(|| std::env::var("EU_PROTO_CENSUS").is_ok()) {
++        eprintln!("CENSUS {name} {lines}");
++    }
++}
++fn safepoint_collect_enabled_() -> bool {
+     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+     *ENABLED.get_or_init(|| std::env::var("EU_GC_SAFEPOINT_COLLECT").as_deref() == Ok("1"))
+ }
+@@ -4169,6 +4179,8 @@ impl<'a> BytecodeMachine<'a> {
+                 bif.execute(&mut ctx, view, emitter, unsafe { &*args_ptr })
+             };
+             self.heap.leave_call(call);
++        census(bif.name(), self.heap.last_call_lines.get());
++            census(bif.name(), self.heap.last_call_lines.get());
+             if let Some(frame) = self.state.bif_frames.pop() {
+                 recycle_bif_args(&mut self.state, frame);
+             }
+@@ -5983,6 +5995,18 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
+         }
+     }
+ 
++    fn gc_alloc_poll(&mut self, force: bool) -> Result<(), ExecutionError> {
++        if force {
++            self.heap.retire_allocation_blocks();
++            gc_collect(self.state, self.heap, self.clock, self.dump_heap);
++            self.heap.reclaim_after_debug_collection();
++            self.clock.switch(ThreadOccupation::Mutator);
++            Ok(())
++        } else {
++            gc_poll(self.state, self.heap, self.clock, self.metrics, self.dump_heap)
++        }
++    }
++
+     fn take_stripped_meta(&mut self) -> Option<AbiClosure> {
+         self.state.stripped_meta.take().map(AbiClosure::Byte)
+     }
+diff --git a/src/eval/machine/cx.rs b/src/eval/machine/cx.rs
+new file mode 100644
+index 0000000..1636ba1
+--- /dev/null
++++ b/src/eval/machine/cx.rs
+@@ -0,0 +1,256 @@
++//! THROWAWAY PROTOTYPE: rooted access to the heap for intrinsics.
++use std::marker::PhantomData;
++
++use crate::eval::{
++    bytecode::BcValue,
++    error::ExecutionError,
++    machine::intrinsic::{AbiClosure, IntrinsicMachine},
++    memory::{
++        alloc::ScopedAllocator,
++        dict::DictNode,
++        mutator::MutatorHeapView,
++        syntax::{Native, Ref, RefPtr},
++    },
++    stg::tags::{DataConstructor, Tag},
++};
++
++type Brand<'f> = PhantomData<fn(&'f ()) -> &'f ()>;
++
++/// A rooted value: a slot in frame `'f`.
++#[derive(Clone, Copy)]
++pub struct Handle<'f>(u32, Brand<'f>);
++
++/// A value read out of the heap: good until the next allocation.
++#[derive(Clone)]
++pub struct Peek<'a>(BcValue, PhantomData<&'a ()>);
++
++impl<'a> Peek<'a> {
++    fn new(v: BcValue) -> Self {
++        Peek(v, PhantomData)
++    }
++    pub fn dict(&self) -> Option<Node<'a>> {
++        match &self.0 {
++            BcValue::Native(Native::Dict(Some(p))) => Some(Node(*p, PhantomData)),
++            _ => None,
++        }
++    }
++    pub(in crate::eval) fn raw(self) -> BcValue {
++        self.0
++    }
++}
++
++/// A dict node read out of the heap.
++#[derive(Clone, Copy)]
++pub struct Node<'a>(RefPtr<DictNode>, PhantomData<&'a ()>);
++
++impl<'a> Node<'a> {
++    pub fn get(self) -> &'a DictNode {
++        unsafe { &*self.0.as_ptr() }
++    }
++    pub fn left(self) -> Peek<'a> {
++        Peek::new(BcValue::Native(Native::Dict(self.get().left())))
++    }
++    pub fn right(self) -> Peek<'a> {
++        Peek::new(BcValue::Native(Native::Dict(self.get().right())))
++    }
++    pub fn value(self) -> Peek<'a> {
++        Peek::new(self.get().value().clone())
++    }
++}
++
++/// Allocation without collection: what a builder is given.
++#[derive(Clone, Copy)]
++pub struct NoCollect<'a> {
++    pub(in crate::eval) m: &'a dyn IntrinsicMachine,
++    pub(in crate::eval) view: MutatorHeapView<'a>,
++}
++
++impl<'a> NoCollect<'a> {
++    pub fn peek(self, h: Handle<'_>) -> Peek<'a> {
++        Peek::new(self.m.gc_root_get(h.0 as usize).expect_byte())
++    }
++    pub fn data(self, tag: Tag, fields: &[AbiClosure]) -> Result<Peek<'a>, ExecutionError> {
++        Ok(Peek::new(self.m.data_value(self.view, tag, fields)?.expect_byte()))
++    }
++    pub fn node(self, node: DictNode) -> Result<Peek<'a>, ExecutionError> {
++        let p = self.m_alloc(node)?;
++        Ok(Peek::new(BcValue::Native(Native::Dict(Some(p)))))
++    }
++    pub fn tag(self, p: &Peek<'a>) -> Option<Tag> {
++        self.m.data_tag(self.view, &AbiClosure::Byte(p.0.clone()))
++    }
++    pub fn field(self, p: &Peek<'a>, i: usize) -> Option<Peek<'a>> {
++        Some(Peek::new(self.m.data_field(self.view, &AbiClosure::Byte(p.0.clone()), i)?.expect_byte()))
++    }
++    pub fn symbol(self, p: &Peek<'a>) -> Option<crate::eval::memory::symbol::SymbolId> {
++        match self.m.value_native(self.view, &AbiClosure::Byte(p.0.clone()))? {
++            Native::Sym(id) => Some(id),
++            _ => None,
++        }
++    }
++    pub(in crate::eval) fn wrap(self, v: BcValue) -> Peek<'a> {
++        Peek::new(v)
++    }
++    pub fn view_alloc_set(
++        self,
++        s: crate::eval::memory::set::HeapSet,
++    ) -> Result<RefPtr<crate::eval::memory::set::HeapSet>, ExecutionError> {
++        let v = self.view;
++        let p = v.alloc(s)?.as_ptr();
++        Ok(p)
++    }
++    fn m_alloc(self, node: DictNode) -> Result<RefPtr<DictNode>, ExecutionError> {
++        let v = self.view;
++        let p = v.alloc(node)?.as_ptr();
++        Ok(p)
++    }
++}
++
++pub struct Cx<'f, 'm> {
++    m: &'m mut dyn IntrinsicMachine,
++    view: MutatorHeapView<'m>,
++    _f: Brand<'f>,
++}
++
++/// Run an intrinsic body in a fresh frame.
++pub fn enter<R>(
++    m: &mut dyn IntrinsicMachine,
++    view: MutatorHeapView<'_>,
++    body: impl for<'f> FnOnce(&mut Cx<'f, '_>) -> Result<R, ExecutionError>,
++) -> Result<R, ExecutionError> {
++    let base = m.gc_root_len();
++    let mut cx = Cx { m, view, _f: PhantomData };
++    let r = body(&mut cx);
++    cx.m.gc_root_truncate(base);
++    r
++}
++
++impl<'f> Cx<'f, '_> {
++    pub fn nc(&self) -> NoCollect<'_> {
++        NoCollect { m: &*self.m, view: self.view }
++    }
++    fn push(&mut self, v: BcValue) -> Handle<'f> {
++        Handle(self.m.gc_root_push(AbiClosure::Byte(v)) as u32, PhantomData)
++    }
++    pub fn machine(&self) -> &dyn IntrinsicMachine {
++        &*self.m
++    }
++    pub fn dict(&self) -> crate::eval::memory::dict::Dict<'_> {
++        crate::eval::memory::dict::Dict::new(self.view, self.m.symbol_pool())
++    }
++    pub fn peek(&self, h: Handle<'_>) -> Peek<'_> {
++        self.nc().peek(h)
++    }
++    pub fn arg(&mut self, r: &Ref) -> Result<Handle<'f>, ExecutionError> {
++        let v = self.m.resolve_closure(self.view, r)?.expect_byte();
++        Ok(self.push(v))
++    }
++    /// Point an existing slot at something read out of the heap.
++    pub fn set<F>(&mut self, h: Handle<'f>, read: F)
++    where
++        F: for<'a> FnOnce(NoCollect<'a>) -> Peek<'a>,
++    {
++        let v = read(self.nc()).0;
++        self.m.gc_root_set(h.0 as usize, AbiClosure::Byte(v));
++    }
++    /// The elements of a forced list, each rooted.
++    pub fn elements(&mut self, r: &Ref) -> Result<Vec<Handle<'f>>, ExecutionError> {
++        let cur = self.arg(r)?;
++        let mut out = vec![];
++        while self.nc().tag(&self.peek(cur)) == Some(DataConstructor::ListCons.tag()) {
++            out.push(self.root(|nc| nc.field(&nc.peek(cur), 0).expect("head")));
++            self.set(cur, |nc| nc.field(&nc.peek(cur), 1).expect("tail"));
++        }
++        Ok(out)
++    }
++    /// Prototype bridge from unconverted code: sound only before any poll.
++    pub fn root_raw(&mut self, v: AbiClosure) -> Handle<'f> {
++        self.push(v.expect_byte())
++    }
++    /// Root something read out of the heap.
++    pub fn root<F>(&mut self, read: F) -> Handle<'f>
++    where
++        F: for<'a> FnOnce(NoCollect<'a>) -> Peek<'a>,
++    {
++        let v = read(self.nc()).0;
++        self.push(v)
++    }
++    pub fn try_root<F>(&mut self, read: F) -> Option<Handle<'f>>
++    where
++        F: for<'a> FnOnce(NoCollect<'a>) -> Option<Peek<'a>>,
++    {
++        let v = read(self.nc())?.0;
++        Some(self.push(v))
++    }
++    pub fn poll(&mut self) -> Result<(), ExecutionError> {
++        if stress() || self.view.alloc_poll_due() {
++            self.m.gc_alloc_poll(stress())?;
++        }
++        Ok(())
++    }
++    /// Allocate: may collect, then builds without collecting.
++    pub fn alloc<F>(&mut self, build: F) -> Result<Handle<'f>, ExecutionError>
++    where
++        F: for<'a> FnOnce(NoCollect<'a>) -> Result<Peek<'a>, ExecutionError>,
++    {
++        self.poll()?;
++        let v = build(self.nc())?.0;
++        Ok(self.push(v))
++    }
++    /// Allocate, putting the result in an existing slot (an accumulator).
++    pub fn alloc_into<F>(&mut self, h: Handle<'f>, build: F) -> Result<(), ExecutionError>
++    where
++        F: for<'a> FnOnce(NoCollect<'a>) -> Result<Peek<'a>, ExecutionError>,
++    {
++        self.poll()?;
++        let v = build(self.nc())?.0;
++        self.m.gc_root_set(h.0 as usize, AbiClosure::Byte(v));
++        Ok(())
++    }
++    /// A nested frame whose one result is kept in this one.
++    pub fn scope<F>(&mut self, body: F) -> Result<Handle<'f>, ExecutionError>
++    where
++        F: for<'i> FnOnce(&mut Cx<'i, '_>) -> Result<Handle<'i>, ExecutionError>,
++    {
++        let base = self.m.gc_root_len();
++        let r = {
++            let mut inner = Cx { m: &mut *self.m, view: self.view, _f: PhantomData };
++            body(&mut inner).map(|h| h.0)
++        };
++        let v = r.map(|i| self.m.gc_root_get(i as usize).expect_byte());
++        self.m.gc_root_truncate(base);
++        Ok(self.push(v?))
++    }
++    pub fn give(&mut self, h: Handle<'_>) -> Result<(), ExecutionError> {
++        let v = self.m.gc_root_get(h.0 as usize);
++        self.m.set_result(v)
++    }
++    /// A list of `items`, first to last.
++    pub fn list(&mut self, items: &[Handle<'_>]) -> Result<Handle<'f>, ExecutionError> {
++        let acc = self.alloc(|nc| nc.data(DataConstructor::ListNil.tag(), &[]))?;
++        for item in items.iter().rev() {
++            self.alloc_into(acc, |nc| {
++                let fields = [
++                    AbiClosure::Byte(nc.peek(*item).0),
++                    AbiClosure::Byte(nc.peek(acc).0),
++                ];
++                nc.data(DataConstructor::ListCons.tag(), &fields)
++            })?;
++        }
++        Ok(acc)
++    }
++}
++
++pub fn stress() -> bool {
++    static E: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *E.get_or_init(|| std::env::var("EU_PROTO_STRESS").as_deref() == Ok("1"))
++}
++/// 0 = as today, 1 = handles, 2 = one no-collect scope
++pub fn mode() -> u8 {
++    static E: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
++    *E.get_or_init(|| match std::env::var("EU_PROTO").as_deref() {
++        Ok("handles") => 1,
++        Ok("scope") => 2,
++        _ => 0,
++    })
++}
+diff --git a/src/eval/machine/intrinsic.rs b/src/eval/machine/intrinsic.rs
+index 6ac895b..fdfd9ec 100644
+--- a/src/eval/machine/intrinsic.rs
++++ b/src/eval/machine/intrinsic.rs
+@@ -365,6 +365,9 @@ pub trait IntrinsicMachine {
+     /// see any handle that was not rooted. Without the knob this is a no-op.
+     fn gc_alloc_safepoint(&mut self);
+ 
++    /// PROTOTYPE: collect now if the policy asks, or if `force`.
++    fn gc_alloc_poll(&mut self, force: bool) -> Result<(), ExecutionError>;
++
+     /// Metadata discarded by the most recent [`Self::force`], if any.
+     ///
+     /// A `Meta` value reaching the top of a sub-evaluation with nothing to
+diff --git a/src/eval/machine/mod.rs b/src/eval/machine/mod.rs
+index 988cc21..a7e22bd 100644
+--- a/src/eval/machine/mod.rs
++++ b/src/eval/machine/mod.rs
+@@ -5,6 +5,7 @@
+ //! (`crate::eval::bytecode`), the sole execution engine.
+ 
+ pub mod crash;
++pub mod cx;
+ pub mod env;
+ pub mod interrupt;
+ pub mod intrinsic;
+diff --git a/src/eval/memory/dict.rs b/src/eval/memory/dict.rs
+index 6260cd7..2b1be47 100644
+--- a/src/eval/memory/dict.rs
++++ b/src/eval/memory/dict.rs
+@@ -278,6 +278,11 @@ pub struct DictNode {
+ impl StgObject for DictNode {}
+ 
+ impl DictNode {
++    pub fn build(key: DictKey, value: BcValue, left: Tree, right: Tree) -> Self {
++        let sz = |t: Tree| t.map_or(0, |p| unsafe { p.as_ref() }.size);
++        DictNode { size: sz(left) + sz(right) + 1, left, right, key, value }
++    }
++
+     /// Number of entries in this subtree.
+     pub fn size(&self) -> usize {
+         self.size as usize
+@@ -421,7 +426,7 @@ impl<'a> Dict<'a> {
+     /// kept, whatever the order. Of two equal list keys, the one kept has
+     /// the integer at the first place where one holds an integer and the
+     /// other a float. Otherwise (`0.0` and `-0.0` included) `stored` is kept.
+-    fn canonical_key(&self, stored: DictKey, new: DictKey) -> DictKey {
++    pub fn canonical_key(&self, stored: DictKey, new: DictKey) -> DictKey {
+         if self.integer_form_cmp(&new, &stored) == Ordering::Greater {
+             new
+         } else {
+diff --git a/src/eval/memory/dict_rooted.rs b/src/eval/memory/dict_rooted.rs
+new file mode 100644
+index 0000000..5356f7a
+--- /dev/null
++++ b/src/eval/memory/dict_rooted.rs
+@@ -0,0 +1,275 @@
++//! THROWAWAY PROTOTYPE: insert and union over handles.
++use std::cmp::Ordering;
++
++use super::{
++    dict::{Dict, DictKey, DictNode, Tree},
++    mutator::MutatorHeapView,
++    set::HeapSet,
++    syntax::{Native, Ref},
++};
++use crate::eval::{
++    bytecode::BcValue,
++    error::ExecutionError,
++    machine::{
++        cx::{enter, mode, Cx, Handle, Node, NoCollect, Peek},
++        intrinsic::{AbiClosure, IntrinsicMachine},
++    },
++    memory::alloc::ScopedAllocator,
++};
++
++type H<'f> = Handle<'f>;
++
++/// Where a new node's entry comes from.
++#[derive(Clone, Copy)]
++enum Src<'f> {
++    New(DictKey, H<'f>),
++    Node(H<'f>),
++}
++
++fn tree(p: Peek<'_>) -> Tree {
++    match p.raw() {
++        BcValue::Native(Native::Dict(t)) => t,
++        _ => None,
++    }
++}
++fn node<'a>(nc: NoCollect<'a>, h: H<'_>) -> Node<'a> {
++    nc.peek(h).dict().expect("node")
++}
++fn entry(nc: NoCollect<'_>, s: Src<'_>) -> (DictKey, BcValue) {
++    match s {
++        Src::New(k, v) => (k, nc.peek(v).raw()),
++        Src::Node(h) => {
++            let n = node(nc, h).get();
++            (n.key(), n.value().clone())
++        }
++    }
++}
++fn size(cx: &Cx<'_, '_>, h: H<'_>) -> u64 {
++    cx.peek(h).dict().map_or(0, |n| n.get().size() as u64)
++}
++
++fn bin<'f>(cx: &mut Cx<'f, '_>, e: Src<'f>, l: H<'f>, r: H<'f>) -> Result<H<'f>, ExecutionError> {
++    cx.alloc(|nc| {
++        let (k, v) = entry(nc, e);
++        nc.node(DictNode::build(k, v, tree(nc.peek(l)), tree(nc.peek(r))))
++    })
++}
++
++fn balance<'f>(cx: &mut Cx<'f, '_>, e: Src<'f>, l: H<'f>, r: H<'f>) -> Result<H<'f>, ExecutionError> {
++    let (sl, sr) = (size(cx, l), size(cx, r));
++    if sl + sr <= 1 || (sr <= 3 * sl && sl <= 3 * sr) {
++        return bin(cx, e, l, r);
++    }
++    if sr > 3 * sl {
++        let rl = cx.root(|nc| node(nc, r).left());
++        let rr = cx.root(|nc| node(nc, r).right());
++        if size(cx, rl) < 2 * size(cx, rr) {
++            let inner = bin(cx, e, l, rl)?;
++            bin(cx, Src::Node(r), inner, rr)
++        } else {
++            let rll = cx.root(|nc| node(nc, rl).left());
++            let rlr = cx.root(|nc| node(nc, rl).right());
++            let a = bin(cx, e, l, rll)?;
++            let b = bin(cx, Src::Node(r), rlr, rr)?;
++            bin(cx, Src::Node(rl), a, b)
++        }
++    } else {
++        let ll = cx.root(|nc| node(nc, l).left());
++        let lr = cx.root(|nc| node(nc, l).right());
++        if size(cx, lr) < 2 * size(cx, ll) {
++            let inner = bin(cx, e, lr, r)?;
++            bin(cx, Src::Node(l), ll, inner)
++        } else {
++            let lrl = cx.root(|nc| node(nc, lr).left());
++            let lrr = cx.root(|nc| node(nc, lr).right());
++            let a = bin(cx, Src::Node(l), ll, lrl)?;
++            let b = bin(cx, e, lrr, r)?;
++            bin(cx, Src::Node(lr), a, b)
++        }
++    }
++}
++
++fn cmp(cx: &Cx<'_, '_>, k: &DictKey, h: H<'_>) -> Ordering {
++    let p = cx.peek(h);
++    let n = p.dict().expect("node").get();
++    match (k, n.key()) {
++        (DictKey::Num(a), DictKey::Num(b)) => a.cmp(&b),
++        _ => cx.dict().cmp_keys(k, &n.key()),
++    }
++}
++
++fn insert<'f>(cx: &mut Cx<'f, '_>, t: H<'f>, k: DictKey, v: H<'f>) -> Result<H<'f>, ExecutionError> {
++    if cx.peek(t).dict().is_none() {
++        return bin(cx, Src::New(k, v), t, t);
++    }
++    let o = cmp(cx, &k, t);
++    let l = cx.root(|nc| node(nc, t).left());
++    let r = cx.root(|nc| node(nc, t).right());
++    match o {
++        Ordering::Less => {
++            let l = insert(cx, l, k, v)?;
++            balance(cx, Src::Node(t), l, r)
++        }
++        Ordering::Greater => {
++            let r = insert(cx, r, k, v)?;
++            balance(cx, Src::Node(t), l, r)
++        }
++        Ordering::Equal => {
++            let kept = {
++                let p = cx.peek(t);
++                cx.dict().canonical_key(p.dict().expect("node").get().key(), k)
++            };
++            bin(cx, Src::New(kept, v), l, r)
++        }
++    }
++}
++
++pub fn assoc(
++    machine: &mut dyn IntrinsicMachine,
++    view: MutatorHeapView<'_>,
++    args: &[Ref],
++) -> Result<(), ExecutionError> {
++    enter(machine, view, |cx| {
++        if mode() == 2 {
++            // One poll, then today's code with no collection.
++            let out = cx.alloc(|nc| {
++                let key = crate::eval::stg::dict::key_arg(nc.m, nc.view, &args[0])?;
++                let tree = crate::eval::stg::support::dict_arg(nc.m, nc.view, &args[2])?;
++                let value = nc.m.resolve_closure(nc.view, &args[1])?;
++                let AbiClosure::Byte(value) = nc.m.memo_cell(nc.view, value)?;
++                let t = Dict::new(nc.view, nc.m.symbol_pool()).insert(tree, key, value)?;
++                Ok(nc.wrap(BcValue::Native(Native::Dict(t))))
++            })?;
++            return cx.give(out);
++        }
++        let t = cx.arg(&args[2])?;
++        let v = cx.alloc(|nc| {
++            let value = nc.m.resolve_closure(nc.view, &args[1])?;
++            Ok(nc.wrap(nc.m.memo_cell(nc.view, value)?.expect_byte()))
++        })?;
++        let key = crate::eval::stg::dict::key_arg(cx.machine(), view, &args[0])?;
++        let out = insert(cx, t, key, v)?;
++        cx.give(out)
++    })
++}
++
++/// (below, found, above): a flag for `found`, whose node is not needed here.
++fn split<'f>(cx: &mut Cx<'f, '_>, t: H<'f>, at: H<'f>) -> Result<(H<'f>, bool, H<'f>), ExecutionError> {
++    if cx.peek(t).dict().is_none() {
++        return Ok((t, false, t));
++    }
++    let k = cx.peek(at).dict().expect("node").get().key();
++    let o = cmp(cx, &k, t);
++    let l = cx.root(|nc| node(nc, t).left());
++    let r = cx.root(|nc| node(nc, t).right());
++    match o {
++        Ordering::Less => {
++            let (ll, f, lr) = split(cx, l, at)?;
++            Ok((ll, f, link(cx, lr, Src::Node(t), r)?))
++        }
++        Ordering::Greater => {
++            let (rl, f, rr) = split(cx, r, at)?;
++            Ok((link(cx, l, Src::Node(t), rl)?, f, rr))
++        }
++        Ordering::Equal => Ok((l, true, r)),
++    }
++}
++
++fn link<'f>(cx: &mut Cx<'f, '_>, l: H<'f>, e: Src<'f>, r: H<'f>) -> Result<H<'f>, ExecutionError> {
++    let (sl, sr) = (size(cx, l), size(cx, r));
++    if sl == 0 || 3 * sl < sr {
++        if sr == 0 {
++            return bin(cx, e, l, r);
++        }
++        let rl = cx.root(|nc| node(nc, r).left());
++        let rr = cx.root(|nc| node(nc, r).right());
++        let inner = link(cx, l, e, rl)?;
++        balance(cx, Src::Node(r), inner, rr)
++    } else if sr == 0 || 3 * sr < sl {
++        let ll = cx.root(|nc| node(nc, l).left());
++        let lr = cx.root(|nc| node(nc, l).right());
++        let inner = link(cx, lr, e, r)?;
++        balance(cx, Src::Node(l), ll, inner)
++    } else {
++        bin(cx, e, l, r)
++    }
++}
++
++fn union_h<'f>(cx: &mut Cx<'f, '_>, a: Handle<'_>, b: Handle<'_>) -> Result<H<'f>, ExecutionError> {
++    cx.scope(|cx| {
++        let a = cx.root(|nc| nc.peek(a));
++        let b = cx.root(|nc| nc.peek(b));
++        if cx.peek(a).dict().is_none() {
++            return Ok(b);
++        }
++        if cx.peek(b).dict().is_none() {
++            return Ok(a);
++        }
++        if size(cx, a) + size(cx, b) <= leaf() {
++            return cx.alloc(|nc| {
++                let d = Dict::new(nc.view, nc.m.symbol_pool());
++                let t = d.union_with(tree(nc.peek(a)), tree(nc.peek(b)), &mut |_, _| Ok(None))?;
++                Ok(nc.wrap(BcValue::Native(Native::Dict(t))))
++            });
++        }
++        if fault() {
++            // Hold a raw pointer across an allocation: what the types forbid
++            // once `raw` is private.
++            let stale = cx.peek(b).raw();
++            let _ = cx.alloc(|nc| nc.data(crate::eval::stg::tags::DataConstructor::ListNil.tag(), &[]))?;
++            let b2 = cx.root_raw(AbiClosure::Byte(stale));
++            let (bl, _, br) = split(cx, b2, a)?;
++            let al = cx.root(|nc| node(nc, a).left());
++            let l = union_h(cx, al, bl)?;
++            let ar = cx.root(|nc| node(nc, a).right());
++            let r = union_h(cx, ar, br)?;
++            return link(cx, l, Src::Node(a), r);
++        }
++        let (bl, _, br) = split(cx, b, a)?;
++        let al = cx.root(|nc| node(nc, a).left());
++        let l = union_h(cx, al, bl)?;
++        let ar = cx.root(|nc| node(nc, a).right());
++        let r = union_h(cx, ar, br)?;
++        let same = {
++            let (pa, pl, pr) = (cx.peek(a), cx.peek(l), cx.peek(r));
++            let n = pa.dict().expect("node").get();
++            tree(pl) == n.left() && tree(pr) == n.right()
++        };
++        if same {
++            Ok(a)
++        } else {
++            link(cx, l, Src::Node(a), r)
++        }
++    })
++}
++
++pub fn union(
++    machine: &mut dyn IntrinsicMachine,
++    view: MutatorHeapView<'_>,
++    a: Tree,
++    b: Tree,
++) -> Result<(), ExecutionError> {
++    enter(machine, view, |cx| {
++        let a = cx.root_raw(AbiClosure::Byte(BcValue::Native(Native::Dict(a))));
++        let b = cx.root_raw(AbiClosure::Byte(BcValue::Native(Native::Dict(b))));
++        let (a, b) = if size(cx, a) >= size(cx, b) { (a, b) } else { (b, a) };
++        let u = union_h(cx, a, b)?;
++        let out = cx.alloc(|nc| {
++            let root = tree(nc.peek(u));
++            let p = nc.view_alloc_set(HeapSet::new(root))?;
++            Ok(nc.wrap(BcValue::Native(Native::Set(p))))
++        })?;
++        cx.give(out)
++    })
++}
++#[allow(unused)]
++fn _u<'g, A: ScopedAllocator<'g>>(_: A) {}
++
++fn leaf() -> u64 {
++    static E: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++    *E.get_or_init(|| std::env::var("EU_PROTO_LEAF").ok().and_then(|s| s.parse().ok()).unwrap_or(0))
++}
++fn fault() -> bool {
++    static E: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *E.get_or_init(|| std::env::var("EU_PROTO_FAULT").is_ok())
++}
+diff --git a/src/eval/memory/heap.rs b/src/eval/memory/heap.rs
+index 5313582..7435c10 100644
+--- a/src/eval/memory/heap.rs
++++ b/src/eval/memory/heap.rs
+@@ -1305,6 +1305,8 @@ pub struct Heap {
+     /// Whether a returning call asked for a collection poll. See
+     /// [`Heap::leave_call`].
+     poll_requested: std::cell::Cell<bool>,
++    polled_lines: std::cell::Cell<usize>,
++    pub last_call_lines: std::cell::Cell<usize>,
+ }
+ 
+ /// What [`Heap::enter_call`] found, for [`Heap::leave_call`].
+@@ -1972,6 +1974,8 @@ impl Heap {
+             call_start_lines: std::cell::Cell::new(None),
+             limit_checked_lines: std::cell::Cell::new(0),
+             poll_requested: std::cell::Cell::new(false),
++            polled_lines: std::cell::Cell::new(0),
++            last_call_lines: std::cell::Cell::new(0),
+         }
+     }
+ 
+@@ -2007,6 +2011,8 @@ impl Heap {
+             call_start_lines: std::cell::Cell::new(None),
+             limit_checked_lines: std::cell::Cell::new(0),
+             poll_requested: std::cell::Cell::new(false),
++            polled_lines: std::cell::Cell::new(0),
++            last_call_lines: std::cell::Cell::new(0),
+         }
+     }
+ 
+@@ -2181,6 +2187,7 @@ impl Heap {
+     /// polls, and each may leave garbage of nearly the limit's size.
+     pub fn leave_call(&self, entry: CallEntry) {
+         self.call_start_lines.set(entry.outer);
++        self.last_call_lines.set(self.lines_since_gc().saturating_sub(entry.lines));
+         self.request_poll_if_due(entry.lines);
+     }
+ 
+@@ -2236,6 +2243,16 @@ impl Heap {
+         self.poll_requested.replace(false)
+     }
+ 
++    /// PROTOTYPE
++    pub fn alloc_poll_due(&self) -> bool {
++        let lines = self.lines_since_gc();
++        if lines == self.polled_lines.get() {
++            return false;
++        }
++        self.polled_lines.set(lines);
++        self.policy_requires_collection()
++    }
++
+     fn lines_since_gc(&self) -> usize {
+         // SAFETY: Read-only access to heap state. Single-threaded, Heap owns state.
+         unsafe { (*self.state.get()).lines_since_gc }
+diff --git a/src/eval/memory/mod.rs b/src/eval/memory/mod.rs
+index 81c65a2..c7e4ac9 100644
+--- a/src/eval/memory/mod.rs
++++ b/src/eval/memory/mod.rs
+@@ -19,3 +19,4 @@ pub mod string;
+ pub mod symbol;
+ pub mod syntax;
+ pub mod vec;
++pub mod dict_rooted;
+diff --git a/src/eval/memory/mutator.rs b/src/eval/memory/mutator.rs
+index 3cbc7ba..7aa6eaa 100644
+--- a/src/eval/memory/mutator.rs
++++ b/src/eval/memory/mutator.rs
+@@ -100,6 +100,10 @@ impl<'guard> MutatorHeapView<'guard> {
+         Ok(array)
+     }
+ 
++    pub fn alloc_poll_due(&self) -> bool {
++        self.heap_ref().alloc_poll_due()
++    }
++
+     /// Pin the block containing `ptr`, preventing evacuation.
+     pub fn pin<T>(&self, ptr: std::ptr::NonNull<T>) -> PinGuard {
+         self.heap_ref().pin_block(ptr);
+diff --git a/src/eval/stg/block.rs b/src/eval/stg/block.rs
+index 74eedac..0017996 100644
+--- a/src/eval/stg/block.rs
++++ b/src/eval/stg/block.rs
+@@ -1174,6 +1174,25 @@ impl StgIntrinsic for Merge {
+         _emitter: &mut dyn Emitter,
+         args: &[Ref],
+     ) -> Result<(), ExecutionError> {
++        if crate::eval::machine::cx::mode() == 1 {
++            return crate::eval::machine::cx::enter(machine, view, |cx| {
++                let mut merged = IndexMap::new();
++                for arg in args {
++                    for pair in cx.elements(arg)? {
++                        let key = {
++                            let nc = cx.nc();
++                            let pair = nc.peek(pair);
++                            nc.field(&pair, 0).and_then(|k| nc.symbol(&k)).expect("key")
++                        };
++                        let kv = cx.root(|nc| nc.field(&nc.peek(pair), 1).expect("value"));
++                        merged.insert(key, kv);
++                    }
++                }
++                let kvs: Vec<_> = merged.into_values().collect();
++                let list = cx.list(&kvs)?;
++                cx.give(list)
++            });
++        }
+         let l = data_list_arg(machine, view, args[0].clone())?;
+         let r = data_list_arg(machine, view, args[1].clone())?;
+ 
+@@ -1247,6 +1266,14 @@ impl StgIntrinsic for MergeFast {
+         }
+ 
+         let merge: IndexMap<SymbolId, AbiClosure> = left.into_iter().chain(right).collect();
++        if crate::eval::machine::cx::mode() == 1 {
++            let items: Vec<AbiClosure> = merge.into_values().collect();
++            return crate::eval::machine::cx::enter(machine, view, |cx| {
++                let hs: Vec<_> = items.iter().map(|i| cx.root_raw(i.clone())).collect();
++                let l = cx.list(&hs)?;
++                cx.give(l)
++            });
++        }
+         machine.return_closure_list(view, merge.into_values().collect())
+     }
+ }
+diff --git a/src/eval/stg/dict.rs b/src/eval/stg/dict.rs
+index 97f5acd..440c2e3 100644
+--- a/src/eval/stg/dict.rs
++++ b/src/eval/stg/dict.rs
+@@ -164,7 +164,7 @@ fn key_of(
+ }
+ 
+ /// Resolve a (deep-forced) key argument.
+-fn key_arg(
++pub fn key_arg(
+     machine: &dyn IntrinsicMachine,
+     view: MutatorHeapView<'_>,
+     arg: &Ref,
+@@ -455,6 +455,9 @@ impl StgIntrinsic for DictAssoc {
+         _emitter: &mut dyn Emitter,
+         args: &[Ref],
+     ) -> Result<(), ExecutionError> {
++        if crate::eval::machine::cx::mode() > 0 {
++            return crate::eval::memory::dict_rooted::assoc(machine, view, args);
++        }
+         let tree = {
+             let m: &dyn IntrinsicMachine = machine;
+             let key = key_arg(m, view, &args[0])?;
+diff --git a/src/eval/stg/set.rs b/src/eval/stg/set.rs
+index a7c2a9c..b47d258 100644
+--- a/src/eval/stg/set.rs
++++ b/src/eval/stg/set.rs
+@@ -378,6 +378,9 @@ impl StgIntrinsic for SetUnion {
+         // Pipeline: `a set.union(b)` → SET.UNION(b, a) → args[0]=b, args[1]=a
+         let a = set_arg(machine, view, &args[1])?.root();
+         let b = set_arg(machine, view, &args[0])?.root();
++        if crate::eval::machine::cx::mode() == 1 {
++            return crate::eval::memory::dict_rooted::union(machine, view, a, b);
++        }
+         let d = Dict::new(view, machine.symbol_pool());
+         // Set values are interchangeable units (`None`), so the larger
+         // operand's unchanged parts are shared rather than rebuilt, in

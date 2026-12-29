@@ -20,16 +20,18 @@ to approve before any of it is built. The decisions needed are in §10.
   today's interface, whose allocations never collect, so it stays as safe as
   it is now.
 - A throwaway prototype converted `MERGE`, `MERGE_FAST`, `DICT.ASSOC` and
-  `SET.UNION`. The compiler refused every unsafe pattern tried, and the cost
-  was between nothing and 3% where the opt-out is used, against 25% for a
-  large set union without it (§8).
+  `SET.UNION`. The compiler refused every unsafe pattern tried. With the
+  opt-out, no cost could be measured; without it a large set union was 24%
+  slower (§8). The prototype, programs and raw runs are in
+  [the report](../reports/2026-12-29-gc-rooting-prototype.md).
 
 **What it buys.** Mostly safety. "No handle is held across a force", and "a
 raw pointer may be held across an allocation", are conventions kept today by
 comments; both become compile errors when broken. The saving in memory is
-real but narrow: a collection is due only after at least 32 MiB of
-allocation, so it helps single calls that build tens of MiB. One union of
-two 400,000-element sets allocated 96 MiB for a 61 MiB result.
+real but narrow. Unless `--heap-limit-mib` is set small, a collection is due
+only after at least 32 MiB of allocation, so it helps single calls that build
+tens of MiB. One union of two 400,000-element sets allocated 96 MiB, for a
+result of about 61 MiB.
 
 ## 2. Today
 
@@ -60,7 +62,9 @@ impl<'f> Cx<'f, '_> {
     fn root(&mut self, read: impl for<'a> FnOnce(NoCollect<'a>) -> Peek<'a>) -> Handle<'f>;
     fn alloc(&mut self, build: impl for<'a> FnOnce(NoCollect<'a>) -> Result<Peek<'a>, E>)
         -> Result<Handle<'f>, E>;
+    fn alloc_into(&mut self, slot: Handle<'f>, build: /* as alloc */) -> Result<(), E>;
     fn force(&mut self, h: Handle<'_>) -> Result<Handle<'f>, E>;
+    fn force_field(&mut self, h: Handle<'_>, i: usize) -> Result<Option<Handle<'f>>, E>;
     fn scope(&mut self, body: impl for<'i> FnOnce(&mut Cx<'i, '_>) -> Result<Handle<'i>, E>)
         -> Result<Handle<'f>, E>;
 }
@@ -77,6 +81,17 @@ impl<'f> Cx<'f, '_> {
   its closure through a captured variable.
 - **`force` has the same shape as `alloc`,** so the two hazards have one
   rule.
+- **`force_field` writes its result back** to the field it forced, as
+  `IntrinsicMachine::force_field` does today; `force` does not. A walk along a
+  lazy list or block must use it, or the next reader evaluates the tail again,
+  which is wrong for a single-pass streaming import (eu-14ya9). Neither the
+  types nor the stress mode would catch that. So `cx.elements` and `cx.nth` do
+  the walking, built on `force_field`, and built-ins do not write their own.
+  Each converted walk keeps or gains a test that the spine is evaluated once.
+- **The rest of today's interface** moves across unchanged in meaning. Builders
+  read the symbol pool through `nc.symbols()`; `cx.intern` adds to it. The
+  emitter stays an argument of `run`. `cx.take_stripped_meta()`, called after
+  a force, returns a handle.
 - **Slots hold more than values.** A dict's list key has no `Native` form, so
   the root set's element becomes an enum: a value, or a dict key. The
   prototype did not need this, as it only used number keys.
@@ -90,21 +105,36 @@ These are the prototype's results for the four mistakes that matter:
 | Keep a handle after its scope ends | "lifetime may not live long enough" |
 | Carry a pointer out of a builder | E0521, "borrowed data escapes" |
 
-They become `compile_fail` doc tests on `Cx`, so that a later change cannot
-loosen the types unnoticed.
+They become `compile_fail` doc tests on `Cx`, each beside a version that
+compiles, so that a later change cannot loosen the types unnoticed.
 
 **Closing the door.** While any module is unconverted, `NoCollect` can hand
 out today's raw view for old helpers to use, and a `RefPtr` can escape
-through one. When the last module is converted that access goes, `execute`
-loses its view, and each built-in module gets `#![forbid(unsafe_code)]`.
-Without a view or `unsafe`, a stray `RefPtr` cannot be read. Three places
-need an exemption or a small move first: the parallel driver's `fork.rs` and
-`arena.rs`, and `render_to_string.rs`.
+through one. When the last module is converted, step 7 closes this:
+
+- That access goes, and `execute` loses its view.
+- Each built-in module gets `#![forbid(unsafe_code)]`.
+- **Reading through a raw pointer is made unsafe or private.** That is not so
+  today, so the first two are not enough by themselves: safe functions such as
+  `ScopedPtr::from_non_null`, `HeapSet::len`, `DictKey::str_in`,
+  `DictKey::list_in` and `Primitive::str_in` read whatever pointer they are
+  given, and any type can implement the `MutatorScope` they ask for.
+  `RefPtr` becomes a type of its own, with a private field and an `unsafe`
+  read, which makes the compiler list every place that reads one. Each is then
+  made `unsafe` or private to `memory`, and built-ins get the same operation
+  as a method on `Peek`. `MutatorScope` is sealed.
+- A `compile_fail` test holds each way in that is known, starting with
+  `from_non_null` under a home-made scope, and `HeapSet::new(p).len()`.
+
+A built-in can then still copy a `RefPtr`, but nothing it can call will read
+one. Four places use `unsafe` today and move into `memory` or keep a stated
+exemption: the parallel driver's `fork.rs` and `arena.rs`,
+`render_to_string.rs`, and `PinnedString` in `support.rs`.
 
 **Pinning** stops an object moving; it does not keep it alive. A borrowed
 `&str` from `cx.peek` needs no pin, because it cannot be held over an
 allocation. Where one must be, a pinned string is made from a handle, which
-roots it as well.
+roots it as well. That type lives in `memory`.
 
 ## 4. Arguments
 
@@ -117,8 +147,9 @@ A converted built-in gets `Args`: a count, with no pointer in it.
 roots the environment and constants, and gives a `Handle`. Typed readers sit
 on top: `cx.num(i)`, `cx.str(i)`, `cx.dict(i)`, `cx.elements(i)`.
 
-This is where eu-xind0.9 is heading. Its second PR (#1509) puts every
-argument reader on one helper, `native_arg`, with one error, `wrong_type`. The
+This is where eu-xind0.9 is heading. Its second PR (#1509, open) puts the
+readers of native arguments on one helper, `native_arg`, with one error,
+`wrong_type`; lists, blocks and format strings are not covered yet. The
 typed readers are those helpers with `cx` in place of `(machine, view)`, and
 the errors do not change. Its table will declare each built-in's name, arity
 and argument types once. The design needs one column more: whether the body
@@ -149,7 +180,7 @@ allocates twice per entry while they wait. Nothing but the allocator's policy
 makes that safe. After:
 
 ```rust
-fn run<'f>(&self, cx: &mut Cx<'f, '_>, args: Args) -> Result<(), ExecutionError> {
+fn run<'f>(&self, cx: &mut Cx<'f, '_>, _emitter, args: Args) -> Result<(), ExecutionError> {
     let mut merged: IndexMap<SymbolId, Handle<'f>> = IndexMap::new();
     for list in args.iter() {
         for pair in cx.elements(list)? {
@@ -197,7 +228,7 @@ the stress mode tests what types cannot see: `Cx` itself, the old helpers a
 builder calls, and that each type is traced fully.
 
 Collecting at every allocation is too slow to run over the whole harness. In
-the prototype 2,042 collections took 76 seconds under full verification, and
+the prototype 2,042 collections took 80 seconds under full verification, and
 the harness makes at least 43,868 `DICT.ASSOC` calls. So:
 
 - one small fixture for each converted module runs at `=1`, and its test
@@ -232,19 +263,18 @@ with the last value seen, and asks the collection policy only when that has
 moved, which is about once per 32 KiB. The heap limit's own check works the
 same way.
 
-Evaluation time without collections, median of five interleaved runs, with
-the spread. Release build of `f66dd28` with the source prelude, four cores.
-Confidence: **measured-single**; these are to choose a design by, not to
+Evaluation time without collections, as medians, from
+[the report](../reports/2026-12-29-gc-rooting-prototype.md), which has every
+run. Confidence: **measured-single**; these are to choose a design by, not to
 publish.
 
-| Program | Today | Handles | With the opt-out |
+| Program | Today | Handles only | With the opt-out |
 |---|---|---|---|
-| 100,000 `dict.assoc` | 1.517 s (1.513–1.536) | 1.600 s (1.586–1.619), +5% | 1.531 s (1.516–1.565), +1% |
-| 20 unions of 60,000-element sets | 1.092 s (1.047–1.107) | 1.364 s (1.336–1.405), +25% | 1.093 s (1.062–1.119), +3% ¹ |
-| 400 merges into a 3,000-key block | 2.488 s (2.429–2.733) | 2.322 s (2.316–2.448), no slower ² | not needed |
+| 100,000 `dict.assoc` | 1.63 s | 1.70 s, +4%, within the spread | 1.58 s, no slower |
+| 20 unions of 60,000-element sets | 1.07 s | 1.34 s, **+24%** | +1%, within the spread ¹ |
+| 400 merges into a 3,000-key block | 2.55 s | 2.58 s, within the spread | not needed |
 
-¹ In a separate set of runs, against 1.064 s (1.037–1.085).
-² The ranges overlap, so this is not claimed as a gain.
+¹ Measured separately over twelve rounds: 1.106 s today, 1.117 s with it.
 
 **How conversion is measured.** Ticks do not move, since a tick is a machine
 step and this work is inside one. So each PR reports, before and after, on
@@ -259,10 +289,17 @@ one machine with one prelude mode:
 The budget proposed is no measurable change on the benches, and at most 5% on
 the single-operation program (§10, decision 3).
 
-**The heap limit** becomes stricter and more exact. Today a call may take the
-heap to twice `--heap-limit-mib` before it is stopped, because nothing can be
-collected meanwhile. A converted built-in collects at the limit, and stops
-only if what is live does not fit. A long call also starts to notice Ctrl-C.
+**The heap limit** becomes stricter in one way and kinder in another. Today a
+call may take the heap to twice `--heap-limit-mib` before it is stopped,
+because nothing can be collected meanwhile. A converted built-in collects as
+the heap nears the limit, and is then held to the rules the machine follows
+between built-ins: it stops with a heap-limit error if more than 7/8 of the
+limit is live, or if fragmentation leaves the heap over the limit twice
+running. So a call whose garbage took it past twice the limit can now succeed,
+and one that ends holding more than 7/8 of the limit stops sooner. One
+builder's allocations, such as a single large array, can still pass the limit
+until the next check; the "twice the limit" rule stays for those. A long call
+also starts to notice Ctrl-C.
 
 ## 9. Order of work
 
@@ -275,7 +312,8 @@ Every step leaves `master` releasable.
    stress mode starts on code known to be right. `with_roots` and
    `gc_alloc_safepoint` go.
 3. **Merges** (`block.rs`): `MERGE`, `MERGE_FAST`, `MERGEWITH`, `DEEPMERGE`,
-   and the lookups that force. After #1503, which changes them.
+   and the lookups that force. After #1503, which changes what the machine
+   passes to a merge.
 4. **Dict and set** (`memory/dict.rs`, `stg/dict.rs`, `stg/set.rs`). The most
    raw pointers of any module; they need the root for keys, and the opt-out.
 5. **Lists, vecs, arrays and strings,** with `parse-as` and `LETTERS`, the
@@ -283,8 +321,7 @@ Every step leaves `master` releasable.
 6. **Everything else:** arithmetic, time, emitters, equality, debugging.
    Many short bodies; mostly the change of argument readers. This step and
    step 5 may each take more than one PR.
-7. **Close the door** (§3), and delete `execute`, the raw helpers and the
-   "twice the limit" rule.
+7. **Close the door** (§3), and delete `execute` and the raw helpers.
 
 Steps 3 to 6 can stop anywhere and stay safe, because an unconverted body
 still runs with an allocator that never collects. What a stop loses is the
@@ -307,7 +344,7 @@ unconditional.
 
 1. **May bounded work opt out of collecting (§6)?**
    Recommended: **yes**, limited to 1,024 allocations and checked by the
-   stress mode. Without it, large set unions are about 25% slower.
+   stress mode. Without it, large set unions are about 24% slower.
 2. **Convert every built-in, or stop after the large ones (step 5)?**
    Recommended: **every one.** The small ones gain no memory, but only when
    the last is done can the compiler refuse a raw pointer everywhere, which is
@@ -320,7 +357,9 @@ unconditional.
    with no change to how any ordinary built-in runs. Steps 3 to 7 are at
    least five more PRs in the collector's area with two reviews each, which
    the release should not wait for.
-5. **Should a converted built-in stop at the heap limit itself,** rather than
-   at twice the limit (§8)? Recommended: **yes.** It is what the option says,
-   and garbage is collected before the check, so a result that fits is no
-   longer refused.
+5. **Should a converted built-in be held to the heap limit itself,** as the
+   machine is between built-ins, and not to twice the limit (§8)? Recommended:
+   **yes.** It is nearer to what the option says, and garbage is collected
+   before the check. The price is that a call which needs more than 7/8 of the
+   limit live at once, and lets it go before the machine next looks, gets
+   through today and would stop with a heap-limit error.
