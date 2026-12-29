@@ -5,6 +5,7 @@ use crate::core::error::CoreError;
 use crate::core::expr::RcExpr;
 use crate::core::metadata::{BlameSpec, DeprecationSpec};
 use crate::core::target::Target;
+use crate::core::typecheck::error::TypeWarning;
 use crate::syntax::export::embed::Embed;
 use crate::syntax::export::pretty;
 use std::collections::{HashMap, HashSet};
@@ -65,6 +66,9 @@ pub struct TranslationUnit {
     /// the ignored declaration before the type checker runs, so the
     /// duplicate is recorded while both are still in the syntax.
     pub duplicate_keys: Vec<DuplicateKey>,
+    /// Warnings found during desugaring, in metadata and in expressions that
+    /// come before the declarations. A side channel, as `duplicate_keys` is.
+    pub warnings: Vec<TypeWarning>,
 }
 
 impl TranslationUnit {
@@ -87,6 +91,8 @@ impl TranslationUnit {
         blame.extend(other.blame);
         let mut duplicate_keys = self.duplicate_keys;
         duplicate_keys.extend(other.duplicate_keys);
+        let mut warnings = self.warnings;
+        warnings.extend(other.warnings);
         Ok(TranslationUnit {
             expr: self.expr.merge_in(other.expr)?,
             targets: self.targets.union(&other.targets).cloned().collect(),
@@ -99,6 +105,7 @@ impl TranslationUnit {
             deprecations,
             blame,
             duplicate_keys,
+            warnings,
         })
     }
 
@@ -129,6 +136,7 @@ impl TranslationUnit {
         let mut deprecations = HashMap::new();
         let mut blame = HashMap::new();
         let mut duplicate_keys = vec![];
+        let mut warnings = vec![];
         let mut entries = vec![];
 
         for (k, u) in keys.iter().zip(units) {
@@ -139,6 +147,7 @@ impl TranslationUnit {
             deprecations.extend(u.deprecations.clone());
             blame.extend(u.blame.clone());
             duplicate_keys.extend(u.duplicate_keys.iter().cloned());
+            warnings.extend(u.warnings.iter().cloned());
             entries.push((key.to_string(), u.expr.clone()));
         }
 
@@ -150,6 +159,7 @@ impl TranslationUnit {
             deprecations,
             blame,
             duplicate_keys,
+            warnings,
         })
     }
 
@@ -193,6 +203,7 @@ impl TranslationUnit {
             deprecations: self.deprecations.clone(),
             blame: self.blame.clone(),
             duplicate_keys: self.duplicate_keys.clone(),
+            warnings: self.warnings.clone(),
         })
     }
 }

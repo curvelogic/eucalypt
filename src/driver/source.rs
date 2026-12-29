@@ -1038,6 +1038,7 @@ impl SourceLoader {
                 deprecations: std::collections::HashMap::new(),
                 blame: std::collections::HashMap::new(),
                 duplicate_keys: Vec::new(),
+                warnings: Vec::new(),
             };
             self.translation_units.insert(input.clone(), unit);
             return Ok(&self.translation_units[input]);
