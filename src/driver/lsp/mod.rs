@@ -82,6 +82,8 @@ impl std::fmt::Display for PipelineError {
 /// Result sent from the background pipeline thread.
 struct PipelineResult {
     uri: Url,
+    /// The open documents as the check read them.
+    open: OpenFiles,
     /// The cancel flag of the run that produced this result.  It is set
     /// when the document is edited again, closed, or the server shuts
     /// down, so a result delivered after that is stale.
@@ -250,10 +252,7 @@ impl ServerState {
         // Write the embedded prelude to the user's cache so go-to-definition
         // can navigate to real source locations instead of the non-existent
         // resource:prelude URI.
-        let prelude_uri = write_resource_to_cache("prelude").unwrap_or_else(|| {
-            Url::parse("resource:prelude")
-                .unwrap_or_else(|_| Url::parse("file:///prelude.eu").expect("fallback URI"))
-        });
+        let prelude_uri = resource_uri("prelude");
         let (pipeline_tx, pipeline_rx) = crossbeam_channel::unbounded();
         let state = Self {
             store: DocumentStore::default(),
@@ -328,6 +327,11 @@ impl ServerState {
         if result.cancel.load(Ordering::SeqCst) {
             return;
         }
+        // An import that the last check did not know of may have been edited
+        // while this one ran.
+        if self.store.is_out_of_date(&result.open, &result.result) {
+            self.schedule_check(&uri);
+        }
         let Some(document) = self.store.document_mut(&uri) else {
             return;
         };
@@ -358,6 +362,7 @@ impl ServerState {
                     ));
                 }
                 document.checked = Some(Rc::new(checked));
+                document.is_checked = true;
                 publish_diagnostics(connection, uri, version, diags);
                 self.request_refreshes(connection);
             }
@@ -450,6 +455,15 @@ fn publish_diagnostics(
         params,
     );
     send_best_effort(connection, Message::Notification(notification));
+}
+
+/// The URI of a library that is built into `eu`. If the cache cannot be
+/// written, no editor can open it, but the names are still of use.
+fn resource_uri(name: &str) -> Url {
+    write_resource_to_cache(name).unwrap_or_else(|| {
+        Url::parse(&format!("resource:{name}"))
+            .unwrap_or_else(|_| Url::parse("file:///prelude.eu").expect("fallback URI"))
+    })
 }
 
 /// Write a library that is built into `eu` to a file in the user's cache and
@@ -749,6 +763,7 @@ fn on_document_change(
     document.version = params.text_document.version;
     if *document.text != *text {
         document.text = text.into();
+        document.is_checked = false;
         on_text_changed(connection, state, uri);
     }
 }
@@ -960,7 +975,10 @@ fn on_code_action(
         &table,
         &Resolver::new(&root, &imports, &state.prelude_table),
         state
-            .checked(uri)
+            .store
+            .document(uri)
+            .filter(|document| document.is_checked)
+            .and_then(|document| document.checked.as_deref())
             .map(|c| (c.warnings.as_slice(), &c.source_map)),
     );
     let response: Vec<lsp_types::CodeActionOrCommand> = code_actions
@@ -1134,6 +1152,7 @@ fn start_pipeline(job: PipelineJob) {
 
             let _ = tx.send(PipelineResult {
                 uri,
+                open,
                 cancel,
                 result,
             });
@@ -1338,7 +1357,7 @@ fn run_pipeline(
                 }
                 None => {
                     let library = Resources::library_for_import_path(path)?;
-                    (write_resource_to_cache(library)?, None)
+                    (resource_uri(library), None)
                 }
             };
             Some(ImportedFile {
@@ -1571,6 +1590,7 @@ mod tests {
     fn error_result(uri: &Url, cancel: Arc<AtomicBool>) -> PipelineResult {
         PipelineResult {
             uri: uri.clone(),
+            open: OpenFiles::new(),
             cancel,
             result: Err(PipelineError {
                 message: "boom".to_string(),
@@ -1648,6 +1668,7 @@ mod tests {
             &server,
             PipelineResult {
                 uri: uri.clone(),
+                open: OpenFiles::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 result: Ok(entry),
             },

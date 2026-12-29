@@ -1381,6 +1381,28 @@ fn code_action_wrap_selection_into_namespace() {
 }
 
 #[test]
+fn code_action_wrap_leaves_the_text_of_strings() {
+    let before = "n: 1\na: \"x\n{n}\ny\"\nb: c\"x\n{n}\n\"\nc: r\"\n{n}\"\n";
+    let after = "my-ns: {\n  n: 1\n  a: \"x\n{n}\ny\"\n  b: c\"x\n{n}\n\"\n  c: r\"\n{n}\"\n}\n";
+    do_action("Wrap selection into namespace", (0, 7), before, after);
+    assert_eq!(evaluate(after)["my-ns"], evaluate(before));
+}
+
+#[test]
+fn code_action_wrap_beside_an_operator() {
+    // Each binds less tightly than the dot, as does one with no precedence.
+    let source = |a: &str| {
+        format!(
+            "(l @@ r): l + r\n` {{ precedence: 89 }}\n(l <+> r): l + r\na: 2\n\
+             b: [{a} ^ 2, 1 + {a}, {a} @@ {a}, {a} <+> 1, [1, 2] !! 0 + {a}, ¬({a} = 1)]\n"
+        )
+    };
+    let after = source("a.value").replace("a: 2\n", "a: {\n  value: 2\n}\n");
+    do_action("Wrap as namespace", (3, 3), &source("a"), &after);
+    assert_eq!(evaluate(&after)["b"], evaluate(&source("a"))["b"]);
+}
+
+#[test]
 fn code_action_promote_and_demote_metadata() {
     for (short, long) in [
         (r#"c"a \"b\" \\""#, r#"{ doc: c"a \"b\" \\" }"#),

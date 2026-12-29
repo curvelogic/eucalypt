@@ -367,14 +367,22 @@ impl ReadMetadata<DesugarPhaseBlockMetadata> for RcExpr {
 
 /// Extract an operator precedence which can be numeric or symbolic
 fn extract_precedence(expr: &RcExpr) -> Option<i32> {
-    expr.extract()
-        .or_else(|| expr.extract().and_then(named_precedence))
+    expr.extract().or_else(|| {
+        let name: Option<String> = expr.extract();
+        named_precedence(&name?)
+    })
 }
 
+/// The precedence of an operator whose metadata does not give one.
+pub(crate) const DEFAULT_PRECEDENCE: i32 = 50;
+
+/// The precedence of the dot in `a.b`.
+pub(crate) const LOOKUP_PRECEDENCE: i32 = 90;
+
 /// Resolve a named precedence to its precedence value
-fn named_precedence(name: String) -> Option<i32> {
-    match name.as_str() {
-        "lookup" => Some(90),
+pub(crate) fn named_precedence(name: &str) -> Option<i32> {
+    match name {
+        "lookup" => Some(LOOKUP_PRECEDENCE),
         "call" => Some(90),
         "bool-unary" => Some(88),
         "exp" => Some(85),

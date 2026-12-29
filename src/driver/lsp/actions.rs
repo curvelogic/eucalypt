@@ -16,18 +16,21 @@
 //! change it names. It is not offered where that cannot be told.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use lsp_types::{CodeAction, CodeActionKind, Range, TextEdit, Url, WorkspaceEdit};
 use rowan::ast::AstNode;
-use rowan::TextRange;
+use rowan::{TextRange, TextSize};
 
 use crate::common::sourcemap::SourceMap;
 use crate::core::anaphora::BLOCK_ANAPHORA;
+use crate::core::metadata::{named_precedence, DEFAULT_PRECEDENCE, LOOKUP_PRECEDENCE};
 use crate::core::typecheck::error::TypeWarning;
+use crate::driver::resources::Resources;
 use crate::syntax::rowan::ast::{
-    Block, Declaration, DeclarationKind, DeclarationMetadata, Element, HasSoup, Unit,
+    Block, Declaration, DeclarationKind, DeclarationMetadata, Element, HasSoup, LiteralValue, Unit,
 };
-use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
+use crate::syntax::rowan::kind::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use super::diagnostics::{debug_assert_lossless, LineIndex};
 use super::metadata;
@@ -44,6 +47,7 @@ pub fn code_actions(
     uri: &Url,
     table: &SymbolTable,
     resolver: &Resolver,
+    // What a check of just this text found.
     checked: Option<(&[TypeWarning], &SourceMap)>,
 ) -> Vec<CodeAction> {
     debug_assert_lossless(lines.source, root);
@@ -90,7 +94,7 @@ struct Actions<'a> {
 type Edit = (TextRange, String);
 
 /// Text to put in before `offset`.
-fn insertion(offset: rowan::TextSize, text: impl Into<String>) -> Edit {
+fn insertion(offset: TextSize, text: impl Into<String>) -> Edit {
     (TextRange::empty(offset), text.into())
 }
 
@@ -176,14 +180,16 @@ fn wrap_value(actions: &mut Actions, root: &SyntaxNode, decl: &Declaration, reso
     else {
         return;
     };
-    // A `type:` is that of the value as it is.
-    if metadata::string(decl, "type").is_some() {
+    // Other metadata, such as a `type:`, can be about the value as it is.
+    let is_kept = |key: &str| matches!(key, "doc" | "target" | "export" | "format" | "import");
+    if !metadata_keys(decl).is_some_and(|keys| keys.iter().all(|key| is_kept(key))) {
         return;
     }
-    let Some(uses) = uses_of(root, &name, resolver) else {
+    let names = Names::of(root);
+    let Some(uses) = uses_of(&names, &name, resolver) else {
         return;
     };
-    let field = unused_name(root, "value");
+    let field = names.unused("value");
     let indent = leading_indent(actions.lines.source, name.text_range().start().into());
     let mut edits = vec![insertion(value.start(), format!("{{\n{indent}  {field}: "))];
     edits.extend(
@@ -210,16 +216,15 @@ fn wrap_declarations(
         return;
     };
 
-    // Moving one of two declarations of a name would uncover the other.
-    let is_declared_once = |name: &SyntaxToken| {
-        declarations
-            .iter()
-            .filter_map(|d| scope::declared_name(&d.head()?))
-            .filter(|other| scope::name_text(other) == scope::name_text(name))
-            .count()
-            == 1
-    };
-    let namespace = unused_name(root, "my-ns");
+    let names = Names::of(root);
+    let mut declared: HashMap<String, usize> = HashMap::new();
+    for name in declarations
+        .iter()
+        .filter_map(|d| scope::declared_name(&d.head()?))
+    {
+        *declared.entry(name_of(&name)).or_default() += 1;
+    }
+    let namespace = names.unused("my-ns");
     let mut edits = vec![insertion(whole.start(), format!("{namespace}: {{\n  "))];
     for decl in selected {
         // An operator could not be used outside the namespace.
@@ -230,10 +235,16 @@ fn wrap_declarations(
             )
         });
         let name = decl.head().and_then(|h| scope::declared_name(&h));
-        let Some(name) = name.filter(|n| is_named && is_declared_once(n)) else {
+        // Moving one of two declarations of a name would uncover the other.
+        let Some(name) = name.filter(|n| is_named && declared[&name_of(n)] == 1) else {
             return;
         };
-        let Some(uses) = uses_of(root, &name, resolver) else {
+        // A type belongs to the block that defines it.
+        let is_type = |key: &str| matches!(key, "type-def" | "result-def" | "types");
+        if !metadata_keys(decl).is_some_and(|keys| !keys.iter().any(|key| is_type(key))) {
+            return;
+        }
+        let Some(uses) = uses_of(&names, &name, resolver) else {
             return;
         };
         let outside = uses.iter().filter(|used| !whole.contains_range(**used));
@@ -242,21 +253,45 @@ fn wrap_declarations(
 
     // Indent every line that does not start inside a string.
     let source = actions.lines.source;
+    let in_strings = line_starts_in_strings(root);
     for (at, _) in source.match_indices('\n') {
-        let start = rowan::TextSize::from(at as u32 + 1);
+        let start = TextSize::from(at as u32 + 1);
         let is_blank = source[at + 1..].starts_with(['\n', '\r']);
-        if start <= whole.start() || start >= whole.end() || is_blank {
-            continue;
-        }
-        let in_string = root.token_at_offset(start).left_biased().is_some_and(|t| {
-            t.text_range().end() > start && !matches!(t.kind(), SyntaxKind::WHITESPACE)
-        });
-        if !in_string {
+        if start > whole.start() && start < whole.end() && !is_blank && !in_strings.contains(&start)
+        {
             edits.push(insertion(start, "  "));
         }
     }
     edits.push(insertion(whole.end(), "\n}"));
     actions.rewrite("Wrap selection into namespace", edits);
+}
+
+/// The offsets at which a line starts inside a string, where white space is
+/// part of the text.
+fn line_starts_in_strings(root: &SyntaxNode) -> HashSet<TextSize> {
+    let is_string = |element: &SyntaxElement| {
+        matches!(
+            element.kind(),
+            SyntaxKind::STRING
+                | SyntaxKind::C_STRING
+                | SyntaxKind::RAW_STRING
+                | SyntaxKind::T_STRING
+                | SyntaxKind::S_STRING
+                | SyntaxKind::STRING_PATTERN
+                | SyntaxKind::C_STRING_PATTERN
+                | SyntaxKind::RAW_STRING_PATTERN
+        )
+    };
+    root.descendants_with_tokens()
+        .filter(is_string)
+        .flat_map(|string| {
+            let start = string.text_range().start();
+            let text = string.to_string();
+            let ends: Vec<usize> = text.match_indices('\n').map(|(at, _)| at + 1).collect();
+            ends.into_iter()
+                .map(move |at| start + TextSize::from(at as u32))
+        })
+        .collect()
 }
 
 /// The name of a declaration of a plain property.
@@ -267,28 +302,138 @@ fn property_name(decl: &Declaration) -> Option<SyntaxToken> {
         .flatten()
 }
 
+/// The names that a document has.
+struct Names {
+    tokens: HashMap<String, Vec<SyntaxToken>>,
+    /// Those that metadata refers to by a string or a symbol.
+    in_metadata: HashSet<String>,
+}
+
+impl Names {
+    fn of(root: &SyntaxNode) -> Self {
+        let mut tokens: HashMap<String, Vec<SyntaxToken>> = HashMap::new();
+        for token in scope::all_names(root) {
+            tokens.entry(name_of(&token)).or_default().push(token);
+        }
+        Self {
+            tokens,
+            in_metadata: rename::names_in_metadata(root),
+        }
+    }
+
+    /// `name`, or if the document has that name already, `name-2` and so on.
+    fn unused(&self, name: &str) -> String {
+        std::iter::once(name.to_string())
+            .chain((2..).map(|n| format!("{name}-{n}")))
+            .find(|candidate| !self.tokens.contains_key(candidate))
+            .expect("there is always another number")
+    }
+}
+
+/// The name that `token`, which holds one, is written for.
+fn name_of(token: &SyntaxToken) -> String {
+    scope::name_text(token).unwrap_or_default().to_string()
+}
+
 /// The uses of the declaration of `name`: `None` if some cannot be told
 /// from other names, or cannot be written with a dot.
-fn uses_of(root: &SyntaxNode, name: &SyntaxToken, resolver: &Resolver) -> Option<Vec<TextRange>> {
-    if rename::is_named_in_metadata(root, scope::name_text(name)?) {
+fn uses_of(names: &Names, name: &SyntaxToken, resolver: &Resolver) -> Option<Vec<TextRange>> {
+    let text = name_of(name);
+    if names.in_metadata.contains(&text) {
         return None;
     }
     let declared = Some(Target::Here(name.text_range()));
     let mut uses = Vec::new();
-    for (token, found) in resolver.all_named(scope::name_text(name)?) {
-        if found.target != declared || token == *name {
+    for token in &names.tokens[&text] {
+        let found = resolver.resolve(token);
+        if found.target != declared || token == name {
             continue;
         }
-        if !found.certain || scope::binder(&token).is_some() || is_part_of_monad(&token) {
+        if !found.certain
+            || scope::binder(token).is_some()
+            || is_part_of_monad(token)
+            || !can_have_dot(token, resolver)
+        {
             return None;
         }
         uses.push(token.text_range());
     }
-    debug_assert!(uses
-        .iter()
-        .all(|used| root.text_range().contains_range(*used)));
     Some(uses)
 }
+
+/// Whether `a.b` can stand where the name `token` does, for some `a.b`.
+fn can_have_dot(token: &SyntaxToken, resolver: &Resolver) -> bool {
+    // The function that formats an interpolation is a plain name.
+    if token.kind() == SyntaxKind::STRING_FORMAT_SPEC {
+        return false;
+    }
+    let Some(element) = token.parent() else {
+        return true;
+    };
+    let operator = |node: Option<SyntaxNode>| {
+        let names = node.filter(|n| n.kind() == SyntaxKind::NAME)?;
+        scope::all_names(&names).find(|t| t.kind() == SyntaxKind::OPERATOR_IDENTIFIER)
+    };
+    // An operator that binds as a dot does, or tighter, would take only the
+    // part of `a.b` that is next to it. So would the dot in `{ … }.a`.
+    let before = operator(element.prev_sibling());
+    let after = operator(element.next_sibling()).filter(|t| t.text() != ".");
+    before
+        .into_iter()
+        .chain(after)
+        .all(|t| precedence(&t, resolver).is_some_and(|p| p < LOOKUP_PRECEDENCE))
+}
+
+/// The precedence of the operator `token`, if it can be told.
+fn precedence(token: &SyntaxToken, resolver: &Resolver) -> Option<i32> {
+    let found = resolver.resolve(token);
+    match found.target.filter(|_| found.certain)? {
+        Target::Here(range) => {
+            let declared = token.parent_ancestors().last()?.covering_element(range);
+            declared_precedence(&declared.ancestors().find_map(Declaration::cast)?)
+        }
+        Target::Elsewhere(path, place) => {
+            let prelude = resolver.prelude_place(token.text());
+            let is_prelude = path == [token.text()] && place.is_some() && place == prelude;
+            PRELUDE_PRECEDENCES
+                .get(token.text())
+                .copied()
+                .filter(|_| is_prelude)
+        }
+    }
+}
+
+/// The precedence of the operator that `declaration` declares; `None` if it
+/// has to be worked out.
+fn declared_precedence(declaration: &Declaration) -> Option<i32> {
+    if !metadata_keys(declaration)?
+        .iter()
+        .any(|key| key == "precedence")
+    {
+        return Some(DEFAULT_PRECEDENCE);
+    }
+    match metadata::field(declaration, "precedence").as_slice() {
+        [Element::Lit(literal)] => match literal.value()? {
+            LiteralValue::Num(n) => i32::try_from(n.value()?.as_i64()?).ok(),
+            LiteralValue::Sym(s) => named_precedence(s.value()?),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+static PRELUDE_PRECEDENCES: LazyLock<HashMap<String, i32>> = LazyLock::new(|| {
+    let resources = Resources::default();
+    let prelude = resources.get("prelude").map_or("", String::as_str);
+    let unit = crate::syntax::rowan::parse_unit(prelude).tree();
+    unit.declarations()
+        .filter_map(|d| {
+            let name = scope::declared_name(&d.head()?)?;
+            let is_operator = name.kind() == SyntaxKind::OPERATOR_IDENTIFIER;
+            is_operator.then(|| Some((name_of(&name), declared_precedence(&d)?)))?
+        })
+        .collect()
+});
 
 /// Whether `token` may say how a monadic block is made, as in
 /// `{ :monad bind: f return: g }`, which takes a plain name.
@@ -300,22 +445,11 @@ fn is_part_of_monad(token: &SyntaxToken) -> bool {
         .is_some_and(|key| matches!(key.text(), "bind" | "return" | "namespace" | "monad"))
 }
 
-/// `name`, or if the file has that name already, `name-2` and so on.
-fn unused_name(root: &SyntaxNode, name: &str) -> String {
-    let used: HashSet<String> = scope::all_names(root)
-        .filter_map(|t| scope::name_text(&t).map(str::to_string))
-        .collect();
-    std::iter::once(name.to_string())
-        .chain((2..).map(|n| format!("{name}-{n}")))
-        .find(|candidate| !used.contains(candidate))
-        .expect("there is always another number")
-}
-
 /// `range` without the white space at its ends; `None` if it has no more.
 fn written(lines: &LineIndex, range: TextRange) -> Option<TextRange> {
     let text = &lines.source[range];
-    let start = rowan::TextSize::of(&text[..text.len() - text.trim_start().len()]);
-    let length = rowan::TextSize::of(text.trim());
+    let start = TextSize::of(&text[..text.len() - text.trim_start().len()]);
+    let length = TextSize::of(text.trim());
     (!text.trim().is_empty()).then(|| TextRange::at(range.start() + start, length))
 }
 
@@ -347,6 +481,21 @@ fn expand_shorthand(shorthand: &str, decl: &Declaration) -> Option<(String, Stri
         _ => ("target", shorthand.to_string()),
     };
     Some((key.to_string(), value))
+}
+
+/// The fields that the metadata of `decl` has, shorthand included; `None` if
+/// that cannot be told.
+fn metadata_keys(decl: &Declaration) -> Option<Vec<String>> {
+    let Some(meta) = decl.meta() else {
+        return Some(Vec::new());
+    };
+    match sole_element(&meta)? {
+        Element::Block(block) if block.meta().is_none() => block
+            .declarations()
+            .map(|d| property_name(&d).map(|key| name_of(&key)))
+            .collect(),
+        element => shorthand_field(&element, decl).map(|(key, _)| vec![key]),
+    }
 }
 
 /// Whether `element` is a symbol, or a string that needs no evaluation.
@@ -525,9 +674,19 @@ fn collect_let_block_toggle_actions(actions: &mut Actions, block: &Block, resolv
         let name = property_name(declaration);
         declaration.meta().is_some() || name.is_some_and(|n| n.text() == "_")
     };
+    // Nor are the targets of the blocks in it found, so of the metadata
+    // there, only what is known not to matter will do.
+    let is_lost_inside = |declaration: &Declaration| {
+        let is_kept = |key: &String| matches!(key.as_str(), "doc" | "type");
+        !metadata_keys(declaration).is_some_and(|keys| keys.iter().all(is_kept))
+    };
+    let mut inside = block.syntax().descendants().filter_map(Declaration::cast);
     let has_anaphor = scope::all_names(block.syntax())
         .any(|token| scope::name_text(&token).is_some_and(|n| BLOCK_ANAPHORA.is_anaphor(n)));
-    if has_anaphor || block.declarations().any(|d| is_lost(&d)) || !binds_in_order(block, resolver)
+    if has_anaphor
+        || block.declarations().any(|d| is_lost(&d))
+        || inside.any(|d| is_lost_inside(&d))
+        || !binds_in_order(block, resolver)
     {
         return;
     }
@@ -555,11 +714,9 @@ fn binds_in_order(block: &Block, resolver: &Resolver) -> bool {
     let Some(names) = names.filter(|names| !names.is_empty()) else {
         return false;
     };
-    let place = |name: &str| names.iter().position(|n| scope::name_text(n) == Some(name));
-    names
-        .iter()
-        .enumerate()
-        .all(|(i, name)| scope::name_text(name).and_then(place) == Some(i))
+    let places: HashMap<String, usize> = names.iter().map(name_of).zip(0..).collect();
+    let place = |name: &str| places.get(name).copied();
+    places.len() == names.len()
         && declarations.iter().enumerate().all(|(i, declaration)| {
             scope::all_names(declaration.syntax())
                 .filter(|token| *token != names[i])
@@ -719,14 +876,32 @@ mod tests {
             // A plain name is needed: in a string, a symbol or a monad.
             "{ parse-embed: \"x\" }\nx: 1\n",
             "{ parse-embed: :x }\nx: 1\n",
+            "x: 1\nf(p): p.(x + 1)\n",
+            // The second `x` is a declaration, so it cannot be `x.value`.
+            "x: 1\nx: 2\n",
+            "x: str.of\ny: 1\nz: \"{y:x}\"\n",
+            // An operator that binds tighter than the dot, on either side,
+            // or that may.
+            "x: [1, 2]\ny: ↑x\n",
+            "` { associates: :right precedence: 90 }\n(l @@ r): r\nx: 1\ny: x @@ 2\n",
+            "` { precedence: p }\n(l @@ r): r\nx: 1\ny: x @@ 2\n",
+            "x: 1\ny: x @@ 2\n",
+            "x: 1\ny: { :io a: io.return(1) }.x\n",
+            // Metadata that is about the value, or may be.
+            "` { type: t }\nx: 1\n",
+            "` { type-def: \"T\" }\nx: 1\n",
+            "` :type-def\nx: 1\n",
+            "` { monad: \"M\" }\nx: 1\n",
+            "` m\nx: 1\n",
         ] {
-            assert_not_offered(&mut session, "Wrap as namespace", source);
-        }
-        // The second `x` is a declaration, so it cannot become `x.value`.
-        for source in ["x: 1\nf(p): p.(x + 1)\n", "x: 1\nx: 2\n"] {
             session.open(source);
-            let titles = session.code_action_titles(0, 0, 0, 0);
-            assert!(!titles.contains(&"Wrap as namespace".to_string()));
+            // Two declarations are not wrapped by this action.
+            let line = source.lines().position(|l| l.contains("x:")).unwrap_or(0) as u32;
+            let titles = session.code_action_titles(line, 0, line, 0);
+            assert!(
+                !titles.contains(&"Wrap as namespace".to_string()),
+                "offered in line {line} of\n{source}"
+            );
         }
     }
 
@@ -742,6 +917,10 @@ mod tests {
             "a(x): x\na: 2\na: 3\n",
             "a(m, f): f(m)\nb(v): v\n⟦{}⟧: { :monad bind: a return: b }\n",
             "a(m, f): f(m)\nb: monad{bind: a, return: a}\nc: { :b d: 1 }\n",
+            "a: 1\nb: str.of\nc: \"{a:b}\"\n",
+            "a: [1]\nb: [2]\nc: [↑a, ↑b]\n",
+            "a: 1\n` :type-def\nb: { c: 1 }\n` { type: s\"b\" }\nd: b\n",
+            "a: 1\n` { types: { T: \"number\" } }\nb: 1\n` { type: s\"T\" }\nd: b\n",
         ] {
             session.open(source);
             for first in 0..2 {
@@ -773,6 +952,10 @@ mod tests {
             "x: { _: 1 b: 2 }\n",
             "x: { a: • }\n",
             "x: { a: \"{•1}\" }\n",
+            "x: { a: { ` { target: :foo } b: 1 } }\n",
+            "x: { a: { c: { ` :target b: 1 } } }\n",
+            "x: { a: { ` m b: 1 } }\n",
+            "x: { a: { ` { format: :json } b: 1 } }\n",
             // A pattern.
             "f({k: a}): a\n",
             // Blocks with other metadata, or that are metadata.
@@ -827,6 +1010,55 @@ mod tests {
             "Replace 'str.fmt'",
             "result: str.fmt(255, \"%x\")\n",
         );
+    }
+
+    /// The places in the text that a check gives are of no use for another.
+    #[test]
+    fn a_replacement_is_offered_only_for_the_text_that_was_checked() {
+        let title = "Replace 'f' with 'g'".to_string();
+        let source = "` { deprecated: true replaced-by: \"g\" } f(x): x\ny: f(1)\n";
+        let mut session = LspTestSession::new();
+        session.run_pipeline(source);
+        assert!(session.code_action_titles(1, 0, 1, 0).contains(&title));
+
+        session.apply_edit(1, 0, 1, 0, "zz: 1\n");
+        for line in 0..3 {
+            let titles = session.code_action_titles(line, 0, line, 0);
+            assert!(!titles.contains(&title), "offered in line {line}");
+        }
+        session.wait_for_pipeline();
+        assert!(session.code_action_titles(2, 0, 2, 0).contains(&title));
+
+        // Nor after a check that failed.
+        session.run_pipeline(&format!("{{ import: \"nowhere.eu\" }}\n{source}"));
+        assert!(session.last_pipeline_error().is_some());
+        for line in 0..3 {
+            let titles = session.code_action_titles(line, 0, line, 0);
+            assert!(!titles.contains(&title), "offered in line {line}");
+        }
+    }
+
+    /// The time grows with the number of declarations, not with its square.
+    #[test]
+    fn a_large_selection_does_not_take_long() {
+        let mut session = LspTestSession::new();
+        let mut time = |count: usize| {
+            let lines: String = (0..count)
+                .map(|n| format!("a{n}: a{} + 1\n", n.saturating_sub(1)))
+                .collect();
+            session.open(&lines);
+            (0..2)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    let titles = session.code_action_titles(0, 0, count as u32, 0);
+                    assert!(titles.contains(&"Wrap selection into namespace".to_string()));
+                    start.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let (few, many) = (time(200), time(3_200));
+        assert!(many < few * 48, "{few:?} for 200, {many:?} for 3200");
     }
 
     #[test]

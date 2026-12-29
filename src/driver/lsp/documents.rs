@@ -65,6 +65,8 @@ pub(super) struct Document {
     /// when a later check fails, since stale types and imports are of more
     /// use than none.
     pub checked: Option<Rc<CheckedDocument>>,
+    /// Whether the text is what `checked` is a check of.
+    pub is_checked: bool,
     /// Whether the last check failed.
     pub failed: bool,
 }
@@ -88,6 +90,7 @@ impl DocumentStore {
             version,
             cancel: Arc::default(),
             checked: None,
+            is_checked: false,
             failed: false,
         };
         self.documents.insert(uri, document);
@@ -124,6 +127,25 @@ impl DocumentStore {
             .iter()
             .filter_map(|(uri, d)| Some((d.file.clone()?, (uri.clone(), d.text.clone()))))
             .collect()
+    }
+
+    /// Whether a check that read `open` would come out differently now,
+    /// because an open file that it read, or if it failed any file, has been
+    /// opened, edited or closed since.
+    pub fn is_out_of_date(
+        &self,
+        open: &OpenFiles,
+        result: &Result<CheckedDocument, super::PipelineError>,
+    ) -> bool {
+        let now = self.open_files();
+        match result {
+            Ok(checked) => checked
+                .imports
+                .iter()
+                .filter_map(|import| import.file.as_ref())
+                .any(|file| open.get(file) != now.get(file)),
+            Err(_) => *open != now,
+        }
     }
 
     /// The other open documents whose check can come out differently now
@@ -260,6 +282,35 @@ mod tests {
         // Once it is closed, only what is on disk counts.
         files.notify::<DidCloseTextDocument>("lib.eu");
         files.assert_defined("lib.eu", 0);
+    }
+
+    /// What a document imports is known only once a check of it is done, by
+    /// when the import may be another.
+    #[test]
+    fn an_import_that_is_edited_during_a_check_is_read_again() {
+        let mut files = Files::new("import_in_check");
+        files.write("lib.eu", "value: 1\n");
+        files.in_file(MAIN).open(MAIN_TEXT);
+        files.in_file("lib.eu").open("other: 1\nvalue: 2\n");
+        files.assert_defined("lib.eu", 1);
+
+        // An import that is new to the document, which is then closed.
+        files.write("sub/more.eu", "new: 1\n");
+        files.in_file("sub/more.eu").open("other: 1\n\nnew: 1\n");
+        files
+            .in_file(MAIN)
+            .open("{ import: \"more.eu\" }\na: new\n");
+        files.notify::<DidCloseTextDocument>("sub/more.eu");
+        files.assert_defined("sub/more.eu", 0);
+    }
+
+    #[test]
+    fn a_check_that_fails_while_its_import_appears_is_done_again() {
+        let mut files = Files::new("import_in_failure");
+        files.in_file(MAIN).open(MAIN_TEXT);
+        files.in_file("lib.eu").open("value: 1\n");
+        files.assert_defined("lib.eu", 0);
+        assert_eq!(files.session.last_pipeline_error(), None);
     }
 
     #[test]

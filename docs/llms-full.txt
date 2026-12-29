@@ -6284,8 +6284,7 @@ The LSP server uses a two-tier architecture:
    input
 2. **Pipeline-level** (debounced): type checking, import
    resolution, monadic binding types — runs the full
-   desugarer/type checker pipeline after 300ms of no changes,
-   with green node comparison to skip unchanged documents
+   desugarer/type checker pipeline after 300ms of no changes
 
 ---
 

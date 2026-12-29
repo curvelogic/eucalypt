@@ -12,7 +12,7 @@ use crate::syntax::rowan::{parse_unit, Parse};
 use lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
 use rowan::ast::AstNode;
 use rowan::{TextRange, TextSize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::alias_index;
 use super::diagnostics::LineIndex;
@@ -315,10 +315,18 @@ fn occurrences(
     }))
 }
 
-/// Whether metadata in the file refers to the declaration `name` by a string
+/// The names of declarations that metadata in the file refers to by a string
 /// or a symbol.
-pub(super) fn is_named_in_metadata(root: &SyntaxNode, name: &str) -> bool {
-    is_written_as_symbol(root, name, false) || string_naming(root, name, false).is_some()
+pub(super) fn names_in_metadata(root: &SyntaxNode) -> HashSet<String> {
+    let mut names: HashSet<String> = symbols(root, false).map(|t| symbol_name(&t)).collect();
+    for token in root
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(is_reference)
+    {
+        names.extend(parts_of_reference(&token).map(str::to_string));
+    }
+    names
 }
 
 /// Whether the file has the symbol `:name` where it can refer to a name:
@@ -326,23 +334,44 @@ pub(super) fn is_named_in_metadata(root: &SyntaxNode, name: &str) -> bool {
 /// says which monad they are for, or, for a field, anywhere, since it can
 /// look the field up.
 fn is_written_as_symbol(root: &SyntaxNode, name: &str, is_field: bool) -> bool {
+    symbols(root, is_field).any(|t| symbol_name(&t) == name)
+}
+
+/// The symbols that [`is_written_as_symbol`] is about.
+fn symbols(root: &SyntaxNode, is_field: bool) -> impl Iterator<Item = SyntaxToken> {
     root.descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .filter(|t| t.kind() == SyntaxKind::SYMBOL)
-        .filter(|t| {
+        .filter(move |t| {
             is_field
                 || t.parent_ancestors().any(|n| {
                     matches!(n.kind(), SyntaxKind::BLOCK_META | SyntaxKind::DECL_META)
                         || is_pair_monad(&n)
                 })
         })
-        .any(|t| {
-            let text = t.text().trim_start_matches(':');
-            text.strip_prefix('\'')
-                .and_then(|s| s.strip_suffix('\''))
-                .unwrap_or(text)
-                == name
-        })
+}
+
+/// `x` for the symbol `:x` or `:'x'`.
+fn symbol_name(symbol: &SyntaxToken) -> String {
+    let text = symbol.text().trim_start_matches(':');
+    text.strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
+        .unwrap_or(text)
+        .to_string()
+}
+
+/// Whether `token` is a `parse-embed:` or `replaced-by:`, which name a
+/// declaration.
+fn is_reference(token: &SyntaxToken) -> bool {
+    matches!(
+        alias_index::metadata_key(token.parent()).as_deref(),
+        Some("parse-embed" | "replaced-by")
+    )
+}
+
+/// The names in the text of a reference, such as `"a.b"`.
+fn parts_of_reference(token: &SyntaxToken) -> impl Iterator<Item = &str> {
+    token.text().split(['.', '"'])
 }
 
 /// Whether `node` is the block that says which monad a bracket pair is for.
@@ -357,12 +386,8 @@ fn is_pair_monad(node: &SyntaxNode) -> bool {
 /// `replaced-by:` that names it, or if it is a field, a type with a field of
 /// that name.
 fn string_naming(root: &SyntaxNode, name: &str, is_field: bool) -> Option<SyntaxToken> {
-    let is_reference = |token: &SyntaxToken| {
-        matches!(
-            alias_index::metadata_key(token.parent()).as_deref(),
-            Some("parse-embed" | "replaced-by")
-        ) && token.text().split(['.', '"']).any(|part| part == name)
-    };
+    let is_named =
+        |token: &SyntaxToken| is_reference(token) && parts_of_reference(token).any(|p| p == name);
     let has_field = |token: &SyntaxToken| {
         // `name: …`, or `name?: …` for a field that may be missing.
         let is_key = |rest: &str| {
@@ -376,7 +401,7 @@ fn string_naming(root: &SyntaxNode, name: &str, is_field: bool) -> Option<Syntax
     };
     root.descendants_with_tokens()
         .filter_map(|e| e.into_token())
-        .find(|t| is_reference(t) || (is_field && has_field(t)))
+        .find(|t| is_named(t) || (is_field && has_field(t)))
 }
 
 fn not_everywhere(new_name: &str, old_name: &str) -> RenameRefused {
