@@ -42,6 +42,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **YAML and EDN output write a whole float with its decimal point** (see *Fixed*): `1.0`, where they wrote `1`, in lists too. JSON, TOML, text and eucalypt output already did.
 - **A field that holds an IO action nobody performed, or an `!eu` value that is a function, gives a warning** (see *Fixed*) on standard error. The output and the exit code are as before.
 - **A left shift that overflows is an error** (see *Fixed*): bits shifted past the 64th were lost, so `1 ≪ 63` was negative and `2 ≪ 63` was 0.
+- **`str.format` and `"{x:%d}"` accept a stated set of formats, and nothing else** (see *Fixed*): the flags `#`, space and `'`, a length such as `%ld`, `%a`, text after the conversion (`%d items`), and a flag or precision with no meaning for the conversion (`%05s`, `%+x`) were ignored and are errors. So is a value that the conversion does not take: a fraction or a string given to `%d`, or a negative number to `%u`. Seconds from `cal.fields` can have a fraction: use `floor`.
+- **Some formats give different text** (see *Fixed*): `5` with `%.2d` is `05` (was `5.00`), `65` with `%c` is `A` (was `65`), `3.14159` with `%.2s` is `3.` (was `3.14`), `true` with `%6s` is padded, and `%g` with a precision counts significant digits and can choose scientific notation.
 - **An array has at most 32 dimensions** (see *Fixed*): one with more is an error when it is created.
 - **Ten undocumented names in `arr` are gone**: `sum-raw`, `max-raw`, `min-raw`, `argmax-raw`, `argmin-raw`, `abs-raw`, `neg-raw`, `dot-raw`, `matmul-raw` and `close-raw`. Each was the same function as the name without `-raw` (`close?` for `close-raw`), so use that.
 - **A `:` in a list is an error, except in a parameter** (see *Fixed*): `[1 : [2, 3]]` was read as `[1, [2, 3]]`.
@@ -57,7 +59,6 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
 - **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it with a decimal point (`99999999999999999999.0`) to accept the rounding, or as a string to keep its digits. YAML output keeps the point of a float that large, so that it can be read back.
-
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
 - **YAML output quotes strings that read as dates or numbers** (see *Fixed*): `2024-03-15`, `0o17`, `0b11` and `1_000`, as values and as keys, were written bare.
@@ -87,6 +88,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An input that cannot be read says why** — a file that was not text was passed over for another of the same name, or reported only as `could not read`.
 - **A file imported for one declaration no longer hides it from others** — a declaration that imported a file failed with an unresolved variable if another declaration, or an import of an import, used that file as well. A name defined in the importing file could also replace the same name inside a file it imported.
 - **A file imported as a stream in two declarations gives each all its rows** — they silently shared them. Standard input and pipes can be read only once, so importing one in two declarations is an error: import it once for the whole file.
+- **Formats do what they say, or stop** — `%d` rounded integers above 2^53 and wrote a fraction as it was; `%u` wrote a minus sign; and flags, lengths and letters that did nothing were accepted in silence. Integers are now exact with every conversion, `%g` and `%c` work as the guide's new table states, and anything outside it is an error that says what the format needs.
 - **A path may contain `=` and `@`** — either is part of the path after a `/`, so `./a=b.csv` names a file.
 - **`.xml` files are read as XML.**
 - **A chain of imports that share files loads each once** — a file reached by many routes was loaded again for each, which could take exponential time.
