@@ -1,0 +1,3 @@
+{ import: "import_lib.eu" }
+
+again: double(2)

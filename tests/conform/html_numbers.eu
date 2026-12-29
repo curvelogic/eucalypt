@@ -1,0 +1,7 @@
+{ import: "s=shared/numbers.eu" }
+
+` "One list item with `n` as an attribute and as its contents."
+item(n): [:li, { value: n }, n]
+
+` { target: :conform format: :html }
+conform: [:ul, {}] ++ ([s.integers, s.fractions, s.whole] concat map(item))

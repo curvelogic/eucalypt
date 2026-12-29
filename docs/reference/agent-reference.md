@@ -249,7 +249,7 @@ for the start of any block.
 
 | Where | Keys |
 |-------|------|
-| Declaration | `doc`, `export`, `target`, `format`, `verify`, `import`, `associates`, `precedence`, `type`, `type-def`, `result-def`, `deprecated`, `replaced-by`, `trace`, `monad`, `tag`, `embedding`, `blame`, `example`, `see-also` |
+| Declaration | `doc`, `export`, `target`, `format`, `verify`, `import`, `associates`, `precedence`, `type`, `type-def`, `result-def`, `deprecated`, `replaced-by`, `trace`, `monad`, `tag`, `embedding`, `blame`, `requires-io`, `example`, `see-also` |
 | Block or unit | `doc`, `import`, `parse-embed`, `types`, `tag` |
 | Block | `monad`: the namespace of a monadic block |
 | Unit | `prelude`, `requires`, `title`, `test-formats`, `test-shell`, `requires-io` |
@@ -437,7 +437,7 @@ binding warns and registers nothing.
 | `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
-| `a`, `b`           | type variable (kind `*`)               |
+| `a`, `b`           | type variable (kind `*`); a longer name must be used twice or bound by `forall`, or it is an unknown type |
 | `m a`              | constructor application (`m` of kind `* -> *` applied to `a`) |
 | `forall a. T`      | explicit quantification over kind-`*` variable |
 | `forall (m :: * -> *) a. T` | explicit quantification with kind annotation |

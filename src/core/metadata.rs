@@ -207,6 +207,8 @@ pub struct DesugarPhaseDeclarationMetadata {
     pub format: Option<String>,
     /// Target validations
     pub validations: Option<Vec<String>>,
+    /// Whether testing the target requires `--allow-io`
+    pub requires_io: bool,
     /// Import specification
     pub imports: Option<Vec<Input>>,
     /// Documentation
@@ -242,6 +244,10 @@ impl ReadMetadata<DesugarPhaseDeclarationMetadata> for RcExpr {
                 target: keys::TARGET.get(imap).and_then(|e| e.extract()),
                 format: keys::FORMAT.get(imap).and_then(|e| e.extract()),
                 validations: keys::VERIFY.get(imap).and_then(|e| e.extract()),
+                requires_io: keys::REQUIRES_IO
+                    .get(imap)
+                    .and_then(keys::extract_bool)
+                    .unwrap_or(false),
                 imports: keys::IMPORT.get(imap).and_then(|e| e.extract()),
                 doc: keys::DOC.get(imap).and_then(|e| e.extract()),
                 embedding: keys::EMBEDDING.get(imap).and_then(|e| e.extract()),
@@ -356,7 +362,7 @@ impl ReadMetadata<TestHeaderMetadata> for RcExpr {
                 shell: keys::TEST_SHELL.get(imap).and_then(|e| e.extract()),
                 requires_io: keys::REQUIRES_IO
                     .get(imap)
-                    .and_then(|e| e.extract())
+                    .and_then(keys::extract_bool)
                     .unwrap_or(false),
             }),
             Expr::Let(_, _, _) => {

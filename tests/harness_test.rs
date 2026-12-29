@@ -2932,31 +2932,25 @@ pub fn test_error_168() {
 /// (blob, and no blob — the source prelude); they also pass with a blob
 /// present under `EU_SOURCE_PRELUDE=1`, which no CI job runs today.
 ///
-/// `072_io_fail.eu`, `094_io_no_flag.eu`, `106_io_check_fail.eu` and
-/// `168_io_shell_missing_cmd.eu` each already have a `test_error_*` function
-/// (`094`'s uses the `.expect` sidecar; the other three run *with*
-/// `--allow-io` and assert on a completely different failure — the io.fail /
-/// io.check / io.shell body error) — so none of them exercised the
-/// not-permitted path with a location assertion. These four run the
-/// relevant fixture *without* `--allow-io` directly against the binary and
-/// assert the primary label names the fixture's own file and the call
-/// site's line:column, matching blob-mode 0.13.2 exactly.
+/// Each fixture also has a `test_error_*` function with its `.expect`
+/// sidecar, but only `094`'s runs without `--allow-io`. These all do, against
+/// the binary itself, and check where the primary label points: at the call
+/// in the fixture. `io.fail` needs no permission, so `072` fails with its own
+/// message; the others say that IO is not permitted.
 #[test]
-pub fn test_error_072_not_allowed_has_location() {
+pub fn test_error_072_fails_with_its_message_when_io_is_not_allowed() {
+    // `io.fail` performs nothing, so it needs no permission.
     let output = std::process::Command::new(eu_binary())
         .args(["tests/harness/errors/072_io_fail.eu"])
         .bounded_output();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "stderr was:\n{stderr}");
     assert!(
-        stderr.contains("IO operations are not permitted"),
+        stderr.contains("io.fail: deliberate test failure")
+            && stderr.contains("072_io_fail.eu:3:7"),
         "stderr was:\n{stderr}"
     );
-    assert!(
-        stderr.contains("072_io_fail.eu:3:7"),
-        "expected the not-permitted error to carry the io.fail call site \
-         (072_io_fail.eu:3:7), but stderr was:\n{stderr}"
-    );
+    assert!(!stderr.contains("not permitted"), "stderr was:\n{stderr}");
 }
 
 #[test]
@@ -6231,6 +6225,79 @@ pub fn test_typecheck_212_name_defined_by_itself() {
     run_typecheck_test("212_name_defined_by_itself.eu");
 }
 
+/// Arguments of branching functions, `lookup` and interpolations are checked.
+#[test]
+pub fn test_typecheck_213_branch_and_lookup_arguments() {
+    run_typecheck_test("213_branch_and_lookup_arguments.eu");
+}
+
+/// A misspelt type name is reported, in a contract and an alias too.
+#[test]
+pub fn test_typecheck_214_unknown_type_names() {
+    run_typecheck_test("214_unknown_type_names.eu");
+}
+
+/// Aliases declared anywhere, and type variables, are not unknown names.
+#[test]
+pub fn test_typecheck_215_known_type_names_no_warning() {
+    run_typecheck_test("215_known_type_names_no_warning.eu");
+}
+
+/// An alias declared after its use still checks calls.
+#[test]
+pub fn test_typecheck_216_alias_declared_after_use() {
+    run_typecheck_test("216_alias_declared_after_use.eu");
+}
+
+/// A function annotated with a type that is not a function's is reported.
+#[test]
+pub fn test_typecheck_217_function_annotated_as_a_value() {
+    run_typecheck_test("217_function_annotated_as_a_value.eu");
+}
+
+/// A function type may have more parameters, or be part of a wider type.
+#[test]
+pub fn test_typecheck_218_function_annotated_as_a_function() {
+    run_typecheck_test("218_function_annotated_as_a_function.eu");
+}
+
+/// An unterminated record type is an error.
+#[test]
+pub fn test_typecheck_219_unterminated_record_type() {
+    run_typecheck_test("219_unterminated_record_type.eu");
+}
+
+/// An annotation that is an interpolated string is reported.
+#[test]
+pub fn test_typecheck_220_interpolated_type_string() {
+    run_typecheck_test("220_interpolated_type_string.eu");
+}
+
+/// Test 225: mutually recursive aliases, and an inner alias of an outer's name
+#[test]
+pub fn test_typecheck_225_aliases_that_share_names() {
+    run_typecheck_test("225_aliases_that_share_names.eu");
+}
+
+/// Test 226: a value of an unresolved `m a` type as an argument
+#[test]
+pub fn test_typecheck_226_abstract_constructor_argument() {
+    run_typecheck_test("226_abstract_constructor_argument.eu");
+}
+
+/// Test 229: aliases mean what they do in the scope that declares them, and
+/// four that refer to each other are checked promptly
+#[test]
+pub fn test_typecheck_229_alias_scopes() {
+    run_typecheck_test("229_alias_scopes.eu");
+}
+
+/// Test 230: mistakes in the use of aliases that share a name
+#[test]
+pub fn test_typecheck_230_alias_scopes_mistakes() {
+    run_typecheck_test("230_alias_scopes_mistakes.eu");
+}
+
 /// A key overridden by block merge, or repeated in another block, is not a
 /// duplicate (eu-oaz72.201).
 #[test]
@@ -9463,7 +9530,12 @@ pub fn test_unit_metadata_and_named_prelude_in_both_prelude_modes() {
             "",
             "'old' is deprecated: use new",
         ),
-        (&["check", "--strict", "tag.eu", "uses-tag.eu"], 0, "", ""),
+        (
+            &["check", "--strict", "tag.eu", "uses-tag.eu"],
+            1,
+            "",
+            "unknown type 'Tag'",
+        ),
         (&["lib.eu", "uses-lib.eu"], 0, "---\nx: 1\n", ""),
         (&["k.yaml", "resource:prelude"], 0, "---\nk: 1\n", ""),
         (&["sum.eu", "resource:prelude"], 0, "---\nx: 3\n", ""),
@@ -9909,6 +9981,46 @@ pub fn test_error_571_unterminated_cstring_escaped_quote() {
 #[test]
 pub fn test_error_572_number_without_decimals() {
     run_error_test(&error_opts("572_number_without_decimals.eu"));
+}
+
+#[test]
+pub fn test_error_556_integer_literal_too_large() {
+    run_error_test(&error_opts("556_integer_literal_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_557_negative_integer_literal_too_large() {
+    run_error_test(&error_opts("557_negative_integer_literal_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_558_json_integer_too_large() {
+    run_error_test(&error_opts("558_json_integer_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_559_yaml_hex_integer_too_large() {
+    run_error_test(&error_opts("559_yaml_hex_integer_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_573_jsonl_integer_too_large() {
+    run_error_test(&error_opts("573_jsonl_integer_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_574_edn_integer_too_large() {
+    run_error_test(&error_opts("574_edn_integer_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_575_toml_integer_too_large() {
+    run_error_test(&error_opts("575_toml_integer_too_large.eu"));
+}
+
+#[test]
+pub fn test_error_576_jsonl_stream_integer_too_large() {
+    run_error_test(&error_opts("576_jsonl_stream_integer_too_large.eu"));
 }
 
 /// Sorting does not depend on the order of its input: a list already in order,

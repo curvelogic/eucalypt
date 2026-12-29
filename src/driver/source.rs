@@ -15,6 +15,7 @@ use crate::core::simplify::compress;
 use crate::core::simplify::prune;
 use crate::core::transform::fuse;
 use crate::core::transform::hoist;
+use crate::core::typecheck::resolve_typedata::ResolvedTypeData;
 use crate::core::unit::TranslationUnit;
 use crate::core::verify::closed::verify_prelude_closed;
 use crate::core::verify::content;
@@ -81,7 +82,10 @@ use codespan_reporting::term::termcolor::NoColor;
 use std::io;
 use std::iter;
 use std::path::PathBuf;
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use super::io::{
     create_args_pseudoblock, create_io_pseudoblock, create_io_pseudoblock_deterministic,
@@ -198,14 +202,17 @@ pub struct SourceLoader {
     /// 2. `take_prelude_blob()` hands it to the `Executor` for runtime loading.
     #[cfg(not(target_arch = "wasm32"))]
     prelude_blob: Option<crate::eval::stg::blob::PreludeBlob>,
-    /// Type aliases collected from the full (unpruned) expression.
+    /// What the type strings that use a type alias stand for.
     ///
     /// Target pruning may remove bindings that carry `type-def:` or
-    /// `types:` metadata, so alias collection must happen before the
-    /// first dead-code elimination pass.  Callers that need TypeData
-    /// resolution (the `eu` binary, the tester) retrieve these via
-    /// `type_aliases()` after `prepare()` completes.
-    early_type_aliases: HashMap<String, crate::core::typecheck::types::Type>,
+    /// `types:` metadata, so this is worked out before the first dead-code
+    /// elimination pass.  Callers that need TypeData resolution (the `eu`
+    /// binary, the tester) retrieve it via `resolved_typedata()` after
+    /// `prepare()` completes.
+    resolved_typedata: ResolvedTypeData,
+    /// The names of the type aliases that the full (unpruned) expression
+    /// declares.
+    declared_type_names: HashSet<String>,
     /// Git repository/commit context for cached files, keyed by their
     /// absolute cache path — see [`GitContext`].
     #[cfg(not(target_arch = "wasm32"))]
@@ -254,7 +261,8 @@ impl Default for SourceLoader {
             pending_parse_errors: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
-            early_type_aliases: HashMap::new(),
+            resolved_typedata: ResolvedTypeData::new(),
+            declared_type_names: HashSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -291,7 +299,8 @@ impl SourceLoader {
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
             pending_parse_errors: Vec::new(),
-            early_type_aliases: HashMap::new(),
+            resolved_typedata: ResolvedTypeData::new(),
+            declared_type_names: HashSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -1391,17 +1400,14 @@ impl SourceLoader {
         self.core.expr = expr;
     }
 
-    /// Store type aliases collected from the unpruned expression.
-    pub fn set_type_aliases(
-        &mut self,
-        aliases: HashMap<String, crate::core::typecheck::types::Type>,
-    ) {
-        self.early_type_aliases = aliases;
+    /// Store what the type strings of the unpruned expression stand for.
+    pub fn set_resolved_typedata(&mut self, resolved: ResolvedTypeData) {
+        self.resolved_typedata = resolved;
     }
 
-    /// Retrieve pre-pruning type aliases for TypeData resolution.
-    pub fn type_aliases(&self) -> &HashMap<String, crate::core::typecheck::types::Type> {
-        &self.early_type_aliases
+    /// What the type strings of the unpruned expression stand for.
+    pub fn resolved_typedata(&self) -> &ResolvedTypeData {
+        &self.resolved_typedata
     }
 
     /// Return a reference to the cross-unit interface.
@@ -1427,6 +1433,21 @@ impl SourceLoader {
     pub fn extract_visibility(&mut self) {
         let expr = self.core.expr.clone();
         self.unit_interface.extract_visibility_from_expr(&expr);
+    }
+
+    /// Record the names of the type aliases that the merged core expression
+    /// declares, for [`Self::declared_type_names`].
+    ///
+    /// Must be called BEFORE `eliminate()`, which removes a declaration that
+    /// only annotations refer to.
+    pub fn extract_type_names(&mut self) {
+        self.declared_type_names =
+            crate::core::typecheck::names::declared_type_names(&self.core.expr);
+    }
+
+    /// The type aliases found by [`Self::extract_type_names`].
+    pub fn declared_type_names(&self) -> &HashSet<String> {
+        &self.declared_type_names
     }
 
     /// Extract demand (cardinality/strictness) annotations for exported bindings

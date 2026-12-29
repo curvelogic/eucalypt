@@ -169,7 +169,7 @@ pub static SEE_ALSO: MetadataKey = kept("see-also", DECLARATION, ValueKind::Any)
 pub static TITLE: MetadataKey = kept("title", UNIT, ValueKind::Text);
 pub static TEST_FORMATS: MetadataKey = kept("test-formats", UNIT, ValueKind::Texts);
 pub static TEST_SHELL: MetadataKey = kept("test-shell", UNIT, ValueKind::Str);
-pub static REQUIRES_IO: MetadataKey = kept("requires-io", UNIT, ValueKind::Bool);
+pub static REQUIRES_IO: MetadataKey = kept("requires-io", &[Declaration, Unit], ValueKind::Bool);
 
 /// Every metadata key that `eu` reads.
 pub static KEYS: [&MetadataKey; 28] = [
@@ -286,11 +286,16 @@ pub fn is_used_up(name: &str, site: MetadataSite) -> bool {
 }
 
 /// Read `true` or `false`, which are names from the prelude until they are
-/// evaluated.
+/// evaluated. In the metadata of a unit, the prelude's bindings can be
+/// wrapped round the name.
 pub fn extract_bool(expr: &RcExpr) -> Option<bool> {
     match &*expr.inner {
         Expr::Var(_, Var::Free(name)) if name == "true" => Some(true),
         Expr::Var(_, Var::Free(name)) if name == "false" => Some(false),
+        Expr::Intrinsic(_, name) if name == "TRUE" => Some(true),
+        Expr::Intrinsic(_, name) if name == "FALSE" => Some(false),
+        Expr::Let(_, _, _) => extract_bool(&expr.clone().instantiate_lets()),
+        Expr::Meta(_, inner, _) => extract_bool(inner),
         _ => expr.extract(),
     }
 }

@@ -1,10 +1,13 @@
 //! YAML export
+use regex::Regex;
 use yaml_rust::yaml::Tag;
 
+use crate::common::integer::float_text;
 use crate::eval::emit::{Emitter, Event, Rejection, RenderMetadata};
 use crate::eval::primitive::Primitive;
 
 use std::io::Write;
+use std::sync::OnceLock;
 
 use super::error::RenderError;
 use super::table::{AsKey, FromPairs, FromPrimitive, FromVec, TableAccumulator};
@@ -44,15 +47,17 @@ impl From<RenderMetadata> for Option<Tag> {
 }
 
 /// `s` as a double-quoted scalar, if it has a character that YAML either
-/// refuses in a stream or takes for a line break or byte-order mark. The
-/// emitter writes such characters as they are, some of them unquoted.
-fn escaped(s: &str) -> Option<String> {
+/// refuses in a stream or takes for a line break or byte-order mark, or reads
+/// as a date or number. The emitter writes such characters as they are, some
+/// of them unquoted. A tag says what a scalar is read as, whatever it looks
+/// like, and some readers heed it only on a scalar that is not quoted.
+fn quoted(s: &str, is_tagged: bool) -> Option<String> {
     let must_escape = |c: char| match c {
         '\t' | '\n' | '\r' => false,
         '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}' => true,
         c => c.is_control(),
     };
-    if !s.contains(must_escape) {
+    if !s.contains(must_escape) && (is_tagged || !reads_as_date_or_number(s)) {
         return None;
     }
     let mut quoted = String::from("\"");
@@ -72,6 +77,25 @@ fn escaped(s: &str) -> Option<String> {
     Some(quoted)
 }
 
+/// Whether a plain scalar `s` is a date, or a number in a form that YAML 1.1
+/// or 1.2 has and the emitter does not know of, so that it must be quoted to
+/// be read back as a string.
+fn reads_as_date_or_number(s: &str) -> bool {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    PATTERN
+        .get_or_init(|| {
+            Regex::new(
+                r"(?x)^(?:
+                    [0-9]{4}-[0-9]{1,2}-[0-9]{1,2} (?: [Tt\ \t] .* )?  # date
+                  | [-+]? 0 [box] [0-9a-fA-F_]+
+                  | [-+]? [0-9] [0-9_]* (?: \. [0-9_]* )? (?: [eE] [-+]? [0-9]+ )?
+                )$",
+            )
+            .expect("the pattern compiles")
+        })
+        .is_match(s)
+}
+
 impl AsKey<yaml_rust::Yaml> for yaml_rust::Yaml {
     fn as_key(&self) -> yaml_rust::Yaml {
         self.clone()
@@ -83,7 +107,7 @@ impl FromPrimitive for yaml_rust::Yaml {
         match primitive {
             Primitive::Null => yaml_rust::Yaml::Null(metadata.into()),
             Primitive::Bool(b) => yaml_rust::Yaml::Boolean(metadata.into(), *b),
-            Primitive::Sym(s) | Primitive::Str(s) => match escaped(s) {
+            Primitive::Sym(s) | Primitive::Str(s) => match quoted(s, metadata.tag().is_some()) {
                 // `Yaml::Real` is written unaltered.
                 Some(quoted) => yaml_rust::Yaml::Real(metadata.into(), quoted),
                 None => yaml_rust::Yaml::String(metadata.into(), s.clone()),
@@ -100,7 +124,7 @@ impl FromPrimitive for yaml_rust::Yaml {
                 } else if let Some(i) = n.as_i64() {
                     yaml_rust::Yaml::Integer(metadata.into(), i)
                 } else if let Some(f) = n.as_f64() {
-                    yaml_rust::Yaml::Real(metadata.into(), format!("{f}"))
+                    yaml_rust::Yaml::Real(metadata.into(), float_text(f))
                 } else {
                     yaml_rust::Yaml::Real(metadata.into(), n.to_string())
                 }

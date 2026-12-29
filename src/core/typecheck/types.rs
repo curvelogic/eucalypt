@@ -16,13 +16,45 @@
 //!
 //! `Type::Forall` provides explicit, potentially rank-N quantification.
 
+use crate::common::depth::MAX_EXPANDED_TYPE_SIZE;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::common::sourcemap::Smid;
+
 /// A unique identifier for a type variable within a `TypeScheme`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TypeVarId(pub String);
+
+/// Separates the name in a binder that [`TypeVarId::for_alias`] makes from the
+/// alias's declaration. No type string can hold it.
+const DECLARATION: char = '#';
+
+impl TypeVarId {
+    /// The binder of the recursive type that the alias `name` declared at `smid`
+    /// expands to. It displays as `name`.
+    ///
+    /// Two recursive types with the same such binder are one type: they come
+    /// from one declaration, which their names alone do not show. Aliases that
+    /// refer to each other expand to a different tree for each order in which
+    /// they are reached, and there are too many of those to compare.
+    ///
+    /// So it is only for an alias with no type variable in it. A `Tree` of `a`
+    /// is a different type for each `a`, and has its name alone as its binder.
+    pub fn for_alias(name: &str, smid: Smid) -> Self {
+        TypeVarId(if smid.is_valid() {
+            format!("{name}{DECLARATION}{}", u32::from(smid))
+        } else {
+            name.to_string()
+        })
+    }
+
+    /// Whether [`Self::for_alias`] made this binder.
+    pub fn is_for_alias(&self) -> bool {
+        self.0.contains(DECLARATION)
+    }
+}
 
 // ── FieldPresence ─────────────────────────────────────────────────────────────
 
@@ -66,7 +98,8 @@ impl FieldPresence {
 
 impl fmt::Display for TypeVarId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
+        let name = self.0.split(DECLARATION).next().unwrap_or_default();
+        write!(f, "{name}")
     }
 }
 
@@ -359,11 +392,7 @@ impl PartialEq for Type {
     fn eq(&self, other: &Self) -> bool {
         use Type::*;
         match (self, other) {
-            (Union(a), Union(b)) => {
-                a.len() == b.len()
-                    && a.iter().all(|t| b.contains(t))
-                    && b.iter().all(|t| a.contains(t))
-            }
+            (Union(a), Union(b)) => a.len() == b.len() && same_variants(a, b),
             (Con(a), Con(b))
             | (LiteralSymbol(a), LiteralSymbol(b))
             | (LiteralString(a), LiteralString(b)) => a == b,
@@ -415,8 +444,92 @@ impl PartialEq for Type {
 
 impl Eq for Type {}
 
+/// Whether two unions of as many variants have the same ones.
+///
+/// Those in the same place are compared once and first: comparing each variant
+/// with all the others takes time exponential in the depth of the type.
+fn same_variants(a: &[Type], b: &[Type]) -> bool {
+    let in_place: Vec<bool> = a.iter().zip(b).map(|(x, y)| x == y).collect();
+    let elsewhere = |from: &[Type], to: &[Type]| {
+        (0..from.len())
+            .filter(|&i| !in_place[i])
+            .all(|i| (0..to.len()).any(|j| i != j && from[i] == to[j]))
+    };
+    elsewhere(a, b) && elsewhere(b, a)
+}
+
 impl Type {
+    /// Whether the type has no free type or row variables.
+    pub fn is_closed(&self) -> bool {
+        fn closed<'t>(ty: &'t Type, bound: &mut Vec<&'t TypeVarId>) -> bool {
+            let outer = bound.len();
+            match ty {
+                Type::Var(id, _) if !bound.contains(&id) => return false,
+                Type::Record { rows, .. } if !rows.is_empty() => return false,
+                Type::Mu(id, _) | Type::Lam(id, _) => bound.push(id),
+                Type::Forall(binders, _) => bound.extend(binders.iter().map(|(id, _)| id)),
+                _ => {}
+            }
+            let mut all = true;
+            ty.for_each_child(&mut |child| all = all && closed(child, bound));
+            bound.truncate(outer);
+            all
+        }
+        closed(self, &mut Vec::new())
+    }
+
+    /// How many parts the type has.
+    pub(super) fn size(&self) -> usize {
+        let mut size = 1;
+        self.for_each_child(&mut |child| size += child.size());
+        size
+    }
+
+    /// Call `f` with each name that is free in this type, whether a type
+    /// variable's, a row variable's or an alias's.
+    pub fn for_each_name<'t>(&'t self, f: &mut dyn FnMut(&'t TypeVarId)) {
+        fn visit<'t>(
+            ty: &'t Type,
+            bound: &mut Vec<&'t TypeVarId>,
+            f: &mut dyn FnMut(&'t TypeVarId),
+        ) {
+            let outer = bound.len();
+            match ty {
+                Type::Var(id, _) if !bound.contains(&id) => f(id),
+                Type::Record { rows, .. } => {
+                    for row in rows.iter().filter(|row| !bound.contains(row)) {
+                        f(row);
+                    }
+                }
+                Type::Mu(id, _) | Type::Lam(id, _) => bound.push(id),
+                Type::Forall(binders, _) => bound.extend(binders.iter().map(|(id, _)| id)),
+                _ => {}
+            }
+            ty.for_each_child(&mut |child| visit(child, bound, f));
+            bound.truncate(outer);
+        }
+        visit(self, &mut Vec::new(), f)
+    }
+
     /// Call `f` with each type directly inside this one.
+    pub fn for_each_child<'t>(&'t self, f: &mut dyn FnMut(&'t Type)) {
+        match self {
+            Type::App(a, b) | Type::Function(a, b) => {
+                f(a);
+                f(b);
+            }
+            Type::Tuple(parts) | Type::Union(parts) => parts.iter().for_each(f),
+            Type::PrefixList { prefix, tail } => {
+                prefix.iter().for_each(&mut *f);
+                f(tail);
+            }
+            Type::Record { fields, .. } => fields.values().for_each(|fp| f(fp.ty())),
+            Type::Mu(_, body) | Type::Lam(_, body) | Type::Forall(_, body) => f(body),
+            _ => {}
+        }
+    }
+
+    /// [`Self::for_each_child`], to change them.
     pub fn for_each_child_mut(&mut self, f: &mut dyn FnMut(&mut Type)) {
         match self {
             Type::App(a, b) | Type::Function(a, b) => {
@@ -1085,31 +1198,45 @@ pub fn humanise(ty: &Type) -> Type {
 
 /// One-step unfolding of a `Mu` type.
 ///
-/// Substitutes `replacement` for every free occurrence of `x` in `ty`.
+/// Substitutes `replacement` for every free occurrence of `x` in `ty`. A type
+/// that would have more than [`MAX_EXPANDED_TYPE_SIZE`] parts unfolds to `any`:
+/// one of a few thousand parts may refer to itself in most of them.
 pub fn unfold_mu(x: &TypeVarId, ty: &Type, replacement: &Type) -> Type {
+    let mut uses = 0;
+    ty.for_each_name(&mut |name| uses += usize::from(name == x));
+    if uses.saturating_mul(replacement.size()) > MAX_EXPANDED_TYPE_SIZE {
+        return Type::Any;
+    }
+    substitute(x, ty, replacement)
+}
+
+fn substitute(x: &TypeVarId, ty: &Type, replacement: &Type) -> Type {
     match ty {
         Type::Var(id, _) if id == x => replacement.clone(),
         // Binder shadowing.
         Type::Mu(y, _) if y == x => ty.clone(),
-        Type::Mu(y, body) => Type::Mu(y.clone(), Box::new(unfold_mu(x, body, replacement))),
+        Type::Mu(y, body) => Type::Mu(y.clone(), Box::new(substitute(x, body, replacement))),
         Type::App(f, inner) => Type::App(
-            Box::new(unfold_mu(x, f, replacement)),
-            Box::new(unfold_mu(x, inner, replacement)),
+            Box::new(substitute(x, f, replacement)),
+            Box::new(substitute(x, inner, replacement)),
         ),
         Type::Con(_) => ty.clone(),
-        Type::Tuple(elems) => {
-            Type::Tuple(elems.iter().map(|e| unfold_mu(x, e, replacement)).collect())
-        }
+        Type::Tuple(elems) => Type::Tuple(
+            elems
+                .iter()
+                .map(|e| substitute(x, e, replacement))
+                .collect(),
+        ),
         Type::PrefixList { prefix, tail } => Type::prefix_list(
             prefix
                 .iter()
-                .map(|p| unfold_mu(x, p, replacement))
+                .map(|p| substitute(x, p, replacement))
                 .collect(),
-            unfold_mu(x, tail, replacement),
+            substitute(x, tail, replacement),
         ),
         Type::Function(a, b) => Type::Function(
-            Box::new(unfold_mu(x, a, replacement)),
-            Box::new(unfold_mu(x, b, replacement)),
+            Box::new(substitute(x, a, replacement)),
+            Box::new(substitute(x, b, replacement)),
         ),
         Type::Record { fields, open, rows } => Type::Record {
             fields: fields
@@ -1117,7 +1244,7 @@ pub fn unfold_mu(x: &TypeVarId, ty: &Type, replacement: &Type) -> Type {
                 .map(|(k, fp)| {
                     (
                         k.clone(),
-                        fp.clone().map_type(|t| unfold_mu(x, &t, replacement)),
+                        fp.clone().map_type(|t| substitute(x, &t, replacement)),
                     )
                 })
                 .collect(),
@@ -1127,18 +1254,18 @@ pub fn unfold_mu(x: &TypeVarId, ty: &Type, replacement: &Type) -> Type {
         Type::Union(variants) => Type::Union(
             variants
                 .iter()
-                .map(|v| unfold_mu(x, v, replacement))
+                .map(|v| substitute(x, v, replacement))
                 .collect(),
         ),
         Type::Forall(binders, body) => {
-            Type::Forall(binders.clone(), Box::new(unfold_mu(x, body, replacement)))
+            Type::Forall(binders.clone(), Box::new(substitute(x, body, replacement)))
         }
         Type::Lam(param, body) => {
             if param == x {
                 // x is bound by the Lam — do not substitute inside.
                 ty.clone()
             } else {
-                Type::Lam(param.clone(), Box::new(unfold_mu(x, body, replacement)))
+                Type::Lam(param.clone(), Box::new(substitute(x, body, replacement)))
             }
         }
         other => other.clone(),

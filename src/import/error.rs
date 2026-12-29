@@ -1,7 +1,7 @@
 //! `SourceError` are parse and format errors for foreign formats
 //! (YAML etc.)`
 use crate::{
-    common::sourcemap::SourceMap,
+    common::{integer::integer_too_large_message, sourcemap::SourceMap},
     core::error::CoreError,
     syntax::{error::ParserError, span::HasSpan},
 };
@@ -32,6 +32,8 @@ pub enum SourceError {
     InvalidBlockKey(String, usize, Span),
     #[error("could not parse number {0}")]
     InvalidNumber(String, usize, Span),
+    #[error("{}", integer_too_large_message(.0))]
+    IntegerTooLarge(String, usize, Span),
     #[error("bad source format: {0}")]
     InvalidSource(String, usize),
     #[error("embedded eucalypt error {0}")]
@@ -56,6 +58,7 @@ impl HasSpan for SourceError {
             SourceError::CharSetError(_, _) => Span::default(),
             SourceError::InvalidBlockKey(_, _, s) => s,
             SourceError::InvalidNumber(_, _, s) => s,
+            SourceError::IntegerTooLarge(_, _, s) => s,
             SourceError::InvalidSource(_, _) => Span::default(),
             SourceError::EmbeddedCoreError(_, _, s) => s,
             SourceError::EmbeddedParserError(_, _, s) => s,
@@ -79,6 +82,7 @@ impl SourceError {
             SourceError::CharSetError(_, f) => Some(f),
             SourceError::InvalidBlockKey(_, f, _) => Some(f),
             SourceError::InvalidNumber(_, f, _) => Some(f),
+            SourceError::IntegerTooLarge(_, f, _) => Some(f),
             SourceError::InvalidSource(_, f) => Some(f),
             SourceError::EmbeddedCoreError(_, f, _) => Some(f),
             SourceError::EmbeddedParserError(_, f, _) => Some(f),

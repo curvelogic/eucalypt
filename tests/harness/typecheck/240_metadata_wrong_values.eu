@@ -24,3 +24,6 @@ m: {}
 (x <~> y): x + y
 
 result: f(1 <+> 2) + old + (1 <-> 2)
+
+` { requires-io: 3 }
+shell: 1

@@ -1,0 +1,4 @@
+{ doc: "A record type has to end with `}`, also after `..`." }
+
+` { type: s"{a: number, .." }
+a: { a: 1 }

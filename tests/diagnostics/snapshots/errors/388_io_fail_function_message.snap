@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/388_io_fail_function_message.eu:3:7
 help-lines: 0
 note-lines: 0
@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: IO operations are not permitted; use the --allow-io (-I) flag to enable
+error[EU-EVAL-TYPE]: io.fail: 'message' must be a string, number, symbol, boolean or null, found a function
   ┌─ tests/harness/errors/388_io_fail_function_message.eu:3:7
   │
 3 │ main: io.fail(f)

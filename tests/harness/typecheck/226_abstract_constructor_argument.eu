@@ -1,0 +1,10 @@
+{ doc: "A value of an unresolved type `m a` may be of any type, so it may be an
+        argument of any function." }
+
+` { type: s"m a → m a" }
+same(x): x
+
+a: { a: 1 } same lookup(:a)
+b: { a: 1 } same keys
+c: if(true same, 1, 2)
+d: true same and(true)

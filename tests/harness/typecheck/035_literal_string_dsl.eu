@@ -2,7 +2,7 @@
 # Passing one of the allowed literals produces no warning.
 { types: { Mode: "\"read\" | \"write\" | \"rw\"" } }
 
-` { type: "Mode → boolean" }
+` { type: "Mode → bool" }
 is-read: (_ = "read")
 
 result: is-read("read")

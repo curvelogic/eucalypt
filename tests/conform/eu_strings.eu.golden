@@ -1,0 +1,77 @@
+{
+  ambiguous: [
+    "",
+    " ",
+    " lead",
+    "trail ",
+    "true",
+    "null",
+    "~",
+    "no",
+    "42",
+    "1.0",
+    "1e3",
+    "0x1f",
+    "NaN",
+    ":sym",
+    "nil",
+    "#t"
+  ],
+  controls: [c"cr\rlf\r\n", c"bell\x07", c"nul\x00", c"del\x7f", c"nel\x85"],
+  escapes: [
+    "it's",
+    c"say \"hi\"",
+    c"'both' \"kinds\"",
+    c"back\\slash",
+    c"\\n is not a newline",
+    c"tab\there",
+    c"two\nlines",
+    c"ends\n"
+  ],
+  keys: {
+    ' a b': "spaces",
+    '42': "digits",
+    'a.b': "dot",
+    'a: b': "colon",
+    true: "boolean",
+    '~': "tilde",
+    é: "accent",
+    日本: "kanji"
+  },
+  punctuation: [
+    "a: b",
+    "a #b",
+    "# c",
+    "- d",
+    "? e",
+    "[f]",
+    "{{g}}",
+    "&h",
+    "*i",
+    "!j",
+    "|",
+    ">",
+    "%k",
+    "@l",
+    "`m",
+    ",",
+    "<n>",
+    "a & b",
+    "&amp;",
+    "$o",
+    "=p"
+  ],
+  unicode: [
+    "café",
+    "café",
+    "Ω≈ç",
+    "日本語",
+    "שלום",
+    "👩‍🚀 🎉",
+    "no break",
+    "zero​width",
+    "line sep",
+    "﻿bom",
+    "􏿿"
+  ]
+}
