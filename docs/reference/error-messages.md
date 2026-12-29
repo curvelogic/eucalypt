@@ -185,8 +185,19 @@ error: assignment-style syntax: 'total = ...' is not a valid eucalypt declaratio
 ```
 
 The hint appears when the name is not defined. `count = 3` at the top of a
-file gives no error, because `count` is a prelude function: the comparison is
-read as the file's metadata and has no effect.
+file is a warning instead, because `count` is a prelude function and the
+comparison is legal: it is read as the file's metadata.
+
+```text
+warning: the expression at the start of this file is taken as metadata, not as content
+  ┌─ example.eu:1:1
+  │
+1 │ count = 3
+  │ ^^^^^^^^^
+  │
+  = '=' compares; to declare 'count', write 'count: …'
+  = this file has no declarations, so its value is {}; to give it content, name the value, as in 'result: …'
+```
 
 ### Type warnings
 

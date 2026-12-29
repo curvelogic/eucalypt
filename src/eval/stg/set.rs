@@ -30,15 +30,12 @@ use crate::{
 
 use super::{
     dict::{key_value, list_heads, take_end, End, MAX_KEY_DEPTH},
-    force::SeqKey,
     support::{
         closure_to_element, data_list_arg, machine_return_bool, machine_return_num,
         machine_return_set, native_to_element, set_arg, set_value,
     },
-    syntax::{
-        dsl::{app_bif, force, lambda, local, lref},
-        LambdaForm,
-    },
+    syntax::LambdaForm,
+    wrap::{wrap_prepared, Prepare},
 };
 
 /// Create a wrapper for a 2-arg set intrinsic that forces arg 1 (the set)
@@ -47,20 +44,8 @@ use super::{
 /// rebuilt with every element deep-forced, so a list element (design note
 /// OPEN 8) reaches `execute` fully evaluated. Anything else arrives at
 /// WHNF, for `execute` to reject.
-fn element_set_wrapper(index: usize) -> LambdaForm {
-    let bif_index = crate::eval::intrinsics::bif_index(index);
-    lambda(
-        2, // [element, set]
-        force(
-            local(1),
-            // [forced_set] [element, set]
-            force(
-                SeqKey.global(lref(1)),
-                // [forced_element] [forced_set] [element, set]
-                app_bif(bif_index, vec![lref(0), lref(1)]),
-            ),
-        ),
-    )
+fn element_set_wrapper(intrinsic: &dyn StgIntrinsic) -> LambdaForm {
+    wrap_prepared(intrinsic, &[(1, Prepare::Whnf), (0, Prepare::Key)])
 }
 
 /// The deepest nesting accepted in a list element, as for dict keys.
@@ -167,17 +152,7 @@ impl StgIntrinsic for SetOf {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index = self.bif_index();
-        // Deep-force the list and every element with `seqKey`, so list
-        // elements arrive fully evaluated.
-        lambda(
-            1, // [list]
-            force(
-                SeqKey.global(lref(0)),
-                // [forced_list] [list]
-                app_bif(bif_index, vec![lref(0)]),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::Key)])
     }
 
     fn execute(
@@ -245,7 +220,7 @@ impl StgIntrinsic for SetAdd {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        element_set_wrapper(self.index())
+        element_set_wrapper(self)
     }
 
     fn execute(
@@ -274,7 +249,7 @@ impl StgIntrinsic for SetRemove {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        element_set_wrapper(self.index())
+        element_set_wrapper(self)
     }
 
     fn execute(
@@ -307,7 +282,7 @@ impl StgIntrinsic for SetContains {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        element_set_wrapper(self.index())
+        element_set_wrapper(self)
     }
 
     fn execute(
@@ -455,34 +430,7 @@ impl StgIntrinsic for SetSample {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        use super::force::SeqNumList;
-        use super::syntax::dsl::{app_bif, force, lambda, local, lref};
-
-        let bif_index = self.bif_index();
-        // lambda args: [floats_list, set]
-        // We need to force floats_list via SeqNumList.
-        // After force: env is [forced_floats] [floats_list, set]
-        // forced_floats is local(0), set is local(2)
-        //
-        // But the default wrapper already handles strict args.
-        // The problem is that strict forcing uses unbox_num on num args,
-        // and just force on unk args. For a list of floats, we need
-        // SeqNumList to deep-force the list structure.
-        //
-        // Override: force arg 0 (floats) via SeqNumList, then force arg 1
-        // (set) normally, then call bif.
-        lambda(
-            2, // [floats, set]
-            force(
-                local(1), // force set first (it's unk, just WHNF)
-                // [forced_set] [floats, set]
-                force(
-                    SeqNumList.global(lref(1)),
-                    // [forced_floats] [forced_set] [floats, set]
-                    app_bif(bif_index, vec![lref(0), lref(1)]),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(1, Prepare::Whnf), (0, Prepare::NumList)])
     }
 
     fn execute(

@@ -1523,10 +1523,10 @@ impl Extract<Number> for RcExpr {
 impl Extract<Fixity> for RcExpr {
     fn extract(&self) -> Option<Fixity> {
         if let Some(assoc) = (self as &dyn Extract<String>).extract() {
-            if assoc == "left" {
-                Some(Fixity::InfixLeft)
-            } else {
-                Some(Fixity::InfixRight)
+            match assoc.as_str() {
+                "left" => Some(Fixity::InfixLeft),
+                "right" => Some(Fixity::InfixRight),
+                _ => None,
             }
         } else {
             None

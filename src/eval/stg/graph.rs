@@ -9,18 +9,15 @@ use crate::{
     eval::{
         emit::Emitter,
         error::ExecutionError,
-        machine::intrinsic::{CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic},
+        machine::intrinsic::{CallGlobal2, IntrinsicMachine, StgIntrinsic},
         memory::{mutator::MutatorHeapView, syntax::Ref},
     },
 };
 
 use super::{
-    force::SeqNumList,
     support::{collect_num_list, machine_return_integers},
-    syntax::{
-        dsl::{app_bif, force, lambda, lref},
-        LambdaForm,
-    },
+    syntax::LambdaForm,
+    wrap::{wrap_prepared, Prepare},
 };
 
 /// The most nodes a graph may have. The algorithms work in tables with a row
@@ -61,19 +58,7 @@ impl StgIntrinsic for GraphUnionFind {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index = self.bif_index();
-        lambda(
-            2, // [flat_edges, n_list]
-            force(
-                SeqNumList.global(lref(0)),
-                // [concrete_edges] [flat_edges, n_list]
-                force(
-                    SeqNumList.global(lref(2)),
-                    // [concrete_n_list, concrete_edges] [flat_edges, n_list]
-                    app_bif(bif_index, vec![lref(1), lref(0)]),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::NumList)])
     }
 
     fn execute(
@@ -144,19 +129,7 @@ impl StgIntrinsic for GraphTopoSort {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index = self.bif_index();
-        lambda(
-            2, // [flat_edges, n_list]
-            force(
-                SeqNumList.global(lref(0)),
-                // [concrete_edges] [flat_edges, n_list]
-                force(
-                    SeqNumList.global(lref(2)),
-                    // [concrete_n_list, concrete_edges] [flat_edges, n_list]
-                    app_bif(bif_index, vec![lref(1), lref(0)]),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::NumList)])
     }
 
     fn execute(
@@ -222,19 +195,7 @@ impl StgIntrinsic for GraphKruskalEdges {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index = self.bif_index();
-        lambda(
-            2, // [flat_edges, n_list]
-            force(
-                SeqNumList.global(lref(0)),
-                // [concrete_edges] [flat_edges, n_list]
-                force(
-                    SeqNumList.global(lref(2)),
-                    // [concrete_n_list, concrete_edges] [flat_edges, n_list]
-                    app_bif(bif_index, vec![lref(1), lref(0)]),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::NumList)])
     }
 
     fn execute(

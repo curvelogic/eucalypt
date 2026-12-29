@@ -9529,14 +9529,15 @@ pub fn test_unit_metadata_and_named_prelude_in_both_prelude_modes() {
          ` { type: \"Count\" }\ntotal: \"nope\"\n",
     );
     let mismatch = "expected number, found \"nope\"";
+    let leading = "the expression at the start of this file is taken as metadata";
     // A deprecated name is reported in metadata as it is elsewhere.
     file("old.eu", "` { deprecated: \"use new\" }\nold(x): x\n");
     file("uses-old.eu", "{ n: { m: old(3) } }\nx: 1\n");
 
     // Arguments, exit code, stdout, and a part of stderr (empty: no stderr).
     let cases: [(&[&str], i32, &str, &str); 17] = [
-        (&["bare.eu"], 0, "---\n{}\n", ""),
-        (&["check", "--strict", "long.eu"], 0, "", ""),
+        (&["bare.eu"], 0, "---\n{}\n", leading),
+        (&["check", "long.eu"], 0, "", leading),
         (&["too-long.eu"], 1, "", "expression nested too deeply"),
         (&["meta.eu"], 0, "---\nx: 1\n", ""),
         (&["check", "--strict", "alias.eu"], 1, "", mismatch),
@@ -10143,6 +10144,61 @@ pub fn test_explain_does_not_evaluate() {
 }
 
 #[test]
+pub fn test_typecheck_240_metadata_wrong_values() {
+    run_typecheck_test("240_metadata_wrong_values.eu");
+}
+
+#[test]
+pub fn test_typecheck_241_metadata_near_misses() {
+    run_typecheck_test("241_metadata_near_misses.eu");
+}
+
+#[test]
+pub fn test_typecheck_242_metadata_of_your_own() {
+    run_typecheck_test("242_metadata_of_your_own.eu");
+}
+
+#[test]
+pub fn test_typecheck_243_deprecated_false() {
+    run_typecheck_test("243_deprecated_false.eu");
+}
+
+#[test]
+pub fn test_typecheck_244_leading_comparison() {
+    run_typecheck_test("244_leading_comparison.eu");
+}
+
+#[test]
+pub fn test_typecheck_245_leading_list() {
+    run_typecheck_test("245_leading_list.eu");
+}
+
+#[test]
+pub fn test_typecheck_246_leading_blocks() {
+    run_typecheck_test("246_leading_blocks.eu");
+}
+
+#[test]
+pub fn test_typecheck_247_leading_expression_in_block() {
+    run_typecheck_test("247_leading_expression_in_block.eu");
+}
+
+#[test]
+pub fn test_typecheck_248_leading_metadata_accepted() {
+    run_typecheck_test("248_leading_metadata_accepted.eu");
+}
+
+#[test]
+pub fn test_typecheck_249_leading_monadic_result() {
+    run_typecheck_test("249_leading_monadic_result.eu");
+}
+
+#[test]
+pub fn test_typecheck_251_deprecated_messages() {
+    run_typecheck_test("251_deprecated_messages.eu");
+}
+
+#[test]
 pub fn test_356_data_import_details() {
     run_test(&opts("356_data_import_details.eu"));
 }
@@ -10175,6 +10231,129 @@ pub fn test_error_562_nested_past_yaml_parser() {
 #[test]
 pub fn test_error_563_malformed_jsonl_import() {
     run_error_test(&error_opts("563_malformed_jsonl_import.eu"));
+}
+
+#[test]
+pub fn test_typecheck_252_monad_type_in_any_string() {
+    run_typecheck_test("252_monad_type_in_any_string.eu");
+}
+
+/// A library that two inputs import is desugared for each of them, but a
+/// mistake in its metadata is one mistake.
+#[test]
+pub fn test_metadata_mistake_in_shared_import_warns_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("lib.eu"), "` { precedance: 3 }\nq: 1\n").unwrap();
+    std::fs::write(dir.path().join("in1.eu"), "{ import: \"lib.eu\" }\na: q\n").unwrap();
+    std::fs::write(dir.path().join("in2.eu"), "{ import: \"lib.eu\" }\nb: q\n").unwrap();
+    for args in [
+        &["check", "in1.eu", "in2.eu"][..],
+        &["in1.eu", "in2.eu"][..],
+    ] {
+        let output = std::process::Command::new(eu_binary())
+            .args(args)
+            .current_dir(dir.path())
+            .bounded_output();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.matches("'precedance'").count(),
+            1,
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
+/// `eu doc` marks as deprecated just what `eu` warns about, with the same
+/// message, however the metadata is written.
+#[test]
+pub fn test_doc_and_check_agree_on_deprecation() {
+    let metadata = [
+        "{ doc: \"D\" deprecated: true }",
+        "{ doc: \"D\" deprecated: false }",
+        "{ doc: \"D\" deprecated: (false) }",
+        "{ doc: \"D\" deprecated: (true) }",
+        "{ doc: \"D\" deprecated: null }",
+        "{ doc: \"D\" deprecated: 3 }",
+        "{ doc: \"D\" deprecated: [1] }",
+        "{ doc: \"D\" deprecated: {a: 1} }",
+        "{ doc: \"D\" deprecated: 1 + 2 }",
+        "{ doc: \"D\" deprecated: \"m\" }",
+        "{ doc: \"D\" deprecated: (\"m\") }",
+        "{ doc: \"D\" deprecated: r\"m\" }",
+        "{ doc: \"D\" deprecated: c\"m \\\"q\\\"\" }",
+        "{ doc: \"D\" deprecated: s\"m\" }",
+        "{ doc: \"D\" deprecated: :m }",
+        "{ doc: \"D\" deprecated: \"m {{n}}\" }",
+        "{ doc: \"D\" deprecated: r\"m {{n}}\" }",
+        "{ doc: \"D\" deprecated: \"m {n}\" }",
+        "{ doc: \"D\" replaced-by: \"m\" }",
+        "{ doc: \"D\" replaced-by: r\"m\" }",
+        "{ doc: \"D\" replaced-by: c\"m\" }",
+        "{ doc: \"D\" replaced-by: s\"m\" }",
+        "{ doc: \"D\" replaced-by: (:m) }",
+        "{ doc: \"D\" replaced-by: n }",
+        "{ doc: \"D\" deprecated: false replaced-by: \"m\" }",
+        "{ doc: \"D\" deprecated: 3 replaced-by: \"m\" }",
+        "{ doc: \"D\" 'deprecated': true }",
+        "{ doc: \"D\" 'replaced-by': \"m\" }",
+        "({ doc: \"D\" deprecated: true })",
+        "(({ doc: \"D\" replaced-by: \"m\" }))",
+        ":deprecated",
+        "(:deprecated)",
+    ];
+    let mut source = "n: 1\n".to_string();
+    for (i, entry) in metadata.iter().enumerate() {
+        source.push_str(&format!("` {entry}\nold{i}(x): x\nuse{i}: old{i}(1)\n"));
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("a.eu"), source).unwrap();
+    let run = |command: &str| {
+        std::process::Command::new(eu_binary())
+            .args([command, "a.eu"])
+            .current_dir(dir.path())
+            .bounded_output()
+    };
+    let check = String::from_utf8_lossy(&run("check").stderr).to_string();
+    let doc = String::from_utf8_lossy(&run("doc").stdout).to_string();
+
+    let mut deprecated = 0;
+    for (i, entry) in metadata.iter().enumerate() {
+        let warned = check
+            .split_once(&format!("'old{i}' is deprecated"))
+            .map(|(_, rest)| {
+                rest.lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim_end_matches("\u{1b}[0m")
+            });
+        let section = doc
+            .split_once(&format!("`old{i}("))
+            .map(|(_, rest)| rest.split("\n### ").next().unwrap_or_default())
+            .unwrap_or_else(|| panic!("old{i} is not in: {doc}"));
+        let marked = section.lines().find(|line| line.contains("Deprecated"));
+        assert_eq!(
+            warned.is_some(),
+            marked.is_some(),
+            "{entry}: {warned:?} {marked:?}"
+        );
+        if let (Some(warned), Some(marked)) = (warned, marked) {
+            deprecated += 1;
+            let expected = if entry.contains("replaced-by") {
+                "**Deprecated.** Use `m` instead.".to_string()
+            } else if let Some(message) = warned.strip_prefix(": ") {
+                format!("**Deprecated:** {message}")
+            } else {
+                "**Deprecated.**".to_string()
+            };
+            assert_eq!(marked, expected, "{entry}: {warned:?}");
+        }
+    }
+    assert_eq!(deprecated, 23);
+}
+
+#[test]
+pub fn test_typecheck_253_metadata_in_parentheses() {
+    run_typecheck_test("253_metadata_in_parentheses.eu");
 }
 
 /// A number where a string function takes a string: an error that says so, with a code and a place.
@@ -10325,4 +10504,17 @@ pub fn test_error_624_wrong_argument_array_for_boolean() {
 #[test]
 pub fn test_error_625_random_int_bound_too_large() {
     run_error_test(&error_opts("625_random_int_bound_too_large.eu"));
+}
+
+/// A number where type data is taken: an error that says so, with a code and a place.
+#[test]
+pub fn test_error_626_wrong_argument_type_data() {
+    run_error_test(&error_opts("626_wrong_argument_type_data.eu"));
+}
+
+/// A datetime literal, whose box has an unevaluated content, where type data is
+/// taken: the same error as any other value.
+#[test]
+pub fn test_error_627_wrong_argument_datetime_for_type_data() {
+    run_error_test(&error_opts("627_wrong_argument_datetime_for_type_data.eu"));
 }

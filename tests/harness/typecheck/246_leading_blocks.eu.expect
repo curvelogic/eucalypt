@@ -1,0 +1,5 @@
+exit: 1
+stderr: "more than one block at the start of a file: eu reads none of them as metadata"
+stderr: "246_leading_blocks.eu:1:1"
+stderr: "put all the keys in a single block"
+stderr-absent: "no declarations"

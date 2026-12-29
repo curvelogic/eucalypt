@@ -240,6 +240,34 @@ A `prelude:` path is resolved against the library path, then the working
 directory (not relative to the file naming it); a path that is not found is an
 error.
 
+Only one block counts, and it must be the whole of what comes before the
+first declaration. `count = 3`, `[1, 2] map(inc)` or two blocks side by side
+are legal there, but `eu` reads nothing from them and warns. The same goes
+for the start of any block.
+
+#### Keys that `eu` reads
+
+| Where | Keys |
+|-------|------|
+| Declaration | `doc`, `export`, `target`, `format`, `verify`, `import`, `associates`, `precedence`, `type`, `type-def`, `result-def`, `deprecated`, `replaced-by`, `trace`, `monad`, `tag`, `embedding`, `blame`, `requires-io`, `example`, `see-also` |
+| Block or unit | `doc`, `import`, `parse-embed`, `types`, `tag` |
+| Block | `monad`: the namespace of a monadic block |
+| Unit | `prelude`, `requires`, `title`, `test-formats`, `test-shell`, `requires-io` |
+
+Any other key is yours, and `eu` leaves it alone. It warns about:
+
+- a wrong value for one of its own keys, such as `precedence: :summ`. The key
+  then has no effect, except that `deprecated:` with text to calculate still
+  deprecates, without its message.
+- a key or symbol one slip away from one of its own, such as `precedance:` or
+  `` ` :supress `` (which would make a target called `supress`). Write
+  `` ` { target: :supress } `` if that is what you mean.
+
+`associates`, `precedence`, `target`, `format`, `verify`, `import`,
+`embedding`, `trace`, `deprecated`, `replaced-by`, `blame`, `parse-embed`,
+`prelude` and `requires` are read before anything is evaluated. Their values
+must be written out, not calculated, and `meta` does not show them.
+
 **Trace metadata**: annotate declarations to trace entry arguments
 and/or exit values to stderr during evaluation:
 
@@ -290,6 +318,8 @@ old-fn(x): x + 1
     replaced-by: "new-fn" }
 old-fn(x): x + 1
 ```
+
+`{ deprecated: false }` means not deprecated.
 
 Referencing a deprecated declaration emits a warning on stderr.
 Under `eu check --strict`, deprecation warnings become errors.

@@ -441,9 +441,19 @@ in a unit is an expression, rather than a declaration, it is treated
 as metadata that is applied to the whole unit.
 
 ```eu
-{ :doc "This is just an example unit" }
+{ doc: "This is just an example unit" }
 a: 1 b: 2 c: 3
 ```
+
+The metadata before the declarations of a unit or block can be any
+expression. `eu` itself reads only a single block, a string (the
+documentation) or a symbol there, and warns about anything else, because it
+was most likely meant as a declaration or a result.
+
+`eu` also warns about a wrong value for a [key that it
+reads](agent-reference.md#keys-that-eu-reads), and about a key or symbol
+that is nearly one of its own, such as `` ` :supress ``. All other keys are
+yours to use.
 
 ## The expression DSL
 
