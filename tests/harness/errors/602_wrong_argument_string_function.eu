@@ -1,0 +1,2 @@
+` "A function where a string function takes a string: an error that says so, with a code and a place"
+r: str.split("a,b", identity)

@@ -1,0 +1,2 @@
+` "A number where a random number stream is taken: an error that says so, with a code and a place"
+r: random.float(3)

@@ -1,0 +1,38 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/604_wrong_argument_symbol
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/604_wrong_argument_symbol.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/604_wrong_argument_symbol.eu:2:4
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling 'parse-as'
+  ┌─ tests/harness/errors/604_wrong_argument_symbol.eu:2:13
+  │
+2 │ r: parse-as("json", "1")
+  │             ^^^^^^ expected symbol, found "json"
+
+error[EU-EVAL-TYPE]: type mismatch: expected symbol, found string
+  ┌─ tests/harness/errors/604_wrong_argument_symbol.eu:2:4
+  │
+2 │ r: parse-as("json", "1")
+  │    ^^^^^^^^^^^^^^^^^^^^^
+  │             │
+  │             expected symbol, found "json"
+  │
+  = a symbol was expected but a string was passed; add a colon prefix: ':yaml' not "yaml", ':key' not "key"
+  = symbols (`:name`) and strings (`"name"`) are distinct in eucalypt; functions like 'render-as', 'has', 'lookup-or' take symbol arguments
+  = while evaluating (outermost first):
+    - r at 604_wrong_argument_symbol.eu:2:4

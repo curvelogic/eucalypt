@@ -1,0 +1,3 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*head requires a list, found <function>"
+location: 2:4

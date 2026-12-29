@@ -1,0 +1,2 @@
+` "A string where a number is taken: an error that says so, with a code and a place"
+r: ch.of-code-point("a")

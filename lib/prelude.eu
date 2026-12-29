@@ -180,7 +180,7 @@ random: monad{bind: random-bind, return: random-ret} {
     rest: pair tail head
   }
 
-  ` { doc: "random.int(n) - state-monad action returning a random integer in [0,n)."
+  ` { doc: "random.int(n) - state-monad action returning a random integer in [0,n); an error unless `n` is a whole number above 0 and below 2^64."
       type: s"number → any → {value: number, rest: any, ..}" }
   int(n, s): {
     pair: __STREAM_INT(n, s)
