@@ -938,3 +938,24 @@ fn opening_a_file_does_not_fetch_its_git_imports() {
     assert!(after.contains("eucalypt-types"), "{after}");
     assert!(!after.contains("fetched"), "{after}");
 }
+
+/// The names of a library that is built into `eu` are known even if the
+/// cache, where the editor would open it from, cannot be written.
+#[test]
+fn a_library_is_known_without_a_cache() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let mut eu = Command::new(env!("CARGO_BIN_EXE_eu"));
+    eu.env("EU_CACHE_HOME", file.path().join("cache"));
+    let mut client = StdioClient::start_with(eu, json!({}));
+    let uri = doc_uri("library.eu");
+    let source = "{ import: \"lens.eu\" }\n` { type: \"number\" }\nx: \"a\"\ny: view(1)\n";
+    client.open(&uri, source);
+    client.await_type_diagnostics(&uri);
+    let place = json!({
+        "textDocument": { "uri": uri },
+        "position": { "line": 3, "character": 4 }
+    });
+    client.request(1, "textDocument/definition", place);
+    let found = client.response_to(1).result.expect("a definition");
+    assert_eq!(found["uri"], "resource:lens", "{found}");
+}

@@ -217,7 +217,7 @@ pub struct RunArgs {
     pub common: CommonArgs,
 
     /// Target to run (identified by target metadata in eucalypt source)
-    #[arg(short = 't', long = "target")]
+    #[arg(short = 't', long = "target", conflicts_with = "evaluate")]
     pub target: Option<String>,
 
     /// Expression to evaluate
@@ -1029,6 +1029,40 @@ impl EucalyptCli {
     }
 }
 
+/// Standard input as an input.
+fn stdin_input() -> Input {
+    Input::from(Locator::StdIn)
+}
+
+/// Whether `expression`, or a file it imports, imports standard input, in a
+/// form of its own. Eucalypt source that it imports from a pipe can be read only
+/// once, by the run, so standard input is left to that source.
+fn may_import_stdin(expression: &str, lib_path: &[PathBuf]) -> bool {
+    use rowan::ast::AstNode;
+    let parsed = crate::syntax::rowan::parse_expr(expression);
+    let imports = crate::syntax::import::scrape_imports(parsed.tree().syntax());
+    if imports.is_ok_and(|imports| imports.is_empty()) {
+        return false;
+    }
+    // The current directory comes first, as it does when the expression is run.
+    let lib_path = std::iter::once(PathBuf::from("."))
+        .chain(lib_path.iter().cloned())
+        .collect();
+    let mut loader = crate::driver::source::SourceLoader::new(lib_path).without_imported_data();
+    // An error here is reported when the expression is loaded to be run.
+    let _ = loader.load(&Input::from(Locator::Cli(expression.to_string())));
+    loader.may_import_stdin()
+}
+
+/// Whether standard input is piped and holds anything. An expression needs no
+/// input, and `eu -e` is often run by a program that leaves standard input
+/// empty. Standard input that cannot be read counts as holding something, so
+/// that loading it reports why.
+fn has_piped_text() -> bool {
+    !std::io::stdin().is_terminal()
+        && crate::common::input::read_stdin().map_or(true, |text| !text.trim().is_empty())
+}
+
 impl EucalyptOptions {
     /// If the user has specified an evaluand (`-e`), we render a
     /// fragment rather than doc
@@ -1354,6 +1388,14 @@ impl EucalyptOptions {
     pub fn from_args() -> Self {
         let cli = EucalyptCli::parse_with_fallback();
         let mut options = EucalyptOptions::from(cli);
+        if let Some(expression) = &options.evaluate {
+            if options.explicit_inputs.is_empty()
+                && !may_import_stdin(expression, &options.lib_path)
+                && has_piped_text()
+            {
+                options.prepend_input(stdin_input());
+            }
+        }
         options
             .process_defaults()
             .expect("failed to process CLI defaults");
@@ -1437,8 +1479,8 @@ impl EucalyptOptions {
         self
     }
 
-    #[allow(clippy::wrong_self_convention)]
-    pub fn to_evaluate<S: Into<String>>(mut self, evaluand: S) -> Self {
+    /// Evaluate `evaluand` against the inputs (`-e`)
+    pub fn with_evaluand<S: Into<String>>(mut self, evaluand: S) -> Self {
         self.evaluate = Some(evaluand.into());
         self
     }
@@ -1510,12 +1552,12 @@ impl EucalyptOptions {
             }
         }
 
-        // For pipes, default json stdin (but not if -e evaluand provided)
+        // For pipes, default json stdin (`from_args` decides for `-e`)
         if self.explicit_inputs.is_empty()
             && self.evaluate.is_none()
             && !std::io::stdin().is_terminal()
         {
-            self.prepend_input(Input::from_str("-").expect("stdin locator '-' is valid"));
+            self.prepend_input(stdin_input());
         }
 
         // add prelude by default

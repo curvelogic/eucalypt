@@ -2349,8 +2349,22 @@ fn desugar_rowan_string_pattern(
     Ok(expr)
 }
 
+/// The names that the imports at or below `syntax` are imported under.
+fn import_names(syntax: &SyntaxNode) -> Vec<String> {
+    // An import that cannot be read is reported when the file is loaded.
+    crate::syntax::import::scrape_imports(syntax)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|import| import.name().clone())
+        .collect()
+}
+
 /// Soup desugaring
 impl Desugarable for rowan_ast::Soup {
+    fn bound_names(&self) -> Vec<String> {
+        import_names(self.syntax())
+    }
+
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
         let span = text_range_to_span(self.syntax().text_range());
         let elements: Vec<Element> = self.elements().collect();
@@ -2873,21 +2887,18 @@ fn rowan_declaration_to_binding(
             metadata.format,
             metadata.validations.unwrap_or_default(),
             declaration_has_checks(decl),
+            metadata.requires_io,
         );
     }
 
     // Handle imports
-    let mut imports = Vec::new();
-    if let Some(inputs) = metadata.imports {
-        for input in inputs {
+    let imports = match metadata.imports {
+        Some(inputs) => {
             let import_smid = desugarer.new_smid(components.span);
-            // Propagate rather than panic (eu-mqlkv): see the note on the
-            // `Unit` import loop below.
-            if let Some(import_expr) = desugarer.translate_import(import_smid, input)? {
-                imports.push(import_expr);
-            }
+            desugarer.translate_inner_imports(import_smid, inputs)?
         }
-    }
+        None => Vec::new(),
+    };
 
     // Register monad spec from BracketBlockDef body (new-style: ⟦{}⟧: { :monad bind: f return: r })
     // The body is a block with :monad block metadata and bind/return declarations.
@@ -3005,7 +3016,9 @@ fn rowan_declaration_to_binding(
                 .fixity
                 .or(metadata.fixity)
                 .unwrap_or(Fixity::InfixLeft),
-            metadata.precedence.unwrap_or(50),
+            metadata
+                .precedence
+                .unwrap_or(crate::core::metadata::DEFAULT_PRECEDENCE),
             expr.clone(),
         ));
     }
@@ -3128,17 +3141,10 @@ impl Desugarable for rowan_ast::Block {
         };
 
         // Handle imports
-        let mut imports = Vec::new();
-        if let Some(inputs) = block_meta.imports {
-            let meta_smid = metadata.as_ref().unwrap().smid();
-            for input in inputs {
-                // Propagate rather than panic (eu-mqlkv): see the note on
-                // the `Unit` import loop below.
-                if let Some(import_expr) = desugarer.translate_import(meta_smid, input)? {
-                    imports.push(import_expr);
-                }
-            }
-        }
+        let imports = match (block_meta.imports, metadata.as_ref()) {
+            (Some(inputs), Some(meta)) => desugarer.translate_inner_imports(meta.smid(), inputs)?,
+            _ => Vec::new(),
+        };
 
         // Collect declaration names for environment
         let keys: Vec<_> = self
@@ -3225,6 +3231,12 @@ fn unit_meta_starts_with_block(unit: &rowan_ast::Unit) -> bool {
 
 /// Unit desugaring - proper implementation following legacy architecture
 impl Desugarable for rowan_ast::Unit {
+    fn bound_names(&self) -> Vec<String> {
+        let mut names = import_names(self.syntax());
+        names.extend(self.declarations().filter_map(|d| declaration_key(&d)));
+        names
+    }
+
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
         let span = text_range_to_span(self.syntax().text_range());
 
@@ -3263,23 +3275,10 @@ impl Desugarable for rowan_ast::Unit {
         }
 
         // Handle imports
-        let mut imports = Vec::new();
-        if let Some(inputs) = unit_meta.imports {
-            let meta_smid = metadata.as_ref().unwrap().smid();
-            for input in inputs {
-                // Propagate rather than panic: any `CoreError` raised
-                // while translating an import — an invalid embedding in the
-                // imported unit, an unresolvable locator, a failed version
-                // requirement — is a user-facing problem that the caller
-                // already renders as a codespan diagnostic. `.expect` here
-                // aborted the process with exit 101 instead, so the *same*
-                // malformed file diagnosed cleanly when evaluated directly
-                // but panicked when imported (eu-mqlkv).
-                if let Some(import_expr) = desugarer.translate_import(meta_smid, input)? {
-                    imports.push(import_expr);
-                }
-            }
-        }
+        let imports = match (unit_meta.imports, metadata.as_ref()) {
+            (Some(inputs), Some(meta)) => desugarer.translate_unit_imports(meta.smid(), inputs)?,
+            _ => Vec::new(),
+        };
 
         // Collect declaration names for environment
         let keys: Vec<_> = self
@@ -3288,6 +3287,7 @@ impl Desugarable for rowan_ast::Unit {
             .collect();
         record_duplicate_keys(self.declarations(), desugarer);
 
+        desugarer.bind_unit_names(keys.iter().cloned());
         desugarer.env_mut().push_keys(keys);
 
         // Convert declarations to bindings
@@ -3295,6 +3295,7 @@ impl Desugarable for rowan_ast::Unit {
             .declarations()
             .map(|decl| rowan_declaration_to_binding(&decl, desugarer))
             .collect::<Result<Vec<_>, CoreError>>()?;
+        desugarer.note_unit_bindings(&bindings);
 
         // Create unit body mapping names to variables.
         // Internal bindings (export: :internal) are excluded from the block-value

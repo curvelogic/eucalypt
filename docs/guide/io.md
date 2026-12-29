@@ -17,7 +17,10 @@ functional paradigm) allows much more flexibility.
 IO operations are sequenced strictly by the runtime and the monad
 idiom. 
 
-**All IO operations require the `--allow-io` / `-I` flag.**
+**All IO operations that run a command require the `--allow-io` / `-I`
+flag.** `io.fail` performs nothing, so it stops with its message with or
+without the flag. Nor does `io.env` need it: any `.eu` file, an imported one
+included, can read the environment variables that `eu` was started with.
 
 ---
 
@@ -297,7 +300,8 @@ io.sequence[io.shell("date +%s") io.map(.stdout),
 
 Test targets that use IO should include `requires-io: true` in their
 target metadata. The test runner (`eu test`) skips these tests
-gracefully when `--allow-io` is not set:
+gracefully when `--allow-io` is not set, and runs the file's other targets.
+In the metadata of the file itself, `requires-io: true` skips the whole file:
 
 ```eu,notest
 ` { target: :test requires-io: true }

@@ -20,15 +20,16 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::str::FromStr;
 
-use lsp_types::{Location, Url};
+use lsp_types::Location;
 use rowan::ast::AstNode;
-use rowan::{TextRange, TextSize, WalkEvent};
+use rowan::{TextRange, TextSize};
 
 use super::diagnostics::LineIndex;
+use super::documents::ImportedFile;
 use super::scope::{self, Binder};
 use super::symbol_table::{self, SymbolInfo, SymbolSource, SymbolTable};
 use crate::syntax::input::{Input, Locator};
@@ -41,10 +42,13 @@ use crate::syntax::rowan::lex;
 
 /// The names of a file that the document imports.
 pub(super) struct ImportedUnit {
-    /// The path as the import gives it.
+    /// The path that messages give.
     path: PathBuf,
+    /// Where it is imported, and the path as written there: the path of the
+    /// importing file, or `None` for the document.
+    imported_as: Vec<(Option<PathBuf>, PathBuf)>,
     names: SymbolTable,
-    /// What the file itself imports, in the order of [`imports_in_order`].
+    /// What the file itself imports, in the order of [`imports_of`].
     imports: Vec<NestedImport>,
     /// The names that its bracket pairs use where the brackets are used.
     pairs: Vec<(String, String)>,
@@ -61,12 +65,13 @@ struct NestedImport {
 }
 
 impl ImportedUnit {
-    pub(super) fn new(path: PathBuf, uri: &Url, source: &str) -> Self {
+    pub(super) fn new(file: &ImportedFile) -> Self {
+        let (uri, source) = (&file.uri, file.source.as_str());
         let unit = crate::syntax::rowan::parse_unit(source).tree();
         let mut names = SymbolTable::new();
         names.add_from_unit(&unit, source, uri, SymbolSource::Import);
         let lines = LineIndex::new(source);
-        let imports = imports_in_order(unit.syntax())
+        let imports = imports_of(unit.syntax())
             .into_iter()
             .map(|import| {
                 let spec = import.string.as_ref().and_then(ImportSpec::read);
@@ -82,7 +87,8 @@ impl ImportedUnit {
             })
             .collect();
         Self {
-            path,
+            path: file.path.clone(),
+            imported_as: file.imported_as.clone(),
             names,
             imports,
             pairs: names_of_pairs(unit.syntax()),
@@ -149,8 +155,6 @@ enum FromImports {
     /// An import that cannot be read, or comes after the one that has the
     /// name, may define it.
     Maybe(Option<Target>),
-    /// It is defined there, unless the file was imported before.
-    Unless(Target),
 }
 
 impl FromImports {
@@ -183,92 +187,11 @@ enum Layer<'a> {
     Unread,
 }
 
-/// What each import of a document brings into scope.
-struct Imports<'a> {
-    /// By where the string of the import starts.
-    brought: HashMap<TextSize, Brought<'a>>,
-    /// Whether it is known which files are read, and in which order.
-    is_known: bool,
-}
-
-/// Follows the desugarer through the imports of a document, in order
-/// (`Desugarer::translate_import`): a file that one of its files imports
-/// brings in nothing if it has been imported already, nor does any import
-/// after that.
-struct ImportReader<'r, 'a> {
-    resolver: &'r Resolver<'a>,
-    direct: HashSet<ImportKey>,
-    nested: HashSet<ImportKey>,
-    /// The first name that the document gives to each file.
-    first_names: HashMap<Locator, String>,
-    is_known: bool,
-}
-
-/// An import of a file under one name and under another are different.
-type ImportKey = (Locator, Option<String>);
-
-impl<'a> ImportReader<'_, 'a> {
-    /// Read an import of the document itself.
-    fn read(&mut self, spec: &ImportSpec) -> Brought<'a> {
-        let locator = spec.input.locator().clone();
-        let name = spec.name.as_ref().map(|(name, _)| name.clone());
-        let key = (locator.clone(), name.clone());
-        let Some((name, range)) = &spec.name else {
-            if self.nested.contains(&key) {
-                return Vec::new();
-            }
-            self.direct.insert(key);
-            return self.read_file(spec);
-        };
-        let first = self.first_names.get(&locator);
-        if first.is_none_or(|first| first == name) {
-            if self.nested.contains(&key) {
-                return Vec::new();
-            }
-            self.direct.insert(key);
-            self.first_names.insert(locator, name.clone());
-        }
-        vec![Layer::Name(name.clone(), Target::Here(*range))]
-    }
-
-    /// Read what a file brings in: its own names, then those of the files
-    /// that it imports for all of it, the last one first.
-    fn read_file(&mut self, spec: &ImportSpec) -> Brought<'a> {
-        let Some(unit) = self.resolver.unit(&spec.input) else {
-            // It may import any file, and data none.
-            self.is_known &= spec.input.format() != "eu";
-            return vec![Layer::Unread];
-        };
-        let mut brought = Vec::new();
-        for import in &unit.imports {
-            let nested = self.read_nested(import);
-            if import.for_unit {
-                brought.push(nested);
-            }
-        }
-        let own = std::iter::once(Layer::Names(unit));
-        own.chain(brought.into_iter().rev().flatten()).collect()
-    }
-
-    fn read_nested(&mut self, import: &'a NestedImport) -> Brought<'a> {
-        let Some(spec) = &import.spec else {
-            self.is_known = false;
-            return vec![Layer::Unread];
-        };
-        let name = spec.name.as_ref().map(|(name, _)| name.clone());
-        let key = (spec.input.locator().clone(), name);
-        if self.direct.contains(&key) || !self.nested.insert(key) {
-            return Vec::new();
-        }
-        // What a file with a name imports is hidden behind it, and does not
-        // count as imported.
-        match (&spec.name, &import.place) {
-            (Some((name, _)), Some(place)) => {
-                vec![Layer::Name(name.clone(), elsewhere(name, place.clone()))]
-            }
-            _ => self.read_file(spec),
-        }
-    }
+/// What an import of the document brings into scope.
+struct DocumentImport<'a> {
+    brought: Brought<'a>,
+    /// Whether the desugarer reads it for sure.
+    is_read: bool,
 }
 
 /// How a block binds its names.
@@ -297,7 +220,8 @@ pub(super) struct Resolver<'a> {
     /// The files imported for all of the document, themselves or through
     /// another, and whether all of them can be read.
     units: OnceCell<(Vec<&'a ImportedUnit>, bool)>,
-    brought: OnceCell<Imports<'a>>,
+    /// What each import brings into scope, by where its string starts.
+    brought: OnceCell<HashMap<TextSize, DocumentImport<'a>>>,
     /// As [`names_of_pairs`] gives, for the document and its imports.
     pairs: OnceCell<Vec<(String, String)>>,
     /// Answers already given. Without them a chain of nested lookups would
@@ -338,6 +262,11 @@ impl<'a> Resolver<'a> {
             certain: true,
         };
         Some((name, range, resolution))
+    }
+
+    /// Where the prelude declares `name` at its top.
+    pub(super) fn prelude_place(&self, name: &str) -> Option<Location> {
+        self.prelude.lookup(name).first().map(|s| location(s))
     }
 
     /// Every token that is written `name`, with what it refers to.
@@ -414,8 +343,6 @@ impl<'a> Resolver<'a> {
         // Operators are not looked up in a block, nor are names that need
         // quotes.
         let can_be_looked_up = is_normal(name);
-        // Where it is defined if nothing around it in this file defines it.
-        let mut imported = None;
         let mut node = element.clone();
         while let Some(parent) = node.parent() {
             if node != *element {
@@ -454,13 +381,13 @@ impl<'a> Resolver<'a> {
                     if let Some(binder) = bound_before(&node, name) {
                         return here(&binder, certain);
                     }
-                    let meta = parent.children().find_map(BlockMetadata::cast);
+                    let meta = block_metadata(&parent);
                     (None, meta.and_then(|m| m.soup()))
                 }
                 SyntaxKind::UNIT | SyntaxKind::BLOCK | SyntaxKind::BRACKET_BLOCK
                     if node.kind() != SyntaxKind::BLOCK_META =>
                 {
-                    let meta = parent.children().find_map(BlockMetadata::cast);
+                    let meta = block_metadata(&parent);
                     (Some(self.declared(&parent)), meta.and_then(|m| m.soup()))
                 }
                 SyntaxKind::DECLARATION if node.kind() == SyntaxKind::DECL_BODY => {
@@ -486,19 +413,14 @@ impl<'a> Resolver<'a> {
                     }
                 }
                 FromImports::Maybe(None) => certain = false,
-                FromImports::Unless(target) => {
-                    certain = false;
-                    imported.get_or_insert(target);
-                }
                 FromImports::NotThere => {}
             }
             node = parent;
         }
 
-        let place = self.prelude.lookup(name).first().map(|s| location(s));
-        let elsewhere = Target::Elsewhere(vec![name.to_string()], place);
+        let elsewhere = Target::Elsewhere(vec![name.to_string()], self.prelude_place(name));
         Resolution {
-            target: Some(imported.unwrap_or(elsewhere)),
+            target: Some(elsewhere),
             certain,
         }
     }
@@ -582,6 +504,9 @@ impl<'a> Resolver<'a> {
         if node.kind() == SyntaxKind::BRACKET_BLOCK {
             return Binding::InTurn;
         }
+        if block_metadata(node).is_none() {
+            return Binding::Together;
+        }
         match Block::cast(node.clone()).and_then(|b| monad_of(&b)) {
             None => Binding::Together,
             Some(Monad::Explicit { .. }) => Binding::InTurn,
@@ -616,10 +541,10 @@ impl<'a> Resolver<'a> {
         let (units, read_all) = self.units.get_or_init(|| {
             let mut units = Vec::new();
             let mut read_all = true;
-            let imports = imports_in_order(&self.root).into_iter();
+            let imports = imports_of(&self.root).into_iter();
             for import in imports.filter(|i| i.for_unit) {
                 let spec = import.string.as_ref().and_then(ImportSpec::read);
-                read_all &= self.add_units(spec.as_ref(), &mut units);
+                read_all &= self.add_units(None, spec.as_ref(), &mut units);
             }
             (units, read_all)
         });
@@ -634,8 +559,13 @@ impl<'a> Resolver<'a> {
 
     /// Add the file that `spec` imports, and those that it imports in turn,
     /// to `units`. False if one of them cannot be read.
-    fn add_units(&self, spec: Option<&ImportSpec>, units: &mut Vec<&'a ImportedUnit>) -> bool {
-        let Some(unit) = spec.and_then(|s| self.unit(&s.input)) else {
+    fn add_units(
+        &self,
+        importer: Option<&Path>,
+        spec: Option<&ImportSpec>,
+        units: &mut Vec<&'a ImportedUnit>,
+    ) -> bool {
+        let Some(unit) = spec.and_then(|s| self.unit(importer, &s.input)) else {
             // Only a file of eucalypt declares monads.
             return spec.is_some_and(|s| s.input.format() != "eu");
         };
@@ -645,7 +575,7 @@ impl<'a> Resolver<'a> {
         units.push(unit);
         let mut read_all = true;
         for spec in unit.unit_imports() {
-            read_all &= self.add_units(spec, units);
+            read_all &= self.add_units(Some(&unit.path), spec, units);
         }
         read_all
     }
@@ -780,9 +710,11 @@ impl<'a> Resolver<'a> {
                 // The name of an import of an imported file.
                 self.imports
                     .iter()
-                    .flat_map(|unit| &unit.imports)
-                    .find(|import| import.place.as_ref() == Some(place))
-                    .and_then(|import| self.unit(&import.spec.as_ref()?.input))
+                    .flat_map(|unit| unit.imports.iter().map(move |import| (unit, import)))
+                    .find(|(_, import)| import.place.as_ref() == Some(place))
+                    .and_then(|(unit, import)| {
+                        self.unit(Some(&unit.path), &import.spec.as_ref()?.input)
+                    })
                     .map_or(Fields::Unknown, Fields::Import)
             }
             Target::Elsewhere(_, None) => Fields::Unknown,
@@ -792,43 +724,77 @@ impl<'a> Resolver<'a> {
     /// The file that the string `token` imports.
     fn named_import(&self, token: &SyntaxToken) -> Fields<'a> {
         ImportSpec::read(token)
-            .and_then(|spec| self.unit(&spec.input))
+            .and_then(|spec| self.unit(None, &spec.input))
             .map_or(Fields::Unknown, Fields::Import)
     }
 
-    fn unit(&self, input: &Input) -> Option<&'a ImportedUnit> {
+    /// The file that `input` names where the file at `importer`, or the
+    /// document if that is `None`, imports it.
+    fn unit(&self, importer: Option<&Path>, input: &Input) -> Option<&'a ImportedUnit> {
         let Locator::Fs(path) = input.locator() else {
             return None;
         };
         if input.format() != "eu" {
             return None;
         }
-        self.imports.iter().find(|i| i.path == *path)
+        self.imports.iter().find(|unit| {
+            let mut places = unit.imported_as.iter();
+            places.any(|(by, written)| by.as_deref() == importer && written == path)
+        })
     }
 
     /// What each import of the document brings into scope.
-    fn imports_read(&self) -> &Imports<'a> {
+    fn imports_read(&self) -> &HashMap<TextSize, DocumentImport<'a>> {
         self.brought.get_or_init(|| {
-            let mut reader = ImportReader {
-                resolver: self,
-                direct: HashSet::new(),
-                nested: HashSet::new(),
-                first_names: HashMap::new(),
-                is_known: true,
-            };
-            let mut brought = HashMap::new();
-            for import in imports_in_order(&self.root) {
+            let mut read = HashMap::new();
+            for import in imports_of(&self.root) {
                 let spec = import.string.as_ref().and_then(ImportSpec::read);
-                reader.is_known &= import.is_read && spec.is_some();
                 if let (Some(string), Some(spec)) = (import.string, spec) {
-                    brought.insert(string.text_range().start(), reader.read(&spec));
+                    let mut brought = Vec::new();
+                    match &spec.name {
+                        Some((name, range)) => {
+                            brought.push(Layer::Name(name.clone(), Target::Here(*range)));
+                        }
+                        None => self.add_layers(None, &spec, &mut HashSet::new(), &mut brought),
+                    }
+                    let is_read = import.is_read;
+                    let start = string.text_range().start();
+                    read.insert(start, DocumentImport { brought, is_read });
                 }
             }
-            Imports {
-                brought,
-                is_known: reader.is_known,
-            }
+            read
         })
+    }
+
+    /// Add what the file that `spec` imports without a name brings into scope:
+    /// its own names, then what it imports for all of it, the last one first.
+    /// A file in `seen` has been added, and hides whatever it would add here.
+    fn add_layers(
+        &self,
+        importer: Option<&Path>,
+        spec: &ImportSpec,
+        seen: &mut HashSet<&'a Path>,
+        layers: &mut Brought<'a>,
+    ) {
+        let Some(unit) = self.unit(importer, &spec.input) else {
+            layers.push(Layer::Unread);
+            return;
+        };
+        if !seen.insert(&unit.path) {
+            return;
+        }
+        layers.push(Layer::Names(unit));
+        for import in unit.imports.iter().rev().filter(|i| i.for_unit) {
+            match (&import.spec, &import.place) {
+                (Some(spec), Some(place)) => {
+                    if let Some((name, _)) = &spec.name {
+                        layers.push(Layer::Name(name.clone(), elsewhere(name, place.clone())));
+                    }
+                }
+                (Some(spec), None) => self.add_layers(Some(&unit.path), spec, seen, layers),
+                (None, _) => layers.push(Layer::Unread),
+            }
+        }
     }
 
     /// Look `name` up in the imports that `meta`, the metadata of a unit,
@@ -843,12 +809,12 @@ impl<'a> Resolver<'a> {
         for token in strings.iter().rev() {
             let brought = token
                 .as_ref()
-                .and_then(|t| imports.brought.get(&t.text_range().start()));
-            let Some(layers) = brought else {
+                .and_then(|t| imports.get(&t.text_range().start()));
+            let Some(import) = brought.filter(|import| import.is_read) else {
                 maybe = true;
                 continue;
             };
-            for layer in layers {
+            for layer in &import.brought {
                 let target = match layer {
                     Layer::Names(unit) => unit
                         .names
@@ -862,14 +828,11 @@ impl<'a> Resolver<'a> {
                     }
                 };
                 if let Some(target) = target {
-                    if !imports.is_known {
-                        return FromImports::Unless(target);
-                    }
                     return FromImports::found(target, maybe);
                 }
             }
         }
-        FromImports::not_found(maybe || !imports.is_known)
+        FromImports::not_found(maybe)
     }
 }
 
@@ -1083,15 +1046,19 @@ struct WrittenImport {
     is_read: bool,
 }
 
-/// Every import under the unit `root`, in the order in which the desugarer
-/// reads them: those of a unit or block come before its declarations, and
-/// those of a declaration after its value.
-fn imports_in_order(root: &SyntaxNode) -> Vec<WrittenImport> {
+/// The metadata of `scope`, a unit or some kind of block, which comes before
+/// all that it declares: there can be thousands of those to pass over.
+fn block_metadata(scope: &SyntaxNode) -> Option<BlockMetadata> {
+    let mut children = scope.children();
+    children
+        .find(|n| matches!(n.kind(), SyntaxKind::BLOCK_META | SyntaxKind::DECLARATION))
+        .and_then(BlockMetadata::cast)
+}
+
+/// Every import under the unit `root`, in the order in which they are written.
+fn imports_of(root: &SyntaxNode) -> Vec<WrittenImport> {
     let mut imports = Vec::new();
-    for event in root.preorder() {
-        let WalkEvent::Leave(node) = event else {
-            continue;
-        };
+    for node in root.descendants() {
         let meta = match node.kind() {
             SyntaxKind::BLOCK_META => Some(node),
             SyntaxKind::DECLARATION => node.children().find(|n| n.kind() == SyntaxKind::DECL_META),
@@ -1428,57 +1395,42 @@ mod tests {
         }
     }
 
-    /// A file that is imported already, itself or through another, is not
-    /// brought in again by a file that imports it.
+    /// Whatever else is imported, and wherever, a file brings in its own names
+    /// and those that it imports.
     #[test]
-    fn a_file_is_brought_in_once_by_the_files_that_import_it() {
+    fn a_file_brings_in_what_it_imports_wherever_it_is_imported() {
         let mut session = importing_session();
-        for marked in [
-            // The document has it already.
-            "{ import: \"import_lib.eu\" }\n«*double»: 1\n\
-             a: { { import: \"import_again.eu\" } b: «double» }\n",
-            // Another file, for a part of the document or of itself, has.
-            "«*double»: 1\na: { { import: \"import_more.eu\" } b: 0 }\n\
-             c: { { import: \"import_again.eu\" } d: «double» }\n",
-            "«*double»: 1\na: { { import: \"import_part.eu\" } b: «double» }\n\
-             c: { { import: \"import_again.eu\" } d: «double» }\n",
-            // Then the document cannot bring it in either.
-            "«*double»: 1\na: { { import: \"import_again.eu\" } b: 0 }\n\
-             c: { { import: \"import_lib.eu\" } d: «double» }\n",
-            "«*named»: 1\na: { { import: \"import_more.eu\" } b: 0 }\n\
-             c: { { import: \"named=import_lib.eu\" } d: «named» }\n",
-            // The imports of a declaration are read after its value.
-            "«*double»: 1\n` { import: \"import_lib.eu\" }\n\
-             a: { { import: \"import_again.eu\" } b: 0 }\n\
-             ` { import: \"import_lib.eu\" }\nc: «double»\n",
-        ] {
-            session.run_pipeline(&Marked::new(marked).text);
-            check(&mut session, marked, "renamed");
-        }
         for (file, marked) in [
+            // The document has the file already, and a name that hides it.
             (
-                "import_other.eu",
+                "import_lib.eu",
+                "{ import: \"import_lib.eu\" }\ndouble: 1\n\
+                 a: { { import: \"import_again.eu\" } b: «double» }\n",
+            ),
+            // So has another file, for a part of the document or of itself.
+            (
+                "import_lib.eu",
+                "double: 1\na: { { import: \"import_more.eu\" } b: 0 }\n\
+                 c: { { import: \"import_again.eu\" } d: «double» }\n",
+            ),
+            (
+                "import_lib.eu",
+                "double: 1\na: { { import: \"import_part.eu\" } b: double }\n\
+                 c: { { import: \"import_again.eu\" } d: «double» }\n",
+            ),
+            (
+                "import_lib.eu",
+                "double: 1\n` { import: \"import_lib.eu\" }\n\
+                 a: { { import: \"import_again.eu\" } b: 0 }\n\
+                 ` { import: \"import_lib.eu\" }\nc: «double»\n",
+            ),
+            // The last import that has the name is the one that counts, though
+            // the file was imported before.
+            (
+                "import_lib.eu",
                 "{ import: [\"import_lib.eu\", \"import_other.eu\", \"import_again.eu\"] }\n\
                  a: «double»\n",
             ),
-            // The document can bring a file in more than once.
-            (
-                "import_lib.eu",
-                "double: 1\na: { { import: \"import_lib.eu\" } b: 0 }\n\
-                 c: { { import: \"import_lib.eu\" } d: «double» }\n",
-            ),
-            // It counts as another import with a name, or behind one.
-            (
-                "import_lib.eu",
-                "double: 1\na: { { import: \"lib=import_lib.eu\" } b: 0 }\n\
-                 c: { { import: \"import_again.eu\" } d: «double» }\n",
-            ),
-            (
-                "import_lib.eu",
-                "double: 1\na: { { import: \"import_named.eu\" } b: 0 }\n\
-                 c: { { import: \"import_again.eu\" } d: «double» }\n",
-            ),
-            // The last of the files that it imports comes first.
             (
                 "import_other.eu",
                 "{ import: \"import_both.eu\" }\na: «double»\n",
@@ -1490,6 +1442,12 @@ mod tests {
                  a: { { import: \"import_more.eu\" } b: 0 }\n\
                  c: { { import: \"named=import_lib.eu\" } d: named.«double»(1) }\n",
             ),
+            // Metadata that a monad may drop changes nothing elsewhere.
+            (
+                "import_lib.eu",
+                "double: 1\na: { :let ` { import: \"import_again.eu\" }\n b: 0 }\n\
+                 c: { { import: \"import_lib.eu\" } d: «double» }\n",
+            ),
         ] {
             session.run_pipeline(&Marked::new(marked).text);
             for name in &check_places(&session, marked).names {
@@ -1497,33 +1455,37 @@ mod tests {
                 assert_eq!(uri, test_uri(file), "in\n{marked}");
             }
         }
-        // What is read is not known for metadata that a monad may drop.
-        for marked in [
-            "«*double»: 1\na: { :let ` { import: \"import_again.eu\" }\n b: 0 }\n\
-             c: { { import: \"import_lib.eu\" } d: «double» }\n",
-            "«*double»: 1\na: { { monad: let import: \"import_again.eu\" } b: 0 }\n\
-             c: { { import: \"import_lib.eu\" } d: «double» }\n",
-            "«*double»: 1\na: ⟦ ` { import: \"import_again.eu\" }\n b: 0 ⟧\n\
-             c: { { import: \"import_lib.eu\" } d: «double» }\n",
-            "«*double»: 1\na: { { import: \"import_dropped.eu\" } b: 0 }\n\
-             c: { { import: \"import_lib.eu\" } d: «double» }\n",
-        ] {
-            session.run_pipeline(&Marked::new(marked).text);
-            check_refused(&mut session, marked, "may or may not");
+        // What a file imports under a name, or for a part of itself, it keeps.
+        for file in ["import_named.eu", "import_part.eu"] {
+            let marked = format!(
+                "«*double»: 1\na: {{ {{ import: \"{file}\" }} b: «double» }}\nc: «double»\n"
+            );
+            session.run_pipeline(&Marked::new(&marked).text);
+            check(&mut session, &marked, "renamed");
         }
-        // Nor is it for a library that is imported as a resource: this one
-        // imports `reflect.eu`.
-        let marked = "{ import: \"resource:contract\" }\n«*to-data»: 7\n\
-                      a: { { import: \"reflect.eu\" } b: «to-data» }\n";
-        session.run_pipeline(&Marked::new(marked).text);
-        check_refused(&mut session, marked, "may or may not");
-        // Even then a name that nothing else defines has a definition.
-        let marked = "{ import: \"import_lib.eu\" }\na: «double»(1)\n\
-                      b: { :let ` { import: \"import_again.eu\" }\n c: 0 }\n";
+        // Whether an import is read is not known in metadata that a monad may
+        // drop, nor what a library imported as a resource brings in.
+        for text in [
+            "double: 1\na: { :let ` { import: \"import_again.eu\" }\n b: double }\n",
+            "double: 1\na: ⟦ ` { import: \"import_again.eu\" }\n b: double ⟧\n",
+            "double: 1\na: { { import: \"resource:contract\" } b: double }\n",
+        ] {
+            session.run_pipeline(text);
+            let refusal = session.renamed(0, 0, "renamed").expect_err("a refusal");
+            assert!(refusal.contains("may or may not"), "{refusal}\nin\n{text}");
+        }
+    }
+
+    /// As when the program is run, a path is taken from the directory of the
+    /// file that it is written in.
+    #[test]
+    fn an_import_names_the_file_beside_its_importer() {
+        let mut session = importing_session();
+        let marked = "{ import: \"beside/main.eu\" }\na: «double»\nb: «double»\n";
         session.run_pipeline(&Marked::new(marked).text);
         for name in &check_places(&session, marked).names {
             let (uri, _) = definition(&session, name.start).expect("a definition");
-            assert_eq!(uri, test_uri("import_lib.eu"));
+            assert_eq!(uri, test_uri("beside/import_lib.eu"));
         }
     }
 

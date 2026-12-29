@@ -123,6 +123,8 @@ and are priorities for typing:
 | `Traversal(A, B)` | traversal over zero or more `B`s within an `A`   |
 | `A -> B`          | function from `A` to `B`                         |
 | `A \| B`          | union type                                       |
+| `T?`              | null or `T`: `T \| null`                         |
+| `T!`              | a `T` that may fail: `T \| ExecutionError`       |
 
 Parentheses serve double duty — grouping and tuples — distinguished by
 the presence of commas. `(A -> B)` is grouping; `(A, B)` is a tuple.
@@ -219,8 +221,9 @@ A tuple `(A, B)` is also a subtype of tuple `(C, D)` if `A <: C` and
 {x: A, y: B, ..} <: {x: C, ..}     if A <: C
 ```
 
-More fields is a subtype of fewer fields (open records). Deeper fields
-are covariant.
+More fields is a subtype of fewer fields when the target is open. A closed
+target has exactly the fields it names, so a source that has, or may have, any
+other is not a subtype of it. Deeper fields are covariant.
 
 **Functions** — contravariant input, covariant output:
 ```
@@ -255,6 +258,11 @@ This is what lets a list literal of blocks, whose elements synthesise
 as open records `{r: number, ..}`, check against an annotated list of
 closed records `[{r: number}]`, as a single block checks against
 `{r: number}`.
+
+A record with a required field that a closed record does not name is
+inconsistent with it, whether or not the record is itself open. An open
+record's unseen fields may not exist, so `{r: number, ..}` is consistent
+with `{r: number}`.
 
 When the checker encounters `any`, it does not report an error. This
 allows untyped code to interoperate freely with typed code.

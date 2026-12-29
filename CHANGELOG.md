@@ -41,26 +41,51 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`floor`, `ceiling`, `⌊n⌋` and `⌈n⌉` give an integer** (see *Fixed*): `floor(2.7)` was `2.0` in JSON.
 - **A left shift that overflows is an error** (see *Fixed*): bits shifted past the 64th were lost, so `1 ≪ 63` was negative and `2 ≪ 63` was 0.
 - **An array has at most 32 dimensions** (see *Fixed*): one with more is an error when it is created.
+- **Ten undocumented names in `arr` are gone**: `sum-raw`, `max-raw`, `min-raw`, `argmax-raw`, `argmin-raw`, `abs-raw`, `neg-raw`, `dot-raw`, `matmul-raw` and `close-raw`. Each was the same function as the name without `-raw` (`close?` for `close-raw`), so use that.
 - **A `:` in a list is an error, except in a parameter** (see *Fixed*): `[1 : [2, 3]]` was read as `[1, [2, 3]]`.
 - **A list left open at the end of the input is an error** (see *Fixed*): it was read as if it were closed.
 - **An operator before its operand can follow any other operator** (see *Fixed*): `3 * ∸ 2` is `-6`, where it was an error or a different result.
 - **`eu test` fails a target with no checks, and one that stops with an error** (see *Fixed*): the second passed if its `verify` function did not look at `exit`.
+- **An import is looked for beside the importing file first** (see *Fixed*), then in the working directory, then in the `-L` directories. The working directory and `-L` came first. The directory of a file further up the chain of imports is no longer searched. The browser build follows the same order.
+- **`import` is an import only in metadata** (see *Fixed*): the metadata of a file, a block or a declaration.
+- **`eu -e` reads piped input when no input is named** (see *Fixed*). It therefore waits for standard input to end: a program that runs `eu -e` with standard input left open, or in a shell `while read` loop whose lines it would take, should redirect it from `/dev/null`.
+- **Importing standard input or a pipe as a stream in two declarations is an error** (see *Fixed*): the first to be read got the lines and the other got none.
+- **`-t` with `-e` is a usage error** (see *Fixed*).
+- **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
+- **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
 - **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it with a decimal point (`99999999999999999999.0`) to accept the rounding, or as a string to keep its digits. YAML output keeps the point of a float that large, so that it can be read back.
 
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
+- **YAML output quotes strings that read as dates or numbers** (see *Fixed*): `2024-03-15`, `0o17`, `0b11` and `1_000`, as values and as keys, were written bare.
+- **`eu test` skips what has `requires-io: true` when it is run without `--allow-io`** (see *Fixed*): it was run.
 - **The type checker finds more mistakes** (see *Fixed*), so `--strict` can fail on code that passed: a misspelt type name, a condition that is not a boolean, a wrong argument to `lookup`, a function annotated as something else, and a wrong call through a type alias.
+- **A closed record type rejects extra fields in the type checker too** (see *Fixed*): `--strict` can fail on a value with a field that its annotation does not name. Add `..` to the type to allow more fields.
+- **`T?` means null or `T`, and `T!` is new**: in an annotation, `T?` meant a `T` whose evaluation might fail, while `validate` and `as-spec` read it as null or `T`. It is now null or `T` everywhere, and `T!` is a `T` that may fail. Change `T?` to `T!` where the function can fail, as in `number → [a] → a!`. The prelude's `nth`, `lookup`, `lookup-in` and `parse-as` now have `T!` types. Warnings write `T | null` as `T?`, and `to-data` gives `[:t-partial, T]` for it and `[:t-fallible, T]` for `T!`.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
 - **`left right` keeps the metadata of the right-hand block** (see *Changed*): it kept the left's. Where the right-hand block is a `:suppress` declaration, the result is now left out of the output too, as `left << right` and `merge(left, right)` already were.
 
 ### Fixed
 
+- **An import names the file beside the one that imports it** — with an `h.eu` in the working directory, `a/main.eu` was given that rather than `a/h.eu`, and two files in different directories that each imported `h.eu` were given the same one. Messages now give such a file's path, such as `a/h.eu`.
+- **A key called `import` in data is data** — `rule: { import: "goods" }` tried to read a file called `goods`.
+- **One file imported in two formats is read as each** — with `{ import: ["t=text@d.csv", "c=csv@d.csv"] }`, `c` was the text as well.
+- **An input that cannot be read says why** — a file that was not text was passed over for another of the same name, or reported only as `could not read`.
+- **A file imported for one declaration no longer hides it from others** — a declaration that imported a file failed with an unresolved variable if another declaration, or an import of an import, used that file as well. A name defined in the importing file could also replace the same name inside a file it imported.
+- **A file imported as a stream in two declarations gives each all its rows** — they silently shared them. Standard input and pipes can be read only once, so importing one in two declarations is an error: import it once for the whole file.
+- **A path may contain `=` and `@`** — either is part of the path after a `/`, so `./a=b.csv` names a file.
+- **`.xml` files are read as XML.**
+- **A chain of imports that share files loads each once** — a file reached by many routes was loaded again for each, which could take exponential time.
+- **`eu -e` reads piped input**, as the documentation said: `echo '{"a": 1}' | eu -e a` was an unresolved variable. Empty input counts as none.
+- **`-t` with `-e` is refused** — the expression was ignored.
 - **`eu check` checks every declaration in every file named** — `eu check a.eu b.eu` reported only what the last file used, and nothing in an imported file that its importer did not use. It now also fails, with or without `--strict`, when a file imported does not parse.
 - **`--suppress-type-warnings` hides warnings, not the verdict** — with `--strict`, a file with type warnings was run. It is now refused, with the number of warnings hidden. A check that could not be made also fails under `--strict`.
 - **Fewer false type warnings** — a type test inside a branch forgot what the tests around it had settled, as did each clause of a `cond` after the second; a file's own `head`, `drop`, `lookup` and such were given the types of the prelude's; and a list read from standard input was taken for a block. A type test also keeps the detail already known, so `[number]` stays so after `list?`.
 - **A misspelt type name is reported** — `nubmer` or `Pointt` in an annotation, an alias or a contract was taken for a type variable, which matches anything. It is now a warning, `unknown type 'nubmer'`. A lowercase name of more than one letter is a type variable only where it is used twice or bound by `forall`.
 - **A type alias does not switch checking off** — an annotation that used an alias defined by a `type-def:` or `result-def:` in the same block was not checked at its calls.
+- **One rule for closed records** — `{ a: 1, b: 2 }` was accepted by the type checker where `{a: number}` was declared, and only an argument written as a block was checked. A field the type does not name is now reported in an annotation, in any argument and inside a list, as `validate` does with data.
+- **`validate` checks a union with `ExecutionError`** — such a type accepted any value; the rest of the union is now checked.
 - **A type alias means what it does where it is declared** — one of the same name in an inner or a later block took its place, in annotations and in an `s"…"` that the program uses, as did a name in the `types:` of another declaration. So `match?` could test a value against the wrong type.
 - **More arguments are type checked** — the conditions of `if`, `then` and `cond`, both sides of `and` and `or`, the key and block of `lookup` and `lookup-in`, and references in an interpolated string.
 - **A function annotated with a type that is not a function's is reported** — `f(x)` with the type `number`, or with fewer parameters than it takes. So is an annotation in a plain string whose braces are an interpolation, which was ignored in silence.
@@ -111,6 +136,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **Type checking monadic blocks nested in each other's values does not double with each level** — 18 levels took over 20 seconds (`docs/superpowers/reports/2026-12-26-inputs-out-of-proportion.md`).
 - **Renaming in an editor no longer changes names that mean something else** — every place with the same text was changed, so renaming `x` also renamed a function's parameter `x` and the field in `o.x`, left `"{x}"` alone, and accepted `has space` as a new name. Now only the uses of the same declaration or parameter change. The rename is refused, with the reason, where the file does not show what a name refers to, as with `x` in `p.(x + 1)`, where the new name would change what some name refers to, and where it is not valid. So is that of a field that a type in the file names, and of `bind` and `return`, which make a monad. Renaming a type alias changes the text of its `type-def:`, not the name of the declaration that carries it.
 - **Go-to-definition and references in an editor follow scopes** — from a parameter, go-to-definition went to a declaration of the same name elsewhere in the file, or nowhere, and references listed every place with the same text. Both now find what the name refers to, for parameters, names in patterns, fields of blocks that are written out, interpolations, named imports and type aliases.
+- **An editor checks a file against its imports as they are on screen** — it read them from disk, so an unsaved change to an import went unseen, and saving the import did nothing. Files are now matched whatever way the import path is written, `../` included, and a file is checked again when an import that was missing or broken is put right.
+- **An editor's changes land where they were made** — a change past the end of a line went into the next one, and an answer about an older version of a file could replace that about a newer one.
+- **An internal error in the language server no longer ends the session** — the request that meets one gets an error, and the next is answered.
+- **Code actions keep the meaning of the file** — "Wrap as namespace" on a plain value threw it away (`x: 42` became `x: { 42 }`, which is empty) and left the uses of `x` as they were, "Wrap selection into namespace" put the namespace before parameters and fields that only shared a name, "Promote metadata" broke a string that contained a quotation mark, and "Convert to let-block" was offered where the names would change their meaning. An action is no longer offered where its effect cannot be told.
 - **Editors stay responsive in a large file** — each request took time in the square of the file's length.
 - **Strings with unclosed interpolations do not slow the parser** — each one looked ahead through the rest of the file.
 - **Git imports check what they pass to `git`** — a `git` URL or `commit` that began with `-` was read by the `git` command as an option, and a `commit` could name a file or branch in the cached clone. The URL and commit may now not begin with `-`, a commit may not name a place in the cache outside its own directory, and the path must stay within the repository. An `ext::` or `fd::` URL, which runs a command or reads a descriptor, is refused whatever git's own configuration says, and an HTTP or HTTPS clone that stalls for a minute is given up.
@@ -134,6 +163,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`eu dump cooked --embed` writes what `parse-embed: :CORE` reads**, as do the other core phases — it wrote a comment that held bare tags and numbered variables. `parse-embed` now also reads `true`, `false` and `null`, quoted names, strings with escapes and `c-type`, and it reports an error in the fallback of a `c-lookup`, which it ignored. The dump holds the prelude, so it runs by itself, and core that cannot be written (a stream import, or very deep nesting) is an error that says so.
 - **`!eu::suppress` hides YAML mappings and lists**, not only single values.
 - **A number literal is the nearest number that eucalypt can hold** — one with many digits could be one step away from it.
+- **`requires-io: true` works** — `eu test` is documented to skip a target with it when `--allow-io` is not given, but ran the target. It is now read in the metadata of a target, which skips that target alone, and of a file, which skips the whole file.
+- **`io.fail` gives its message without `--allow-io`** — it performs nothing, but was reported as an IO operation that is not permitted, and the message was lost. The message now shows where `io.fail` was called, too.
+- **YAML output of a string such as `2024-03-15` or `0o17` reads back as a string** — it was written without quotes, so eucalypt and other readers took it for a date or a number.
+- **EDN output of a float of 2^63 or more reads back** — a whole one was written as digits alone, which EDN import refuses as an integer that is too large. It is now written as `1e20`.
 
 ## [0.16.4] - 2026-12-25
 

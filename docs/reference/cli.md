@@ -173,9 +173,15 @@ This applies at the command line and also when specifying
 
 ### *stdin* defaulting
 
-When no inputs and no `-e` are specified and `eu` is being used in a
+When no inputs are specified and `eu` is being used in a
 pipeline, it will accept input from *stdin* by default, making it easy to pipe JSON
-or YAML from other tools into eu.
+or YAML from other tools into eu. This is so with `-e` as well, except that
+empty *stdin* then counts as no input. `eu -e` reads *stdin* to its end, so a
+program that runs it with *stdin* left open, or in a shell `while read` loop
+whose lines it would take, should redirect it from `/dev/null`. An expression
+that itself imports `-`, or *stdin* by a path such as `/dev/stdin`, is the only
+reader of *stdin*. So is one that imports eucalypt source from a pipe, since that
+source may import `-`.
 
 For example, this takes JSON from the `aws` CLI and formats it as YAML
 to stdout.
@@ -327,7 +333,8 @@ To list the **targets** found in the specified inputs, use the
 eu list-targets file.eu
 ```
 
-...and a particular target can be selected for render using `-t`.
+...and a particular target can be selected for render using `-t`, but not
+together with `-e`, which is an error.
 
 ```sh
 eu -t my-target
@@ -445,6 +452,9 @@ explicit consent. The `--allow-io` flag is your explicit acknowledgement that
 the program you are running may perform shell execution.
 
 ### Usage with IO targets
+
+`io.env` is not behind the flag: any `.eu` file, an imported one included, can
+read the environment variables that `eu` was started with.
 
 IO programmes typically use the `:io` monadic block syntax and are run with a
 named target:
@@ -865,6 +875,24 @@ directory of the repository.
 A failed send of diagnostics or a refresh request does not end the server
 by itself: it logs the drop to stderr and carries on until the client ends
 the session.
+
+## Exit Codes
+
+| Command | 0 | 1 | 2 |
+|---------|---|---|---|
+| `eu run` and a bare `eu file.eu` | the output was written | an input could not be read or parsed, evaluation or output failed, or `--strict` found a warning | the `--statistics-file` could not be written |
+| `eu dump` | the dump was written; up to `demands`, eucalypt source that does not parse is dumped without the part that could not be parsed | an input could not be read or parsed, except as in the 0 column | |
+| `eu list-targets` | the listing was written | an input could not be read or parsed | |
+| `eu test` | every test passed or was skipped | a test failed | no tests were found, or a file could not be read or parsed |
+| `eu check` | the files were checked | a file could not be checked, or `--strict` found a warning | |
+| `eu fmt` | the files were formatted, or need no formatting | with `--check`, a file would be reformatted | a file could not be read, parsed or written |
+| `eu doc` | the documentation was written | no file was named | a file could not be read |
+| `eu error` | the code was explained | there is no such code | |
+| `eu lsp` | see [Language Server Protocol](#language-server-protocol) | | |
+
+A usage error, such as an option that does not exist, is 2 for every command.
+A command whose output pipe is closed, as by `eu file.eu | head`, exits with 0,
+except that `eu test` still exits with the result of its tests.
 
 ## Version Assertions
 

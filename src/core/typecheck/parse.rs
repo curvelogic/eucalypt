@@ -156,10 +156,12 @@ enum Token {
     Ellipsis,   // `…` (U+2026) or `...` — the prefix-list rest marker
     Dot,        // . (for forall binders: `forall a.`)
     Star,       // *  (kind)
-    // The ExecutionError nullary type (written as `ExecutionError` or implied by `T?`)
+    // The ExecutionError nullary type (written as `ExecutionError` or implied by `T!`)
     ExecutionError,
-    // Postfix `?` — sugar for `| ExecutionError`
+    // Postfix `?` — sugar for `| null`
     Question,
+    // Postfix `!` — sugar for `| ExecutionError`
+    Bang,
     // Literal string value (e.g. `"read"` in type position)
     StringLit(String),
     // End of input
@@ -274,6 +276,10 @@ impl<'a> Lexer<'a> {
             '?' => {
                 self.pos += 1;
                 Ok((Token::Question, start))
+            }
+            '!' => {
+                self.pos += 1;
+                Ok((Token::Bang, start))
             }
             '-' => {
                 if self.remaining().starts_with("->") {
@@ -696,24 +702,28 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `application ::= primary primary* '?'?`
+    /// `application ::= primary (primary | '?' | '!')*`
     ///
     /// Juxtaposition applies a type constructor to its arguments:
     /// `m a` → `App(m, a)`, `m a b` → `App(App(m, a), b)`.
     ///
-    /// A trailing `?` desugars to `| ExecutionError`:
-    /// `T?` → `T | ExecutionError`.
+    /// `T?` is `T | null` and `T!` is `T | ExecutionError`.
     fn parse_application(&mut self) -> Result<Type, ParseError> {
-        // Each argument or `?` puts what came before it one step further down,
+        // Each argument, `?` or `!` puts what came before it one step further down,
         // without any recursion here, so that is counted from the lowest step
         // that part reached.
         let outside = std::mem::replace(&mut self.deepest, self.depth);
         let mut result = self.parse_primary()?;
         loop {
-            if self.peek()? == &Token::Question {
+            let postfix: Option<fn(Type) -> Type> = match self.peek()? {
+                Token::Question => Some(Type::nullable),
+                Token::Bang => Some(Type::fallible),
+                _ => None,
+            };
+            if let Some(postfix) = postfix {
                 self.reach(self.deepest + 1)?;
                 self.advance()?;
-                result = Type::partial(result);
+                result = postfix(result);
             } else if self.can_start_primary()? {
                 self.reach(self.deepest + 1)?;
                 let arg = self.nested(Self::parse_primary)?;
@@ -2711,6 +2721,26 @@ mod tests {
         assert_eq!(rendered, "forall (m :: * → *) a b. (a → b) → m a → m b");
     }
 
+    #[test]
+    fn nullable_and_fallible_types() {
+        let parse = |s: &str| parse_type(s).unwrap();
+        assert_eq!(parse("number?"), parse("number | null"));
+        assert_eq!(parse("number!"), parse("number | ExecutionError"));
+        assert_ne!(parse("number?"), parse("number!"));
+        assert_eq!(parse("number!?"), parse("number?!"));
+        for (source, rendered) in [
+            ("null | number", "number?"),
+            ("ExecutionError | number", "number!"),
+            ("number!?", "(number?)!"),
+            ("number | string | ExecutionError", "(number | string)!"),
+            ("(a → b)!", "(a → b)!"),
+            ("a → b!", "a → (b!)"),
+        ] {
+            assert_eq!(parse(source).to_string(), rendered);
+            assert_eq!(parse(rendered).to_string(), rendered);
+        }
+    }
+
     // ── Nesting limit ────────────────────────────────────────────────────────
 
     /// Types nested `levels` deep, each in its own way, as (name, annotation).
@@ -2731,7 +2761,9 @@ mod tests {
             ("foralls", around(n, "forall a. ", "a", "")),
             ("applications", around(n, "", "m", " a")),
             ("applications in arguments", around(n, "m (", "a", ")")),
-            ("partials", around(n, "", "a", "?")),
+            ("nullables", around(n, "", "a", "?")),
+            ("fallibles in lists", spread(2, "[", "a", "!]")),
+            ("fallible nullables", around(n - 1, "", "a", "?") + "!"),
             ("tuples", around(n, "(", "a", ",)")),
             ("records", around(n, "{k: ", "a", "}")),
             ("non-empty lists", around(n, "NonEmpty([", "a", "])")),
@@ -2740,8 +2772,8 @@ mod tests {
                 format!("forall (m :: {}). m", around(n - 1, "* → ", "*", "")),
             ),
             // Rendered with brackets the source does not have.
-            ("a partial last", around(n - 1, "a → ", "a?", "")),
-            ("partials in lists", spread(3, "[any → ", "any", "?]")),
+            ("a nullable last", around(n - 1, "a → ", "a?", "")),
+            ("nullables in lists", spread(3, "[any → ", "any", "?]")),
             ("unions in functions", spread(2, "a → (b | ", "a", ")")),
             ("unions in arguments", spread(2, "m (b | ", "a", ")")),
             // What comes before the chain goes down with it.
@@ -2813,6 +2845,24 @@ mod tests {
                 parse_expanded_type(&ty.to_string())
                     .unwrap_or_else(|e| panic!("{name} rendered and read again: {e}"));
             }
+        });
+    }
+
+    /// `!` and `?` that repeat add no type of their own to look through for
+    /// each `?` after them, and are limited too.
+    #[test]
+    fn parse_reads_repeated_nullable_and_fallible_promptly() {
+        on_a_big_stack(|| {
+            let half = MAX_TYPE_DEPTH / 2 - 1;
+            let expected = parse_type(&format!("a{}!", "?".repeat(half))).unwrap();
+            for marks in ["!".repeat(half) + &"?".repeat(half), "!?".repeat(half)] {
+                assert_eq!(parse_type(&format!("a{marks}")).unwrap(), expected);
+            }
+            assert!(
+                parse_type(&format!("a{}", "!".repeat(200_000)))
+                    .unwrap_err()
+                    .too_deep
+            );
         });
     }
 

@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user testdata/207_impossible_requires.eu:4:1
+primary: user tests/harness/errors/testdata/207_impossible_requires.eu:4:1
 help-lines: 0
 note-lines: 2
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: eucalypt version 0.16.4 does not satisfy requires: ">=999.0"
-  ┌─ testdata/207_impossible_requires.eu:4:1
+  ┌─ tests/harness/errors/testdata/207_impossible_requires.eu:4:1
   │
 4 │ { requires: ">=999.0" }
   │ ^^^^^^^^^^^^^^^^^^^^^^^

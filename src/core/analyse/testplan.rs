@@ -106,9 +106,9 @@ impl ErrorExpectation {
                  under an `error` diagnostic\nactual stderr:\n{actual_stderr}"
             )
         })?;
-        let matches = actual == wanted
-            || actual.ends_with(&format!("/{wanted}"))
-            || actual.ends_with(&format!("\\{wanted}"));
+        // A sidecar has one form of path for every host OS.
+        let shown = actual.replace('\\', "/");
+        let matches = shown == wanted || shown.ends_with(&format!("/{wanted}"));
         if matches {
             Ok(())
         } else {
@@ -413,6 +413,15 @@ impl TestPlan {
         &self.unrun_checked_targets
     }
 
+    /// This plan without the targets whose metadata has `requires-io: true`,
+    /// and those targets.
+    pub fn without_io_targets(mut self) -> (Self, Vec<Target>) {
+        let (skipped, kept): (Vec<_>, Vec<_>) =
+            self.targets.into_iter().partition(|(t, _)| t.requires_io());
+        self.targets = kept;
+        (self, skipped.into_iter().map(|(t, _)| t).collect())
+    }
+
     /// Whether this plan contains any benchmark targets
     pub fn has_benchmarks(&self) -> bool {
         self.targets.iter().any(|(t, _)| t.is_benchmark())
@@ -696,6 +705,10 @@ pub mod tests {
         assert!(exp.validate_location("100_x.eu", LABELLED_STDERR).is_ok());
         let exp = ErrorExpectation::parse("exit: 1\nlocation: \"100_x.eu:4:9\"\n").unwrap();
         assert!(exp.validate_location("other.eu", LABELLED_STDERR).is_ok());
+        // Windows writes the path its own way
+        let exp = ErrorExpectation::parse("exit: 1\nlocation: \"data/x.eu:4:9\"\n").unwrap();
+        let stderr = "error: bad\n  ┌─ \\\\?\\D:\\a\\data\\x.eu:4:9\n";
+        assert_eq!(exp.validate_location("other.eu", stderr), Ok(()));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 # `ExecutionError` can be written directly in a type annotation.
-# A union `number | ExecutionError` is equivalent to `number?`.
+# A union `number | ExecutionError` is equivalent to `number!`.
 ` { type: "number → number | ExecutionError" }
 maybe-num(n): n
 

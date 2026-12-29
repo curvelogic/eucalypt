@@ -55,7 +55,12 @@ Use `-` to read from stdin:
 curl -s https://api.example.com/data | eu - -e 'items count'
 ```
 
-With no files and no `-e`, `eu` reads piped data without the `-`.
+With no files named, `eu` reads piped data without the `-`, whether or not
+there is a `-e`:
+
+```sh
+curl -s https://api.example.com/data | eu -e 'items count'
+```
 
 ### Format Override
 
@@ -224,6 +229,9 @@ Access environment variables through `io.env`:
 home: io.env lookup-or(:HOME, "/tmp")
 path: io.env lookup(:PATH)
 ```
+
+This needs no flag: any `.eu` file, an imported one included, can read every
+environment variable that `eu` was started with.
 
 ## Random Seed
 
