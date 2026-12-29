@@ -1,0 +1,2 @@
+` "A datetime where type data is taken: an error that says so, with a code and a place"
+r: __TYPE_TO_DATA(t"2020-01-01")

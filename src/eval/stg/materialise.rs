@@ -24,6 +24,7 @@
 use std::rc::Rc;
 
 use crate::common::sourcemap::Smid;
+use crate::core::expr::RcExpr;
 use crate::eval::{
     error::ExecutionError,
     machine::intrinsic::{AbiClosure, IntrinsicMachine},
@@ -32,8 +33,47 @@ use crate::eval::{
         symbol::SymbolPool,
         syntax::{Native as HeapNative, Ref as HeapRef, StgBuilder},
     },
-    stg::syntax::{LambdaForm, Native, Ref, StgSyn},
+    stg::{
+        compiler::Compiler,
+        syntax::{LambdaForm, Native, Ref, StgSyn},
+        RenderType,
+    },
 };
+
+/// Return the value of `expr`, a core expression that is a pure data literal,
+/// from the running intrinsic. `caller` names the intrinsic in an error.
+///
+/// The expression has no free variables and calls no intrinsic, so it is
+/// compiled with neither prelude globals nor intrinsics.
+pub fn return_core_data(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    expr: RcExpr,
+    caller: &str,
+) -> Result<(), ExecutionError> {
+    let smid = machine.annotation();
+    let compiler = Compiler::new(
+        false, // generate_annotations
+        RenderType::Headless,
+        false,  // suppress_updates
+        true,   // suppress_inlining
+        false,  // suppress_optimiser
+        vec![], // intrinsics
+        None,   // prelude_globals
+    );
+    let syntax = compiler
+        .compile(expr)
+        .map_err(|e| ExecutionError::Panic(smid, format!("{caller} compile error: {e}")))?;
+
+    // The pool is copied because building the value reads `machine`; the
+    // copy, with any symbols interned on the way, then replaces it.
+    let mut pool = machine.symbol_pool_mut().clone();
+    let value = materialise_data(&*machine, view, &mut pool, &syntax, &[])
+        .map_err(|e| ExecutionError::Panic(smid, format!("{caller} materialise error: {e}")))?;
+    *machine.symbol_pool_mut() = pool;
+
+    machine.set_result(value)
+}
 
 fn unsupported(smid: Smid, what: &str) -> ExecutionError {
     ExecutionError::Panic(

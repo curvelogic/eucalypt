@@ -32,12 +32,13 @@ use crate::{
 };
 
 use super::{
-    force::{SeqDictPairs, SeqKey, SeqListThen},
+    force::{SeqKey, SeqListThen},
     support::{dict_arg, machine_return_bool, machine_return_num},
     syntax::{
         dsl::{app, app_bif, data, force, lambda, let_, local, lref, no_index, thunk},
         LambdaForm,
     },
+    wrap::{prepare_args, wrap_prepared, Prepare},
 };
 
 /// The deepest list-key nesting accepted: a list key is depth 1, a list
@@ -233,27 +234,11 @@ fn return_dict(
     machine.return_native(view, Native::Dict(tree))
 }
 
-/// A wrapper that deep-forces the key (argument 0) with `seqKey`, forces
-/// the dict (the last argument) to WHNF, and passes every other argument
-/// through unforced.
-fn key_dict_wrapper(index: usize, arity: usize) -> LambdaForm {
-    let bif = crate::eval::intrinsics::bif_index(index);
-    // [k ... d] → force(seqKey(k)) → [fk] [k ... d]
-    //           → force(d)         → [fd] [fk] [k ... d]
-    // In the final env: fd = 0, fk = 1, k = 2, argument i = 2 + i.
-    let mut args = vec![lref(1)];
-    for i in 1..arity - 1 {
-        args.push(lref(2 + i));
-    }
-    args.push(lref(0));
-    lambda(
-        arity as u8,
-        force(
-            SeqKey.global(lref(0)),
-            // After the first force, d (argument arity - 1) is at 1 + (arity - 1).
-            force(local(arity), app_bif(bif, args)),
-        ),
-    )
+/// A wrapper that prepares the key (argument 0) and evaluates the dict (the
+/// last argument), and passes every other argument through unevaluated.
+fn key_dict_wrapper(intrinsic: &dyn StgIntrinsic) -> LambdaForm {
+    let dict = intrinsic.info().arity() - 1;
+    wrap_prepared(intrinsic, &[(0, Prepare::Key), (dict, Prepare::Whnf)])
 }
 
 /// DICT.OF(pairs) — build a dict from `[key, value]` pairs. Equal keys:
@@ -266,15 +251,7 @@ impl StgIntrinsic for DictOf {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif = self.bif_index();
-        lambda(
-            1, // [pairs]
-            force(
-                SeqDictPairs.global(lref(0)),
-                // [prepared] [pairs]
-                app_bif(bif, vec![lref(0)]),
-            ),
-        )
+        wrap_prepared(self, &[(0, Prepare::DictPairs)])
     }
 
     fn execute(
@@ -368,7 +345,7 @@ impl StgIntrinsic for DictGet {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self.index(), 2)
+        key_dict_wrapper(self)
     }
 
     fn execute(
@@ -408,7 +385,7 @@ impl StgIntrinsic for DictGetOr {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self.index(), 3)
+        key_dict_wrapper(self)
     }
 
     fn execute(
@@ -445,7 +422,7 @@ impl StgIntrinsic for DictAssoc {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self.index(), 3)
+        key_dict_wrapper(self)
     }
 
     fn execute(
@@ -478,7 +455,7 @@ impl StgIntrinsic for DictDissoc {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self.index(), 2)
+        key_dict_wrapper(self)
     }
 
     fn execute(
@@ -509,7 +486,7 @@ impl StgIntrinsic for DictContains {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self.index(), 2)
+        key_dict_wrapper(self)
     }
 
     fn execute(
@@ -568,16 +545,6 @@ fn dict_value(
     machine.native_value(view, Native::Dict(tree))
 }
 
-/// A wrapper that forces the dict (the only argument) and calls the
-/// intrinsic.
-fn dict_only_wrapper(index: usize) -> LambdaForm {
-    let bif = crate::eval::intrinsics::bif_index(index);
-    lambda(
-        1, // [d]
-        force(local(0), app_bif(bif, vec![lref(0)])),
-    )
-}
-
 /// DICT.KEYS(d) — the keys in key order.
 pub struct DictKeys;
 
@@ -587,7 +554,7 @@ impl StgIntrinsic for DictKeys {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        dict_only_wrapper(self.index())
+        wrap_prepared(self, &[(0, Prepare::Whnf)])
     }
 
     fn execute(
@@ -622,7 +589,7 @@ impl StgIntrinsic for DictValues {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        dict_only_wrapper(self.index())
+        wrap_prepared(self, &[(0, Prepare::Whnf)])
     }
 
     fn execute(
@@ -718,7 +685,7 @@ impl StgIntrinsic for DictMin {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        dict_only_wrapper(self.index())
+        wrap_prepared(self, &[(0, Prepare::Whnf)])
     }
 
     fn execute(
@@ -743,7 +710,7 @@ impl StgIntrinsic for DictMax {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        dict_only_wrapper(self.index())
+        wrap_prepared(self, &[(0, Prepare::Whnf)])
     }
 
     fn execute(
@@ -769,7 +736,7 @@ impl StgIntrinsic for DictPopMin {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        dict_only_wrapper(self.index())
+        wrap_prepared(self, &[(0, Prepare::Whnf)])
     }
 
     fn execute(
@@ -795,7 +762,7 @@ impl StgIntrinsic for DictPopMax {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        dict_only_wrapper(self.index())
+        wrap_prepared(self, &[(0, Prepare::Whnf)])
     }
 
     fn execute(
@@ -821,22 +788,9 @@ impl StgIntrinsic for DictRange {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif = self.bif_index();
-        lambda(
-            3, // [lo hi d]
-            force(
-                SeqKey.global(lref(0)),
-                // [flo] [lo hi d]
-                force(
-                    SeqKey.global(lref(2)),
-                    // [fhi] [flo] [lo hi d]
-                    force(
-                        local(4),
-                        // [fd] [fhi] [flo] [lo hi d]
-                        app_bif(bif, vec![lref(2), lref(1), lref(0)]),
-                    ),
-                ),
-            ),
+        wrap_prepared(
+            self,
+            &[(0, Prepare::Key), (1, Prepare::Key), (2, Prepare::Whnf)],
         )
     }
 
@@ -873,7 +827,7 @@ impl StgIntrinsic for DictUpdate {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self.index(), 4)
+        key_dict_wrapper(self)
     }
 
     fn execute(
@@ -967,19 +921,7 @@ impl StgIntrinsic for DictMergeWith {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif = self.bif_index();
-        lambda(
-            3, // [f a b]
-            force(
-                local(1),
-                // [fa] [f a b]
-                force(
-                    local(3),
-                    // [fb] [fa] [f a b]
-                    app_bif(bif, vec![lref(2), lref(1), lref(0)]),
-                ),
-            ),
-        )
+        wrap_prepared(self, &[(1, Prepare::Whnf), (2, Prepare::Whnf)])
     }
 
     fn execute(
@@ -1211,19 +1153,13 @@ impl StgIntrinsic for DictToBlock {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif = self.bif_index();
-        lambda(
-            1, // [d]
+        prepare_args(1, &[(0, Prepare::Whnf)], |args| {
             force(
-                local(0),
-                // [fd] [d]
-                force(
-                    app_bif(bif, vec![lref(0)]),
-                    // [pairs] [fd] [d]
-                    data(DataConstructor::Block.tag(), vec![lref(0), no_index()]),
-                ),
-            ),
-        )
+                app_bif(self.bif_index(), args),
+                // [pairs] ...
+                data(DataConstructor::Block.tag(), vec![lref(0), no_index()]),
+            )
+        })
     }
 
     fn execute(
