@@ -1,0 +1,2 @@
+` "A function where a list is taken: an error that says so, with a code and a place"
+r: head(identity)

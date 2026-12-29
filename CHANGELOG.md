@@ -54,6 +54,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
+- **`left right` keeps the metadata of the right-hand block** (see *Changed*): it kept the left's. Where the right-hand block is a `:suppress` declaration, the result is now left out of the output too, and where it has a YAML tag, the result is written with that tag, as with `left << right` and `merge(left, right)`.
 - **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it with a decimal point (`99999999999999999999.0`) to accept the rounding, or as a string to keep its digits. YAML output keeps the point of a float that large, so that it can be read back.
 
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
@@ -64,7 +65,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A closed record type rejects extra fields in the type checker too** (see *Fixed*): `--strict` can fail on a value with a field that its annotation does not name. Add `..` to the type to allow more fields.
 - **`T?` means null or `T`, and `T!` is new**: in an annotation, `T?` meant a `T` whose evaluation might fail, while `validate` and `as-spec` read it as null or `T`. It is now null or `T` everywhere, and `T!` is a `T` that may fail. Change `T?` to `T!` where the function can fail, as in `number → [a] → a!`. The prelude's `nth`, `lookup`, `lookup-in` and `parse-as` now have `T!` types. Warnings write `T | null` as `T?`, and `to-data` gives `[:t-partial, T]` for it and `[:t-fallible, T]` for `T!`.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
-- **`left right` keeps the metadata of the right-hand block** (see *Changed*): it kept the left's. Where the right-hand block is a `:suppress` declaration, the result is now left out of the output too, and where it has a YAML tag, the result is written with that tag, as with `left << right` and `merge(left, right)`.
+- **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
 
 ### Changed
 
@@ -171,6 +172,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`io.fail` gives its message without `--allow-io`** — it performs nothing, but was reported as an IO operation that is not permitted, and the message was lost. The message now shows where `io.fail` was called, too.
 - **YAML output of a string such as `2024-03-15` or `0o17` reads back as a string** — it was written without quotes, so eucalypt and other readers took it for a date or a number.
 - **EDN output of a float of 2^63 or more reads back** — a whole one was written as digits alone, which EDN import refuses as an integer that is too large. It is now written as `1e20`.
+- **A wrong argument to a built-in function is an `EU-EVAL-TYPE` error that names both types** — a function given to a string function, a list given to `vec.len` and a string in the list given to `sort-nums` had no code, and a number given as a random number stream was `expected unknown, found unknown`. An index into a vec that is negative or a fraction is described as one into an array is.
+- **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
 
 ## [0.16.4] - 2026-12-25
 

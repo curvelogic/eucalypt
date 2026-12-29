@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 2
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/diagnostics/corpus/swap_args.eu:2:9
 help-lines: 0
 note-lines: 0
@@ -30,7 +30,7 @@ warning: type mismatch calling 'nth'
 2 │ result: nth(xs, 0)
   │                 ^ expected [a], found number
 
-error: tail requires a list, found 0
+error[EU-EVAL-TYPE]: tail requires a list, found 0
   ┌─ tests/diagnostics/corpus/swap_args.eu:2:9
   │
 2 │ result: nth(xs, 0)

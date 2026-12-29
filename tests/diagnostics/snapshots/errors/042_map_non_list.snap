@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 1
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/042_map_non_list.eu:3:11
 help-lines: 0
 note-lines: 1
@@ -24,7 +24,7 @@ warning: argument type does not match function parameter
 3 │ result: x map((+ 1))
   │         ^ expected [a], found number
 
-error: head requires a list, found 42
+error[EU-EVAL-TYPE]: head requires a list, found 42
   ┌─ tests/harness/errors/042_map_non_list.eu:3:11
   │
 3 │ result: x map((+ 1))
