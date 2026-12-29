@@ -1,0 +1,9 @@
+# Runs with no prelude: fuzz_evaluator loads none.
+name: "wörld"
+n: __ADD(1, 2)
+greeting: "hello {name}, {n:%05d} {{braces}}"
+raw: r"\d+ {name}"
+escaped: c"tab\t\u00e9"
+joined: __JOIN([greeting, raw], "|")
+matches: __MATCH(joined, r"h(\w+)")
+symbol: __SYM("a b")

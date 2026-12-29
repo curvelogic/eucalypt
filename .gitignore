@@ -49,8 +49,9 @@ editors/vscode/*.vsix
 \#*\#
 .#*
 
-# Fuzz corpora and artefacts (generated from existing tests)
+# Fuzz corpora and artefacts (fuzz/run.sh), and the lock it copies
 fuzz/corpus/
+fuzz/Cargo.lock
 fuzz/artifacts/
 lib/prelude.blob
 
