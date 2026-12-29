@@ -1,0 +1,2 @@
+` "A vec where a list of numbers is taken"
+r: sort-nums(vec.of([3, 1]))

@@ -1,0 +1,2 @@
+` "A list where a vec is taken: an error that says so, with a code and a place"
+r: vec.len([1])

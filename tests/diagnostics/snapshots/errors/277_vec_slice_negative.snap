@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: vec.slice from -1 out of range: vec indices start at 0
+error: vec.slice from -1 must be non-negative
   ┌─ tests/harness/errors/277_vec_slice_negative.eu:2:23
   │
 2 │ r: vec.of[10, 20, 30] vec.slice(-1, 2)

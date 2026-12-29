@@ -7,7 +7,7 @@ prelude-modes: divergent
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/181_direct_app_call_site.eu:15:9
 help-lines: 0
 note-lines: 0
@@ -18,7 +18,7 @@ trace-prelude-frames: 1
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: tail requires a list, found 3
+error[EU-EVAL-TYPE]: tail requires a list, found 3
    ┌─ tests/harness/errors/181_direct_app_call_site.eu:15:9
    │
 13 │ second(xs): nth(1, xs)
@@ -35,7 +35,7 @@ error: tail requires a list, found 3
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/181_direct_app_call_site.eu:15:9
 help-lines: 0
 note-lines: 0
@@ -46,7 +46,7 @@ trace-prelude-frames: 1
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: tail requires a list, found 3
+error[EU-EVAL-TYPE]: tail requires a list, found 3
    ┌─ tests/harness/errors/181_direct_app_call_site.eu:15:9
    │
 15 │ result: second(3)

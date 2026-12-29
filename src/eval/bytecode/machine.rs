@@ -35,6 +35,7 @@ use crate::eval::memory::string::HeapString;
 use crate::eval::memory::symbol::{SymbolId, SymbolPool};
 use crate::eval::memory::syntax::{Native, Ref, RefPtr};
 use crate::eval::stg::render_to_string::OwnedCaptureEmitter;
+use crate::eval::stg::support::native_type;
 use crate::eval::stg::tags::{DataConstructor, Tag};
 
 use super::program::{read_u16, read_u32, read_u8};
@@ -1588,10 +1589,7 @@ pub fn return_data(
                 let env = view.frame_from_value(cur, environment, state.annotation)?;
                 state.current = BcValue::Closure(BcClosure::new(fb, env));
             } else {
-                let expected: Vec<u8> = (0..branch_table.len())
-                    .filter(|i| branch_table.get(*i).flatten().is_some())
-                    .map(|i| min_tag + i as u8)
-                    .collect();
+                let expected = branch_table_expected(&branch_table, min_tag);
                 let ann = if annotation.is_valid() {
                     annotation
                 } else {
@@ -1908,6 +1906,7 @@ fn finish_fused_primop(
 pub fn return_native(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
+    decoded: &DecodedProgram,
     value: Native,
 ) -> Result<(), ExecutionError> {
     let Some(cont) = state.pop_continuation() else {
@@ -1918,6 +1917,8 @@ pub fn return_native(
     };
     match cont {
         BcContinuation::Branch {
+            min_tag,
+            branch_table,
             fallback,
             environment,
             annotation,
@@ -1940,18 +1941,24 @@ pub fn return_native(
                 };
                 return Err(ExecutionError::NoBranchForNative(
                     ann,
-                    value.type_description().to_string(),
+                    Box::new((
+                        native_type(&value),
+                        branch_table_expected(&branch_table, min_tag),
+                    )),
                 ));
             }
         }
         BcContinuation::BranchPredecoded {
+            min_tag,
+            branch_start,
+            branch_len,
             fallback,
             environment,
             annotation,
             ..
         } => {
             // A native only ever takes the fallback (it matches no data tag), so
-            // the branch pool is not consulted here.
+            // the branch pool is consulted only to say what was expected.
             if fallback != NO_BRANCH {
                 state.set_annotation(annotation);
                 let env =
@@ -1968,7 +1975,10 @@ pub fn return_native(
                 };
                 return Err(ExecutionError::NoBranchForNative(
                     ann,
-                    value.type_description().to_string(),
+                    Box::new((
+                        native_type(&value),
+                        branch_pool_expected(decoded, branch_start, branch_len, min_tag),
+                    )),
                 ));
             }
         }
@@ -2022,7 +2032,7 @@ pub fn return_native(
             };
             return Err(ExecutionError::NoBranchForNative(
                 ann,
-                value.type_description().to_string(),
+                Box::new((native_type(&value), vec![DataConstructor::Block.tag()])),
             ));
         }
         BcContinuation::CaptureEnd => {
@@ -2124,10 +2134,7 @@ pub fn return_fun(
                     view.frame_from_value(BcValue::Closure(fun), environment, state.annotation)?;
                 state.current = BcValue::Closure(BcClosure::new(body, env));
             } else {
-                let expected: Vec<u8> = (0..branch_table.len())
-                    .filter(|i| branch_table.get(*i).flatten().is_some())
-                    .map(|i| min_tag + i as u8)
-                    .collect();
+                let expected = branch_table_expected(&branch_table, min_tag);
                 let ann = if annotation.is_valid() {
                     annotation
                 } else {
@@ -2847,7 +2854,7 @@ pub fn handle_op(
                             ))
                         }
                     };
-                    return_native(state, view, native)?;
+                    return_native(state, view, decoded, native)?;
                 }
             }
         }
@@ -3238,7 +3245,7 @@ pub fn step(
         BcValue::Closure(_) => Dispatch::Op,
     };
     match dispatch {
-        Dispatch::Native(n) => return_native(state, view, n),
+        Dispatch::Native(n) => return_native(state, view, decoded, n),
         Dispatch::Fun(annotation) => {
             // Refresh `state.annotation` from the closure's own annotation
             // before dispatching, exactly as `handle_op`/`handle_op_predecoded`
@@ -3339,6 +3346,15 @@ fn branch_pool_match(
     }
 }
 
+/// The data tags a [`BcContinuation::Branch`] table actually branches on, for
+/// the "no branch for" error messages.
+fn branch_table_expected(branch_table: &Array<Option<CodeRef>>, min_tag: Tag) -> Vec<u8> {
+    (0..branch_table.len())
+        .filter(|i| branch_table.get(*i).flatten().is_some())
+        .map(|i| min_tag + i as u8)
+        .collect()
+}
+
 /// The data tags a [`BcContinuation::BranchPredecoded`] run actually branches
 /// on, for the "no branch for tag" error messages. Mirrors the byte path's
 /// `Branch` error-list construction over the pool instead of a GC `Array`.
@@ -3405,7 +3421,7 @@ pub fn handle_op_predecoded(
                         ))
                     }
                 };
-                return_native(state, view, native)?;
+                return_native(state, view, decoded, native)?;
             }
         },
         Op::Cons => {
@@ -3826,7 +3842,7 @@ pub fn step_predecoded(
         BcValue::Closure(_) => Dispatch::Op,
     };
     match dispatch {
-        Dispatch::Native(n) => return_native(state, view, n),
+        Dispatch::Native(n) => return_native(state, view, decoded, n),
         Dispatch::Fun(annotation) => {
             // See the identical fix in `step` (eu-gvci) — refresh before
             // dispatch.
@@ -7214,7 +7230,7 @@ mod tests {
             environment: root,
             annotation: Default::default(),
         });
-        return_native(&mut state, view, num(99)).unwrap();
+        return_native(&mut state, view, &DecodedProgram::default(), num(99)).unwrap();
 
         let c = state.current.as_closure().unwrap();
         assert_eq!(c.code(), 7);
@@ -7261,7 +7277,7 @@ mod tests {
         let view = MutatorHeapView::new(&heap);
         let root = view.alloc(BcEnvFrame::default()).unwrap().as_ptr();
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
-        return_native(&mut state, view, num(1)).unwrap();
+        return_native(&mut state, view, &DecodedProgram::default(), num(1)).unwrap();
         assert!(state.terminated);
     }
 
@@ -7280,7 +7296,7 @@ mod tests {
             environment: root,
             annotation: Default::default(),
         });
-        let err = return_native(&mut state, view, num(1));
+        let err = return_native(&mut state, view, &DecodedProgram::default(), num(1));
         assert!(matches!(err, Err(ExecutionError::NoBranchForNative(..))));
     }
 
@@ -7303,7 +7319,7 @@ mod tests {
             annotation: Smid::from(11),
         });
         state.set_annotation(Smid::from(22));
-        match return_native(&mut state, view, num(1)) {
+        match return_native(&mut state, view, &DecodedProgram::default(), num(1)) {
             Err(ExecutionError::NoBranchForNative(smid, _)) => assert_eq!(smid, Smid::from(11)),
             other => panic!("expected NoBranchForNative, got {other:?}"),
         }
@@ -7328,7 +7344,7 @@ mod tests {
 
         let mut state = BcMachineState::new(BcValue::Native(num(0)), root, root, vec![]);
         push(&mut state);
-        return_native(&mut state, view, num(1)).unwrap();
+        return_native(&mut state, view, &DecodedProgram::default(), num(1)).unwrap();
         assert_eq!(state.annotation, Smid::from(11));
 
         let fun_env = view

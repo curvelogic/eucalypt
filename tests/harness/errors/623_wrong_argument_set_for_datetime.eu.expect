@@ -1,0 +1,4 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*type mismatch: expected datetime, found set"
+stderr-absent: "list operations"
+location: 2:4

@@ -22,15 +22,15 @@ use crate::{
             ndarray::HeapNdArray,
             syntax::{Native, Ref},
         },
-        types::IntrinsicType,
     },
 };
 
 use super::{
     force::{SeqKey, SeqList, SeqNumList},
     support::{
-        machine_return_bool, machine_return_boxed_num, machine_return_heap_ndarray,
-        machine_return_integer_lists, machine_return_num, native_type, ndarray_arg, num_arg,
+        index_value, list_of_any, machine_return_bool, machine_return_boxed_num,
+        machine_return_heap_ndarray, machine_return_integer_lists, machine_return_num, native_type,
+        ndarray_arg, num_arg, require_integer, with_article, wrong_type,
     },
     syntax::{
         dsl::{app_bif, case, data, force, lambda, let_, local, lref, unbox_num, value},
@@ -858,12 +858,7 @@ fn list_items(
             }
             Some(tag) if tag == DataConstructor::ListNil.tag() => return Ok(Some(items)),
             _ if items.is_empty() => return Ok(None),
-            _ => {
-                return Err(ExecutionError::NotValue(
-                    smid,
-                    "expected list data".to_string(),
-                ))
-            }
+            _ => return Err(wrong_type(machine, view, &current, list_of_any())),
         }
     }
 }
@@ -1045,15 +1040,6 @@ fn describe_value(
             // application.
             None => "a function".to_string(),
         },
-    }
-}
-
-/// The article-prefixed name of an intrinsic type ("a number", "an array").
-fn with_article(ty: &IntrinsicType) -> String {
-    let name = ty.to_string();
-    match name.chars().next() {
-        Some('a' | 'e' | 'i' | 'o' | 'u') => format!("an {name}"),
-        _ => format!("a {name}"),
     }
 }
 
@@ -1505,20 +1491,6 @@ fn num_list_to_offsets(
         .collect()
 }
 
-/// Reject a non-integer (or non-finite) array coordinate, offset, axis,
-/// index or dimension `n`, naming the function and what `n` is.
-fn require_integer(func: &str, what: &str, n: f64, smid: Smid) -> Result<(), ExecutionError> {
-    if n.fract() != 0.0 || !n.is_finite() {
-        Err(ExecutionError::ArrayNonIntegerIndex(
-            smid,
-            format!("{func} {what}"),
-            n,
-        ))
-    } else {
-        Ok(())
-    }
-}
-
 /// Extract a list of array coordinates from a cons-list, rejecting a
 /// negative or non-integer coordinate rather than truncating it.
 fn num_list_to_coords(
@@ -1543,26 +1515,19 @@ fn array_index(
     smid: Smid,
 ) -> Result<usize, ExecutionError> {
     let n = n.unwrap_or(f64::NAN);
-    require_integer(func, what, n, smid)?;
-    if n < 0.0 {
-        Err(ExecutionError::ArrayNegativeIndex(
-            smid,
-            format!("{func} {what}"),
-            n,
-        ))
-    } else if n >= usize::MAX as f64 {
-        // Converting would saturate and report the wrong number: name
-        // the value given (capped for display), not `usize::MAX`.
-        Err(ExecutionError::ArrayShapeMismatch(
+    let index = index_value(func, what, n, smid)?;
+    if index == usize::MAX {
+        // Name the value given (capped for display), not `usize::MAX`, which
+        // is what a larger one converts to.
+        return Err(ExecutionError::ArrayShapeMismatch(
             smid,
             format!(
                 "{func} {what} {} is out of bounds: it exceeds the largest possible array index",
                 display_f64(n)
             ),
-        ))
-    } else {
-        Ok(n as usize)
+        ));
     }
+    Ok(index)
 }
 
 /// The most elements one array can hold: its values are a single heap
@@ -2208,7 +2173,7 @@ mod tests {
             assert!(
                 matches!(
                     shape_of(&[d]),
-                    Err(ExecutionError::ArrayNonIntegerIndex(_, _, _))
+                    Err(ExecutionError::NonIntegerIndex(_, _, _))
                 ),
                 "{d} accepted"
             );
@@ -2219,7 +2184,7 @@ mod tests {
     fn fractional_dimension_above_the_limit_is_non_integer_not_too_large() {
         assert!(matches!(
             shape_of(&[MAX_ARRAY_ELEMENTS as f64 + 0.5]),
-            Err(ExecutionError::ArrayNonIntegerIndex(_, _, _))
+            Err(ExecutionError::NonIntegerIndex(_, _, _))
         ));
     }
 
@@ -2227,7 +2192,7 @@ mod tests {
     fn negative_dimensions_are_rejected() {
         assert!(matches!(
             shape_of(&[3.0, -1.0]),
-            Err(ExecutionError::ArrayNegativeIndex(_, _, _))
+            Err(ExecutionError::NegativeIndex(_, _, _))
         ));
     }
 
