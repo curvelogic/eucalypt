@@ -125,6 +125,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cargo build --release
+          python3 scripts/doc-examples-test.py --eu ./target/release/eu
           python3 scripts/test-doc-examples.py --eu ./target/release/eu --timeout 30
 
   test-suite-source-prelude:
