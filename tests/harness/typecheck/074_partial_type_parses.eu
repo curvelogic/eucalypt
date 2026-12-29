@@ -1,7 +1,5 @@
-# `T?` postfix sugar parses and round-trips through display.
-# A function annotated `number?` accepts total number but its return
-# is flagged as potentially partial.
+# `T?` is null or `T`: a function annotated `string?` may return either.
 ` { type: "number → string?" }
-stringify(n): n str
+stringify(n): (n = 0) then(null, n str)
 
 stringify(42)

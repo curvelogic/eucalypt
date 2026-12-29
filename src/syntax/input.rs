@@ -144,6 +144,7 @@ impl Locator {
             "yaml" => Some(String::from("yaml")),
             "yml" => Some(String::from("yaml")),
             "csv" => Some(String::from("csv")),
+            "xml" => Some(String::from("xml")),
             "eu" => Some(String::from("eu")),
             _ => None,
         }
@@ -219,6 +220,12 @@ impl Input {
         &self.format
     }
 
+    /// Whether `other` is the same source read as the same format, whatever
+    /// name either gives it.
+    pub fn same_content(&self, other: &Input) -> bool {
+        self.locator == other.locator && self.format == other.format
+    }
+
     pub fn with_name(self, name: &str) -> Self {
         Input {
             locator: self.locator,
@@ -239,19 +246,25 @@ impl From<Locator> for Input {
     }
 }
 
+/// Split `s` at the first `sep`, unless a path separator comes before it: then
+/// `sep` is part of a path, so `./a=b.txt` names the file `a=b.txt`.
+fn split_prefix(s: &str, sep: char) -> (Option<String>, &str) {
+    match s.split_once(sep) {
+        Some((prefix, rest)) if !prefix.contains(['/', '\\']) => {
+            (Some(prefix.trim().to_string()), rest.trim())
+        }
+        _ => (None, s.trim()),
+    }
+}
+
 /// Split a `name=rest` import specifier into its optional name prefix and
-/// the remainder, on the first `=`. Used both for ordinary string import
+/// the remainder. Used both for ordinary string import
 /// specifiers (via [`Input::from_str`]) and for the repository-relative
 /// path field of a git-import descriptor block (`{ git: ..., commit: ...,
 /// import: "name=path" }`), so that a git import can be namespaced the same
 /// way a plain filesystem import can.
 pub fn split_name_prefix(s: &str) -> (Option<String>, &str) {
-    if let Some(i) = s.find('=') {
-        let (n, rem) = s.split_at(i);
-        (Some(String::from(n.trim())), rem[1..].trim())
-    } else {
-        (None, s.trim())
-    }
+    split_prefix(s, '=')
 }
 
 impl FromStr for Input {
@@ -259,24 +272,11 @@ impl FromStr for Input {
 
     /// Parse an `Input` from its string representation
     fn from_str(s: &str) -> Result<Input, Self::Err> {
-        let mut remainder = s;
+        let (name, rest) = split_name_prefix(s);
+        let (format, path) = split_prefix(rest, '@');
 
-        let mut name: Option<String> = None;
-        if let Some(i) = remainder.find('=') {
-            let (n, rem) = remainder.split_at(i);
-            name = Some(String::from(n.trim()));
-            remainder = &rem[1..];
-        }
-
-        let mut fmt: Option<String> = None;
-        if let Some(i) = remainder.find('@') {
-            let (f, rem) = remainder.split_at(i);
-            fmt = Some(String::from(f.trim()));
-            remainder = &rem[1..];
-        }
-
-        let locator = Locator::from(remainder.trim());
-        let format = fmt
+        let locator = Locator::from(path);
+        let format = format
             .or_else(|| locator.infer_format())
             .unwrap_or_else(|| String::from("eu"));
 
@@ -310,6 +310,27 @@ pub mod tests {
             Locator::from("data.csv").infer_format(),
             Some(String::from("csv"))
         );
+    }
+
+    #[test]
+    pub fn test_separators_in_a_path_belong_to_it() {
+        let parse = |s: &str| {
+            let input = Input::from_str(s).unwrap();
+            let Locator::Fs(path) = input.locator().clone() else {
+                panic!("{s} is not a file");
+            };
+            (
+                input.name().clone().unwrap_or_default(),
+                input.format().to_string(),
+                path.to_string_lossy().to_string(),
+            )
+        };
+        let expect = |n: &str, f: &str, p: &str| (n.to_string(), f.to_string(), p.to_string());
+        assert_eq!(parse("./a=b.txt"), expect("", "text", "./a=b.txt"));
+        assert_eq!(parse("d/me@x.csv"), expect("", "csv", "d/me@x.csv"));
+        assert_eq!(parse("n=./a=b.txt"), expect("n", "text", "./a=b.txt"));
+        assert_eq!(parse("n=csv@d/a=b@c"), expect("n", "csv", "d/a=b@c"));
+        assert_eq!(parse("n = text @ x.eu"), expect("n", "text", "x.eu"));
     }
 
     #[test]

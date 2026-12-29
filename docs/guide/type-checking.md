@@ -356,7 +356,7 @@ Subtyping is covariant throughout. A literal element `[:div, {}, "a", "b"]`
 `Tuple <: PrefixList`. Projection is precise: `head` gives the first prefix
 element, `second` the next, and `tail` drops one prefix element (eventually
 normalising to `[tail]`). A named projection **past** the fixed prefix lands in
-the tail, which may be empty at runtime, so it synthesises as `T?` (`T |
+the tail, which may be empty at runtime, so it synthesises as `T!` (`T |
 ExecutionError`) rather than bare `T`.
 
 An unstructured `[T]` list is **not** a subtype of a prefix-list with a
@@ -370,7 +370,7 @@ Records describe the shape of blocks:
 
 | Syntax           | Meaning                                             |
 |------------------|-----------------------------------------------------|
-| `{k: T}`         | closed record — exactly the key `k` of type `T`    |
+| `{k: T}`         | closed record — the key `k` of type `T` and no other |
 | `{k: T, ..}`     | open record — at least `k: T`, may have more        |
 | `{k: T, ..r}`    | named row variable — `r` captures the extra fields  |
 | `{..r, ..s}`     | row concatenation — union of row `r` and row `s`    |
@@ -383,6 +383,23 @@ greet-person(p): "Hello, {p.name}!"
 
 Open records are more commonly useful — most block-processing functions
 don't require a specific shape.
+
+A **closed** record rejects any field it does not name, in an annotation, in an
+argument and inside a list or another record. `validate` applies the same rule
+to data when the program runs ([Structural Contracts](contracts.md)). Write `..`
+when more fields are welcome:
+
+```eu,notest
+` { type: s"{host: string}" }
+closed: { host: "a", port: 80 }   # warning: expected {host: string}
+
+` { type: s"{host: string, ..}" }
+open: { host: "a", port: 80 }     # accepted
+```
+
+The checker warns about fields it knows of. A value whose type is itself open,
+such as `{host: string, ..}`, is accepted for `{host: string}`, because it may
+have no other field.
 
 #### `lookup` with a literal key
 
@@ -670,28 +687,46 @@ and `State` all have kind `* -> *`.  `Lens` and `Traversal` have kind
 | `any`            | gradual/dynamic — no errors involving `any`           |
 | `top`            | supertype of everything — nothing useful can be done with it |
 | `never`          | bottom type — unreachable code, empty collections     |
-| `ExecutionError` | the type of a raised runtime error (see Partial types below) |
+| `ExecutionError` | the type of a raised runtime error (see `T!` below) |
 
-### Partial types
+### `T?`: null or `T`
+
+`T?` is short for `T | null`, and a warning writes that union as `T?`:
+
+```eu,notest
+` { type: s"number → string?" }
+name(n): (n = 1) then("one", null)
+
+` { type: s"string → number" }
+size(s): s str.letters count
+
+result: size(name(1))   # warning: expected string, found string?
+```
+
+An optional field is something else: in `{port?: number}` the key may be absent,
+but if it is there its value is a number. Write `{port: number?}` for a key that
+is always there and may be null, and `{port?: number?}` for both.
+
+### `T!`: a `T` that may fail
 
 Some functions can fail at runtime — for example `nth` raises an error
 when the index is out of range, and `parse-as` raises an error when the
 string is not valid in the given format.  These are called **partial
 functions**.
 
-Partial functions use the postfix `?` sugar in their type signatures:
+Their type signatures end in `!`:
 
 ```
-nth      : number → [a] → a?         # may raise an error if index out of range
-parse-as : symbol → string → any?    # may raise an error if string is not valid
-lookup   : symbol → block(a) → a?     # may raise an error if key not found
+nth      : number → [a] → a!         # may raise an error if index out of range
+parse-as : symbol → string → any!    # may raise an error if string is not valid
+lookup   : symbol → block(a) → a!     # may raise an error if key not found
 ```
 
-`T?` is display sugar for `T | ExecutionError`.  The two forms are
+`T!` is short for `T | ExecutionError`.  The two forms are
 completely interchangeable in type annotations:
 
 ```eu,notest
-` { type: s"number → [a] → a?" }
+` { type: s"number → [a] → a!" }
 safe-nth(n, l): l nth(n)       # explicitly partial
 
 ` { type: s"number → [a] → a | ExecutionError" }
@@ -705,12 +740,16 @@ annotated as total:
 
 ```eu,notest
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number?
+result: [1, 2, 3] nth(0)   # warning: expected number, found number!
 ```
 
 Functions that A6 made total by input refinement (`head`/`tail` require
 `NonEmpty([a])`) are **not** partial — they keep their total types.
-`T?` documents the *residual* partiality that refinement cannot remove.
+`T!` documents the *residual* partiality that refinement cannot remove.
+
+A `!` at the **start** of a type is different: it marks an annotation that the
+checker trusts without checking the body
+([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)).
 
 ---
 
@@ -1024,8 +1063,8 @@ requirement.
 A block literal synthesises as an open record, since the checker cannot
 rule out members it does not see. It still checks against a closed
 record annotation when the fields the annotation names are present with
-consistent types; under the gradual rules a literal's extra fields are
-not reported. This holds for a block on its own and for blocks inside a
+consistent types, but a field the annotation does not name is reported.
+This holds for a block on its own and for blocks inside a
 list literal, which check against a list of records element by element:
 
 ```eu,notest
@@ -1036,8 +1075,9 @@ rows(d): [{ r: d }, { r: 0 }]
 A block passed as a function argument is checked against a closed record
 parameter by subtyping on its fields: a tuple field satisfies a list
 field, and a symbol a union containing it, so `{ index: [1, 2] }` passes
-a parameter typed `{ index: [number] }`. Unlike an annotated binding, a
-field the closed parameter does not name is still reported.
+a parameter typed `{ index: [number] }`. As in an annotated binding, a
+field the closed parameter does not name is reported, unless it is
+optional in the block's type and so may be absent.
 
 ---
 
@@ -1173,7 +1213,7 @@ t: s"{ name: string, age: number }"
 `to-data(v)` projects a type-data value into a structured, tagged list
 you can traverse with ordinary list and block functions. Each node is a
 list whose head is a `:t-*` symbol tag (`:t-prim`, `:t-list`, `:t-fn`,
-`:t-union`, `:t-record`, `:t-field`, `:t-tuple`, `:t-partial`, and so on):
+`:t-union`, `:t-record`, `:t-field`, `:t-tuple`, `:t-partial` for `T?`, `:t-fallible` for `T!`, and so on):
 
 ```eu,notest
 { import: "reflect.eu" }
@@ -1253,7 +1293,8 @@ named fields are checked. The mapping covers the common type forms:
 | `{ k: T, … }` record | each named field present and matching (open — extra keys ignored) |
 | `(A, B, …)` tuple | a list of exactly that length, element-wise |
 | `[A, B, C…]` prefix-list | `list?` of length ≥ the prefix, prefix element-wise, remainder matches the tail |
-| `T?` partial / nullable | `null?` or `T` |
+| `T?` nullable | `null?` or `T` |
+| `T!` fallible | `T` |
 | `A → B` function | is a function (not yet saturated) |
 
 Nested forms compose as you would expect:

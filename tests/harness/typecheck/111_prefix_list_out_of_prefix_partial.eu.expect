@@ -1,2 +1,2 @@
 exit: 1
-stderr: "expected string, found string?"
+stderr: "expected string, found string!"

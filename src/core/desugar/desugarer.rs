@@ -14,7 +14,7 @@ use crate::{
         target::*,
         unit::{DuplicateKey, TranslationUnit},
     },
-    syntax::input::*,
+    syntax::{import::ResolvedImports, input::*},
 };
 use codespan::Span;
 use std::collections::{HashMap, HashSet};
@@ -36,6 +36,81 @@ pub enum MonadSpec {
     /// Namespace reference: the monad is a block in scope with `bind` and `return` members.
     /// Emits `name.bind(value, lambda)` and `name.return(expr)` calls.
     Namespace(String),
+}
+
+/// A file read in one format: what binds a name that an import brings in.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ImportedFile {
+    file_id: usize,
+    format: String,
+    /// The name it is imported under, which is then the only one it binds
+    name: Option<String>,
+}
+
+/// What binds each name.
+type Binders = HashMap<String, ImportedFile>;
+
+/// The names bound by the lets of data read as core.
+pub(super) fn let_names(expr: &RcExpr) -> Vec<String> {
+    match &*expr.inner {
+        Expr::Let(_, scope, _) => scope.pattern.iter().map(|b| b.name.clone()).collect(),
+        Expr::Meta(_, inner, _) => let_names(inner),
+        _ => Vec::new(),
+    }
+}
+
+/// The imports in scope where the next import goes: those earlier in the same
+/// list, and what they import in turn for the whole of their own file.
+#[derive(Debug, Clone, Default)]
+struct ImportScope {
+    /// What each name means here
+    names: Binders,
+    /// Each import, with what every name it brings in, those from its own
+    /// imports included, means after it
+    imports: Vec<(ImportedFile, Binders)>,
+}
+
+/// An import being desugared.
+#[derive(Debug)]
+struct OpenImport {
+    /// `None` for a list of imports inside a file, as its names are not that
+    /// file's.
+    file: Option<ImportedFile>,
+    /// Where it is imported
+    smid: Smid,
+    /// The names it brings in so far
+    names: Binders,
+    /// The names that the file itself binds
+    own: Vec<(String, KeptName)>,
+}
+
+/// What another import may take from a name along with its value.
+#[derive(Debug, Clone, Default)]
+struct KeptName {
+    /// Hidden from importers, by `export: :internal`
+    internal: bool,
+    operator: Option<(Smid, Fixity, Precedence)>,
+    monad: Option<MonadSpec>,
+    monad_type: Option<String>,
+}
+
+/// A second name for what `file` binds as `name`, by which it can still be
+/// had where another import has bound `name` since.
+fn kept_name(name: &str, file: &ImportedFile) -> String {
+    let imported_as = file.name.as_deref().unwrap_or_default();
+    format!(
+        "__eu_import:{}:{}:{imported_as}:{name}",
+        file.file_id, file.format
+    )
+}
+
+/// The operator that a declaration's value defines, if it does.
+fn operator_of(value: &RcExpr) -> Option<(Smid, Fixity, Precedence)> {
+    match &*value.inner {
+        Expr::Meta(_, inner, _) => operator_of(inner),
+        Expr::Operator(smid, fixity, precedence, _) => Some((*smid, *fixity, *precedence)),
+        _ => None,
+    }
 }
 
 /// State kept during desugaring pass
@@ -73,6 +148,9 @@ pub struct Desugarer<'smap> {
     stack: Vec<String>,
     /// All parsed content for translation
     contents: &'smap HashMap<Input, Content<'smap>>,
+    /// What each import, as written in each file, names in `contents`. One
+    /// that is not here is there as written.
+    resolved_imports: Option<&'smap ResolvedImports>,
     /// SourceMap
     source_map: &'smap mut SourceMap,
     /// Track variable names so we mint appropriate names
@@ -97,36 +175,18 @@ pub struct Desugarer<'smap> {
     /// declarations.  Consulted during monadic block desugaring to inject
     /// `__type_hint` metadata on binding values.
     monad_type_registry: HashMap<String, String>,
-    /// Import guard — direct imports (depth == 1, i.e. imported directly
-    /// by the top-level unit being desugared).
-    ///
-    /// Files in this set are NOT deduplicated when re-imported directly again
-    /// (because a file may intentionally be imported at multiple positions in the
-    /// same unit to bring its bindings into different scopes).  They ARE
-    /// suppressed if encountered again as a *nested* import (depth > 1), which
-    /// is the classic diamond-dependency case.
-    ///
-    /// The key is `(file_id, import_name)`.
-    import_seen_direct: HashSet<(usize, Option<String>)>,
-    /// Import guard — nested (transitive) imports (depth > 1).
-    ///
-    /// Files in this set are suppressed unconditionally on any subsequent
-    /// encounter, whether direct or nested.  This handles the case where a
-    /// transitive dependency is pulled in first and a later direct import of
-    /// the same file would create a duplicate.
-    import_seen_nested: HashSet<(usize, Option<String>)>,
-    /// Rule 3 — alias table for same-file-different-name direct imports.
-    ///
-    /// When a file is imported directly (depth == 1) under a name for the
-    /// first time, its `(file_id → name)` is recorded here.  A subsequent
-    /// direct import of the same file under a *different* name emits an
-    /// alias binding `let { new_name = old_name }` instead of re-desugaring.
-    import_first_direct: HashMap<usize, String>,
-    /// Nesting depth of named imports.  Incremented when entering a named
-    /// import (`a=a.eu`), decremented on exit.  When > 0, transitive
-    /// imports are "namespaced" — their bindings won't be visible at the
-    /// top level, so they must not suppress later unnamed encounters.
-    named_import_depth: usize,
+    /// The imports in scope where the next import goes. A nested import that
+    /// is already visible is not repeated.
+    import_scope: ImportScope,
+    /// The imports being desugared, innermost last
+    open_imports: Vec<OpenImport>,
+    /// The names that more than one file or import binds, once there is an
+    /// import
+    contested: Option<HashSet<String>>,
+    /// The names that also have a [`kept_name`]
+    kept: HashMap<(String, ImportedFile), KeptName>,
+    /// The files read as streams so far
+    streams: HashSet<usize>,
     /// How many levels the binds of the monadic blocks around the current
     /// expression nest it.
     bind_levels: usize,
@@ -149,18 +209,26 @@ impl<'smap> Desugarer<'smap> {
             duplicate_keys: Vec::new(),
             stack: vec![],
             contents,
+            resolved_imports: None,
             source_map,
             env: DefaultingEnvironment::new(|k: &String| k.clone()),
             file: vec![],
             monad_registry: HashMap::new(),
             monad_namespace_registry: HashMap::new(),
             monad_type_registry: HashMap::new(),
-            import_seen_direct: HashSet::new(),
-            import_seen_nested: HashSet::new(),
-            import_first_direct: HashMap::new(),
-            named_import_depth: 0,
+            import_scope: ImportScope::default(),
+            open_imports: Vec::new(),
+            contested: None,
+            kept: HashMap::new(),
+            streams: HashSet::new(),
             bind_levels: 0,
         }
+    }
+
+    /// Look up each import by the file it is written in.
+    pub fn with_resolved_imports(mut self, imports: &'smap ResolvedImports) -> Self {
+        self.resolved_imports = Some(imports);
+        self
     }
 
     /// How many levels the binds of the monadic blocks around the current
@@ -238,10 +306,23 @@ impl<'smap> Desugarer<'smap> {
         std::mem::take(&mut self.monad_type_registry)
     }
 
+    /// The content of `input`, or the same content under another name
+    /// (eu-v0t6): the `ImportGraph` holds each once, so only the
+    /// first-registered `Input` is in the contents map.
+    fn find_content(&self, input: &Input) -> Option<&'smap Content<'smap>> {
+        let contents = self.contents;
+        contents.get(input).or_else(|| {
+            contents
+                .iter()
+                .find(|(k, _)| k.same_content(input))
+                .map(|(_, v)| v)
+        })
+    }
+
     /// Desugar content at locator (and imports) to create a new
     /// translation unit.
     pub fn translate_unit(&mut self, input: &Input) -> Result<TranslationUnit, CoreError> {
-        if let Some(source) = self.contents.get(input) {
+        if let Some(source) = self.find_content(input) {
             self.file.push(source.file_id());
             let mut expr = source.content().desugar(self)?;
 
@@ -281,6 +362,238 @@ impl<'smap> Desugarer<'smap> {
         }
     }
 
+    /// Desugar the imports in the metadata of a file, in order.
+    pub fn translate_unit_imports(
+        &mut self,
+        smid: Smid,
+        imports: Vec<Input>,
+    ) -> Result<Vec<RcExpr>, CoreError> {
+        let mut exprs = Vec::with_capacity(imports.len());
+        for import in imports {
+            // Propagate rather than panic: any `CoreError` raised while
+            // translating an import (an invalid embedding in the imported
+            // unit, a failed version requirement) is the user's to see
+            // (eu-mqlkv).
+            exprs.extend(self.translate_import(smid, import)?);
+        }
+        Ok(exprs)
+    }
+
+    /// Desugar the imports in the metadata of a block or declaration, in
+    /// order. They are visible only there, and the names around it may hide
+    /// what is imported for the whole file.
+    pub fn translate_inner_imports(
+        &mut self,
+        smid: Smid,
+        imports: Vec<Input>,
+    ) -> Result<Vec<RcExpr>, CoreError> {
+        let outer = std::mem::take(&mut self.import_scope);
+        self.open_imports.push(OpenImport {
+            file: None,
+            smid,
+            names: Binders::new(),
+            own: Vec::new(),
+        });
+        let exprs = self.translate_unit_imports(smid, imports);
+        self.open_imports.pop();
+        self.import_scope = outer;
+        exprs
+    }
+
+    /// Record that the file being desugared binds `names` for its importer,
+    /// once its own imports are done.
+    pub fn bind_unit_names(&mut self, names: impl IntoIterator<Item = String>) {
+        if let Some(open) = self.open_imports.last_mut() {
+            if let Some(file) = &open.file {
+                for name in names {
+                    self.import_scope.names.insert(name.clone(), file.clone());
+                    open.names.insert(name, file.clone());
+                }
+            }
+        }
+    }
+
+    /// Record what the file being desugared binds its names to.
+    pub fn note_unit_bindings(&mut self, bindings: &[(String, RcExpr)]) {
+        if let Some(open) = self.open_imports.last_mut() {
+            open.own.extend(bindings.iter().map(|(name, value)| {
+                let kept = KeptName {
+                    internal: has_internal_export(value),
+                    operator: operator_of(value),
+                    ..KeptName::default()
+                };
+                (name.clone(), kept)
+            }));
+        }
+    }
+
+    /// Record that an import binds `names` for the file that makes it.
+    fn bring_in(&mut self, names: Binders) {
+        self.import_scope
+            .names
+            .extend(names.iter().map(|(n, by)| (n.clone(), by.clone())));
+        if let Some(open) = self.open_imports.last_mut() {
+            open.names.extend(names);
+        }
+    }
+
+    /// Whether more than one file or import binds `name`, so that one may hide
+    /// what another binds it to.
+    fn is_contested(&mut self, name: &str) -> bool {
+        let contents = self.contents;
+        self.contested
+            .get_or_insert_with(|| {
+                let mut seen = HashSet::new();
+                contents
+                    .values()
+                    .flat_map(|c| c.content().bound_names())
+                    .filter(|name| !seen.insert(name.clone()))
+                    .collect()
+            })
+            .contains(name)
+    }
+
+    /// Bind a [`kept_name`] to each contested name of `own`, which `file`
+    /// binds in `expr`.
+    fn keep_names(
+        &mut self,
+        smid: Smid,
+        file: &ImportedFile,
+        own: Vec<(String, KeptName)>,
+        expr: RcExpr,
+    ) -> RcExpr {
+        let mut bindings = Vec::new();
+        for (name, mut kept) in own {
+            if !self.is_contested(&name) {
+                continue;
+            }
+            if !kept.internal {
+                kept.monad = self.monad_registry.get(&name).cloned();
+                kept.monad_type = self.monad_type_registry.get(&name).cloned();
+                bindings.push((
+                    kept_name(&name, file),
+                    Self::name_for(smid, name.clone(), &kept),
+                ));
+            }
+            self.kept.insert((name, file.clone()), kept);
+        }
+        if bindings.is_empty() {
+            expr
+        } else {
+            expr.rebody(core::default_let(smid, bindings))
+        }
+    }
+
+    /// A reference to `name`, to be the value of another name.
+    fn name_for(smid: Smid, name: String, kept: &KeptName) -> RcExpr {
+        let var = RcExpr::from(Expr::Var(smid, Var::Free(name)));
+        match kept.operator {
+            Some((def, fixity, precedence)) => {
+                RcExpr::from(Expr::Operator(def, fixity, precedence, var))
+            }
+            None => var,
+        }
+    }
+
+    /// Whether `name` would reach what `file` binds it to. Another import may
+    /// have bound it since, and a name that an import now open is given binds
+    /// itself within that import.
+    fn means(&self, name: &str, file: &ImportedFile) -> bool {
+        let is_name_of = |open: &OpenImport| {
+            let imported = open.file.as_ref().and_then(|f| f.name.as_deref());
+            imported == Some(name)
+        };
+        self.import_scope.names.get(name) == Some(file) && !self.open_imports.iter().any(is_name_of)
+    }
+
+    /// Import `this` again where it is in scope already: nothing is left to
+    /// bind but the names that another import has bound since. `None` if it is
+    /// not in scope, and `Some(None)` if there is nothing to bind.
+    fn import_again(&mut self, smid: Smid, this: &ImportedFile) -> Option<Option<RcExpr>> {
+        let scope = &self.import_scope;
+        let (_, names) = scope.imports.iter().find(|(i, _)| i == this)?;
+        let names = names.clone();
+        let mut hidden = Vec::new();
+        for (name, by) in &names {
+            if !self.means(name, by) {
+                let kept = self.kept.get(&(name.clone(), by.clone()))?;
+                hidden.push((name.clone(), kept_name(name, by), kept.clone()));
+            }
+        }
+        hidden.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut bindings = Vec::new();
+        for (name, kept_as, kept) in hidden {
+            if kept.internal {
+                continue;
+            }
+            let value = Self::name_for(smid, kept_as, &kept);
+            if let Some(spec) = kept.monad {
+                self.monad_registry.insert(name.clone(), spec);
+            }
+            if let Some(monad_type) = kept.monad_type {
+                self.monad_type_registry.insert(name.clone(), monad_type);
+            }
+            bindings.push((name, value));
+        }
+        self.bring_in(names);
+        Some((!bindings.is_empty()).then(|| core::default_let(smid, bindings)))
+    }
+
+    /// Import `this` where the same file is in scope under another name, as
+    /// what that name is bound to.
+    fn import_as_other_name(&mut self, smid: Smid, this: &ImportedFile) -> Option<RcExpr> {
+        let name = this.name.as_ref()?;
+        let scope = &self.import_scope;
+        let other = scope.imports.iter().find_map(|(i, _)| {
+            let other = i.name.as_ref()?;
+            if i.file_id != this.file_id || i.format != this.format {
+                None
+            } else if self.means(other, i) {
+                Some(other.clone())
+            } else {
+                let key = (other.clone(), i.clone());
+                self.kept.contains_key(&key).then(|| kept_name(other, i))
+            }
+        })?;
+        let alias = Self::name_for(smid, other, &KeptName::default());
+        Some(self.bind_import_name(smid, this, name, alias))
+    }
+
+    /// Bind the `name` that `this` is imported under to `value`.
+    fn bind_import_name(
+        &mut self,
+        smid: Smid,
+        this: &ImportedFile,
+        name: &str,
+        value: RcExpr,
+    ) -> RcExpr {
+        self.close_import(this, HashMap::from([(name.to_string(), this.clone())]));
+        let own = vec![(name.to_string(), KeptName::default())];
+        self.keep_names(smid, this, own, value.apply_name(smid, name))
+    }
+
+    /// Record that `this`, which brings in `names`, is in scope.
+    fn close_import(&mut self, this: &ImportedFile, names: Binders) {
+        self.bring_in(names.clone());
+        self.import_scope.imports.retain(|(i, _)| i != this);
+        self.import_scope.imports.push((this.clone(), names));
+    }
+
+    /// The rows of a stream that is imported again, where it is not in scope:
+    /// each import reads a file for itself. What can be read only once, such as
+    /// standard input, cannot be imported again.
+    fn stream_again(&self, smid: Smid, import: &Input, rows: &RcExpr) -> Result<RcExpr, CoreError> {
+        crate::import::stream_again(rows).ok_or_else(|| {
+            // The import to change is in the file being run, however deep the
+            // stream is.
+            let outermost = self.open_imports.iter().find(|open| open.file.is_some());
+            CoreError::StreamImportedAgain(
+                outermost.map_or(smid, |open| open.smid),
+                import.locator().to_string(),
+            )
+        })
+    }
+
     /// Used during translation to switch context and desugar an
     /// import.
     ///
@@ -290,118 +603,82 @@ impl<'smap> Desugarer<'smap> {
     /// can exclude them from `own_targets`, preventing the test runner
     /// from auto-discovering targets that belong to imported files).
     ///
-    /// Returns `Ok(None)` when the import is suppressed by the import
-    /// guard (diamond-deduplication semantics):
-    ///
-    /// - A file first seen **transitively** (depth > 1) is suppressed on
-    ///   any subsequent encounter (direct or nested).
-    /// - A file first seen **directly** (depth == 1) is suppressed only
-    ///   when encountered again as a nested import.  Multiple direct
-    ///   imports of the same file are allowed because each may serve a
-    ///   different scope position in the unit.
-    ///
-    /// **Rule 3**: when a file is imported directly a second time under a
-    /// *different* name, an alias binding is emitted instead of re-desugaring.
-    /// For example, if `lens=lens.eu` was already imported, a subsequent
-    /// `optics=lens.eu` emits `let { optics = lens }` referencing the
-    /// already-bound name.
-    pub fn translate_import(
-        &mut self,
-        smid: Smid,
-        import: Input,
-    ) -> Result<Option<RcExpr>, CoreError> {
-        // Look up content by exact Input key, falling back to locator match.
-        // The fallback is needed when the same file is imported under multiple
-        // names (eu-v0t6): the ImportGraph deduplicates by locator, so only the
-        // first-registered Input is in the contents map.
-        let source_lookup = self.contents.get(&import).or_else(|| {
-            self.contents
-                .iter()
-                .find(|(k, _)| k.locator() == import.locator())
-                .map(|(_, v)| v)
-        });
-        if let Some(source) = source_lookup {
-            let file_id = source.file_id();
-            let import_name = import.name().clone();
-            let guard_key = (file_id, import_name.clone());
+    /// A file already in scope is not desugared again, so a diamond of imports
+    /// holds each file once. The result is then only what is left to bind, or
+    /// `Ok(None)` if that is nothing: for `["lens=lens.eu", "optics=lens.eu"]`,
+    /// the second gives `let { optics = lens }`.
+    fn translate_import(&mut self, smid: Smid, import: Input) -> Result<Option<RcExpr>, CoreError> {
+        let import = match (self.file.last(), self.resolved_imports) {
+            (Some(file), Some(resolved)) => resolved
+                .get(&(*file, import.clone()))
+                .cloned()
+                .unwrap_or(import),
+            _ => import,
+        };
+        let Some(source) = self.find_content(&import) else {
+            return Err(CoreError::NoParsedAstFor(Box::new(import)));
+        };
+        let file_id = source.file_id();
+        let format = import.format();
+        let this = ImportedFile {
+            file_id,
+            format: format.to_string(),
+            name: import.name().clone(),
+        };
 
-            // `file.len()` is the current nesting depth:
-            //   1 = direct import from the top-level unit
-            //   2+ = nested/transitive import
-            let is_nested = self.file.len() > 1;
-
-            // Rule 3: if this file was already imported *directly* under a
-            // different name, emit an alias binding rather than re-desugaring.
-            // This avoids duplicating content and prevents nested imports from
-            // being incorrectly suppressed on the second pass.
-            if !is_nested {
-                if let Some(first_name) = self.import_first_direct.get(&file_id).cloned() {
-                    if let Some(new_name) = &import_name {
-                        if &first_name != new_name {
-                            let alias_rhs =
-                                RcExpr::from(Expr::Var(smid, Var::Free(first_name.clone())));
-                            return Ok(Some(alias_rhs.apply_name(smid, new_name)));
-                        }
-                    }
-                }
-            }
-
-            // Suppress if already seen transitively, OR if already seen
-            // directly and we're now inside a nested import.
-            if self.import_seen_nested.contains(&guard_key)
-                || (is_nested && self.import_seen_direct.contains(&guard_key))
-            {
-                return Ok(None);
-            }
-
-            // Record this import in the appropriate guard set.
-            // Only record nested imports when NOT inside a named import
-            // chain — namespaced bindings are invisible to sibling
-            // importers, so recording would incorrectly suppress later
-            // unnamed encounters of the same file.
-            if is_nested {
-                if self.named_import_depth == 0 {
-                    self.import_seen_nested.insert(guard_key);
-                }
-            } else {
-                self.import_seen_direct.insert(guard_key);
-                // Record the first direct named import for Rule 3 alias resolution.
-                if let Some(ref name) = import_name {
-                    self.import_first_direct
-                        .entry(file_id)
-                        .or_insert_with(|| name.clone());
-                }
-            }
-
-            self.file.push(file_id);
-
-            // Track named import depth so transitive imports know their
-            // bindings will be namespaced.
-            if import.name().is_some() {
-                self.named_import_depth += 1;
-            }
-
-            // Snapshot targets before desugaring the import so we can
-            // identify which targets were added by the imported file.
-            let targets_before = self.targets.clone();
-            let mut expr = source.content().desugar(self)?;
-
-            // Any targets not present before this import are "imported" —
-            // record them so `translate_unit` can exclude them from
-            // `own_targets`.
-            let newly_added = self.targets.difference(&targets_before).cloned();
-            self.imported_targets.extend(newly_added);
-
-            if let Some(name) = import.name() {
-                self.named_import_depth -= 1;
-                expr = expr.apply_name(smid, name);
-            }
-
-            self.file.pop();
-            Ok(Some(expr))
-        } else {
-            Err(CoreError::NoParsedAstFor(Box::new(import.clone())))
+        if let Some(left_to_bind) = self.import_again(smid, &this) {
+            return Ok(left_to_bind);
         }
+        if let Some(alias) = self.import_as_other_name(smid, &this) {
+            return Ok(Some(alias));
+        }
+
+        self.file.push(file_id);
+        self.open_imports.push(OpenImport {
+            file: Some(this.clone()),
+            smid,
+            names: Binders::new(),
+            own: Vec::new(),
+        });
+        let outside = import.name().as_ref().map(|_| self.import_scope.clone());
+
+        // Snapshot targets before desugaring the import so we can
+        // identify which targets were added by the imported file.
+        let targets_before = self.targets.clone();
+        let mut expr = source.content().desugar(self)?;
+
+        if crate::import::is_stream_format(format) && !self.streams.insert(file_id) {
+            expr = self.stream_again(smid, &import, &expr)?;
+        }
+
+        // Any targets not present before this import are "imported" —
+        // record them so `translate_unit` can exclude them from
+        // `own_targets`.
+        let newly_added = self.targets.difference(&targets_before).cloned();
+        self.imported_targets.extend(newly_added);
+
+        if format != "eu" {
+            let names = let_names(&expr);
+            self.bind_unit_names(names.iter().cloned());
+            if let Some(open) = self.open_imports.last_mut() {
+                open.own = names
+                    .into_iter()
+                    .map(|n| (n, KeptName::default()))
+                    .collect();
+            }
+        }
+        let open = self.open_imports.pop();
+        if let (Some(name), Some(outside)) = (import.name(), outside) {
+            // Only the name is visible outside.
+            self.import_scope = outside;
+            expr = self.bind_import_name(smid, &this, name, expr);
+        } else if let Some(open) = open {
+            self.close_import(&this, open.names);
+            expr = self.keep_names(smid, &this, open.own, expr);
+        }
+
+        self.file.pop();
+        Ok(Some(expr))
     }
 
     /// Translate a chunk of parsed AST that has no imports

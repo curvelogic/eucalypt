@@ -1,0 +1,3 @@
+exit: 1
+stderr: "'-' is imported as a stream more than once"
+location: 7:1
