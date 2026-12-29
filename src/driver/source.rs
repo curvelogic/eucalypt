@@ -1038,6 +1038,7 @@ impl SourceLoader {
                 deprecations: std::collections::HashMap::new(),
                 blame: std::collections::HashMap::new(),
                 duplicate_keys: Vec::new(),
+                warnings: Vec::new(),
             };
             self.translation_units.insert(input.clone(), unit);
             return Ok(&self.translation_units[input]);
@@ -1127,6 +1128,13 @@ impl SourceLoader {
         let cooked = cook::cook(self.core.expr.clone(), &mut self.source_map)?;
         self.core.expr = cooked;
         Ok(())
+    }
+
+    /// Take the typing metadata off library operators, once the type checker
+    /// has read it.
+    pub fn drop_library_operator_types(&mut self) {
+        self.core.expr =
+            cook::fixity::drop_library_operator_types(&self.core.expr, &self.source_map);
     }
 
     /// Split `LetRec` scopes into minimal `Let`/`LetRec` via SCC

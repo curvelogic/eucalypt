@@ -97,6 +97,23 @@ When in doubt, ask: "how will this function most commonly be called?" and put th
 - Predicates end with `?`: `vertical?`, `nil?`, `spans?`.
 - Use descriptive names: `vertical-edges` not `v-edges`.
 
+### New prelude functions
+
+The names in the prelude today follow several schemes, and stay as they are.
+A function added to it follows this one:
+
+- **One name.** No alias, and no second spelling of a function that an
+  operator or an existing name already gives.
+- **The value worked on comes last**, so that the function reads well in a
+  pipeline: `xs take(3)`. No twin with the arguments the other way round
+  either: a caller who needs one writes `flip` or a section.
+- **Whole words, joined with `-`**, and lower case. In a namespace, the name
+  does not repeat the namespace: `str.pad`, not `str.pad-str`.
+- **Endings mean the same everywhere**: `?` for a function that returns a
+  boolean, `-or` for one that takes a default to give in place of an error
+  (`lookup-or`), and `-by` for one that takes a function giving the key to
+  compare or group by (`sort-by`).
+
 ## Recursion
 
 - Prefer folds, scans, or specific prelude algorithms over explicit recursion where possible.

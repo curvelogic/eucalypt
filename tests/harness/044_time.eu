@@ -1,4 +1,4 @@
-time: cal.now."{H:%02d}:{M:%02d}:{S:%02d}"
+time: cal.now."{H:%02d}:{M:%02d}:{S:%05.2f}"
 
 matches(expected, actual): merge(actual, expected) //= actual
 

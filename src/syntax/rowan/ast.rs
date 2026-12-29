@@ -556,6 +556,25 @@ impl Soup {
             None
         }
     }
+
+    /// The elements, without any parentheses around the whole.
+    pub fn unwrapped_elements(&self) -> Vec<Element> {
+        let mut elements: Vec<Element> = self.elements().collect();
+        while let [Element::ParenExpr(paren)] = elements.as_slice() {
+            match paren.soup() {
+                Some(inner) => elements = inner.elements().collect(),
+                None => break,
+            }
+        }
+        elements
+    }
+
+    /// The only element, whether or not it is in parentheses.
+    pub fn unwrapped_singleton(&self) -> Option<Element> {
+        let mut elements = self.unwrapped_elements();
+        let last = elements.pop();
+        last.filter(|_| elements.is_empty())
+    }
 }
 
 // A parenthesised expression

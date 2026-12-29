@@ -464,9 +464,20 @@ impl StgIntrinsic for Fmt {
                                 unbox_fmt_and_call(3, 0),
                             ),
                         ),
-                        (DataConstructor::BoolFalse.tag(), atom(str("false"))),
-                        (DataConstructor::BoolTrue.tag(), atom(str("true"))),
-                        (DataConstructor::Unit.tag(), atom(str("null"))),
+                        // These have no contents, so env is still
+                        // [x fmtstring]: their text is formatted.
+                        (
+                            DataConstructor::BoolFalse.tag(),
+                            force(atom(str("false")), unbox_fmt_and_call(2, 0)),
+                        ),
+                        (
+                            DataConstructor::BoolTrue.tag(),
+                            force(atom(str("true")), unbox_fmt_and_call(2, 0)),
+                        ),
+                        (
+                            DataConstructor::Unit.tag(),
+                            force(atom(str("null")), unbox_fmt_and_call(2, 0)),
+                        ),
                     ],
                     // Native x fallback: x is already a raw native value.
                     // case puts it at local(0); env is [x_native] [x fmtstring]
@@ -493,12 +504,9 @@ impl StgIntrinsic for Fmt {
             Err(PrintfError::InvalidFormatString(s)) => {
                 Err(ExecutionError::BadFormatString(machine.annotation(), s))
             }
-            Err(PrintfError::FmtError(_)) => {
-                Err(ExecutionError::FormatFailure(machine.annotation()))
+            Err(PrintfError::UnsuitableValue(s)) => {
+                Err(ExecutionError::BadValueForFormat(machine.annotation(), s))
             }
-            Err(PrintfError::ConversionError) => Err(ExecutionError::BadNumericTypeForFormat(
-                machine.annotation(),
-            )),
         }
     }
 }

@@ -27,13 +27,13 @@
 ## parameter pattern) were individually spot-checked against their expected
 # shape.
 #
-# Only 3 entries remain, none of them prelude/lens blockers:
+# None of the entries that remain is a prelude/lens blocker:
 
-## 023/024 are miscategorised by the audit under "gradual typing" (§2.2) —
-## they don't use any gradual-typing syntax at all; they're a BARE
-## top-level expression with ZERO declarations (`for.map(negate,
-## [1,2,3])` as the entire file). This is a general `source_file` gap (no
-## top-level-bare-soup support), not a typing-syntax one. Deliberately NOT
+## An expression that is not a block or a string before the declarations of
+## a file or block: a comparison, a list, blocks side by side, or a raw
+## string. `eu` accepts each and warns about all but the last, since it is
+## metadata that nothing reads. The grammar's `source_file` takes only a
+## block or a string there. Deliberately NOT
 ## fixed: the general "unit_metadata = any soup" approach that would cover
 ## this was tried (in eu-2sa6.17 item 4) and reverted for creating a
 ## genuine ambiguity with `repeat($.declaration)` that silently misparsed
@@ -41,8 +41,10 @@
 ## 2-element soup instead of a declaration). A safe fix needs the
 ## soup-vs-declaration ambiguity resolved without that regression risk —
 ## real GLR-conflict + dynamic-precedence work, not attempted.
-tests/harness/typecheck/023_for_map_no_warning.eu
-tests/harness/typecheck/024_for_bind_no_warning.eu
+tests/harness/typecheck/244_leading_comparison.eu
+tests/harness/typecheck/245_leading_list.eu
+tests/harness/typecheck/247_leading_expression_in_block.eu
+tests/harness/typecheck/248_leading_metadata_accepted.eu
 
 ## Deliberately-invalid regression fixture: exists specifically to assert
 ## `eu check --strict` now reports a hard, non-zero exit code for a
@@ -56,3 +58,8 @@ tests/harness/typecheck/024_for_bind_no_warning.eu
 ## (tests/harness/, minus tests/harness/errors/) and doesn't know this
 ## nuance.
 tests/harness/typecheck/112_check_strict_parse_error_exits_nonzero.eu
+
+## Metadata in parentheses before a declaration (`` ` ({ … }) ``): the grammar
+## takes only a block, a string or a symbol after the backtick. Rare in
+## practice; it is the subject of this fixture.
+tests/harness/typecheck/253_metadata_in_parentheses.eu

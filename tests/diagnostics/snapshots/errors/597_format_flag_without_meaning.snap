@@ -1,0 +1,26 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/597_format_flag_without_meaning
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/597_format_flag_without_meaning.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/597_format_flag_without_meaning.eu:1:10
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: bad format string: '%05s' has the flag '0', but '%s' does not write a number
+  help: a format is %, then flags (-, 0, +), a width and a .precision if wanted, then one of d i u x X o b e E f F g G c s, as in %d or %8.2f; %% is a percent sign
+  ┌─ tests/harness/errors/597_format_flag_without_meaning.eu:1:10
+  │
+1 │ x: "Ada" str.format("%05s")
+  │          ^^^

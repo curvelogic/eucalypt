@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 2
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/047_str_plus_plus.eu:2:21
 help-lines: 0
@@ -18,11 +18,25 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '++'
+  ┌─ tests/harness/errors/047_str_plus_plus.eu:2:11
+  │
+2 │ greeting: "Hello, " ++ "World!"
+  │           ^^^^^^^^^ expected [a], found "Hello, "
+
+warning: type mismatch calling '++'
+  ┌─ tests/harness/errors/047_str_plus_plus.eu:2:24
+  │
+2 │ greeting: "Hello, " ++ "World!"
+  │                        ^^^^^^^^ expected [a], found "World!"
+
 error[EU-EVAL-TYPE]: head requires a list, found "Hello, "
   ┌─ tests/harness/errors/047_str_plus_plus.eu:2:21
   │
 2 │ greeting: "Hello, " ++ "World!"
-  │                     ^^
+  │           --------- ^^ -------- expected [a], found "World!"
+  │           │
+  │           expected [a], found "Hello, "
   │
   = to concatenate strings, use string interpolation (e.g. "{a}{b}") or 'str.join-on', not '++' (which is for list append)
   = to get individual characters of a string, use 'str.letters'
