@@ -3768,10 +3768,10 @@ Expects the left side to equal the right side at runtime, returning
 result: 2 + 2 //= 4   # result: true
 ```
 
-### `//=>` (assert equals with metadata)
+### `//=>` (assert equals and return the value)
 
 Like `//=` but returns the asserted *value* (not a boolean) on
-success, and also attaches the assertion as metadata:
+success:
 
 ```eu
 checked: 2 + 2 //=> 4   # checked: 4
@@ -11274,12 +11274,11 @@ diagnostic to stderr on failure:
 result: 2 + 2 //= 4  # returns true; on failure, returns false and prints to stderr
 ```
 
-The `//=>` operator asserts equality and panics on failure, also storing the
-assertion as metadata:
+The `//=>` operator asserts equality and panics on failure, and otherwise
+returns the value it checked:
 
 ```eu
 checked: 2 + 2 //=> 4
-m: meta(checked)  # contains the assertion
 ```
 
 The `//!` operator tests that a value is `true`, returning a boolean and
