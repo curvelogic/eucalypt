@@ -54,6 +54,7 @@ Options follow the fence name, separated by commas and without spaces:
 | `fails` | The example must fail |
 | `warns` | The example must print a warning |
 | `seed=42` | Run with `--seed 42` |
+| `io` | Run with `--allow-io` |
 | `continues` | The names in the `eu` block above are available |
 | `file=data.yaml` | Save the block, so that later examples can read it |
 | `notest` | Don't run it: a reason must stand above it |
