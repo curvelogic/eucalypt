@@ -503,6 +503,13 @@ impl StgIntrinsic for ForceWhnf {
     ) -> Result<(), ExecutionError> {
         let closure = machine.resolve_closure(view, &args[0])?;
         let forced = machine.force(closure)?;
+        // The machine evaluates whatever result it is given, so only a check
+        // made here can tell that `force` did the work.
+        assert!(
+            machine.data_tag(view, &forced).is_some()
+                || machine.value_native(view, &forced).is_some(),
+            "force returned a value that is not evaluated"
+        );
         machine.set_result(forced)
     }
 }
@@ -517,52 +524,18 @@ mod tests {
         machine::intrinsic::StgIntrinsic,
         memory::syntax::Native,
         stg::{
-            syntax::dsl::{
-                app, app_bif, box_num, let_, letrec_, local, lref, num, unbox_num, value,
-            },
+            syntax::dsl::{app_bif, letrec_, lref, num, value},
             testing,
         },
     };
 
     use super::ForceWhnf;
 
-    /// Verify that `FORCE_WHNF` can force a thunk inside an intrinsic execution.
+    /// `IntrinsicMachine::force` evaluates a thunk from inside an intrinsic:
+    /// `ForceWhnf` is given an unevaluated sum, and checks what it gets back.
     ///
-    /// The test wraps a boxed number in a let-bound thunk (a lazy allocation
-    /// that is not pre-evaluated by the wrapper's strict-arg mechanism).
-    /// `FORCE_WHNF` receives that thunk, forces it via `evaluate_to_whnf`,
-    /// and the result is a `BoxedNumber`.  We then unbox it and confirm the
-    /// numeric value.
-    #[test]
-    fn test_force_whnf_forces_thunk() {
-        // Build the runtime with only FORCE_WHNF
-        let rt = testing::runtime(vec![Box::new(ForceWhnf)]);
-
-        // Syntax:
-        //   letrec [
-        //     thunk = box_num(42)           -- a closure that yields BoxedNumber(42)
-        //   ] in
-        //   let [
-        //     forced = FORCE_WHNF(lref(0))  -- force the thunk via the BIF
-        //   ] in
-        //   unbox_num(local(0), local(0))   -- unbox the result to get Num(42)
-        let syntax = letrec_(
-            vec![value(box_num(42))],
-            let_(
-                vec![value(app(ForceWhnf.gref(), vec![lref(0)]))],
-                unbox_num(local(0), local(0)),
-            ),
-        );
-
-        let mut m = testing::machine(rt.as_ref(), syntax);
-        m.run(Some(200)).unwrap();
-        assert_eq!(m.native_return(), Some(Native::Num(42.into())));
-    }
-
-    /// Verify that `FORCE_WHNF` forces an arithmetic thunk.
-    ///
-    /// Uses ADD (via gref) wrapped in a thunk to produce a computed value.
-    /// `FORCE_WHNF` forces the thunk; we then confirm the result terminated.
+    /// Fault injection: returning the closure unforced from `execute` fails
+    /// this test.
     #[test]
     fn test_force_whnf_forces_arithmetic_thunk() {
         use crate::eval::stg::arith::Add;
@@ -571,7 +544,7 @@ mod tests {
         // letrec [
         //   add_thunk = ADD(num(3), num(4))  -- unevaluated arithmetic
         // ] in
-        //   FORCE_WHNF(lref(0))             -- force it
+        //   ForceWhnf(lref(0))              -- force it
         let syntax = letrec_(
             vec![value(app_bif(
                 intrinsics::bif_index_of("ADD"),
@@ -582,6 +555,6 @@ mod tests {
 
         let mut m = testing::machine(rt.as_ref(), syntax);
         m.run(Some(200)).unwrap();
-        assert!(m.terminated());
+        assert_eq!(m.native_return(), Some(Native::Num(7.into())));
     }
 }

@@ -7809,7 +7809,7 @@ mod tests {
     #[test]
     fn machine_forces_thunk_via_force_whnf() {
         // let t = __ADD(1, 2) in ForceWhnf(t) -> 3.
-        // Exercises the re-entrant evaluate_to_whnf: ForceWhnf resolves the
+        // Exercises the re-entrant IntrinsicMachine::force: ForceWhnf resolves the
         // let-bound thunk (not pre-evaluated), forces it on a fresh stack, and
         // sets the result — all via BcBifContext's neutral closure ABI.
         use crate::common::sourcemap::SourceMap;
