@@ -1,4 +1,3 @@
-#![allow(non_local_definitions)]
 extern crate codespan;
 extern crate codespan_reporting;
 extern crate indexmap;

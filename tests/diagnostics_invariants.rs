@@ -499,7 +499,7 @@ fn a_run_that_only_warns_violates_the_invariants() {
     );
 }
 
-/// Sweep the corpus on whichever engine this process was launched under.
+/// Sweep the corpus.
 ///
 /// `hof_bad_arg.eu` is the fixture to watch. It used to violate invariants
 /// (i)/(iii)/(iv): `step`/`step_predecoded` routed an arity>0

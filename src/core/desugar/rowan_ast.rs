@@ -2873,6 +2873,7 @@ fn rowan_declaration_to_binding(
             metadata.format,
             metadata.validations.unwrap_or_default(),
             declaration_has_checks(decl),
+            metadata.requires_io,
         );
     }
 
@@ -3005,7 +3006,9 @@ fn rowan_declaration_to_binding(
                 .fixity
                 .or(metadata.fixity)
                 .unwrap_or(Fixity::InfixLeft),
-            metadata.precedence.unwrap_or(50),
+            metadata
+                .precedence
+                .unwrap_or(crate::core::metadata::DEFAULT_PRECEDENCE),
             expr.clone(),
         ));
     }

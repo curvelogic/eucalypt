@@ -2,8 +2,7 @@
 round-trips via io.map-m and counts the results. Exercises the IO monad
 plumbing (bind/sequence over 1000 actions) and external-process latency,
 a workload that had no engine benchmark before eu-2sa6.6. Expected to be
-engine-neutral (dominated by subprocess spawn cost, not VM dispatch).
-Requires --allow-io. Runs >1s on the faster engine (~3s, both engines)."
+dominated by subprocess spawn cost, not VM dispatch. Requires --allow-io."
 
 # echo the iteration index (portable across shells).
 ` :suppress

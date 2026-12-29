@@ -22,15 +22,16 @@ use lsp_types::{Position, PrepareRenameResponse, Range, TextEdit, Url, Workspace
 
 use crate::core::typecheck::parse::parse_type_with_refs;
 use crate::syntax::rowan::ast::{
-    AstToken, Block, Declaration, DeclarationKind, Element, HasSoup, NormalIdentifier, Soup, Unit,
+    AstToken, Declaration, DeclarationKind, Element, HasSoup, NormalIdentifier, Unit,
 };
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::syntax::rowan::Parse;
 use rowan::ast::AstNode;
+use rowan::{TextRange, TextSize};
 
 use super::diagnostics::LineIndex;
+use super::metadata;
 use super::rename::{check_new_name, RenameRefused};
-use super::selection::position_to_offset;
 
 // ── AliasIndex ───────────────────────────────────────────────────────────────
 
@@ -81,7 +82,7 @@ pub fn build_alias_index(source: &str, root: &SyntaxNode, uri: &Url) -> AliasInd
     // Walk all top-level and nested declarations via the Unit node.
     if let Some(unit) = Unit::cast(root.clone()) {
         if let Some(soup) = unit.meta().and_then(|m| m.soup()) {
-            collect_from_types_metadata(lines, &soup, &mut index);
+            collect_from_types(lines, metadata::field_in(&soup, "types"), &mut index);
         }
         for decl in unit.declarations() {
             collect_from_declaration(lines, &decl, &mut index);
@@ -97,24 +98,21 @@ fn collect_from_declaration(lines: &LineIndex, decl: &Declaration, index: &mut A
     //
     // The alias's name is written in the string. The declaration that
     // carries it has a name of its own.
-    if let Some((name, name_range)) = extract_meta_string_value(decl, "type-def") {
+    if let Some((name, name_range)) = metadata::plain_string(decl, "type-def") {
         index.add(name, lines.range(name_range));
     }
 
     // ── types: { Name: "...", ... } ─────────────────────────────────────
     //
-    // Walk the metadata soup for a `types:` block.  Each key declared
-    // inside the block is a type-alias name; its definition site is the
-    // range of the key token.
-    if let Some(soup) = decl.meta().and_then(|m| m.soup()) {
-        collect_from_types_metadata(lines, &soup, index);
-    }
+    // Each key declared inside the block is a type-alias name; its
+    // definition site is the range of the key token.
+    collect_from_types(lines, metadata::field(decl, "types"), index);
 
     // Recurse into block bodies (namespace blocks).
     if let Some(body) = decl.body() {
         if let Some(soup) = body.soup() {
             for element in soup.elements() {
-                if let crate::syntax::rowan::ast::Element::Block(block) = element {
+                if let Element::Block(block) = element {
                     for child_decl in block.declarations() {
                         collect_from_declaration(lines, &child_decl, index);
                     }
@@ -124,31 +122,13 @@ fn collect_from_declaration(lines: &LineIndex, decl: &Declaration, index: &mut A
     }
 }
 
-/// Collect the alias definitions of a `types: { … }` in the metadata `soup`.
-fn collect_from_types_metadata(lines: &LineIndex, soup: &Soup, index: &mut AliasIndex) {
-    let blocks = |soup: &Soup| {
-        let blocks: Vec<Block> = soup
-            .elements()
-            .filter_map(|e| match e {
-                Element::Block(block) => Some(block),
-                _ => None,
-            })
-            .collect();
-        blocks
-    };
-    let is_types = |decl: &Declaration| {
-        matches!(
-            decl.head().map(|h| h.classify_declaration()),
-            Some(DeclarationKind::Property(p)) if p.text() == "types"
-        )
-    };
-    let types = blocks(soup)
-        .into_iter()
-        .flat_map(|block| block.declarations().filter(is_types).collect::<Vec<_>>())
-        .filter_map(|decl| decl.body()?.soup());
-    for alias_block in types.flat_map(|soup| blocks(&soup)) {
-        for alias in alias_block.declarations() {
-            collect_from_types_block_decl(lines, &alias, index);
+/// Collect the alias definitions in the value of a `types:` key.
+fn collect_from_types(lines: &LineIndex, value: Vec<Element>, index: &mut AliasIndex) {
+    for element in value {
+        if let Element::Block(aliases) = element {
+            for alias in aliases.declarations() {
+                collect_from_types_block_decl(lines, &alias, index);
+            }
         }
     }
 }
@@ -182,7 +162,7 @@ fn normal_id_name(id: &NormalIdentifier) -> String {
 }
 
 /// Get the text range of a `NormalIdentifier` token.
-fn normal_id_range(id: &NormalIdentifier) -> rowan::TextRange {
+fn normal_id_range(id: &NormalIdentifier) -> TextRange {
     match id {
         NormalIdentifier::UnquotedIdentifier(u) => u.syntax().text_range(),
         NormalIdentifier::SingleQuoteIdentifier(s) => s.syntax().text_range(),
@@ -224,19 +204,19 @@ pub fn alias_at_position(
     }
 
     let lines = &LineIndex::new(source);
-    let cursor = usize::from(position_to_offset(source, position));
+    let cursor = lines.offset(position);
     alias_references_in_type_strings(root)
         .into_iter()
-        .find(|(_, (start, end))| (*start..=*end).contains(&cursor))
-        .map(|(alias_name, (start, end))| AliasAtPosition {
+        .find(|(_, range)| range.contains_inclusive(cursor))
+        .map(|(alias_name, range)| AliasAtPosition {
             alias_name,
-            range: byte_range_to_lsp_range(lines, start, end),
+            range: lines.range(range),
         })
 }
 
 /// Every reference to a type alias in the type strings of the document,
-/// with its byte range.
-fn alias_references_in_type_strings(root: &SyntaxNode) -> Vec<(String, (usize, usize))> {
+/// with its range.
+fn alias_references_in_type_strings(root: &SyntaxNode) -> Vec<(String, TextRange)> {
     let mut references = Vec::new();
     for token in root
         .descendants_with_tokens()
@@ -258,11 +238,12 @@ fn alias_references_in_type_strings(root: &SyntaxNode) -> Vec<(String, (usize, u
         let Ok((_, refs)) = parse_type_with_refs(content) else {
             continue;
         };
-        let start = usize::from(token.text_range().start()) + quote.len();
-        references.extend(
-            refs.into_iter()
-                .map(|r| (r.name, (start + r.span.0, start + r.span.1))),
-        );
+        let start = token.text_range().start() + TextSize::of(quote);
+        references.extend(refs.into_iter().map(|r| {
+            let (from, to) = r.span;
+            let range = TextRange::new((from as u32).into(), (to as u32).into());
+            (r.name, range + start)
+        }));
     }
     references
 }
@@ -306,58 +287,6 @@ fn is_inside_metadata(
         cur = n.parent();
     }
     false
-}
-
-/// Convert a byte range in the source `lines` indexes to an LSP `Range`.
-fn byte_range_to_lsp_range(lines: &LineIndex, start: usize, end: usize) -> Range {
-    let position = |byte: usize| {
-        let (line, character) = lines.offset_to_line_col(byte as u32);
-        lsp_types::Position { line, character }
-    };
-    Range {
-        start: position(start),
-        end: position(end),
-    }
-}
-
-/// Extract the text content of a plain string metadata field by key.
-fn extract_meta_string_value(decl: &Declaration, key: &str) -> Option<(String, rowan::TextRange)> {
-    let meta = decl.meta()?;
-    let soup = meta.soup()?;
-
-    for element in soup.elements() {
-        if let crate::syntax::rowan::ast::Element::Block(block) = element {
-            for inner_decl in block.declarations() {
-                if let Some(head) = inner_decl.head() {
-                    if let DeclarationKind::Property(prop) = head.classify_declaration() {
-                        if prop.text() == key {
-                            if let Some(body) = inner_decl.body() {
-                                if let Some(body_soup) = body.soup() {
-                                    for el in body_soup.elements() {
-                                        if let crate::syntax::rowan::ast::Element::Lit(lit) = el {
-                                            if let Some(
-                                                crate::syntax::rowan::ast::LiteralValue::Str(s),
-                                            ) = lit.value()
-                                            {
-                                                let range = s.syntax().text_range();
-                                                let quote = rowan::TextSize::of('"');
-                                                let content = rowan::TextRange::new(
-                                                    range.start() + quote,
-                                                    range.end() - quote,
-                                                );
-                                                return s.value().map(|v| (v.to_string(), content));
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    None
 }
 
 // ── Go-to-definition ─────────────────────────────────────────────────────────
@@ -450,7 +379,7 @@ fn references_to(source: &str, root: &SyntaxNode, alias_name: &str) -> Vec<Range
     alias_references_in_type_strings(root)
         .into_iter()
         .filter(|(name, _)| name == alias_name)
-        .map(|(_, (start, end))| byte_range_to_lsp_range(lines, start, end))
+        .map(|(_, range)| lines.range(range))
         .collect()
 }
 
@@ -771,8 +700,7 @@ mod tests {
         let parse = parse_unit(source);
         let index = build_alias_index(source, &parse.syntax_node(), &test_uri());
         let offset = source.find(at).expect("the text to rename at");
-        let (line, character) = LineIndex::new(source).offset_to_line_col(offset as u32);
-        let position = Position { line, character };
+        let position = LineIndex::new(source).position((offset as u32).into());
         let edit = rename_alias(source, &parse, &position, new, &index, &test_uri())
             .map_err(|RenameRefused(reason)| reason)?
             .expect("an alias at the position");
@@ -955,22 +883,5 @@ mod tests {
             result.is_none(),
             "escaped type strings should degrade gracefully"
         );
-    }
-
-    #[test]
-    fn byte_range_to_lsp_range_utf16_column() {
-        // U+2192 (→) is 3 UTF-8 bytes but 1 UTF-16 code unit.
-        // In "number → MyType", MyType starts at byte 11 (6 + 1 + 3 + 1)
-        // but at UTF-16 column 9 (6 + 1 + 1 + 1).
-        let source = "number \u{2192} MyType";
-        let start = source.find("MyType").unwrap();
-        let end = start + "MyType".len();
-        let range = byte_range_to_lsp_range(&LineIndex::new(source), start, end);
-        assert_eq!(range.start.line, 0);
-        assert_eq!(
-            range.start.character, 9,
-            "column must be counted in UTF-16 units, not UTF-8 bytes"
-        );
-        assert_eq!(range.end.character, 15);
     }
 }
