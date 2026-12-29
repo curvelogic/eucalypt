@@ -101,10 +101,15 @@ impl Validatable for TStr {
 }
 
 impl Validatable for Num {
-    /// A number must be well formed
+    /// A number must be well formed, and an integer must fit in 64 bits
     fn validate(&self, errors: &mut Vec<ParseError>) {
         if self.value().is_none() {
             errors.push(ParseError::InvalidNumber {
+                range: self.syntax().text_range(),
+                text: self.text().to_string(),
+            });
+        } else if crate::common::integer::is_oversized_integer(self.text()) {
+            errors.push(ParseError::IntegerTooLarge {
                 range: self.syntax().text_range(),
                 text: self.text().to_string(),
             });
@@ -495,12 +500,6 @@ impl Validatable for StringInterpolationTarget {
 }
 
 impl Validatable for StringFormatSpec {
-    fn validate(&self, errors: &mut Vec<ParseError>) {
-        support::no_error_children(self.syntax(), errors);
-    }
-}
-
-impl Validatable for StringConversionSpec {
     fn validate(&self, errors: &mut Vec<ParseError>) {
         support::no_error_children(self.syntax(), errors);
     }

@@ -1,12 +1,10 @@
-//! Bytecode dispatch machine (BV1 Phase 2). **Work in progress.**
+//! The bytecode dispatch machine, eucalypt's execution engine.
 //!
-//! This module will grow the parallel `BytecodeMachine`: a `run`/`step`/
-//! `handle_op` dispatch loop over the flat opcode stream, a neutral
-//! `IntrinsicMachine` implementation producing `BcValue`s over the
-//! constructor templates, and the re-entrant `evaluate_to_whnf` path.
-//!
-//! This first increment lands the foundational operand decoding and
-//! reference resolution used by every dispatch arm.
+//! This holds `BytecodeMachine`: a dispatch loop over the opcode stream,
+//! either pre-decoded (`step_predecoded`, the default) or read byte by byte
+//! (`step`), the `IntrinsicMachine` implementation through which intrinsics
+//! read and build values, and the re-entrant evaluation they use to force
+//! one.
 
 use std::cmp::Ordering;
 use std::num::NonZeroUsize;
@@ -1349,13 +1347,6 @@ fn env_from_data_args_copy(
         .as_ptr())
 }
 
-/// Return a data constructor (`current` is the constructor closure) into
-/// the top continuation.
-///
-/// `args` are the constructor's field refs (decoded from its `OP_CONS`).
-/// The block-application (`ApplyTo` → `MERGE`) and `LookupLitForce`
-/// block-lookup paths need the globals frame + a bytecode block navigator
-/// and are wired with the full machine loop; they error explicitly here.
 /// Decode a data-constructor closure's `OP_CONS` node into `(tag, arg
 /// offsets)`; the fields live in `c.env()`. `None` if `c` is not a `Cons`.
 ///
@@ -1529,6 +1520,10 @@ fn bc_lookup_in_block(
     }
 }
 
+/// Return a data constructor (`current` is the constructor closure) into
+/// the top continuation.
+///
+/// `args` are the constructor's field refs (decoded from its `OP_CONS`).
 pub fn return_data(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
@@ -2056,9 +2051,6 @@ pub fn return_native(
 
 /// Return a function value (`current` is a closure of arity > 0) into the
 /// top continuation.
-///
-/// The partial-application (`ApplyTo` with too few args) case needs the
-/// PAP trampoline templates and is stubbed until those land.
 pub fn return_fun(
     state: &mut BcMachineState,
     view: MutatorHeapView<'_>,
@@ -5278,8 +5270,7 @@ impl BcBifContext<'_, '_> {
             .unwrap_or(self.state.root_env)
     }
 
-    /// Resolve a runtime value to a native, following `OP_ATOM` indirections
-    /// (the bytecode analogue of `HeapNavigator::resolve_native`).
+    /// Resolve a runtime value to a native, following `OP_ATOM` indirections.
     ///
     /// At most [`ATOM_HOP_LIMIT`] indirections are followed; a longer chain
     /// is not a value, and is reported as "an atom", as

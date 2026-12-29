@@ -353,9 +353,10 @@ const FRONT_END_UNHASHED: &[(&str, &str)] = &[
     // be decided on rather than excluded by default. Its result is not
     // baked: prelude-compile type-checks only as a sanity pass.
     ("src/core/typecheck/mod.rs", "module declarations"),
+    ("src/core/typecheck/aliases.rs", "checker; result not baked"),
     ("src/core/typecheck/check.rs", "checker; result not baked"),
-    ("src/core/typecheck/env.rs", "checker; result not baked"),
     ("src/core/typecheck/error.rs", "checker diagnostics"),
+    ("src/core/typecheck/names.rs", "checker; result not baked"),
     (
         "src/core/typecheck/resolve_typedata.rs",
         "checker; result not baked",

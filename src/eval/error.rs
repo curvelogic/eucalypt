@@ -1005,9 +1005,8 @@ fn format_not_callable(actual_type: &str, value: Option<&str>) -> String {
 /// Format a "lookup on a function" error message: `.key` syntax was used on
 /// a value that evaluated to a function rather than a block.
 ///
-/// `key` is `None` on the bytecode engine's fast path, which does not have
-/// the symbol pool available at this point in the dispatch loop (the
-/// HeapSyn engine always resolves it — see `Machine::return_fun`).
+/// `key` is `None` from the dispatch loop, which does not have the symbol
+/// pool to resolve the key's name (see `return_fun` in the bytecode machine).
 fn format_lookup_on_function(key: Option<&str>) -> String {
     match key {
         Some(key) => format!(

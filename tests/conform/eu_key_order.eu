@@ -1,0 +1,4 @@
+{ import: "s=shared/key_order.eu" }
+
+` { target: :conform format: :eu }
+conform: { written: s.written nested: s.nested merged: s.merged }

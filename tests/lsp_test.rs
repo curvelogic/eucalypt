@@ -737,6 +737,20 @@ fn inlay_hint_heterogeneous_list_shows_union() {
 // ── Feature: import resolution ───────────────────────────────────────────────
 
 #[test]
+fn hover_shows_documentation_however_it_is_written() {
+    let mut s = LspTestSession::new();
+    for meta in [
+        "\"Twice {{n}}.\"",
+        "{ doc: \"Twice {{n}}.\" }",
+        "{ export: :suppress doc: \"Twice {{n}}.\" }",
+    ] {
+        s.open(&format!("` {meta}\ndouble(n): n * 2\nx: double(1)\n"));
+        let text = s.hover_text(2, 3).expect("a hover");
+        assert!(text.contains("Twice {n}."), "{text} for {meta}");
+    }
+}
+
+#[test]
 fn hover_on_imported_function() {
     let mut s = LspTestSession::new();
     // Point the URI at a real file location so import resolution works
@@ -853,8 +867,10 @@ fn different_content_spawns_pipeline() {
 fn rapid_changes_produce_single_pipeline_result() {
     let mut s = LspTestSession::new();
 
+    s.open("x: 0");
+
     // Fire many rapid changes
-    for i in 0..10 {
+    for i in 1..10 {
         s.change(&format!("x: {i}"));
     }
 
@@ -933,10 +949,7 @@ fn pipeline_error_has_source_location() {
         "pipeline should have produced an error for missing import"
     );
     let err = err.unwrap();
-    assert!(
-        !err.message.is_empty(),
-        "pipeline error should have a message"
-    );
+    assert!(!err.is_empty(), "pipeline error should have a message");
 }
 
 #[test]
@@ -1275,217 +1288,235 @@ fn goto_definition_prelude_function_returns_file_uri() {
     }
 }
 
-// ── Code actions: structural editing ────────────────────────────────────────────
+// ── Code actions ─────────────────────────────────────────────────────────────
+
+/// What `eu` makes of `source`, as JSON.
+fn evaluate(source: &str) -> serde_json::Value {
+    static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("eu_lsp_action_{}_{n}.eu", std::process::id()));
+    std::fs::write(&path, source).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_eu"))
+        .args(["-j", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&path);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}\nfrom\n{source}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// Do the action called `title` in the lines from `first` to `last`, and
+/// check that it turns `before` into `after`.
+#[track_caller]
+fn do_action(title: &str, (first, last): (u32, u32), before: &str, after: &str) {
+    let mut s = LspTestSession::new();
+    // A deprecation is known only once the document is checked.
+    s.run_pipeline(before);
+    let actions = s.code_actions(first, 0, last, 0);
+    let titles: Vec<_> = actions.iter().map(|a| a.title.clone()).collect();
+    let action = actions
+        .into_iter()
+        .find(|a| a.title == title)
+        .unwrap_or_else(|| panic!("{title} is not among {titles:?} for\n{before}"));
+    assert_eq!(s.edited(action.edit.unwrap()), after, "{title}");
+}
+
+/// As [`do_action`], for an action that is to change nothing about what
+/// the program evaluates to.
+#[track_caller]
+fn do_neutral_action(title: &str, lines: (u32, u32), before: &str, after: &str) {
+    do_action(title, lines, before, after);
+    assert_eq!(evaluate(before), evaluate(after), "{title} for\n{before}");
+}
 
 #[test]
 fn code_action_wrap_as_namespace() {
-    let mut s = LspTestSession::new();
-    s.open("my-ns: value\n");
-    let titles: Vec<String> = s.all_code_actions().into_iter().map(|a| a.title).collect();
-    assert!(
-        titles.contains(&"Wrap as namespace".to_string()),
-        "expected 'Wrap as namespace' action, got: {titles:?}"
+    let title = "Wrap as namespace";
+    let after = "x: {\n  value: 42\n}\ny: x.value + 1\nz: \"{x.value} {x.value:%03d}\"\nf(x): x\n";
+    do_action(
+        title,
+        (0, 0),
+        "x: 42\ny: x + 1\nz: \"{x} {x:%03d}\"\nf(x): x\n",
+        after,
+    );
+    assert_eq!(
+        evaluate(after),
+        serde_json::json!({ "x": { "value": 42 }, "y": 43, "z": "42 042" })
     );
 
-    // Verify the edit content
-    let action = s
-        .all_code_actions()
-        .into_iter()
-        .find(|a| a.title == "Wrap as namespace")
-        .unwrap();
-    let edit = action.edit.unwrap();
-    let changes = edit.changes.unwrap();
-    let edits = changes.values().next().unwrap();
-    assert!(
-        edits[0].new_text.contains('{'),
-        "edit should introduce a block: {:?}",
-        edits[0].new_text
-    );
-}
-
-#[test]
-fn code_action_promote_metadata_docstring() {
-    let mut s = LspTestSession::new();
-    s.open("` \"docstring\"\nx: 1\n");
-    let titles: Vec<String> = s.all_code_actions().into_iter().map(|a| a.title).collect();
-    assert!(
-        titles.contains(&"Promote metadata to block form".to_string()),
-        "expected promote action, got: {titles:?}"
-    );
-
-    let action = s
-        .all_code_actions()
-        .into_iter()
-        .find(|a| a.title == "Promote metadata to block form")
-        .unwrap();
-    let edit = action.edit.unwrap();
-    let changes = edit.changes.unwrap();
-    let edits = changes.values().next().unwrap();
-    assert!(
-        edits[0].new_text.contains("doc:"),
-        "promoted form should contain 'doc:': {:?}",
-        edits[0].new_text
-    );
-}
-
-#[test]
-fn code_action_promote_metadata_suppress() {
-    let mut s = LspTestSession::new();
-    s.open("` :suppress\nx: 1\n");
-    let action = s
-        .all_code_actions()
-        .into_iter()
-        .find(|a| a.title == "Promote metadata to block form")
-        .unwrap();
-    let edit = action.edit.unwrap();
-    let changes = edit.changes.unwrap();
-    let edits = changes.values().next().unwrap();
-    assert!(
-        edits[0].new_text.contains("export: :suppress"),
-        "promoted :suppress should become 'export: :suppress': {:?}",
-        edits[0].new_text
-    );
-}
-
-#[test]
-fn code_action_demote_metadata() {
-    let mut s = LspTestSession::new();
-    s.open("` { doc: \"hello\" }\nx: 1\n");
-    let titles: Vec<String> = s.all_code_actions().into_iter().map(|a| a.title).collect();
-    assert!(
-        titles.contains(&"Demote metadata to shortcut form".to_string()),
-        "expected demote action, got: {titles:?}"
-    );
-
-    let action = s
-        .all_code_actions()
-        .into_iter()
-        .find(|a| a.title == "Demote metadata to shortcut form")
-        .unwrap();
-    let edit = action.edit.unwrap();
-    let changes = edit.changes.unwrap();
-    let edits = changes.values().next().unwrap();
-    assert!(
-        edits[0].new_text.contains("\"hello\""),
-        "demoted form should contain the string: {:?}",
-        edits[0].new_text
-    );
-    assert!(
-        !edits[0].new_text.contains("doc:"),
-        "demoted form should not contain 'doc:': {:?}",
-        edits[0].new_text
-    );
-}
-
-#[test]
-fn code_action_demote_metadata_not_offered_for_multi_field() {
-    let mut s = LspTestSession::new();
-    s.open("` { doc: \"hello\", type: \"Num\" }\nx: 1\n");
-    let titles: Vec<String> = s.all_code_actions().into_iter().map(|a| a.title).collect();
-    assert!(
-        !titles.contains(&"Demote metadata to shortcut form".to_string()),
-        "demote should not be offered for multi-field metadata"
-    );
-}
-
-#[test]
-fn code_action_add_metadata_to_bare_declaration() {
-    let mut s = LspTestSession::new();
-    s.open("x: 1\n");
-    let titles: Vec<String> = s.all_code_actions().into_iter().map(|a| a.title).collect();
-    assert!(
-        titles.contains(&"Add `doc:` metadata".to_string()),
-        "expected add-doc action, got: {titles:?}"
-    );
-    assert!(
-        titles.contains(&"Add `type:` metadata".to_string()),
-        "expected add-type action, got: {titles:?}"
-    );
-}
-
-#[test]
-fn code_action_add_metadata_to_block_metadata() {
-    let mut s = LspTestSession::new();
-    s.open("` { doc: \"hello\" }\nx: 1\n");
-    let action = s
-        .all_code_actions()
-        .into_iter()
-        .find(|a| a.title == "Add `type:` metadata")
-        .expect("should offer add-type action on block metadata");
-    let edit = action.edit.unwrap();
-    let changes = edit.changes.unwrap();
-    let edits = changes.values().next().unwrap();
-    assert!(
-        edits[0].new_text.contains("type:"),
-        "edit should add 'type:' field: {:?}",
-        edits[0].new_text
-    );
-}
-
-#[test]
-fn code_action_let_block_toggle_add() {
-    let mut s = LspTestSession::new();
-    s.open("{ x: 1, y: 2 }\n");
-    let titles: Vec<String> = s.all_code_actions().into_iter().map(|a| a.title).collect();
-    assert!(
-        titles.contains(&"Convert to sequential let-block".to_string()),
-        "expected let-block toggle action, got: {titles:?}"
-    );
-
-    let action = s
-        .all_code_actions()
-        .into_iter()
-        .find(|a| a.title == "Convert to sequential let-block")
-        .unwrap();
-    let edit = action.edit.unwrap();
-    let changes = edit.changes.unwrap();
-    let edits = changes.values().next().unwrap();
-    assert!(
-        edits[0].new_text.contains(":let"),
-        "edit should insert ':let': {:?}",
-        edits[0].new_text
-    );
-}
-
-#[test]
-fn code_action_let_block_toggle_remove() {
-    let mut s = LspTestSession::new();
-    s.open("{ :let x: 1, y: 2 }\n");
-    let titles: Vec<String> = s.all_code_actions().into_iter().map(|a| a.title).collect();
-    assert!(
-        titles.contains(&"Convert to plain block".to_string()),
-        "expected plain block toggle action, got: {titles:?}"
+    // A block is a value like any other, and `value` may be a name.
+    let after = "value: 1\nx: {\n  value-2: { a: value }\n}\ny: x.value-2.a\n";
+    do_action(title, (1, 1), "value: 1\nx: { a: value }\ny: x.a\n", after);
+    assert_eq!(
+        evaluate(after),
+        serde_json::json!({ "value": 1, "x": { "value-2": { "a": 1 } }, "y": 1 })
     );
 }
 
 #[test]
 fn code_action_wrap_selection_into_namespace() {
-    let mut s = LspTestSession::new();
-    s.open("a: 1\nb: 2\nc: a + b\n");
-    // Select first two declarations (a and b), leaving c outside
-    let actions = s.code_actions(0, 0, 1, 4);
-    let wrap_action = actions
-        .iter()
-        .find(|a| a.title == "Wrap selection into namespace");
-    assert!(
-        wrap_action.is_some(),
-        "expected multi-wrap action when multiple declarations selected"
+    let title = "Wrap selection into namespace";
+    // `a` is also a parameter and a field, which are other names.
+    let after = "my-ns: {\n  a: 1\n  ` \"b\"\n  b(n): a + n\n}\n\
+                 c: my-ns.a + my-ns.b(2)\nd: \"{my-ns.a}\"\nf(a): a\ng: { a: 5 }.a\n";
+    do_action(
+        title,
+        (0, 2),
+        "a: 1\n` \"b\"\nb(n): a + n\nc: a + b(2)\nd: \"{a}\"\nf(a): a\ng: { a: 5 }.a\n",
+        after,
+    );
+    assert_eq!(
+        evaluate(after),
+        serde_json::json!({ "my-ns": { "a": 1 }, "c": 4, "d": "1", "g": 5 })
     );
 
-    // Check that the edit prefixes the reference to `a` in `c: a + b`
-    let action = wrap_action.unwrap();
-    let ws_edit = action.edit.as_ref().unwrap();
-    let edits = ws_edit.changes.as_ref().unwrap();
-    let file_edits = edits.values().next().unwrap();
-    // Should have: 1 edit for the wrap + 2 edits for prefixing `a` and `b` in `c: a + b`
-    let prefix_edits: Vec<_> = file_edits
-        .iter()
-        .filter(|e| e.new_text.starts_with("my-ns."))
-        .collect();
-    assert!(
-        prefix_edits.len() >= 2,
-        "should prefix references to a and b outside the wrapped block, got: {prefix_edits:?}"
+    // Text in a string is not indented, and the name is a new one.
+    let after = "my-ns-2: {\n  a: \"x\ny\"\n\n  b: 2\n}\nmy-ns: my-ns-2.b\n";
+    do_action(title, (0, 3), "a: \"x\ny\"\n\nb: 2\nmy-ns: b\n", after);
+    assert_eq!(
+        evaluate(after),
+        serde_json::json!({ "my-ns-2": { "a": "x\ny", "b": 2 }, "my-ns": 2 })
     );
+}
+
+#[test]
+fn code_action_wrap_leaves_the_text_of_strings() {
+    let before = "n: 1\na: \"x\n{n}\ny\"\nb: c\"x\n{n}\n\"\nc: r\"\n{n}\"\n";
+    let after = "my-ns: {\n  n: 1\n  a: \"x\n{n}\ny\"\n  b: c\"x\n{n}\n\"\n  c: r\"\n{n}\"\n}\n";
+    do_action("Wrap selection into namespace", (0, 7), before, after);
+    assert_eq!(evaluate(after)["my-ns"], evaluate(before));
+
+    // Nor does it change a name or a symbol, and after a comment it does indent.
+    let before = "'a\nb': 2 # why\nc: :'x\ny'\n";
+    let after = "my-ns: {\n  'a\nb': 2 # why\n  c: :'x\ny'\n}\n";
+    do_action("Wrap selection into namespace", (0, 3), before, after);
+    assert_eq!(evaluate(after)["my-ns"], evaluate(before));
+}
+
+#[test]
+fn code_action_wrap_beside_an_operator() {
+    // Each binds less tightly than the dot, as does one with no precedence.
+    let source = |a: &str| {
+        format!(
+            "(l @@ r): l + r\n` {{ precedence: 89 }}\n(l <+> r): l + r\na: 2\n\
+             b: [{a} ^ 2, 1 + {a}, {a} @@ {a}, {a} <+> 1, [1, 2] !! 0 + {a}, ¬({a} = 1)]\n"
+        )
+    };
+    let after = source("a.value").replace("a: 2\n", "a: {\n  value: 2\n}\n");
+    do_action("Wrap as namespace", (3, 3), &source("a"), &after);
+    assert_eq!(evaluate(&after)["b"], evaluate(&source("a"))["b"]);
+}
+
+#[test]
+fn code_action_promote_and_demote_metadata() {
+    for (short, long) in [
+        (r#"c"a \"b\" \\""#, r#"{ doc: c"a \"b\" \\" }"#),
+        (r#""a {{b}}""#, r#"{ doc: "a {{b}}" }"#),
+        (r#""docs""#, r#"{ doc: "docs" }"#),
+        (":suppress", "{ export: :suppress }"),
+        (":target", "{ target: :x }"),
+        (":main", "{ target: :main }"),
+        (":other", "{ target: :other }"),
+        (":deprecated", "{ deprecated: true }"),
+        (":transparent", "{ blame: :transparent }"),
+    ] {
+        let [short, long] = [short, long].map(|m| format!("y: 1\n  ` {m}\n  x: 2\n"));
+        do_neutral_action("Promote metadata to block form", (1, 1), &short, &long);
+        // `true` is a name, which could mean something else.
+        if !long.contains("true") {
+            do_neutral_action("Demote metadata to shortcut form", (1, 1), &long, &short);
+        }
+    }
+}
+
+#[test]
+fn code_action_add_metadata() {
+    for (field, value) in [
+        ("type", "\"<type>\""),
+        ("target", ":my-target"),
+        ("export", ":suppress"),
+        ("monad", "\"<wrapper type>\""),
+        ("format", ":json"),
+        ("type-def", "\"<type alias>\""),
+    ] {
+        let title = format!("Add `{field}:` metadata");
+        let bare = match field {
+            "target" | "export" => value.to_string(),
+            _ => format!("{{ {field}: {value} }}"),
+        };
+        for (before, after) in [
+            ("y: 1\n  x: 2\n", format!("y: 1\n  ` {bare}\n  x: 2\n")),
+            (
+                "y: 1\n` c\"a \\\"b\\\"\" x: 2\n",
+                format!("y: 1\n` {{ doc: c\"a \\\"b\\\"\", {field}: {value} }} x: 2\n"),
+            ),
+            (
+                "y: 1\n` { doc: \"x\" # why\n} x: 2\n",
+                format!("y: 1\n` {{ {field}: {value}, doc: \"x\" # why\n}} x: 2\n"),
+            ),
+            (
+                "y: 1\n` {} x: 2\n",
+                format!("y: 1\n` {{ {field}: {value} }} x: 2\n"),
+            ),
+        ] {
+            do_action(&title, (1, 1), before, &after);
+            let expected = match field {
+                "export" => serde_json::json!({ "y": 1 }),
+                _ => serde_json::json!({ "y": 1, "x": 2 }),
+            };
+            assert_eq!(evaluate(&after), expected, "{after}");
+        }
+    }
+    do_neutral_action(
+        "Add `doc:` metadata",
+        (0, 0),
+        "x: 1\n",
+        "` \"<documentation>\"\nx: 1\n",
+    );
+}
+
+#[test]
+fn code_action_let_block_toggle() {
+    for (plain, sequential) in [
+        (
+            "x: { a: 1 b: a + 1 }.(a + b)\n",
+            "x: { :let a: 1 b: a + 1 }.(a + b)\n",
+        ),
+        (
+            "c: 3\nx: { a: c b: { d: a } }\n",
+            "c: 3\nx: { :let a: c b: { d: a } }\n",
+        ),
+    ] {
+        let line = plain.matches('\n').count() as u32 - 1;
+        let lines = (line, line);
+        do_neutral_action("Convert to sequential let-block", lines, plain, sequential);
+        do_neutral_action("Convert to plain block", lines, sequential, plain);
+    }
+    let title = "Convert to sequential let-block";
+    do_neutral_action(title, (0, 0), "x: {a: 1}\n", "x: { :let a: 1}\n");
+}
+
+#[test]
+fn code_action_replace_a_name() {
+    let after = "x: \"ab\" str.letters\n";
+    do_action(
+        "Replace with `str.letters`",
+        (0, 0),
+        "x: \"ab\" letters\n",
+        after,
+    );
+    assert_eq!(evaluate(after), serde_json::json!({ "x": ["a", "b"] }));
+}
+
+#[test]
+fn code_action_replace_a_deprecated_name() {
+    let source = |name: &str| {
+        format!(
+            "` {{ deprecated: true replaced-by: \"g\" }}\nf(x): x + 1\ng(x): x + 1\ny: {name}(1)\n"
+        )
+    };
+    do_neutral_action("Replace 'f' with 'g'", (3, 3), &source("f"), &source("g"));
 }
 
 #[test]
@@ -1551,7 +1582,7 @@ fn inlay_hint_element_type_with_import() {
 fn alias_goto_definition_from_type_string() {
     let mut s = LspTestSession::new();
     // Line 0: the alias definition (type-def: "Point")
-    // Line 1: the defined binding
+    // Line 1: the declaration that carries it
     // Line 2: `{ type: "Point -> number" }` — contains alias reference
     // Line 3: the annotated function
     let src = concat!(
@@ -1563,9 +1594,9 @@ fn alias_goto_definition_from_type_string() {
     s.open(src);
 
     let result = s
-        .goto_definition_for_type_alias(2, col_of(src, 2, "Point"))
+        .goto_definition(2, col_of(src, 2, "Point"))
         .expect("should find definition of Point from type: string");
-    assert_goto_def_line(&result, 1);
+    assert_goto_def_line(&result, 0);
 }
 
 /// Hover on an alias reference inside a `type:` string shows the alias name and
@@ -1585,7 +1616,7 @@ fn alias_hover_in_type_string() {
     );
     s.run_pipeline(src);
 
-    let hover = s.hover_for_type_alias(2, col_of(src, 2, "Point"));
+    let hover = s.hover(2, col_of(src, 2, "Point"));
     assert!(hover.is_some(), "should produce hover for alias reference");
     if let Some(h) = hover {
         let text = match h.contents {
@@ -1619,9 +1650,9 @@ fn alias_goto_definition_utf16_column() {
     s.open(src);
 
     let result = s
-        .goto_definition_for_type_alias(2, col_of(src, 2, "MyType"))
+        .goto_definition(2, col_of(src, 2, "MyType"))
         .expect("should find definition of MyType through a Unicode → in the type string");
-    assert_goto_def_line(&result, 1);
+    assert_goto_def_line(&result, 0);
 }
 
 /// Rename a type alias: updates both the type-def: value and the type: reference.
@@ -1637,7 +1668,7 @@ fn alias_rename_updates_definition_and_references() {
     s.open(src);
 
     let edit = s
-        .rename_type_alias(2, col_of(src, 2, "Point"), "Coord")
+        .rename(2, col_of(src, 2, "Point"), "Coord")
         .expect("the rename is not refused")
         .expect("rename should produce a WorkspaceEdit");
 
@@ -1667,102 +1698,10 @@ fn alias_no_result_outside_type_string() {
         "point: { x: 1, y: 2 }\n",
     ));
 
-    // Cursor on the identifier "point" (not inside a type: string).
-    let result = s.goto_definition_for_type_alias(1, 0);
-    assert!(
-        result.is_none(),
-        "should return None when cursor is not on an alias in a type: string"
-    );
-}
-
-// ── Query store: revision and parse caching ──────────────────────────────────
-
-/// Opening a document increments the query store revision and caches the parse.
-#[test]
-fn query_store_revision_on_open() {
-    let mut s = LspTestSession::new();
-    assert_eq!(s.query_revision(), 0);
-    s.open("x: 1");
-    assert_eq!(s.query_revision(), 1);
-    assert!(
-        s.has_parse_cache(),
-        "parse result should be cached after open"
-    );
-}
-
-/// Editing a document with identical content does NOT bump the revision.
-#[test]
-fn query_store_no_revision_bump_for_identical_content() {
-    let mut s = LspTestSession::new();
-    s.open("x: 1");
-    let rev = s.query_revision();
-    // Open with identical text — green node is the same.
-    s.open("x: 1");
-    assert_eq!(
-        s.query_revision(),
-        rev,
-        "revision must not change when content is identical"
-    );
-}
-
-/// Editing a document with different content bumps the revision.
-#[test]
-fn query_store_revision_bump_on_change() {
-    let mut s = LspTestSession::new();
-    s.open("x: 1");
-    let rev = s.query_revision();
-    s.change("x: 2");
-    assert!(
-        s.query_revision() > rev,
-        "revision must increase when content changes"
-    );
-}
-
-/// The parse result is current after open, and stale after a content change.
-#[test]
-fn query_store_parse_current_after_open() {
-    let mut s = LspTestSession::new();
-    s.open("y: 42");
-    assert!(
-        s.parse_is_current(),
-        "parse should be current immediately after open"
-    );
-}
-
-/// The parse result becomes stale (not current) after the file text changes.
-#[test]
-fn query_store_parse_stale_after_change() {
-    let mut s = LspTestSession::new();
-    s.open("y: 42");
-    // Changing content bumps the revision and makes the old parse entry stale.
-    s.change("y: 99");
-    // After the change, the new parse has been stored (via maybe_spawn_pipeline),
-    // so the parse cache reflects the new text.  The current hash matches.
-    assert!(
-        s.has_parse_cache(),
-        "parse cache should have an entry after change"
-    );
-}
-
-// ── Query store: import graph ─────────────────────────────────────────────────
-
-/// After running the pipeline on a document that imports a file, the query
-/// store records the import relationship.
-#[test]
-fn query_store_records_import_after_pipeline() {
-    let mut s = LspTestSession::new();
-    let test_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-    let test_uri =
-        lsp_types::Url::from_file_path(test_dir.join("test_import.eu")).expect("valid file URI");
-    s.set_uri(test_uri.as_str());
-    s.run_pipeline("{ import: \"import_lib.eu\" }\nmain: double(21)");
-
-    // After the pipeline completes, the import graph in the query store
-    // should record the imported file.
-    let recorded = s.recorded_imports();
-    assert!(
-        !recorded.is_empty(),
-        "import graph should record at least one import after pipeline, got: {:?}",
-        recorded
-    );
+    // The cursor on the identifier "point", not inside a type: string,
+    // finds the declaration of that name.
+    let result = s.goto_definition(1, 0).expect("the declaration of `point`");
+    assert_goto_def_line(&result, 1);
+    let hover = s.hover_text(1, 0).expect("hover on `point`");
+    assert!(!hover.contains("type alias"), "unexpected hover: {hover}");
 }

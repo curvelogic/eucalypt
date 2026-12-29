@@ -37,7 +37,7 @@ jobs:
         working-directory: editors/tree-sitter-eucalypt
 
       - name: Generate parser from grammar.js
-        run: npx tree-sitter generate
+        run: npx tree-sitter generate --no-bindings
         working-directory: editors/tree-sitter-eucalypt
 
       # The committed parser must be what grammar.js generates, so the

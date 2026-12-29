@@ -74,10 +74,6 @@ pub enum SyntaxKind {
     STRING_INTERPOLATION_TARGET,
     /// Format specifier in interpolation e.g. :%03d
     STRING_FORMAT_SPEC,
-    /// Conversion specifier in interpolation
-    STRING_CONVERSION_SPEC,
-    /// Dotted reference in interpolation e.g. x.y.z
-    STRING_DOTTED_REFERENCE,
     /// Escaped open brace {{
     STRING_ESCAPED_OPEN,
     /// Escaped close brace }}

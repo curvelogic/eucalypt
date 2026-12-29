@@ -108,3 +108,67 @@ alike: {
 test-alike-recursive-aliases: {
   RESULT: (alike.tree-depth([[]]) = 1) then(:PASS, :FAIL)
 }
+
+` { type-def: "Local" type: s"{x: number}" }
+local-outer: { x: 1 }
+
+scopes: {
+  ` { type-def: "Local" type: s"{q: string}" }
+  local-inner: { q: "s" }
+  own: { q: "s" } match?(s"Local" as-spec)
+  not-outer: ({ x: 1 } match?(s"Local" as-spec)) not
+}
+
+` { doc: "Two blocks that each declare `Sibling`, the first in a function's body." }
+first-sibling(v): {
+  ` { type-def: "Sibling" type: s"{x: number}" }
+  sibling: { x: 1 }
+  matches: v match?(s"Sibling" as-spec)
+}.matches
+second-sibling: {
+  ` { type-def: "Sibling" type: s"{q: string}" }
+  sibling: { q: "s" }
+  own: { q: "s" } match?(s"Sibling" as-spec)
+  not-first: ({ x: 1 } match?(s"Sibling" as-spec)) not
+}
+
+# The type inferred for `Early` has that of an alias declared after it.
+later: {
+  ` { type-def: "Early" }
+  early: { v: mk(1) }
+  ` { type: s"number → Late" }
+  mk(n): late
+  ` { type-def: "Late" }
+  late: { q: 1 }
+  own: { v: { q: 2 } } match?(s"Early" as-spec)
+  not-wrong: ({ v: { q: "s" } } match?(s"Early" as-spec)) not
+}
+
+# `R` is the final return of a function type named, and declared, after it.
+forward-result: {
+  ` { result-def: "R" type: s"F" }
+  f(n): "a"
+  ` { type-def: "F" type: s"number → string" }
+  g(n): "a"
+  own: "x" match?(s"R" as-spec)
+  not-number: (3 match?(s"R" as-spec)) not
+}
+
+` { target: :test-alias-scopes
+    doc: "eu-xind0.6: an s-string uses the aliases in scope where it is written, when another block declares one of the same name." }
+test-alias-scopes: {
+  outer: { x: 1 } match?(s"Local" as-spec)
+  outer-not-inner: ({ q: "s" } match?(s"Local" as-spec)) not
+  first: first-sibling{ x: 1 }
+  first-not-second: first-sibling{ q: "s" } not
+
+  found-later: later.own
+  not-found-later: later.not-wrong
+  result: forward-result.own
+  not-result: forward-result.not-number
+
+  RESULT: [outer, outer-not-inner, scopes.own, scopes.not-outer,
+           first, first-not-second, second-sibling.own, second-sibling.not-first,
+           found-later, not-found-later, result, not-result]
+    all-true? then(:PASS, :FAIL)
+}

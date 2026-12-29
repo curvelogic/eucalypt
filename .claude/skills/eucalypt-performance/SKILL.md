@@ -10,8 +10,8 @@ Performance work runs in two phases. Do not skip to the second.
 ## Phase 1 — profile and hypothesise (report only)
 
 1. Profile the targets you were given (`cargo bench`, the
-   `tests/harness/bench/` programs, `-S`/`--statistics`, `scripts/gc-bench.sh`;
-   see `BENCHMARKING.md` and `docs/development/gc-benchmarking.md`).
+   `tests/harness/bench/` programs, `-S`/`--statistics`; see
+   `docs/development/gc-benchmarking.md`).
 2. Form specific, testable hypotheses: where the time goes, why, and what
    change should move it by roughly how much.
 3. Report them, and **stop**. No branch, no code, no PR until the

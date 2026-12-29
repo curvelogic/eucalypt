@@ -1,24 +1,30 @@
 //! Go-to-definition for the eucalypt LSP.
 //!
-//! Given a cursor position, finds the identifier at that position and
-//! resolves it against the symbol table to return the definition location.
+//! Given a cursor position, finds the name at that position and returns the
+//! location of what the resolver says it refers to.
 
 use crate::syntax::rowan::kind::{SyntaxKind, SyntaxNode, SyntaxToken};
-use lsp_types::{GotoDefinitionResponse, Location, Position};
+use lsp_types::{GotoDefinitionResponse, Location, Position, Url};
 use rowan::TextSize;
 
+use super::diagnostics::LineIndex;
+use super::resolve::{Resolver, Target};
+use super::scope;
 use super::selection::position_to_tree_offset;
 use super::symbol_table::SymbolTable;
 
 /// Find the definition of the symbol at the given cursor position.
 ///
 /// Returns a `GotoDefinitionResponse` if a definition is found, or
-/// `None` if there is no identifiable symbol at the position.
+/// `None` if there is no name at the position or its definition is not
+/// known.
 pub fn goto_definition(
     source: &str,
     root: &SyntaxNode,
     position: &Position,
+    uri: &Url,
     table: &SymbolTable,
+    resolver: &Resolver,
 ) -> Option<GotoDefinitionResponse> {
     let offset = position_to_tree_offset(source, root, position);
 
@@ -27,33 +33,23 @@ pub fn goto_definition(
         return Some(result);
     }
 
-    let token = find_identifier_at(root, offset)?;
-    let name = identifier_text(&token);
-
-    // Check for dotted access: is the token preceded by a dot?
-    if let Some((prefix, member)) = resolve_dotted(root, &token) {
-        let symbols = table.lookup_qualified(&prefix, &member);
-        if let Some(sym) = symbols.first() {
-            return Some(GotoDefinitionResponse::Scalar(Location {
-                uri: sym.uri.clone(),
-                range: sym.selection_range,
-            }));
-        }
-    }
-
     // Check if this identifier is a binding name inside a bracket block.
     // If so, jump to the bracket pair definition rather than the binding itself.
-    if let Some(result) = bracket_content_goto_definition(root, &token, table) {
+    let on_binding = scope::name_at(root, offset)
+        .and_then(|token| bracket_content_goto_definition(root, &token, table));
+    if let Some(result) = on_binding {
         return Some(result);
     }
 
-    // Simple name lookup
-    let symbols = table.lookup(&name);
-    let sym = symbols.first()?;
-    Some(GotoDefinitionResponse::Scalar(Location {
-        uri: sym.uri.clone(),
-        range: sym.selection_range,
-    }))
+    let (_, _, resolution) = resolver.at(offset)?;
+    let location = match resolution.target? {
+        Target::Here(range) => Location {
+            uri: uri.clone(),
+            range: LineIndex::new(source).range(range),
+        },
+        Target::Elsewhere(_, place) => place?,
+    };
+    Some(GotoDefinitionResponse::Scalar(location))
 }
 
 /// Go-to-definition for bracket pair delimiters.
@@ -239,79 +235,15 @@ pub(super) fn resolve_dotted(_root: &SyntaxNode, token: &SyntaxToken) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::driver::lsp::symbol_table::{SymbolSource, SymbolTable};
     use crate::syntax::rowan::parse_unit;
 
-    fn setup_table(source: &str) -> (SymbolTable, lsp_types::Url) {
-        let uri = lsp_types::Url::parse("file:///test/file.eu").unwrap();
-        let parse = parse_unit(source);
-        let unit = parse.tree();
-        let mut table = SymbolTable::new();
-        table.add_from_unit(&unit, source, &uri, SymbolSource::Local);
-        (table, uri)
-    }
-
     #[test]
-    fn test_goto_property_definition() {
-        let source = "x: 1\ny: x\n";
-        let (table, _) = setup_table(source);
-        let parse = parse_unit(source);
-        let root = parse.syntax_node();
-
-        // Position on the 'x' reference in line 2 (y: x)
-        let pos = Position {
-            line: 1,
-            character: 3,
-        };
-        let result = goto_definition(source, &root, &pos, &table);
-        assert!(result.is_some(), "should find definition of x");
-    }
-
-    #[test]
-    fn test_goto_function_definition() {
-        let source = "f(x): x\ny: f(1)\n";
-        let (table, _) = setup_table(source);
-        let parse = parse_unit(source);
-        let root = parse.syntax_node();
-
-        // Position on the 'f' call in line 2
-        let pos = Position {
-            line: 1,
-            character: 3,
-        };
-        let result = goto_definition(source, &root, &pos, &table);
-        assert!(result.is_some(), "should find definition of f");
-    }
-
-    #[test]
-    fn test_goto_no_definition_for_literal() {
-        let source = "x: 42\n";
-        let (table, _) = setup_table(source);
-        let parse = parse_unit(source);
-        let root = parse.syntax_node();
-
-        // Position on the number literal '42'
-        let pos = Position {
-            line: 0,
-            character: 3,
-        };
-        let result = goto_definition(source, &root, &pos, &table);
-        assert!(result.is_none(), "should not find definition for a literal");
-    }
-
-    #[test]
-    fn test_goto_dotted_access() {
-        let source = "ns: { inner: 1 }\ny: ns.inner\n";
-        let (table, _) = setup_table(source);
-        let parse = parse_unit(source);
-        let root = parse.syntax_node();
-
-        // Position on 'inner' after 'ns.'
-        let pos = Position {
-            line: 1,
-            character: 6,
-        };
-        let result = goto_definition(source, &root, &pos, &table);
-        assert!(result.is_some(), "should find definition of ns.inner");
+    fn an_identifier_is_found_from_its_end() {
+        let root = parse_unit("y: o.x\n").syntax_node();
+        // The end of `o` is the start of the dot.
+        for (offset, name) in [(3, "o"), (4, "o"), (5, "x"), (6, "x")] {
+            let token = find_identifier_at(&root, TextSize::from(offset));
+            assert_eq!(token.map(|t| t.text().to_string()).as_deref(), Some(name));
+        }
     }
 }

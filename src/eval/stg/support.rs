@@ -263,10 +263,9 @@ pub fn zdt_arg(
 
 /// Collect a (forced) list argument's elements into a `Vec<AbiClosure>`.
 ///
-/// Engine-neutral: walks the `ListCons`/`ListNil` spine via the neutral
-/// `data_tag`/`data_field` ABI, so it serves both the HeapSyn and bytecode
-/// engines. Eager rather than lazy, but the caller has already forced the
-/// spine so the result is identical (and eucalypt lists are finite data).
+/// Walks the `ListCons`/`ListNil` spine through `data_tag`/`data_field`.
+/// Eager rather than lazy, but the caller has already forced the spine so the
+/// result is identical (and eucalypt lists are finite data).
 pub fn data_list_arg(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
@@ -300,10 +299,9 @@ pub fn data_list_arg(
 
 /// Collect a (forced, native-string) list argument into a `Vec<String>`.
 ///
-/// Engine-neutral: walks the `ListCons`/`ListNil` spine via the neutral
-/// `data_tag`/`data_field`/`field_native` ABI (works on both the HeapSyn and
-/// bytecode engines). Eager rather than lazy, but the spine is already forced
-/// by the caller so the result is identical.
+/// Walks the `ListCons`/`ListNil` spine through `data_tag`, `data_field` and
+/// `field_native`. Eager rather than lazy, but the spine is already forced by
+/// the caller so the result is identical.
 pub fn str_list_arg(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
@@ -464,12 +462,11 @@ pub fn closure_native_unboxing(
     }
 }
 
-/// Build a cons-list value handle from item handles, engine-neutrally.
+/// Build a cons-list value handle from item handles.
 ///
-/// Folds `ListCons` over the items from a `ListNil` tail using `data_value`,
-/// so the result works on both the HeapSyn and bytecode engines (no runtime
-/// code synthesis). Unlike `return_closure_list`, this returns the list as a
-/// value handle rather than setting the machine result.
+/// Folds `ListCons` over the items from a `ListNil` tail using `data_value`.
+/// Unlike `return_closure_list`, this returns the list as a value handle
+/// rather than setting the machine result.
 pub fn list_value(
     machine: &dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
@@ -883,8 +880,8 @@ pub fn machine_return_str_iter(
     view: MutatorHeapView,
     iter: impl Iterator<Item = String>,
 ) -> Result<(), ExecutionError> {
-    // Box each string as a value handle via the neutral ABI, then build the
-    // cons-list over those handles (works on both engines).
+    // Box each string as a value handle, then build the cons-list over those
+    // handles.
     let mut items = Vec::new();
     for s in iter {
         let Ref::V(native) = view.str_ref(s)? else {

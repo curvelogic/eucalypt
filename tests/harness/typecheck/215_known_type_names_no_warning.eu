@@ -1,0 +1,23 @@
+{ doc: "An alias may be declared after its use, or by a declaration that nothing
+        evaluates. A type variable of one letter may be used once, and a longer
+        one twice or bound by `forall`." }
+
+` { type: s"Point → Size" }
+size(p): { width: p.x }
+
+` { type-def: "Point" }
+origin: { x: 0 }
+
+` { type: s"{width: number}" type-def: "Size" }
+unit: { width: 1 }
+
+` { type: s"a → b → a" }
+const2(a, b): a
+
+` { type: s"(key → val) → key → val" }
+call(f, k): f(k)
+
+` { type: s"forall item. item → number" }
+one(x): 1
+
+result: [size({ x: 1 }), const2(1, 2), call(inc, 1), one(:a)]

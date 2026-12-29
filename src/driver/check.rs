@@ -31,6 +31,7 @@ use crate::core::typecheck::{
         parse_operator_overloads, type_check, type_check_for_prelude, type_check_full,
         type_check_with_operator_overloads, type_check_with_seed, PreludeSummary, TypeCheckResult,
     },
+    names::unknown_type_names,
     parse,
 };
 use crate::core::unit::TranslationUnit;
@@ -580,6 +581,7 @@ fn type_check_path_with_seed(
     if let Err(e) = loader.cook() {
         return pipeline_error("cook", &e);
     }
+    loader.extract_type_names();
     if let Err(e) = loader.eliminate() {
         return pipeline_error("eliminate", &e);
     }
@@ -621,6 +623,7 @@ pub(crate) fn type_check_path_merged(
     if let Err(e) = loader.cook() {
         return pipeline_error("cook", &e);
     }
+    loader.extract_type_names();
     if let Err(e) = loader.eliminate() {
         return pipeline_error("eliminate", &e);
     }
@@ -670,6 +673,10 @@ pub(crate) fn type_check_loaded_core(
         lambda_params: HashMap::new(),
         aliases: HashMap::new(),
     };
+    let mut declared = loader.declared_type_names().clone();
+    if let CoreCheckMode::Seeded(summary) = &mode {
+        declared.extend(summary.aliases.keys().cloned());
+    }
     let mut result = match mode {
         CoreCheckMode::Full => type_check_full(core_expr),
         CoreCheckMode::Seeded(summary) => warnings_only(type_check_with_seed(core_expr, summary)),
@@ -697,6 +704,9 @@ pub(crate) fn type_check_loaded_core(
         }
     };
     add_negative_literal_hints(&mut result.warnings, loader);
+    result
+        .warnings
+        .extend(unknown_type_names(core_expr, &declared));
     result.warnings.extend(deprecation_warnings);
     result
 }
@@ -1059,7 +1069,8 @@ fn run_type_checker_in(
     // Cook (resolve operator precedence).
     loader.cook()?;
 
-    // Eliminate dead bindings.
+    // Eliminate dead bindings, but not the names of the types they declare.
+    loader.extract_type_names();
     loader.eliminate()?;
 
     // Extract demand annotations AFTER eliminate so the prune pass has had a
@@ -1279,6 +1290,7 @@ pub fn run_type_checker_from_blob_core(
     loader.extract_visibility();
 
     loader.cook()?;
+    loader.extract_type_names();
     loader.eliminate()?;
     loader.extract_demands();
 

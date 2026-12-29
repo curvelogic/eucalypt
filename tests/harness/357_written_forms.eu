@@ -106,3 +106,36 @@ test-suppressed-collections: {
     all-true?
     then(:PASS, :FAIL)
 }
+
+` { target: :test-strings-like-dates
+    doc: "a string that YAML readers take for a date or number is quoted" }
+test-strings-like-dates: {
+  typed: ["2024-03-15", "2024-3-5 10:00", "0o17", "-0b11", "1_000", "1_0.5"]
+  quote(s): "- {ch.dq}{s}{ch.dq}"
+  quoted: typed map(quote) str.join-on(ch.n)
+  awkward: ["2024-03-15 {ch.dq}x\\y"]
+  t-awkward: (awkward render-as(:yaml) parse-as(:yaml)) = awkward
+  tagged: { ` { tag: "!!timestamp" } d: "2024-03-15" }
+  t-tagged: (tagged render-as(:yaml)) = "---{ch.n}d: !!timestamp 2024-03-15{ch.n}"
+  t-quoted: (typed render-as(:yaml)) = "---{ch.n}{quoted}{ch.n}"
+  t-read: (typed render-as(:yaml) parse-as(:yaml)) = typed
+  plain: ["2024-03-15a", "1.5.2", "a_1", "1_000 km"]
+  bare: plain map(str.prefix("- ")) str.join-on(ch.n)
+  t-plain: (plain render-as(:yaml)) = "---{ch.n}{bare}{ch.n}"
+  t-key: ({ '2024-03-15': 1 } render-as(:yaml))
+    = "---{ch.n}{ch.dq}2024-03-15{ch.dq}: 1{ch.n}"
+  RESULT: [t-quoted, t-read, t-awkward, t-tagged, t-plain, t-key]
+    all-true?
+    then(:PASS, :FAIL)
+}
+
+` { target: :test-large-floats-in-edn
+    doc: "a whole float past 64 bits is written so that it reads back" }
+test-large-floats-in-edn: {
+  floats: ["1e20", "-1e20", "1.5e300"] map(num)
+  t-text: (floats render-as(:edn)) = c"[1e20 -1e20 1.5e300]\n"
+  t-read: (floats render-as(:edn) parse-as(:edn)) = floats
+  t-small: ([1.0, 1.5, 9999999999999999999] render-as(:edn))
+    = c"[1 1.5 9999999999999999999N]\n"
+  RESULT: [t-text, t-read, t-small] all-true? then(:PASS, :FAIL)
+}

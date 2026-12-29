@@ -126,6 +126,7 @@ fn error_range(error: &ParseError) -> TextRange {
         | ParseError::UnclosedList { range }
         | ParseError::ColonInList { range }
         | ParseError::InvalidNumber { range, .. }
+        | ParseError::IntegerTooLarge { range, .. }
         | ParseError::InvalidDoubleColon { range }
         | ParseError::NestedTooDeeply { range }
         | ParseError::UnclosedBracketExpr { range }
@@ -172,7 +173,8 @@ fn error_message(error: &ParseError) -> String {
         ParseError::NestedTooDeeply { .. }
         | ParseError::UnclosedList { .. }
         | ParseError::ColonInList { .. }
-        | ParseError::InvalidNumber { .. } => error.to_string(),
+        | ParseError::InvalidNumber { .. }
+        | ParseError::IntegerTooLarge { .. } => error.to_string(),
         ParseError::UnclosedBracketExpr { .. } => {
             "unclosed bracket expression (missing closing bracket)".to_string()
         }
@@ -249,24 +251,16 @@ impl<'a> LineIndex<'a> {
         }
     }
 
-    /// Convert a byte offset to (line, UTF-16 column), both 0-based.
-    pub(super) fn offset_to_line_col(&self, byte_offset: u32) -> (u32, u32) {
-        let line = match self.line_starts.binary_search(&byte_offset) {
-            Ok(line) => line,
-            Err(line) => line - 1,
-        };
-        let line_start = self.line_starts[line];
-        let col = byte_col_to_utf16(self.source, line_start, byte_offset);
-        (line as u32, col)
-    }
-
     /// Compute the length of a byte range in UTF-16 code units.
     pub(super) fn utf16_text_len(&self, byte_start: u32, byte_end: u32) -> u32 {
         byte_col_to_utf16(self.source, byte_start, byte_end)
     }
 
     /// Convert an LSP position (line, UTF-16 character) to a byte offset.
-    pub(super) fn utf16_position_to_byte_offset(&self, position: &Position) -> rowan::TextSize {
+    ///
+    /// A character past the end of its line is the end of that line, and a
+    /// line past the last is the end of the text.
+    pub(super) fn offset(&self, position: &Position) -> rowan::TextSize {
         let line = position.line as usize;
         let line_start = if line < self.line_starts.len() {
             self.line_starts[line] as usize
@@ -277,7 +271,7 @@ impl<'a> LineIndex<'a> {
         let mut utf16_col = 0u32;
         let mut byte_offset = line_start;
         for ch in self.source[line_start..].chars() {
-            if ch == '\n' || utf16_col >= position.character {
+            if matches!(ch, '\n' | '\r') || utf16_col >= position.character {
                 break;
             }
             utf16_col += ch.len_utf16() as u32;
@@ -522,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn utf16_position_to_byte_offset_greek() {
+    fn offset_greek() {
         // In "α: x", UTF-16 column 3 is 'x' at byte offset 4
         let source = "α: x";
         let idx = LineIndex::new(source);
@@ -530,7 +524,7 @@ mod tests {
             line: 0,
             character: 3,
         };
-        let offset = idx.utf16_position_to_byte_offset(&pos);
+        let offset = idx.offset(&pos);
         assert_eq!(
             u32::from(offset),
             4,
@@ -539,7 +533,16 @@ mod tests {
     }
 
     #[test]
-    fn utf16_position_to_byte_offset_multiline_greek() {
+    fn offset_past_the_end_of_a_line_is_its_end() {
+        let idx = LineIndex::new("abc\r\nde\nf");
+        for (line, character, expected) in [(0, 9, 3), (1, 9, 7), (2, 9, 9), (3, 0, 9)] {
+            let offset = idx.offset(&Position { line, character });
+            assert_eq!(u32::from(offset), expected, "{line}:{character}");
+        }
+    }
+
+    #[test]
+    fn offset_multiline_greek() {
         // Line 0: "α: 1\n" (bytes 0..6, α is 2 bytes)
         // Line 1: "β: 2\n" (bytes 6..12, β is 2 bytes)
         // On line 1, UTF-16 col 3 is '2' at byte 10
@@ -549,7 +552,7 @@ mod tests {
             line: 1,
             character: 3,
         };
-        let offset = idx.utf16_position_to_byte_offset(&pos);
+        let offset = idx.offset(&pos);
         // Line 1 starts at byte 6 (after "α: 1\n" = 2+1+1+1+1 = 6)
         // On line 1: β(2 bytes, 1 utf16) + :(1,1) + space(1,1) = byte 9, utf16 col 3
         // So '2' is at byte 9... wait:

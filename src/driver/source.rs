@@ -15,6 +15,7 @@ use crate::core::simplify::compress;
 use crate::core::simplify::prune;
 use crate::core::transform::fuse;
 use crate::core::transform::hoist;
+use crate::core::typecheck::resolve_typedata::ResolvedTypeData;
 use crate::core::unit::TranslationUnit;
 use crate::core::verify::closed::verify_prelude_closed;
 use crate::core::verify::content;
@@ -81,7 +82,11 @@ use codespan_reporting::term::termcolor::NoColor;
 use std::io;
 use std::iter;
 use std::path::PathBuf;
-use std::{collections::HashMap, path::Path};
+use std::sync::Arc;
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use super::io::{
     create_args_pseudoblock, create_io_pseudoblock, create_io_pseudoblock_deterministic,
@@ -106,7 +111,11 @@ enum FsInput {
     /// inside it is fair to blame — including a library they have deliberately
     /// shadowed on the lib path, or are running directly, since in both cases
     /// they are working on it.
-    UserFile(String),
+    UserFile {
+        text: String,
+        /// Where it was found.
+        path: PathBuf,
+    },
     /// Served from a library baked into the binary, because the filesystem had
     /// no such file. The user has never seen this text, so a location inside it
     /// must never become a diagnostic's primary label.
@@ -122,7 +131,7 @@ impl FsInput {
     /// The text, discarding its origin.
     fn into_text(self) -> String {
         match self {
-            FsInput::UserFile(text) | FsInput::BakedInResource(text) => text,
+            FsInput::UserFile { text, .. } | FsInput::BakedInResource(text) => text,
         }
     }
 }
@@ -141,6 +150,17 @@ fn read_file(path: &Path) -> Result<Option<String>, EucalyptError> {
     }
 }
 
+/// The one name by which to know the file at `path`, whatever links or `..`
+/// lead to it. The file itself need not exist.
+pub fn canonical_path(path: &Path) -> PathBuf {
+    path.canonicalize()
+        .or_else(|error| match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => Ok(parent.canonicalize()?.join(name)),
+            _ => Err(error),
+        })
+        .unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// A loader for source code that stores the bytes for error reporting
 /// and manages the evolution of code through parse, translation to
 /// core and manipulation as the final core expression syntax which
@@ -152,6 +172,10 @@ pub struct SourceLoader {
     locators: HashMap<Locator, usize>,
     /// Access to source file text
     files: SimpleFiles<String, String>,
+    /// Where each of the user's files was read from, by its id in `files`
+    paths: HashMap<usize, PathBuf>,
+    /// Text to read in place of what is on disk: see [`Self::with_open_files`]
+    open_files: HashMap<PathBuf, Arc<str>>,
     /// Parsed ASTs  pending core translation
     asts: HashMap<usize, ParsedAst>,
     /// Parsed core exprs pending core translation (YAML, JSON etc.)
@@ -198,14 +222,17 @@ pub struct SourceLoader {
     /// 2. `take_prelude_blob()` hands it to the `Executor` for runtime loading.
     #[cfg(not(target_arch = "wasm32"))]
     prelude_blob: Option<crate::eval::stg::blob::PreludeBlob>,
-    /// Type aliases collected from the full (unpruned) expression.
+    /// What the type strings that use a type alias stand for.
     ///
     /// Target pruning may remove bindings that carry `type-def:` or
-    /// `types:` metadata, so alias collection must happen before the
-    /// first dead-code elimination pass.  Callers that need TypeData
-    /// resolution (the `eu` binary, the tester) retrieve these via
-    /// `type_aliases()` after `prepare()` completes.
-    early_type_aliases: HashMap<String, crate::core::typecheck::types::Type>,
+    /// `types:` metadata, so this is worked out before the first dead-code
+    /// elimination pass.  Callers that need TypeData resolution (the `eu`
+    /// binary, the tester) retrieve it via `resolved_typedata()` after
+    /// `prepare()` completes.
+    resolved_typedata: ResolvedTypeData,
+    /// The names of the type aliases that the full (unpruned) expression
+    /// declares.
+    declared_type_names: HashSet<String>,
     /// Git repository/commit context for cached files, keyed by their
     /// absolute cache path — see [`GitContext`].
     #[cfg(not(target_arch = "wasm32"))]
@@ -239,6 +266,8 @@ impl Default for SourceLoader {
             resources: Resources::default(),
             locators: HashMap::new(),
             files: SimpleFiles::new(),
+            paths: HashMap::new(),
+            open_files: HashMap::new(),
             asts: HashMap::new(),
             cores: HashMap::new(),
             imports: ImportGraph::default(),
@@ -254,7 +283,8 @@ impl Default for SourceLoader {
             pending_parse_errors: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
-            early_type_aliases: HashMap::new(),
+            resolved_typedata: ResolvedTypeData::new(),
+            declared_type_names: HashSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -276,6 +306,8 @@ impl SourceLoader {
             resources: Resources::default(),
             locators: HashMap::new(),
             files: SimpleFiles::new(),
+            paths: HashMap::new(),
+            open_files: HashMap::new(),
             asts: HashMap::new(),
             cores: HashMap::new(),
             imports: ImportGraph::default(),
@@ -291,7 +323,8 @@ impl SourceLoader {
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
             pending_parse_errors: Vec::new(),
-            early_type_aliases: HashMap::new(),
+            resolved_typedata: ResolvedTypeData::new(),
+            declared_type_names: HashSet::new(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -303,6 +336,14 @@ impl SourceLoader {
             stdin: None,
             json_diagnostics: false,
         }
+    }
+
+    /// Read these texts in place of the files that have them as their
+    /// [`canonical_path`]. For the language server, where an imported file
+    /// may be open, with edits that are not saved.
+    pub fn with_open_files(mut self, open_files: HashMap<PathBuf, Arc<str>>) -> Self {
+        self.open_files = open_files;
+        self
     }
 
     /// Set the command-line arguments for the __ARGS pseudoblock
@@ -847,6 +888,7 @@ impl SourceLoader {
         // shipped library rather than the user's own code. Every arm
         // answers both questions, so there is one place to look for
         // either and no way to add a locator that answers only one.
+        let mut read_from = None;
         let (source, is_library) = match locator {
             Locator::Fs(path) => {
                 // A filename import may resolve to the user's file *or*
@@ -854,6 +896,9 @@ impl SourceLoader {
                 // only `read_fs_input` knows which happened (eu-8a49h).
                 let input = self.read_fs_input(path, library_fallback)?;
                 let is_library = input.is_baked_in_resource();
+                if let FsInput::UserFile { path, .. } = &input {
+                    read_from = Some(path.clone());
+                }
                 (input.into_text(), is_library)
             }
             Locator::Resource(name) => (
@@ -879,6 +924,9 @@ impl SourceLoader {
         // store text and map locator to fileid
         let id = self.files.add(locator.to_string(), source);
         self.locators.insert(locator.clone(), id);
+        if let Some(path) = read_from {
+            self.paths.insert(id, path);
+        }
         // A shipped library is not the user's code: mark it so a
         // diagnostic prefers a user-code location as its primary error
         // site rather than excerpting library internals the reader did
@@ -1389,17 +1437,14 @@ impl SourceLoader {
         self.core.expr = expr;
     }
 
-    /// Store type aliases collected from the unpruned expression.
-    pub fn set_type_aliases(
-        &mut self,
-        aliases: HashMap<String, crate::core::typecheck::types::Type>,
-    ) {
-        self.early_type_aliases = aliases;
+    /// Store what the type strings of the unpruned expression stand for.
+    pub fn set_resolved_typedata(&mut self, resolved: ResolvedTypeData) {
+        self.resolved_typedata = resolved;
     }
 
-    /// Retrieve pre-pruning type aliases for TypeData resolution.
-    pub fn type_aliases(&self) -> &HashMap<String, crate::core::typecheck::types::Type> {
-        &self.early_type_aliases
+    /// What the type strings of the unpruned expression stand for.
+    pub fn resolved_typedata(&self) -> &ResolvedTypeData {
+        &self.resolved_typedata
     }
 
     /// Return a reference to the cross-unit interface.
@@ -1427,6 +1472,21 @@ impl SourceLoader {
         self.unit_interface.extract_visibility_from_expr(&expr);
     }
 
+    /// Record the names of the type aliases that the merged core expression
+    /// declares, for [`Self::declared_type_names`].
+    ///
+    /// Must be called BEFORE `eliminate()`, which removes a declaration that
+    /// only annotations refer to.
+    pub fn extract_type_names(&mut self) {
+        self.declared_type_names =
+            crate::core::typecheck::names::declared_type_names(&self.core.expr);
+    }
+
+    /// The type aliases found by [`Self::extract_type_names`].
+    pub fn declared_type_names(&self) -> &HashSet<String> {
+        &self.declared_type_names
+    }
+
     /// Extract demand (cardinality/strictness) annotations for exported bindings
     /// into `unit_interface.demands`.
     ///
@@ -1446,6 +1506,14 @@ impl SourceLoader {
             .get(locator)
             .and_then(|id| self.files.get(*id).ok())
             .map(|f| f.source().as_str())
+    }
+
+    /// Where the file `locator` was read from: `None` if it is not one of
+    /// the user's files.
+    pub fn source_path(&self, locator: &Locator) -> Option<&Path> {
+        self.paths
+            .get(self.locators.get(locator)?)
+            .map(PathBuf::as_path)
     }
 
     /// Return all loaded locators (including imports).
@@ -1500,14 +1568,20 @@ impl SourceLoader {
         for libdir in &self.lib_path {
             let mut filename = libdir.to_path_buf();
             filename.push(path);
-            if let Some(text) = read_file(&filename)? {
-                return Ok(FsInput::UserFile(text));
+            if let Some(text) = self.read_open_file(&filename)? {
+                return Ok(FsInput::UserFile {
+                    text,
+                    path: filename,
+                });
             }
         }
 
         // Try as absolute/relative from working directory
-        if let Some(text) = read_file(path)? {
-            return Ok(FsInput::UserFile(text));
+        if let Some(text) = self.read_open_file(path)? {
+            return Ok(FsInput::UserFile {
+                text,
+                path: path.to_path_buf(),
+            });
         }
 
         // Fall back to a library baked into the binary, but only when the
@@ -1528,6 +1602,17 @@ impl SourceLoader {
             path.to_string_lossy().to_string(),
             None,
         ))
+    }
+
+    /// As [`read_file`], but the text given for a file that is open comes
+    /// first.
+    fn read_open_file(&self, path: &Path) -> Result<Option<String>, EucalyptError> {
+        if !self.open_files.is_empty() {
+            if let Some(text) = self.open_files.get(&canonical_path(path)) {
+                return Ok(Some(text.to_string()));
+            }
+        }
+        read_file(path)
     }
 
     /// Read source from stdin
@@ -1893,7 +1978,7 @@ pub mod tests {
 
         let input = result.expect("the on-disk copy resolves");
         assert!(
-            matches!(input, FsInput::UserFile(_)),
+            matches!(input, FsInput::UserFile { .. }),
             "a library found on the lib path is the user's file, not a resource"
         );
         assert!(

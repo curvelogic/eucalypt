@@ -1,9 +1,9 @@
 # merge annotated {..r} → {..s} → {..r, ..s}
 # Merging two blocks should produce no type warning.
-` { type: "{x: number}" }
+` { type: s"{x: number}" }
 base: { x: 1 }
 
-` { type: "{y: string}" }
+` { type: s"{y: string}" }
 override: { y: "hello" }
 
 result: base merge(override)

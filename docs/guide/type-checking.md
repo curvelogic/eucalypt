@@ -40,6 +40,11 @@ has an annotation which is not a type, and likewise a file it imports.
 The checker is most useful for catching a handful of mistakes that are
 easy to make and hard to debug:
 
+- **Giving a condition that is not a boolean.** The conditions of `if`,
+  `then` and `cond`, and both sides of `and` and `or`, are checked, as are
+  the key and the block given to `lookup`.
+- **Annotating a function as something else.** `f(x)` cannot be a
+  `number`, and `f(x, y)` cannot be a `number -> number`.
 - **Passing an IO action where a plain value is expected.** `io.shell`
   returns an `IO({..})`, not a block. Accessing `.stdout` on the action
   itself is a common mistake the checker flags immediately.
@@ -95,6 +100,9 @@ and an [asserted type](../appendices/syntax-gotchas.md#the--asserted-type-prefix
 which starts with `!`, is a plain one. You can
 annotate as much or as little as you like. Unannotated declarations
 default to `any`.
+
+In a plain string, braces are an interpolation, so `type: "{name: string}"`
+is not a type: it is ignored, with a warning that says so.
 
 ### Simple annotations
 
@@ -608,6 +616,15 @@ At call sites, type variables are instantiated from the argument types.
 `map(str.of, [1, 2])` instantiates `a = number, b = string`, giving
 result type `[string]`.
 
+A name that is neither a type nor an [alias](#type-aliases) is reported
+as an unknown type, so that a misspelling does not turn checking off:
+`Pointt` is, and so is `nubmer`, which could only be a type variable that
+relates nothing to anything. A lowercase name of one letter may be used
+once, as `b` is in `a -> b -> a`; a longer one has to be used twice or
+more in the type, or be bound with `forall`, as in
+`forall item. item -> number`. The same goes for the types in an alias and
+in a [contract](contracts.md).
+
 ### Higher-kinded type variables
 
 Type variables can range over *type constructors* (types that take
@@ -931,6 +948,11 @@ origin: { x: 0, y: 0 }
 ` { type: s"Point -> Point -> number" }
 distance(a, b): ((b.x - a.x)^2 + (b.y - a.y)^2) abs
 ```
+
+An alias may be used in the same block before the declaration that
+defines it. It belongs to that block: one of the same name in a block
+inside it is another alias, for that block alone, and does not change what
+the outer one means.
 
 Combine `type:` and `type-def:` to override inference:
 

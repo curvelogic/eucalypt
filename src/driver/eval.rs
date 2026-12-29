@@ -31,7 +31,6 @@ use crate::{
 /// - the blob is unavailable or stale (`cfg(prelude_blob_stale)`)
 /// - `--source-prelude` was requested
 /// - `EU_SOURCE_PRELUDE=1` is set
-#[cfg(not(target_arch = "wasm32"))]
 pub fn maybe_load_prelude_blob(
     opt: &EucalyptOptions,
 ) -> Option<crate::eval::stg::blob::PreludeBlob> {
@@ -164,7 +163,7 @@ fn finish_stream(
 fn io_run_error_to_execution(e: IoRunError) -> ExecutionError {
     match e {
         IoRunError::IoNotAllowed(smid) => ExecutionError::IoNotAllowed(smid),
-        IoRunError::Fail(msg) => ExecutionError::IoFail(Smid::default(), msg),
+        IoRunError::Fail(smid, msg) => ExecutionError::IoFail(smid, msg),
         IoRunError::Timeout(smid, secs) => ExecutionError::IoTimeout(smid, secs),
         IoRunError::CommandError(smid, msg) => ExecutionError::IoCommandError(smid, msg),
         IoRunError::MachineError(boxed) => *boxed,
@@ -238,7 +237,6 @@ pub fn run_with_type_findings(
     // Extract the blob before the loader is consumed by Executor::from().
     // The blob was loaded once in bin/eu.rs and is passed through without
     // a second deserialisation.
-    #[cfg(not(target_arch = "wasm32"))]
     let blob = loader.take_prelude_blob();
     // Capture the source-compiled-prelude path's declared blame table
     // (eu-1tkk.7.12) before `Executor::from(loader)` consumes the loader via
@@ -250,7 +248,6 @@ pub fn run_with_type_findings(
     let mut executor = Executor::from(loader);
     executor.source_map.extend_blame_table(blame_table);
     executor.type_findings = type_findings;
-    #[cfg(not(target_arch = "wasm32"))]
     executor.set_prelude_blob(blob);
     let exit_code = executor
         .execute(opt, &mut stats, format)
@@ -279,7 +276,6 @@ fn determine_format(opt: &EucalyptOptions, loader: &SourceLoader) -> String {
         .to_string()
 }
 
-#[allow(dead_code)]
 pub struct Executor<'a> {
     /// Access to source file text for error reporting
     files: SimpleFiles<String, String>,
@@ -300,18 +296,15 @@ pub struct Executor<'a> {
     /// the source loader.  When `Some`, the runtime global table is extended
     /// with pre-compiled prelude `LambdaForm`s and the STG compiler resolves
     /// prelude free variables to `Ref::G` rather than raising `CompileError::FreeVar`.
-    #[cfg(not(target_arch = "wasm32"))]
     prelude_blob: Option<crate::eval::stg::blob::PreludeBlob>,
 
     /// The blob's per-slot demand signatures, moved out of it once by
     /// `set_prelude_blob` and shared with each compile, rather than copied
     /// for every run (eu-oaz72.92).
-    #[cfg(not(target_arch = "wasm32"))]
     prelude_demand_sigs: crate::eval::stg::compiler::PreludeDemandSignatures,
 
     /// The blob's per-slot arities, moved out of it once by
     /// `set_prelude_blob` and shared with each compile (eu-oaz72.80).
-    #[cfg(not(target_arch = "wasm32"))]
     prelude_arities: crate::eval::stg::compiler::PreludeArities,
 
     /// Command-line arguments passed after `--`.
@@ -356,11 +349,8 @@ impl<'a> Executor<'a> {
             evaluand,
             out: None,
             err: None,
-            #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
-            #[cfg(not(target_arch = "wasm32"))]
             prelude_demand_sigs: Default::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             prelude_arities: Default::default(),
             args: Vec::new(),
             seed: None,
@@ -378,7 +368,6 @@ impl<'a> Executor<'a> {
     /// `slot_to_name`) into `source_map`, so [`SourceMap::classify_frame`]
     /// can classify blob-mode global-slot Smids (eu-1tkk.7.12) the same way
     /// it classifies source-compiled-prelude Smids.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn set_prelude_blob(&mut self, mut blob: Option<crate::eval::stg::blob::PreludeBlob>) {
         if let Some(ref mut blob) = blob {
             self.prelude_demand_sigs =
@@ -509,7 +498,6 @@ impl<'a> Executor<'a> {
         // STG compiler so that free prelude references resolve to Ref::G.
         let mut rt = make_standard_runtime(&mut self.source_map)?;
 
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(ref b) = self.prelude_blob {
             // Build a slot-ordered name list from name_to_slot (name → slot index).
             let mut names = vec![String::new(); b.binding_entries.len()];
@@ -600,7 +588,6 @@ impl<'a> Executor<'a> {
 
             // Inject prelude global slot map from blob so the STG compiler can
             // resolve free variable references to prelude names as Ref::G.
-            #[cfg(not(target_arch = "wasm32"))]
             if let Some(ref b) = self.prelude_blob {
                 stg_settings.prelude_globals = Some(b.name_to_slot.clone());
                 // The demand signatures derived for each prelude global when
@@ -617,15 +604,12 @@ impl<'a> Executor<'a> {
             // prelude and program together sees them (eu-oaz72.92).
             if !stg_settings.suppress_demand_analysis {
                 let t = Instant::now();
-                #[cfg(not(target_arch = "wasm32"))]
                 let prelude = self.prelude_blob.as_ref().map(|b| {
                     crate::core::analyse_demand::PreludeSignatures {
                         name_to_slot: &b.name_to_slot,
                         sigs: &self.prelude_demand_sigs,
                     }
                 });
-                #[cfg(target_arch = "wasm32")]
-                let prelude = None;
                 let (annotated, _signatures) =
                     crate::core::analyse_demand::analyse_demands_with_prelude(
                         &self.evaluand,
@@ -681,12 +665,7 @@ impl<'a> Executor<'a> {
                 // globals — instead of re-encoding every prelude and intrinsic
                 // global on this run. When absent (source-prelude fallback or a
                 // pre-BV5 blob), encode the whole program from STG as before.
-                #[cfg(not(target_arch = "wasm32"))]
                 let embedded = self.prelude_blob.as_ref().and_then(|b| b.bytecode.as_ref());
-                #[cfg(target_arch = "wasm32")]
-                let embedded: Option<
-                    &crate::eval::stg::blob::PreludeBytecodeImage,
-                > = None;
 
                 let (prog, root, gforms) = match embedded {
                     Some(image) => {
@@ -926,20 +905,16 @@ impl<'a> Executor<'a> {
         files: &mut SimpleFiles<String, String>,
         source_map: &mut SourceMap,
     ) {
-        let _ = (has_blob, &files, &source_map);
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if !has_blob || source_map.has_prelude_file() {
-                return;
-            }
-            let resources = crate::driver::resources::Resources::default();
-            let Some(text) = resources.get("prelude") else {
-                return;
-            };
-            let name = crate::syntax::input::Locator::Resource("prelude".to_string()).to_string();
-            let file_id = files.add(name, text.clone());
-            source_map.set_prelude_file(file_id);
+        if !has_blob || source_map.has_prelude_file() {
+            return;
         }
+        let resources = crate::driver::resources::Resources::default();
+        let Some(text) = resources.get("prelude") else {
+            return;
+        };
+        let name = crate::syntax::input::Locator::Resource("prelude".to_string()).to_string();
+        let file_id = files.add(name, text.clone());
+        source_map.set_prelude_file(file_id);
     }
 
     /// Add the type checker's argument-level findings for the call this error

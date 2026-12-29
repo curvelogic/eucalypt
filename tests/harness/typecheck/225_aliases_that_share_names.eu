@@ -1,0 +1,30 @@
+{ doc: "Aliases that refer to each other are not expanded into one another when
+        they are declared, and one declared in an inner block does not replace
+        the alias of the same name around it." }
+
+mutual: {
+  ` { type-def: "A" type: s"{a: A | null, b: B | null, c: C | null}" }
+  x: { a: null b: null c: null }
+  ` { type-def: "B" type: s"{a: A | null, b: B | null, c: C | null}" }
+  y: { a: null b: null c: null }
+  ` { type-def: "C" type: s"{a: A | null, b: B | null, c: C | null}" }
+  z: { a: null b: null c: null }
+  ` { type: s"A → number" }
+  u(t): 1
+  r: u(x)
+}
+
+` { type-def: "Point" type: s"{x: number}" }
+o: { x: 1 }
+` { type: s"Point → number" }
+px(p): p.x
+inner: {
+  ` { type-def: "Point" type: s"{q: string}" }
+  o2: { q: "s" }
+}
+` { type-def: "Other" }
+other: { z: 1 }
+r: px({ x: 1 })
+` { type: s"Point → number" }
+py(p): p.x
+r2: py({ x: 1 })

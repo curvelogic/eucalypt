@@ -64,7 +64,7 @@ fn build_selection_chain(lines: &LineIndex, node: &SyntaxNode) -> SelectionRange
 /// find the correct byte offset.
 pub(super) fn position_to_offset(source: &str, position: &Position) -> TextSize {
     let line_index = LineIndex::new(source);
-    line_index.utf16_position_to_byte_offset(position)
+    line_index.offset(position)
 }
 
 /// Convert an LSP position to a byte offset that is safe to use with the
@@ -222,16 +222,28 @@ mod tests {
         let mut table = SymbolTable::new();
         table.add_from_unit(&parse.tree(), source, &uri, SymbolSource::Local);
 
+        let resolver = super::super::resolve::Resolver::new(&root, &[], &table);
+        let document = super::super::rename::Document {
+            source,
+            parse: &parse,
+            imports: &[],
+            prelude: &table,
+        };
+
         for line in 0..4 {
             for character in 0..8 {
                 let pos = Position { line, character };
                 let _ = super::super::hover::hover(source, &root, &pos, &table, None);
-                let _ = super::super::navigation::goto_definition(source, &root, &pos, &table);
+                let _ = super::super::navigation::goto_definition(
+                    source, &root, &pos, &uri, &table, &resolver,
+                );
                 let _ = super::super::completion::completions(source, &root, &pos, &table, None);
                 let _ = super::super::highlight::document_highlights(source, &root, &pos);
-                let _ = super::super::references::find_references(source, &root, &pos, &uri, true);
-                let _ = super::super::rename::prepare_rename(source, &parse, &pos);
-                let _ = super::super::rename::rename(source, &parse, &pos, "w", &uri);
+                let _ = super::super::references::find_references(
+                    source, &root, &pos, &uri, &resolver, true,
+                );
+                let _ = super::super::rename::prepare_rename(&document, &pos);
+                let _ = super::super::rename::rename(&document, &pos, "w", &uri);
                 let _ = selection_ranges(source, &root, &[pos]);
             }
         }

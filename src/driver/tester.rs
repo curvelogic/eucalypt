@@ -573,7 +573,9 @@ pub fn run_plans(
 ) -> Result<i32, EucalyptError> {
     let tester = InProcessTester {};
     let mut exit: i32 = 0;
-    let mut reported = vec![];
+
+    // What is run, and so what the report covers.
+    let mut ran: Vec<TestPlan> = vec![];
 
     for test in tests {
         let mut lib_path = opt.lib_path().to_vec();
@@ -587,7 +589,7 @@ pub fn run_plans(
         // `-o` names the report, not the output of the test runs.
         let test_opts = opt
             .clone()
-            .with_explicit_inputs(vec![input])
+            .with_explicit_inputs(vec![input.clone()])
             .with_lib_path(lib_path.clone())
             .without_output();
 
@@ -595,37 +597,63 @@ pub fn run_plans(
         // Failing here would incorrectly penalise CI environments that do
         // not enable shell execution by default.
         if test.requires_io() && !opt.allow_io() {
-            writeln!(stdout, "{}...SKIP (requires --allow-io)", test.title())?;
-            reported.push(test.clone());
+            if parses(&input, &lib_path)? {
+                writeln!(stdout, "{}...SKIP (requires --allow-io)", test.title())?;
+            } else {
+                writeln!(stdout, "{}...{NOT_RUN}", test.title())?;
+                exit = 1;
+            }
             continue;
         }
-
-        test.prepare_directory()?;
-
-        write!(stdout, "{}...", test.title())?;
-
-        let mut execution_opts = test_opts.clone();
-        if !test.is_error_test() {
-            execution_opts = execution_opts.with_test_mode();
-        }
-        let ran = tester
-            .run(test, &execution_opts)
-            .and_then(|()| tester.validate(test));
-        match ran {
-            // A mistake in one file, already shown, does not stop the others.
-            Err(EucalyptError::Core(_) | EucalyptError::Parser(_)) => {
-                writeln!(stdout, "{NOT_RUN}")?;
+        let test = &if opt.allow_io() {
+            test.clone()
+        } else {
+            let (test, skipped) = test.clone().without_io_targets();
+            if !skipped.is_empty() && !parses(&input, &lib_path)? {
+                writeln!(stdout, "{}...{NOT_RUN}", test.title())?;
                 exit = 1;
                 continue;
             }
-            other => other?,
-        }
-        reported.push(test.clone());
-        let summary = tester.summary(test)?.to_string();
-        write!(stdout, "{summary}")?;
+            for target in &skipped {
+                writeln!(
+                    stdout,
+                    "{} (target `{}`)...SKIP (requires --allow-io)",
+                    test.title(),
+                    target.name()
+                )?;
+            }
+            test
+        };
+        // A target whose checks never run fails in the report too, so the file
+        // is in it even if every target that would run is skipped.
+        if !test.targets().is_empty() || !test.unrun_checked_targets().is_empty() {
+            test.prepare_directory()?;
 
-        if !summary.starts_with("PASS") {
-            exit = 1;
+            write!(stdout, "{}...", test.title())?;
+
+            let mut execution_opts = test_opts.clone();
+            if !test.is_error_test() {
+                execution_opts = execution_opts.with_test_mode();
+            }
+            let result = tester
+                .run(test, &execution_opts)
+                .and_then(|()| tester.validate(test));
+            match result {
+                // A mistake in one file, already shown, does not stop the others.
+                Err(EucalyptError::Core(_) | EucalyptError::Parser(_)) => {
+                    writeln!(stdout, "{NOT_RUN}")?;
+                    exit = 1;
+                    continue;
+                }
+                other => other?,
+            }
+            ran.push(test.clone());
+            let summary = tester.summary(test)?.to_string();
+            write!(stdout, "{summary}")?;
+
+            if !summary.starts_with("PASS") {
+                exit = 1;
+            }
         }
 
         // A target whose checks never run would pass silently: fail it.
@@ -640,11 +668,14 @@ pub fn run_plans(
         }
     }
 
-    if reported.is_empty() && exit != 0 {
-        // Every file has a mistake in it, so there is nothing to report on.
+    if ran.is_empty() && !tests.is_empty() {
+        if exit == 0 {
+            writeln!(stdout, "Every test was skipped, so there is no report")?;
+        }
         return Ok(exit);
     }
-    let report = tester.report(&reported, opt.output().map(PathBuf::as_path))?;
+
+    let report = tester.report(&ran, opt.output().map(PathBuf::as_path))?;
     // A relative `-o` is reported as the absolute path it names.
     let report = std::path::absolute(&report).unwrap_or(report);
     writeln!(stdout, "Report generated at {}", report.to_string_lossy())?;
@@ -654,6 +685,15 @@ pub fn run_plans(
     }
 
     Ok(exit)
+}
+
+/// Whether `input`, and every file it imports, parses. A run finds that for
+/// itself, but the plan is made without what is wrong, so a test that is
+/// skipped must look. What is wrong was shown when the plan was made.
+fn parses(input: &Input, lib_path: &[PathBuf]) -> Result<bool, EucalyptError> {
+    let mut loader = SourceLoader::new(lib_path.to_vec());
+    loader.load(input)?;
+    Ok(loader.drain_parse_errors().is_empty())
 }
 
 /// Discover all test files in a directory, in name order, each with the
@@ -991,7 +1031,7 @@ impl InProcessTester {
                 .with_explicit_inputs(Self::verification_inputs(plan, &[]))
                 .with_lib_path(Self::lib_path(plan))
                 .with_export_type("text".to_string())
-                .to_evaluate(expression)
+                .with_evaluand(expression)
                 .build();
             Self::evaluate(&opts, Self::lib_path(plan))
         };
@@ -1211,7 +1251,6 @@ impl Tester for InProcessTester {
                 // blob-specific bugs (e.g. missing monad specs) are invisible
                 // to the test suite.  EU_SOURCE_PRELUDE=1 still bypasses
                 // the blob (see maybe_load_prelude_blob).
-                #[cfg(not(target_arch = "wasm32"))]
                 if let Some(blob) = eval::maybe_load_prelude_blob(&test_opts) {
                     loader.set_prelude_blob(blob)?;
                 }
@@ -1287,11 +1326,11 @@ impl Tester for InProcessTester {
                 // Resolve type aliases inside TypeData primitives using
                 // the pre-pruning aliases collected during prepare().
                 {
-                    let aliases = loader.type_aliases();
-                    if !aliases.is_empty() {
+                    let resolved = loader.resolved_typedata();
+                    if !resolved.is_empty() {
                         let core_expr = loader.core().expr.clone();
                         match crate::core::typecheck::resolve_typedata::resolve_typedata_aliases(
-                            &core_expr, aliases,
+                            &core_expr, resolved,
                         ) {
                             Ok(resolved) => loader.set_core_expr(resolved),
                             Err(e) if plan.is_error_test() => {
@@ -1315,10 +1354,8 @@ impl Tester for InProcessTester {
                 let exit_code = {
                     let out = Box::new(&mut outbuf);
                     let err = Box::new(&mut errbuf);
-                    #[cfg(not(target_arch = "wasm32"))]
                     let blob = loader.take_prelude_blob();
                     let mut executor = eval::Executor::from(loader);
-                    #[cfg(not(target_arch = "wasm32"))]
                     executor.set_prelude_blob(blob);
                     executor.set_type_findings(type_findings);
                     executor.capture_output(out, err);
@@ -1380,7 +1417,7 @@ impl Tester for InProcessTester {
         let check_opts = EucalyptOptions::default()
             .with_explicit_inputs(vec![report_input])
             .with_export_type("text".to_string())
-            .to_evaluate("overall")
+            .with_evaluand("overall")
             .build();
         Self::evaluate(&check_opts, vec![])
     }

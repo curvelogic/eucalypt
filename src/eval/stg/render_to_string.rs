@@ -59,8 +59,7 @@ impl OwnedCaptureEmitter {
     /// `smid` is the source location of the `render-as` call — used in the
     /// error diagnostic when an unknown format name is supplied.
     pub fn new(format: &str, smid: Smid) -> Result<Self, ExecutionError> {
-        #[allow(clippy::box_default)]
-        let mut buffer: Box<Vec<u8>> = Box::new(Vec::new());
+        let mut buffer: Box<Vec<u8>> = Box::default();
         // SAFETY: We take a raw pointer to the boxed buffer.  The Box
         // provides a stable heap address that does not move when the
         // OwnedCaptureEmitter is moved.  The emitter is always dropped

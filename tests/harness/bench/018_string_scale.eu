@@ -9,8 +9,7 @@ NOTE ON SIZE: review C specified 50k iterations. Traversing/forcing a
 lazy list of that length hits the shared O(n^2) fold/env-walk ceiling
 (ROADMAP; review C class H), which runs into minutes. N is tuned to
 7000 to land in the >1.5s band while still exercising interpolation and
-concatenation under that traversal -- the genuine engine-comparison
-surface for string work at scale."
+concatenation under that traversal."
 
 # Interpolate four fields into one config line.
 mk-line(i): "host-{i}.svc.local port={i} backend=be-{i} weight={i}"
