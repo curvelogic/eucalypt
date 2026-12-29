@@ -1505,7 +1505,8 @@ the LHS bindings:
 - `deep-merge(a, b)` / `a << b` — recursively merges nested blocks,
   but lists are still replaced entirely
 - Both, and catenation (`a b`), keep the metadata of `b`, or that of `a` if
-  `b` has none; the two are not combined
+  `b` has none; the two are not combined, and only the outermost layer is
+  kept
 
 ### 5.7 has Takes a Symbol, Not a String
 

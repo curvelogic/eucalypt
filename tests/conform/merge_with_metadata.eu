@@ -8,6 +8,9 @@ annotated: {
   hidden: "not rendered"
 }
 
+` :suppress
+unrendered: { c: 3 }
+
 ` { target: :conform format: :yaml }
 conform: {
   meta-merge: meta(1 // { a: 1 b: 2 } //<< { b: 3 c: 4 })
@@ -16,5 +19,6 @@ conform: {
   value-kept-deep: meta((annotated << { b: 2 }) lookup(:a))
   value-overridden: meta((annotated { a: 2 }) lookup(:a))
   suppressed-stays-hidden: annotated { b: 2 }
+  suppressed-block-on-right: { kept: 1 dropped: { a: 1 } unrendered }
   suppressed-overridden: annotated { hidden: "rendered" }
 }

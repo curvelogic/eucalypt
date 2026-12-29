@@ -73,7 +73,10 @@ Note that `<<` merges nested blocks but replaces lists entirely.
 
 A block can carry metadata of its own. `left right`, `merge(left, right)` and
 `left << right` all keep the metadata of the right-hand block. If only one of
-the two has metadata, the result has that. The two are never combined:
+the two has metadata, the result has that. The two are never combined. If the
+block has several layers of metadata, such as a doc string on its declaration
+and a `//` on its value, only the outermost is kept, which is the
+declaration's:
 
 ```eu
 left: { a: 1 } // { note: "left" }

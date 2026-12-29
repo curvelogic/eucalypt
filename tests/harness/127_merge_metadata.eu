@@ -70,6 +70,8 @@ catenation: {
   right: {y: 2} // {tag: :right}
   plain: {z: 3}
   layered: right // {tag: :outer}
+  ` "a doc string is an outer layer over the `//`, so a merge keeps it alone"
+  documented: {y: 2} // {tag: :inner}
   ` "a block with metadata that takes a calculation to reach"
   calculated(n): (n > 0) then(right, plain)
   ` "`f` applied to `x`, where `f` may be a function or a block"
@@ -78,12 +80,12 @@ catenation: {
   tags: [left right, left plain, plain right, plain plain,
          left calculated(1), left calculated(0),
          left layered, left right plain, left plain right, right left,
-         apply(right, left), {} right]
+         apply(right, left), {} right, left documented]
     map(tag)
   expected: [:right, :left, :right, :none,
              :right, :left,
              :outer, :right, :right, :left,
-             :right, :right]
+             :right, :right, :none]
 
   ` "`right` is used many times above, and keeps its own metadata and contents"
   unchanged: (right tag) = :right ∧ (right keys) = [:y]
@@ -94,7 +96,10 @@ catenation: {
   applied: 3 add-two
 
   ` "metadata made for one merge is held while a long calculation reaches the block it is on"
-  long: { items: range(0, 20000) count }.((items = 20000) then(plain, left))
+  long: {
+    items: range(0, 20000) count
+    result: (items = 20000) then(plain, left)
+  }.result
   noted(m): long // m
   merge-noted(l, n): l noted({ tag: "outer {n}" })
   held: tag(merge-noted({x: 1}, 1)) = "outer 1"

@@ -64,7 +64,11 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A closed record type rejects extra fields in the type checker too** (see *Fixed*): `--strict` can fail on a value with a field that its annotation does not name. Add `..` to the type to allow more fields.
 - **`T?` means null or `T`, and `T!` is new**: in an annotation, `T?` meant a `T` whose evaluation might fail, while `validate` and `as-spec` read it as null or `T`. It is now null or `T` everywhere, and `T!` is a `T` that may fail. Change `T?` to `T!` where the function can fail, as in `number → [a] → a!`. The prelude's `nth`, `lookup`, `lookup-in` and `parse-as` now have `T!` types. Warnings write `T | null` as `T?`, and `to-data` gives `[:t-partial, T]` for it and `[:t-fallible, T]` for `T!`.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
-- **`left right` keeps the metadata of the right-hand block** (see *Changed*): it kept the left's. Where the right-hand block is a `:suppress` declaration, the result is now left out of the output too, as `left << right` and `merge(left, right)` already were.
+- **`left right` keeps the metadata of the right-hand block** (see *Changed*): it kept the left's. Where the right-hand block is a `:suppress` declaration, the result is now left out of the output too, and where it has a YAML tag, the result is written with that tag, as with `left << right` and `merge(left, right)`.
+
+### Changed
+
+- **Every way to merge two blocks keeps the same metadata** — when both blocks have metadata, `left right` kept that of the left, where `left << right`, `merge(left, right)` and `deep-merge(left, right)` kept that of the right; and when only the right had any, `left right` dropped it. All four now keep the right's, as they do its values, or the left's if the right has none. The two are not combined, and of metadata in several layers only the outermost is kept. A loop that merges in a block with newly calculated metadata at each step, such as `st ({ a: 1 } // { step: i })`, now holds that metadata until it is read, so its memory can grow, as with the other three.
 
 ### Fixed
 
@@ -226,7 +230,6 @@ Each of these can change the output of, or fail, a program that ran under 0.16.3
 
 ### Changed
 
-- **Every way to merge two blocks keeps the same metadata** — when both blocks have metadata, `left right` kept that of the left, where `left << right`, `merge(left, right)` and `deep-merge(left, right)` kept that of the right; and when only the right had any, `left right` dropped it. All four now keep the right's, as they do its values, or the left's if the right has none. The two are not combined.
 - **VS Code extension: `semver` updated to 7.8.6.**
 
 ### Security

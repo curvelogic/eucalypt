@@ -13,6 +13,8 @@ value-overridden: {}
 suppressed-stays-hidden:
   a: 1
   b: 2
+suppressed-block-on-right:
+  kept: 1
 suppressed-overridden:
   a: 1
   hidden: rendered
