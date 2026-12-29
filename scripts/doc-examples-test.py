@@ -7,6 +7,7 @@ Usage:
 Each test writes a small docs/ tree and runs the script on it with a real eu.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -62,6 +63,12 @@ class DocExamples(unittest.TestCase):
         self.passes(page, "1 examples and 1 outputs tested")
         self.fails(page.replace("x: 2", "x: 3"), "docs/page.md:1",
                    "output on line 7", "differs")
+
+    def test_output_of_a_failed_example_is_not_counted(self):
+        page = fence("eu", "x: 1  # => 2") + fence("yaml", "x: 1")
+        self.fails(page, "0 examples and 0 outputs tested",
+                   "1 outputs not tested")
+        self.passes(page.replace("=> 2", "=> 1"), "1 examples and 1 outputs")
 
     def test_output_layout_counts(self):
         self.fails(fence("eu", "x: [1]") + fence("yaml", "x:", "- 1"), "differs")
@@ -125,6 +132,22 @@ class DocExamples(unittest.TestCase):
 
     def test_arrow_in_a_string_is_not_a_value(self):
         self.passes(fence("eu", 'x: "a#=> b"'))
+        self.passes(fence("eu", 'x: "a # => b"'))
+        self.passes(fence("eu", 'x: "a', '# => b"', 'y: 1  # => 1'))
+        self.fails(fence("eu", 'x: "a # => b"  # => "c"'), "differs")
+
+    def test_arrow_in_commented_out_code_is_not_a_value(self):
+        self.passes(fence("eu", "x: 1", "# z: 3  # => 3"))
+        self.fails(fence("eu", "x: 1  # one  # => 1"), "inside a comment")
+
+    def test_value_missing(self):
+        self.fails(fence("eu", "1 + 1  # =>", "# 3"), "no value after it")
+        self.fails(fence("eu", "x: 1  # =>"), "no value after it")
+
+    def test_expression_that_starts_with_a_minus(self):
+        page = fence("eu", "-5 abs") + fence("yaml", "5")
+        self.passes(page)
+        self.fails(page.replace("\n5\n", "\n6\n"), "differs")
 
     # Failures and warnings
 
@@ -138,11 +161,26 @@ class DocExamples(unittest.TestCase):
         self.fails(page.replace("'missing'", "'other'"), "message differs")
         self.fails(fence("eu,fails", "x: 1"), "it succeeds")
 
+    def test_expected_error_in_an_expression(self):
+        self.passes(fence("eu,fails", "x: missing", "x + 1"))
+        page = fence("eu,fails", "x: 1", "x + nothing") + fence(
+            "text", "error: unresolved variable 'nothing'", "...")
+        self.passes(page, "1 examples and 1 outputs")
+        self.fails(page.replace("'nothing'", "'other'"), "message differs")
+        self.fails(fence("eu,fails", "x: 1", "x + 1"), "it succeeds")
+        self.fails(fence("eu,fails", "x: missing", "1 + 1  # => 3"),
+                   "cannot be checked")
+
     def test_warning(self):
         code = ["x: { a: 1 a: 2 }"]
         self.fails(fence("eu", *code), "unexpected warning", "duplicate key")
         self.passes(fence("eu,warns", *code))
         self.fails(fence("eu,warns", "x: 1"), "there is no warning")
+
+    def test_warning_is_not_looked_for_in_the_output(self):
+        page = fence("eu", 'warning: "x"') + fence("yaml", "warning: x")
+        self.passes(page)
+        self.fails(page.replace("```eu", "```eu,warns"), "there is no warning")
 
     # Skipping
 
@@ -165,6 +203,15 @@ class DocExamples(unittest.TestCase):
     def test_misspelt_comment(self):
         self.fails("<!-- doctest setpu\nx: 1\n-->\n" + fence("eu", "y: 1"),
                    "comment not understood")
+        self.fails("<!--\nnotest: why -->\n" + fence("eu,notest", "x: 1"),
+                   "on the line that opens")
+
+    def test_comment_never_closed(self):
+        page = fence("eu", "x: 1") + "<!-- todo\n\n" + fence("eu", "x: gone")
+        self.fails(page, "docs/page.md:4", "comment is never closed")
+        self.fails({"page.md": page,
+                    "development/doc-examples.md": pending("page.md")},
+                   "comment is never closed")
 
     # Context
 
@@ -191,6 +238,18 @@ class DocExamples(unittest.TestCase):
         self.fails(fence("yaml,file=../data.yaml", "a: 1")
                    + fence("eu", "x: 1"), "outside")
 
+    def test_import_with_a_comment_after_it(self):
+        page = "<!-- doctest file=lib.eu\na: 7\n-->\n" + fence(
+            "eu", '{ import: "lib.eu" }  # the library', "b: a", "b + 1  # => 8")
+        self.passes(page)
+        self.fails(page.replace("=> 8", "=> 9"), "differs")
+
+    def test_file_with_a_name_the_script_uses(self):
+        for name in ("example.eu", "checks.eu", "before-1.eu"):
+            self.passes(fence(f"eu,file={name}", "a: 1") + fence("eu", "c: 3")
+                        + fence("eu,continues", f'{{ import: "{name}" }}',
+                                "b: a + c  # => 4"))
+
     def test_seed(self):
         self.passes(fence("eu,seed=1", "x: io.epoch-time number?"))
 
@@ -198,6 +257,13 @@ class DocExamples(unittest.TestCase):
         code = ['"echo hello" io.shell io.map(.exit-code)']
         self.passes(fence("eu,io", *code) + fence("yaml", "0"))
         self.fails(fence("eu", *code), "not permitted")
+
+    def test_value_of_an_io_action(self):
+        page = fence("eu,io", '"echo hello" io.shell io.map(.exit-code)  # => 0',
+                     "n: 1 + 1  # => 2")
+        self.passes(page)
+        self.fails(page.replace("=> 0", "=> 1"), "differs", "actual: 0")
+        self.fails(page.replace("=> 2", "=> 3"), "differs", "actual: 2")
 
     # Shell examples
 
@@ -214,6 +280,33 @@ class DocExamples(unittest.TestCase):
         self.assertEqual(status, 0, output)
         self.assertIn("runs rm", output)
         self.passes(fence("sh", "eu -e '1' 2>&1"), "1 examples")
+
+    def test_shell_finds_every_command(self):
+        for code in ("echo \"$(rm x; id)\"", "echo \"`rm x`\"", "echo $(rm x)",
+                     "echo \"a $(echo \"$(rm x)\")\"", "echo a \\\n| rm x",
+                     "a=$(rm x) eu -e 1", "(rm x)", "echo $'\\'' | rm x",
+                     "echo \"\\\"\" | rm x"):
+            self.passes(fence("sh", code) + fence("eu", "x: 1"),
+                        "1 examples", "1 skipped")
+        for code in ("echo \"$(echo a; echo b)\"", "echo 'a $(rm x)'",
+                     "echo a \\\n  b", "echo \"\\$(rm x)\""):
+            self.passes(fence("sh", code), "1 examples")
+
+    def test_timeout_stops_every_process(self):
+        name = f"doctest-{os.getpid()}"
+        for page in (fence("sh", f"cat /dev/zero {name} > /dev/null; echo"),
+                     fence("console", f"$ cat /dev/zero {name} > /dev/null; echo")):
+            status, output = run(page, "--timeout", "1")
+            self.assertEqual(status, 1, output)
+            self.assertIn("no result after 1s", output)
+            running = subprocess.run(["ps", "-A", "-o", "args"],
+                                     capture_output=True, text=True).stdout
+            self.assertNotIn(name, running)
+
+    def test_console_runs_only_known_commands(self):
+        page = fence("console", "$ echo a \\", "  b; rm x") + fence("eu", "x: 1")
+        self.passes(page, "1 examples", "1 skipped")
+        self.passes(fence("console", "$ echo a \\", "  b", "a b"), "1 examples")
 
     def test_console(self):
         page = fence("console", "$ eu -e '1 + 1'", "---", "2", "$ eu -e 3", "3")
@@ -234,6 +327,25 @@ class DocExamples(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertIn("exit status 1", output)
         self.assertNotIn("is converted", output)
+
+    def test_pending_page_enforces_only_running(self):
+        def check(text, status):
+            code, output = run({"page.md": text, "development/doc-examples.md":
+                                pending("page.md")})
+            self.assertEqual(code, status, output)
+
+        setup = "<!-- doctest setup\nbase: 1\n-->\n"
+        check(fence("eu,typo", "x: missing"), 1)
+        check(fence("eu,typo", "x: 1"), 0)
+        check(fence("eu,typo,notest", "x: missing"), 0)
+        check(fence("eu,fails", "x: missing") + fence("text", "wrong"), 0)
+        check(fence("eu,fails", "x: 1"), 1)
+        check(setup + fence("eu", "x: base  # => 2"), 0)
+        check(setup + fence("eu", "x: base + missing  # => 2"), 1)
+        check(fence("eu", "base: 1") + fence(
+            "eu,continues", "x: base", "x + 1  # => 3"), 0)
+        check(fence("eu", "base: 1") + fence(
+            "eu,continues", "x: base", "x + missing  # => 3"), 1)
 
     def test_converted_page_is_named(self):
         pages = {"page.md": fence("eu", "x: 1"),

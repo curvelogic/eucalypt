@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -67,7 +68,8 @@ SHELL_COMMANDS = {"eu", "echo", "printf", "cat"}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 WARNING = re.compile(r"^warning(\[[^\]]*\])?:", re.M)
 FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*(.*?)\s*$")
-ARROW = re.compile(r"(?:^|(?<=\s))#\s*=>\s?(.*)$")
+ARROW = re.compile(r"#\s*=>\s?(.*)$")
+INSTRUCTION = re.compile(r"<!--\s*(doctest|notest)\b")
 NAME = re.compile(r"^(?:[^\W\d][\w?!*-]*|'[^']+')$")
 
 
@@ -90,6 +92,7 @@ class Block:
     outputs: list = field(default_factory=list)
     before: list = field(default_factory=list)  # code this one continues
     fault: Optional[str] = None  # wrong before anything is run
+    unclosed: bool = False  # hides the rest of the page
 
     @property
     def label(self) -> str:
@@ -121,7 +124,15 @@ def read_page(text: str, page: str) -> list[Block]:
                 comment.append(lines[i])
             body = "\n".join(comment).strip()[4:].split("-->")[0]
             kind = body.strip()
-            if match := re.match(r"notest:\s*(.*)", kind, re.S):
+            if "-->" not in lines[i]:
+                blocks.append(Block(page, number, "", {}, "", unclosed=True,
+                                    fault="comment is never closed"))
+            elif (re.match(r"(doctest|notest)\b", kind)
+                    and not INSTRUCTION.match(line.lstrip())):
+                blocks.append(Block(page, number, "", {}, "", fault=(
+                    f"put '{kind.split()[0]}' on the line that opens the "
+                    "comment")))
+            elif match := re.match(r"notest:\s*(.*)", kind, re.S):
                 reason = " ".join(match.group(1).split())
             elif match := re.match(r"\s*doctest setup[ \t]*\n(.*)", body, re.S):
                 setup = match.group(1).rstrip()
@@ -169,7 +180,7 @@ def read_page(text: str, page: str) -> list[Block]:
         if not closed:
             fault = "block is never closed"
         block = Block(page, number, lang, options, "\n".join(body),
-                      reason, setup, fault=fault)
+                      reason, setup, fault=fault, unclosed=not closed)
         reason = None
         blocks.append(block)
 
@@ -201,6 +212,7 @@ def read_info(info: str) -> tuple[str, dict, Optional[str]]:
     """Split a fence's info string into a name and its options."""
     lang, *rest = [part.strip() for part in info.split(",")]
     options: dict = {}
+    fault = None
     if not lang:
         return "", options, "block has no fence name"
     if lang not in KNOWN:
@@ -210,8 +222,8 @@ def read_info(info: str) -> tuple[str, dict, Optional[str]]:
         if (key in FLAGS and not equals) or (key in VALUES and value):
             options[key] = value
         else:
-            return lang, options, f"unknown fence option '{part}'"
-    return lang, options, None
+            fault = fault or f"unknown fence option '{part}'"
+    return lang, options, fault
 
 
 # ── Splitting eucalypt source into declarations and expressions ──────
@@ -227,30 +239,42 @@ class Item:
     expected: Optional[str] = None
 
 
+def tokens(code: str):
+    """Yield (kind, start, end) for the code's strings, comments and characters.
+
+    The kinds are "string", which a quoted name counts as, "comment" and
+    "code", which is always one character.
+    """
+    i = 0
+    while i < len(code):
+        char, end, kind = code[i], i + 1, "code"
+        if char == '"':
+            kind = "string"
+            escapes = i > 0 and code[i - 1] in "ct"
+            while end < len(code) and code[end] != '"':
+                end += 2 if escapes and code[end] == "\\" else 1
+            end = min(end + 1, len(code))
+        elif char == "'" and (close := code.find("'", i + 1)) > 0:
+            kind, end = "string", close + 1
+        elif char == "#":
+            kind = "comment"
+            end = code.find("\n", i)
+            end = end if end >= 0 else len(code)
+        yield kind, i, end
+        i = end
+
+
 def scan(code: str):
     """Yield (index, character, depth) for code outside strings and comments."""
     depth = 0
-    i = 0
-    while i < len(code):
-        char = code[i]
-        if char == '"':
-            escapes = i > 0 and code[i - 1] in "ct"
-            i += 1
-            while i < len(code) and code[i] != '"':
-                i += 2 if escapes and code[i] == "\\" else 1
-        elif char == "'":
-            end = code.find("'", i + 1)
-            i = end if end > 0 else i
-        elif char == "#":
-            end = code.find("\n", i)
-            i = (end if end >= 0 else len(code)) - 1
-        else:
+    for kind, i, _ in tokens(code):
+        if kind == "code":
+            char = code[i]
             if char in ")]}›":
                 depth -= 1
             yield i, char, depth
             if char in "([{‹":
                 depth += 1
-        i += 1
 
 
 def balance(code: str) -> int:
@@ -261,24 +285,57 @@ def balance(code: str) -> int:
     return total
 
 
+@dataclass
+class Line:
+    """What a line of a block holds besides its text."""
+
+    comment: Optional[int] = None  # the column where its comment starts
+    quoted: bool = False  # it starts inside a string
+    opens: int = 0  # brackets it opens, less those it closes
+
+
+def layout(code: str) -> list[Line]:
+    """Describe each line, reading strings that run over several."""
+    lines = [Line() for _ in code.split("\n")]
+    number = start = 0  # the line, and the index where it starts
+    for kind, first, end in tokens(code):
+        if kind == "comment":
+            lines[number].comment = first - start
+        elif kind == "code":
+            char = code[first]
+            lines[number].opens += (char in "([{‹") - (char in ")]}›")
+        for i in range(first, end):
+            if code[i] == "\n":
+                number, start = number + 1, i + 1
+                lines[number].quoted = kind == "string"
+    return lines
+
+
 def split_items(code: str) -> tuple[list[Item], list[str]]:
     """Split a block into top-level items, attaching each `# =>` value.
 
-    Returns the items and a fault for each `# =>` with nothing to attach to.
+    Returns the items and a fault for each `# =>` that cannot be checked.
     """
     items: list[Item] = []
     faults: list[str] = []
     lines = code.split("\n")
+    about = layout(code)
     depth = 0
     i = 0
     while i < len(lines):
         line = lines[i]
-        arrow = ARROW.search(line)
-        source = line[: arrow.start()] if arrow else line
-        bare = source.strip()
+        number = i + 1
+        column = about[i].comment
+        comment = "" if column is None else line[column:]
+        source = line[:column]
+        arrow = ARROW.match(comment)
+        if not arrow and source.strip() and re.search(r"\s#\s*=>", comment):
+            faults.append(f"'# =>' on line {number} is inside a comment: put "
+                          "it straight after the code")
 
-        if bare and not bare.startswith("#"):
-            starts = depth == 0 and not line[0].isspace() and bare[0] not in ")]}›"
+        if source.strip():
+            starts = (depth == 0 and not about[i].quoted
+                      and not line[0].isspace() and line[0] not in ")]}›")
             metadata = items and items[-1].text.lstrip().startswith("`") and (
                 declaration_name(items[-1].text) is None)
             if items and (not starts or metadata):
@@ -286,7 +343,7 @@ def split_items(code: str) -> tuple[list[Item], list[str]]:
                 items[-1].last = i
             else:
                 items.append(Item(source.rstrip(), i, i))
-            depth = max(0, depth + balance(source))
+            depth = max(0, depth + about[i].opens)
 
         if arrow:
             value = arrow.group(1)
@@ -297,11 +354,13 @@ def split_items(code: str) -> tuple[list[Item], list[str]]:
                     break
                 value += "\n" + more.group(1)
                 i += 1
-            if depth > 0 or not items:
-                faults.append(f"'# =>' on line {i + 1} is inside a block or "
+            if not value.strip():
+                faults.append(f"'# =>' on line {number} has no value after it")
+            elif depth > 0 or not items:
+                faults.append(f"'# =>' on line {number} is inside a block or "
                               "list, so it cannot be checked")
             elif items[-1].expected is not None:
-                faults.append(f"second '# =>' on line {i + 1} for one item")
+                faults.append(f"second '# =>' on line {number} for one item")
             else:
                 items[-1].expected = value.strip()
         i += 1
@@ -401,28 +460,35 @@ class Runner:
         env = {**os.environ, "NO_COLOR": "1",
                "PATH": os.path.dirname(self.eu) + os.pathsep
                + os.environ.get("PATH", "")}
-        try:
-            result = subprocess.run(
-                command, cwd=cwd, env=env, text=True, timeout=self.timeout,
+        # In a group of its own, so that what bash started stops with it.
+        with subprocess.Popen(
+                command, cwd=cwd, env=env, text=True, start_new_session=True,
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT if merged else subprocess.PIPE)
-        except subprocess.TimeoutExpired:
-            raise Problem(f"no result after {self.timeout}s") from None
-        return Ran(result.returncode, ANSI.sub("", result.stdout),
-                   ANSI.sub("", result.stderr or ""))
+                stderr=subprocess.STDOUT if merged else subprocess.PIPE
+        ) as process:
+            try:
+                out, err = process.communicate(timeout=self.timeout)
+            except BaseException as error:
+                os.killpg(process.pid, signal.SIGKILL)
+                if isinstance(error, subprocess.TimeoutExpired):
+                    raise Problem(
+                        f"no result after {self.timeout}s") from None
+                raise
+        return Ran(process.returncode, ANSI.sub("", out),
+                   ANSI.sub("", err or ""))
 
 
 def check_ran(block: Block, ran: Ran) -> None:
     """Fail an example whose exit status or warnings the page doesn't state."""
-    messages = ran.err if ran.err else ran.out
     if block.has("fails"):
         if ran.status == 0:
             raise Problem("marked 'fails', but it succeeds")
     elif ran.status != 0:
-        raise Problem(f"exit status {ran.status}\n{messages.strip()}")
-    warned = bool(WARNING.search(messages))
+        raise Problem(f"exit status {ran.status}\n"
+                      f"{(ran.err or ran.out).strip()}")
+    warned = bool(WARNING.search(ran.err))
     if warned and not (block.has("warns") or block.has("fails")):
-        raise Problem(f"unexpected warning\n{messages.strip()}")
+        raise Problem(f"unexpected warning\n{ran.err.strip()}")
     if block.has("warns") and not warned:
         raise Problem("marked 'warns', but there is no warning")
 
@@ -474,36 +540,60 @@ def eu_command(block: Block, runner: Runner) -> list[str]:
     return command
 
 
+def spare_name(block: Block, name: str) -> str:
+    """Return the name, changed if the page has a file that is called it."""
+    path = Path(name)
+    n = 1
+    while name in block.files:
+        name = f"{path.stem}-{n}{path.suffix}"
+        n += 1
+    return name
+
+
+def write_context(block: Block, directory: str) -> list[str]:
+    """Write the setup and the code continued; return the files' names."""
+    inputs = []
+    for n, code in enumerate([block.setup, *block.before]):
+        if code:
+            inputs.append(spare_name(block, f"before-{n}.eu"))
+            Path(directory, inputs[-1]).write_text(
+                prepare(Block("", 0, "eu", {}, code)).source)
+    return inputs
+
+
 def test_eu(block: Block, runner: Runner, directory: str) -> None:
     program = prepare(block)
     if program.faults:
         raise Problem("\n".join(program.faults))
-    name = block.options.get("file") or "example.eu"
-    inputs = []
-    for n, code in enumerate([block.setup, *block.before]):
-        if code:
-            inputs.append(f"before-{n}.eu")
-            Path(directory, inputs[-1]).write_text(
-                prepare(Block("", 0, "eu", {}, code)).source)
-    if program.expression and not block.outputs and program.checks[0][2]:
+    if block.has("fails") and any(c[2] is not None for c in program.checks):
+        raise Problem("marked 'fails', so its '# =>' cannot be checked")
+    name = block.options.get("file") or spare_name(block, "example.eu")
+    inputs = write_context(block, directory)
+    if (program.expression and not block.outputs
+            and program.checks[0][2] is not None):
         pass  # its value is checked below
     elif program.source.strip() or program.expression:
         if program.expression:
-            last = ["-e", program.expression]
-            program.checks = [c for c in program.checks if c[2]]
+            last = [f"-e={program.expression}"]
+            program.checks = [c for c in program.checks if c[2] is not None]
         else:
             Path(directory, name).write_text(program.source)
             inputs.append(name)
             last = []
         command = [*eu_command(block, runner), *inputs, *last]
         ran = runner.run(command, directory)
+        if block.has("fails") and ran.status == 0 and program.checks:
+            # The declarations are sound, so an expression has to fail.
+            command = write_checks(block, program.checks, runner, inputs,
+                                   directory)
+            ran = runner.run(command, directory)
         check_ran(block, ran)
         for output in block.outputs:
             with_context(output, lambda o=output: compare_eu(
                 block, o, ran, runner, command, directory))
     elif block.outputs:
         raise Problem("shows an output, but has no declarations to render")
-    if program.checks:
+    if program.checks and not block.has("fails"):
         check_values(block, program.checks, runner, inputs, directory)
 
 
@@ -533,8 +623,8 @@ def compare_eu(block, output, ran, runner, command, directory) -> None:
     compare(output.code, actual)
 
 
-def check_values(block, checks, runner, inputs, directory) -> None:
-    """Evaluate each expression and the value beside it, and compare them."""
+def write_checks(block, checks, runner, inputs, directory) -> list[str]:
+    """Write a file that evaluates the checks; return the command to run it."""
     parts = []
     for n, (_, expression, expected) in enumerate(checks):
         parts.append(f"doctest-actual-{n}: ({expression}\n)")
@@ -542,65 +632,123 @@ def check_values(block, checks, runner, inputs, directory) -> None:
             parts.append(f"doctest-shown-{n}: ({expected}\n)")
             parts.append(f"doctest-same-{n}: "
                          f"doctest-actual-{n} = doctest-shown-{n}")
-    Path(directory, "checks.eu").write_text("\n".join(parts) + "\n")
-    ran = runner.run([*eu_command(block, runner), *inputs, "checks.eu",
-                      "-x", "json"], directory)
+    name = spare_name(block, "checks.eu")
+    Path(directory, name).write_text("\n".join(parts) + "\n")
+    return [*eu_command(block, runner), *inputs, name, "-x", "json"]
+
+
+def check_values(block, checks, runner, inputs, directory) -> None:
+    """Evaluate each expression and the value beside it, and compare them."""
+    ran = runner.run(write_checks(block, checks, runner, inputs, directory),
+                     directory)
     check_ran(block, ran)
-    values = json.loads(ran.out)
+    values = read_json(ran)
+    if not isinstance(values, dict):
+        raise Problem("its values cannot be read, so they are not checked")
     for n, (line, expression, expected) in enumerate(checks):
-        if expected is None:
+        if expected is None or values.get(f"doctest-same-{n}") is True:
             continue
         actual = values.get(f"doctest-actual-{n}")
-        if values.get(f"doctest-same-{n}") is not True:
-            raise Problem(
-                f"value on line {line + 1} differs from the page\n"
-                f"  {' '.join(expression.split())}\n"
-                f"shown:  {expected}\n"
-                f"actual: {json.dumps(actual, ensure_ascii=False)}")
+        if block.has("io"):
+            # An IO action runs only as the value of the whole program.
+            def evaluate(code):
+                return read_json(runner.run(
+                    [*eu_command(block, runner), *inputs, f"-e={code}",
+                     "-x", "json"], directory))
+
+            if evaluate(f"({expression}\n) io.map(= ({expected}\n))") is True:
+                continue
+            actual = evaluate(expression)
+        raise Problem(
+            f"value on line {line + 1} differs from the page\n"
+            f"  {' '.join(expression.split())}\n"
+            f"shown:  {expected}\n"
+            f"actual: {json.dumps(actual, ensure_ascii=False)}")
+
+
+def read_json(ran: Ran):
+    """Return what a command printed, or None if it failed."""
+    try:
+        return json.loads(ran.out) if ran.status == 0 else None
+    except ValueError:
+        return None
 
 
 # ── Shell examples ───────────────────────────────────────────────────
 
 
 def shell_commands(code: str) -> list[str]:
-    """Return the first word of every command in a shell example."""
-    words, word, quote, first = [], "", None, True
-    i = 0
+    """Return the first word of every command in a shell example.
 
-    def finish():
-        nonlocal word, first
-        if word and first and not re.match(r"^\w+=", word):
-            words.append(word)
-            first = False
-        word = ""
+    Commands inside `$(…)` and backticks count, in double quotes as well.
+    What this cannot read, such as a here-document, gives words that are no
+    known command, so the example is skipped.
+    """
+    words: list[str] = []
 
-    while i < len(code):
-        char = code[i]
-        if quote:
-            if char == quote:
-                quote = None
-            elif char == "\\" and quote == '"':
+    def substitution(i: int) -> Optional[int]:
+        """Read a substitution that starts at i, and return where it ends."""
+        if code[i] == "`":
+            return commands(i + 1, "`")
+        if code.startswith("$(", i):
+            return commands(i + 2, ")")
+        return None
+
+    def commands(i: int, end: str) -> int:
+        """Read commands up to the end character, and return its index."""
+        word, first = "", True
+
+        def finish():
+            nonlocal word, first
+            if word and first and not re.match(r"^\w+=", word):
+                words.append(word)
+                first = False
+            word = ""
+
+        while i < len(code) and code[i] != end:
+            char = code[i]
+            if (after := substitution(i)) is not None:
+                word += "$()"
+                i = after
+            elif char == '"':
+                word += char
                 i += 1
-            word += char
-        elif char in "'\"":
-            quote = char
-            word += char
-        elif char == "\\":
+                while i < len(code) and code[i] != '"':
+                    if (after := substitution(i)) is not None:
+                        i = after
+                    elif code[i] == "\\":
+                        i += 1
+                    i += 1
+            elif char == "'":
+                escapes = word.endswith("$")
+                word += char
+                i += 1
+                while i < len(code) and code[i] != "'":
+                    i += 2 if escapes and code[i] == "\\" else 1
+            elif char == "\\":
+                i += 1
+                word += code[i : i + 1].strip("\n")
+            elif char == "#" and not word:
+                while i + 1 < len(code) and code[i + 1] != "\n":
+                    i += 1
+            elif char == "&" and i and code[i - 1] == ">":
+                word += char  # 2>&1 is not a new command
+            elif char == "(":
+                finish()
+                i = commands(i + 1, ")")
+                first = True
+            elif char in "|;&\n)":
+                finish()
+                first = True
+            elif char.isspace():
+                finish()
+            else:
+                word += char
             i += 1
-        elif char == "#" and not word:
-            while i + 1 < len(code) and code[i + 1] != "\n":
-                i += 1
-        elif char == "&" and i and code[i - 1] == ">":
-            word += char  # 2>&1 is not a new command
-        elif char in "|;&\n(":
-            finish()
-            first = True
-        elif char.isspace():
-            finish()
-        else:
-            word += char
-        i += 1
-    finish()
+        finish()
+        return i
+
+    commands(0, "")
     return words
 
 
@@ -628,10 +776,10 @@ def test_shell(block: Block, runner: Runner, directory: str) -> None:
             o.code, ran.err if message else ran.out))
 
 
-def test_console(block: Block, runner: Runner, directory: str) -> None:
-    """Run each `$ command` and compare what follows it."""
+def console_steps(code: str) -> list[tuple[str, list[str]]]:
+    """Split a transcript into its commands and the lines after each."""
     steps: list[tuple[str, list[str]]] = []
-    for line in block.code.split("\n"):
+    for line in code.split("\n"):
         if line.startswith("$ "):
             steps.append((line[2:], []))
         elif not steps:
@@ -640,8 +788,13 @@ def test_console(block: Block, runner: Runner, directory: str) -> None:
             steps[-1] = (steps[-1][0] + "\n" + line, [])
         else:
             steps[-1][1].append(line)
+    return steps
+
+
+def test_console(block: Block, runner: Runner, directory: str) -> None:
+    """Run each `$ command` and compare what follows it."""
     failed = False
-    for command, shown in steps:
+    for command, shown in console_steps(block.code):
         ran = run_shell(command, runner, directory, merged=True)
         if ran.status and not block.has("fails"):
             raise Problem(f"exit status {ran.status}\n{ran.out.strip()}")
@@ -657,7 +810,7 @@ def test_console(block: Block, runner: Runner, directory: str) -> None:
 @dataclass
 class Result:
     block: Block
-    status: str  # tested, skipped, file, output, problem
+    status: str  # tested, skipped, file, output, unchecked, problem
     detail: str = ""
     broken: bool = False  # fails even on a page not yet converted
 
@@ -671,16 +824,22 @@ def skip_reason(block: Block) -> Optional[str]:
     if block.lang == "sh" and (command := other_command(block.code)):
         return f"runs {command}"
     if block.lang == "console":
-        code = "\n".join(line[2:] for line in block.code.split("\n")
-                         if line.startswith("$ "))
-        if command := other_command(code):
-            return f"runs {command}"
+        try:
+            steps = console_steps(block.code)
+        except Problem:
+            return None  # running it reports the problem
+        for code, _ in steps:
+            if command := other_command(code):
+                return f"runs {command}"
     return None
 
 
 def test_block(block: Block, runner: Runner) -> Result:
     if block.fault:
-        return Result(block, "problem", block.fault)
+        broken = block.unclosed or (
+            block.lang == "eu" and not block.has("notest")
+            and fails_alone(block, runner))
+        return Result(block, "problem", block.fault, broken)
     if block.output_of is not None:
         source = block.output_of
         reason = None if source.fault else skip_reason(source)
@@ -711,26 +870,64 @@ def test_block(block: Block, runner: Runner) -> Result:
     except Problem as problem:
         return Result(block, "problem", str(problem),
                       block.lang == "eu" and fails_alone(block, runner))
+    except Exception as error:  # name the page, and go on to the next block
+        return Result(block, "problem", f"the script failed: {error!r}", True)
     finally:
         shutil.rmtree(directory, ignore_errors=True)
     return Result(block, "tested")
 
 
 def fails_alone(block: Block, runner: Runner) -> bool:
-    """Is this an eu block that does not even run as it is written?
+    """Is this an eu block that does not run, or that wrongly does?
 
-    This is the check that applies to a page not yet converted.
+    This is the check that applies to a page not yet converted. It ignores
+    values, warnings, messages and outputs, and reads the block either way:
+    with its expressions evaluated apart, or just as it is written. A block
+    without a declaration is not checked.
     """
     if not any(":" in line for line in block.code.split("\n")
                if not line.strip().startswith("#")):
         return False
+    ways = (run_apart, run_as_written)
+    return not any(way(block, runner) != block.has("fails") for way in ways)
+
+
+def run_as_written(block: Block, runner: Runner) -> bool:
+    """Does the block run as one file, after its setup?"""
     with tempfile.TemporaryDirectory(prefix="doctest-") as directory:
-        Path(directory, "example.eu").write_text(block.code + "\n")
-        command = [*eu_command(block, runner), "example.eu"]
         try:
-            return runner.run(command, directory).status != 0
+            write_files(block, directory)
+            name = spare_name(block, "example.eu")
+            Path(directory, name).write_text(block.code + "\n")
+            inputs = write_context(block, directory)
+            command = [*eu_command(block, runner), *inputs, name]
+            return runner.run(command, directory).status == 0
         except Problem:
-            return True
+            return False
+
+
+def run_apart(block: Block, runner: Runner) -> bool:
+    """Do the block's declarations run, and then its expressions?"""
+    program = prepare(block)
+    checks = [(line, expression, None)
+              for line, expression, _ in program.checks]
+    with tempfile.TemporaryDirectory(prefix="doctest-") as directory:
+        try:
+            write_files(block, directory)
+            inputs = write_context(block, directory)
+            commands = []
+            if program.source.strip() and not program.expression:
+                name = spare_name(block, "example.eu")
+                Path(directory, name).write_text(program.source)
+                inputs.append(name)
+                commands.append([*eu_command(block, runner), *inputs])
+            if checks:
+                commands.append(
+                    write_checks(block, checks, runner, inputs, directory))
+            return all(runner.run(command, directory).status == 0
+                       for command in commands)
+        except Problem:
+            return False
 
 
 def pending_pages(project: Path) -> set[str]:
@@ -797,6 +994,14 @@ def main() -> int:
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(lambda b: test_block(b, runner), blocks))
 
+    # An output was compared only if nothing went wrong with its example.
+    became = {id(result.block): result.status for result in results}
+    for result in results:
+        if (result.status == "output"
+                and became[id(result.block.output_of)] != "tested"):
+            result.status = "unchecked"
+            result.detail = "its example has a problem"
+
     failures = 0
     waiting: Counter = Counter()  # by page
     problems: Counter = Counter()
@@ -817,7 +1022,7 @@ def main() -> int:
                 print(f"      {line}")
         elif args.verbose:
             detail = result.detail.split("\n")[0]
-            print(f"{status:8}{block.label}{'  ' + detail if detail else ''}")
+            print(f"{status:10}{block.label}{'  ' + detail if detail else ''}")
 
     # Only a note: were it a failure, the fix to a page's last problem would
     # break another branch that merges beside it.
@@ -832,6 +1037,9 @@ def main() -> int:
     print(f"\n{len(results)} blocks: {counts['tested']} examples and "
           f"{counts['output']} outputs tested, {counts['file']} files, "
           f"{counts['skipped']} skipped with a reason, {untagged} untagged")
+    if counts["unchecked"]:
+        print(f"{counts['unchecked']} outputs not tested, as their examples "
+              "have problems")
     if counts["waiting"]:
         print(f"{counts['waiting']} problems on {len(+waiting)} pages not yet "
               "converted (--problems shows them)")
