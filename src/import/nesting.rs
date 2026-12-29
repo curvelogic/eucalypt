@@ -63,6 +63,9 @@ struct TomlNesting {
     dots: usize,
     /// The levels that the header being read adds to its key's.
     header: Option<usize>,
+    /// Whether the last header has no closing bracket. `toml` then goes on
+    /// looking for its key, to the end of the next header or of the text.
+    unclosed: bool,
     /// How many `[[a]]` headers there have been. A dotted header goes through
     /// the last item of each array of tables it names, which is a level more.
     arrays: usize,
@@ -78,12 +81,17 @@ impl TomlNesting {
             level: 0,
             dots: 0,
             header: None,
+            unclosed: false,
             arrays: 0,
         }
     }
 
     fn depth(&self) -> usize {
-        let through_arrays = self.header.map_or(0, |_| self.dots.min(self.arrays));
+        let through_arrays = if self.header.is_some() || self.unclosed {
+            self.dots.min(self.arrays)
+        } else {
+            0
+        };
         self.level + self.dots + through_arrays
     }
 
@@ -94,6 +102,9 @@ impl TomlNesting {
     }
 
     fn start_header(&mut self, levels: usize, at: Span) {
+        // The next header takes the place of one that is not closed, but it
+        // is an array of tables if that was.
+        let levels = if self.unclosed { 2 } else { levels };
         self.header = Some(levels);
         self.level = levels;
         self.dots = 0;
@@ -101,11 +112,12 @@ impl TomlNesting {
     }
 
     /// End a header, which a mistake can leave without its bracket.
-    fn end_header(&mut self) {
+    fn end_header(&mut self, closed: bool) {
         let depth = self.depth();
         if let Some(levels) = self.header.take() {
             self.table = depth;
             self.arrays += levels - 1;
+            self.unclosed = !closed;
             self.level = depth;
             self.dots = 0;
         }
@@ -113,6 +125,8 @@ impl TomlNesting {
 
     /// Enter a bracket, unless that is past the limit.
     fn enter(&mut self, at: Span) -> bool {
+        // A mistake can leave out the `=` that ends a key.
+        self.level += self.dots;
         self.open.push(self.level);
         self.level += 1;
         self.dots = 0;
@@ -137,13 +151,13 @@ impl EventReceiver for TomlNesting {
         self.start_header(1, at);
     }
     fn std_table_close(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
-        self.end_header();
+        self.end_header(true);
     }
     fn array_table_open(&mut self, at: Span, _error: &mut dyn ErrorSink) {
         self.start_header(2, at);
     }
     fn array_table_close(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
-        self.end_header();
+        self.end_header(true);
     }
     fn inline_table_open(&mut self, at: Span, _error: &mut dyn ErrorSink) -> bool {
         self.enter(at)
@@ -169,8 +183,11 @@ impl EventReceiver for TomlNesting {
         self.next();
     }
     fn newline(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
-        self.end_header();
-        self.next();
+        self.end_header(false);
+        // Inside brackets, a line can end between a key and its value.
+        if self.open.is_empty() {
+            self.next();
+        }
     }
 }
 
@@ -379,6 +396,7 @@ pub(super) fn steps_of_aliases(depth: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use toml::de::{DeTable, DeValue};
 
     #[test]
     fn toml_nests_by_brackets_and_dotted_keys() {
@@ -398,6 +416,8 @@ mod tests {
             ("  [a.b] # x\n  c = [[1]]", 4),
             ("[[a]]\n[[a.b]]\n[a.b.c]\nd = 1", 5),
             ("a = [\n[1],\n[2]\n]\nb = [1]", 2),
+            ("a = {b.c\n= {d.e # x\n= 1}}", 4),
+            ("a = {\nb.c = 1,\nd.e = 1,\nf.g = [\n1,\n2]\n}\nh.i = 1", 3),
             ("a = [1.5, 2.5, 3.5, 4.5]", 1),
             ("a = 1979-05-27T07:32:00.5Z", 0),
             // Brackets in strings, keys and comments are not nesting.
@@ -423,6 +443,10 @@ mod tests {
             ("a = ", "{x]"),
             ("a = ", "[=[}"),
             ("a = ", "{b=[}"),
+            ("a = ", "{b.c\n= "),
+            ("a = ", "{b.c # x\n= "),
+            ("a = ", "{b.c ["),
+            ("a = {b", ".b"),
             ("a = \"\\\n b = ", "[1, "),
             ("a = \"\\\n b", ".b"),
             ("[a\n b = ", "["),
@@ -432,6 +456,52 @@ mod tests {
             let text = format!("{start}{}", unit.repeat(100));
             assert!(toml_past_limit(&text, 99).is_some(), "{text}");
         }
+    }
+
+    /// The most levels of arrays and tables around anything in `value`.
+    fn depth_of(value: &DeValue) -> usize {
+        let deepest = match value {
+            DeValue::Array(items) => items.iter().map(|v| depth_of(v.get_ref())).max(),
+            DeValue::Table(table) => table.values().map(|v| depth_of(v.get_ref())).max(),
+            _ => return 0,
+        };
+        1 + deepest.unwrap_or(0)
+    }
+
+    /// Whatever the text, what `toml` makes of it, mistakes and all, nests no
+    /// deeper than was found.
+    #[test]
+    fn toml_nests_no_deeper_than_was_found() {
+        const PARTS: [&str; 22] = [
+            "[", "]", "{", "}", "[[", "]]", "=", ".", ",", "\n", " ", "a", "b.c", "a = ", "1",
+            "2.5", "\"", "'", "\"\"\"", "#x\n", "\\", "a.b\n= ",
+        ];
+        let mut random = 1u64;
+        let mut pick = |n: usize| {
+            random = random
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (random >> 33) as usize % n
+        };
+        let mut deepest = 0;
+        for _ in 0..200_000 {
+            let start = ["", "a = ", "x = {", "[a.b]\n", "[[a]]\n"][pick(5)];
+            let mut text = start.to_string();
+            for _ in 0..pick(16) {
+                text.push_str(PARTS[pick(PARTS.len())]);
+            }
+            let (table, _) = DeTable::parse_recoverable(&text);
+            // The document is a table too, and is not counted.
+            let depth = depth_of(&DeValue::Table(table.clone().into_inner())) - 1;
+            deepest = deepest.max(depth);
+            if depth > 0 {
+                assert!(
+                    toml_past_limit(&text, depth - 1).is_some(),
+                    "{depth}: {text:?}"
+                );
+            }
+        }
+        assert!(deepest > 5, "the texts nest: {deepest}");
     }
 
     #[test]
