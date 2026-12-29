@@ -770,9 +770,14 @@ impl Checker {
     /// `erase_type_vars` still handles them. It is an error for the result to
     /// be too deep for the checker's recursion.
     fn resolve_aliases_in_type(&self, ty: Type) -> Result<Type, parse::ParseError> {
-        self.aliases
-            .resolve(self.aliases.here(ty))
-            .map(flatten_unions)
+        self.aliases.resolve(self.aliases.here(ty))
+    }
+
+    /// [`Self::resolve_aliases_in_type`], for a type that the checker is to
+    /// check against, with its unions flattened ([`flatten_unions`]). A type
+    /// string that the program uses as data keeps the form it was written in.
+    fn resolve_annotation(&self, ty: Type) -> Result<Type, parse::ParseError> {
+        self.resolve_aliases_in_type(ty).map(flatten_unions)
     }
 
     /// Run `f` with the aliases of the `types:` block of `meta` in scope.
@@ -890,7 +895,7 @@ impl Checker {
     /// scope already.
     fn annotation_in_scope(&mut self, meta: &RcExpr) -> Option<ParsedAnnotation> {
         let (type_str, (ty, constraints, asserted, is_hint)) = self.parse_annotation(meta)?;
-        match self.resolve_aliases_in_type(ty) {
+        match self.resolve_annotation(ty) {
             Ok(ty) => {
                 self.warn_deprecated_syntax(meta.smid(), &type_str);
                 Some((ty, constraints, asserted, is_hint))
@@ -1453,7 +1458,7 @@ impl Checker {
         // differently worded diagnostic.
         let parsed = parse::parse_type(&type_str).ok()?;
         let wrapper = self
-            .with_types_of(meta, |checker| checker.resolve_aliases_in_type(parsed))
+            .with_types_of(meta, |checker| checker.resolve_annotation(parsed))
             .ok()?;
         let mut free = infer_scheme(wrapper.clone()).vars;
         let mut seen = HashSet::new();
@@ -2241,7 +2246,7 @@ impl Checker {
     /// the unification fails (e.g. `val_type = string` vs wrapper `[a]`).
     fn infer_elem_type_from_hint_str(&mut self, hint_str: &str, val_type: &Type) -> Option<Type> {
         let parsed = parse::parse_type(hint_str).ok()?;
-        let resolved = self.resolve_aliases_in_type(parsed).ok()?;
+        let resolved = self.resolve_annotation(parsed).ok()?;
         let scheme = infer_scheme(resolved);
         let freshened = freshen(&scheme, &mut self.var_counter);
 
