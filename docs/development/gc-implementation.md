@@ -388,6 +388,22 @@ Heap objects implement the `GcScannable` trait:
   misses is the use-after-free `EU_GC_VERIFY` exists to catch
 - **Collector scope** ensures lifetime safety
 
+Tracing fails closed, so that a pointer nobody decided how to trace is a
+compile error and not a use-after-free:
+
+- Neither method has a default. A type with nothing to rewrite says so with
+  an empty `scan_and_update`.
+- `StgObject`, which `alloc` requires, requires `GcScannable`: a type that
+  cannot be traced cannot be allocated.
+- Every tracer names each field of its type, with no `..`, and each kind of
+  `Native`, `DictKey`, `Primitive` and `BcContinuation`, with no wildcard arm
+  (`clippy::wildcard_enum_match_arm` is denied there). Adding a field or a
+  kind stops the build at each tracer until its tracing is decided. Keep it
+  so: write `field: _` with the reason when a field holds no heap pointer.
+
+The compiler cannot tell a wrong decision from a right one, nor whether
+`scan` and `scan_and_update` agree; `EU_GC_VERIFY=2` checks the second.
+
 *Implementation*: `GcScannable` and `ScanPtr` in
 `src/eval/memory/collect.rs`.
 

@@ -181,20 +181,7 @@ impl BcContinuation {
     }
 }
 
-/// Mark and push the environment of a single `BcClosure` for GC scanning.
-/// Unlike `cont::scan_syn_closure`, there is no code pointer to mark.
-fn scan_bc_closure<'a>(
-    closure: &'a BcClosure,
-    scope: &'a dyn CollectorScope,
-    marker: &mut CollectorHeapView<'a>,
-    out: &mut Vec<ScanPtr<'a>>,
-) {
-    let env = closure.env();
-    if marker.mark(env) {
-        out.push(ScanPtr::from_non_null(scope, env));
-    }
-}
-
+#[deny(clippy::wildcard_enum_match_arm)]
 impl GcScannable for BcContinuation {
     fn scan<'a>(
         &'a self,
@@ -204,9 +191,11 @@ impl GcScannable for BcContinuation {
     ) {
         match self {
             BcContinuation::Branch {
+                min_tag: _,
                 branch_table,
+                fallback: _,
                 environment,
-                ..
+                annotation: _,
             } => {
                 // The branch table is a heap `Array`, so its backing is
                 // marked/evacuated — but its entries are inert `CodeRef`s,
@@ -217,12 +206,23 @@ impl GcScannable for BcContinuation {
                     out.push(ScanPtr::from_non_null(scope, *environment));
                 }
             }
-            BcContinuation::Update { .. } => {
+            BcContinuation::Update {
+                bindings: _,
+                index: _,
+                annotation: _,
+            } => {
                 // Weak: the slot's backing is kept only if something else
                 // reaches it; `release_unreachable_slot` clears it otherwise
                 // (eu-x4ygj).
             }
-            BcContinuation::BranchPredecoded { environment, .. } => {
+            BcContinuation::BranchPredecoded {
+                min_tag: _,
+                branch_start: _,
+                branch_len: _,
+                fallback: _,
+                environment,
+                annotation: _,
+            } => {
                 // The branch run lives in the off-heap `branches` pool; the
                 // `(start, len)`/`fallback`/`min_tag` fields are inert scalars.
                 // Only the case environment is a GC pointer.
@@ -230,40 +230,63 @@ impl GcScannable for BcContinuation {
                     out.push(ScanPtr::from_non_null(scope, *environment));
                 }
             }
-            BcContinuation::ApplyTo { args, .. } => {
+            BcContinuation::ApplyTo {
+                args,
+                annotation: _,
+            } => {
                 if marker.scan_backing(args, scope, out) {
                     for arg in args.iter() {
                         out.push(ScanPtr::new(scope, arg));
                     }
                 }
             }
-            BcContinuation::DeMeta { environment, .. } => {
+            BcContinuation::DeMeta {
+                handler: _,
+                or_else: _,
+                environment,
+                annotation: _,
+            } => {
                 // `handler`/`or_else` are inert `CodeRef`s — not traced.
                 if marker.mark(*environment) {
                     out.push(ScanPtr::from_non_null(scope, *environment));
                 }
             }
-            BcContinuation::SeqBind { environment, .. } => {
+            BcContinuation::SeqBind {
+                body: _,
+                environment,
+                annotation: _,
+            } => {
                 // `body` is an inert `CodeRef` — not traced.
                 if marker.mark(*environment) {
                     out.push(ScanPtr::from_non_null(scope, *environment));
                 }
             }
             BcContinuation::LookupLitForce {
-                default_closure, ..
+                key: _,
+                smid: _,
+                default_closure,
+                annotation: _,
             } => {
-                scan_bc_closure(default_closure, scope, marker, out);
+                default_closure.scan(scope, marker, out);
             }
             BcContinuation::CaptureEnd => {
                 // No heap pointers to scan.
             }
-            BcContinuation::FusedPrimopLeft { environment, .. } => {
+            BcContinuation::FusedPrimopLeft {
+                primop_id: _,
+                right: _,
+                environment,
+                annotation: _,
+            } => {
                 if marker.mark(*environment) {
                     out.push(ScanPtr::from_non_null(scope, *environment));
                 }
             }
             BcContinuation::FusedPrimopRight {
-                left, environment, ..
+                primop_id: _,
+                left,
+                environment,
+                annotation: _,
             } => {
                 if marker.mark(*environment) {
                     out.push(ScanPtr::from_non_null(scope, *environment));
@@ -280,9 +303,11 @@ impl GcScannable for BcContinuation {
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
         match self {
             BcContinuation::Branch {
+                min_tag: _,
                 branch_table,
+                fallback: _,
                 environment,
-                ..
+                annotation: _,
             } => {
                 // Update the backing ptr if the branch_table was evacuated.
                 // Entries are inert `CodeRef`s and need no per-entry fixup.
@@ -291,47 +316,81 @@ impl GcScannable for BcContinuation {
                     *environment = new;
                 }
             }
-            BcContinuation::Update { bindings, .. } => {
+            BcContinuation::Update {
+                bindings,
+                index: _,
+                annotation: _,
+            } => {
                 // A live slot's backing may have been evacuated; a cleared
                 // one has no backing and is left alone.
                 heap.update_backing(bindings);
             }
-            BcContinuation::BranchPredecoded { environment, .. } => {
+            BcContinuation::BranchPredecoded {
+                min_tag: _,
+                branch_start: _,
+                branch_len: _,
+                fallback: _,
+                environment,
+                annotation: _,
+            } => {
                 // Only the environment can be forwarded; the pool indices,
                 // fallback ordinal and min_tag are inert.
                 if let Some(new) = heap.forwarded_to(*environment) {
                     *environment = new;
                 }
             }
-            BcContinuation::ApplyTo { args, .. } => {
+            BcContinuation::ApplyTo {
+                args,
+                annotation: _,
+            } => {
                 heap.update_backing(args);
                 for closure in args.iter_mut() {
                     closure.scan_and_update(heap);
                 }
             }
-            BcContinuation::DeMeta { environment, .. } => {
+            BcContinuation::DeMeta {
+                handler: _,
+                or_else: _,
+                environment,
+                annotation: _,
+            } => {
                 if let Some(new) = heap.forwarded_to(*environment) {
                     *environment = new;
                 }
             }
-            BcContinuation::SeqBind { environment, .. } => {
+            BcContinuation::SeqBind {
+                body: _,
+                environment,
+                annotation: _,
+            } => {
                 if let Some(new) = heap.forwarded_to(*environment) {
                     *environment = new;
                 }
             }
             BcContinuation::LookupLitForce {
-                default_closure, ..
+                key: _,
+                smid: _,
+                default_closure,
+                annotation: _,
             } => {
                 default_closure.scan_and_update(heap);
             }
             BcContinuation::CaptureEnd => {}
-            BcContinuation::FusedPrimopLeft { environment, .. } => {
+            BcContinuation::FusedPrimopLeft {
+                primop_id: _,
+                right: _,
+                environment,
+                annotation: _,
+            } => {
                 if let Some(new) = heap.forwarded_to(*environment) {
                     *environment = new;
                 }
             }
             BcContinuation::FusedPrimopRight {
-                left, environment, ..
+                primop_id: _,
+                left,
+                environment,
+                annotation: _,
             } => {
                 if let Some(new) = heap.forwarded_to(*environment) {
                     *environment = new;
