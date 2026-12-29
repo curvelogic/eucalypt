@@ -9998,6 +9998,11 @@ pub fn test_error_572_number_without_decimals() {
 }
 
 #[test]
+pub fn test_error_600_stream_imported_twice() {
+    run_error_test(&error_opts("600_stream_imported_twice.eu"));
+}
+
+#[test]
 pub fn test_error_556_integer_literal_too_large() {
     run_error_test(&error_opts("556_integer_literal_too_large.eu"));
 }
@@ -10124,6 +10129,11 @@ pub fn test_explain_does_not_evaluate() {
 #[test]
 pub fn test_356_data_import_details() {
     run_test(&opts("356_data_import_details.eu"));
+}
+
+#[test]
+pub fn test_358_import_rules() {
+    run_test(&opts("358_import_rules.eu"));
 }
 
 #[test]

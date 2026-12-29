@@ -92,6 +92,13 @@ You can override the format when the extension is misleading:
 { import: "data=yaml@records.txt" }
 ```
 
+An `=` or `@` after a `/` belongs to the path. For a file in the same
+directory whose own name contains one, begin the path with `./`:
+
+```eu,notest
+{ import: "data=./a=b.csv" }
+```
+
 ### Formats That Return Lists
 
 Some formats (CSV, JSON Lines, text) produce lists rather than blocks.
@@ -101,6 +108,15 @@ These **must** be given a name:
 { import: "rows=transactions.csv" }
 
 total: rows map(.amount num) foldl(+, 0)
+```
+
+## Only Metadata Imports
+
+`import` is read only in the metadata of a file, a block or a declaration.
+Anywhere else it is an ordinary key, so data may use it:
+
+```eu
+rule: { import: "goods" rate: 0.2 }
 ```
 
 ## Nested Imports
@@ -125,11 +141,11 @@ absolute path or a git import), eucalypt resolves it by searching in this order:
 
 1. **Source-relative directory** — the directory containing the file that
    contains the `import` declaration.
-2. **Global lib path** — the directories supplied via `-L` flags and the current
-   working directory, searched in the order they were specified.
+2. **Global lib path** — the current working directory, then the directories
+   supplied via `-L` flags, in the order they were specified.
 
-If the file is found in the source-relative directory it is used immediately and
-the global lib path is not consulted.
+The first file found is the one imported. If it cannot be read, that is an
+error: the search does not go on to another file of the same name.
 
 If the file is found in neither place, the import is an error — with one
 exception. The libraries shipped inside eucalypt (`prelude.eu`, `lens.eu`,
@@ -244,6 +260,11 @@ For large files, streaming imports read data lazily:
 
 recent: events take(100)
 ```
+
+Each import of a file as a stream reads the file for itself. Standard input
+(`text-stream@-`) or a pipe can be read only once, so import it once, for the
+whole file: importing it in two declarations, or importing in two declarations
+a file that imports it, is an error.
 
 Available streaming formats:
 

@@ -123,6 +123,25 @@ pub fn create_stream_import(format: &str, path: &str) -> Result<RcExpr, SourceEr
     ))
 }
 
+/// Another stream of the rows of `rows`, which [`create_stream_import`] made,
+/// from the first. `None` if they can be read only once.
+pub fn stream_again(rows: &RcExpr) -> Option<RcExpr> {
+    use crate::core::expr::{acore, Expr, Primitive};
+
+    let Expr::App(_, _, args) = &*rows.inner else {
+        return None;
+    };
+    let Expr::Literal(_, Primitive::Num(handle)) = &*args.first()?.inner else {
+        return None;
+    };
+    let handle = u32::try_from(handle.as_u64()?).ok()?;
+    let again = crate::eval::stg::stream::producer_again(handle)?;
+    Some(acore::app(
+        acore::bif("PRODUCER_NEXT"),
+        vec![acore::num(i64::from(again))],
+    ))
+}
+
 /// Convert a byte offset to a `ByteIndex`, saturating at `u32::MAX`
 /// rather than failing, so that locating an error in a very large file
 /// cannot itself abort.
