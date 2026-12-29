@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/103_comparison_type_mismatch.eu:2:11
 help-lines: 0
 note-lines: 0
@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: cannot compare incompatible types with '>': operands must both be numbers, strings, symbols, or datetimes
+error[EU-EVAL-TYPE]: cannot compare incompatible types with '>': operands must both be numbers, strings, symbols, or datetimes
   ┌─ tests/harness/errors/103_comparison_type_mismatch.eu:2:11
   │
 2 │ result: 5 > "hello"

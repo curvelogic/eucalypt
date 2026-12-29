@@ -1,0 +1,2 @@
+` "A function where a graph's size is taken: an error that says so, with a code and a place"
+r: graph.topo-sort(identity, [[0, 1]])

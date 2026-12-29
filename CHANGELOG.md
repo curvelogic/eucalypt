@@ -67,6 +67,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **TOML output of anything but a block is an error** (see *Fixed*): a list or a number was written bare, with exit code 0. `render-as(:toml)` follows the same rule.
 - **The keys of a TOML or EDN input or import with no name are names in scope** (see *Fixed*), as those of YAML and JSON are. One called `map`, for example, takes the place of the prelude's `map` in what reads it.
 - **Two numbers on one line of JSON Lines are an error** (see *Fixed*): `1 2` was read as the string `1 2`.
+- **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
 
 ### Fixed
 
@@ -176,6 +177,8 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`io.fail` gives its message without `--allow-io`** — it performs nothing, but was reported as an IO operation that is not permitted, and the message was lost. The message now shows where `io.fail` was called, too.
 - **YAML output of a string such as `2024-03-15` or `0o17` reads back as a string** — it was written without quotes, so eucalypt and other readers took it for a date or a number.
 - **EDN output of a float of 2^63 or more reads back** — a whole one was written as digits alone, which EDN import refuses as an integer that is too large. It is now written as `1e20`.
+- **A wrong argument to a built-in function is an `EU-EVAL-TYPE` error that names both types** — a function given to a string function, a list given to `vec.len` and a string in the list given to `sort-nums` had no code, and a number given as a random number stream was `expected unknown, found unknown`. An index into a vec that is negative or a fraction is described as one into an array is.
+- **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
 
 ## [0.16.4] - 2026-12-25
 

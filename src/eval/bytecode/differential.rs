@@ -741,9 +741,9 @@ mod tests {
 
     #[test]
     fn agree_on_force_whnf() {
-        // let t = __ADD(1, 2) in __FORCE_WHNF(t) -> 3
+        // let t = __ADD(1, 2) in ForceWhnf(t) -> 3
         let add = crate::eval::intrinsics::bif_index_of("ADD");
-        let force = crate::eval::intrinsics::bif_index_of("__FORCE_WHNF");
+        let force = ForceWhnf.bif_index();
         let syn = dsl::let_(
             vec![dsl::thunk(dsl::app_bif(
                 add,

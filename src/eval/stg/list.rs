@@ -19,7 +19,10 @@ use crate::{
 
 use super::{
     force::SeqNumList,
-    support::{collect_numbers, machine_return_bool, machine_return_numbers, num_arg},
+    support::{
+        collect_numbers, list_of_any, machine_return_bool, machine_return_numbers, num_arg,
+        wrong_type,
+    },
     syntax::{
         dsl::{app_bif, case, data, f, force, lambda, local, lref, t, value},
         LambdaForm,
@@ -497,10 +500,7 @@ impl StgIntrinsic for ListNth {
             Some(tag) if tag == DataConstructor::ListNil.tag() => {
                 Err(ExecutionError::ListIndexOutOfBounds(smid, n))
             }
-            _ => Err(ExecutionError::NotValue(
-                smid,
-                "expected list data".to_string(),
-            )),
+            _ => Err(wrong_type(machine, view, &cell, list_of_any())),
         }
     }
 }
@@ -528,12 +528,7 @@ pub(crate) fn nth_cell(
             Some(tag) if tag == DataConstructor::ListNil.tag() => {
                 return Err(ExecutionError::ListIndexOutOfBounds(smid, n));
             }
-            _ => {
-                return Err(ExecutionError::NotValue(
-                    smid,
-                    "expected list data".to_string(),
-                ));
-            }
+            _ => return Err(wrong_type(machine, view, &cell, list_of_any())),
         }
     }
     Ok(cell)
@@ -580,12 +575,7 @@ impl StgIntrinsic for ListDrop {
                     // Ran out of elements — return the nil (empty list).
                     return machine.set_result(current);
                 }
-                _ => {
-                    return Err(ExecutionError::NotValue(
-                        smid,
-                        "drop: expected a list".to_string(),
-                    ));
-                }
+                _ => return Err(wrong_type(machine, view, &current, list_of_any())),
             }
         }
         machine.set_result(current)
