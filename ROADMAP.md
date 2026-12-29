@@ -826,10 +826,13 @@ types reuse one `GcScannable` array impl, so the collector surface is small.
   recursion. Compares ST-style storage confined to `{ :do }`/`{ :state }`,
   Clojure-style transients and a `memo(f)` combinator. Gated on per-step loop cost
   first being brought well below a microsecond (eu-oaz72.4, eu-oaz72.27).
-- **DS5 Arbitrary-precision integers** *(design, eu-kc98.2; 0.17 — out of 0.16 by owner decision 60)*. Exact arithmetic beyond
-  64 bits: automatic promotion versus an explicit bigint type, digit storage under
-  §4.8, ordering for dict keys, rendering, and no regression on the i64 path. The
-  modular cases are covered sooner by `mulmod`/`powmod`/`modinv` in i128 (eu-oaz72.24).
+- **DS5 Whole numbers of any size** *(design drafted 2026-12-29, eu-kc98.2;
+  building it is proposed for 0.18)*. A result that does not fit in 64 bits
+  becomes a big number instead of an error, with one `number` type and no new
+  syntax. Digits are held inline in one heap object under §4.8, and ordinary
+  arithmetic pays nothing. No exact fractions. The modular cases are covered
+  already by `mulmod`/`powmod`/`modinv` in i128 (eu-oaz72.24). See
+  `docs/superpowers/plans/2026-12-29-big-integers-design.md`.
 
 **Success.** Lookup on a 1,000-key block grows logarithmically; merge of two large
 blocks differing in a few keys allocates proportional to the difference; rendered key
@@ -1165,7 +1168,7 @@ sequencing.)*
 | **DS2 (W14)** | Generalise `vec` to arbitrary values; GC-native persistent vector (eu-oaz72.23, after December) | 0.17 for the persistent vector (eu-oaz72.23, owner decision 61); generalising `vec` 0.17+ |
 | **DS3** | `dict`: GC-native persistent ordered tree; sets and priority queue on it (eu-oaz72.21) | 0.16 |
 | **DS4** | Effect-constrained mutable storage / transients / memo combinator — design (eu-kc98.1) | 0.17 |
-| **DS5** | Arbitrary-precision integers — design (eu-kc98.2) | 0.17 |
+| **DS5** | Whole numbers of any size — design (eu-kc98.2) | 0.17 |
 | **EC-hl** | Unified syntax highlighting: rowan reference + tree-sitter + TextMate (eu-ioz21) | 0.16 → 0.17+ |
 | **PP** | Process parallelism (`par-map`/`par-fold`, mmap arena) | 0.14+ |
 | **EF1** | Effect composition (combinators → unified context → effect-rows) | 0.14 → post-1.0 |
