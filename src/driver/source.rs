@@ -1130,6 +1130,13 @@ impl SourceLoader {
         Ok(())
     }
 
+    /// Take the typing metadata off library operators, once the type checker
+    /// has read it.
+    pub fn drop_library_operator_types(&mut self) {
+        self.core.expr =
+            cook::fixity::drop_library_operator_types(&self.core.expr, &self.source_map);
+    }
+
     /// Split `LetRec` scopes into minimal `Let`/`LetRec` via SCC
     /// decomposition.
     ///

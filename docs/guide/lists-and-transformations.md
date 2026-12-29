@@ -418,17 +418,17 @@ top-scorers: data
 
 ```yaml
 data:
-- name: Alice
-  score: 85
-- name: Bob
-  score: 92
-- name: Charlie
-  score: 78
-- name: Diana
-  score: 95
+  - name: Alice
+    score: 85
+  - name: Bob
+    score: 92
+  - name: Charlie
+    score: 78
+  - name: Diana
+    score: 95
 top-scorers:
-- Bob
-- Diana
+  - Bob
+  - Diana
 ```
 
 ## Key Concepts

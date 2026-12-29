@@ -1,0 +1,95 @@
+# The prelude's operators check their operands, as its functions do. Each
+# declaration here has one mistake.
+add: 1 + "two"
+minus: "a" - 1
+times: :x * 2
+compare: 1 < "two"
+order: true > false
+join: "a" ++ "b"
+both: 1 ∧ true
+not-number: ¬ 3
+section: [1, 2] map(+ "x")
+composed: str.of ; (+ 1)
+indexed: [1, "a"] !! :first
+merge-number: { a: 1 } << 3
+failing: nth(0, [1, 2]) + 1
+partial: [1, 2] foldl(+, 0) + 1
+
+` { type: "number → string" }
+label(n): n + 1
+
+# The branch where the value is null, and an `=` that is not the prelude's.
+` { type: s"number? → number" }
+wrong-branch(n): if(n = null, n + 1, 0)
+
+own-equals: {
+  (l = r): false
+
+  ` { type: s"number? → number" }
+  own(n): if(n = null, 0, n + 1)
+}
+
+own-not-equals: {
+  (l != r): true
+
+  ` { type: s"number? → number" }
+  own(n): if(n != null, n + 1, 0)
+}
+
+# A type of the operand that no overload takes, and a function that lacks its
+# last argument where a block, or a list of them, is wanted.
+` { type: s"(number | bool) → any" }
+no-overload(x): x + 1
+
+` { type: s"{a: number}" }
+unfinished: merge({ a: 1 })
+
+` { type: s"[{a: number}]" }
+unfinished-items: [merge({ a: 1 })]
+
+# A `✓` that is not the prelude's.
+own-tick: {
+  (x ✓): true
+
+  ` { type: s"number? → number" }
+  own(n): if(n ✓, n + 1, 0)
+}
+
+# An operand of either type must suit what follows, whichever it is.
+` { type: s"(number | string) → bool" }
+below-one?(x): x < 1
+
+` { type: s"(number | string) → bool" }
+before-a?(x): x < "a"
+
+` { type: s"number → bool → number | string → number → string" }
+first-of(x, y): x
+
+` { type: s"(number | string) → any" }
+piped(x): 1 first-of(x)
+
+# A call may give the result of any overload that takes a type of its argument.
+` { type: s"number → string | string → number" }
+swapped(x): if(x number?, "a", 1)
+
+` { type: s"(number | string) → bool" }
+not-swapped(x): not(swapped(x))
+
+` { type: s"number → number | string → number?" }
+looked-up(x): if(x number?, x, null)
+
+` { type: s"(number | string) → any" }
+more-than-found(x): looked-up(x) + 1
+
+# A function where a block is wanted, in a list with a known start.
+` { type: s"[({..} → {..}), number…]" }
+steps: [merge({ a: 1 }), 2]
+
+` { type: s"({..}, number)" }
+steps-as-blocks: steps
+
+# A function that a call left with several sets of overloads, joined with null.
+` { type: s"number → number → symbol | string → number → bool" }
+labelled(x, y): if(x number?, :s, true)
+` { type: s"bool → (number | string) → any" }
+labelled-or-null(c, x): if(c, labelled(x), null)("bad")

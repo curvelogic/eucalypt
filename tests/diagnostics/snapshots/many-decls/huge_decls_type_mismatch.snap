@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/diagnostics/snapshot-corpus/huge_decls_type_mismatch.eu:2005:13
 help-lines: 0
@@ -18,11 +18,19 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+     ┌─ tests/diagnostics/snapshot-corpus/huge_decls_type_mismatch.eu:2005:9
+     │
+2005 │ result: "a" + 1
+     │         ^^^ expected number | array, found "a"
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found string "a"
      ┌─ tests/diagnostics/snapshot-corpus/huge_decls_type_mismatch.eu:2005:13
      │
 2005 │ result: "a" + 1
-     │             ^
+     │         --- ^
+     │         │
+     │         expected number | array, found "a"
      │
      = to convert a string to a number, use 'num', e.g. 's num'
      = to concatenate strings, use string interpolation or 'str.join-on' instead of '+'
