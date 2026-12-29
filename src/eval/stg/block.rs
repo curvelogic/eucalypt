@@ -123,7 +123,7 @@ pub struct DistinctEntries;
 /// What makes two keys the same.
 #[derive(PartialEq, Eq, Hash)]
 enum EntryKey {
-    /// A symbol, or a string with the same text
+    /// A symbol: [`pack_any_pair`] has made one of each string
     Symbol(SymbolId),
     /// A number that is whole, however it is written: `1.0` is `1`
     Integer(i128),
@@ -181,11 +181,6 @@ impl StgIntrinsic for DistinctEntries {
             let entry = machine.data_field(view, item, 1).ok_or_else(missing)?;
             let key = match machine.value_native(view, &key) {
                 Some(Native::Sym(id)) => EntryKey::Symbol(id),
-                Some(Native::Str(s)) => {
-                    // The text of a key is what counts, however it is given
-                    let text = view.scoped(s).as_str().to_string();
-                    EntryKey::Symbol(machine.symbol_pool_mut().intern(&text))
-                }
                 Some(Native::Num(n)) => EntryKey::from_number(&n),
                 Some(Native::Zdt(t)) => EntryKey::DateTime(t),
                 Some(_) => EntryKey::Other(i),
@@ -1111,27 +1106,56 @@ fn closed_with_meta(meta: usize, body: usize) -> Rc<StgSyn> {
 
 /// PACK_PAIR for the entries given to `block`, whose keys can be of any kind:
 /// the box of a string, number or date-time can hold a value still to be
-/// calculated.
+/// calculated. An entry whose key is a string becomes one whose key is the
+/// symbol with that text, so that a lookup finds it. Its value is left
+/// uncalculated.
 fn pack_any_pair(kv: super::syntax::Ref) -> Rc<StgSyn> {
     use dsl::*;
+
+    let inner = |c: DataConstructor| {
+        (
+            c.tag(),
+            // [inner] [key] …
+            force(
+                local(0),
+                // [k] [inner] [key] …
+                data(DataConstructor::BlockPair.tag(), vec![lref(0), kv.bump(3)]),
+            ),
+        )
+    };
 
     force(
         ExtractKey.global(kv.clone()),
         // [key] …
-        force(
-            case(
-                local(0),
-                [
-                    DataConstructor::BoxedString,
-                    DataConstructor::BoxedNumber,
-                    DataConstructor::BoxedZdt,
-                ]
-                .iter()
-                // [inner] [key] …
-                .map(|boxed| (boxed.tag(), local(0)))
-                .collect(),
-                local(0),
-            ),
+        case(
+            local(0),
+            vec![
+                inner(DataConstructor::BoxedNumber),
+                inner(DataConstructor::BoxedZdt),
+                (
+                    DataConstructor::BoxedString.tag(),
+                    // [inner] [key] …
+                    force(
+                        local(0),
+                        // [text] [inner] [key] …
+                        force(
+                            call::bif::sym(lref(0)),
+                            // [sym] [text] [inner] [key] …
+                            letrec_(
+                                vec![
+                                    // [v entry] [sym] [text] [inner] [key] …
+                                    thunk(ExtractValue.global(kv.bump(6))),
+                                    value(data(
+                                        DataConstructor::BlockPair.tag(),
+                                        vec![lref(2), lref(0)],
+                                    )),
+                                ],
+                                data(DataConstructor::BlockPair.tag(), vec![lref(2), lref(1)]),
+                            ),
+                        ),
+                    ),
+                ),
+            ],
             // [k] [key] …
             data(DataConstructor::BlockPair.tag(), vec![lref(0), kv.bump(2)]),
         ),
