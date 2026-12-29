@@ -720,9 +720,6 @@ fn format_not_value(context: &str) -> String {
         "a block" => "expected a primitive value but found a block\n  \
              help: to extract a field, use '.field' notation, e.g. 'block.field'"
             .to_string(),
-        "a datetime" => "expected a primitive value but found a datetime\n  \
-             help: use 'cal.format' to write a datetime as text"
-            .to_string(),
         "type data" => "expected a primitive value but found type data".to_string(),
         c if !c.is_empty() => {
             format!(

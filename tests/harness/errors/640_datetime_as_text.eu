@@ -1,2 +1,0 @@
-` "A datetime where text is made: an error that calls it a datetime, and says how to write it"
-r: t"2020-01-01" str.of

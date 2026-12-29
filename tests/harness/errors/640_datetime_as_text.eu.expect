@@ -1,4 +1,0 @@
-exit: 1
-stderr: "(?s)EU-EVAL-TYPE.*expected a primitive value but found a datetime.*cal.format"
-stderr-absent: "structured value"
-location: 2:18
