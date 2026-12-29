@@ -14,6 +14,7 @@ pub mod export;
 pub mod expr;
 pub mod inline;
 pub mod metadata;
+pub mod metadata_keys;
 pub mod reflatten;
 pub mod rt;
 pub mod simplify;

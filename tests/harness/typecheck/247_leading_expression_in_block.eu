@@ -1,0 +1,9 @@
+size: 3
+a: {
+  size = 3
+  b: 1
+}
+
+c: { { doc: "one" } { doc: "two" } d: 1 }
+
+e: { a }

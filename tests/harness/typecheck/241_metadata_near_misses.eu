@@ -1,0 +1,20 @@
+{ requries: ">=0.8" }
+
+` :supress
+a: 1
+
+` { precedance: 60 fixity: :right }
+(x <+> y): x - y
+
+b: {
+  { imports: "nowhere.eu" }
+  c: 1
+}
+
+result: a <+> b.c
+
+pairs: {
+  { mond: for }
+  x: [1, 2]
+  y: [x, 3]
+}.([x, y])

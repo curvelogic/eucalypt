@@ -1,0 +1,5 @@
+exit: 1
+stderr: "the expression at the start of this file is taken as metadata, not as content"
+stderr: "244_leading_comparison.eu:1:1"
+stderr: "'=' compares; to declare 'count', write 'count: …'"
+stderr: "this file has no declarations, so its value is {}"

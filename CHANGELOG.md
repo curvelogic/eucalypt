@@ -67,10 +67,18 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **TOML output of anything but a block is an error** (see *Fixed*): a list or a number was written bare, with exit code 0. `render-as(:toml)` follows the same rule.
 - **The keys of a TOML or EDN input or import with no name are names in scope** (see *Fixed*), as those of YAML and JSON are. One called `map`, for example, takes the place of the prelude's `map` in what reads it.
 - **Two numbers on one line of JSON Lines are an error** (see *Fixed*): `1 2` was read as the string `1 2`.
+- **`eu` warns about mistakes in metadata and about an expression at the start of a file or block** (see *Fixed*): these passed in silence, so `eu check --strict` can fail on a file that it accepted.
+- **`deprecated: false` means not deprecated** (see *Fixed*): it marked the declaration as deprecated.
+- **An unknown `associates:` value is ignored, with a warning** (see *Fixed*): anything but `:left` was taken as `:right`.
+- **`meta` does not show `associates:` and `verify:`** (see *Fixed*): `eu` uses them up when it reads the file, as it does `precedence:` and `target:`, which were hidden already. On a block they, and the other keys that `eu` reads only before a declaration, are your own, so `meta` now shows them there.
 - **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
 
 ### Fixed
 
+- **Mistakes in metadata are reported** — `` ` :supress `` made a target called `supress`, and `precedence: :summ`, `trace: :srict` and `precedance: 60` did nothing, all in silence. `eu` now warns about a wrong value for a key that it reads, and about a key or symbol that is nearly one of its own. It says nothing about any other key of yours.
+- **An expression before the declarations gives a warning** — it is the metadata of the file or block, and `eu` reads only a single block, a string or a symbol there. So `count = 3` alone in a file gave `{}`, as did `[1, 2] map(inc)`, and of two blocks side by side neither was read, imports and all.
+- **`deprecated: false` is no longer taken as `deprecated: true`** — and `eu doc` marks a declaration that has only `replaced-by:` as deprecated, as `eu` does.
+- **The editor writes metadata symbols out correctly** — *Promote metadata to block form* turned `` ` :internal `` into `target: :internal`, and *Add … metadata* turned most symbols into a `tag:`.
 - **An import names the file beside the one that imports it** — with an `h.eu` in the working directory, `a/main.eu` was given that rather than `a/h.eu`, and two files in different directories that each imported `h.eu` were given the same one. Messages now give such a file's path, such as `a/h.eu`.
 - **A key called `import` in data is data** — `rule: { import: "goods" }` tried to read a file called `goods`.
 - **One file imported in two formats is read as each** — with `{ import: ["t=text@d.csv", "c=csv@d.csv"] }`, `c` was the text as well.

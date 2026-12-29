@@ -1,0 +1,14 @@
+"A message in any form deprecates; one still to be calculated is not shown."
+
+n: "it"
+
+` { deprecated: "pass a block, such as {{x: 1}}" }
+braces: 1
+
+` { deprecated: :use-new }
+symbol: 1
+
+` { deprecated: "use {n}" }
+calculated: 1
+
+result: braces + symbol + calculated
