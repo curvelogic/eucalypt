@@ -104,8 +104,8 @@ So storage is copied, rather than shared, in two cases.
 2. **Writing.** The *storage* counts the updates made to it, by whichever
    version. When there have been enough, the next update takes a fresh copy,
    leaves the old version its storage, and starts both counts again. Enough is
-   a number between one and two lengths of the vec, which changes after each
-   copy.
+   a number between one and two lengths of the vec, mixed (by splitmix64) from
+   how many copies that line of storage has made.
 
 The second rule copies at most one element for each update, on average, because
 every copy starts its count again and no update is counted twice. The first
@@ -115,10 +115,11 @@ costs its distance from the newest.
 
 The count belongs to the storage because a count kept by each version can be
 spent many times: a hundred updates made from one well-used version would take
-a hundred copies. The number changes because a fixed one can fall in step with
+a hundred copies. The number varies because a fixed one can fall in step with
 the program. In a loop that tries an update, drops it, and makes another, every
-copy could go to the one that is dropped. The numbers come from a fixed
-sequence, so runs repeat exactly.
+copy could go to the one that is dropped. Runs still repeat exactly. How it is
+mixed matters: the first attempt worked out each number from the last, got stuck
+on one value at some lengths, and leaked there.
 
 On the program that reads the old row and writes the new, at 16,000 cells:
 
@@ -137,27 +138,29 @@ level holds it for the whole run:
 | 1,000,000 updates of 1,000 cells | time | peak blocks |
 |---|---|---|
 | start named, first rule only | 15 to 19 s | 15,775 |
-| **start named, both rules** | **5.8 s** | **1,046** |
+| **start named, both rules** | **5.8 s** | **1,045** |
 | start written inline, both rules | 5.6 s | 1,029 |
 | `dict`, start named | 6.6 s | 1,166 |
 
-At three million updates the second row still peaks at 1,046 blocks. The other
+At three million updates the second row still peaks at 1,045 blocks. The other
 shapes that could go wrong, all measured on the prototype:
 
 | | time | memory, max RSS |
 |---|---|---|
-| 3,000 results held, all made from one vec of 16,000 cells that has had 16,000 updates | 0.28 s | 86 MB |
+| 3,000 results held, all made from one vec of 16,000 cells that has had 16,000 updates | 0.27 s | 87 MB |
 | the same with a count for each version | 0.80 s | 833 MB |
 | the same on a dict | 0.65 s | 194 MB |
-| 40,000 such results, each dropped | 0.87 s | 86 MB |
+| 40,000 such results, each dropped | 0.85 s | 87 MB |
 | the same with a count for each version | 3.2 s | 116 MB |
 | the same on a dict | 0.99 s | 194 MB |
-| start named, 1,000 cells, 1,000,000 steps that each try an update, drop it and make another | 11.6 s | 66 MB |
+| start named, 1,000,000 steps that each try an update, drop it and make another; 8, 24, 80, 104, 1,000 and 1,017 cells | 11 to 14 s | 65 to 66 MB |
+| the same on a dict, 80 cells | 15.2 s | 65 MB |
 
-With two, three or four tries dropped at each step, memory stays at 66 MB too.
-The bound on copying holds for every program. The one on memory is not a proof: a
-program whose dropped updates happened to match the sequence would keep one
-small object for each update, as with the first rule alone.
+The bound on copying holds for every program. The one on memory is likely and
+not certain. A simulation of that loop, at every length from 8 to 2,000 and with
+up to eight updates dropped at each step, never held more than 20 lengths' worth
+of small objects. A program whose dropped updates happened to match the sequence
+would hold more.
 
 **The worst case** is a program that keeps many old versions and reads them in
 no particular order. Each can end up with a copy of its own, so the memory is
@@ -347,7 +350,7 @@ so each needs two reviews.
    model that copies. Another puts old versions through every reader: output in
    each format, conversion, slices, sampling and error messages. The programs
    in §3 are benches: the cups, the named start, the results held and dropped,
-   and the loop that tries and drops. Memory is compared by max RSS, since peak
+   and the loop that tries and drops, at several lengths, 80 among them. Memory is compared by max RSS, since peak
    blocks leave out a copy larger than a block.
 2. **`memo`:** the cell, keys that keep `1` and `1.0` apart, the types, the
    warning, and the guide's *Memoising discovered states* rewritten to use it.

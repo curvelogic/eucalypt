@@ -237,29 +237,71 @@ r: go(1000000, start) vec.nth(5)
 
 The second copy rule needs a count of updates. "Per version" keeps one in each
 version and copies when it reaches the length; "per storage" is the rule in the
-design. One run each; memory is the most the process held (max RSS). Peak
-blocks leave out a copy larger than a block, so they do not show the
-difference.
+design. One run each, up to three at a time; memory is the most the process
+held (max RSS). Peak blocks leave out a copy larger than a block, so they do not
+show the difference for `held` and `drop`.
 
 | program | count | time | ticks | peak blocks | max RSS |
 |---|---|---|---|---|---|
-| `held_15000` | per storage | 0.31 s | 3,219,206 | 1,658 | 86 MB |
-| `held_16000` | per storage | 0.28 s | 3,310,206 | 1,658 | 86 MB |
-| `held_24000` | per storage | 0.32 s | 4,038,206 | 1,658 | 87 MB |
-| `held_32000` | per storage | 0.36 s | 4,766,206 | 1,658 | 87 MB |
 | `held_16000` | per version | 0.80 s | 3,310,206 | 1,658 | 833 MB |
 | `held_dict` |  | 0.65 s | 4,172,230 | 5,108 | 194 MB |
-| `drop_15000` | per storage | 0.60 s | 7,869,159 | 1,658 | 86 MB |
-| `drop_16000` | per storage | 0.87 s | 7,960,159 | 1,658 | 86 MB |
-| `drop_24000` | per storage | 1.12 s | 8,688,159 | 1,658 | 85 MB |
-| `drop_32000` | per storage | 1.09 s | 9,416,159 | 1,658 | 87 MB |
 | `drop_16000` | per version | 3.23 s | 7,960,159 | 1,659 | 116 MB |
 | `drop_dict` |  | 0.99 s | 8,720,182 | 5,108 | 194 MB |
-| `try_1` | per storage | 11.65 s | 150,084,165 | 1,044 | 66 MB |
-| `try_2` | per storage | 4.23 s | 61,884,166 | 1,045 | 66 MB |
-| `try_3` | per storage | 6.03 s | 78,684,167 | 1,037 | 66 MB |
-| `try_4` | per storage | 6.36 s | 95,484,168 | 1,033 | 66 MB |
 | `try_1` | per version | 11.73 s | 150,084,165 | 1,039 | 65 MB |
+| `tryl_8` | per storage | 12.99 s | 150,000,837 | 1,028 | 65 MB |
+| `tryl_24` | per storage | 11.29 s | 150,002,181 | 1,028 | 66 MB |
+| `tryl_80` | per storage | 11.13 s | 150,006,885 | 1,028 | 65 MB |
+| `tryl_104` | per storage | 11.00 s | 150,008,901 | 1,029 | 65 MB |
+| `tryl_1017` | per storage | 13.97 s | 150,085,593 | 1,040 | 66 MB |
+| `try_1` | per storage | 12.32 s | 150,084,165 | 1,040 | 66 MB |
+| `try2l_24` | per storage | 4.33 s | 61,802,182 | 1,028 | 65 MB |
+| `try2l_316` | per storage | 4.49 s | 61,826,710 | 1,032 | 66 MB |
+| `tryl_80dict` |  | 15.20 s | 142,011,623 | 1,028 | 65 MB |
+| `held_15000` | per storage | 0.28 s | 3,219,206 | 1,658 | 87 MB |
+| `held_16000` | per storage | 0.27 s | 3,310,206 | 1,658 | 87 MB |
+| `held_24000` | per storage | 0.32 s | 4,038,206 | 1,658 | 87 MB |
+| `held_32000` | per storage | 0.60 s | 4,766,206 | 1,658 | 87 MB |
+| `drop_15000` | per storage | 1.02 s | 7,869,159 | 1,658 | 85 MB |
+| `drop_16000` | per storage | 0.85 s | 7,960,159 | 1,658 | 87 MB |
+| `drop_24000` | per storage | 0.85 s | 8,688,159 | 1,658 | 87 MB |
+| `drop_32000` | per storage | 0.66 s | 9,416,159 | 1,658 | 87 MB |
+| `try_2` | per storage | 5.20 s | 61,884,166 | 1,040 | 66 MB |
+| `try_3` | per storage | 7.43 s | 78,684,167 | 1,038 | 66 MB |
+| `try_4` | per storage | 6.94 s | 95,484,168 | 1,033 | 66 MB |
+
+An intermediate build worked out each limit from the last one. At 80 cells it
+got stuck on one value, and `tryl_80` peaked at 18,080 blocks. The rounds in §1,
+the 3 and 10 million updates above and the `auto` and `back` figures are from
+that build. Its copies are as rare, and it and the final one agree on `s_named`
+(1,046 and 1,045 blocks) and on every tick count compared.
+
+The simulation: a loop in which each step makes some updates it drops and one it
+keeps, 150 lengths of updates or more, at every length from 1 to 2,000. It
+prints, for lengths of 8 and up, the longest chain a named start could hold:
+
+| dropped at each step | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| longest chain, in lengths | 2.0 | 13.6 | 15.7 | 13.9 | 16.7 | 16.4 | 19.0 | 17.5 | 19.5 |
+
+```rust
+// longest run of main-line updates without a copy for the main line,
+// in steps of `k` dropped updates and one kept, and the most copies per update
+fn mix(mut z:u64)->u64{z=z.wrapping_add(0x9E3779B97F4A7C15);z=(z^(z>>30)).wrapping_mul(0xBF58476D1CE4E5B9);z=(z^(z>>27)).wrapping_mul(0x94D049BB133111EB);z^(z>>31)}
+fn main(){
+ let mut worst=vec![];
+ for k in 0..=8u64{ let mut w=(0f64,0,0,0);
+  for len in 1..=2000u64{
+   let next=|c:u64|len+mix(c)%len;
+   let(mut made,mut copies,mut run,mut max)=(0u64,0u64,0u64,0u64); let mut limit=next(0);
+   for _ in 0..(len*150).max(20000){ for j in 0..=k{ made+=1;
+      if made>=limit{ copies+=1; made=0; limit=next(copies);
+        if j==k{ run=0; /* main line leaves with fresh storage, count carries on */ continue }
+      } if j==k{run+=1}}
+     max=max.max(run)}
+   let q=max as f64/len as f64; if len>=8&&q>w.0{w=(q,len,max,copies)}
+  } println!("dropped per step {k}: longest chain {:.1} x length (length {}, {} notes)",w.0,w.1,w.2); worst.push(w)}
+}
+```
 
 `held_16000`. The number in the name is the first argument of `grow`:
 
@@ -291,7 +333,8 @@ The two dict programs use `dict.of` on `[k, k]` pairs, `dict.assoc` and
 `dict.get`, after 16,000 updates.
 
 `try_2`. The number in the name is how many updates each step drops. `try_1`
-makes 1,000,000 steps and the others 300,000:
+makes 1,000,000 steps and the others 300,000. `tryl_N` is `try_1`, and `try2l_N`
+is `try_2`, with `n: N`:
 
 ```eu,notest
 ` :suppress
@@ -480,7 +523,7 @@ index 6260cd7..5223844 100644
          &self.value
      }
 diff --git a/src/eval/memory/vec.rs b/src/eval/memory/vec.rs
-index 9e849ea..4bb7059 100644
+index 9e849ea..fc98310 100644
 --- a/src/eval/memory/vec.rs
 +++ b/src/eval/memory/vec.rs
 @@ -12,6 +12,7 @@ use super::{
@@ -500,12 +543,12 @@ index 9e849ea..4bb7059 100644
 +    /// PROTOTYPE: rerooting steps spent on reading this version
 +    charge: usize,
 +    /// PROTOTYPE: belongs to the storage and moves with it: updates made to
-+    /// it since it last gave a copy, and how many it takes until the next
++    /// it since the last copy, and how many copies its line has given
 +    credit: (usize, usize),
  }
  
  impl StgObject for HeapVec {}
-@@ -34,14 +42,98 @@ impl GcScannable for HeapVec {
+@@ -34,14 +42,101 @@ impl GcScannable for HeapVec {
          out: &mut Vec<ScanPtr<'a>>,
      ) {
          scan_primitive_array(&self.elements, self.has_strings, scope, marker, out);
@@ -574,18 +617,21 @@ index 9e849ea..4bb7059 100644
 +            let o = &mut *v.as_ptr();
 +            let n = &mut *new.as_ptr();
 +            n.has_strings = o.has_strings || matches!(x, Primitive::Str(_));
-+            let (made, limit) = &mut o.credit;
++            let (made, copies) = &mut o.credit;
 +            let len = o.elements.len();
-+            // from `len` to `2 * len`, scattered so that no regular pattern
-+            // of updates can always give the copy to a version it drops
-+            let next = |x: usize| len + (x as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(32) as usize % len;
-+            if *limit == 0 { *limit = next(0); }
++            // from `len` to `2 * len`, scattered by the splitmix64 mix of the
++            // number of copies, so that no regular pattern of updates can
++            // always give the copy to a version it drops
++            let mut z = (*copies as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
++            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
++            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
++            z ^= z >> 31;
 +            *made += 1;
-+            if *made >= *limit {
-+                *made = 0;
-+                *limit = next(*limit);
++            if *made >= len + (z % len as u64) as usize {
 +                // pay for a copy, and leave `v` its storage
-+                n.credit = (0, next(*limit));
++                *made = 0;
++                *copies += 1;
++                n.credit = (0, *copies);
 +                n.elements = Array::from_slice(mem, o.elements.as_slice())?;
 +                n.elements.as_mut_slice()[i] = x;
 +                return Ok(new);
@@ -604,7 +650,7 @@ index 9e849ea..4bb7059 100644
      /// Create a vec by copying a slice of primitives into the heap.
      pub fn from_slice<'guard, A: ScopedAllocator<'guard>>(
          mem: &A,
-@@ -50,6 +142,7 @@ impl HeapVec {
+@@ -50,6 +145,7 @@ impl HeapVec {
          Ok(HeapVec {
              elements: Array::from_slice(mem, elements)?,
              has_strings: elements.iter().any(|p| matches!(p, Primitive::Str(_))),
