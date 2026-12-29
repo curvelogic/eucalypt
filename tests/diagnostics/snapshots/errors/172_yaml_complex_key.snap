@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user testdata/complex_key.yaml:1:1
+primary: user tests/harness/errors/testdata/complex_key.yaml:1:1
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: invalid key YAML mapping keys must be string literals
-  ┌─ testdata/complex_key.yaml:1:1
+  ┌─ tests/harness/errors/testdata/complex_key.yaml:1:1
   │
 1 │ ? [1, 2]
   │ ^

@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/047_str_plus_plus.eu:2:21
 help-lines: 0
 note-lines: 2
@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: head requires a list, found "Hello, "
+error[EU-EVAL-TYPE]: head requires a list, found "Hello, "
   ┌─ tests/harness/errors/047_str_plus_plus.eu:2:21
   │
 2 │ greeting: "Hello, " ++ "World!"

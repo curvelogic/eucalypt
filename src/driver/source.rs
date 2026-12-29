@@ -43,12 +43,9 @@ pub enum ParsedAst {
 /// cache only ever contains the individual files explicitly requested, not
 /// a full working copy of the repository).
 ///
-/// `load_tree` looks up the currently-loading file's cache path in
-/// `SourceLoader::git_context` and, if found, sets it as
-/// `SourceLoader::current_git_context` for the duration of loading that
-/// file's transitive imports; `SourceLoader::load` consults
-/// `current_git_context` to redirect plain relative `Locator::Fs` imports to
-/// the git cache instead of the local filesystem.
+/// `SourceLoader::resolve_import` looks up the importing file's cache path in
+/// `SourceLoader::git_context` and, if found, makes a relative import a git
+/// import of the same repository and commit.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
 struct GitContext {
@@ -69,9 +66,16 @@ impl Desugarable for ParsedAst {
             ParsedAst::Soup(soup) => soup.desugar(desugarer),
         }
     }
+
+    fn bound_names(&self) -> Vec<String> {
+        match self {
+            ParsedAst::Unit(unit) => unit.bound_names(),
+            ParsedAst::Soup(soup) => soup.bound_names(),
+        }
+    }
 }
 use crate::syntax::error::ParserError;
-use crate::syntax::import::ImportGraph;
+use crate::syntax::import::{ImportGraph, ResolvedImports};
 use crate::syntax::input::Input;
 use crate::syntax::input::Locator;
 use crate::syntax::parser;
@@ -79,14 +83,11 @@ use codespan_reporting::diagnostic::Diagnostic;
 use codespan_reporting::files::SimpleFiles;
 use codespan_reporting::term::emit;
 use codespan_reporting::term::termcolor::NoColor;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::iter;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-};
 
 use super::io::{
     create_args_pseudoblock, create_io_pseudoblock, create_io_pseudoblock_deterministic,
@@ -136,18 +137,69 @@ impl FsInput {
     }
 }
 
+/// Whether the file at `path` is standard input under another name, such as
+/// `/dev/stdin`. A regular file that standard input is redirected from is not:
+/// it can be read as well as standard input.
+#[cfg(unix)]
+fn is_stdin(path: &Path) -> bool {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::MetadataExt;
+
+    let names = ["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"];
+    if names.iter().any(|name| path == Path::new(name)) {
+        return true;
+    }
+    let stdin = || {
+        let stdin = io::stdin().as_fd().try_clone_to_owned()?;
+        std::fs::File::from(stdin).metadata()
+    };
+    match (path.metadata(), stdin()) {
+        (Ok(file), Ok(stdin)) => {
+            !file.is_file() && (file.dev(), file.ino()) == (stdin.dev(), stdin.ino())
+        }
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn is_stdin(_path: &Path) -> bool {
+    false
+}
+
 fn could_not_be_read(name: &str, error: io::Error) -> EucalyptError {
     EucalyptError::FileCouldNotBeRead(name.to_string(), Some(error.to_string()))
 }
 
-/// Read the file at `path`: `None` if it cannot be read as text, an error if
-/// it is too long.
-fn read_file(path: &Path) -> Result<Option<String>, EucalyptError> {
-    match input::read_file(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(e) if e.kind() == input::TOO_LONG => Err(could_not_be_read(&path.to_string_lossy(), e)),
-        Err(_) => Ok(None),
+/// What identifies a file however it is reached: its name in the real path of
+/// its directory. A link to a file is not followed, as the imports in it are
+/// relative to the directory the link is in.
+fn file_identity(path: &Path) -> PathBuf {
+    let dir = match path.parent() {
+        Some(dir) if dir.as_os_str().is_empty() => Path::new("."),
+        Some(dir) => dir,
+        None => return path.to_path_buf(),
+    };
+    match (dir.canonicalize(), path.file_name()) {
+        (Ok(dir), Some(name)) => dir.join(name),
+        _ => path.to_path_buf(),
     }
+}
+
+/// `path` without `.`, and without each `..` that undoes the name before it.
+fn tidy_path(path: &Path) -> PathBuf {
+    let mut tidy = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir
+                if matches!(tidy.components().next_back(), Some(Component::Normal(_))) =>
+            {
+                tidy.pop();
+            }
+            part => tidy.push(part),
+        }
+    }
+    tidy
 }
 
 /// The one name by which to know the file at `path`, whatever links or `..`
@@ -190,6 +242,16 @@ pub struct SourceLoader {
     source_map: SourceMap,
     /// Paths to search for FS resources
     lib_path: Vec<PathBuf>,
+    /// Where the file each path names is, once found: a path stands for the
+    /// same file from then on.
+    found_files: HashMap<PathBuf, PathBuf>,
+    /// The name each found file is loaded under, by its [`file_identity`], so
+    /// that a file reached by different paths is loaded once.
+    file_names: HashMap<PathBuf, PathBuf>,
+    /// What each import, as written in each file, names.
+    resolved_imports: ResolvedImports,
+    /// The eucalypt files whose imports have been loaded.
+    imports_loaded: HashSet<usize>,
     /// Command-line arguments passed after -- separator (for __ARGS)
     args: Vec<String>,
     /// Seed for random number generation
@@ -237,12 +299,6 @@ pub struct SourceLoader {
     /// absolute cache path — see [`GitContext`].
     #[cfg(not(target_arch = "wasm32"))]
     git_context: HashMap<PathBuf, GitContext>,
-    /// The git context active while loading the transitive imports of the
-    /// file currently being processed by `load_tree`, if any. Saved and
-    /// restored around that file's import loop, exactly like `lib_path`'s
-    /// push/pop of the importing file's directory — see [`GitContext`].
-    #[cfg(not(target_arch = "wasm32"))]
-    current_git_context: Option<GitContext>,
     /// Whether a git import may be fetched, rather than only read from the
     /// cache: see [`Self::without_git_fetch`].
     #[cfg(not(target_arch = "wasm32"))]
@@ -252,6 +308,9 @@ pub struct SourceLoader {
     checked_files: Vec<usize>,
     /// The path each of the user's own files was read from, in canonical form.
     real_paths: HashMap<usize, PathBuf>,
+    /// Whether data that is imported is left unread
+    /// ([`Self::without_imported_data`]).
+    skip_imported_data: bool,
     /// The text of standard input, when another loader has already read it
     /// ([`Self::share_stdin`]).
     stdin: Option<String>,
@@ -275,6 +334,10 @@ impl Default for SourceLoader {
             core: TranslationUnit::default(),
             source_map: SourceMap::new(),
             lib_path: Vec::new(),
+            found_files: HashMap::new(),
+            file_names: HashMap::new(),
+            resolved_imports: HashMap::new(),
+            imports_loaded: HashSet::new(),
             args: Vec::new(),
             seed: None,
             deterministic_io: false,
@@ -288,11 +351,10 @@ impl Default for SourceLoader {
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
-            current_git_context: None,
-            #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
             checked_files: Vec::new(),
             real_paths: HashMap::new(),
+            skip_imported_data: false,
             stdin: None,
             json_diagnostics: false,
         }
@@ -315,6 +377,10 @@ impl SourceLoader {
             core: TranslationUnit::default(),
             source_map: SourceMap::new(),
             lib_path,
+            found_files: HashMap::new(),
+            file_names: HashMap::new(),
+            resolved_imports: HashMap::new(),
+            imports_loaded: HashSet::new(),
             args: Vec::new(),
             seed: None,
             deterministic_io: false,
@@ -328,11 +394,10 @@ impl SourceLoader {
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
-            current_git_context: None,
-            #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
             checked_files: Vec::new(),
             real_paths: HashMap::new(),
+            skip_imported_data: false,
             stdin: None,
             json_diagnostics: false,
         }
@@ -414,91 +479,86 @@ impl SourceLoader {
         self.locators.get(locator).and_then(|id| self.asts.get(id))
     }
 
+    /// Where the file at `path` is imported, and the path as written there: the
+    /// path of the importing file, or `None` for one that is not a file.
+    pub fn imported_as(&self, path: &Path) -> Vec<(Option<PathBuf>, PathBuf)> {
+        let importer = |id: usize| {
+            self.locators.iter().find_map(|(locator, i)| match locator {
+                Locator::Fs(path) if *i == id => Some(path.clone()),
+                _ => None,
+            })
+        };
+        self.resolved_imports
+            .iter()
+            .filter(|(_, resolved)| matches!(resolved.locator(), Locator::Fs(p) if p == path))
+            .filter_map(|((id, written), _)| match written.locator() {
+                Locator::Fs(written) => Some((importer(*id), written.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Load only the eucalypt files among what is imported, to see what they
+    /// import. Another loader is to read the rest, and a pipe can be read only
+    /// once, so a pipe is not read here whatever its format.
+    pub fn without_imported_data(mut self) -> Self {
+        self.skip_imported_data = true;
+        self
+    }
+
+    /// Whether a file loaded so far imports standard input, by any name, or
+    /// may do so through eucalypt source that was left unread.
+    pub fn may_import_stdin(&self) -> bool {
+        self.resolved_imports
+            .values()
+            .any(|import| match import.locator() {
+                Locator::StdIn => true,
+                Locator::Fs(path) => {
+                    (import.format() == "eu" && self.is_skipped(import))
+                        || self.found_file(path).is_some_and(is_stdin)
+                }
+                _ => false,
+            })
+    }
+
+    /// Whether `import` is left for another loader to read.
+    fn is_skipped(&self, import: &Input) -> bool {
+        self.skip_imported_data
+            && (import.format() != "eu"
+                || matches!(import.locator(), Locator::Fs(path)
+                    if self.found_file(path).is_some_and(|at| !at.is_file())))
+    }
+
     /// Load an input (and transitive imports)
     pub fn load(&mut self, input: &Input) -> Result<usize, EucalyptError> {
         // Resolve an explicit git import (`{ git: ..., commit: ..., import: ...
         // }`) to a local cached path before any other dispatch.
         #[cfg(not(target_arch = "wasm32"))]
         if let Locator::Git { url, commit, path } = input.locator() {
-            let (url, commit, path) = (url.clone(), commit.clone(), path.clone());
-            let name = input.name().clone();
-            let format = input.format().to_string();
-            let alias_locator = input.locator().clone();
-            return self.load_from_git(&url, &commit, &path, name, &format, alias_locator);
-        }
-
-        // A plain relative filesystem import encountered while loading the
-        // transitive imports of a git-fetched file (`current_git_context` is
-        // set by `load_tree` for the duration) must itself be fetched from
-        // the same repository/commit — the cache only ever contains the
-        // individual files explicitly requested, not a full working copy of
-        // the repository, so ordinary filesystem resolution would either
-        // fail outright or (worse) silently pick up an unrelated same-named
-        // file from the local lib path.
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Locator::Fs(path) = input.locator() {
-            if path.is_relative() {
-                if let Some(ctx) = self.current_git_context.clone() {
-                    let repo_path = ctx.repo_dir.join(path);
-                    // Git paths always use forward slashes regardless of host OS.
-                    let repo_path = repo_path.to_string_lossy().replace('\\', "/");
-                    let name = input.name().clone();
-                    let format = input.format().to_string();
-                    let alias_locator = input.locator().clone();
-                    return self.load_from_git(
-                        &ctx.url,
-                        &ctx.commit,
-                        &repo_path,
-                        name,
-                        &format,
-                        alias_locator,
-                    );
-                }
-            }
+            return self.load_from_git(url, commit, path, input);
         }
 
         let fmt = input.format();
 
         if fmt == "eu" {
-            self.load_tree(input)
+            self.load_tree(input.locator(), input)
         } else if fmt == "core" {
             self.load_core(input)
         } else {
-            self.load_simple(input)
+            self.load_simple(input.locator(), input)
         }
     }
 
     /// Fetch `path` from `url`@`commit` via the git cache, record its
-    /// [`GitContext`] for transitive imports, load its content, and alias
-    /// `alias_locator` — the caller's original locator, either an explicit
-    /// `Locator::Git` or a plain relative `Locator::Fs` encountered inside a
-    /// git-fetched file — to the resulting file id.
-    ///
-    /// The alias matters twice over:
-    ///
-    /// - Desugar-phase import metadata (see `Extract<Input>` for `RcExpr` in
-    ///   `core::expr`) is derived independently from the source text and
-    ///   knows nothing of git-context redirection: a git-fetched file's own
-    ///   `{ import: "helpers.eu" }` re-extracts as a plain
-    ///   `Locator::Fs("helpers.eu")`, so [`Self::translate`]'s content
-    ///   lookup must be able to find the already-loaded content under that
-    ///   original locator too, not only under the resolved cache path.
-    /// - For `.eu` content, the *import graph node* itself is registered
-    ///   under `alias_locator` (via [`Self::load_tree_as`]) rather than the
-    ///   resolved cache path, so that a transitive import discovered inside
-    ///   this file becomes an edge from the *same* node the importer's own
-    ///   analysis already points at — keeping the whole git-fetched tree in
-    ///   one connected component reachable by `ImportGraph::unit_inputs`'s
-    ///   BFS from the top-level input.
+    /// [`GitContext`] for the imports in it, and load it as `input`, the git
+    /// import that names it.
     #[cfg(not(target_arch = "wasm32"))]
     fn load_from_git(
         &mut self,
         url: &str,
         commit: &str,
         path: &str,
-        name: Option<String>,
-        format: &str,
-        alias_locator: Locator,
+        input: &Input,
     ) -> Result<usize, EucalyptError> {
         if !self.fetch_git_imports && !crate::import::git::is_fetched(url, commit, path) {
             return Err(EucalyptError::Source(Box::new(
@@ -527,26 +587,25 @@ impl SourceLoader {
             },
         );
 
-        let file_id = if format == "eu" {
-            let alias_input = Input::new(alias_locator.clone(), name, format);
-            self.load_tree_as(&Locator::Fs(cached_path), &alias_input)?
+        let content = Locator::Fs(cached_path);
+        let file_id = if input.format() == "eu" {
+            self.load_tree(&content, input)?
         } else {
-            let resolved = Input::new(Locator::Fs(cached_path), name, format);
-            self.load(&resolved)?
+            self.load_simple(&content, input)?
         };
-
-        self.locators.entry(alias_locator).or_insert(file_id);
-
+        self.locators.insert(input.locator().clone(), file_id);
         Ok(file_id)
     }
 
-    /// Loads from a data format that does not support imports
-    fn load_simple(&mut self, input: &Input) -> Result<usize, EucalyptError> {
+    /// Loads from a data format that does not support imports. The text is
+    /// read from `content`, which differs from the input's own locator only
+    /// for a git import.
+    fn load_simple(&mut self, content: &Locator, input: &Input) -> Result<usize, EucalyptError> {
         if crate::import::is_stream_format(input.format()) {
-            return self.load_stream(input);
+            return self.load_stream(content, input);
         }
         // Data, not eucalypt: a missing file is never a shipped library.
-        let file_id = self.load_source(input.locator(), false)?;
+        let file_id = self.load_source(content, false)?;
         let core = read_to_core(
             input.format(),
             &mut self.files,
@@ -561,13 +620,13 @@ impl SourceLoader {
 
     /// Load a streaming format — opens the file directly without
     /// reading it into memory.
-    fn load_stream(&mut self, input: &Input) -> Result<usize, EucalyptError> {
-        let path = match input.locator() {
+    fn load_stream(&mut self, content: &Locator, input: &Input) -> Result<usize, EucalyptError> {
+        let path = match content {
             Locator::Fs(p) => self.resolve_fs_path(p)?,
             Locator::StdIn => "-".to_string(),
             _ => {
                 return Err(EucalyptError::FileCouldNotBeRead(
-                    format!("streaming not supported for locator: {}", input.locator()),
+                    format!("streaming not supported for locator: {content}"),
                     None,
                 ))
             }
@@ -586,125 +645,132 @@ impl SourceLoader {
         Ok(file_id)
     }
 
-    /// Resolve a filesystem path using the lib_path search directories.
-    fn resolve_fs_path(&self, path: &Path) -> Result<String, EucalyptError> {
-        for libdir in &self.lib_path {
-            let mut filename = libdir.to_path_buf();
-            filename.push(path);
-            if filename.exists() {
-                return Ok(filename.to_string_lossy().to_string());
-            }
-        }
-        // Try as absolute/relative from working directory
-        if path.exists() {
-            return Ok(path.to_string_lossy().to_string());
-        }
-        Err(EucalyptError::FileCouldNotBeRead(
-            path.to_string_lossy().to_string(),
-            None,
-        ))
+    /// Find a file by searching the library path, then as the path itself. A
+    /// directory is passed over.
+    fn search_lib_path(&self, path: &Path) -> Option<PathBuf> {
+        self.lib_path
+            .iter()
+            .map(|dir| dir.join(path))
+            .chain(std::iter::once(path.to_path_buf()))
+            .find(|p| self.is_file_at(p))
     }
 
-    /// Load and parse import-graph of eucalypt files starting with the one
-    /// specified by locator
-    fn load_tree(&mut self, input: &Input) -> Result<usize, EucalyptError> {
-        self.load_tree_as(input.locator(), input)
+    /// Where the file that `path` names is.
+    fn find_file(&mut self, path: &Path) -> Option<PathBuf> {
+        if let Some(found) = self.found_files.get(path) {
+            return Some(found.clone());
+        }
+        let found = self.search_lib_path(path)?;
+        self.found_files.insert(path.to_path_buf(), found.clone());
+        self.file_names
+            .entry(file_identity(&found))
+            .or_insert_with(|| path.to_path_buf());
+        Some(found)
     }
 
-    /// Load and parse the import-graph of an `.eu` file whose content lives
-    /// at `content_locator`, but whose *import graph identity* — the
-    /// `Input` used both to register this file's own node in the
-    /// `ImportGraph` and as the key other files' import metadata will look
-    /// it up by — is `graph_input`.
-    ///
-    /// For an ordinary file these coincide (`load_tree` calls this with
-    /// `input.locator()` and `input` both derived from the same value). They
-    /// diverge for a git-fetched file: its content lives at a path in the
-    /// local git cache, but it must be registered in the graph under its
-    /// *original* locator (the explicit `Locator::Git`, or the plain
-    /// relative `Locator::Fs` it was declared under inside its importer) so
-    /// that other files' independently-derived import metadata — which
-    /// knows nothing about cache paths — can still find it. See
-    /// [`Self::load_from_git`].
-    fn load_tree_as(
-        &mut self,
-        content_locator: &Locator,
-        graph_input: &Input,
-    ) -> Result<usize, EucalyptError> {
-        let file_id = self.load_eucalypt(content_locator)?;
+    /// Where the file loaded as `path` is, unless it is a shipped library.
+    pub fn found_file(&self, path: &Path) -> Option<&Path> {
+        self.found_files.get(path).map(PathBuf::as_path)
+    }
 
-        // Implement import analysis for Rowan AST
+    /// Where the file that `path` names is, as text.
+    fn resolve_fs_path(&mut self, path: &Path) -> Result<String, EucalyptError> {
+        match self.find_file(path) {
+            Some(found) => Ok(found.to_string_lossy().to_string()),
+            None => Err(EucalyptError::FileCouldNotBeRead(
+                path.to_string_lossy().to_string(),
+                None,
+            )),
+        }
+    }
+
+    /// Load and parse the import-graph of eucalypt files that starts with
+    /// `input`, whose text is read from `content`. The two differ only for a
+    /// git import, whose text is in the git cache.
+    fn load_tree(&mut self, content: &Locator, input: &Input) -> Result<usize, EucalyptError> {
+        let file_id = self.load_eucalypt(content)?;
+
         let ast = self.asts.get(&file_id).expect("AST was just loaded");
-        let inputs = self.imports.analyse_rowan_ast(graph_input.clone(), ast)?;
+        let written = ImportGraph::scrape_rowan_ast_imports(ast)?;
+        let mut imports = Vec::with_capacity(written.len());
+        for import in written {
+            let resolved = self.resolve_import(content, &import);
+            self.resolved_imports
+                .insert((file_id, import), resolved.clone());
+            imports.push(resolved);
+        }
+        let imports = self.imports.register_imports(input.clone(), imports)?;
         self.imports.check_for_cycles()?;
 
-        // If this file was itself fetched from a git repository, set up its
-        // `GitContext` for the duration of loading its transitive imports —
-        // `load()` consults `current_git_context` to redirect plain
-        // relative `Locator::Fs` imports to the git cache instead of the
-        // local filesystem. Saved and restored exactly like the `lib_path`
-        // push/pop below. (`driver::source` is excluded entirely from
-        // wasm32 builds — see `driver::mod` — so no wasm32 fallback is
-        // needed here.)
-        let git_ctx = match content_locator {
-            Locator::Fs(path) => self.git_context.get(path).cloned(),
-            _ => None,
-        };
-        let saved_git_context = self.current_git_context.clone();
-        if git_ctx.is_some() {
-            self.current_git_context = git_ctx;
-        }
-
-        // Resolve imports relative to the importing file's directory.
-        //
-        // When a file at `dir/foo.eu` imports `sub/bar.eu`, the path
-        // `sub/bar.eu` should be resolved relative to `dir/` in addition
-        // to the global lib_path. We achieve this by temporarily extending
-        // the lib_path with the importing file's directory whilst loading
-        // its transitive imports.
-        let import_dir = self.find_source_dir(content_locator);
-        if let Some(dir) = import_dir {
-            self.lib_path.push(dir);
-            for import_input in inputs {
-                self.load(&import_input)?;
-            }
-            self.lib_path.pop();
-        } else {
-            for import_input in inputs {
-                self.load(&import_input)?;
+        if self.imports_loaded.insert(file_id) {
+            for import in imports {
+                if !self.is_skipped(&import) {
+                    self.load(&import)?;
+                }
             }
         }
-
-        self.current_git_context = saved_git_context;
-
         Ok(file_id)
     }
 
-    /// Find the directory containing the source file identified by `locator`,
-    /// searching the lib_path. Returns `None` for non-filesystem locators.
-    fn find_source_dir(&self, locator: &Locator) -> Option<PathBuf> {
-        let path = match locator {
-            Locator::Fs(path) => path,
-            Locator::Buffer { path, .. } => path,
-            _ => return None,
+    /// The input that `import`, as written in the file at `importer`, names.
+    ///
+    /// A relative path is looked for beside the importing file, then on the
+    /// library path. In a file from a git repository, it is a path in that
+    /// repository. A file that is not found is left as written: it may be a
+    /// library that comes with `eu`, and loading it reports it otherwise.
+    fn resolve_import(&mut self, importer: &Locator, import: &Input) -> Input {
+        let Locator::Fs(path) = import.locator() else {
+            return import.clone();
         };
-        // Search lib_path entries
-        for libdir in &self.lib_path {
-            let candidate = libdir.join(path);
-            if candidate.exists() {
-                return candidate.parent().map(|p| p.to_path_buf());
+        let named = |locator| Input::new(locator, import.name().clone(), import.format());
+
+        let importer = match importer {
+            Locator::Fs(path) | Locator::Buffer { path, .. } => Some(path.as_path()),
+            _ => None,
+        };
+        if path.is_relative() {
+            if let Some(git) = importer.and_then(|p| self.git_context.get(p)) {
+                // Git paths always use forward slashes regardless of host OS.
+                let path = tidy_path(&git.repo_dir.join(path));
+                return named(Locator::Git {
+                    url: git.url.clone(),
+                    commit: git.commit.clone(),
+                    path: path.to_string_lossy().replace('\\', "/"),
+                });
             }
         }
-        // Try the path directly (absolute or CWD-relative)
-        if path.exists() {
-            return path.parent().map(|p| p.to_path_buf());
+
+        // Each directory by the name it has in messages, and where it is.
+        let beside = importer.and_then(|name| {
+            let at = self.found_files.get(name).map_or(name, PathBuf::as_path);
+            Some((name.parent()?.join(path), at.parent()?.join(path)))
+        });
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let found = beside.filter(|(_, at)| self.is_file_at(at)).or_else(|| {
+            let at = self.search_lib_path(path)?;
+            let name = at.strip_prefix(&cwd).unwrap_or(&at).to_path_buf();
+            Some((name, at))
+        });
+        let Some((name, at)) = found else {
+            return import.clone();
+        };
+
+        let identity = file_identity(&at);
+        if let Some(name) = self.file_names.get(&identity) {
+            return named(Locator::Fs(name.clone()));
         }
-        // For Buffer locators, the path may not exist on disk but
-        // we still know its directory.
-        if matches!(locator, Locator::Buffer { .. }) {
-            return path.parent().map(|p| p.to_path_buf());
-        }
-        None
+        // The name must not be one that means another file.
+        let name = tidy_path(&name);
+        let taken = self
+            .found_files
+            .get(&name)
+            .cloned()
+            .or_else(|| self.search_lib_path(&name))
+            .is_some_and(|other| file_identity(&other) != identity);
+        let name = if taken { identity.clone() } else { name };
+        self.found_files.insert(name.clone(), at);
+        self.file_names.insert(identity, name.clone());
+        named(Locator::Fs(name))
     }
 
     /// Return the prelude override `Input` if one was set.
@@ -971,6 +1037,7 @@ impl SourceLoader {
                 docs: Vec::new(),
                 deprecations: std::collections::HashMap::new(),
                 blame: std::collections::HashMap::new(),
+                warnings: Vec::new(),
             };
             self.translation_units.insert(input.clone(), unit);
             return Ok(&self.translation_units[input]);
@@ -982,11 +1049,11 @@ impl SourceLoader {
 
         for input in inputs {
             if let Some(file_id) = self.locators.get(input.locator()) {
-                if let Some(ast) = self.asts.get(file_id) {
-                    desugarables.insert(input.clone(), Content::new(*file_id, ast));
-                } else if let Some(core_expr) = self.cores.get(input) {
-                    // Include core expressions (from non-eucalypt file formats) in desugarables
+                // Data first: one file may be read as data and as eucalypt.
+                if let Some(core_expr) = self.cores.get(input) {
                     desugarables.insert(input.clone(), Content::new(*file_id, core_expr));
+                } else if let Some(ast) = self.asts.get(file_id) {
+                    desugarables.insert(input.clone(), Content::new(*file_id, ast));
                 }
             }
         }
@@ -994,7 +1061,8 @@ impl SourceLoader {
         // Desugar all the content starting from the input specified.
         // Seed the desugarer with the persisted monad namespace registry
         // so that `-e` expressions see `monad: true` from the prelude.
-        let mut desugarer = Desugarer::new(&desugarables, &mut self.source_map);
+        let mut desugarer = Desugarer::new(&desugarables, &mut self.source_map)
+            .with_resolved_imports(&self.resolved_imports);
         self.unit_interface
             .seed_desugarer_monad_registries(&mut desugarer);
         let unit = desugarer.translate_unit(input)?;
@@ -1313,16 +1381,9 @@ impl SourceLoader {
                 let Some(id) = self.locators.get(unit.locator()) else {
                     continue;
                 };
-                // A file that a git import itself imports is read from the git
-                // cache, so it is held under another name than its locator's.
-                let is_own_name = self
-                    .files
-                    .get(*id)
-                    .is_ok_and(|f| *f.name() == unit.locator().to_string());
                 if unit.format() == "eu"
                     && !matches!(unit.locator(), Locator::Git { .. } | Locator::Pseudo(_))
                     && self.source_map.is_user_file(*id)
-                    && is_own_name
                     && !self
                         .checked_files
                         .iter()
@@ -1565,23 +1626,15 @@ impl SourceLoader {
         path: &Path,
         library_fallback: bool,
     ) -> Result<FsInput, EucalyptError> {
-        for libdir in &self.lib_path {
-            let mut filename = libdir.to_path_buf();
-            filename.push(path);
-            if let Some(text) = self.read_open_file(&filename)? {
-                return Ok(FsInput::UserFile {
-                    text,
-                    path: filename,
-                });
-            }
-        }
-
-        // Try as absolute/relative from working directory
-        if let Some(text) = self.read_open_file(path)? {
-            return Ok(FsInput::UserFile {
-                text,
-                path: path.to_path_buf(),
-            });
+        // The first file found is the one meant: if it cannot be read, that
+        // is an error, not a reason to look for another.
+        if let Some(found) = self.find_file(path) {
+            let text = match self.open_text(&found) {
+                Some(text) => text.to_string(),
+                None => input::read_file(&found)
+                    .map_err(|e| could_not_be_read(&path.to_string_lossy(), e))?,
+            };
+            return Ok(FsInput::UserFile { text, path: found });
         }
 
         // Fall back to a library baked into the binary, but only when the
@@ -1600,19 +1653,21 @@ impl SourceLoader {
 
         Err(EucalyptError::FileCouldNotBeRead(
             path.to_string_lossy().to_string(),
-            None,
+            path.is_dir().then(|| "it is a directory".to_string()),
         ))
     }
 
-    /// As [`read_file`], but the text given for a file that is open comes
-    /// first.
-    fn read_open_file(&self, path: &Path) -> Result<Option<String>, EucalyptError> {
-        if !self.open_files.is_empty() {
-            if let Some(text) = self.open_files.get(&canonical_path(path)) {
-                return Ok(Some(text.to_string()));
-            }
+    /// The text given for the file at `path`, if it is open.
+    fn open_text(&self, path: &Path) -> Option<&str> {
+        if self.open_files.is_empty() {
+            return None;
         }
-        read_file(path)
+        self.open_files.get(&canonical_path(path)).map(|t| &**t)
+    }
+
+    /// Whether there is a file at `path`, which may be open and not saved yet.
+    fn is_file_at(&self, path: &Path) -> bool {
+        (path.exists() && !path.is_dir()) || self.open_text(path).is_some()
     }
 
     /// Read source from stdin
@@ -1847,7 +1902,7 @@ pub mod tests {
         for f in eu_paths() {
             let loc = Locator::Fs(f.clone());
 
-            if let Err(e) = loader.load_tree(&Input::from(loc.clone())) {
+            if let Err(e) = loader.load(&Input::from(loc.clone())) {
                 let diag = loader.diagnose_to_string(&e.to_diagnostic(loader.source_map()));
                 panic!("Failed to parse {:?}.\n{}", f, diag);
             }
@@ -1863,7 +1918,7 @@ pub mod tests {
     fn test_load_prelude() {
         let mut loader = SourceLoader::default();
         let prelude = Locator::Resource("prelude".to_string());
-        let _id = loader.load_tree(&Input::from(prelude.clone())).unwrap();
+        let _id = loader.load(&Input::from(prelude.clone())).unwrap();
         let _ast = loader.ast(&prelude);
     }
 

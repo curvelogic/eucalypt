@@ -1,0 +1,22 @@
+"A string before the declarations is the file's documentation."
+
+a: { "A block's documentation." b: 1 }
+c: { :tag b: 1 }
+d: { (:tag) b: 1 }
+e: { { note: 1 } b: 1 }
+f: { r"raw" b: 1 }
+g({x y}): x + y
+h: { :let x: 1 y: x + 1 }.(x + y)
+i: { { :monad bind: list-bind return: list-return } x: [1, 2] }.(x + 1)
+
+list-bind(xs, k): xs mapcat(k)
+list-return(x): [x]
+
+result: g{x: 1 y: 2}
+
+who: "me"
+patterns: {
+  a: { "for {who}" x: 1 }
+  b: { c"for {who}\n" x: 1 }
+  c: { r"for {who}" x: 1 }
+}

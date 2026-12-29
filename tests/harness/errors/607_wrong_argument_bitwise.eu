@@ -1,0 +1,2 @@
+` "A string where a bitwise function takes a number: an error that says so, with a code and a place"
+r: bit.and("a", 1)

@@ -1,0 +1,32 @@
+{ requires-io: :yes }
+
+` { precedence: :summ associates: :lefft }
+(x <+> y): x + y
+
+` { trace: :srict export: :hidden }
+f(x): x
+
+` { deprecated: 3 type-def: false }
+old: 1
+
+level: 5
+
+` { precedence: level }
+(x <-> y): x - y
+
+` { precedence: 4294967376 }
+(x <*> y): x * y
+
+` { monad: :true }
+m: {}
+
+` { precedence: 5 + 3 }
+(x <~> y): x + y
+
+result: f(1 <+> 2) + old + (1 <-> 2)
+
+` { requires-io: 3 }
+shell: 1
+
+` "On a block it names a monad, and what is not such a name is not reported here."
+steps: { { monad: [1] } x: 1 }

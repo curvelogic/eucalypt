@@ -231,6 +231,47 @@ fn named_git_import_namespaces_bindings() {
     );
 }
 
+/// In a fetched repository, two directories may each hold a file of the same
+/// name, a path may go up, and a file may import data (eu-xind0.5).
+#[test]
+fn git_imports_resolve_in_the_directory_of_each_file() {
+    let repo = tempfile::tempdir().expect("create repo tempdir");
+    for (path, text) in [
+        (
+            "p/main.eu",
+            "{ import: [\"h.eu\", \"q=../q/main.eu\"] }\nall: [which, q.name, q.n]",
+        ),
+        ("p/h.eu", "which: \"p\""),
+        (
+            "q/main.eu",
+            "{ import: [\"h.eu\", \"d=data.yaml\"] }\nname: which\nn: d.n",
+        ),
+        ("q/h.eu", "which: \"q\""),
+        ("q/data.yaml", "n: \"data\""),
+    ] {
+        let path = repo.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).expect("create a directory");
+        std::fs::write(path, text).expect("write a file");
+    }
+    run_git(&["init", "-q"], repo.path());
+    run_git(&["add", "."], repo.path());
+    run_git(&["commit", "-q", "-m", "add files"], repo.path());
+    run_git(&["tag", "v1"], repo.path());
+
+    let home = tempfile::tempdir().expect("create home tempdir");
+    let subject = home.path().join("repro.eu");
+    // Forward slashes, as a backslash in a string is an escape on Windows.
+    let url = repo.path().display().to_string().replace('\\', "/");
+    let text = format!(
+        "{{ import: {{ git: \"file://{url}\" commit: \"v1\" import: \"p/main.eu\" }} }}\nr: all"
+    );
+    std::fs::write(&subject, text).expect("write repro.eu");
+    let output = run_eu_with_isolated_home(&subject, home.path());
+    assert_success(&output, "same-named files in a repository");
+    let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    assert_eq!(stdout.trim(), "---\nr:\n  - p\n  - q\n  - data");
+}
+
 /// Search `home_dir/.eu/cache/git` recursively for a file named `name`.
 fn find_cached_file(home_dir: &Path, name: &str) -> Option<PathBuf> {
     fn walk(dir: &Path, name: &str) -> Option<PathBuf> {

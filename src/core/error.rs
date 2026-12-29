@@ -18,6 +18,8 @@ pub enum CoreError {
     InvalidEmbedding(String, Smid),
     #[error("no parsed AST found for input {0}")]
     NoParsedAstFor(Box<Input>),
+    #[error("'{1}' is imported as a stream more than once")]
+    StreamImportedAgain(Smid, String),
     /// Operators and brackets build a tree higher than
     /// [`MAX_EXPRESSION_DEPTH`].
     #[error("expression nested too deeply: more than {MAX_EXPRESSION_DEPTH} levels")]
@@ -141,6 +143,7 @@ impl HasSmid for CoreError {
         match *self {
             InvalidMetadataDesugarPhase(s) => s,
             InvalidEmbedding(_, s) => s,
+            StreamImportedAgain(s, _) => s,
             NestedTooDeeply(s) => s,
             TooFewOperands(s) => s,
             MixedAnaphora(s) => s,
@@ -360,6 +363,12 @@ impl CoreError {
                     "update the eucalypt binary, or relax the requires: constraint".to_string(),
                 ])
             }
+            CoreError::StreamImportedAgain(..) => source_map.diagnostic(self).with_notes(vec![
+                "it can be read only once, so each import would get only some of its rows"
+                    .to_string(),
+                "import it, or the file that imports it, once, in the metadata of the whole file"
+                    .to_string(),
+            ]),
             _ => source_map.diagnostic(self),
         }
     }

@@ -1368,6 +1368,10 @@ host: "localhost"
 port: 8080
 ```
 
+Write a single block, a string or a symbol there. Any other expression is
+legal but does nothing, so `eu` warns about it: two blocks side by side, or
+`port = 8080` where `port: 8080` was meant.
+
 Unit metadata can use the prelude and the names of any inputs before the
 file, but not the file's own declarations.
 
@@ -2594,6 +2598,40 @@ n: 42
 formatted: '3.14'
 padded: '000042'
 ```
+
+A format is one conversion letter after a `%`, with flags, a width and a
+precision between them if wanted. [`str.format`](../reference/prelude/strings.md)
+takes the same formats: `255 str.format("%x")`.
+
+### Conversions
+
+| Conversion | Writes | Accepts | Precision |
+|------------|--------|---------|-----------|
+| `%d`, `%i` | A whole number, exactly | Whole numbers (`2.0` is one) | Fewest digits: `5` with `%.3d` is `005` |
+| `%u` | The same | Whole numbers that are not negative | As `%d` |
+| `%b`, `%o` | Binary, octal | Whole numbers of at most 64 bits; a negative one as its 64-bit two's complement | As `%d` |
+| `%x`, `%X` | Hexadecimal, in lower or upper case | As `%b` | As `%d` |
+| `%f`, `%F` | Decimal: `1.5` | Numbers | Digits after the point; without one, as many as are needed |
+| `%e`, `%E` | Scientific: `1.5e3`, `1.5E3` | Numbers | As `%f` |
+| `%g`, `%G` | Whichever of the two suits: scientific for a number below 0.0001, or with more digits before the point than the precision (without one, 16, and never for an integer). Zeros that end a fraction are dropped | Numbers | Significant digits |
+| `%c` | One character | A string or symbol of one character, or its code point | Not allowed |
+| `%s` | Text | Numbers, strings, symbols, `true`, `false` and `null` | Most characters: `Hello` with `%.2s` is `He` |
+| `%%` | A `%`, whatever the value. It takes no flag or width | Anything but a list or a block | Not allowed |
+
+Between the `%` and the letter come, in this order and all optional:
+
+- Flags: `-` puts the value at the left of its width, `0` fills a number to its
+  width with zeros, and `+` writes a plus sign on a number that is not negative
+  (`%d`, `%i`, `%f`, `%e` and `%g`). `-` wins over `0`, and so does a precision
+  on a whole number.
+- Width: the fewest characters to write, filled with spaces at the left. A width
+  of 0 is accepted everywhere, as a calculated width can be (`"%-{w}s"`).
+- Precision: `.` and a number (none is 0).
+
+Anything else is an error: another flag, such as `#`, a length such as `l`, a
+flag or precision that the conversion has no use for, or a value it does not
+accept. A fraction given to `%d` is not rounded: use `floor`, `round` or
+`%.0f`.
 
 A width or precision can be at most 65,535.
 
@@ -5363,6 +5401,13 @@ You can override the format when the extension is misleading:
 { import: "data=yaml@records.txt" }
 ```
 
+An `=` or `@` after a `/` belongs to the path. For a file in the same
+directory whose own name contains one, begin the path with `./`:
+
+```eu,notest
+{ import: "data=./a=b.csv" }
+```
+
 ### Formats That Return Lists
 
 Some formats (CSV, JSON Lines, text) produce lists rather than blocks.
@@ -5372,6 +5417,15 @@ These **must** be given a name:
 { import: "rows=transactions.csv" }
 
 total: rows map(.amount num) foldl(+, 0)
+```
+
+## Only Metadata Imports
+
+`import` is read only in the metadata of a file, a block or a declaration.
+Anywhere else it is an ordinary key, so data may use it:
+
+```eu
+rule: { import: "goods" rate: 0.2 }
 ```
 
 ## Nested Imports
@@ -5396,11 +5450,11 @@ absolute path or a git import), eucalypt resolves it by searching in this order:
 
 1. **Source-relative directory** — the directory containing the file that
    contains the `import` declaration.
-2. **Global lib path** — the directories supplied via `-L` flags and the current
-   working directory, searched in the order they were specified.
+2. **Global lib path** — the current working directory, then the directories
+   supplied via `-L` flags, in the order they were specified.
 
-If the file is found in the source-relative directory it is used immediately and
-the global lib path is not consulted.
+The first file found is the one imported. If it cannot be read, that is an
+error: the search does not go on to another file of the same name.
 
 If the file is found in neither place, the import is an error — with one
 exception. The libraries shipped inside eucalypt (`prelude.eu`, `lens.eu`,
@@ -5515,6 +5569,11 @@ For large files, streaming imports read data lazily:
 
 recent: events take(100)
 ```
+
+Each import of a file as a stream reads the file for itself. Standard input
+(`text-stream@-`) or a pipe can be read only once, so import it once, for the
+whole file: importing it in two declarations, or importing in two declarations
+a file that imports it, is an error.
 
 Available streaming formats:
 
@@ -5904,7 +5963,12 @@ Use `-` to read from stdin:
 curl -s https://api.example.com/data | eu - -e 'items count'
 ```
 
-With no files and no `-e`, `eu` reads piped data without the `-`.
+With no files named, `eu` reads piped data without the `-`, whether or not
+there is a `-e`:
+
+```sh
+curl -s https://api.example.com/data | eu -e 'items count'
+```
 
 ### Format Override
 
@@ -6414,10 +6478,10 @@ An unknown key, or a path that cannot be used, makes the call fail with an
 ### Supplying files for imports
 
 Imports resolve against the supplied files much as the CLI resolves them
-against the file system: an import resolves as written, then relative to the
-directory of each importing file. Data formats are chosen by extension or by
-an explicit format, as in `text@data/numbers.txt`. One written import that
-would reach two different files is an error, as is an import cycle.
+against the file system: an import resolves relative to the directory of the
+importing file, then as written. Data formats are chosen by extension or by
+an explicit format, as in `text@data/numbers.txt`. An import cycle is an
+error.
 
 - Paths are relative and `/`-separated; `.` and `..` are resolved. An
   absolute path, a path that climbs above the root, and two paths that
@@ -8660,7 +8724,7 @@ Subtyping is covariant throughout. A literal element `[:div, {}, "a", "b"]`
 `Tuple <: PrefixList`. Projection is precise: `head` gives the first prefix
 element, `second` the next, and `tail` drops one prefix element (eventually
 normalising to `[tail]`). A named projection **past** the fixed prefix lands in
-the tail, which may be empty at runtime, so it synthesises as `T?` (`T |
+the tail, which may be empty at runtime, so it synthesises as `T!` (`T |
 ExecutionError`) rather than bare `T`.
 
 An unstructured `[T]` list is **not** a subtype of a prefix-list with a
@@ -8674,7 +8738,7 @@ Records describe the shape of blocks:
 
 | Syntax           | Meaning                                             |
 |------------------|-----------------------------------------------------|
-| `{k: T}`         | closed record — exactly the key `k` of type `T`    |
+| `{k: T}`         | closed record — the key `k` of type `T` and no other |
 | `{k: T, ..}`     | open record — at least `k: T`, may have more        |
 | `{k: T, ..r}`    | named row variable — `r` captures the extra fields  |
 | `{..r, ..s}`     | row concatenation — union of row `r` and row `s`    |
@@ -8687,6 +8751,23 @@ greet-person(p): "Hello, {p.name}!"
 
 Open records are more commonly useful — most block-processing functions
 don't require a specific shape.
+
+A **closed** record rejects any field it does not name, in an annotation, in an
+argument and inside a list or another record. `validate` applies the same rule
+to data when the program runs ([Structural Contracts](contracts.md)). Write `..`
+when more fields are welcome:
+
+```eu,notest
+` { type: s"{host: string}" }
+closed: { host: "a", port: 80 }   # warning: expected {host: string}
+
+` { type: s"{host: string, ..}" }
+open: { host: "a", port: 80 }     # accepted
+```
+
+The checker warns about fields it knows of. A value whose type is itself open,
+such as `{host: string, ..}`, is accepted for `{host: string}`, because it may
+have no other field.
 
 #### `lookup` with a literal key
 
@@ -8974,28 +9055,46 @@ and `State` all have kind `* -> *`.  `Lens` and `Traversal` have kind
 | `any`            | gradual/dynamic — no errors involving `any`           |
 | `top`            | supertype of everything — nothing useful can be done with it |
 | `never`          | bottom type — unreachable code, empty collections     |
-| `ExecutionError` | the type of a raised runtime error (see Partial types below) |
+| `ExecutionError` | the type of a raised runtime error (see `T!` below) |
 
-### Partial types
+### `T?`: null or `T`
+
+`T?` is short for `T | null`, and a warning writes that union as `T?`:
+
+```eu,notest
+` { type: s"number → string?" }
+name(n): (n = 1) then("one", null)
+
+` { type: s"string → number" }
+size(s): s str.letters count
+
+result: size(name(1))   # warning: expected string, found string?
+```
+
+An optional field is something else: in `{port?: number}` the key may be absent,
+but if it is there its value is a number. Write `{port: number?}` for a key that
+is always there and may be null, and `{port?: number?}` for both.
+
+### `T!`: a `T` that may fail
 
 Some functions can fail at runtime — for example `nth` raises an error
 when the index is out of range, and `parse-as` raises an error when the
 string is not valid in the given format.  These are called **partial
 functions**.
 
-Partial functions use the postfix `?` sugar in their type signatures:
+Their type signatures end in `!`:
 
 ```
-nth      : number → [a] → a?         # may raise an error if index out of range
-parse-as : symbol → string → any?    # may raise an error if string is not valid
-lookup   : symbol → block(a) → a?     # may raise an error if key not found
+nth      : number → [a] → a!         # may raise an error if index out of range
+parse-as : symbol → string → any!    # may raise an error if string is not valid
+lookup   : symbol → block(a) → a!     # may raise an error if key not found
 ```
 
-`T?` is display sugar for `T | ExecutionError`.  The two forms are
+`T!` is short for `T | ExecutionError`.  The two forms are
 completely interchangeable in type annotations:
 
 ```eu,notest
-` { type: s"number → [a] → a?" }
+` { type: s"number → [a] → a!" }
 safe-nth(n, l): l nth(n)       # explicitly partial
 
 ` { type: s"number → [a] → a | ExecutionError" }
@@ -9009,12 +9108,16 @@ annotated as total:
 
 ```eu,notest
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number?
+result: [1, 2, 3] nth(0)   # warning: expected number, found number!
 ```
 
 Functions that A6 made total by input refinement (`head`/`tail` require
 `NonEmpty([a])`) are **not** partial — they keep their total types.
-`T?` documents the *residual* partiality that refinement cannot remove.
+`T!` documents the *residual* partiality that refinement cannot remove.
+
+A `!` at the **start** of a type is different: it marks an annotation that the
+checker trusts without checking the body
+([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)).
 
 ---
 
@@ -9328,8 +9431,8 @@ requirement.
 A block literal synthesises as an open record, since the checker cannot
 rule out members it does not see. It still checks against a closed
 record annotation when the fields the annotation names are present with
-consistent types; under the gradual rules a literal's extra fields are
-not reported. This holds for a block on its own and for blocks inside a
+consistent types, but a field the annotation does not name is reported.
+This holds for a block on its own and for blocks inside a
 list literal, which check against a list of records element by element:
 
 ```eu,notest
@@ -9340,8 +9443,9 @@ rows(d): [{ r: d }, { r: 0 }]
 A block passed as a function argument is checked against a closed record
 parameter by subtyping on its fields: a tuple field satisfies a list
 field, and a symbol a union containing it, so `{ index: [1, 2] }` passes
-a parameter typed `{ index: [number] }`. Unlike an annotated binding, a
-field the closed parameter does not name is still reported.
+a parameter typed `{ index: [number] }`. As in an annotated binding, a
+field the closed parameter does not name is reported, unless it is
+optional in the block's type and so may be absent.
 
 ---
 
@@ -9477,7 +9581,7 @@ t: s"{ name: string, age: number }"
 `to-data(v)` projects a type-data value into a structured, tagged list
 you can traverse with ordinary list and block functions. Each node is a
 list whose head is a `:t-*` symbol tag (`:t-prim`, `:t-list`, `:t-fn`,
-`:t-union`, `:t-record`, `:t-field`, `:t-tuple`, `:t-partial`, and so on):
+`:t-union`, `:t-record`, `:t-field`, `:t-tuple`, `:t-partial` for `T?`, `:t-fallible` for `T!`, and so on):
 
 ```eu,notest
 { import: "reflect.eu" }
@@ -9557,7 +9661,8 @@ named fields are checked. The mapping covers the common type forms:
 | `{ k: T, … }` record | each named field present and matching (open — extra keys ignored) |
 | `(A, B, …)` tuple | a list of exactly that length, element-wise |
 | `[A, B, C…]` prefix-list | `list?` of length ≥ the prefix, prefix element-wise, remainder matches the tail |
-| `T?` partial / nullable | `null?` or `T` |
+| `T?` nullable | `null?` or `T` |
+| `T!` fallible | `T` |
 | `A → B` function | is a function (not yet saturated) |
 
 Nested forms compose as you would expect:
@@ -9801,9 +9906,8 @@ branch is lazy, so nothing is rendered when there is nothing to report.
 
 ## Open and closed records
 
-A spec literal means the **same thing** statically and at runtime. The
-checker treats `s"{a: number}"` as a closed record, so the validator does
-too:
+A spec literal means the **same thing** statically and at runtime. In both,
+`s"{a: number}"` is a closed record, which rejects any field it does not name:
 
 ```eu,notest
 { import: "contract.eu" }
@@ -9832,6 +9936,21 @@ a: { host: "x" }              validate(schema)   # [] — absence is conformant
 b: { host: "x", port: 80 }    validate(schema)   # [] — present and correct
 c: { host: "x", port: "80" }  validate(schema)   # one :type-mismatch at "port"
 ```
+
+A field that is there and may be null is `k: T?`. `T?` means null or `T`, here as
+in an annotation:
+
+```eu,notest
+{ import: "contract.eu" }
+
+schema: s"{ host: string, port: number? }"
+
+a: { host: "x", port: null }  validate(schema)   # []
+b: { host: "x" }              validate(schema)   # one :missing entry for port
+```
+
+`T!`, a `T` whose evaluation may fail, is checked as `T`: if the evaluation does
+fail, so does `validate`.
 
 ## Cost is paid only where written
 
@@ -10810,6 +10929,11 @@ Key metadata properties:
 - `associates` / `precedence` -- operator fixity (see
   [Operators](operators.md) for details)
 
+`eu` warns if one of its own keys has a value it cannot use, or if a key or
+symbol is nearly one of its own (`` ` :supress ``). Any other key is yours.
+See [Keys that `eu` reads](../reference/agent-reference.md#keys-that-eu-reads)
+for the full list.
+
 ### YAML Tags
 
 Metadata can carry a `tag` key which renders as a YAML tag:
@@ -11370,34 +11494,11 @@ results:
   hex: ff
 ```
 
-### Available Format Codes
-
 The value in the braces must be a name (or a dotted lookup): a literal such
-as `{42:%d}` is not formatted. In this table `n` has the value shown.
+as `{42:%d}` is not formatted.
 
-| Code | Description | `n` | String | Result |
-|------|-------------|-----|--------|--------|
-| `%d`, `%i` | Signed decimal integer | `42` | `"{n:%d}"` | `42` |
-| `%u` | Unsigned decimal integer | `42` | `"{n:%u}"` | `42` |
-| `%o` | Octal | `255` | `"{n:%o}"` | `377` |
-| `%x`, `%X` | Hexadecimal (lower/upper) | `255` | `"{n:%x}"` | `ff` |
-| `%b` | Binary (negatives as 64-bit two's complement) | `5` | `"{n:%08b}"` | `00000101` |
-| `%f`, `%F` | Decimal notation | `3.14` | `"{n:%.1f}"` | `3.1` |
-| `%e`, `%E` | Scientific notation | `1000` | `"{n:%e}"` | `1e3` |
-| `%g`, `%G` | Auto (decimal or scientific) | `0.001` | `"{n:%g}"` | `0.001` |
-| `%s` | String | `:hello` | `"{n:%s}"` | `hello` |
-
-### Flags and Modifiers
-
-- `%-` — left-align
-- `%+` — prepend `+` for positive numbers
-- `%0` — zero-padding (e.g. `%06d`)
-- `%#` — alternate form (e.g. `0x` prefix for hex)
-- Width: `%10s` — minimum field width
-- Precision: `%.2f` — decimal places for floats
-
-See also the [Strings and Text](string-interpolation.md) chapter for
-more on string interpolation.
+The conversions, flags, widths and precisions are listed in
+[Format Specifiers](string-interpolation.md#format-specifiers).
 
 ## Version Assertions
 
@@ -11876,9 +11977,19 @@ in a unit is an expression, rather than a declaration, it is treated
 as metadata that is applied to the whole unit.
 
 ```eu
-{ :doc "This is just an example unit" }
+{ doc: "This is just an example unit" }
 a: 1 b: 2 c: 3
 ```
+
+The metadata before the declarations of a unit or block can be any
+expression. `eu` itself reads only a single block, a string (the
+documentation) or a symbol there, and warns about anything else, because it
+was most likely meant as a declaration or a result.
+
+`eu` also warns about a wrong value for a [key that it
+reads](agent-reference.md#keys-that-eu-reads), and about a key or symbol
+that is nearly one of its own, such as `` ` :supress ``. All other keys are
+yours to use.
 
 ## The expression DSL
 
@@ -12648,7 +12759,7 @@ any-hosts: data deep-query("*.config.host")
 | `str.letters` | Return individual letters of `s` as list of strings |
 | `str.reverse(s)` | Reverse string `s` by character, as `letters` splits it |
 | `str.len` | Return length of string in characters |
-| `str.format(spec, x)` | Format `x` using printf-style format `spec` (`%d`, `%x`, `%X`, `%o`, `%b`, `%f`, `%e`, `%s`, with width and flags). Pipeline-friendly: `255 str.format` with a spec argument |
+| `str.format(spec, x)` | Format `x` using printf-style format `spec` (`%d`, `%i`, `%u`, `%x`, `%X`, `%o`, `%b`, `%f`, `%F`, `%e`, `%E`, `%g`, `%G`, `%c`, `%s` or `%%`, with flags `-`, `0` and `+`, a width and a precision); anything else is an error. Pipeline-friendly: `255 str.format` with a spec argument |
 | `str.fmt` | DEPRECATED: use `str.format(spec, x)`, which takes the spec first so it works in pipelines |
 | `str.to-upper` | Convert string `s` to upper case |
 | `str.to-lower` | Convert string `s` to lower case |
@@ -13003,7 +13114,7 @@ eu --seed 42 example.eu
 | `random.stream(seed)` | Create an opaque PRNG stream from integer seed |
 | `random.as-list(s)` | Convert an opaque random stream to a lazy cons-list of floats |
 | `random.float(s)` | State-monad action returning a random float in [0,1) |
-| `random.int(n, s)` | State-monad action returning a random integer in [0,n) |
+| `random.int(n, s)` | State-monad action returning a random integer in [0,n); an error unless `n` is a whole number above 0 and below 2^64 |
 | `random.split(s)` | State-monad action that splits the stream into two independent streams. Returns a value/rest block where value and rest are each independent streams |
 | `random.choice(lst, stream)` | State-monad action returning a random element from list |
 | `random.shuffle(lst)` | State-monad action returning a shuffled copy of list |
@@ -13762,9 +13873,15 @@ This applies at the command line and also when specifying
 
 ### *stdin* defaulting
 
-When no inputs and no `-e` are specified and `eu` is being used in a
+When no inputs are specified and `eu` is being used in a
 pipeline, it will accept input from *stdin* by default, making it easy to pipe JSON
-or YAML from other tools into eu.
+or YAML from other tools into eu. This is so with `-e` as well, except that
+empty *stdin* then counts as no input. `eu -e` reads *stdin* to its end, so a
+program that runs it with *stdin* left open, or in a shell `while read` loop
+whose lines it would take, should redirect it from `/dev/null`. An expression
+that itself imports `-`, or *stdin* by a path such as `/dev/stdin`, is the only
+reader of *stdin*. So is one that imports eucalypt source from a pipe, since that
+source may import `-`.
 
 For example, this takes JSON from the `aws` CLI and formats it as YAML
 to stdout.
@@ -13916,7 +14033,8 @@ To list the **targets** found in the specified inputs, use the
 eu list-targets file.eu
 ```
 
-...and a particular target can be selected for render using `-t`.
+...and a particular target can be selected for render using `-t`, but not
+together with `-e`, which is an error.
 
 ```sh
 eu -t my-target
@@ -15201,8 +15319,19 @@ error: assignment-style syntax: 'total = ...' is not a valid eucalypt declaratio
 ```
 
 The hint appears when the name is not defined. `count = 3` at the top of a
-file gives no error, because `count` is a prelude function: the comparison is
-read as the file's metadata and has no effect.
+file is a warning instead, because `count` is a prelude function and the
+comparison is legal: it is read as the file's metadata.
+
+```text
+warning: the expression at the start of this file is taken as metadata, not as content
+  ┌─ example.eu:1:1
+  │
+1 │ count = 3
+  │ ^^^^^^^^^
+  │
+  = '=' compares; to declare 'count', write 'count: …'
+  = this file has no declarations, so its value is {}; to give it content, name the value, as in 'result: …'
+```
 
 ### Type warnings
 
@@ -15832,6 +15961,34 @@ A `prelude:` path is resolved against the library path, then the working
 directory (not relative to the file naming it); a path that is not found is an
 error.
 
+Only one block counts, and it must be the whole of what comes before the
+first declaration. `count = 3`, `[1, 2] map(inc)` or two blocks side by side
+are legal there, but `eu` reads nothing from them and warns. The same goes
+for the start of any block.
+
+#### Keys that `eu` reads
+
+| Where | Keys |
+|-------|------|
+| Declaration | `doc`, `export`, `target`, `format`, `verify`, `import`, `associates`, `precedence`, `type`, `type-def`, `result-def`, `deprecated`, `replaced-by`, `trace`, `monad`, `tag`, `embedding`, `blame`, `requires-io`, `example`, `see-also` |
+| Block or unit | `doc`, `import`, `parse-embed`, `types`, `tag` |
+| Block | `monad`: the namespace of a monadic block |
+| Unit | `prelude`, `requires`, `title`, `test-formats`, `test-shell`, `requires-io` |
+
+Any other key is yours, and `eu` leaves it alone. It warns about:
+
+- a wrong value for one of its own keys, such as `precedence: :summ`. The key
+  then has no effect, except that `deprecated:` with text to calculate still
+  deprecates, without its message.
+- a key or symbol one slip away from one of its own, such as `precedance:` or
+  `` ` :supress `` (which would make a target called `supress`). Write
+  `` ` { target: :supress } `` if that is what you mean.
+
+`associates`, `precedence`, `target`, `format`, `verify`, `import`,
+`embedding`, `trace`, `deprecated`, `replaced-by`, `blame`, `parse-embed`,
+`prelude` and `requires` are read before anything is evaluated. Their values
+must be written out, not calculated, and `meta` does not show them.
+
 **Trace metadata**: annotate declarations to trace entry arguments
 and/or exit values to stderr during evaluation:
 
@@ -15882,6 +16039,8 @@ old-fn(x): x + 1
     replaced-by: "new-fn" }
 old-fn(x): x + 1
 ```
+
+`{ deprecated: false }` means not deprecated.
 
 Referencing a deprecated declaration emits a warning on stderr.
 Under `eu check --strict`, deprecation warnings become errors.
@@ -15988,14 +16147,15 @@ binding warns and registers nothing.
 | `{k: T, ..}`       | open record (at least k: T)            |
 | `{k: T, ..r}`      | named row variable (extra fields in r) |
 | `{..r, ..s}`       | row concatenation (union of r and s)   |
-| `{k: T}`           | closed record                          |
+| `{k: T}`           | closed record — no other field allowed |
 | `block`            | any block (no known shape), = `{..}`   |
 | `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
 | `"value"`          | literal string — subtype of `string`; c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol — subtype of `symbol`   |
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
-| `T?`               | partial — sugar for `T \| ExecutionError` |
+| `T?`               | null or `T` — sugar for `T \| null`    |
+| `T!`               | a `T` that may fail — sugar for `T \| ExecutionError` |
 | `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
@@ -16027,13 +16187,13 @@ rejects, so use a plain string, where record braces are doubled:
 position: `c"(\"a\" | \"b\") -> bool"`.
 
 **Partial functions**: functions that may raise a runtime error use the
-`T?` postfix sugar — equivalent to `T | ExecutionError`.  Several
+`T!` postfix sugar — equivalent to `T | ExecutionError`.  Several
 prelude functions are partial by nature:
 
 ```
-nth      : number → [a] → a?         # out-of-range index
-parse-as : symbol → string → any?    # invalid input format
-lookup   : symbol → block(a) → a?     # key not found
+nth      : number → [a] → a!         # out-of-range index
+parse-as : symbol → string → any!    # invalid input format
+lookup   : symbol → block(a) → a!     # key not found
 ```
 
 A partial result flowing into `any` (unannotated code) is **silent** —
@@ -16042,7 +16202,7 @@ as total:
 
 ```eu,notest
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number?
+result: [1, 2, 3] nth(0)   # warning: expected number, found number!
 ```
 
 **Flow-sensitive narrowing**: when a type-predicate test (`number?`,
@@ -16177,7 +16337,10 @@ x.some-function()
 
 **Import resolution order**: relative paths are resolved by searching:
 1. The directory containing the importing `.eu` file (source-relative)
-2. The directories on the lib path (`-L` flags and CWD)
+2. The current working directory, then the `-L` directories
+
+The first file found is used. Only metadata imports: an `import` key in
+ordinary data is just a key.
 
 This means a file at `lib/utils.eu` that imports `"helpers/misc.eu"` will find
 `lib/helpers/misc.eu` without needing `-L lib` on the command line. This works
@@ -16745,7 +16908,8 @@ schema: s"{ name: string, age: number }" as-spec
 | `{ k: T }` record | Block pattern `{k: T-spec, …}` (open matching, extra keys ignored) |
 | `[T]` list | Predicate: `list? ∧ all(T-spec)` |
 | `A \| B` union | Predicate: true if value matches any branch |
-| `T?` partial/nullable | Predicate: `null?` or `T-spec` |
+| `T?` nullable | Predicate: `null?` or `T-spec` |
+| `T!` fallible | `T-spec` |
 | `(T1, T2, …)` tuple | List pattern `[T1-spec, T2-spec, …]` (exact length) |
 | `[A, B, C…]` prefix-list | Predicate: `list?` of length ≥ prefix, each prefix element matches, remainder matches the tail spec |
 | `A → B` function | Predicate: `__SATURATED not` (checks it is a function) |
@@ -17442,7 +17606,7 @@ All functions verified against `lib/prelude.eu`:
 | `str.letters` | `letters(s)` | List of individual characters |
 | `str.len` | `len(s)` | String length in characters |
 | `str.reverse` | `reverse(s)` | Reverse by character |
-| `str.format` | `format(spec, x)` | Printf-style format (`%d %x %X %o %b %f %e %s`); `255 str.format("%x")` |
+| `str.format` | `format(spec, x)` | Printf-style format (`%d %i %u %x %X %o %b %f %F %e %E %g %G %c %s %%`, flags `-` `0` `+`, width, precision; anything else, or a fraction given to `%d`, is an error); `255 str.format("%x")` |
 | `str.fmt` | `fmt(x, spec)` | DEPRECATED — use `str.format` |
 | `str.to-upper` | `to-upper(s)` | Convert to upper case |
 | `str.to-lower` | `to-lower(s)` | Convert to lower case |
@@ -18530,7 +18694,7 @@ Built-in functions are implemented in Rust and indexed by position:
 
 **Categories:**
 - **Control flow**: `__IF`, `__PANIC`, `__TRUE`, `__FALSE`, `__NULL`
-- **Lists**: `__CONS`, `__HEAD`, `__TAIL`, `__NIL`, `__REVERSE`
+- **Lists**: `__CONS`, `__HEAD`, `__TAIL`, `__NIL`
 - **Blocks**: `__MERGE`, `__DEEPMERGE`, `__ELEMENTS`, `__BLOCK`, `__LOOKUP`
 - **Arithmetic**: `__ADD`, `__SUB`, `__MUL`, `__DIV`, `__MOD`, comparisons
 - **Strings**: `__STR`, `__SPLIT`, `__JOIN`, `__MATCH`, `__FMT`
@@ -18914,6 +19078,23 @@ When in doubt, ask: "how will this function most commonly be called?" and put th
 - Predicates end with `?`: `vertical?`, `nil?`, `spans?`.
 - Use descriptive names: `vertical-edges` not `v-edges`.
 
+### New prelude functions
+
+The names in the prelude today follow several schemes, and stay as they are.
+A function added to it follows this one:
+
+- **One name.** No alias, and no second spelling of a function that an
+  operator or an existing name already gives.
+- **The value worked on comes last**, so that the function reads well in a
+  pipeline: `xs take(3)`. No twin with the arguments the other way round
+  either: a caller who needs one writes `flip` or a section.
+- **Whole words, joined with `-`**, and lower case. In a namespace, the name
+  does not repeat the namespace: `str.pad`, not `str.pad-str`.
+- **Endings mean the same everywhere**: `?` for a function that returns a
+  boolean, `-or` for one that takes a default to give in place of an error
+  (`lookup-or`), and `-by` for one that takes a function giving the key to
+  compare or group by (`sort-by`).
+
 ## Recursion
 
 - Prefer folds, scans, or specific prelude algorithms over explicit recursion where possible.
@@ -19121,7 +19302,7 @@ cat data.yaml | eu - transform.eu -j > output.json
 ```
 
 With no other input, `eu` reads standard input by itself. Once you name a
-file or use `-e`, add `-` to read it. Use `-e` to specify an expression to
+file, add `-` to read it. Use `-e` to specify an expression to
 evaluate against the input data.
 
 ### How do I pass arguments to a eucalypt program?
@@ -20175,7 +20356,7 @@ origin: { x: 0, y: 0 }
 | `(A, B)`           | 2-tuple; `(A, B, C)` for triple        |
 | `(A,)`             | 1-tuple                                |
 | `[A, B, C…]`       | prefix-list: fixed A, B then zero+ C (`...` = `…`) |
-| `{k: T}`           | closed record                          |
+| `{k: T}`           | closed record — no other field allowed |
 | `{k: T, ..}`       | open record (at least k: T)            |
 | `{k: T, ..r}`      | named row variable |
 | `{..r, ..s}`       | row concatenation |
@@ -20184,7 +20365,8 @@ origin: { x: 0, y: 0 }
 | `Name` (capitalised) | type alias — defined via `types: { Name: s"..." }` |
 | `"value"`          | literal string type (subtype of `string`); c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol type (subtype of `symbol`)      |
-| `T?`               | partial — sugar for `T \| ExecutionError`; marks functions that may raise an error |
+| `T?`               | null or `T` — sugar for `T \| null`    |
+| `T!`               | a `T` that may fail — sugar for `T \| ExecutionError`; the result of a function that may raise an error |
 | `!T` (leading `!`) | asserted — checker trusts the annotation without verifying the body ([gotcha](syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
 | `A -> B`           | function                               |
@@ -20831,11 +21013,14 @@ The wrong pattern is legal, and that is the trap. Everything before the
 first declaration is the unit's metadata, and here that is a catenation of
 two blocks rather than one block. `eu` finds no keys to act on, so
 **neither** block does its job: names from both files are unresolved, and
-a `requires:` or `types:` in either is not applied. Nothing warns you. (The
-files are still loaded, so a missing one is an error.)
+a `requires:` or `types:` in either is not applied. `eu` warns that there is
+more than one block. (The files are still loaded, so a missing one is an
+error.)
 
-The same goes for any other expression at the start of a file. `count = 3`
-above the first declaration is read as metadata and has no effect.
+The same goes for any other expression at the start of a file or block.
+`count = 3` above the first declaration is read as metadata, with a warning.
+A file that holds only `[1, 2] map(inc)` is `{}`, also with a warning: name
+the result (`result: [1, 2] map(inc)`) or use `eu -e`.
 
 ## Writing Types in Annotations
 

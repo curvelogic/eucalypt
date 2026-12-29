@@ -1,0 +1,3 @@
+exit: 1
+stderr: "'%05s' has the flag '0', but '%s' does not write a number"
+location: 1:10

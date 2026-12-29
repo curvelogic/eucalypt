@@ -1,0 +1,4 @@
+{ import: "one/h.eu" }
+which: "redefined"
+` { import: "one/h.eu" }
+fresh: which

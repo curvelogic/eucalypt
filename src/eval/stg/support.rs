@@ -7,13 +7,14 @@ use indexmap::IndexMap;
 use serde_json::Number;
 
 use crate::eval::{
-    error::ExecutionError,
+    error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION},
     machine::intrinsic::*,
     memory::{
         alloc::{ScopedAllocator, ScopedPtr},
         mutator::MutatorHeapView,
         ndarray::HeapNdArray,
         set::HeapSet,
+        string::HeapString,
         symbol::SymbolId,
         syntax::StgBuilder,
         vec::HeapVec,
@@ -67,76 +68,127 @@ pub(crate) fn native_type(native: &Native) -> IntrinsicType {
         Native::Vec(_) => IntrinsicType::Vec,
         Native::Set(_) => IntrinsicType::Set,
         Native::Dict(_) => IntrinsicType::Dict,
-        Native::Prng(_) | Native::Producer(_) => IntrinsicType::Unknown,
+        Native::Prng(_) => IntrinsicType::RandomStream,
+        Native::Producer(_) => IntrinsicType::Stream,
     }
 }
 
-/// Attempt to classify a ref as a data constructor tag, for error reporting.
+/// The native inside a value: a bare native, or what a boxed scalar holds.
 ///
-/// Used when `resolve_native` fails to provide a `NoBranchForDataTag` error
-/// with the right tag so that contextual notes (e.g. "blocks cannot be used
-/// in arithmetic") are generated correctly.
-fn cons_tag_of(
-    machine: &mut dyn IntrinsicMachine,
+/// `value_native` reads the first field of any constructor, so a list or a
+/// block is excluded before it is asked. So is type data, which holds a
+/// string but is not one.
+fn scalar_native(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    value: &AbiClosure,
+) -> Option<Native> {
+    let tag = machine.data_tag(view, value).map(DataConstructor::try_from);
+    matches!(
+        tag,
+        None | Some(Ok(DataConstructor::BoxedNumber
+            | DataConstructor::BoxedString
+            | DataConstructor::BoxedSymbol
+            | DataConstructor::BoxedZdt))
+    )
+    .then(|| machine.value_native(view, value))
+    .flatten()
+}
+
+/// The error for `value`, which is not of the type `expected`: always an
+/// `EU-EVAL-TYPE`, located at the call, that says what was found.
+///
+/// Every helper below that reads an argument, or an element of one, reports
+/// a value of the wrong type with this.
+pub fn wrong_type(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    value: &AbiClosure,
+    expected: IntrinsicType,
+) -> ExecutionError {
+    let smid = machine.annotation();
+    // A function (an unsaturated lambda or a partial application; the two
+    // are indistinguishable at this layer) has no data tag, so its arity is
+    // checked first. Its own annotation points at the under-applied call the
+    // user must fix, not at the function it was handed to (eu-oaz72.121).
+    if value.arity() > 0 {
+        let expected = expected.name().unwrap_or("another type of value");
+        return ExecutionError::UnexpectedFunction(smid, expected, value.annotation());
+    }
+    if let Some(native) = scalar_native(machine, view, value) {
+        return ExecutionError::TypeMismatch(
+            smid,
+            Box::new((
+                expected,
+                native_type(&native),
+                describe_native(&native, machine, view),
+            )),
+        );
+    }
+    let Some(tag) = machine.data_tag(view, value) else {
+        // Not evaluated: the wrapper of the calling intrinsic is at fault.
+        return ExecutionError::NotValue(smid, NOT_VALUE_FUNCTION_APPLICATION.to_string());
+    };
+    // Where the expected type has a constructor of its own, the error for a
+    // `case` that has no branch for the value found carries notes on what to
+    // do instead (e.g. "blocks cannot be used in arithmetic").
+    let expected_tag = match expected {
+        IntrinsicType::Number => Some(DataConstructor::BoxedNumber),
+        IntrinsicType::String => Some(DataConstructor::BoxedString),
+        IntrinsicType::Symbol => Some(DataConstructor::BoxedSymbol),
+        IntrinsicType::ZonedDateTime => Some(DataConstructor::BoxedZdt),
+        _ => None,
+    };
+    if let Some(expected_tag) = expected_tag {
+        return ExecutionError::NoBranchForDataTag(smid, tag, vec![expected_tag.tag()]);
+    }
+    let found = match DataConstructor::try_from(tag) {
+        Ok(DataConstructor::Block) => IntrinsicType::Record(Default::default()),
+        Ok(DataConstructor::ListCons | DataConstructor::ListNil) => {
+            IntrinsicType::List(Box::new(IntrinsicType::Any))
+        }
+        Ok(DataConstructor::BoolTrue | DataConstructor::BoolFalse) => IntrinsicType::Bool,
+        Ok(DataConstructor::Unit) => IntrinsicType::Unit,
+        Ok(DataConstructor::BoxedTypeData) => IntrinsicType::TypeData,
+        // Forced only to its box, a scalar's inner value may still be a thunk.
+        Ok(DataConstructor::BoxedNumber) => IntrinsicType::Number,
+        Ok(DataConstructor::BoxedString) => IntrinsicType::String,
+        Ok(DataConstructor::BoxedSymbol) => IntrinsicType::Symbol,
+        Ok(DataConstructor::BoxedZdt) => IntrinsicType::ZonedDateTime,
+        _ => IntrinsicType::Unknown,
+    };
+    ExecutionError::TypeMismatch(smid, Box::new((expected, found, None)))
+}
+
+/// Read the native argument `arg`, which must be of the type `expected`:
+/// `extract` returns `None` for a native of any other type. A boxed scalar is
+/// looked through.
+fn native_arg<T>(
+    machine: &dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     arg: &Ref,
-) -> Option<u8> {
-    let closure = machine.resolve_closure(view, arg).ok()?;
-    machine.data_tag(view, &closure)
+    expected: IntrinsicType,
+    extract: impl Fn(Native) -> Option<T>,
+) -> Result<T, ExecutionError> {
+    if let Some(found) = machine.resolve_native(view, arg).ok().and_then(&extract) {
+        return Ok(found);
+    }
+    let value = machine.resolve_closure(view, arg)?;
+    scalar_native(machine, view, &value)
+        .and_then(extract)
+        .ok_or_else(|| wrong_type(machine, view, &value, expected))
 }
 
 /// Helper for intrinsics to access a numeric arg.
-///
-/// When the argument is a data constructor (e.g. a block or list) rather than
-/// a native numeric atom, produces a `NoBranchForDataTag` error so that the
-/// contextual error notes (e.g. "blocks cannot be used in arithmetic",
-/// "to concatenate two lists, use 'append'") are generated correctly.
 pub fn num_arg(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<Number, ExecutionError> {
-    match machine.resolve_native(view, arg) {
-        Ok(Native::Num(n)) => Ok(n),
-        Ok(native) => Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((
-                IntrinsicType::Number,
-                native_type(&native),
-                describe_native(&native, machine, view),
-            )),
-        )),
-        Err(_) => {
-            // resolve_native failed — the value is either a data constructor
-            // (block/list) or a function (an unsaturated lambda or a partial
-            // application; the two are indistinguishable at this layer, so
-            // both are reported uniformly). A function has no data tag, so
-            // check arity first: defaulting straight to `Block.tag()` here
-            // (as this used to) mislabelled every function value as a block
-            // and triggered the misdirecting 'did you mean block.field?'
-            // hint for a value that was never a block (eu-1tkk.7.9).
-            if let Ok(c) = machine.resolve_closure(view, arg) {
-                if c.arity() > 0 {
-                    // Carry the operand's own annotation (eu-oaz72.121): it
-                    // points at the under-applied call the user must fix,
-                    // not at the operator it was handed to.
-                    return Err(ExecutionError::UnexpectedFunction(
-                        machine.annotation(),
-                        "number",
-                        c.annotation(),
-                    ));
-                }
-            }
-            // Otherwise it is a genuine Cons (block/list). Inspect the tag
-            // so the error message includes useful context.
-            let tag = cons_tag_of(machine, view, arg).unwrap_or(DataConstructor::Block.tag());
-            Err(ExecutionError::NoBranchForDataTag(
-                machine.annotation(),
-                tag,
-                vec![DataConstructor::BoxedNumber.tag()],
-            ))
-        }
-    }
+    native_arg(machine, view, arg, IntrinsicType::Number, |n| match n {
+        Native::Num(n) => Some(n),
+        _ => None,
+    })
 }
 
 /// Helper for intrinsics to access a str arg
@@ -145,19 +197,20 @@ pub fn str_arg(
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<String, ExecutionError> {
-    let native = machine.resolve_native(view, arg)?;
-    if let Native::Str(s) = native {
-        Ok((*view.scoped(s)).as_str().to_string())
-    } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((
-                IntrinsicType::String,
-                native_type(&native),
-                describe_native(&native, machine, view),
-            )),
-        ))
-    }
+    let ptr = str_ptr_arg(machine, view, arg)?;
+    Ok((*view.scoped(ptr)).as_str().to_string())
+}
+
+/// The heap string a str arg names.
+fn str_ptr_arg(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    arg: &Ref,
+) -> Result<RefPtr<HeapString>, ExecutionError> {
+    native_arg(machine, view, arg, IntrinsicType::String, |n| match n {
+        Native::Str(s) => Some(s),
+        _ => None,
+    })
 }
 
 /// A string borrowed directly from the heap with its block pinned.
@@ -196,27 +249,16 @@ pub fn str_arg_ref(
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<PinnedString, ExecutionError> {
-    let native = machine.resolve_native(view, arg)?;
-    if let Native::Str(s) = native {
-        let guard = view.pin(s);
-        // SAFETY: The scoped pointer dereferences the HeapString on the
-        // heap. We extract a raw pointer to the str slice, which remains
-        // valid because the PinGuard prevents the block from moving.
-        let str_ptr: *const str = (*view.scoped(s)).as_str() as *const str;
-        Ok(PinnedString {
-            data: str_ptr,
-            _guard: guard,
-        })
-    } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((
-                IntrinsicType::String,
-                native_type(&native),
-                describe_native(&native, machine, view),
-            )),
-        ))
-    }
+    let s = str_ptr_arg(machine, view, arg)?;
+    let guard = view.pin(s);
+    // SAFETY: The scoped pointer dereferences the HeapString on the
+    // heap. We extract a raw pointer to the str slice, which remains
+    // valid because the PinGuard prevents the block from moving.
+    let str_ptr: *const str = (*view.scoped(s)).as_str() as *const str;
+    Ok(PinnedString {
+        data: str_ptr,
+        _guard: guard,
+    })
 }
 
 /// Helper for intrinsics to access a sym arg
@@ -225,19 +267,11 @@ pub fn sym_arg(
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<String, ExecutionError> {
-    let native = machine.resolve_native(view, arg)?;
-    if let Native::Sym(id) = native {
-        Ok(machine.symbol_pool().resolve(id).to_string())
-    } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((
-                IntrinsicType::Symbol,
-                native_type(&native),
-                describe_native(&native, machine, view),
-            )),
-        ))
-    }
+    let id = native_arg(machine, view, arg, IntrinsicType::Symbol, |n| match n {
+        Native::Sym(id) => Some(id),
+        _ => None,
+    })?;
+    Ok(machine.symbol_pool().resolve(id).to_string())
 }
 
 /// Helper for intrinsics to access a zoned date time arg
@@ -246,19 +280,21 @@ pub fn zdt_arg(
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<DateTime<FixedOffset>, ExecutionError> {
-    let native = machine.resolve_native(view, arg)?;
-    if let Native::Zdt(dt) = native {
-        Ok(dt)
-    } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((
-                IntrinsicType::ZonedDateTime,
-                native_type(&native),
-                describe_native(&native, machine, view),
-            )),
-        ))
-    }
+    native_arg(
+        machine,
+        view,
+        arg,
+        IntrinsicType::ZonedDateTime,
+        |n| match n {
+            Native::Zdt(dt) => Some(dt),
+            _ => None,
+        },
+    )
+}
+
+/// The type of a list, as an error names it.
+pub fn list_of_any() -> IntrinsicType {
+    IntrinsicType::List(Box::new(IntrinsicType::Any))
 }
 
 /// Collect a (forced) list argument's elements into a `Vec<AbiClosure>`.
@@ -286,12 +322,7 @@ pub fn data_list_arg(
                 })?;
             }
             Some(tag) if tag == DataConstructor::ListNil.tag() => break,
-            _ => {
-                return Err(ExecutionError::NotValue(
-                    smid,
-                    "expected list data".to_string(),
-                ))
-            }
+            _ => return Err(wrong_type(machine, view, &current, list_of_any())),
         }
     }
     Ok(out)
@@ -313,29 +344,19 @@ pub fn str_list_arg(
     loop {
         match machine.data_tag(view, &current) {
             Some(tag) if tag == DataConstructor::ListCons.tag() => {
-                let native = machine.field_native(view, &current, 0).ok_or_else(|| {
-                    ExecutionError::NotValue(smid, "expected string list data".to_string())
+                let item = machine.data_field(view, &current, 0).ok_or_else(|| {
+                    ExecutionError::Panic(smid, "malformed cons cell".to_string())
                 })?;
-                match native {
-                    Native::Str(s) => out.push((*view.scoped(s)).as_str().to_string()),
-                    other => {
-                        return Err(ExecutionError::TypeMismatch(
-                            smid,
-                            Box::new((IntrinsicType::String, native_type(&other), None)),
-                        ))
-                    }
+                match scalar_native(machine, view, &item) {
+                    Some(Native::Str(s)) => out.push((*view.scoped(s)).as_str().to_string()),
+                    _ => return Err(wrong_type(machine, view, &item, IntrinsicType::String)),
                 }
                 current = machine.data_field(view, &current, 1).ok_or_else(|| {
                     ExecutionError::Panic(smid, "malformed cons cell".to_string())
                 })?;
             }
             Some(tag) if tag == DataConstructor::ListNil.tag() => break,
-            _ => {
-                return Err(ExecutionError::NotValue(
-                    smid,
-                    "expected string list data".to_string(),
-                ))
-            }
+            _ => return Err(wrong_type(machine, view, &current, list_of_any())),
         }
     }
     Ok(out)
@@ -410,29 +431,31 @@ pub fn machine_return_boxed_num(
     machine.return_boxed_num(view, n)
 }
 
-/// Resolve a native value from a Ref, looking through boxed constructors
-/// if necessary. This handles both raw `Atom(Ref::V(native))` chains and
-/// boxed values like `Cons { tag: BoxedNumber, args: [Ref::V(native)] }`.
+/// Read type data's native from a Ref. Any scalar's native is returned, boxed
+/// or not, for the caller to check. Anything else is reported as not being
+/// type data, as is a box whose content is not evaluated (a datetime
+/// literal's, say).
 pub fn resolve_native_unboxing(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<Native, ExecutionError> {
-    // First try the standard resolve path
     if let Ok(native) = machine.resolve_native(view, arg) {
         return Ok(native);
     }
-
-    // If that failed, the value may be a boxed constructor — resolve the
-    // closure and, if it is a boxed scalar, read its inner native via the
-    // neutral ABI (`value_native` unboxes a boxed Cons's field 0).
-    let closure = machine.resolve_closure(view, arg)?;
-    closure_native_unboxing(machine, view, &closure)
+    let value = machine.resolve_closure(view, arg)?;
+    let is_type_data = machine.data_tag(view, &value) == Some(DataConstructor::BoxedTypeData.tag());
+    is_type_data
+        .then(|| machine.value_native(view, &value))
+        .flatten()
+        .or_else(|| scalar_native(machine, view, &value))
+        .ok_or_else(|| wrong_type(machine, view, &value, IntrinsicType::TypeData))
 }
 
 /// Read the native value of an already-resolved value handle (a list
-/// element, say), looking through boxed scalar constructors. Raises the
-/// same errors as [`resolve_native_unboxing`] for anything else.
+/// element, say), looking through boxed scalar constructors, type data's
+/// included. Anything else is reported as not being type data: the caller
+/// that takes any other boxed scalar has checked for one.
 pub fn closure_native_unboxing(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
@@ -451,14 +474,7 @@ pub fn closure_native_unboxing(
         ) => machine
             .value_native(view, closure)
             .ok_or_else(|| ExecutionError::Panic(Smid::default(), "empty boxed value".to_string())),
-        Some(_) => Err(ExecutionError::NotValue(
-            machine.annotation(),
-            "non-boxed constructor".to_string(),
-        )),
-        None => Err(ExecutionError::NotValue(
-            machine.annotation(),
-            "expected native value".to_string(),
-        )),
+        _ => Err(wrong_type(machine, view, closure, IntrinsicType::TypeData)),
     }
 }
 
@@ -481,7 +497,7 @@ pub fn list_value(
 
 /// The article-prefixed name of an intrinsic type, for element errors
 /// ("a list", "an array").
-fn with_article(ty: &IntrinsicType) -> String {
+pub fn with_article(ty: &IntrinsicType) -> String {
     let name = ty.to_string();
     match name.chars().next() {
         Some('a' | 'e' | 'i' | 'o' | 'u') => format!("an {name}"),
@@ -599,19 +615,10 @@ pub fn set_arg<'guard>(
     view: MutatorHeapView<'guard>,
     arg: &Ref,
 ) -> Result<ScopedPtr<'guard, HeapSet>, ExecutionError> {
-    let native = resolve_native_unboxing(machine, view, arg)?;
-    if let Native::Set(ptr) = native {
-        Ok(view.scoped(ptr))
-    } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((
-                crate::eval::types::IntrinsicType::Set,
-                native_type(&native),
-                describe_native(&native, machine, view),
-            )),
-        ))
-    }
+    native_arg(machine, view, arg, IntrinsicType::Set, |n| match n {
+        Native::Set(ptr) => Some(view.scoped(ptr)),
+        _ => None,
+    })
 }
 
 /// Helper for intrinsics to access a dict arg: the root of its tree.
@@ -620,50 +627,67 @@ pub fn dict_arg(
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<crate::eval::memory::dict::Tree, ExecutionError> {
-    let closure = machine.resolve_closure(view, arg)?;
-    let tag: Option<DataConstructor> = machine
-        .data_tag(view, &closure)
-        .and_then(|tag| tag.try_into().ok());
-    let boxed = matches!(
-        tag,
-        None | Some(
-            DataConstructor::BoxedNumber
-                | DataConstructor::BoxedString
-                | DataConstructor::BoxedSymbol
-                | DataConstructor::BoxedZdt
-        )
-    );
-    let native = if boxed {
-        machine.value_native(view, &closure)
-    } else {
-        None
-    };
-    let Some(native) = native else {
-        // A structured value (block, list, boolean, ...): not a dict.
-        let found = match tag {
-            Some(DataConstructor::Block) => IntrinsicType::Record(Default::default()),
-            Some(DataConstructor::ListCons | DataConstructor::ListNil) => {
-                IntrinsicType::List(Box::new(IntrinsicType::Any))
-            }
-            Some(DataConstructor::BoolTrue | DataConstructor::BoolFalse) => IntrinsicType::Bool,
-            Some(DataConstructor::Unit) => IntrinsicType::Unit,
-            _ => IntrinsicType::Unknown,
-        };
-        return Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((IntrinsicType::Dict, found, None)),
+    native_arg(machine, view, arg, IntrinsicType::Dict, |n| match n {
+        Native::Dict(root) => Some(root),
+        _ => None,
+    })
+}
+
+/// Helper for intrinsics to access a random number stream's state word.
+pub fn prng_arg(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    arg: &Ref,
+) -> Result<u64, ExecutionError> {
+    native_arg(
+        machine,
+        view,
+        arg,
+        IntrinsicType::RandomStream,
+        |n| match n {
+            Native::Prng(state) => Some(state),
+            _ => None,
+        },
+    )
+}
+
+/// Convert the coordinate, axis, index or count `n`, which `function` knows
+/// as `what`, to a `usize`. A fraction and a negative number are errors,
+/// never rounded or clamped; an integral float such as `2.0` is accepted, and
+/// a number above `usize::MAX` gives `usize::MAX`, which is out of bounds
+/// wherever there is a bound.
+pub fn index_value(
+    function: &str,
+    what: &str,
+    n: f64,
+    smid: Smid,
+) -> Result<usize, ExecutionError> {
+    require_integer(function, what, n, smid)?;
+    if n < 0.0 {
+        return Err(ExecutionError::NegativeIndex(
+            smid,
+            format!("{function} {what}"),
+            n,
         ));
-    };
-    if let Native::Dict(root) = native {
-        Ok(root)
+    }
+    Ok(n as usize)
+}
+
+/// Reject a number `n` that is not an integer, naming `function` and what
+/// `n` is to it.
+pub fn require_integer(
+    function: &str,
+    what: &str,
+    n: f64,
+    smid: Smid,
+) -> Result<(), ExecutionError> {
+    if n.fract() == 0.0 {
+        Ok(())
     } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((
-                IntrinsicType::Dict,
-                native_type(&native),
-                describe_native(&native, machine, view),
-            )),
+        Err(ExecutionError::NonIntegerIndex(
+            smid,
+            format!("{function} {what}"),
+            n,
         ))
     }
 }
@@ -695,15 +719,10 @@ pub fn ndarray_arg<'guard>(
     view: MutatorHeapView<'guard>,
     arg: &Ref,
 ) -> Result<ScopedPtr<'guard, HeapNdArray>, ExecutionError> {
-    let native = machine.resolve_native(view, arg)?;
-    if let Native::NdArray(ptr) = native {
-        Ok(view.scoped(ptr))
-    } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((IntrinsicType::Array, native_type(&native), None)),
-        ))
-    }
+    native_arg(machine, view, arg, IntrinsicType::Array, |n| match n {
+        Native::NdArray(ptr) => Some(view.scoped(ptr)),
+        _ => None,
+    })
 }
 
 /// Return an ndarray built directly in the heap by an intrinsic.
@@ -722,15 +741,10 @@ pub fn vec_arg<'guard>(
     view: MutatorHeapView<'guard>,
     arg: &Ref,
 ) -> Result<ScopedPtr<'guard, HeapVec>, ExecutionError> {
-    let native = machine.resolve_native(view, arg)?;
-    if let Native::Vec(ptr) = native {
-        Ok(view.scoped(ptr))
-    } else {
-        Err(ExecutionError::TypeMismatch(
-            machine.annotation(),
-            Box::new((IntrinsicType::Vec, native_type(&native), None)),
-        ))
-    }
+    native_arg(machine, view, arg, IntrinsicType::Vec, |n| match n {
+        Native::Vec(ptr) => Some(view.scoped(ptr)),
+        _ => None,
+    })
 }
 
 /// Return a vec from an intrinsic, copying `elements` into the heap.
@@ -786,27 +800,13 @@ pub fn collect_numbers(
     view: MutatorHeapView<'_>,
     list_ref: Ref,
 ) -> Result<Vec<Number>, ExecutionError> {
-    let smid = machine.annotation();
-    let items = data_list_arg(machine, view, list_ref)?;
-    let mut numbers = Vec::new();
-    for item in &items {
-        match machine.value_native(view, item) {
-            Some(Native::Num(n)) => numbers.push(n),
-            Some(_) => {
-                return Err(ExecutionError::NotValue(
-                    smid,
-                    "non-numeric value in number list".to_string(),
-                ))
-            }
-            None => {
-                return Err(ExecutionError::NotValue(
-                    smid,
-                    "unexpected value in number list".to_string(),
-                ))
-            }
-        }
-    }
-    Ok(numbers)
+    data_list_arg(machine, view, list_ref)?
+        .iter()
+        .map(|item| match scalar_native(machine, view, item) {
+            Some(Native::Num(n)) => Ok(n),
+            _ => Err(wrong_type(machine, view, item, IntrinsicType::Number)),
+        })
+        .collect()
 }
 
 /// Return a list of number-lists from an intrinsic.
@@ -1101,6 +1101,26 @@ mod tests {
                 Err(ExecutionError::InvalidElement(_, detail)) => assert_eq!(detail.1, found),
                 other => panic!("expected InvalidElement, got {other:?}"),
             }
+        }
+    }
+
+    /// The one rule for an index: an integral number, however it is held, and
+    /// not negative. Nothing is rounded or clamped into range.
+    #[test]
+    fn an_index_is_a_whole_number_from_zero() {
+        let index = |n: f64| index_value("f", "index", n, Smid::default());
+        assert_eq!(index(0.0).unwrap(), 0);
+        assert_eq!(index(2.0).unwrap(), 2);
+        assert_eq!(index(1e300).unwrap(), usize::MAX);
+        assert!(matches!(
+            index(-1.0),
+            Err(ExecutionError::NegativeIndex(_, _, _))
+        ));
+        for n in [0.5, -0.5, f64::NAN, f64::INFINITY] {
+            assert!(
+                matches!(index(n), Err(ExecutionError::NonIntegerIndex(_, _, _))),
+                "{n}"
+            );
         }
     }
 }

@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/250_dict_bad_key.eu:2:9
 help-lines: 0
 note-lines: 1
@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: invalid dict key: a block cannot be a key
+error[EU-EVAL-TYPE]: invalid dict key: a block cannot be a key
   ┌─ tests/harness/errors/250_dict_bad_key.eu:2:9
   │
 2 │ result: dict.of[[{a: 1}, 2]] dict.size

@@ -1,0 +1,2 @@
+{ import: "lines=text-stream@-" }
+line-count: lines count

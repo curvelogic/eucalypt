@@ -1,4 +1,4 @@
-{ title: "358 of two values for one key the last wins, and what may be repeated" }
+{ title: "359 of two values for one key the last wins, and what may be repeated" }
 
 pairs: [[:a, 1], [:b, 2], [:a, 3]] block
 

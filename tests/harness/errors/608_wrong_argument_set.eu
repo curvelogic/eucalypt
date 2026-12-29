@@ -1,0 +1,2 @@
+` "A number where a set is taken: an error that says so, with a code and a place"
+r: set.size(3)

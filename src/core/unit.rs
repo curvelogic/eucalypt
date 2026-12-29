@@ -4,6 +4,7 @@ use crate::core::error::CoreError;
 use crate::core::expr::RcExpr;
 use crate::core::metadata::{BlameSpec, DeprecationSpec};
 use crate::core::target::Target;
+use crate::core::typecheck::error::TypeWarning;
 use crate::syntax::export::embed::Embed;
 use crate::syntax::export::pretty;
 use std::collections::{HashMap, HashSet};
@@ -44,6 +45,9 @@ pub struct TranslationUnit {
     /// `cargo xtask prelude-compile` (via `loader.core().blame`) to build
     /// `PreludeBlob::blame`; never read at codegen time.
     pub blame: HashMap<String, BlameSpec>,
+    /// Warnings found during desugaring, in metadata and in expressions that
+    /// come before the declarations. A side channel, as `deprecations` is.
+    pub warnings: Vec<TypeWarning>,
 }
 
 impl TranslationUnit {
@@ -64,6 +68,8 @@ impl TranslationUnit {
         deprecations.extend(other.deprecations);
         let mut blame = self.blame;
         blame.extend(other.blame);
+        let mut warnings = self.warnings;
+        warnings.extend(other.warnings);
         Ok(TranslationUnit {
             expr: self.expr.merge_in(other.expr)?,
             targets: self.targets.union(&other.targets).cloned().collect(),
@@ -75,6 +81,7 @@ impl TranslationUnit {
             docs: other.docs, // don't include docs from prior inputs
             deprecations,
             blame,
+            warnings,
         })
     }
 
@@ -104,6 +111,7 @@ impl TranslationUnit {
         let mut docs = vec![];
         let mut deprecations = HashMap::new();
         let mut blame = HashMap::new();
+        let mut warnings = vec![];
         let mut entries = vec![];
 
         for (k, u) in keys.iter().zip(units) {
@@ -113,6 +121,7 @@ impl TranslationUnit {
             docs.extend(u.docs.iter().map(|d| d.under(key)));
             deprecations.extend(u.deprecations.clone());
             blame.extend(u.blame.clone());
+            warnings.extend(u.warnings.iter().cloned());
             entries.push((key.to_string(), u.expr.clone()));
         }
 
@@ -123,6 +132,7 @@ impl TranslationUnit {
             docs,
             deprecations,
             blame,
+            warnings,
         })
     }
 
@@ -165,6 +175,7 @@ impl TranslationUnit {
             docs: self.docs.clone(),
             deprecations: self.deprecations.clone(),
             blame: self.blame.clone(),
+            warnings: self.warnings.clone(),
         })
     }
 }

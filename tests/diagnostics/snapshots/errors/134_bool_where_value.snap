@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/134_bool_where_value.eu:2:14
 help-lines: 2
 note-lines: 0
@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: expected a primitive number, string, or symbol but found a boolean
+error[EU-EVAL-TYPE]: expected a primitive number, string, or symbol but found a boolean
   help: use 'if(condition, then_value, else_value)' to convert a boolean to a value
   help: eucalypt booleans cannot be used in arithmetic or as strings directly
   ┌─ tests/harness/errors/134_bool_where_value.eu:2:14

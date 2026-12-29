@@ -1,0 +1,6 @@
+exit: 1
+stderr: "'braces' is deprecated: pass a block, such as {x: 1}"
+stderr: "'symbol' is deprecated: use-new"
+stderr: "'calculated' is deprecated"
+stderr: "wrong value for the metadata key 'deprecated'"
+stderr: "251_deprecated_messages.eu:11:17"

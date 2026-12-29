@@ -1,2 +1,2 @@
 exit: 1
-stderr: "expected any → (any | null), found null"
+stderr: "expected any → (any?), found null"

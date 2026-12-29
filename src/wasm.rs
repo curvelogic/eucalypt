@@ -24,9 +24,8 @@
 //!   does); an embedded library that imports another as `resource:<name>`
 //!   (as `state.eu` imports lens) always gets the embedded one. An absolute
 //!   import never reaches a supplied file. As in the CLI, an import
-//!   resolves as written, then relative to the directory of each importing
-//!   file, outermost first. One written import that would
-//!   reach two different files is an error, as is an import cycle. Other
+//!   resolves relative to the directory of the importing file, then as
+//!   written. An import cycle is an error. Other
 //!   formats are read as data by extension or by an explicit format
 //!   (`text@input.txt`). `max_steps` is the step limit (default
 //!   1,000,000): a program that runs longer fails with a "did not

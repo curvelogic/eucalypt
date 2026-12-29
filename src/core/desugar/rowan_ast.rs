@@ -6,10 +6,13 @@
 use super::{
     desugarable::Desugarable, desugarer::Desugarer, rowan_disembed::core_from_rowan_embedding,
 };
+use crate::core::desugar::literal::written_text;
 use crate::core::metadata::{
     normalise_metadata, strip_desugar_phase_metadata, DesugarPhaseBlockMetadata,
     DesugarPhaseDeclarationMetadata, ReadMetadata, TraceSpec,
 };
+use crate::core::metadata_keys::{metadata_mistakes, MetadataPart, MetadataSite, MONAD};
+use crate::core::typecheck::error::TypeWarning;
 use crate::{
     common::{
         depth::MAX_EXPRESSION_DEPTH,
@@ -876,58 +879,27 @@ impl Desugarable for rowan_ast::Literal {
 /// for: monad(…)
 /// ```
 fn extract_monad_meta(decl: &rowan_ast::Declaration) -> Option<Option<String>> {
-    let meta = decl.meta()?;
-    let soup = meta.soup()?;
-    let elements: Vec<rowan_ast::Element> = soup.elements().collect();
-
-    // The metadata soup must contain exactly one Block element.
-    if let Some(rowan_ast::Element::Block(meta_block)) = elements.first() {
-        for inner_decl in meta_block.declarations() {
-            if let Some(head) = inner_decl.head() {
-                if let rowan_ast::DeclarationKind::Property(prop) = head.classify_declaration() {
-                    if prop.text() != "monad" {
-                        continue;
-                    }
-                    if let Some(body) = inner_decl.body() {
-                        if let Some(body_soup) = body.soup() {
-                            let elems: Vec<rowan_ast::Element> = body_soup.elements().collect();
-                            if elems.len() == 1 {
-                                // monad: true (identifier)
-                                if let rowan_ast::Element::Name(name_elem) = &elems[0] {
-                                    if let Some(id) = name_elem.identifier() {
-                                        if id.text() == "true" {
-                                            return Some(None);
-                                        }
-                                    }
-                                }
-                                // monad: "[a]" (simple string literal)
-                                if let rowan_ast::Element::Lit(lit) = &elems[0] {
-                                    if let Some(rowan_ast::LiteralValue::Str(s)) = lit.value() {
-                                        if let Some(v) = s.value() {
-                                            return Some(Some(v.to_string()));
-                                        }
-                                    }
-                                    // monad: s"{value: a}" (type-data s-string)
-                                    if let Some(rowan_ast::LiteralValue::SStr(s)) = lit.value() {
-                                        if let Some(v) = s.value() {
-                                            return Some(Some(v.to_string()));
-                                        }
-                                    }
-                                }
-                                // monad: "{{value: a}}" (string pattern with escapes)
-                                if let rowan_ast::Element::StringPattern(pat) = &elems[0] {
-                                    if let Some(s) = pat.plain_value() {
-                                        return Some(Some(s));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+    let Element::Block(meta_block) = decl.meta()?.soup()?.unwrapped_singleton()? else {
+        return None;
+    };
+    let value = meta_block
+        .declarations()
+        .find(|inner| declaration_key(inner).as_deref() == Some(MONAD.name))?
+        .body()?
+        .soup()?
+        .unwrapped_singleton()?;
+    match &value {
+        Element::Name(name) if name.identifier()?.text() == "true" => Some(None),
+        // monad: s"{value: a}"
+        Element::Lit(lit) if matches!(lit.value(), Some(rowan_ast::LiteralValue::SStr(_))) => {
+            match lit.value()? {
+                rowan_ast::LiteralValue::SStr(s) => Some(Some(s.value()?.to_string())),
+                _ => None,
             }
         }
+        // monad: "[a]", or any other kind of string
+        text => written_text(text).map(Some),
     }
-    None
 }
 
 /// Extract a MonadSpec from a desugared block body used in a bracket pair definition.
@@ -2345,8 +2317,22 @@ fn desugar_rowan_string_pattern(
         translated_chunks.push(chunk_expr);
     }
 
-    // Create the final string expression using JOIN intrinsic
     let smid = desugarer.new_smid(span);
+
+    // Text alone, with `{{` or `}}` in it, is a string like any other. So
+    // metadata, which is read before anything is evaluated, can hold it.
+    let text: Option<String> = translated_chunks
+        .iter()
+        .map(|chunk| match &*chunk.inner {
+            Expr::Literal(_, Primitive::Str(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    if let Some(text) = text {
+        return Ok(core::str(smid, text));
+    }
+
+    // Create the final string expression using JOIN intrinsic
     let mut expr = core::app(
         smid,
         rt::join(),
@@ -2365,8 +2351,22 @@ fn desugar_rowan_string_pattern(
     Ok(expr)
 }
 
+/// The names that the imports at or below `syntax` are imported under.
+fn import_names(syntax: &SyntaxNode) -> Vec<String> {
+    // An import that cannot be read is reported when the file is loaded.
+    crate::syntax::import::scrape_imports(syntax)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|import| import.name().clone())
+        .collect()
+}
+
 /// Soup desugaring
 impl Desugarable for rowan_ast::Soup {
+    fn bound_names(&self) -> Vec<String> {
+        import_names(self.syntax())
+    }
+
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
         let span = text_range_to_span(self.syntax().text_range());
         let elements: Vec<Element> = self.elements().collect();
@@ -2821,6 +2821,124 @@ fn extract_declaration_name(decl: &rowan_ast::Declaration) -> Result<String, Cor
     }
 }
 
+/// Where `elements` are, from the start of the first to the end of the last.
+fn extent(elements: &[Element]) -> Option<rowan::TextRange> {
+    let first = elements.first()?.syntax().text_range();
+    let last = elements.last()?.syntax().text_range();
+    Some(first.cover(last))
+}
+
+/// Record a warning for each mistake in one piece of metadata.
+///
+/// `metadata` is `written`, from `soup`, once its values have been read.
+fn check_metadata(
+    metadata: &RcExpr,
+    written: &RcExpr,
+    soup: &rowan_ast::Soup,
+    site: MetadataSite,
+    desugarer: &mut Desugarer,
+) {
+    let block = match soup.unwrapped_singleton() {
+        Some(Element::Block(block)) => Some(block),
+        _ => None,
+    };
+    let warnings = metadata_mistakes(metadata, written, site, |key, part| {
+        let decl = block
+            .as_ref()?
+            .declarations()
+            .find(|decl| declaration_key(decl).as_deref() == Some(key))?;
+        let span = match part {
+            MetadataPart::Key => name_identifier_span(&decl)?,
+            MetadataPart::Value => {
+                let elements: Vec<Element> = decl.body()?.soup()?.elements().collect();
+                text_range_to_span(extent(&elements)?)
+            }
+        };
+        Some(desugarer.new_smid(span))
+    });
+    desugarer.record_warnings(warnings);
+}
+
+/// Record a warning for an expression before the declarations of a file or
+/// block that is not metadata in any form that `eu` reads: a block, a string
+/// or a symbol.
+///
+/// It is no error. The grammar lets metadata be any expression, a catenation
+/// among them, and `meta` shows its value. But most often it was meant as a
+/// declaration (`count = 3`), a result (`[1, 2] map(inc)`) or a second block
+/// of metadata, and then what was written is lost.
+fn check_leading_expression(
+    soup: &rowan_ast::Soup,
+    place: &str,
+    has_declarations: bool,
+    desugarer: &mut Desugarer,
+) {
+    let elements = soup.unwrapped_elements();
+    let is_metadata = match elements.as_slice() {
+        [] => true,
+        [Element::Lit(lit)] => matches!(
+            lit.value(),
+            None | Some(
+                rowan_ast::LiteralValue::Sym(_)
+                    | rowan_ast::LiteralValue::Str(_)
+                    | rowan_ast::LiteralValue::CStr(_)
+                    | rowan_ast::LiteralValue::RawStr(_)
+            )
+        ),
+        [element] => matches!(
+            element,
+            Element::Block(_)
+                | Element::StringPattern(_)
+                | Element::CStringPattern(_)
+                | Element::RawStringPattern(_)
+        ),
+        _ => false,
+    };
+    if is_metadata {
+        return;
+    }
+
+    let Some(range) = extent(&elements) else {
+        return;
+    };
+    let smid = desugarer.new_smid(text_range_to_span(range));
+
+    let all_blocks = elements.iter().all(|e| matches!(e, Element::Block(_)));
+    let mut warning = if all_blocks {
+        TypeWarning::new(format!(
+            "more than one block at the start of a {place}: eu reads none of them as metadata"
+        ))
+        .at(smid)
+        .with_note(
+            "blocks side by side are one expression; put all the keys in a single block, \
+             such as '{ import: [\"a.eu\", \"b.eu\"] doc: \"…\" }'",
+        )
+    } else {
+        TypeWarning::new(format!(
+            "the expression at the start of this {place} is taken as metadata, not as content"
+        ))
+        .at(smid)
+    };
+    if let [Element::Name(name), op, ..] = elements.as_slice() {
+        let is_equals = op
+            .as_operator_identifier()
+            .is_some_and(|op| op.text() == "=");
+        if let (Some(name), true) = (name.identifier(), is_equals) {
+            let name = name.value();
+            warning = warning.with_note(format!(
+                "'=' compares; to declare '{name}', write '{name}: …'"
+            ));
+        }
+    }
+    if !has_declarations {
+        warning = warning.with_note(format!(
+            "this {place} has no declarations, so its value is {{}}; \
+             to give it content, name the value, as in 'result: …'"
+        ));
+    }
+    desugarer.record_warnings([warning]);
+}
+
 /// Convert Rowan declaration to binding for let expression
 fn rowan_declaration_to_binding(
     decl: &rowan_ast::Declaration,
@@ -2853,6 +2971,9 @@ fn rowan_declaration_to_binding(
             let mut core_meta = normalise_metadata(&m, Some(&name));
             let metadata: DesugarPhaseDeclarationMetadata =
                 core_meta.read_metadata().unwrap_or_default();
+            if let Some(soup) = decl.meta().and_then(|meta| meta.soup()) {
+                check_metadata(&core_meta, &m, &soup, MetadataSite::Declaration, desugarer);
+            }
             (Some(core_meta), metadata)
         }
         None => {
@@ -2894,17 +3015,13 @@ fn rowan_declaration_to_binding(
     }
 
     // Handle imports
-    let mut imports = Vec::new();
-    if let Some(inputs) = metadata.imports {
-        for input in inputs {
+    let imports = match metadata.imports {
+        Some(inputs) => {
             let import_smid = desugarer.new_smid(components.span);
-            // Propagate rather than panic (eu-mqlkv): see the note on the
-            // `Unit` import loop below.
-            if let Some(import_expr) = desugarer.translate_import(import_smid, input)? {
-                imports.push(import_expr);
-            }
+            desugarer.translate_inner_imports(import_smid, inputs)?
         }
-    }
+        None => Vec::new(),
+    };
 
     // Register monad spec from BracketBlockDef body (new-style: ⟦{}⟧: { :monad bind: f return: r })
     // The body is a block with :monad block metadata and bind/return declarations.
@@ -3031,7 +3148,7 @@ fn rowan_declaration_to_binding(
 
     // Attach metadata if present
     if let Some(m) = core_meta {
-        let stripped_meta = strip_desugar_phase_metadata(&m);
+        let stripped_meta = strip_desugar_phase_metadata(&m, MetadataSite::Declaration);
         if !matches!(&*stripped_meta.inner, Expr::ErrEliminated) {
             expr = RcExpr::from(Expr::Meta(
                 desugarer.new_smid(components.span),
@@ -3180,34 +3297,29 @@ impl Desugarable for rowan_ast::Block {
         let span = text_range_to_span(self.syntax().text_range());
 
         // Transform metadata for attachment later
-        let mut metadata = if let Some(meta) = self.meta() {
-            if let Some(meta_soup) = meta.soup() {
-                Some(normalise_metadata(&meta_soup.desugar(desugarer)?, None))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let leading = self.meta().and_then(|meta| meta.soup());
+        let written = leading
+            .as_ref()
+            .map(|soup| soup.desugar(desugarer))
+            .transpose()?;
+        let mut metadata = written.as_ref().map(|m| normalise_metadata(m, None));
 
         // Extract block metadata for desugar-phase processing
         let block_meta: DesugarPhaseBlockMetadata = match metadata {
             Some(ref mut concrete_meta) => concrete_meta.read_metadata().unwrap_or_default(),
             None => DesugarPhaseBlockMetadata::default(),
         };
+        if let (Some(soup), Some(written), Some(metadata)) = (&leading, &written, &metadata) {
+            check_metadata(metadata, written, soup, MetadataSite::Block, desugarer);
+            let has_declarations = self.declarations().next().is_some();
+            check_leading_expression(soup, "block", has_declarations, desugarer);
+        }
 
         // Handle imports
-        let mut imports = Vec::new();
-        if let Some(inputs) = block_meta.imports {
-            let meta_smid = metadata.as_ref().unwrap().smid();
-            for input in inputs {
-                // Propagate rather than panic (eu-mqlkv): see the note on
-                // the `Unit` import loop below.
-                if let Some(import_expr) = desugarer.translate_import(meta_smid, input)? {
-                    imports.push(import_expr);
-                }
-            }
-        }
+        let imports = match (block_meta.imports, metadata.as_ref()) {
+            (Some(inputs), Some(meta)) => desugarer.translate_inner_imports(meta.smid(), inputs)?,
+            _ => Vec::new(),
+        };
 
         // Collect declaration names for environment
         let keys: Vec<_> = self
@@ -3257,7 +3369,7 @@ impl Desugarable for rowan_ast::Block {
 
         // Attach metadata if present
         if let Some(m) = metadata {
-            let stripped_meta = strip_desugar_phase_metadata(&m);
+            let stripped_meta = strip_desugar_phase_metadata(&m, MetadataSite::Block);
             if !matches!(&*stripped_meta.inner, Expr::ErrEliminated) {
                 expr = RcExpr::from(Expr::Meta(desugarer.new_smid(span), expr, stripped_meta));
             }
@@ -3294,25 +3406,31 @@ fn unit_meta_starts_with_block(unit: &rowan_ast::Unit) -> bool {
 
 /// Unit desugaring - proper implementation following legacy architecture
 impl Desugarable for rowan_ast::Unit {
+    fn bound_names(&self) -> Vec<String> {
+        let mut names = import_names(self.syntax());
+        names.extend(self.declarations().filter_map(|d| declaration_key(&d)));
+        names
+    }
+
     fn desugar(&self, desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
         let span = text_range_to_span(self.syntax().text_range());
 
         // Transform metadata for attachment later
-        let mut metadata = if let Some(meta) = self.meta() {
-            if let Some(meta_soup) = meta.soup() {
-                Some(normalise_metadata(&meta_soup.desugar(desugarer)?, None))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let leading = self.meta().and_then(|meta| meta.soup());
+        let written = leading
+            .as_ref()
+            .map(|soup| soup.desugar(desugarer))
+            .transpose()?;
+        let mut metadata = written.as_ref().map(|m| normalise_metadata(m, None));
 
         // Extract unit metadata for desugar-phase processing
         let unit_meta: DesugarPhaseBlockMetadata = match metadata {
             Some(ref mut concrete_meta) => concrete_meta.read_metadata().unwrap_or_default(),
             None => DesugarPhaseBlockMetadata::default(),
         };
+        if let (Some(soup), Some(written), Some(metadata)) = (&leading, &written, &metadata) {
+            check_metadata(metadata, written, soup, MetadataSite::Unit, desugarer);
+        }
 
         // Check version constraint
         if let Some(ref constraint_str) = unit_meta.requires {
@@ -3332,23 +3450,10 @@ impl Desugarable for rowan_ast::Unit {
         }
 
         // Handle imports
-        let mut imports = Vec::new();
-        if let Some(inputs) = unit_meta.imports {
-            let meta_smid = metadata.as_ref().unwrap().smid();
-            for input in inputs {
-                // Propagate rather than panic: any `CoreError` raised
-                // while translating an import — an invalid embedding in the
-                // imported unit, an unresolvable locator, a failed version
-                // requirement — is a user-facing problem that the caller
-                // already renders as a codespan diagnostic. `.expect` here
-                // aborted the process with exit 101 instead, so the *same*
-                // malformed file diagnosed cleanly when evaluated directly
-                // but panicked when imported (eu-mqlkv).
-                if let Some(import_expr) = desugarer.translate_import(meta_smid, input)? {
-                    imports.push(import_expr);
-                }
-            }
-        }
+        let imports = match (unit_meta.imports, metadata.as_ref()) {
+            (Some(inputs), Some(meta)) => desugarer.translate_unit_imports(meta.smid(), inputs)?,
+            _ => Vec::new(),
+        };
 
         // Collect declaration names for environment
         let keys: Vec<_> = self
@@ -3357,6 +3462,7 @@ impl Desugarable for rowan_ast::Unit {
             .collect();
         check_distinct_keys(self.declarations(), desugarer)?;
 
+        desugarer.bind_unit_names(keys.iter().cloned());
         desugarer.env_mut().push_keys(keys);
 
         // Convert declarations to bindings
@@ -3364,6 +3470,7 @@ impl Desugarable for rowan_ast::Unit {
             .declarations()
             .map(|decl| rowan_declaration_to_binding(&decl, desugarer))
             .collect::<Result<Vec<_>, CoreError>>()?;
+        desugarer.note_unit_bindings(&bindings);
 
         // Create unit body mapping names to variables.
         // Internal bindings (export: :internal) are excluded from the block-value
@@ -3377,6 +3484,12 @@ impl Desugarable for rowan_ast::Unit {
 
         // Remember whether there are any declarations before body_elements is moved.
         let has_no_declarations = body_elements.is_empty();
+        // With nothing beside it, `{ … }.(…)` is what the file evaluates to.
+        let may_be_evaluand = has_no_declarations && unit_meta_starts_with_block(self);
+        if let (Some(soup), false) = (&leading, may_be_evaluand) {
+            let has_declarations = self.declarations().next().is_some();
+            check_leading_expression(soup, "file", has_declarations, desugarer);
+        }
 
         // Create body - check for parse-embed override
         let body = if let Some(embed_key) = unit_meta.parse_embed {
@@ -3413,11 +3526,10 @@ impl Desugarable for rowan_ast::Unit {
         // assignment-style mistakes like `result = 42` whose first element is
         // a name.
         if let Some(m) = metadata {
-            let stripped_meta = strip_desugar_phase_metadata(&m);
+            let stripped_meta = strip_desugar_phase_metadata(&m, MetadataSite::Unit);
             if !matches!(&*stripped_meta.inner, Expr::ErrEliminated) {
-                let is_bare_expression = has_no_declarations
-                    && !matches!(&*stripped_meta.inner, Expr::Block(_, _))
-                    && unit_meta_starts_with_block(self);
+                let is_bare_expression =
+                    may_be_evaluand && !matches!(&*stripped_meta.inner, Expr::Block(_, _));
                 if is_bare_expression {
                     expr = RcExpr::from(Expr::Let(
                         desugarer.new_smid(span),

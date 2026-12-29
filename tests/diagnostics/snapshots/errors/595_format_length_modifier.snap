@@ -1,0 +1,26 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/595_format_length_modifier
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/595_format_length_modifier.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/595_format_length_modifier.eu:1:8
+help-lines: 1
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: bad format string: '%ld' is not a recognised printf specifier: 'l' is not a flag or conversion it may have here
+  help: a format is %, then flags (-, 0, +), a width and a .precision if wanted, then one of d i u x X o b e E f F g G c s, as in %d or %8.2f; %% is a percent sign
+  ┌─ tests/harness/errors/595_format_length_modifier.eu:1:8
+  │
+1 │ x: 255 str.format("%ld")
+  │        ^^^

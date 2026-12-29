@@ -1,0 +1,2 @@
+` "A set where a date-time is taken"
+r: cal.format(set.of([1]))

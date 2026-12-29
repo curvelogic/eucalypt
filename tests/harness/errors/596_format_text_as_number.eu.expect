@@ -1,0 +1,3 @@
+exit: 1
+stderr: "'%5d' needs a whole number, and was given 'Ada'"
+location: 2:4

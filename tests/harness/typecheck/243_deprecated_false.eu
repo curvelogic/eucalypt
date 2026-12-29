@@ -1,0 +1,6 @@
+` { deprecated: false replaced-by: "new" }
+kept: 1
+
+new: 2
+
+result: kept + new

@@ -173,9 +173,15 @@ This applies at the command line and also when specifying
 
 ### *stdin* defaulting
 
-When no inputs and no `-e` are specified and `eu` is being used in a
+When no inputs are specified and `eu` is being used in a
 pipeline, it will accept input from *stdin* by default, making it easy to pipe JSON
-or YAML from other tools into eu.
+or YAML from other tools into eu. This is so with `-e` as well, except that
+empty *stdin* then counts as no input. `eu -e` reads *stdin* to its end, so a
+program that runs it with *stdin* left open, or in a shell `while read` loop
+whose lines it would take, should redirect it from `/dev/null`. An expression
+that itself imports `-`, or *stdin* by a path such as `/dev/stdin`, is the only
+reader of *stdin*. So is one that imports eucalypt source from a pipe, since that
+source may import `-`.
 
 For example, this takes JSON from the `aws` CLI and formats it as YAML
 to stdout.
@@ -327,7 +333,8 @@ To list the **targets** found in the specified inputs, use the
 eu list-targets file.eu
 ```
 
-...and a particular target can be selected for render using `-t`.
+...and a particular target can be selected for render using `-t`, but not
+together with `-e`, which is an error.
 
 ```sh
 eu -t my-target
