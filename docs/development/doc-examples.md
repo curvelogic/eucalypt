@@ -18,7 +18,7 @@ Every block needs a fence name. The script knows these:
 | Fence | What the script does |
 |---|---|
 | `eu` | Runs it. It must succeed, without warnings |
-| `sh` | Runs it, if every command in it is `eu`, `echo`, `printf` or `cat`; otherwise skips it |
+| `sh` | Runs it, if every command in it is `eu`, `echo`, `printf` or `cat`; otherwise skips it, as it does one with backticks, `$'…'`, `${…}` or a here-document |
 | `console` | Runs each line that starts with `$ `, and compares what follows it, messages included |
 | `yaml`, `json`, `toml`, `edn`, `html` | Compares it with the output of the example above it |
 | `csv`, `xml`, `jsonl` | A file for another example to read |
@@ -93,9 +93,10 @@ example to rewrite.
 ## Pages not yet converted
 
 An `eu` block with a declaration must run on these pages (or fail, if it is
-marked `fails`), unless it is marked `notest`. Nothing else is enforced, but
-that every block and comment is closed. `--problems` shows what is left to do. Take a page
-off the list when it has none; the script says when. Don't add to the list.
+marked `fails`), unless it is marked `notest`. Every block and comment must
+be closed. Nothing else is enforced. `--problems` shows what is left to do.
+Take a page off the list when it has none; the script says when. Don't add
+to the list.
 
 - `docs/appendices/cheat-sheet.md`
 - `docs/appendices/syntax-gotchas.md`
