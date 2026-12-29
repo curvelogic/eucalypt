@@ -10,13 +10,14 @@ pub mod alias_index;
 mod completion;
 mod debounce;
 mod diagnostics;
+pub mod documents;
 mod folding;
 mod formatting;
 mod highlight;
 mod hover;
 mod inlay_hints;
+mod metadata;
 mod navigation;
-pub mod query;
 mod references;
 mod rename;
 mod resolve;
@@ -28,6 +29,7 @@ mod symbols;
 pub mod testing;
 
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -37,7 +39,8 @@ use crossbeam_channel::{Receiver, Sender};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::{
     notification::{
-        DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, Notification as _,
+        DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument, DidSaveTextDocument,
+        Notification as _,
     },
     request::{
         CodeActionRequest, Completion, DocumentHighlightRequest, DocumentSymbolRequest,
@@ -48,17 +51,16 @@ use lsp_types::{
     GotoDefinitionResponse, Hover, HoverProviderCapability, InitializeParams, Location,
     PublishDiagnosticsParams, SelectionRangeProviderCapability, SemanticTokensFullOptions,
     SemanticTokensOptions, SemanticTokensServerCapabilities, ServerCapabilities,
-    TextDocumentSyncCapability, TextDocumentSyncKind, Url, WorkspaceEdit,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
+    TextDocumentSyncSaveOptions, Url, WorkspaceEdit,
 };
 
-use crate::common::sourcemap::SourceMap;
 use crate::core::typecheck::types::Type;
+use crate::driver::resources::Resources;
 
 use self::debounce::Debouncer;
-use self::query::{
-    hash_combine, hash_str, ContentHash, FileId, ImportedFile, PipelineCacheEntry,
-    PipelineStageHashes, QueryStore, TypeEnv,
-};
+use self::diagnostics::LineIndex;
+use self::documents::{CheckedDocument, DocumentStore, ImportedFile, OpenFiles, TypeEnv};
 use self::rename::RenameRefused;
 use self::resolve::{ImportedUnit, Resolver};
 use self::symbol_table::{SymbolSource, SymbolTable};
@@ -80,11 +82,13 @@ impl std::fmt::Display for PipelineError {
 /// Result sent from the background pipeline thread.
 struct PipelineResult {
     uri: Url,
+    /// The open documents as the check read them.
+    open: OpenFiles,
     /// The cancel flag of the run that produced this result.  It is set
     /// when the document is edited again, closed, or the server shuts
     /// down, so a result delivered after that is stale.
     cancel: Arc<AtomicBool>,
-    result: Result<PipelineCacheEntry, PipelineError>,
+    result: Result<CheckedDocument, PipelineError>,
 }
 
 /// Run the LSP server on stdio.
@@ -154,8 +158,13 @@ impl RefreshSupport {
 /// Build the server capabilities advertised during initialisation.
 fn server_capabilities() -> ServerCapabilities {
     ServerCapabilities {
-        text_document_sync: Some(TextDocumentSyncCapability::Kind(
-            TextDocumentSyncKind::INCREMENTAL,
+        text_document_sync: Some(TextDocumentSyncCapability::Options(
+            TextDocumentSyncOptions {
+                open_close: Some(true),
+                change: Some(TextDocumentSyncKind::INCREMENTAL),
+                save: Some(TextDocumentSyncSaveOptions::Supported(true)),
+                ..TextDocumentSyncOptions::default()
+            },
         )),
         document_symbol_provider: Some(lsp_types::OneOf::Left(true)),
         folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
@@ -188,76 +197,6 @@ fn server_capabilities() -> ServerCapabilities {
     }
 }
 
-/// In-memory store of open document contents, keyed by URI.
-///
-/// Needed because LSP requests (e.g. documentSymbol) reference
-/// documents by URI but don't include the text.
-struct DocumentStore {
-    documents: HashMap<Url, String>,
-}
-
-impl DocumentStore {
-    fn new() -> Self {
-        Self {
-            documents: HashMap::new(),
-        }
-    }
-
-    fn open(&mut self, uri: Url, text: String) {
-        self.documents.insert(uri, text);
-    }
-
-    fn change(&mut self, uri: Url, text: String) {
-        self.documents.insert(uri, text);
-    }
-
-    fn close(&mut self, uri: &Url) {
-        self.documents.remove(uri);
-    }
-
-    fn get(&self, uri: &Url) -> Option<&str> {
-        self.documents.get(uri).map(|s| s.as_str())
-    }
-}
-
-/// Convert an LSP `Position` (line, UTF-16 character offset) to a byte offset
-/// within `text`.  Clamps to the end of file if the position is out of range.
-fn lsp_position_to_byte_offset(text: &str, pos: lsp_types::Position) -> usize {
-    let mut current_line = 0u32;
-    let mut line_start = 0usize;
-
-    // Walk characters to find the start of the target line.
-    for (byte_idx, ch) in text.char_indices() {
-        if current_line == pos.line {
-            break;
-        }
-        if ch == '\n' {
-            current_line += 1;
-            line_start = byte_idx + 1; // '\n' is always 1 byte
-        }
-    }
-
-    // If the requested line is beyond the end of file, clamp.
-    if current_line < pos.line {
-        return text.len();
-    }
-
-    // Walk UTF-16 code units within the target line.
-    let line_text = &text[line_start..];
-    let mut utf16_count = 0u32;
-    let mut byte_offset = 0usize;
-
-    for ch in line_text.chars() {
-        if utf16_count >= pos.character {
-            break;
-        }
-        utf16_count += ch.len_utf16() as u32;
-        byte_offset += ch.len_utf8();
-    }
-
-    (line_start + byte_offset).min(text.len())
-}
-
 /// Apply a single LSP `TextDocumentContentChangeEvent` to `text`, returning
 /// the updated document string.
 ///
@@ -269,8 +208,9 @@ pub fn apply_content_change(
     change: &lsp_types::TextDocumentContentChangeEvent,
 ) -> String {
     if let Some(range) = change.range {
-        let start = lsp_position_to_byte_offset(text, range.start);
-        let end = lsp_position_to_byte_offset(text, range.end);
+        let lines = LineIndex::new(text);
+        let start = usize::from(lines.offset(&range.start));
+        let end = usize::from(lines.offset(&range.end));
         // Guard against a malformed range where end < start.
         let (start, end) = if end < start {
             (end, start)
@@ -294,22 +234,11 @@ struct ServerState {
     store: DocumentStore,
     prelude_table: SymbolTable,
 
-    /// Incremental query store: tracks file texts, parse results, pipeline
-    /// results, per-stage hashes, and the import graph for cross-file
-    /// invalidation.
-    ///
-    /// Replaces both the former `cached: HashMap<Url, CachedPipeline>` and
-    /// the parse-specific `last_green`/`last_parse_errors` fields.
-    queries: QueryStore,
-
     /// Sender cloned to each background thread for delivering results.
     pipeline_tx: Sender<PipelineResult>,
 
     /// The persistent thread that debounces pipeline runs.
     debouncer: Debouncer<PipelineJob>,
-
-    /// Cancel flags per document URI for in-flight pipeline runs.
-    cancel: HashMap<Url, Arc<AtomicBool>>,
 
     /// Which refresh requests the client accepts.
     refresh: RefreshSupport,
@@ -323,71 +252,25 @@ impl ServerState {
         // Write the embedded prelude to the user's cache so go-to-definition
         // can navigate to real source locations instead of the non-existent
         // resource:prelude URI.
-        let prelude_uri = Self::write_prelude_to_cache().unwrap_or_else(|| {
-            Url::parse("resource:prelude")
-                .unwrap_or_else(|_| Url::parse("file:///prelude.eu").expect("fallback URI"))
-        });
+        let prelude_uri = resource_uri("prelude");
         let (pipeline_tx, pipeline_rx) = crossbeam_channel::unbounded();
         let state = Self {
-            store: DocumentStore::new(),
+            store: DocumentStore::default(),
             prelude_table: symbol_table::prelude_symbols(&prelude_uri),
-            queries: QueryStore::new(),
             pipeline_tx,
             debouncer: pipeline_debouncer()?,
-            cancel: HashMap::new(),
             refresh,
             next_request_id: 0,
         };
         Ok((state, pipeline_rx))
     }
 
-    /// Write the embedded prelude source to a file in the user's cache and
-    /// return its URI.  Returns `None` if the write fails.
+    /// What the last completed check of a document found.
     ///
-    /// The shared temporary directory will not do: another user could put a
-    /// link at a path they can predict, and have the server write through it,
-    /// or choose what the editor shows as the prelude.
-    fn write_prelude_to_cache() -> Option<Url> {
-        let prelude_source = crate::driver::resources::Resources::default()
-            .get("prelude")?
-            .clone();
-        let dir = crate::import::git::cache_base().ok()?.join("lsp");
-        std::fs::create_dir_all(&dir).ok()?;
-        let path = dir.join("prelude.eu");
-        // Written beside its place and renamed, so an editor never reads part
-        // of a file that another server is writing.
-        static WRITES: AtomicUsize = AtomicUsize::new(0);
-        let write = WRITES.fetch_add(1, Ordering::Relaxed);
-        let partial = dir.join(format!("prelude.eu.{}-{write}", std::process::id()));
-        std::fs::write(&partial, &prelude_source).ok()?;
-        std::fs::rename(&partial, &path).ok()?;
-        Url::from_file_path(&path).ok()
-    }
-
-    /// Look up the type env for a URI from the cached pipeline result.
-    fn type_env_for(&self, uri: &Url) -> Option<&TypeEnv> {
-        let file_id = FileId::from_url(uri);
-        self.queries
-            .get_pipeline_result(&file_id)
-            .map(|c| &c.type_env)
-    }
-
-    /// Look up lambda parameter types from the cached pipeline.
-    fn lambda_params_for(&self, uri: &Url) -> Option<&HashMap<(u32, u32, String), Type>> {
-        let file_id = FileId::from_url(uri);
-        self.queries
-            .get_pipeline_result(&file_id)
-            .map(|c| &c.lambda_params)
-    }
-
-    /// Look up the cached pipeline entry for a URI.
-    ///
-    /// Returns the last successful result regardless of whether the file
-    /// has been edited since (stale results remain useful for hover/completion
-    /// while a new pipeline run is in progress).
-    fn cached_pipeline(&self, uri: &Url) -> Option<Rc<PipelineCacheEntry>> {
-        let file_id = FileId::from_url(uri);
-        self.queries.get_pipeline_result(&file_id).cloned()
+    /// The document may have been edited since: stale results remain useful
+    /// for hover/completion while a new check runs.
+    fn checked(&self, uri: &Url) -> Option<&CheckedDocument> {
+        self.store.document(uri)?.checked.as_deref()
     }
 
     /// Build a symbol table for a document from AST, prelude, and
@@ -410,7 +293,7 @@ impl ServerState {
         }
 
         // Add symbols from imported files resolved by the pipeline.
-        if let Some(cached) = self.cached_pipeline(uri) {
+        if let Some(cached) = self.checked(uri) {
             for import in &cached.imports {
                 let import_parse = crate::syntax::rowan::parse_unit(&import.source);
                 let import_unit = import_parse.tree();
@@ -429,143 +312,180 @@ impl ServerState {
     /// The names of the files that a document imports, from the last check
     /// of it.
     fn imported_units(&self, uri: &Url) -> Vec<ImportedUnit> {
-        self.cached_pipeline(uri)
+        self.checked(uri)
             .iter()
             .flat_map(|cached| cached.imports.iter())
             .map(|import| ImportedUnit::new(import.path.clone(), &import.uri, &import.source))
             .collect()
     }
 
-    /// Apply a pipeline result: store in QueryStore and publish type diagnostics.
+    /// Apply a pipeline result: store it and publish its diagnostics.
     fn apply_pipeline_result(&mut self, connection: &Connection, result: PipelineResult) {
-        let uri = result.uri.clone();
+        let uri = result.uri;
         // Drop a stale result: the document was edited again or closed
         // (or the server is shutting down) while the check ran.
-        if result.cancel.load(Ordering::SeqCst) || self.store.get(&uri).is_none() {
+        if result.cancel.load(Ordering::SeqCst) {
             return;
         }
+        // An import that the last check did not know of may have been edited
+        // while this one ran.
+        if self.store.is_out_of_date(&result.open, &result.result) {
+            self.schedule_check(&uri);
+        }
+        let Some(document) = self.store.document_mut(&uri) else {
+            return;
+        };
+        document.failed = result.result.is_err();
+        let mut diags =
+            diagnostics::diagnostics_from_parse_errors(&document.text, &document.parse_errors);
+        let version = document.version;
+        let pipeline_diagnostic = |error: &PipelineError, severity| lsp_types::Diagnostic {
+            range: error.range.unwrap_or_default(),
+            severity: Some(severity),
+            source: Some("eucalypt-pipeline".to_string()),
+            message: error.message.clone(),
+            ..Default::default()
+        };
         match result.result {
-            Ok(entry) => {
-                // Publish type diagnostics from the new pipeline result.
-                let text = self.store.get(&uri).unwrap_or_default().to_string();
-                let type_diags = diagnostics::diagnostics_from_type_warnings(
-                    &text,
-                    &entry.warnings,
-                    &entry.source_map,
-                );
-                // Use cached parse errors from the query store rather than
-                // re-parsing the document.
-                let file_id = FileId::from_url(&uri);
-                let empty = vec![];
-                let parse_errors = self.queries.last_parse_errors(&file_id).unwrap_or(&empty);
-                let mut diags = diagnostics::diagnostics_from_parse_errors(&text, parse_errors);
-                diags.extend(type_diags);
+            Ok(checked) => {
+                diags.extend(diagnostics::diagnostics_from_type_warnings(
+                    &document.text,
+                    &checked.warnings,
+                    &checked.source_map,
+                ));
                 // A `prelude:` override that could not be loaded: the
                 // default prelude was used, but the user must be told.
-                if let Some(err) = &entry.prelude_error {
-                    diags.push(lsp_types::Diagnostic {
-                        range: err.range.unwrap_or_default(),
-                        severity: Some(lsp_types::DiagnosticSeverity::ERROR),
-                        source: Some("eucalypt-pipeline".to_string()),
-                        message: err.message.clone(),
-                        ..Default::default()
-                    });
+                if let Some(err) = &checked.prelude_error {
+                    diags.push(pipeline_diagnostic(
+                        err,
+                        lsp_types::DiagnosticSeverity::ERROR,
+                    ));
                 }
-
-                let params = PublishDiagnosticsParams {
-                    uri: uri.clone(),
-                    diagnostics: diags,
-                    version: None,
-                };
-                let notif = lsp_server::Notification::new(
-                    lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
-                    params,
-                );
-                send_best_effort(connection, Message::Notification(notif));
-
-                // Update the import graph in the query store so that future
-                // edits to imported files trigger re-checking of this file.
-                let import_file_ids: Vec<FileId> = entry
-                    .imports
-                    .iter()
-                    .map(|imp| FileId::from_url(&imp.uri))
-                    .collect();
-                self.queries.set_imports(&file_id, import_file_ids);
-
-                // Compute the combined input hash for this pipeline run
-                // (file text hash combined with all import hashes).
-                let input_hash = self.queries.compute_pipeline_input_hash(&file_id);
-
-                // Store the pipeline result in the query store.
-                self.queries
-                    .store_pipeline_result(file_id, entry, input_hash);
-
-                // Ask the client to re-request inlay hints now that
-                // pipeline-resolved types (lambda_params) are available.
-                // Also try semanticTokens/refresh as some clients respond to
-                // that.  Each is sent only if the client advertises support.
-                use lsp_types::request::Request as _;
-                let refreshes = [
-                    (
-                        self.refresh.inlay_hints,
-                        lsp_types::request::InlayHintRefreshRequest::METHOD,
-                    ),
-                    (
-                        self.refresh.semantic_tokens,
-                        lsp_types::request::SemanticTokensRefresh::METHOD,
-                    ),
-                ];
-                for (supported, method) in refreshes {
-                    if supported {
-                        self.next_request_id += 1;
-                        let refresh = Request::new(
-                            RequestId::from(format!("eu-refresh-{}", self.next_request_id)),
-                            method.to_string(),
-                            serde_json::Value::Null,
-                        );
-                        send_best_effort(connection, Message::Request(refresh));
-                    }
-                }
+                document.checked = Some(Rc::new(checked));
+                document.is_checked = true;
+                publish_diagnostics(connection, uri, version, diags);
+                self.request_refreshes(connection);
             }
             Err(err) => {
                 eprintln!("pipeline error for {}: {}", uri, err.message);
-                // Note: we intentionally do NOT remove the existing cached pipeline
-                // result on error — stale type information is still useful for
-                // hover/completion while the user is in the middle of an edit.
-                let file_id = FileId::from_url(&uri);
-                let text = self.store.get(&uri).unwrap_or_default().to_string();
-                let empty = vec![];
-                let parse_errors = self.queries.last_parse_errors(&file_id).unwrap_or(&empty);
-                let mut diags = diagnostics::diagnostics_from_parse_errors(&text, parse_errors);
                 // Surface the pipeline error as a diagnostic so the user
                 // can see why type checking and import resolution failed.
-                diags.push(lsp_types::Diagnostic {
-                    range: err.range.unwrap_or_default(),
-                    severity: Some(lsp_types::DiagnosticSeverity::WARNING),
-                    source: Some("eucalypt-pipeline".to_string()),
-                    message: err.message,
-                    ..Default::default()
-                });
-                let params = PublishDiagnosticsParams {
-                    uri: uri.clone(),
-                    diagnostics: diags,
-                    version: None,
-                };
-                let notif = lsp_server::Notification::new(
-                    lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
-                    params,
-                );
-                send_best_effort(connection, Message::Notification(notif));
+                diags.push(pipeline_diagnostic(
+                    &err,
+                    lsp_types::DiagnosticSeverity::WARNING,
+                ));
+                publish_diagnostics(connection, uri, version, diags);
             }
         }
     }
 
-    /// Cancel every in-flight or debouncing background check.
-    fn cancel_all(&self) {
-        for cancel in self.cancel.values() {
-            cancel.store(true, Ordering::SeqCst);
+    /// Ask the client to re-request inlay hints now that pipeline-resolved
+    /// types are available. Also try semanticTokens/refresh as some clients
+    /// respond to that.  Each is sent only if the client advertises support.
+    fn request_refreshes(&mut self, connection: &Connection) {
+        use lsp_types::request::Request as _;
+        let refreshes = [
+            (
+                self.refresh.inlay_hints,
+                lsp_types::request::InlayHintRefreshRequest::METHOD,
+            ),
+            (
+                self.refresh.semantic_tokens,
+                lsp_types::request::SemanticTokensRefresh::METHOD,
+            ),
+        ];
+        for (supported, method) in refreshes {
+            if supported {
+                self.next_request_id += 1;
+                let refresh = Request::new(
+                    RequestId::from(format!("eu-refresh-{}", self.next_request_id)),
+                    method.to_string(),
+                    serde_json::Value::Null,
+                );
+                send_best_effort(connection, Message::Request(refresh));
+            }
         }
     }
+
+    /// Ask for a check of an open document as it is now, in place of any
+    /// that is waiting or running.
+    fn schedule_check(&mut self, uri: &Url) {
+        let open = self.store.open_files();
+        let Some(document) = self.store.document_mut(uri) else {
+            return;
+        };
+        document.cancel.store(true, Ordering::SeqCst);
+        document.cancel = Arc::default();
+        self.debouncer.schedule(
+            uri.clone(),
+            PipelineJob {
+                uri: uri.clone(),
+                text: document.text.to_string(),
+                path: uri.to_file_path().ok(),
+                open,
+                tx: self.pipeline_tx.clone(),
+                cancel: document.cancel.clone(),
+            },
+        );
+    }
+
+    /// Check again the open documents that depend on the text of the file
+    /// `uri`, which has changed though theirs has not.
+    fn schedule_checks_affected_by(&mut self, uri: &Url) {
+        for affected in self.store.affected_by(uri) {
+            self.schedule_check(&affected);
+        }
+    }
+}
+
+/// Publish what is known to be wrong with a version of a document.
+fn publish_diagnostics(
+    connection: &Connection,
+    uri: Url,
+    version: i32,
+    diagnostics: Vec<lsp_types::Diagnostic>,
+) {
+    let params = PublishDiagnosticsParams {
+        uri,
+        diagnostics,
+        version: Some(version),
+    };
+    let notification = Notification::new(
+        lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
+        params,
+    );
+    send_best_effort(connection, Message::Notification(notification));
+}
+
+/// The URI of a library that is built into `eu`. If the cache cannot be
+/// written, no editor can open it, but the names are still of use.
+fn resource_uri(name: &str) -> Url {
+    write_resource_to_cache(name).unwrap_or_else(|| {
+        Url::parse(&format!("resource:{name}"))
+            .unwrap_or_else(|_| Url::parse("file:///prelude.eu").expect("fallback URI"))
+    })
+}
+
+/// Write a library that is built into `eu` to a file in the user's cache and
+/// return its URI, for the editor to open.  Returns `None` if the write
+/// fails.
+///
+/// The shared temporary directory will not do: another user could put a
+/// link at a path they can predict, and have the server write through it,
+/// or choose what the editor shows as the library.
+fn write_resource_to_cache(name: &str) -> Option<Url> {
+    let source = Resources::default().get(name)?.clone();
+    let dir = crate::import::git::cache_base().ok()?.join("lsp");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{name}.eu"));
+    // Written beside its place and renamed, so an editor never reads part
+    // of a file that another server is writing.
+    static WRITES: AtomicUsize = AtomicUsize::new(0);
+    let write = WRITES.fetch_add(1, Ordering::Relaxed);
+    let partial = dir.join(format!("{name}.eu.{}-{write}", std::process::id()));
+    std::fs::write(&partial, &source).ok()?;
+    std::fs::rename(&partial, &path).ok()?;
+    Url::from_file_path(&path).ok()
 }
 
 /// Send a server-initiated message (diagnostics, refresh requests),
@@ -613,7 +533,7 @@ fn main_loop(
                     }
                     Message::Request(req) if req.method == Shutdown::METHOD => {
                         shutdown_requested = true;
-                        state.cancel_all();
+                        state.store.cancel_all();
                         let resp = Response::new_ok(req.id, ());
                         connection.sender.send(Message::Response(resp))?;
                     }
@@ -623,7 +543,7 @@ fn main_loop(
                     }
                     Message::Notification(notif) => {
                         if !shutdown_requested {
-                            handle_notification(&connection, &mut state, notif)?;
+                            handle_notification(&connection, &mut state, notif);
                         }
                     }
                     Message::Response(_resp) => {
@@ -636,12 +556,22 @@ fn main_loop(
                 // `state` holds a sender, so the channel never disconnects.
                 if let Ok(result) = result {
                     if !shutdown_requested {
-                        state.apply_pipeline_result(&connection, result);
+                        without_panic("a check", || {
+                            state.apply_pipeline_result(&connection, result)
+                        });
                     }
                 }
             }
         }
     }
+}
+
+/// Do `work` for the message `method`, and return `None` if it panics: a bug
+/// that one message meets must not end the session.
+fn without_panic<T>(method: &str, work: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(AssertUnwindSafe(work))
+        .inspect_err(|_| eprintln!("internal error in {method}"))
+        .ok()
 }
 
 /// Decode a request's params as `R::Params` and answer it with `handler`.
@@ -668,11 +598,16 @@ where
 {
     // The caller has already matched `req.method` against `R::METHOD`.
     match serde_json::from_value::<R::Params>(req.params) {
-        Ok(params) => match handler(params) {
-            Ok(result) => Response::new_ok(req.id, result),
-            Err(RenameRefused(reason)) => {
+        Ok(params) => match without_panic(&req.method, || handler(params)) {
+            Some(Ok(result)) => Response::new_ok(req.id, result),
+            Some(Err(RenameRefused(reason))) => {
                 Response::new_err(req.id, ErrorCode::RequestFailed as i32, reason)
             }
+            None => Response::new_err(
+                req.id,
+                ErrorCode::InternalError as i32,
+                format!("internal error in {}", req.method),
+            ),
         },
         Err(error) => {
             let method = req.method;
@@ -751,11 +686,7 @@ fn handle_request(
 ///
 /// Dispatches known notification types to their handlers. Unknown
 /// notifications are logged and ignored per the LSP specification.
-fn handle_notification(
-    connection: &Connection,
-    state: &mut ServerState,
-    notif: Notification,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn handle_notification(connection: &Connection, state: &mut ServerState, notif: Notification) {
     // A notification cannot be answered, so params that do not decode
     // are logged and the notification dropped rather than failing the
     // server.
@@ -765,15 +696,21 @@ fn handle_notification(
             .ok()
     }
 
-    match notif.method.as_str() {
+    let method = notif.method.clone();
+    without_panic(&method, || match method.as_str() {
         DidOpenTextDocument::METHOD => {
             if let Some(params) = decode(notif) {
-                on_document_open(connection, state, params)?;
+                on_document_open(connection, state, params);
             }
         }
         DidChangeTextDocument::METHOD => {
             if let Some(params) = decode(notif) {
-                on_document_change(connection, state, params)?;
+                on_document_change(connection, state, params);
+            }
+        }
+        DidSaveTextDocument::METHOD => {
+            if let Some(params) = decode::<lsp_types::DidSaveTextDocumentParams>(notif) {
+                state.schedule_checks_affected_by(&params.text_document.uri);
             }
         }
         DidCloseTextDocument::METHOD => {
@@ -782,10 +719,9 @@ fn handle_notification(
             }
         }
         _ => {
-            eprintln!("unhandled notification: {}", notif.method);
+            eprintln!("unhandled notification: {method}");
         }
-    }
-    Ok(())
+    });
 }
 
 /// Handle textDocument/didOpen — store the text, parse, and publish diagnostics.
@@ -793,12 +729,13 @@ fn on_document_open(
     connection: &Connection,
     state: &mut ServerState,
     params: lsp_types::DidOpenTextDocumentParams,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let uri = params.text_document.uri;
-    let text = params.text_document.text;
-    state.store.open(uri.clone(), text.clone());
-    on_document_changed(connection, state, uri, &text)?;
-    Ok(())
+) {
+    let document = params.text_document;
+    state.store.close(&document.uri);
+    state
+        .store
+        .open(document.uri.clone(), document.text, document.version);
+    on_text_changed(connection, state, document.uri);
 }
 
 /// Handle textDocument/didChange — apply incremental edits, re-parse, and
@@ -812,136 +749,49 @@ fn on_document_change(
     connection: &Connection,
     state: &mut ServerState,
     params: lsp_types::DidChangeTextDocumentParams,
-) -> Result<(), Box<dyn std::error::Error>> {
+) {
     let uri = params.text_document.uri;
-    let mut text = state.store.get(&uri).unwrap_or_default().to_string();
+    // An edit is to a text, which only `didOpen` gives.
+    let Some(document) = state.store.document_mut(&uri) else {
+        eprintln!("change to a document that is not open: {uri}");
+        return;
+    };
+    let mut text = document.text.to_string();
     for change in &params.content_changes {
         text = apply_content_change(&text, change);
     }
-    state.store.change(uri.clone(), text.clone());
-    on_document_changed(connection, state, uri, &text)?;
-    Ok(())
+    document.version = params.text_document.version;
+    if *document.text != *text {
+        document.text = text.into();
+        document.is_checked = false;
+        on_text_changed(connection, state, uri);
+    }
 }
 
-/// Handle textDocument/didClose — clean up per-document caches.
+/// Handle textDocument/didClose — forget the document. What imports it is
+/// now checked against the file on disk.
 fn on_document_close(state: &mut ServerState, params: lsp_types::DidCloseTextDocumentParams) {
     let uri = params.text_document.uri;
-    let file_id = FileId::from_url(&uri);
     state.store.close(&uri);
-    // `queries.remove_file` cleans up parse cache, pipeline result, and import graph.
-    state.queries.remove_file(&file_id);
-    if let Some(cancel) = state.cancel.remove(&uri) {
-        cancel.store(true, Ordering::SeqCst);
-    }
+    state.schedule_checks_affected_by(&uri);
 }
 
-/// Common handler for document open/change: parse, detect changes,
-/// publish parse diagnostics, and spawn a background pipeline run.
-///
-/// ## Cross-file invalidation
-///
-/// After updating the file text in the query store, we look up all files that
-/// import the changed file and trigger a pipeline re-run for each of them.
-/// This ensures that edits to a library file propagate to its importers even
-/// though the importer's own text hasn't changed.
-fn on_document_changed(
-    connection: &Connection,
-    state: &mut ServerState,
-    uri: Url,
-    text: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let parse = crate::syntax::rowan::parse_unit(text);
-    let new_green = parse.syntax_node().green().into_owned();
-
-    // Check if the green node actually changed.
-    //
-    // Rowan's GreenNode equality compares both tree structure AND token text,
-    // so changing a string literal (e.g. `"hello"` → `"world"`) is detected
-    // as a change and triggers a pipeline re-run.  This is intentional:
-    //
-    // - Import paths are string literals (`{ import: "foo.eu" }`), and
-    //   changing the path must re-run the pipeline to load the new file.
-    // - Eucalypt string values participate in type-checking and can affect
-    //   pipeline output semantically.
-    //
-    // A structural-only comparison (ignoring token text) would incorrectly
-    // suppress re-runs for such changes.  The current approach is correct.
-    let file_id = FileId::from_url(&uri);
-    let changed = match state.queries.last_green(&file_id) {
-        Some(prev_green) => *prev_green != new_green,
-        None => true,
+/// Common handler for document open/change: parse, publish parse
+/// diagnostics, and ask for a check of the document and of every open one
+/// that imports it.
+fn on_text_changed(connection: &Connection, state: &mut ServerState, uri: Url) {
+    let Some(document) = state.store.document_mut(&uri) else {
+        return;
     };
-
-    if !changed {
-        return Ok(());
-    }
-
-    // Update the query store: set file text (bumps revision), store parse result.
-    state
-        .queries
-        .set_file_text(file_id.clone(), std::sync::Arc::new(text.to_string()));
-    state
-        .queries
-        .store_parse(file_id.clone(), new_green, parse.errors().clone());
+    let parse = crate::syntax::rowan::parse_unit(&document.text);
+    document.parse_errors = parse.errors().clone();
 
     // Publish parse-error diagnostics immediately.
-    let diags = diagnostics::diagnostics_from_parse_errors(text, parse.errors());
-    let params = PublishDiagnosticsParams {
-        uri: uri.clone(),
-        diagnostics: diags,
-        version: None,
-    };
-    let notif = lsp_server::Notification::new(
-        lsp_types::notification::PublishDiagnostics::METHOD.to_string(),
-        params,
-    );
-    send_best_effort(connection, Message::Notification(notif));
+    let diags = diagnostics::diagnostics_from_parse_errors(&document.text, &document.parse_errors);
+    publish_diagnostics(connection, uri.clone(), document.version, diags);
 
-    // Cancel any in-flight pipeline run for this document.
-    if let Some(prev_cancel) = state.cancel.get(&uri) {
-        prev_cancel.store(true, Ordering::SeqCst);
-    }
-    let cancel = Arc::new(AtomicBool::new(false));
-    state.cancel.insert(uri.clone(), cancel.clone());
-
-    let path = uri.to_file_path().ok();
-    let text_owned = text.to_string();
-    let tx = state.pipeline_tx.clone();
-    let uri_clone = uri.clone();
-
-    schedule_pipeline(&state.debouncer, uri_clone, text_owned, path, tx, cancel);
-
-    // Cross-file invalidation: trigger a pipeline re-run for all files that
-    // import the changed file.  The import graph was populated when those
-    // files' pipelines previously completed.
-    let importers: Vec<FileId> = state.queries.importers_of(&file_id).cloned().collect();
-    for importer_id in importers {
-        let importer_uri = importer_id.uri.clone();
-        // Skip if the importer is not open in the editor.
-        let importer_text = match state.store.get(&importer_uri) {
-            Some(t) => t.to_string(),
-            None => continue,
-        };
-        // Cancel any in-flight run for the importer.
-        if let Some(prev_cancel) = state.cancel.get(&importer_uri) {
-            prev_cancel.store(true, Ordering::SeqCst);
-        }
-        let importer_cancel = Arc::new(AtomicBool::new(false));
-        state
-            .cancel
-            .insert(importer_uri.clone(), importer_cancel.clone());
-        let importer_path = importer_uri.to_file_path().ok();
-        schedule_pipeline(
-            &state.debouncer,
-            importer_uri,
-            importer_text,
-            importer_path,
-            state.pipeline_tx.clone(),
-            importer_cancel,
-        );
-    }
-
-    Ok(())
+    state.schedule_check(&uri);
+    state.schedule_checks_affected_by(&uri);
 }
 
 /// Handle textDocument/documentSymbol — return symbols from the syntax tree.
@@ -1016,14 +866,14 @@ fn on_hover(state: &ServerState, params: lsp_types::HoverParams) -> Option<Hover
 
     // Check for alias reference inside a `type:` string first (§A7).
     let alias_idx = alias_index::build_alias_index(text, &root, uri);
-    let cached = state.cached_pipeline(uri);
+    let cached = state.checked(uri);
     let alias_types = cached.as_ref().map(|c| &c.alias_types);
     if let Some(h) = alias_index::hover_for_alias(text, &root, position, &alias_idx, alias_types) {
         return Some(h);
     }
 
     let table = state.build_symbol_table(uri, text);
-    let type_env = state.type_env_for(uri);
+    let type_env = state.checked(uri).map(|c| &c.type_env);
     hover::hover(text, &root, position, &table, type_env)
 }
 
@@ -1059,7 +909,7 @@ fn on_completion(
     let parse = crate::syntax::rowan::parse_unit(text);
     let root = parse.syntax_node();
     let table = state.build_symbol_table(uri, text);
-    let type_env = state.type_env_for(uri);
+    let type_env = state.checked(uri).map(|c| &c.type_env);
     Some(completion::completions(
         text,
         &root,
@@ -1116,22 +966,20 @@ fn on_code_action(
     let root = parse.syntax_node();
     let table = state.build_symbol_table(uri, text);
 
-    let cached = state.cached_pipeline(uri);
-    let empty_warnings = vec![];
-    let empty_source_map = SourceMap::new();
-    let (warnings, source_map) = cached
-        .as_ref()
-        .map(|c| (c.warnings.as_slice(), &c.source_map))
-        .unwrap_or((&empty_warnings, &empty_source_map));
-
+    let imports = state.imported_units(uri);
     let code_actions = actions::code_actions(
-        text,
         &root,
         &params.range,
+        &LineIndex::new(text),
         uri,
         &table,
-        warnings,
-        source_map,
+        &Resolver::new(&root, &imports, &state.prelude_table),
+        state
+            .store
+            .document(uri)
+            .filter(|document| document.is_checked)
+            .and_then(|document| document.checked.as_deref())
+            .map(|c| (c.warnings.as_slice(), &c.source_map)),
     );
     let response: Vec<lsp_types::CodeActionOrCommand> = code_actions
         .into_iter()
@@ -1150,8 +998,8 @@ fn on_inlay_hint(
     let parse = crate::syntax::rowan::parse_unit(text);
     let root = parse.syntax_node();
     let table = state.build_symbol_table(uri, text);
-    let type_env = state.type_env_for(uri);
-    let lambda_params = state.lambda_params_for(uri);
+    let type_env = state.checked(uri).map(|c| &c.type_env);
+    let lambda_params = state.checked(uri).map(|c| &c.lambda_params);
     let hints =
         inlay_hints::inlay_hints(text, &root, &params.range, &table, type_env, lambda_params);
     Some(hints)
@@ -1260,6 +1108,8 @@ struct PipelineJob {
     uri: Url,
     text: String,
     path: Option<PathBuf>,
+    /// The open documents, which the check reads in place of their files.
+    open: OpenFiles,
     tx: Sender<PipelineResult>,
     cancel: Arc<AtomicBool>,
 }
@@ -1271,29 +1121,6 @@ fn pipeline_debouncer() -> std::io::Result<Debouncer<PipelineJob>> {
     Debouncer::new(debounce::DEBOUNCE_DELAY, start_pipeline)
 }
 
-/// Ask for a pipeline run of `text` for `uri` once the document has been
-/// quiet for the debounce delay. A later request for the same document
-/// replaces this one; results are sent via the pipeline channel.
-fn schedule_pipeline(
-    debouncer: &Debouncer<PipelineJob>,
-    uri: Url,
-    text: String,
-    path: Option<PathBuf>,
-    tx: Sender<PipelineResult>,
-    cancel: Arc<AtomicBool>,
-) {
-    debouncer.schedule(
-        uri.clone(),
-        PipelineJob {
-            uri,
-            text,
-            path,
-            tx,
-            cancel,
-        },
-    );
-}
-
 /// Run a debounced pipeline job on a worker thread, unless it was
 /// cancelled while it waited. Called on the debounce thread.
 fn start_pipeline(job: PipelineJob) {
@@ -1301,6 +1128,7 @@ fn start_pipeline(job: PipelineJob) {
         uri,
         text,
         path,
+        open,
         tx,
         cancel,
     } = job;
@@ -1311,13 +1139,20 @@ fn start_pipeline(job: PipelineJob) {
         .stack_size(crate::common::depth::stack_size("EU_TEST_LSP_STACK_KIB"))
         .spawn(move || {
             let _stack_guard = crate::eval::machine::crash::record_stack_guard();
-            let result = run_pipeline(&uri, &text, path.as_deref());
+            let check = || run_pipeline(&text, path.as_deref(), &open);
+            let result = without_panic("a check", check).unwrap_or_else(|| {
+                Err(PipelineError {
+                    message: "internal error: this document could not be checked".to_string(),
+                    range: None,
+                })
+            });
             if cancel.load(Ordering::SeqCst) {
                 return;
             }
 
             let _ = tx.send(PipelineResult {
                 uri,
+                open,
                 cancel,
                 result,
             });
@@ -1366,11 +1201,11 @@ fn make_pipeline_error(
 }
 
 fn run_pipeline(
-    uri: &Url,
     text: &str,
     path: Option<&std::path::Path>,
-) -> Result<PipelineCacheEntry, PipelineError> {
-    use crate::driver::source::SourceLoader;
+    open: &OpenFiles,
+) -> Result<CheckedDocument, PipelineError> {
+    use crate::driver::source::{canonical_path, SourceLoader};
     use crate::syntax::input::{Input, Locator};
 
     let prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
@@ -1391,16 +1226,13 @@ fn run_pipeline(
     };
 
     let mut inputs = vec![prelude, doc_input];
-    let mut loader = SourceLoader::new(vec![]).without_git_fetch();
-
-    // Per-stage content hashes.
-    //
-    // Conservative proxy strategy: each stage's output hash equals its
-    // input hash (the pipeline is deterministic, so same input → same output).
-    // The type-check hash is derived from the actual output for finer
-    // granularity.  More precise structural hashing of RcExpr trees is a
-    // future optimisation.
-    let file_text_hash = hash_str(text);
+    let new_loader = || {
+        let open = open.iter().map(|(k, (_, text))| (k.clone(), text.clone()));
+        SourceLoader::new(vec![])
+            .without_git_fetch()
+            .with_open_files(open.collect())
+    };
+    let mut loader = new_loader();
 
     // File id of the open document, so that warnings located in imported
     // files can be told apart from warnings in the document itself.
@@ -1425,7 +1257,7 @@ fn run_pipeline(
         // not resolve from the server's working directory) must not cost
         // the document all its diagnostics: discard the half-set override
         // and check against the default prelude, as before.
-        loader = SourceLoader::new(vec![]).without_git_fetch();
+        loader = new_loader();
     }
     for input in &inputs {
         match loader.load(input) {
@@ -1452,22 +1284,13 @@ fn run_pipeline(
         }
     }
 
-    // Desugar hash: proxy — same file text → same desugared output.
-    let desugar_hash = file_text_hash;
-
     if let Err(e) = loader.merge_units(&inputs) {
         return Err(make_pipeline_error(&loader, &e));
     }
 
-    // Merge hash: proxy — same desugared inputs → same merged output.
-    let merge_hash = desugar_hash;
-
     if let Err(e) = loader.cook() {
         return Err(make_pipeline_error(&loader, &e));
     }
-
-    // Cook hash: proxy — same merge input → same cooked output.
-    let cook_hash = merge_hash;
 
     // Extract all binding names BEFORE dead-code elimination so that
     // completion can offer imported names that aren't yet referenced.
@@ -1485,11 +1308,6 @@ fn run_pipeline(
     if let Err(e) = loader.eliminate() {
         return Err(make_pipeline_error(&loader, &e));
     }
-
-    // Eliminate hash: proxy — same cook input → same eliminated output.
-    let eliminate_hash = cook_hash;
-    // Inline hash: proxy (inline pass runs next; no separate call here).
-    let inline_hash = eliminate_hash;
 
     // Deprecation and type warnings through the shared helper `eu check`
     // also uses (here in `Full` mode, for types, lambda parameters and
@@ -1511,30 +1329,6 @@ fn run_pipeline(
             .is_none_or(|file| Some(file) == doc_file_id)
     });
 
-    // Type-check hash: derived from the actual output (warnings + binding names)
-    // so that a refactoring that preserves types produces the same hash even
-    // when the source text differs.
-    let type_check_hash = {
-        let mut h: ContentHash = 0;
-        // Hash warnings in sorted order for stability.
-        let mut w_strs: Vec<String> = result.warnings.iter().map(|w| format!("{:?}", w)).collect();
-        w_strs.sort();
-        for s in &w_strs {
-            h = hash_combine(h, hash_str(s));
-        }
-        // Hash binding names (sorted for stability).
-        let mut names: Vec<&String> = type_env.keys().collect();
-        names.sort();
-        for n in &names {
-            h = hash_combine(h, hash_str(n));
-        }
-        h
-    };
-
-    // Diagnostics hash: combine parse errors (none at this stage — parse errors
-    // are tracked separately) with type-check hash.
-    let diagnostics_hash = type_check_hash;
-
     // Merge any types from the checker (currently empty because the
     // scope stack is popped, but future checker changes may fix this).
     for (name, ty) in result.types {
@@ -1544,30 +1338,34 @@ fn run_pipeline(
     // Extract imported file sources before consuming the loader.
     // Skip the prelude (resource locator) and the primary document
     // (buffer/literal locator) — we only want actual filesystem imports.
-    // Determine the document's directory for resolving relative imports.
-    let doc_dir = path.and_then(|p| p.parent());
-
     let imports: Vec<ImportedFile> = loader
         .loaded_locators()
         .iter()
         .filter_map(|loc| {
-            if let Locator::Fs(fs_path) = loc {
-                let source = loader.source_text(loc)?;
-                // Resolve relative paths against the document's directory.
-                let abs_path = if fs_path.is_relative() {
-                    doc_dir?.join(fs_path)
-                } else {
-                    fs_path.clone()
-                };
-                let import_uri = Url::from_file_path(&abs_path).ok()?;
-                Some(ImportedFile {
-                    path: fs_path.clone(),
-                    uri: import_uri,
-                    source: source.to_string(),
-                })
-            } else {
-                None
-            }
+            let Locator::Fs(path) = loc else {
+                return None;
+            };
+            let source = loader.source_text(loc)?.to_string();
+            let (uri, file) = match loader.source_path(loc) {
+                Some(found) => {
+                    let file = canonical_path(found);
+                    let uri = match open.get(&file) {
+                        Some((uri, _)) => uri.clone(),
+                        None => documents::file_uri(found)?,
+                    };
+                    (uri, Some(file))
+                }
+                None => {
+                    let library = Resources::library_for_import_path(path)?;
+                    (resource_uri(library), None)
+                }
+            };
+            Some(ImportedFile {
+                path: path.clone(),
+                uri,
+                file,
+                source,
+            })
         })
         .collect();
 
@@ -1601,26 +1399,13 @@ fn run_pipeline(
     let mut alias_types = alias_types_pre;
     alias_types.extend(result.aliases);
 
-    let stage_hashes = PipelineStageHashes {
-        file_text: file_text_hash,
-        desugar: desugar_hash,
-        merge: merge_hash,
-        cook: cook_hash,
-        eliminate: eliminate_hash,
-        inline: inline_hash,
-        type_check: type_check_hash,
-        diagnostics: diagnostics_hash,
-    };
-
-    Ok(PipelineCacheEntry {
-        uri: uri.clone(),
+    Ok(CheckedDocument {
         type_env,
         lambda_params,
         warnings: result.warnings,
         source_map,
         imports,
         alias_types,
-        stage_hashes,
         prelude_error,
     })
 }
@@ -1631,7 +1416,7 @@ mod tests {
     /// user can put a link in its place.
     #[test]
     fn prelude_is_written_to_the_cache() {
-        let uri = ServerState::write_prelude_to_cache().expect("the prelude is written");
+        let uri = write_resource_to_cache("prelude").expect("the prelude is written");
         let path = uri.to_file_path().expect("a file URI");
         let cache = crate::import::git::cache_base().expect("a cache directory");
         assert_eq!(path, cache.join("lsp").join("prelude.eu"));
@@ -1805,6 +1590,7 @@ mod tests {
     fn error_result(uri: &Url, cancel: Arc<AtomicBool>) -> PipelineResult {
         PipelineResult {
             uri: uri.clone(),
+            open: OpenFiles::new(),
             cancel,
             result: Err(PipelineError {
                 message: "boom".to_string(),
@@ -1829,7 +1615,7 @@ mod tests {
         let uri = Url::parse("file:///stale.eu").unwrap();
 
         // Document open and current: published.
-        state.store.open(uri.clone(), "x: 1\n".to_string());
+        state.store.open(uri.clone(), "x: 1\n".to_string(), 1);
         let live = Arc::new(AtomicBool::new(false));
         state.apply_pipeline_result(&server, error_result(&uri, live.clone()));
         assert_eq!(published(&client), 1, "current result not published");
@@ -1849,13 +1635,12 @@ mod tests {
     /// Pruning drops the declaration of an alias that only an annotation uses.
     #[test]
     fn declared_alias_is_not_an_unknown_type() {
-        let uri = Url::parse("file:///tmp/eu_lsp_declared_alias_test.eu").unwrap();
         let text = "` { type-def: \"Point\" type: s\"{x: number}\" }\n\
                     origin: { x: 0 }\n\
                     ` { type: s\"Point → Pointt → number\" }\n\
                     f(p, q): p.x\n\
                     r: f({ x: 1 }, 2)\n";
-        let Ok(entry) = run_pipeline(&uri, text, None) else {
+        let Ok(entry) = run_pipeline(text, None, &OpenFiles::new()) else {
             panic!("the file should load");
         };
         let unknown: Vec<&str> = entry
@@ -1875,14 +1660,15 @@ mod tests {
         let (mut state, _rx) = ServerState::new(RefreshSupport::default()).unwrap();
         let uri = Url::parse("file:///tmp/eu_lsp_prelude_publish_test.eu").unwrap();
         let text = "{ prelude: \"nope/prelude.eu\" }\nx: 1\n";
-        state.store.open(uri.clone(), text.to_string());
-        let Ok(entry) = run_pipeline(&uri, text, None) else {
+        state.store.open(uri.clone(), text.to_string(), 1);
+        let Ok(entry) = run_pipeline(text, None, &OpenFiles::new()) else {
             panic!("pipeline should fall back to the default prelude");
         };
         state.apply_pipeline_result(
             &server,
             PipelineResult {
                 uri: uri.clone(),
+                open: OpenFiles::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 result: Ok(entry),
             },
@@ -1909,18 +1695,32 @@ mod tests {
 
     #[test]
     fn cancel_all_flags_every_in_flight_run() {
-        let (state, _rx) = ServerState::new(RefreshSupport::default()).unwrap();
-        let mut state = state;
-        let a = Arc::new(AtomicBool::new(false));
-        let b = Arc::new(AtomicBool::new(false));
-        state
-            .cancel
-            .insert(Url::parse("file:///a.eu").unwrap(), a.clone());
-        state
-            .cancel
-            .insert(Url::parse("file:///b.eu").unwrap(), b.clone());
-        state.cancel_all();
-        assert!(a.load(Ordering::SeqCst) && b.load(Ordering::SeqCst));
+        let (mut state, _rx) = ServerState::new(RefreshSupport::default()).unwrap();
+        let flags: Vec<_> = ["file:///a.eu", "file:///b.eu"]
+            .into_iter()
+            .map(|uri| {
+                let uri = Url::parse(uri).unwrap();
+                state.store.open(uri.clone(), String::new(), 1);
+                state.store.document(&uri).unwrap().cancel.clone()
+            })
+            .collect();
+        state.store.cancel_all();
+        assert!(flags.iter().all(|flag| flag.load(Ordering::SeqCst)));
+    }
+
+    /// A panic in a handler is an error for its request alone.
+    #[test]
+    fn a_panic_in_a_handler_is_an_error_response() {
+        let params = serde_json::json!({
+            "textDocument": { "uri": "file:///a.eu" },
+            "position": { "line": 0, "character": 0 }
+        });
+        let request = Request::new(7.into(), "textDocument/hover".to_string(), params);
+        let response = respond::<HoverRequest, Option<Hover>>(request, |_| panic!("a bug"));
+        assert_eq!(response.id, 7.into());
+        let error = response.error.expect("an error");
+        assert_eq!(error.code, ErrorCode::InternalError as i32);
+        assert!(error.message.contains("textDocument/hover"));
     }
 
     #[test]
@@ -1928,10 +1728,12 @@ mod tests {
         let caps = server_capabilities();
         assert!(caps.text_document_sync.is_some());
         match caps.text_document_sync.unwrap() {
-            TextDocumentSyncCapability::Kind(kind) => {
-                assert_eq!(kind, TextDocumentSyncKind::INCREMENTAL);
+            TextDocumentSyncCapability::Options(options) => {
+                assert_eq!(options.change, Some(TextDocumentSyncKind::INCREMENTAL));
+                assert_eq!(options.open_close, Some(true));
+                assert!(options.save.is_some());
             }
-            _ => panic!("expected TextDocumentSyncKind"),
+            _ => panic!("expected TextDocumentSyncOptions"),
         }
     }
 

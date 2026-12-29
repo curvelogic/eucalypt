@@ -14,7 +14,8 @@ use std::fmt;
 /// The default target (all blank) is used to represent the whole unit.
 ///
 /// Two targets are equal when they are the same declaration: `has_checks`
-/// is derived from the body, so it takes no part in equality or hashing.
+/// and `requires_io` only tell the tester how to run it, so they take no part
+/// in equality or hashing.
 #[derive(Clone, Debug, Default)]
 pub struct Target {
     /// Target name
@@ -31,10 +32,14 @@ pub struct Target {
     /// binding or an inline assertion operator), so the tester must
     /// run it for those checks to gate
     has_checks: bool,
+    /// Whether the target's metadata has `requires-io: true`, so that the
+    /// tester skips it when IO is not allowed
+    requires_io: bool,
 }
 
 impl Target {
     /// Everything that identifies the target, which excludes `has_checks`
+    /// and `requires_io`
     fn key(&self) -> (&str, &str, &Option<String>, &[String], &[String]) {
         (
             &self.name,
@@ -89,7 +94,21 @@ impl Target {
             path,
             validations,
             has_checks: false,
+            requires_io: false,
         }
+    }
+
+    /// Mark whether the target needs `--allow-io` to be tested
+    pub fn with_requires_io(self, requires_io: bool) -> Self {
+        Self {
+            requires_io,
+            ..self
+        }
+    }
+
+    /// Whether the target needs `--allow-io` to be tested
+    pub fn requires_io(&self) -> bool {
+        self.requires_io
     }
 
     /// Mark whether the target's body carries test checks

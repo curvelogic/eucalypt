@@ -4,12 +4,9 @@
 //! `EnvironmentFrame<BcValue>`. Env slots are `BcValue`s (a closure or a WHNF
 //! native); a callee being saturated is a `BcClosure`.
 //!
-//! Phase 1.6 provides the **code-synthesis-free** builders — the ones that
-//! wrap already-built values into env frames and reuse a callee's `CodeRef`
-//! with a fresh env (`saturate*`). The builders that need runtime code
-//! synthesis — `create_arg_array`/`_eager` (a per-arg `OP_ATOM`) and
-//! `partially_apply` (a pap trampoline) — plus `from_let`/`from_letrec`
-//! (which `close` over encoded form headers) are added in Phase 2.
+//! The builders here wrap already-built values into env frames and reuse a
+//! callee's `CodeRef` with a fresh env (`saturate*`). `partially_apply`, which
+//! needs a trampoline template, is in the machine module.
 
 use crate::common::sourcemap::Smid;
 use crate::eval::error::ExecutionError;

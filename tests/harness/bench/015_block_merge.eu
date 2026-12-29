@@ -5,7 +5,7 @@ config defaults with overrides), which had no engine benchmark before
 eu-2sa6.6. Both `block` construction and `<<` merge are O(n^2) on
 cons-list blocks (ROADMAP section 2), so the base is sized to 3000 keys
 to keep the bench in the >1.5s band (~2.5s) rather than the ~5s a
-5000-key base would cost. Runs >1.5s on the faster engine."
+5000-key base would cost."
 
 # One [key, value] element with a computed key.
 pa(i): [sym("k{i}"), i]

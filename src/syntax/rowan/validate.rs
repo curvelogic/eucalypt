@@ -505,12 +505,6 @@ impl Validatable for StringFormatSpec {
     }
 }
 
-impl Validatable for StringConversionSpec {
-    fn validate(&self, errors: &mut Vec<ParseError>) {
-        support::no_error_children(self.syntax(), errors);
-    }
-}
-
 impl Validatable for StringEscapedOpen {
     fn validate(&self, errors: &mut Vec<ParseError>) {
         support::no_error_children(self.syntax(), errors);
