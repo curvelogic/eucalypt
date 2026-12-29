@@ -273,6 +273,7 @@ class DocExamples(unittest.TestCase):
         self.passes(page)
         self.fails(page.replace("\n2\n", "\n3\n"), "differs")
         self.fails(fence("sh", "eu --no-such-option"), "exit status")
+        self.fails(fence("sh,fails", "eu -e 1"), "it succeeds")
 
     def test_shell_runs_only_known_commands(self):
         page = fence("sh", "eu -e 1", "rm -rf x") + fence("eu", "x: 1")
@@ -285,11 +286,16 @@ class DocExamples(unittest.TestCase):
         for code in ("echo \"$(rm x; id)\"", "echo \"`rm x`\"", "echo $(rm x)",
                      "echo \"a $(echo \"$(rm x)\")\"", "echo a \\\n| rm x",
                      "a=$(rm x) eu -e 1", "(rm x)", "echo $'\\'' | rm x",
+                     "echo `echo a # b` ; rm x", "echo \\$'a\\' | rm x",
+                     "echo \"`echo \\`rm x\\``\"", "echo a\\`; rm x",
+                     "echo ${x:- #} ; rm x", 'echo "${x:-" #"}" ; rm x',
+                     "cat <<E\necho it's\nE\nrm x; echo '",
                      "echo \"\\\"\" | rm x"):
             self.passes(fence("sh", code) + fence("eu", "x: 1"),
                         "1 examples", "1 skipped")
         for code in ("echo \"$(echo a; echo b)\"", "echo 'a $(rm x)'",
-                     "echo a \\\n  b", "echo \"\\$(rm x)\""):
+                     "echo a \\\n  b", "echo 'a `b` $'", "echo \\$'a'",
+                     "echo \"\\$(rm x)\""):
             self.passes(fence("sh", code), "1 examples")
 
     def test_timeout_stops_every_process(self):
@@ -328,6 +334,55 @@ class DocExamples(unittest.TestCase):
         self.assertIn("exit status 1", output)
         self.assertNotIn("is converted", output)
 
+    def test_background_command_is_stopped(self):
+        name = f"doctest-{os.getpid()}-after"
+        self.passes(fence("sh", f"cat /dev/zero {name} > /dev/null 2>&1 &",
+                          "echo a"), "1 examples")
+        running = subprocess.run(["ps", "-A", "-o", "args"],
+                                 capture_output=True, text=True).stdout
+        self.assertNotIn(name, running)
+
+    def test_output_that_is_not_utf8(self):
+        self.fails(fence("sh", "printf '\\377'"), "not UTF-8")
+
+    def test_shell_warning_sent_to_the_output(self):
+        page = fence("sh", "eu -e '{ a: 1 a: 2 }' 2>&1")
+        self.fails(page, "unexpected warning")
+        self.passes(page.replace("```sh", "```sh,warns"))
+        page = fence("sh,fails", "eu -e missing 2>&1") + fence(
+            "text", "error: unresolved variable 'missing'", "...")
+        self.passes(page)
+        self.fails(page.replace("'missing'", "'other'"), "differs")
+
+    def test_warning_in_an_expression(self):
+        page = fence("eu", "x: 1", "{ a: 1 a: 2 }.a  # => 1")
+        self.fails(page, "unexpected warning")
+        page = page.replace("```eu", "```eu,warns") + fence(
+            "text", "warning: duplicate key 'a' in block", "...")
+        self.passes(page, "1 outputs tested")
+        self.fails(page.replace("'a' in", "'b' in"), "message differs")
+
+    def test_string_over_several_lines(self):
+        page = fence("eu", '"a', "", 'b"  # => c"a\\n\\nb"')
+        self.passes(page)
+        self.fails(page.replace("\\n\\n", "\\n"), "differs")
+        self.passes(fence("eu", '"a  ', 'b"  # => c"a  \\nb"'))
+
+    def test_io_action_without_a_value_is_run(self):
+        code = ["n: 1", '"exit 3" io.shell io.map(_ + 1)']
+        self.fails(fence("eu,io", *code), "exit status 1")
+        self.passes(fence("eu,io,fails", *code))
+        self.passes(fence("eu,io", "n: 1", '"exit 3" io.shell'))
+
+    def test_pending_page_that_does_not_end(self):
+        for info in ("eu", "eu,fails"):
+            status, output = run({
+                "page.md": fence(info, "f(x): f(x)", "y: f(1)"),
+                "development/doc-examples.md": pending("page.md"),
+            }, "--timeout", "1")
+            self.assertEqual(status, 1, output)
+            self.assertIn("no result after 1s", output)
+
     def test_pending_page_enforces_only_running(self):
         def check(text, status):
             code, output = run({"page.md": text, "development/doc-examples.md":
@@ -336,6 +391,7 @@ class DocExamples(unittest.TestCase):
 
         setup = "<!-- doctest setup\nbase: 1\n-->\n"
         check(fence("eu,typo", "x: missing"), 1)
+        check(fence("eu", "x:", "1 + 1"), 0)
         check(fence("eu,typo", "x: 1"), 0)
         check(fence("eu,typo,notest", "x: missing"), 0)
         check(fence("eu,fails", "x: missing") + fence("text", "wrong"), 0)
