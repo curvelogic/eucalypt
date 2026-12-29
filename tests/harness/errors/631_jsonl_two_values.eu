@@ -1,0 +1,4 @@
+{ doc: "A line of JSON Lines holds one value; `1 2` was read as a string (eu-xind0.5)."
+  import: "rows=testdata/two_values.jsonl" }
+
+main: rows

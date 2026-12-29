@@ -1,3 +1,3 @@
 exit: 1
-stderr: "invalid number at line 1 column 6"
+stderr: "integer outside the range of TOML's, which are signed and of 64 bits, at line 1 column 6"
 location: 2:9

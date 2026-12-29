@@ -64,6 +64,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A closed record type rejects extra fields in the type checker too** (see *Fixed*): `--strict` can fail on a value with a field that its annotation does not name. Add `..` to the type to allow more fields.
 - **`T?` means null or `T`, and `T!` is new**: in an annotation, `T?` meant a `T` whose evaluation might fail, while `validate` and `as-spec` read it as null or `T`. It is now null or `T` everywhere, and `T!` is a `T` that may fail. Change `T?` to `T!` where the function can fail, as in `number → [a] → a!`. The prelude's `nth`, `lookup`, `lookup-in` and `parse-as` now have `T!` types. Warnings write `T | null` as `T?`, and `to-data` gives `[:t-partial, T]` for it and `[:t-fallible, T]` for `T!`.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
+- **TOML output of anything but a block is an error** (see *Fixed*): a list or a number was written bare, with exit code 0. `render-as(:toml)` follows the same rule.
+- **The keys of a TOML or EDN input or import with no name are names in scope** (see *Fixed*), as those of YAML and JSON are. One called `map`, for example, takes the place of the prelude's `map` in what reads it.
+- **Two numbers on one line of JSON Lines are an error** (see *Fixed*): `1 2` was read as the string `1 2`.
 
 ### Fixed
 
@@ -138,6 +141,13 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An editor checks a file against its imports as they are on screen** — it read them from disk, so an unsaved change to an import went unseen, and saving the import did nothing. Files are now matched whatever way the import path is written, `../` included, and a file is checked again when an import that was missing or broken is put right.
 - **An editor's changes land where they were made** — a change past the end of a line went into the next one, and an answer about an older version of a file could replace that about a newer one.
 - **An internal error in the language server no longer ends the session** — the request that meets one gets an error, and the next is answered.
+- **Names in TOML and EDN files can be used** — `eu config.toml -e database.port`, and an import of `config.toml` with no name, gave an unresolved variable.
+- **TOML output is always TOML** — a list, a number or a string at the top was written as it is within a document. It is now an error that says a block is needed.
+- **A TOML offset of less than an hour keeps its sign** — `-00:30` was read, and written, as `+00:30`.
+- **TOML syntax errors point at the mistake** — the label was at the start of the file. TOML 1.1 is read, so an inline table may have line breaks and a time may leave out its seconds.
+- **A line of JSON Lines holds one value** — a second one after a number, `true`, `false` or `null` was read as part of a string.
+- **`eu check` takes `-L`**, as `eu run` and `eu test` do.
+- **An editor does not show an error in an import at an unrelated place** — it was shown at the same line and column of the open file. It is now at the start of the file, and its message says where the mistake is.
 - **Code actions keep the meaning of the file** — "Wrap as namespace" on a plain value threw it away (`x: 42` became `x: { 42 }`, which is empty) and left the uses of `x` as they were, "Wrap selection into namespace" put the namespace before parameters and fields that only shared a name, "Promote metadata" broke a string that contained a quotation mark, and "Convert to let-block" was offered where the names would change their meaning. An action is no longer offered where its effect cannot be told.
 - **Editors stay responsive in a large file** — each request took time in the square of the file's length.
 - **Strings with unclosed interpolations do not slow the parser** — each one looked ahead through the rest of the file.

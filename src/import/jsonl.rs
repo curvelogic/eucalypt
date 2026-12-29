@@ -8,6 +8,18 @@ use crate::syntax::span::HasSpan;
 use codespan::Span;
 use codespan_reporting::files::SimpleFiles;
 
+/// What follows a number, `true`, `false` or `null` on a line, if anything does.
+///
+/// The YAML importer, which reads the line, takes `1 2` as one string. It
+/// reports a second value after any other itself.
+fn second_value(line: &str) -> Option<&str> {
+    let (first, rest) = line.split_once(char::is_whitespace)?;
+    let rest = rest.trim_start();
+    // A `#` begins a comment.
+    (!rest.starts_with('#') && serde_json::from_str::<serde_json::Value>(first).is_ok())
+        .then_some(rest)
+}
+
 /// Read JSONL (JSON Lines) into a core expression as a list of values
 ///
 /// Each non-empty line is parsed as a JSON value. Empty lines and
@@ -30,6 +42,16 @@ pub fn read_jsonl<'smap>(
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
+        }
+
+        if let Some(second) = second_value(trimmed) {
+            let at = second.as_ptr() as usize - text.as_ptr() as usize;
+            let at = saturating_byte_index(at);
+            return Err(SourceError::InvalidJsonl(
+                format!("more than one value on line {}", line_num + 1),
+                file_id,
+                Span::new(at, at),
+            ));
         }
 
         let line_file_id = files.add(format!("jsonl:line:{}", line_num + 1), trimmed.to_string());
@@ -152,6 +174,43 @@ null"#;
         let result = parse(input);
         let expected = acore::list(vec![acore::num(1), acore::num(2)]);
         assert_eq!(result, expected);
+    }
+
+    /// The YAML importer reads `1 2` as one string.
+    #[test]
+    fn a_line_with_two_values_is_an_error() {
+        let error_at = |text: &str| {
+            let mut sm = SourceMap::new();
+            let mut files = SimpleFiles::new();
+            let file_id = files.add("test.jsonl".to_string(), text.to_string());
+            read_jsonl(&mut files, &mut sm, file_id, text, true)
+                .err()
+                .map(|e| e.span().start().to_usize())
+        };
+        for (line, second) in [
+            ("1 2", 2),
+            ("-1.5e3\ttrue", 7),
+            ("null  null", 6),
+            ("true [1]", 5),
+            ("false {\"a\": 1}", 6),
+            ("[1] [2]", 4),
+            ("{\"a\": 1} {\"a\": 2}", 9),
+        ] {
+            assert_eq!(error_at(line), Some(second), "{line}");
+            assert_eq!(
+                error_at(&format!("7\n  {line}\n")),
+                Some(4 + second),
+                "{line}"
+            );
+        }
+        for line in [
+            "1 # one",
+            "2024-01-15 10:00:00",
+            "two words",
+            "[1, 2] # two",
+        ] {
+            assert_eq!(error_at(line), None, "{line}");
+        }
     }
 
     /// The limit on what aliases stand for is for all the lines together.

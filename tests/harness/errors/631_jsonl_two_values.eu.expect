@@ -1,0 +1,3 @@
+exit: 1
+stderr: "more than one value on line 2"
+location: two_values.jsonl:2:3

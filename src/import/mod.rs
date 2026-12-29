@@ -72,6 +72,21 @@ fn read_to_core_impl<'smap>(
     }
 }
 
+/// Make the keys of a block that is a whole file names in scope, for what is
+/// merged with it.
+fn names_in_scope(contents: RcExpr) -> RcExpr {
+    use crate::core::expr::{core, Expr};
+    match &*contents.inner {
+        Expr::Block(smid, entries) => {
+            core::default_let(*smid, entries.clone().into_iter().collect())
+        }
+        Expr::Meta(smid, inner, metadata) => {
+            core::meta(*smid, names_in_scope(inner.clone()), metadata.clone())
+        }
+        _ => contents,
+    }
+}
+
 /// Returns true if the format is a streaming format.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn is_stream_format(format: &str) -> bool {

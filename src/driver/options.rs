@@ -179,6 +179,10 @@ pub struct ErrorArgs {
 
 #[derive(Args, Debug, Clone)]
 pub struct CheckArgs {
+    /// Add directory to lib path
+    #[arg(short = 'L', long = "lib-path", action = clap::ArgAction::Append)]
+    pub lib_path: Vec<PathBuf>,
+
     /// Treat type annotation warnings as errors
     #[arg(long = "strict")]
     pub strict: bool,
@@ -543,8 +547,11 @@ fn common_args(command: &Option<Commands>) -> CommonArgs {
     match command {
         Some(Commands::Run(args)) => args.common.clone(),
         Some(Commands::Test(args)) => args.common.clone(),
-        _ => CommonArgs {
-            lib_path: vec![],
+        other => CommonArgs {
+            lib_path: match other {
+                Some(Commands::Check(args)) => args.lib_path.clone(),
+                _ => vec![],
+            },
             no_prelude: false,
             debug: false,
             type_check: false,

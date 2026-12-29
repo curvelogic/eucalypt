@@ -23,7 +23,7 @@ pub enum SourceError {
     #[error("invalid xml syntax {0}")]
     InvalidXml(String, usize, Span),
     #[error("invalid toml syntax {0}")]
-    InvalidToml(String, usize),
+    InvalidToml(String, usize, Span),
     #[error("invalid edn: {0}")]
     InvalidEdn(Box<edn_format::ParserErrorWithContext>, usize),
     #[error("character set error after {0}")]
@@ -54,7 +54,7 @@ impl HasSpan for SourceError {
             SourceError::InvalidYaml(_, _, s) => s,
             SourceError::InvalidJsonl(_, _, s) => s,
             SourceError::InvalidXml(_, _, s) => s,
-            SourceError::InvalidToml(_, _) => Span::default(),
+            SourceError::InvalidToml(_, _, s) => s,
             SourceError::CharSetError(_, _) => Span::default(),
             SourceError::InvalidBlockKey(_, _, s) => s,
             SourceError::InvalidNumber(_, _, s) => s,
@@ -78,7 +78,7 @@ impl SourceError {
             SourceError::InvalidYaml(_, f, _) => Some(f),
             SourceError::InvalidJsonl(_, f, _) => Some(f),
             SourceError::InvalidXml(_, f, _) => Some(f),
-            SourceError::InvalidToml(_, f) => Some(f),
+            SourceError::InvalidToml(_, f, _) => Some(f),
             SourceError::CharSetError(_, f) => Some(f),
             SourceError::InvalidBlockKey(_, f, _) => Some(f),
             SourceError::InvalidNumber(_, f, _) => Some(f),

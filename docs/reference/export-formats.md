@@ -18,6 +18,10 @@ Every format writes the keys of a block in the order the block has them, except
 that TOML puts a block's plain values first, then its lists of blocks, then its
 blocks.
 
+A TOML document is a table, so TOML output needs a block at the top: a list, a
+number or any other value is an error, also in `render-as(:toml)`. Give it a
+name, as in `{ value: … }`.
+
 A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
 as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and
 as text in JSON, HTML and plain text.

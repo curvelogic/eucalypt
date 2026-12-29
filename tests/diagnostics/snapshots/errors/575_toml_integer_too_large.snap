@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: parse-as(toml): invalid toml syntax invalid number at line 1 column 6
+error: parse-as(toml): invalid toml syntax integer outside the range of TOML's, which are signed and of 64 bits, at line 1 column 6
   ┌─ tests/harness/errors/575_toml_integer_too_large.eu:2:9
   │
 2 │ result: parse-as(:toml, "id = 9223372036854775808")

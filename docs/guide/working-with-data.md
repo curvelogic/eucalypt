@@ -204,7 +204,7 @@ Control the output format:
 | (default) | YAML |
 | `-j` | JSON |
 | `-x json` | JSON |
-| `-x toml` | TOML |
+| `-x toml` | TOML (of a block only) |
 | `-x edn` | EDN |
 | `-x text` | Plain text |
 

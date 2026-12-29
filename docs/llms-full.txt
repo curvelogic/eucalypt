@@ -5786,7 +5786,7 @@ Control the output format:
 | (default) | YAML |
 | `-j` | JSON |
 | `-x json` | JSON |
-| `-x toml` | TOML |
+| `-x toml` | TOML (of a block only) |
 | `-x edn` | EDN |
 | `-x text` | Plain text |
 
@@ -14437,6 +14437,7 @@ The `check` subcommand runs the type checker without evaluating:
 eu check file.eu             # report type annotation warnings
 eu check --strict file.eu    # treat warnings as errors (exit 1 if any)
 eu check a.eu b.eu           # check both in full, b.eu using a.eu's names
+eu check -L lib file.eu      # look for imports in lib too, as a run does
 ```
 
 Every declaration in the files named, and in the files of yours that they
@@ -14926,6 +14927,9 @@ date_label: "2023-01-15"
 
 ## TOML and EDN import features
 
+- The keys of a TOML table and of an EDN map are names in scope, as those of
+  YAML and JSON are: with `config.toml` as an input, `database.port` is the
+  `port` in its `[database]`.
 - TOML dates and date-times become ZDT expressions, as YAML timestamps do. A
   time with no date, such as `07:32:00`, is a string.
 - An EDN `#inst` becomes a ZDT expression.
@@ -14994,6 +14998,10 @@ Eucalypt can export to the following formats:
 Every format writes the keys of a block in the order the block has them, except
 that TOML puts a block's plain values first, then its lists of blocks, then its
 blocks.
+
+A TOML document is a table, so TOML output needs a block at the top: a list, a
+number or any other value is an error, also in `render-as(:toml)`. Give it a
+name, as in `{ value: … }`.
 
 A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
 as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and

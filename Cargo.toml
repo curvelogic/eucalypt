@@ -56,7 +56,7 @@ postcard = { version = "1", features = ["alloc"] }
 bitflags = "1.3.2"
 quick-xml = "0.41"
 chrono-tz = "0.6.3"
-toml = { version = "0.5.9", features = ["preserve_order"] }
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "display", "serde", "preserve_order", "unbounded"] }
 html5ever = "0.26.0"
 lru = "0.8.1"
 uuid = { version = "1.1.2", features = ["serde"] }

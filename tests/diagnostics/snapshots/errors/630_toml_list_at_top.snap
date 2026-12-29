@@ -1,0 +1,23 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/630_toml_list_at_top
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/630_toml_list_at_top.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-RENDER-SHAPE
+primary: none
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-RENDER-SHAPE]: cannot render this document as TOML: a TOML document needs a block at the top, not a list
+ = give the value a name, as in '{ value: … }'
+ = every other format but 'html' can write it as it is

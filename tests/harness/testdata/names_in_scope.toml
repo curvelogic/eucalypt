@@ -1,0 +1,4 @@
+toml-dotted.a.b = 1
+
+[toml-table]
+port = 5432

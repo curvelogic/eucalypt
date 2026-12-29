@@ -250,3 +250,18 @@ fn standard_input_is_checked_as_what_was_read() {
     assert_eq!(stderr, "");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "---\n- 1\n- 2\n");
 }
+
+/// A file imported from a directory given with `-L` is found, and data named on
+/// the command line is read as data.
+#[test]
+fn the_library_path_is_searched_and_data_is_data() {
+    let dir = dir_of(&[
+        ("main.eu", "{ import: \"helper.eu\" }\nx: helper\n"),
+        ("d.json", "{\"a\": [1, 2]}"),
+    ]);
+    std::fs::create_dir(dir.path().join("lib")).expect("create");
+    std::fs::write(dir.path().join("lib/helper.eu"), "helper: 1\n").expect("write");
+    assert_reports(dir.path(), &["check", "main.eu"], 1, &["helper.eu"]);
+    assert_reports(dir.path(), &["check", "-L", "lib", "main.eu"], 0, &[]);
+    assert_reports(dir.path(), &["check", "d.json"], 0, &[]);
+}

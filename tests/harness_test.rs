@@ -10136,3 +10136,13 @@ pub fn test_error_562_nested_past_yaml_parser() {
 pub fn test_error_563_malformed_jsonl_import() {
     run_error_test(&error_opts("563_malformed_jsonl_import.eu"));
 }
+
+#[test]
+pub fn test_error_630_toml_list_at_top() {
+    run_error_test(&error_opts("630_toml_list_at_top.eu"));
+}
+
+#[test]
+pub fn test_error_631_jsonl_two_values() {
+    run_error_test(&error_opts("631_jsonl_two_values.eu"));
+}
