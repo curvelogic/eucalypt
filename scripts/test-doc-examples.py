@@ -58,7 +58,7 @@ DATA = {
 OTHER = {"rust", "js", "elisp", "lua", "markdown"}
 KNOWN = {"eu", "sh", "console", "text"} | set(DATA) | OTHER
 
-FLAGS = {"notest", "fails", "warns", "continues"}
+FLAGS = {"notest", "fails", "warns", "continues", "io"}
 VALUES = {"seed", "file"}
 
 # Commands a shell example may use and still be run.
@@ -453,6 +453,15 @@ def write_files(block: Block, directory: str) -> None:
         path.write_text(content)
 
 
+def eu_command(block: Block, runner: Runner) -> list[str]:
+    command = [runner.eu, "run"]
+    if seed := block.options.get("seed"):
+        command += ["--seed", seed]
+    if block.has("io"):
+        command.append("--allow-io")
+    return command
+
+
 def test_eu(block: Block, runner: Runner, directory: str) -> None:
     program = prepare(block)
     if program.faults:
@@ -467,10 +476,7 @@ def test_eu(block: Block, runner: Runner, directory: str) -> None:
     if program.source.strip() or not program.checks:
         Path(directory, name).write_text(program.source)
         inputs.append(name)
-        command = [runner.eu, "run"]
-        if seed := block.options.get("seed"):
-            command += ["--seed", seed]
-        command += inputs
+        command = [*eu_command(block, runner), *inputs]
         ran = runner.run(command, directory)
         check_ran(block, ran)
         for output in block.outputs:
@@ -518,10 +524,8 @@ def check_values(block, checks, runner, inputs, directory) -> None:
             parts.append(f"doctest-same-{n}: "
                          f"doctest-actual-{n} = doctest-shown-{n}")
     Path(directory, "checks.eu").write_text("\n".join(parts) + "\n")
-    command = [runner.eu, "run"]
-    if seed := block.options.get("seed"):
-        command += ["--seed", seed]
-    ran = runner.run([*command, *inputs, "checks.eu", "-x", "json"], directory)
+    ran = runner.run([*eu_command(block, runner), *inputs, "checks.eu",
+                      "-x", "json"], directory)
     check_ran(block, ran)
     values = json.loads(ran.out)
     for n, (line, expression, expected) in enumerate(checks):
@@ -703,11 +707,9 @@ def fails_alone(block: Block, runner: Runner) -> bool:
         return False
     with tempfile.TemporaryDirectory(prefix="doctest-") as directory:
         Path(directory, "example.eu").write_text(block.code + "\n")
-        command = [runner.eu, "run"]
-        if seed := block.options.get("seed"):
-            command += ["--seed", seed]
+        command = [*eu_command(block, runner), "example.eu"]
         try:
-            return runner.run([*command, "example.eu"], directory).status != 0
+            return runner.run(command, directory).status != 0
         except Problem:
             return True
 
@@ -777,7 +779,8 @@ def main() -> int:
         results = list(pool.map(lambda b: test_block(b, runner), blocks))
 
     failures = 0
-    waiting: Counter = Counter()
+    waiting: Counter = Counter()  # by page
+    problems: Counter = Counter()
     counts: Counter = Counter()
     for result in results:
         block = result.block
@@ -785,8 +788,8 @@ def main() -> int:
                  and not result.broken)
         status = "waiting" if waits else result.status
         counts[status] += 1
-        if waits:
-            waiting[block.page] += 1
+        waiting[block.page] += waits
+        problems[block.page] += result.status == "problem"
         failed = status == "problem"
         failures += failed
         if failed or (waits and args.problems):
@@ -802,7 +805,7 @@ def main() -> int:
     for page in sorted(pending):
         if page not in every:
             print(f"NOTE  {CONVENTIONS} lists {page}, which does not exist")
-        elif page in chosen and not waiting[page]:
+        elif page in chosen and not problems[page]:
             print(f"NOTE  {page} is converted: remove it from the list in "
                   f"{CONVENTIONS}")
 
@@ -810,8 +813,8 @@ def main() -> int:
     print(f"\n{len(results)} blocks: {counts['tested']} examples and "
           f"{counts['output']} outputs tested, {counts['file']} files, "
           f"{counts['skipped']} skipped with a reason, {untagged} untagged")
-    if waiting:
-        print(f"{counts['waiting']} problems on {len(waiting)} pages not yet "
+    if counts["waiting"]:
+        print(f"{counts['waiting']} problems on {len(+waiting)} pages not yet "
               "converted (--problems shows them)")
     print(f"{failures} failed" if failures else "All tests passed")
     return 1 if failures else 0

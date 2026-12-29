@@ -184,6 +184,11 @@ class DocExamples(unittest.TestCase):
     def test_seed(self):
         self.passes(fence("eu,seed=1", "x: io.epoch-time number?"))
 
+    def test_io(self):
+        code = ['"echo hello" io.shell io.map(.exit-code)']
+        self.passes(fence("eu,io", *code) + fence("yaml", "0"))
+        self.fails(fence("eu", *code), "not permitted")
+
     # Shell examples
 
     def test_shell(self):
@@ -215,7 +220,10 @@ class DocExamples(unittest.TestCase):
     def test_pending_page_still_has_to_run(self):
         pages = {"page.md": fence("", "x") + fence("eu", "x: missing"),
                  "development/doc-examples.md": pending("page.md")}
-        self.fails(pages, "exit status 1")
+        status, output = run(pages)
+        self.assertEqual(status, 1, output)
+        self.assertIn("exit status 1", output)
+        self.assertNotIn("is converted", output)
 
     def test_converted_page_is_named(self):
         pages = {"page.md": fence("eu", "x: 1"),
