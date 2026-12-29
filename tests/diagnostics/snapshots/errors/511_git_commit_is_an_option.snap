@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user «args»:1:1
+primary: none
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,3 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: bad source format: invalid git commit: "--output=x"
-  ┌─ «args»:1:1
-  │
-1 │ (no source)
-  │ ^

@@ -4,7 +4,8 @@
 //! over what an import becomes, so data nested without limit would overflow
 //! the stack. The nesting of TOML and EDN is found from their brackets before
 //! their parsers run.
-use codespan::{ByteIndex, ByteOffset, Span};
+use codespan::{ByteIndex, ByteOffset};
+use toml_parser::{parser::EventReceiver, ErrorSink, Span};
 
 use super::error::SourceError;
 use crate::common::depth::MAX_EXPRESSION_DEPTH;
@@ -25,7 +26,7 @@ pub(super) fn check(
     match past_limit(text, LIMIT) {
         Some(offset) => {
             let start = ByteIndex(offset as u32);
-            let span = Span::new(start, start + ByteOffset(1));
+            let span = codespan::Span::new(start, start + ByteOffset(1));
             Err(SourceError::NestedTooDeeply(LIMIT, file_id, span))
         }
         None => Ok(()),
@@ -38,105 +39,139 @@ pub(super) fn check(
 /// a key, whether it is in a header (`[a.b.c]`) or an entry (`a.b.c = 1`). An
 /// entry's value is inside the tables of its key, and an entry is inside the
 /// table of the header above it.
+///
+/// `toml` carries on after a mistake, so this must follow what it makes of
+/// text that is not TOML too, such as `[}[}`. It is told so by the parser that
+/// `toml` uses, which goes no deeper once the limit is passed.
 pub(super) fn toml_past_limit(text: &str, limit: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    // The levels of the last header's table.
-    let mut table = 0usize;
-    // The levels around each open bracket.
-    let mut open: Vec<usize> = Vec::new();
-    // The levels around this point, but for the dots of the key it is in.
-    let mut level = 0usize;
-    let mut dots = 0usize;
-    let mut line_start = true;
-    let mut in_header = false;
-    // How many `[[a]]` headers there have been. A dotted header goes through
-    // the last item of each array of tables it names, which is a level more.
-    let mut arrays = 0usize;
-    // The parser skips a byte order mark.
-    let mut i = if text.starts_with('\u{feff}') { 3 } else { 0 };
-    while i < bytes.len() {
-        let at_line_start = line_start;
-        line_start = line_start && matches!(bytes[i], b' ' | b'\t' | b'\r');
-        match bytes[i] {
-            quote @ (b'"' | b'\'') => {
-                i = toml_string_end(bytes, i, quote);
-                continue;
-            }
-            b'#' => {
-                while i < bytes.len() && bytes[i] != b'\n' {
-                    i += 1;
-                }
-                continue;
-            }
-            b'[' if at_line_start && open.is_empty() => {
-                in_header = true;
-                level = 1;
-                dots = 0;
-            }
-            b'[' if in_header => level += 1,
-            b']' if in_header => {}
-            b'\n' if in_header => {
-                table = level + dots + dots.min(arrays);
-                if level > 1 {
-                    arrays += 1;
-                }
-                level = table;
-                dots = 0;
-                in_header = false;
-                line_start = true;
-            }
-            b'[' | b'{' => {
-                open.push(level);
-                level += 1;
-                dots = 0;
-            }
-            b']' | b'}' => {
-                level = open.pop().unwrap_or(table);
-                dots = 0;
-            }
-            b'.' => dots += 1,
-            b'=' => {
-                level += dots;
-                dots = 0;
-            }
-            b',' | b'\n' => {
-                level = open.last().map_or(table, |around| around + 1);
-                dots = 0;
-                line_start = bytes[i] == b'\n';
-            }
-            _ => {}
-        }
-        let through_arrays = if in_header { dots.min(arrays) } else { 0 };
-        if level + dots + through_arrays > limit {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
+    let mut nesting = TomlNesting::new(limit);
+    let tokens = toml_parser::Source::new(text).lex().into_vec();
+    toml_parser::parser::parse_document(&tokens, &mut nesting, &mut ());
+    nesting.past_limit
 }
 
-/// The offset just past the TOML string that starts at `start`.
-fn toml_string_end(bytes: &[u8], start: usize, quote: u8) -> usize {
-    let triple = [quote; 3];
-    let multiline = bytes[start..].starts_with(&triple);
-    let mut i = start + if multiline { 3 } else { 1 };
-    while i < bytes.len() {
-        if bytes[i] == b'\\' && quote == b'"' {
-            i += 2;
-        } else if multiline && bytes[i..].starts_with(&triple) {
-            // Up to two quotes may come just before the closing three.
-            i += 3;
-            while i < bytes.len() && bytes[i] == quote {
-                i += 1;
-            }
-            return i;
-        } else if !multiline && (bytes[i] == quote || bytes[i] == b'\n') {
-            return i + 1;
-        } else {
-            i += 1;
+/// How deep the parts of a TOML document are nested, as its parser meets them.
+struct TomlNesting {
+    limit: usize,
+    past_limit: Option<usize>,
+    /// The levels of the last header's table.
+    table: usize,
+    /// The levels around each open bracket.
+    open: Vec<usize>,
+    /// The levels around this point, but for the dots of the key it is in.
+    level: usize,
+    dots: usize,
+    /// The levels that the header being read adds to its key's.
+    header: Option<usize>,
+    /// How many `[[a]]` headers there have been. A dotted header goes through
+    /// the last item of each array of tables it names, which is a level more.
+    arrays: usize,
+}
+
+impl TomlNesting {
+    fn new(limit: usize) -> Self {
+        TomlNesting {
+            limit,
+            past_limit: None,
+            table: 0,
+            open: Vec::new(),
+            level: 0,
+            dots: 0,
+            header: None,
+            arrays: 0,
         }
     }
-    bytes.len()
+
+    fn depth(&self) -> usize {
+        let through_arrays = self.header.map_or(0, |_| self.dots.min(self.arrays));
+        self.level + self.dots + through_arrays
+    }
+
+    fn check(&mut self, at: Span) {
+        if self.past_limit.is_none() && self.depth() > self.limit {
+            self.past_limit = Some(at.start());
+        }
+    }
+
+    fn start_header(&mut self, levels: usize, at: Span) {
+        self.header = Some(levels);
+        self.level = levels;
+        self.dots = 0;
+        self.check(at);
+    }
+
+    /// End a header, which a mistake can leave without its bracket.
+    fn end_header(&mut self) {
+        let depth = self.depth();
+        if let Some(levels) = self.header.take() {
+            self.table = depth;
+            self.arrays += levels - 1;
+            self.level = depth;
+            self.dots = 0;
+        }
+    }
+
+    /// Enter a bracket, unless that is past the limit.
+    fn enter(&mut self, at: Span) -> bool {
+        self.open.push(self.level);
+        self.level += 1;
+        self.dots = 0;
+        self.check(at);
+        self.past_limit.is_none()
+    }
+
+    fn leave(&mut self) {
+        self.level = self.open.pop().unwrap_or(self.table);
+        self.dots = 0;
+    }
+
+    /// Start the next entry or item of what this point is in.
+    fn next(&mut self) {
+        self.level = self.open.last().map_or(self.table, |around| around + 1);
+        self.dots = 0;
+    }
+}
+
+impl EventReceiver for TomlNesting {
+    fn std_table_open(&mut self, at: Span, _error: &mut dyn ErrorSink) {
+        self.start_header(1, at);
+    }
+    fn std_table_close(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
+        self.end_header();
+    }
+    fn array_table_open(&mut self, at: Span, _error: &mut dyn ErrorSink) {
+        self.start_header(2, at);
+    }
+    fn array_table_close(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
+        self.end_header();
+    }
+    fn inline_table_open(&mut self, at: Span, _error: &mut dyn ErrorSink) -> bool {
+        self.enter(at)
+    }
+    fn inline_table_close(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
+        self.leave();
+    }
+    fn array_open(&mut self, at: Span, _error: &mut dyn ErrorSink) -> bool {
+        self.enter(at)
+    }
+    fn array_close(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
+        self.leave();
+    }
+    fn key_sep(&mut self, at: Span, _error: &mut dyn ErrorSink) {
+        self.dots += 1;
+        self.check(at);
+    }
+    fn key_val_sep(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
+        self.level += self.dots;
+        self.dots = 0;
+    }
+    fn value_sep(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
+        self.next();
+    }
+    fn newline(&mut self, _at: Span, _error: &mut dyn ErrorSink) {
+        self.end_header();
+        self.next();
+    }
 }
 
 /// A form of EDN whose end has not been reached.
@@ -363,8 +398,8 @@ mod tests {
             ("  [a.b] # x\n  c = [[1]]", 4),
             ("[[a]]\n[[a.b]]\n[a.b.c]\nd = 1", 5),
             ("a = [\n[1],\n[2]\n]\nb = [1]", 2),
-            ("a = [1.5, 2.5, 3.5, 4.5]", 2),
-            ("a = 1979-05-27T07:32:00.5Z", 1),
+            ("a = [1.5, 2.5, 3.5, 4.5]", 1),
+            ("a = 1979-05-27T07:32:00.5Z", 0),
             // Brackets in strings, keys and comments are not nesting.
             ("a = \"[[[[ \\\" [[[[\" # [[[[\nb = [1]", 1),
             ("a = '[[[[\\' # [[[[\nb = [1]", 1),
@@ -378,6 +413,25 @@ mod tests {
             }
         }
         assert_eq!(toml_past_limit("a = [[é, [", 2), Some(10));
+    }
+
+    #[test]
+    fn toml_with_mistakes_nests_as_its_parser_reads_it() {
+        // Each unit is a level more, or the end of something that is not open.
+        for (start, unit) in [
+            ("a = ", "[}"),
+            ("a = ", "{x]"),
+            ("a = ", "[=[}"),
+            ("a = ", "{b=[}"),
+            ("a = \"\\\n b = ", "[1, "),
+            ("a = \"\\\n b", ".b"),
+            ("[a\n b = ", "["),
+            ("[a", ".b"),
+            ("[[a", ".b"),
+        ] {
+            let text = format!("{start}{}", unit.repeat(100));
+            assert!(toml_past_limit(&text, 99).is_some(), "{text}");
+        }
     }
 
     #[test]

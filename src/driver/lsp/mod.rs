@@ -1167,7 +1167,8 @@ fn start_pipeline(job: PipelineJob) {
 
 /// Convert a `EucalyptError` into a `PipelineError`, with its place in the
 /// open document, `document`. An error in another file, such as an import, has
-/// no place there: the message gives the file, the line and the column.
+/// no place there: the message gives the file, and the line and the column if
+/// they are known.
 fn make_pipeline_error(
     loader: &crate::driver::source::SourceLoader,
     document: &crate::syntax::input::Locator,
@@ -1196,10 +1197,16 @@ fn make_pipeline_error(
             }
         }
         Some((file, start, _)) => {
-            let place = files
-                .name(file)
-                .map(|name| format!("{name}:{}:{}: ", start.line_number, start.column_number))
-                .unwrap_or_default();
+            // An error that does not know its place has an empty span at the
+            // start of the file.
+            let placed = diag.labels.first().is_some_and(|l| l.range != (0..0));
+            let place = match files.name(file) {
+                Ok(name) if placed => {
+                    format!("{name}:{}:{}: ", start.line_number, start.column_number)
+                }
+                Ok(name) => format!("{name}: "),
+                Err(_) => String::new(),
+            };
             PipelineError {
                 message: format!("{place}{e}"),
                 range: None,
@@ -1535,6 +1542,35 @@ mod tests {
             "{}",
             in_import.message
         );
+    }
+
+    /// The message gives no more of an import error's place than is known: a TOML
+    /// file with a `nan` has no line, and a git import not fetched no file.
+    #[test]
+    fn an_import_error_without_a_place_does_not_invent_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("nan.toml"), "a = 1\nb = nan\n").unwrap();
+        let main = Url::from_file_path(dir.path().join("main.eu")).unwrap();
+        let mut session = testing::LspTestSession::new();
+        session.set_uri(main.as_str());
+        let mut message = |text: &str| {
+            session.run_pipeline(text);
+            session
+                .diagnostics()
+                .into_iter()
+                .find(|d| d.source.as_deref() == Some("eucalypt-pipeline"))
+                .expect("the pipeline fails")
+                .message
+        };
+        let in_toml = message("{ import: \"nan.toml\" }\nx: 1\n");
+        assert!(in_toml.contains("nan.toml: "), "{in_toml}");
+        assert!(!in_toml.contains("nan.toml:1"), "{in_toml}");
+        let commit = "0123456789012345678901234567890123456789";
+        let of_git = message(&format!(
+            "{{ import: {{ git: \"https://example.invalid/r\" commit: \"{commit}\" import: \"a.eu\" }} }}\nx: 1\n"
+        ));
+        assert!(of_git.contains("has not been fetched"), "{of_git}");
+        assert!(!of_git.contains("prelude"), "{of_git}");
     }
 
     /// A type warning located in an imported file must not be published on

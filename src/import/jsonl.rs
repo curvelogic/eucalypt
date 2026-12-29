@@ -10,14 +10,21 @@ use codespan_reporting::files::SimpleFiles;
 
 /// What follows a number, `true`, `false` or `null` on a line, if anything does.
 ///
-/// The YAML importer, which reads the line, takes `1 2` as one string. It
-/// reports a second value after any other itself.
+/// The YAML importer, which reads the line, takes `1 2` and `1[2]` as one
+/// string. It reports a second value after any other itself.
 fn second_value(line: &str) -> Option<&str> {
-    let (first, rest) = line.split_once(char::is_whitespace)?;
-    let rest = rest.trim_start();
-    // A `#` begins a comment.
-    (!rest.starts_with('#') && serde_json::from_str::<serde_json::Value>(first).is_ok())
-        .then_some(rest)
+    if line.starts_with(['"', '[', '{']) {
+        return None;
+    }
+    let mut values = serde_json::Deserializer::from_str(line).into_iter::<serde_json::Value>();
+    values.next()?.ok()?;
+    let after = &line[values.byte_offset()..];
+    let rest = after.trim_start();
+    // A `#` after a space begins a comment, and `1: 2` is a mapping to YAML.
+    let ignored = rest.is_empty()
+        || after.starts_with(':')
+        || (rest.starts_with('#') && rest.len() < after.len());
+    (!ignored).then_some(rest)
 }
 
 /// Read JSONL (JSON Lines) into a core expression as a list of values
@@ -193,6 +200,10 @@ null"#;
             ("null  null", 6),
             ("true [1]", 5),
             ("false {\"a\": 1}", 6),
+            ("1[2]", 1),
+            ("true{\"a\": 1}", 4),
+            ("2\"x\"", 1),
+            ("1,2", 1),
             ("[1] [2]", 4),
             ("{\"a\": 1} {\"a\": 2}", 9),
         ] {
@@ -206,6 +217,10 @@ null"#;
         for line in [
             "1 # one",
             "2024-01-15 10:00:00",
+            "2024-01-15",
+            "1.2.3",
+            "nullify",
+            "1: 2",
             "two words",
             "[1, 2] # two",
         ] {

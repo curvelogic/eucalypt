@@ -35,7 +35,7 @@ pub enum SourceError {
     #[error("{}", integer_too_large_message(.0))]
     IntegerTooLarge(String, usize, Span),
     #[error("bad source format: {0}")]
-    InvalidSource(String, usize),
+    InvalidSource(String, Option<usize>),
     #[error("embedded eucalypt error {0}")]
     EmbeddedCoreError(CoreError, usize, Span),
     #[error("embedded eucalypt parse error {0}")]
@@ -43,7 +43,7 @@ pub enum SourceError {
     #[error("nested too deeply: more than {0} levels")]
     NestedTooDeeply(usize, usize, Span),
     #[error("unknown source format {0}")]
-    UnknownSourceFormat(String, usize),
+    UnknownSourceFormat(String, Option<usize>),
     #[error(transparent)]
     Files(#[from] files::Error),
 }
@@ -72,7 +72,8 @@ impl HasSpan for SourceError {
 
 impl SourceError {
     /// The file the error is in, or `None` for an error (such as a
-    /// failure to read the file list) that belongs to no single file.
+    /// failure to read the file list, or to fetch a git import) that belongs
+    /// to no single file.
     pub fn file_id(&self) -> Option<usize> {
         match *self {
             SourceError::InvalidYaml(_, f, _) => Some(f),
@@ -83,12 +84,12 @@ impl SourceError {
             SourceError::InvalidBlockKey(_, f, _) => Some(f),
             SourceError::InvalidNumber(_, f, _) => Some(f),
             SourceError::IntegerTooLarge(_, f, _) => Some(f),
-            SourceError::InvalidSource(_, f) => Some(f),
+            SourceError::InvalidSource(_, f) => f,
             SourceError::EmbeddedCoreError(_, f, _) => Some(f),
             SourceError::EmbeddedParserError(_, f, _) => Some(f),
             SourceError::NestedTooDeeply(_, f, _) => Some(f),
             SourceError::Files(_) => None,
-            SourceError::UnknownSourceFormat(_, f) => Some(f),
+            SourceError::UnknownSourceFormat(_, f) => f,
             SourceError::InvalidEdn(_, f) => Some(f),
         }
     }

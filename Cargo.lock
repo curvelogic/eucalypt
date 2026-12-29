@@ -701,6 +701,7 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "toml",
+ "toml_parser",
  "unicode-bidi-mirroring",
  "unicode-general-category",
  "unicode-width 0.2.3",

@@ -113,6 +113,15 @@ mod tests {
     }
 
     #[test]
+    fn brackets_that_do_not_match_do_not_overflow_the_stack() {
+        for unit in ["[}", "{x]", "[", "{x=", "{[", "[{]"] {
+            for count in [nesting::LIMIT - 1, 100_000] {
+                read(&format!("a = {}", unit.repeat(count))).expect_err("not TOML");
+            }
+        }
+    }
+
+    #[test]
     fn an_error_gives_its_place() {
         let error = read("a = 1\né = = 2\n").expect_err("not TOML");
         assert!(

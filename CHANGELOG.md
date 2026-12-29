@@ -66,7 +66,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
 - **TOML output of anything but a block is an error** (see *Fixed*): a list or a number was written bare, with exit code 0. `render-as(:toml)` follows the same rule.
 - **The keys of a TOML or EDN input or import with no name are names in scope** (see *Fixed*), as those of YAML and JSON are. One called `map`, for example, takes the place of the prelude's `map` in what reads it.
-- **Two numbers on one line of JSON Lines are an error** (see *Fixed*): `1 2` was read as the string `1 2`.
+- **A second value after a number, `true`, `false` or `null` on a line of JSON Lines is an error** (see *Fixed*): `1 2` was read as the string `1 2`.
 - **`eu` warns about mistakes in metadata and about an expression at the start of a file or block** (see *Fixed*): these passed in silence, so `eu check --strict` can fail on a file that it accepted.
 - **`deprecated: false` means not deprecated** (see *Fixed*): it marked the declaration as deprecated.
 - **An unknown `associates:` value is ignored, with a warning** (see *Fixed*): anything but `:left` was taken as `:right`.
@@ -154,6 +154,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **TOML output is always TOML** — a list, a number or a string at the top was written as it is within a document. It is now an error that says a block is needed.
 - **A TOML offset of less than an hour keeps its sign** — `-00:30` was read, and written, as `+00:30`.
 - **TOML syntax errors point at the mistake** — the label was at the start of the file. TOML 1.1 is read, so an inline table may have line breaks and a time may leave out its seconds.
+- **An error in fetching a git import shows no place** — it pointed at the first character of an unrelated file.
 - **A line of JSON Lines holds one value** — a second one after a number, `true`, `false` or `null` was read as part of a string.
 - **`eu check` takes `-L`**, as `eu run` and `eu test` do.
 - **An editor does not show an error in an import at an unrelated place** — it was shown at the same line and column of the open file. It is now at the start of the file, and its message says where the mistake is.
