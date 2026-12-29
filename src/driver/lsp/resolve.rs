@@ -340,6 +340,11 @@ impl<'a> Resolver<'a> {
         Some((name, range, resolution))
     }
 
+    /// Where the prelude declares `name` at its top.
+    pub(super) fn prelude_place(&self, name: &str) -> Option<Location> {
+        self.prelude.lookup(name).first().map(|s| location(s))
+    }
+
     /// Every token that is written `name`, with what it refers to.
     pub(super) fn all_named(&self, name: &str) -> Vec<(SyntaxToken, Resolution)> {
         scope::all_names(&self.root)
@@ -454,13 +459,13 @@ impl<'a> Resolver<'a> {
                     if let Some(binder) = bound_before(&node, name) {
                         return here(&binder, certain);
                     }
-                    let meta = parent.children().find_map(BlockMetadata::cast);
+                    let meta = block_metadata(&parent);
                     (None, meta.and_then(|m| m.soup()))
                 }
                 SyntaxKind::UNIT | SyntaxKind::BLOCK | SyntaxKind::BRACKET_BLOCK
                     if node.kind() != SyntaxKind::BLOCK_META =>
                 {
-                    let meta = parent.children().find_map(BlockMetadata::cast);
+                    let meta = block_metadata(&parent);
                     (Some(self.declared(&parent)), meta.and_then(|m| m.soup()))
                 }
                 SyntaxKind::DECLARATION if node.kind() == SyntaxKind::DECL_BODY => {
@@ -495,8 +500,7 @@ impl<'a> Resolver<'a> {
             node = parent;
         }
 
-        let place = self.prelude.lookup(name).first().map(|s| location(s));
-        let elsewhere = Target::Elsewhere(vec![name.to_string()], place);
+        let elsewhere = Target::Elsewhere(vec![name.to_string()], self.prelude_place(name));
         Resolution {
             target: Some(imported.unwrap_or(elsewhere)),
             certain,
@@ -581,6 +585,9 @@ impl<'a> Resolver<'a> {
     fn binding(&self, node: &SyntaxNode) -> Binding {
         if node.kind() == SyntaxKind::BRACKET_BLOCK {
             return Binding::InTurn;
+        }
+        if block_metadata(node).is_none() {
+            return Binding::Together;
         }
         match Block::cast(node.clone()).and_then(|b| monad_of(&b)) {
             None => Binding::Together,
@@ -1081,6 +1088,15 @@ struct WrittenImport {
     /// Whether the desugarer reads it for sure: it does not read the
     /// metadata in a monadic block.
     is_read: bool,
+}
+
+/// The metadata of `scope`, a unit or some kind of block, which comes before
+/// all that it declares: there can be thousands of those to pass over.
+fn block_metadata(scope: &SyntaxNode) -> Option<BlockMetadata> {
+    let mut children = scope.children();
+    children
+        .find(|n| matches!(n.kind(), SyntaxKind::BLOCK_META | SyntaxKind::DECLARATION))
+        .and_then(BlockMetadata::cast)
 }
 
 /// Every import under the unit `root`, in the order in which the desugarer

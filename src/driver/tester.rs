@@ -995,7 +995,7 @@ impl InProcessTester {
                 .with_explicit_inputs(Self::verification_inputs(plan, &[]))
                 .with_lib_path(Self::lib_path(plan))
                 .with_export_type("text".to_string())
-                .to_evaluate(expression)
+                .with_evaluand(expression)
                 .build();
             Self::evaluate(&opts, Self::lib_path(plan))
         };
@@ -1215,7 +1215,6 @@ impl Tester for InProcessTester {
                 // blob-specific bugs (e.g. missing monad specs) are invisible
                 // to the test suite.  EU_SOURCE_PRELUDE=1 still bypasses
                 // the blob (see maybe_load_prelude_blob).
-                #[cfg(not(target_arch = "wasm32"))]
                 if let Some(blob) = eval::maybe_load_prelude_blob(&test_opts) {
                     loader.set_prelude_blob(blob)?;
                 }
@@ -1313,10 +1312,8 @@ impl Tester for InProcessTester {
                 let exit_code = {
                     let out = Box::new(&mut outbuf);
                     let err = Box::new(&mut errbuf);
-                    #[cfg(not(target_arch = "wasm32"))]
                     let blob = loader.take_prelude_blob();
                     let mut executor = eval::Executor::from(loader);
-                    #[cfg(not(target_arch = "wasm32"))]
                     executor.set_prelude_blob(blob);
                     executor.set_type_findings(type_findings);
                     executor.capture_output(out, err);
@@ -1378,7 +1375,7 @@ impl Tester for InProcessTester {
         let check_opts = EucalyptOptions::default()
             .with_explicit_inputs(vec![report_input])
             .with_export_type("text".to_string())
-            .to_evaluate("overall")
+            .with_evaluand("overall")
             .build();
         Self::evaluate(&check_opts, vec![])
     }

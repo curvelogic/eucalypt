@@ -306,10 +306,16 @@ impl ReadMetadata<DesugarPhaseBlockMetadata> for RcExpr {
     }
 }
 
+/// The precedence of an operator whose metadata does not give one.
+pub(crate) const DEFAULT_PRECEDENCE: i32 = 50;
+
+/// The precedence of the dot in `a.b`.
+pub(crate) const LOOKUP_PRECEDENCE: i32 = 90;
+
 /// Resolve a named precedence to its precedence value
-pub(crate) fn named_precedence(name: String) -> Option<i32> {
-    match name.as_str() {
-        "lookup" => Some(90),
+pub(crate) fn named_precedence(name: &str) -> Option<i32> {
+    match name {
+        "lookup" => Some(LOOKUP_PRECEDENCE),
         "call" => Some(90),
         "bool-unary" => Some(88),
         "exp" => Some(85),

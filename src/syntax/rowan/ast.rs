@@ -1147,7 +1147,7 @@ ast_node!(StringLiteralContent, STRING_LITERAL_CONTENT);
 // Variable interpolation in a string pattern
 //
 // AST embedding syntax:
-// - `[:a-str-interp target format conversion]` - Variable interpolation with optional formatting
+// - `[:a-str-interp target format]` - Variable interpolation with optional formatting
 ast_node!(StringInterpolation, STRING_INTERPOLATION);
 
 // Target of string interpolation (variable reference)
@@ -1161,18 +1161,6 @@ ast_node!(StringInterpolationTarget, STRING_INTERPOLATION_TARGET);
 // AST embedding syntax:
 // - `[:a-str-format "spec"]` - Format specification (e.g. ":.2f")
 ast_node!(StringFormatSpec, STRING_FORMAT_SPEC);
-
-// Conversion specification for string interpolation
-//
-// AST embedding syntax:
-// - `[:a-str-conversion "spec"]` - Conversion specification (e.g. "!r", "!s")
-ast_node!(StringConversionSpec, STRING_CONVERSION_SPEC);
-
-// Dotted reference in string interpolation
-//
-// AST embedding syntax:
-// - `[:a-str-dotted "path"]` - Dotted path reference (e.g. "obj.field.subfield")
-ast_node!(StringDottedReference, STRING_DOTTED_REFERENCE);
 
 // Escaped opening brace in string pattern
 //
@@ -1242,10 +1230,6 @@ impl StringInterpolation {
     pub fn format_spec(&self) -> Option<StringFormatSpec> {
         support::child::<StringFormatSpec>(self.syntax())
     }
-
-    pub fn conversion_spec(&self) -> Option<StringConversionSpec> {
-        support::child::<StringConversionSpec>(self.syntax())
-    }
 }
 
 impl StringInterpolationTarget {
@@ -1255,12 +1239,6 @@ impl StringInterpolationTarget {
 }
 
 impl StringFormatSpec {
-    pub fn value(&self) -> Option<String> {
-        self.syntax().first_token().map(|t| t.text().to_string())
-    }
-}
-
-impl StringConversionSpec {
     pub fn value(&self) -> Option<String> {
         self.syntax().first_token().map(|t| t.text().to_string())
     }
@@ -1282,13 +1260,13 @@ impl StringEscapedClose {
 //
 // AST embedding syntax:
 // - `LiteralContent`: `[:a-str-literal "text"]` - Plain text content
-// - `Interpolation`: `[:a-str-interp target format conversion]` - Variable interpolation
+// - `Interpolation`: `[:a-str-interp target format]` - Variable interpolation
 // - `EscapedOpen`: `[:a-str-esc-open]` - Escaped opening brace `{{`
 // - `EscapedClose`: `[:a-str-esc-close]` - Escaped closing brace `}}`
 pub enum StringChunk {
     /// Plain text content - Embedding: `[:a-str-literal "text"]`
     LiteralContent(StringLiteralContent),
-    /// Variable interpolation - Embedding: `[:a-str-interp target format conversion]`
+    /// Variable interpolation - Embedding: `[:a-str-interp target format]`
     Interpolation(StringInterpolation),
     /// Escaped opening brace - Embedding: `[:a-str-esc-open]`
     EscapedOpen(StringEscapedOpen),

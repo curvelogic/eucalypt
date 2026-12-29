@@ -1,5 +1,5 @@
 # eu-u9xj.6 (PP) fixture for the out-of-process fork-path equivalence test
-# (test_pp_fork_path_equivalence_both_engines in harness_test.rs). Rendered
+# (test_pp_fork_path_equivalence_both_dispatch_configs in harness_test.rs). Rendered
 # under three configurations — fork/default, fork/byte-dispatch, sequential — whose
 # stdout must be byte-identical. Mixes scalar, string, and block results so
 # the value serialiser's subset is exercised across the fork boundary.

@@ -14,16 +14,13 @@ grammar divergences — see docs/superpowers/reports/2026-07-13-parser-equivalen
 section 1 for the full rationale.
 
 Exit codes:
-  0 - no new divergences (files not in the expected-failures list that now
-      fail to parse). Files that were expected to fail but now parse
-      successfully are reported as informational (the list should be
-      pruned, but this does not fail the build) — this is the "ratchets
-      down" mechanism the check is meant to encourage.
-  1 - one or more NEW divergences found: a file outside the expected-
-      failures list fails to parse with the current grammar. This is a
-      genuine regression (or newly-discovered gap) and must be either
-      fixed in the grammar or deliberately added to the expected-failures
-      list with a reason.
+  0 - the files that fail to parse are exactly those in the expected-failures
+      list.
+  1 - they are not. Either a file outside the list fails to parse, which is a
+      regression or a newly found gap: fix the grammar, or add the file to
+      the list with a reason. Or a listed file now parses, or is no longer in
+      the corpus: delete its entry, so that the list only shrinks.
+  2 - a corpus directory is missing or holds no .eu file.
 
 With `--eu PATH`, the structure of each tree is then compared with that of the
 rowan tree `eu dump ast` prints, and any difference also exits 1: a file can
@@ -61,8 +58,7 @@ def find_corpus_files():
     files = []
     for rel_dir in CORPUS_DIRS:
         abs_dir = os.path.join(REPO_ROOT, rel_dir)
-        if not os.path.isdir(abs_dir):
-            continue
+        found = len(files)
         for dirpath, _dirnames, filenames in os.walk(abs_dir):
             for fname in filenames:
                 if not fname.endswith(".eu"):
@@ -72,6 +68,10 @@ def find_corpus_files():
                 if any(relpath.startswith(p) for p in EXCLUDE_PREFIXES):
                     continue
                 files.append(relpath)
+        if len(files) == found:
+            print(f"error: no .eu files under {rel_dir}: check CORPUS_DIRS",
+                  file=sys.stderr)
+            sys.exit(2)
     return sorted(files)
 
 
@@ -414,9 +414,6 @@ def main():
     args = parser.parse_args()
 
     corpus = find_corpus_files()
-    if not corpus:
-        print("error: no corpus files found — check REPO_ROOT/CORPUS_DIRS", file=sys.stderr)
-        return 2
 
     # The first parse compiles the grammar; the rest can then share it.
     outcomes = [parses_ok(corpus[0])]
@@ -444,7 +441,7 @@ def main():
     failing_set = set(failing)
 
     new_divergences = sorted(failing_set - expected)
-    resolved = sorted(expected - failing_set)
+    resolved = sorted((expected - failing_set) & set(corpus))
     stale_entries = sorted(expected - set(corpus))
 
     print(f"Corpus files checked: {len(corpus)}")
@@ -453,15 +450,15 @@ def main():
     print()
 
     if resolved:
-        print(f"INFO: {len(resolved)} previously-expected failure(s) now parse "
-              f"successfully — consider pruning corpus-expected-failures.txt:")
+        print(f"FAIL: {len(resolved)} expected failure(s) now parse. Delete "
+              f"them from corpus-expected-failures.txt:")
         for r in resolved:
             print(f"  - {r}")
         print()
 
     if stale_entries:
-        print(f"INFO: {len(stale_entries)} expected-failures entr(y/ies) no "
-              f"longer exist in the corpus (renamed/removed file?):")
+        print(f"FAIL: {len(stale_entries)} expected failure(s) are not in the "
+              f"corpus. Correct or delete them in corpus-expected-failures.txt:")
         for s in stale_entries:
             print(f"  - {s}")
         print()
@@ -477,14 +474,17 @@ def main():
               "add the file to")
         print(f"  {os.path.relpath(EXPECTED_FAILURES_FILE, REPO_ROOT)}")
         print("with a comment explaining why.")
-        return 1
 
-    print("OK: no new tree-sitter grammar divergences.")
+    status = 0
+    if new_divergences or resolved or stale_entries:
+        status = 1
+    else:
+        print("OK: the files that fail to parse are the expected ones.")
     if args.eu:
         print()
         parsed = [f for f in corpus if f not in failing_set]
-        return check_structure(os.path.abspath(args.eu), parsed)
-    return 0
+        status = check_structure(os.path.abspath(args.eu), parsed) or status
+    return status
 
 
 if __name__ == "__main__":

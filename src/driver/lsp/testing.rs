@@ -6,7 +6,6 @@
 //! is left out: `tests/lsp_stdio_test.rs` covers that.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,11 +19,12 @@ use lsp_types::request::{self, Request as LspRequest};
 use lsp_types::{
     CodeAction, CodeActionOrCommand, CompletionItem, CompletionResponse, Diagnostic,
     DocumentHighlight, FormattingOptions, GotoDefinitionResponse, Hover, InlayHint, Position,
-    Range, TextDocumentContentChangeEvent, TextDocumentIdentifier, Url, WorkspaceEdit,
+    PublishDiagnosticsParams, Range, TextDocumentContentChangeEvent, TextDocumentIdentifier, Url,
+    WorkspaceEdit,
 };
 use serde_json::json;
 
-use super::query::{FileId, PipelineCacheEntry};
+use super::documents::CheckedDocument;
 use super::{PipelineResult, RefreshSupport, ServerState};
 
 /// How long to wait for a background type check. It only stops a check
@@ -85,8 +85,7 @@ impl LspTestSession {
     /// Send a notification to the server.
     pub fn notify<N: lsp_types::notification::Notification>(&mut self, params: serde_json::Value) {
         let notification = Notification::new(N::METHOD.to_string(), params);
-        super::handle_notification(&self.server, &mut self.state, notification)
-            .expect("the server handles the notification");
+        super::handle_notification(&self.server, &mut self.state, notification);
         self.read_messages();
     }
 
@@ -304,21 +303,28 @@ impl LspTestSession {
     /// edits made, or the reason why the rename is refused.
     pub fn renamed(&self, line: u32, character: u32, new_name: &str) -> Result<String, String> {
         let edit = self.rename(line, character, new_name)?;
-        let mut changes = edit
-            .and_then(|e| e.changes)
-            .expect("a name at the position");
+        Ok(self.edited(edit.expect("a name at the position")))
+    }
+
+    /// The document with `edit`, which must be to it alone, made.
+    pub fn edited(&self, edit: WorkspaceEdit) -> String {
+        let mut changes = edit.changes.expect("some changes");
         let mut edits = changes.remove(&self.uri).unwrap_or_default();
         assert!(changes.is_empty(), "edits to other files: {changes:?}");
+        // Text put in at one place is to be in the order it is given.
         edits.sort_by_key(|e| e.range.start);
+        for pair in edits.windows(2) {
+            assert!(pair[0].range.end <= pair[1].range.start, "{pair:?} overlap");
+        }
         let text = self.content().to_string();
-        Ok(edits.into_iter().rev().fold(text, |text, edit| {
-            let change = lsp_types::TextDocumentContentChangeEvent {
+        edits.into_iter().rev().fold(text, |text, edit| {
+            let change = TextDocumentContentChangeEvent {
                 range: Some(edit.range),
                 range_length: None,
                 text: edit.new_text,
             };
             super::apply_content_change(&text, &change)
-        }))
+        })
     }
 
     /// Request a rename at the given cursor position. The error is the
@@ -458,27 +464,30 @@ impl LspTestSession {
         self.last_pipeline_error.as_deref()
     }
 
-    /// The diagnostics the server last published for the document.
-    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+    /// What the server last published for the document.
+    fn published(&self) -> Option<PublishDiagnosticsParams> {
         self.notifications
             .borrow()
             .iter()
             .rev()
             .filter(|n| n.method == PublishDiagnostics::METHOD)
-            .filter_map(|n| {
-                serde_json::from_value::<lsp_types::PublishDiagnosticsParams>(n.params.clone()).ok()
-            })
-            .find(|p| p.uri == self.uri)
-            .map(|p| p.diagnostics)
-            .unwrap_or_default()
+            .filter_map(|n| serde_json::from_value(n.params.clone()).ok())
+            .find(|p: &PublishDiagnosticsParams| p.uri == self.uri)
+    }
+
+    /// The diagnostics the server last published for the document.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        self.published().map(|p| p.diagnostics).unwrap_or_default()
+    }
+
+    /// The version of the document that they are for.
+    pub fn published_version(&self) -> Option<i32> {
+        self.published()?.version
     }
 
     /// Warnings from the cached pipeline result (empty if none cached).
     pub fn pipeline_warnings(&self) -> Vec<crate::core::typecheck::error::TypeWarning> {
-        let file_id = FileId::from_url(&self.uri);
-        self.state
-            .queries
-            .get_pipeline_result(&file_id)
+        self.cached_pipeline()
             .map(|c| c.warnings.clone())
             .unwrap_or_default()
     }
@@ -494,17 +503,13 @@ impl LspTestSession {
 
     /// Message of the cached result's `prelude:` override error, if any.
     pub fn prelude_error(&self) -> Option<String> {
-        let file_id = FileId::from_url(&self.uri);
-        self.state
-            .queries
-            .get_pipeline_result(&file_id)
+        self.cached_pipeline()
             .and_then(|c| c.prelude_error.as_ref().map(|e| e.message.clone()))
     }
 
     /// Check if a cached pipeline result is available.
     pub fn has_cached(&self) -> bool {
-        let file_id = FileId::from_url(&self.uri);
-        self.state.queries.get_pipeline_result(&file_id).is_some()
+        self.cached_pipeline().is_some()
     }
 
     /// Count of imported files in the cached pipeline.
@@ -515,11 +520,11 @@ impl LspTestSession {
     /// Whether a check of the document has been scheduled and its result
     /// not yet applied.
     pub fn has_pending_pipeline(&self) -> bool {
-        match (self.state.cancel.get(&self.uri), &self.applied) {
-            (Some(due), Some(applied)) => !Arc::ptr_eq(due, applied),
-            (due, None) => due.is_some(),
-            (None, _) => false,
-        }
+        let Some(document) = self.state.store.document(&self.uri) else {
+            return false;
+        };
+        let applied = self.applied.as_ref();
+        applied.is_none_or(|applied| !Arc::ptr_eq(&document.cancel, applied))
     }
 
     /// Try to receive a pipeline result without blocking.
@@ -535,62 +540,13 @@ impl LspTestSession {
     }
 
     /// Return the last cached pipeline result for the session's URI, if any.
-    fn cached_pipeline(&self) -> Option<Rc<PipelineCacheEntry>> {
-        let file_id = FileId::from_url(&self.uri);
-        self.state.queries.get_pipeline_result(&file_id).cloned()
+    fn cached_pipeline(&self) -> Option<&CheckedDocument> {
+        self.checked(&self.uri)
     }
 
-    // ── Query store accessors for tests ─────────────────────────────────────
-
-    /// Return the files that the primary document imports, as recorded by
-    /// the query store after the last completed pipeline run.
-    pub fn recorded_imports(&self) -> Vec<Url> {
-        let file_id = FileId::from_url(&self.uri);
-        self.state
-            .queries
-            .imports_of(&file_id)
-            .map(|f| f.uri.clone())
-            .collect()
-    }
-
-    /// Return whether `importer_uri` is recorded as importing `dependency_uri`
-    /// in the query store.
-    pub fn is_recorded_importer(&self, importer_uri: &Url, dependency_uri: &Url) -> bool {
-        let dep_id = FileId::from_url(dependency_uri);
-        self.state
-            .queries
-            .importers_of(&dep_id)
-            .any(|f| &f.uri == importer_uri)
-    }
-
-    /// Return the current revision of the query store.
-    pub fn query_revision(&self) -> super::query::Revision {
-        self.state.queries.revision()
-    }
-
-    /// Return whether the query store has a parse result for the primary document.
-    pub fn has_parse_cache(&self) -> bool {
-        let file_id = FileId::from_url(&self.uri);
-        self.state.queries.last_green(&file_id).is_some()
-    }
-
-    /// Return whether the parse result for the primary document is still current
-    /// (i.e. file text hash matches the stored parse hash).
-    pub fn parse_is_current(&self) -> bool {
-        let file_id = FileId::from_url(&self.uri);
-        self.state.queries.get_parse(&file_id).is_some()
-    }
-
-    /// Return whether the pipeline result for the primary document is still
-    /// current (i.e. computed from the current file text).
-    pub fn pipeline_result_is_current(&self) -> bool {
-        let file_id = FileId::from_url(&self.uri);
-        self.state.queries.pipeline_result_is_current(&file_id)
-    }
-
-    /// Return the per-stage hashes for the last completed pipeline run, if any.
-    pub fn stage_hashes(&self) -> Option<super::query::PipelineStageHashes> {
-        self.cached_pipeline().map(|c| c.stage_hashes.clone())
+    /// What the last completed check of an open document found.
+    pub fn checked(&self, uri: &Url) -> Option<&CheckedDocument> {
+        self.state.checked(uri)
     }
 }
 

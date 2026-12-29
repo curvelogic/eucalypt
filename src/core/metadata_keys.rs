@@ -304,7 +304,10 @@ pub fn extract_bool(expr: &RcExpr) -> Option<bool> {
 pub fn extract_precedence(expr: &RcExpr) -> Option<i32> {
     match &*expr.inner {
         Expr::Literal(_, Primitive::Num(n)) => n.as_i64().and_then(|n| i32::try_from(n).ok()),
-        _ => expr.extract().and_then(named_precedence),
+        _ => {
+            let name: Option<String> = expr.extract();
+            named_precedence(&name?)
+        }
     }
 }
 
@@ -331,17 +334,6 @@ static SHORTHANDS: [(&str, &MetadataKey, ShorthandValue); 9] = [
     ("result-def", &RESULT_DEF, ShorthandValue::True),
     ("target", &TARGET, ShorthandValue::OwnName),
 ];
-
-impl ShorthandValue {
-    /// The value as it is written in a metadata block.
-    pub fn source(&self, decl_name: &str) -> String {
-        match self {
-            ShorthandValue::True => "true".to_string(),
-            ShorthandValue::Symbol(name) => format!(":{name}"),
-            ShorthandValue::OwnName => format!(":{decl_name}"),
-        }
-    }
-}
 
 /// The key and value that a symbol stands for, if it is one of `eu`'s own.
 pub fn shorthand(symbol: &str) -> Option<(&'static MetadataKey, ShorthandValue)> {

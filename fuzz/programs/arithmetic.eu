@@ -1,0 +1,4 @@
+# Runs with no prelude: fuzz_evaluator loads none.
+double(x): __MUL(x, 2)
+fact(n): __IF(__EQ(n, 0), 1, __MUL(n, fact(__SUB(n, 1))))
+r: { a: double(21) b: fact(20) c: __DIV(7, 2) d: __ADD(0.1, 0.2) }
