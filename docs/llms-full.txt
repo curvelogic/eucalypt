@@ -18502,7 +18502,7 @@ Built-in functions are implemented in Rust and indexed by position:
 
 **Categories:**
 - **Control flow**: `__IF`, `__PANIC`, `__TRUE`, `__FALSE`, `__NULL`
-- **Lists**: `__CONS`, `__HEAD`, `__TAIL`, `__NIL`, `__REVERSE`
+- **Lists**: `__CONS`, `__HEAD`, `__TAIL`, `__NIL`
 - **Blocks**: `__MERGE`, `__DEEPMERGE`, `__ELEMENTS`, `__BLOCK`, `__LOOKUP`
 - **Arithmetic**: `__ADD`, `__SUB`, `__MUL`, `__DIV`, `__MOD`, comparisons
 - **Strings**: `__STR`, `__SPLIT`, `__JOIN`, `__MATCH`, `__FMT`

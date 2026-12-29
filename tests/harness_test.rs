@@ -7686,7 +7686,7 @@ pub fn test_error_397_constructor_body_function_operand() {
     run_error_test(&error_opts("397_constructor_body_function_operand.eu"));
 }
 
-/// `ASSERT_FAIL` reports a function as `<function>`, not as unevaluated
+/// A failed assertion reports a function as `<function>`, not as unevaluated
 /// (eu-cvntu).
 #[test]
 pub fn test_error_400_assert_function_actual() {

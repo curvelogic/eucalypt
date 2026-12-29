@@ -463,9 +463,6 @@ mod catalogue_tests {
                 }
             }
             let wrapper = imp.wrapper(Smid::default());
-            if format!("{wrapper:?}").contains("unimplemented intrinsic wrapper") {
-                continue;
-            }
             if usize::from(wrapper.arity()) != arity {
                 faults.push(format!(
                     "{name}: catalogue arity {arity}, wrapper {}",

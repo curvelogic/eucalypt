@@ -13,6 +13,8 @@ use crate::eval::{
     memory::{mutator::MutatorHeapView, syntax::Ref},
 };
 
+#[cfg(test)]
+use super::syntax::dsl::app_bif;
 use super::{
     syntax::{
         dsl::{case, data, force, lambda, let_, local, lref, switch, unbox_num, unbox_str, value},
@@ -469,22 +471,27 @@ impl StgIntrinsic for SeqSpine {
 
 impl CallGlobal1 for SeqSpine {}
 
-/// `__FORCE_WHNF` — force a thunk to weak head normal form from within an intrinsic.
+/// Force a thunk to weak head normal form from within an intrinsic.
 ///
 /// Unlike the STG-level `force` DSL combinator (which is woven into the
 /// static wrapper lambdas and only available at compile time), this BIF
-/// calls back into the machine at runtime via `IntrinsicMachine::evaluate_to_whnf`.
+/// calls back into the machine at runtime via `IntrinsicMachine::force`.
 ///
-/// This is a test-only intrinsic; it is only registered in the runtime under
-/// `#[cfg(test)]`.  The double-underscore prefix signals internal/test-only
-/// status.  Unit tests in this module exercise it directly.
+/// This is a test-only intrinsic, so it has no catalogue entry of its own: it
+/// takes the slot of `SATURATED`, which the runtimes that use it do not
+/// otherwise contain, and brings its own wrapper, which leaves the argument
+/// unevaluated.
 #[cfg(test)]
 pub struct ForceWhnf;
 
 #[cfg(test)]
 impl StgIntrinsic for ForceWhnf {
     fn name(&self) -> &str {
-        "__FORCE_WHNF"
+        "SATURATED"
+    }
+
+    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+        lambda(1, app_bif(self.bif_index(), vec![lref(0)]))
     }
 
     fn execute(
@@ -507,10 +514,11 @@ impl CallGlobal1 for ForceWhnf {}
 mod tests {
     use crate::eval::{
         intrinsics,
+        machine::intrinsic::StgIntrinsic,
         memory::syntax::Native,
         stg::{
             syntax::dsl::{
-                app, app_bif, box_num, gref, let_, letrec_, local, lref, num, unbox_num, value,
+                app, app_bif, box_num, let_, letrec_, local, lref, num, unbox_num, value,
             },
             testing,
         },
@@ -541,10 +549,7 @@ mod tests {
         let syntax = letrec_(
             vec![value(box_num(42))],
             let_(
-                vec![value(app(
-                    gref(intrinsics::index("__FORCE_WHNF").unwrap()),
-                    vec![lref(0)],
-                ))],
+                vec![value(app(ForceWhnf.gref(), vec![lref(0)]))],
                 unbox_num(local(0), local(0)),
             ),
         );
@@ -572,7 +577,7 @@ mod tests {
                 intrinsics::bif_index_of("ADD"),
                 vec![num(3), num(4)],
             ))],
-            app_bif(intrinsics::bif_index_of("__FORCE_WHNF"), vec![lref(0)]),
+            app_bif(ForceWhnf.bif_index(), vec![lref(0)]),
         );
 
         let mut m = testing::machine(rt.as_ref(), syntax);
