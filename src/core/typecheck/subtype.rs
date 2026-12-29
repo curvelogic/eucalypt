@@ -377,13 +377,19 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
                 return false;
             }
 
-            if !t_is_effectively_open && s_is_open {
-                // A literal's open row against a closed target, when every
-                // source field is one the target names (see `is_arg_subtype`).
-                let literal_row_ok = assumed.literal_rows
-                    && s_rows.is_empty()
-                    && s_fields.keys().all(|k| t_fields.contains_key(k));
-                if !literal_row_ok {
+            // A closed target has exactly the fields it names, so a source
+            // that has, or may have, any other is not a subtype of it. An
+            // argument with an optional extra is allowed, as an annotated
+            // value is (see `is_consistent_co`).
+            if !t_is_effectively_open {
+                let has_extra = s_fields.iter().any(|(k, fp)| {
+                    !t_fields.contains_key(k) && (fp.is_required() || !assumed.literal_rows)
+                });
+                if has_extra {
+                    return false;
+                }
+                // A literal's open row is allowed (see `is_arg_subtype`).
+                if s_is_open && !(assumed.literal_rows && s_rows.is_empty()) {
                     return false;
                 }
             }
@@ -732,7 +738,7 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
             Type::Record {
                 fields: t_fields,
                 open: t_open,
-                rows: _,
+                rows: t_rows,
             },
         ) => {
             let s_is_open = *s_open || !s_rows.is_empty();
@@ -749,12 +755,15 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
             if !shared_ok {
                 return false;
             }
-            // If t is closed, s must not have required fields that t doesn't mention.
-            // Optional extra fields in s are fine (they may be absent).
-            let s_has_required_extra = s_fields
+            // A closed target has exactly the fields it names, so a source
+            // known to have another is inconsistent with it, whether or not
+            // the source is itself open.  An optional extra may be absent,
+            // and an open row's unseen fields may not exist: neither is known
+            // to conflict.
+            let has_known_extra = s_fields
                 .iter()
                 .any(|(k, fp)| !t_fields.contains_key(k) && fp.is_required());
-            *t_open || !s_has_required_extra || s_is_open
+            *t_open || !t_rows.is_empty() || !has_known_extra
         }
 
         // block consistency.
@@ -857,6 +866,7 @@ pub fn is_abstract_hkt_app(t: &Type) -> bool {
 mod tests {
     use super::*;
     use crate::core::typecheck::types::{FieldPresence, Kind, Type, TypeVarId};
+    use std::collections::BTreeMap;
 
     fn var(name: &str) -> Type {
         Type::var(TypeVarId(name.to_string()))
@@ -1069,7 +1079,7 @@ mod tests {
         let elem = Type::Tuple(vec![
             Type::LiteralSymbol("div".to_string()),
             Type::Record {
-                fields: std::collections::BTreeMap::new(),
+                fields: BTreeMap::new(),
                 open: true,
                 rows: vec![],
             },
@@ -1080,7 +1090,7 @@ mod tests {
             vec![
                 Type::Symbol,
                 Type::Record {
-                    fields: std::collections::BTreeMap::new(),
+                    fields: BTreeMap::new(),
                     open: true,
                     rows: vec![],
                 },
@@ -1098,7 +1108,7 @@ mod tests {
             vec![
                 Type::Symbol,
                 Type::Record {
-                    fields: std::collections::BTreeMap::new(),
+                    fields: BTreeMap::new(),
                     open: true,
                     rows: vec![],
                 },
@@ -1180,8 +1190,30 @@ mod tests {
     fn record_width_subtyping() {
         let wider = closed(&[("x", Type::Number), ("y", Type::String)]);
         let narrower = closed(&[("x", Type::Number)]);
-        assert!(is_subtype(&wider, &narrower));
+        assert!(is_subtype(&wider, &open(&[("x", Type::Number)])));
         assert!(!is_subtype(&narrower, &wider));
+    }
+
+    #[test]
+    fn closed_record_rejects_known_extra_fields() {
+        let two = [("x", Type::Number), ("y", Type::String)];
+        let target = closed(&[("x", Type::Number)]);
+        for source in [closed(&two), open(&two)] {
+            assert!(!is_subtype(&source, &target));
+            assert!(!is_arg_subtype(&source, &target));
+            assert!(!is_consistent(&source, &target));
+            assert!(!is_consistent(&list(source.clone()), &list(target.clone())));
+        }
+        // An open row's unseen fields are not known to conflict.
+        assert!(is_consistent(&open(&[("x", Type::Number)]), &target));
+        // A row variable takes in the extra fields.
+        let row = Type::Record {
+            fields: BTreeMap::from([("x".into(), FieldPresence::Required(Type::Number))]),
+            open: false,
+            rows: vec![TypeVarId("r".into())],
+        };
+        assert!(is_subtype(&closed(&two), &row));
+        assert!(is_consistent(&closed(&two), &row));
     }
 
     #[test]

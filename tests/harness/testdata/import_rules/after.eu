@@ -1,0 +1,2 @@
+{ import: "one/h.eu" }
+after-redefinition: which

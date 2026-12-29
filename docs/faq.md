@@ -66,7 +66,7 @@ cat data.yaml | eu - transform.eu -j > output.json
 ```
 
 With no other input, `eu` reads standard input by itself. Once you name a
-file or use `-e`, add `-` to read it. Use `-e` to specify an expression to
+file, add `-` to read it. Use `-e` to specify an expression to
 evaluate against the input data.
 
 ### How do I pass arguments to a eucalypt program?

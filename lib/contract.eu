@@ -183,6 +183,7 @@ validate(spec, data):
          , tag = :t-record      => record-check(node, r0, open-flag(rest), path, v)
          , tag = :t-union       => union-check(node, rest, path, v)
          , tag = :t-partial     => partial-check(r0, path, v)
+         , tag = :t-fallible    => walk(r0, path, v)
          , tag = :t-fn          => fn-check(node, path, v)
          , tag = :t-lit-str     => lit-check(node, r0, path, v)
          , tag = :t-lit-sym     => lit-check(node, r0, path, v)

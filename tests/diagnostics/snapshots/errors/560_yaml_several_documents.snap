@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user testdata/several_documents.yaml:3:1
+primary: user tests/harness/errors/testdata/several_documents.yaml:3:1
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: invalid yaml or json syntax: there is more than one document (each begins with `---`), and eucalypt reads only one from a file
-  ┌─ testdata/several_documents.yaml:3:1
+  ┌─ tests/harness/errors/testdata/several_documents.yaml:3:1
   │
 3 │ ---
   │ ^
