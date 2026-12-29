@@ -350,8 +350,8 @@ so each needs two reviews.
    model that copies. Another puts old versions through every reader: output in
    each format, conversion, slices, sampling and error messages. The programs
    in §3 are benches: the cups, the named start, the results held and dropped,
-   and the loop that tries and drops, at several lengths, 80 among them. Memory is compared by max RSS, since peak
-   blocks leave out a copy larger than a block.
+   and the loop that tries and drops, at several lengths, 80 among them. Memory
+   is compared by max RSS, since peak blocks leave out a copy larger than a block.
 2. **`memo`:** the cell, keys that keep `1` and `1.0` apart, the types, the
    warning, and the guide's *Memoising discovered states* rewritten to use it.
 
