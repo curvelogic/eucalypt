@@ -1,0 +1,2 @@
+` "A list where an array is taken: an error that says so, with a code and a place"
+r: arr.shape([1])

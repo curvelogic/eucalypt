@@ -7,9 +7,9 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 1
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/426_array_sum_not_array.eu:2:14
-help-lines: 2
+help-lines: 0
 note-lines: 0
 secondary-labels: 0
 trace-frames: 1
@@ -24,9 +24,7 @@ warning: argument type does not match function parameter
 2 │ r: [1, 2, 3] arr.sum(0)
   │    ^^^^^^^^^ expected array, found (number, number, number)
 
-error: expected a primitive value but found a list
-  help: to access elements, use 'head' (first element) or 'xs !! n' (nth element)
-  help: to convert a list of strings to a single string, use 'str.join-on'
+error[EU-EVAL-TYPE]: type mismatch: expected array, found list
   ┌─ tests/harness/errors/426_array_sum_not_array.eu:2:14
   │
 2 │ r: [1, 2, 3] arr.sum(0)

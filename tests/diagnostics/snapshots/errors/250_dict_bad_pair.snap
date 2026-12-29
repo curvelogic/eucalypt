@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 1
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/250_dict_bad_pair.eu:2:9
 help-lines: 0
 note-lines: 0
@@ -24,7 +24,7 @@ warning: argument type does not match function parameter
 2 │ result: dict.of[[1, 2], [3, 4, 5]] dict.size
   │                ^^^^^^^^^^^^^^^^^^^ expected [(a, b)], found [(number, number) | (number, number, number)]
 
-error: invalid dict entry: expected a [key, value] pair, found a list of 3 elements
+error[EU-EVAL-TYPE]: invalid dict entry: expected a [key, value] pair, found a list of 3 elements
   ┌─ tests/harness/errors/250_dict_bad_pair.eu:2:9
   │
 2 │ result: dict.of[[1, 2], [3, 4, 5]] dict.size

@@ -1521,12 +1521,18 @@ pub enum ExecutionError {
     /// complete message, naming the function.
     #[error("{1}")]
     ArrayArgument(Smid, String),
-    /// A negative array coordinate, axis, index or dimension:
-    /// `(function and what, value)`, e.g. `("arr.slice index", -1)`.
+    /// A negative coordinate, axis, index or dimension of an array, or index
+    /// of a vec: `(function and what, value)`, e.g. `("arr.slice index", -1)`.
     #[error("{} {} must be non-negative", .1, display_f64(*.2))]
-    ArrayNegativeIndex(Smid, String, f64),
+    NegativeIndex(Smid, String, f64),
     #[error("{} {} must be an integer", .1, display_f64(*.2))]
-    ArrayNonIntegerIndex(Smid, String, f64),
+    NonIntegerIndex(Smid, String, f64),
+    /// `vec.nth` of an index past the end of the vec: `(index, length)`.
+    #[error("vec.nth index {} out of range for vec of length {2}", display_f64(*.1))]
+    VecIndexOutOfRange(Smid, f64, usize),
+    /// A bound that no random integer is below, or that is not an integer.
+    #[error("random.int bound must be a whole number greater than 0, found {}", display_number(.1))]
+    RandomIntBound(Smid, Number),
     /// A number of nodes no graph may have: `(function, number given,
     /// maximum)`.
     #[error(
@@ -1709,8 +1715,10 @@ impl HasSmid for ExecutionError {
             ExecutionError::ArrayShapeMismatch(s, _) => *s,
             ExecutionError::ArrayElement(s, _) => *s,
             ExecutionError::ArrayArgument(s, _) => *s,
-            ExecutionError::ArrayNegativeIndex(s, _, _) => *s,
-            ExecutionError::ArrayNonIntegerIndex(s, _, _) => *s,
+            ExecutionError::NegativeIndex(s, _, _) => *s,
+            ExecutionError::VecIndexOutOfRange(s, _, _) => *s,
+            ExecutionError::RandomIntBound(s, _) => *s,
+            ExecutionError::NonIntegerIndex(s, _, _) => *s,
             ExecutionError::GraphNodeCount(s, _) => *s,
             ExecutionError::ArrayTooLarge(s, _, _, _) => *s,
             ExecutionError::ArrayTooManyDimensions(s, _, _, _) => *s,
@@ -2316,6 +2324,13 @@ impl ExecutionError {
                         .to_string(),
                 ]
             }
+            ExecutionError::RandomIntBound(_, bound) if bound.as_f64() == Some(0.0) => {
+                vec![
+                    "'random.choice' of an empty list asks for one below 0: test the list with \
+                     'nil?' first"
+                        .to_string(),
+                ]
+            }
             ExecutionError::ListIndexOutOfBounds(_, _) => {
                 vec![
                     "use 'nth(n, list)' only when you know the list has at least n+1 elements"
@@ -2537,16 +2552,21 @@ impl ExecutionError {
             // empirically the most common trigger — a prelude/native
             // function's declared-argument-type check (`str.letters(42)`).
             // All three are ordinary "wrong type of value" mistakes a user
-            // would recognise as a type mismatch. It never fires for function
-            // values: those have no data tag and get their own
-            // `CannotReturnFunToCase`, a genuinely different message shape
-            // ("received a function where X was expected", with its own
-            // precedence-related help note), which stays deliberately
-            // uncoded here — extending to it would be the kind of scope
-            // creep eu-1tkk.7.37 avoided. Left undecided by eu-1tkk.7.37
-            // ("even NoBranchForDataTag ... is deliberately left uncoded");
-            // decided and added after investigation by eu-1tkk.7.44.
+            // would recognise as a type mismatch (eu-1tkk.7.44).
             ExecutionError::NoBranchForDataTag(..) => Some("EU-EVAL-TYPE"),
+            // The same mistake where the value found is a function: "type
+            // mismatch: received a function where X was expected".
+            ExecutionError::CannotReturnFunToCase(..) => Some("EU-EVAL-TYPE"),
+            // A structured value where a number, string or symbol was needed.
+            ExecutionError::NotValue(..) => Some("EU-EVAL-TYPE"),
+            // Something other than a list given to `head` or `tail`.
+            ExecutionError::HeadOfNonList(..) => Some("EU-EVAL-TYPE"),
+            ExecutionError::TailOfNonList(..) => Some("EU-EVAL-TYPE"),
+            // Values of two types, or of a type with no order, compared.
+            ExecutionError::ComparisonTypeMismatch(..) => Some("EU-EVAL-TYPE"),
+            // A value of the wrong type given as a dict key or entry.
+            ExecutionError::BadDictKey(..) => Some("EU-EVAL-TYPE"),
+            ExecutionError::BadDictPair(..) => Some("EU-EVAL-TYPE"),
             // A value of the wrong type given as a set or vec element.
             ExecutionError::InvalidElement(..) => Some("EU-EVAL-TYPE"),
             // A value of the wrong type given as an array element.

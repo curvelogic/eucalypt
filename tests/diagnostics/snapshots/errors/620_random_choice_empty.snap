@@ -1,0 +1,56 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/620_random_choice_empty
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/620_random_choice_empty.eu
+prelude-modes: divergent
+
+=== blob prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/620_random_choice_empty.eu:2:4
+help-lines: 0
+note-lines: 1
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: random.int bound must be a whole number greater than 0, found 0
+  ┌─ tests/harness/errors/620_random_choice_empty.eu:2:4
+  │
+2 │ r: random.eval(random.choice([]), random.stream(1))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │    │
+  │    called from here
+  │
+  = 'random.choice' of an empty list asks for one below 0: test the list with 'nil?' first
+  = while evaluating (outermost first):
+    - r at 620_random_choice_empty.eu:2:4
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/620_random_choice_empty.eu:2:4
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: random.int bound must be a whole number greater than 0, found 0
+  ┌─ tests/harness/errors/620_random_choice_empty.eu:2:4
+  │
+2 │ r: random.eval(random.choice([]), random.stream(1))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = 'random.choice' of an empty list asks for one below 0: test the list with 'nil?' first
+  = while evaluating (outermost first):
+    - r at 620_random_choice_empty.eu:2:4
