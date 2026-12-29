@@ -48,13 +48,13 @@ Start](quick-start.md) for notes on installation.
 
 Here is a simple one:
 
-```eu
+```eu,file=test.eu
 target-zones: ["a", "b", "c"] map("eu-west-1{}")
 ```
 
 You can put this in a file named `test.eu` and run it with just:
 
-```shell
+```sh
 eu test.eu
 ```
 
@@ -72,7 +72,7 @@ here, this example could just as easily be embedded directly in a YAML
 file using the `!eu` tag. Pop the following in a `test.yaml` file and
 process it with: `eu test.yaml`. You'll get the same result.
 
-```yaml
+```yaml,file=test.yaml
 target-zones: !eu ["a", "b", "c"] map("eu-west-1{}")
 ```
 
@@ -144,7 +144,7 @@ The whole line is a **declaration**. Declarations come in several
 types - this one is a **property declaration**. A **block** is written
 as a sequence of declarations enclosed in braces. For example:
 
-```eu,notest
+```eu
 {
   w: "foo" # a string
   x: 3     # a whole number
@@ -161,8 +161,8 @@ Unlike JSON, commas are not needed to separate declarations. Instead,
 the eucalypt parser determines the declarations mainly based on the
 location of colons. You can write:
 
-```eu,notest
-{ x: 1 increment negate y: 2 }
+```eu
+{ x: 1 inc negate y: 2 }
 ```
 
 ...and eucalypt knows it's two declarations.
@@ -236,11 +236,7 @@ see them in the YAML or JSON that eucalypt produces.
 
 The braces in the definition of `character` are there to delimit the
 resulting block - *not* to define a function body. A function that
-returned a number would not need them:
-
-```eu
-inc(x): x + 1 # this defines an increment function
-```
+returned a number would not need them, as in `inc(x): x + 1`.
 
 The next important ingredient in this example is *block catenation*.
 
@@ -265,7 +261,8 @@ and
 
 In our example, the resulting YAML is just:
 
-```yaml
+<!-- notest: the time changes with every run -->
+```yaml,notest
 prentice:
   resource-name: Pirate Prentice
   created: 1526991765
@@ -327,13 +324,13 @@ functions, block anaphora and standard prelude functions.
 On macOS you can install the `eu` command line tools using Homebrew
 with:
 
-```shell
+```sh
 brew install curvelogic/homebrew-tap/eucalypt
 ```
 
 Check the version you are running with:
 
-```shell
+```sh
 eu version
 ```
 
@@ -344,38 +341,39 @@ easy to use in pipelines in combination with other tools like `jq`.
 The simplest usage is to specify a eucalypt file to evaluate and leave
 the default render format (YAML) and output (standard out) alone.
 
-```shell
-> eu test.eu
+```sh
+eu test.eu
 ```
 
-`eu` with no arguments will generally be taken to specify that input
-is coming from standard in. So the above is equivalent to:
+`eu` with no arguments reads YAML or JSON from standard in. To read
+eucalypt source from there, say so, and the result is that of the
+command above:
 
-```shell
-> cat test.eu | eu
+```sh
+cat test.eu | eu eu@-
 ```
 
 There is an `-x` switch to control output format explicitly (setting
 "yaml", "json", "text", "csv" or "eu") but for the very common case of
 requiring JSON output there is a shortcut:
 
-```shell
-> eu test.eu -j
+```sh
+eu test.eu -j
 ```
 
 You can, of course, redirect standard output to a file but if you
 specify the output file explicitly (with `-o`), `eu` will infer the
 output format from the extension:
 
-```shell
-> eu test.eu -o output.json # equivalent to eu test.eu -j > output.json
+```sh
+eu test.eu -o output.json # equivalent to eu test.eu -j > output.json
 ```
 
 Small snippets of eucalypt can be passed in directly using the `-e`
 switch.
 
-```shell
-> eu -e '{ a: 8 * 8 }'
+```sh
+eu -e '{ a: 8 * 8 }'
 ```
 
 The fact that eucalypt makes relatively infrequent use of single
@@ -402,8 +400,8 @@ last options give a simple way to pick values out of structured data
 which can be very handy for "querying" services that return YAML or
 JSON data. The `-` reads standard input.
 
-```shell
-> aws s3api list-buckets | eu - -e 'Buckets map(lookup(:Name))'
+```sh
+aws s3api list-buckets | eu - -e 'Buckets map(lookup(:Name))'
 ```
 
 There is much more to this story. For instance `eu` can:

@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/385_identity_primitive_operand.eu:2:13
 help-lines: 0
@@ -18,11 +18,19 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '>': no matching overload
+  ┌─ tests/harness/errors/385_identity_primitive_operand.eu:2:4
+  │
+2 │ r: identity > 3
+  │    ^^^^^^^^ expected number | string | symbol | datetime, found a → a
+
 error[EU-EVAL-TYPE]: type mismatch: expected a primitive value, found a function
   ┌─ tests/harness/errors/385_identity_primitive_operand.eu:2:13
   │
 2 │ r: identity > 3
-  │             ^
+  │    -------- ^
+  │    │
+  │    expected number | string | symbol | datetime, found a → a
   │
   = a function value cannot be used directly here; it must first be called with all of its remaining arguments
   = while evaluating (outermost first):

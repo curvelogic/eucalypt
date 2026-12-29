@@ -143,6 +143,15 @@ then validate the result (looking for a `RESULT` key, by default).
 one, in the order given. A directory contributes each test file in it,
 in name order; with no arguments the current directory is tested.
 
+<!-- doctest file=parsing.eu
+` { target: :test } t: { RESULT: :PASS }
+-->
+<!-- doctest file=solver.eu
+` { target: :test } t: { RESULT: :PASS }
+-->
+<!-- doctest file=tests/more.eu
+` { target: :test } t: { RESULT: :PASS }
+-->
 ```sh
 eu test parsing.eu solver.eu tests/
 ```
@@ -217,6 +226,7 @@ A target that stops with an error fails, even if its validator passes
 the evidence, unless the validator reads `exit`. So a test that expects
 or allows an error must say so:
 
+<!-- notest: `eu test` runs this; `eu` stops with the error it expects -->
 ```eu,notest
 ` "the run fails with the right message"
 rejected(context):

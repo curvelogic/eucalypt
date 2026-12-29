@@ -64,20 +64,20 @@ have-email: people filter(_ ~ :email ✓)
 
 ```yaml
 people:
-- name: Alice
-  email: alice@example.com
-- name: Bob
-- name: Charlie
-  email: charlie@example.com
+  - name: Alice
+    email: alice@example.com
+  - name: Bob
+  - name: Charlie
+    email: charlie@example.com
 emails:
-- alice@example.com
-- ~
-- charlie@example.com
+  - alice@example.com
+  - ~
+  - charlie@example.com
 have-email:
-- name: Alice
-  email: alice@example.com
-- name: Charlie
-  email: charlie@example.com
+  - name: Alice
+    email: alice@example.com
+  - name: Charlie
+    email: charlie@example.com
 ```
 
 ### Mixing `~` and `.`
@@ -85,12 +85,14 @@ have-email:
 Both `~` and `.` have the same precedence (90). Use `.` for keys
 you know exist and `~` for keys that might not:
 
-```eu,notest
+```eu
+config: { server: { db: { host: "localhost" } } }
+
 # Known structure, optional leaf
-config.server.db ~ :ssl-cert
+config.server.db ~ :ssl-cert  # => null
 
 # Entirely optional path
-config ~ :cache ~ :host
+config ~ :cache ~ :host       # => null
 ```
 
 If `~` returns `null` and you then use `.` on it, you get an error
@@ -182,23 +184,27 @@ with-host: servers filter(match?{host: any?})
 
 ```yaml
 servers:
-- host: 10.0.0.1
-  port: 8080
-- name: cache
-- host: 10.0.0.2
-  port: 5432
+  - host: 10.0.0.1
+    port: 8080
+  - name: cache
+  - host: 10.0.0.2
+    port: 5432
 with-host:
-- host: 10.0.0.1
-  port: 8080
-- host: 10.0.0.2
-  port: 5432
+  - host: 10.0.0.1
+    port: 8080
+  - host: 10.0.0.2
+    port: 5432
 ```
 
 Use `when` for conditional transformation — apply a function only
 when the data matches a pattern, otherwise pass through unchanged:
 
-```eu,notest
-data when(match?{host: any?, port: any?}, .("{host}:{port}"))
+```eu
+address({host port}): "{host}:{port}"
+endpoint?: match?{host: any?, port: any?}
+
+{host: "10.0.0.1", port: 8080} when(endpoint?, address)  # => "10.0.0.1:8080"
+{name: "cache"} when(endpoint?, address)                 # => {name: "cache"}
 ```
 
 ### Deep Structural Queries
@@ -206,12 +212,19 @@ data when(match?{host: any?, port: any?}, .("{host}:{port}"))
 Combine `match?` with `deep-fold` to find matching nodes at any
 depth:
 
-```eu,notest
+```eu
 # Find all blocks with both host and port keys
 find-endpoints(data): {
   emit(s, v): if(v match?{host: any?, port: any?}, [v], [])
   next(s, k): null
 }.(deep-fold(emit, next, null, data))
+
+services: {
+  web: { host: "10.0.0.1", port: 8080 }
+  stores: { db: { host: "10.0.0.2", port: 5432 } }
+}
+
+services find-endpoints map(.host)  # => ["10.0.0.1", "10.0.0.2"]
 ```
 
 ## Lenses and Traversals
@@ -228,13 +241,13 @@ within a data structure. Once defined, the same lens can *get*
 the value at that position, *set* it to a new value, or *modify*
 it with a function — always returning the complete updated structure.
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 ```
 
 ### Define Once, Use for Get and Set
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # Define a lens once — it describes WHERE to look, not WHAT to do
@@ -262,7 +275,7 @@ is preserved automatically.
 Compose with `∘` (read right to left) or use the `‹›` bracket
 shorthand:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # These are equivalent:
@@ -280,7 +293,7 @@ targets all list elements; `filtered(pred)` targets only matching
 ones. Crucially, they compose with lenses — so you can target a
 specific field across every element:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 records: [{name: "a", score: 10}, {name: "b", score: 20}, {name: "c", score: 30}]
@@ -312,15 +325,23 @@ is preserved through every transformation.
 want to *replace* rather than *transform*, use the `->` const
 operator — `-> value` ignores its argument and returns `value`:
 
-```eu,notest
+<!-- doctest setup
+{ import: "lens.eu" }
+config: { server: { db: { host: "localhost", port: 5432 } } }
+records: [{name: "a", score: 10}, {name: "b", score: 20}, {name: "c", score: 5}]
+-->
+```eu
 # Set db host to a fixed value (-> discards the old value)
 config over(‹:server :db :host›, -> "10.0.0.5")
+# => { server: { db: { host: "10.0.0.5", port: 5432 } } }
 
 # Clear all scores
-records over(each ∘ at(:score), -> 0)
+records over(each ∘ at(:score), -> 0) map(.score)
+# => [0, 0, 0]
 
 # Also useful with when — replace matching data entirely
-data when(match?{status: "draft"}, -> {status: "published"})
+{status: "draft"} when(match?{status: "draft"}, -> {status: "published"})
+# => {status: "published"}
 ```
 
 ### Working with All Foci as a List
@@ -330,9 +351,10 @@ group* rather than individually — sorting them, reversing them, or
 replacing them with a specific list. `parts-of(traversal)` turns a
 traversal into a lens that focuses on the list of all foci:
 
-```eu,notest
+```eu
 # Sort all scores (the list [10, 20, 5] is sorted, then distributed back)
-records over(parts-of(each ∘ at(:score)), sort-nums)
+records over(parts-of(each ∘ at(:score)), sort-nums) map(.score)
+# => [5, 10, 20]
 
 # Reverse the y values in a deep structure
 data: {x: [{y: 1}, {y: 2}, {y: 3}]}
