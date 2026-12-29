@@ -234,6 +234,7 @@ impl GcScannable for BcClosure {
     }
 }
 
+#[deny(clippy::wildcard_enum_match_arm)]
 impl GcScannable for BcValue {
     fn scan<'a>(
         &'a self,
