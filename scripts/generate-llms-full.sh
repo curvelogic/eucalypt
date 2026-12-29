@@ -41,7 +41,10 @@ files=$(sed -n 's/.*](\([^)]*\.md\)).*/\1/p' "$DOC_DIR/SUMMARY.md")
             echo ""
         fi
 
-        cat "$DOC_DIR/$f"
+        # Comments that instruct test-doc-examples.py are not for readers.
+        awk '/^<!-- (doctest|notest)/ { skip = 1 }
+             !skip
+             /-->/ { skip = 0 }' "$DOC_DIR/$f"
     done
 
 } > "$OUTPUT"
