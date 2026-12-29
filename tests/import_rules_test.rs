@@ -238,6 +238,52 @@ fn an_expression_can_import_a_pipe() {
 
 #[cfg(unix)]
 #[test]
+fn an_expression_leaves_standard_input_to_an_import_that_names_its_path() {
+    let dir = project(&[
+        ("in", b"a: 1\nb: 2\n"),
+        (
+            "path.eu",
+            b"{ import: \"s=text-stream@/dev/stdin\" }\nn: s count",
+        ),
+    ]);
+    // Standard input is a pipe, and is also at `/dev/fd/7`.
+    let script = r#"cat in | { exec 7<&0; exec "$0" -x text -e "$1"; }"#;
+    for (import, value) in [
+        ("s=text-stream@/dev/stdin", "s count"),
+        ("s=text-stream@/dev/fd/0", "s count"),
+        ("s=text-stream@/dev/fd/7", "s count"),
+        ("s=yaml@/dev/stdin", "s.b"),
+        ("path.eu", "n"),
+    ] {
+        let expression = format!("{{ {{ import: \"{import}\" }} v: {value} }}.v");
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", script, env!("CARGO_BIN_EXE_eu"), &expression])
+            .current_dir(dir.path());
+        let output = run_with_deadline(command, HANG_DEADLINE).expect("eu does not hang");
+        assert_prints(&output, "2");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_expression_leaves_standard_input_to_source_from_a_pipe() {
+    let dir = project(&[
+        ("in", b"a: 1\nb: 2\n"),
+        ("piped.eu", b"{ import: \"s=text-stream@-\" }\nn: s count"),
+    ]);
+    let script = r#"cat piped.eu | { exec 7<&0; cat in | exec "$0" -x text -e "$1"; }"#;
+    let expression = "{ { import: \"eu@/dev/fd/7\" } v: n }.v";
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", script, env!("CARGO_BIN_EXE_eu"), expression])
+        .current_dir(dir.path());
+    let output = run_with_deadline(command, HANG_DEADLINE).expect("eu does not hang");
+    assert_prints(&output, "2");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_pipe_cannot_be_read_as_two_streams() {
     let dir = project(&[
         ("rows", b"{\"a\":1}\n{\"a\":2}\n"),

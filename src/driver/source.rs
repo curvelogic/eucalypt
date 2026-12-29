@@ -137,6 +137,35 @@ impl FsInput {
     }
 }
 
+/// Whether the file at `path` is standard input under another name, such as
+/// `/dev/stdin`. A regular file that standard input is redirected from is not:
+/// it can be read as well as standard input.
+#[cfg(unix)]
+fn is_stdin(path: &Path) -> bool {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::MetadataExt;
+
+    let names = ["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"];
+    if names.iter().any(|name| path == Path::new(name)) {
+        return true;
+    }
+    let stdin = || {
+        let stdin = io::stdin().as_fd().try_clone_to_owned()?;
+        std::fs::File::from(stdin).metadata()
+    };
+    match (path.metadata(), stdin()) {
+        (Ok(file), Ok(stdin)) => {
+            !file.is_file() && (file.dev(), file.ino()) == (stdin.dev(), stdin.ino())
+        }
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn is_stdin(_path: &Path) -> bool {
+    false
+}
+
 fn could_not_be_read(name: &str, error: io::Error) -> EucalyptError {
     EucalyptError::FileCouldNotBeRead(name.to_string(), Some(error.to_string()))
 }
@@ -477,11 +506,19 @@ impl SourceLoader {
         self
     }
 
-    /// Whether a file loaded so far imports standard input.
-    pub fn imports_stdin(&self) -> bool {
+    /// Whether a file loaded so far imports standard input, by any name, or
+    /// may do so through eucalypt source that was left unread.
+    pub fn may_import_stdin(&self) -> bool {
         self.resolved_imports
             .values()
-            .any(|import| *import.locator() == Locator::StdIn)
+            .any(|import| match import.locator() {
+                Locator::StdIn => true,
+                Locator::Fs(path) => {
+                    (import.format() == "eu" && self.is_skipped(import))
+                        || self.found_file(path).is_some_and(is_stdin)
+                }
+                _ => false,
+            })
     }
 
     /// Whether `import` is left for another loader to read.

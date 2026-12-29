@@ -1035,8 +1035,9 @@ fn stdin_input() -> Input {
 }
 
 /// Whether `expression`, or a file it imports, imports standard input, in a
-/// form of its own.
-fn imports_stdin(expression: &str, lib_path: &[PathBuf]) -> bool {
+/// form of its own. Eucalypt source that it imports from a pipe can be read only
+/// once, by the run, so standard input is left to that source.
+fn may_import_stdin(expression: &str, lib_path: &[PathBuf]) -> bool {
     use rowan::ast::AstNode;
     let parsed = crate::syntax::rowan::parse_expr(expression);
     let imports = crate::syntax::import::scrape_imports(parsed.tree().syntax());
@@ -1050,7 +1051,7 @@ fn imports_stdin(expression: &str, lib_path: &[PathBuf]) -> bool {
     let mut loader = crate::driver::source::SourceLoader::new(lib_path).without_imported_data();
     // An error here is reported when the expression is loaded to be run.
     let _ = loader.load(&Input::from(Locator::Cli(expression.to_string())));
-    loader.imports_stdin()
+    loader.may_import_stdin()
 }
 
 /// Whether standard input is piped and holds anything. An expression needs no
@@ -1389,7 +1390,7 @@ impl EucalyptOptions {
         let mut options = EucalyptOptions::from(cli);
         if let Some(expression) = &options.evaluate {
             if options.explicit_inputs.is_empty()
-                && !imports_stdin(expression, &options.lib_path)
+                && !may_import_stdin(expression, &options.lib_path)
                 && has_piped_text()
             {
                 options.prepend_input(stdin_input());
