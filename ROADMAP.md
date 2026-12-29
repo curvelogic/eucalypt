@@ -820,8 +820,8 @@ types reuse one `GcScannable` array impl, so the collector surface is small.
   O(log n). Constructors follow the collection naming rule (`dict.of`, alias
   `dict.from-list`, as `vec.of`/`set.of`, eu-oaz72.32). A hash structure (CHAMP) may
   follow later as a separate decision, e.g. for DS1.
-- **DS4 Fast vec updates and a memo combinator** *(design drafted 2026-12-29,
-  eu-kc98.1; building it is proposed for 0.18)*. `vec.assoc`, a pure update done
+- **DS4 Fast vec updates and a memo combinator** *(design agreed 2026-12-29,
+  eu-kc98.1; to be built in 0.18)*. `vec.assoc`, a pure update done
   in place on the newest version of a vec, and `memo(f)`, for states discovered
   during recursion. The design advises against ST-style storage confined to a
   block and against Clojure-style transients: neither can beat `vec.assoc`, and
