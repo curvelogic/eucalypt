@@ -22,8 +22,11 @@ pub type TypeEnv = HashMap<String, Type>;
 /// Used to build symbol tables for go-to-definition and hover on imported
 /// names.
 pub struct ImportedFile {
-    /// The path as the import gives it.
+    /// The path that messages give.
     pub path: PathBuf,
+    /// Where it is imported, and the path as written there: the `path` of the
+    /// importing file, or `None` for the document.
+    pub imported_as: Vec<(Option<PathBuf>, PathBuf)>,
     /// URI of the imported file.
     pub uri: Url,
     /// Its [`canonical_path`]; `None` for a library built into `eu`.

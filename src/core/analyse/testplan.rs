@@ -106,9 +106,9 @@ impl ErrorExpectation {
                  under an `error` diagnostic\nactual stderr:\n{actual_stderr}"
             )
         })?;
-        let matches = actual == wanted
-            || actual.ends_with(&format!("/{wanted}"))
-            || actual.ends_with(&format!("\\{wanted}"));
+        // A sidecar has one form of path for every host OS.
+        let shown = actual.replace('\\', "/");
+        let matches = shown == wanted || shown.ends_with(&format!("/{wanted}"));
         if matches {
             Ok(())
         } else {
@@ -705,6 +705,10 @@ pub mod tests {
         assert!(exp.validate_location("100_x.eu", LABELLED_STDERR).is_ok());
         let exp = ErrorExpectation::parse("exit: 1\nlocation: \"100_x.eu:4:9\"\n").unwrap();
         assert!(exp.validate_location("other.eu", LABELLED_STDERR).is_ok());
+        // Windows writes the path its own way
+        let exp = ErrorExpectation::parse("exit: 1\nlocation: \"data/x.eu:4:9\"\n").unwrap();
+        let stderr = "error: bad\n  ┌─ \\\\?\\D:\\a\\data\\x.eu:4:9\n";
+        assert_eq!(exp.validate_location("other.eu", stderr), Ok(()));
     }
 
     #[test]

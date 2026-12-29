@@ -456,8 +456,8 @@ A `Partial(T)` constructor for functions that can produce
 `ExecutionError`s — `head`, `lookup` (if we want), `//=` assertions on
 mismatch. Acts like Maybe at the type level. The runtime cost is zero
 (errors propagate already); the benefit is documentation and a hint
-for tooling. Probably write as `T?` in the DSL:
-`head : [a] -> a?` (sugar for `a | execution-error`).
+for tooling. Written `T!` in the DSL:
+`head : [a] -> a!` (sugar for `a | execution-error`).
 
 #### H6c. Determinism / capability tracking
 

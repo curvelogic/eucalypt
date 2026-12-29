@@ -7,6 +7,12 @@ use super::Desugarer;
 /// Various AST types are desugarable into core expressions
 pub trait Desugarable {
     fn desugar(&self, _: &mut Desugarer) -> Result<RcExpr, CoreError>;
+
+    /// The names it binds for a file that imports it, and those that it
+    /// imports others under, each as often as it is bound.
+    fn bound_names(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Content for desugaring
@@ -37,5 +43,9 @@ impl<'a> Content<'a> {
 impl Desugarable for RcExpr {
     fn desugar(&self, _desugarer: &mut Desugarer) -> Result<RcExpr, CoreError> {
         Ok(self.clone())
+    }
+
+    fn bound_names(&self) -> Vec<String> {
+        super::desugarer::let_names(self)
     }
 }

@@ -315,7 +315,7 @@ impl ServerState {
         self.checked(uri)
             .iter()
             .flat_map(|cached| cached.imports.iter())
-            .map(|import| ImportedUnit::new(import.path.clone(), &import.uri, &import.source))
+            .map(ImportedUnit::new)
             .collect()
     }
 
@@ -1362,6 +1362,7 @@ fn run_pipeline(
             };
             Some(ImportedFile {
                 path: path.clone(),
+                imported_as: loader.imported_as(path),
                 uri,
                 file,
                 source,
@@ -1423,6 +1424,42 @@ mod tests {
         let written = std::fs::read_to_string(path).expect("the prelude is there");
         let resources = crate::driver::resources::Resources::default();
         assert_eq!(Some(&written), resources.get("prelude"));
+    }
+
+    /// Go to definition opens each imported file where it is: beside the file
+    /// that imports it or, failing that, in the working directory. One that is
+    /// open need not have been saved.
+    #[test]
+    fn imported_files_are_at_their_own_paths() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(
+            sub.join("m.eu"),
+            "{ import: [\"h.eu\", \"new.eu\"] }\nm: h + n\n",
+        )
+        .unwrap();
+        std::fs::write(sub.join("h.eu"), "h: 1\n").unwrap();
+        let main = dir.path().join("main.eu");
+        let here = "tests/harness/testdata/import_rules/one/h.eu";
+        let new = crate::driver::source::canonical_path(&sub.join("new.eu"));
+        let new_uri = Url::from_file_path(&new).unwrap();
+        let entry = super::run_pipeline(
+            &format!("{{ import: [\"sub/m.eu\", \"{here}\"] }}\nx: m\n"),
+            Some(&main),
+            &HashMap::from([(new, (new_uri.clone(), "n: 1\n".into()))]),
+        )
+        .unwrap_or_else(|_| panic!("the pipeline succeeds"));
+        let opened: Vec<_> = entry.imports.iter().map(|i| i.uri.clone()).collect();
+        let expected = [
+            sub.join("m.eu"),
+            sub.join("h.eu"),
+            std::env::current_dir().unwrap().join(here),
+        ];
+        let expected = expected.map(|path| Url::from_file_path(path).unwrap());
+        for uri in expected.into_iter().chain([new_uri]) {
+            assert!(opened.contains(&uri), "{uri} is not in {opened:?}");
+        }
     }
 
     /// A deprecated reference inside an imported file must not be reported
