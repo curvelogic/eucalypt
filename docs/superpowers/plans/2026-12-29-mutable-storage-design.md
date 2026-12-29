@@ -101,7 +101,7 @@ So storage is copied, rather than shared, in two cases.
 
 1. **Reading.** Each version counts the steps spent on reading it. When they
    reach the length of the vec, it takes a copy of its own, and is direct from
-   then on.
+   then on. The copy keeps the storage's count of updates, which rule 2 uses.
 2. **Writing.** The *storage* counts the updates made to it, by whichever
    version. When there have been enough, the next update takes a fresh copy,
    leaves the old version its storage, and starts both counts again. Enough is
@@ -109,10 +109,13 @@ So storage is copied, rather than shared, in two cases.
    how many copies that line of storage has made.
 
 The second rule copies at most one element for each update, on average, because
-every copy starts its count again and no update is counted twice. The first
-means that going back and forth between versions costs no more, in the end, than
-a copy for each version that is read. The first read of an old version still
-costs its distance from the newest.
+every copy it makes starts the count again. A copy made by the first rule can
+bring one copy by the second forward, as both storages then hold the same count.
+The reads that led to it have already cost a length of the vec, so the total
+stays in proportion to the work done. The first rule means that going back and
+forth between versions costs no more, in the end, than a copy for each version
+that is read. The first read of an old version still costs its distance from the
+newest.
 
 The count belongs to the storage because a count kept by each version can be
 spent many times: a hundred updates made from one well-used version would take
@@ -121,6 +124,13 @@ the program. In a loop that tries an update, drops it, and makes another, every
 copy could go to the one that is dropped. Runs still repeat exactly. How it is
 mixed matters: the first attempt worked out each number from the last, got stuck
 on one value at some lengths, and leaked there.
+
+The first rule's copy keeps the count for the same reason. Take a loop that
+tries at least as many updates as the vec has cells and then keeps one, as a
+search over every cell does. The tries make the version they start from copy
+itself each time round. If that copy started the count at zero, the kept update
+would always be the first one counted, the newest would never get storage of its
+own, and the loop would leak.
 
 On the program that reads the old row and writes the new, at 16,000 cells:
 
@@ -156,12 +166,18 @@ shapes that could go wrong, all measured on the prototype:
 | the same on a dict | 0.99 s | 194 MB |
 | start named, 1,000,000 steps that each try an update, drop it and make another; 8, 24, 80, 104, 1,000 and 1,017 cells | 11 to 14 s | 65 to 66 MB |
 | the same on a dict, 80 cells | 15.2 s | 65 MB |
+| start named, 8 cells, 400,000 steps that each try 8 updates and then keep one | 21 s | 65 MB |
+| the same if the first rule's copy starts the count at zero | 59 s | 265 MB, and growing |
+| the same on a dict | 28 s | 65 MB |
 
 The bound on copying holds for every program. The one on memory is likely and
-not certain. A simulation of that loop, at every length from 8 to 2,000 and with
-up to eight updates dropped at each step, never held more than 20 lengths' worth
-of small objects. A program whose dropped updates happened to match the sequence
-would hold more.
+not certain. A simulation of both rules covers loops that drop some updates and
+keep one at each step. The dropped ones are made before the kept one, after it,
+or in a chain. It ran at every length from 8 to 2,000 with up to eight dropped,
+and at lengths 8 to 48, 64, 80 and 104 with up to twice the length dropped. It
+never held more than 21 lengths' worth of small objects, nor copied more than
+1.7 elements for each update. A program whose dropped updates happened to match
+the sequence would hold more.
 
 **The worst case** is a program that keeps many old versions and reads them in
 no particular order. Each can end up with a copy of its own, so the memory is
@@ -351,8 +367,9 @@ so each needs two reviews.
    model that copies. Another puts old versions through every reader: output in
    each format, conversion, slices, sampling and error messages. The programs
    in §3 are benches: the cups, the named start, the results held and dropped,
-   and the loop that tries and drops, at several lengths, 80 among them. Memory
-   is compared by max RSS, since peak blocks leave out a copy larger than a block.
+   and the loop that tries and drops, at several lengths, 80 among them, and
+   with as many tries as there are cells. Memory is compared by max RSS, since
+   peak blocks leave out a copy larger than a block.
 2. **`memo`:** the cell, keys that keep `1` and `1.0` apart, the types, the
    warning, and the guide's *Memoising discovered states* rewritten to use it.
 

@@ -215,7 +215,7 @@ where two times are given.
 | `s_named` | 5.76 s (median) | 91,084,164 | 1,046 |
 | `s_inline` | 5.56 s (median) | 91,084,165 | 1,029 |
 | `s_dict` | 6.63 s (median) | 87,143,182 | 1,166 |
-| `s_named`, 3 million updates | 16.94 s | 273,084,164 | 1,046 |
+| `s_named`, 3 million updates | 16.94 s | 273,084,164 | 1,046; 1,045 in the final build |
 | `s_named`, 10 million updates | 65.13 s | 910,084,164 | 1,046 |
 | `s_dict`, 10 million updates | 97.50 s | 870,143,182 | 1,167 |
 
@@ -269,37 +269,136 @@ show the difference for `held` and `drop`.
 | `try_3` | per storage | 7.43 s | 78,684,167 | 1,038 | 66 MB |
 | `try_4` | per storage | 6.94 s | 95,484,168 | 1,033 | 66 MB |
 
-An intermediate build worked out each limit from the last one. At 80 cells it
+**Two later corrections.** An intermediate build worked out each limit from the last one. At 80 cells it
 got stuck on one value, and `tryl_80` peaked at 18,080 blocks. The rounds in §1,
 the 3 and 10 million updates above and the `auto` and `back` figures are from
 that build. Its copies are as rare, and it and the final one agree on `s_named`
 (1,046 and 1,045 blocks) and on every tick count compared.
 
-The simulation: a loop in which each step makes some updates it drops and one it
-keeps, 150 lengths of updates or more, at every length from 1 to 2,000. It
-prints, for lengths of 8 and up, the longest chain a named start could hold:
+In the build that made the table above, a copy made by the *first* rule started
+the count of updates at zero ("resets"). In the patch below it keeps the count
+of the storage it was copied from ("keeps"). The difference shows when a step
+drops at least as many updates as there are cells. One run each, up to three at
+a time:
 
-| dropped at each step | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-|---|---|---|---|---|---|---|---|---|---|
-| longest chain, in lengths | 2.0 | 13.6 | 15.7 | 13.9 | 16.7 | 16.4 | 19.0 | 17.5 | 19.5 |
+| program | first rule's copy | time | ticks | peak blocks | max RSS |
+|---|---|---|---|---|---|
+| `tries_8`, 400,000 steps | resets | 59.2 s | 460,000,844 | 7,406 | 265 MB |
+| `tries_8`, 400,000 steps | keeps | 21.3 s | 460,000,844 | 1,029 | 65 MB |
+| `tries_8`, 1,200,000 steps | keeps | 68.8 s | 1,380,000,844 | 1,029 | 65 MB |
+| `tries_8` on a dict, 400,000 steps | | 27.6 s | 448,801,334 | 1,027 | 65 MB |
+| `after_8`, 400,000 steps | resets | 56.8 s | 460,000,844 | 7,608 | 271 MB |
+| `after_8`, 400,000 steps | keeps | 25.4 s | 460,000,844 | 1,029 | 65 MB |
+| `chain_9`, 400,000 steps | resets | 63.5 s | 484,000,922 | 7,422 | 265 MB |
+| `chain_9`, 400,000 steps | keeps | 20.2 s | 484,000,922 | 1,029 | 65 MB |
+| `chain_9`, 900,000 steps | keeps | 54.0 s | 1,089,000,922 | 1,029 | 65 MB |
+| `tries_30`, 150,000 steps | resets | 37.3 s | 594,902,714 | 2,426 | 111 MB |
+| `tries_30`, 150,000 steps | keeps | 28.9 s | 594,902,714 | 1,028 | 65 MB |
+
+With "keeps", the older programs were run again. `s_named`, `held_16000`,
+`drop_16000` and `tryl_N` at 8, 24, 80, 104, 1,000 and 1,017 cells have the ticks
+and peak blocks of the final build, and 65 to 86 MB. `auto` takes 0.23 s and
+`back` 0.17 s at 16,000 cells. The programs of §2 that check old versions give
+the same answers, the random one also under the collector's checks.
+
+`tries_8`. `tries_30` has 30 for both 8s. `after_8` makes the kept update first,
+with `seq(w, seq(t, …))` in place of `seq(t, seq(w, …))`:
+
+```eu,notest
+` :suppress
+n: 8
+` :suppress
+start: range(0, n) vec.of
+` :suppress
+tries(j, v, acc): (j = 0) then(acc, seq(acc, tries(j - 1, v, acc + (v vec.assoc(j % n, j) vec.nth(5)))))
+` :suppress
+go(i, v): (i = 0) then(v, { t: tries(8, v, 0) w: v vec.assoc(i % n, i) }.(seq(v, seq(t, seq(w, go(i - 1, w))))))
+` :target
+r: go(400000, start) vec.nth(5)
+```
+
+`chain_9` drops a chain of 12 updates at each step:
+
+```eu,notest
+` :suppress
+n: 9
+` :suppress
+start: range(0, n) vec.of
+` :suppress
+line(j, v): (j = 0) then(v vec.nth(5), seq(v, line(j - 1, v vec.assoc(j % n, j))))
+` :suppress
+go(i, v): (i = 0) then(v, { t: line(12, v) w: v vec.assoc(i % n, i) }.(seq(v, seq(t, seq(w, go(i - 1, w))))))
+` :target
+r: go(400000, start) vec.nth(5)
+```
+
+The simulation follows both rules through loops in which each step makes some
+updates it drops and one it keeps. The dropped ones are each made from the
+version kept last, before the kept one (*before*) or after it (*after*), or in a
+chain (*chain*). It gives the longest chain of small objects that a named start
+could hold. Lengths 8 to 48, 64, 80 and 104 have up to twice the length dropped
+at each step, and the others to 2,000 up to eight:
+
+| first rule's copy | shape | longest chain, up to twice the length dropped | longest chain, up to eight dropped | most elements copied for each update | cases over 40 lengths |
+|---|---|---|---|---|---|
+| resets | before | 278 lengths, and growing | 19.5 | 1.88 | 149 |
+| resets | chain | 278, and growing | 19.5 | 1.68 | 148 |
+| resets | after | 357, and growing | 20.2 | 1.88 | 177 |
+| **keeps** | before | 14.8 | 19.5 | 1.65 | 0 |
+| **keeps** | chain | 14.8 | 19.5 | 1.01 | 0 |
+| **keeps** | after | 13.8 | 20.2 | 1.68 | 0 |
+
+It takes `keeps` or `resets` as its argument:
 
 ```rust
-// longest run of main-line updates without a copy for the main line,
-// in steps of `k` dropped updates and one kept, and the most copies per update
-fn mix(mut z:u64)->u64{z=z.wrapping_add(0x9E3779B97F4A7C15);z=(z^(z>>30)).wrapping_mul(0xBF58476D1CE4E5B9);z=(z^(z>>27)).wrapping_mul(0x94D049BB133111EB);z^(z>>31)}
-fn main(){
- let mut worst=vec![];
- for k in 0..=8u64{ let mut w=(0f64,0,0,0);
-  for len in 1..=2000u64{
-   let next=|c:u64|len+mix(c)%len;
-   let(mut made,mut copies,mut run,mut max)=(0u64,0u64,0u64,0u64); let mut limit=next(0);
-   for _ in 0..(len*150).max(20000){ for j in 0..=k{ made+=1;
-      if made>=limit{ copies+=1; made=0; limit=next(copies);
-        if j==k{ run=0; /* main line leaves with fresh storage, count carries on */ continue }
-      } if j==k{run+=1}}
-     max=max.max(run)}
-   let q=max as f64/len as f64; if len>=8&&q>w.0{w=(q,len,max,copies)}
-  } println!("dropped per step {k}: longest chain {:.1} x length (length {}, {} notes)",w.0,w.1,w.2); worst.push(w)}
+// The longest chain of kept updates that a named start could hold, in lengths,
+// and the most elements copied per update, with both copy rules.
+fn mix(mut z: u64) -> u64 { z = z.wrapping_add(0x9E3779B97F4A7C15); z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9); z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB); z ^ (z >> 31) }
+struct Storage { len: u64, made: u64, copies: u64, limit: u64, copied: u64, updates: u64, keep: bool }
+impl Storage {
+    fn restart(&mut self, copies: u64) { self.made = 0; self.copies = copies; self.limit = self.len + mix(copies) % self.len }
+    // an update; true if the second rule gives the new version its own copy
+    fn update(&mut self) -> bool { self.updates += 1; self.made += 1; let c = self.made >= self.limit; if c { self.copied += self.len; self.restart(self.copies + 1) } c }
+    // a read at `steps` from the storage; true if the first rule makes a copy
+    fn read(&mut self, charge: &mut u64, steps: u64) -> bool { *charge += steps; let c = steps > 0 && *charge >= self.len; if c { *charge = 0; self.copied += self.len; if !self.keep { self.restart(0) } } c }
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Shape { Before, Chain, After }
+// `k` updates dropped at each step and one kept: each made from the version
+// kept last, before the kept one; or in a chain; or after the kept one
+fn run(len: u64, k: u64, shape: Shape, keep: bool) -> (f64, f64) {
+    let mut s = Storage { len, made: 0, copies: 0, limit: 0, copied: 0, updates: 0, keep }; s.restart(0);
+    let (mut chain, mut longest) = (0u64, 0u64);
+    let mut charge = 0; // of the version kept last
+    let steps = if k <= 8 { k + 1 } else { 1 };
+    while s.updates < (len * 150 * steps).max(20_000) {
+        if shape == Shape::After {
+            let cut = s.update(); let mut kept = 0; let mut away = if cut { 0 } else { 1 };
+            if cut { // the kept version is apart: updates of the old one use another storage
+                longest = longest.max(chain); chain = 0; charge = 0; continue }
+            for _ in 0..k { s.read(&mut charge, away); away = if s.update() { 0 } else { 1 } }
+            // from the kept version to the old one, and on to the last dropped
+            let apart = k > 0 && s.read(&mut kept, 1 + away);
+            chain = if apart { 0 } else { chain + 1 }; charge = kept;
+        } else {
+            let mut away = 0;
+            if shape == Shape::Before { for _ in 0..k { s.read(&mut charge, away); away = if s.update() { 0 } else { 1 } } }
+            else { let mut apart = false; for _ in 0..k { if s.update() { apart = true } if !apart { away += 1 } } }
+            s.read(&mut charge, away);
+            chain = if s.update() { 0 } else { chain + 1 }; charge = 0;
+        }
+        longest = longest.max(chain);
+    }
+    (longest as f64 / len as f64, s.copied as f64 / s.updates as f64)
+}
+fn main() {
+    for keep in std::env::args().skip(1).map(|a| a == "keeps") { for shape in [Shape::Before, Shape::Chain, Shape::After] {
+        let (mut small, mut large) = ((0., 0, 0), (0., 0, 0)); let (mut copied, mut stuck) = (0f64, 0);
+        for len in 8..=2000u64 { let most = if len <= 48 || [64, 80, 104].contains(&len) { 2 * len } else { 8 }; for k in 0..=most {
+            let (c, e) = run(len, k, shape, keep); copied = copied.max(e); if c > 40. { stuck += 1 }
+            let w = if most > 8 { &mut small } else { &mut large }; if c > w.0 { *w = (c, len, k) } } }
+        println!("first rule {} the count, {shape:?}: longest chain {:.1} lengths (len {}, {} dropped) with up to 2 len dropped, {:.1} (len {}, {}) with up to 8; copied {copied:.2}; over 40: {stuck}", if keep { "keeps" } else { "resets" }, small.0, small.1, small.2, large.0, large.1, large.2);
+    } }
 }
 ```
 
@@ -583,7 +682,7 @@ index 9e849ea..fc98310 100644
 +            if me.charge < len { Self::reroot(v); return Ok(()); }
 +            let mut a = Array::from_slice(mem, (*cur.as_ptr()).elements.as_slice())?;
 +            for (i, x) in edits.into_iter().rev() { a.as_mut_slice()[i] = x; }
-+            me.elements = a; me.diff = None; me.charge = 0; me.credit = (0, 0);
++            me.elements = a; me.diff = None; me.charge = 0; me.credit = (*cur.as_ptr()).credit;
 +        }
 +        Ok(())
 +    }

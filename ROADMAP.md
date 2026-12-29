@@ -397,7 +397,7 @@ reordered as the cadence dictates.
 | **0.14** *(shipped scope)* | Polish, parallelism, effects, contracts, **diagnostics** | **DX** diagnostics overhaul — location correctness, curated traces, blame in the blob binary, render/export error hardening (epic eu-1tkk.7); **PP** `par-map`/`par-sum`/… (experimental); **EF1** `do` combined effect monad; **W16/SV3** contracts (`validate`/`ensure`); blob-mode CI integrity. *EF2 native filesystem IO and presence inference did not ship — carried forward* |
 | **0.15** *(shipped 2026-10-17)* | One engine | **BV1 Phase-4 collapse** (eu-oufc) — HeapSyn tree-walk engine deleted, bytecode the sole engine; dependency security fix (RUSTSEC-2026-0257). *EF2 native filesystem IO did not ship — carried forward* |
 | **0.16** *(shipped 2026-11-18)* | **AoC 2026 preparation** | The AoC 2026 preparation epic **eu-oaz72** (Advent of Code starts 1 December 2026): GC collection policy and the native-storage leak (§4.8); constant-stack `if`/`then` loops, `foldr` sharing, `foldl-strict`; **DS3** dict (ordered tree, sets and priority queue on it); `vec.of`/`set.of` bulk constructors; `str.format`, code points, `str.md5`; `mulmod`/`powmod`/`modinv`; evidenced diagnostic hints; parser/LSP panics; editor highlighting fixes (eu-ioz21); docs cookbook. Plan: `docs/superpowers/plans/2026-11-12-aoc-2026-preparation.md` |
-| **0.17** | Native filesystem IO | **EF2** native filesystem/IO capabilities — `io.read-file`/`walk`/`ls`/`stat`/`glob`, streamable (bead eu-1tkk.3, epic eu-sks3l). Also the work ruled out of 0.16 by owner decisions 60 and 61: the DS4 and DS5 designs (eu-kc98.1, eu-kc98.2), the GC-native persistent vector (eu-oaz72.23), lazy-`foldl` list retention (eu-oaz72.180), and the WASM API's type-check warnings and prelude blob (eu-oaz72.20) |
+| **0.17** | Native filesystem IO | **EF2** native filesystem/IO capabilities — `io.read-file`/`walk`/`ls`/`stat`/`glob`, streamable (bead eu-1tkk.3, epic eu-sks3l). Also the work ruled out of 0.16 by owner decisions 60 and 61: the DS4 and DS5 designs (eu-kc98.1, eu-kc98.2), lazy-`foldl` list retention (eu-oaz72.180), and the WASM API's type-check warnings and prelude blob (eu-oaz72.20). The GC-native persistent vector (eu-oaz72.23) is no longer in 0.17: `vec.assoc` (DS4, 0.18) gives its cheap update |
 | **0.17+** | Value model, ecosystem, surface | **DS** persistent blocks (DS1) + generalised `vec` (DS2); **EF1** unified effect context; **W18** modules + **CU1** separate-unit compilation; **W19** watch/REPL + **CU2** per-unit incremental cache; **W17** hermetic; **W22** schema interop |
 | **1.0** *(milestone)* | Decide, prove, freeze | *No features.* Surface complete + **W5** conformance green → ratify and freeze the stable-surface tiers, turn on the version contract (§4.6) |
 | **post-1.0** | Curated bets | EF1.3 algebraic effect-rows; WASM-as-distribution; parallel Model B (maybe-never); a true separate-nursery GC *iff* a workload demands it |
@@ -807,9 +807,11 @@ types reuse one `GcScannable` array impl, so the collector surface is small.
   a GC-traced `Array<Closure>` modelled on `EnvFrame`. Shares DS1's GC-array
   machinery; otherwise independent. *(2026-11-12: the `Native::Vec` backing leak is
   fixed separately and first, eu-oaz72.5. A GC-native persistent vector — a
-  bit-partitioned trie with O(log₃₂ n) get/assoc and cheap append — comes after
-  December, coordinated with DS2: eu-oaz72.23, 0.17 by owner decision 61. Until then, Intcode-scale indexed
-  memory uses an int-keyed DS3 dict.)*
+  bit-partitioned trie with O(log₃₂ n) get/assoc and cheap append — was
+  to follow in 0.17 (eu-oaz72.23, owner decision 61). DS4's `vec.assoc`, for 0.18,
+  gives the cheap update instead; growing a vec at its end stays for later, with
+  no release set. Until then, Intcode-scale indexed memory uses an int-keyed DS3
+  dict.)*
 - **DS3 `dict` — a GC-native persistent ordered tree** *(0.16, eu-oaz72.21)*. Opt-in
   and independent of blocks. Keys are primitives or lists of primitives (e.g. `[x, y]`)
   under a total order across types; values are stored lazily, so self-referential memo
@@ -1165,9 +1167,9 @@ sequencing.)*
 | **eu-oaz72** | AoC 2026 preparation — plan `docs/superpowers/plans/2026-11-12-aoc-2026-preparation.md` | 0.16 *(shipped 2026-11-18)* |
 | **§4.8** | Every heap value's storage in the GC heap; native-storage leak fix (eu-oaz72.5, ADR-002) | 0.16 |
 | **DS1** | Persistent O(log n) blocks (GC-native CHAMP+RRB) *(deferred; independent of DS3 — eu-iv2j.1)* | 0.17+ |
-| **DS2 (W14)** | Generalise `vec` to arbitrary values; GC-native persistent vector (eu-oaz72.23, after December) | 0.17 for the persistent vector (eu-oaz72.23, owner decision 61); generalising `vec` 0.17+ |
+| **DS2 (W14)** | Generalise `vec` to arbitrary values; growing a `vec` at its end (eu-oaz72.23; its cheap update is DS4's `vec.assoc`) | 0.17+ |
 | **DS3** | `dict`: GC-native persistent ordered tree; sets and priority queue on it (eu-oaz72.21) | 0.16 |
-| **DS4** | Fast vec updates and a memo combinator — design (eu-kc98.1) | 0.17 |
+| **DS4** | Fast vec updates and a memo combinator — design (eu-kc98.1), then `vec.assoc` and `memo` (eu-fp3dl, eu-wa7fn) | 0.17 for the design; 0.18 to build |
 | **DS5** | Arbitrary-precision integers — design (eu-kc98.2) | 0.17 |
 | **EC-hl** | Unified syntax highlighting: rowan reference + tree-sitter + TextMate (eu-ioz21) | 0.16 → 0.17+ |
 | **PP** | Process parallelism (`par-map`/`par-fold`, mmap arena) | 0.14+ |
