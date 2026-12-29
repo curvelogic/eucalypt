@@ -9121,6 +9121,46 @@ pub fn test_error_506_format_precision_out_of_range() {
     run_error_test(&error_opts("506_format_precision_out_of_range.eu"));
 }
 
+#[test]
+pub fn test_error_592_format_fraction_as_integer() {
+    run_error_test(&error_opts("592_format_fraction_as_integer.eu"));
+}
+
+#[test]
+pub fn test_error_593_format_negative_as_unsigned() {
+    run_error_test(&error_opts("593_format_negative_as_unsigned.eu"));
+}
+
+#[test]
+pub fn test_error_594_format_unknown_flag() {
+    run_error_test(&error_opts("594_format_unknown_flag.eu"));
+}
+
+#[test]
+pub fn test_error_595_format_length_modifier() {
+    run_error_test(&error_opts("595_format_length_modifier.eu"));
+}
+
+#[test]
+pub fn test_error_596_format_text_as_number() {
+    run_error_test(&error_opts("596_format_text_as_number.eu"));
+}
+
+#[test]
+pub fn test_error_597_format_flag_without_meaning() {
+    run_error_test(&error_opts("597_format_flag_without_meaning.eu"));
+}
+
+#[test]
+pub fn test_error_598_format_checked_for_any_value() {
+    run_error_test(&error_opts("598_format_checked_for_any_value.eu"));
+}
+
+#[test]
+pub fn test_error_599_format_several_characters_as_one() {
+    run_error_test(&error_opts("599_format_several_characters_as_one.eu"));
+}
+
 /// An epoch time past the last year is an error, not a panic (eu-tdelk).
 #[test]
 pub fn test_error_507_epoch_timestamp_out_of_range() {
@@ -10135,46 +10175,6 @@ pub fn test_error_562_nested_past_yaml_parser() {
 #[test]
 pub fn test_error_563_malformed_jsonl_import() {
     run_error_test(&error_opts("563_malformed_jsonl_import.eu"));
-}
-
-#[test]
-pub fn test_error_592_format_fraction_as_integer() {
-    run_error_test(&error_opts("592_format_fraction_as_integer.eu"));
-}
-
-#[test]
-pub fn test_error_593_format_negative_as_unsigned() {
-    run_error_test(&error_opts("593_format_negative_as_unsigned.eu"));
-}
-
-#[test]
-pub fn test_error_594_format_unknown_flag() {
-    run_error_test(&error_opts("594_format_unknown_flag.eu"));
-}
-
-#[test]
-pub fn test_error_595_format_length_modifier() {
-    run_error_test(&error_opts("595_format_length_modifier.eu"));
-}
-
-#[test]
-pub fn test_error_596_format_text_as_number() {
-    run_error_test(&error_opts("596_format_text_as_number.eu"));
-}
-
-#[test]
-pub fn test_error_597_format_flag_without_meaning() {
-    run_error_test(&error_opts("597_format_flag_without_meaning.eu"));
-}
-
-#[test]
-pub fn test_error_598_format_checked_for_any_value() {
-    run_error_test(&error_opts("598_format_checked_for_any_value.eu"));
-}
-
-#[test]
-pub fn test_error_599_format_several_characters_as_one() {
-    run_error_test(&error_opts("599_format_several_characters_as_one.eu"));
 }
 
 /// A number where a string function takes a string: an error that says so, with a code and a place.
