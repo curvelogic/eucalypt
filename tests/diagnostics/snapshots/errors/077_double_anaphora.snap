@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 1
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/077_double_anaphora.eu:4:12
 help-lines: 0
 note-lines: 2
@@ -24,7 +24,7 @@ warning: expression type does not match annotation
 4 │ result: xs filter(_ > _ - 1)
   │                     ^ expected a → bool, found a function of 2 parameters
 
-error: type mismatch: received a function where true or false was expected
+error[EU-EVAL-TYPE]: type mismatch: received a function where true or false was expected
   ┌─ tests/harness/errors/077_double_anaphora.eu:4:12
   │
 4 │ result: xs filter(_ > _ - 1)

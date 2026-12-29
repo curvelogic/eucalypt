@@ -17,6 +17,12 @@ pub enum IntrinsicType {
     Vec,
     Set,
     Dict,
+    /// The state of a random number stream (`random.stream`).
+    RandomStream,
+    /// A streaming import, not yet read.
+    Stream,
+    /// A type written as data (`s"…"`).
+    TypeData,
     List(Box<IntrinsicType>),
     Function(Box<IntrinsicType>, Box<IntrinsicType>),
     Record(HashMap<String, IntrinsicType>),
@@ -24,19 +30,10 @@ pub enum IntrinsicType {
 
 impl fmt::Display for IntrinsicType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(name) = self.name() {
+            return f.write_str(name);
+        }
         match self {
-            IntrinsicType::Unknown => write!(f, "unknown"),
-            IntrinsicType::Any => write!(f, "any"),
-            IntrinsicType::Unit => write!(f, "null"),
-            IntrinsicType::Bool => write!(f, "boolean"),
-            IntrinsicType::String => write!(f, "string"),
-            IntrinsicType::Symbol => write!(f, "symbol"),
-            IntrinsicType::Number => write!(f, "number"),
-            IntrinsicType::ZonedDateTime => write!(f, "datetime"),
-            IntrinsicType::Array => write!(f, "array"),
-            IntrinsicType::Vec => write!(f, "vec"),
-            IntrinsicType::Set => write!(f, "set"),
-            IntrinsicType::Dict => write!(f, "dict"),
             IntrinsicType::List(t) => write!(f, "list of {}", *t),
             IntrinsicType::Function(i, o) => write!(f, "{i} -> {o}"),
             IntrinsicType::Record(hm) => {
@@ -51,11 +48,37 @@ impl fmt::Display for IntrinsicType {
                 }
                 write!(f, "}}")
             }
+            _ => Ok(()),
         }
     }
 }
 
 impl IntrinsicType {
+    /// The name of a type with nothing more to say about it; `None` for a
+    /// function, or a list or block whose contents have types of their own.
+    pub fn name(&self) -> Option<&'static str> {
+        Some(match self {
+            IntrinsicType::Unknown => "unknown",
+            IntrinsicType::Any => "any",
+            IntrinsicType::Unit => "null",
+            IntrinsicType::Bool => "boolean",
+            IntrinsicType::String => "string",
+            IntrinsicType::Symbol => "symbol",
+            IntrinsicType::Number => "number",
+            IntrinsicType::ZonedDateTime => "datetime",
+            IntrinsicType::Array => "array",
+            IntrinsicType::Vec => "vec",
+            IntrinsicType::Set => "set",
+            IntrinsicType::Dict => "dict",
+            IntrinsicType::RandomStream => "random number stream",
+            IntrinsicType::Stream => "stream",
+            IntrinsicType::TypeData => "type data",
+            IntrinsicType::List(item) if **item == IntrinsicType::Any => "list",
+            IntrinsicType::Record(fields) if fields.is_empty() => "block",
+            _ => return None,
+        })
+    }
+
     pub fn guess(expr: RcExpr) -> Box<Self> {
         match &*expr.inner {
             Expr::Literal(_, Primitive::Null) => unit(),

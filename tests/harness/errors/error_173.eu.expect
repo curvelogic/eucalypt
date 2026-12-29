@@ -1,3 +1,3 @@
 exit: 1
-stderr: "non-numeric value in number list"
-location: 10:9
+stderr: "EU-EVAL-TYPE.*type mismatch: expected number, found string .a."
+location: 5:9

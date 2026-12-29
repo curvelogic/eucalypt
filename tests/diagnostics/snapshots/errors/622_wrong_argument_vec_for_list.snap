@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/622_wrong_argument_vec_for_list
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/622_wrong_argument_vec_for_list.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/622_wrong_argument_vec_for_list.eu:2:4
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 1
+trace-user-frames: 1
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: type mismatch: expected empty list or list, found vec
+  ┌─ tests/harness/errors/622_wrong_argument_vec_for_list.eu:2:4
+  │
+2 │ r: sort-nums(vec.of([3, 1]))
+  │    ^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = list operations such as 'head', 'tail', '++', 'map', 'filter' require list arguments
+  = check that the value is a list before applying list operations; use 'nil?' to test for an empty list
+  = while evaluating (outermost first):
+    - r at 622_wrong_argument_vec_for_list.eu:2:4

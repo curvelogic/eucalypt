@@ -1,0 +1,2 @@
+` "A vec where a string function takes a string"
+r: str.to-upper(vec.of([1]))

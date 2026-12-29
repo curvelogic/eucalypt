@@ -1,0 +1,4 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*type mismatch: expected string, found vec"
+stderr-absent: "list operations"
+location: 2:4

@@ -1,0 +1,2 @@
+` "Nothing can be chosen from an empty list, and the error says that"
+r: random.eval(random.choice([]), random.stream(1))

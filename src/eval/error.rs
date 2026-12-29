@@ -269,6 +269,9 @@ fn type_mismatch_notes(
 ) -> Vec<String> {
     use IntrinsicType::*;
     match (expected, actual) {
+        (Array, List(_)) => vec!["to make an array from a list, use 'arr.of'".to_string()],
+        (Vec, List(_)) => vec!["to make a vec from a list, use 'vec.of'".to_string()],
+        (Set, List(_)) => vec!["to make a set from a list, use 'set.of'".to_string()],
         // The '.' notes need a '.' lookup in the source (eu-oaz72.28).
         (Record(_), _) if !ev.has_lookup() => vec![],
         (Record(_), List(_)) => vec![
@@ -352,6 +355,19 @@ const STR_NAMESPACE_NUMBER_NOTE: &str = "note: 'str' is a namespace of string fu
 const STR_NAMESPACE_STRING_NOTE: &str = "note: 'str' is a namespace of string functions, \
      not a type conversion function; use 'str.of(x)' or string interpolation to convert \
      values to strings";
+
+/// The notes for a native of type `found` where a value with one of the data
+/// tags `expected` was wanted: for a scalar, those for the same scalar boxed.
+fn native_mismatch_notes(found: &IntrinsicType, expected: &[u8], ev: &Evidence) -> Vec<String> {
+    let boxed = match found {
+        IntrinsicType::Number => DataConstructor::BoxedNumber,
+        IntrinsicType::String => DataConstructor::BoxedString,
+        IntrinsicType::Symbol => DataConstructor::BoxedSymbol,
+        IntrinsicType::ZonedDateTime => DataConstructor::BoxedZdt,
+        _ => return vec![],
+    };
+    data_tag_mismatch_notes(boxed.tag(), expected, ev)
+}
 
 /// Generate contextual help notes for data tag mismatch errors
 fn data_tag_mismatch_notes(actual: u8, expected: &[u8], ev: &Evidence) -> Vec<String> {
@@ -1043,6 +1059,22 @@ fn format_cannot_return_fun(expected_tags: &[u8]) -> String {
     msg
 }
 
+/// Format the error for a native of type `found` where a value with one of
+/// the data tags `expected` was wanted.
+fn format_native_mismatch(found: &IntrinsicType, expected: &[u8]) -> String {
+    if expected.is_empty() {
+        format!(
+            "type mismatch: received {} where a block or list was expected",
+            crate::eval::stg::support::with_article(found)
+        )
+    } else {
+        format!(
+            "type mismatch: expected {}, found {found}",
+            display_expected_tags(expected)
+        )
+    }
+}
+
 /// Format a division by zero error message with the operation context
 fn format_division_by_zero(operation: &str) -> String {
     if operation.is_empty() {
@@ -1410,8 +1442,11 @@ pub enum ExecutionError {
     ExpectedBranchContinuation,
     #[error("type mismatch: expected {}, found {}", display_expected_tags(.2), display_data_tag(*.1))]
     NoBranchForDataTag(Smid, u8, Vec<u8>),
-    #[error("type mismatch: received a {1} where a structured value (block or list) was expected")]
-    NoBranchForNative(Smid, String),
+    /// `NoBranchForDataTag` where the value found is held as a native: a set
+    /// or a vec, say, or a number just computed. The type found and the data
+    /// tags expected.
+    #[error("{}", format_native_mismatch(&.1.0, &.1.1))]
+    NoBranchForNative(Smid, Box<(IntrinsicType, Vec<u8>)>),
     /// The third field is the function's own annotation, used as the
     /// primary location when it lies in a user file (eu-oaz72.151), as for
     /// `UnexpectedFunction`; invalid when the function has none.
@@ -1517,12 +1552,18 @@ pub enum ExecutionError {
     /// complete message, naming the function.
     #[error("{1}")]
     ArrayArgument(Smid, String),
-    /// A negative array coordinate, axis, index or dimension:
-    /// `(function and what, value)`, e.g. `("arr.slice index", -1)`.
+    /// A negative coordinate, axis, index or dimension of an array, or index
+    /// of a vec: `(function and what, value)`, e.g. `("arr.slice index", -1)`.
     #[error("{} {} must be non-negative", .1, display_f64(*.2))]
-    ArrayNegativeIndex(Smid, String, f64),
+    NegativeIndex(Smid, String, f64),
     #[error("{} {} must be an integer", .1, display_f64(*.2))]
-    ArrayNonIntegerIndex(Smid, String, f64),
+    NonIntegerIndex(Smid, String, f64),
+    /// `vec.nth` of an index past the end of the vec: `(index, length)`.
+    #[error("vec.nth index {} out of range for vec of length {2}", display_f64(*.1))]
+    VecIndexOutOfRange(Smid, f64, usize),
+    /// A bound that no random integer is below, or that is not an integer.
+    #[error("random.int bound must be a whole number greater than 0 and less than 2^64, found {}", display_number(.1))]
+    RandomIntBound(Smid, Number),
     /// A number of nodes no graph may have: `(function, number given,
     /// maximum)`.
     #[error(
@@ -1705,8 +1746,10 @@ impl HasSmid for ExecutionError {
             ExecutionError::ArrayShapeMismatch(s, _) => *s,
             ExecutionError::ArrayElement(s, _) => *s,
             ExecutionError::ArrayArgument(s, _) => *s,
-            ExecutionError::ArrayNegativeIndex(s, _, _) => *s,
-            ExecutionError::ArrayNonIntegerIndex(s, _, _) => *s,
+            ExecutionError::NegativeIndex(s, _, _) => *s,
+            ExecutionError::VecIndexOutOfRange(s, _, _) => *s,
+            ExecutionError::RandomIntBound(s, _) => *s,
+            ExecutionError::NonIntegerIndex(s, _, _) => *s,
             ExecutionError::GraphNodeCount(s, _) => *s,
             ExecutionError::ArrayTooLarge(s, _, _, _) => *s,
             ExecutionError::ArrayTooManyDimensions(s, _, _, _) => *s,
@@ -2170,13 +2213,16 @@ impl ExecutionError {
             ExecutionError::NoBranchForDataTag(_, actual, expected) => {
                 data_tag_mismatch_notes(*actual, expected, &ev)
             }
-            ExecutionError::NoBranchForNative(_, type_desc) => {
+            ExecutionError::NoBranchForNative(_, detail)
+                if detail.1.is_empty() || detail.1.contains(&DataConstructor::ListCons.tag()) =>
+            {
+                let is_string = detail.0 == IntrinsicType::String;
                 let mut notes = vec![
                     "list operations such as 'head', 'tail', '++', 'map', 'filter' require \
                      list arguments"
                         .to_string(),
                 ];
-                if type_desc == "string" && (ev.line_has_word("head") || ev.line_has_word("tail")) {
+                if is_string && (ev.line_has_word("head") || ev.line_has_word("tail")) {
                     // This type description arises in two common scenarios:
                     // 1. The user passed an actual string to a list operation (e.g. '++').
                     // 2. The user called 'head' or 'tail' on an empty list — eucalypt
@@ -2192,14 +2238,14 @@ impl ExecutionError {
                          'if(xs nil?, default, xs head)'"
                             .to_string(),
                     );
-                } else if type_desc != "string" {
+                } else if !is_string {
                     notes.push(
                         "check that the value is a list before applying list operations; \
                          use 'nil?' to test for an empty list"
                             .to_string(),
                     );
                 }
-                if type_desc == "string" && ev.line_has_operator("++") {
+                if is_string && ev.line_has_operator("++") {
                     notes.push(
                         "note: to concatenate strings, use string interpolation \
                          or 'str.join-on' on a list of strings; '++' is for list append"
@@ -2207,6 +2253,9 @@ impl ExecutionError {
                     );
                 }
                 notes
+            }
+            ExecutionError::NoBranchForNative(_, detail) => {
+                native_mismatch_notes(&detail.0, &detail.1, &ev)
             }
             ExecutionError::BlackHole(_) => {
                 vec![
@@ -2308,6 +2357,13 @@ impl ExecutionError {
                      and a number key as its rendered text, so keys such as \"x\" and :x, or \
                      1 and \"1\", collide; render 'dict.to-list(d)' to output [key, value] \
                      pairs instead"
+                        .to_string(),
+                ]
+            }
+            ExecutionError::RandomIntBound(_, bound) if bound.as_f64() == Some(0.0) => {
+                vec![
+                    "if the call is to 'random.choice', its list is empty: test the list with \
+                     'nil?' first"
                         .to_string(),
                 ]
             }
@@ -2532,16 +2588,22 @@ impl ExecutionError {
             // empirically the most common trigger — a prelude/native
             // function's declared-argument-type check (`str.letters(42)`).
             // All three are ordinary "wrong type of value" mistakes a user
-            // would recognise as a type mismatch. It never fires for function
-            // values: those have no data tag and get their own
-            // `CannotReturnFunToCase`, a genuinely different message shape
-            // ("received a function where X was expected", with its own
-            // precedence-related help note), which stays deliberately
-            // uncoded here — extending to it would be the kind of scope
-            // creep eu-1tkk.7.37 avoided. Left undecided by eu-1tkk.7.37
-            // ("even NoBranchForDataTag ... is deliberately left uncoded");
-            // decided and added after investigation by eu-1tkk.7.44.
+            // would recognise as a type mismatch (eu-1tkk.7.44).
             ExecutionError::NoBranchForDataTag(..) => Some("EU-EVAL-TYPE"),
+            ExecutionError::NoBranchForNative(..) => Some("EU-EVAL-TYPE"),
+            // The same mistake where the value found is a function: "type
+            // mismatch: received a function where X was expected".
+            ExecutionError::CannotReturnFunToCase(..) => Some("EU-EVAL-TYPE"),
+            // A structured value where a number, string or symbol was needed.
+            ExecutionError::NotValue(..) => Some("EU-EVAL-TYPE"),
+            // Something other than a list given to `head` or `tail`.
+            ExecutionError::HeadOfNonList(..) => Some("EU-EVAL-TYPE"),
+            ExecutionError::TailOfNonList(..) => Some("EU-EVAL-TYPE"),
+            // Values of two types, or of a type with no order, compared.
+            ExecutionError::ComparisonTypeMismatch(..) => Some("EU-EVAL-TYPE"),
+            // A value of the wrong type given as a dict key or entry.
+            ExecutionError::BadDictKey(..) => Some("EU-EVAL-TYPE"),
+            ExecutionError::BadDictPair(..) => Some("EU-EVAL-TYPE"),
             // A value of the wrong type given as a set or vec element.
             ExecutionError::InvalidElement(..) => Some("EU-EVAL-TYPE"),
             // A value of the wrong type given as an array element.
