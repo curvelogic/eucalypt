@@ -826,8 +826,8 @@ types reuse one `GcScannable` array impl, so the collector surface is small.
   recursion. Compares ST-style storage confined to `{ :do }`/`{ :state }`,
   Clojure-style transients and a `memo(f)` combinator. Gated on per-step loop cost
   first being brought well below a microsecond (eu-oaz72.4, eu-oaz72.27).
-- **DS5 Whole numbers of any size** *(design drafted 2026-12-29, eu-kc98.2;
-  building it is proposed for 0.18)*. A result that does not fit in 64 bits
+- **DS5 Whole numbers of any size** *(design agreed 2026-12-29, eu-kc98.2;
+  to be built in 0.18)*. A result that does not fit in 64 bits
   becomes a big number instead of an error, with one `number` type and no new
   syntax. Digits are held inline in one heap object under §4.8, and ordinary
   arithmetic pays nothing. No exact fractions. The modular cases are covered

@@ -1,6 +1,7 @@
 # Whole numbers of any size: design
 
-- **Status:** Draft for the owner. Decisions: §8
+- **Status:** Agreed by the owner, 2026-12-29: all six recommendations in §8,
+  built in 0.18
 - **Date:** 2026-12-29
 - **Bead:** eu-kc98.2 (ROADMAP DS5). Agreed for 0.17 as a design only
 - **Measurements:** [the report](../reports/2026-12-29-big-integers-prototype.md),
