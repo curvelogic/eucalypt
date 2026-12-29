@@ -189,9 +189,8 @@ branch is lazy, so nothing is rendered when there is nothing to report.
 
 ## Open and closed records
 
-A spec literal means the **same thing** statically and at runtime. The
-checker treats `s"{a: number}"` as a closed record, so the validator does
-too:
+A spec literal means the **same thing** statically and at runtime. In both,
+`s"{a: number}"` is a closed record, which rejects any field it does not name:
 
 ```eu,notest
 { import: "contract.eu" }
@@ -220,6 +219,21 @@ a: { host: "x" }              validate(schema)   # [] — absence is conformant
 b: { host: "x", port: 80 }    validate(schema)   # [] — present and correct
 c: { host: "x", port: "80" }  validate(schema)   # one :type-mismatch at "port"
 ```
+
+A field that is there and may be null is `k: T?`. `T?` means null or `T`, here as
+in an annotation:
+
+```eu,notest
+{ import: "contract.eu" }
+
+schema: s"{ host: string, port: number? }"
+
+a: { host: "x", port: null }  validate(schema)   # []
+b: { host: "x" }              validate(schema)   # one :missing entry for port
+```
+
+`T!`, a `T` whose evaluation may fail, is checked as `T`: if the evaluation does
+fail, so does `validate`.
 
 ## Cost is paid only where written
 

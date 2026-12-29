@@ -2026,7 +2026,7 @@ impl Checker {
                 }
                 // Prefix-list projection (§5.2).  An index inside the fixed
                 // prefix is precise; an index past it lands in the homogeneous
-                // tail, which may be empty at runtime, so it synthesises as `t?`
+                // tail, which may be empty at runtime, so it synthesises as `t!`
                 // (`t | ExecutionError`) rather than bare `t` — the possible
                 // absence is carried in the type (owner decision Q2).
                 if let Type::PrefixList {
@@ -2037,7 +2037,7 @@ impl Checker {
                     if let Some(ty) = prefix.get(index) {
                         return ty.clone();
                     } else {
-                        return Type::partial(tail.as_ref().clone());
+                        return Type::fallible(tail.as_ref().clone());
                     }
                 }
                 // Not a Tuple or prefix-list — fall through to generic path.
@@ -2325,7 +2325,7 @@ impl Checker {
                 }
 
                 // B5.3 — Partial argument in total parameter position.
-                // When the caller passes a partial result (`T?`) where the function
+                // When the caller passes a partial result (`T!`) where the function
                 // expects a total value, warn.  The Union consistency rule would
                 // otherwise suppress the warning.
                 if is_partial_type(&arg_type) && !is_partial_type(&param_applied) {
@@ -4898,15 +4898,16 @@ fn accepts_function(ty: &Type, params: usize) -> bool {
 }
 
 /// Returns `true` when `ty` is a partial type — i.e. a union that includes
-/// `ExecutionError` at the top level.
+/// `ExecutionError`.
 ///
 /// Used by `check_against` to warn when a partial result flows into a position
 /// annotated with a total type (§B5.3).
 fn is_partial_type(ty: &Type) -> bool {
-    if let Type::Union(variants) = ty {
-        variants.contains(&Type::ExecutionError)
-    } else {
-        false
+    match ty {
+        Type::Union(variants) => variants
+            .iter()
+            .any(|t| *t == Type::ExecutionError || is_partial_type(t)),
+        _ => false,
     }
 }
 
@@ -5256,6 +5257,19 @@ mod tests {
     fn synthesise_bool_literal() {
         let mut c = Checker::new();
         assert_eq!(c.synthesise(&bool_lit(true)), Type::Bool);
+    }
+
+    #[test]
+    fn a_union_with_a_fallible_part_may_fail() {
+        for (annotation, partial) in [
+            ("number!", true),
+            ("number | (string!)", true),
+            ("number | string", false),
+            ("[number!]", false),
+        ] {
+            let ty = parse::parse_type(annotation).unwrap();
+            assert_eq!(is_partial_type(&ty), partial, "{annotation}");
+        }
     }
 
     #[test]

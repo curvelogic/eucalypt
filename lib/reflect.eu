@@ -27,10 +27,7 @@ type-str(td):
 
     # The forms that need parentheses as a function's argument or result, or
     # as either side of an application.
-    needs-parens: set.from-list[:t-fn, :t-union, :t-partial, :t-forall, :t-lam]
-
-    # Those that need them before `?`, which binds tighter than `→` and `|`.
-    partial-needs-parens: set.from-list[:t-fn, :t-union, :t-forall, :t-lam]
+    needs-parens: set.from-list[:t-fn, :t-union, :t-partial, :t-fallible, :t-forall, :t-lam]
 
     # Those that need them in a union.
     union-needs-parens: set.from-list[:t-forall, :t-lam]
@@ -122,7 +119,8 @@ type-str(td):
         r1: rest second
         s0: to-str(r0)
         s1: to-str(r1)
-        partial-s: wrap-in(partial-needs-parens, r0)
+        # `?` and `!` bind tighter than `→` and `|`.
+        operand-s: wrap(r0, s0)
         binders: binder-str(r0)
         lit: escape(r0)
       }.(cond[
@@ -132,7 +130,8 @@ type-str(td):
         , tag = :t-con     => "{r0}"
         , tag = :t-app     => app-str(r0, r1)
         , tag = :t-union   => rest map(wrap-in(union-needs-parens)) str.join-on(" | ")
-        , tag = :t-partial => "{partial-s}?"
+        , tag = :t-partial => "{operand-s}?"
+        , tag = :t-fallible => "{operand-s}!"
         , tag = :t-tuple   => tuple-str(rest)
         , tag = :t-prefix-list => prefix-list-str(r0, r1)
         , tag = :t-record  => record-str(r0, open-flag(rest))

@@ -1,0 +1,29 @@
+{ doc: "`T?` is null or `T`, and `T!` is a `T` that may fail: an argument of one is not accepted for the other, nor for `T` (eu-xind0.6)." }
+
+` { type: s"number → number?" }
+may-be-null(n): (n > 0) then(n, null)
+
+` { type: s"number → number!" }
+may-fail(n): [1, 2, 3] nth(n)
+
+` { type: s"number → number" }
+total(n): n
+
+` { type: s"number? → bool" }
+takes-null(n): n null?
+
+null-to-total: total(may-be-null(1))
+fail-to-total: total(may-fail(1))
+
+` { type: s"number?" }
+fail-as-null: may-fail(1)
+
+` { type: s"number! → number!" }
+takes-fallible(n): n
+
+null-to-fallible: takes-fallible(may-be-null(1))
+
+` { type: s"(number?)!" }
+both: may-fail(1)
+
+fine: [takes-fallible(may-fail(1)), takes-null(null), takes-null(1), takes-null(may-be-null(1))]

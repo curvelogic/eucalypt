@@ -33,9 +33,10 @@ use crate::eval::bytecode::{encode, BytecodeMachine};
 use crate::eval::stg::{self, make_standard_runtime, runtime::Runtime, RenderType, StgSettings};
 use crate::export;
 use crate::import;
-use crate::syntax::import::{scrape_soup_imports, scrape_unit_imports, ImportError, ImportGraph};
+use crate::syntax::import::{scrape_imports, ImportError, ImportGraph, ResolvedImports};
 use crate::syntax::input::{Input, Locator};
 use crate::syntax::rowan;
+use ::rowan::ast::AstNode;
 
 /// Default step limit for evaluation, so an infinite loop ends with an
 /// error rather than hanging the browser tab (or a test runner).
@@ -310,14 +311,14 @@ fn run_pipeline(
                 let (tree, errors) = rowan::parse_unit(source).into_parts();
                 check_nesting(&errors, source_file_id, &files)?;
                 let notes = format_parse_error_notes(&errors, source_file_id, &files);
-                let imports = scrape_unit_imports(&tree);
+                let imports = scrape_imports(tree.syntax());
                 (Box::new(tree), imports, notes)
             }
             ParseMode::Expr => {
                 let (tree, errors) = rowan::parse_expr(source).into_parts();
                 check_nesting(&errors, source_file_id, &files)?;
                 let notes = format_parse_error_notes(&errors, source_file_id, &files);
-                let imports = scrape_soup_imports(&tree);
+                let imports = scrape_imports(tree.syntax());
                 (Box::new(tree), imports, notes)
             }
         };
@@ -342,6 +343,7 @@ fn run_pipeline(
         .and_then(|imports| {
             load_libraries(
                 &source_input,
+                source_file_id,
                 imports,
                 &resources,
                 &options.files,
@@ -377,14 +379,8 @@ fn run_pipeline(
                 Content::new(library.file_id, library.parsed.as_desugarable()),
             );
         }
-        for (input, index) in &libraries.aliases {
-            let library = &libraries.loaded[*index];
-            contents.insert(
-                input.clone(),
-                Content::new(library.file_id, library.parsed.as_desugarable()),
-            );
-        }
-        let mut d = Desugarer::new(&contents, &mut source_map);
+        let mut d =
+            Desugarer::new(&contents, &mut source_map).with_resolved_imports(&libraries.resolved);
         d.translate_unit(&source_input)
             .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?
     };
@@ -599,9 +595,7 @@ impl Parsed {
 
 /// An import a unit makes, loaded and parsed.
 struct Library {
-    origin: Origin,
-    /// The import that loaded it: the desugarer finds its content under
-    /// this key; other imports that reach the same content are aliases.
+    /// The [`Origin::graph_node`] of its content.
     input: Input,
     file_id: usize,
     parsed: Parsed,
@@ -663,34 +657,22 @@ fn directory_of(path: &str) -> &str {
     path.rfind('/').map_or("", |i| &path[..i])
 }
 
-/// The imports loaded for a unit, and every other import that reaches
-/// one of them (for example `lens.eu` and `resource:lens`, or one file
-/// imported under two names), so that each is parsed and desugared once
-/// and the desugarer finds every import as written.
+/// The imports loaded for a unit, each content parsed once, and what every
+/// import names.
 #[derive(Default)]
 struct Libraries {
     loaded: Vec<Library>,
-    aliases: Vec<(Input, usize)>,
-    /// Every import as written that has content.
-    seen: HashSet<Input>,
-    /// What each written locator and format reached.
-    by_written: HashMap<(Locator, String), usize>,
-    /// The content loaded for each origin and format.
-    by_origin: HashMap<(Origin, String), usize>,
+    resolved: ResolvedImports,
 }
 
 /// Load what `root` imports, and what those import in turn. An import
 /// resolves to one of the caller's `supplied` files, as the CLI resolves
-/// a file import: by its path as written, then relative to the directory
-/// of each importing file from the outermost in; or else to an embedded
-/// library. Anything else fails, as does an import cycle: the browser has
-/// no file system.
-///
-/// The desugarer finds content by the import as written, so one written
-/// import that would resolve to two different files fails rather than
-/// silently meaning one of them.
+/// a file import: relative to the directory of the importing file, then by
+/// its path as written; or else to an embedded library. Anything else fails,
+/// as does an import cycle: the browser has no file system.
 fn load_libraries(
     root: &Input,
+    root_file_id: usize,
     imports: Vec<Input>,
     resources: &Resources,
     supplied: &BTreeMap<String, String>,
@@ -704,48 +686,27 @@ fn load_libraries(
     };
     let mut graph = ImportGraph::default();
     let mut libraries = Libraries::default();
-    // Each importer's graph node, its imports, and the directories its
-    // relative imports also resolve against.
-    let mut pending = vec![(root.clone(), imports, Vec::<String>::new())];
+    let mut loaded = HashSet::new();
+    // Each importer's graph node and file id, its imports, and its directory.
+    let mut pending = vec![(root.clone(), root_file_id, imports, String::new())];
 
-    while let Some((importer, imports, dirs)) = pending.pop() {
+    while let Some((importer, importer_id, imports, dir)) = pending.pop() {
         let mut targets = Vec::with_capacity(imports.len());
         for import in imports {
             let format = import.format().to_string();
-            let origin = resolve_import(&import, &dirs, resources, supplied)
+            let origin = resolve_import(&import, &dir, resources, supplied)
                 .ok_or_else(|| cannot_import(&import, supplied))?;
+            let node = origin.graph_node(&format);
             // Only an eucalypt import can lead back to its importer; a
             // file may read itself as data.
             if format == "eu" {
-                targets.push(origin.graph_node(&format));
+                targets.push(node.clone());
             }
-
-            let written = (import.locator().clone(), format.clone());
-            if let Some(&index) = libraries.by_written.get(&written) {
-                let seen = &libraries.loaded[index].origin;
-                if *seen != origin {
-                    return Err(PipelineError {
-                        message: format!(
-                            "{} names two different files: {} and {}",
-                            import.locator(),
-                            seen.file_name(),
-                            origin.file_name()
-                        ),
-                        location: None,
-                        notes: Some(vec![
-                            "Import each file by one path, the same in every file that imports it."
-                                .to_string(),
-                        ]),
-                    });
-                }
-            }
-            if libraries.seen.contains(&import) {
-                continue;
-            }
-            if let Some(&index) = libraries.by_origin.get(&(origin.clone(), format.clone())) {
-                libraries.seen.insert(import.clone());
-                libraries.by_written.insert(written, index);
-                libraries.aliases.push((import, index));
+            let named = Input::new(node.locator().clone(), import.name().clone(), &format);
+            libraries
+                .resolved
+                .insert((importer_id, import.clone()), named);
+            if !loaded.insert(node.clone()) {
                 continue;
             }
             if format.ends_with("-stream") {
@@ -790,15 +751,12 @@ fn load_libraries(
                             notes: Some(format_parse_error_notes(&errors, file_id, files)),
                         });
                     }
-                    let nested = scrape_unit_imports(&ast).map_err(import_error)?;
-                    let mut nested_dirs = dirs.clone();
-                    if let Origin::File(path) = &origin {
-                        let dir = directory_of(path);
-                        if !dir.is_empty() && !nested_dirs.iter().any(|d| d == dir) {
-                            nested_dirs.push(dir.to_string());
-                        }
-                    }
-                    pending.push((origin.graph_node(&format), nested, nested_dirs));
+                    let nested = scrape_imports(ast.syntax()).map_err(import_error)?;
+                    let nested_dir = match &origin {
+                        Origin::File(path) => directory_of(path).to_string(),
+                        Origin::Library(_) => String::new(),
+                    };
+                    pending.push((node.clone(), file_id, nested, nested_dir));
                     Parsed::Unit(ast)
                 }
                 _ => {
@@ -817,15 +775,8 @@ fn load_libraries(
             if let Origin::Library(_) = origin {
                 source_map.mark_resource_file(file_id);
             }
-            let index = libraries.loaded.len();
-            libraries.seen.insert(import.clone());
-            libraries.by_written.insert(written, index);
-            libraries
-                .by_origin
-                .insert((origin.clone(), format.clone()), index);
             libraries.loaded.push(Library {
-                origin,
-                input: import,
+                input: node,
                 file_id,
                 parsed,
             });
@@ -838,19 +789,19 @@ fn load_libraries(
     Ok(libraries)
 }
 
-/// Where `import` resolves: a supplied file (as written, then relative to
-/// each of `dirs` in turn), else an embedded library.
+/// Where `import` resolves: a supplied file (relative to `dir`, the importing
+/// file's directory, then as written), else an embedded library.
 fn resolve_import(
     import: &Input,
-    dirs: &[String],
+    dir: &str,
     resources: &Resources,
     supplied: &BTreeMap<String, String>,
 ) -> Option<Origin> {
     if let Locator::Fs(path) = import.locator() {
         if let Some(path) = path.to_str().filter(|p| !is_absolute(p)) {
-            let found = std::iter::once(normalise_path(path))
-                .chain(dirs.iter().map(|d| normalise_path(&format!("{d}/{path}"))))
-                .flatten()
+            let found = [format!("{dir}/{path}"), path.to_string()]
+                .iter()
+                .filter_map(|p| normalise_path(p.trim_start_matches('/')))
                 .find(|p| supplied.contains_key(p));
             if let Some(found) = found {
                 return Some(Origin::File(found));
@@ -1436,7 +1387,7 @@ x: (1"#,
     }
 
     #[test]
-    fn test_import_resolves_relative_to_an_outer_importer() {
+    fn test_import_does_not_resolve_relative_to_an_outer_importer() {
         let opts = options(
             &[
                 ("lib/a.eu", "{ import: \"sub/c.eu\" }\na: c"),
@@ -1445,37 +1396,42 @@ x: (1"#,
             ],
             None,
         );
-        let v = json(evaluate_unit_with(
-            "{ import: \"lib/a.eu\" }\nr: a",
-            "json",
-            &opts,
-        ));
-        assert_eq!(v["r"], 5);
+        let err = evaluate_unit_with("{ import: \"lib/a.eu\" }\nr: a", "json", &opts).unwrap_err();
+        assert!(
+            err.message.contains("cannot import x.eu"),
+            "{}",
+            err.message
+        );
     }
 
     #[test]
-    fn test_one_import_naming_two_files_is_an_error() {
+    fn test_one_import_names_the_file_beside_each_importer() {
         let opts = options(
             &[
                 ("lib/a.eu", "{ import: \"b.eu\" }\na: b"),
                 ("lib/b.eu", "b: \"lib\""),
                 ("c/d.eu", "{ import: \"b.eu\" }\nd: b"),
                 ("c/b.eu", "b: \"c\""),
+                ("b.eu", "b: \"root\""),
             ],
             None,
         );
-        // `b.eu` is `lib/b.eu` from lib/a.eu but `c/b.eu` from c/d.eu.
-        let err = evaluate_unit_with(
-            "{ import: [\"p=lib/a.eu\", \"q=c/d.eu\"] }\nx: [p.a, q.d]",
+        let v = json(evaluate_unit_with(
+            "{ import: [\"p=lib/a.eu\", \"q=c/d.eu\", \"r=b.eu\"] }\nx: [p.a, q.d, r.b]",
             "json",
             &opts,
-        )
-        .unwrap_err();
-        assert!(
-            err.message.contains("two different files"),
-            "{}",
-            err.message
-        );
+        ));
+        assert_eq!(v["x"], serde_json::json!(["lib", "c", "root"]));
+    }
+
+    #[test]
+    fn test_import_key_in_data_is_not_an_import() {
+        let v = json(evaluate_unit_with(
+            "x: { import: \"missing.eu\" n: 1 }",
+            "json",
+            &EvalOptions::default(),
+        ));
+        assert_eq!(v["x"]["import"], "missing.eu");
     }
 
     #[test]

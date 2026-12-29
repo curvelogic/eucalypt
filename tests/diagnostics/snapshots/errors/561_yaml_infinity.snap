@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user testdata/infinity.yaml:2:8
+primary: user tests/harness/errors/testdata/infinity.yaml:2:8
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: could not parse number .inf: a eucalypt number cannot be infinite or NaN
-  ┌─ testdata/infinity.yaml:2:8
+  ┌─ tests/harness/errors/testdata/infinity.yaml:2:8
   │
 2 │ large: .inf
   │        ^

@@ -97,10 +97,10 @@ An unknown key, or a path that cannot be used, makes the call fail with an
 ### Supplying files for imports
 
 Imports resolve against the supplied files much as the CLI resolves them
-against the file system: an import resolves as written, then relative to the
-directory of each importing file. Data formats are chosen by extension or by
-an explicit format, as in `text@data/numbers.txt`. One written import that
-would reach two different files is an error, as is an import cycle.
+against the file system: an import resolves relative to the directory of the
+importing file, then as written. Data formats are chosen by extension or by
+an explicit format, as in `text@data/numbers.txt`. An import cycle is an
+error.
 
 - Paths are relative and `/`-separated; `.` and `..` are resolved. An
   absolute path, a path that climbs above the root, and two paths that

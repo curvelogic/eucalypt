@@ -1,0 +1,37 @@
+{ doc: "A closed record type rejects a block with a field it does not name, wherever the block meets the type; an open one, or one with a row variable, does not (eu-xind0.6)." }
+
+` { type: s"{a: number}" }
+declared: { a: 1, b: 2 }
+
+` { type: s"number → [{a: number}]" }
+in-a-list(n): [{ a: n, b: 2 }]
+
+` { type: s"{a: number} → number" }
+closed-param(r): r.a
+
+` { type: s"{a: number, b: number}" }
+two: { a: 1, b: 2 }
+
+closed-argument: closed-param(two)
+
+` { type: s"{a: number, ..}" }
+open: { a: 1, b: 2 }
+
+` { type: s"{a: number, ..} → number" }
+open-param(r): r.a
+
+` { type: s"{a: number, ..r} → {a: number, ..r}" }
+row-param(r): r
+
+` { type: s"{a: number, b?: number}" }
+may-have-b: { a: 1 }
+
+` { type: s"{a: number, b?: number, ..}" }
+open-may-have-b: { a: 1 }
+
+` { type: s"{a: number}" }
+annotated: may-have-b
+
+optional-extras: [closed-param(may-have-b), closed-param(open-may-have-b)]
+
+fine: [closed-param{ a: 1 }, open-param(two), row-param(two), closed-param(open)]

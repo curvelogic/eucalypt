@@ -1,0 +1,11 @@
+exit: 1
+stderr: "222_nullable_and_fallible.eu:15:22"
+stderr: "222_nullable_and_fallible.eu:16:22"
+stderr: "222_nullable_and_fallible.eu:19:1"
+stderr: "222_nullable_and_fallible.eu:24:34"
+stderr: "expected number, found number?"
+stderr: "expected number, found number!"
+stderr: "expected number?, found number!"
+stderr: "expected number!, found number?"
+stderr-absent: "eu:27:"
+stderr-absent: "eu:29:"

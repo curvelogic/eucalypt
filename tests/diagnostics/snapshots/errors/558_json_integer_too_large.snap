@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user testdata/huge_integer.json:3:9
+primary: user tests/harness/errors/testdata/huge_integer.json:3:9
 help-lines: 1
 note-lines: 0
 secondary-labels: 0
@@ -20,7 +20,7 @@ rust-panic: no
 --- stderr ---
 error: integer 99999999999999999999 does not fit in 64 bits
   help: write it with a decimal point, as in 100000000000000000000.0, if a rounded value will do, or as a string to keep every digit
-  ┌─ testdata/huge_integer.json:3:9
+  ┌─ tests/harness/errors/testdata/huge_integer.json:3:9
   │
 3 │   "id": 99999999999999999999
   │         ^

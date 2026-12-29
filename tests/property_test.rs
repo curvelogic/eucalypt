@@ -73,7 +73,8 @@ fn arb_type_at(depth: u32) -> BoxedStrategy<Type> {
         1 => arb_type_at(d).prop_map(Type::non_empty),
         1 => arb_type_at(d).prop_map(Type::block),
         // Partial (T | ExecutionError)
-        1 => arb_type_at(d).prop_map(Type::partial),
+        1 => arb_type_at(d).prop_map(Type::nullable),
+        1 => arb_type_at(d).prop_map(Type::fallible),
         // Function type
         1 => (arb_type_at(d), arb_type_at(d))
                 .prop_map(|(a, b)| Type::Function(Box::new(a), Box::new(b))),

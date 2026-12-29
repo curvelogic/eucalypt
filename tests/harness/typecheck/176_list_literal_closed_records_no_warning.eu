@@ -35,11 +35,3 @@ clauses(d): cond([
   [d > 0, [{ range: [null, d], f: (+ 1) }]],
   [d < 0, [{ range: [d, null], f: (* 2) }, { range: [null, null], f: identity }]]
 ], [])
-
-` { doc: "A block with an extra field checks against a list of closed records, as a lone block does against the closed record."
-    type: s"number -> [{ r: number }]" }
-extra-field(d): [{ r: d, s: 1 }]
-
-` { doc: "Control: a lone block with an extra field checks against a closed record."
-    type: s"number -> { r: number }" }
-lone-extra-field(d): { r: d, s: 1 }
