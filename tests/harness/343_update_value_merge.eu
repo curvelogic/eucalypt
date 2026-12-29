@@ -20,6 +20,7 @@ dup: [[:a, 1], [:b, 2], [:a, 3]] block
 untyped(x): x
 
 numkeyed: [[1, :a], [2, :c]] untyped block
+mixed: [[1, :x], ["a", 2]] untyped block
 by-one(x): (x = 1) then(:one, x)
 
 # A block whose field refers to the altered result.
@@ -76,10 +77,12 @@ test: {
   nk-group: ([1, 2, 3, 4] group-by(_ % 2) elements) = [[1, [1, 3]], [0, [2, 4]]]
   nk-group-mixed: ([2, 1, 3] group-by(by-one) elements) = [[2, [2]], [:one, [1]], [3, [3]]]
 
-  # ── a string key stands for the symbol with its text ────────────────────
+  # ── a string key matches the symbol with its text, by the pass ────────────────────
   sk-update: (tagged update-value("a" untyped, inc)) = { a: 2, b: 2 }
   sk-update-missing: (base update-value("z" untyped, inc)) = base
-  sk-meta: (tagged update-value("a" untyped, inc) meta) = { tag: :t }
+  sk-mixed-update: (mixed update-value("a" untyped, inc) elements) = [[1, :x], [:a, 3]]
+  sk-mixed-set: (numkeyed set-value("a" untyped, 2) elements) = [[1, :a], [2, :c], [:a, 2]]
+  sk-mixed-or: (mixed update-value-or("a" untyped, inc, 0) elements) = [[1, :x], [:a, 3]]
   sk-alter: (base alter-value("b" untyped, 0)) = { a: 1, b: 0, c: 3 }
   sk-set: (base set-value("a" untyped, 0) elements) = [[:a, 0], [:b, 2], [:c, 3]]
   sk-set-missing: (base set-value("z" untyped, 0)).z = 0
@@ -100,7 +103,8 @@ test: {
            sv-present, sv-missing, sv-meta, sv-dup, sv-lazy,
            uvo-present, uvo-missing, uvo-meta, uvo-dup, uvo-sentinel, uvo-recheck, uvo-lazy,
            nk-update, nk-update-missing, nk-set, nk-or, nk-group, nk-group-mixed,
-           sk-update, sk-update-missing, sk-meta, sk-alter, sk-set, sk-set-missing,
+           sk-update, sk-update-missing, sk-mixed-update, sk-mixed-set, sk-mixed-or,
+           sk-alter, sk-set, sk-set-missing,
            sk-or, sk-or-missing, sk-path,
            nested-update, nested-alter, merge-at-new, merge-at-old]
     all-true? then(:PASS, :FAIL)

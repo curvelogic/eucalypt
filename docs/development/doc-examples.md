@@ -143,7 +143,6 @@ to the list.
 - `docs/reference/export-formats.md`
 - `docs/reference/import-formats.md`
 - `docs/reference/operators-and-identifiers.md`
-- `docs/reference/prelude/blocks.md`
 - `docs/reference/prelude/random.md`
 - `docs/reference/syntax.md`
 - `docs/welcome/by-example.md`

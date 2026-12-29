@@ -86,7 +86,8 @@ the same as no other.
 `block` turns a key that is a string into the symbol with its text, so a
 lookup finds it and `keys` and `elements` give the symbol. The functions
 that make their result with `block`, such as `zip-kv`, `map-keys` and
-`group-by`, do the same.
+`group-by`, do the same. The type checker expects symbols, so it still
+warns about a string written as a key. Metadata on the string is not kept.
 
 To know which value is the last, reading any entry of a block made with
 `block` calculates all of its keys, though not their values. A key cannot
