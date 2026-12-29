@@ -265,6 +265,11 @@ class DocExamples(unittest.TestCase):
         self.fails(page.replace("=> 0", "=> 1"), "differs", "actual: 0")
         self.fails(page.replace("=> 2", "=> 3"), "differs", "actual: 2")
 
+    def test_field_that_nothing_performs(self):
+        page = fence("eu,io", 'a: "echo hello" io.shell', "1 + 1  # => 2")
+        self.fails(page, "unexpected warning", "'a' was not performed")
+        self.passes(page.replace("eu,io", "eu,io,warns"))
+
     # Shell examples
 
     def test_shell(self):
