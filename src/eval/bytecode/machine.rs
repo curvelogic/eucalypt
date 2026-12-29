@@ -6084,8 +6084,18 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
 
     fn named_value(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> AbiClosure {
         let AbiClosure::Byte(value) = closure;
-        self.follow_aliases(view, value.clone(), true)
-            .map_or_else(|_| closure.clone(), AbiClosure::Byte)
+        let mut value = value.clone();
+        for _ in 0..ATOM_HOP_LIMIT {
+            value = match self.follow_aliases(view, value.clone(), true) {
+                Ok(named) => named,
+                Err(_) => break,
+            };
+            match self.under_metadata(view, &value) {
+                Some(body) => value = body,
+                None => break,
+            }
+        }
+        AbiClosure::Byte(value)
     }
 
     fn only_builds_data(&self, closure: &AbiClosure) -> bool {
@@ -6955,6 +6965,25 @@ impl BcBifContext<'_, '_> {
             frames,
             slots,
         })))
+    }
+
+    /// The value that an `OP_META` closure gives metadata to, if it is one.
+    fn under_metadata(&self, view: MutatorHeapView<'_>, value: &BcValue) -> Option<BcValue> {
+        let BcValue::Closure(c) = value else {
+            return None;
+        };
+        if c.arity() > 0 {
+            return None;
+        }
+        let code = self.program.code.as_slice();
+        let mut pc = peek_pc(self.decoded, c);
+        if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Meta) {
+            return None;
+        }
+        read_u32(code, &mut pc);
+        let body = arg_ref(code, read_u32(code, &mut pc)).ok()?;
+        let (constants, globals) = (&self.state.constants, self.state.globals);
+        resolve_ref(view, constants, c.env(), globals, body).ok()
     }
 
     /// Follow `OP_ATOM` alias closures to the value they name (at most a

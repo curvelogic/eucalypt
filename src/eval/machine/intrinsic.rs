@@ -177,7 +177,8 @@ pub trait IntrinsicMachine {
     /// data constructor; `None` otherwise.
     fn data_tag(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> Option<Tag>;
 
-    /// The value that a closure stands for, when it only names another.
+    /// The value that a closure stands for, when it only names another or adds
+    /// metadata to it, which is left out.
     /// Nothing is evaluated.
     fn named_value(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> AbiClosure;
 

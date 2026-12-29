@@ -235,10 +235,16 @@ fn metadata_that_is_written_out_and_exports_nothing_gives_a_warning() {
         "{ export: \"suppress\" }",
         "{ a: { export: :suppress } }",
         "named",
+        // Metadata of the metadata has no effect on the output.
+        "documented",
+        "hidden",
     ] {
-        let program = format!("named: {{ t: 1 }}\nx: io.return(1) // {metadata}\n");
+        let program = format!(
+            "named: {{ t: 1 }}\n` \"doc\"\ndocumented: {{ t: 1 }}\n` :suppress\nhidden: [1]\n\
+             x: io.return(1) // {metadata}\n"
+        );
         let (_, warnings) = rendered("f.eu", &program, &[]);
-        assert_eq!(warnings, [unperformed("x", "f.eu:2:4")], "{metadata}");
+        assert_eq!(warnings, [unperformed("x", "f.eu:6:4")], "{metadata}");
     }
 }
 
@@ -255,14 +261,17 @@ i: io.return(4)
 hide: :suppress
 x: io.return(5) // { export: hide }
 computed: io.return(6) // ({ t: 1 } << { export: hide })
-` { export: :suppress }
-documented: { t: 1 }
+` "doc"
+documented: { export: :suppress }
 y: io.return(7) // documented
+z: io.return(8) // { export: named }
+` "doc"
+named: :suppress
 "#;
     let (stdout, warnings) = rendered("f.eu", program, &["-x", "json"]);
     assert_eq!(
         stdout.split_whitespace().collect::<String>(),
-        r#"{"hide":"suppress"}"#
+        r#"{"hide":"suppress","documented":{"export":"suppress"},"named":"suppress"}"#
     );
     assert_eq!(warnings, []);
 }
