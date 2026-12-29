@@ -54,13 +54,13 @@ Start](quick-start.md) for notes on installation.
 
 Here is a simple one:
 
-```eu
+```eu,file=test.eu
 target-zones: ["a", "b", "c"] map("eu-west-1{}")
 ```
 
 You can put this in a file named `test.eu` and run it with just:
 
-```shell
+```sh
 eu test.eu
 ```
 
@@ -78,7 +78,7 @@ here, this example could just as easily be embedded directly in a YAML
 file using the `!eu` tag. Pop the following in a `test.yaml` file and
 process it with: `eu test.yaml`. You'll get the same result.
 
-```yaml
+```yaml,file=test.yaml
 target-zones: !eu ["a", "b", "c"] map("eu-west-1{}")
 ```
 
@@ -150,7 +150,7 @@ The whole line is a **declaration**. Declarations come in several
 types - this one is a **property declaration**. A **block** is written
 as a sequence of declarations enclosed in braces. For example:
 
-```eu,notest
+```eu
 {
   w: "foo" # a string
   x: 3     # a whole number
@@ -167,8 +167,8 @@ Unlike JSON, commas are not needed to separate declarations. Instead,
 the eucalypt parser determines the declarations mainly based on the
 location of colons. You can write:
 
-```eu,notest
-{ x: 1 increment negate y: 2 }
+```eu
+{ x: 1 inc negate y: 2 }
 ```
 
 ...and eucalypt knows it's two declarations.
@@ -242,11 +242,7 @@ see them in the YAML or JSON that eucalypt produces.
 
 The braces in the definition of `character` are there to delimit the
 resulting block - *not* to define a function body. A function that
-returned a number would not need them:
-
-```eu
-inc(x): x + 1 # this defines an increment function
-```
+returned a number would not need them, as in `inc(x): x + 1`.
 
 The next important ingredient in this example is *block catenation*.
 
@@ -271,7 +267,7 @@ and
 
 In our example, the resulting YAML is just:
 
-```yaml
+```yaml,notest
 prentice:
   resource-name: Pirate Prentice
   created: 1526991765
@@ -333,13 +329,13 @@ functions, block anaphora and standard prelude functions.
 On macOS you can install the `eu` command line tools using Homebrew
 with:
 
-```shell
+```sh
 brew install curvelogic/homebrew-tap/eucalypt
 ```
 
 Check the version you are running with:
 
-```shell
+```sh
 eu version
 ```
 
@@ -350,38 +346,39 @@ easy to use in pipelines in combination with other tools like `jq`.
 The simplest usage is to specify a eucalypt file to evaluate and leave
 the default render format (YAML) and output (standard out) alone.
 
-```shell
-> eu test.eu
+```sh
+eu test.eu
 ```
 
-`eu` with no arguments will generally be taken to specify that input
-is coming from standard in. So the above is equivalent to:
+`eu` with no arguments reads YAML or JSON from standard in. To read
+eucalypt source from there, say so, and the result is that of the
+command above:
 
-```shell
-> cat test.eu | eu
+```sh
+cat test.eu | eu eu@-
 ```
 
 There is an `-x` switch to control output format explicitly (setting
 "yaml", "json", "text", "csv" or "eu") but for the very common case of
 requiring JSON output there is a shortcut:
 
-```shell
-> eu test.eu -j
+```sh
+eu test.eu -j
 ```
 
 You can, of course, redirect standard output to a file but if you
 specify the output file explicitly (with `-o`), `eu` will infer the
 output format from the extension:
 
-```shell
-> eu test.eu -o output.json # equivalent to eu test.eu -j > output.json
+```sh
+eu test.eu -o output.json # equivalent to eu test.eu -j > output.json
 ```
 
 Small snippets of eucalypt can be passed in directly using the `-e`
 switch.
 
-```shell
-> eu -e '{ a: 8 * 8 }'
+```sh
+eu -e '{ a: 8 * 8 }'
 ```
 
 The fact that eucalypt makes relatively infrequent use of single
@@ -408,8 +405,8 @@ last options give a simple way to pick values out of structured data
 which can be very handy for "querying" services that return YAML or
 JSON data. The `-` reads standard input.
 
-```shell
-> aws s3api list-buckets | eu - -e 'Buckets map(lookup(:Name))'
+```sh
+aws s3api list-buckets | eu - -e 'Buckets map(lookup(:Name))'
 ```
 
 There is much more to this story. For instance `eu` can:
@@ -528,8 +525,8 @@ eu --version
 
 ...prints the version, e.g.:
 
-```text
-eu - Eucalypt v0.12.1
+```text,notest
+eu - Eucalypt v0.17.0
 ```
 
 ...and...
@@ -556,6 +553,7 @@ Commands:
   lsp           Start the Language Server Protocol server
   check         Check type annotations in eucalypt source files
   doc           Extract documentation from eucalypt source files
+  error         Look up a stable error code in the catalogue (see docs/reference/error-codes.md)
   help          Print this message or the help of the given subcommand(s)
 
 Arguments:
@@ -578,30 +576,32 @@ Use `eu <command> --help` for detailed help on each subcommand.
 
 Create a file called `hello.eu`:
 
-```eu
+```eu,file=hello.eu
 greeting: "Hello, World!"
 ```
 
 Run it:
 
-```shell
+```sh
 eu hello.eu
 ```
 
 Output:
 
 ```yaml
-greeting: Hello, World!
+greeting: "Hello, World!"
 ```
 
 Try JSON output:
 
-```shell
+```sh
 eu hello.eu -j
 ```
 
 ```json
-{"greeting": "Hello, World!"}
+{
+  "greeting": "Hello, World!"
+}
 ```
 
 ## Next steps
@@ -643,14 +643,16 @@ needed.
 
 **Problem:** Given a list of users in JSON, extract just their names.
 
-```sh
-eu u=- -e 'u map(.name)' <<'JSON'
+```json,file=users.json
 [
   {"name": "Alice", "role": "admin"},
   {"name": "Bob", "role": "user"},
   {"name": "Charlie", "role": "user"}
 ]
-JSON
+```
+
+```sh
+eu u=users.json -e 'u map(.name)'
 ```
 
 **Output:**
@@ -669,7 +671,7 @@ in whatever the argument is".
 **Problem:** From a list of products, find those over a price
 threshold and format them.
 
-```eu
+```eu,file=products.eu
 # products.eu
 products: [
   { name: "Widget" price: 9.99 },
@@ -699,7 +701,7 @@ eu products.eu -e expensive
 **Problem:** Generate environment-specific configs that share common
 defaults.
 
-```eu
+```eu,file=config.eu
 # config.eu
 base: {
   app: "my-service"
@@ -744,7 +746,8 @@ are preserved while `db.host` is overridden.
 **Problem:** Read a CSV file and output as a JSON array.
 
 Given `people.csv`:
-```csv
+
+```csv,file=people.csv
 name,age,city
 Alice,30,London
 Bob,25,Manchester
@@ -758,13 +761,36 @@ eu rows=people.csv -j -e 'rows map(.name)'
 **Output:**
 
 ```json
-["Alice", "Bob", "Charlie"]
+[
+  "Alice",
+  "Bob",
+  "Charlie"
+]
 ```
 
 Or to transform the data:
 
 ```sh
 eu rows=people.csv -j -e 'rows map{ name: •0.name age: •0.age num }'
+```
+
+**Output:**
+
+```json
+[
+  {
+    "name": "Alice",
+    "age": 30
+  },
+  {
+    "name": "Bob",
+    "age": 25
+  },
+  {
+    "name": "Charlie",
+    "age": 35
+  }
+]
 ```
 
 This converts age from string to number (CSV values are always
@@ -796,13 +822,15 @@ that takes one argument.
 output.
 
 Given `defaults.yaml`:
-```yaml
+
+```yaml,file=defaults.yaml
 timeout: 30
 retries: 3
 ```
 
 Given `overrides.yaml`:
-```yaml
+
+```yaml,file=overrides.yaml
 timeout: 60
 debug: true
 ```
@@ -830,7 +858,7 @@ supply names to later ones.
 
 **Problem:** Compute summary statistics from structured data.
 
-```eu
+```eu,file=sales.eu
 # sales.eu
 sales: [
   { region: "North" amount: 1200 },
@@ -897,7 +925,7 @@ finds only a `port` directly inside a `db`. `*` stands for any one key.
 
 **Problem:** Extract timestamps and levels from log lines.
 
-```eu
+```eu,file=logs.eu
 # logs.eu
 lines: [
   "2024-03-15 10:30:00 ERROR Connection timeout",
@@ -937,7 +965,7 @@ eu logs.eu -e errors
 
 **Problem:** Generate YAML with custom tags for CloudFormation.
 
-```eu
+```eu,file=cfn.eu
 # cfn.eu
 resource(type, props): {
   Type: type
@@ -961,7 +989,7 @@ repetitive structure.
 
 **Problem:** Filter events by date and format the output.
 
-```eu
+```eu,file=events.eu
 # events.eu
 events: [
   { name: "Launch" date: t"2024-01-15" },
@@ -1016,10 +1044,10 @@ or block argument, the outer parentheses can be omitted.
 **Problem:** Write a reusable script that accepts command-line
 arguments.
 
-```eu,notest
+```eu,file=greet.eu
 # greet.eu
 name: io.args head-or("World")
-times: io.args tail head-or("1") num
+times: io.args drop(1) head-or("1") num
 
 greetings: repeat("Hello, {name}!") take(times)
 ```
@@ -1031,9 +1059,9 @@ eu greet.eu -e greetings -- Alice 3
 **Output:**
 
 ```yaml
-- Hello, Alice!
-- Hello, Alice!
-- Hello, Alice!
+- "Hello, Alice!"
+- "Hello, Alice!"
+- "Hello, Alice!"
 ```
 
 Arguments after `--` are available via `io.args` as a list of
@@ -1044,7 +1072,8 @@ strings. Use `num` to convert to numbers.
 **Problem:** Find the unique tags across multiple items and compute
 overlaps.
 
-```eu
+```eu,file=tags.eu
+# tags.eu
 items: [
   { name: "A" tags: ["fast", "reliable", "cheap"] },
   { name: "B" tags: ["fast", "expensive"] },
@@ -1071,11 +1100,11 @@ eu tags.eu -e result
 
 ```yaml
 all:
-- cheap
-- expensive
-- fast
-- reliable
-- slow
+  - cheap
+  - expensive
+  - fast
+  - reliable
+  - slow
 common: []
 ```
 
@@ -1579,8 +1608,11 @@ When a function is passed only a single list argument or a single
 block argument, it is possible to omit the outer parentheses for
 brevity:
 
-``` eu,notest
-result: f[1, 2, 3] ∧ g{a: 1 b: 2}
+```eu
+f(xs): xs sum
+g(b): b.a + b.b
+
+result: f[1, 2, 3] + g{a: 1 b: 2}  # => 9
 ```
 
 The "juxtaposition" refers to the resulting feature that directly
@@ -1610,9 +1642,9 @@ point:
   y: 4
 sum: 7
 pair:
-- 3
-- 4
-label: 3,4
+  - 3
+  - 4
+label: "3,4"
 ```
 
 This is particularly useful for creating temporary scopes:
@@ -1656,14 +1688,14 @@ over-thirty: people filter(.age > 30) map(.name)
 
 ```yaml
 people:
-- name: Alice
-  age: 30
-- name: Bob
-  age: 25
-- name: Charlie
-  age: 35
+  - name: Alice
+    age: 30
+  - name: Bob
+    age: 25
+  - name: Charlie
+    age: 35
 over-thirty:
-- Charlie
+  - Charlie
 ```
 
 ## The `then` Function
@@ -1675,7 +1707,7 @@ eu -e '5 > 3 then("yes", "no")'
 ```
 
 ```yaml
-yes
+"yes"
 ```
 
 It is equivalent to `if` with the condition as the last argument,
@@ -2122,17 +2154,17 @@ top-scorers: data
 
 ```yaml
 data:
-- name: Alice
-  score: 85
-- name: Bob
-  score: 92
-- name: Charlie
-  score: 78
-- name: Diana
-  score: 95
+  - name: Alice
+    score: 85
+  - name: Bob
+    score: 92
+  - name: Charlie
+    score: 78
+  - name: Diana
+    score: 95
 top-scorers:
-- Bob
-- Diana
+  - Bob
+  - Diana
 ```
 
 ## Key Concepts
@@ -2882,7 +2914,7 @@ greet(name, greeting): "{greeting}, {name}!"
 
 Functions can be called with arguments in parentheses:
 
-```eu,notest
+```eu,continues
 a: square(5)
 b: add(3, 4)
 c: greet("Alice", "Hello")
@@ -2891,16 +2923,17 @@ c: greet("Alice", "Hello")
 ```yaml
 a: 25
 b: 7
-c: Hello, Alice!
+c: "Hello, Alice!"
 ```
 
 Or via catenation (see [Expressions and
 Pipelines](expressions-and-pipelines.md)):
 
-```eu,notest
-a: 5 square
-b: 4 add(3)
+```eu
+a: 5 square    # => 25
+b: 4 add(3)    # => 7
 ```
+
 
 ## Destructuring Parameters
 
@@ -2913,7 +2946,7 @@ variables in the function body.
 A block pattern binds named fields from a block argument. Shorthand
 form binds the field name directly:
 
-```eu,notest
+```eu
 sum-of-point({x y}): x + y
 
 p: { x: 3 y: 4 }
@@ -2921,6 +2954,9 @@ result: sum-of-point(p)
 ```
 
 ```yaml
+p:
+  x: 3
+  y: 4
 result: 7
 ```
 
@@ -3006,7 +3042,9 @@ b: rest-of([1, 2, 3])
 
 ```yaml
 a: 1
-b: [2, 3]
+b:
+  - 2
+  - 3
 ```
 
 Multiple heads are separated by commas before the colon:
@@ -3059,7 +3097,7 @@ result: greet{name: "Alice" greeting: "Hello"}
 ```
 
 ```yaml
-result: Hello, Alice!
+result: "Hello, Alice!"
 ```
 
 ### Juxtaposed definition syntax
@@ -3088,9 +3126,16 @@ c: 1 ‖ []              # [1]
 ```
 
 ```yaml
-a: [1, 2, 3]
-b: [1, 2, 3]
-c: [1]
+a:
+  - 1
+  - 2
+  - 3
+b:
+  - 1
+  - 2
+  - 3
+c:
+  - 1
 ```
 
 The precedence of `‖` (55) is between comparison (50) and arithmetic
@@ -3183,9 +3228,9 @@ results: [1, 2, 3] map(triple)
 
 ```yaml
 results:
-- 3
-- 6
-- 9
+  - 3
+  - 6
+  - 9
 ```
 
 ## Sections
@@ -3303,7 +3348,7 @@ eu -e '(str.prefix("<") ∘ str.suffix(">"))("x")'
 ```
 
 ```yaml
-<x>
+"<x>"
 ```
 
 ### Forward composition `;`
@@ -3464,15 +3509,15 @@ directory: people
 
 ```yaml
 people:
-- name: alice
-  age: 30
-- name: bob
-  age: 25
-- name: charlie
-  age: 35
+  - name: alice
+    age: 30
+  - name: bob
+    age: 25
+  - name: charlie
+    age: 35
 directory:
-- 'alice: age 30'
-- 'charlie: age 35'
+  - "alice: age 30"
+  - "charlie: age 35"
 ```
 
 ## Key Concepts
@@ -3539,7 +3584,7 @@ declaration, so (unlike a function) it *is* rendered in the output.
 The empty set `∅` is the only nullary operator in the standard prelude,
 but you can define your own:
 
-```eu,notest
+```eu
 (★): 42
 answer: ★
 ```
@@ -3650,10 +3695,18 @@ Integers are signed 64-bit. When `+`, `-`, `*` or `^` on two such integers
 gives a result outside that range, evaluation stops with a `numeric overflow` error
 pointing at the operator, rather than losing precision:
 
-```eu,notest
+```eu
 a: 2 ^ 62    # 4611686018427387904, an integer
 b: 2.0 ^ 63  # a float, as an operand is a float
-c: 2 ^ 63    # error: numeric overflow
+```
+
+```eu,fails
+c: 2 ^ 63
+```
+
+```text
+error: numeric overflow: result of operating on 2 and 63 is out of range
+...
 ```
 
 An integer written in source, or read from JSON, YAML, TOML or EDN, must
@@ -3674,11 +3727,13 @@ with `numeric overflow` once `a * b` passes 2^63. Each returns the
 residue in `[0, m)`, so negative operands are normalised:
 
 ```eu
-big: mulmod(9223372036854775807, 9223372036854775806, 9223372036854775783)  # 552
-pow: powmod(3, 1000000000000, 1000000007)                                   # 570188345
-inv: modinv(3, 7)                                                           # 5, as 3 * 5 = 15 = 1 (mod 7)
-neg: mulmod(-1, 1, 7)                                                       # 6
+big: mulmod(9223372036854775807, 9223372036854775806, 9223372036854775783)  # => 552
+pow: powmod(3, 1000000000000, 1000000007)                                   # => 570188345
+inv: modinv(3, 7)                                                           # => 5
+neg: mulmod(-1, 1, 7)                                                       # => 6
 ```
+
+Here `inv` is 5 because `3 * 5` is 15, which is 1 modulo 7.
 
 The modulus must be at least 1 and the operands whole numbers: a float
 such as `7.0` is read as `7`, and a fractional operand such as `2.5` is
@@ -3734,7 +3789,7 @@ tagged: 42 // { note: "the answer" }
 
 The metadata can be retrieved with `meta`:
 
-```eu,notest
+```eu,continues
 note: meta(tagged).note
 ```
 
@@ -4617,20 +4672,20 @@ have-email: people filter(_ ~ :email ✓)
 
 ```yaml
 people:
-- name: Alice
-  email: alice@example.com
-- name: Bob
-- name: Charlie
-  email: charlie@example.com
+  - name: Alice
+    email: alice@example.com
+  - name: Bob
+  - name: Charlie
+    email: charlie@example.com
 emails:
-- alice@example.com
-- ~
-- charlie@example.com
+  - alice@example.com
+  - ~
+  - charlie@example.com
 have-email:
-- name: Alice
-  email: alice@example.com
-- name: Charlie
-  email: charlie@example.com
+  - name: Alice
+    email: alice@example.com
+  - name: Charlie
+    email: charlie@example.com
 ```
 
 ### Mixing `~` and `.`
@@ -4638,12 +4693,14 @@ have-email:
 Both `~` and `.` have the same precedence (90). Use `.` for keys
 you know exist and `~` for keys that might not:
 
-```eu,notest
+```eu
+config: { server: { db: { host: "localhost" } } }
+
 # Known structure, optional leaf
-config.server.db ~ :ssl-cert
+config.server.db ~ :ssl-cert  # => null
 
 # Entirely optional path
-config ~ :cache ~ :host
+config ~ :cache ~ :host       # => null
 ```
 
 If `~` returns `null` and you then use `.` on it, you get an error
@@ -4735,23 +4792,27 @@ with-host: servers filter(match?{host: any?})
 
 ```yaml
 servers:
-- host: 10.0.0.1
-  port: 8080
-- name: cache
-- host: 10.0.0.2
-  port: 5432
+  - host: 10.0.0.1
+    port: 8080
+  - name: cache
+  - host: 10.0.0.2
+    port: 5432
 with-host:
-- host: 10.0.0.1
-  port: 8080
-- host: 10.0.0.2
-  port: 5432
+  - host: 10.0.0.1
+    port: 8080
+  - host: 10.0.0.2
+    port: 5432
 ```
 
 Use `when` for conditional transformation — apply a function only
 when the data matches a pattern, otherwise pass through unchanged:
 
-```eu,notest
-data when(match?{host: any?, port: any?}, .("{host}:{port}"))
+```eu
+address({host port}): "{host}:{port}"
+endpoint?: match?{host: any?, port: any?}
+
+{host: "10.0.0.1", port: 8080} when(endpoint?, address)  # => "10.0.0.1:8080"
+{name: "cache"} when(endpoint?, address)                 # => {name: "cache"}
 ```
 
 ### Deep Structural Queries
@@ -4759,12 +4820,19 @@ data when(match?{host: any?, port: any?}, .("{host}:{port}"))
 Combine `match?` with `deep-fold` to find matching nodes at any
 depth:
 
-```eu,notest
+```eu
 # Find all blocks with both host and port keys
 find-endpoints(data): {
   emit(s, v): if(v match?{host: any?, port: any?}, [v], [])
   next(s, k): null
 }.(deep-fold(emit, next, null, data))
+
+services: {
+  web: { host: "10.0.0.1", port: 8080 }
+  stores: { db: { host: "10.0.0.2", port: 5432 } }
+}
+
+services find-endpoints map(.host)  # => ["10.0.0.1", "10.0.0.2"]
 ```
 
 ## Lenses and Traversals
@@ -4781,13 +4849,13 @@ within a data structure. Once defined, the same lens can *get*
 the value at that position, *set* it to a new value, or *modify*
 it with a function — always returning the complete updated structure.
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 ```
 
 ### Define Once, Use for Get and Set
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # Define a lens once — it describes WHERE to look, not WHAT to do
@@ -4815,7 +4883,7 @@ is preserved automatically.
 Compose with `∘` (read right to left) or use the `‹›` bracket
 shorthand:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # These are equivalent:
@@ -4833,7 +4901,7 @@ targets all list elements; `filtered(pred)` targets only matching
 ones. Crucially, they compose with lenses — so you can target a
 specific field across every element:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 records: [{name: "a", score: 10}, {name: "b", score: 20}, {name: "c", score: 30}]
@@ -4865,15 +4933,18 @@ is preserved through every transformation.
 want to *replace* rather than *transform*, use the `->` const
 operator — `-> value` ignores its argument and returns `value`:
 
-```eu,notest
+```eu
 # Set db host to a fixed value (-> discards the old value)
 config over(‹:server :db :host›, -> "10.0.0.5")
+# => { server: { db: { host: "10.0.0.5", port: 5432 } } }
 
 # Clear all scores
-records over(each ∘ at(:score), -> 0)
+records over(each ∘ at(:score), -> 0) map(.score)
+# => [0, 0, 0]
 
 # Also useful with when — replace matching data entirely
-data when(match?{status: "draft"}, -> {status: "published"})
+{status: "draft"} when(match?{status: "draft"}, -> {status: "published"})
+# => {status: "published"}
 ```
 
 ### Working with All Foci as a List
@@ -4883,9 +4954,10 @@ group* rather than individually — sorting them, reversing them, or
 replacing them with a specific list. `parts-of(traversal)` turns a
 traversal into a lens that focuses on the list of all foci:
 
-```eu,notest
+```eu
 # Sort all scores (the list [10, 20, 5] is sorted, then distributed back)
-records over(parts-of(each ∘ at(:score)), sort-nums)
+records over(parts-of(each ∘ at(:score)), sort-nums) map(.score)
+# => [5, 10, 20]
 
 # Reverse the y values in a deep structure
 data: {x: [{y: 1}, {y: 2}, {y: 3}]}
@@ -4966,7 +5038,7 @@ In this chapter you will learn:
 
 Reading a value deep inside a structure is easy with dot-lookup:
 
-```eu,notest
+```eu
 config.server.db.host   # => "localhost"
 ```
 
@@ -4974,8 +5046,9 @@ But modifying it is painful. If you want to change just that one field
 and keep the rest of the structure intact, you must manually reconstruct
 every layer:
 
-```eu,notest
+```eu
 config { server: config.server { db: config.server.db { host: "10.0.0.5" } } }
+# => { server: { db: { host: "10.0.0.5", port: 5432 } } }
 ```
 
 This is verbose, error-prone, and breaks whenever the structure changes.
@@ -4985,7 +5058,7 @@ Lenses solve this.
 
 Lenses are not built into the prelude — they live in `lib/lens.eu`:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 ```
 
@@ -5003,7 +5076,7 @@ Once you have a lens, you can:
 Crucially, `over` always returns the *complete* updated structure — you never
 lose the surrounding data.
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 config: { server: { db: { host: "localhost", port: 5432 } } }
@@ -5031,7 +5104,7 @@ combination of reading and modifying. Everything else in `config` — the
 
 `at(key)` creates a lens that focuses on a block value at the given symbol key:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: { name: "Alice", score: 95 }
@@ -5044,7 +5117,7 @@ data over(at(:score), + 5)      # => { name: "Alice", score: 100 }
 
 `ix(n)` creates a lens that focuses on a list element at index `n` (zero-based):
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 items: ["a", "b", "c"]
@@ -5057,7 +5130,7 @@ items over(ix(0), str.to-upper) # => ["A", "b", "c"]
 
 `item(pred)` focuses on the *first* list element matching a predicate:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 records: [{id: 1, value: "a"}, {id: 2, value: "b"}]
@@ -5072,7 +5145,7 @@ records over(item(_.id = 1) ∘ at(:value), str.to-upper)
 Compose lenses with `∘` (right-to-left) to navigate deeper into a structure.
 A lens composed with another lens is still a lens:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # Navigate to a nested field step by step
@@ -5091,10 +5164,11 @@ The `‹›` shorthand accepts:
 
 Mixed paths are fine:
 
-```eu,notest
-# Lens function inside a path
-‹element(by-key(_ = :b)) _value›
-# => element(by-key(_ = :b)) ∘ _value
+```eu
+{ import: "lens.eu" }
+
+# Lens function inside a path: element(by-key(_ = :b)) ∘ _value
+{a: 1, b: 2} view(‹element(by-key(_ = :b)) _value›)   # => 2
 ```
 
 ## Traversals
@@ -5107,7 +5181,7 @@ foci into a list.
 
 `each` traverses all elements of a list:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 items: [1, 2, 3, 4, 5]
@@ -5118,7 +5192,7 @@ items over(each, * 2)           # => [2, 4, 6, 8, 10]
 
 Compose `each` with `at` to reach a field inside every element:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 records: [{name: "alice", score: 10}, {name: "bob", score: 20}]
@@ -5136,7 +5210,7 @@ records over(each ∘ at(:score), * 2)
 `filtered(pred)` traverses only the list elements that satisfy the predicate.
 Non-matching elements are left untouched by `over`:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 [1, 2, 3, 4, 5] over(filtered(_ > 3), negate)
@@ -5152,7 +5226,7 @@ For blocks, `each-element` traverses all `[key, value]` pairs, and
 `filtered-elements(pred)` traverses only those matching the predicate.
 Pair with `_value` (focus on index 1) or `_key` (focus on index 0):
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: {a: 1, b: 2, c: 3}
@@ -5174,7 +5248,7 @@ A lens composed with a traversal yields a traversal. This lets you
 navigate into a specific part of a structure and then traverse *within*
 that part:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: {x: [{y: 1}, {y: 2}, {y: 3}]}
@@ -5189,7 +5263,7 @@ data over(at(:x) ∘ each ∘ at(:y), * 10)
 
 The same applies to `filtered`:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: {x: [{y: 1}, {y: 2}, {y: 3}]}
@@ -5206,7 +5280,7 @@ and apply a list-level operation — sorting, reversing, replacing with a
 given list. `parts-of(traversal)` turns a traversal into a lens that
 focuses on the list of all foci.
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # Sort all elements
@@ -5226,7 +5300,7 @@ focuses on the list of all foci.
 
 Works equally well on deep compositions:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 data: {x: [{y: 1}, {y: 2}, {y: 3}]}
@@ -5267,12 +5341,22 @@ opaque types. Passing a traversal to `view` triggers a type warning —
 use `to-list-of` instead. Composing optics with incompatible inner and
 outer types also produces a warning.
 
-```eu,notest
-` { type: s"Lens(a, b) → a → b" }
-view: ...
+```eu,fails
+{ import: "lens.eu" }
 
-# Type warning: each is Traversal([a], a), not Lens
-[1, 2, 3] view(each)       # warning: use to-list-of for traversals
+first: [1, 2, 3] view(each)
+```
+
+The warning comes first, and then evaluation stops with an error, not shown
+here:
+
+```text
+warning: type mismatch calling 'view'
+  ┌─ example.eu:3:23
+  │
+3 │ first: [1, 2, 3] view(each)
+  │                       ^^^^ expected Lens(a, b), found Traversal([a], a)
+...
 ```
 
 See [Navigating Nested Data](navigating-nested-data.md) for a tutorial
@@ -5654,8 +5738,21 @@ curl -s https://api.example.com/users | eu users=- -e 'users map(.name)'
 
 Or process a JSON file:
 
+```json,file=users.json
+{
+  "users": [
+    { "name": "Alice", "email": "alice@example.com", "active": true },
+    { "name": "Bob", "email": "bob@example.com", "active": false }
+  ]
+}
+```
+
 ```sh
-eu -e 'users filter(.active) map(.email)' data.json
+eu users.json -e 'users filter(.active) map(.email)'
+```
+
+```yaml
+- alice@example.com
 ```
 
 ## Processing YAML
@@ -5663,7 +5760,7 @@ eu -e 'users filter(.active) map(.email)' data.json
 YAML files are read natively. All YAML features including anchors,
 aliases, and merge keys are supported:
 
-```yaml
+```yaml,file=config.yaml
 # config.yaml
 defaults: &defaults
   timeout: 30
@@ -5688,7 +5785,7 @@ debug: false
 
 YAML timestamps are automatically converted to date-time values:
 
-```yaml
+```yaml,file=dates.yaml
 created: 2024-03-15
 updated: 2024-03-15T14:30:00Z
 ```
@@ -5697,8 +5794,14 @@ Quote the value to keep it as a string: `created: "2024-03-15"`.
 
 ## Processing TOML
 
+```toml,file=config.toml
+[database]
+host = "localhost"
+port = 5432
+```
+
 ```sh
-eu config.toml -e 'database.port'
+eu config=config.toml -e 'config.database.port'
 ```
 
 ```yaml
@@ -5710,20 +5813,47 @@ eu config.toml -e 'database.port'
 CSV files are imported as a list of blocks, where each row becomes a
 block with column headers as keys:
 
+```csv,file=people.csv
+name,age
+Alice,30
+Charlie,35
+```
+
 ```sh
-eu -e 'rows filter(_.age num > 30)' rows=people.csv
+eu rows=people.csv -e 'rows filter((.age) ; num ; (> 30))'
+```
+
+```yaml
+- name: Charlie
+  age: "35"
 ```
 
 CSV values are always strings. Use `num` to convert to numbers when
-needed.
+needed. `_.age num > 30` would compare `num` with 30, not the age, so
+compose the steps with `;` instead.
 
 ## Processing XML
 
 XML is imported as a nested list structure. Each element is
 represented as `[tag, attributes, ...children]`:
 
+```xml,file=data.xml
+<note lang="en"><to>Alice</to><body>Hello</body></note>
+```
+
 ```sh
-eu -e 'root' root=xml@data.xml
+eu root=xml@data.xml -e 'root'
+```
+
+```yaml
+- note
+- lang: en
+- - to
+  - {}
+  - Alice
+- - body
+  - {}
+  - Hello
 ```
 
 A CDATA section is read as text. A document with no element, or that ends
@@ -5731,17 +5861,17 @@ before its elements are closed, is an error.
 
 Use list functions to navigate the structure:
 
-```eu,notest
+```eu
 { import: "root=xml@data.xml" }
 
 # Get the tag name (first element)
-tag: root first
+tag: root first  # => :note
 
 # Get attributes (second element)
-attrs: root second
+attrs: root second  # => { lang: "en" }
 
-# Get child elements (everything after the first two)
-children: root drop(2)
+# Get the tags of the child elements (everything after the first two)
+children: root drop(2) map(first)  # => [:to, :body]
 ```
 
 ## Named Inputs
@@ -5749,7 +5879,7 @@ children: root drop(2)
 Use named inputs to make data available under a specific name:
 
 ```sh
-eu users=users.json roles=roles.json -e 'users map(.name)'
+eu users=people.json roles=roles.json -e 'users map(.name)'
 ```
 
 Named inputs are essential for list-based formats (CSV, JSON Lines,
@@ -5769,12 +5899,18 @@ eu users.yaml roles.yaml merge.eu
 
 Where `merge.eu` contains logic that uses names from both inputs:
 
-```eu,notest
+```eu,file=merge.eu
 # merge.eu
 summary: {
   user-count: users count
   role-count: roles count
 }
+```
+
+```yaml
+summary:
+  user-count: 2
+  role-count: 3
 ```
 
 ## Using Evaluands
@@ -5784,7 +5920,7 @@ inputs:
 
 ```sh
 # Select a nested value
-eu config.yaml -e 'database.host'
+eu config=config.toml -e 'config.database.host'
 
 # Transform and filter
 eu data.json -e 'items filter(.price > 100) map(.name)'
@@ -5798,13 +5934,13 @@ eu data.json -e 'items map(.price) foldl(+, 0)'
 The `--collect-as` (`-c`) flag gathers multiple files into a list:
 
 ```sh
-eu -c configs *.yaml -e 'configs map(.name)'
+eu -c configs a.yaml b.yaml -e 'configs map(.name)'
 ```
 
 Add `--name-inputs` (`-N`) to get a block keyed by filename:
 
 ```sh
-eu -c configs -N *.yaml
+eu -c configs -N a.yaml b.yaml
 ```
 
 ```yaml
@@ -5839,17 +5975,35 @@ eu data.yaml -o output.json
 Suppose you have a CSV of sales data and want to generate a JSON
 summary:
 
+```csv,file=sales.csv
+region,amount
+north,100
+south,250
+north,40
+```
+
 ```sh
 eu sales=sales.csv -j -e '{
   total: sales map(.amount num) foldl(+, 0)
-  count: sales count
+  sales-count: sales count
   regions: sales map(.region) set.from-list set.to-list
 }'
 ```
 
+```json
+{
+  "total": 390,
+  "sales-count": 3,
+  "regions": [
+    "north",
+    "south"
+  ]
+}
+```
+
 Or as a reusable eucalypt file:
 
-```eu,notest
+```eu,file=report.eu
 # report.eu
 { import: "sales=sales.csv" }
 
@@ -5858,13 +6012,21 @@ amounts: sales map(.amount num)
 
 report: {
   total: amounts foldl(+, 0)
-  count: sales count
-  average: report.total / report.count
+  sales-count: sales count
+  average: total / sales-count
 }
 ```
 
 ```sh
 eu report.eu -j -e report
+```
+
+```json
+{
+  "total": 390,
+  "sales-count": 3,
+  "average": 130
+}
 ```
 
 ## Key Concepts
@@ -6560,12 +6722,16 @@ Eucalypt expressions can be evaluated using the `!eu` tag and have
 access to all the names defined in the YAML unit and any others
 brought into scope by specifying inputs on the command line.
 
-```yaml
+```yaml,file=example.yaml
 values:
   x: world
   y: hello
 
 result: !eu '"{values.y} {values.x}!"'
+```
+
+```sh
+eu example.yaml
 ```
 
 ...will render as:
@@ -6587,12 +6753,16 @@ Items can be hidden using the `!eu::suppress` tag. This is equivalent
 to `:suppress` metadata in the eucalypt syntax. It hides a mapping, a list or
 a single value, which expressions can still use.
 
-```yaml
+```yaml,file=example.yaml
 values: !eu::suppress
   x: world
   y: hello
 
 result: !eu '"{values.y} {values.x}!"'
+```
+
+```sh
+eu example.yaml
 ```
 
 ...will render as:
@@ -6609,13 +6779,17 @@ mapping, or a merge (`<<: *name`) of its entries, is still rendered.
 Functions can be defined using `!eu::fn` and supplying an argument
 list:
 
-```yaml
+```yaml,file=example.yaml
 values: !eu::suppress
   x: world
   y: hello
   greet: !eu::fn (h, w) "{h} {w}!"
 
 result: !eu values.greet(values.y, values.x)
+```
+
+```sh
+eu example.yaml
 ```
 
 ...will render as:
@@ -6633,7 +6807,7 @@ the YAML embedding. (Although operators cannot be made available in
 YAML blocks because of the way that operator names are bound - see
 [Operator Precedence Table](../reference/operators-and-identifiers.md).)
 
-```yaml
+```yaml,file=example.yaml
 block: !eu |
   {
     x: 99
@@ -6642,6 +6816,10 @@ block: !eu |
   }
 
 result: !eu block.f(99)
+```
+
+```sh
+eu example.yaml
 ```
 
 ...will render as:
@@ -6918,12 +7096,12 @@ The `t"..."` syntax accepts ISO 8601 formats:
 The `cal` namespace provides functions for working with date-time
 values:
 
-```eu,notest
+```eu
 # Parse from a string
 d: cal.parse("2024-03-15T14:30:00Z")
 
 # Format as ISO8601 (cal.format takes no format-string argument)
-label: t"2024-03-15" cal.format  # "2024-03-15T00:00:00+00:00"
+label: t"2024-03-15" cal.format  # => "2024-03-15T00:00:00+00:00"
 ```
 
 ### Date-Time Arithmetic
@@ -6931,15 +7109,16 @@ label: t"2024-03-15" cal.format  # "2024-03-15T00:00:00+00:00"
 ZDT values support comparison operators:
 
 ```eu
-before: t"2024-01-01" < t"2024-12-31"   # true
-same: t"2024-03-15" = t"2024-03-15"     # true
+before: t"2024-01-01" < t"2024-12-31"   # => true
+same: t"2024-03-15" = t"2024-03-15"     # => true
 ```
 
 ### Sorting Date-Times
 
 ```eu
 dates: [t"2024-12-25", t"2024-01-01", t"2024-07-04"]
-sorted: dates sort-zdts  # [Jan 1, Jul 4, Dec 25]
+sorted: dates sort-zdts
+# => [t"2024-01-01", t"2024-07-04", t"2024-12-25"]
 ```
 
 ### YAML Timestamps
@@ -6947,7 +7126,7 @@ sorted: dates sort-zdts  # [Jan 1, Jul 4, Dec 25]
 When importing YAML files, unquoted timestamp values are automatically
 converted to ZDT values:
 
-```yaml
+```yaml,file=dates.yaml
 created: 2024-03-15
 updated: 2024-03-15T14:30:00Z
 ```
@@ -6983,13 +7162,14 @@ eu --seed 42 example.eu
 
 For a single random value, pass `io.random` as the stream:
 
-```eu,notest
+```eu
 roll: random.int(6, io.random).value + 1
 colour: random.choice(["red", "green", "blue"], io.random).value
 ```
 
 Each operation returns a `{value, rest}` block — extract `.value`
-to get the result.
+to get the result. `rest` is a stream, which cannot be rendered, so
+suppress a whole block that you give a name to.
 
 ### Multiple random values
 
@@ -6997,13 +7177,15 @@ When you need several random values, you must propagate the stream
 from each call to the next. Reusing `io.random` would give the same
 value each time:
 
-```eu,notest
+```eu
 # WRONG — both use the same stream, so d1 = d2
 d1: random.int(6, io.random).value
 d2: random.int(6, io.random).value
 
 # RIGHT — thread the stream manually
+` :suppress
 r1: random.int(6, io.random)
+` :suppress
 r2: random.int(6, r1.rest)
 total: r1.value + r2.value + 2
 ```
@@ -7012,7 +7194,7 @@ This manual threading is error-prone. The `random` monad can ease the
 overhead somewhat — use a `{ :random ... }` monadic block or
 combinators like `sequence` and `map-m`:
 
-```eu,notest
+```eu
 # Monadic block — stream threads automatically
 dice: { :random
   d6: random.int(6)
@@ -7027,7 +7209,7 @@ two-dice: random.sequence([random.int(6), random.int(6)], io.random).value
 
 ### Other operations
 
-```eu,notest
+```eu
 shuffled: random.shuffle(["a", "b", "c", "d"], io.random).value
 picked: random.sample(3, range(1, 50), io.random).value
 ```
@@ -7096,8 +7278,13 @@ machinery in a little more detail.
 A simple IO action that doesn't perform any IO at all but represents a
 constant value, can be created with `io.return`.  e.g.
 
-``` eu,notest
+```eu,io
+` :main
 greeting: io.return("hello")
+```
+
+```yaml
+hello
 ```
 
 To create more interesting IO actions, read on.
@@ -7106,7 +7293,8 @@ To create more interesting IO actions, read on.
 
 The simplest way to run a command is `io.shell`:
 
-```eu,notest
+```eu,io
+` :main
 result: "echo hello" io.shell
 ```
 
@@ -7122,14 +7310,23 @@ exit-code: 0
 To extract a specific field, either use generalised lookup syntax on
 an `:io` monad block...
 
-```eu,notest
+```eu,io
 { :io r: io.shell("echo hello") }.(r.stdout)
+```
+
+```yaml
+"hello\n"
 ```
 
 ... or use `io.map` to apply a section within the IO monad chain.
 
-``` eu,notest
-"echo hello" io.shell io.map(.stdout)
+```eu,io
+` :main
+greeting: "echo hello" io.shell io.map(.stdout)
+```
+
+```yaml
+"hello\n"
 ```
 
 ---
@@ -7140,7 +7337,7 @@ A block tagged `:io` desugars into nested `io.bind` calls. Each field
 is a bind step; the name becomes available in all subsequent steps.
 The `.()` expression after the closing brace is the return value.
 
-```eu,notest
+```eu,io
 { :io
   r: io.shell("echo hello")
   _: io.check(r)
@@ -7161,7 +7358,7 @@ binding constraint.
 it fails the IO monad with the stderr message. Otherwise it returns
 the result unchanged:
 
-```eu,notest
+```eu,io,fails
 { :io
   r: io.shell("grep pattern file.txt")
   _: io.check(r)
@@ -7169,7 +7366,12 @@ the result unchanged:
 ```
 
 If `grep` finds no matches (exit code 1), this produces an
-`io.fail` error with whatever was on stderr.
+`io.fail` error with whatever was on stderr, which for `grep` is nothing:
+
+```text
+error: io.fail:
+...
+```
 
 ---
 
@@ -7202,8 +7404,13 @@ Both `io.shell-with` and `io.exec-with` accept an options block as
 the first argument. This is merged into the spec block, overriding
 defaults:
 
-```eu,notest
-"cat" io.shell-with{stdin: "hello world", timeout: 60} io.map(.stdout)
+```eu,io
+` :main
+copy: "cat" io.shell-with{stdin: "hello world", timeout: 60} io.map(.stdout)
+```
+
+```yaml
+hello world
 ```
 
 Available options:
@@ -7239,10 +7446,15 @@ is killed, and the run stops with an error.
 `io.bind` chains two actions. The continuation receives the result of
 the first action:
 
-```eu,notest
+```eu,io
 say(r): io.shell("echo got: {r.stdout}")
 
-io.bind(io.shell("echo hello"), say)
+` :main
+reply: io.bind(io.shell("echo hello"), say) io.map(.stdout)
+```
+
+```yaml
+"got: hello\n"
 ```
 
 (Eucalypt has no anonymous-lambda syntax — `_(r): expr` is
@@ -7268,19 +7480,28 @@ result: "curl https://example.com/test.json" io.shell io.map((.stdout) ; parse-a
 `io.fail` aborts the IO monad with an error message (a block or a
 function as the message is an `EU-EVAL-TYPE` error):
 
-```eu,notest
+```eu,io,fails
 { :io
-  r: io.shell("some-command")
+  r: io.shell("echo no such luck >&2; exit 3")
   _: (r.exit-code = 0) then(io.return(r), io.fail("command failed: {r.stderr}"))
 }.(r.stdout)
 ```
 
-This is what `io.check` does internally — it is a convenience wrapper
-around this pattern:
+```text
+error: io.fail: command failed: no such luck
+...
+```
 
-``` eu,notest
+This is what `io.check` does internally. In a pipeline, use `io.checked`,
+which applies `io.check` to the result of the action before it:
+
+```eu,io
 ` :main
-greeting: "echo hello world" io.shell io.check io.map(.stdout)
+greeting: "echo hello world" io.shell io.checked io.map(.stdout)
+```
+
+```yaml
+"hello world\n"
 ```
 
 ---
@@ -7291,31 +7512,37 @@ greeting: "echo hello world" io.shell io.check io.map(.stdout)
 
 ```eu,notest
 ` :main
-hash: "git rev-parse --short HEAD" io.shell io.check io.map(.stdout)
+hash: "git rev-parse --short HEAD" io.shell io.checked io.map(.stdout)
 ```
 
 ### Run a command and parse the output as JSON
 
 ```eu,notest
 ` :main
-data: "curl -s https://api.example.com/data" 
-  io.shell 
-  io.check 
+data: "curl -s https://api.example.com/data"
+  io.shell
+  io.checked
   io.map((.stdout) ; parse-as(:json))
 ```
 
 ### Pipe data through a command
 
-```eu,notest
+```eu,io
+data: { name: "Alice", age: 30 }
+
 ` :main
 text: { :io
-  r: "jq '.name'" io.shell-with({stdin: render-as(:json, data)})
+  r: "grep name" io.shell-with({stdin: render-as(:json, data)})
 }.(r.stdout)
+```
+
+```yaml
+"  \"name\": \"Alice\",\n"
 ```
 
 ### Multiple commands in sequence
 
-```eu,notest
+```eu,io
 ` :main
 main: { :io
   a: io.shell("date +%s")
@@ -7328,10 +7555,11 @@ main: { :io
 
 or, equivalently:
 
-``` eu,notest
-io.sequence[io.shell("date +%s") io.map(.stdout),
-            io.shell("hostname") io.map(.stdout)] with-keys[:timestamp, :host]
-
+```eu,io
+` :main
+main: io.sequence[io.shell("date +%s") io.map(.stdout),
+                  io.shell("hostname") io.map(.stdout)]
+  io.map(with-keys[:timestamp, :host])
 ```
 
 ---
@@ -7343,13 +7571,19 @@ target metadata. The test runner (`eu test`) skips these tests
 gracefully when `--allow-io` is not set, and runs the file's other targets.
 In the metadata of the file itself, `requires-io: true` skips the whole file:
 
-```eu,notest
+```eu,io,file=hello.eu
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec(["echo", "hello"]) }.(
     if(r.stdout str.matches?("hello.*"),
       { RESULT: :PASS },
       { RESULT: :FAIL }))
+```
+
+```console
+$ eu test --allow-io hello.eu
+hello...PASS
+...
 ```
 
 ---
@@ -7391,9 +7625,12 @@ performance decision, never a semantic one.
 | `xs par-min(f)` | `xs map(f) min-of` |
 | `xs par-concat(f)` | `xs map(f) concat` |
 
-```eu,notest
-scores: candidates par-map(expensive-score)
-best:   candidates par-max(expensive-score)
+```eu
+candidates: range(1, 6)
+expensive-score(n): n * n
+
+scores: candidates par-map(expensive-score)  # => [1, 4, 9, 16, 25]
+best:   candidates par-max(expensive-score)  # => 25
 ```
 
 Results come back in input order, always. The mechanism is deterministic:
@@ -7438,11 +7675,22 @@ result before returning. So:
   at that element — is raised by `par-map`;
 - taking the head of a parallel map costs the whole map.
 
-```eu,notest
+```eu
 g(x): if(x = 3, panic("boom"), x)
 
-[1, 2, 3] map(g) head        # 1 — the third element is never forced
-[1, 2, 3] par-map(g) head    # error: boom
+# The third element is never forced
+[1, 2, 3] map(g) head  # => 1
+```
+
+```eu,fails
+g(x): if(x = 3, panic("boom"), x)
+
+first: [1, 2, 3] par-map(g) head
+```
+
+```text
+error: panic: boom
+...
 ```
 
 **`f` must be pure.** Workers run in separate processes, so a side effect in
@@ -7458,8 +7706,13 @@ those, and blocks of those. A function, an IO action or an opaque value (an
 array, a vec, a set, a dict, a PRNG, a producer handle) is a boundary error
 naming the value's kind and the combinator, not a silent misinterpretation:
 
+```eu,fails
+adders: [1, 2] par-map(+)
 ```
-par-map: cannot serialise a function across the parallel boundary
+
+```text
+error: par-map: cannot serialise a function across the parallel boundary
+...
 ```
 
 That is a programmer error at the boundary and it is reported as one, on the
@@ -7485,7 +7738,7 @@ Because every parallel path has a sequential fallback that produces the
 identical answer, a build that silently never forks looks exactly like one
 that does. `EU_PP_TRACE=1` says which path each call took:
 
-```
+```text
 par-map: 20000 elements — forked 13 workers
 par-sum: 12 elements — sequential (below threshold)
 ```
@@ -8132,7 +8385,7 @@ for examples and a full explanation.
 Eucalypt provides an optional state monad library for threading
 block-valued state through a sequence of operations. Import it with:
 
-```eu,notest
+```eu
 { import: "state.eu" }
 ```
 
@@ -8170,7 +8423,7 @@ A *state action* is a function from a state block to a block with
 `value` and `state` fields — the same pattern as the random monad's
 `value`/`rest` blocks:
 
-```eu,notest
+```eu
 # An action that reads the count and increments it
 count-and-inc(s): { value: s.count, state: s merge({count: s.count + 1}) }
 ```
@@ -8307,7 +8560,7 @@ count-item(item): { :state
   _: state.put(item, current fnil(+ 1, 0))
 }
 
-count-items(s, item): state.exec(count-item(item), s)
+count-items(s, item): state.run(count-item(item), s).state
 
 result: [:a, :b, :a, :c, :a, :b] foldl(count-items, {})
 ```
@@ -8323,7 +8576,7 @@ result:
 
 Under the hood, `state-bind` and `state-ret` are:
 
-```eu,notest
+```eu
 state-ret(v, s): { value: v, state: s }
 
 state-bind(action, f, s): {
@@ -10074,7 +10327,7 @@ Write the solution as functions of that list, then give each part a target
 that imports the real input, and add a `test` target that checks the
 worked example:
 
-```eu,notest
+```eu,file=day01.eu
 ` "the two columns of numbers in `lines`"
 columns(lines): lines map(str.matches-of("\d+") ; map(num)) transpose
 
@@ -10620,7 +10873,7 @@ only at the end. This is correct lazy semantics, not a bug, but it costs
 stack and memory in proportion to `n` (about two stack frames per step; a
 million steps needs around two million):
 
-```eu,notest
+```eu
 # Avoid: x is never forced until the loop ends
 times(f, n, x): (n = 0) then(x, times(f, n - 1, f(x)))
 ```
@@ -12213,14 +12466,14 @@ identifier by surrounding them in single quotes. This is the only use
 of single quotes in eucalypt. This can be useful when you want to use
 file paths or other external identifiers as block keys for instance:
 
-```eu,notest
+```eu
 home: {
   '.bashrc': false
   '.emacs.d': false
   'notes.txt': true
 }
 
-z: home.'notes.txt'
+z: home.'notes.txt'  # => true
 ```
 
 ## Normal identifiers
@@ -12266,9 +12519,14 @@ y: { z: 100 r: z //=> 100 }
 
 But beware trying to access the outer value:
 
-```eu,notest
+```eu,fails
 name: "foo"
-x: { name: name }   # error: binding 'name' refers to itself
+x: { name: name }
+```
+
+```text
+error: binding 'name' refers to itself — this will always diverge
+...
 ```
 
 Accessing shadowed values is not yet easily possible unless you can
@@ -12376,7 +12634,7 @@ table is verified against `named_precedence` in
 **User-defined operators** default to left-associative, precedence 50.
 Set custom values via metadata:
 
-```eu,notest
+```eu
 ` { associates: :right precedence: :sum }
 (x +++ y): x + y
 ```
@@ -14650,7 +14908,7 @@ at most 1 GiB. Text is UTF-8, and a byte-order mark at its start is ignored.
 Imports are specified in declaration metadata and make the names in
 the imported unit available within the declaration that is annotated.
 
-```eu,notest
+```eu
 { import: "config.eu" }
 data: {
   # names from config are available here
@@ -14662,7 +14920,7 @@ As described in [Syntax Reference](syntax.md), declaration metadata can
 be applied at a unit level simply by including a metadata block as the
 very first thing in a eucalypt file:
 
-```eu,notest
+```eu
 { import: "config.eu" }
 
 # names from config are available here
@@ -14675,13 +14933,13 @@ x: config-value
 Imports are specified using the key `import` in a declaration metadata
 block. The value may be a single import specification:
 
-```eu,notest
+```eu
 { import: "dep-a.eu"}
 ```
 
 or a list of import specifications:
 
-```eu,notest
+```eu
 { import: ["dep-a.eu", "dep-b.eu"]}
 ```
 
@@ -14696,14 +14954,14 @@ specified at the command line (see [CLI Reference](cli.md)).
 So you can override the format of the imported file when the file
 extension is misleading:
 
-```eu,notest
+```eu
 { import: "yaml@dep.txt" }
 ```
 
 ...and provide a name under which the imported names will be
 available:
 
-```eu,notest
+```eu
 { import: "cfg=config.eu" }
 
 # names in config.eu are available by lookup in cfg:
@@ -14714,7 +14972,7 @@ x: cfg.x
 In cases where the import format delivers a list rather than a block
 ("text", "csv", "jsonl", ...) a name is mandatory:
 
-```eu,notest
+```eu
 { import: "txns=transactions.csv" }
 ```
 
@@ -14762,7 +15020,7 @@ see one that has not been fetched, run `eu check` on the file.
 
 Just as with simple imports, several git imports may be listed:
 
-```eu
+```eu,notest
 { import: [{ git: ... }, { git: ... }]}
 ```
 
@@ -14802,7 +15060,7 @@ once and reference it multiple times. When eucalypt imports a YAML file
 with anchors and aliases, the aliased values are resolved to copies of
 the anchored expression.
 
-```yaml
+```yaml,file=config.yaml
 # config.yaml
 defaults: &defaults
   timeout: 30
@@ -14817,9 +15075,19 @@ production:
   debug: false
 ```
 
-Anchors can be applied to any YAML value: scalars, lists, or mappings.
+```sh
+eu config.yaml -e 'production'
+```
 
 ```yaml
+timeout: 30
+retries: 3
+debug: false
+```
+
+Anchors can be applied to any YAML value: scalars, lists, or mappings.
+
+```yaml,file=anchors.yaml
 # Anchor on a scalar
 name: &author "Alice"
 books:
@@ -14841,21 +15109,63 @@ base: &base
 ref: *base  # ref now has { x: 1, y: 2 }
 ```
 
+```sh
+eu anchors.yaml -e '[books, palette, ref]'
+```
+
+```yaml
+- - title: First Book
+    author: Alice
+  - title: Second Book
+    author: Alice
+- primary:
+    - red
+    - green
+    - blue
+  secondary:
+    - yellow
+    - cyan
+    - magenta
+- x: 1
+  y: 2
+```
+
 Nested anchors are supported -- an anchored structure can itself contain
 anchored values:
 
-```yaml
+```yaml,file=nested.yaml
 outer: &outer
   inner: &inner 42
 ref_outer: *outer   # { inner: 42 }
 ref_inner: *inner   # 42
 ```
 
-If you reference an undefined alias, eucalypt reports an error:
+```sh
+eu nested.yaml -e '[ref_outer, ref_inner]'
+```
 
 ```yaml
+- inner: 42
+- 42
+```
+
+If you reference an undefined alias, eucalypt reports an error:
+
+```yaml,file=undefined.yaml
 # This will fail: *undefined is not defined
 value: *undefined
+```
+
+```sh,fails
+eu undefined.yaml
+```
+
+```text
+error: invalid yaml or json syntax: while parsing node, found unknown anchor at line 2 column 8
+  ┌─ undefined.yaml:2:8
+  │
+2 │ value: *undefined
+  │        ^
 ```
 
 The aliases and merges (`<<`) in one file may stand for at most 1,000,000
@@ -14870,7 +15180,7 @@ variations that share a common base.
 
 **Single merge:**
 
-```yaml
+```yaml,file=single.yaml
 base: &base
   host: localhost
   port: 8080
@@ -14878,14 +15188,23 @@ base: &base
 server:
   <<: *base
   name: main
-# server = { host: localhost, port: 8080, name: main }
+```
+
+```sh
+eu single.yaml -e 'server'
+```
+
+```yaml
+host: localhost
+port: 8080
+name: main
 ```
 
 **Multiple merge:**
 
 When merging multiple mappings, later ones override earlier ones:
 
-```yaml
+```yaml,file=multiple.yaml
 defaults: &defaults
   timeout: 30
   retries: 3
@@ -14896,7 +15215,16 @@ overrides: &overrides
 config:
   <<: [*defaults, *overrides]
   name: myapp
-# config = { timeout: 60, retries: 3, name: myapp }
+```
+
+```sh
+eu multiple.yaml -e 'config'
+```
+
+```yaml
+retries: 3
+timeout: 60
+name: myapp
 ```
 
 **Explicit keys override merged values:**
@@ -14904,7 +15232,7 @@ config:
 Keys defined explicitly in the mapping (before or after the merge)
 always take precedence over merged values:
 
-```yaml
+```yaml,file=explicit.yaml
 base: &base
   x: 1
   y: 2
@@ -14912,17 +15240,35 @@ base: &base
 derived:
   <<: *base
   y: 99
-# derived = { x: 1, y: 99 }
+```
+
+```sh
+eu explicit.yaml -e 'derived'
+```
+
+```yaml
+x: 1
+y: 99
 ```
 
 **Inline merge:**
 
 You can also merge an inline mapping directly:
 
-```yaml
+```yaml,file=inline.yaml
 config:
   <<: { timeout: 30, retries: 3 }
   name: myapp
+```
+
+```sh
+eu inline.yaml -e 'config'
+```
+
+```yaml
+timeout: 30
+retries: 3
+name: myapp
 ```
 
 The merge key value must be a mapping (or list of mappings). Attempting
@@ -14946,7 +15292,7 @@ and converted; quoted strings are left as strings.
 
 **Examples:**
 
-```yaml
+```yaml,file=timestamps.yaml
 # These are converted to ZDT expressions:
 created: 2023-01-15
 updated: 2023-01-15T10:30:00Z
@@ -14956,13 +15302,32 @@ scheduled: 2023-06-01 09:00:00
 date_string: "2023-01-15T10:30:00Z"
 ```
 
+```sh
+eu timestamps.yaml -e '[created, updated, scheduled, date_string]'
+```
+
+```yaml
+- 2023-01-15T00:00:00+00:00
+- 2023-01-15T10:30:00+00:00
+- 2023-06-01T09:00:00+00:00
+- "2023-01-15T10:30:00Z"
+```
+
 **Invalid timestamps fall back to strings:**
 
 If a value looks like a timestamp but has invalid date components
 (e.g., month 13 or day 45), it remains a string:
 
-```yaml
+```yaml,file=invalid.yaml
 invalid: 2023-13-45  # Remains string "2023-13-45"
+```
+
+```sh
+eu invalid.yaml -e 'invalid str.len'
+```
+
+```yaml
+10
 ```
 
 **To keep timestamps as strings:**
@@ -14970,7 +15335,7 @@ invalid: 2023-13-45  # Remains string "2023-13-45"
 If you need to preserve a timestamp-like value as a string rather than
 converting it to a ZDT, quote it:
 
-```yaml
+```yaml,file=strings.yaml
 # As ZDT:
 actual_date: 2023-01-15
 
@@ -15013,7 +15378,7 @@ Streaming formats are specified using the `format@path` syntax:
 eu -e 'data take(10)' data=jsonl-stream@events.jsonl
 
 # Stream a large CSV
-eu -e 'data filter(.age > 30) count' data=csv-stream@people.csv
+eu -e 'data filter((.age) ; num ; (> 30)) count' data=csv-stream@people.csv
 
 # Stream lines of text
 eu -e 'data filter(str.matches?("ERROR"))' data=text-stream@app.log
@@ -15022,7 +15387,7 @@ eu -e 'data filter(str.matches?("ERROR"))' data=text-stream@app.log
 Streaming imports can also be used via the import syntax in eucalypt
 source files:
 
-```eu,notest
+```eu
 { import: "events=jsonl-stream@events.jsonl" }
 
 recent: events take(100)
@@ -15101,9 +15466,12 @@ metadata for an empty unit.
 HTML output renders an element written as a list: its tag, a block of
 attributes if it has any, and its contents.
 
-```eu,notest
-[:p, { class: "note" }, "Read ", [:a, { href: "/more" }, "more"]]
-[:p, "No attributes"]
+```eu
+[:div, [:p, { class: "note" }, "Read ", [:a, { href: "/more" }, "more"]], [:p, "No attributes"]]
+```
+
+```html
+<!DOCTYPE html><div><p class="note">Read <a href="/more">more</a></p><p>No attributes</p></div>
 ```
 
 A block anywhere but straight after the tag is an error.
@@ -15113,6 +15481,10 @@ A block anywhere but straight after the tag is an error.
 A list of blocks renders as `[[key]]` sections. TOML has no such form for a
 list that holds a block beside anything else, or for a list of lists of
 blocks, so there each block renders as an inline table:
+
+```eu
+servers: ["localhost", { host: "example.com", port: 80 }]
+```
 
 ```toml
 servers = ["localhost", { host = "example.com", port = 80 }]
@@ -15510,7 +15882,7 @@ the value was evaluated.
 
 **Example:**
 
-```eucalypt
+```eu,fails
 a: "3"
 result: a + 1
 ```
@@ -15524,6 +15896,8 @@ error[EU-EVAL-TYPE]: type mismatch: expected number, found string "3"
   │
   = to convert a string to a number, use 'num', e.g. 's num'
   = to concatenate strings, use string interpolation or 'str.join-on' instead of '+'
+  = while evaluating (outermost first):
+    - result at example.eu:2:11
 ```
 
 **How to fix it:** convert the value to the type the operator expects
@@ -15542,7 +15916,7 @@ to look.
 
 **Example:**
 
-```eucalypt
+```eu,fails
 { import: "contract.eu" }
 schema: s"{ name: string, port: number }"
 config: { name: "web", port: "8080", debug: true } ensure(schema)
@@ -15550,13 +15924,15 @@ config: { name: "web", port: "8080", debug: true } ensure(schema)
 
 ```text
 error[EU-EVAL-CONTRACT]: contract violation: 2 violations against {name: string, port: number}
-  ┌─ example.eu:3:51
+  ┌─ example.eu:3:52
   │
 3 │ config: { name: "web", port: "8080", debug: true } ensure(schema)
-  │                                                   ^^^^^^^^^^^^^^
+  │                                                    ^^^^^^^^^^^^^^
   │
   = port: expected number, found string
   = (root): unexpected keys: debug
+  = while evaluating (outermost first):
+    - config at example.eu:3:52
 ```
 
 **How to fix it:** correct the data at each path the notes name, or widen
@@ -15578,7 +15954,7 @@ value cannot be rendered as TOML either.
 
 **Example:** given `big.json` holding `{"n": 9999999999999999999}`,
 
-```eucalypt
+```eu,fails
 ` { target: :main output: :yaml import: "data=big.json" }
 main: data.n
 ```
@@ -15588,10 +15964,12 @@ error[EU-RENDER-UNREPRESENTABLE]: cannot represent this value in YAML output: th
   ┌─ example.eu:2:7
   │
 2 │ main: data.n
-  │       ^^^^^^
+  │       ^^^^
   │
   = render to a format that can carry the value — 'json', 'edn', 'text' and 'eu' output all keep integers of this magnitude
   = to keep the exact digits in this format, convert the value to a string first with 'str', e.g. 'n str'
+  = while evaluating (outermost first):
+    - main at example.eu:2:7
 ```
 
 **How to fix it:** render to a format that can carry the value — `-x
@@ -15639,54 +16017,60 @@ itself has no end to its nesting, so it always passes the limit.
 
 **Example (document shape):**
 
-```eucalypt
+```eu,fails
 ` { target: :main format: :html }
 main: { a: 1 b: 2 }
 ```
 
 ```text
 error[EU-RENDER-SHAPE]: cannot render this document as html: the value to render is a block, but markup output needs a hiccup element — a list whose first item is the tag
-  = html output renders hiccup markup: a list of tag, attribute block and contents, e.g. '[:div, { id: "top" }, "hello"]'
-  = select the markup value with a target or '-e', e.g. 'eu -x html -e page.eu'; rendering a whole unit gives html the unit's block, which is not markup
-  = to render arbitrary data instead, choose a format that accepts any shape, such as 'yaml', 'json' or 'text'
+ = html output renders hiccup markup: a list of tag, attribute block and contents, e.g. '[:div, { id: "top" }, "hello"]'
+ = select the markup value with a target or '-e', e.g. 'eu -x html -e page.eu'; rendering a whole unit gives html the unit's block, which is not markup
+ = to render arbitrary data instead, choose a format that accepts any shape, such as 'yaml', 'json' or 'text'
 ```
 
 **Example (name in html):**
 
-```eucalypt
+```eu,fails
 ` { target: :main format: :html }
 main: [:p, { 'data id': 1 }, "text"]
 ```
 
 ```text
 error[EU-RENDER-SHAPE]: cannot render this document as html: "data id" cannot be the name of an attribute
-  = the name of an attribute must not be empty and must not contain white space, control characters, quotes, '<', '>', '/' or '='
-  = html has no way to escape a character in a name, only in text and attribute values
+ = the name of an attribute must not be empty and must not contain white space, control characters, quotes, '<', '>', '/' or '='
+ = html has no way to escape a character in a name, only in text and attribute values
 ```
 
 **Example (block key):**
 
-```eucalypt
+```eu,fails
 ` { target: :main format: :json }
 main: kv-block(1, "a")
 ```
 
 ```text
+warning: type mismatch calling 'kv-block'
+  ┌─ example.eu:2:16
+  │
+2 │ main: kv-block(1, "a")
+  │                ^ expected symbol, found number
+
 error[EU-RENDER-SHAPE]: cannot render this document as JSON: a block key is the number 1, but JSON object keys must be text
-  = give the block symbol keys, e.g. 'kv-block(:one, "a")', or convert the key to text with 'str' before rendering
-  = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged
+ = give the block symbol keys, e.g. 'kv-block(:one, "a")', or convert the key to text with 'str' before rendering
+ = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged
 ```
 
 **Example (nesting):**
 
-```eucalypt
+```eu,fails
 main: { name: "loop" self: main }
 ```
 
 ```text
 error[EU-RENDER-SHAPE]: cannot render this document as YAML: the value is nested too deeply: more than 10000 levels of lists and blocks
-  = a list or block that contains itself nests without end
-  = a chain built as nested pairs renders as one level when it is made a flat list instead
+ = a list or block that contains itself nests without end
+ = a chain built as nested pairs renders as one level when it is made a flat list instead
 ```
 
 **How to fix it:** for a shape mismatch, build the value as hiccup

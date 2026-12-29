@@ -28,7 +28,19 @@ Write the solution as functions of that list, then give each part a target
 that imports the real input, and add a `test` target that checks the
 worked example:
 
-```eu,notest
+<!-- doctest file=inputs/day01-ex1.txt
+3   4
+4   3
+2   5
+1   3
+3   9
+3   3
+-->
+<!-- doctest file=inputs/day01.txt
+10   30
+20   10
+-->
+```eu,file=day01.eu
 ` "the two columns of numbers in `lines`"
 columns(lines): lines map(str.matches-of("\d+") ; map(num)) transpose
 
@@ -574,7 +586,7 @@ only at the end. This is correct lazy semantics, not a bug, but it costs
 stack and memory in proportion to `n` (about two stack frames per step; a
 million steps needs around two million):
 
-```eu,notest
+```eu
 # Avoid: x is never forced until the loop ends
 times(f, n, x): (n = 0) then(x, times(f, n - 1, f(x)))
 ```

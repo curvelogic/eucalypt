@@ -169,8 +169,11 @@ When a function is passed only a single list argument or a single
 block argument, it is possible to omit the outer parentheses for
 brevity:
 
-``` eu,notest
-result: f[1, 2, 3] ∧ g{a: 1 b: 2}
+```eu
+f(xs): xs sum
+g(b): b.a + b.b
+
+result: f[1, 2, 3] + g{a: 1 b: 2}  # => 9
 ```
 
 The "juxtaposition" refers to the resulting feature that directly
@@ -200,9 +203,9 @@ point:
   y: 4
 sum: 7
 pair:
-- 3
-- 4
-label: 3,4
+  - 3
+  - 4
+label: "3,4"
 ```
 
 This is particularly useful for creating temporary scopes:
@@ -246,14 +249,14 @@ over-thirty: people filter(.age > 30) map(.name)
 
 ```yaml
 people:
-- name: Alice
-  age: 30
-- name: Bob
-  age: 25
-- name: Charlie
-  age: 35
+  - name: Alice
+    age: 30
+  - name: Bob
+    age: 25
+  - name: Charlie
+    age: 35
 over-thirty:
-- Charlie
+  - Charlie
 ```
 
 ## The `then` Function
@@ -265,7 +268,7 @@ eu -e '5 > 3 then("yes", "no")'
 ```
 
 ```yaml
-yes
+"yes"
 ```
 
 It is equivalent to `if` with the condition as the last argument,

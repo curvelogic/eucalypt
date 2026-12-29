@@ -16,7 +16,11 @@ at most 1 GiB. Text is UTF-8, and a byte-order mark at its start is ignored.
 Imports are specified in declaration metadata and make the names in
 the imported unit available within the declaration that is annotated.
 
-```eu,notest
+<!-- doctest file=config.eu
+config-value: 42
+x: 7
+-->
+```eu
 { import: "config.eu" }
 data: {
   # names from config are available here
@@ -28,7 +32,7 @@ As described in [Syntax Reference](syntax.md), declaration metadata can
 be applied at a unit level simply by including a metadata block as the
 very first thing in a eucalypt file:
 
-```eu,notest
+```eu
 { import: "config.eu" }
 
 # names from config are available here
@@ -41,13 +45,26 @@ x: config-value
 Imports are specified using the key `import` in a declaration metadata
 block. The value may be a single import specification:
 
-```eu,notest
+<!-- doctest file=dep-a.eu
+a: 1
+-->
+<!-- doctest file=dep-b.eu
+b: 2
+-->
+<!-- doctest file=dep.txt
+c: 3
+-->
+<!-- doctest file=transactions.csv
+amount
+10
+-->
+```eu
 { import: "dep-a.eu"}
 ```
 
 or a list of import specifications:
 
-```eu,notest
+```eu
 { import: ["dep-a.eu", "dep-b.eu"]}
 ```
 
@@ -62,14 +79,14 @@ specified at the command line (see [CLI Reference](cli.md)).
 So you can override the format of the imported file when the file
 extension is misleading:
 
-```eu,notest
+```eu
 { import: "yaml@dep.txt" }
 ```
 
 ...and provide a name under which the imported names will be
 available:
 
-```eu,notest
+```eu
 { import: "cfg=config.eu" }
 
 # names in config.eu are available by lookup in cfg:
@@ -80,7 +97,7 @@ x: cfg.x
 In cases where the import format delivers a list rather than a block
 ("text", "csv", "jsonl", ...) a name is mandatory:
 
-```eu,notest
+```eu
 { import: "txns=transactions.csv" }
 ```
 
@@ -96,6 +113,7 @@ explicitly manage a git working copy and a library path with the
 repeatability of a git SHA. A git import is specified as a block with
 the keys "git", "commit" and "import", all of which are mandatory:
 
+<!-- notest: fetches from a git repository -->
 ```eu,notest
 { import: { git: "https://github.com/gmorpheme/eu.aws"
             commit: "0140232cf882a922bdd67b520ed56f0cddbd0637"
@@ -128,7 +146,8 @@ see one that has not been fetched, run `eu check` on the file.
 
 Just as with simple imports, several git imports may be listed:
 
-```eu
+<!-- notest: fetches from a git repository -->
+```eu,notest
 { import: [{ git: ... }, { git: ... }]}
 ```
 
@@ -145,6 +164,7 @@ A git import can be namespaced under a name, exactly like a simple
 import, by prefixing the repository-relative path in `import` with
 `name=`:
 
+<!-- notest: fetches from a git repository -->
 ```eu,notest
 { import: { git: "https://github.com/gmorpheme/eu.aws"
             commit: "0140232cf882a922bdd67b520ed56f0cddbd0637"
@@ -168,7 +188,7 @@ once and reference it multiple times. When eucalypt imports a YAML file
 with anchors and aliases, the aliased values are resolved to copies of
 the anchored expression.
 
-```yaml
+```yaml,file=config.yaml
 # config.yaml
 defaults: &defaults
   timeout: 30
@@ -183,9 +203,19 @@ production:
   debug: false
 ```
 
-Anchors can be applied to any YAML value: scalars, lists, or mappings.
+```sh
+eu config.yaml -e 'production'
+```
 
 ```yaml
+timeout: 30
+retries: 3
+debug: false
+```
+
+Anchors can be applied to any YAML value: scalars, lists, or mappings.
+
+```yaml,file=anchors.yaml
 # Anchor on a scalar
 name: &author "Alice"
 books:
@@ -207,21 +237,63 @@ base: &base
 ref: *base  # ref now has { x: 1, y: 2 }
 ```
 
+```sh
+eu anchors.yaml -e '[books, palette, ref]'
+```
+
+```yaml
+- - title: First Book
+    author: Alice
+  - title: Second Book
+    author: Alice
+- primary:
+    - red
+    - green
+    - blue
+  secondary:
+    - yellow
+    - cyan
+    - magenta
+- x: 1
+  y: 2
+```
+
 Nested anchors are supported -- an anchored structure can itself contain
 anchored values:
 
-```yaml
+```yaml,file=nested.yaml
 outer: &outer
   inner: &inner 42
 ref_outer: *outer   # { inner: 42 }
 ref_inner: *inner   # 42
 ```
 
-If you reference an undefined alias, eucalypt reports an error:
+```sh
+eu nested.yaml -e '[ref_outer, ref_inner]'
+```
 
 ```yaml
+- inner: 42
+- 42
+```
+
+If you reference an undefined alias, eucalypt reports an error:
+
+```yaml,file=undefined.yaml
 # This will fail: *undefined is not defined
 value: *undefined
+```
+
+```sh,fails
+eu undefined.yaml
+```
+
+```text
+error: invalid yaml or json syntax: while parsing node, found unknown anchor at line 2 column 8
+  ┌─ undefined.yaml:2:8
+  │
+2 │ value: *undefined
+  │        ^
 ```
 
 The aliases and merges (`<<`) in one file may stand for at most 1,000,000
@@ -236,7 +308,7 @@ variations that share a common base.
 
 **Single merge:**
 
-```yaml
+```yaml,file=single.yaml
 base: &base
   host: localhost
   port: 8080
@@ -244,14 +316,23 @@ base: &base
 server:
   <<: *base
   name: main
-# server = { host: localhost, port: 8080, name: main }
+```
+
+```sh
+eu single.yaml -e 'server'
+```
+
+```yaml
+host: localhost
+port: 8080
+name: main
 ```
 
 **Multiple merge:**
 
 When merging multiple mappings, later ones override earlier ones:
 
-```yaml
+```yaml,file=multiple.yaml
 defaults: &defaults
   timeout: 30
   retries: 3
@@ -262,7 +343,16 @@ overrides: &overrides
 config:
   <<: [*defaults, *overrides]
   name: myapp
-# config = { timeout: 60, retries: 3, name: myapp }
+```
+
+```sh
+eu multiple.yaml -e 'config'
+```
+
+```yaml
+retries: 3
+timeout: 60
+name: myapp
 ```
 
 **Explicit keys override merged values:**
@@ -270,7 +360,7 @@ config:
 Keys defined explicitly in the mapping (before or after the merge)
 always take precedence over merged values:
 
-```yaml
+```yaml,file=explicit.yaml
 base: &base
   x: 1
   y: 2
@@ -278,17 +368,35 @@ base: &base
 derived:
   <<: *base
   y: 99
-# derived = { x: 1, y: 99 }
+```
+
+```sh
+eu explicit.yaml -e 'derived'
+```
+
+```yaml
+x: 1
+y: 99
 ```
 
 **Inline merge:**
 
 You can also merge an inline mapping directly:
 
-```yaml
+```yaml,file=inline.yaml
 config:
   <<: { timeout: 30, retries: 3 }
   name: myapp
+```
+
+```sh
+eu inline.yaml -e 'config'
+```
+
+```yaml
+timeout: 30
+retries: 3
+name: myapp
 ```
 
 The merge key value must be a mapping (or list of mappings). Attempting
@@ -312,7 +420,7 @@ and converted; quoted strings are left as strings.
 
 **Examples:**
 
-```yaml
+```yaml,file=timestamps.yaml
 # These are converted to ZDT expressions:
 created: 2023-01-15
 updated: 2023-01-15T10:30:00Z
@@ -322,13 +430,32 @@ scheduled: 2023-06-01 09:00:00
 date_string: "2023-01-15T10:30:00Z"
 ```
 
+```sh
+eu timestamps.yaml -e '[created, updated, scheduled, date_string]'
+```
+
+```yaml
+- 2023-01-15T00:00:00+00:00
+- 2023-01-15T10:30:00+00:00
+- 2023-06-01T09:00:00+00:00
+- "2023-01-15T10:30:00Z"
+```
+
 **Invalid timestamps fall back to strings:**
 
 If a value looks like a timestamp but has invalid date components
 (e.g., month 13 or day 45), it remains a string:
 
-```yaml
+```yaml,file=invalid.yaml
 invalid: 2023-13-45  # Remains string "2023-13-45"
+```
+
+```sh
+eu invalid.yaml -e 'invalid str.len'
+```
+
+```yaml
+10
 ```
 
 **To keep timestamps as strings:**
@@ -336,7 +463,7 @@ invalid: 2023-13-45  # Remains string "2023-13-45"
 If you need to preserve a timestamp-like value as a string rather than
 converting it to a ZDT, quote it:
 
-```yaml
+```yaml,file=strings.yaml
 # As ZDT:
 actual_date: 2023-01-15
 
@@ -374,12 +501,25 @@ formats produce a lazy list of records.
 
 Streaming formats are specified using the `format@path` syntax:
 
+<!-- doctest file=events.jsonl
+{"id": 1}
+{"id": 2}
+-->
+<!-- doctest file=people.csv
+name,age
+Alice,30
+Charlie,35
+-->
+<!-- doctest file=app.log
+INFO ok
+ERROR no disk
+-->
 ```sh
 # Stream a JSONL file
 eu -e 'data take(10)' data=jsonl-stream@events.jsonl
 
 # Stream a large CSV
-eu -e 'data filter(.age > 30) count' data=csv-stream@people.csv
+eu -e 'data filter((.age) ; num ; (> 30)) count' data=csv-stream@people.csv
 
 # Stream lines of text
 eu -e 'data filter(str.matches?("ERROR"))' data=text-stream@app.log
@@ -388,7 +528,7 @@ eu -e 'data filter(str.matches?("ERROR"))' data=text-stream@app.log
 Streaming imports can also be used via the import syntax in eucalypt
 source files:
 
-```eu,notest
+```eu
 { import: "events=jsonl-stream@events.jsonl" }
 
 recent: events take(100)
