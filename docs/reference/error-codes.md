@@ -204,7 +204,12 @@ main: kv-block(1, "a")
 ```
 
 ```text
-...
+warning: type mismatch calling 'kv-block'
+  ┌─ example.eu:2:16
+  │
+2 │ main: kv-block(1, "a")
+  │                ^ expected symbol, found number
+
 error[EU-RENDER-SHAPE]: cannot render this document as JSON: a block key is the number 1, but JSON object keys must be text
  = give the block symbol keys, e.g. 'kv-block(:one, "a")', or convert the key to text with 'str' before rendering
  = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged

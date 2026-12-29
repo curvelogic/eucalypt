@@ -325,6 +325,9 @@ outer types also produces a warning.
 first: [1, 2, 3] view(each)
 ```
 
+The warning comes first, and then evaluation stops with an error, not shown
+here:
+
 ```text
 warning: type mismatch calling 'view'
   ┌─ example.eu:3:23

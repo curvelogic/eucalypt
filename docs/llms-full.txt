@@ -643,14 +643,16 @@ needed.
 
 **Problem:** Given a list of users in JSON, extract just their names.
 
-```sh
-eu u=- -e 'u map(.name)' <<'JSON'
+```json,file=users.json
 [
   {"name": "Alice", "role": "admin"},
   {"name": "Bob", "role": "user"},
   {"name": "Charlie", "role": "user"}
 ]
-JSON
+```
+
+```sh
+eu u=users.json -e 'u map(.name)'
 ```
 
 **Output:**
@@ -3691,11 +3693,13 @@ with `numeric overflow` once `a * b` passes 2^63. Each returns the
 residue in `[0, m)`, so negative operands are normalised:
 
 ```eu
-big: mulmod(9223372036854775807, 9223372036854775806, 9223372036854775783)  # 552
-pow: powmod(3, 1000000000000, 1000000007)                                   # 570188345
-inv: modinv(3, 7)                                                           # 5, as 3 * 5 = 15 = 1 (mod 7)
-neg: mulmod(-1, 1, 7)                                                       # 6
+big: mulmod(9223372036854775807, 9223372036854775806, 9223372036854775783)  # => 552
+pow: powmod(3, 1000000000000, 1000000007)                                   # => 570188345
+inv: modinv(3, 7)                                                           # => 5
+neg: mulmod(-1, 1, 7)                                                       # => 6
 ```
+
+Here `inv` is 5 because `3 * 5` is 15, which is 1 modulo 7.
 
 The modulus must be at least 1 and the operands whole numbers: a float
 such as `7.0` is read as `7`, and a fractional operand such as `2.5` is
@@ -5308,6 +5312,9 @@ outer types also produces a warning.
 
 first: [1, 2, 3] view(each)
 ```
+
+The warning comes first, and then evaluation stops with an error, not shown
+here:
 
 ```text
 warning: type mismatch calling 'view'
@@ -7060,7 +7067,7 @@ values:
 d: cal.parse("2024-03-15T14:30:00Z")
 
 # Format as ISO8601 (cal.format takes no format-string argument)
-label: t"2024-03-15" cal.format  # "2024-03-15T00:00:00+00:00"
+label: t"2024-03-15" cal.format  # => "2024-03-15T00:00:00+00:00"
 ```
 
 ### Date-Time Arithmetic
@@ -7325,7 +7332,12 @@ the result unchanged:
 ```
 
 If `grep` finds no matches (exit code 1), this produces an
-`io.fail` error with whatever was on stderr.
+`io.fail` error with whatever was on stderr, which for `grep` is nothing:
+
+```text
+error: io.fail:
+...
+```
 
 ---
 
@@ -7525,13 +7537,19 @@ target metadata. The test runner (`eu test`) skips these tests
 gracefully when `--allow-io` is not set, and runs the file's other targets.
 In the metadata of the file itself, `requires-io: true` skips the whole file:
 
-```eu,io
+```eu,io,file=hello.eu
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec(["echo", "hello"]) }.(
     if(r.stdout str.matches?("hello.*"),
       { RESULT: :PASS },
       { RESULT: :FAIL }))
+```
+
+```console
+$ eu test --allow-io hello.eu
+hello...PASS
+...
 ```
 
 ---
@@ -15990,7 +16008,12 @@ main: kv-block(1, "a")
 ```
 
 ```text
-...
+warning: type mismatch calling 'kv-block'
+  ┌─ example.eu:2:16
+  │
+2 │ main: kv-block(1, "a")
+  │                ^ expected symbol, found number
+
 error[EU-RENDER-SHAPE]: cannot render this document as JSON: a block key is the number 1, but JSON object keys must be text
  = give the block symbol keys, e.g. 'kv-block(:one, "a")', or convert the key to text with 'str' before rendering
  = 'yaml' and 'edn' output both support keys that are not text, and render this block unchanged

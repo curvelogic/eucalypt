@@ -136,6 +136,9 @@ binding constraint.
 it fails the IO monad with the stderr message. Otherwise it returns
 the result unchanged:
 
+<!-- doctest file=file.txt
+nothing of interest
+-->
 ```eu,io,fails
 { :io
   r: io.shell("grep pattern file.txt")
@@ -144,7 +147,12 @@ the result unchanged:
 ```
 
 If `grep` finds no matches (exit code 1), this produces an
-`io.fail` error with whatever was on stderr.
+`io.fail` error with whatever was on stderr, which for `grep` is nothing:
+
+```text
+error: io.fail:
+...
+```
 
 ---
 
@@ -348,13 +356,19 @@ target metadata. The test runner (`eu test`) skips these tests
 gracefully when `--allow-io` is not set, and runs the file's other targets.
 In the metadata of the file itself, `requires-io: true` skips the whole file:
 
-```eu,io
+```eu,io,file=hello.eu
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec(["echo", "hello"]) }.(
     if(r.stdout str.matches?("hello.*"),
       { RESULT: :PASS },
       { RESULT: :FAIL }))
+```
+
+```console
+$ eu test --allow-io hello.eu
+hello...PASS
+...
 ```
 
 ---

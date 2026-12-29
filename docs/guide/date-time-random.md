@@ -36,7 +36,7 @@ values:
 d: cal.parse("2024-03-15T14:30:00Z")
 
 # Format as ISO8601 (cal.format takes no format-string argument)
-label: t"2024-03-15" cal.format  # "2024-03-15T00:00:00+00:00"
+label: t"2024-03-15" cal.format  # => "2024-03-15T00:00:00+00:00"
 ```
 
 ### Date-Time Arithmetic

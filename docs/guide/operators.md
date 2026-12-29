@@ -191,11 +191,13 @@ with `numeric overflow` once `a * b` passes 2^63. Each returns the
 residue in `[0, m)`, so negative operands are normalised:
 
 ```eu
-big: mulmod(9223372036854775807, 9223372036854775806, 9223372036854775783)  # 552
-pow: powmod(3, 1000000000000, 1000000007)                                   # 570188345
-inv: modinv(3, 7)                                                           # 5, as 3 * 5 = 15 = 1 (mod 7)
-neg: mulmod(-1, 1, 7)                                                       # 6
+big: mulmod(9223372036854775807, 9223372036854775806, 9223372036854775783)  # => 552
+pow: powmod(3, 1000000000000, 1000000007)                                   # => 570188345
+inv: modinv(3, 7)                                                           # => 5
+neg: mulmod(-1, 1, 7)                                                       # => 6
 ```
+
+Here `inv` is 5 because `3 * 5` is 15, which is 1 modulo 7.
 
 The modulus must be at least 1 and the operands whole numbers: a float
 such as `7.0` is read as `7`, and a fractional operand such as `2.5` is

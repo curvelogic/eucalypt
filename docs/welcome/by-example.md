@@ -27,14 +27,16 @@ needed.
 
 **Problem:** Given a list of users in JSON, extract just their names.
 
-```sh
-eu u=- -e 'u map(.name)' <<'JSON'
+```json,file=users.json
 [
   {"name": "Alice", "role": "admin"},
   {"name": "Bob", "role": "user"},
   {"name": "Charlie", "role": "user"}
 ]
-JSON
+```
+
+```sh
+eu u=users.json -e 'u map(.name)'
 ```
 
 **Output:**
