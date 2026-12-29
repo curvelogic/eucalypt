@@ -51,9 +51,21 @@ Fixed 128 bits only moves the edge: the bead's second case, solving through a
 chain of divisions, has no bound. It would also double the size of every value
 the engine moves.
 
-**No working program changes.** Promotion gives an answer only where there is an
-error today. On the prototype 1,143 of the 1,149 harness tests pass, and the six
-that fail are the ones that expect `numeric overflow` [ran].
+**Promotion itself changes no working program.** In `+`, `-`, `*`, `/`, `%`, `^`
+and `bit.shl` on whole numbers it gives an answer only where there is an error
+today. On the prototype 1,143 of the 1,149 harness tests pass, and the six that
+fail are the ones that expect `numeric overflow` [ran].
+
+**Two things that go with it do change programs that work today** (decision 2):
+
+| | Today [ran] | Proposed |
+|---|---|---|
+| `floor`, `ceiling`, `round` or `trunc` of a float past 2⁶³, and `/` on floats when the result is past it: `10000000000000000000.0 floor str.of` | `"1e+19"`, still a float | `"10000000000000000000"`, a whole number |
+| `num` of a long run of digits: `num("99999999999999999999")` | A float, silently rounded, so equal to `num("100000000000000000000")` | Exact, so not equal |
+
+Such values are then written with all their digits, and TOML, which writes them
+as floats today, refuses them. A program that wants the float can say so, by
+adding `0.0` or writing `num("99999999999999999999.0")`.
 
 **What is lost** is overflow as an alarm. A loop that was meant to reduce its
 result, such as `h * 31 + c` without its `% m`, stops today at the first
@@ -68,13 +80,14 @@ limit in §4 stops a runaway in the end.
 |---|---|
 | `+` `-` `*` `^`, `negate`, `abs`, `bit.shl` | Exact |
 | `/` and `%` | Exact, rounding down as now |
-| `÷` | A float, the nearest to the true quotient even when an operand is beyond the range of a float |
-| `floor`, `ceiling`, `round`, `trunc` | Always a whole number. Today a float past 2⁶³ comes back as a float |
+| `÷` | A float, worked out as now: each operand is rounded to a float and then divided. When an operand is beyond the range of a float, the nearest float to the true quotient |
+| `floor`, `ceiling`, `round`, `trunc`, and `/` on floats | Always a whole number. Today a result past 2⁶³ is a float (§2) |
 | A big and a float in `+`, `-`, `*`, `/`, `%` | The big is rounded to a float, as whole numbers past 2⁵³ are now. Past the largest float it is an error |
 | `=` `<` `max` `sort-nums` … | By exact value, never by rounding, as now (`ExactNum`) |
 | `sqrt`, `ln`, `arr` elements | Rounded to a float first |
-| `mulmod`, `powmod`, `modinv`, `crt` | Any size. `crt` no longer overflows, and `mulmod(a, b, m)` is then `a * b % m`, but faster within 64 bits |
-| `bit.and`, `bit.or`, `bit.xor`, `bit.not`, `bit.shr`, `bit.ctz` | As if the sign repeated for ever to the left, which agrees with today's answers |
+| `mulmod` | Any size. It is then `a * b % m`, but faster within 64 bits |
+| `powmod`, `modinv`, `crt` | Up to the lower limit in §4. `crt` no longer overflows |
+| `bit.and`, `bit.or`, `bit.xor`, `bit.not`, `bit.shr`, `bit.ctz` | As if the sign repeated for ever to the left, which agrees with today's answers. `bit.ctz(0)` stays 64 |
 | `bit.popcount`, `bit.clz` | Need a width. They stay 64-bit, and refuse a big |
 | `str.of`, `%d` | All the digits |
 | `%x`, `%o`, `%b` | A positive big in full. A negative one is refused, as these use 64-bit two's complement |
@@ -111,13 +124,34 @@ enough. If fractions are wanted later, they can be a library over pairs.
 so with eucalypt's 64-bit output all along. Someone who needs the digits to
 survive writes `str.of`. The guide will say so.
 
-**A size limit.** A number may have up to 4 million bits, about 1.2 million
-digits. Past that is an error that names the limit. Without one,
-`10 ^ 10 ^ 10` would try to fill memory, and one multiplication could run for
-seconds without answering Ctrl-C. At the limit one multiplication takes 0.16 s
-and one division 0.41 s [ran]. `^`, `*` and `bit.shl` work out the size of the
-result before they start, and compare it with the heap limit too. The importers
-apply the same limit to digits they read.
+**A size limit.** A number may have up to 1 million bits, about 301,000 digits.
+Past that is an error that names the limit. Without one, `10 ^ 10 ^ 10` would try
+to fill memory. A built-in also cannot answer Ctrl-C until it finishes, so the
+limit is set where one operation takes about a tenth of a second [ran]:
+
+| | 1 million bits | 4 million bits |
+|---|---|---|
+| multiply | 0.02 s | 0.16 s |
+| divide a number twice as long | 0.05 s | 0.41 s |
+| write as digits | 0.06 s | 0.47 s |
+| read from digits | 0.10 s | 1.64 s |
+
+`^`, `*` and `bit.shl` work out the size of the result before they start, and
+compare it with the heap limit too. The importers apply the same limit to the
+digits they read.
+
+**`powmod` and `modinv` need a lower one,** because their cost grows much faster:
+
+| | 4,096 bits | 8,192 bits | 16,384 bits | Longer |
+|---|---|---|---|---|
+| `powmod`, exponent and modulus | 0.04 s | 0.67 s | 4.3 s | 57 s: 64-bit exponent, 1 million bit modulus |
+| `modinv` | | 0.007 s | | 0.84 s at 65,536, 24 s at 262,144 |
+
+Both take a modulus of up to 4,096 bits, and `powmod` an exponent of up to 4,096
+bits. When the modulus fits in 64 bits the exponent may be of any size: 4 million
+bits took 0.24 s. A number to be raised or inverted is first reduced by the
+modulus, so it may be of any size. `crt` uses `modinv`, so its running product
+has the same limit. Past it is an error that names the function and the limit.
 
 ## 5. How it is held, and what it costs
 
@@ -153,12 +187,14 @@ The engine takes the same number of ticks in every program tried. The times vary
 too much to show a difference this small; the instruction counts repeat to
 within 0.1%.
 
-**A warning for the build.** With the first prototype, five standard benches took
-0.2% to 2.4% *more* instructions, though they do little arithmetic. The cause was
+**A warning for the build.** At first the standard benches took up to 3.4% *more*
+instructions on the prototype, start-up removed, though they do little
+arithmetic. The cause was
 not the new code. The compiler had stopped inlining `Array::push`, which the
 engine calls at every step. With `#[inline(always)]` on it, in both builds, the
-prototype takes 1.6% to 3.7% *fewer* on the same benches, and the table above
-gives the four loops. Differences of this size come from the compiler's choices
+prototype takes 0.8% to 3.4% *fewer* on the same benches, and the table above
+gives the four loops. (`021_io_loop` is not counted here: nearly all of it is
+start-up, which varies by more than its own work could show.) Differences of this size come from the compiler's choices
 as much as from the design. What they show is that the design adds no cost of its
 own.
 
@@ -190,17 +226,17 @@ The factorial of 2,000 takes 0.04 s.
 ## 7. Go or no-go
 
 The build goes in only if all of these hold, measured against `master` on one
-machine:
+machine, with the compiled prelude that users run and with the source prelude:
 
 | What | Limit |
 |---|---|
-| Instructions, on the four loops in §5 and the benches `015` to `023`, start-up removed | No more than 0.5% above on any |
-| Ticks, on the same | The same |
+| Instructions, on the four loops in §5 and the benches `015` to `023` but not `021`, start-up removed | No more than 0.5% above on any |
+| Ticks, on the same and on `021` | The same |
 | Size of a value, a key and an element | No larger |
-| Big results, against another implementation on random operands | Equal, in every operation, around 0, ±2⁶³, ±2⁶⁴ and the size limit |
+| Big results, against another implementation on random operands | Equal, in every operation, around 0, ±2⁶³, ±2⁶⁴ and the size limits |
 | Under `EU_GC_VERIFY=2`, `EU_GC_STRESS=1` and `EU_GC_POISON=1` | Clean |
 
-The prototype meets all five for what it covers. On random operands, 1,500
+The prototype meets all five for what it covers, with the source prelude only. On random operands, 1,500
 results in `+`, `-`, `*`, `/`, `%`, `=`, `<` and `>` agree with Python's, also
 under the collector's checks [ran]. It does not cover keys, sets and vecs,
 literals, importers, the size limit, or comparing a big number with a float.
@@ -210,13 +246,18 @@ literals, importers, the size limit, or comparing a big number with a float.
 1. **Promote to big numbers automatically, with one `number` type (§2)?**
    *Recommended: yes.* The alternative is a separate type that the user asks
    for, which keeps overflow as an alarm.
-2. **Leave out exact fractions (§3)?** *Recommended: yes.*
-3. **Write all the digits in YAML, JSON and EDN, and refuse in TOML (§4)?**
+2. **Accept the two changes to programs that work today (§2)?** *Recommended:
+   yes.* They finish the agreed rule that `floor` and `ceiling` return whole
+   numbers, and end a silent rounding. The alternative is to leave a float a
+   float past 2⁶³, and `num` as it is.
+3. **Leave out exact fractions (§3)?** *Recommended: yes.*
+4. **Write all the digits in YAML, JSON and EDN, and refuse in TOML (§4)?**
    *Recommended: yes.* The alternative is to refuse in YAML and JSON too, to
    protect readers that round, and make the user choose `str.of`.
-4. **Limit a number to 4 million bits (§4)?** *Recommended: yes.* The alternative
-   is the heap limit alone, which leaves long pauses.
-5. **When to build it?** *Recommended: 0.18*, as nothing in 0.17 needs it.
+5. **Limit a number to 1 million bits, and `powmod` and `modinv` to 4,096
+   (§4)?** *Recommended: yes*, so that no single operation is a long pause. The
+   alternative is the heap limit alone, which allows pauses of minutes.
+6. **When to build it?** *Recommended: 0.18*, as nothing in 0.17 needs it.
 
 ## 9. Building it
 

@@ -125,7 +125,34 @@ start-up (`i_loop0`) removed:
 | `j_float` | 3,300,174,514 | 3,169,610,790 | -6.0% |
 | `j_mul` | 3,851,315,942 | 3,648,427,689 | -7.4% |
 
-Ticks are the same in `base` and `big-2` for `015`, `016`, and `018` to `023`.
+The other four benches, and start-up again, in a later run:
+
+| program | `base` | `big-2` | `base+i` | `big-2+i` |
+|---|---|---|---|---|
+| `015_block_merge` | 2,077,623,947 | 2,094,028,503 | 2,078,131,840 | 2,059,757,204 |
+| `016_import_export_yaml` | 11,862,324,660 | 11,914,379,204 | 11,870,296,165 | 11,780,840,349 |
+| `017_import_export_toml` | 8,061,376,153 | 8,127,588,432 | 8,073,773,947 | 7,992,018,507 |
+| `021_io_loop` | 1,183,312,027 | 1,182,535,309 | 1,183,108,476 | 1,182,463,100 |
+| `i_loop0` | 1,124,097,147 | 1,123,398,182 | 1,123,945,557 | 1,122,606,144 |
+
+Every bench with start-up removed, using the start-up of the last table:
+
+| bench | `big-2` against `base` | `big-2+i` against `base+i` |
+|---|---|---|
+| `015_block_merge` | +1.8% | −1.8% |
+| `016_import_export_yaml` | +0.5% | −0.8% |
+| `017_import_export_toml` | +1.0% | −1.2% |
+| `018_string_scale` | +1.5% | −1.5% |
+| `019_list_scale` | +1.2% | −3.4% |
+| `020_lookup_curve` | +3.4% | −1.9% |
+| `021_io_loop` | −0.1% | +1.2% |
+| `022_hof_fold` | +0.5% | −2.8% |
+| `023_dict_dijkstra` | +1.2% | −2.3% |
+
+`021` is 95% start-up. Its own 60 million instructions are too few to compare:
+start-up alone varies by about 1 million between runs.
+
+Ticks are the same in `base` and `big-2` for `015` to `023`.
 
 ## 3. Time
 
@@ -232,8 +259,24 @@ given; the division is of its square by itself:
 | 64,000 | 0.4 ms | 0.8 ms | 1.1 ms | 0.5 ms |
 | 256,000 | 3.4 ms | 6.5 ms | 7.9 ms | 6.6 ms |
 | 1,000,000 | 22 ms | 54 ms | 56 ms | 97 ms |
-| 4,000,000 | 165 ms | 412 ms | | |
+| 4,000,000 | 165 ms | 412 ms | 473 ms | 1.64 s |
 | 16,000,000 | 1.24 s | 3.28 s | | |
+
+`powmod` and `modinv`, one run each, up to three at a time:
+
+| operation | exponent bits | modulus bits | time |
+|---|---|---|---|
+| `modpow` | 2,048 | 2,048 | 11 ms |
+| `modpow` | 4,096 | 4,096 | 45 ms |
+| `modpow` | 8,192 | 8,192 | 0.67 s |
+| `modpow` | 16,384 | 16,384 | 4.29 s |
+| `modpow` | 1,000,000 | 1,024 | 1.21 s |
+| `modpow` | 4,000,000 | 256 | 0.55 s |
+| `modpow` | 4,000,000 | 64 | 0.24 s |
+| `modpow` | 64 | 1,000,000 | 56.8 s |
+| `modinv` | | 8,192 | 7 ms |
+| `modinv` | | 65,536 | 0.84 s |
+| `modinv` | | 262,144 | 24.1 s |
 
 ## 6. Sizes
 
