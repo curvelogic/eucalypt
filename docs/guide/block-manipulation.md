@@ -101,8 +101,8 @@ one:
 
 All of a block's metadata counts, the doc string and other metadata of its
 declaration as well as a `//` on its value. So a merge with a block declared
-`:suppress`, on either side, is itself left out of the output, as an alias of
-that block is. To show it, declare the result with `{ export: :normal }`:
+`:suppress`, on either side, is itself left out of the output. To show it,
+declare the result with `{ export: :normal }`:
 
 ```eu
 ` :suppress
@@ -122,7 +122,9 @@ shown:
 
 Metadata that is not a block, such as the symbol in `{ a: 1 } // :draft`,
 cannot be combined. If both blocks have metadata and either's is not a block,
-the result has the right-hand block's alone.
+the result has the right-hand block's alone. So if `base` is `:suppress`,
+`base { :draft b: 2 }` is written out, with the contents of `base`, because the
+symbol at the start of a block is metadata of that kind.
 
 The metadata of the values inside a block goes with each value. `<<` merges
 the values that both blocks have, so it combines their metadata too.

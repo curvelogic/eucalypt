@@ -1640,21 +1640,24 @@ pub fn return_data(
             // it, as what becomes of it is for MERGE to say.
             if tag == DataConstructor::Block.tag() {
                 let mut block_val = state.current.clone();
-                if let Some(frame) = callable_meta {
-                    // The chain ends at the root frame, which is empty. Its
-                    // first layer is the innermost, so goes back on first.
-                    let layers = view.scoped(frame);
-                    let mut layer = 0;
-                    while let Some(meta) = layers.get(&view, layer) {
-                        let env = view.frame_from_values(
-                            [meta, block_val].into_iter(),
-                            2,
-                            state.root_env,
-                            annotation,
-                        )?;
-                        block_val = BcValue::Closure(BcClosure::new(prog.meta_template, env));
-                        layer += 1;
-                    }
+                // The first layer of the chain is the innermost, so goes back on
+                // first; the chain ends at the root frame, which is empty. Step
+                // from frame to frame, as `get(layer)` would walk the chain from
+                // its head for each layer.
+                let mut next = callable_meta;
+                while let Some(frame) = next {
+                    let frame = view.scoped(frame);
+                    let Some(meta) = frame.get(&view, 0) else {
+                        break;
+                    };
+                    let env = view.frame_from_values(
+                        [meta, block_val].into_iter(),
+                        2,
+                        state.root_env,
+                        annotation,
+                    )?;
+                    block_val = BcValue::Closure(BcClosure::new(prog.meta_template, env));
+                    next = frame.next_frame();
                 }
                 let mut merged: Vec<BcValue> = apply_args.as_slice().to_vec();
                 merged.push(block_val);

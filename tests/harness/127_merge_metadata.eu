@@ -244,6 +244,21 @@ merge-chain-fresh-meta: {
   ok: b.a = 1 ∧ (b tag) = chain-n - 1 ∧ (b meta lookup(:step)) = chain-n - 1
 }
 
+` "the number of layers of metadata in `many-layers`"
+layers-n: 80000
+
+` "`v` under `n` layers of metadata"
+layered-over(n, v): (n = 0) then(v, layered-over(n - 1, v // {k: n}))
+
+` { doc: "The time to merge onto a block with many layers of metadata grows with their number, not its square"
+    target: :merge-many-layers
+    verify: [:passes] }
+merge-many-layers: {
+  many-layers: layered-over(layers-n, {a: 1})
+  b: {b: 2} many-layers
+  ok: b.a = 1 ∧ (b meta lookup(:k)) = 1
+}
+
 ` { target: :deep-merge-chain
     verify: [:passes] }
 deep-merge-chain-plain: {
