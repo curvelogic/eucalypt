@@ -1110,7 +1110,8 @@ fn closed_with_meta(meta: usize, body: usize) -> Rc<StgSyn> {
 }
 
 /// PACK_PAIR for the entries given to `block`, whose keys can be of any kind:
-/// a date-time's box can hold a value still to be calculated.
+/// the box of a string, number or date-time can hold a value still to be
+/// calculated.
 fn pack_any_pair(kv: super::syntax::Ref) -> Rc<StgSyn> {
     use dsl::*;
 
@@ -1120,11 +1121,15 @@ fn pack_any_pair(kv: super::syntax::Ref) -> Rc<StgSyn> {
         force(
             case(
                 local(0),
-                vec![(
-                    DataConstructor::BoxedZdt.tag(),
-                    // [inner] [key] …
-                    local(0),
-                )],
+                [
+                    DataConstructor::BoxedString,
+                    DataConstructor::BoxedNumber,
+                    DataConstructor::BoxedZdt,
+                ]
+                .iter()
+                // [inner] [key] …
+                .map(|boxed| (boxed.tag(), local(0)))
+                .collect(),
                 local(0),
             ),
             // [k] [key] …

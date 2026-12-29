@@ -37,6 +37,19 @@ equal-keys: {
   instants: ([[t"2020-01-01T01:00:00+01:00", :x], [t"2020-01-01T00:00:00Z", :y]] untyped block elements count) = 1
 }
 
+` "So are keys that are equal once they are calculated: 4 is the last value for each."
+calculated-keys: {
+  strings: values-listed([["a", 3], ["A" str.to-lower, 4]]) = [4]
+  symbols: values-listed([[:a, 3], ["A" str.to-lower, 4]]) = [4]
+  formatted: values-listed([["1", 3], [1 str.of, 4]]) = [4]
+  parsed: values-listed([["1" num, 3], [1, 4]]) = [4]
+  floored: values-listed([[2.5 floor, 3], [2, 4]]) = [4]
+  dates: values-listed([["2020-01-01" cal.parse, 3], [t"2020-01-01", 4]]) = [4]
+  looked-up: ([["A" str.to-lower, 3], [:a, 4]] untyped block).a = 4
+}
+
+values-listed(pairs): pairs untyped block elements map(second)
+
 ` { doc: "Making a block does not calculate its keys."
     export: :suppress }
 unread: [[panic("not read"), 1]] block
@@ -85,6 +98,7 @@ checks: [
   last-wins values all-true?
   , other-keys = c"---\n1: p\ntrue: q\na: r\n"
   , equal-keys values all-true?
+  , calculated-keys values all-true?
   , ([unread] count) = 1
   , scopes = { a: 1 inner: { a: 2 } over: { a: 3 } steps: 4 }
   , parameters values all-true?

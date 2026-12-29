@@ -68,7 +68,7 @@ pub fn test(opt: &EucalyptOptions) -> Result<i32, EucalyptError> {
         match load_plan(file_opts, &run_id, path)? {
             Some(plan) => plans.push(plan.with_input_format(format)),
             None => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
                 writeln!(progress, "{name}...{NOT_RUN}")?;
                 unreadable = true;
             }

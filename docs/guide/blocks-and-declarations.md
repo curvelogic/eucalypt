@@ -79,9 +79,10 @@ CSV. EDN, TOML and XML forbid the repeat themselves, so importing one is
 an error. The key keeps its first place in the order.
 
 Two keys are the same if they are equal: `1` and `1.0`, or one instant in
-two time zones. A string is the same key as the symbol with its text. This
-is settled for symbols, strings, numbers, date-times, `true`, `false` and
-`null`; a key of any other kind, such as a list, is the same as no other.
+two time zones. A string is the same key as the symbol with its text,
+though a lookup finds only symbols. Equality is settled for symbols,
+strings, numbers, date-times, `true`, `false` and `null`; a key of any
+other kind, such as a list, is the same as no other.
 
 To know which value is the last, reading any entry of a block made with
 `block` calculates all of its keys, though not their values. A key cannot

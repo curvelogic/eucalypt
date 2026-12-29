@@ -876,7 +876,7 @@ the session.
 | `eu run` and a bare `eu file.eu` | the output was written | an input could not be read or parsed, evaluation or output failed, or `--strict` found a warning | the `--statistics-file` could not be written |
 | `eu dump` | the dump was written; up to `demands`, eucalypt source that does not parse is dumped without the part that could not be parsed | an input could not be read or parsed, except as in the 0 column | |
 | `eu list-targets` | the listing was written | an input could not be read or parsed | |
-| `eu test` | every test passed or was skipped | a test failed | no tests were found, or a file could not be read or parsed |
+| `eu test` | every test passed or was skipped | a test failed, or a file does not parse, repeats a name or mixes anaphora | no tests were found, or a file could not be read or has another error |
 | `eu check` | the files were checked | a file could not be checked, or `--strict` found a warning | |
 | `eu fmt` | the files were formatted, or need no formatting | with `--check`, a file would be reformatted | a file could not be read, parsed or written |
 | `eu doc` | the documentation was written | no file was named | a file could not be read |

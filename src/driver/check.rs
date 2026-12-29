@@ -320,9 +320,14 @@ pub fn check(opt: &EucalyptOptions) -> Result<i32, String> {
     if stopped && files.len() > 1 && !reads_stdin {
         // One of the files stopped the check of them all: check each by itself,
         // so that what is wrong with the others is reported too.
-        for file in &files {
+        for (i, file) in files.iter().enumerate() {
             let opt = opt.clone().with_explicit_inputs(vec![(*file).clone()]);
-            let result = run_type_checker(&opt, None, CheckScope::NamedFiles);
+            let mut result = run_type_checker(&opt, None, CheckScope::OneOfNamedFiles);
+            // A file sees the names of those before it, so without them a type
+            // warning can be wrong, and is left until the mistake is mended.
+            if let (1.., Ok(result)) = (i, &mut result) {
+                result.warnings.clear();
+            }
             report.add(result, std::slice::from_ref(file));
         }
     }
@@ -958,6 +963,9 @@ pub enum CheckScope {
     /// Every one in each file named, and in the user's own files they import
     /// (`eu check`).
     NamedFiles,
+    /// All in one of the files named, which were loaded together before this:
+    /// their parse errors have been shown.
+    OneOfNamedFiles,
 }
 
 /// Run the bidirectional type checker by loading files through the pipeline.
@@ -986,7 +994,7 @@ pub fn run_type_checker(
     match run_type_checker_in(&mut loader, opt, scope) {
         // The files are not wholly checked, but the source map knows where
         // the mistake is, so `check` can show it as it does the others.
-        Err(EucalyptError::Core(error)) if scope == CheckScope::NamedFiles => {
+        Err(EucalyptError::Core(error)) if scope != CheckScope::Reached => {
             let (files, source_map, _, _, _) = loader.complete();
             Ok(PipelineCheckResult {
                 checked_files: vec![],
@@ -1034,7 +1042,7 @@ fn run_type_checker_in(
         .iter()
         .map(|input| loader.load(input))
         .collect();
-    let parse_error_count = report_parse_errors(loader);
+    let parse_error_count = report_parse_errors(loader, scope != CheckScope::OneOfNamedFiles);
     loaded.into_iter().collect::<Result<Vec<_>, _>>()?;
 
     // Honour a `prelude:` unit-metadata override found while loading, exactly
@@ -1051,7 +1059,7 @@ fn run_type_checker_in(
     for input in &inputs {
         loader.translate(input)?;
     }
-    if scope == CheckScope::NamedFiles {
+    if scope != CheckScope::Reached {
         loader.check_in_full(opt.explicit_inputs())?;
     }
     loader.merge_units(&inputs)?;
@@ -1080,7 +1088,7 @@ fn run_type_checker_in(
     // Run the deprecation reference checker and the type checker, seeded
     // with the pre-cook operator overloads.
     let mut warnings = type_check_loaded_core(loader, CoreCheckMode::Operators).warnings;
-    if scope == CheckScope::NamedFiles {
+    if scope != CheckScope::Reached {
         remove_repeated_warnings(&mut warnings, loader);
     }
 
@@ -1095,13 +1103,14 @@ fn run_type_checker_in(
     })
 }
 
-/// Report the parse errors in the files loaded, and return how many there are.
+/// Report the parse errors in the files loaded, if `show`, and return how many
+/// there are.
 ///
 /// They do not abort the check: the partial tree (with ERROR_STOWAWAYS nodes)
 /// allows the type checker to run on the syntactically valid portions.
-fn report_parse_errors(loader: &mut SourceLoader) -> usize {
+fn report_parse_errors(loader: &mut SourceLoader, show: bool) -> usize {
     let parse_errors = loader.drain_parse_errors();
-    for e in &parse_errors {
+    for e in parse_errors.iter().filter(|_| show) {
         let diag = e.to_diagnostic(loader.source_map());
         loader.diagnose_to_stderr(&diag);
     }
@@ -1275,7 +1284,7 @@ pub fn run_type_checker_from_blob_core(
         loader.load(input)?;
     }
 
-    let parse_error_count = report_parse_errors(&mut loader);
+    let parse_error_count = report_parse_errors(&mut loader, true);
 
     // Translate every input — injected prelude-side units short-circuit
     // immediately (see `translate()`'s existing-key check), so this only
