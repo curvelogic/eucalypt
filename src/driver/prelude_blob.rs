@@ -630,6 +630,7 @@ fn run_front_end(
 
     // Cook (resolve operator precedence).
     loader.cook().stage(|| "cook")?;
+    loader.drop_library_operator_types();
 
     // Hoist namespace members to top-level bindings.
     //

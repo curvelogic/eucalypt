@@ -6,7 +6,7 @@ prelude-modes: identical
 === both prelude modes ===
 exit: 1
 errors: 1
-warnings: 0
+warnings: 1
 code: EU-EVAL-TYPE
 primary: user tests/harness/errors/128_type_mismatch_value_sym.eu:6:9
 help-lines: 0
@@ -18,11 +18,19 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
+warning: type mismatch calling '+': no matching overload
+  ┌─ tests/harness/errors/128_type_mismatch_value_sym.eu:6:4
+  │
+6 │ x: :foo + 1
+  │    ^^^^ expected number | array, found :foo
+
 error[EU-EVAL-TYPE]: type mismatch: expected number, found symbol :foo
   ┌─ tests/harness/errors/128_type_mismatch_value_sym.eu:6:9
   │
 6 │ x: :foo + 1
-  │         ^
+  │    ---- ^
+  │    │
+  │    expected number | array, found :foo
   │
   = while evaluating (outermost first):
     - x at 128_type_mismatch_value_sym.eu:6:9

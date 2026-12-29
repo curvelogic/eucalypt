@@ -148,8 +148,8 @@ fn errors_before_evaluation_are_json_lines() {
 
 #[test]
 fn a_failed_expectation_is_one_json_line() {
-    for op in ["//=> 3", "//= 3", "//!"] {
-        let found = diagnostics(&run_case(&format!("x: (1 + 1) {op}\n"), &[]));
+    for (value, op) in [("1 + 1", "//=> 3"), ("1 + 1", "//= 3"), ("1 = 2", "//!")] {
+        let found = diagnostics(&run_case(&format!("x: ({value}) {op}\n"), &[]));
         assert_eq!(found.len(), 1, "{op}: {found:?}");
         assert_eq!(found[0].0, "error", "{op}");
         assert_eq!(found[0].2, Some(1), "{op}");

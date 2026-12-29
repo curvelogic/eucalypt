@@ -22,7 +22,7 @@ warning: type mismatch calling '∘'
   ┌─ tests/harness/errors/431_called_number_not_traced_to_unrelated_operand.eu:5:10
   │
 5 │ g: inc ∘ n
-  │          ^ expected a → b, found number
+  │          ^ expected a → number, found number
 
 error: tried to call the number 5 as a function
   help: only functions and blocks can be called with arguments
