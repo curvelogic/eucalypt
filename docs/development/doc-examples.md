@@ -92,8 +92,9 @@ example to rewrite.
 
 ## Pages not yet converted
 
-An `eu` block on these pages must run, unless it is marked `notest`, but
-nothing else is enforced. `--problems` shows what is left to do. Take a page
+An `eu` block with a declaration must run on these pages (or fail, if it is
+marked `fails`), unless it is marked `notest`. Nothing else is enforced, but
+that every block and comment is closed. `--problems` shows what is left to do. Take a page
 off the list when it has none; the script says when. Don't add to the list.
 
 - `docs/appendices/cheat-sheet.md`
