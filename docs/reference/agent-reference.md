@@ -396,14 +396,15 @@ binding warns and registers nothing.
 | `{k: T, ..}`       | open record (at least k: T)            |
 | `{k: T, ..r}`      | named row variable (extra fields in r) |
 | `{..r, ..s}`       | row concatenation (union of r and s)   |
-| `{k: T}`           | closed record                          |
+| `{k: T}`           | closed record — no other field allowed |
 | `block`            | any block (no known shape), = `{..}`   |
 | `block(T)`         | homogeneous block — all values type T (`Dict(T)` deprecated) |
 | `"value"`          | literal string — subtype of `string`; c-string escapes for the quotes: `c"\"value\""` |
 | `:name`            | literal symbol — subtype of `symbol`   |
 | `A -> B`           | function                               |
 | `A \| B`           | union                                  |
-| `T?`               | partial — sugar for `T \| ExecutionError` |
+| `T?`               | null or `T` — sugar for `T \| null`    |
+| `T!`               | a `T` that may fail — sugar for `T \| ExecutionError` |
 | `A -> _`           | inferred return — only in a `result-def` binding's `type:` |
 | `!T` (leading `!`) | asserted — checker trusts the annotation, does not verify the body ([gotcha](../appendices/syntax-gotchas.md#the--asserted-type-prefix)) |
 | `ExecutionError`   | the type of a raised runtime error     |
@@ -435,13 +436,13 @@ rejects, so use a plain string, where record braces are doubled:
 position: `c"(\"a\" | \"b\") -> bool"`.
 
 **Partial functions**: functions that may raise a runtime error use the
-`T?` postfix sugar — equivalent to `T | ExecutionError`.  Several
+`T!` postfix sugar — equivalent to `T | ExecutionError`.  Several
 prelude functions are partial by nature:
 
 ```
-nth      : number → [a] → a?         # out-of-range index
-parse-as : symbol → string → any?    # invalid input format
-lookup   : symbol → block(a) → a?     # key not found
+nth      : number → [a] → a!         # out-of-range index
+parse-as : symbol → string → any!    # invalid input format
+lookup   : symbol → block(a) → a!     # key not found
 ```
 
 A partial result flowing into `any` (unannotated code) is **silent** —
@@ -450,7 +451,7 @@ as total:
 
 ```eu,notest
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number?
+result: [1, 2, 3] nth(0)   # warning: expected number, found number!
 ```
 
 **Flow-sensitive narrowing**: when a type-predicate test (`number?`,
@@ -1155,7 +1156,8 @@ schema: s"{ name: string, age: number }" as-spec
 | `{ k: T }` record | Block pattern `{k: T-spec, …}` (open matching, extra keys ignored) |
 | `[T]` list | Predicate: `list? ∧ all(T-spec)` |
 | `A \| B` union | Predicate: true if value matches any branch |
-| `T?` partial/nullable | Predicate: `null?` or `T-spec` |
+| `T?` nullable | Predicate: `null?` or `T-spec` |
+| `T!` fallible | `T-spec` |
 | `(T1, T2, …)` tuple | List pattern `[T1-spec, T2-spec, …]` (exact length) |
 | `[A, B, C…]` prefix-list | Predicate: `list?` of length ≥ prefix, each prefix element matches, remainder matches the tail spec |
 | `A → B` function | Predicate: `__SATURATED not` (checks it is a function) |

@@ -291,13 +291,14 @@ fn type_to_json_schema(ty: &Type) -> Option<String> {
             ))
         }
 
-        // Union → oneOf
+        // Union → anyOf: a value may be of more than one variant, as null is
+        // of `any | null`
         Type::Union(variants) => {
             let schemas: Vec<String> = variants.iter().filter_map(type_to_json_schema).collect();
             if schemas.is_empty() {
                 return None;
             }
-            Some(format!(r#"{{"oneOf": [{}]}}"#, schemas.join(", ")))
+            Some(format!(r#"{{"anyOf": [{}]}}"#, schemas.join(", ")))
         }
 
         // Functions are not representable
@@ -597,8 +598,17 @@ mod tests {
     #[test]
     fn union_type() {
         let s = schema("string | number").unwrap();
-        let one_of = s["oneOf"].as_array().unwrap();
-        assert_eq!(one_of.len(), 2);
+        let any_of = s["anyOf"].as_array().unwrap();
+        assert_eq!(any_of.len(), 2);
+    }
+
+    /// Null is of both variants of `any?`, which `oneOf` would refuse.
+    #[test]
+    fn nullable_any_type() {
+        assert_eq!(
+            schema("any?"),
+            Some(serde_json::json!({"anyOf": [{}, {"type": "null"}]}))
+        );
     }
 
     #[test]
