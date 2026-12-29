@@ -330,6 +330,7 @@ class Program:
     source: str
     checks: list  # (line, expression, expected value)
     faults: list
+    expression: Optional[str] = None  # the block, if it is one expression
 
 
 def prepare(block: Block) -> Program:
@@ -338,22 +339,27 @@ def prepare(block: Block) -> Program:
     Newlines do not end a declaration, so `x: 1` followed by an expression on
     the next line is one declaration to eu. Pages write that to show a value,
     so each expression becomes a check of its own, evaluated with the
-    declarations in scope.
+    declarations in scope. A block that is one expression is evaluated with
+    `-e`, as a file that holds only an expression has it for its metadata.
     """
     items, faults = split_items(block.code)
     lines = block.code.split("\n")
     names = [declaration_name(item.text) for item in items]
-    metadata = bool(items) and len(items) > 1 and names[0] is None and (
-        items[0].text.startswith("{") and items[0].expected is None)
+    metadata = len(items) > 1 and is_block(items[0].text) and (
+        items[0].expected is None)
     checks = []
-    alone = len(items) == 1 and items[0].expected is None
+    expression = None
+    if len(items) == 1 and names[0] is None:
+        if is_block(items[0].text):
+            if items[0].expected is None:
+                return Program(block.code + "\n", [], faults)
+        else:
+            expression = items[0].text
 
     for index, (item, name) in enumerate(zip(items, names)):
         if index == 0 and metadata:
             continue
         if name is None:
-            if alone:
-                continue
             checks.append((item.first, item.text, item.expected))
             for n in range(item.first, item.last + 1):
                 lines[n] = ""
@@ -363,7 +369,13 @@ def prepare(block: Block) -> Program:
             else:
                 faults.append(f"'# =>' on line {item.last + 1} is beside a "
                               "function or operator, so it cannot be checked")
-    return Program("\n".join(lines) + "\n", checks, faults)
+    return Program("\n".join(lines) + "\n", checks, faults, expression)
+
+
+def is_block(text: str) -> bool:
+    """Is this one block and nothing after it, such as unit metadata?"""
+    closed = [i for i, char, depth in scan(text) if char == "}" and depth == 0]
+    return text.startswith("{") and closed == [len(text.rstrip()) - 1]
 
 
 # ── Running ──────────────────────────────────────────────────────────
@@ -473,10 +485,17 @@ def test_eu(block: Block, runner: Runner, directory: str) -> None:
             inputs.append(f"before-{n}.eu")
             Path(directory, inputs[-1]).write_text(
                 prepare(Block("", 0, "eu", {}, code)).source)
-    if program.source.strip() or not program.checks:
-        Path(directory, name).write_text(program.source)
-        inputs.append(name)
-        command = [*eu_command(block, runner), *inputs]
+    if program.expression and not block.outputs and program.checks[0][2]:
+        pass  # its value is checked below
+    elif program.source.strip() or program.expression:
+        if program.expression:
+            last = ["-e", program.expression]
+            program.checks = [c for c in program.checks if c[2]]
+        else:
+            Path(directory, name).write_text(program.source)
+            inputs.append(name)
+            last = []
+        command = [*eu_command(block, runner), *inputs, *last]
         ran = runner.run(command, directory)
         check_ran(block, ran)
         for output in block.outputs:
