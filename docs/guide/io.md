@@ -179,7 +179,9 @@ arguments:
 }.(r.stdout)
 ```
 
-Each element must be a string, number, symbol, boolean or `null`. An
+Each element must be a string, number, symbol, date-time, boolean or
+`null`. A date-time is passed as `str.of` writes it, such as
+`2024-03-15T14:30:00+00:00`. An
 element of any other kind (a block, a list, a function) is an
 `EU-EVAL-TYPE` error naming the argument, at the `io.exec` call. A
 block or a function given as the command of `io.shell` is the same

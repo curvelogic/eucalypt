@@ -5405,7 +5405,8 @@ fn scalar_from_native(
         Native::Num(n) => Some(n.to_string()),
         Native::Str(s) => Some((*view.scoped(*s)).as_str().to_string()),
         Native::Sym(id) => Some(pool.resolve(*id).to_string()),
-        Native::Zdt(dt) => Some(dt.to_string()),
+        // As `cal.format` and output write it.
+        Native::Zdt(dt) => Some(dt.to_rfc3339()),
         _ => None,
     }
 }
