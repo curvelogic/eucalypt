@@ -13,6 +13,7 @@ pub mod git;
 pub mod jsonl;
 mod nesting;
 #[cfg(not(target_arch = "wasm32"))]
+mod stand_ins;
 pub mod stream;
 pub mod text;
 pub mod toml;

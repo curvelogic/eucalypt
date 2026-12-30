@@ -1,7 +1,7 @@
 //! Import YAML and transform into core syntax
 use crate::core::{desugar::Desugarer, expr::*};
 use crate::import::error::SourceError;
-use crate::import::{nesting, saturating_byte_index};
+use crate::import::{nesting, saturating_byte_index, stand_ins::StandIns};
 use crate::{
     common::sourcemap::{HasSmid, Smid, SourceMap},
     syntax::{error::ParserError, parser},
@@ -43,7 +43,8 @@ pub fn read_yaml_part<'smap>(
     data_only: bool,
     aliased: &mut usize,
 ) -> Result<RcExpr, SourceError> {
-    let mut receiver = Receiver::new(files, source_map, file_id, data_only);
+    let source = StandIns::new(text);
+    let mut receiver = Receiver::new(files, source_map, file_id, &source, data_only);
     receiver.aliased = *aliased;
     let options = granit_parser::options! {
         block_scalar_eof_without_line_feed: true,
@@ -54,21 +55,36 @@ pub fn read_yaml_part<'smap>(
     let mut documents = 0;
     // Take events one by one, as `Parser::load` recurses for each level of
     // nesting.
-    for event in Parser::new_from_str_with_options(text, options) {
+    for event in Parser::new_from_str_with_options(source.text(), options) {
         let (event, span) = event.map_err(|scan_error| {
             let marker = scan_error.marker();
+            let i = byte_index(&source, *marker);
+            let rest = text.get(i.to_usize()..).unwrap_or_default();
+            let at_end = rest.trim().is_empty();
+            let what = match scan_error.kind() {
+                // The parser says this of any value that is missing
+                ErrorKind::UnexpectedEofFlowSequence
+                | ErrorKind::UnexpectedEofFlowMapping
+                | ErrorKind::UnexpectedEofImplicitFlowMapping
+                | ErrorKind::UnexpectedEofBlockSequence
+                | ErrorKind::UnexpectedEofBlockMapping
+                    if !at_end =>
+                {
+                    "while parsing a node, did not find expected node content".to_string()
+                }
+                kind => kind.to_string(),
+            };
             let message = match scan_error.kind() {
                 ErrorKind::RecursionLimitExceeded => format!(
                     "nested too deeply: the YAML and JSON parser allows {PARSER_NESTING_LIMIT} \
                      levels"
                 ),
-                kind => format!(
-                    "{kind} at line {} column {}",
+                _ => format!(
+                    "{what} at line {} column {}",
                     marker.line(),
                     marker.col() + 1
                 ),
             };
-            let i = byte_index(*marker);
             SourceError::InvalidYaml(message, file_id, Span::new(i, i))
         })?;
         let marker = span.start;
@@ -79,7 +95,7 @@ pub fn read_yaml_part<'smap>(
         if documents > 1 {
             // An error in the first document comes first.
             if receiver.error.is_none() {
-                let i = byte_index(marker);
+                let i = byte_index(&source, marker);
                 receiver.error = Some(SourceError::InvalidYaml(
                     "there is more than one document (each begins with `---`), and eucalypt \
                      reads only one from a file"
@@ -213,6 +229,8 @@ struct Receiver<'smap> {
     files: &'smap mut SimpleFiles<String, String>,
     file_id: usize,
     source_map: &'smap mut SourceMap,
+    /// The text being read
+    source: &'smap StandIns<'smap>,
     /// Map from anchor IDs to what they name (for alias support)
     anchors: HashMap<usize, Anchor>,
     /// The location to report for each `!eu` value, by its expression's own
@@ -229,6 +247,7 @@ impl<'smap> Receiver<'smap> {
         files: &'smap mut SimpleFiles<String, String>,
         source_map: &'smap mut SourceMap,
         file_id: usize,
+        source: &'smap StandIns<'smap>,
         data_only: bool,
     ) -> Self {
         Receiver {
@@ -239,6 +258,7 @@ impl<'smap> Receiver<'smap> {
             aliased: 0,
             file_id,
             source_map,
+            source,
             anchors: HashMap::new(),
             suppressed: Vec::new(),
             embedded: HashMap::new(),
@@ -254,6 +274,10 @@ impl<'smap> Receiver<'smap> {
         } else {
             acore::block(iter::empty())
         }
+    }
+
+    fn byte_index(&self, marker: Marker) -> ByteIndex {
+        byte_index(self.source, marker)
     }
 
     /// Mint a new smid for the specified span
@@ -278,7 +302,7 @@ impl<'smap> Receiver<'smap> {
     fn check_depth(&mut self, depth: usize, marker: Marker) -> bool {
         let fits = self.stack.len() + depth <= nesting::LIMIT;
         if !fits {
-            let i = byte_index(marker);
+            let i = self.byte_index(marker);
             self.error = Some(SourceError::NestedTooDeeply(
                 nesting::LIMIT,
                 self.file_id,
@@ -735,10 +759,11 @@ impl Expectation {
     }
 }
 
-/// Where in the text `marker` is. Text read from a string always has the
-/// offset in bytes.
-fn byte_index(marker: Marker) -> ByteIndex {
-    saturating_byte_index(marker.byte_offset().unwrap_or(marker.index()))
+/// Where in the original text `marker` is. Text read from a string always has
+/// the offset in bytes.
+fn byte_index(source: &StandIns, marker: Marker) -> ByteIndex {
+    let offset = marker.byte_offset().unwrap_or(marker.index());
+    saturating_byte_index(source.original_offset(offset))
 }
 
 impl Receiver<'_> {
@@ -754,13 +779,13 @@ impl Receiver<'_> {
                 if let Some(Anchor { expr, depth, size }) = self.anchors.get(&anchor_id).cloned() {
                     if self.check_depth(self.depth_added(&expr, depth), marker)
                         && (self.merging().is_some()
-                            || self.check_aliased(size, byte_index(marker)))
+                            || self.check_aliased(size, self.byte_index(marker)))
                     {
                         self.feed_nested(expr, depth, size);
                     }
                 } else {
                     // Record error for undefined alias
-                    let i = byte_index(marker);
+                    let i = self.byte_index(marker);
                     self.error = Some(SourceError::InvalidYaml(
                         format!("undefined alias for anchor {anchor_id}"),
                         self.file_id,
@@ -775,13 +800,13 @@ impl Receiver<'_> {
                 tag,
                 ..
             } => {
-                let text = value.into_owned();
+                let text = self.source.restore(value);
                 if matches!(
                     self.stack.last(),
                     Some(Expectation::EvenBlockAccumulation(..))
                 ) {
                     // A key left out, as in `: 1`, comes as `~`
-                    match self.convert_key_scalar(byte_index(marker), text) {
+                    match self.convert_key_scalar(self.byte_index(marker), text) {
                         Ok(key) => self.feed(key),
                         Err(err) => {
                             self.error = Some(err);
@@ -789,7 +814,7 @@ impl Receiver<'_> {
                     }
                 } else {
                     match self.convert_scalar(
-                        byte_index(marker),
+                        self.byte_index(marker),
                         text,
                         style,
                         anchor_id,
@@ -818,25 +843,25 @@ impl Receiver<'_> {
                 // anchor_id > 0 indicates an anchored element
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
                 self.open(
-                    Expectation::new_list(byte_index(marker), anchor),
+                    Expectation::new_list(self.byte_index(marker), anchor),
                     tag.as_deref(),
                     marker,
                 );
             }
             Event::SequenceEnd { .. } => {
-                self.complete_list(byte_index(marker));
+                self.complete_list(self.byte_index(marker));
             }
             Event::MappingStart { anchor_id, tag, .. } => {
                 // anchor_id > 0 indicates an anchored element
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
                 self.open(
-                    Expectation::new_block(byte_index(marker), anchor),
+                    Expectation::new_block(self.byte_index(marker), anchor),
                     tag.as_deref(),
                     marker,
                 );
             }
             Event::MappingEnd { .. } => {
-                self.complete_block(byte_index(marker));
+                self.complete_block(self.byte_index(marker));
             }
             // The starts and ends of the stream and of documents
             _ => {}
@@ -1917,7 +1942,8 @@ z: !!int 1234232353
             let mut sm = SourceMap::new();
             let mut files = SimpleFiles::new();
             let file_id = files.add("test.yaml".to_string(), String::new());
-            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, false);
+            let source = StandIns::new("");
+            let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &source, false);
             if list {
                 receiver.complete_list(ByteIndex(0));
             } else {
@@ -1938,12 +1964,52 @@ z: !!int 1234232353
         let mut sm = SourceMap::new();
         let mut files = SimpleFiles::new();
         let file_id = files.add("test.yaml".to_string(), String::new());
-        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, false);
+        let source = StandIns::new("");
+        let mut receiver = Receiver::new(&mut files, &mut sm, file_id, &source, false);
         receiver
             .stack
             .push(Expectation::new_list(ByteIndex(0), None));
         receiver.complete_block(ByteIndex(1));
         assert!(matches!(receiver.error, Some(SourceError::InvalidYaml(..))));
+    }
+
+    /// JSON allows U+007F and the characters after it in a string, and the
+    /// others have always been read.
+    #[test]
+    fn control_characters_are_read_as_they_are() {
+        for c in "\u{1}\u{1b}\u{7f}\u{83}\u{9f}\u{fffe}\u{ffff}".chars() {
+            let text = format!("x{c}é\u{e000}\u{e001}");
+            let expected = acore::list(vec![acore::str(&text)]);
+            let escaped = format!("x{c}é\\ue000\\ue001");
+            for source in [
+                format!("[\"{text}\"]"),
+                format!("[\"{escaped}\"]"),
+                format!("- {text}"),
+                format!("- |-\n  {text}"),
+            ] {
+                assert_eq!(parse(&source), expected, "{source:?}");
+            }
+            assert_eq!(
+                parse(&format!("{{\"{text}\": 1}}")),
+                parse(&format!("? {text}\n: 1"))
+            );
+            let bad = format!("[\"{text}\", 99999999999999999999]");
+            match try_parse(&bad) {
+                Err(SourceError::IntegerTooLarge(_, _, span)) => {
+                    assert_eq!(Some(span.start().to_usize()), bad.find('9'))
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_value_is_not_called_the_end_of_the_text() {
+        for (text, column) in [("[1,,2]", 4), ("[,]", 2), ("a: ,x", 4), ("{\"a\": 1,,}", 9)] {
+            let err = try_parse(text).unwrap_err().to_string();
+            let expected = format!("did not find expected node content at line 1 column {column}");
+            assert!(err.ends_with(&expected), "{err}");
+        }
     }
 
     /// The parser's own limit is for brackets alone.
