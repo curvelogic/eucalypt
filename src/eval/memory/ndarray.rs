@@ -36,13 +36,15 @@ impl GcScannable for HeapNdArray {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        marker.scan_backing(&self.shape, scope, out);
-        marker.scan_backing(&self.data, scope, out);
+        let HeapNdArray { shape, data } = self;
+        marker.scan_backing(shape, scope, out);
+        marker.scan_backing(data, scope, out);
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
-        heap.update_backing(&mut self.shape);
-        heap.update_backing(&mut self.data);
+        let HeapNdArray { shape, data } = self;
+        heap.update_backing(shape);
+        heap.update_backing(data);
     }
 }
 

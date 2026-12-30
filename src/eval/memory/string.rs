@@ -36,11 +36,13 @@ impl GcScannable for HeapString {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        marker.scan_backing(&self.data, scope, out);
+        let HeapString { length: _, data } = self;
+        marker.scan_backing(data, scope, out);
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
-        heap.update_backing(&mut self.data);
+        let HeapString { length: _, data } = self;
+        heap.update_backing(data);
     }
 }
 

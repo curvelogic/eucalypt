@@ -1,0 +1,3 @@
+"Reading any entry of a block made with `block` calculates every key, as the last of two equal keys is the one that counts."
+pairs: [[:a, 1], [panic("this key is calculated"), 2]] block
+RESULT: pairs.a

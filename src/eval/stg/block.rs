@@ -2,7 +2,9 @@
 
 use std::rc::Rc;
 
+use chrono::{DateTime, FixedOffset};
 use indexmap::IndexMap;
+use serde_json::Number;
 
 use crate::{
     common::sourcemap::Smid,
@@ -14,12 +16,14 @@ use crate::{
         },
         memory::{
             mutator::MutatorHeapView,
+            number::ExactNum,
             symbol::SymbolId,
             syntax::{Native, Ref},
         },
     },
 };
 
+use super::constant::KEmptyList;
 use super::{
     eq::Eq,
     panic::Panic,
@@ -31,7 +35,7 @@ use super::{
         dsl::{self},
         LambdaForm, StgSyn,
     },
-    tags::DataConstructor,
+    tags::{DataConstructor, Tag},
 };
 
 /// BLOCK
@@ -39,6 +43,12 @@ use super::{
 /// BLOCK takes a list of key-value pairs (of some form) and coerces /
 /// wraps them up a a block that can be understood by LOOKUP /
 /// LOOKUPOR.
+///
+/// Of two pairs with the same key the later one counts, in the place of the
+/// first, just as when the second of two blocks is merged into the first.
+/// That is settled here, once, so that everything which reads the block
+/// agrees. Reading an entry of the block calculates all of its keys, but
+/// making the block calculates nothing.
 pub struct Block;
 
 impl StgIntrinsic for Block {
@@ -75,9 +85,25 @@ impl StgIntrinsic for Block {
             1,
             letrec_(
                 vec![
-                    // [kvitems mapped] [list]
+                    // [kvitems entries pack] [list]
                     kv_items,
-                    value(app(lref(0), vec![lref(2), lref(0)])),
+                    value(force(
+                        app(lref(0), vec![lref(3), lref(0)]),
+                        // [kvs] [kvitems entries pack] [list]
+                        case(
+                            call::bif::merge_fast(lref(0), KEmptyList.gref()),
+                            vec![(
+                                DataConstructor::Unit.tag(),
+                                force(
+                                    app(lref(3), vec![lref(0), lref(3)]),
+                                    // [packed] [kvs] [kvitems entries pack] [list]
+                                    call::bif::distinct_entries(lref(0)),
+                                ),
+                            )],
+                            local(0),
+                        ),
+                    )),
+                    pack_items(pack_any_pair),
                 ],
                 data(DataConstructor::Block.tag(), vec![lref(1), no_index()]),
             ),
@@ -86,6 +112,98 @@ impl StgIntrinsic for Block {
 }
 
 impl CallGlobal1 for Block {}
+
+/// DISTINCT_ENTRIES(packed)
+///
+/// The entries of a list packed by [`PackPair`], without the earlier of any
+/// two that have the same key: the later is put in its place. Unlike
+/// [`Merge`] it takes entries with keys of any kind.
+pub struct DistinctEntries;
+
+/// What makes two keys the same.
+#[derive(PartialEq, Eq, Hash)]
+enum EntryKey {
+    /// A symbol: [`pack_any_pair`] has made one of each string
+    Symbol(SymbolId),
+    /// A number that is whole, however it is written: `1.0` is `1`
+    Integer(i128),
+    /// The bits of any other number
+    Float(u64),
+    /// An instant, in whatever time zone it is given
+    DateTime(DateTime<FixedOffset>),
+    /// `true`, `false` or `null`
+    Constant(Tag),
+    /// A key of any other kind is the same as no other
+    Other(usize),
+}
+
+impl EntryKey {
+    /// Two numbers have the same key when `=` holds between them.
+    fn from_number(n: &Number) -> Self {
+        match ExactNum::from_number(n) {
+            ExactNum::Int(i) => EntryKey::Integer(i.into()),
+            ExactNum::UInt(u) => EntryKey::Integer(u.into()),
+            ExactNum::Float(f) => {
+                let f = f.into_inner();
+                // No integer that a `Number` can hold is out of this range,
+                // and a whole `f64` within it converts exactly.
+                if f.fract() == 0.0 && f.abs() <= 2f64.powi(64) {
+                    EntryKey::Integer(f as i128)
+                } else {
+                    EntryKey::Float(f.to_bits())
+                }
+            }
+        }
+    }
+}
+
+impl StgIntrinsic for DistinctEntries {
+    fn name(&self) -> &str {
+        "DISTINCT_ENTRIES"
+    }
+
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let annotation = machine.annotation();
+        let missing =
+            || ExecutionError::Panic(annotation, "block pair missing a field".to_string());
+        // Nothing here allocates on the heap or forces until
+        // `return_closure_list`, as in `Merge::execute`.
+        let mut entries: IndexMap<EntryKey, AbiClosure> = IndexMap::new();
+        let packed = data_list_arg(machine, view, args[0].clone())?;
+        for (i, item) in packed.iter().enumerate() {
+            let key = machine.data_field(view, item, 0).ok_or_else(missing)?;
+            let entry = machine.data_field(view, item, 1).ok_or_else(missing)?;
+            let key = match machine.value_native(view, &key) {
+                Some(Native::Sym(id)) => EntryKey::Symbol(id),
+                Some(Native::Num(n)) => EntryKey::from_number(&n),
+                Some(Native::Zdt(t)) => EntryKey::DateTime(t),
+                Some(_) => EntryKey::Other(i),
+                None => match machine.data_tag(view, &key) {
+                    Some(tag)
+                        if [
+                            DataConstructor::BoolTrue,
+                            DataConstructor::BoolFalse,
+                            DataConstructor::Unit,
+                        ]
+                        .iter()
+                        .any(|c| c.tag() == tag) =>
+                    {
+                        EntryKey::Constant(tag)
+                    }
+                    _ => EntryKey::Other(i),
+                },
+            };
+            entries.insert(key, entry);
+        }
+        machine.return_closure_list(view, entries.into_values().collect())
+    }
+}
 
 /// KV
 ///
@@ -986,6 +1104,92 @@ fn closed_with_meta(meta: usize, body: usize) -> Rc<StgSyn> {
     )
 }
 
+/// PACK_PAIR for the entries given to `block`, whose keys can be of any kind:
+/// the box of a string, number or date-time can hold a value still to be
+/// calculated. An entry whose key is a string becomes one whose key is the
+/// symbol with that text, so that a lookup finds it. Its value is left
+/// uncalculated.
+fn pack_any_pair(kv: super::syntax::Ref) -> Rc<StgSyn> {
+    use dsl::*;
+
+    let inner = |c: DataConstructor| {
+        (
+            c.tag(),
+            // [inner] [key] …
+            force(
+                local(0),
+                // [k] [inner] [key] …
+                data(DataConstructor::BlockPair.tag(), vec![lref(0), kv.bump(3)]),
+            ),
+        )
+    };
+
+    force(
+        ExtractKey.global(kv.clone()),
+        // [key] …
+        case(
+            local(0),
+            vec![
+                inner(DataConstructor::BoxedNumber),
+                inner(DataConstructor::BoxedZdt),
+                (
+                    DataConstructor::BoxedString.tag(),
+                    // [inner] [key] …
+                    force(
+                        local(0),
+                        // [text] [inner] [key] …
+                        force(
+                            call::bif::sym(lref(0)),
+                            // [sym] [text] [inner] [key] …
+                            letrec_(
+                                vec![
+                                    // [v entry] [sym] [text] [inner] [key] …
+                                    thunk(ExtractValue.global(kv.bump(6))),
+                                    value(data(
+                                        DataConstructor::BlockPair.tag(),
+                                        vec![lref(2), lref(0)],
+                                    )),
+                                ],
+                                data(DataConstructor::BlockPair.tag(), vec![lref(2), lref(1)]),
+                            ),
+                        ),
+                    ),
+                ),
+            ],
+            // [k] [key] …
+            data(DataConstructor::BlockPair.tag(), vec![lref(0), kv.bump(2)]),
+        ),
+    )
+}
+
+/// A function of `[list self]` that packs each entry of a block's entry list
+/// with its key, as [`Merge`] takes them. `pack` packs one entry.
+fn pack_items(pack: impl Fn(super::syntax::Ref) -> Rc<StgSyn>) -> LambdaForm {
+    use dsl::*;
+
+    lambda(
+        2, // [list self]
+        switch(
+            local(0),
+            vec![
+                (
+                    DataConstructor::ListCons.tag(), // [h t] [list self]
+                    force(
+                        pack(lref(0)),
+                        // [pp-h] [h t] [list self]
+                        force(
+                            app(lref(4), vec![lref(2), lref(4)]),
+                            // [p-t] [pp-h] [h t] [list self]
+                            data(DataConstructor::ListCons.tag(), vec![lref(1), lref(0)]),
+                        ),
+                    ),
+                ),
+                (DataConstructor::ListNil.tag(), local(0)),
+            ],
+        ),
+    )
+}
+
 /// MERGE(l, r)
 ///
 /// Merge two blocks preserving order where possible and with values
@@ -1050,28 +1254,6 @@ impl StgIntrinsic for Merge {
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         use dsl::*;
 
-        let pack_items = lambda(
-            2, // [list self]
-            switch(
-                local(0),
-                vec![
-                    (
-                        DataConstructor::ListCons.tag(), // [h t] [list self]
-                        force(
-                            PackPair.global(lref(0)),
-                            // [pp-h] [h t] [list self]
-                            force(
-                                app(lref(4), vec![lref(2), lref(4)]),
-                                // [p-t] [pp-h] [h t] [list self]
-                                data(DataConstructor::ListCons.tag(), vec![lref(1), lref(0)]),
-                            ),
-                        ),
-                    ),
-                    (DataConstructor::ListNil.tag(), local(0)),
-                ],
-            ),
-        );
-
         // merge_core: lambda(2, [l_blk, r_blk]) — merges two bare blocks
         // (no metadata), returning a bare Block. Indices within are identical
         // to the original Merge wrapper since it has the same arity and
@@ -1098,7 +1280,7 @@ impl StgIntrinsic for Merge {
                                     // Unit binds nothing:
                                     // [rcons rindex] [lcons lindex] [l_blk r_blk]
                                     let_(
-                                        vec![pack_items],
+                                        vec![pack_items(|kv| PackPair.global(kv))],
                                         // [pack] [rcons rindex] [lcons lindex]
                                         force(
                                             app(lref(0), vec![lref(3), lref(0)]),

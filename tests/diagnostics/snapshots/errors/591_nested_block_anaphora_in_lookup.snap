@@ -1,0 +1,30 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/591_nested_block_anaphora_in_lookup
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/591_nested_block_anaphora_in_lookup.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/591_nested_block_anaphora_in_lookup.eu:1:19
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: a block with its own '•' cannot be inside another block with its own
+  ┌─ tests/harness/errors/591_nested_block_anaphora_in_lookup.eu:1:19
+  │
+1 │ f: { x: • }.({ y: • }.(x + y))
+  │         -         ^
+  │         │
+  │         the outer block's own
+  │
+  = each `•` makes a function of the block it is in, and which block that is would not be clear
+  = write one of the blocks as a named function: `f(y): { y: y }`

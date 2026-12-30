@@ -638,7 +638,7 @@ where
 
 // The environment-frame layout is independent of the closure code type
 // `C`; the bytecode engine's `BcClosure` frames use it (spec §3).
-impl<C: Clone> StgObject for EnvironmentFrame<C> {}
+impl<C: Clone + GcScannable> StgObject for EnvironmentFrame<C> {}
 
 impl<C: Clone + GcScannable> GcScannable for EnvironmentFrame<C> {
     fn scan<'a>(
@@ -647,7 +647,13 @@ impl<C: Clone + GcScannable> GcScannable for EnvironmentFrame<C> {
         marker: &mut crate::eval::memory::collect::CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        let bindings = &self.bindings;
+        let EnvironmentFrame {
+            bindings,
+            remap: _,
+            remap_len: _,
+            annotation: _,
+            next,
+        } = self;
 
         // The backing is queued as a heap object so the evacuation loop calls
         // try_evacuate on it.  Without this, the backing stays in the
@@ -659,22 +665,30 @@ impl<C: Clone + GcScannable> GcScannable for EnvironmentFrame<C> {
             }
         }
 
-        if let Some(next) = self.next {
-            if marker.mark(next) {
-                out.push(ScanPtr::from_non_null(scope, next));
+        if let Some(next) = next {
+            if marker.mark(*next) {
+                out.push(ScanPtr::from_non_null(scope, *next));
             }
         }
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
+        let EnvironmentFrame {
+            bindings,
+            remap: _,
+            remap_len: _,
+            annotation: _,
+            next,
+        } = self;
+
         // If the bindings backing array was evacuated to a new block,
         // update the internal pointer before iterating.  Without this,
         // iter_mut() would walk the old (now-dead) backing memory.
-        heap.update_backing(&mut self.bindings);
-        for binding in self.bindings.iter_mut() {
+        heap.update_backing(bindings);
+        for binding in bindings.iter_mut() {
             binding.scan_and_update(heap);
         }
-        if let Some(ref mut next) = self.next {
+        if let Some(next) = next {
             if let Some(new_next) = heap.forwarded_to(*next) {
                 *next = new_next;
             }

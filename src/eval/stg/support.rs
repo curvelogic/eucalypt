@@ -1064,6 +1064,14 @@ pub mod call {
             call_bif("MERGE", &[list, sep])
         }
 
+        pub fn sym(text: Ref) -> Rc<StgSyn> {
+            call_bif("SYM", &[text])
+        }
+
+        pub fn distinct_entries(packed: Ref) -> Rc<StgSyn> {
+            call_bif("DISTINCT_ENTRIES", &[packed])
+        }
+
         pub fn merge_fast(l: Ref, r: Ref) -> Rc<StgSyn> {
             call_bif("MERGE_FAST", &[l, r])
         }
