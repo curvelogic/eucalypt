@@ -46,15 +46,13 @@ pub fn integer_too_large_message(text: &str) -> String {
     )
 }
 
-/// The text of a float for a format that writes a whole one without a
-/// decimal point. One that would then read back as an oversized integer
-/// keeps it.
+/// The text of a finite float, which reads back as one: a whole float keeps
+/// its decimal point.
 pub fn float_text(f: f64) -> String {
     let text = f.to_string();
-    if is_oversized_integer(&text) {
-        text + ".0"
-    } else {
-        text
+    match text.contains('.') {
+        true => text,
+        false => text + ".0",
     }
 }
 
@@ -81,10 +79,12 @@ mod tests {
     }
 
     #[test]
-    fn a_large_float_stays_one() {
+    fn a_whole_float_stays_one() {
         assert_eq!(float_text(1e20), "100000000000000000000.0");
         assert_eq!(float_text(-1e20), "-100000000000000000000.0");
-        assert_eq!(float_text(2.0), "2");
+        assert_eq!(float_text(2.0), "2.0");
+        assert_eq!(float_text(-0.0), "-0.0");
+        assert_eq!(float_text(1e-7), "0.0000001");
         assert_eq!(float_text(2.5), "2.5");
     }
 

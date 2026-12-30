@@ -26,6 +26,18 @@ A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
 as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and
 as text in JSON, HTML and plain text.
 
+Every format writes a float with a decimal point or an exponent, `1.0` for a
+whole one, so that it reads back as a float. An integer has neither.
+
+Output leaves out a field whose value is a function. If the value is an IO
+action that nothing performed, or a YAML file gives it with an `!eu` tag, a
+warning on standard error names the field and shows where it is written.
+There is no warning if the field's metadata has `export: :suppress`. Nor is
+there if `eu` would have to evaluate the metadata to find out: if it is the
+result of a function or a merge, for example. If a deep merge (`<<`) combines
+two values of the field, the warning shows no place, and there is none for an
+`!eu` function.
+
 EDN output writes a symbol as a keyword (`:name`), or as a string if that
 could not be read back. A keyword cannot hold a space, for example. EDN
 allows a `:` or `#` inside one, but eucalypt's own EDN import does not, so

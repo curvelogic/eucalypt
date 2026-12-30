@@ -9,6 +9,7 @@
 use std::cmp::Ordering;
 use std::num::NonZeroUsize;
 
+use indexmap::IndexSet;
 use lru::LruCache;
 use regex::Regex;
 use serde_json::Number;
@@ -20,7 +21,7 @@ use crate::eval::error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION};
 use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::crash;
 use crate::eval::machine::interrupt::interrupted;
-use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, StgIntrinsic};
+use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, Omission, StgIntrinsic};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
 use crate::eval::memory::alloc::ScopedAllocator;
 use crate::eval::memory::array::Array;
@@ -412,6 +413,8 @@ pub struct BcMachineState {
     /// Diagnostic messages recorded during this run (e.g. `EXPECT FAILED`
     /// from `__EXPECT`).
     pub diagnostics: Vec<String>,
+    /// The fields that the output left out, in order.
+    pub omissions: IndexSet<Omission>,
     /// Metadata stripped by the most recent top-of-stack `Meta` return.
     /// A live heap handle, so it is scanned and pointer-updated with the other roots.
     pub stripped_meta: Option<BcValue>,
@@ -457,6 +460,7 @@ impl BcMachineState {
             bif_arg_pool: Vec::new(),
             allocs: 0,
             diagnostics: Vec::new(),
+            omissions: IndexSet::new(),
             stripped_meta: None,
             profiler: None,
         }
@@ -1119,6 +1123,7 @@ impl GcScannable for BcMachineState {
             bif_arg_pool: _,
             allocs: _,
             diagnostics: _,
+            omissions: _,
             profiler: _,
         } = self;
         if marker.mark(*globals) {
@@ -1197,6 +1202,7 @@ impl GcScannable for BcMachineState {
             bif_arg_pool: _,
             allocs: _,
             diagnostics: _,
+            omissions: _,
             profiler: _,
         } = self;
         if let Some(new) = heap.forwarded_to(*root_env) {
@@ -1438,6 +1444,16 @@ fn decode_cons(
     if c.arity() > 0 {
         return None;
     }
+    decode_cons_body(prog, decoded, c)
+}
+
+/// The constructor node that `c` holds or, if `c` is a function, that its
+/// body is.
+fn decode_cons_body(
+    prog: &BytecodeProgram,
+    decoded: &DecodedProgram,
+    c: &BcClosure,
+) -> Option<(Tag, ArgOffsets)> {
     let code = prog.code.as_slice();
     let mut pc = peek_pc(decoded, c);
     if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
@@ -2497,6 +2513,26 @@ pub fn partially_apply(
         env,
         fun.annotation(),
     ))
+}
+
+/// The function that `closure` applies to too few arguments, if it is what
+/// [`partially_apply`] builds.
+fn partially_applied(
+    view: MutatorHeapView<'_>,
+    prog: &BytecodeProgram,
+    closure: &BcClosure,
+) -> Option<BcClosure> {
+    let pending = closure.arity() as usize;
+    if pending == 0 {
+        return None;
+    }
+    (1..)
+        .map_while(|supplied| prog.pap_offset(supplied, pending))
+        .find(|template| *template == closure.code())?;
+    match view.scoped(closure.env()).get(&view, 0) {
+        Some(BcValue::Closure(function)) => Some(function),
+        _ => None,
+    }
 }
 
 /// Decode the field ref of an arg atom-offset (skip the `OP_ATOM` byte and
@@ -4365,6 +4401,11 @@ impl BytecodeMachine<'_> {
         std::mem::take(&mut self.state.diagnostics)
     }
 
+    /// Drain the fields that the output left out.
+    pub fn take_omissions(&mut self) -> IndexSet<Omission> {
+        std::mem::take(&mut self.state.omissions)
+    }
+
     /// The current source annotation (stamped onto IO errors).
     pub fn annotation(&self) -> Smid {
         self.state.annotation
@@ -5885,6 +5926,10 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         self.state.diagnostics.push(msg);
     }
 
+    fn record_omission(&mut self, omission: Omission) {
+        self.state.omissions.insert(omission);
+    }
+
     // ── Emitter capture lifecycle (spec §6; render-as) ──────────────
 
     fn start_capture(&mut self, format: &str) -> Result<(), ExecutionError> {
@@ -6106,6 +6151,77 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
 
     fn data_tag(&self, _view: MutatorHeapView<'_>, closure: &AbiClosure) -> Option<Tag> {
         self.cons_of(closure).map(|(tag, _, _)| tag)
+    }
+
+    fn named_value(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> AbiClosure {
+        let AbiClosure::Byte(value) = closure;
+        let mut value = value.clone();
+        for _ in 0..ATOM_HOP_LIMIT {
+            value = match self.follow_aliases(view, value.clone(), true) {
+                Ok(named) => named,
+                Err(_) => break,
+            };
+            match self.under_metadata(view, &value) {
+                Some(body) => value = body,
+                None => break,
+            }
+        }
+        AbiClosure::Byte(value)
+    }
+
+    fn only_builds_data(&self, closure: &AbiClosure) -> bool {
+        let AbiClosure::Byte(BcValue::Closure(c)) = closure else {
+            return false;
+        };
+        if c.arity() > 0 {
+            return false;
+        }
+        let code = self.program.code.as_slice();
+        let mut pc = peek_pc(self.decoded, c);
+        // A node comes after its body in the code, so this ends.
+        loop {
+            match Op::from_u8(read_u8(code, &mut pc)) {
+                Some(Op::Cons) => return true,
+                Some(Op::Let | Op::LetRec) => {
+                    for _ in 0..read_u32(code, &mut pc) {
+                        read_form_header(code, &mut pc);
+                    }
+                }
+                Some(Op::Ann) => {
+                    read_u32(code, &mut pc);
+                }
+                _ => return false,
+            }
+            pc = read_u32(code, &mut pc) as usize;
+        }
+    }
+
+    fn written_at(&self, closure: &AbiClosure) -> Smid {
+        match closure {
+            AbiClosure::Byte(BcValue::Closure(c)) => self
+                .program
+                .value_sites
+                .get(&(peek_pc(self.decoded, c) as CodeRef))
+                .copied()
+                .unwrap_or_default(),
+            AbiClosure::Byte(BcValue::Native(_)) => Smid::default(),
+        }
+    }
+
+    fn is_unperformed_io(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> bool {
+        let AbiClosure::Byte(BcValue::Closure(mut function)) = closure.clone() else {
+            return false;
+        };
+        if function.arity() != 1 {
+            return false;
+        }
+        // The function that was applied to all but the world. Each step finds
+        // one of more parameters, so this ends.
+        while let Some(applied) = partially_applied(view, self.program, &function) {
+            function = applied;
+        }
+        decode_cons_body(self.program, self.decoded, &function)
+            .is_some_and(|(tag, _)| DataConstructor::is_io_constructor(tag))
     }
 
     fn data_field(
@@ -6920,6 +7036,25 @@ impl BcBifContext<'_, '_> {
             frames,
             slots,
         })))
+    }
+
+    /// The value that an `OP_META` closure gives metadata to, if it is one.
+    fn under_metadata(&self, view: MutatorHeapView<'_>, value: &BcValue) -> Option<BcValue> {
+        let BcValue::Closure(c) = value else {
+            return None;
+        };
+        if c.arity() > 0 {
+            return None;
+        }
+        let code = self.program.code.as_slice();
+        let mut pc = peek_pc(self.decoded, c);
+        if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Meta) {
+            return None;
+        }
+        read_u32(code, &mut pc);
+        let body = arg_ref(code, read_u32(code, &mut pc)).ok()?;
+        let (constants, globals) = (&self.state.constants, self.state.globals);
+        resolve_ref(view, constants, c.env(), globals, body).ok()
     }
 
     /// Follow `OP_ATOM` alias closures to the value they name (at most a

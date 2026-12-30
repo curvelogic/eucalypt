@@ -28,9 +28,7 @@ use super::constant::KEmptyList;
 use super::{
     eq::Eq,
     panic::Panic,
-    support::{
-        call, data_list_arg, machine_return_bool, machine_return_symbol_block_pair_closure_list,
-    },
+    support::{call, data_list_arg, machine_return_bool},
     syntax::{
         dsl::{self},
         LambdaForm, StgSyn,
@@ -1564,24 +1562,30 @@ impl StgIntrinsic for MergeWith {
         // fixed-shape `App(L0,[L1, L2])`). Its block pair's slot memoises it,
         // so a field combined `n` times over a loop is evaluated once per
         // combination, not once per read (eu-282w4).
-        let mut merge: IndexMap<SymbolId, AbiClosure> = IndexMap::new();
+        //
+        // A field that is not combined keeps its own pair, which knows where
+        // the value is written (`IntrinsicMachine::written_at`).
+        let mut merge: IndexMap<SymbolId, (AbiClosure, AbiClosure)> = IndexMap::new();
 
         for item in &l {
             let (key, value) = deconstruct(machine, view, item)?;
-            merge.insert(key, value);
+            merge.insert(key, (item.clone(), value));
         }
 
         for item in &r {
             let (key, nv) = deconstruct(machine, view, item)?;
-            if let Some(ov) = merge.get_mut(&key) {
-                let combined = machine.apply2_thunk(view, f.clone(), ov.clone(), nv)?;
-                *ov = combined;
+            if let Some(entry) = merge.get_mut(&key) {
+                let combined = machine.apply2_thunk(view, f.clone(), entry.1.clone(), nv)?;
+                let symbol = machine.native_value(view, Native::Sym(key))?;
+                let fields = [symbol, combined.clone()];
+                let pair = machine.data_value(view, DataConstructor::BlockPair.tag(), &fields)?;
+                *entry = (pair, combined);
             } else {
-                merge.insert(key, nv);
+                merge.insert(key, (item.clone(), nv));
             }
         }
 
-        machine_return_symbol_block_pair_closure_list(machine, view, merge)
+        machine.return_closure_list(view, merge.into_values().map(|(pair, _)| pair).collect())
     }
 }
 

@@ -7,6 +7,7 @@
 //! hoisted once into the constant pool and rooted for the run (spec §4.4).
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 use crate::eval::{
     error::ExecutionError,
@@ -21,6 +22,7 @@ use crate::eval::{
 };
 
 use super::CodeRef;
+use crate::common::sourcemap::Smid;
 
 /// A compiled bytecode program: a flat opcode stream plus the constant
 /// pool and per-global entry offsets it refers to.
@@ -98,6 +100,10 @@ pub struct BytecodeProgram {
     /// receive `BcClosure(arg_cell_template, frame)`, so the argument no
     /// longer keeps the caller's frame alive (eu-j9mbo).
     pub arg_cell_template: CodeRef,
+    /// Where the source gives the values that the compiler says that for
+    /// (block pairs), by the offset of their nodes. Not in the prelude blob.
+    #[serde(skip)]
+    pub value_sites: HashMap<CodeRef, Smid>,
 }
 
 /// Maximum function arity supported by the PAP trampoline table.

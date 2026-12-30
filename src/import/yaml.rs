@@ -3,7 +3,7 @@ use crate::core::{desugar::Desugarer, expr::*};
 use crate::import::error::SourceError;
 use crate::import::{nesting, saturating_byte_index};
 use crate::{
-    common::sourcemap::{Smid, SourceMap},
+    common::sourcemap::{HasSmid, Smid, SourceMap},
     syntax::{error::ParserError, parser},
 };
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
@@ -246,6 +246,8 @@ struct Receiver<'smap> {
     anchors: HashMap<usize, Anchor>,
     /// Where the mappings and lists to leave out of the output start
     suppressed: HashSet<ByteIndex>,
+    /// The location to report for each `!eu` value, by its expression's own
+    embedded: HashMap<Smid, Smid>,
     /// Error encountered during parsing (deferred because on_event can't return Result)
     error: Option<SourceError>,
     /// When true, suppress all code-execution paths (`!eu` tags, timestamps as ZDT)
@@ -272,6 +274,7 @@ impl<'smap> Receiver<'smap> {
             offsets,
             anchors: HashMap::new(),
             suppressed: HashSet::new(),
+            embedded: HashMap::new(),
             error: None,
             data_only,
         }
@@ -438,7 +441,12 @@ impl<'smap> Receiver<'smap> {
                     )
                 })
                 .collect();
-            let expr = core::default_let(smid, kvs);
+            let expr = core::default_let_located(smid, kvs, |value| {
+                self.embedded
+                    .get(&value.smid())
+                    .copied()
+                    .unwrap_or_default()
+            });
             let depth = 1 + self.depths.pop().unwrap_or(0);
             let size = self.sizes.pop().unwrap_or(1);
             // Store in anchors map if it was anchored
@@ -616,7 +624,12 @@ impl<'smap> Receiver<'smap> {
                 }
             }
             Tag::General(_, content) => match content.as_ref() {
-                "eu" if !self.data_only => self.parse_eu(text),
+                "eu" if !self.data_only => {
+                    let expr = self.parse_eu(text)?;
+                    let written = self.source_map.add_embedded(self.file_id, span);
+                    self.embedded.insert(expr.smid(), written);
+                    Ok(expr)
+                }
                 "eu::fn" if !self.data_only => self.parse_eu_fn(text),
                 "eu" | "eu::fn" => {
                     // In data-only mode, treat !eu and !eu::fn as plain strings
