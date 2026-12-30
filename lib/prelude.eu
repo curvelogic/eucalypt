@@ -693,7 +693,7 @@ not: __NOT
     type: s"bool → bool → bool" }
 and: __AND
 
-` { doc: "`l ∧ r` - true if and only if `l` and `r`"
+` { doc: "`l ∧ r` - true if and only if `l` and `r` are true"
     type: s"bool → bool → bool"
     export: :suppress
     associates: :left
@@ -704,14 +704,14 @@ and: __AND
     type: s"bool → bool → bool" }
 or: __OR
 
-` { doc: "`l || r` - true if and only if `l` or `r`"
+` { doc: "`l || r` - true if and only if `l` or `r` is true"
     type: s"bool → bool → bool"
     export: :suppress
     associates: :left
     precedence: :bool-sum }
 (l || r): __OR(l, r)
 
-` { doc: "`l ∨ r` - true if and only if `l` or `r`"
+` { doc: "`l ∨ r` - true if and only if `l` or `r` is true"
     type: s"bool → bool → bool"
     export: :suppress
     associates: :left
@@ -2347,11 +2347,11 @@ qsort(lt, xs): if(xs nil?, xs, __merge-all(lt, xs map(__singleton)))
     type: s"[number] → [number]" }
 sort-nums: '__SORT_NUM_LIST'
 
-` "`running-max(nums)` - running maximum over a number list.
 ##
 ## Folds and Scans
 ##
 
+` "`running-max(nums)` - running maximum over a number list.
 `[3, 1, 4, 1]` → `[3, 3, 4, 4]`. (Rust-level intrinsic)."
 running-max: '__RUNNING_MAX'
 

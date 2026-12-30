@@ -310,6 +310,17 @@ pub struct PreludeBlob {
     /// instead.
     #[serde(default)]
     pub arities: Vec<Option<usize>>,
+
+    /// The bindings marked `export: :internal`, in alphabetical order.
+    ///
+    /// They have slots, since the prelude's own functions refer to them, but
+    /// a program must not: the loader renames any reference to one, as
+    /// merging the prelude from source does (`RcExpr::rebody`).
+    ///
+    /// Postcard is positional, so a blob from before this field does not
+    /// decode; the wire-format version bump (v16) makes it stale instead.
+    #[serde(default)]
+    pub internal_names: Vec<String>,
 }
 
 impl PreludeBlob {
@@ -405,6 +416,7 @@ pub(crate) mod tests {
             demand_signatures: vec![],
             foreign_smid_ceiling: 0,
             arities: vec![],
+            internal_names: vec![],
         }
     }
 

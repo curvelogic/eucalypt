@@ -68,9 +68,9 @@ U+2216, not `\`; `∣` is U+2223, not `|`; `‖` is U+2016, not `||`.
 | 40 | `:eq` | `v ∈ s` | left | True if element `v` is a member of set `s` |
 | 40 | `:eq` | `v ∉ s` | left | True if element `v` is not a member of set `s` |
 | 35 | `:bool-prod` | `l && r` | left | True if and only if `l` and `r` are true |
-| 35 | `:bool-prod` | `l ∧ r` | left | True if and only if `l` and `r` |
-| 30 | `:bool-sum` | `l \|\| r` | left | True if and only if `l` or `r` |
-| 30 | `:bool-sum` | `l ∨ r` | left | True if and only if `l` or `r` |
+| 35 | `:bool-prod` | `l ∧ r` | left | True if and only if `l` and `r` are true |
+| 30 | `:bool-sum` | `l \|\| r` | left | True if and only if `l` or `r` is true |
+| 30 | `:bool-sum` | `l ∨ r` | left | True if and only if `l` or `r` is true |
 | 20 | `:cat` | `x f` | left | Catenation: apply `f` to `x`, the pipeline style |
 | 15 |  | `c => r` | left | Build a cond clause: condition `c` paired with result `r`. Use inside `cond([...])` lists |
 | 15 |  | `c ⇒ r` | left | Unicode alias for `c => r` |

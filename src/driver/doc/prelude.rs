@@ -15,7 +15,10 @@ use super::extract::{
     OperatorInfo, OperatorPosition,
 };
 use super::signature::{capitalised, doc_signature, usage};
-use crate::core::metadata::{BUILT_IN_OPERATORS, DEFAULT_PRECEDENCE, PRECEDENCE_LEVELS};
+use crate::core::metadata::{
+    CALL_PRECEDENCE, CATENATION_PRECEDENCE, DEFAULT_PRECEDENCE, LOOKUP_PRECEDENCE,
+    PRECEDENCE_LEVELS,
+};
 use crate::core::metadata_keys as keys;
 use crate::driver::error::EucalyptError;
 use crate::syntax::rowan::ast::{self, Unit};
@@ -178,8 +181,41 @@ fn table(rows: &[&Row<'_>]) -> String {
 /// The hand-written text for a place on a page, if there is any.
 fn supplement(page: &str, slug: &str, dir: &Path) -> Option<String> {
     let text = fs::read_to_string(dir.join(page).join(format!("{slug}.md"))).ok()?;
+    // A checkout on Windows may have changed the line endings
+    let text = text.replace("\r\n", "\n");
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
+}
+
+/// The supplements in `dir` that no page takes in, as when a section has
+/// been renamed.
+pub fn unused_supplements(pages: &[Page], dir: &Path) -> Vec<String> {
+    let mut used: HashSet<String> = ["index/footer", "operators/top", "operators/default"]
+        .map(str::to_string)
+        .into();
+    for page in pages {
+        let slugs = page.sections.iter().map(|section| section_slug(section));
+        for slug in slugs.chain(["top".to_string(), "default".to_string()]) {
+            used.insert(format!("{}/{slug}", page.name));
+        }
+    }
+    let list = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut faults: Vec<String> = list(dir)
+        .flat_map(|page| {
+            list(&page.path())
+                .map(move |file| page.path().join(file.file_name()))
+                .collect::<Vec<_>>()
+        })
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .filter_map(|path| {
+            let slug = path.file_stem()?.to_str()?;
+            let page = path.parent()?.file_name()?.to_str()?;
+            (!used.contains(&format!("{page}/{slug}")))
+                .then(|| format!("supplement {page}/{slug}.md belongs to no page or section"))
+        })
+        .collect();
+    faults.sort();
+    faults
 }
 
 /// The name of the supplement for a section: its heading in lower case with
@@ -227,6 +263,33 @@ fn category_page(
     parts.extend(supplement(&page.name, "default", supplements));
     parts.join("\n\n") + "\n"
 }
+
+/// An operator that is part of the syntax rather than declared anywhere.
+struct BuiltInOperator {
+    /// How it is written
+    form: &'static str,
+    precedence: i32,
+    description: &'static str,
+}
+
+/// The operators that are part of the syntax. All are left-associative.
+const BUILT_IN_OPERATORS: &[BuiltInOperator] = &[
+    BuiltInOperator {
+        form: "b.k",
+        precedence: LOOKUP_PRECEDENCE,
+        description: "Look up the name `k` in block `b`, or evaluate an expression in its scope",
+    },
+    BuiltInOperator {
+        form: "f(x)",
+        precedence: CALL_PRECEDENCE,
+        description: "Call `f`, with no space before the bracket; also `f[x]` and `f{x: 1}`",
+    },
+    BuiltInOperator {
+        form: "x f",
+        precedence: CATENATION_PRECEDENCE,
+        description: "Catenation: apply `f` to `x`, the pipeline style",
+    },
+];
 
 /// How an operator groups, as the table of operators says it.
 fn grouping(op: &OperatorInfo) -> &'static str {

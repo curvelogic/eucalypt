@@ -29,7 +29,8 @@ type Params<'a> = Option<Vec<&'a str>>;
 /// name is ordinary text, but `` `other(x)` - … `` is a signature, and wrong.
 pub fn doc_signature(entry: &DocEntry) -> Option<DocSignature<'_>> {
     let doc = entry.doc.as_deref()?.trim_start();
-    let (form, rest) = match doc.strip_prefix('`') {
+    let quoted = doc.strip_prefix('`');
+    let (form, rest) = match quoted {
         Some(quoted) => {
             let (form, rest) = quoted.split_once('`')?;
             (form, after_dash(rest)?)
@@ -42,7 +43,7 @@ pub fn doc_signature(entry: &DocEntry) -> Option<DocSignature<'_>> {
         Some((name, None)) => names(entry, name),
         None => false,
     };
-    (shaped || uses_symbol(entry, form)).then_some(DocSignature { form, rest })
+    (shaped || uses_symbol(entry, form, quoted.is_some())).then_some(DocSignature { form, rest })
 }
 
 /// The first dash that has a space on either side, outside parentheses.
@@ -107,8 +108,20 @@ fn names(entry: &DocEntry, name: &str) -> bool {
 }
 
 /// Whether `form` uses the operator or the brackets that `entry` declares.
-fn uses_symbol(entry: &DocEntry, form: &str) -> bool {
+///
+/// Text that is not `quoted` in backticks may be a sentence, so there the
+/// operator must have just its operands beside it.
+fn uses_symbol(entry: &DocEntry, form: &str, quoted: bool) -> bool {
     match &entry.kind {
+        DocKind::Operator(op) if !quoted => {
+            let words: Vec<&str> = form.split_whitespace().collect();
+            match op.position {
+                OperatorPosition::Binary => words.len() == 3 && words[1] == entry.name,
+                OperatorPosition::Prefix => words.len() <= 2 && words[0].starts_with(&entry.name),
+                OperatorPosition::Postfix => words.len() <= 2 && form.ends_with(&entry.name),
+                OperatorPosition::Nullary => form == entry.name,
+            }
+        }
         DocKind::Operator(_) => form
             .split(|c: char| c.is_whitespace() || c == '(' || c == ')')
             .any(|word| {
@@ -126,9 +139,12 @@ fn uses_symbol(entry: &DocEntry, form: &str) -> bool {
 }
 
 /// How `entry` is used: the signature its doc string gives, where that uses
-/// its name, or else the head of its declaration.
+/// its name and agrees with the definition, or else the head of its
+/// declaration.
 pub fn usage(entry: &DocEntry) -> String {
-    let own = doc_signature(entry).map(|s| s.form);
+    let own = doc_signature(entry)
+        .filter(|_| mismatch(entry).is_none())
+        .map(|s| s.form);
     match &entry.kind {
         DocKind::Operator(op) => op.form.clone(),
         DocKind::Brackets => own.unwrap_or(&entry.name).to_string(),
@@ -250,21 +266,29 @@ fn arity(entry: &DocEntry) -> Option<Arity> {
         .and_then(|name| name.strip_prefix("__"))
         .and_then(intrinsics::index);
     if let Some(index) = builtin {
-        return Some(Arity::Exactly(intrinsics::intrinsic(index).arity()));
+        let arity = intrinsics::intrinsic(index).arity();
+        return Some(match &entry.kind {
+            // Its parameters come before those of the built-in it returns
+            DocKind::Function { params } => Arity::AtMost(params.len() + arity),
+            _ => Arity::Exactly(arity),
+        });
     }
-    let mut ty = &parse_type(entry.type_annotation.as_deref()?).ok()?;
-    let mut count = 0;
-    loop {
-        ty = match ty {
-            Type::Forall(_, body) => body,
-            Type::Function(_, result) => {
-                count += 1;
-                result
-            }
-            // Each of these may be a function
-            Type::Any | Type::Top | Type::Var(..) | Type::Con(_) | Type::App(..) => return None,
-            _ => return Some(Arity::AtMost(count)),
-        }
+    type_arity(&parse_type(entry.type_annotation.as_deref()?).ok()?).map(Arity::AtMost)
+}
+
+/// The most arguments that a value of type `ty` takes, if the type says.
+fn type_arity(ty: &Type) -> Option<usize> {
+    match ty {
+        Type::Forall(_, body) => type_arity(body),
+        Type::Function(_, result) => Some(1 + type_arity(result)?),
+        // Any of the variants may be the one meant
+        Type::Union(variants) => variants
+            .iter()
+            .map(type_arity)
+            .try_fold(0, |most, arity| Some(most.max(arity?))),
+        // Each of these may be a function
+        Type::Any | Type::Top | Type::Var(..) | Type::Con(_) | Type::App(..) => None,
+        _ => Some(0),
     }
 }
 
@@ -318,7 +342,15 @@ mod tests {
             "` \"`f(a, b, c)` - doc.\"\nf: __CONS",
             "` { doc: \"`f(a, b)` - doc.\" type: s\"number → string\" }\nf: g",
         ] {
-            assert!(check(source).1.is_some(), "{source}");
+            let (shown, fault) = check(source);
+            assert!(fault.is_some(), "{source}");
+            // and the declaration is what is shown
+            let head = source.rsplit('\n').next().unwrap();
+            let head = head.split_once(": ").unwrap().0;
+            let head = head
+                .strip_prefix('(')
+                .map_or(head, |head| head.trim_end_matches(')'));
+            assert_eq!(shown, head, "{source}");
         }
     }
 
@@ -328,6 +360,15 @@ mod tests {
             "` { doc: \"`f(a, b)` - doc.\" type: s\"number → any\" }\nf: g",
             "` { doc: \"`f(a)` - doc.\" type: s\"number → number → string\" }\nf: g",
             "` \"`f(a, b)` - doc.\"\nf: __CONS",
+            // a union, one variant of which is a function of two arguments
+            "` { doc: \"`f(a, b)` - doc.\" type: s\"(number → number → bool) | (string → string → bool)\" }\nf(a, b): a < b",
+            "` { doc: \"`f(a, b)` - doc.\" type: s\"number → number → bool | string → string → bool\" }\nf(a, b): a < b",
+            "` { doc: \"`f(a)` - doc.\" type: s\"(number → number) | null\" }\nf: g",
+            // parameters, and then those of the built-in that is returned
+            "` \"`f(z, a, b)` - doc.\"\nf(z): __CONS",
+            "` \"`f(z)` - doc.\"\nf(z): __NULL",
+            // prose that has the operator in it
+            "` \"Joins with ||||| and - optionally - more.\"\n(l ||||| r): l",
         ] {
             assert_eq!(check(source).1, None, "{source}");
         }

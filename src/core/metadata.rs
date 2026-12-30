@@ -340,33 +340,6 @@ pub(crate) const PRECEDENCE_LEVELS: &[(&str, i32)] = &[
     ("meta", 5),
 ];
 
-/// An operator that is part of the syntax rather than declared anywhere.
-pub(crate) struct BuiltInOperator {
-    /// How it is written
-    pub form: &'static str,
-    pub precedence: i32,
-    pub description: &'static str,
-}
-
-/// The operators that are part of the syntax. All are left-associative.
-pub(crate) const BUILT_IN_OPERATORS: &[BuiltInOperator] = &[
-    BuiltInOperator {
-        form: "b.k",
-        precedence: LOOKUP_PRECEDENCE,
-        description: "Look up the name `k` in block `b`, or evaluate an expression in its scope",
-    },
-    BuiltInOperator {
-        form: "f(x)",
-        precedence: CALL_PRECEDENCE,
-        description: "Call `f`, with no space before the bracket; also `f[x]` and `f{x: 1}`",
-    },
-    BuiltInOperator {
-        form: "x f",
-        precedence: CATENATION_PRECEDENCE,
-        description: "Catenation: apply `f` to `x`, the pipeline style",
-    },
-];
-
 /// Resolve a named precedence to its precedence value
 pub(crate) fn named_precedence(name: &str) -> Option<i32> {
     PRECEDENCE_LEVELS

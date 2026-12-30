@@ -31,10 +31,10 @@
 | `¬ b` | Not `b`, toggle boolean |
 | `l && r` | True if and only if `l` and `r` are true |
 | `and(l, r)` | True if and only if `l` and `r` are true |
-| `l ∧ r` | True if and only if `l` and `r` |
+| `l ∧ r` | True if and only if `l` and `r` are true |
 | `or(l, r)` | True if and only if `l` or `r` is true |
-| `l \|\| r` | True if and only if `l` or `r` |
-| `l ∨ r` | True if and only if `l` or `r` |
+| `l \|\| r` | True if and only if `l` or `r` is true |
+| `l ∨ r` | True if and only if `l` or `r` is true |
 
 ## Equality and Comparison
 

@@ -120,6 +120,9 @@ Repeated `!!` over the same list in a loop is quadratic.
 | `foldr(op, i, l)` | Right fold operator `op` over list `l` ending with value `i` |
 | `scanl(op, i, l)` | Left scan operator `op` over list `l` starting from value `i`. Strict: each element is evaluated to weak head normal form as its cell is reached, so a long scan runs in constant stack and an error in a step surfaces when that cell is reached |
 | `scanr(op, i, l)` | Right scan operator `op` over list `l` ending with value `i` |
+| `running-max(nums)` | Running maximum over a number list. `[3, 1, 4, 1]` → `[3, 3, 4, 4]`. (Rust-level intrinsic) |
+| `running-min(nums)` | Running minimum over a number list. `[3, 1, 4, 1]` → `[3, 1, 1, 1]`. (Rust-level intrinsic) |
+| `running-sum(nums)` | Cumulative sum over a number list. `[3, 1, 4, 1]` → `[3, 4, 8, 9]`. (Rust-level intrinsic) |
 
 ## Predicates
 
@@ -137,9 +140,6 @@ Repeated `!!` over the same list in a loop is quadratic.
 | `group-by(k, xs)` | Group xs by key function returning block of key to subgroups, maintains order. A key that is a string becomes the symbol with its text |
 | `qsort(lt, xs)` | Sort `xs` using 'less-than' function `lt`. Elements that compare equal keep their order |
 | `sort-nums(xs)` | Sort list of numbers ascending (Rust-level intrinsic) |
-| `running-max(nums)` | Running maximum over a number list. ## ## Folds and Scans ## `[3, 1, 4, 1]` → `[3, 3, 4, 4]`. (Rust-level intrinsic) |
-| `running-min(nums)` | Running minimum over a number list. `[3, 1, 4, 1]` → `[3, 1, 1, 1]`. (Rust-level intrinsic) |
-| `running-sum(nums)` | Cumulative sum over a number list. `[3, 1, 4, 1]` → `[3, 4, 8, 9]`. (Rust-level intrinsic) |
 | `sort-strs(xs)` | Sort list of strings or symbols ascending |
 | `sort-zdts(xs)` | Sort list of zoned date-times ascending |
 | `sort-by(key-fn, cmp, xs)` | Sort list `xs` by key extracted with `key-fn` using comparator `cmp` |

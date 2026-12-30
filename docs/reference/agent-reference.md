@@ -753,7 +753,8 @@ precedence and grouping, is in the
 the prelude. Look an operator up there rather than guessing. What matters
 most:
 
-- `.` and a call, `f(x)`, bind tightest (90), above every infix operator.
+- `.` and a call, `f(x)`, bind tightest (90), with `~`; no infix operator binds
+  more tightly.
 - Arithmetic is as usual: `^`, then `*` `/` `÷` `%`, then `+` `-`. Then
   come comparison, equality, `&&` and `||`.
 - Catenation (`x f`) is **below all of those** (20): `x f + 1` is

@@ -132,6 +132,14 @@ blob's freshness hash covers the analysis sources
 (`DEMAND_ANALYSIS_PATHS` in `src/eval/stg/wire_format.rs`), so a blob whose
 signatures came from an older analysis is stale, not misread.
 
+## Internal names
+
+A program must not use the prelude's `:internal` bindings, but they have
+slots, since the prelude's own functions call them. So the blob lists their
+names (`PreludeBlob::internal_names`), and the loader renames any reference
+that the program makes to one (`hide_prelude_internals` in
+`src/driver/source.rs`), as merging the prelude from source does.
+
 ## Arities (eu-oaz72.80)
 
 The blob also carries the arity of each prelude global, by slot

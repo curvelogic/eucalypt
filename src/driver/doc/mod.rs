@@ -116,11 +116,12 @@ fn doc_prelude(opt: &EucalyptOptions) -> Result<i32, EucalyptError> {
         Ok(pages) => pages,
         Err(fault) => return Ok(report("prelude", &[fault])),
     };
-    let faults = prelude::layout_faults(&entries, &pages);
+    let supplements = output_dir.join("supplements");
+    let mut faults = prelude::layout_faults(&entries, &pages);
+    faults.extend(prelude::unused_supplements(&pages, &supplements));
     if !faults.is_empty() {
         return Ok(report("prelude", &faults));
     }
-    let supplements = output_dir.join("supplements");
     let files = prelude::render_pages(&entries, &pages, &supplements, unit_doc.as_deref());
     if opt.doc_coverage_check() {
         let stale = prelude::stale_pages(&files, output_dir);

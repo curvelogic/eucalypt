@@ -6727,15 +6727,15 @@ pub fn test_doc_009_signature_mismatch_fails_check() {
 /// A file that does not parse is an error, not a shorter document.
 #[test]
 pub fn test_doc_010_parse_error_fails() {
-    for args in [
-        &["tests/harness/doc/006_parse_error.eu"][..],
-        &["--check", "tests/harness/doc/006_parse_error.eu"],
-        &["--format", "json", "tests/harness/doc/006_parse_error.eu"],
-    ] {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lost.eu");
+    std::fs::write(&path, "first: 1\n\nsecond: { a: (1 + }\n\nthird: 3\n").unwrap();
+    let file = path.to_str().unwrap();
+    for args in [&[file][..], &["--check", file], &["--format", "json", file]] {
         let (code, stdout, stderr) = run_doc(args);
         assert_eq!(code, Some(1), "{args:?}: {stdout}{stderr}");
         assert_eq!(stdout, "", "{args:?} documented part of the file");
-        assert!(stderr.contains("006_parse_error.eu"), "{args:?}: {stderr}");
+        assert!(stderr.contains("lost.eu"), "{args:?}: {stderr}");
     }
 }
 
@@ -6786,6 +6786,74 @@ pub fn test_doc_013_stale_pages_fail_check() {
         std::fs::read_to_string(dir.path().join("lists.md")).unwrap(),
         "edited"
     );
+}
+
+/// A checkout with Windows line endings is up to date, supplements too.
+#[test]
+pub fn test_doc_014_prelude_pages_with_crlf() {
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for file in std::fs::read_dir(from).unwrap().flatten() {
+            let target = to.join(file.file_name());
+            if file.path().is_dir() {
+                copy(&file.path(), &target);
+            } else {
+                let text = std::fs::read_to_string(file.path()).unwrap();
+                let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+                std::fs::write(target, text).unwrap();
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    copy("docs/reference/prelude".as_ref(), dir.path());
+    let out = dir.path().to_str().unwrap();
+    let (code, stdout, stderr) = run_doc(&["--check", "--output-dir", out]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+
+    // A supplement that no page takes in is reported
+    std::fs::write(dir.path().join("supplements/lists/renamed.md"), "Lost").unwrap();
+    let (code, _, stderr) = run_doc(&["--check", "--output-dir", out]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("lists/renamed.md"), "{stderr}");
+}
+
+/// A program cannot use the prelude's `:internal` helpers, whether the
+/// prelude is the compiled one or is loaded from source; the prelude's own
+/// functions still can.
+#[test]
+pub fn test_prelude_internals_are_hidden_in_both_prelude_modes() {
+    let run = |mode: &[&str], expr: &str| {
+        let output = std::process::Command::new(eu_binary())
+            .args(mode)
+            .args(["-e", expr])
+            .stdin(std::process::Stdio::null())
+            .bounded_output();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    for mode in [&[][..], &["--source-prelude"]] {
+        for (expr, name) in [
+            ("__take(1, [1, 2])", "__take"),
+            ("{ x: [4, 6] map(__gcd(2)) }", "__gcd"),
+        ] {
+            let (code, stdout, stderr) = run(mode, expr);
+            assert_eq!(code, Some(1), "{mode:?} {expr}: {stdout}{stderr}");
+            assert!(
+                stderr.contains(&format!("unresolved variable '{name}'"))
+                    && stderr.contains("export: :internal"),
+                "{mode:?} {expr}: {stderr}"
+            );
+        }
+        // One's own declaration of the name is not affected
+        for expr in ["[1, 2] take(1) count", "{ __take: 1 }.(__take)"] {
+            let (code, stdout, stderr) = run(mode, expr);
+            assert_eq!(code, Some(0), "{mode:?} {expr}: {stderr}");
+            assert!(stdout.contains('1'), "{mode:?} {expr}: {stdout}");
+        }
+    }
 }
 
 /// `eu doc` renders all items from a `see-also: [...]` list.

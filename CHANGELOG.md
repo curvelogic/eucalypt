@@ -88,14 +88,16 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`seq` and the functions that use it find an error in any built-in** (see *Fixed*): `seq(1 % 0, 5)` was 5, and is now the error that `seq(1 / 0, 5)` already was. The type predicates do too: `number?(1 % 0)` was true and `list?(1 % 0)` false, and both are errors.
 - **`eu doc --check` fails when a doc string gives a call that differs from the definition** (see *Changed*): `` ` "`f(x)` - …" `` on `f(x, y)` now exits with 1. A file that does not parse is an error for `eu doc` in every mode; it documented what it could read.
 - **`eu doc` lists declarations marked `:suppress`**, and `--check` counts them (see *Changed*).
-- **The prelude's own helpers can no longer be called** (see *Changed*): names such as `__take`, which were never documented, are now `:internal`.
+- **The prelude's own helpers can no longer be called** (see *Changed*): names such as `__take` and `_block`, which were never documented, are now `:internal`.
+- **`eu doc --prelude` and `--output-dir` do not take a file** (see *Changed*): one that was named was ignored, and is now a usage error.
 
 ### Changed
 
 - **`eu doc` documents every declaration but `:internal` ones** — a declaration marked `:suppress`, every operator in the prelude among them, was left out of the pages and of the coverage that `--check` reports, which said 100%. A doc string that held `{` or `}` was dropped, and one that began with its own signature showed it twice.
 - **The prelude reference shows the parameters of every function** — a function defined without them, or as an alias of a built-in, was listed by its bare name; the signature now comes from its doc string. `eu doc --check` compares each such signature with the definition, and 24 in the prelude are corrected.
 - **One generated table of operator precedence** — the [Operator Precedence Table](docs/reference/prelude/operators.md) is made from the prelude, and the hand-written tables that disagreed with it and with each other now link to it. `eu doc --check --output-dir DIR` fails if a page in `DIR` is out of date.
-- **The prelude's helpers, such as `__take`, are `:internal`** — they were `:suppress`, so a program could call them.
+- **The prelude's helpers, such as `__take` and `_block`, are `:internal`** — they were `:suppress`, so a program could call them.
+- **`eu doc --output-dir` writes only the prelude's pages**, and says so if a file is named with it or with `--prelude`; the file was ignored.
 - **A merge combines the metadata of both blocks** — `left right`, `left << right`, `merge(left, right)` and `deep-merge(left, right)` give the result all the metadata of both, key by key, and the right's wins, as its values do. When both blocks had metadata, `left right` kept only that of the left and the others only that of the right; when only the right had any, `left right` dropped it. Every layer counts: a doc string on a declaration no longer displaces a `//` on its value. Metadata that is not a block cannot be combined, so then the right's stands alone, or the left's if the right has none. `e //<< m` merges `m` into the metadata of `e`, so that metadata now has any metadata that `m` itself has, as with `e // m`. Combining evaluates the metadata, though not the values in it. So merging two blocks whose metadata refers back to themselves, such as `a: { x: 1 } // b` and `b: { y: 1 } // a`, never finishes. A loop that merges in a block with metadata written out at each step, such as `st ({ a: 1 } // { step: i })`, can use memory that grows, as it already could with `<<` and `merge`.
 
 ### Fixed
