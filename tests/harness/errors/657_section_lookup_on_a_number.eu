@@ -1,0 +1,2 @@
+` "a section that looks up a name in a number still gets the note about the dot"
+r: [1, 2] map(.foo)

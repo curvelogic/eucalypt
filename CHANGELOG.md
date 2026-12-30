@@ -96,7 +96,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 - **A loop keeps only its last state** — when the state came from `%`, `&`, `str.of`, `not`, `=` or most other built-ins that give a number, string, symbol, date-time or boolean, every state kept the one before it: about 1 GB for a million steps. The same built-ins now run as soon as their value is needed, so `seq`, `foldl-strict`, `scanl` and `iterate` report an error in one, as their documentation says; it was passed over if nothing used the value.
 - **A YAML tag is written on a calculated number** — on a sum it was dropped, and on the result of `%` and most other built-ins it stopped the run with an error: `(7 % 4) // { tag: "!foo" }` is `!foo 3`. One on a boolean or null is still dropped.
-- **A YAML tag is written on a set, a vec or an array** — it was dropped. One that is not a tag in YAML, such as `important` for `!important`, still is.
+- **A YAML tag is written on a set, a vec or an array** — it was dropped. One that is not a tag in YAML, such as `important` for `!important`, still is, and so are a few unusual ones, such as `!caf%C3%A9`.
 - **A tagged list or block in a list is written so that it can be read** — `[[1, 2] // { tag: "!T" }]` gave `- !T - 1`, which is an error to read, and the tag of a tagged block, as in `- !T a: 1`, was read as that of its first key. What has the tag now starts on the next line. The tag must be one in YAML, such as `!T`: any other text is still written as it is.
 - **`render-as` works inside `dbg` and `par-map`** — both failed with an internal error when `render-as` ran while they forced a value.
 - **Mistakes in metadata are reported** — `` ` :supress `` made a target called `supress`, and `precedence: :summ`, `trace: :srict` and `precedance: 60` did nothing, all in silence. `eu` now warns about a wrong value for a key that it reads, and about a key or symbol that is nearly one of its own. It says nothing about any other key of yours.
@@ -226,12 +226,14 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **YAML output of a string such as `2024-03-15` or `0o17` reads back as a string** — it was written without quotes, so eucalypt and other readers took it for a date or a number.
 - **EDN output of a float of 2^63 or more reads back** — a whole one was written as digits alone, which EDN import refuses as an integer that is too large. It is now written as `1e20`.
 - **A wrong argument to a built-in function is an `EU-EVAL-TYPE` error that names both types** — a function given to a string function, a list given to `vec.len` and a string in the list given to `sort-nums` had no code, and a number given as a random number stream was `expected unknown, found unknown`. An index into a vec that is negative or a fraction is described as one into an array is.
+- **`elements`, `keys`, `values` and the other functions that take a block apart give an `EU-EVAL-TYPE` error for anything else** — `42 keys` was `elements called on non-block`, with no code, and is now `type mismatch: expected block, found number 42`.
 - **Type data where text is made is called type data** — the error for `s"number" str.of` said "a structured value (block or list)".
 - **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
 
 ### Added
 
 - **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.
+- **`without-meta(e)`** — `e` with every layer of its metadata removed: doc string, `:suppress`, YAML tag and any other. `e // {}` only adds a layer, and leaves the rest for `meta`, a merge and output to find. It takes any value, and metadata on the values inside a block or list stays.
 
 ## [0.16.4] - 2026-12-25
 

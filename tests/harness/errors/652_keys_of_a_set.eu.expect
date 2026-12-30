@@ -1,0 +1,4 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*type mismatch: expected block, found set"
+stderr-absent: "non-block"
+location: 2:25

@@ -1326,6 +1326,7 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
         "META" => Some("meta"),
         "WITHMETA" => Some("with-meta"),
         "RAWMETA" => Some("raw-meta"),
+        "WITHOUTMETA" => Some("without-meta"),
 
         // Type checking
         "ISBLOCK" => Some("block?"),

@@ -1,0 +1,2 @@
+` "the section is never applied, so no note blames its dot"
+r: 42 map-values(.foo)

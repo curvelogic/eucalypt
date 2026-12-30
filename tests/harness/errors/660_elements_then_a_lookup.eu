@@ -1,0 +1,2 @@
+` "the call fails before the lookup after it, so no note blames that dot"
+r: elements(42).foo

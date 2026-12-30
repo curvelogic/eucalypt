@@ -17,9 +17,9 @@ tagged-remainder: (7 % 4) // { tag: "!Remainder" }
 
 tagged-sum: (1 + 2) // { tag: "!Sum" }
 
-tagged-set: set.from-list([1, 2]) // { tag: "!Set" }
+tagged-set: set.from-list[1, 2] // { tag: "!Set" }
 
-tagged-vec: vec.of([1, 2]) // { tag: "!Vec" }
+tagged-vec: vec.of[1, 2] // { tag: "!Vec" }
 
 tagged-array: arr.from-flat([2, 2], [1, 2, 3, 4]) // { tag: "!Array" }
 
@@ -44,8 +44,8 @@ test-render: {
   sum: tagged-sum
   sets: [tagged-set]
   malformed-tags: [
-    set.from-list([1, 2]) // { tag: "important" },
-    vec.of([1, 2]) // { tag: "" },
+    set.from-list[1, 2] // { tag: "important" },
+    vec.of[1, 2] // { tag: "" },
     arr.from-flat([2], [1, 2]) // { tag: "!a b" },
   ]
   nested: [

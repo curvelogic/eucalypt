@@ -272,33 +272,6 @@ fn type_mismatch_notes(
         (Array, List(_)) => vec!["to make an array from a list, use 'arr.of'".to_string()],
         (Vec, List(_)) => vec!["to make a vec from a list, use 'vec.of'".to_string()],
         (Set, List(_)) => vec!["to make a set from a list, use 'set.of'".to_string()],
-        // The '.' notes need a '.' lookup in the source (eu-oaz72.28).
-        (Record(_), _) if !ev.has_lookup() => vec![],
-        (Record(_), List(_)) => vec![
-            "the '.' operator performs key lookup on blocks, not lists".to_string(),
-            "for lists, use the index operator for indexing (e.g. xs index 0) or \
-             pipeline functions like 'head', 'nth'"
-                .to_string(),
-            "to extract a field from every item in a list of blocks, \
-             use 'map', e.g. 'records map(.name)' or 'map(.name, records)'"
-                .to_string(),
-        ],
-        (Record(_), Number) => vec![
-            "the '.' operator performs key lookup on blocks; \
-             numbers do not have fields"
-                .to_string(),
-            "to apply a function to a number, use pipeline catenation, \
-             e.g. 'x abs' or 'x negate' instead of 'x.abs'"
-                .to_string(),
-        ],
-        (Record(_), String) => vec![
-            "the '.' operator performs key lookup on blocks; \
-             strings do not have fields"
-                .to_string(),
-            "to apply string functions, use pipeline catenation, \
-             e.g. 'x str.to-upper' or 'str.to-lower(x)' instead of 'x.upper'"
-                .to_string(),
-        ],
         (Number, Record(_)) => vec![
             "blocks (structured values) cannot be used in arithmetic".to_string(),
             "did you mean to access a specific field? use 'block.field' to extract a value \
@@ -911,6 +884,24 @@ fn lone_anaphor_note(
     let call = source_map
         .lone_anaphor_call(file, span)
         .or_else(|| source_map.lone_anaphor_call_by_anaphor(file, span))?;
+    // An argument that failed because it is some other function is not the
+    // anaphor's fault: `(+ 1) map-keys(_)` (eu-xind0.9). The function's own
+    // location is by now the error's, if it is in a user file
+    // (`blame_operand`).
+    if let ExecutionError::UnexpectedFunction(location, _, operand) = inner {
+        let function = if operand.is_valid() {
+            *operand
+        } else {
+            *location
+        };
+        if !call
+            .anaphors
+            .iter()
+            .any(|(_, anaphor)| source_map.lone_anaphor_annotation(*anaphor) == Some(function))
+        {
+            return None;
+        }
+    }
     let source: &str = codespan_reporting::files::Files::source(files, file).ok()?;
     let text = |smid: Smid| -> Option<String> {
         let info = source_map.source_info_for_smid(smid)?;

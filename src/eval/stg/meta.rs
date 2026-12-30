@@ -84,6 +84,31 @@ impl StgIntrinsic for RawMeta {}
 
 impl CallGlobal1 for RawMeta {}
 
+/// WITHOUTMETA(obj) - obj with every layer of its own metadata taken off
+///
+/// The metadata of the values inside a block or list belongs to them, and
+/// stays. The metadata taken off is not evaluated.
+pub struct WithoutMeta;
+
+impl CustomWrapper for WithoutMeta {
+    fn custom_wrapper(&self) -> LambdaForm {
+        lambda(
+            1,
+            demeta(
+                local(0),
+                // [meta body] [obj]: body may have more metadata
+                WithoutMeta.global(lref(1)),
+                // [obj'] [obj]
+                local(0),
+            ),
+        )
+    }
+}
+
+impl StgIntrinsic for WithoutMeta {}
+
+impl CallGlobal1 for WithoutMeta {}
+
 /// WITHMETA(meta, obj) - add meta to obj
 pub struct WithMeta;
 
