@@ -500,6 +500,8 @@ intrinsics! {
     // of a list packed with their keys, the later of any two with the same
     // key.
     "DISTINCT_ENTRIES"      (list) -> list                           []            Raw(block::DistinctEntries)        Default;
+    "RENDER_OMIT"           (any, any) -> unit                       []            Raw(render::RenderOmit)            Custom;
+    "MAY_SUPPRESS"          (any) -> bool_                           []            Raw(render::MaySuppress)           Default;
 }
 
 /// Find the index of the intrinsic with the specified name

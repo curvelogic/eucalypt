@@ -69,6 +69,66 @@ config:
 
 Note that `<<` merges nested blocks but replaces lists entirely.
 
+## Metadata in a Merge
+
+A block can carry metadata of its own. `left right`, `merge(left, right)` and
+`left << right` all combine the metadata of the two blocks, key by key. The
+right-hand block's wins where both have the same key:
+
+```eu
+left: { a: 1 } // { note: "left" size: :small }
+right: { b: 2 } // { note: "right" }
+both: meta(left right)
+deep: meta(left << right)
+one: meta(left { b: 2 })
+```
+
+```yaml
+left:
+  a: 1
+right:
+  b: 2
+both:
+  note: right
+  size: small
+deep:
+  note: right
+  size: small
+one:
+  note: left
+  size: small
+```
+
+All of a block's metadata counts, the doc string and other metadata of its
+declaration as well as a `//` on its value. So a merge with a block declared
+`:suppress`, on either side, is itself left out of the output. To show it,
+declare the result with `{ export: :normal }`:
+
+```eu
+` :suppress
+base: { a: 1 }
+
+hidden: { b: 2 } base
+
+` { export: :normal }
+shown: { b: 2 } base
+```
+
+```yaml
+shown:
+  b: 2
+  a: 1
+```
+
+Metadata that is not a block, such as the symbol in `{ a: 1 } // :draft`,
+cannot be combined. If both blocks have metadata and either's is not a block,
+the result has the right-hand block's alone. So if `base` is `:suppress`,
+`base { :draft b: 2 }` is written out, with the contents of `base`, because the
+symbol at the start of a block is metadata of that kind.
+
+The metadata of the values inside a block goes with each value. `<<` merges
+the values that both blocks have, so it combines their metadata too.
+
 ## Inspecting Blocks
 
 ### `elements`

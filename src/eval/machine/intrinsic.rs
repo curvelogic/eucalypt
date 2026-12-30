@@ -177,6 +177,22 @@ pub trait IntrinsicMachine {
     /// data constructor; `None` otherwise.
     fn data_tag(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> Option<Tag>;
 
+    /// The value that a closure stands for, when it only names another or adds
+    /// metadata to it, which is left out.
+    /// Nothing is evaluated.
+    fn named_value(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> AbiClosure;
+
+    /// Whether evaluating a closure only builds a data value, as evaluating a
+    /// block literal does: that cannot fail, nor go on for ever.
+    fn only_builds_data(&self, closure: &AbiClosure) -> bool;
+
+    /// Where the source gives the value of a block pair, if that is known.
+    fn written_at(&self, pair: &AbiClosure) -> Smid;
+
+    /// Whether a (WHNF) closure is an IO action that nothing has performed: a
+    /// function of the world alone that gives an IO constructor.
+    fn is_unperformed_io(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> bool;
+
     /// The `idx`-th field of a data-constructor closure, resolved within
     /// the closure's environment; `None` if not a constructor / out of range.
     fn data_field(
@@ -375,6 +391,27 @@ pub trait IntrinsicMachine {
     /// `Executor::capture_output`, so the diagnostic never reaches
     /// `evidence.yaml` and can't gate a test's verdict (eu-ntwg.2).
     fn record_diagnostic(&mut self, msg: String);
+
+    /// Record a value that the output leaves out, for the driver to decide
+    /// whether to warn about it. The same one is recorded once.
+    fn record_omission(&mut self, omission: Omission);
+}
+
+/// A field that the output leaves out because no format can hold its value.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Omission {
+    pub key: String,
+    /// Where the field's value is written, if that is known
+    pub smid: Smid,
+    pub value: OmittedValue,
+}
+
+/// What an [`Omission`] left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OmittedValue {
+    Function,
+    /// An IO action that nothing performed
+    IoAction,
 }
 
 /// All intrinsics have an STG syntax wrapper

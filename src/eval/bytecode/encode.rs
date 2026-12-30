@@ -18,6 +18,7 @@
 //! `Case` branch tables are densified at encode time: `min_tag` + a dense table
 //! of entry offsets, gaps filled with `NO_BRANCH`.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
@@ -51,6 +52,7 @@ pub struct GlobalForm {
 struct Encoder {
     code: Vec<u8>,
     constants: Vec<StgNative>,
+    value_sites: HashMap<CodeRef, Smid>,
 }
 
 impl Encoder {
@@ -58,6 +60,16 @@ impl Encoder {
         Encoder {
             code: Vec::with_capacity(4096),
             constants: Vec::new(),
+            value_sites: HashMap::new(),
+        }
+    }
+
+    /// An encoder that adds to what `base` holds.
+    fn onto(base: &BytecodeProgram) -> Self {
+        Encoder {
+            code: base.code.clone(),
+            constants: base.constants.clone(),
+            value_sites: base.value_sites.clone(),
         }
     }
 
@@ -165,7 +177,14 @@ impl Encoder {
 
     /// Emit a lambda-form header (kind, arity, annotation, body offset).
     fn emit_form_header(&mut self, lf: &LambdaForm, body_off: CodeRef) {
-        let (kind, arity, smid) = classify_lambda_form(lf);
+        let (kind, arity, mut smid) = classify_lambda_form(lf);
+        // A closure's own location becomes the machine's when it is entered.
+        // Where a value was written is not that, so it is kept beside the
+        // code.
+        if kind == FORM_VALUE && smid.is_valid() {
+            self.value_sites.insert(body_off, smid);
+            smid = Smid::default();
+        }
         // Closed bindings (eu-oaz72.175) are flagged in the kind byte's high bit.
         let kind = if super::closed::binding_is_closed(lf) {
             kind | FORM_CLOSED
@@ -606,6 +625,7 @@ fn build_program(enc: Encoder, f: &Fixtures) -> BytecodeProgram {
     BytecodeProgram {
         code: enc.code,
         constants: enc.constants,
+        value_sites: enc.value_sites,
         global_entries: f.global_forms.iter().map(|g| g.entry).collect(),
         templates: f.templates.clone(),
         blackhole: f.blackhole,
@@ -694,14 +714,12 @@ pub fn encode_prelude(globals: &[LambdaForm]) -> (BytecodeProgram, Vec<GlobalFor
 /// into another global — appending the root leaves every existing offset
 /// valid and produces exactly what a full `encode(root, globals)` would.
 pub fn encode_root_onto(base: &BytecodeProgram, root: &Rc<StgSyn>) -> (BytecodeProgram, CodeRef) {
-    let mut enc = Encoder {
-        code: base.code.clone(),
-        constants: base.constants.clone(),
-    };
+    let mut enc = Encoder::onto(base);
     let root_off = enc.encode_node(root);
     let program = BytecodeProgram {
         code: enc.code,
         constants: enc.constants,
+        value_sites: enc.value_sites,
         global_entries: base.global_entries.clone(),
         templates: base.templates.clone(),
         blackhole: base.blackhole,
@@ -733,10 +751,7 @@ pub fn encode_overrides_and_root(
     global_forms: &mut [GlobalForm],
     root: &Rc<StgSyn>,
 ) -> (BytecodeProgram, CodeRef) {
-    let mut enc = Encoder {
-        code: base.code.clone(),
-        constants: base.constants.clone(),
-    };
+    let mut enc = Encoder::onto(base);
     let mut global_entries = base.global_entries.clone();
     for (slot, lf) in overrides {
         let entry = enc.encode_node(lf.body());
@@ -757,6 +772,7 @@ pub fn encode_overrides_and_root(
     let program = BytecodeProgram {
         code: enc.code,
         constants: enc.constants,
+        value_sites: enc.value_sites,
         global_entries,
         templates: base.templates.clone(),
         blackhole: base.blackhole,

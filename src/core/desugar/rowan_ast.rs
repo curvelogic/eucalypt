@@ -3343,7 +3343,7 @@ impl Desugarable for rowan_ast::Block {
         let body_elements: BlockMap<RcExpr> = bindings
             .iter()
             .filter(|(_, expr)| !has_internal_export(expr))
-            .map(|(name, expr)| (name.clone(), core::var(expr.smid(), name.clone())))
+            .map(|(name, expr)| (name.clone(), core::var(written_smid(expr), name.clone())))
             .collect();
 
         // Create body - check for parse-embed override
@@ -3479,7 +3479,7 @@ impl Desugarable for rowan_ast::Unit {
         let body_elements: BlockMap<RcExpr> = bindings
             .iter()
             .filter(|(_, expr)| !has_internal_export(expr))
-            .map(|(name, expr)| (name.clone(), core::var(expr.smid(), name.clone())))
+            .map(|(name, expr)| (name.clone(), core::var(written_smid(expr), name.clone())))
             .collect();
 
         // Remember whether there are any declarations before body_elements is moved.

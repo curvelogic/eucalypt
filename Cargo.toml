@@ -55,7 +55,8 @@ chrono = { version = "0.4.22", features = ["serde"] }
 postcard = { version = "1", features = ["alloc"] }
 quick-xml = "0.41"
 chrono-tz = "0.6.3"
-toml = { version = "0.5.9", features = ["preserve_order"] }
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "display", "serde", "preserve_order", "unbounded"] }
+toml_parser = { version = "1.1.7", default-features = false, features = ["alloc"] }
 html5ever = "0.26.0"
 lru = "0.8.1"
 uuid = { version = "1.1.2", features = ["serde"] }

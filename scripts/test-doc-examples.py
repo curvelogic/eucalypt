@@ -70,6 +70,8 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # A shell example that sends its messages to standard output.
 MERGED = re.compile(r"2>&1|\|&|&>")
 WARNING = re.compile(r"^warning(\[[^\]]*\])?:", re.M)
+UNPERFORMED_CHECK = re.compile(
+    r"^warning: the IO action 'doctest-actual-\d+' was not performed", re.M)
 FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*(.*?)\s*$")
 ARROW = re.compile(r"#\s*=>\s?(.*)$")
 INSTRUCTION = re.compile(r"<!--\s*(doctest|notest)\b")
@@ -629,7 +631,10 @@ def test_eu(block: Block, runner: Runner, directory: str) -> None:
         rans = [(command, ran) for command, ran in rans if ran.status != 0]
         if not rans:
             raise Problem("marked 'fails', but it succeeds")
-    check_warnings(block, [ran.err for _, ran in rans])
+    # A check on an IO action is a field that nothing performs. `plan.actions`
+    # and `check_values` run the action itself.
+    check_warnings(block, [UNPERFORMED_CHECK.sub("", ran.err)
+                           for _, ran in rans])
 
     for output in block.outputs:
         with_context(output, lambda o=output: compare_eu(

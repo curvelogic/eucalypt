@@ -480,6 +480,9 @@ date_label: "2023-01-15"
 
 ## TOML and EDN import features
 
+- The keys of a TOML table and of an EDN map are names in scope, as those of
+  YAML and JSON are: with `config.toml` as an input, `database.port` is the
+  `port` in its `[database]`.
 - TOML dates and date-times become ZDT expressions, as YAML timestamps do. A
   time with no date, such as `07:32:00`, is a string.
 - An EDN `#inst` becomes a ZDT expression.

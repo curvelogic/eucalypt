@@ -265,7 +265,7 @@ The checker assigns precise types to list literals:
 | `[]`            | `List(Never)`         | Empty — `head` on this warns           |
 | `[42]`          | `Tuple([number])`     | 1–16 elements → Tuple with element types |
 | `[42, "hello"]` | `Tuple([number, string])` | Heterogeneous; `head` gives `number` |
-| `[e1..e17, ...]`| `NonEmpty([T])`       | >16 elements → non-empty homogeneous   |
+| `[e1..e17, ...]`| `[T1, ..., T16, T…]`  | >16 elements → the first 16 types, then that of the rest |
 
 `cons(h, t)` and `h ‖ t` both return a `NonEmpty` list, of the types of `h` and
 of the items of `t`.
@@ -294,6 +294,20 @@ discriminate: ...
 ```eu,notest
 [42, "hello"] head       # type: number
 [42, "hello"] tail head  # type: string
+```
+
+The type of a list, `[T]`, does not say how long the list is. So a list is
+accepted where a tuple is wanted if its items suit, and a wrong length is found
+only when the program runs. The type of a literal tells its length, so one of the
+wrong length warns:
+
+```eu,notest
+` { type: s"(number, number) -> number" }
+gap(p): (p second) - (p first)
+
+[1, 5] map(inc) gap       # accepted: [number] may be a pair
+[1, 5, 9] gap             # warning: found (number, number, number)
+["a", "b"] map(identity) gap   # warning: found ["a" | "b"]
 ```
 
 The named pair accessors `first`/`key` (index 0) and `second`/`value` (index 1)
@@ -768,6 +782,23 @@ annotated as total:
 ` { type: s"number" }
 result: [1, 2, 3] nth(0)   # warning: expected number, found number!
 ```
+
+The prelude is annotated, so a parameter such as the `number` of `inc` is such a
+position. A type variable is not: in a call it stands for any type, `T!`
+included, and the result is then a `T!` too.
+
+```eu,notest
+xs: [1, 2, 3]
+same: xs nth(0) identity   # no warning: identity is a → a, so this is a number!
+next: xs nth(0) inc        # warning: expected number, found number!
+```
+
+In the body of your own function, a type variable of its annotation stands for a
+type that the caller chooses, so `xs nth(0)` as the body of an `[a] → a` warns.
+A `T!` inside a list is found where a call wants, say, a `[number]`, but not under an
+annotation: `cons(xs nth(0), xs)` as the body of an `[a] → [a]` does not warn.
+
+`xs !! 0` does not warn: the type of `!!` leaves out that it may fail.
 
 Functions that A6 made total by input refinement (`head`/`tail` require
 `NonEmpty([a])`) are **not** partial — they keep their total types.

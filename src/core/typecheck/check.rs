@@ -42,7 +42,7 @@ use crate::{
             types::{unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId},
             unify::{
                 apply_subst, free_higher_kinded_vars, fresh_var_id, freshen, freshen_forall,
-                freshen_with_constraints, infer_scheme, unify, Substitution,
+                freshen_with_constraints, infer_scheme, keep_given, unify, Substitution,
             },
         },
     },
@@ -263,6 +263,12 @@ pub struct Checker {
     /// Counter for generating unique fresh type-variable names (`_t0`, `_t1`, …).
     var_counter: u32,
 
+    /// The type variables of the annotations whose bodies are being checked.
+    /// In the body of an `(a → b) → [a] → b`, `a` is a type that the caller has
+    /// chosen, where a variable of a function that the body calls is still to
+    /// be solved.
+    given_vars: Vec<TypeVarId>,
+
     /// Accumulated warnings.
     warnings: Vec<TypeWarning>,
 
@@ -393,6 +399,7 @@ impl Checker {
         Checker {
             scope_stack: VecDeque::new(),
             var_counter: 0,
+            given_vars: Vec::new(),
             warnings: Vec::new(),
             aliases: AliasScopes::default(),
             let_scopes: HashMap::new(),
@@ -1041,7 +1048,7 @@ impl Checker {
             // Non-empty list literals synthesise as `Tuple` up to a
             // practicality cap (`LIST_TUPLE_CAP`), preserving element positions
             // for precise head/tail typing (§A6.3).  Beyond the cap the tuple
-            // would become unwieldy so we fall back to `NonEmpty(<elem union>)`,
+            // would become unwieldy so only the first items are named,
             // which still captures non-emptiness. The empty literal is `[any]`.
             Expr::List(_, items) => {
                 let elem_types: Vec<Type> = items.iter().map(|e| self.synthesise(e)).collect();
@@ -1749,13 +1756,16 @@ impl Checker {
                                 Type::list(elem_type)
                             }
                         }
-                        _ => inner_type,
+                        _ => inner_type.prefix_as_non_empty(),
                     }
                 } else {
                     working_type
                 }
             } else if !asserted {
+                let outer = self.given_vars.len();
+                working_type.for_each_name(&mut |var| self.given_vars.push(var.clone()));
                 self.check_against(inner, &working_type, smid);
+                self.given_vars.truncate(outer);
                 working_type
             } else {
                 working_type
@@ -2002,7 +2012,10 @@ impl Checker {
             if let Some(test) = test {
                 let elem = match self.synthesise_once(target) {
                     Type::Tuple(elems) => Some(Type::union(elems)),
-                    ty => ty.as_list().or_else(|| ty.as_non_empty()).cloned(),
+                    ty => {
+                        let ty = ty.prefix_as_non_empty();
+                        ty.as_list().or_else(|| ty.as_non_empty()).cloned()
+                    }
                 };
                 if let Some(elem) = elem.filter(is_informative) {
                     return Type::list(narrow_by_test(&elem, &test).0);
@@ -2351,8 +2364,9 @@ impl Checker {
                 // B5.3 — Partial argument in total parameter position.
                 // When the caller passes a partial result (`T!`) where the function
                 // expects a total value, warn.  The Union consistency rule would
-                // otherwise suppress the warning.
-                if is_partial_type(&arg_type) && !is_partial_type(&param_applied) {
+                // otherwise suppress the warning.  A type variable still to be
+                // solved takes the `T!` whole, so the call may give one.
+                if self.fails_where_total(&arg_type, &param_applied) {
                     let message = build_arg_mismatch_message(func_name);
                     self.emit_arg_mismatch(
                         arg,
@@ -2364,25 +2378,23 @@ impl Checker {
                     return apply_subst(&result_type, subst);
                 }
 
-                match unify(&param_applied, &arg_type, subst) {
-                    Ok(()) => apply_subst(&result_type, subst),
-                    Err(_) => {
-                        // Fall back to subtyping (e.g. Lens <: Traversal, or
-                        // a block literal whose field types are subtypes of
-                        // the parameter's, eu-lrybm).
-                        if !takes_argument(&param_applied, &arg_type) {
-                            let message = build_arg_mismatch_message(func_name);
-                            self.emit_arg_mismatch(
-                                arg,
-                                call_site,
-                                &param_applied,
-                                &arg_type,
-                                (func_name, &message),
-                            );
-                        }
-                        apply_subst(&result_type, subst)
-                    }
+                let unified = unify(&param_applied, &arg_type, subst);
+                keep_given(&self.given_vars, subst);
+                // Fall back to subtyping (e.g. Lens <: Traversal, or a block
+                // literal whose field types are subtypes of the parameter's,
+                // eu-lrybm).
+                let is_taken = unified.is_ok() || takes_argument(&param_applied, &arg_type);
+                if !is_taken || self.fails_where_given(&param_applied, &arg_type, subst) {
+                    let message = build_arg_mismatch_message(func_name);
+                    self.emit_arg_mismatch(
+                        arg,
+                        call_site,
+                        &param_applied,
+                        &arg_type,
+                        (func_name, &message),
+                    );
                 }
+                apply_subst(&result_type, subst)
             }
 
             // Union-typed function — try each overload variant.
@@ -2635,7 +2647,7 @@ impl Checker {
         call_site: CallSite,
     ) -> Type {
         let found = self.synthesise(arg);
-        let is_partial = is_partial_type(&found) && !is_partial_type(expected);
+        let is_partial = self.fails_where_total(&found, expected);
         if is_informative(&found) && (is_partial || !takes_argument(expected, &found)) {
             let name = var_name(func);
             let message = build_arg_mismatch_message(name);
@@ -2994,7 +3006,7 @@ impl Checker {
         // ExecutionError) and `expected` is *not* partial (and not `any`), emit a
         // warning instead of relying on the consistency check which would silently
         // succeed.
-        if is_partial_type(&found) && !is_partial_type(expected) && is_informative(expected) {
+        if self.fails_where_total(&found, expected) && is_informative(expected) {
             self.emit_type_mismatch(
                 smid,
                 expected,
@@ -3012,6 +3024,44 @@ impl Checker {
                 "expression type does not match annotation",
             );
         }
+    }
+
+    /// Whether a value of type `found` may fail where `wanted` does not allow it.
+    ///
+    /// A type variable still to be solved allows it, since it may stand for any
+    /// type, `T!` included: `identity(nth(0, xs))` is as good as `nth(0, xs)`,
+    /// and what uses its result is checked in turn.  A type variable that the
+    /// caller chooses ([`Self::given_vars`]) does not.
+    fn fails_where_total(&self, found: &Type, wanted: &Type) -> bool {
+        let is_unsolved = matches!(wanted, Type::Var(id, _) if !self.given_vars.contains(id));
+        is_partial_type(found) && !is_partial_type(wanted) && !is_unsolved
+    }
+
+    /// Whether an argument of type `arg` suits a parameter of type `param` only
+    /// if a type that the caller chooses ([`Self::given_vars`]) may fail.
+    ///
+    /// In the body of an `(a → b) → [a] → b`, `f` takes an `a`, so it is not the
+    /// `a! → b` that `apply-to(xs nth(0), f)` wants.  Comparing types takes a
+    /// variable for `any`, and so passes over this: each variable is here a type
+    /// of its own, or the one that `subst` has it stand for.
+    fn fails_where_given(&self, param: &Type, arg: &Type, subst: &Substitution) -> bool {
+        let mut total = Substitution::new();
+        let mut fallible = Substitution::new();
+        for var in &self.given_vars {
+            let own = Type::Con(format!("'{var}"));
+            let ty = match subst.get(var).map(|ty| apply_subst(ty, subst)) {
+                Some(ty) if is_partial_type(&ty) => without_failure(ty),
+                _ => own,
+            };
+            fallible.insert(var.clone(), Type::union([ty.clone(), Type::ExecutionError]));
+            total.insert(var.clone(), ty);
+        }
+        let takes = |given| {
+            let (param, arg) = (apply_subst(param, given), apply_subst(arg, given));
+            // Unifying takes a list for a tuple, which comparing does not.
+            unify(&param, &arg, &mut Substitution::new()).is_ok() || takes_argument(&param, &arg)
+        };
+        !total.is_empty() && takes(&fallible) && !takes(&total)
     }
 
     /// Check a lambda body against an expected function type.
@@ -4709,7 +4759,7 @@ fn synthesise_primitive(prim: &Primitive) -> Type {
 }
 
 /// Maximum number of elements for which a non-empty list literal synthesises
-/// as a `Tuple` (§A6.3).  Beyond this cap the type becomes `NonEmpty`.
+/// as a `Tuple` (§A6.3).  Beyond this cap the type names only the first items.
 const LIST_TUPLE_CAP: usize = 16;
 
 /// Synthesise the type of a list literal from its element types.
@@ -4717,10 +4767,11 @@ const LIST_TUPLE_CAP: usize = 16;
 /// Rules (§A6.3):
 /// - `[]` → `List(never)` — definitively empty; `head` on it always warns.
 /// - 1..=`LIST_TUPLE_CAP` elements → `Tuple(elem_types)` (preserves positions).
-/// - >`LIST_TUPLE_CAP` elements → `NonEmpty(<deduplicated element union>)`.
+/// - More than `LIST_TUPLE_CAP` elements → a prefix list of the first `LIST_TUPLE_CAP`,
+///   whose tail is the deduplicated union of the others.
 ///
 /// Every non-empty result is a subtype of `NonEmpty`, so `head`/`tail` accept it.
-fn synthesise_list_literal(elem_types: Vec<Type>) -> Type {
+fn synthesise_list_literal(mut elem_types: Vec<Type>) -> Type {
     let n = elem_types.len();
     if n == 0 {
         // `[]` is definitively empty — its element type is `Never`.
@@ -4731,8 +4782,10 @@ fn synthesise_list_literal(elem_types: Vec<Type>) -> Type {
         // Precise tuple: preserves arity and per-position types.
         Type::Tuple(elem_types)
     } else {
-        // Beyond the cap: lose positional information but keep non-emptiness.
-        Type::non_empty(Type::union(elem_types))
+        // Beyond the cap: keep the first types, so that the list is known to be
+        // longer than any tuple that they rule out.
+        let rest = Type::union(elem_types.split_off(LIST_TUPLE_CAP));
+        Type::prefix_list(elem_types, rest)
     }
 }
 
@@ -5075,6 +5128,7 @@ fn widen_tuple_for(param: &Type, arg: Type) -> Type {
                 Type::list(Type::union(elems.iter().cloned()))
             }
         }
+        (Type::PrefixList { .. }, Type::App(_, _)) => arg.prefix_as_non_empty(),
         _ => arg,
     }
 }
@@ -5214,6 +5268,19 @@ fn is_partial_type(ty: &Type) -> bool {
             .iter()
             .any(|t| *t == Type::ExecutionError || is_partial_type(t)),
         _ => false,
+    }
+}
+
+/// `T` for a `T!`, and any other type unchanged.
+fn without_failure(ty: Type) -> Type {
+    match ty {
+        Type::Union(variants) => Type::union(
+            variants
+                .into_iter()
+                .filter(|t| *t != Type::ExecutionError)
+                .map(without_failure),
+        ),
+        other => other,
     }
 }
 
@@ -5622,7 +5689,7 @@ mod tests {
     }
 
     #[test]
-    fn large_list_synthesises_as_tuple_or_nonempty() {
+    fn large_list_names_its_first_items() {
         let mut c = Checker::new();
         // 5-element list: within LIST_TUPLE_CAP (16) → Tuple.
         let l5 = list(vec![
@@ -5634,9 +5701,15 @@ mod tests {
         ]);
         assert_eq!(c.synthesise(&l5), Type::Tuple(vec![Type::Number; 5]));
 
-        // >16-element list: beyond cap → NonEmpty(element union).
-        let l17: Vec<_> = (0..17).map(|_| num_lit(1)).collect();
-        assert_eq!(c.synthesise(&list(l17)), Type::non_empty(Type::Number));
+        // >16-element list: beyond cap → the first 16, then the union of the rest.
+        let l18: Vec<_> = (0..17).map(num_lit).chain([str_lit("a")]).collect();
+        assert_eq!(
+            c.synthesise(&list(l18)),
+            Type::prefix_list(
+                vec![Type::Number; 16],
+                Type::Union(vec![Type::Number, Type::LiteralString("a".to_string())])
+            )
+        );
     }
 
     // ── Unknown variable is any ──────────────────────────────────────────────

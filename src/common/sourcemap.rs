@@ -215,6 +215,8 @@ pub struct SourceMap {
     /// name without `classify_frame` needing a `PreludeBlob` reference of
     /// its own.
     slot_to_name: HashMap<u32, String>,
+    /// The values that YAML files give with an `!eu` tag.
+    embedded: std::collections::HashSet<Smid>,
     /// Count of leading `Smid` indices reserved for a *foreign* `Smid`
     /// space — see [`SourceMap::reserve_foreign_range`] (eu-r4647).
     ///
@@ -489,6 +491,18 @@ impl SourceMap {
     /// Whether any source entries have been minted.
     pub fn is_empty(&self) -> bool {
         self.source.is_empty()
+    }
+
+    /// Add the location of a value that a YAML file gives with an `!eu` tag.
+    pub fn add_embedded(&mut self, file: usize, span: Span) -> Smid {
+        let smid = self.add(file, span);
+        self.embedded.insert(smid);
+        smid
+    }
+
+    /// Whether `smid` is from [`Self::add_embedded`].
+    pub fn is_embedded(&self, smid: Smid) -> bool {
+        self.embedded.contains(&smid)
     }
 
     /// Add a new source info and get a SMID referencing it
@@ -1394,7 +1408,8 @@ pub fn intrinsic_display_name(name: &str) -> Option<&str> {
         // Emit and render pipeline
         "EMIT0" | "EMITx" | "EMITT" | "EMITF" | "EMIT[" | "EMIT]" | "EMIT{" | "EMIT}" | "EMIT<"
         | "EMIT>" | "EMITTAGx" | "EMITTAG[" | "EMITTAG{" | "RENDER" | "RENDER_ITEMS"
-        | "RENDER_BLOCK_ITEMS" | "RENDER_KV" | "RENDER_DOC" | "DICT.RENDER_VIEW" => None,
+        | "RENDER_BLOCK_ITEMS" | "RENDER_KV" | "RENDER_OMIT" | "MAY_SUPPRESS" | "RENDER_DOC"
+        | "DICT.RENDER_VIEW" => None,
         // Boolean / saturation / internal control
         "AND" | "OR" | "SATURATED" => None,
         // Internal block/list helpers

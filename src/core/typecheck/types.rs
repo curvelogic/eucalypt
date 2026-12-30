@@ -759,6 +759,17 @@ impl Type {
             .map(|(_, t)| t)
     }
 
+    /// A `PrefixList` as the `NonEmpty` list of its items; any other type
+    /// unchanged.
+    pub fn prefix_as_non_empty(self) -> Type {
+        match self {
+            Type::PrefixList { prefix, tail } => {
+                Type::non_empty(Type::union(prefix.into_iter().chain([*tail])))
+            }
+            other => other,
+        }
+    }
+
     /// If `self` is a `PrefixList`, return `(prefix, tail)`.
     pub fn as_prefix_list(&self) -> Option<(&[Type], &Type)> {
         if let Type::PrefixList { prefix, tail } = self {

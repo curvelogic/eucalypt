@@ -27,3 +27,71 @@ null-to-fallible: takes-fallible(may-be-null(1))
 both: may-fail(1)
 
 fine: [takes-fallible(may-fail(1)), takes-null(null), takes-null(1), takes-null(may-be-null(1))]
+
+# A type variable that a call has still to solve takes any type, `T!` included,
+# so none of these warns.
+passed-on: [
+  [1, 2] nth(1) //=> 2,
+  [1, 2] nth(1) identity,
+  pair(:a, nth(0, [1])),
+  cons(nth(0, [1, 2]), [3]),
+  uncurry(const, [nth(0, [1]), 2]),
+  if(true, nth(0, [1]), 2) identity
+]
+
+` { type: s"[a] → a!" }
+first-if-any(xs): xs nth(0) identity
+
+# The result may still fail, so it warns where it must not.
+used-after: ([1] nth(0) //=> 1) + 1
+returned: [1] nth(0) identity total
+
+# In the body of a function, a variable of its own type is one that the caller
+# has chosen, which is not a `T!`.
+` { type: s"[a] → a" }
+first-of(xs): xs nth(0)
+
+` { type: s"(a → b) → [a] → b" }
+apply-to-first(f, xs): f(xs nth(0))
+
+# Nor is it one in a call that takes another variable of that type first.
+` { type: s"(a → b) → a → b" }
+applied(f, x): f(x)
+
+` { type: s"(a → b) → [a] → b" }
+apply-first(f, xs): applied(f, xs nth(0))
+
+` { type: s"(a → a) → [a] → [a]" }
+iterate-first(f, xs): iterate(f, xs nth(0))
+
+` { type: s"(a → b) → [a] → b" }
+apply-first-piped(f, xs): xs nth(0) applied(f)
+
+# Nor when the failing value comes before the function.
+` { type: s"a → (a → b) → b" }
+apply-to(x, f): f(x)
+
+` { type: s"(a → b) → [a] → b" }
+first-then(f, xs): apply-to(xs nth(0), f)
+
+` { type: s"(a → bool) → [a] → any" }
+first-passes(p, xs): xs nth(0) //=? p
+
+` { type: s"(a → b) → [a] → [b]" }
+map-from-first(f, xs): cons(xs nth(0), xs) map(f)
+
+` { type: s"(a → b) → [number] → b" }
+first-number(f, xs): apply-to(xs nth(0), f)
+
+` { type: s"a! → (a! → b) → b" }
+apply-if-any(x, f): f(x)
+
+` { type: s"(a! → b) → a → [a] → [b]" }
+fine-if-given(f, x, xs): [apply-if-any(x, f), apply-to(x, f), apply-to(xs nth(0), f), apply-to(nth(0, xs), const(f(x)))]
+
+# Nor when the function takes a tuple and the value is a list.
+` { type: s"((a, a) → bool) → [a] → bool" }
+first-pair(f, xs): apply-to(cons(xs nth(0), xs), f)
+
+` { type: s"((a, a) → bool) → [a] → bool" }
+fine-pair(f, xs): apply-to(xs, f)

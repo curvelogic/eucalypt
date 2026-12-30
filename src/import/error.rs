@@ -23,7 +23,7 @@ pub enum SourceError {
     #[error("invalid xml syntax {0}")]
     InvalidXml(String, usize, Span),
     #[error("invalid toml syntax {0}")]
-    InvalidToml(String, usize),
+    InvalidToml(String, usize, Span),
     #[error("invalid edn: {0}")]
     InvalidEdn(Box<edn_format::ParserErrorWithContext>, usize),
     #[error("character set error after {0}")]
@@ -35,7 +35,7 @@ pub enum SourceError {
     #[error("{}", integer_too_large_message(.0))]
     IntegerTooLarge(String, usize, Span),
     #[error("bad source format: {0}")]
-    InvalidSource(String, usize),
+    InvalidSource(String, Option<usize>),
     #[error("embedded eucalypt error {0}")]
     EmbeddedCoreError(CoreError, usize, Span),
     #[error("embedded eucalypt parse error {0}")]
@@ -43,7 +43,7 @@ pub enum SourceError {
     #[error("nested too deeply: more than {0} levels")]
     NestedTooDeeply(usize, usize, Span),
     #[error("unknown source format {0}")]
-    UnknownSourceFormat(String, usize),
+    UnknownSourceFormat(String, Option<usize>),
     #[error(transparent)]
     Files(#[from] files::Error),
 }
@@ -54,7 +54,7 @@ impl HasSpan for SourceError {
             SourceError::InvalidYaml(_, _, s) => s,
             SourceError::InvalidJsonl(_, _, s) => s,
             SourceError::InvalidXml(_, _, s) => s,
-            SourceError::InvalidToml(_, _) => Span::default(),
+            SourceError::InvalidToml(_, _, s) => s,
             SourceError::CharSetError(_, _) => Span::default(),
             SourceError::InvalidBlockKey(_, _, s) => s,
             SourceError::InvalidNumber(_, _, s) => s,
@@ -72,23 +72,24 @@ impl HasSpan for SourceError {
 
 impl SourceError {
     /// The file the error is in, or `None` for an error (such as a
-    /// failure to read the file list) that belongs to no single file.
+    /// failure to read the file list, or to fetch a git import) that belongs
+    /// to no single file.
     pub fn file_id(&self) -> Option<usize> {
         match *self {
             SourceError::InvalidYaml(_, f, _) => Some(f),
             SourceError::InvalidJsonl(_, f, _) => Some(f),
             SourceError::InvalidXml(_, f, _) => Some(f),
-            SourceError::InvalidToml(_, f) => Some(f),
+            SourceError::InvalidToml(_, f, _) => Some(f),
             SourceError::CharSetError(_, f) => Some(f),
             SourceError::InvalidBlockKey(_, f, _) => Some(f),
             SourceError::InvalidNumber(_, f, _) => Some(f),
             SourceError::IntegerTooLarge(_, f, _) => Some(f),
-            SourceError::InvalidSource(_, f) => Some(f),
+            SourceError::InvalidSource(_, f) => f,
             SourceError::EmbeddedCoreError(_, f, _) => Some(f),
             SourceError::EmbeddedParserError(_, f, _) => Some(f),
             SourceError::NestedTooDeeply(_, f, _) => Some(f),
             SourceError::Files(_) => None,
-            SourceError::UnknownSourceFormat(_, f) => Some(f),
+            SourceError::UnknownSourceFormat(_, f) => f,
             SourceError::InvalidEdn(_, f) => Some(f),
         }
     }

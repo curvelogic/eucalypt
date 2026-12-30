@@ -567,7 +567,7 @@ impl SourceLoader {
                         "git import {url} has not been fetched: \
                      run `eu check` on this file to fetch it"
                     ),
-                    0,
+                    None,
                 ),
             )));
         }

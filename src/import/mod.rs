@@ -67,8 +67,23 @@ fn read_to_core_impl<'smap>(
         "edn" => edn::read_edn(source_map, file_id, files.source(file_id)?, data_only),
         _ => Err(SourceError::UnknownSourceFormat(
             format.to_string(),
-            file_id,
+            Some(file_id),
         )),
+    }
+}
+
+/// Make the keys of a block that is a whole file names in scope, for what is
+/// merged with it.
+fn names_in_scope(contents: RcExpr) -> RcExpr {
+    use crate::core::expr::{core, Expr};
+    match &*contents.inner {
+        Expr::Block(smid, entries) => {
+            core::default_let(*smid, entries.clone().into_iter().collect())
+        }
+        Expr::Meta(smid, inner, metadata) => {
+            core::meta(*smid, names_in_scope(inner.clone()), metadata.clone())
+        }
+        _ => contents,
     }
 }
 
@@ -97,23 +112,23 @@ pub fn create_stream_import(format: &str, path: &str) -> Result<RcExpr, SourceEr
     let handle = match format {
         "jsonl-stream" => {
             let producer = stream::JsonlProducer::open(path).map_err(|e| {
-                SourceError::InvalidSource(format!("cannot open for streaming: {e}"), 0)
+                SourceError::InvalidSource(format!("cannot open for streaming: {e}"), None)
             })?;
             register_producer(Box::new(producer))
         }
         "csv-stream" => {
             let producer = stream::CsvProducer::open(path).map_err(|e| {
-                SourceError::InvalidSource(format!("cannot open for streaming: {e}"), 0)
+                SourceError::InvalidSource(format!("cannot open for streaming: {e}"), None)
             })?;
             register_producer(Box::new(producer))
         }
         "text-stream" => {
             let producer = stream::TextProducer::open(path).map_err(|e| {
-                SourceError::InvalidSource(format!("cannot open for streaming: {e}"), 0)
+                SourceError::InvalidSource(format!("cannot open for streaming: {e}"), None)
             })?;
             register_producer(Box::new(producer))
         }
-        _ => return Err(SourceError::UnknownSourceFormat(format.to_string(), 0)),
+        _ => return Err(SourceError::UnknownSourceFormat(format.to_string(), None)),
     };
 
     // Return: PRODUCER_NEXT(handle)

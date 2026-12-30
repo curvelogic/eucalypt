@@ -4,7 +4,9 @@
             "marked-text=text-stream@testdata/byte_order_mark.txt",
             "local=testdata/local_time.toml",
             "instant=testdata/instant.edn",
-            "forms=testdata/several_forms.edn"]
+            "forms=testdata/several_forms.edn",
+            "testdata/names_in_scope.toml",
+            "testdata/names_in_scope.edn"]
   doc: "Details of the data formats that an import must not lose or misread (eu-xind0.5)." }
 
 ` { doc: "A byte-order mark at the start of a file is not part of its first key" target: :test-byte-order-mark }
@@ -45,4 +47,21 @@ test-edn-forms: {
   symbol: forms head values second str.of //= "two/b"
   rest: forms tail //= [[3, 4]]
   RESULT: [qualified, symbol, rest] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "The keys of a TOML table and an EDN map are names, as those of JSON are (eu-xind0.21)" target: :test-names-in-scope }
+test-names-in-scope: {
+  toml: toml-table.port //= 5432
+  dotted: toml-dotted.a.b //= 1
+  edn: edn-map.port //= 5433
+  text-key: edn-text //= "text"
+  repeated-key: edn-repeated //= "last"
+  RESULT: [toml, dotted, edn, text-key, repeated-key] all-true? then(:PASS, :FAIL)
+}
+
+` { doc: "A TOML offset of less than an hour keeps its sign" target: :test-toml-offset }
+test-toml-offset: {
+  read: local.behind //= t"2024-01-01T00:00:00-00:30"
+  written: ({ a: t"2024-01-01T00:00:00-00:30" } render-as(:toml) str.trim) //= "a = 2024-01-01T00:00:00-00:30"
+  RESULT: [read, written] all-true? then(:PASS, :FAIL)
 }
