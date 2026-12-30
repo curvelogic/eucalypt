@@ -1,11 +1,10 @@
 //! Compress a pruned tree to remove all eliminated bindings
 use crate::core::binding::{BoundVar, Scope, Var};
-use crate::core::error::CoreError;
 use crate::core::expr::*;
 use crate::core::transform::succ;
 use std::collections::VecDeque;
 
-pub fn compress(expr: &RcExpr) -> Result<RcExpr, CoreError> {
+pub fn compress(expr: &RcExpr) -> RcExpr {
     ScopeCompressor::default().compress(expr)
 }
 
@@ -39,29 +38,22 @@ impl ScopeCompressor {
         })
     }
 
-    pub fn compress(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
+    pub fn compress(&mut self, expr: &RcExpr) -> RcExpr {
         match &*expr.inner {
             Expr::Let(s, scope, t) => {
                 self.enter(permutation_from_let_scope(scope));
 
-                let new_bindings: Result<Vec<CoreBinding<RcExpr>>, CoreError> = scope
+                let new_bindings: Vec<CoreBinding<RcExpr>> = scope
                     .pattern
                     .iter()
                     .filter(|b| !matches!(*b.expr.inner, Expr::ErrEliminated))
-                    .map(|b| self.compress(&b.expr).map(|val| b.with_expr(val)))
+                    .map(|b| b.with_expr(self.compress(&b.expr)))
                     .collect();
+                let new_body = self.compress(&scope.body);
 
-                let new_bindings = match new_bindings {
-                    Ok(b) => b,
-                    Err(e) => {
-                        self.exit();
-                        return Err(e);
-                    }
-                };
+                self.exit();
 
-                let new_body = self.compress(&scope.body)?;
-
-                let ret = if !new_bindings.is_empty() {
+                if !new_bindings.is_empty() {
                     RcExpr::from(Expr::Let(
                         *s,
                         Scope {
@@ -72,46 +64,32 @@ impl ScopeCompressor {
                     ))
                 } else {
                     // optimise away the let entirely
-                    succ::pred(&new_body)?
-                };
-
-                self.exit();
-                Ok(ret)
-            }
-            Expr::Lam(s, inl, scope) => {
-                self.enter(permutation_from_lam_scope(scope));
-                let ret = RcExpr::from(Expr::Lam(
-                    *s,
-                    *inl,
-                    Scope {
-                        pattern: scope.pattern.clone(),
-                        body: self.compress(&scope.body)?,
-                    },
-                ));
-                self.exit();
-                Ok(ret)
-            }
-            Expr::Var(s, v) => {
-                if let Var::Bound(bound_var) = v {
-                    match self.encounter(bound_var) {
-                        Some(bv) => Ok(RcExpr::from(Expr::Var(*s, Var::Bound(bv)))),
-                        // The binding's value is `ErrEliminated`. Pruning
-                        // only eliminates bindings nothing references, so a
-                        // referenced one holds the sentinel that desugaring
-                        // puts in place of a soup with nothing but parse
-                        // errors in it (the empty body of `x:`). The
-                        // reference stands for that value, so it becomes
-                        // the sentinel too: `eu check` and the language
-                        // server can type-check the rest of a partial tree,
-                        // and compiling a sentinel that survives to STG is
-                        // still an error.
-                        None => Ok(RcExpr::from(Expr::ErrEliminated)),
-                    }
-                } else {
-                    Ok(expr.clone())
+                    succ::pred(&new_body)
                 }
             }
-            _ => expr.walk_safe(&mut |e| self.compress(&e)),
+            Expr::Lam(_, _, scope) => {
+                self.enter(permutation_from_lam_scope(scope));
+                let ret = expr.walk(|e| self.compress(e));
+                self.exit();
+                ret
+            }
+            Expr::Var(s, Var::Bound(bound_var)) => {
+                match self.encounter(bound_var) {
+                    Some(bv) => RcExpr::from(Expr::Var(*s, Var::Bound(bv))),
+                    // The binding's value is `ErrEliminated`. Pruning
+                    // only eliminates bindings nothing references, so a
+                    // referenced one holds the sentinel that desugaring
+                    // puts in place of a soup with nothing but parse
+                    // errors in it (the empty body of `x:`). The
+                    // reference stands for that value, so it becomes
+                    // the sentinel too: `eu check` and the language
+                    // server can type-check the rest of a partial tree,
+                    // and compiling a sentinel that survives to STG is
+                    // still an error.
+                    None => RcExpr::from(Expr::ErrEliminated),
+                }
+            }
+            _ => expr.walk(|e| self.compress(e)),
         }
     }
 }
@@ -172,6 +150,6 @@ pub mod tests {
             var(a),
         );
 
-        assert_eq!(compress(&sample).unwrap(), expected);
+        assert_eq!(compress(&sample), expected);
     }
 }

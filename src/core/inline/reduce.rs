@@ -1,6 +1,6 @@
 //! Distribute and beta reduce inline functions
 use crate::common::sourcemap::{HasSmid, Smid};
-use crate::core::binding::{Scope, Var};
+use crate::core::binding::Var;
 use crate::core::error::CoreError;
 use crate::core::expr::*;
 use crate::core::transform::succ;
@@ -117,7 +117,7 @@ fn substs_depth_in(
                 let mut adjusted = m.replacement.clone();
                 if depth > 0 && m.open {
                     for _ in 0..depth {
-                        adjusted = succ::succ(&adjusted)?;
+                        adjusted = succ::succ(&adjusted);
                     }
                 }
                 Ok(adjusted)
@@ -127,7 +127,7 @@ fn substs_depth_in(
         Expr::Var(_, Var::Bound(_)) => Ok(expr.clone()),
         // Descend into Let: the binding values are inside the new scope
         // boundary, so depth increases by 1.
-        Expr::Let(s, scope, t) => {
+        Expr::Let(_, scope, _) => {
             // Drop any substitution whose replacement refers to a name
             // this let binds: it would be captured (see above).
             let safe: Vec<Subst>;
@@ -150,53 +150,12 @@ fn substs_depth_in(
             } else {
                 substs
             };
-            let new_bindings: Result<Vec<CoreBinding<RcExpr>>, CoreError> = scope
-                .pattern
-                .iter()
-                .map(|b| {
-                    substs_depth_in(&b.expr, substs, depth + 1, capture).map(|v| b.with_expr(v))
-                })
-                .collect();
-            let new_bindings = new_bindings?;
-            let new_body = substs_depth_in(&scope.body, substs, depth + 1, capture)?;
-            // Preserve sharing when nothing was substituted, so callers
-            // can detect a fixed point with `ptr_eq`.
-            if new_body.ptr_eq(&scope.body)
-                && new_bindings
-                    .iter()
-                    .zip(scope.pattern.iter())
-                    .all(|(n, o)| n.expr.ptr_eq(&o.expr))
-            {
-                return Ok(expr.clone());
-            }
-            Ok(RcExpr::from(Expr::Let(
-                *s,
-                Scope {
-                    pattern: new_bindings,
-                    body: new_body,
-                },
-                *t,
-            )))
-        }
-        // Descend into Lam body: also a new scope boundary.
-        Expr::Lam(s, inl, scope) => {
-            let new_body = substs_depth_in(&scope.body, substs, depth + 1, capture)?;
-            if new_body.ptr_eq(&scope.body) {
-                return Ok(expr.clone());
-            }
-            Ok(RcExpr::from(Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: new_body,
-                },
-            )))
+            expr.try_walk(|e| substs_depth_in(e, substs, depth + 1, capture))
         }
         // A field that names a lambda and says where that is written stays a
         // name. There is no call to reduce, and a copy of the lambda has the
         // location of its definition, not of the field's value.
-        Expr::Block(..) if capture == Capture::Avoid => expr.try_walk_safe(&mut |e| {
+        Expr::Block(..) if capture == Capture::Avoid => expr.try_walk(|e| {
             let names_lambda = matches!(&*e.inner, Expr::Var(s, Var::Free(name))
             if s.is_valid()
                 && substs.iter().any(|m| {
@@ -209,8 +168,8 @@ fn substs_depth_in(
             }
         }),
         _ => {
-            // Non-binding nodes: walk children at the same depth.
-            expr.try_walk_safe(&mut |e| substs_depth_in(e, substs, depth, capture))
+            let depth = expr.inner.depth_inside(depth);
+            expr.try_walk(|e| substs_depth_in(e, substs, depth, capture))
         }
     }
 }
@@ -220,30 +179,14 @@ fn substs_depth_in(
 /// number of scopes already entered within `expr`.
 ///
 /// A read-only predicate with the same boundary rule as
-/// `succ::BoundVarNudger` (`scope >= depth`, Let and Lam as boundaries);
-/// not a duplicate of it, since the nudger rewrites rather than reports,
-/// but the two must agree.
+/// [`renumber_bound_vars`], which `succ` applies: it reports what that would
+/// renumber, and the two must agree.
 fn escapes_bound_vars(expr: &RcExpr, depth: u32) -> bool {
-    match &*expr.inner {
-        Expr::Var(_, Var::Bound(bv)) => bv.scope >= depth,
-        Expr::Var(_, _) => false,
-        Expr::Let(..) | Expr::Lam(..) => {
-            let mut found = false;
-            let _ = expr.try_walk_safe::<CoreError, _>(&mut |e| {
-                found = found || escapes_bound_vars(e, depth + 1);
-                Ok(e.clone())
-            });
-            found
-        }
-        _ => {
-            let mut found = false;
-            let _ = expr.try_walk_safe::<CoreError, _>(&mut |e| {
-                found = found || escapes_bound_vars(e, depth);
-                Ok(e.clone())
-            });
-            found
-        }
+    if let Expr::Var(_, Var::Bound(bv)) = &*expr.inner {
+        return bv.scope >= depth;
     }
+    let depth = expr.inner.depth_inside(depth);
+    expr.inner.any_child(|e| escapes_bound_vars(e, depth))
 }
 
 pub fn inline_pass(expr: &RcExpr) -> Result<RcExpr, CoreError> {
@@ -299,7 +242,7 @@ fn peel_meta(expr: &RcExpr) -> RcExpr {
 /// (excluding itself, so a binding's own self-reference is never touched —
 /// recursion must still resolve to itself, not unroll) until a round makes
 /// no further change. `substs_depth` returns the very same `RcExpr` when
-/// nothing was substituted (its Let and Lam arms preserve `ptr_eq` sharing), so
+/// nothing was substituted (as [`RcExpr::try_walk`] does), so
 /// convergence is checked cheaply.
 /// Bounded to `inlines.len()` rounds: monotonic (each round can only
 /// resolve more references, never fewer), so this is enough for any DAG of
@@ -415,8 +358,7 @@ fn distribute(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                 )))
             }
         }
-        // Use optimized try_walk_safe to avoid unnecessary allocations
-        _ => expr.try_walk_safe(&mut |e| distribute(e)),
+        _ => expr.try_walk(distribute),
     }
 }
 
@@ -623,8 +565,7 @@ fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                     if scope.pattern.len() != xs.len() {
                         // cannot inline partial application or extra
                         // args for now
-                        // Use optimized try_walk_safe
-                        expr.try_walk_safe(&mut |e| beta_reduce(e))
+                        expr.try_walk(beta_reduce)
                     } else {
                         let (binders, body) = open_lam_for_reduction(scope);
                         let args = xs
@@ -705,17 +646,16 @@ fn beta_reduce(expr: &RcExpr) -> Result<RcExpr, CoreError> {
                         }
                     }
                 }
-                // Use optimized try_walk_safe
-                _ => expr.try_walk_safe(&mut |e| beta_reduce(e)),
+                _ => expr.try_walk(beta_reduce),
             }
         }
-        // Use optimized try_walk_safe
-        _ => expr.try_walk_safe(&mut |e| beta_reduce(e)),
+        _ => expr.try_walk(beta_reduce),
     }
 }
 
 #[cfg(test)]
 pub mod tests {
+    use crate::core::binding::Scope;
 
     use super::*;
     use crate::common::sourcemap::Smid;
@@ -1315,31 +1255,7 @@ pub mod tests {
         if matches!(&*expr.inner, Expr::App(_, _, _)) {
             *n += 1;
         }
-        match &*expr.inner {
-            Expr::Let(_, scope, _) => {
-                for b in &scope.pattern {
-                    count_apps(&b.expr, n);
-                }
-                count_apps(&scope.body, n);
-            }
-            Expr::Lam(_, _, scope) => count_apps(&scope.body, n),
-            Expr::App(_, f, xs) => {
-                count_apps(f, n);
-                for x in xs {
-                    count_apps(x, n);
-                }
-            }
-            Expr::List(_, xs) | Expr::ArgTuple(_, xs) => {
-                for x in xs {
-                    count_apps(x, n);
-                }
-            }
-            Expr::Meta(_, e, m) => {
-                count_apps(e, n);
-                count_apps(m, n);
-            }
-            _ => {}
-        }
+        expr.inner.each_child(|e| count_apps(e, n));
     }
 
     /// Regression test for eu-gua64: an argument that is not trivially

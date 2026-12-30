@@ -239,7 +239,6 @@ impl<'smap> Cooker<'smap> {
     }
 
     /// Internal walk function for recursing down.
-    /// Uses optimized try_walk_safe to avoid unnecessary allocations.
     ///
     /// It is an error for the cooked expression to be higher than
     /// [`MAX_EXPRESSION_DEPTH`]: every later pass recurses over it. What is
@@ -288,14 +287,14 @@ impl<'smap> Cooker<'smap> {
     fn cook_node(&mut self, expr: &RcExpr, on_spine: bool) -> Result<RcExpr, CoreError> {
         match &*expr.inner {
             Expr::Let(_, _, _) => self.cook_let(expr, on_spine),
-            Expr::Meta(_, inner, _) if on_spine => expr.try_walk_safe(&mut |e| {
+            Expr::Meta(_, inner, _) if on_spine => expr.try_walk(|e| {
                 self.on_spine = std::ptr::eq(e, inner);
                 self.cook_(e.clone())
             }),
             Expr::Soup(_, ref xs, bracket) => self.cook_soup(xs, *bracket),
             Expr::BlockAnaphor(s, anaphor) => Ok(self.cook_block_anaphor(*s, anaphor)),
             Expr::ExprAnaphor(s, anaphor) => Ok(self.cook_expr_anaphor(*s, anaphor)),
-            _ => expr.try_walk_safe(&mut |e| self.cook_(e.clone())),
+            _ => expr.try_walk(|e| self.cook_(e.clone())),
         }
     }
 
@@ -459,7 +458,6 @@ impl<'smap> Cooker<'smap> {
     }
 
     /// Handle block anaphora.
-    /// Uses optimized try_walk_safe to avoid unnecessary allocations.
     fn cook_let(&mut self, expr: &RcExpr, on_spine: bool) -> Result<RcExpr, CoreError> {
         let inside_anaphoric_block = !self.pending_block_anaphora.is_empty();
         // The let made for a parameter that is a pattern is no block, so what
@@ -472,7 +470,7 @@ impl<'smap> Cooker<'smap> {
             self.blocks.push(BlockAnaphora::default());
         }
 
-        let let_ = expr.try_walk_safe(&mut |e| {
+        let let_ = expr.try_walk(|e| {
             self.on_spine = on_spine
                 && matches!(&*expr.inner, Expr::Let(_, scope, _) if std::ptr::eq(e, &scope.body));
             self.cook_(e.clone())

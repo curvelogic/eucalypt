@@ -30,6 +30,7 @@ mod number_serde {
     }
 }
 use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
 use std::fmt;
 use std::fmt::Display;
 use std::hash::Hash;
@@ -134,18 +135,6 @@ impl<T: Clone> BlockMap<T> {
 
     pub fn iter(&self) -> indexmap::map::Iter<'_, String, T> {
         self.0.iter()
-    }
-
-    /// Apply a possibly-failing function to the values to return a
-    /// new block map
-    pub fn map_values<E, F: FnMut(T) -> Result<T, E>>(&self, mut f: F) -> Result<BlockMap<T>, E> {
-        self.iter()
-            .map(|(k, v)| match f(v.clone()) {
-                Ok(vv) => Ok((k.to_string(), vv)),
-                Err(e) => Err(e),
-            })
-            .collect::<Result<IndexMap<String, T>, E>>()
-            .map(BlockMap)
     }
 }
 
@@ -444,66 +433,170 @@ impl<T: Clone> Expr<T> {
     }
 }
 
-/// Map one type of Expr (typically an Expr<RcExpr>) into an Expr
-/// wired together with other pointer type instead.
+/// The traversals of core expressions. Every pass that has nothing special to do
+/// at a node goes on to what is inside it by one of these, so what is inside
+/// each kind of node is written down twice only: once for reading
+/// ([`Expr::try_each_child`]) and once for rewriting
+/// ([`Expr::try_map_children`]). Neither has a wildcard arm, so that a new
+/// variant fails to compile here rather than being skipped somewhere.
 ///
-/// This is typically used to substitue a fat pointer type (see
-/// `RcFatExpr`) which maintains some bookkeeping data for analysis
-/// purposes.
-pub fn fmap<'src, U, V>(expr: &'src Expr<U>) -> Expr<V>
-where
-    U: 'src + Clone,
-    V: Clone + From<&'src U>,
-{
-    match expr {
-        Expr::Lookup(s, e, n, fb) => {
-            Expr::Lookup(*s, V::from(e), n.clone(), fb.as_ref().map(|x| V::from(x)))
+/// They go one level down and take any pointer type, so that they serve for a
+/// tree with bookkeeping data (see [`RcFatExpr`]) as well as for [`RcExpr`].
+impl<T: Clone> Expr<T> {
+    /// Call `f` on each expression directly inside this one, in order, up to
+    /// the first error.
+    pub fn try_each_child<'a, E>(
+        &'a self,
+        mut f: impl FnMut(&'a T) -> Result<(), E>,
+    ) -> Result<(), E> {
+        match self {
+            Expr::Let(_, scope, _) => {
+                scope.pattern.iter().try_for_each(|b| f(&b.expr))?;
+                f(&scope.body)
+            }
+            Expr::Lam(_, _, scope) => f(&scope.body),
+            Expr::Lookup(_, e, _, fallback) => {
+                f(e)?;
+                fallback.iter().try_for_each(f)
+            }
+            Expr::List(_, xs) | Expr::ArgTuple(_, xs) | Expr::Soup(_, xs, _) => {
+                xs.iter().try_for_each(f)
+            }
+            Expr::Block(_, block_map) => block_map.values().try_for_each(f),
+            Expr::Meta(_, e, m) => {
+                f(e)?;
+                f(m)
+            }
+            Expr::App(_, g, xs) => {
+                f(g)?;
+                xs.iter().try_for_each(f)
+            }
+            Expr::Operator(_, _, _, e) => f(e),
+            Expr::Var(_, _)
+            | Expr::Intrinsic(_, _)
+            | Expr::Literal(_, _)
+            | Expr::Name(_, _)
+            | Expr::BlockAnaphor(_, _)
+            | Expr::ExprAnaphor(_, _)
+            | Expr::ErrUnresolved(_, _)
+            | Expr::ErrRedeclaration(_, _)
+            | Expr::ErrEliminated
+            | Expr::ErrPseudoDot
+            | Expr::ErrPseudoCall
+            | Expr::ErrPseudoCat => Ok(()),
         }
-        Expr::List(s, xs) => Expr::List(*s, xs.iter().map(V::from).collect()),
-        Expr::Block(s, block_map) => Expr::Block(
-            *s,
-            block_map
-                .iter()
-                .map(|(k, v)| (k.clone(), V::from(v)))
-                .collect(),
-        ),
-        Expr::Meta(s, e, m) => Expr::Meta(*s, V::from(e), V::from(m)),
-        Expr::ArgTuple(s, xs) => Expr::ArgTuple(*s, xs.iter().map(V::from).collect()),
-        Expr::App(s, f, xs) => Expr::App(*s, V::from(f), xs.iter().map(V::from).collect()),
-        Expr::Soup(s, xs, bk) => Expr::Soup(*s, xs.iter().map(V::from).collect(), *bk),
-        Expr::Operator(s, fx, p, e) => Expr::Operator(*s, *fx, *p, V::from(e)),
-        Expr::Let(s, scope, t) => Expr::Let(
-            *s,
-            Scope {
-                pattern: scope
+    }
+
+    /// Call `f` on each expression directly inside this one, in order.
+    pub fn each_child<'a>(&'a self, mut f: impl FnMut(&'a T)) {
+        let Ok(()) = self.try_each_child(|child| {
+            f(child);
+            Ok::<(), Infallible>(())
+        });
+    }
+
+    /// Whether `pred` holds for any expression directly inside this one,
+    /// asking in order and no further than the first.
+    pub fn any_child<'a>(&'a self, mut pred: impl FnMut(&'a T) -> bool) -> bool {
+        self.try_each_child(|child| if pred(child) { Err(()) } else { Ok(()) })
+            .is_err()
+    }
+
+    /// The expressions directly inside this one, in order.
+    pub fn children(&self) -> Vec<&T> {
+        let mut children = vec![];
+        self.each_child(|child| children.push(child));
+        children
+    }
+
+    /// This node with each expression directly inside it replaced by what `f`
+    /// makes of it, up to the first error.
+    ///
+    /// `f` is called in the order of [`Expr::try_each_child`]. What it returns
+    /// may have another pointer type.
+    pub fn try_map_children<'a, U: Clone, E>(
+        &'a self,
+        mut f: impl FnMut(&'a T) -> Result<U, E>,
+    ) -> Result<Expr<U>, E> {
+        Ok(match self {
+            Expr::Let(s, scope, t) => {
+                let pattern = scope
                     .pattern
                     .iter()
-                    .map(|b| b.with_expr(V::from(&b.expr)))
-                    .collect(),
-                body: V::from(&scope.body),
-            },
-            *t,
-        ),
-        Expr::Lam(s, inl, scope) => Expr::Lam(
-            *s,
-            *inl,
-            Scope {
-                pattern: scope.pattern.clone(),
-                body: V::from(&scope.body),
-            },
-        ),
-        Expr::Var(s, v) => Expr::Var(*s, v.clone()),
-        Expr::Intrinsic(s, name) => Expr::Intrinsic(*s, name.clone()),
-        Expr::Literal(s, p) => Expr::Literal(*s, p.clone()),
-        Expr::Name(s, n) => Expr::Name(*s, n.clone()),
-        Expr::BlockAnaphor(s, i) => Expr::BlockAnaphor(*s, *i),
-        Expr::ExprAnaphor(s, ana) => Expr::ExprAnaphor(*s, *ana),
-        Expr::ErrUnresolved(s, n) => Expr::ErrUnresolved(*s, n.clone()),
-        Expr::ErrRedeclaration(s, n) => Expr::ErrRedeclaration(*s, n.clone()),
-        Expr::ErrEliminated => Expr::ErrEliminated,
-        Expr::ErrPseudoDot => Expr::ErrPseudoDot,
-        Expr::ErrPseudoCall => Expr::ErrPseudoCall,
-        Expr::ErrPseudoCat => Expr::ErrPseudoCat,
+                    .map(|b| Ok(b.with_expr(f(&b.expr)?)))
+                    .collect::<Result<_, E>>()?;
+                let body = f(&scope.body)?;
+                Expr::Let(*s, Scope { pattern, body }, *t)
+            }
+            Expr::Lam(s, inlinable, scope) => {
+                let pattern = scope.pattern.clone();
+                let body = f(&scope.body)?;
+                Expr::Lam(*s, *inlinable, Scope { pattern, body })
+            }
+            Expr::Lookup(s, e, name, fallback) => {
+                let e = f(e)?;
+                let fallback = fallback.as_ref().map(f).transpose()?;
+                Expr::Lookup(*s, e, name.clone(), fallback)
+            }
+            Expr::List(s, xs) => Expr::List(*s, xs.iter().map(f).collect::<Result<_, E>>()?),
+            Expr::ArgTuple(s, xs) => {
+                Expr::ArgTuple(*s, xs.iter().map(f).collect::<Result<_, E>>()?)
+            }
+            Expr::Soup(s, xs, in_brackets) => Expr::Soup(
+                *s,
+                xs.iter().map(f).collect::<Result<_, E>>()?,
+                *in_brackets,
+            ),
+            Expr::Block(s, block_map) => Expr::Block(
+                *s,
+                block_map
+                    .iter()
+                    .map(|(k, v)| Ok((k.clone(), f(v)?)))
+                    .collect::<Result<_, E>>()?,
+            ),
+            Expr::Meta(s, e, m) => {
+                let e = f(e)?;
+                Expr::Meta(*s, e, f(m)?)
+            }
+            Expr::App(s, g, xs) => {
+                let g = f(g)?;
+                Expr::App(*s, g, xs.iter().map(f).collect::<Result<_, E>>()?)
+            }
+            Expr::Operator(s, fixity, precedence, e) => {
+                Expr::Operator(*s, *fixity, *precedence, f(e)?)
+            }
+            Expr::Var(s, v) => Expr::Var(*s, v.clone()),
+            Expr::Intrinsic(s, name) => Expr::Intrinsic(*s, name.clone()),
+            Expr::Literal(s, p) => Expr::Literal(*s, p.clone()),
+            Expr::Name(s, n) => Expr::Name(*s, n.clone()),
+            Expr::BlockAnaphor(s, anaphor) => Expr::BlockAnaphor(*s, *anaphor),
+            Expr::ExprAnaphor(s, anaphor) => Expr::ExprAnaphor(*s, *anaphor),
+            Expr::ErrUnresolved(s, n) => Expr::ErrUnresolved(*s, n.clone()),
+            Expr::ErrRedeclaration(s, n) => Expr::ErrRedeclaration(*s, n.clone()),
+            Expr::ErrEliminated => Expr::ErrEliminated,
+            Expr::ErrPseudoDot => Expr::ErrPseudoDot,
+            Expr::ErrPseudoCall => Expr::ErrPseudoCall,
+            Expr::ErrPseudoCat => Expr::ErrPseudoCat,
+        })
+    }
+
+    /// This node with each expression directly inside it replaced by what `f`
+    /// makes of it.
+    pub fn map_children<'a, U: Clone>(&'a self, mut f: impl FnMut(&'a T) -> U) -> Expr<U> {
+        let Ok(mapped) = self.try_map_children(|child| Ok::<U, Infallible>(f(child)));
+        mapped
+    }
+
+    /// How many scopes are around the expressions directly inside this one, if
+    /// `depth` are around it.
+    ///
+    /// A let and a lambda each open one, which everything inside them is in: a
+    /// let is recursive, so that includes the values it binds.
+    pub fn depth_inside(&self, depth: u32) -> u32 {
+        match self {
+            Expr::Let(..) | Expr::Lam(..) => depth + 1,
+            _ => depth,
+        }
     }
 }
 
@@ -686,570 +779,100 @@ impl RcExpr {
                 best = best.max(u32::from(smid));
             }
         };
-        let mut stack: Vec<RcExpr> = vec![self.clone()];
-        while let Some(e) = stack.pop() {
-            match &*e.inner {
+        self.any_node(|node| {
+            match node {
                 Expr::Var(s, _)
+                | Expr::Let(s, _, _)
                 | Expr::Intrinsic(s, _)
                 | Expr::Literal(s, _)
+                | Expr::Lookup(s, _, _, _)
                 | Expr::Name(s, _)
+                | Expr::List(s, _)
+                | Expr::Block(s, _)
+                | Expr::Meta(s, _, _)
+                | Expr::ArgTuple(s, _)
+                | Expr::Lam(s, _, _)
+                | Expr::App(s, _, _)
+                | Expr::Soup(s, _, _)
+                | Expr::Operator(s, _, _, _)
                 | Expr::ErrUnresolved(s, _)
                 | Expr::ErrRedeclaration(s, _) => consider(*s),
                 Expr::BlockAnaphor(s, a) | Expr::ExprAnaphor(s, a) => {
                     consider(*s);
                     consider(a.smid());
                 }
-                Expr::Let(s, scope, _) => {
-                    consider(*s);
-                    stack.extend(scope.pattern.iter().map(|b| b.expr.clone()));
-                    stack.push(scope.body.clone());
-                }
-                Expr::Lookup(s, e, _, fb) => {
-                    consider(*s);
-                    stack.push(e.clone());
-                    stack.extend(fb.iter().cloned());
-                }
-                Expr::List(s, xs) | Expr::ArgTuple(s, xs) | Expr::Soup(s, xs, _) => {
-                    consider(*s);
-                    stack.extend(xs.iter().cloned());
-                }
-                Expr::Block(s, block_map) => {
-                    consider(*s);
-                    stack.extend(block_map.values().cloned());
-                }
-                Expr::Meta(s, e, m) => {
-                    consider(*s);
-                    stack.push(e.clone());
-                    stack.push(m.clone());
-                }
-                Expr::Lam(s, _, scope) => {
-                    consider(*s);
-                    stack.push(scope.body.clone());
-                }
-                Expr::App(s, g, xs) => {
-                    consider(*s);
-                    stack.push(g.clone());
-                    stack.extend(xs.iter().cloned());
-                }
-                Expr::Operator(s, _, _, e) => {
-                    consider(*s);
-                    stack.push(e.clone());
-                }
                 Expr::ErrEliminated
                 | Expr::ErrPseudoDot
                 | Expr::ErrPseudoCall
                 | Expr::ErrPseudoCat => {}
             }
-        }
+            false
+        });
         Smid::from(best)
     }
 
     /// Whether any node of this expression (itself included) satisfies
-    /// `pred`. Visits nodes without rebuilding anything and stops at the
-    /// first match.
-    ///
-    /// The match below is deliberately exhaustive (no wildcard arm), as in
-    /// [`RcExpr::max_smid`], so that adding an `Expr` variant is a compile
-    /// error here rather than a silently skipped subtree.
+    /// `pred`. Stops at the first match, and does not recurse, so the
+    /// expression can be of any height.
     pub fn any_node<P: FnMut(&Expr<RcExpr>) -> bool>(&self, mut pred: P) -> bool {
-        let mut stack: Vec<RcExpr> = vec![self.clone()];
+        let mut stack = vec![self];
         while let Some(e) = stack.pop() {
             if pred(&e.inner) {
                 return true;
             }
-            match &*e.inner {
-                Expr::Var(_, _)
-                | Expr::Intrinsic(_, _)
-                | Expr::Literal(_, _)
-                | Expr::Name(_, _)
-                | Expr::ErrUnresolved(_, _)
-                | Expr::ErrRedeclaration(_, _)
-                | Expr::BlockAnaphor(_, _)
-                | Expr::ExprAnaphor(_, _)
-                | Expr::ErrEliminated
-                | Expr::ErrPseudoDot
-                | Expr::ErrPseudoCall
-                | Expr::ErrPseudoCat => {}
-                Expr::Let(_, scope, _) => {
-                    stack.extend(scope.pattern.iter().map(|b| b.expr.clone()));
-                    stack.push(scope.body.clone());
-                }
-                Expr::Lookup(_, e, _, fb) => {
-                    stack.push(e.clone());
-                    stack.extend(fb.iter().cloned());
-                }
-                Expr::List(_, xs) | Expr::ArgTuple(_, xs) | Expr::Soup(_, xs, _) => {
-                    stack.extend(xs.iter().cloned());
-                }
-                Expr::Block(_, block_map) => {
-                    stack.extend(block_map.values().cloned());
-                }
-                Expr::Meta(_, e, m) => {
-                    stack.push(e.clone());
-                    stack.push(m.clone());
-                }
-                Expr::Lam(_, _, scope) => {
-                    stack.push(scope.body.clone());
-                }
-                Expr::App(_, g, xs) => {
-                    stack.push(g.clone());
-                    stack.extend(xs.iter().cloned());
-                }
-                Expr::Operator(_, _, _, e) => {
-                    stack.push(e.clone());
-                }
-            }
+            e.inner.each_child(|child| stack.push(child));
         }
         false
     }
 
-    /// Helper for methods that recurse down through expressions. Not
-    /// necessarily cheap as rebuilds all composite expressions
-    /// regardless of whether changes are required.
+    /// This expression with each one directly inside it replaced by what `f`
+    /// makes of it.
     ///
-    /// Any transformation in f should be structural, leaving var
-    /// binding status intact as no moniker .unbinds are called. This
-    /// makes free use of unsafe_pattern and unsafe_body
-    pub fn walk<F: Fn(RcExpr) -> RcExpr>(&self, f: &F) -> RcExpr {
-        match &*self.inner {
-            Expr::Lookup(s, e, n, fb) => {
-                RcExpr::from(Expr::Lookup(*s, f(e.clone()), n.clone(), fb.clone().map(f)))
-            }
-            Expr::List(s, xs) => {
-                RcExpr::from(Expr::List(*s, xs.iter().map(|x| f(x.clone())).collect()))
-            }
-            Expr::Block(s, block_map) => {
-                let bm = block_map
-                    .iter()
-                    .map(|(k, v)| (k.clone(), f(v.clone())))
-                    .collect();
-                RcExpr::from(Expr::Block(*s, bm))
-            }
-            Expr::Meta(s, e, m) => RcExpr::from(Expr::Meta(*s, f(e.clone()), f(m.clone()))),
-            Expr::ArgTuple(s, xs) => RcExpr::from(Expr::ArgTuple(
-                *s,
-                xs.iter().map(|x| f(x.clone())).collect(),
-            )),
-            Expr::App(s, g, xs) => RcExpr::from(Expr::App(
-                *s,
-                f(g.clone()),
-                xs.iter().map(|x| f(x.clone())).collect(),
-            )),
-            Expr::Soup(s, xs, bk) => RcExpr::from(Expr::Soup(
-                *s,
-                xs.iter().map(|x| f(x.clone())).collect(),
-                *bk,
-            )),
-            Expr::Operator(s, fx, p, e) => RcExpr::from(Expr::Operator(*s, *fx, *p, f(e.clone()))),
-            Expr::Let(s, scope, t) => RcExpr::from(Expr::Let(
-                *s,
-                Scope {
-                    pattern: scope
-                        .pattern
-                        .iter()
-                        .map(|b| b.with_expr(f(b.expr.clone())))
-                        .collect(),
-                    body: f(scope.body.clone()),
-                },
-                *t,
-            )),
-            Expr::Lam(s, inl, scope) => RcExpr::from(Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: f(scope.body.clone()),
-                },
-            )),
-            _ => self.clone(),
-        }
+    /// `f` calls this in turn for the nodes it does nothing special to. As
+    /// [`RcExpr::try_walk`], it builds nothing where `f` changes nothing.
+    ///
+    /// What is inside a let or a lambda is in its scope, which `f` must allow
+    /// for if it puts in or takes out a variable: see [`Expr::depth_inside`].
+    pub fn walk(&self, mut f: impl FnMut(&RcExpr) -> RcExpr) -> RcExpr {
+        let Ok(walked) = self.try_walk(|e| Ok::<RcExpr, Infallible>(f(e)));
+        walked
     }
 
-    /// Helper for methods that recurse down through expressions. Not
-    /// necessarily cheap as rebuilds all composite expressions
-    /// regardless of whether changes are required.
+    /// This expression with each one directly inside it replaced by what `f`
+    /// makes of it, up to the first error.
     ///
-    /// Any transformation in f should be structural, leaving var
-    /// binding status intact.
-    pub fn walk_safe<E, F: FnMut(RcExpr) -> Result<RcExpr, E>>(
+    /// Where `f` returns every one of them as it was (the same allocation, see
+    /// [`RcExpr::ptr_eq`]), so does this.
+    pub fn try_walk<E>(
         &self,
-        f: &mut F,
+        mut f: impl FnMut(&RcExpr) -> Result<RcExpr, E>,
     ) -> Result<RcExpr, E> {
-        Ok(match &*self.inner {
-            Expr::Lookup(s, e, n, fb) => {
-                let fallback = match fb.clone() {
-                    Some(expr) => Some(f(expr)?),
-                    None => None,
-                };
-                RcExpr::from(Expr::Lookup(*s, f(e.clone())?, n.clone(), fallback))
+        // How many come before the first that changes, and all from there on.
+        let mut unchanged = 0;
+        let mut rest: Vec<RcExpr> = vec![];
+        self.inner.try_each_child(|child| {
+            let new = f(child)?;
+            if rest.is_empty() && new.ptr_eq(child) {
+                unchanged += 1;
+            } else {
+                rest.push(new);
             }
-            Expr::List(s, xs) => RcExpr::from(Expr::List(
-                *s,
-                xs.iter()
-                    .map(|x| f(x.clone()))
-                    .collect::<Result<Vec<RcExpr>, E>>()?,
-            )),
-            Expr::Block(s, block_map) => RcExpr::from(Expr::Block(*s, block_map.map_values(f)?)),
-            Expr::Meta(s, e, m) => RcExpr::from(Expr::Meta(*s, f(e.clone())?, f(m.clone())?)),
-            Expr::ArgTuple(s, xs) => RcExpr::from(Expr::ArgTuple(
-                *s,
-                xs.iter()
-                    .map(|x| f(x.clone()))
-                    .collect::<Result<Vec<RcExpr>, E>>()?,
-            )),
-            Expr::App(s, g, xs) => RcExpr::from(Expr::App(
-                *s,
-                f(g.clone())?,
-                xs.iter()
-                    .map(|x| f(x.clone()))
-                    .collect::<Result<Vec<RcExpr>, E>>()?,
-            )),
-            Expr::Soup(s, xs, bk) => RcExpr::from(Expr::Soup(
-                *s,
-                xs.iter()
-                    .map(|x| f(x.clone()))
-                    .collect::<Result<Vec<RcExpr>, E>>()?,
-                *bk,
-            )),
-            Expr::Operator(s, fx, p, e) => RcExpr::from(Expr::Operator(*s, *fx, *p, f(e.clone())?)),
-            Expr::Let(s, scope, t) => {
-                let bindings = scope
-                    .pattern
-                    .iter()
-                    .map(|b| f(b.expr.clone()).map(|v| b.with_expr(v)))
-                    .collect::<Result<Vec<CoreBinding<RcExpr>>, E>>()?;
-                RcExpr::from(Expr::Let(
-                    *s,
-                    Scope {
-                        pattern: bindings,
-                        body: f(scope.body.clone())?,
-                    },
-                    *t,
-                ))
-            }
-            Expr::Lam(s, inl, scope) => RcExpr::from(Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: f(scope.body.clone())?,
-                },
-            )),
-            _ => self.clone(),
-        })
-    }
-
-    /// Optimized walk that only rebuilds when children actually change.
-    /// Uses pointer equality to detect unchanged subtrees, avoiding
-    /// unnecessary allocations during tree transformations.
-    ///
-    /// This is more efficient than `walk` when most subtrees remain unchanged,
-    /// as it avoids creating new Rc allocations for unchanged nodes.
-    pub fn try_walk<F: Fn(&RcExpr) -> RcExpr>(&self, f: &F) -> RcExpr {
-        match &*self.inner {
-            Expr::Lookup(s, e, n, fb) => {
-                let new_e = f(e);
-                let new_fb = fb.as_ref().map(f);
-                let e_same = new_e.ptr_eq(e);
-                let fb_same = match (&new_fb, fb) {
-                    (Some(a), Some(b)) => a.ptr_eq(b),
-                    (None, None) => true,
-                    _ => false,
-                };
-                if e_same && fb_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Lookup(*s, new_e, n.clone(), new_fb))
-                }
-            }
-            Expr::List(s, xs) => {
-                let new_xs: Vec<_> = xs.iter().map(f).collect();
-                let all_same = xs.iter().zip(new_xs.iter()).all(|(a, b)| a.ptr_eq(b));
-                if all_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::List(*s, new_xs))
-                }
-            }
-            Expr::Block(s, block_map) => {
-                let new_items: Vec<_> = block_map.iter().map(|(k, v)| (k, f(v))).collect();
-                let all_same = block_map
-                    .iter()
-                    .zip(new_items.iter())
-                    .all(|((_, v), (_, new_v))| v.ptr_eq(new_v));
-                if all_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Block(
-                        *s,
-                        new_items.into_iter().map(|(k, v)| (k.clone(), v)).collect(),
-                    ))
-                }
-            }
-            Expr::Meta(s, e, m) => {
-                let new_e = f(e);
-                let new_m = f(m);
-                if new_e.ptr_eq(e) && new_m.ptr_eq(m) {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Meta(*s, new_e, new_m))
-                }
-            }
-            Expr::ArgTuple(s, xs) => {
-                let new_xs: Vec<_> = xs.iter().map(f).collect();
-                let all_same = xs.iter().zip(new_xs.iter()).all(|(a, b)| a.ptr_eq(b));
-                if all_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::ArgTuple(*s, new_xs))
-                }
-            }
-            Expr::App(s, g, xs) => {
-                let new_g = f(g);
-                let new_xs: Vec<_> = xs.iter().map(f).collect();
-                let g_same = new_g.ptr_eq(g);
-                let xs_same = xs.iter().zip(new_xs.iter()).all(|(a, b)| a.ptr_eq(b));
-                if g_same && xs_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::App(*s, new_g, new_xs))
-                }
-            }
-            Expr::Soup(s, xs, bk) => {
-                let new_xs: Vec<_> = xs.iter().map(f).collect();
-                let all_same = xs.iter().zip(new_xs.iter()).all(|(a, b)| a.ptr_eq(b));
-                if all_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Soup(*s, new_xs, *bk))
-                }
-            }
-            Expr::Operator(s, fx, p, e) => {
-                let new_e = f(e);
-                if new_e.ptr_eq(e) {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Operator(*s, *fx, *p, new_e))
-                }
-            }
-            Expr::Let(s, scope, t) => {
-                let new_exprs: Vec<RcExpr> = scope.pattern.iter().map(|b| f(&b.expr)).collect();
-                let new_body = f(&scope.body);
-
-                let bindings_same = scope
-                    .pattern
-                    .iter()
-                    .zip(new_exprs.iter())
-                    .all(|(b, new_v)| b.expr.ptr_eq(new_v));
-                let body_same = scope.body.ptr_eq(&new_body);
-
-                if bindings_same && body_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Let(
-                        *s,
-                        Scope {
-                            pattern: scope
-                                .pattern
-                                .iter()
-                                .zip(new_exprs)
-                                .map(|(b, new_v)| b.with_expr(new_v))
-                                .collect(),
-                            body: new_body,
-                        },
-                        *t,
-                    ))
-                }
-            }
-            Expr::Lam(s, inl, scope) => {
-                let new_body = f(&scope.body);
-                if scope.body.ptr_eq(&new_body) {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Lam(
-                        *s,
-                        *inl,
-                        Scope {
-                            pattern: scope.pattern.clone(),
-                            body: new_body,
-                        },
-                    ))
-                }
-            }
-            _ => self.clone(),
+            Ok(())
+        })?;
+        if rest.is_empty() {
+            return Ok(self.clone());
         }
-    }
-
-    /// The expressions directly inside this one, in the order that
-    /// [`Self::try_walk_safe`] visits them.
-    pub fn children(&self) -> Vec<&RcExpr> {
-        match &*self.inner {
-            Expr::Lookup(_, e, _, fallback) => std::iter::once(e).chain(fallback).collect(),
-            Expr::List(_, xs) | Expr::ArgTuple(_, xs) | Expr::Soup(_, xs, _) => xs.iter().collect(),
-            Expr::Block(_, block_map) => block_map.iter().map(|(_, v)| v).collect(),
-            Expr::Meta(_, e, m) => vec![e, m],
-            Expr::App(_, f, xs) => std::iter::once(f).chain(xs).collect(),
-            Expr::Operator(_, _, _, e) => vec![e],
-            Expr::Let(_, scope, _) => scope
-                .pattern
-                .iter()
-                .map(|b| &b.expr)
-                .chain([&scope.body])
-                .collect(),
-            Expr::Lam(_, _, scope) => vec![&scope.body],
-            _ => vec![],
-        }
-    }
-
-    /// Optimized fallible walk that only rebuilds when children actually change.
-    /// Uses pointer equality to detect unchanged subtrees, avoiding
-    /// unnecessary allocations during tree transformations.
-    pub fn try_walk_safe<E, F: FnMut(&RcExpr) -> Result<RcExpr, E>>(
-        &self,
-        f: &mut F,
-    ) -> Result<RcExpr, E> {
-        Ok(match &*self.inner {
-            Expr::Lookup(s, e, n, fb) => {
-                let new_e = f(e)?;
-                let new_fb = match fb {
-                    Some(expr) => Some(f(expr)?),
-                    None => None,
-                };
-                let e_same = new_e.ptr_eq(e);
-                let fb_same = match (&new_fb, fb) {
-                    (Some(a), Some(b)) => a.ptr_eq(b),
-                    (None, None) => true,
-                    _ => false,
-                };
-                if e_same && fb_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Lookup(*s, new_e, n.clone(), new_fb))
-                }
+        let mut rest = rest.into_iter();
+        let mut position = 0;
+        Ok(RcExpr::from(self.inner.map_children(|child| {
+            position += 1;
+            if position <= unchanged {
+                child.clone()
+            } else {
+                // Both traversals visit the same children, so there is one.
+                rest.next().unwrap_or_else(|| child.clone())
             }
-            Expr::List(s, xs) => {
-                let new_xs: Vec<RcExpr> = xs.iter().map(f).collect::<Result<_, E>>()?;
-                let all_same = xs.iter().zip(new_xs.iter()).all(|(a, b)| a.ptr_eq(b));
-                if all_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::List(*s, new_xs))
-                }
-            }
-            Expr::Block(s, block_map) => {
-                let new_items: Vec<_> = block_map
-                    .iter()
-                    .map(|(k, v)| f(v).map(|new_v| (k, v, new_v)))
-                    .collect::<Result<_, E>>()?;
-                let all_same = new_items.iter().all(|(_, v, new_v)| v.ptr_eq(new_v));
-                if all_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Block(
-                        *s,
-                        new_items
-                            .into_iter()
-                            .map(|(k, _, v)| (k.clone(), v))
-                            .collect(),
-                    ))
-                }
-            }
-            Expr::Meta(s, e, m) => {
-                let new_e = f(e)?;
-                let new_m = f(m)?;
-                if new_e.ptr_eq(e) && new_m.ptr_eq(m) {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Meta(*s, new_e, new_m))
-                }
-            }
-            Expr::ArgTuple(s, xs) => {
-                let new_xs: Vec<RcExpr> = xs.iter().map(f).collect::<Result<_, E>>()?;
-                let all_same = xs.iter().zip(new_xs.iter()).all(|(a, b)| a.ptr_eq(b));
-                if all_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::ArgTuple(*s, new_xs))
-                }
-            }
-            Expr::App(s, g, xs) => {
-                let new_g = f(g)?;
-                let new_xs: Vec<RcExpr> = xs.iter().map(f).collect::<Result<_, E>>()?;
-                let g_same = new_g.ptr_eq(g);
-                let xs_same = xs.iter().zip(new_xs.iter()).all(|(a, b)| a.ptr_eq(b));
-                if g_same && xs_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::App(*s, new_g, new_xs))
-                }
-            }
-            Expr::Soup(s, xs, bk) => {
-                let new_xs: Vec<RcExpr> = xs.iter().map(f).collect::<Result<_, E>>()?;
-                let all_same = xs.iter().zip(new_xs.iter()).all(|(a, b)| a.ptr_eq(b));
-                if all_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Soup(*s, new_xs, *bk))
-                }
-            }
-            Expr::Operator(s, fx, p, e) => {
-                let new_e = f(e)?;
-                if new_e.ptr_eq(e) {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Operator(*s, *fx, *p, new_e))
-                }
-            }
-            Expr::Let(s, scope, t) => {
-                let new_exprs: Vec<RcExpr> = scope
-                    .pattern
-                    .iter()
-                    .map(|b| f(&b.expr))
-                    .collect::<Result<_, E>>()?;
-                let new_body = f(&scope.body)?;
-
-                let bindings_same = scope
-                    .pattern
-                    .iter()
-                    .zip(new_exprs.iter())
-                    .all(|(b, new_v)| b.expr.ptr_eq(new_v));
-                let body_same = scope.body.ptr_eq(&new_body);
-
-                if bindings_same && body_same {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Let(
-                        *s,
-                        Scope {
-                            pattern: scope
-                                .pattern
-                                .iter()
-                                .zip(new_exprs)
-                                .map(|(b, new_v)| b.with_expr(new_v))
-                                .collect(),
-                            body: new_body,
-                        },
-                        *t,
-                    ))
-                }
-            }
-            Expr::Lam(s, inl, scope) => {
-                let new_body = f(&scope.body)?;
-                if scope.body.ptr_eq(&new_body) {
-                    self.clone()
-                } else {
-                    RcExpr::from(Expr::Lam(
-                        *s,
-                        *inl,
-                        Scope {
-                            pattern: scope.pattern.clone(),
-                            body: new_body,
-                        },
-                    ))
-                }
-            }
-            _ => self.clone(),
-        })
+        })))
     }
 
     /// Substitute expressions for free variables by name.
@@ -1274,22 +897,19 @@ impl RcExpr {
     /// read for literal metadata values and never re-closed into a scope,
     /// so a mis-scoped or captured reference there yields a non-literal
     /// that extraction rejects.
-    ///
-    /// Uses optimised `try_walk` to avoid unnecessary allocations.
     pub fn substs(&self, mappings: &[(String, RcExpr)]) -> RcExpr {
         match &*self.inner {
             Expr::Var(_, Var::Free(name)) => match mappings.iter().find(|(n, _)| n == name) {
                 Some((_, replacement)) => replacement.clone(),
                 None => self.clone(),
             },
-            _ => self.try_walk(&|e: &RcExpr| e.substs(mappings)),
+            _ => self.walk(|e| e.substs(mappings)),
         }
     }
 
     /// Substitute expressions for free variables based on name only
     /// (allowing free vars minted in other core translations to be
     /// bound by binders in different core translations).
-    /// Uses optimized try_walk to avoid unnecessary allocations.
     pub fn substs_free<F: Fn(&str) -> Option<RcExpr>>(&self, substitute: &F) -> RcExpr {
         match &*self.inner {
             Expr::Var(original_smid, Var::Free(name)) => {
@@ -1309,7 +929,7 @@ impl RcExpr {
                     self.clone()
                 }
             }
-            _ => self.try_walk(&|e: &RcExpr| e.substs_free(substitute)),
+            _ => self.walk(|e| e.substs_free(substitute)),
         }
     }
 
@@ -1445,7 +1065,7 @@ impl RcExpr {
 /// impl From<&RcExpr> for RcMarkExpr {
 ///     fn from(expr: &RcExpr) -> RcMarkExpr {
 ///         RcMarkExpr {
-///             inner: Rc::new(fmap(&expr.inner)),
+///             inner: Rc::new(expr.inner.map_children(From::from)),
 ///             data: MyData()
 ///         }
 ///     }
@@ -1685,34 +1305,10 @@ pub fn bind_free_vars(names: &[&str], depth: u32, expr: &RcExpr) -> RcExpr {
                 expr.clone()
             }
         }
-        Expr::Let(s, scope, t) => {
-            let new_bindings = scope
-                .pattern
-                .iter()
-                .map(|b| b.with_expr(bind_free_vars(names, depth + 1, &b.expr)))
-                .collect();
-            let new_body = bind_free_vars(names, depth + 1, &scope.body);
-            RcExpr::from(Expr::Let(
-                *s,
-                Scope {
-                    pattern: new_bindings,
-                    body: new_body,
-                },
-                *t,
-            ))
+        _ => {
+            let depth = expr.inner.depth_inside(depth);
+            expr.walk(|e| bind_free_vars(names, depth, e))
         }
-        Expr::Lam(s, inl, scope) => {
-            let new_body = bind_free_vars(names, depth + 1, &scope.body);
-            RcExpr::from(Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: new_body,
-                },
-            ))
-        }
-        _ => expr.walk(&|e| bind_free_vars(names, depth, &e)),
     }
 }
 
@@ -1770,34 +1366,10 @@ pub fn close_expr_vars(names: &BinderNames, depth: u32, expr: &RcExpr) -> RcExpr
                 name: bv.name.clone(),
             }),
         )),
-        Expr::Let(s, scope, t) => {
-            let new_bindings = scope
-                .pattern
-                .iter()
-                .map(|b| b.with_expr(close_expr_vars(names, depth + 1, &b.expr)))
-                .collect();
-            let new_body = close_expr_vars(names, depth + 1, &scope.body);
-            RcExpr::from(Expr::Let(
-                *s,
-                Scope {
-                    pattern: new_bindings,
-                    body: new_body,
-                },
-                *t,
-            ))
+        _ => {
+            let depth = expr.inner.depth_inside(depth);
+            expr.walk(|e| close_expr_vars(names, depth, e))
         }
-        Expr::Lam(s, inl, scope) => {
-            let new_body = close_expr_vars(names, depth + 1, &scope.body);
-            RcExpr::from(Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: new_body,
-                },
-            ))
-        }
-        _ => expr.walk(&|e| close_expr_vars(names, depth, &e)),
     }
 }
 
@@ -1827,34 +1399,10 @@ pub fn open_expr_vars(names: &[Option<&str>], depth: u32, expr: &RcExpr) -> RcEx
                 expr.clone()
             }
         }
-        Expr::Let(s, scope, t) => {
-            let new_bindings = scope
-                .pattern
-                .iter()
-                .map(|b| b.with_expr(open_expr_vars(names, depth + 1, &b.expr)))
-                .collect();
-            let new_body = open_expr_vars(names, depth + 1, &scope.body);
-            RcExpr::from(Expr::Let(
-                *s,
-                Scope {
-                    pattern: new_bindings,
-                    body: new_body,
-                },
-                *t,
-            ))
+        _ => {
+            let depth = expr.inner.depth_inside(depth);
+            expr.walk(|e| open_expr_vars(names, depth, e))
         }
-        Expr::Lam(s, inl, scope) => {
-            let new_body = open_expr_vars(names, depth + 1, &scope.body);
-            RcExpr::from(Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: new_body,
-                },
-            ))
-        }
-        _ => expr.walk(&|e| open_expr_vars(names, depth, &e)),
     }
 }
 
@@ -1884,27 +1432,10 @@ pub fn renumber_bound_vars<F: Fn(u32, u32) -> (u32, u32)>(
             ))
         }
         Expr::Var(_, _) => expr.clone(),
-        Expr::Let(s, scope, t) => RcExpr::from(Expr::Let(
-            *s,
-            Scope {
-                pattern: scope
-                    .pattern
-                    .iter()
-                    .map(|b| b.with_expr(renumber_bound_vars(renumber, depth + 1, &b.expr)))
-                    .collect(),
-                body: renumber_bound_vars(renumber, depth + 1, &scope.body),
-            },
-            *t,
-        )),
-        Expr::Lam(s, inl, scope) => RcExpr::from(Expr::Lam(
-            *s,
-            *inl,
-            Scope {
-                pattern: scope.pattern.clone(),
-                body: renumber_bound_vars(renumber, depth + 1, &scope.body),
-            },
-        )),
-        _ => expr.walk(&|e| renumber_bound_vars(renumber, depth, &e)),
+        _ => {
+            let depth = expr.inner.depth_inside(depth);
+            expr.walk(|e| renumber_bound_vars(renumber, depth, e))
+        }
     }
 }
 
@@ -2022,53 +1553,12 @@ pub fn visit_free_var_occurrences_in_lam<F: FnMut(Smid, &str, bool)>(
     in_lam: bool,
     f: &mut F,
 ) {
-    let go = |e: &RcExpr, f: &mut F| visit_free_var_occurrences_in_lam(e, in_lam, f);
-    match &*expr.inner {
-        Expr::Var(s, Var::Free(name)) => f(*s, name, in_lam),
-        Expr::Var(_, Var::Bound(_)) => {}
-        Expr::Let(_, scope, _) => {
-            for b in &scope.pattern {
-                go(&b.expr, f);
-            }
-            go(&scope.body, f);
-        }
-        Expr::Lam(_, _, scope) => {
-            visit_free_var_occurrences_in_lam(&scope.body, true, f);
-        }
-        Expr::Lookup(_, e, _, fb) => {
-            go(e, f);
-            if let Some(fallback) = fb {
-                go(fallback, f);
-            }
-        }
-        Expr::List(_, xs) | Expr::ArgTuple(_, xs) => {
-            for x in xs {
-                go(x, f);
-            }
-        }
-        Expr::Block(_, bm) => {
-            for (_, v) in bm.iter() {
-                go(v, f);
-            }
-        }
-        Expr::Meta(_, e, m) => {
-            go(e, f);
-            go(m, f);
-        }
-        Expr::App(_, g, xs) => {
-            go(g, f);
-            for x in xs {
-                go(x, f);
-            }
-        }
-        Expr::Soup(_, xs, _) => {
-            for x in xs {
-                go(x, f);
-            }
-        }
-        Expr::Operator(_, _, _, e) => go(e, f),
-        _ => {}
+    if let Expr::Var(s, Var::Free(name)) = &*expr.inner {
+        f(*s, name, in_lam);
     }
+    let in_lam = in_lam || matches!(&*expr.inner, Expr::Lam(..));
+    expr.inner
+        .each_child(|e| visit_free_var_occurrences_in_lam(e, in_lam, f));
 }
 
 pub mod ops {
@@ -2638,36 +2128,10 @@ pub mod tests {
                 }
                 RcExpr::from(Expr::Var(*s, Var::Bound(new_bv)))
             }
-            Expr::Let(s, scope, t) => {
-                let new_bindings = scope
-                    .pattern
-                    .iter()
-                    .map(|b| {
-                        b.with_expr(rename_lam_params(&b.expr, old_names, new_names, depth + 1))
-                    })
-                    .collect();
-                let new_body = rename_lam_params(&scope.body, old_names, new_names, depth + 1);
-                RcExpr::from(Expr::Let(
-                    *s,
-                    Scope {
-                        pattern: new_bindings,
-                        body: new_body,
-                    },
-                    *t,
-                ))
+            _ => {
+                let depth = expr.inner.depth_inside(depth);
+                expr.walk(|e| rename_lam_params(e, old_names, new_names, depth))
             }
-            Expr::Lam(s, ann, scope) => {
-                let new_body = rename_lam_params(&scope.body, old_names, new_names, depth + 1);
-                RcExpr::from(Expr::Lam(
-                    *s,
-                    *ann,
-                    Scope {
-                        pattern: scope.pattern.clone(),
-                        body: new_body,
-                    },
-                ))
-            }
-            _ => expr.walk(&|e| rename_lam_params(&e, old_names, new_names, depth)),
         }
     }
 
@@ -2741,7 +2205,115 @@ pub mod tests {
                     .map(|(k, v)| (k.clone(), smid_strip_inner(v)))
                     .collect(),
             )),
-            _ => expr.walk(&|e| smid_strip_inner(&e)),
+            _ => expr.walk(smid_strip_inner),
+        }
+    }
+
+    /// A node of each kind that has others inside it, which are `n(0)`,
+    /// `n(1)` and so on in order.
+    fn nodes_with_children() -> Vec<(RcExpr, usize)> {
+        let s = Smid::fake(1);
+        let n = |i: i64| core::num(s, i);
+        let pattern = vec![
+            CoreBinding::new("x".to_string(), n(0)),
+            CoreBinding::new("y".to_string(), n(1)),
+        ];
+        let lambda = Scope {
+            pattern: vec!["p".to_string()],
+            body: n(0),
+        };
+        let entries = [("b".to_string(), n(0)), ("a".to_string(), n(1))];
+        [
+            (
+                Expr::Let(
+                    s,
+                    Scope {
+                        pattern,
+                        body: n(2),
+                    },
+                    LetType::OtherLet,
+                ),
+                3,
+            ),
+            (Expr::Lam(s, true, lambda), 1),
+            (Expr::Lookup(s, n(0), "k".to_string(), Some(n(1))), 2),
+            (Expr::Lookup(s, n(0), "k".to_string(), None), 1),
+            (Expr::List(s, vec![n(0), n(1)]), 2),
+            (Expr::ArgTuple(s, vec![n(0), n(1)]), 2),
+            (Expr::Soup(s, vec![n(0), n(1)], true), 2),
+            (Expr::Block(s, entries.into_iter().collect()), 2),
+            (Expr::Meta(s, n(0), n(1)), 2),
+            (Expr::App(s, n(0), vec![n(1), n(2)]), 3),
+            (Expr::Operator(s, Fixity::InfixLeft, 50, n(0)), 1),
+        ]
+        .into_iter()
+        .map(|(node, children)| (RcExpr::from(node), children))
+        .collect()
+    }
+
+    #[test]
+    fn both_traversals_visit_the_same_children_in_order() {
+        for (node, count) in nodes_with_children() {
+            let expected: Vec<RcExpr> = (0..count)
+                .map(|i| core::num(Smid::fake(1), i as i64))
+                .collect();
+            let read: Vec<RcExpr> = node.inner.children().into_iter().cloned().collect();
+            assert_eq!(read, expected, "reading {node:?}");
+
+            let mut rewritten = vec![];
+            let copy = node.inner.map_children(|child| {
+                rewritten.push(child.clone());
+                child.clone()
+            });
+            assert_eq!(rewritten, expected, "rewriting {node:?}");
+            assert_eq!(copy, *node.inner);
+        }
+    }
+
+    /// Changing any one child changes that one alone, whatever its place.
+    #[test]
+    fn walk_replaces_what_changed_and_shares_the_rest() {
+        let new = core::sym(Smid::fake(2), "new");
+        for (node, count) in nodes_with_children() {
+            assert!(node.walk(RcExpr::clone).ptr_eq(&node), "{node:?}");
+            for changed in 0..count {
+                let mut position = 0;
+                let walked = node.walk(|child| {
+                    position += 1;
+                    if position - 1 == changed {
+                        new.clone()
+                    } else {
+                        child.clone()
+                    }
+                });
+                assert_eq!(walked.smid(), node.smid());
+                let (before, after) = (node.inner.children(), walked.inner.children());
+                assert_eq!(after.len(), count, "{walked:?}");
+                for i in 0..count {
+                    let expected = if i == changed { &new } else { before[i] };
+                    assert!(after[i].ptr_eq(expected), "child {i} of {walked:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn traversals_stop_at_the_first_error() {
+        for (node, count) in nodes_with_children() {
+            for stop in 0..count {
+                let mut visited = 0;
+                let mut visit = || {
+                    visited += 1;
+                    if visited > stop {
+                        Err(visited)
+                    } else {
+                        Ok(())
+                    }
+                };
+                let result = node.try_walk(|child| visit().map(|()| child.clone()));
+                assert_eq!(result, Err(stop + 1));
+                assert_eq!(visited, stop + 1);
+            }
         }
     }
 
