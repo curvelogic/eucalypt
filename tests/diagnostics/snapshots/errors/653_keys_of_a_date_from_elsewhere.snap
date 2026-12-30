@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error[EU-EVAL-TYPE]: type mismatch: expected block, found datetime
+error[EU-EVAL-TYPE]: type mismatch: expected block, found datetime 2024-01-01T00:00:00+00:00
   ┌─ tests/harness/errors/653_keys_of_a_date_from_elsewhere.eu:5:13
   │
 5 │ r: cfg.when keys

@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error[EU-EVAL-TYPE]: type mismatch: expected block, found number
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number 42
    ┌─ tests/harness/errors/194_library_blame.eu:12:22
    │
 12 │ bad: [:t-record, 42] from-data

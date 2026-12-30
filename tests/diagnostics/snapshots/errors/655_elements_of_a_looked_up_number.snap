@@ -24,7 +24,7 @@ warning: type mismatch calling 'elements'
 4 │ r: elements(cfg.port)
   │             ^^^ expected {..}, found number
 
-error[EU-EVAL-TYPE]: type mismatch: expected block, found number
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number 42
   ┌─ tests/harness/errors/655_elements_of_a_looked_up_number.eu:4:4
   │
 4 │ r: elements(cfg.port)

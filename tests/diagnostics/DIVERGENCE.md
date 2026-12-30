@@ -10,12 +10,11 @@ eu-9wq0s: the same program, the same mistake, two different answers.
 The full text of both renderings is in the fixture's `.snap` file under
 `tests/diagnostics/snapshots/`.
 
-**29 of 669 fixtures diverge.**
+**27 of 673 fixtures diverge.**
 
 | fixture | blob primary | source primary | blob trace | source trace |
 |---|---|---|---|---|
 | `errors/035_nested_fn_trace` | user tests/harness/errors/035_nested_fn_trace.eu:2:12 | user tests/harness/errors/035_nested_fn_trace.eu:1:11 | 1 (1 user) | 1 (1 user) |
-| `errors/064_has_string_not_sym` | user tests/harness/errors/064_has_string_not_sym.eu:3:13 | user tests/harness/errors/064_has_string_not_sym.eu:3:13 | 2 (1 user) | 1 (1 user) |
 | `errors/110_unknown_short_arg` | user tests/harness/errors/110_unknown_short_arg.eu:2:14 | user tests/harness/errors/110_unknown_short_arg.eu:2:14 | 2 (1 user) | 1 (1 user) |
 | `errors/181_direct_app_call_site` | user tests/harness/errors/181_direct_app_call_site.eu:15:9 | user tests/harness/errors/181_direct_app_call_site.eu:15:9 | 2 (1 user) | 2 (1 user) |
 | `errors/226_pp_concat_non_serialisable` | user tests/harness/errors/226_pp_concat_non_serialisable.eu:5:11 | user tests/harness/errors/226_pp_concat_non_serialisable.eu:5:11 | 1 (1 user) | 1 (1 user) |
@@ -35,7 +34,6 @@ The full text of both renderings is in the fixture's `.snap` file under
 | `errors/470_lone_anaphor_set_element` | user tests/harness/errors/470_lone_anaphor_set_element.eu:3:12 | user tests/harness/errors/470_lone_anaphor_set_element.eu:3:12 | 0 (0 user) | 0 (0 user) |
 | `errors/471_lone_anaphor_other_set_element` | user tests/harness/errors/471_lone_anaphor_other_set_element.eu:4:12 | user tests/harness/errors/471_lone_anaphor_other_set_element.eu:4:12 | 0 (0 user) | 0 (0 user) |
 | `errors/472_lone_anaphor_dict_contains_key` | user tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13 | user tests/harness/errors/472_lone_anaphor_dict_contains_key.eu:3:13 | 0 (0 user) | 0 (0 user) |
-| `errors/477_update_value_non_block` | user tests/harness/errors/477_update_value_non_block.eu:2:6 | user tests/harness/errors/477_update_value_non_block.eu:2:6 | 2 (1 user) | 1 (1 user) |
 | `errors/616_wrong_argument_random_stream` | user tests/harness/errors/616_wrong_argument_random_stream.eu:2:4 | user tests/harness/errors/616_wrong_argument_random_stream.eu:2:4 | 0 (0 user) | 0 (0 user) |
 | `errors/618_random_int_bound_zero` | user tests/harness/errors/618_random_int_bound_zero.eu:2:4 | user tests/harness/errors/618_random_int_bound_zero.eu:2:4 | 1 (1 user) | 1 (1 user) |
 | `errors/619_random_int_bound_fraction` | user tests/harness/errors/619_random_int_bound_fraction.eu:2:4 | user tests/harness/errors/619_random_int_bound_fraction.eu:2:4 | 1 (1 user) | 1 (1 user) |

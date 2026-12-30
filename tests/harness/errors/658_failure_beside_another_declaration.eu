@@ -1,5 +1,5 @@
 ys: [5, 6] map(_ + 1)
 
-# The call that failed is blamed, not the declaration above.
-` :main
+# The call that failed is blamed, not the declaration above. (With `:main`
+# or a doc string here, the wrong location would not show.)
 r: [1, 2] map({x: 1})

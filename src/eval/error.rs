@@ -884,6 +884,24 @@ fn lone_anaphor_note(
     let call = source_map
         .lone_anaphor_call(file, span)
         .or_else(|| source_map.lone_anaphor_call_by_anaphor(file, span))?;
+    // An argument that failed because it is some other function is not the
+    // anaphor's fault: `(+ 1) map-keys(_)` (eu-xind0.9). The function's own
+    // location is by now the error's, if it is in a user file
+    // (`blame_operand`).
+    if let ExecutionError::UnexpectedFunction(location, _, operand) = inner {
+        let function = if operand.is_valid() {
+            *operand
+        } else {
+            *location
+        };
+        if !call
+            .anaphors
+            .iter()
+            .any(|(_, anaphor)| source_map.lone_anaphor_annotation(*anaphor) == Some(function))
+        {
+            return None;
+        }
+    }
     let source: &str = codespan_reporting::files::Files::source(files, file).ok()?;
     let text = |smid: Smid| -> Option<String> {
         let info = source_map.source_info_for_smid(smid)?;
@@ -896,7 +914,7 @@ fn lone_anaphor_note(
         // kept even when the call spans lines, and comments are dropped.
         Some(crate::common::evidence::one_line(text))
     };
-    // A rejected function, dict key or set element is one argument only: keep the
+    // A rejected dict key or set element is one argument only: keep the
     // anaphor whose identity function is the rejected value, so another
     // argument that evaluated to a function is not blamed on an anaphor
     // (eu-fnhjw, eu-sskt1). Each such identity function carries an
@@ -905,14 +923,6 @@ fn lone_anaphor_note(
     let rejected = match inner {
         ExecutionError::BadDictKey(_, _, function) => *function,
         ExecutionError::InvalidElement(_, detail) => detail.2,
-        // The function's own location, which `blame_operand` has by now made
-        // the location of the error if it lies in a user file (eu-xind0.9):
-        // `(+ 1) map-keys(_)` fails for `(+ 1)`, not for the anaphor.
-        ExecutionError::UnexpectedFunction(location, _, operand) => Some(if operand.is_valid() {
-            *operand
-        } else {
-            *location
-        }),
         _ => None,
     };
     let lone: Vec<(usize, Smid)> = match rejected {

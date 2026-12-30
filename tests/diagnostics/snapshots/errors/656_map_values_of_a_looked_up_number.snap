@@ -24,7 +24,7 @@ warning: argument type does not match function parameter
 4 │ r: cfg.port map-values(_ + 1)
   │    ^^^ expected block(a), found number
 
-error[EU-EVAL-TYPE]: type mismatch: expected block, found number
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number 42
   ┌─ tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:13
   │
 4 │ r: cfg.port map-values(_ + 1)
@@ -53,7 +53,7 @@ warning: argument type does not match function parameter
 4 │ r: cfg.port map-values(_ + 1)
   │    ^^^ expected block(a), found number
 
-error[EU-EVAL-TYPE]: type mismatch: expected block, found number
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number 42
   ┌─ tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:4
   │
 4 │ r: cfg.port map-values(_ + 1)
