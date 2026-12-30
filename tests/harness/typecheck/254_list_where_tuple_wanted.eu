@@ -30,3 +30,41 @@ wrong-items-within: rows map(labelled)
 empty-pair: dict.of[[1, 2], []]
 wrong-length: sum-pair([1, 2, 3])
 wrong-among-items: sum-pair(mixed)
+
+` { type: s"([number], [number]) → any" }
+both-numbers(p): p
+
+` { type: s"({x: number}, {x: number}) → any" }
+both-points(p): p
+
+` { type: s"[[number | string]]" }
+mixed-rows: [[1, "a"]]
+
+` { type: s"[{x: number | string}]" }
+mixed-points: [{ x: "a" }]
+
+` { type: s"[top]" }
+unknown: [1, "a"]
+
+wrong-within-items: both-numbers(mixed-rows)
+wrong-within-records: both-points(mixed-points)
+wrong-unknown: sum-pair(unknown)
+
+# A long literal has a length too, in a name as well.
+seventeen: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+wrong-long: sum-pair([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+wrong-long-named: sum-pair(seventeen)
+
+fine-long: [seventeen foldl(+, 0), seventeen map(inc), seventeen head inc, seventeen last inc, [seventeen, [1]] map(count)]
+
+` { type: s"([number], [number | string]) → any" }
+second-mixed(p): p
+
+` { type: s"[[number] | [number | string]]" }
+either-row: [[1], [1, "a"]]
+
+wrong-for-first: second-mixed(mixed-rows)
+wrong-for-both: both-numbers(either-row)
+
+# The items of a long literal inside a list still give their type.
+long-items: [seventeen, seventeen] concat head str.to-upper

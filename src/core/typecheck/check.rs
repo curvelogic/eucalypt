@@ -42,7 +42,7 @@ use crate::{
             types::{unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId},
             unify::{
                 apply_subst, free_higher_kinded_vars, fresh_var_id, freshen, freshen_forall,
-                freshen_with_constraints, infer_scheme, unify, Substitution,
+                freshen_with_constraints, infer_scheme, keep_given, unify, Substitution,
             },
         },
     },
@@ -1048,7 +1048,7 @@ impl Checker {
             // Non-empty list literals synthesise as `Tuple` up to a
             // practicality cap (`LIST_TUPLE_CAP`), preserving element positions
             // for precise head/tail typing (§A6.3).  Beyond the cap the tuple
-            // would become unwieldy so we fall back to `NonEmpty(<elem union>)`,
+            // would become unwieldy so only the first items are named,
             // which still captures non-emptiness. The empty literal is `[any]`.
             Expr::List(_, items) => {
                 let elem_types: Vec<Type> = items.iter().map(|e| self.synthesise(e)).collect();
@@ -1756,7 +1756,7 @@ impl Checker {
                                 Type::list(elem_type)
                             }
                         }
-                        _ => inner_type,
+                        _ => inner_type.prefix_as_non_empty(),
                     }
                 } else {
                     working_type
@@ -2012,7 +2012,10 @@ impl Checker {
             if let Some(test) = test {
                 let elem = match self.synthesise_once(target) {
                     Type::Tuple(elems) => Some(Type::union(elems)),
-                    ty => ty.as_list().or_else(|| ty.as_non_empty()).cloned(),
+                    ty => {
+                        let ty = ty.prefix_as_non_empty();
+                        ty.as_list().or_else(|| ty.as_non_empty()).cloned()
+                    }
                 };
                 if let Some(elem) = elem.filter(is_informative) {
                     return Type::list(narrow_by_test(&elem, &test).0);
@@ -2375,7 +2378,9 @@ impl Checker {
                     return apply_subst(&result_type, subst);
                 }
 
-                match unify(&param_applied, &arg_type, subst) {
+                let unified = unify(&param_applied, &arg_type, subst);
+                keep_given(&self.given_vars, subst);
+                match unified {
                     Ok(()) => apply_subst(&result_type, subst),
                     Err(_) => {
                         // Fall back to subtyping (e.g. Lens <: Traversal, or
@@ -4731,7 +4736,7 @@ fn synthesise_primitive(prim: &Primitive) -> Type {
 }
 
 /// Maximum number of elements for which a non-empty list literal synthesises
-/// as a `Tuple` (§A6.3).  Beyond this cap the type becomes `NonEmpty`.
+/// as a `Tuple` (§A6.3).  Beyond this cap the type names only the first items.
 const LIST_TUPLE_CAP: usize = 16;
 
 /// Synthesise the type of a list literal from its element types.
@@ -4739,10 +4744,11 @@ const LIST_TUPLE_CAP: usize = 16;
 /// Rules (§A6.3):
 /// - `[]` → `List(never)` — definitively empty; `head` on it always warns.
 /// - 1..=`LIST_TUPLE_CAP` elements → `Tuple(elem_types)` (preserves positions).
-/// - >`LIST_TUPLE_CAP` elements → `NonEmpty(<deduplicated element union>)`.
+/// - More than `LIST_TUPLE_CAP` elements → a prefix list of the first `LIST_TUPLE_CAP`,
+///   whose tail is the deduplicated union of the others.
 ///
 /// Every non-empty result is a subtype of `NonEmpty`, so `head`/`tail` accept it.
-fn synthesise_list_literal(elem_types: Vec<Type>) -> Type {
+fn synthesise_list_literal(mut elem_types: Vec<Type>) -> Type {
     let n = elem_types.len();
     if n == 0 {
         // `[]` is definitively empty — its element type is `Never`.
@@ -4753,8 +4759,10 @@ fn synthesise_list_literal(elem_types: Vec<Type>) -> Type {
         // Precise tuple: preserves arity and per-position types.
         Type::Tuple(elem_types)
     } else {
-        // Beyond the cap: lose positional information but keep non-emptiness.
-        Type::non_empty(Type::union(elem_types))
+        // Beyond the cap: keep the first types, so that the list is known to be
+        // longer than any tuple that they rule out.
+        let rest = Type::union(elem_types.split_off(LIST_TUPLE_CAP));
+        Type::prefix_list(elem_types, rest)
     }
 }
 
@@ -5097,6 +5105,7 @@ fn widen_tuple_for(param: &Type, arg: Type) -> Type {
                 Type::list(Type::union(elems.iter().cloned()))
             }
         }
+        (Type::PrefixList { .. }, Type::App(_, _)) => arg.prefix_as_non_empty(),
         _ => arg,
     }
 }
@@ -5644,7 +5653,7 @@ mod tests {
     }
 
     #[test]
-    fn large_list_synthesises_as_tuple_or_nonempty() {
+    fn large_list_names_its_first_items() {
         let mut c = Checker::new();
         // 5-element list: within LIST_TUPLE_CAP (16) → Tuple.
         let l5 = list(vec![
@@ -5656,9 +5665,15 @@ mod tests {
         ]);
         assert_eq!(c.synthesise(&l5), Type::Tuple(vec![Type::Number; 5]));
 
-        // >16-element list: beyond cap → NonEmpty(element union).
-        let l17: Vec<_> = (0..17).map(|_| num_lit(1)).collect();
-        assert_eq!(c.synthesise(&list(l17)), Type::non_empty(Type::Number));
+        // >16-element list: beyond cap → the first 16, then the union of the rest.
+        let l18: Vec<_> = (0..17).map(num_lit).chain([str_lit("a")]).collect();
+        assert_eq!(
+            c.synthesise(&list(l18)),
+            Type::prefix_list(
+                vec![Type::Number; 16],
+                Type::Union(vec![Type::Number, Type::LiteralString("a".to_string())])
+            )
+        );
     }
 
     // ── Unknown variable is any ──────────────────────────────────────────────
