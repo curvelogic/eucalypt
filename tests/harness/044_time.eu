@@ -35,6 +35,23 @@ tests: {
                , ([t] par-map(identity) head) = t
                ] }.(checks all-true?)
   χ: cal.datetime({ H: 10 Z: "Europe/London" }) cal.format //= "0001-01-01T10:00:00-00:01"
+  ` "eu-550iz: a datetime becomes text, from a literal and from a calculation, as `cal.format` and output write it."
+  ψ: { lit: t"2024-03-15"
+       calc: cal.zdt(2024, 3, 15, 1, 2, 3.25, "+0100")
+       lit-text: "2024-03-15T00:00:00+00:00"
+       calc-text: "2024-03-15T01:02:03.250+01:00"
+       checks: [ (lit str.of) = lit-text
+               , (calc str.of) = calc-text
+               , "on {lit}" = "on {lit-text}"
+               , "on {calc}" = "on {calc-text}"
+               , "{lit:%s}" = lit-text
+               , "{calc:%31s}|{calc:%-31s}|{calc:%.10s}" = "  {calc-text}|{calc-text}  |2024-03-15"
+               , ([lit, calc] map(str.of)) = [lit-text, calc-text]
+               , ([lit, calc] map("{}")) = [lit-text, calc-text]
+               , (calc str.of) = (calc cal.format)
+               , "{calc-text}{ch.n}" = (calc render-as(:text))
+               , (calc str.of cal.parse) = calc
+               ] }.(checks all-true?)
 }
 
 RESULT: tests values all-true? then(:PASS, :FAIL)
