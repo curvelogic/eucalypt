@@ -286,8 +286,13 @@ fn type_arity(ty: &Type) -> Option<usize> {
             .iter()
             .map(type_arity)
             .try_fold(0, |most, arity| Some(most.max(arity?))),
-        // Each of these may be a function
-        Type::Any | Type::Top | Type::Var(..) | Type::Con(_) | Type::App(..) => None,
+        // Each of these may be a function, or a block, which can be called
+        Type::Any
+        | Type::Top
+        | Type::Var(..)
+        | Type::Con(_)
+        | Type::App(..)
+        | Type::Record { .. } => None,
         _ => Some(0),
     }
 }
@@ -364,6 +369,11 @@ mod tests {
             "` { doc: \"`f(a, b)` - doc.\" type: s\"(number → number → bool) | (string → string → bool)\" }\nf(a, b): a < b",
             "` { doc: \"`f(a, b)` - doc.\" type: s\"number → number → bool | string → string → bool\" }\nf(a, b): a < b",
             "` { doc: \"`f(a)` - doc.\" type: s\"(number → number) | null\" }\nf: g",
+            // a block can be called
+            "` { doc: \"`f(e, b)` - doc.\" type: s\"string → block\" }\nf(e): { env: e }",
+            "` { doc: \"`f(e, b)` - doc.\" type: s\"string → {env: string, ..}\" }\nf(e): { env: e }",
+            // a comment is not part of a parameter
+            "` \"`f(x, y)` - doc.\"\nf(x, # the first\n  y # the second\n  ): x",
             // parameters, and then those of the built-in that is returned
             "` \"`f(z, a, b)` - doc.\"\nf(z): __CONS",
             "` \"`f(z)` - doc.\"\nf(z): __NULL",

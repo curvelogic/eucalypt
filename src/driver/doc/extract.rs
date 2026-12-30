@@ -7,6 +7,7 @@ use crate::core::desugar::literal::written_text;
 use crate::core::metadata::{named_precedence, DEFAULT_PRECEDENCE};
 use crate::core::metadata_keys::{self as keys, ShorthandValue};
 use crate::syntax::rowan::ast::{self, AstToken, DeclarationKind, HasSoup, LiteralValue, Unit};
+use crate::syntax::rowan::kind::SyntaxKind;
 use rowan::ast::AstNode;
 
 // ── Data model ───────────────────────────────────────────────────────────────
@@ -206,10 +207,7 @@ fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
     let (name, doc_kind) = match &kind {
         DeclarationKind::Property(id) => (id.value().to_string(), DocKind::Property),
         DeclarationKind::Function(id, args) => {
-            let params: Vec<String> = args
-                .items()
-                .map(|soup| collapse_whitespace(&soup.syntax().text().to_string()))
-                .collect();
+            let params: Vec<String> = args.items().map(|soup| parameter_text(&soup)).collect();
             (id.value().to_string(), DocKind::Function { params })
         }
         DeclarationKind::Binary(_, l, op, r) => operator(
@@ -265,6 +263,18 @@ fn entry_from_declaration(decl: &ast::Declaration) -> Option<DocEntry> {
         alias_of: alias_of(decl),
         children,
     })
+}
+
+/// A parameter as it is written, but for comments.
+fn parameter_text(soup: &ast::Soup) -> String {
+    let text: String = soup
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(|token| token.kind() != SyntaxKind::COMMENT)
+        .map(|token| token.text().to_string())
+        .collect();
+    collapse_whitespace(text.trim())
 }
 
 /// The name and kind of an operator declaration.
@@ -527,7 +537,7 @@ fn extract_deprecation(decl: &ast::Declaration) -> Option<DeprecationInfo> {
 }
 
 /// Extract visibility from metadata (`:internal`, `:suppress`, `export: :suppress`).
-fn extract_visibility(decl: &ast::Declaration) -> DocVisibility {
+pub(crate) fn extract_visibility(decl: &ast::Declaration) -> DocVisibility {
     let meta = match decl.meta() {
         Some(m) => m,
         None => return DocVisibility::Normal,

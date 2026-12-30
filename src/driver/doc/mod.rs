@@ -29,6 +29,7 @@ use codespan_reporting::files::SimpleFiles;
 
 // Re-export the public API so external callers (eu.rs, driver/mod.rs)
 // can continue using `doc::DocEntry`, `doc::render_markdown`, etc.
+pub(crate) use extract::extract_visibility;
 pub use extract::{
     extract_doc_entries, DeprecationInfo, DocEntry, DocKind, DocVisibility, OperatorInfo,
     OperatorPosition,
@@ -125,7 +126,8 @@ fn doc_prelude(opt: &EucalyptOptions) -> Result<i32, EucalyptError> {
     let files = prelude::render_pages(&entries, &pages, &supplements, unit_doc.as_deref());
     if opt.doc_coverage_check() {
         let stale = prelude::stale_pages(&files, output_dir);
-        return Ok(report(&output_dir.display().to_string(), &stale));
+        let exit = report(&output_dir.display().to_string(), &stale);
+        return Ok(exit.max(render_coverage(&entries, "Prelude Reference")?));
     }
     prelude::write_pages(&files, output_dir)?;
     Ok(0)

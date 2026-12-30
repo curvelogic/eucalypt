@@ -15256,9 +15256,9 @@ heading comes from the definition.
 `--check` reports how many declarations have a doc string, and every doc
 string whose call does not fit the definition. It exits with 1 if there is
 such a doc string, and 0 otherwise, whatever the coverage. With
-`--output-dir` it writes nothing: it compares the pages in the directory
-with those it would write, and also exits with 1 if any page is out of date,
-missing or not one of them.
+`--output-dir` it writes nothing: it also compares the pages in the directory
+with those it would write, and exits with 1 if one is out of date, missing or
+not one of them, too.
 
 A file that does not parse is an error, and `eu doc` exits with 1.
 

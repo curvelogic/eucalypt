@@ -6759,6 +6759,8 @@ pub fn test_doc_012_prelude_pages_are_up_to_date() {
         Some(0),
         "run `eu doc --prelude --output-dir {dir}`:\n{stdout}{stderr}"
     );
+    // It checks the doc strings as well
+    assert!(stdout.contains("(100%)"), "{stdout}");
     let operators = std::fs::read_to_string(format!("{dir}/operators.md")).unwrap();
     for row in ["| 95 |", "`x f`", "`:lookup`, `:call` | `b.k`", "`c => r`"] {
         assert!(operators.contains(row), "missing {row:?}:\n{operators}");
