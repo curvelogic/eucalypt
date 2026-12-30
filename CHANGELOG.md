@@ -79,10 +79,6 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
 - **`seq` and the functions that use it find an error in any built-in** (see *Fixed*): `seq(1 % 0, 5)` was 5, and is now the error that `seq(1 / 0, 5)` already was. The type predicates do too: `number?(1 % 0)` was true and `list?(1 % 0)` false, and both are errors.
 
-### Added
-
-- **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.
-
 ### Fixed
 
 - **A loop keeps only its last state** — when the state came from `%`, `&`, `str.of`, `not`, `=` or most other built-ins that give a number, string, symbol, date-time or boolean, every state kept the one before it: about 1 GB for a million steps. The same built-ins now run as soon as their value is needed, so `seq`, `foldl-strict`, `scanl` and `iterate` report an error in one, as their documentation says; it was passed over if nothing used the value.
@@ -204,6 +200,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A wrong argument to a built-in function is an `EU-EVAL-TYPE` error that names both types** — a function given to a string function, a list given to `vec.len` and a string in the list given to `sort-nums` had no code, and a number given as a random number stream was `expected unknown, found unknown`. An index into a vec that is negative or a fraction is described as one into an array is.
 - **Type data where text is made is called type data** — the error for `s"number" str.of` said "a structured value (block or list)".
 - **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
+
+### Added
+
+- **A datetime can be turned into text** — `t"2024-03-15" str.of`, and a datetime in an interpolated string or formatted with `%s`, were errors. Each now gives `2024-03-15T00:00:00+00:00`, the text that `cal.format` and output write.
 
 ## [0.16.4] - 2026-12-25
 
