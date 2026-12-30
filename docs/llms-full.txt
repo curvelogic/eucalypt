@@ -1188,8 +1188,13 @@ expressions.
 A block, or a file, declares each key once. A key (a property,
 function or operator) declared twice in one block is an error:
 
-```eu,notest
-{ a: 1 a: 2 }  # error: duplicate key in block: 'a'
+```eu,fails
+{ a: 1 a: 2 }
+```
+
+```text
+error: duplicate key in block: 'a'
+...
 ```
 
 To replace a key's value, merge another block over it
@@ -1268,7 +1273,7 @@ result: double(21)
 ```
 
 ```yaml
-message: Hello, World!
+message: "Hello, World!"
 result: 42
 ```
 
@@ -1295,8 +1300,8 @@ pair: 1 <+> 2
 
 ```yaml
 pair:
-- 1
-- 2
+  - 1
+  - 2
 ```
 
 Prefix and postfix unary operators are also possible:
@@ -2522,7 +2527,7 @@ braces: c"\{n\} is {n}"
 
 ```yaml
 n: 3
-braces: '{n} is 3'
+braces: "{n} is 3"
 ```
 
 ## Basic Interpolation
@@ -2536,7 +2541,7 @@ greeting: "Hello, {name}!"
 
 ```yaml
 name: World
-greeting: Hello, World!
+greeting: "Hello, World!"
 ```
 
 Interpolation braces accept names and dotted lookups. To use a
@@ -2581,7 +2586,7 @@ label: "{data.foo.bar}"
 data:
   foo:
     bar: 99
-label: '99'
+label: "99"
 ```
 
 > **Note:** Interpolation braces accept names and dotted lookups, but
@@ -2607,7 +2612,7 @@ example: "Use {{braces}} for interpolation"
 ```
 
 ```yaml
-example: Use {braces} for interpolation
+example: "Use {braces} for interpolation"
 ```
 
 The same holds straight after an interpolation: the interpolation's own
@@ -2645,8 +2650,8 @@ padded: "{n:%06d}"
 ```yaml
 pi: 3.14159
 n: 42
-formatted: '3.14'
-padded: '000042'
+formatted: "3.14"
+padded: "000042"
 ```
 
 A format is one conversion letter after a `%`, with flags, a width and a
@@ -2701,9 +2706,9 @@ eu -e '["a", "b", "c"] map("item: {}")'
 ```
 
 ```yaml
-- 'item: a'
-- 'item: b'
-- 'item: c'
+- "item: a"
+- "item: b"
+- "item: c"
 ```
 
 Numbered anaphora control argument order:
@@ -2714,7 +2719,7 @@ result: reverse-pair(:a, :b)
 ```
 
 ```yaml
-result: b,a
+result: "b,a"
 ```
 
 You can mix named references and anaphora:
@@ -2741,7 +2746,7 @@ eu -e '42 str.of'
 ```
 
 ```yaml
-'42'
+"42"
 ```
 
 ### Case Conversion
@@ -2783,7 +2788,7 @@ eu -e '["a", "b", "c"] str.join-on(", ")'
 ```
 
 ```yaml
-a, b, c
+"a, b, c"
 ```
 
 ### Prefix and Suffix
@@ -2847,10 +2852,10 @@ eu -e '"192.168.0.1" str.match-with("(\d+)[.](\d+)[.](\d+)[.](\d+)") tail'
 ```
 
 ```yaml
-- '192'
-- '168'
-- '0'
-- '1'
+- "192"
+- "168"
+- "0"
+- "1"
 ```
 
 `str.matches-of` returns all occurrences of a pattern:
@@ -2860,10 +2865,10 @@ eu -e '"192.168.0.1" str.matches-of("\d+")'
 ```
 
 ```yaml
-- '192'
-- '168'
-- '0'
-- '1'
+- "192"
+- "168"
+- "0"
+- "1"
 ```
 
 ### Base64 and SHA-256
@@ -2894,11 +2899,11 @@ endpoints: ["users", "posts", "comments"] map("{base}/{}")
 ```
 
 ```yaml
-base: https://api.example.com
+base: "https://api.example.com"
 endpoints:
-- https://api.example.com/users
-- https://api.example.com/posts
-- https://api.example.com/comments
+  - "https://api.example.com/users"
+  - "https://api.example.com/posts"
+  - "https://api.example.com/comments"
 ```
 
 ### Formatting a Table
@@ -4039,11 +4044,12 @@ into a lambda.
 So an expression that refers `_0` and `_1` actually defines a function
 accepting two parameters:
 
-```eu,notest
+```eu
+f(x, y): x + 2 * y
 xs: zip-with(f, [1, 2, 3], [1, 2, 3]) //=> [3, 6, 9]
 
 # or more succinctly
-xs: zip-with(_0 + 2 * _1, [1, 2, 3], [1, 2, 3]) //=> [3, 6, 9]
+ys: zip-with(_0 + 2 * _1, [1, 2, 3], [1, 2, 3]) //=> [3, 6, 9]
 ```
 
 > **Warning:** Anaphora are intended for use in simple cases where
@@ -4158,8 +4164,13 @@ An attempt to define this using expression anaphora would fail. This
 is an error, because each `_` is alone as the value of a declaration inside
 the block, which is not a function of its own:
 
-```eu,notest
-f: {x: _ y: _ }   # error: anonymous function parameter ('_') is out of scope
+```eu,fails
+f: {x: _ y: _ }
+```
+
+```text
+error: anonymous function parameter ('_') is out of scope
+...
 ```
 
 Instead, you can use *block anaphora* which are scoped by the block
@@ -4549,8 +4560,8 @@ eu -e '{ a: 1 b: 2 } map-kv("{}: {}")'
 ```
 
 ```yaml
-- 'a: 1'
-- 'b: 2'
+- "a: 1"
+- "b: 2"
 ```
 
 To produce a new block, combine with `block`:
@@ -5485,11 +5496,11 @@ In this chapter you will learn:
 Import another eucalypt file using the `import` key in declaration
 metadata:
 
-```eu,notest
+```eu
 { import: "helpers.eu" }
 
 # Names from helpers.eu are now available
-result: helper-function(42)
+result: helper-function(42)  # => 43
 ```
 
 When the metadata is at unit level (the first item in the file), the
@@ -5500,7 +5511,7 @@ imported names are available throughout the entire file.
 Imports can be scoped to a specific declaration, limiting where the
 imported names are visible:
 
-```eu,notest
+```eu
 ` { import: "math.eu" }
 calculations: {
   # Names from math.eu are available only within this block
@@ -5514,7 +5525,7 @@ calculations: {
 
 Give an import a name to access its contents under a namespace:
 
-```eu,notest
+```eu
 { import: "cfg=config.eu" }
 
 host: cfg.host
@@ -5524,17 +5535,18 @@ port: cfg.port
 This is especially useful when importing data files that might contain
 names which clash with your own:
 
-```eu,notest
+```eu
 { import: "prod=production.yaml" }
 
 url: "https://{prod.host}:{prod.port}"
+# => "https://prod.example.com:443"
 ```
 
 ## Importing Multiple Files
 
 Supply a list to import several files at once:
 
-```eu,notest
+```eu
 { import: ["helpers.eu", "config.eu"] }
 
 result: helper(config-value)
@@ -5542,7 +5554,7 @@ result: helper(config-value)
 
 Named and unnamed imports can be mixed:
 
-```eu,notest
+```eu
 { import: ["helpers.eu", "cfg=config.eu"] }
 
 result: helper(cfg.port)
@@ -5553,22 +5565,22 @@ result: helper(cfg.port)
 Eucalypt can import files in any supported format. The format is
 inferred from the file extension:
 
-```eu,notest
+```eu
 { import: "data=records.yaml" }
 
-first-record: data head
+first-record: data head  # => { id: 1 }
 ```
 
 You can override the format when the extension is misleading:
 
-```eu,notest
+```eu
 { import: "data=yaml@records.txt" }
 ```
 
 An `=` or `@` after a `/` belongs to the path. For a file in the same
 directory whose own name contains one, begin the path with `./`:
 
-```eu,notest
+```eu
 { import: "data=./a=b.csv" }
 ```
 
@@ -5577,10 +5589,10 @@ directory whose own name contains one, begin the path with `./`:
 Some formats (CSV, JSON Lines, text) produce lists rather than blocks.
 These **must** be given a name:
 
-```eu,notest
+```eu
 { import: "rows=transactions.csv" }
 
-total: rows map(.amount num) foldl(+, 0)
+total: rows map(.amount num) foldl(+, 0)  # => 30
 ```
 
 ## Only Metadata Imports
@@ -5596,7 +5608,7 @@ rule: { import: "goods" rate: 0.2 }
 
 Imports can be placed at any level of nesting:
 
-```eu,notest
+```eu
 deep: {
   nested: {
     ` { import: "local-config.eu" }
@@ -5652,7 +5664,7 @@ deep the chain goes.
 
 Suppose your project is laid out as follows:
 
-```
+```text
 project/
   main.eu
   lib/
@@ -5663,16 +5675,16 @@ project/
 
 `main.eu` can import `lib/utils.eu` using a path relative to itself:
 
-```eu,notest
+```eu
 { import: "lib/utils.eu" }
 
-result: util-function(42)
+result: util-function(42)  # => 84
 ```
 
 `lib/utils.eu` can import from `lib/helpers/misc.eu` using a path relative to
 *its own* location:
 
-```eu,notest
+```eu
 { import: "helpers/misc.eu" }
 
 util-function(x): misc-helper(x)
@@ -5728,7 +5740,7 @@ Multiple git imports can be listed alongside simple imports:
 
 For large files, streaming imports read data lazily:
 
-```eu,notest
+```eu
 { import: "events=jsonl-stream@events.jsonl" }
 
 recent: events take(100)
@@ -5765,7 +5777,7 @@ system.
 
 ## Practical Example: Configuration Layering
 
-```eu,notest
+```eu,file=base.eu
 # base.eu
 defaults: {
   host: "0.0.0.0"
@@ -5774,7 +5786,7 @@ defaults: {
 }
 ```
 
-```eu,notest
+```eu
 # deploy.eu
 { import: "base.eu" }
 
@@ -6159,7 +6171,7 @@ In this chapter you will learn:
 
 ## Command Structure
 
-```sh
+```text
 eu [GLOBAL_OPTIONS] [SUBCOMMAND] [SUBCOMMAND_OPTIONS] [FILES...]
 ```
 
@@ -6217,7 +6229,7 @@ curl -s https://api.example.com/data | eu -e 'items count'
 Override the assumed format with a `format@` prefix:
 
 ```sh
-eu yaml@data.txt json@-
+echo '{ "b": 2 }' | eu yaml@data.txt json@-
 ```
 
 ### Named Inputs
@@ -6228,9 +6240,13 @@ Prefix with `name=` to make the input available under a name:
 eu config=settings.yaml app.eu
 ```
 
+```yaml
+port: 80
+```
+
 In `app.eu`, the YAML content is available as `config`:
 
-```eu,notest
+```eu
 port: config.port
 ```
 
@@ -6289,6 +6305,10 @@ names:
 eu data.yaml -e 'users filter(.active) count'
 ```
 
+```yaml
+1
+```
+
 Multiple `-e` flags are allowed; the last one determines the output.
 
 ### Quick Expressions
@@ -6311,10 +6331,13 @@ eu data.json -e 'items map(.name) reverse'
 Declarations annotated with `:target` metadata can be selected for
 rendering:
 
-```eu,notest
+```eu,file=multi-output.eu
 # multi-output.eu
+` :suppress
+items: [{ name: "a" }, { name: "b" }]
+
 ` { target: :summary }
-summary: { count: items count }
+summary: { total: items count }
 
 ` { target: :detail }
 detail: items
@@ -6330,6 +6353,10 @@ Select a target:
 
 ```sh
 eu -t summary multi-output.eu
+```
+
+```yaml
+total: 2
 ```
 
 A target named `main` is rendered by default. If no `:main` target
@@ -6350,7 +6377,7 @@ eu -e 'io.args' -- hello world
 
 Use in scripts:
 
-```eu
+```eu,file=greet.eu
 # greet.eu
 name: io.args head-or("World")
 greeting: "Hello, {name}!"
@@ -6361,7 +6388,7 @@ eu greet.eu -e greeting -- Alice
 ```
 
 ```yaml
-Hello, Alice!
+"Hello, Alice!"
 ```
 
 Arguments are strings. Use `num` to convert:
@@ -6474,7 +6501,7 @@ eu version
 
 Start a Language Server Protocol server for editor integration:
 
-```sh
+```sh,notest
 eu lsp
 ```
 
@@ -6669,14 +6696,14 @@ JSON string (the *result*, described below), so parse it with `JSON.parse`.
 
 On success, `output` holds the rendered text:
 
-```json
+```json,notest
 { "success": true, "output": "---\ngreeting: \"hello, world\"\n" }
 ```
 
 On failure, `error` holds the message, the location when there is one, and
 any notes:
 
-```json
+```json,notest
 {
   "success": false,
   "error": {
@@ -6701,7 +6728,7 @@ out when there is nothing to report.
 The `_with_options` functions take a third argument, a JSON string. Every key
 is optional, and an empty string means the defaults:
 
-```json
+```json,notest
 {
   "files": { "helpers.eu": "double(x): x * 2", "data/numbers.txt": "1\n2\n3\n" },
   "max_steps": 5000000
@@ -7946,7 +7973,7 @@ calls automatically.
 
 The most common form tags the block with `:io`:
 
-```eu,notest
+```eu,io
 { :io
   r: io.shell("echo hello")
   _: io.check(r)
@@ -7956,7 +7983,7 @@ The most common form tags the block with `:io`:
 This desugars to (pseudocode — `λ` is not real eucalypt syntax;
 eucalypt has no lambda expressions):
 
-```eu,notest
+```text,notest
 io.bind(io.shell("echo hello"),
   λr. io.bind(io.check(r),
     λ_. io.return(r.stdout)))
@@ -7975,18 +8002,25 @@ blocks are sequential — each step can only see what came before it,
 because the desugaring nests each continuation inside the previous
 one.
 
-```eu,notest
+```eu,fails,io
 # WRONG — b is not yet bound when a is evaluated
 { :io
-  a: io.map(inc, b)
+  a: io.return(b.stdout)
   b: io.shell("echo 1")
 }.(a)
+```
 
+```text
+error: unresolved variable 'b'
+...
+```
+
+```eu,io
 # RIGHT — b is bound before a uses it
 { :io
   b: io.shell("echo 1")
-  a: io.map(inc, b)
-}.(a)
+  a: io.return(b.stdout)
+}.(a str.trim)  # => "1"
 ```
 
 ### Block metadata forms
@@ -8009,10 +8043,10 @@ automatically.
 You can define bracket pairs for monadic notation using the `:monad`
 metadata:
 
-```eu,notest
+```eu
 ⟦{}⟧: { :monad bind: my-bind  return: my-return }
 
-result: ⟦ x: some-action  y: other-action(x) ⟧.(x + y)
+result: ⟦ x: some-action  y: other-action(x) ⟧.(x + y)  # => 3
 ```
 
 **Names:** each step has a name of its own, or `_` if its result is not
@@ -8033,19 +8067,18 @@ bracket pair definitions.
 A monadic block can appear as the RHS of a generalised lookup,
 inheriting bindings from the LHS:
 
-```eu,notest
-{ x: 1, y: 2 }.{ :let z: x + y }
-# z sees x and y from the LHS block
-# implicit return: { z: 3 }
+```eu
+# z sees x and y from the block on the left
+{ x: 1, y: 2 }.{ :let z: x + y }  # => { z: 3 }
 ```
 
 In lookup position, the monadic block **always uses implicit return**.
 Any `.` after it is a separate lookup on the result — not a return
 expression:
 
-```eu,notest
-{ x: 1 }.{ :let y: x + 10 }.y      # => 11 (simple lookup on result)
-{ x: 1 }.{ :let y: x + 10 }.(y)    # => 11 (gen lookup on result)
+```eu
+{ x: 1 }.{ :let y: x + 10 }.y      # => 11
+{ x: 1 }.{ :let y: x + 10 }.(y)    # => 11
 ```
 
 This follows from left-associativity: `A.B.C` is always `(A.B).C`.
@@ -8053,7 +8086,7 @@ This follows from left-associativity: `A.B.C` is always `(A.B).C`.
 To use an explicit return with a monadic block in lookup position,
 wrap in parentheses:
 
-```eu,notest
+```eu
 { x: 1 }.(({ :let y: x + 10 }.(y + 100)))   # => 111
 ```
 
@@ -8064,7 +8097,7 @@ wrap in parentheses:
 `monad(m)` takes a block with `bind` and `return` fields and returns a
 block of derived combinators:
 
-```eu,notest
+```eu
 my-monad: monad{bind: my-bind, return: my-return}
 ```
 
@@ -8087,9 +8120,9 @@ The typical pattern is to use `monad()` to produce the derived
 operations and then **catenate** (merge) domain-specific operations on
 top:
 
-```eu,notest
+```eu
 my-ns: monad{bind: my-bind, return: my-return} {
-  some-extra-op(x): ...
+  twice(f, m): m my-bind(f) my-bind(f)
 }
 ```
 
@@ -8104,7 +8137,7 @@ derived combinators are not nested blocks.
 **Overriding a derived combinator** — put the specialised
 implementation in the right-hand block; it shadows the derived one:
 
-```eu,notest
+```eu
 my-ns: monad{bind: my-bind, return: my-return} {
   # override map with a more efficient implementation
   map(f, action): my-efficient-map(f, action)
@@ -8123,7 +8156,7 @@ eucalypt runtime sequences them strictly.
 
 ### Primitives
 
-```eu,notest
+```eu,io
 io.return(v)             # wrap a pure value; no side effects
 io.bind(action, f)       # run action, pass result to f
 ```
@@ -8131,7 +8164,7 @@ io.bind(action, f)       # run action, pass result to f
 ### Practical example
 
 ```eu,notest
-result: { :io
+{ :io
   r: io.shell("git rev-parse HEAD")
   _: io.check(r)
 }.(r.stdout)
@@ -8142,11 +8175,13 @@ result: { :io
 You can derive additional combinators or extend with domain-specific
 operations via catenation:
 
-```eu,notest
+```eu,io
 app-io: monad{bind: io.bind, return: io.return} {
   read-file(path): io.shell("cat {path}")
-  git-hash: io.shell("git rev-parse HEAD")
+  write-line(text): io.shell("echo {text}")
 }
+
+app-io.write-line("hello") app-io.map(.stdout)  # => c"hello\n"
 ```
 
 ### IO combinators reference
@@ -8175,16 +8210,20 @@ result and `rest` is the remaining stream for subsequent operations.
 
 For a single random value, passing `io.random` directly is simple:
 
-```eu,notest
+```eu
 roll: random.int(6, io.random).value + 1
 ```
 
 But when you need multiple random values, you must thread the `.rest`
 stream from each call into the next:
 
-```eu,notest
+```eu
+` :suppress
 r1: random.int(6, io.random)
+
+` :suppress
 r2: random.int(6, r1.rest)       # must use r1.rest, not io.random!
+
 total: r1.value + r2.value + 2
 ```
 
@@ -8196,7 +8235,7 @@ verbose — which is exactly what the random monad solves.
 
 A `{ :random ... }` monadic block threads the stream automatically:
 
-```eu,notest
+```eu
 triple: { :random
   d6: random.int(6)
   d20: random.int(20)
@@ -8216,7 +8255,7 @@ stream — so you run it by passing `io.random` and extracting
 
 For common patterns, `sequence` and `map-m` are even more concise:
 
-```eu,notest
+```eu
 # Sequence a list of actions
 two-dice: random.sequence[random.int(6), random.int(6)]
 result: two-dice(io.random).value  # list of two rolls
@@ -8234,16 +8273,15 @@ field is an infinite stream and will hang if you try to print it.
 For reproducible output (useful in tests), pass `--seed` on the
 command line or create a stream from a fixed seed:
 
-```eu,notest
-rolls: random.map-m(random.int, [6, 6])(random.stream(42)).value
-# always produces the same result for seed 42
+```eu
+rolls: random.map-m(random.int, [6, 6])(random.stream(42)).value  # => [1, 1]
 ```
 
 ### How the state monad works
 
 Under the hood, `random.return` and `random.bind` are:
 
-```eu,notest
+```eu
 # return: wrap a pure value as a do-nothing action
 random-ret(v, stream): { value: v, rest: stream }
 
@@ -8293,7 +8331,7 @@ The `do` monad (from `lib/do.eu`) combines them. It threads a
 `{ state, seed }` context alongside IO, so one `{ :do ... }` block can
 use every capability as a native `do.*` action. Import it with:
 
-```eu,notest
+```eu
 { import: "do.eu" }
 ```
 
@@ -8313,7 +8351,7 @@ come from `monad(do)`.
 
 ### Worked example
 
-```eu,notest
+```eu,io
 { import: "do.eu" }
 
 gather: { :do
@@ -8363,11 +8401,22 @@ The state monad's lens operators `=!` (set) and `%!` (modify) produce
 state actions, so they work inside a `do` block through the terse lift —
 no new operators:
 
-```eu,notest
-{ :do
+```eu,io
+{ import: ["do.eu", "state.eu"] }
+
+tally: { :do
   _: do.st(:count =! 0)
   _: do.st(:total %! (+ 1))
-}
+  state: do.get
+}.(state)
+
+` :main
+main: do.eval(tally, { state: { count: 5, total: 5 }, seed: random.stream(42) })
+```
+
+```yaml
+count: 0
+total: 6
 ```
 
 ### `:let` and `:for` compose by nesting
@@ -8390,7 +8439,7 @@ flat list of all the combinations.
 
 The simplest use — apply an expression to each element of a list:
 
-```eu,notest
+```eu
 { :for x: [1, 2, 3] }.(x * 2)    # => [2, 4, 6]
 ```
 
@@ -8401,7 +8450,7 @@ form scales better when the transformation involves multiple steps.
 
 Multiple bindings produce all combinations:
 
-```eu,notest
+```eu
 { :for x: [1, 2], y: [10, 20] }.(x + y)
 # => [11, 21, 12, 22]
 ```
@@ -8410,7 +8459,7 @@ Multiple bindings produce all combinations:
 
 Later bindings can depend on earlier ones:
 
-```eu,notest
+```eu
 { :for x: [1, 2, 3], y: [x, x * 10] }.(y)
 # => [1, 10, 2, 20, 3, 30]
 ```
@@ -8421,14 +8470,14 @@ Bind to a filtered singleton list — `[x] filter(pred?)` returns
 `[x]` when the predicate holds (continue) or `[]` when it doesn't
 (eliminate that branch):
 
-```eu,notest
+```eu
 { :for x: [1, 2, 3, 4, 5], _: [x] filter(> 3) }.(x)
 # => [4, 5]
 ```
 
 Filter and rebind in one step:
 
-```eu,notest
+```eu
 { :for x: [1, "two", 3], n: [x] filter(number?) }.(n * 10)
 # => [10, 30]
 ```
@@ -8438,7 +8487,7 @@ Filter and rebind in one step:
 Without an explicit return expression, the block synthesises a list
 of blocks from the non-underscore bindings:
 
-```eu,notest
+```eu
 { :for x: [:a, :b], y: [1, 2] }
 # => [{x: :a, y: 1}, {x: :a, y: 2}, {x: :b, y: 1}, {x: :b, y: 2}]
 ```
@@ -8448,14 +8497,14 @@ of blocks from the non-underscore bindings:
 The list monad's `bind` is `mapcat` (flatMap) and `return` wraps a
 value in a singleton list:
 
-```eu,notest
+```text,notest
 for.bind(m, f): m mapcat(f)
 for.return(v): [v]
 ```
 
 `for.sequence` produces cartesian products of lists:
 
-```eu,notest
+```eu
 for.sequence[[1, 2], [3, 4]]
 # => [[1, 3], [1, 4], [2, 3], [2, 4]]
 ```
@@ -8484,7 +8533,7 @@ example: id-monad.map-m(inc, [1, 2, 3])
 A more useful example — a "maybe" monad where `null` short-circuits
 the computation:
 
-```eu,notest
+```eu
 ` :suppress
 maybe-return(v): v
 
@@ -8497,7 +8546,7 @@ maybe: monad{bind: maybe-bind, return: maybe-return}
 safe-head(xs): if(xs nil?, null, xs head)
 
 # Chain operations that may return null — short-circuits on first null
-result: maybe.bind(safe-head([]), inc)   # => null (list was empty)
+result: maybe.bind(safe-head([]), inc)   # => null
 ok:     maybe.bind(safe-head([42]), inc) # => 43
 ```
 
@@ -8805,15 +8854,16 @@ easy to make and hard to debug:
 - **Annotating a function as something else.** `f(x)` cannot be a
   `number`, and `f(x, y)` cannot be a `number -> number`.
 - **Passing an IO action where a plain value is expected.** `io.shell`
-  returns an `IO({..})`, not a block. Accessing `.stdout` on the action
-  itself is a common mistake the checker flags immediately.
+  returns an `IO({..})`, not a block. Passing the action itself to a
+  function that wants a block or a string warns. Looking up `.stdout` on it
+  with a dot does not warn yet: that is an error when the program runs.
 - **Accessing a missing or misspelled field on a block.** If you have
   a block typed as `{name: string, age: number}`, accessing `.naem` is
   a warning.
 - **Type mismatches in pipelines.** Piping a `string` into a function
   expecting `number` produces a clear warning with a source location.
-- **Wrong lens composition.** `Lens(a, b)` composed with
-  `Lens(c, d)` requires `b = c`; the checker catches the mismatch.
+- **Using a lens on the wrong data.** `view(ix(0), { a: 1 })` warns,
+  because `ix(0)` looks into a list.
 - **Composing a number as a function.** `(-1)` is the number -1, not
   a section, so `(+ 1) ; (-1)` composes a number. The checker flags
   the operand and says how to write the section: `(- 1)` or `(_ - 1)`.
@@ -8842,7 +8892,7 @@ your pipelines automatically.
 
 Annotations live in declaration metadata alongside doc strings:
 
-```eu,notest
+```eu
 ` { doc: "`double(x)` - double a number."
     type: s"number -> number" }
 double(x): x * 2
@@ -8861,7 +8911,7 @@ is not a type: it is ignored, with a warning that says so.
 
 ### Simple annotations
 
-```eu,notest
+```eu
 ` { type: s"number -> number" }
 square(x): x * x
 
@@ -8876,7 +8926,7 @@ total: foldl(+, 0)
 
 Operators use the same metadata syntax:
 
-```eu,notest
+```eu
 ` { doc: "`x |> f` - pipe x into f."
     type: s"a -> (a -> b) -> b"
     associates: :left
@@ -8890,7 +8940,8 @@ An operator you define is checked as a function is: its body against its
 The prelude's operators are checked in the same way, wherever they
 appear: `5 + "a"`, `xs map(+ "a")` and `str.of ; (+ 1)` all warn.
 
-```
+```console
+$ eu check m.eu
 warning: type mismatch calling '+': no matching overload
   ┌─ m.eu:1:8
   │
@@ -8912,7 +8963,16 @@ remembered. `inc ; 5` warns, since `;` composes two functions, and when
 the value is later called, the runtime error names it and points back at
 the operand it came from, however far away the call is:
 
-```
+```console,fails
+$ eu m.eu
+warning: type mismatch calling ';': no matching overload
+  ┌─ m.eu:1:13
+  │
+1 │ f: (+ 1) ; (-1)
+  │             ^^ expected a → b | Lens(c, a) | Traversal(c, a), found number
+  │
+  = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
+
 error: tried to call the number -1 as a function
   help: only functions and blocks can be called with arguments
   ┌─ m.eu:2:4
@@ -8923,6 +8983,8 @@ error: tried to call the number -1 as a function
   │    ^^^^
   │
   = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
+  = while evaluating (outermost first):
+    - x at m.eu:2:4
 ```
 
 ---
@@ -8954,7 +9016,7 @@ subtypes of their corresponding primitive:
 Literal types are most useful in **discriminated unions** — type aliases
 where a tag field distinguishes variants:
 
-```eu,notest
+```eu
 { types: { Shape: c"\{type: \"circle\", radius: number, ..\} | \{type: \"rect\", w: number, h: number, ..\}" } }
 ```
 
@@ -8980,20 +9042,23 @@ tighter, so a union in *argument* position needs brackets.
 (see *Unions* below); the one-argument reading is
 `("circle" | "rect") -> bool`.
 
-```eu,notest
+```eu
 # Literal string union as an argument: c-string escapes, bracketed union.
 ` { type: c"(\"circle\" | \"rect\") -> bool" }
-is-shape-name(s): s = "circle" or s = "rect"
+shape-name?(s): s = "circle" ∨ s = "rect"
 
 # Literal symbol union: no escaping needed, still bracketed.
 ` { type: s"(:ok | :err) -> bool" }
 ok?(status): status = :ok
+
+"rect" shape-name?  # => true
+:err ok?            # => false
 ```
 
 Most often you name the union in a `types:` alias, which avoids the
 bracketing at the use site — the alias name is a single token:
 
-```eu,notest
+```eu
 { types: { Status: c"\"ok\" | \"err\"" } }
 
 ` { type: s"Status -> bool" }
@@ -9004,7 +9069,7 @@ ok?(s): s = "ok"
 
 `[T]` is a homogeneous list of `T`:
 
-```eu,notest
+```eu
 ` { type: s"[number] -> [string]" }
 to-strings: map(str.of)
 
@@ -9042,15 +9107,17 @@ Tuples use parentheses with commas:
 Tuples appear naturally in lens element types and in functions like
 `discriminate` that return pairs:
 
-```eu,notest
+```eu
 ` { type: s"(a -> bool) -> [a] -> ([a], [a])" }
-discriminate: ...
+split-by(p, xs): [xs filter(p), xs remove(p)]
+
+[1, 2, 3] split-by(> 1)  # => [[2, 3], [1]]
 ```
 
 `head` on a `Tuple([A, B, ...])` returns the precise first-element type `A`
 (not `A | B | ...`). `tail` returns `Tuple([B, ...])`:
 
-```eu,notest
+```eu
 [42, "hello"] head       # type: number
 [42, "hello"] tail head  # type: string
 ```
@@ -9078,31 +9145,43 @@ about such items, as it is elsewhere: it takes a `[number | string]` for a
 
 A length that is known, as that of a literal is, is checked:
 
-```eu,notest
+```eu,warns
 ` { type: s"(number, number) -> number" }
 gap(p): (p second) - (p first)
 
-[1, 5] map(inc) gap       # accepted: [number] may be a pair
-[1, 5, 9] gap             # warning: found (number, number, number)
-["a", "b"] map(identity) gap   # warning: found ["a" | "b"]
-[] gap                    # warning: found [never]
+[1, 5] map(inc) gap  # => 4
+[1, 5, 9] gap        # warns: three numbers are not a pair
 ```
+
+```text
+warning: type mismatch calling 'gap'
+...
+```
+
+The first call is accepted, because a `[number]` may be a pair. A list of the
+wrong items, such as `["a", "b"] map(identity) gap`, warns too: its type is
+`["a" | "b"]`. So does `[] gap`, as an empty list is no pair.
 
 A type variable that meets lists of different lengths stands for a list that may
 be any of them:
 
-```eu,notest
+```eu
 ` { type: s"a -> a -> a" }
 either(x, y): x
 
-either([1, 2], [1, 2, 3])   # type: [number, number, number…]
+either([1, 2], [1, 2, 3])  # => [1, 2]
 ```
+
+Here `a` is `[number, number, number…]`. A variable that a function must be given
+does not change once the function has been seen: after `pair` for an `a -> any`,
+where `pair` takes a `(number, number)`, a list of three warns. So a function is
+best put before the values that it is to take.
 
 The named pair accessors `first`/`key` (index 0) and `second`/`value` (index 1)
 are also precise on `Tuple` — the checker recognises their `head ∘ tail^n`
 composition as a **projection** and returns the exact element type:
 
-```eu,notest
+```eu
 pair: ["alice", 42]
 pair key    # type: string  (index 0)
 pair value  # type: number  (index 1)
@@ -9118,7 +9197,7 @@ filtered after its tag and attributes are dropped. A binding that is
 just `drop(n)` for a literal `n` (or an alias of one) is treated the same
 way:
 
-```eu,notest
+```eu
 el: [:item, {}, [:a, {}], [:b, {}]]
 content: drop(2)
 el drop(2)   # type: ((:a, {..}), (:b, {..}))
@@ -9147,7 +9226,7 @@ type **without** a trailing ellipsis is an error — fixed tuples remain `(A, B)
 
 The canonical use is the hiccup/markup element shape `[tag, attrs, …content]`:
 
-```eu,notest
+```eu
 { types: { Element: s"[symbol, block, (string | Element)…]" } }
 
 ` { type: s"Element → symbol" }
@@ -9190,7 +9269,7 @@ Records describe the shape of blocks:
 | `{..r, ..s}`     | row concatenation — union of row `r` and row `s`    |
 | `block`          | any block (no known shape)                          |
 
-```eu,notest
+```eu
 ` { type: s"{name: string, age: number, ..} -> string" }
 greet-person(p): "Hello, {p.name}!"
 ```
@@ -9203,12 +9282,17 @@ argument and inside a list or another record. `validate` applies the same rule
 to data when the program runs ([Structural Contracts](contracts.md)). Write `..`
 when more fields are welcome:
 
-```eu,notest
+```eu,warns
 ` { type: s"{host: string}" }
 closed: { host: "a", port: 80 }   # warning: expected {host: string}
 
 ` { type: s"{host: string, ..}" }
 open: { host: "a", port: 80 }     # accepted
+```
+
+```text
+warning: expression type does not match annotation
+...
 ```
 
 The checker warns about fields it knows of. A value whose type is itself open,
@@ -9220,13 +9304,18 @@ have no other field.
 When `lookup(:key, block)` is called with a **literal symbol** key, the checker
 resolves the field type precisely:
 
-```eu,notest
+```eu,fails
 ` { type: "!{{name: string, age: number}}" }
 person: { name: "Alice", age: 30 }
 
 lookup(:name, person)   # type: string  (precise)
 lookup(:age, person)    # type: number  (precise)
-lookup(:naem, person)   # warning: unknown record key :naem (key typo in closed record)
+lookup(:naem, person)   # a key typo in a closed record
+```
+
+```text
+warning: unknown record key :naem
+...
 ```
 
 - **Closed record + known key** → exact field type.
@@ -9241,7 +9330,7 @@ lookup(:naem, person)   # warning: unknown record key :naem (key typo in closed 
 the same type `T`. Use this when you know what the values are but not what
 the keys are:
 
-```eu,notest
+```eu
 ` { type: s"block(number)" }
 scores: { alice: 95 bob: 87 carol: 92 }
 ```
@@ -9275,9 +9364,11 @@ type `k` and values of type `v`. It is a different type from the block type
 so `dict(k, v)` is covariant in both parameters: a `dict(number, never)` is
 a `dict(number, string)`.
 
-```eu,notest
-` { type: s"dict([number], number)" }
+```eu
+` { type: s"dict([number], number)" export: :suppress }
 dist: dict.of[[[0, 0], 0]]
+
+dist dict.get([0, 0])  # => 0
 ```
 
 The `dict` functions carry these types, for example:
@@ -9329,7 +9420,7 @@ third: "eucalypt" str.letters vec.of letter-at(2) //=> "c"
 **Named row variables** allow functions that preserve the shape of records
 they do not inspect. The `merge` function is annotated:
 
-```eu,notest
+```eu
 ` { type: s"{..r} -> {..s} -> {..r, ..s}" }
 merge: __MERGE
 ```
@@ -9342,7 +9433,7 @@ with a named row in its type is applied to a concrete record, the
 checker unifies the known fields and binds the row variable to the
 remaining fields.
 
-#### Inference for unannotated block combinators (B9)
+#### Inference for unannotated block combinators
 
 When a lambda parameter is **used as a block** — projected (`.field`),
 merged (the prelude's `merge`), or passed to a block-typed function — the
@@ -9351,7 +9442,7 @@ without an explicit `type:` annotation. A function of your own named
 `merge` is not the prelude's, so its arguments acquire no block
 requirement.
 
-```eu,notest
+```eu
 # No annotation needed — f infers {..r} -> {..s} -> {..r, ..s}
 f(a, b): a merge(b)
 
@@ -9372,7 +9463,7 @@ second under `x block? not`), the second argument of `and(x block?, …)`,
 or the second argument of `or(x block? not, …)`. `cond` clauses are not
 recognised:
 
-```eu,notest
+```eu
 h(x): x block? then(x.a, 0)
 h(3)           # no warning: x.a only runs for a block
 ```
@@ -9384,7 +9475,7 @@ the guarded branch, still counts.
 
 Arrow `->` is right-associative. Multi-argument functions are curried:
 
-```eu,notest
+```eu
 # a -> b -> c  means  a -> (b -> c)
 ` { type: s"a -> b -> a" }
 const(k, _): k
@@ -9394,13 +9485,17 @@ const(k, _): k
 
 `|` expresses "either type". Useful for overloaded functions:
 
-```eu,notest
+```eu
 ` { type: s"number -> number | string -> string" }
-to-upper-or-double: ...
+to-upper-or-double(x): if(x number?, x * 2, x str.to-upper)
+
+to-upper-or-double(4)    # => 8
+to-upper-or-double("a")  # => "A"
 ```
 
 Overloaded operators use union types:
-```
+
+```text,notest
 +   : number -> number -> number | array -> array -> array
       | array -> number -> array | number -> array -> array
 <   : number -> number -> bool | string -> string -> bool | symbol -> symbol -> bool
@@ -9413,12 +9508,17 @@ When an argument may be of several types, each must suit an overload. So must
 the arguments after it, whichever type it is, and the result may be that of any
 of those overloads:
 
-```eu,notest
+```eu,warns
 ` { type: s"(number | string) → bool" }
 f(x): x < 1       # warns: a string cannot be compared with 1
 
 ` { type: s"(number | array) → (number | array)" }
 g(x): x + 1       # a number or an array
+```
+
+```text
+warning: type mismatch calling '<': no matching overload
+...
 ```
 
 ### Recursive types
@@ -9428,11 +9528,11 @@ The type checker resolves it to an equirecursive `μ`-type automatically —
 no special syntax is needed. Define recursive aliases with the `types:`
 metadata key:
 
-```eu,notest
+```eu
 { types: { Json: s"number | string | bool | null | [Json] | block(Json)" } }
 
 ` { type: s"Json → string" }
-describe: str.from
+describe: str.of
 ```
 
 `Json` unfolds to `number | string | bool | null | [Json] | block(Json)`,
@@ -9445,7 +9545,7 @@ the natural place for type aliases shared across a whole file. Declaration
 metadata (with `` ` ``) can also carry a `types:` block to scope aliases
 to a single binding:
 
-```eu,notest
+```eu
 ` { types: { Tree: s"{value: number, children: [Tree]}" } }
 root: { value: 1, children: [] }
 ```
@@ -9458,9 +9558,9 @@ the first alias expanded in an annotation becomes the outer `μ` binder.
 Lowercase identifiers are type variables, universally quantified at
 the declaration level:
 
-```eu,notest
+```eu
 ` { type: s"(a -> b) -> [a] -> [b]" }
-map: ...
+my-map(f, xs): if(xs nil?, [], cons(f(xs head), my-map(f, xs tail)))
 ```
 
 At call sites, type variables are instantiated from the argument types.
@@ -9488,9 +9588,9 @@ of a type constructor:
 
 Declare a constructor variable with a kind annotation using `::`:
 
-```eu,notest
+```eu
 ` { type: s"forall (m :: * -> *) a. m a -> m a" }
-hk-id: ...
+hk-id(x): x
 ```
 
 Without a kind annotation, type variables default to kind `*` (ordinary
@@ -9523,7 +9623,7 @@ and `State` all have kind `* -> *`.  `Lens` and `Traversal` have kind
 
 `T?` is short for `T | null`, and a warning writes that union as `T?`:
 
-```eu,notest
+```eu,warns
 ` { type: s"number → string?" }
 name(n): (n = 1) then("one", null)
 
@@ -9531,6 +9631,11 @@ name(n): (n = 1) then("one", null)
 size(s): s str.letters count
 
 result: size(name(1))   # warning: expected string, found string?
+```
+
+```text
+warning: type mismatch calling 'size'
+...
 ```
 
 An optional field is something else: in `{port?: number}` the key may be absent,
@@ -9546,7 +9651,7 @@ functions**.
 
 Their type signatures end in `!`:
 
-```
+```text
 nth      : number → [a] → a!         # may raise an error if index out of range
 parse-as : symbol → string → any!    # may raise an error if string is not valid
 lookup   : symbol → block(a) → a!     # may raise an error if key not found
@@ -9555,7 +9660,7 @@ lookup   : symbol → block(a) → a!     # may raise an error if key not found
 `T!` is short for `T | ExecutionError`.  The two forms are
 completely interchangeable in type annotations:
 
-```eu,notest
+```eu
 ` { type: s"number → [a] → a!" }
 safe-nth(n, l): l nth(n)       # explicitly partial
 
@@ -9568,19 +9673,32 @@ also-safe-nth(n, l): l nth(n)  # identical — same type, different spelling
 only when a partial result is used in a position that has been explicitly
 annotated as total:
 
-```eu,notest
+```eu,warns
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number!
+result: [1, 2, 3] nth(0)
+```
+
+```text
+warning: expression type does not match annotation
+  ┌─ example.eu:2:1
+  │
+2 │ result: [1, 2, 3] nth(0)
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number!
 ```
 
 The prelude is annotated, so a parameter such as the `number` of `inc` is such a
 position. A type variable is not: in a call it stands for any type, `T!`
 included, and the result is then a `T!` too.
 
-```eu,notest
+```eu,warns
 xs: [1, 2, 3]
 same: xs nth(0) identity   # no warning: identity is a → a, so this is a number!
 next: xs nth(0) inc        # warning: expected number, found number!
+```
+
+```text
+warning: type mismatch calling 'inc'
+...
 ```
 
 In the body of your own function, a type variable of its annotation stands for a
@@ -9590,7 +9708,7 @@ annotation: `cons(xs nth(0), xs)` as the body of an `[a] → [a]` does not warn.
 
 `xs !! 0` does not warn: the type of `!!` leaves out that it may fail.
 
-Functions that A6 made total by input refinement (`head`/`tail` require
+Functions that are total by input refinement (`head`/`tail` require
 `NonEmpty([a])`) are **not** partial — they keep their total types.
 `T!` documents the *residual* partiality that refinement cannot remove.
 
@@ -9609,13 +9727,23 @@ genuinely distinct from the values they produce.
 This is the type checker's most valuable capability: catching the
 common mistake of treating an IO action as its result:
 
-```eu,notest
-# WRONG: io.shell returns IO(block), not block
-result: io.shell("echo hello")
-name: result.stdout              # warning: IO(block) has no field .stdout
+```eu,fails
+# WRONG: io.shell returns an IO({..}), not a block
+name: io.shell("echo hello") lookup(:stdout)
+```
 
+```text
+warning: type mismatch calling 'lookup'
+  ┌─ example.eu:2:7
+  │
+2 │ name: io.shell("echo hello") lookup(:stdout)
+  │       ^^^^^^^^^^^^^^^^^^^^^^ expected {..}, found IO({..})
+...
+```
+
+```eu,io
 # RIGHT: extract fields inside the monad
-name: io.shell("echo hello") io.map(_.stdout)  # IO(string) ✓
+io.shell("echo hello") io.map(_.stdout)  # => c"hello\n"
 ```
 
 The prelude IO functions are typed:
@@ -9644,17 +9772,27 @@ monad layer and gives the bound name the result type.
 ### The list monad: `{ :for ... }`
 
 The `for` namespace is the list monad. Binding a name draws elements
-from a list, so the bound variable gets the list's element type:
+from a list, so the bound variable gets the list's element type. Here `x` is
+a number and `s` a string:
 
-```eu,notest
-{ :for x: [1, 2, 3] }.(x * 2)   # x : number  ✓
-{ :for s: ["a", "b"] }.(s)       # s : string  ✓
+```eu
+{ :for x: [1, 2, 3] }.(x * 2)   # => [2, 4, 6]
+{ :for s: ["a", "b"] }.(s)       # => ["a", "b"]
 ```
 
 If you bind a non-list, `eu check` warns:
 
-```eu,notest
-{ :for x: 42 }.(x)   # warning: binding in :for block must be [a], got number
+```eu,fails
+{ :for x: 42 }.(x)
+```
+
+```text
+warning: expression type does not match annotation
+  ┌─ '{ :for x: 42 }.(x)':1:8
+  │
+1 │ { :for x: 42 }.(x)
+  │        ^ expected [a], found number
+...
 ```
 
 ### The IO monad: `{ :io ... }`
@@ -9662,7 +9800,7 @@ If you bind a non-list, `eu check` warns:
 The `io` namespace is typed with `IO(a)`. Each binding must be an IO
 action; the bound variable gets the inner type:
 
-```eu,notest
+```eu,io
 { :io
   r: io.shell("echo hello")   # r : block  (IO(block) unwrapped)
   _: io.check(r)
@@ -9672,10 +9810,18 @@ action; the bound variable gets the inner type:
 The most common mistake the checker catches is binding a plain value
 instead of an IO action:
 
-```eu,notest
+```eu,io,fails
 { :io
-  cmd: 42                     # warning: expected IO(a), got number
+  cmd: 42
 }.(cmd)
+```
+
+```text
+warning: expression type does not match annotation
+...
+2 │   cmd: 42
+  │   ^^^ expected IO(a), found number
+...
 ```
 
 ### The state monad: `{ :random ... }` and `{ :state ... }`
@@ -9684,8 +9830,8 @@ State monads wrap actions as functions of a state value. The checker
 validates that each binding is a valid monadic action for that namespace.
 Bound variables receive the result type (the `value` component):
 
-```eu,notest
-{ :random
+```eu
+roll: { :random
   d6:  random.int(6)     # d6  : number
   d20: random.int(20)    # d20 : number
 }.[d6, d20]
@@ -9696,7 +9842,7 @@ Bound variables receive the result type (the `value` component):
 `{ :let ... }` blocks use the identity monad — every binding is a plain
 value, so bound variables keep their inferred types directly:
 
-```eu,notest
+```eu
 { :let
   x: 1 + 1               # x : number
   s: str.of(x)           # s : string
@@ -9716,7 +9862,7 @@ cannot work out `m` from the call itself. It takes `m` from the
 binding's `monad:` metadata instead, which names the monad's wrapper
 type with `a` as the element:
 
-```eu,notest
+```eu
 ` { monad: s"[a]" }
 my-for: monad({bind(m, f): m mapcat(f), return(v): [v]})
 ```
@@ -9724,11 +9870,21 @@ my-for: monad({bind(m, f): m mapcat(f), return(v): [v]})
 Here `m` is the list constructor, so `my-for.map` is checked as
 `(a → b) → [a] → [b]` and misuse warns:
 
-```eu,notest
-my-for.map(inc, 41)          # warning: expected [number], found number
-io.map(inc, 41)              # warning: expected IO(number), found number
-random.map(inc, 41)          # warning: expected any → {rest: any, value: number}, found number
+```eu,continues,fails
+my-for.map(inc, 41)
 ```
+
+```text
+warning: argument type does not match function parameter
+  ┌─ 'my-for.map(inc, 41)':1:17
+  │
+1 │ my-for.map(inc, 41)
+  │                 ^^ expected [number], found number
+...
+```
+
+The monads of the prelude are checked in the same way: `io.map(inc, 41)`
+warns that an `IO(number)` is expected.
 
 Other type variables in the metadata, such as `stream` in the random
 monad's `stream → {value: a, rest: stream}`, are not fixed by it and
@@ -9779,32 +9935,34 @@ The lens library is typed with two opaque type constructors:
 
 `Lens(a, b)` is a subtype of `Traversal(a, b)`.
 
-```eu,notest
-` { type: s"symbol -> Lens(block, any)" }
-at(key, k): ...
-
-` { type: s"number -> Lens([a], a)" }
-ix(n, k): ...
-
-` { type: s"Lens(a, b) -> a -> b" }
-view(lens, data): ...
-
-` { type: s"Lens(a, b) | Traversal(a, b) -> (b -> b) -> a -> a" }
-over(lens, fn, data): ...
-```
+| Function | Type |
+|---|---|
+| `at(key)` | `symbol -> Lens(block, any)` |
+| `ix(n)` | `number -> Lens([a], a)` |
+| `view(lens, data)` | `Lens(a, b) -> a -> b` |
+| `over(lens, fn, data)` | `Lens(a, b) \| Traversal(a, b) -> (b -> b) -> a -> a` |
 
 Composition of lenses via `∘` chains optic types:
 - `Lens(a, b) ∘ Lens(b, c)` → `Lens(a, c)`
 - `Lens(a, b) ∘ Traversal(b, c)` → `Traversal(a, c)`
 
-The checker catches broken compositions:
+The checker warns when a lens is used on data of another type. It does not
+yet check that the two sides of a `∘` fit together:
 
-```eu,notest
-# Works: a block → string → number (hypothetical)
-path: at(:name) ∘ at(:length)
+```eu,fails
+{ import: "lens.eu" }
 
-# Warning: Lens(block, any) ∘ ix(0) — ix expects [a], not any
-bad-path: at(:name) ∘ ix(0)
+host: at(:server) ∘ at(:host)
+wrong: { a: 1 } view(ix(0))
+```
+
+```text
+warning: argument type does not match function parameter
+  ┌─ example.eu:4:8
+  │
+4 │ wrong: { a: 1 } view(ix(0))
+  │        ^^^^^^^^ expected [a], found {a: number, ..}
+...
 ```
 
 ---
@@ -9814,7 +9972,7 @@ bad-path: at(:name) ∘ ix(0)
 For complex or repeated types, define aliases at the top of your file
 using unit metadata:
 
-```eu,notest
+```eu
 { import: "data.eu"
   types: { Person: s"{name: string, age: number, email: string | null, ..}"
            Response: s"{status: number, body: string | null}" } }
@@ -9829,7 +9987,7 @@ success?(r): r.status < 400
 Alternatively, use `type-def:` on a declaration to name the type of
 a canonical value:
 
-```eu,notest
+```eu
 ` { type-def: "Point" }
 origin: { x: 0, y: 0 }
 # Defines: Point = {x: number, y: number, ..}
@@ -9846,7 +10004,7 @@ the outer one means.
 
 Combine `type:` and `type-def:` to override inference:
 
-```eu,notest
+```eu
 ` { type-def: "Person"
     type: s"{name: string, age: number, email: string | null, ..}" }
 nobody: { name: "", age: 0, email: null }
@@ -9858,7 +10016,7 @@ nobody: { name: "", age: 0, email: null }
 
 Consider a small data processing pipeline with type annotations:
 
-```eu,notest
+```eu
 { types: { Record: s"{id: number, name: string, active: bool, ..}" } }
 
 ` { type: s"[Record] -> [Record]" }
@@ -9874,12 +10032,21 @@ summary(r): "[{r.id}] {r.name}"
 With these annotations in place, the checker can verify downstream
 code:
 
-```eu,notest
-# Warning: filter expects (a -> bool), but str.of has type any -> string
-bad: records filter(str.of)
+```eu,continues
+records: [{ id: 1 name: "a" active: true }, { id: 2 name: "b" active: false }]
 
 # Fine: map over active records, produce strings
-ok: records active-records map(summary)
+ok: records active-records map(summary)  # => ["[1] a"]
+```
+
+```eu,fails,continues
+# Wrong: filter expects (a -> bool), but str.of has type any -> string
+bad: records filter(str.of)
+```
+
+```text
+warning: type mismatch calling 'filter'
+...
 ```
 
 ---
@@ -9893,7 +10060,7 @@ key".
 In practice, open records are more useful because eucalypt blocks
 typically have variable shapes:
 
-```eu,notest
+```eu
 # Open: works with any block that has a .name field
 ` { type: s"{name: string, ..} -> string" }
 get-name(b): b.name
@@ -9914,7 +10081,7 @@ consistent types, but a field the annotation does not name is reported.
 This holds for a block on its own and for blocks inside a
 list literal, which check against a list of records element by element:
 
-```eu,notest
+```eu
 ` { type: s"number -> [{ r: number }]" }
 rows(d): [{ r: d }, { r: 0 }]
 ```
@@ -9933,18 +10100,20 @@ optional in the block's type and so may be absent.
 Functions within namespace blocks (`str`, `arr`, `set`, etc.) are
 annotated in the same way:
 
-```eu,notest
-str: {
+```eu
+text: {
   ` { type: s"any -> string" }
-  of: __STR
+  show: str.of
 
   ` { type: s"string -> number" }
-  len: __STR_LEN
+  len(s): s str.letters count
 }
+
+"abc" text.len  # => 3
 ```
 
 The checker synthesises the block's record type from its members, so
-`str.len` resolves to `string -> number` via standard record field
+`text.len` resolves to `string -> number` via standard record field
 lookup.
 
 ---
@@ -9954,12 +10123,12 @@ lookup.
 After a recognised branch on a type predicate, the checker narrows the
 tested variable's type within each branch:
 
-```eu,notest
+```eu
 # x : number | string | null
 # In the true branch, x is narrowed to `null`.
 # In the false branch, x is narrowed to `number | string` (null subtracted).
 ` { type: s"(number | string | null) -> string" }
-describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
+describe(x): if(x null?, "nothing", if(x string?, x, str.of(x)))
 ```
 
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
@@ -9979,7 +10148,7 @@ prelude's `nil?` and `complement`) narrows as the prelude's does.
 `nil?` narrows a `[T]` to `NonEmpty([T])` in the **false** branch (the
 list is non-empty), enabling `head` without a type warning:
 
-```eu,notest
+```eu
 ` { type: s"[number] -> number" }
 safe-head(xs): if(xs nil?, 0, xs head)   # no warning — xs is NonEmpty([number]) in false branch
 ```
@@ -9995,11 +10164,11 @@ not a local rebinding.
 first result whose condition is true. A trailing bare expression is the
 default:
 
-```eu,notest
+```eu
 classify(n): cond[n < 0 => "negative", n > 100 => "huge", "normal"]
 ```
 
-The `=>` operator (precedence 15, right-associative) builds a clause pair.
+The `=>` operator (precedence 15, left-associative) builds a clause pair.
 The Unicode alias `⇒` is equivalent. Both forms are recognised by the
 checker for flow-sensitive narrowing through each clause.
 
@@ -10039,7 +10208,7 @@ The type annotations discussed so far are consumed by the checker at
 predicate that validates data. The `reflect.eu` library provides that
 bridge. Import it the same way as any other library:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 ```
 
@@ -10050,10 +10219,13 @@ type language used in `type:` annotations — into a first-class
 **type-data** value. A type-data value renders as its canonical string
 form:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 t: s"{ name: string, age: number }"
-# t => "{age: number, name: string}"
+```
+
+```yaml
+t: "{age: number, name: string}"
 ```
 
 ### `to-data` and `from-data`
@@ -10063,13 +10235,13 @@ you can traverse with ordinary list and block functions. Each node is a
 list whose head is a `:t-*` symbol tag (`:t-prim`, `:t-list`, `:t-fn`,
 `:t-union`, `:t-record`, `:t-field`, `:t-tuple`, `:t-partial` for `T?`, `:t-fallible` for `T!`, and so on):
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 a: s"[number]" to-data
-# a => [:t-list, [:t-prim, :number]]
+# => [:t-list, [:t-prim, :number]]
 
 b: s"{ name: string }" to-data
-# b => [:t-record, { name: [:t-field, :required, [:t-prim, :string]] }, false]
+# => [:t-record, { name: [:t-field, :required, [:t-prim, :string]] }, false]
 ```
 
 The third element of a `:t-record` node is the record's **closedness**:
@@ -10085,14 +10257,17 @@ hand-written two-element `[:t-record, {…}]` remains valid and is read as
 `from-data(td)` is the inverse — it rebuilds a type-data value from such
 a tagged list, so the two round-trip:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 r: s"{ name: string, age: number }" to-data from-data
-# r => "{age: number, name: string}"
 
 # Constructing type-data by hand from tags:
 h: [:t-list, [:t-prim, :string]] from-data
-# h => "[string]"
+```
+
+```yaml
+r: "{age: number, name: string}"
+h: "[string]"
 ```
 
 `to-data` passes non-type-data values through unchanged, so it is safe to
@@ -10105,10 +10280,10 @@ string, without wrapping the result as a type-data value. Reach for it when
 you are already walking the tagged list and want to *name* the type you are
 looking at — for instance to tell a user what a value was expected to be:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 s: s"{ name: string, .. }" to-data type-str
-# s => "{name: string, ..}"
+# => "{{name: string, ..}}"
 ```
 
 `type-str` is total: a tag it does not recognise renders as `"any"` rather
@@ -10122,7 +10297,7 @@ pattern** — a predicate you can test data against at runtime. This is the
 most directly useful reflection operation: it turns a type into a schema
 check.
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 schema: s"{ name: string, age: number }" as-spec
 
@@ -10141,24 +10316,19 @@ named fields are checked. The mapping covers the common type forms:
 | `{ k: T, … }` record | each named field present and matching (open — extra keys ignored) |
 | `(A, B, …)` tuple | a list of exactly that length, element-wise |
 | `[A, B, C…]` prefix-list | `list?` of length ≥ the prefix, prefix element-wise, remainder matches the tail |
+| `T \| U` union | either `T` or `U` |
 | `T?` nullable | `null?` or `T` |
 | `T!` fallible | `T` |
 | `A → B` function | is a function (not yet saturated) |
 
 Nested forms compose as you would expect:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 spec: s"{ tags: [string] }" as-spec
 a: { tags: ["x", "y"] } match?(spec)   # => true
 b: { tags: [1, 2] }     match?(spec)   # => false
 ```
-
-> **Known limitation**: `as-spec` on a **union** type
-> (`s"number | string"`) currently produces a predicate that never
-> matches — a known defect. Until it is fixed, build a
-> union validator directly, e.g. `v number? or v string?`, rather than via
-> `as-spec`.
 
 ## Summary
 
@@ -10209,7 +10379,7 @@ ordinary `s"…"` type literal — the same type language as `type:`
 annotations — apply it where the data comes in, and get back a precise
 account of what does not conform.
 
-```eu,notest
+```eu
 { import: ["contract.eu", "cfg=config.yaml"] }
 
 schema: s"{ name: string, port: number, tags?: [string] }"
@@ -10248,7 +10418,7 @@ Both take the receiver last, so both read naturally in a pipeline:
 
 Import them with:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 ```
 
@@ -10256,7 +10426,7 @@ Import them with:
 
 Given `servers.yaml`:
 
-```yaml
+```yaml,file=servers.yaml
 servers:
   - host: "a.example.com"
     port: 8080
@@ -10270,7 +10440,7 @@ debug: true
 
 and the spec:
 
-```eu,notest
+```eu
 { import: ["contract.eu", "data=servers.yaml"] }
 
 schema: s"{ servers: [{ host: string, port: number }] }"
@@ -10278,21 +10448,24 @@ schema: s"{ servers: [{ host: string, port: number }] }"
 report: data validate(schema)
 ```
 
-`report` is:
+the output is:
 
 ```yaml
-- path: "servers[2].port"
-  kind: type-mismatch
-  expected: "number"
-  found: "string"
-- path: "servers[3]"
-  kind: missing
-  expected: "host"
-  found: absent
-- path: ""
-  kind: unexpected
-  expected: closed
-  found: [debug]
+schema: "{servers: [{host: string, port: number}]}"
+report:
+  - path: "servers[2].port"
+    kind: type-mismatch
+    expected: number
+    found: string
+  - path: "servers[3]"
+    kind: missing
+    expected: host
+    found: absent
+  - path: ""
+    kind: unexpected
+    expected: closed
+    found:
+      - debug
 ```
 
 Three separate faults, three separate entries — every violation is
@@ -10335,13 +10508,13 @@ source: a path containing an index does not evaluate as written, because
 indexing. To navigate to the offending value, translate the path — a field
 step is `.name` or `lookup(:name)`, and an index step is `nth(2)`:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 # For the path "servers[2].port" — note the parentheses, since `.` binds
 # tighter than catenation.
-v: (data.servers nth(2)).port
-l: data view(‹:servers 2 :port›)
+v: (data.servers nth(2)).port     # => "7070"
+l: data view(‹:servers 2 :port›)  # => "7070"
 ```
 
 An index-free path *is* a usable `.`-chain (`server.port`), which is why
@@ -10355,15 +10528,18 @@ looks the same with or without the check.
 
 When the data does not conform it raises:
 
-```text
+```console,fails
+$ eu deploy.eu
 error[EU-EVAL-CONTRACT]: contract violation: 2 violations against {name: string, port: number}
-  ┌─ deploy.eu:7:39
+  ┌─ deploy.eu:7:52
   │
-7 │ config: { name: "web", port: "8080" } ensure(schema)
-  │                                       ^^^^^^^^^^^^^^
+7 │ config: { name: "web", port: "8080", debug: true } ensure(schema)
+  │                                                    ^^^^^^^^^^^^^^
   │
   = port: expected number, found string
   = (root): unexpected keys: debug
+  = while evaluating (outermost first):
+    - config at deploy.eu:7:52
 ```
 
 Two locators, doing two different jobs. The **source location** is meant to
@@ -10389,13 +10565,15 @@ branch is lazy, so nothing is rendered when there is nothing to report.
 A spec literal means the **same thing** statically and at runtime. In both,
 `s"{a: number}"` is a closed record, which rejects any field it does not name:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 
 data: { a: 1, b: 2 }
 
-closed: data validate(s"{a: number}")       # one :unexpected entry for b
-open:   data validate(s"{a: number, ..}")   # []
+# One :unexpected entry, for b
+closed: data validate(s"{a: number}") map(.kind)  # => [:unexpected]
+
+open: data validate(s"{a: number, ..}")  # => []
 ```
 
 Adding `..` — or a named row variable, `..r`, which means the same thing to
@@ -10407,26 +10585,33 @@ the open form unless you genuinely want to be told about extras.
 
 `k?: T` means *absent is fine, present must match*:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 
 schema: s"{ host: string, port?: number }"
 
-a: { host: "x" }              validate(schema)   # [] — absence is conformant
-b: { host: "x", port: 80 }    validate(schema)   # [] — present and correct
-c: { host: "x", port: "80" }  validate(schema)   # one :type-mismatch at "port"
+# Absence is conformant
+a: { host: "x" } validate(schema)  # => []
+
+# Present and correct
+b: { host: "x", port: 80 } validate(schema)  # => []
+
+# One :type-mismatch, at "port"
+c: { host: "x", port: "80" } validate(schema) map(.kind)  # => [:type-mismatch]
 ```
 
 A field that is there and may be null is `k: T?`. `T?` means null or `T`, here as
 in an annotation:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 
 schema: s"{ host: string, port: number? }"
 
-a: { host: "x", port: null }  validate(schema)   # []
-b: { host: "x" }              validate(schema)   # one :missing entry for port
+a: { host: "x", port: null } validate(schema)  # => []
+
+# One :missing entry, for port
+b: { host: "x" } validate(schema) map(.kind)  # => [:missing]
 ```
 
 `T!`, a `T` whose evaluation may fail, is checked as `T`: if the evaluation does
@@ -10462,10 +10647,14 @@ A typo in a *schema* is a program bug, not a data problem, so it must not
 appear in the report — otherwise it would send you to inspect the wrong
 file. `validate` raises when its first argument is not a type spec at all:
 
-```eu,notest
+```eu,fails
 { import: "contract.eu" }
 r: { a: 1 } validate({ not: "a spec" })
-# error: validate: not a type spec
+```
+
+```text
+error: validate: not a type spec
+...
 ```
 
 That is a different error from a contract violation, distinguishable both
@@ -10483,11 +10672,14 @@ the program runs. The type checker reports it, as `unknown type 'nubmer'`
 `as-spec` and `match?` are unchanged and still available. The difference is
 what you get back:
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 
-data match?(spec as-spec)   # a bare boolean
-data validate(spec)         # a located account of what is wrong
+# A bare boolean
+data match?(spec as-spec)  # => true
+
+# A located account of what is wrong, which here is nothing
+data validate(spec)  # => []
 ```
 
 `match?` is the right tool for a branch; `validate` is the right tool for a
@@ -11456,14 +11648,17 @@ result: (2 > 1) //!  # returns true; on failure, returns false and prints to std
 
 Use `▶` (U+25B6) to print any value to stderr and return it transparently:
 
-```eu,notest
-x + ▶y                    # debug y inline, return y unchanged
-data map(f) ▶head         # debug head in a pipeline
+```eu
+# Print y inline, and return it unchanged
+x + ▶y  # => 3
+
+# Print the function `head` in a pipeline
+data map(f) ▶head  # => 2
 ```
 
 For labelled output or pipeline use, prefer `dbg`:
 
-```eu,notest
+```eu
 value dbg{}                   # prints: ▶ <repr>
 value dbg{label: "here"}      # prints: ▶ here: <repr>
 ```
@@ -11630,9 +11825,9 @@ result: [3, 1, 2] set.of drain
 
 ```yaml
 result:
-- 1
-- 2
-- 3
+  - 1
+  - 2
+  - 3
 ```
 
 ### Set Algebra
@@ -11640,43 +11835,25 @@ result:
 **Union:**
 
 ```eu
-a: [1, 2] set.from-list
-b: [2, 3] set.from-list
-result: a set.union(b) set.to-list
-```
-
-```yaml
-result:
-- 1
-- 2
-- 3
+a: [1, 2] set.of
+b: [2, 3] set.of
+a set.union(b) set.to-list  # => [1, 2, 3]
 ```
 
 **Intersection:**
 
 ```eu
-a: [1, 2, 3] set.from-list
-b: [2, 3, 4] set.from-list
-result: a set.intersect(b) set.to-list
-```
-
-```yaml
-result:
-- 2
-- 3
+a: [1, 2, 3] set.of
+b: [2, 3, 4] set.of
+a set.intersect(b) set.to-list  # => [2, 3]
 ```
 
 **Difference:**
 
 ```eu
-a: [1, 2, 3] set.from-list
-b: [2, 3] set.from-list
-result: a set.diff(b) set.to-list
-```
-
-```yaml
-result:
-- 1
+a: [1, 2, 3] set.of
+b: [2, 3] set.of
+a set.diff(b) set.to-list  # => [1]
 ```
 
 **Operators:** `∪`, `∩` and `∖` are operator forms of union,
@@ -11688,18 +11865,8 @@ as in mathematics, and all three bind tighter than the comparisons:
 a: [1, 2, 3] set.from-list
 b: [2, 3, 4] set.from-list
 c: [3, 4, 5] set.from-list
-union: (a ∪ b ∩ c) set.to-list
-difference: (a ∖ b) set.to-list
-```
-
-```yaml
-union:
-- 1
-- 2
-- 3
-- 4
-difference:
-- 1
+(a ∪ b ∩ c) set.to-list  # => [1, 2, 3, 4]
+(a ∖ b) set.to-list  # => [1]
 ```
 
 **Subset and superset:** `a ⊆ b` is true when every element of `a` is
@@ -11710,15 +11877,9 @@ form is `set.subset?`, which takes its subject last, so
 ```eu
 a: [1, 2] set.from-list
 b: [1, 2, 3] set.from-list
-sub: a ⊆ b
-super: a ⊇ b
-piped: a set.subset?(b)
-```
-
-```yaml
-sub: true
-super: false
-piped: true
+a ⊆ b  # => true
+a ⊇ b  # => false
+a set.subset?(b)  # => true
 ```
 
 ## Deep Find
@@ -11879,25 +12040,25 @@ by-length: words qsort(shorter)
 
 ```yaml
 words:
-- one
-- two
-- three
-- four
-- five
-- six
+  - one
+  - two
+  - three
+  - four
+  - five
+  - six
 by-length:
-- one
-- two
-- six
-- four
-- five
-- three
+  - one
+  - two
+  - six
+  - four
+  - five
+  - three
 ```
 
 The prelude also provides `sort-by(key-fn, cmp)` as a convenience for
 this pattern:
 
-```eu,notest
+```eu
 by-length: words sort-by(str.letters ; count, <)
 ```
 
@@ -11933,21 +12094,21 @@ grouped: items group-by(.type)
 
 ```yaml
 items:
-- type: fruit
-  name: apple
-- type: veg
-  name: carrot
-- type: fruit
-  name: banana
-grouped:
-  fruit:
   - type: fruit
     name: apple
-  - type: fruit
-    name: banana
-  veg:
   - type: veg
     name: carrot
+  - type: fruit
+    name: banana
+grouped:
+  fruit:
+    - type: fruit
+      name: apple
+    - type: fruit
+      name: banana
+  veg:
+    - type: veg
+      name: carrot
 ```
 
 ## Format Specifiers
@@ -11968,8 +12129,11 @@ results: {
 
 ```yaml
 results:
-  padded: '000042'
-  float: '3.14'
+  n: 42
+  padded: "000042"
+  pi: 3.14159
+  float: "3.14"
+  h: 255
   hex: ff
 ```
 
@@ -12042,8 +12206,8 @@ and expressions (from the *expression DSL*) appear in declarations
 Comments can be interspersed throughout. Eucalypt only has line level
 comments.
 
-```eu,notest
-foo: bar # Line comments start with '#' and run till the end of the line
+```eu
+foo: "bar" # Line comments start with '#' and run till the end of the line
 ```
 
 > **Note:** If you feel you need a block comment, you can use an
@@ -12064,14 +12228,14 @@ See [Operator Precedence Table](operators-and-identifiers.md) for more.
 
 A **block** is surrounded by curly braces:
 
-```eu
+```text
 ... { ... }
 ```
 
 ...and contains declarations...
 
-```eu,notest
-... {
+```eu
+block: {
   a: 1
   b: 2
   c: 3
@@ -12080,8 +12244,8 @@ A **block** is surrounded by curly braces:
 
 ...which may themselves have blocks as values...
 
-```eu,notest
-... {
+```eu
+block: {
   foo: {
     bar: {
       baz: "hello world"
@@ -12104,7 +12268,7 @@ which constitutes **block metadata**. This is optional.
 So the block pattern is braces (except for the unit level) containing,
 optionally metadata, then any number of declarations.
 
-```
+```text,notest
 { «metadata expression»?  [«declaration»]* }
 ```
 
@@ -12163,12 +12327,12 @@ Juxtaposed call syntax passes a block or list literal as a single
 argument without parentheses. No space between the function name and
 the opening bracket:
 
-```eu,notest
+```eu
 # f{...} is sugar for f({...})
-sum-xy{x: 10 y: 20}
+sum-xy{x: 10 y: 20}  # => 30
 
 # f[...] is sugar for f([...])
-add-pair[1, 2]
+add-pair[1, 2]  # => 3
 ```
 
 Combined with block destructuring, this gives named arguments:
@@ -12247,7 +12411,7 @@ bracket overloading mechanism.
 
 Once declared, items inside the brackets are collected as a list:
 
-```eu,notest
+```eu,continues
 doubled: ⌈ 3 4 5 ⌉       # => [6, 8, 10]
 total:   ⌊ 10 20 30 ⌋    # => 60
 single:  ⌈ 7 ⌉            # => [14]
@@ -12294,12 +12458,12 @@ A bracket pair gains a **monad spec** when declared with an empty block `{}`
 as its parameter and a body marked with `:monad` metadata, supplying `bind`
 and `return` function names:
 
-```eu,notest
+```eu
 # Explicit bind/return functions
 ⟦{}⟧: { :monad bind: my-bind  return: my-return }
 
 # Namespace reference — delegates to a block with bind and return members
-⟦{}⟧: { :monad namespace: my-monad }
+⦃{}⦄: { :monad namespace: my-monad }
 ```
 
 A bracket pair declared with an empty block `{}` as its parameter (e.g.
@@ -12308,8 +12472,10 @@ its content is parsed as a sequence of `name: monadic-action` declarations
 (a **bracket block**).  The closing bracket may be followed by `.return_expr`
 for an explicit return:
 
-```eu,notest
-result: ⟦ a: ma  b: mb ⟧.return_expr
+```eu
+⟦{}⟧: { :monad bind(m, f): f(m)  return(v): v }
+
+result: ⟦ a: 1  b: 2 ⟧.(a + b)  # => 3
 ```
 
 The parser determines the parse mode from the bracket content itself using a
@@ -12346,12 +12512,12 @@ For namespace forms, the named value must be a block in scope with `bind` and
 **Implicit return with `monad: true`:**  To allow `{ :name decls }` without
 `.expr`, declare `name` with `monad: true` metadata:
 
-```eu,notest
+```eu
 ` { monad: true }
-io: { ... }
+id: { bind(m, f): f(m)  return(a): a }
 
-result: { :io r: io.shell("echo hello") }
-# result == { r: "hello\n" }  (all bound names collected into return block)
+# All the bound names are collected into the block returned
+result: { :id a: 10  b: a + 1 }  # => { a: 10, b: 11 }
 ```
 
 Bound names starting with `_` are excluded from the implicit return block,
@@ -12361,7 +12527,7 @@ allowing intermediate computations to be suppressed.
 
 All monadic block forms desugar to a right-to-left bind chain:
 
-```
+```text
 bind(ma, (a): bind(mb, (b): return(return_expr)))
 ```
 
@@ -12408,7 +12574,7 @@ nothing: { :maybe x: []   y: [2] }.(x + y)   # => []
 ` { monad: true }
 maybe: { bind(ma, f): if(ma = [], [], f(ma head))  return(a): [a] }
 
-result: { :maybe x: [1]  y: [2] }   # => { x: 1, y: 2 }
+result: { :maybe x: [1]  y: [2] }   # => [{ x: 1, y: 2 }]
 ```
 
 **Example — maybe monad (bracket pair with namespace reference):**
@@ -12617,7 +12783,7 @@ result: 2 increment
 to define simple functions without the song and dance of a function
 declaration:
 
-```eu,notest
+```eu
 f: if(tuesday?, (_ * 32 / 12), (99 / _))
 result: f(3)
 ```
@@ -13613,15 +13779,17 @@ The `random` namespace is a state monad. A random stream is provided
 at startup as `io.random`. Each operation takes a stream and returns
 a `{value, rest}` block:
 
-```eu,notest
+```eu
+` :suppress
 result: random.int(6, io.random)
+
 die-roll: result.value    # a number from 0 to 5
 ```
 
 For multiple random values, propagate `.rest` into the next call — or
 use the random monad to handle threading automatically:
 
-```eu,notest
+```eu
 # Monadic block — no manual threading
 dice: { :random
   a: random.int(6)
@@ -13633,18 +13801,18 @@ result: dice(io.random).value
 
 `random.sequence` and `random.map-m` also handle threading:
 
-```eu,notest
+```eu
 two-dice: random.sequence([random.int(6), random.int(6)], io.random).value
 ```
 
 ## Shuffling and Sampling
 
-```eu,notest
+```eu
 deck: range(1, 53)
 hand: random.shuffle(deck, io.random).value take(5)
 ```
 
-```eu,notest
+```eu
 colours: ["red", "green", "blue", "yellow", "purple"]
 two-colours: random.sample(2, colours, io.random).value
 ```
@@ -13658,10 +13826,10 @@ command line or create a stream from a fixed seed:
 eu --seed 42 my-template.eu
 ```
 
-```eu,notest
+```eu
+` :suppress
 stream: random.stream(12345)
-x: random.int(100, stream)
-# x.value is always the same for seed 12345
+random.int(100, stream).value  # => 44
 ```
 
 ---
@@ -14210,7 +14378,7 @@ eu --help # lists command line options
 
 The `eu` command uses a subcommand structure for clarity and extensibility:
 
-```sh
+```text
 eu [GLOBAL_OPTIONS] [SUBCOMMAND] [SUBCOMMAND_OPTIONS] [FILES...]
 ```
 
@@ -14234,8 +14402,8 @@ eu [GLOBAL_OPTIONS] [SUBCOMMAND] [SUBCOMMAND_OPTIONS] [FILES...]
 When no subcommand is specified, `run` is used by default, so these are equivalent:
 
 ```sh
-eu file.eu
-eu run file.eu
+eu a.eu
+eu run a.eu
 ```
 
 ## Inputs
@@ -14288,7 +14456,7 @@ overridden on an input by input basis using a `format@` prefix.
 For instance:
 
 ```sh
-eu yaml@a.txt json@- yaml@b.txt
+echo '{ "c": 1 }' | eu yaml@a.txt json@- yaml@b.txt
 ```
 
 ...will read YAML from `a.txt`, JSON from stdin and YAML from `b.txt`.
@@ -14302,11 +14470,11 @@ level.
 
 Suppose we have two inputs:
 
-```yaml
+```yaml,file=a.yaml
 foo: bar
 ```
 
-```eu
+```eu,file=b.eu
 x: 42
 ```
 
@@ -14348,7 +14516,7 @@ This can be useful for various reasons, particularly when:
 
 The full input syntax is therefore:
 
-```
+```text
 [name=][format@][URL/file]
 ```
 
@@ -14383,16 +14551,17 @@ that of the final input.
 So for instance:
 
 a.eu
-```eu
+```eu,file=a.eu
 x: 4
 y: 8
 ```
 
 b.eu
 
-```eu,notest
+```eu,file=b.eu
 z: x + y
 ```
+
 
 ```sh
 eu a.eu b.eu
@@ -14433,6 +14602,14 @@ of sources files, typically specified by shell wildcards. To refer to
 this data we need to introduce a name for the collection of data.
 
 This is what the command line switch `--collect-as` / `-c` is for.
+Each input collected stands alone: it cannot use names from the others.
+Suppose `b.eu` is now:
+
+```eu,file=b.eu
+z: 12
+```
+
+then
 
 ```sh
 eu --collect-as inputs *.eu
@@ -14492,9 +14669,9 @@ Output is rendered as YAML by default. Other formats can be specified
 using the `-x` command line option:
 
 ```sh
-eu -x json # for JSON
-eu -x text # for plain text
-eu -x html # for HTML
+eu -x json a.eu             # for JSON
+eu -x text a.eu             # for plain text
+eu -x html -e page page.eu  # for HTML
 ```
 
 JSON is such a common case that there is a shortcut: `-j`. See
@@ -14521,7 +14698,7 @@ eu list-targets file.eu
 together with `-e`, which is an error.
 
 ```sh
-eu -t my-target
+eu -t my-target file.eu
 ```
 
 If there is a **target** called "main" it will be used by default
@@ -14546,7 +14723,10 @@ $ aws s3api list-buckets | eu - -e 'Buckets map(lookup(:CreationDate)) head'
 
 ```console
 $ eu -e '{a: 1 b: 2 * 2}' -j
-{"a": 1, "b": 4}
+{
+  "a": 1,
+  "b": 4
+}
 ```
 
 ## Passing Arguments to Programs
@@ -14564,7 +14744,7 @@ $ eu -e 'io.args' -- foo bar baz
 
 This is useful for writing eucalypt scripts that accept parameters:
 
-```eu
+```eu,file=greet.eu
 # greet.eu
 name: io.args head-or("World")
 greeting: "Hello, {name}!"
@@ -14573,12 +14753,12 @@ greeting: "Hello, {name}!"
 ```console
 $ eu greet.eu -e greeting -- Alice
 ---
-Hello, Alice!
+"Hello, Alice!"
 ```
 
 Arguments are passed as strings. Use `num` to convert numeric arguments:
 
-```eu
+```eu,file=sum.eu
 # sum.eu
 total: io.args map(num) foldl((+), 0)
 ```
@@ -14623,8 +14803,13 @@ eu --allow-io script.eu
 Without this flag, any program that attempts to execute an IO action will fail
 with an error:
 
-```
-IO operations require the --allow-io (-I) flag
+```console,fails
+$ eu -e 'io.shell("echo hello")'
+error: IO operations are not permitted; use the --allow-io (-I) flag to enable
+  ┌─ 'io.shell("echo hello")':1:1
+  │
+1 │ io.shell("echo hello")
+  │ ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ### Why this flag exists
@@ -14689,7 +14874,7 @@ stderr when the run ends (also when it fails or is interrupted):
 eu run --profile file.eu
 ```
 
-```
+```text,notest
 Profile: 920400 ticks, 160058 allocs, 32975520 bytes over 11 locations (top 5 by ticks)
          ticks      %       allocs      %          bytes      %  location
         220019  23.9%        20001  12.5%        8960704  27.2%  hot at prog.eu:1:19
@@ -15036,7 +15221,7 @@ The coverage report is informational: it exits 0 whatever the coverage.
 The `lsp` subcommand starts an LSP server for use with editors that
 support the Language Server Protocol (e.g., VS Code, Neovim):
 
-```sh
+```sh,notest
 eu lsp
 ```
 
@@ -15105,7 +15290,7 @@ All existing command patterns continue to work unchanged:
 
 ```sh
 eu file.eu                   # Still works (uses run subcommand)
-eu -e "expression"           # Still works (uses run subcommand)
+eu -e "2 + 2"                # Still works (uses run subcommand)
 eu -j file.eu                # Still works (JSON output)
 eu -S -Q file.eu             # Still works (statistics, no prelude)
 ```
@@ -15772,7 +15957,8 @@ source span.
 
 A typical diagnostic has four parts:
 
-```text
+```console,fails
+$ eu example.eu
 error: unresolved variable 'subtotal'
   ┌─ example.eu:1:8
   │
@@ -15809,13 +15995,13 @@ non-zero exit code.
 A type warning that does not correspond to a real runtime fault leaves the
 program running normally:
 
-```text
+```console
 $ eu example.eu
 warning: expression type does not match annotation
   ┌─ example.eu:2:1
   │
 2 │ first-score: [10, 20, 30] nth(0)
-  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number?
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number!
 
 ---
 first-score: 10
@@ -15853,11 +16039,12 @@ parser gave up; for an unterminated bracket the span often spills onto the
 following line, because that is where the missing close-delimiter was
 expected:
 
-```text
+```console,fails
+$ eu example.eu
 error: unterminated block (missing '}')
   ┌─ example.eu:1:11
   │
-1 │ ╭ greeting: { name: "Alice"
+1 │   greeting: { name: "Alice"
   │ ╭───────────^
 2 │ │
   │ ╰^
@@ -15894,7 +16081,8 @@ that the message is `type too large`.
 Once the syntax is valid, eucalypt resolves every name to a binding. A
 name with no binding in scope is the single most common error:
 
-```text
+```console,fails
+$ eu example.eu
 error: unresolved variable 'subtotal'
   ┌─ example.eu:1:8
   │
@@ -15912,7 +16100,8 @@ A binding whose right-hand side refers to itself (rather than to an outer
 value of the same name — a frequent surprise, since a block key shadows any
 outer binding of that name) is caught before it can diverge:
 
-```text
+```console,fails
+$ eu example.eu
 error: binding 'loop' refers to itself — this will always diverge
   ┌─ example.eu:1:7
   │
@@ -15926,7 +16115,8 @@ error: binding 'loop' refers to itself — this will always diverge
 Declarations use `:` , not `=`; the assignment form is caught with a
 targeted hint:
 
-```text
+```console,fails
+$ eu example.eu
 error: assignment-style syntax: 'total = ...' is not a valid eucalypt declaration
   ┌─ example.eu:1:7
   │
@@ -15940,7 +16130,8 @@ The hint appears when the name is not defined. `count = 3` at the top of a
 file is a warning instead, because `count` is a prelude function and the
 comparison is legal: it is read as the file's metadata.
 
-```text
+```console
+$ eu example.eu
 warning: the expression at the start of this file is taken as metadata, not as content
   ┌─ example.eu:1:1
   │
@@ -15949,6 +16140,9 @@ warning: the expression at the start of this file is taken as metadata, not as c
   │
   = '=' compares; to declare 'count', write 'count: …'
   = this file has no declarations, so its value is {}; to give it content, name the value, as in 'result: …'
+
+---
+{}
 ```
 
 ### Type warnings
@@ -15956,13 +16150,13 @@ warning: the expression at the start of this file is taken as metadata, not as c
 The type checker reports mismatches as warnings. A mismatch at a call site
 names the function and points at the offending argument:
 
-```eu,notest
+```eu,warns,file=example.eu
 ` { type: s"number -> string" }
 describe(n): "value: {n}"
 result: describe("hello")
 ```
 
-```text
+```console
 $ eu example.eu
 warning: type mismatch calling 'describe'
   ┌─ example.eu:3:18
@@ -15986,7 +16180,8 @@ end of a list, taking the `head` of an empty list, an explicit `panic`, a
 failed `requires:` constraint, and so on. These carry help text and,
 importantly, a **`while evaluating (outermost first):`** note:
 
-```text
+```console,fails
+$ eu example.eu
 error: tried to call the number 2 as a function
   help: only functions and blocks can be called with arguments
   ┌─ example.eu:3:16
@@ -15994,6 +16189,7 @@ error: tried to call the number 2 as a function
 3 │ result: x f(1) + 1
   │                ^
   │
+  = note: 'x f(1) + 1' was read as 'x (f(1) + 1)'; parenthesise the pipeline: '(x f(1)) + 1'
   = note: the value called here is the result of '+'
   = while evaluating (outermost first):
     - result at example.eu:3:16
@@ -16017,7 +16213,7 @@ named combinator boundaries, and laziness means the order need not match
 the call nesting you wrote — see [Error Traces](cli.md#error-traces) for
 the full explanation and `--debug-trace` for the raw form. Consider:
 
-```eu,notest
+```eu,fails,file=example.eu
 first-elem(xs): xs head
 process(xs): first-elem(xs)
 main: process([])
@@ -16027,20 +16223,22 @@ Running it:
 
 ```text
 error: head of empty list
-  ┌─ example.eu:1:20
+  ┌─ example.eu:2:14
   │
-1 │ first-elem(xs): xs head
-  │                    ^^^^
+2 │ process(xs): first-elem(xs)
+  │              ^^^^^^^^^^^^^^
   │
   = guard against empty lists with 'nil?', e.g. 'if(xs nil?, default, xs head)'
-  = 'head' and 'tail' are only defined on non-empty lists; use 'nth(0, xs)' or pattern matching if the list may be empty
+  = 'head' and 'tail' are only defined on non-empty lists
   = while evaluating (outermost first):
-    - first-elem at example.eu:1:20
+    - main at example.eu:3:7
+    - process at example.eu:2:14
 ```
 
-The pointer and the trace both land on `xs head` inside `first-elem` — the
-actual failure site — rather than on `main`, which merely started the
-chain. Each trace entry is `function at file:line:column` for a
+The pointer lands on the call that was given the empty list, and the trace
+runs from `main`, which started the chain, to `process`. `first-elem` is not
+in it, because a helper as short as that is inlined into its caller. Each
+trace entry is `function at file:line:column` for a
 user-file frame, or `function (library-name)` — no coordinate — for a
 frame resolving into bundled library source such as the prelude, since
 that coordinate is not something you can act on. Note that the trace
@@ -16056,15 +16254,24 @@ about. For a call that means the callee *and* its arguments — an
 under-applied call underlines all of it, because the incomplete call, not
 the function's name, is the thing that went wrong:
 
-```text
-error: type mismatch: expected number, found a function
+```console,fails
+$ eu example.eu
+warning: type mismatch calling '+': no matching overload
+  ┌─ example.eu:2:7
+  │
+2 │ n: xs foldl(+, 0) + 1
+  │       ^^^^^^^^^^^ expected number | array, found [a] → number
+
+error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
   ┌─ example.eu:2:7
   │
 2 │ n: xs foldl(+, 0) + 1
   │       ^^^^^^^^^^^ - called from here
   │
-  = a function value cannot be used directly here; it must first be
-    called with all of its remaining arguments
+  = note: 'xs foldl(+, 0) + 1' was read as 'xs (foldl(+, 0) + 1)'; parenthesise the pipeline: '(xs foldl(+, 0)) + 1'
+  = a function value cannot be used directly here; it must first be called with all of its remaining arguments
+  = while evaluating (outermost first):
+    - n at example.eu:2:19
 ```
 
 The extent follows the *parse*, not the layout: `a.b(x)` underlines from
@@ -16400,7 +16607,7 @@ c-string for that.
 
 ### 1.2 Collections
 
-```eu,notest
+```eu
 # List (commas required)
 [1, 2, 3]
 []
@@ -16435,7 +16642,7 @@ brackets, whitespace-separated items are collected into a list and
 passed as the single argument to the function named by the bracket
 pair's declaration.
 
-```eu,notest
+```eu
 # Declare a bracket pair function (xs receives the item list)
 ⟦ xs ⟧: xs map(_ * 2)
 
@@ -16446,7 +16653,7 @@ pair's declaration.
 Any matching Unicode bracket pair can be declared. The prelude defines
 two bracket pairs for rounding:
 
-```eu,notest
+```eu
 ⌈[x]⌉: x ceiling   # prelude: ceiling bracket
 ⌊[x]⌋: x floor     # prelude: floor bracket
 
@@ -16462,22 +16669,26 @@ The result is an integer, as from `ceiling`, `floor`, `round` and `trunc`.
 the *list* of collected items. Use destructuring when the bracket
 expects a fixed structure:
 
-```eu,notest
-# Idiom bracket: first item is a function, rest are argument lists
-⌈ [f: lists] ⌉: foldl(zapp, repeat(f), lists)
+```eu
+# First item is a function, the rest are lists of arguments
+⟦ [f: lists] ⟧: lists foldl(zip-apply, repeat(f))
+
+plus(a, b): a + b
+⟦ plus [1, 2] [10, 20] ⟧   # => [11, 22]
 ```
 
 **Juxtaposed call syntax after a bracket expression**: a bracket
 expression can be followed immediately by `[args]` or `{block}` to
-juxtapose-call the result. This is valid syntax (a parser fix ensures
-it works):
+juxtapose-call the result:
 
-```eu,notest
-# ⌈expr⌉[args]  — evaluate the bracket, then call with list argument
-⌈ g ⌉[xs]
+```eu
+⟦ [f] ⟧: f
 
-# ⌈expr⌉{block}  — evaluate the bracket, then call with block argument
-⌈ h ⌉{x: 1}
+# evaluate the bracket, then call the result with a list argument
+n: ⟦ count ⟧[1, 2, 3]   # => 3
+
+# evaluate the bracket, then call the result with a block argument
+ks: ⟦ keys ⟧{x: 1}      # => [:x]
 ```
 
 **Monadic brackets**: when a bracket pair is declared with `:monad`
@@ -16485,12 +16696,12 @@ metadata, it acts as monadic do-notation. Items inside the brackets
 are bind steps (`name: action`); the return expression follows the
 closing bracket as `.name` or `.(expr)`:
 
-```eu,notest
+```eu
 # List monad declared with ⌈⌉
 ⌈{}⌉: { :monad bind(m, f): m mapcat(f)  return(v): [v] }
 
 # Usage: cartesian product
-⌈ x: [1, 2]  y: [10, 20] ⌉.(x + y)   # => [11, 21, 12, 22]
+sums: ⌈ x: [1, 2]  y: [10, 20] ⌉.(x + y)   # => [11, 21, 12, 22]
 ```
 
 Monadic brackets **cannot be empty** — at least one bind step is
@@ -16500,15 +16711,20 @@ required (an empty monadic block is a desugaring error).
 bracket that converts a sequence of symbols and numbers into a
 composed lens path:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
-‹:server :db :host›   # same as at(:server) ∘ at(:db) ∘ at(:host)
-‹:items 0 :title›     # at(:items) ∘ ix(0) ∘ at(:title)
+config: { server: { db: { host: "localhost" } } items: [{ title: "One" }] }
+
+# same as at(:server) ∘ at(:db) ∘ at(:host)
+config view(‹:server :db :host›)   # => "localhost"
+
+# at(:items) ∘ ix(0) ∘ at(:title)
+config view(‹:items 0 :title›)     # => "One"
 ```
 
 ### 1.4 Comments
 
-```eu,notest
+```eu
 # Line comment (to end of line)
 x: 42  # inline comment
 ```
@@ -16517,7 +16733,7 @@ x: 42  # inline comment
 
 Placed between a leading backtick and the declaration:
 
-```eu,notest
+```eu
 # Documentation shorthand (string = doc metadata)
 ` "Adds two numbers"
 add(x, y): x + y
@@ -16530,7 +16746,7 @@ add(x, y): x + y
 
 # Suppress from output
 ` :suppress
-helper(x): x + 1
+settings: { debug: true }
 
 # Export target (any bare symbol is a target shortcut)
 ` :my-output
@@ -16542,7 +16758,7 @@ report: { total: 42 }
 
 # Mark as main (default) target
 ` :main
-main: { result: 42 }
+summary: { result: 42 }
 
 # Mark as unit-internal (invisible to importers and output)
 ` :internal
@@ -16570,7 +16786,8 @@ same-named internal helpers do not conflict.
 **Unit-level metadata**: if the first item in a file is an expression
 (not a declaration), it becomes metadata for the entire unit:
 
-```eu,notest
+
+```eu
 { import: "helpers.eu" }
 result: helper(42)
 ```
@@ -16584,12 +16801,15 @@ Unit metadata keys:
 | `prelude` | string path | Use an alternative prelude |
 | `doc` | string | Unit documentation |
 
-```eu,notest
+```eu
 # Version pinning — checked at load time, before evaluation
 { requires: ">=0.8"
   import: "helpers.eu" }
 result: helper(42)
+```
 
+
+```eu
 # Alternative prelude
 { prelude: "my-prelude.eu" }
 x: custom-fn(1)
@@ -16630,28 +16850,37 @@ must be written out, not calculated, and `meta` does not show them.
 **Trace metadata**: annotate declarations to trace entry arguments
 and/or exit values to stderr during evaluation:
 
-```eu,notest
+```eu,file=trace.eu
 # Lazy entry trace — shows <thunk> for unevaluated args
 ` :trace
-f(x, y): some-pipeline x y
-# stderr: → f(x: <thunk>, y: <thunk>)
+f(x, y): x + y
 
 # Strict entry trace — forces args to WHNF before printing
 ` { trace: :strict }
-f(x, y): some-pipeline x y
-# stderr: → f(x: 42, y: [1, 2, 3])
+g(x, y): x + y
 
 # Entry + exit trace (lazy)
 ` { trace: :exit }
-f(x, y): some-pipeline x y
-# stderr: → f(x: <thunk>, y: <thunk>)
-# stderr: ← f: <thunk>
+h(x, y): x + y
 
 # Entry + exit trace (strict) — forces both args and result
 ` { trace: :strict-exit }
-f(x, y): some-pipeline x y
-# stderr: → f(x: 42, y: [1, 2, 3])
-# stderr: ← f: 3
+k(x, y): x + y
+
+sums: [f(1 + 1, 2), g(1 + 1, 2), h(1 + 1, 2), k(1 + 1, 2)]
+```
+
+The messages on stderr are:
+
+```console
+$ eu trace.eu
+→ f(x: <thunk>, y: <thunk>)
+→ g(x: 2, y: 2)
+→ h(x: <thunk>, y: <thunk>)
+← h: <thunk>
+→ k(x: 2, y: 2)
+← k: 4
+...
 ```
 
 Trace output goes to stderr and does not affect the program's result.
@@ -16663,10 +16892,10 @@ evaluation order.
 **Deprecation metadata**: mark declarations as deprecated to generate
 compile-time warnings:
 
-```eu,notest
+```eu
 # Bare deprecation
 ` :deprecated
-old-fn(x): x + 1
+older-fn(x): x + 1
 
 # With message
 ` { deprecated: "use new-fn instead" }
@@ -16675,7 +16904,9 @@ old-fn(x): x + 1
 # With replacement pointer (drop-in successor only; enables LSP quick-fix)
 ` { deprecated: "use new-fn instead"
     replaced-by: "new-fn" }
-old-fn(x): x + 1
+former-fn(x): x + 1
+
+new-fn(x): x + 1
 ```
 
 `{ deprecated: false }` means not deprecated.
@@ -16701,20 +16932,20 @@ deprecated library namespace's name.
 **Type annotations** (optional, advisory): add `type:` alongside `doc:`
 to annotate declarations for the type checker (`eu check`):
 
-```eu,notest
+```eu
 ` { doc: "`double(x)` - double a number."
     type: s"number -> number" }
 double(x): x * 2
 
-` { doc: "`map(f, xs)` - apply f to each element."
+` { doc: "`my-map(f, xs)` - apply f to each element."
     type: s"(a -> b) -> [a] -> [b]" }
-map: __MAP
+my-map(f, xs): xs map(f)
 ```
 
 **Type aliases**: define reusable type names in unit metadata or via
 `type-def:` / `result-def:` on a declaration:
 
-```eu,notest
+```eu
 # Named aliases in unit metadata
 { types: { Point: s"{x: number, y: number}"
            Person: s"{name: string, age: number, email: string | null, ..}" } }
@@ -16725,9 +16956,9 @@ origin: { x: 0, y: 0 }
 # Registers alias `origin` = the binding's type
 
 # Alias with an explicit name
-` { type-def: "Point" }
-origin: { x: 0, y: 0 }
-# Registers alias `Point` = the binding's type
+` { type-def: "Size" }
+unit-size: { width: 1, height: 1 }
+# Registers alias `Size` = the binding's type
 
 # Return-type alias for a constructor function
 ` { result-def: "Count"
@@ -16811,9 +17042,17 @@ derives the standard combinators (`map`, `then`, `and-then`, `join`,
 `forall (m :: * -> *)` types.  The type checker understands them
 polymorphically, so passing the wrong type triggers a warning:
 
-```eu,notest
+```eu,warns
 my-for: monad({bind(m, f): m mapcat(f), return(v): [v]})
-[1, 2, 3] my-for.map(true)   # warning: expected a → b, found bool
+bad(m): m my-for.map(true)
+```
+
+```text
+...
+2 │ bad(m): m my-for.map(true)
+...
+  │                      ^^^^ expected a → b, found bool
+...
 ```
 
 **Important**: write a type as an `s"…"` string. Braces in it are part of
@@ -16828,7 +17067,7 @@ position: `c"(\"a\" | \"b\") -> bool"`.
 `T!` postfix sugar — equivalent to `T | ExecutionError`.  Several
 prelude functions are partial by nature:
 
-```
+```text,notest
 nth      : number → [a] → a!         # out-of-range index
 parse-as : symbol → string → any!    # invalid input format
 lookup   : symbol → block(a) → a!     # key not found
@@ -16838,9 +17077,15 @@ A partial result flowing into `any` (unannotated code) is **silent** —
 a warning fires only when the receiving position is explicitly annotated
 as total:
 
-```eu,notest
+```eu,warns
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number!
+result: [1, 2, 3] nth(0)
+```
+
+```text
+...
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number!
+...
 ```
 
 **Flow-sensitive narrowing**: when a type-predicate test (`number?`,
@@ -16860,37 +17105,41 @@ See [Type Checking](../guide/type-checking.md) for the full guide.
 
 ### 1.6 Function Application
 
-```eu,notest
+```eu
+f(x, y): x * 10 + y
+g(x): x + 1
+
 # Standard call (NO whitespace before paren)
-f(x, y)
+f(1, 2)                # => 12
 
 # Catenation / pipeline (single argument, becomes LAST param)
-x f                    # = f(x)
-x f g h                # = h(g(f(x)))
-[1,2,3] map(inc)       # map(inc, [1,2,3])
+1 g                    # => g(1)
+1 g f(3) str.of        # => str.of(f(3, g(1)))
+[1,2,3] map(inc)       # => map(inc, [1,2,3])
 
 # Partial application (all functions are curried)
-add(1)                 # returns a function that adds 1
-[1,2,3] map(+ 10)     # section: adds 10 to each
+add-ten: f(1)
+2 add-ten              # => 12
 
 # Sections (operator with gaps filled by implicit params)
-(+ 1)                  # function: _ + 1
-(* 2)                  # function: _ * 2
-(> 3)                  # function: _ > 3
-(/)                    # function: _ / _ (two params)
+[1,2,3] map(+ 10)      # => [11, 12, 13]
+[1,2,3] map(* 2)       # => [2, 4, 6]
+[1,2,3] filter(> 2)    # => [3]
+[1,2,3] foldl((+), 0)  # => 6
 ```
 
 ### 1.7 Lookup and Generalised Lookup
 
-```eu,notest
+```eu
+config: { db: { host: "localhost" } }
+
 # Simple property lookup (dot, precedence 90)
-block.key
-config.db.host
+config.db.host               # => "localhost"
 
 # Generalised lookup (evaluate RHS in block scope)
-{ a: 3 b: 4 }.(a + b)        # 7
-{ a: 3 b: 4 }.[a, b]         # [3, 4]
-{ a: 3 b: 4 }."{a} and {b}"  # "3 and 4"
+{ a: 3 b: 4 }.(a + b)        # => 7
+{ a: 3 b: 4 }.[a, b]         # => [3, 4]
+{ a: 3 b: 4 }."{a} and {b}"  # => "3 and 4"
 ```
 
 **Warning:** `.` binds very tightly (precedence 90). `list head.name`
@@ -16906,21 +17155,24 @@ groups `head.name` into one unit first, and *that unit* — not `list`
 | Block | `•0`, `•1`, `•2` | `•` (each `•` = new param) | Block |
 | String | `{0}`, `{1}`, `{2}` | `{}` (each `{}` = new param) | String literal |
 
-```eu,notest
+```eu
 # Expression anaphora
-[1,2,3] map(_0 * _0)          # square: [1,4,9]
-[1,2,3] filter(_ > 1)         # [2,3]
+[1,2,3] map(_0 * _0)          # => [1, 4, 9]
+[1,2,3] filter(_ > 1)         # => [2, 3]
 
-# Block anaphora (• = bullet, Option-8 on Mac)
-{ x: • y: • }                 # two-param function returning block
-[[1,2],[3,4]] map({ x: • y: • } uncurry)
+# Block anaphora (• = bullet, Option-8 on Mac): a two-param function
+point: { x: • y: • }
+point(1, 2)                   # => { x: 1 y: 2 }
+[[1,2],[3,4]] map(uncurry(point))  # => [{ x: 1 y: 2 }, { x: 3 y: 4 }]
 
 # Pseudo-lambda via block anaphora + generalised lookup
-{ x: • y: • }.(x + y)         # anonymous two-param function
+sum-of: { x: • y: • }.(x + y)
+sum-of(1, 2)                  # => 3
 
 # String anaphora
-[1,2,3] map("item: {}")       # ["item: 1", "item: 2", "item: 3"]
-"{1},{0}"                     # two-param function, reversed order
+[1,2,3] map("item: {}")       # => ["item: 1", "item: 2", "item: 3"]
+swap: "{1},{0}"               # two-param function, reversed order
+swap(1, 2)                    # => "2,1"
 ```
 
 An unenclosed `_` takes in the whole expression it stands in, pipeline
@@ -16934,43 +17186,69 @@ cases, use named functions.
 
 ### 1.9 Imports
 
-```eu,notest
+
+
+
+
+
+
+```eu
 # Unit-level import (available everywhere in file)
 { import: "lib.eu" }
+nine: triple(3)     # => 9
+```
 
+```eu
 # Named import (access as namespace)
 { import: "cfg=config.yaml" }
-host: cfg.host
+host: cfg.host      # => "localhost"
+```
 
+```eu
 # Multiple imports — MUST be in one block, NOT separate blocks
-{ import: ["helpers.eu", "cfg=config.eu"] }
+{ import: ["lib.eu", "cfg=config.yaml"] }
 
 # WRONG: { import: "a.eu" }
 #        { import: "b.eu" }   ← neither import is available
+hosts: repeat(cfg.host) take(triple(1))
+```
 
+```eu
 # Format override
 { import: "data=yaml@records.txt" }
+total: data sum     # => 3
+```
 
+```eu
 # Scoped import (on specific declaration)
-` { import: "math.eu" }
+` { import: "lib.eu" }
 calculations: { result: advanced-calc(10) }
+```
 
+```eu
+# Streaming imports (lazy, for large files)
+{ import: ["events=jsonl-stream@events.jsonl",
+           "rows=csv-stream@big.csv",
+           "lines=text-stream@log.txt"] }
+ids: events map(_.id)       # => [1, 2]
+names: rows map(_.name)     # => ["one"]
+lines                       # => ["started", "stopped"]
+```
+
+```eu,notest
 # Git import (transitive relative imports inside the fetched file
 # are also resolved from the same repo/commit, not the local filesystem)
 { import: { git: "https://github.com/user/lib"
             commit: "abc123def456"
             import: "helpers.eu" } }
+```
 
+```eu,notest
 # Namespaced git import — prefix the repo-relative path with "name="
 { import: { git: "https://github.com/user/lib"
             commit: "abc123def456"
             import: "x=helpers.eu" } }
-x.some-function()
-
-# Streaming imports (lazy, for large files)
-{ import: "events=jsonl-stream@events.jsonl" }
-{ import: "rows=csv-stream@big.csv" }
-{ import: "lines=text-stream@log.txt" }
+result: x.some-function(1)
 ```
 
 **Import resolution order**: relative paths are resolved by searching:
@@ -16989,7 +17267,7 @@ it will resolve as `lib/helpers/sub/detail.eu`.
 
 Single quotes turn any character sequence into a normal identifier:
 
-```eu,notest
+```eu
 home: {
   '.bashrc': false
   'notes.txt': true
@@ -17047,7 +17325,7 @@ From highest (tightest) to lowest binding:
 **User-defined operators** default to left-associative, precedence 50
 (`:cmp` level). Set custom values via metadata:
 
-```eu,notest
+```eu
 ` { associates: :right precedence: :sum }
 (x +++ y): x + y
 ```
@@ -17068,32 +17346,33 @@ where idiomatic (catenated argument is always the **last** parameter).
 
 #### `map(f, l)` — transform each element
 
-```
-[1, 2, 3] map(inc)           # [2, 3, 4]
-[1, 2, 3] map(* 10)          # [10, 20, 30]
-["a","b"] map(str.to-upper)  # ["A", "B"]
+```eu
+[1, 2, 3] map(inc)           # => [2, 3, 4]
+[1, 2, 3] map(* 10)          # => [10, 20, 30]
+["a","b"] map(str.to-upper)  # => ["A", "B"]
 ```
 
 #### `filter(p?, l)` — keep elements satisfying predicate
 
-```
-[1,2,3,4,5] filter(> 3)      # [4, 5]
-[1,2,3,4,5] filter(pos?)     # [1, 2, 3, 4, 5]
+```eu
+[1,2,3,4,5] filter(> 3)      # => [4, 5]
+[1,2,3,4,5] filter(pos?)     # => [1, 2, 3, 4, 5]
 ```
 
 #### `foldl(op, i, l)` — left fold
 
-```
-foldl(+, 0, [1,2,3,4,5])     # 15
-[1,2,3,4,5] foldl(+, 0)      # 15 (the list is the last argument)
+```eu
+foldl(+, 0, [1,2,3,4,5])     # => 15
+# the list is the last argument
+[1,2,3,4,5] foldl(+, 0)      # => 15
 ```
 
 Note: `foldl` takes 3 args and the catenated list supplies the last
 one, so both forms above work. You can also partially apply it:
 
-```
-sum: foldl-strict(+, 0)
-[1,2,3,4,5] sum              # 15
+```eu
+total: foldl-strict(+, 0)
+[1,2,3,4,5] total            # => 15
 ```
 
 #### `foldl-strict(op, i, l)` — left fold with a strict accumulator
@@ -17103,8 +17382,8 @@ long fold runs in constant stack. `sum`, `product` and `count` use it. Prefer
 it over `foldl` when `op` is strict in the accumulator (`+`, `max`); keep
 `foldl` where the accumulator may be unneeded or lazy.
 
-```
-range(0, 1000000) foldl-strict(max, 0)   # 999999
+```eu
+range(0, 1000000) foldl-strict(max, 0)   # => 999999
 ```
 
 #### `seq(a, b)` — force `a`, return `b`
@@ -17115,21 +17394,23 @@ evaluated first. Use it to force a loop's accumulator before the tail call so
 the stack stays constant. In a pipeline the subject is `b`: `x seq(a)` is
 `seq(a, x)`. `foldl-strict` and `iota` are written with it.
 
-```
+```eu
 count-up(a, n): (n = 0) then(a, seq(a, count-up(a + 1, n - 1)))
+count-up(0, 1000)            # => 1000
 ```
 
 #### `foldr(op, i, l)` — right fold
 
-```
-foldr(cons, [], [1,2,3])      # [1, 2, 3] (identity)
-foldr(++, [], [[1,2],[3,4]])  # [1, 2, 3, 4]
+```eu
+# identity
+foldr(cons, [], [1,2,3])      # => [1, 2, 3]
+foldr(++, [], [[1,2],[3,4]])  # => [1, 2, 3, 4]
 ```
 
 #### `head(xs)` — first element (panics if empty)
 
-```
-[10, 20, 30] head            # 10
+```eu
+[10, 20, 30] head            # => 10
 ```
 
 The type checker warns if `xs` could be empty (`List(T)` or `List(Never)`).
@@ -17138,80 +17419,81 @@ Use `nil?` narrowing or annotate as `NonEmpty([T])` to suppress.  On a
 
 #### `tail(xs)` — all but first (panics if empty)
 
-```
-[10, 20, 30] tail            # [20, 30]
+```eu
+[10, 20, 30] tail            # => [20, 30]
 ```
 
 On a `Tuple([A, B, C])`, `tail` synthesises `Tuple([B, C])`.
 
 #### `cons(h, t)` — prepend element to list
 
-```
-cons(0, [1, 2, 3])           # [0, 1, 2, 3]
+```eu
+cons(0, [1, 2, 3])           # => [0, 1, 2, 3]
 ```
 
 `cons` and `‖` return `NonEmpty([a])` — the result is guaranteed non-empty.
 
 #### `reverse(l)` — reverse a list
 
-```
-[1, 2, 3] reverse            # [3, 2, 1]
+```eu
+[1, 2, 3] reverse            # => [3, 2, 1]
 ```
 
 #### `count(l)` — number of elements
 
-```
-[10, 20, 30] count           # 3
+```eu
+[10, 20, 30] count           # => 3
 ```
 
 #### `zip(l1, l2)` — pair elements from two lists
 
-```
-zip([:a,:b,:c], [1,2,3])     # [[:a,1], [:b,2], [:c,3]]
+```eu
+zip([:a,:b,:c], [1,2,3])     # => [[:a,1], [:b,2], [:c,3]]
 ```
 
 #### `concat(ls)` — flatten one level of nesting
 
-```
-concat([[1,2], [3], [4,5]])   # [1, 2, 3, 4, 5]
+```eu
+concat([[1,2], [3], [4,5]])   # => [1, 2, 3, 4, 5]
 ```
 
 #### `mapcat(f, l)` — map then concatenate (flatMap)
 
-```
-["ab","cd"] mapcat(str.letters)  # ["a","b","c","d"]
+```eu
+["ab","cd"] mapcat(str.letters)  # => ["a","b","c","d"]
 ```
 
 #### `take(n, l)` — first n elements
 
-```
-[1,2,3,4,5] take(3)          # [1, 2, 3]
-[1,2,3] take(1.5)            # error: take count 1.5 must be an integer
+```eu
+[1,2,3,4,5] take(3)          # => [1, 2, 3]
 ```
 
-A non-integer count or index is an error in `take`, `drop`, `split-at`,
+A non-integer count or index is an error (`take count 1.5 must be an
+integer`) in `take`, `drop`, `split-at`,
 `rotate`, `nth`, `update-nth`, `window`, `window-all` and the `sample`
 functions. `range` takes bounds, not a count, and accepts non-integers.
 
 #### `drop(n, l)` — remove first n elements
 
-```
-[1,2,3,4,5] drop(3)          # [4, 5]
-[1,2,3] drop(5)              # [] (stops at the end of the list)
+```eu
+[1,2,3,4,5] drop(3)          # => [4, 5]
+# stops at the end of the list
+[1,2,3] drop(5)              # => []
 ```
 
 #### `any(p?, l)` — true if any element satisfies p?
 
-```
-[1, 2, 3] any(> 2)           # true
-[1, 2, 3] any(> 5)           # false
+```eu
+[1, 2, 3] any(> 2)           # => true
+[1, 2, 3] any(> 5)           # => false
 ```
 
 #### `all(p?, l)` — true if all elements satisfy p?
 
-```
-[2, 4, 6] all(> 0)           # true
-[2, 4, 6] all(> 3)           # false
+```eu
+[2, 4, 6] all(> 0)           # => true
+[2, 4, 6] all(> 3)           # => false
 ```
 
 Both stop at the first element that decides the answer (so `ℕ all(< 3)` is
@@ -17221,53 +17503,54 @@ Both stop at the first element that decides the answer (so `ℕ all(< 3)` is
 
 #### `keys(b)` — list of keys (as symbols)
 
-```
-{ a: 1 b: 2 c: 3 } keys     # [:a, :b, :c]
+```eu
+{ a: 1 b: 2 c: 3 } keys     # => [:a, :b, :c]
 ```
 
 #### `values(b)` — list of values
 
-```
-{ a: 1 b: 2 c: 3 } values   # [1, 2, 3]
+```eu
+{ a: 1 b: 2 c: 3 } values   # => [1, 2, 3]
 ```
 
 #### `elements(b)` — list of [key, value] pairs
 
-```
-{ a: 1 b: 2 } elements       # [[:a, 1], [:b, 2]]
+```eu
+{ a: 1 b: 2 } elements       # => [[:a, 1], [:b, 2]]
 ```
 
 #### `merge(b1, b2)` — shallow merge (b2 overrides b1)
 
-```
-merge({ a: 1 }, { b: 2 })    # { a: 1 b: 2 }
-{ a: 1 } { a: 2 }            # { a: 2 } (catenation = merge)
+```eu
+merge({ a: 1 }, { b: 2 })    # => { a: 1 b: 2 }
+# catenation = merge
+{ a: 1 } { a: 2 }            # => { a: 2 }
 ```
 
 #### `has(s, b)` — does block have key s? (s is a symbol)
 
-```
-{ a: 1 b: 2 } has(:a)        # true
-{ a: 1 b: 2 } has(:z)        # false
+```eu
+{ a: 1 b: 2 } has(:a)        # => true
+{ a: 1 b: 2 } has(:z)        # => false
 ```
 
 #### `lookup(s, b)` — look up key s (panics if missing)
 
-```
-{ a: 1 b: 2 } lookup(:b)     # 2
+```eu
+{ a: 1 b: 2 } lookup(:b)     # => 2
 ```
 
 #### `lookup-or(s, d, b)` — look up key s with default d
 
-```
-{ a: 1 } lookup-or(:z, 99)   # 99
-{ a: 1 } lookup-or(:a, 99)   # 1
+```eu
+{ a: 1 } lookup-or(:z, 99)   # => 99
+{ a: 1 } lookup-or(:a, 99)   # => 1
 ```
 
 #### `deep-find(k, b)` — find all values for key k at any depth
 
-```
-{ a: { x: 1 } b: { x: 2 } } deep-find(:x)    # [1, 2]
+```eu
+{ a: { x: 1 } b: { x: 2 } } deep-find(:x)    # => [1, 2]
 ```
 
 #### `deep-query(pattern, b)` — query with dot-separated glob pattern
@@ -17276,26 +17559,26 @@ merge({ a: 1 }, { b: 2 })    # { a: 1 b: 2 }
 with `**` still matches at any depth, as if it did: `foo` is `**.foo` and
 `a.b` is `**.a.b`. Lists are not searched (`deep-find` does search them).
 
-```
-{ a: { b: { c: 1 } } } deep-query("a.b.c")    # [1]
-{ a: { x: 1 } b: { x: 2 } } deep-query("*.x") # [1, 2]
+```eu
+{ a: { b: { c: 1 } } } deep-query("a.b.c")    # => [1]
+{ a: { x: 1 } b: { x: 2 } } deep-query("*.x") # => [1, 2]
 ```
 
 #### `select(ks, b)` — sub-block with only listed keys
 
-```
-{ a: 1 b: 2 c: 3 } select([:a, :c])   # { a: 1 c: 3 }
-{ a: 1 b: 2 } select([])               # {}
-{ a: 1 b: 2 } select([:z])             # {}
+```eu
+{ a: 1 b: 2 c: 3 } select([:a, :c])   # => { a: 1 c: 3 }
+{ a: 1 b: 2 } select([])               # => {}
+{ a: 1 b: 2 } select([:z])             # => {}
 ```
 
 #### `dissoc(ks, b)` — sub-block with listed keys removed
 
-```
-{ a: 1 b: 2 c: 3 } dissoc([:a, :c])   # { b: 2 }
-{ a: 1 b: 2 } dissoc([])               # { a: 1 b: 2 }
-{ a: 1 b: 2 } dissoc([:z])             # { a: 1 b: 2 }
-{ a: 1 } dissoc([:a])                  # {}
+```eu
+{ a: 1 b: 2 c: 3 } dissoc([:a, :c])   # => { b: 2 }
+{ a: 1 b: 2 } dissoc([])               # => { a: 1 b: 2 }
+{ a: 1 b: 2 } dissoc([:z])             # => { a: 1 b: 2 }
+{ a: 1 } dissoc([:a])                  # => {}
 ```
 
 ### 3.2a Sets and Vecs
@@ -17306,19 +17589,26 @@ primitives (numbers, strings, symbols); set elements may also be lists of
 them, keyed as dict keys are (`[[1, 2]] set.of set.contains?([1, 2])` is
 true), ordered after scalars.
 
-```
-s: [3, 1, 3, 2] set.of           # set of 1, 2, 3 (alias: set.from-list)
-s set.to-list                    # [1, 2, 3] — sorted, duplicates removed
-2 ∈ s                            # true
+```eu
+s: [3, 1, 3, 2] set.of           # alias: set.from-list
 t: [2, 3, 4] set.of
-s ∪ t                            # union: 1, 2, 3, 4
-s ∩ t                            # intersection: 2, 3 (∩ binds tighter than ∪)
-s ∖ t                            # s minus t: 1 (∖ is U+2216, not a backslash)
-s ∩ t ⊆ s                        # true; ⊇ is superset; s set.subset?(t) is s ⊆ t
-s set.min                        # 1; set.max is 3 — O(log n), error if empty
-s set.pop-min                    # [1, rest]: rest is s without 1 — O(log n) worklist step
+
+s set.to-list                    # => [1, 2, 3]
+2 ∈ s                            # => true
+s ∪ t                            # => [1, 2, 3, 4] set.of
+# ∩ binds tighter than ∪
+s ∩ t                            # => [2, 3] set.of
+# s minus t; ∖ is U+2216, not a backslash
+s ∖ t                            # => [1] set.of
+# ⊇ is superset; s set.subset?(t) is s ⊆ t
+s ∩ t ⊆ s                        # => true
+# O(log n), and an error if the set is empty; also set.max
+s set.min                        # => 1
+# the least element and the rest: an O(log n) worklist step
+s set.pop-min                    # => [1, [2, 3] set.of]
+
 v: [10, 20, 30] vec.of           # O(1) indexed access (alias: vec.from-list)
-v vec.nth(1)                     # 20
+v vec.nth(1)                     # => 20
 ```
 
 ### 3.2b Dicts
@@ -17329,37 +17619,56 @@ A dict is a persistent dictionary ordered by key, with O(log n) `get`,
 and computed at most once, so a dict can refer to itself as a memo table.
 Collection argument last, as for sets.
 
-```
+
+```eu
 d: [[:b, 2], [:a, 1]] dict.of    # alias: dict.from-list
-d dict.get(:a)                   # 1 (an error if absent)
-d dict.get-or(:z, 0)             # 0
-d dict.contains?(:a)             # true (false if absent)
-d dict.assoc([3, 4], :pt)        # list keys, e.g. coordinates
-d dict.dissoc(:b) dict.size      # 1
-d dict.to-list                   # [[:a, 1], [:b, 2]] — key order
+
+# an error if the key is absent
+d dict.get(:a)                   # => 1
+d dict.get-or(:z, 0)             # => 0
+d dict.contains?(:a)             # => true
+d dict.dissoc(:b) dict.size      # => 1
+# in key order
+d dict.to-list                   # => [[:a, 1], [:b, 2]]
+# keys may be lists, such as coordinates
+d dict.assoc([3, 4], :pt) dict.size   # => 3
 ```
 
 To map a list of keys through a dict, use the dict-first forms `get-in`
 and `get-in-or`, which take the dict (and the default) before the key:
 
-```
-[:b, :a] map(dict.get-in(d))         # [2, 1] (an error if a key is absent)
-[:a, :z] map(dict.get-in-or(d, 0))   # [1, 0] — 0 for absent keys
-dict.get-in-or(d, 0, :z)             # 0
+```eu
+# an error if a key is absent
+[:b, :a] map(dict.get-in(d))         # => [2, 1]
+# 0 for absent keys
+[:a, :z] map(dict.get-in-or(d, 0))   # => [1, 0]
+dict.get-in-or(d, 0, :z)             # => 0
 ```
 
 Ordered operations, updates and merges:
 
+```eu
+d dict.keys                      # => [:a, :b]
+d dict.values                    # => [1, 2]
+d dict.min                       # => [:a, 1]
+d dict.max                       # => [:b, 2]
+# the first key, its value and the rest
+d dict.pop-min                   # => [:a, 1, [[:b, 2]] dict.of]
+# the part with :a ≤ k < :b
+d dict.range(:a, :b)             # => [[:a, 1]] dict.of
+
+# update stores a lazy value; an absent key starts from the default
+d dict.update(:a, + 1, 0) dict.get(:a)         # => 2
+# the same, evaluated now: use it for counting
+d dict.update-strict(:z, + 1, 0) dict.get(:z)  # => 1
+
+# union, combining the values of keys in both
+more: [[:a, 10]] dict.of
+more dict.merge-with(+, d) dict.to-list        # => [[:a, 11], [:b, 2]]
+# dict.to-block converts back
+{x: 1} dict.from-block           # => [[:x, 1]] dict.of
 ```
-d dict.keys                      # [:a, :b] (dict.values: [1, 2])
-d dict.min                       # [:a, 1] (dict.max: [:b, 2])
-d dict.pop-min                   # [:a, 1, rest] — rest is d without :a
-d dict.range(:a, :b)             # the sub-dict with :a ≤ k < :b
-d dict.update(:a, + 1, 0)        # :a mapped to 2 (lazily); absent keys start from 0
-d dict.update-strict(:a, + 1, 0) # the same, evaluated now: use it for counting
-b dict.merge-with(+, a)          # union of a and b, a's value + b's on collisions
-{x: 1} dict.from-block           # dict keyed :x (dict.to-block converts back)
-```
+
 
 A dict keyed by `[priority, item]` is a priority queue: `pop-min` takes the
 next item, `assoc` pushes one. Updates and merges store lazy values; in a
@@ -17383,18 +17692,28 @@ with `arr.of` (the shape comes from the nesting; ragged input is an error)
 and read it back with `arr.to-nested`. An array has at most 32 dimensions. Axis-taking functions put the axis
 first and the array last, for pipelines.
 
-```
+```eu
 m: arr.of[[1, 2, 3], [4, 5, 6]]       # shape [2, 3]
-m arr.dim(0)                          # 2 — a number, unlike arr.shape nth(0)
-m arr.get[1, 0]                       # 4.0: elements are floats (also m !! [1, 0])
-m arr.slice(0, 1)                     # row 1, as a rank-1 array
-m arr.put(0, 1, arr.of[7, 8, 9])      # replace row 1 (inverse of slice)
-m arr.swap(0, 0, 1)                   # swap rows 0 and 1
-m arr.unstack(0)                      # list of row arrays
-[r0, r1] arr.stack(0)                 # equal shapes, along a NEW axis
-[m, arr.of[[7, 8, 9]]] arr.concat(0)  # along an EXISTING axis
-arr.eye(3)                            # identity matrix
-m arr.to-nested                       # [[1, 2, 3], [4, 5, 6]]
+
+# a number, unlike arr.shape nth(0)
+m arr.dim(0)                          # => 2
+# elements are floats (also m !! [1, 0])
+m arr.get[1, 0]                       # => 4.0
+# row 1, as a rank-1 array
+m arr.slice(0, 1) arr.to-nested       # => [4, 5, 6]
+# replace row 1 (inverse of slice)
+m arr.put(0, 1, arr.of[7, 8, 9]) arr.to-nested  # => [[1, 2, 3], [7, 8, 9]]
+# swap rows 0 and 1
+m arr.swap(0, 0, 1) arr.to-nested     # => [[4, 5, 6], [1, 2, 3]]
+# a list of row arrays
+rows: m arr.unstack(0)
+rows count                            # => 2
+# equal shapes, along a NEW axis
+rows arr.stack(0) arr.to-nested       # => [[1, 2, 3], [4, 5, 6]]
+# along an EXISTING axis
+[m, arr.of[[7, 8, 9]]] arr.concat(0) arr.shape  # => [3, 3]
+# identity matrix
+arr.eye(2) arr.to-nested              # => [[1, 0], [0, 1]]
 ```
 
 There is no `vstack`/`hstack`, `nrows`/`ncols` or `arr.from-rows`: use
@@ -17408,19 +17727,27 @@ reduce: a matrix gives a vector, a **vector gives a number** (not a rank-0
 array), so `v arr.argmax(0)` can index a list. There are no whole-array
 forms (`arr.sum(a)` with no axis does not exist): reduce each axis in turn.
 
-```
+```eu
 m: arr.from-flat([2, 3], [1, -5, 3, 4, 5, -6])
-m arr.sum(0)               # column sums, shape [3]
-m arr.max(1)               # row maxima, shape [2]
-m arr.sum(0) arr.sum(0)    # 2, a number
-v arr.argmax(0)            # index of the first largest element of vector v
-m arr.abs                  # element-wise; likewise m arr.neg
-                           # (no arr.sqrt etc.: use arr.map(sqrt))
-arr.dot(x, y)              # two vectors of equal length -> number
-arr.matmul(m, b)           # [m,k] x [k,n] -> [m,n]; [m,k] x [k] -> [m]
-arr.close?(0.000001, a, b) # test floats: same shape, |a_i - b_i| <= tol
-                           # (write it out: 1e-6 is not a number literal);
-                           # equal infinities are close, NaN never is
+v: arr.of[2, 7, 1]
+
+# column sums
+m arr.sum(0) arr.to-list   # => [5, 0, -3]
+# row maxima
+m arr.max(1) arr.to-list   # => [3, 5]
+# a number
+m arr.sum(0) arr.sum(0)    # => 2
+# index of the first largest element of a vector
+v arr.argmax(0)            # => 1
+# element-wise; likewise arr.neg (no arr.sqrt etc.: use arr.map(sqrt))
+m arr.abs arr.to-nested    # => [[1, 5, 3], [4, 5, 6]]
+# two vectors of equal length: a number
+arr.dot(v, v)              # => 54
+# [m,k] and [k,n] give [m,n]; [m,k] and [k] give [m]
+arr.matmul(m, v) arr.to-list  # => [-30, 37]
+# test floats: same shape, and |a_i - b_i| <= tolerance; equal infinities
+# are close, NaN never is (write it out: 1e-6 is not a number literal)
+arr.close?(0.000001, v, v)    # => true
 ```
 
 A reduction of a vector, or `arr.dot`, whose number result is not finite
@@ -17439,16 +17766,28 @@ array functions, not the top-level ones.
 `linalg` works on `arr` matrices (rank 2). It is **experimental**: names and
 results may change. Pivots and free variables are 0-based column indices.
 
-```
-r: linalg.rref(a)          # { rref, pivots, rank }: Gauss-Jordan, partial pivoting
-r.pivots                   # ascending columns holding a leading 1, e.g. [0, 2]
-r.rank                     # count of pivots; rows from rank on are exactly 0
-linalg.rref-tol(tol, a)    # absolute tolerance; rref uses 1e-9 x max|a_ij|
-s: linalg.solve(a, b)      # b a vector of length rows(a)
-                           # pivots: 1e-9 x max|a|; inconsistent: 1e-9 x max|[a|b]|
-s.status                   # :unique, :underdetermined or :inconsistent
-s.x                        # solution vector; free variables 0; null if inconsistent
-s.free                     # free-variable columns; [] unless underdetermined
+```eu
+a: arr.of[[2, 1], [1, 3]]
+b: arr.of[3, 5]
+
+# Gauss-Jordan with partial pivoting: a block of rref, pivots and rank
+r: linalg.rref(a)
+# ascending columns holding a leading 1
+r.pivots                   # => [0, 1]
+# count of pivots; rows from rank on are exactly 0
+r.rank                     # => 2
+# the same with an absolute tolerance; rref uses 1e-9 x max|a_ij|
+linalg.rref-tol(0.001, a).rank   # => 2
+
+# b is a vector of length rows(a)
+# tolerances: pivots 1e-9 x max|a|; inconsistent 1e-9 x max|[a|b]|
+s: linalg.solve(a, b)
+# or :underdetermined or :inconsistent
+s.status                   # => :unique
+# solution vector; free variables 0; null if inconsistent
+arr.close?(0.000001, s.x, arr.of[0.8, 1.4])  # => true
+# free-variable columns; [] unless underdetermined
+s.free                     # => []
 ```
 
 Results are floats: compare with `arr.close?`, not `=` (the leading 1s and
@@ -17462,38 +17801,38 @@ or an elimination that overflows, is an error naming the `linalg` function.
 
 #### `str.split-on(re, s)` — split string on regex
 
-```
-"one-two-three" str.split-on("-")      # ["one", "two", "three"]
-"a.b.c" str.split-on("[.]")           # ["a", "b", "c"]
+```eu
+"one-two-three" str.split-on("-")      # => ["one", "two", "three"]
+"a.b.c" str.split-on("[.]")           # => ["a", "b", "c"]
 ```
 
 #### `str.join-on(sep, l)` — join list with separator
 
-```
-["a", "b", "c"] str.join-on(", ")     # "a, b, c"
+```eu
+["a", "b", "c"] str.join-on(", ")     # => "a, b, c"
 ```
 
 #### `str.to-upper(s)` — convert to upper case
 
-```
-"hello" str.to-upper                   # "HELLO"
+```eu
+"hello" str.to-upper                   # => "HELLO"
 ```
 
 #### `str.to-lower(s)` — convert to lower case
 
-```
-"GOODBYE" str.to-lower                 # "goodbye"
+```eu
+"GOODBYE" str.to-lower                 # => "goodbye"
 ```
 
 #### `str.matches?(re, s)` — does regex match anywhere in the string?
 
 Anchor the pattern with `^…$` to test the whole string.
 
-```
-"hello" str.matches?("ell")           # true
-"hello" str.matches?("^ell$")         # false
-"hello" str.matches?("^h.*o$")        # true
-"hello" str.matches?("^H")            # false
+```eu
+"hello" str.matches?("ell")           # => true
+"hello" str.matches?("^ell$")         # => false
+"hello" str.matches?("^h.*o$")        # => true
+"hello" str.matches?("^H")            # => false
 ```
 
 ### 3.4 Combinators
@@ -17506,7 +17845,7 @@ See also: `identity(v)`, `const(k, _)`, `compose(f, g, x)`,
 then the default value as the last element.  Each clause is `condition => result`; the first
 true clause wins:
 
-```eu,notest
+```eu
 classify(n): cond[n < 0 => "negative", n > 100 => "huge", "normal"]
 ```
 
@@ -17515,14 +17854,14 @@ condition is a type-predicate test on an annotated variable.
 
 ### 3.5 Type Predicates
 
-```eu,notest
-42 number?          # true
-"hi" string?        # true
-:foo symbol?        # true
-true bool?          # true
-{} block?           # true
-[] list?            # true
-42 string?          # false
+```eu
+42 number?          # => true
+"hi" string?        # => true
+:foo symbol?        # => true
+true bool?          # => true
+{} block?           # => true
+[] list?            # => true
+42 string?          # => false
 ```
 
 All predicates take one argument and return a boolean. `datetime?(v)` is also available for zoned-datetime values.
@@ -17531,11 +17870,11 @@ All predicates take one argument and return a boolean. `datetime?(v)` is also av
 
 Convert a type annotation (an `s"…"` type-data value) to a `match?`-compatible pattern:
 
-```eu,notest
+```eu
 schema: s"{ name: string, age: number }" as-spec
 
-{name: "Alice", age: 30}     match?(schema)  # true
-{name: "Alice", age: "old"}  match?(schema)  # false
+{name: "Alice", age: 30}     match?(schema)  # => true
+{name: "Alice", age: "old"}  match?(schema)  # => false
 ```
 
 **Mapping:**
@@ -17559,7 +17898,7 @@ schema: s"{ name: string, age: number }" as-spec
 `as-spec`/`match?` answer one bit. For external data at an ingress
 boundary, `lib/contract.eu` gives a **located report** instead.
 
-```eu,notest
+```eu
 { import: "contract.eu" }
 
 schema: s"{ name: string, port: number, tags?: [string] }"
@@ -17612,7 +17951,7 @@ See [Structural Contracts](../guide/contracts.md).
 
 Parse `args` (a list of strings, typically `io.args`) against `defaults`:
 
-```eu,notest
+```eu
 ` :suppress
 defaults: {
   ` { short: :v  doc: "Verbose"  flag: true }
@@ -17642,23 +17981,23 @@ See `docs/reference/prelude/io.md` for full documentation.
 
 Read left to right: data flows through transformations.
 
-```eu,notest
-[1, 2, 3, 4, 5]
+```eu
+result: [1, 2, 3, 4, 5]
   filter(> 2)
   map(* 10)
   reverse
-# Result: [50, 40, 30]
+# => [50, 40, 30]
 ```
 
 ### 4.2 Pipeline with Named Stages
 
 Use `:suppress` to hide intermediate data values from output. Note: `:suppress` is only needed on data declarations that would otherwise appear in rendered output. Functions do not need `:suppress` — they are not rendered.
 
-```eu,notest
+```eu
 ` :suppress
 raw-data: [
-  { name: "alice" score: 85 }
-  { name: "bob" score: 92 }
+  { name: "alice" score: 85 },
+  { name: "bob" score: 92 },
   { name: "charlie" score: 78 }
 ]
 
@@ -17666,26 +18005,29 @@ result: raw-data
   filter(_.score >= 90)
   map(_.name)
   map(str.to-upper)
+# => ["BOB"]
 ```
 
 ### 4.3 Conditional Pipeline
 
 Use `then(true-val, false-val)` at the end of a pipeline:
 
-```eu,notest
-[1, 2, 3] count (> 2) then("many", "few")   # "many"
+```eu
+[1, 2, 3] count (> 2) then("many", "few")   # => "many"
 ```
 
 Or use `when(p?, f, x)` to conditionally transform:
 
-```eu,notest
-5 when(> 3, * 10)   # 50 (condition met, apply * 10)
-2 when(> 3, * 10)   # 2  (condition not met, pass through)
+```eu
+# condition met, apply * 10
+5 when(> 3, * 10)   # => 50
+# condition not met, pass through
+2 when(> 3, * 10)   # => 2
 ```
 
 ### 4.4 Configuration Layering with Deep Merge
 
-```eu,notest
+```eu
 base: {
   server: { host: "0.0.0.0" port: 8080 workers: 4 }
   logging: { level: "info" format: "json" }
@@ -17700,110 +18042,122 @@ development: base << {
   server: { host: "localhost" }
   logging: { level: "debug" format: "text" }
 }
+
+production.server   # => { host: "0.0.0.0" port: 8080 workers: 16 }
 ```
 
 ### 4.5 Building Blocks from Lists
 
-```eu,notest
+```eu
 # Zip keys and values into a block
 zip-kv([:x, :y, :z], [1, 2, 3])
-# Result: { x: 1 y: 2 z: 3 }
+# => { x: 1 y: 2 z: 3 }
 
 # Reconstruct from element pairs
 [[:a, 1], [:b, 2]] block
-# Result: { a: 1 b: 2 }
+# => { a: 1 b: 2 }
 
 # Merge a list of blocks
 [{a: 1}, {b: 2}, {c: 3}] merge-all
-# Result: { a: 1 b: 2 c: 3 }
+# => { a: 1 b: 2 c: 3 }
 ```
 
 ### 4.6 Transforming Block Values
 
-```eu,notest
+```eu
 # Apply function to all values
 { a: 1 b: 2 c: 3 } map-values(* 10)
-# Result: { a: 10 b: 20 c: 30 }
+# => { a: 10 b: 20 c: 30 }
 
 # Transform keys
 { a: 1 b: 2 } map-keys(sym ∘ str.prefix("x-") ∘ str.of)
-# Result: { x-a: 1 x-b: 2 }
+# => { x-a: 1 x-b: 2 }
 ```
 
 ### 4.7 Nested Block Modification
 
-```eu,notest
+```eu
 config: { server: { db: { port: 5432 } } }
 
 # Set a nested value
 config alter([:server, :db, :port], 3306)
+# => { server: { db: { port: 3306 } } }
 
 # Apply a function to a nested value
 config update([:server, :db, :port], inc)
+# => { server: { db: { port: 5433 } } }
 
 # Shallow merge into a nested block (replaces nested blocks)
-config merge-at([:server, :db], { host: "10.0.0.1" })
+config merge-at([:server], { db: { host: "10.0.0.1" } })
+# => { server: { db: { host: "10.0.0.1" } } }
 
 # Deep merge into a nested block (preserves nested blocks)
-config deep-merge-at([:server, :db], { host: "10.0.0.1" })
+config deep-merge-at([:server], { db: { host: "10.0.0.1" } })
+# => { server: { db: { port: 5432 host: "10.0.0.1" } } }
 ```
 
 ### 4.8 Grouping and Sorting
 
-```eu,notest
+```eu
+people: [{ name: "Ann" age: 41 }, { name: "Bob" age: 29 }]
+
 # Sort numbers
-[5, 3, 1, 4, 2] qsort(<)           # [1, 2, 3, 4, 5]
-[30, 10, 20] sort-nums              # [10, 20, 30]
+[5, 3, 1, 4, 2] qsort(<)            # => [1, 2, 3, 4, 5]
+[30, 10, 20] sort-nums              # => [10, 20, 30]
 
 # Sort by extracted key
-people sort-by-num(_.age)
+people sort-by-num(_.age) map(_.name)   # => ["Bob", "Ann"]
 
 # Group by key function
-items group-by(_.category)
+items: [{ kind: :fruit id: 1 }, { kind: :veg id: 2 }, { kind: :fruit id: 3 }]
+items group-by(_.kind) map-values(count)   # => { fruit: 2 veg: 1 }
 ```
 
 ### 4.9 Composition
 
-```eu,notest
+```eu
 # Right-to-left composition (g then f)
 shout: str.to-upper ∘ str.suffix("!")
-"hello" shout   # "HELLO!"
+"hello" shout   # => "HELLO!"
 
 # Left-to-right composition (f then g)
 process: filter(> 0) ; map(* 2)
-[-1, 2, -3, 4] process   # [4, 8]
+[-1, 2, -3, 4] process   # => [4, 8]
 ```
 
 ### 4.10 Handling Data from External Sources
 
-```eu,notest
+
+```eu
 # CSV (values are always strings, use num to convert)
 { import: "rows=transactions.csv" }
-total: rows map(_.amount num) foldl(+, 0)
+total: rows map(_.amount num) foldl(+, 0)   # => 15
 
 # Command-line arguments
 name: io.args head-or("World")
 greeting: "Hello, {name}!"
 
 # Environment variables
-home: io.env lookup-or(:HOME, "/tmp")
+tmp: io.env lookup-or(:MY_TMP, "/tmp")
 ```
 
 ### 4.11 Infinite Lists
 
-```eu,notest
+```eu
 # Infinite repetition
-repeat(:x) take(4)                   # [:x, :x, :x, :x]
+repeat(:x) take(4)                   # => [:x, :x, :x, :x]
 
 # Infinite sequence of integers
-ints-from(1) take(5)                 # [1, 2, 3, 4, 5]
+ints-from(1) take(5)                 # => [1, 2, 3, 4, 5]
 
 # Range (finite)
-range(1, 6)                          # [1, 2, 3, 4, 5]
-range(6, 1)                          # [] (empty when e <= b)
+range(1, 6)                          # => [1, 2, 3, 4, 5]
+# empty when e <= b
+range(6, 1)                          # => []
 
 # Infinite iteration
-iterate(* 2, 1) take(6)             # [1, 2, 4, 8, 16, 32] (elements evaluated as each cell is reached)
+# elements evaluated as each cell is reached
+iterate(* 2, 1) take(6)             # => [1, 2, 4, 8, 16, 32]
 ```
 
 ---
@@ -17823,10 +18177,12 @@ partially applied: `sum: foldl(+, 0)` then `[1,2,3] sum`.
 
 `.` has precedence 90 vs catenation at 20. So:
 
-```eu,notest
-list head.name    # WRONG: parses as head.name(list)
-(list head).name  # RIGHT: get head, then lookup .name
+```eu
+list: [{ name: "Ann" }, { name: "Bob" }]
+(list head).name   # => "Ann"
 ```
+
+`list head.name` is WRONG: it parses as `head.name(list)`.
 
 The `↑` prefix operator (precedence 95) binds even tighter: `↑xs.name`
 = `(↑xs).name`.
@@ -17836,14 +18192,18 @@ The `↑` prefix operator (precedence 95) binds even tighter: `↑xs.name`
 Whether `(`, `[`, or `{` immediately follows the callee (no space) is
 what distinguishes a call from catenation:
 
-```eu,notest
-f(x)    # function call
-f (x)   # catenation: applies x to f, as x(f)
-f[1,2]  # juxtaposed call with list argument
-f [1,2] # catenation: tries to call the list with f, an error
-f{a: 1} # juxtaposed call with block argument
-f {a: 1}# catenation: calls the block with f, not f with the block
+```eu
+f(x): [x]
+x: 1
+
+f(x)      # => [1]
+f[1, 2]   # => [[1, 2]]
+f{a: 1}   # => [{ a: 1 }]
 ```
+
+With a space, each is catenation, which calls what is on the right with what
+is on the left: `f (x)` applies `x` to `f`, as `x(f)`; `f [1, 2]` tries to
+call the list with `f`, an error; and `f {a: 1}` calls the block with `f`.
 
 ### 5.4 map vs mapcat
 
@@ -17851,9 +18211,9 @@ f {a: 1}# catenation: calls the block with f, not f with the block
 - `mapcat(f, l)` — applies `f` (which must return a list) and
   concatenates all results
 
-```eu,notest
-["ab","cd"] map(str.letters)     # [["a","b"], ["c","d"]]
-["ab","cd"] mapcat(str.letters)  # ["a", "b", "c", "d"]
+```eu
+["ab","cd"] map(str.letters)     # => [["a","b"], ["c","d"]]
+["ab","cd"] mapcat(str.letters)  # => ["a", "b", "c", "d"]
 ```
 
 ### 5.5 Simple Lookup vs Generalised Lookup
@@ -17861,19 +18221,22 @@ f {a: 1}# catenation: calls the block with f, not f with the block
 **Simple lookup** (`.name`): Key lookup restricted to the block's
 own bindings. Outer scope is never consulted.
 
-```eu,notest
-{ x: 1 }.x              # => 1 (key found)
-{ x: 1 }.y              # => key error (even if y exists in outer scope)
+```eu
+y: 5
+{ x: 1 }.x              # => 1
 ```
+
+`{ x: 1 }.y` is an error, although `y` exists in the outer scope.
 
 **Generalised lookup** (`.{ block }`, `.(expr)`, `."string"`,
 `.[list]`): RHS evaluated in the block's scope. Block bindings
 shadow outer scope; names not in the block fall through to outer
 scope.
 
-```eu,notest
+```eu
 y: 5
-{ x: 1 }.(x + y)        # => 6 (x from block, y from outer)
+# x from the block, y from outside it
+{ x: 1 }.(x + y)        # => 6
 { x: 1 }.{ sum: x + y } # => { sum: 6 }
 ```
 
@@ -17884,7 +18247,7 @@ computed or stored in a variable.
 **Monadic blocks in lookup position** use implicit return and see
 the LHS bindings:
 
-```eu,notest
+```eu
 { x: 1 }.{ :let y: x + 10 }.y   # => 11
 ```
 
@@ -17901,18 +18264,18 @@ the LHS bindings:
 
 ### 5.7 has Takes a Symbol, Not a String
 
-```eu,notest
-{ a: 1 } has(:a)       # true
-{ a: 1 } has("a")      # WRONG: "a" is a string, not symbol :a
+```eu
+{ a: 1 } has(:a)       # => true
 ```
+
+`{ a: 1 } has("a")` is an error: `"a"` is a string, not the symbol `:a`.
 
 Use `sym("a")` to convert a string to a symbol if needed.
 
 ### 5.8 deep-find Takes a Symbol, Not a String
 
-```eu,notest
-{ a: { x: 1 } } deep-find(:x)     # [1] — correct
-{ a: { x: 1 } } deep-find("x")    # WRONG — takes a symbol
+```eu
+{ a: { x: 1 } } deep-find(:x)     # => [1]
 ```
 
 `deep-find`, `deep-find-first`, and `deep-find-paths` take a symbol key,
@@ -17920,9 +18283,14 @@ matching the rest of the prelude (`has(:key)`, `lookup-or(:key, ...)`).
 
 ### 5.9 A Binding That Refers to Itself Is an Error
 
-```eu,notest
+```eu,fails
 name: "foo"
-x: { name: name }    # ERROR: binding 'name' refers to itself
+x: { name: name }
+```
+
+```text
+error: binding 'name' refers to itself — this will always diverge
+...
 ```
 
 The inner `name` shadows the outer one. Use a different name or
@@ -17972,9 +18340,11 @@ These **do exist** and are commonly available:
 
 ### 5.12 str.split-on Uses Regex, Not Literal Strings
 
-```eu,notest
-"a.b.c" str.split-on(".")     # WRONG: "." matches any char
-"a.b.c" str.split-on("[.]")   # RIGHT: escaped dot in regex
+```eu
+# WRONG: "." matches any character
+"a.b.c" str.split-on(".")     # => ["", "", "", "", "", ""]
+# RIGHT: "[.]" matches a dot
+"a.b.c" str.split-on("[.]")   # => ["a", "b", "c"]
 ```
 
 All `str.match`, `str.split`, `str.matches?` functions use regex
@@ -17982,14 +18352,16 @@ patterns.
 
 ### 5.13 `if` With Anaphora Does Not Create a Rule Function
 
-```eu,notest
-# WRONG: _ creates an anaphoric function, if evaluates it as a boolean
-data deep-transform(if(_ symbol?, :replaced, null))
+```eu
+data: { a: :x b: [1, :y] }
 
 # RIGHT: use a named function as the rule
 replace-syms(v): if(v symbol?, :replaced, null)
 data deep-transform(replace-syms)
+# => { a: :replaced b: [1, :replaced] }
 ```
+
+`data deep-transform(if(_ symbol?, :replaced, null))` is WRONG.
 
 `if` evaluates its first argument as a condition. `_ symbol?` in
 that position creates a function, not a boolean. Use a named
@@ -18000,10 +18372,12 @@ function or `when` instead.
 Block keys are symbols. `keys` returns a list of symbols — do NOT
 `map(sym)` over them:
 
-```eu,notest
-{a: 1, b: 2} keys         # [:a, :b] — already symbols
-{a: 1, b: 2} keys map(sym)  # WRONG: sym expects a string
+```eu
+# already symbols
+{a: 1, b: 2} keys         # => [:a, :b]
 ```
+
+`{a: 1, b: 2} keys map(sym)` is WRONG: `sym` expects a string.
 
 ### 5.15 Use `deep-transform` for Recursive Rewrites
 
@@ -18011,10 +18385,13 @@ Block keys are symbols. `keys` returns a list of symbols — do NOT
 value to replace, or `null` to recurse into children. Eliminates
 hand-rolled recursive `if(block?, ..., if(list?, ...))` dispatch:
 
-```eu,notest
-# Replace all symbols matching a set
-rename(v): if(v ∈ ks, prefix(v), null)
-data deep-transform(rename)
+```eu
+old: [:a, :b] set.of
+data: [:a, 1, [:b, :c]]
+
+# Replace all symbols in a set
+rename(v): if(v ∈ old, sym("new-{v}"), null)
+data deep-transform(rename)   # => [:new-a, 1, [:new-b, :c]]
 ```
 
 ### 5.16 Use `map-elements` and `bimap` for Block Transforms
@@ -18022,8 +18399,9 @@ data deep-transform(rename)
 `map-elements(f, blk)` applies `f` to each `[key, value]` pair and
 rebuilds the block. Combine with `bimap` for point-free transforms:
 
-```eu,notest
-blk map-elements(bimap(rename-key, transform-value))
+```eu
+rename-key: sym ∘ str.prefix("x-") ∘ str.of
+{ a: 1 b: 2 } map-elements(bimap(rename-key, * 10))   # => { x-a: 10 x-b: 20 }
 ```
 
 ### 5.17 `{x: x}` Is Always Self-Reference
@@ -18033,10 +18411,17 @@ own right-hand side. `{x: x}` does **not** copy an outer `x` into the
 block; it creates a self-referential binding that refers to itself.
 This most often bites function parameters:
 
-```eu,notest
+```eu,fails
 # WRONG — an error: cmd refers to itself, not the parameter
 shell-spec(cmd): { :io-shell cmd: cmd, timeout: 30 }
+```
 
+```text
+error: binding 'cmd' refers to itself — this will always diverge
+...
+```
+
+```eu
 # CORRECT — use a different name so the parameter isn't shadowed
 shell-spec(c): { :io-shell cmd: c, timeout: 30 }
 ```
@@ -18049,12 +18434,19 @@ or pick a different local name.
 Eucalypt has no `let … in` syntax. For sequential, non-self-referential
 bindings, use a `:let` block:
 
-```eu,notest
-# WRONG — "unresolved variable 'in'"; 'let' is just a prelude value
+```eu,fails
+# WRONG — 'let' is just a prelude value
 result: let x: 1 in x + 2
+```
 
+```text
+error: unresolved variable 'in'
+...
+```
+
+```eu
 # CORRECT — :let block; y can safely reference x
-result: { :let x: 1  y: x + 2 }.y
+result: { :let x: 1  y: x + 2 }.y   # => 3
 ```
 
 `:let` RHS expressions see the *outer* scope (including prior `:let`
@@ -18062,22 +18454,24 @@ bindings), not themselves. This is the one place where `{name: name}`
 is not self-reference — the RHS is evaluated before the new binding
 takes effect:
 
-```eu,notest
+```eu
 # Transform xs and keep its name — RHS xs is the function parameter
-normalise(xs): { :let xs: xs map(clean) }.xs
+normalise(xs): { :let xs: xs map(str.trim) }.xs
+normalise[" a", "b "]   # => ["a", "b"]
 ```
 
 ### 5.19 Braces in Doc Strings
 
-`{` in a string starts an interpolation, in a doc string too. The program
-still runs, but `eu doc` shows no text for the declaration, and nothing
-warns you. A doc string with doubled braces, `{{` and `}}`, is lost in the
-same way. Describe a block in words instead:
+`{` in a string starts an interpolation, in a doc string too. If the braces
+hold a name that is not in scope, the program fails with "unresolved
+variable". Otherwise it runs, but `eu doc` shows no text for the declaration,
+and nothing warns you. A doc string with doubled braces, `{{` and `}}`, is
+lost in the same way. Describe a block in words instead:
 
-```eu,notest
-# WRONG — eu doc shows run(opts) with no description
-` "Provide options e.g. {stdin: s}"
-run(opts): opts
+```eu
+# WRONG — eu doc shows run-badly(opts) with no description
+` "Provide options e.g. {{stdin: s}}"
+run-badly(opts): opts
 
 # CORRECT — no braces
 ` "`run(opts)` - run with options, such as a block with a `stdin` field"
@@ -18092,18 +18486,29 @@ Backticks are fine: a doc string is Markdown, so use them for code.
 travels with the **value**. If you reference a suppressed value, the
 field it lands in is also silently suppressed:
 
-```eu,notest
+```eu
 # WRONG — log4j is suppressed, so @id silently disappears
 ` :suppress
 log4j: "pkg:maven/log4j-core@2.17.1"
 
-entry: { '@id': log4j }   # renders as {} — @id is gone
+entry: { '@id': log4j }
+```
 
+```yaml
+entry: {}
+```
+
+```eu
 # CORRECT — suppress the container, reference members directly
 ` :suppress
 purls: { log4j: "pkg:maven/log4j-core@2.17.1" }
 
-entry: { '@id': purls.log4j }   # @id is present and correct
+entry: { '@id': purls.log4j }
+```
+
+```yaml
+entry:
+  "@id": "pkg:maven/log4j-core@2.17.1"
 ```
 
 Only suppress a binding you do not reference elsewhere. To hide values
@@ -18115,17 +18520,24 @@ from it.
 The `[h : t]` destructuring pattern is only valid in a **function
 parameter position**. In a list expression the colon is an error:
 
-```eu,notest
+```eu
 # VALID — cons pattern in function parameter
-first([h : t]): h
+first-of([h : t]): h
+```
 
+```eu,fails
 # INVALID — colon is not a list separator in expressions
-bad: [1 : [2, 3]]   # error: a list cannot contain ':'
+bad: [1 : [2, 3]]
+```
+
+```text
+error: a list cannot contain ':'
+...
 ```
 
 In expressions, use the `‖` cons operator or `cons` prelude function:
 
-```eu,notest
+```eu
 built: 1 ‖ [2, 3]        # => [1, 2, 3]
 also: cons(1, [2, 3])     # => [1, 2, 3]
 ```
@@ -18136,12 +18548,14 @@ also: cons(1, [2, 3])     # => [1, 2, 3]
 passes `x` through unchanged. It is cleaner than `if(pred?(x), f(x),
 x)` because it avoids repeating `x`:
 
-```eu,notest
+```eu
+x: 5
+
 # Prefer — no repetition
-x when(number?, + 1)
+x when(number?, + 1)       # => 6
 
 # Avoid — x appears three times
-if(x number?, x + 1, x)
+if(x number?, x + 1, x)    # => 6
 ```
 
 ### 5.23 Anaphor Scoping: Parentheses Are Opaque
@@ -18149,22 +18563,23 @@ if(x number?, x + 1, x)
 Parentheses create a new anaphor scope. Anaphors inside parens form a
 lambda at the paren level, not at the enclosing expression:
 
-```eu,notest
-(_0 + _1) / 2   # WRONG: (_0 + _1) is its own 2-arg lambda;
-                #  / 2 then tries to divide a function by 2
-
-# Correct: use a named helper
-avg2(a, b): (a + b) / 2
+```eu
+avg(a, b): (a + b) / 2
+avg(4, 8)   # => 6
 ```
+
+`(_0 + _1) / 2` is WRONG: `(_0 + _1)` is its own two-parameter function, and
+`/ 2` then tries to divide a function by 2.
 
 **Subsumption**: if the enclosing expression already has a direct
 anaphor, inner paren groups become *transparent* — their anaphors join
 the outer scope:
 
-```eu,notest
+```eu
 # _0✓ makes the outer expression anaphoric, so _0 inside count(_0)
 # is subsumed — both refer to the same parameter
-_0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
+long?: _0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
+long?[1, 2, 3, 4]               # => true
 ```
 
 Without the outer `_0✓`, the `_0` inside `count(_0)` would form a
@@ -18175,10 +18590,13 @@ operator with a gap, as in `(+ 1)` or `xs ‖` — is always a closed
 function at its own parentheses, argument or declaration, wherever it
 sits. It neither joins nor subsumes an enclosing lambda:
 
-```eu,notest
-[1, (+ 1)] ‖         # λ(r). [1, λ(a). a + 1] ‖ r   — one parameter
-_ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)   — not mixed anaphora
-filter(_ > 1, ys) ++  # λ(r). filter(λ(a). a > 1, ys) ++ r
+```eu
+onto: [1, 2] ‖                # λ(r). [1, 2] ‖ r
+onto[3]                       # => [[1, 2], 3]
+incs: _ map(+ 1)              # λ(xs). xs map(λ(a). a + 1)   — not mixed anaphora
+incs[1, 2]                    # => [2, 3]
+before: filter(_ > 1, [1, 2]) ++    # λ(r). filter(λ(a). a > 1, [1, 2]) ++ r
+before[9]                     # => [2, 9]
 ```
 
 ### 5.24 A Loop With a Lazy Accumulator Uses O(n) Stack
@@ -18188,7 +18606,7 @@ chain `f(f(f(x)))` forced at the end: about 2M stack frames at 1e6 steps. A
 named step does not have this problem. Force the accumulator with `seq`, or
 use `iterate`, which is strict:
 
-```eu,notest
+```eu
 times(f, n, x): (n = 0) then(x, times(f, n - 1, f(x)))              # O(n) stack
 ```
 
@@ -18210,7 +18628,7 @@ eu file.eu                  # Evaluate, output YAML
 eu -j file.eu               # Output JSON
 eu -x toml file.eu          # Output TOML
 eu -x text file.eu          # Output plain text
-eu -e 'expression'          # Evaluate inline expression
+eu -e '1 + 2'               # Evaluate inline expression
 eu data.yaml transform.eu   # Names in data.yaml are visible in transform.eu; renders transform.eu
 eu name=data.json app.eu    # Named input
 eu -t target file.eu        # Render specific target
@@ -18286,8 +18704,9 @@ All at precedence 5 (`:meta`).
 Assertions are useful in pipelines — they validate a value and pass
 it through:
 
-```eu,notest
-(data //=?> non-nil?) map(process) //=?> non-nil?
+```eu
+data: [1, 2, 3]
+(data //=?> non-nil?) map(* 2) //=?> non-nil?   # => [2, 4, 6]
 ```
 
 These operators bind more loosely than catenation, so an assertion in the
@@ -18348,7 +18767,7 @@ an error that names the constraint and the running version.
 Put `requires:` in the file's one metadata block, beside `import:` and
 `doc:`. The shipped libraries (`lens.eu`, `state.eu` and so on) do this:
 
-```eu,notest
+```eu
 { requires: ">=0.14"
   import: "helpers.eu"
   doc: "What this file is for" }
@@ -18378,7 +18797,7 @@ Build metadata (`+N`) is ignored: `">=0.8"` matches `0.8.0+1685`.
 The lens library provides composable, bidirectional accessors for
 nested data. Import it with:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 ```
 
@@ -18406,8 +18825,10 @@ collects all foci into a list.
 **Setting a value**: use `over` with the `->` const operator to
 replace rather than transform:
 
-```eu,notest
-data over(lens, -> "new-value")   # -> discards the old value
+```eu
+{ import: "lens.eu" }
+data: { name: "old" }
+data over(at(:name), -> "new-value")   # => { name: "new-value" }
 ```
 
 ### Lens and Traversal Constructors
@@ -18430,13 +18851,16 @@ data over(lens, -> "new-value")   # -> discards the old value
 Compose with `∘` (right-to-left) to focus deeper. A lens composed
 with a traversal yields a traversal:
 
-```eu,notest
-# Equivalent compositions
-at(:server) ∘ at(:db) ∘ at(:host)
-‹:server :db :host›       # shorthand bracket form
+```eu
+{ import: "lens.eu" }
+data: { server: { db: { host: "h" } } items: [{ meta: { title: "t" } }] }
 
-# Mix key and index navigation
-‹:items 0 :meta :title›   # at(:items) ∘ ix(0) ∘ at(:meta) ∘ at(:title)
+# Equivalent compositions
+data view(at(:server) ∘ at(:db) ∘ at(:host))   # => "h"
+data view(‹:server :db :host›)                 # => "h"
+
+# Mix key and index navigation: at(:items) ∘ ix(0) ∘ at(:meta) ∘ at(:title)
+data view(‹:items 0 :meta :title›)             # => "t"
 ```
 
 The `‹›` bracket shorthand converts symbols to `at` lenses and
@@ -18445,7 +18869,7 @@ values may also appear in the path: `‹element(by-key(_ = :b)) _value›`.
 
 ### Examples
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 config: { server: { db: { host: "localhost", port: 5432 } } }
@@ -18465,7 +18889,7 @@ bumped: config over(‹:server :db :port›, + 1)
 
 Traversal example — transform a field across every list element:
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 records: [{name: "a", score: 10}, {name: "b", score: 20}]
@@ -18485,8 +18909,8 @@ records over(each ∘ at(:score), * 2)
 
 The type checker understands `Lens(a, b)` and `Traversal(a, b)` as
 opaque types. Using `view` on a traversal (instead of `to-list-of`)
-triggers a type warning. Composing incompatible optics (e.g.
-`Lens(a, b) ∘ Lens(c, d)` where `b ≠ c`) also produces a warning.
+triggers a type warning. Composing incompatible optics does not: the
+mistake shows only when the lens is used.
 
 See [Navigating Nested Data](../guide/navigating-nested-data.md) for
 a complete tutorial including `~` safe navigation and `match?`.
@@ -18680,7 +19104,7 @@ Eucalypt is a functional programming language and tool for generating, templatin
 
 ### High-Level Pipeline
 
-```
+```text
 Source Code (*.eu files)
         │
         ▼
@@ -18712,7 +19136,7 @@ Source Code (*.eu files)
 
 ### Module Structure
 
-```
+```text
 eucalypt/
 ├── src/
 │   ├── bin/eu.rs           # CLI entry point
@@ -18915,7 +19339,7 @@ pub enum Primitive {
 
 The core pipeline transforms expressions through several phases:
 
-```
+```text
 AST → Desugar → Cook → Simplify → Inline → Verify → STG
 ```
 
@@ -18940,7 +19364,7 @@ Resolves operator precedence and anaphora:
 4. **Anaphor processing** - Wrap lambda abstractions around anaphoric expressions
 
 Example transformation:
-```
+```text
 (+ 10)        →  (λ _ . (_ + 10))
 a + b * c     →  (+ a (* b c))      // with standard precedence
 ```
@@ -19254,7 +19678,7 @@ Eucalypt uses an Immix-inspired memory layout with mark-and-sweep collection.
 
 *Implementation*: `src/eval/memory/heap.rs`, `src/eval/memory/bump.rs`
 
-```
+```text
 Block (32KB)
 ├── Line 0 (128B) ┐
 ├── Line 1 (128B) │ 256 lines per block
@@ -19472,7 +19896,7 @@ enum Commands {
 ### Modes of Operation
 
 **Run (default):**
-```bash
+```sh
 eu file.eu                    # Implicit run
 eu -e "expression" file.eu    # With evaluand
 eu -x json file.eu            # JSON output
@@ -19480,20 +19904,20 @@ eu -t target file.eu          # Select target
 ```
 
 **Test:**
-```bash
+```sh
 eu test tests/              # Run all tests in directory
-eu test -t specific file.eu  # Run specific test target
+eu test -t test-specific file.eu  # Run specific test target
 ```
 
 **Format:**
-```bash
+```sh
 eu fmt file.eu              # Print formatted to stdout
 eu fmt --write file.eu      # Modify in place
 eu fmt --check file.eu      # Check formatting (exit 1 if needs format)
 ```
 
 **Dump:**
-```bash
+```sh
 eu dump ast file.eu          # Dump AST
 eu dump desugared file.eu    # Dump after desugaring
 eu dump stg file.eu          # Dump STG syntax
@@ -19653,10 +20077,10 @@ Don't mix idioms on the same context. If you use `second(xs)`, use `first(xs)` n
   disjunctions and conjunctions: `cond ∧ x`, `cond ∨ x`, etc.
   Use block bindings or parentheses to keep `∧`/`∨` separated from
   catenation pipelines:
-  ```
+  ```eu
   { ok: xs non-nil?
     result: xs map(f) sum
-  }.(ok ∧ result > 0)
+  }.(ok ∧ result > 0)   # => true
   ```
 
 ### Multi-way conditionals: `cond`
@@ -19665,12 +20089,12 @@ Use `cond` for three or more branches instead of nesting `if`. The `=>`
 operator (precedence 15, left-associative; Unicode alias `⇒`) builds a
 clause pair. The last list element is the default:
 
-```eu,notest
+```eu
 # Prefer: cond for multi-way dispatch
 classify(n): cond[n < 0 => "negative", n > 100 => "huge", "normal"]
 
 # Avoid: nested if
-classify(n): if(n < 0, "negative", if(n > 100, "huge", "normal"))
+nested-classify(n): if(n < 0, "negative", if(n > 100, "huge", "normal"))
 ```
 
 Rules:
@@ -19780,13 +20204,13 @@ A function added to it follows this one:
 - **Dynamic generalised lookup**: a function can return a block whose names are then used as a namespace for subsequent pipelines, e.g. `prepare(w, data).(edges take(k) ...)` (`examples/aoc25/day08.eu`). Use very sparingly — it can defeat static analysis. Never nest or stack dynamic lookups.
 - **Monadic blocks in lookup chains**: a monadic block after `.` gets implicit return and sees the LHS bindings. Use parens if you need an explicit return expression in lookup position: `ctx.(({ :let ... }.(expr)))`.
 - **Capture scope with local bindings**: when helpers share parameters, move them inside a block so they capture from scope rather than threading parameters explicitly:
-  ```eu,notest
+  ```eu
   # Before: f threaded through every helper
   helper(f, x): f(x) + 1
-  go(f, xs): xs map(helper(f))
+  before(f, xs): xs map(helper(f))
 
   # After: f captured from enclosing block
-  go(f, xs): {
+  after(f, xs): {
     helper(x): f(x) + 1
   }.(xs map(helper))
   ```
@@ -19796,7 +20220,7 @@ A function added to it follows this one:
   loops when the shadowed name is in function position, e.g. `{ f: f(x) }`). To
   transform a value and keep its name, use a sequential **`:let`** block, whose
   RHS sees the *outer* scope and prior bindings, not itself:
-  ```eu,notest
+  ```eu
   normalise(xs): { :let xs: xs map(clean) }.xs   # RHS xs is the parameter
   ```
   Otherwise just pick a different local name: `{ cleaned: xs map(clean) }.cleaned`.
@@ -19804,14 +20228,16 @@ A function added to it follows this one:
 - **Defaulting values from an options block**: to fill in specific
   missing keys in a block from a defaults/options block, use
   `select` + merge rather than repeated `lookup-or` calls:
-  ```eu,notest
+  ```eu
   # Good: select the keys you want defaulted, merge under the input
   defaults select[:host, :port] config
+  # => { host: "localhost" port: 80 db: "main" }
 
   # Avoid: verbose and repetitive
   { host: config lookup-or(:host, defaults.host)
     port: config lookup-or(:port, defaults.port)
     db: config.db }
+  # => { host: "localhost" port: 80 db: "main" }
   ```
   The pattern is `defaults select[<keys-to-default>] input` — `select`
   restricts the defaults block to the keys you want, then merge
@@ -19824,11 +20250,11 @@ A function added to it follows this one:
   an existing key keeps its position, a new key goes at the end. Name the
   old value through the outer block, and parenthesise it before an infix
   operator (which would bind tighter than the catenation):
-  ```eu,notest
-  st { buf: (st lookup-or(:buf, [])) ++ [ch] }
+  ```eu
+  st { buf: (st lookup-or(:buf, [])) ++ [ch] }   # => { buf: ["a", "b"] n: 1 }
 
   # Avoid for a fixed key
-  st update-value-or(:buf, _ ++ [ch], [ch])
+  st update-value-or(:buf, _ ++ [ch], [ch])   # => { buf: ["a", "b"] n: 1 }
   ```
   Catenate `{ ... }`, not `<<` (which merges deeply).
 - **Computed key: `set-value` / `update-value`.** When the key is a value
@@ -19839,24 +20265,24 @@ A function added to it follows this one:
 ## Prefer `when` over `if` for conditional transforms
 
 - `when(pred?, f, x)` applies `f` when `pred?` matches, otherwise passes `x` through unchanged. Cleaner than `if(pred?(x), f(x), x)` which repeats `x`.
-  ```eu,notest
+  ```eu
   # Before: x repeated in both branches
-  if(x number?, x + 1, x)
+  if(x number?, x + 1, x)   # => 6
 
   # After
-  x when(number?, + 1)
+  x when(number?, + 1)   # => 6
   ```
 
 ## Prefer point-free composition
 
 - Use `bimap`, `compose` (`;`), and partial application to eliminate intermediate named functions:
-  ```eu,notest
+  ```eu
   # Before: named function to combine two transforms on a pair
   transform[k, v]: [rename(k), process(v)]
-  blk map-elements(transform)
+  blk map-elements(transform)   # => { new-a: 10 new-b: 20 }
 
   # After: bimap composes the two directly
-  blk map-elements(bimap(rename, process))
+  blk map-elements(bimap(rename, process))   # => { new-a: 10 new-b: 20 }
   ```
 
 ## Avoid nested `if` for type dispatch
@@ -19869,15 +20295,15 @@ A function added to it follows this one:
 ## Sets for membership
 
 - Use sets (`set.of`) for repeated membership testing, not `any(= x)` over a list. Faster and reads better with `∈`:
-  ```eu,notest
+  ```eu
   # Before
-  allowed: [:a, :b, :c]
-  allowed any(= v)
+  options: [:a, :b, :c]
+  options any(= v)   # => true
 
   # After
   allowed: set.of[:a, :b, :c]
-  v ∈ allowed            # as expression
-  v when(∈ allowed, f)   # section as predicate
+  v ∈ allowed            # => true
+  v when(∈ allowed, f)   # => "a"
   ```
 
 ---
@@ -20130,9 +20556,10 @@ age: data lookup-or(:age, 0) //=> 0
 
 Use `deep-find` for recursive key search:
 
-```eu,notest
+```eu
 # Finds all values for key "id" at any depth
-ids: data deep-find(:id)
+data: { id: 1 child: { id: 2 name: "x" } }
+ids: data deep-find(:id) //=> [1, 2]
 ```
 
 Use `lookup-path` for a known sequence of keys:
@@ -20161,7 +20588,7 @@ For sorting by a key, use `sort-by-str` or `sort-by-num`:
 ```eu
 people: [{ name: "Zoe" age: 25 }, { name: "Amy" age: 30 }]
 by-name: people sort-by-str(.name)
-youngest: (by-name head).name //=> "Amy"
+first: (by-name head).name //=> "Amy"
 ```
 
 ### How do I work with dates?
@@ -20193,7 +20620,7 @@ result: square(5) //=> 25
 Metadata can be a string (documentation) or a block with structured
 data:
 
-```eu,notest
+```eu
 ` { doc: "Custom operator" associates: :left precedence: 75 }
 (l <+> r): l + r
 ```
@@ -20202,7 +20629,7 @@ data:
 
 Imports are specified in declaration metadata using the `import` key:
 
-```eu,notest
+```eu
 { import: "helpers.eu" }
 
 result: helper-function(42)
@@ -20210,7 +20637,7 @@ result: helper-function(42)
 
 For named imports (scoped access):
 
-```eu,notest
+```eu
 { import: "cfg=config.eu" }
 
 host: cfg.host
@@ -20242,7 +20669,7 @@ check2: x //=? (> 0)
 Use `io.random` for a stream of random floats, or pass `--seed` for
 reproducible output:
 
-```eu,notest
+```eu
 die: random.int(6, io.random).value + 1
 ```
 
@@ -20305,19 +20732,19 @@ loops — see the [Advent of Code cookbook](../guide/advent-of-code.md).
 
 ## Blocks
 
-```eu,notest
+```eu
 # Property declaration
-name: expression
+name: "Alice"
 
 # Function declaration
-f(x, y): expression
+f(x, y): x + y
 
 # Operator declaration (binary)
-(l ++ r): expression
+(l <+> r): l + r
 
 # Operator declaration (prefix / postfix)
-(! x): expression
-(x ******): expression
+(!! x): x * x
+(x ******): "maybe {x}"
 
 # Block literal
 { a: 1 b: 2 c: 3 }
@@ -20333,7 +20760,7 @@ f(x, y): expression
 
 ## Lists
 
-```eu,notest
+```eu
 # List literal
 [1, 2, 3]
 
@@ -20346,18 +20773,18 @@ f(x, y): expression
 
 ## String Interpolation
 
-```eu,notest
+```eu
 # Insert expressions with {braces}
-"Hello, {name}!"
+"Hello, {name}!"  # => "Hello, Alice!"
 
 # String anaphora (defines a function)
-"#{}"           # one-parameter function
-"{0} and {1}"   # two-parameter function
+7 "#{}"                   # => "#7"
+"{0} and {1}"("a", "b")   # => "a and b"
 ```
 
 ## Comments
 
-```eu,notest
+```eu
 # Line comment (to end of line)
 x: 42 # inline comment
 ```
@@ -20379,7 +20806,7 @@ x: 42 # inline comment
 
 ## Declaration Visibility
 
-```eu,notest
+```eu
 # Suppress from output (still visible to importers)
 ` :suppress
 secret: 42
@@ -20398,12 +20825,12 @@ also-private: "hidden"
 Idiot brackets allow custom Unicode bracket pairs that collect their
 content items into a list and pass it to a function.
 
-```eu,notest
+```eu
 # Declare a bracket pair function (xs receives a list)
 ⟦ xs ⟧: xs map(_ * 2)
 
 # Items are collected as a list: ⟦ a b c ⟧ = ⟦⟧([a, b, c])
-result: ⟦ 3 4 5 ⟧  # [6, 8, 10]
+result: ⟦ 3 4 5 ⟧  # => [6, 8, 10]
 ```
 
 Any matching Unicode bracket pair works, e.g. `⟦⟧`, `⟨⟩`, `⟪⟫`, `⌈⌉`, `⌊⌋`, `‹›`, `⦃⦄`, `⦇⦈`, `⦉⦊`, `«»`,
@@ -20411,11 +20838,11 @@ Any matching Unicode bracket pair works, e.g. `⟦⟧`, `⟨⟩`, `⟪⟫`, `⌈
 
 The prelude defines `⌈⌉` and `⌊⌋` for ceiling and floor:
 
-```eu,notest
-⌈3.2⌉    # 4
-⌊3.8⌋    # 3
-⌈-1.5⌉   # -1
-⌊-1.5⌋   # -2
+```eu
+⌈3.2⌉    # => 4
+⌊3.8⌋    # => 3
+⌈-1.5⌉   # => -1
+⌊-1.5⌋   # => -2
 ```
 
 ## Monadic Blocks
@@ -20424,16 +20851,16 @@ Monadic sequencing (like `do`-notation) is supported via bracket pairs or block
 metadata.  A bracket block or annotated block followed by `.expr` desugars to a
 bind chain.
 
-```eu,notest
+```eu
 # Bracket pair definition — explicit functions
 ⟦{}⟧: { :monad bind: my-bind  return: my-return }
 
 # Bracket pair definition — namespace reference
-⟦{}⟧: { :monad namespace: my-monad }
+⦃{}⦄: { :monad namespace: my-monad }
 
 # ⟦ a: ma  b: mb ⟧.return_expr
 # desugars to: bind(ma, (a): bind(mb, (b): return(return_expr)))
-result: ⟦ a: ma  b: mb ⟧.(a + b)
+result: ⟦ a: ma  b: mb ⟧.(a + b)  # => 3
 ```
 
 All declarations are bind steps whose names are in scope for later declarations
@@ -20453,7 +20880,7 @@ declaration required) and **cannot contain block metadata**.
 | `:let` | Identity (sequential bindings) | any | same |
 | `:for` | List (comprehensions) | `[a]` | `a` |
 
-```eu,notest
+```eu
 # List comprehension: cartesian product with filter
 { :for x: [1, 2, 3], _: [x] filter(> 1) }.(x * 10)
 # => [20, 30]
@@ -20461,17 +20888,19 @@ declaration required) and **cannot contain block metadata**.
 
 ## Metadata Annotations
 
-```eu,notest
+```eu
 # Declaration metadata (backtick prefix)
 ` "Documentation string"
-name: value
+greeting: "hello"
 
 # Structured metadata
 ` { doc: "description" associates: :left precedence: 50 }
-(l op r): expr
+(l <+> r): l + r
+```
 
+```eu
 # Unit-level metadata (first expression in file)
-{ :doc "Unit description" }
+{ doc: "Unit description" }
 a: 1
 ```
 
@@ -20486,19 +20915,19 @@ importable), `:suppress` (hidden from output, still importable),
 
 Mark a declaration as deprecated to emit a warning whenever it is used:
 
-```eu,notest
+```eu
 # Bare deprecation (simplest form)
 ` :deprecated
 old-fn(x): x
 
 # With a message
 ` { deprecated: "use new-fn instead" }
-old-fn(x): x
+older-fn(x): x
 
 # With message and replacement hint (drop-in only: same signature and argument order)
 ` { deprecated: "use new-fn instead"
     replaced-by: "new-fn" }
-old-fn(x): x
+oldest-fn(x): x
 ```
 
 Deprecation warnings appear on stderr during evaluation and in LSP diagnostics.
@@ -20514,16 +20943,17 @@ your own sharing a deprecated library namespace's name.
 
 ## Function Application
 
-```eu,notest
+```eu
 # Parenthesised application (no whitespace before paren)
-f(x, y)
+f(x, y)          # => 3
 
 # Catenation (pipeline style, single argument)
-x f              # equivalent to f(x)
-x f g h          # equivalent to h(g(f(x)))
+x g              # => g(x)
+x g h            # => h(g(x))
 
 # Partial application (curried)
 add(1)           # returns a function adding 1
+2 add(1)         # => 3
 
 # Sections (operator with gaps)
 (+ 1)            # function: add 1
@@ -20534,14 +20964,14 @@ add(1)           # returns a function adding 1
 
 ## Lookup and Generalised Lookup
 
-```eu,notest
+```eu
 # Simple lookup
 block.key
 
 # Generalised lookup (evaluate RHS in block's scope)
-{ a: 3 b: 4 }.(a + b)        # 7
-{ a: 3 b: 4 }.[a, b]         # [3, 4]
-{ a: 3 b: 4 }."{a} and {b}"  # "3 and 4"
+{ a: 3 b: 4 }.(a + b)        # => 7
+{ a: 3 b: 4 }.[a, b]         # => [3, 4]
+{ a: 3 b: 4 }."{a} and {b}"  # => "3 and 4"
 ```
 
 ## Anaphora (Implicit Parameters)
@@ -20552,16 +20982,16 @@ block.key
 | Block | `•0`, `•1`, `•2` | `•` (each use = new param) | Block |
 | String | `{0}`, `{1}`, `{2}` | `{}` (each use = new param) | String |
 
-```eu,notest
+```eu
 # Expression anaphora
-map(_0 * _0)        # square each element
-map(_ + 1)          # increment (each _ is a new param)
+[1, 2] map(_0 * _0)       # => [1, 4]
+[1, 2] map(_ + 1)         # => [2, 3]
 
 # Block anaphora (bullet = Option-8 on Mac)
 { x: •0 y: •1 }    # two-parameter block function
 
 # String anaphora
-map("item: {}")     # format each element
+[1, 2] map("item: {}")    # => ["item: 1", "item: 2"]
 ```
 
 ## Operator Precedence Table
@@ -20606,18 +21036,18 @@ Set custom values via metadata: `` ` { precedence: 75 associates: :right } ``
 
 ## Block Merge
 
-```eu,notest
+```eu
 # Catenation of blocks performs a shallow merge
-{ a: 1 } { b: 2 }       # { a: 1 b: 2 }
-{ a: 1 } { a: 2 }       # { a: 2 }
+{ a: 1 } { b: 2 }       # => { a: 1 b: 2 }
+{ a: 1 } { a: 2 }       # => { a: 2 }
 
 # Deep merge operator
-{ a: { x: 1 } } << { a: { y: 2 } }  # { a: { x: 1 y: 2 } }
+{ a: { x: 1 } } << { a: { y: 2 } }  # => { a: { x: 1 y: 2 } }
 ```
 
 ## Imports
 
-```eu,notest
+```eu
 # Unit-level import
 { import: "lib.eu" }
 
@@ -20791,20 +21221,20 @@ Set a value with `over` and the `->` const operator: `data over(lens, -> newval)
 
 **Composition:** `∘` composes right-to-left; `‹›` is bracket shorthand.
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 config: { server: { db: { host: "localhost", port: 5432 } } }
 
 # Bracket shorthand — symbols become at(), numbers become ix()
-config view(‹:server :db :host›)              # "localhost"
+config view(‹:server :db :host›)              # => "localhost"
 config over(‹:server :db :port›, + 1)         # whole config with port 5433
 
 # Traversal — operate across all list elements
 records: [{name: "a", score: 10}, {name: "b", score: 20}]
-records to-list-of(each ∘ at(:score))         # [10, 20]
+records to-list-of(each ∘ at(:score))         # => [10, 20]
 records over(each ∘ at(:score), * 2)          # scores doubled
-[3, 1, 2] over(parts-of(each), sort-nums)     # [1, 2, 3]
+[3, 1, 2] over(parts-of(each), sort-nums)     # => [1, 2, 3]
 ```
 
 ### Dicts (`dict` namespace)
@@ -20936,7 +21366,7 @@ either operand is an array. Scalar broadcasting is supported.
 eu file.eu                  # Evaluate file, output YAML
 eu -j file.eu               # Output JSON
 eu -x text file.eu          # Output plain text
-eu -e 'expression'          # Evaluate expression
+eu -e '2 + 2'               # Evaluate expression
 eu a.yaml b.eu              # Names in a.yaml are visible in b.eu; renders b.eu
 eu a=a.yaml b=b.yaml -e 'a << b'  # Merge inputs
 eu -t target file.eu        # Render specific target
@@ -20945,7 +21375,7 @@ eu --seed 42 file.eu        # Deterministic random
 eu -Q file.eu               # Suppress prelude
 eu fmt file.eu              # Format source
 eu dump stg file.eu         # Dump STG syntax
-eu -- arg1 arg2             # Pass arguments (io.args)
+eu a.eu -- arg1 arg2        # Pass arguments (io.args)
 eu check a.eu b.eu          # Type-check only, every file in full
 eu check --strict file.eu   # Treat type warnings as errors
 eu file.eu --strict         # Evaluate, abort first if type warnings
@@ -20964,7 +21394,7 @@ All annotations are optional — unannotated code is treated as `any`.
 
 Write a type as an `s"…"` string: braces in it need no escaping.
 
-```eu,notest
+```eu
 ` { doc: "`double(x)` - double a number."
     type: s"number -> number" }
 double(x): x * 2
@@ -20979,7 +21409,7 @@ double(x): x * 2
 
 ### Type aliases
 
-```eu,notest
+```eu
 # In unit metadata
 { types: { Person: s"{name: string, age: number, ..}" } }
 
@@ -21085,18 +21515,24 @@ first, and *that unit* — not `objects` — is what gets applied. It is
 parsed as `head.id(objects)`, rather than `(objects head).id`.
 
 **Example**:
-```eu,notest
+```eu,fails
 objects: range(0, 5) map{ id: • }
-
-# This doesn't work as expected:
 result: objects head.id  # Parsed as: head.id(objects)
-
-# Correct syntax requires parentheses:
-result: (objects head).id  # Explicitly groups the field access
 ```
 
-**Error Message**: here, `cannot look up a key on a function value`,
-pointing at `head`.
+```text
+error: cannot look up a key on a function value
+...
+```
+
+Correct syntax requires parentheses:
+
+```eu
+objects: range(0, 5) map{ id: • }
+result: (objects head).id  # => 0
+```
+
+The error points at `head`.
 
 **Solution**: Always use parentheses to group the expression you want to
 access fields from:
@@ -21121,27 +21557,33 @@ of the whole pipeline.
 `xs`.
 
 **Example**:
-```eu,notest
+```eu,fails
 # WRONG — fails at runtime:
 n: xs foldl(+, 0) + 1        # Means: xs (foldl(+, 0) + 1)
+```
 
-# CORRECT — use parentheses:
-n: (xs foldl(+, 0)) + 1      # Explicit grouping
+```text
+...
+error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
+...
+  = note: 'xs foldl(+, 0) + 1' was read as 'xs (foldl(+, 0) + 1)'; parenthesise the pipeline: '(xs foldl(+, 0)) + 1'
+...
+```
 
-# CORRECT — split into two bindings:
+Use parentheses, or split it into two bindings:
+
+```eu
+n: (xs foldl(+, 0)) + 1  # => 7
+
 m: xs foldl(+, 0)
-n: m + 1
+total: m + 1  # => 7
 ```
 
 **Error Messages**: the error is raised at the operator — `type mismatch:
 expected number, found a function` when it receives the partial
 application, or `tried to call the number … as a function`, naming the
-number, when its result is called with the pipeline. Either way it carries a note stating the parse,
-for example:
-
-```
-note: 'xs foldl(+, 0) + 1' was read as 'xs (foldl(+, 0) + 1)'; parenthesise the pipeline: '(xs foldl(+, 0)) + 1'
-```
+number, when its result is called with the pipeline. Either way it carries a
+note stating the parse, as here.
 
 The note is shown only when the step's function is likely to be what the
 operator received: not when the step starts with a literal (`xs 1 + 2`),
@@ -21182,33 +21624,34 @@ filter(x -> x > 0)   # -> makes a const function, not a lambda!
 
 **Correct Approach**: Use sections, anaphora (`_`, `_0`, `_1`), named
 functions, or partial application:
-```eu,notest
+```eu
 # Operator sections (preferred for simple cases):
-map(+ 1)             # Section: adds 1
-map(^ 2)             # Section: squares
-filter(> 0)          # Section: positive?
+[1, 2] map(+ 1)         # => [2, 3]
+[1, 2] map(^ 2)         # => [1, 4]
+[-1, 2] filter(> 0)     # => [2]
 
 # Identity anaphor — passes an identity function:
-map(_)               # Same as map(identity)
+[1, 2] map(_)           # => [1, 2]
 
 # Anaphora in expressions:
-map(_ + 1)           # Anonymous single-parameter function
-filter(_ > 0)        # Anonymous predicate
+[1, 2] map(_ + 1)       # => [2, 3]
+[-1, 2] filter(_ > 0)   # => [2]
 
 # Multiple `_` — each is a separate parameter:
-f: (_ * _)           # f is a 2-arg multiply function
-f(3, 4)              # => 12
+f: (_ * _)
+f(3, 4)                 # => 12
 
 # Numbered anaphora for same-param reuse:
-sq: (_0 * _0)        # sq(5) => 25
+sq: (_0 * _0)
+sq(5)                   # => 25
 
 # Using named function + partial application:
 add-one(x): x + 1
-map(add-one)
+[1, 2] map(add-one)     # => [2, 3]
 
 # For multi-parameter needs, define a named helper:
 has-y(y, h): first(h) = y
-filter(has-y(target-y))   # Partial application
+[[1, :a], [2, :b]] filter(has-y(2))   # => [[2, :b]]
 ```
 
 **Important**: Each `_` introduces a **separate** parameter. `_ * _`
@@ -21222,7 +21665,7 @@ not the identity: it is a function of two or three parameters returning
 its last, but it is still a function, not a value.) When a function then arrives
 where a value was wanted, the error carries a note stating it:
 
-```
+```text,notest
 note: in 'nth(_)', '_' is the whole argument, so the argument is the identity function: an expression anaphor's scope ends at the parentheses round it
 ```
 
@@ -21255,7 +21698,7 @@ expression.
    groups inside a section are opaque as usual.
 
 **Examples**:
-```eu,notest
+```eu
 # Parens opaque — paren group forms its own lambda:
 (_ + 1)               # λ(a). a + 1
 (_ * _)               # λ(a, b). a * b
@@ -21265,9 +21708,7 @@ expression.
 _ + 1                 # λ(a). a + 1   (same result here)
 _ * _                 # λ(a, b). a * b
 
-# Parens opaque breaks cross-operator average:
-(_0 + _1) / 2         # (λ(a,b). a+b) / 2  — type error!
-# Correct idiom (no parens):
+# Without parens it is one lambda, though not an average:
 _0 + _1 / 2           # λ(a, b). a + b/2  — note: b is halved, not sum
 
 # Subsumption: outer _ makes inner (_ * _) transparent:
@@ -21289,9 +21730,9 @@ _ map(+ 1)            # λ(xs). xs map(λ(a). a + 1)  ✓
 averaging function. Under the opaque parens model, `(_0 + _1)` forms
 its own lambda and `/ 2` tries to divide that lambda by 2 — a type
 error. Use a named helper instead:
-```eu,notest
+```eu
 avg2(a, b): (a + b) / 2
-zip-with(avg2, xs, ys)
+zip-with(avg2, [1, 2], [3, 4])  # => [2, 3]
 ```
 
 **Expanding scope with subsumption**: The subsumption rule can be
@@ -21299,10 +21740,11 @@ exploited to make the outer expression anaphoric, causing inner paren
 groups to become transparent.  A common idiom is to place a direct
 anaphor — such as a not-nil check `_0✓` — at the outer level:
 
-```eu,notest
+```eu
 # _0✓ makes the whole expression anaphoric in _0,
 # so _0 inside count(_0) is subsumed — both refer to the same parameter.
-_0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
+long?: _0✓ && count(_0) >= 4    # λ(a). a != null && count(a) >= 4
+long?([1, 2, 3, 4])             # => true
 ```
 
 Without the outer `_0✓`, the `_0` inside `count(_0)` would form a
@@ -21323,33 +21765,39 @@ the string a **function of 43 arguments**, referencing the 43rd.
 function value, and functions are not rendered — so the whole binding just
 vanishes from the output with no error:
 
-```eu,notest
+```eu
 answer: "the answer is {42}"   # answer is now a 43-arg function
 other: 1
 ```
 
-```text
-$ eu example.eu
----
+```yaml
 other: 1
 ```
 
-`answer` produced no output at all. Forcing the value (e.g. with `eu -e
-'"{42}"'`) turns the silence into a crash instead:
+`answer` produced no output at all. Forcing the value turns the silence into
+an error instead:
 
-```text
+```console,fails
+$ eu -e '"{42}"'
 error: this partial application supplies 1 and leaves 42 of 43 arguments, but the limit is 16 of each
+...
 ```
 
 **Fixes**:
 
-```eu,notest
+```eu
 # Literal braces — double them
-answer: "the answer is {{42}}"   # => "the answer is {42}"
+answer: "the answer is {{42}}"
 
-# Interpolate a *value* named 42 — bind it to a name first
+# Interpolate the number 42 — bind it to a name first
 n: 42
-answer: "the answer is {n}"      # => "the answer is 42"
+answer-n: "the answer is {n}"
+```
+
+```yaml
+answer: "the answer is {42}"
+n: 42
+answer-n: the answer is 42
 ```
 
 **Rule**: a number inside interpolation braces is always an anaphor index,
@@ -21370,14 +21818,29 @@ it causes a parse error, often reported at an unexpected location
 (e.g., line 1).
 
 **Example**:
-```eu,notest
-# WRONG — dangling metadata with nothing to attach to:
-` "This is not a comment"
+```eu,fails
+config: {
+  port: 80
+  ` "This is not a comment"
+}
+```
 
-# CORRECT — use # for comments:
+```text
+error: empty expression where a value was expected
+  ┌─ example.eu:3:3
+  │
+3 │   ` "This is not a comment"
+  │   ^
+  │   │
+  │   missing ':' after declaration head
+  │   malformed declaration head
+```
+
+Use `#` for comments, and attach metadata to a declaration:
+
+```eu
 # This is a comment
 
-# CORRECT — metadata attached to a declaration:
 ` "Documentation for my-fn"
 my-fn(x): x + 1
 ```
@@ -21402,7 +21865,7 @@ developers might expect `'text'` to be a string literal.
 - String literals use double quotes (`"`) only
 
 **Examples**:
-```eu,notest
+```eu
 # Single quotes create identifiers (variable names):
 'my-file.txt': "content"     # Creates identifier: my-file.txt
 home: {
@@ -21412,11 +21875,11 @@ home: {
 }
 
 # Access using lookup:
-z: home.'notes.txt'          # Looks up identifier: notes.txt
+z: home.'notes.txt'          # => true
 
-# NOT string literals:
-'hello' = 'hello'            # Compares two variable references (not strings)
-"hello" = "hello"            # Compares two string literals (correct)
+# NOT string literals: this compares two references to a variable
+hello: 1
+same: ('hello' = hello)      # => true
 ```
 
 ## Hyphens and Digits Are Identifier Characters — `x-2` Is One Name
@@ -21427,23 +21890,28 @@ character, a name may contain hyphens, digits and `*`, among others
 So `x-2` is not `x - 2` — it lexes as a **single identifier**
 named `x-2`:
 
-```eu,notest
+```eu,fails
 x: 10
 r: x-2        # r is not 8 — 'x-2' is one name
 ```
 
 ```text
 error: unresolved variable 'x-2'
+...
 ```
 
 **Gotcha**: this is asymmetric with the other arithmetic operators,
 because `+`, `/`, `<`, `>`, `=` and friends are **not** identifier
 characters, but `-` and `*` **are**:
 
-```eu,notest
-r: x+1        # => x + 1   (+ is not an identifier character)
-r: x-1        # => identifier 'x-1'   (- IS an identifier character)
-r: x*2        # => identifier 'x*2'   (* IS an identifier character)
+```eu
+x: 10
+x-1: "one name"
+x*2: "also one name"
+
+x+1        # => 11
+x-1        # => "one name"
+x*2        # => "also one name"
 ```
 
 Leading digits also disambiguate — a name cannot start with a digit, so
@@ -21451,10 +21919,20 @@ Leading digits also disambiguate — a name cannot start with a digit, so
 space after the hyphen forces the operator reading, but a space *before*
 it makes the `-2` a negative literal in catenation position:
 
-```eu,notest
-r: 2-x        # => 2 - x   (subtraction — identifiers can't start with a digit)
-r: x - 2      # => x - 2   (spaces on both sides — subtraction, the fix)
-r: x -2       # => catenation of x and the literal -2 (calls -2 as a function)
+```eu
+x: 10
+2-x        # => -8
+x - 2      # => 8
+```
+
+```eu,fails
+x: 10
+r: x -2
+```
+
+```text
+error: tried to call the number -2 as a function
+...
 ```
 
 **Rule**: put spaces around `-` (and `*`) whenever you mean the arithmetic
@@ -21473,9 +21951,9 @@ division), not precise division.
 **Gotcha**: `7 / 2` evaluates to `3`, not `3.5`.
 
 **Example**:
-```eu,notest
-7 / 2    # => 3 (floor division)
-7 ÷ 2    # => 3.5 (exact division)
+```eu
+7 / 2    # => 3
+7 ÷ 2    # => 3.5
 ```
 
 **Rule**: Use `÷` for exact/precise division. Use `/` only when you
@@ -21486,12 +21964,19 @@ want integer (floor) division.
 The `[h : t]` cons pattern is only valid in a **function parameter position**.
 In a list literal the colon is an error:
 
-```eu,notest
+```eu
 # Valid — cons pattern in a function parameter
 list-head([h : t]): h
+list-head([1, 2])   # => 1
+```
 
-# WRONG — a list is not a pattern
-bad: [1 : [2, 3]]   # error: a list cannot contain ':'
+```eu,fails
+bad: [1 : [2, 3]]
+```
+
+```text
+error: a list cannot contain ':'
+...
 ```
 
 In expression context, use the `‖` cons operator (precedence 55) or the
@@ -21499,10 +21984,10 @@ In expression context, use the `‖` cons operator (precedence 55) or the
 
 ```eu
 xs: [1, 2, 3]
-first: xs head         # = 1
-rest: xs tail          # = [2, 3]
-built: 1 ‖ [2, 3]     # = [1, 2, 3]
-also: cons(1, [2, 3])  # = [1, 2, 3]
+first: xs head         # => 1
+rest: xs tail          # => [2, 3]
+built: 1 ‖ [2, 3]     # => [1, 2, 3]
+also: cons(1, [2, 3])  # => [1, 2, 3]
 ```
 
 ## Block-Dot Lookup Applies to Any Block Literal
@@ -21511,28 +21996,28 @@ The generalised lookup syntax `{...}.field` and `{...}.(expr)` works on any
 block literal, not only IO monadic blocks.  The dot binds the lookup to the
 block immediately to its left:
 
-```eu,notest
+```eu
 # Field lookup on a plain block
-{ x: 1, y: 2 }.x          # → 1
+{ x: 1, y: 2 }.x          # => 1
 
 # Parenthesised expression scoped over the block's bindings
-{ x: 1, y: 2 }.(x + y)    # → 3
+{ x: 1, y: 2 }.(x + y)    # => 3
+```
 
-# The same syntax is used for IO monadic block return expressions
+The same syntax is used for the return expression of an IO monadic block:
+
+```eu,io
 { :io r: io.shell("echo hello") }.(r.stdout)
-{ :io r: io.shell("echo hello") }.r.stdout
+{ :io r: io.shell("echo hello") }.r
 ```
 
 **Precedence**: `.` binds tightly (precedence 90), so the lookup attaches to
 the block literal, not to the result of any surrounding expression.  Use
 parentheses when you need to apply a lookup to a computed value:
 
-```eu,notest
-# Parsed as: list (head.name)  — probably not what you want
-list head.name
-
-# Correct: (list head).name
-(list head).name
+```eu
+# `list head.name` is parsed as `list (head.name)`, which is not wanted
+(list head).name  # => "a"
 ```
 
 **IO monadic block desugaring**: `{ :io r: cmd }.(expr)` desugars to
@@ -21543,7 +22028,7 @@ part of the general block-dot syntax, not IO-specific.
 expression (no outer `key:` declaration) is supported when the expression
 starts with a block literal `{...}`:
 
-```eu,notest
+```eu,io
 # This works as a standalone .eu file:
 { :io r: io.shell("echo hello") }.(r.stdout)
 ```
@@ -21556,25 +22041,23 @@ right-hand side.  The name on the left of `:` immediately shadows any outer
 binding with the same name, so `{x: x}` does **not** copy an outer `x` into the
 block — it creates a self-referential binding that refers to itself:
 
-```eu,notest
-# WRONG — an error: cmd refers to itself, not the function parameter
+```eu,fails
+# WRONG — cmd refers to itself, not the function parameter
 shell-spec(cmd): {:io-shell cmd: cmd, timeout: 30}
 ```
 
-Running `eu -e '{cmd: cmd}'` gives `error: binding 'cmd' refers to itself —
-this will always diverge`.
+```text
+error: binding 'cmd' refers to itself — this will always diverge
+...
+```
 
 **Why it bites functions**: When a function parameter has the same name as a
 block field you want to populate, the RHS expression sees the block's own
-binding rather than the parameter:
-
-```eu,notest
-fn(cmd): {cmd: cmd}   # cmd: cmd is self-reference — fn's parameter is invisible
-```
+binding rather than the parameter.
 
 **Fix**: Use a different name for the function parameter so it is not shadowed:
 
-```eu,notest
+```eu
 # Correct: parameter c is not shadowed by the block field cmd
 shell-spec(c): {:io-shell cmd: c, timeout: 30}
 ```
@@ -21644,7 +22127,7 @@ A file has one unit metadata expression — whatever comes before its first
 declaration. If you need multiple imports, list them in that
 single block. Do NOT write separate blocks for each import.
 
-```eu,notest
+```eu
 # WRONG — two blocks side by side are a catenation, not a metadata block
 { import: "state.eu" }
 { import: "lens.eu" }
@@ -21690,10 +22173,16 @@ pass-through(x): x
 
 A plain `"…"` string also works, but there `{` starts an interpolation:
 
-```eu,notest
-# WRONG — error: unresolved variable 'string, ..'
+```eu,fails
+# WRONG — the braces start an interpolation
 ` { type: "{name: string, ..} -> string" }
 greet(p): "Hello, {p.name}!"
+```
+
+```text
+...
+error: unresolved variable 'string, ..'
+...
 ```
 
 You may see such types with doubled braces, `"{{name: string, ..}} ->
@@ -21730,36 +22219,43 @@ not warn on a key typo. This is the `!{{…}}` you may see in the
 An `s"…"` string rejects the `!`, so an asserted type is written in a plain
 string, with record braces doubled:
 
-```eu,notest
+```eu,fails
 ` { type: "!{{name: string, age: number}}" }
 person: { name: "Alice", age: 30 }
 
-lookup(:naem, person)   # now warns: unknown record key :naem
+name: person lookup(:naem)
+```
+
+```text
+warning: unknown record key :naem
+...
 ```
 
 **Gotcha**: because the body is not checked, an asserted annotation
 **silences a genuine mismatch**. A plain annotation catches it; adding `!`
 makes the warning disappear:
 
-```eu,notest
+```eu,file=plain.eu,warns
 # Plain annotation — the checker verifies the body and WARNS:
 ` { type: s"number" }
-x: "hello"                # warning: expected number, found "hello"
-
-# Asserted — the checker trusts the annotation and stays SILENT:
-` { type: "!number" }
-x: "hello"                # no warning, even though x is a string
+x: "hello"
 ```
 
-```text
+```eu,file=asserted.eu
+# Asserted — the checker trusts the annotation and stays SILENT:
+` { type: "!number" }
+x: "hello"
+```
+
+```console
 $ eu check plain.eu
 warning: expression type does not match annotation
-  ┌─ plain.eu:2:1
-  ...
-        expected number, found "hello"
+  ┌─ plain.eu:3:1
+  │
+3 │ x: "hello"
+  │ ^^^^^^^^^^ expected number, found "hello"
 
 $ eu check asserted.eu
-# (no output — asserted annotation trusted)
 ```
 
 **Rule**: reach for `!` only to *supply* a type the checker cannot verify
@@ -21798,40 +22294,54 @@ body is exactly `if(condition, true-branch, false-branch)` with
 arguments forwarded in order.  A wrapper that ignores one branch, reorders
 arguments, or adds logic is treated as an opaque function:
 
-```eu,notest
+```eu
 # STRUCTURAL — recognised as If-shaped; narrowing fires
 my-if(c, t, f): if(c, t, f)
 
 ` { type: s"(number | string) → number" }
-safe-add(x): my-if(x number?, x + 1, 0)   # no warning
+safe-add(x): my-if(x number?, x + 1, 0)
+```
 
+```eu,warns
 # NON-STRUCTURAL — not a brancher; narrowing does NOT fire
 always-true(c, t, _f): t
 
 ` { type: s"(number | string) → number" }
-safe2(x): always-true(x number?, x + 1, 0)   # x is still number|string in body
+safe2(x): always-true(x number?, x + 1, 0)
 ```
 
-The second example does not produce false-positive warnings because
-`always-true` is not narrowing-aware — `x` retains its declared type
-`number | string` throughout the body, which is type-safe here.
+```text
+warning: type mismatch calling '+': no matching overload
+...
+```
+
+The second example warns because `x` keeps its declared type,
+`number | string`, throughout the body: `always-true` does evaluate `x + 1`
+when `x` is a string.
 
 ## `head` on an Empty List Produces a Type Warning
 
 The type checker tracks list emptiness.  `[]` synthesises as `List(Never)`,
 which means `head []` is flagged as a potential error:
 
-```eu,notest
+```eu,fails
 # WARNING — [] is List(Never); head on an empty list
 bad: [] head
+```
 
+```text
+warning: head of empty list
+...
+```
+
+```eu
 # OK — non-empty literal is Tuple([number]); head gives number
-ok: [42] head
+ok: [42] head  # => 42
 ```
 
 To use `head` safely on a list of unknown size, guard with `nil?`:
 
-```eu,notest
+```eu
 ` { type: s"[number] → number" }
 safe-head(xs): if(xs nil?, 0, xs head)   # xs is NonEmpty([number]) in the false branch
 ```
@@ -21845,22 +22355,31 @@ non-emptiness.
 the binding's **value**. Reference that value somewhere else and the field
 it lands in silently disappears too.
 
-```eu,notest
+```eu
 # WRONG — log4j is suppressed, so the @id field it feeds is dropped
 ` :suppress
 log4j: "pkg:maven/log4j-core@2.17.1"
 
-entry: { '@id': log4j }     # renders as {} — @id silently gone
+entry: { '@id': log4j }
+```
+
+```yaml
+entry: {}
 ```
 
 Suppress a **block** rather than a value you reference; members looked up
 out of it are clean:
 
-```eu,notest
+```eu
 ` :suppress
 purls: { log4j: "pkg:maven/log4j-core@2.17.1" }
 
-entry: { '@id': purls.log4j }   # => { "@id": "pkg:maven/log4j-core@2.17.1" }
+entry: { '@id': purls.log4j }
+```
+
+```yaml
+entry:
+  "@id": "pkg:maven/log4j-core@2.17.1"
 ```
 
 **Rule**: only `` ` :suppress `` a binding you don't reference elsewhere; to
@@ -21875,17 +22394,17 @@ hide values you *do* reference, group them in a block and suppress that.
 Idiot brackets always collect their contents into a **list** before
 calling the function, even when there is only one item:
 
-```eu,notest
+```eu
 ⟦ xs ⟧: xs        # xs is always a list
 
-single: ⟦ 42 ⟧   # calls ⟦⟧([42]), not ⟦⟧(42)
-# single => [42], not 42
+# Calls ⟦⟧([42]), not ⟦⟧(42)
+single: ⟦ 42 ⟧   # => [42]
 ```
 
 If you expect a scalar, extract the head or use a named parameter with
 destructuring:
 
-```eu,notest
+```eu
 # Extract the head to use a single item as a scalar
 ⌈ [x] ⌉: x ceiling   # destructure the single element
 ⌈ 3.7 ⌉              # => 4
@@ -21903,7 +22422,7 @@ parameter can never match, and `⟦{m}⟧: …` is reported as an error
 To destructure a single block item, put the block pattern in a list
 pattern:
 
-```eu,notest
+```eu
 ⟦ [{m}] ⟧: m
 ⟦ {m: 1} ⟧   # => 1
 ```
@@ -21914,19 +22433,22 @@ Items inside idiot brackets are separated where a pipeline would have a
 catenation. Operators bind more tightly than that, so an operator
 expression is one item without parentheses:
 
-```eu,notest
+```eu
 ⟦ xs ⟧: xs
 
-⟦ 1 + 2 3 * 4 ⟧     # => [3, 12]: two items
-⟦ x + 1 ⟧           # => one item, the value of x + 1
+x: 1
+⟦ 1 + 2 3 * 4 ⟧     # => [3, 12]
+⟦ x + 1 ⟧           # => [2]
 ```
 
 A pipeline is split into its steps, so parenthesise one that should be a
 single item:
 
-```eu,notest
-⟦ [3, 4] count 5 ⟧     # three items: [3, 4], the function count, and 5
-⟦ ([3, 4] count) 5 ⟧   # => [2, 5]: two items
+```eu
+⟦ xs ⟧: xs count
+
+⟦ [3, 4] count 5 ⟧     # => 3
+⟦ ([3, 4] count) 5 ⟧   # => 2
 ```
 
 ### Juxtaposed Call After a Bracket Expression
@@ -21936,8 +22458,10 @@ A bracket expression can be followed immediately by `[args]` or
 syntax, but be aware that the `[...]` is **not** parsed as list syntax
 here — it is a juxtaposed call with a list argument:
 
-```eu,notest
-⟦ g ⟧[xs]    # evaluate ⟦g⟧, then call the result with list xs
+```eu
+⟦ [f] ⟧: f ∘ reverse
+
+⟦ head ⟧[1, 2, 3]    # => 3
 ```
 
 ---
@@ -21950,14 +22474,19 @@ A monadic block needs at least one declaration to bind. An empty one is the
 error `monadic block must contain at least one declaration`, and an empty
 bracket pair is the error `empty expression where a value was expected`:
 
-```eu,notest
-# ERROR
-result: ⟦⟧.42
+```eu,fails
 result: { :io }.42
+```
 
-# CORRECT — at least one declaration
-result: ⟦ x: some-action ⟧.x
-result: { :io r: io.return(42) }.r
+```text
+error: monadic block must contain at least one declaration
+...
+```
+
+With at least one declaration it is correct:
+
+```eu,io
+{ :io r: io.return(42) }.r  # => 42
 ```
 
 ---
@@ -21970,12 +22499,21 @@ In a block pattern, as in a block literal, a declaration's body runs
 until the next comma or declaration. Without a comma, a shorthand field
 written after a rename becomes part of the rename's body:
 
-```eu,notest
-# WRONG — the body of `y` is `height x`, which is not a pattern: an error
+```eu,fails
+# WRONG — the body of `y` is `height x`, which is not a pattern
 describe{y: height x}: "x={x} h={height}"
+```
 
-# CORRECT — a comma ends the rename
+```text
+error: block pattern field 'y' does not bind a name, list or block pattern
+...
+```
+
+A comma ends the rename:
+
+```eu
 describe{y: height, x}: "x={x} h={height}"
+describe{x: 1 y: 2}  # => "x=1 h=2"
 ```
 
 Before the first declaration, commas between shorthand fields are

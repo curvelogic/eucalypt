@@ -1,0 +1,2 @@
+` "a clause for cond is named as one"
+r: (:a => 1) keys

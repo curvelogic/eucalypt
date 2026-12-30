@@ -10604,6 +10604,78 @@ pub fn test_error_641_type_data_as_text() {
     run_error_test(&error_opts("641_type_data_as_text.eu"));
 }
 
+/// `elements` of something that is not a block names both types.
+#[test]
+pub fn test_error_651_elements_of_a_list() {
+    run_error_test(&error_opts("651_elements_of_a_list.eu"));
+}
+
+/// So does a function built on `elements`, given a native value.
+#[test]
+pub fn test_error_652_keys_of_a_set() {
+    run_error_test(&error_opts("652_keys_of_a_set.eu"));
+}
+
+/// The error is at the call, not where its argument was written.
+#[test]
+pub fn test_error_653_keys_of_a_date_from_elsewhere() {
+    run_error_test(&error_opts("653_keys_of_a_date_from_elsewhere.eu"));
+}
+
+/// Nor where its argument was computed.
+#[test]
+pub fn test_error_654_values_of_a_computed_list() {
+    run_error_test(&error_opts("654_values_of_a_computed_list.eu"));
+}
+
+/// A `.` lookup that worked is not blamed in a note.
+#[test]
+pub fn test_error_655_elements_of_a_looked_up_number() {
+    run_error_test(&error_opts("655_elements_of_a_looked_up_number.eu"));
+}
+
+/// The same where the location is borrowed from the trace.
+#[test]
+pub fn test_error_656_map_values_of_a_looked_up_number() {
+    run_error_test(&error_opts("656_map_values_of_a_looked_up_number.eu"));
+}
+
+/// A `.` lookup that failed inside a section still is.
+#[test]
+pub fn test_error_657_section_lookup_on_a_number() {
+    run_error_test(&error_opts("657_section_lookup_on_a_number.eu"));
+}
+
+/// An error in one declaration is not blamed on another.
+#[test]
+pub fn test_error_658_failure_beside_another_declaration() {
+    run_error_test(&error_opts("658_failure_beside_another_declaration.eu"));
+}
+
+/// A section that is never applied is not blamed in a note.
+#[test]
+pub fn test_error_659_map_values_with_a_section() {
+    run_error_test(&error_opts("659_map_values_with_a_section.eu"));
+}
+
+/// Nor is a `.` lookup of the result of the call that failed.
+#[test]
+pub fn test_error_660_elements_then_a_lookup() {
+    run_error_test(&error_opts("660_elements_then_a_lookup.eu"));
+}
+
+/// Nor is a lone anaphor, when another argument is the function at fault.
+#[test]
+pub fn test_error_661_function_beside_a_lone_anaphor() {
+    run_error_test(&error_opts("661_function_beside_a_lone_anaphor.eu"));
+}
+
+/// A clause, which has no type of its own, is named too.
+#[test]
+pub fn test_error_662_keys_of_a_clause() {
+    run_error_test(&error_opts("662_keys_of_a_clause.eu"));
+}
+
 #[test]
 pub fn test_360_loop_state_retention() {
     run_test(&opts("360_loop_state_retention.eu"));

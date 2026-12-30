@@ -1,0 +1,3 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*type mismatch: expected block, found clause"
+location: 2:14
