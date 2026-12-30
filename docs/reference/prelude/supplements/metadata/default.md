@@ -55,6 +55,11 @@ raw-tag: spec raw-meta  # :only
 RESULT: (tag = :only) ∧ (raw-tag = :only)
 ```
 
+Note that the built-in monadic tags (`:io`, `:for`, `:let`, `:random`,
+`:state`) never reach the runtime this way — the desugarer consumes
+them and rewrites the block into a bind chain, so the resulting value
+has no metadata at all.
+
 ### Removing Metadata
 
 `without-meta` returns a value with every layer of its metadata removed,
@@ -91,13 +96,6 @@ port: 80
 
 As `shown` has it, metadata on the values inside a block or list belongs to
 those values, and stays.
-
-### Monadic Tags
-
-Note that the built-in monadic tags (`:io`, `:for`, `:let`, `:random`,
-`:state`) never reach the runtime this way — the desugarer consumes
-them and rewrites the block into a bind chain, so the resulting value
-has no metadata at all.
 
 ### Common Metadata Keys
 
