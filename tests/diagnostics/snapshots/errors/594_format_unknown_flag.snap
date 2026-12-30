@@ -11,9 +11,9 @@ code: -
 primary: user tests/harness/errors/594_format_unknown_flag.eu:1:8
 help-lines: 1
 note-lines: 0
-secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,4 +23,9 @@ error: bad format string: '%#x' is not a recognised printf specifier: '#' is not
   ┌─ tests/harness/errors/594_format_unknown_flag.eu:1:8
   │
 1 │ x: 255 str.format("%#x")
-  │        ^^^
+  │        ^^^^^^^^^^^^^^^^^
+  │        │
+  │        called from here
+  │
+  = while evaluating (outermost first):
+    - x at 594_format_unknown_flag.eu:1:8

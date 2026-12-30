@@ -12,6 +12,14 @@ homogeneous-tagged-list: [1, 2, 3, 4] // { tag: "!Periwabble" }
 
 tagged-block: { a: 1 } // { tag: "!Blah" }
 
+# A built-in returns a number bare, where a literal is boxed
+tagged-remainder: (7 % 4) // { tag: "!Remainder" }
+
+tagged-sum: (1 + 2) // { tag: "!Sum" }
+
+# The tag of a set is not written: the YAML emitter cannot write it inside a list
+tagged-set: set.from-list([1, 2]) // { tag: "!Set" }
+
 mblock: meta(tagged-block)
 
 ` { target: :test-metadata }
@@ -23,12 +31,15 @@ test-meta: {
 }
 
 ` { target: :test-render
-  verify: [:renders-ref, :renders-join, :renders-periwabble, :renders-blah]}
+  verify: [:renders-remainder, :renders-sum, :set-in-list-reads-back, :renders-ref, :renders-join, :renders-periwabble, :renders-blah]}
 test-render: {
   sym: tagged-sym
   lsa: tagged-list //<< { export: :display }
   lsb: homogeneous-tagged-list
   blk: tagged-block
+  remainder: tagged-remainder
+  sum: tagged-sum
+  sets: [tagged-set]
 }
 
 renders-tag(tag, context): context.stdout filter(str.matches?(".*{tag}.*")) nil? then(:FAIL, :PASS)
@@ -36,3 +47,6 @@ renders-ref: renders-tag("!Ref")
 renders-blah: renders-tag("!Blah")
 renders-join: renders-tag("!Fn::Join")
 renders-periwabble: renders-tag("!Periwabble")
+renders-remainder: renders-tag("!Remainder 3")
+renders-sum: renders-tag("!Sum 3")
+set-in-list-reads-back(context): (context.stdout str.join-on(c"\n") parse-as(:yaml)).sets = [[1, 2]] then(:PASS, :FAIL)

@@ -12,8 +12,8 @@ primary: user tests/harness/errors/295_modular_out_of_range.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,3 +23,6 @@ error: modular arithmetic: mulmod requires each argument to be in the 64-bit sig
   │
 2 │ x: mulmod(9223372036854775808, 2, 7)
   │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 295_modular_out_of_range.eu:2:4

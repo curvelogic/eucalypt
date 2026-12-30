@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: none
+primary: user tests/harness/errors/115_render_as_invalid_format.eu:1:16
 help-lines: 1
 note-lines: 0
 secondary-labels: 0
@@ -20,3 +20,7 @@ rust-panic: no
 --- stderr ---
 error: unknown render format 'invalid-format'
   help: supported formats for render-as are: :yaml, :json, :toml, :text, :edn, :html
+  ┌─ tests/harness/errors/115_render_as_invalid_format.eu:1:16
+  │
+1 │ result: {x: 1} render-as(:invalid-format)
+  │                ^^^^^^^^^^^^^^^^^^^^^^^^^^

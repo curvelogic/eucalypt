@@ -1138,7 +1138,7 @@ fn pack_any_pair(kv: super::syntax::Ref) -> Rc<StgSyn> {
                     force(
                         local(0),
                         // [text] [inner] [key] …
-                        force(
+                        unbox_sym(
                             call::bif::sym(lref(0)),
                             // [sym] [text] [inner] [key] …
                             letrec_(
