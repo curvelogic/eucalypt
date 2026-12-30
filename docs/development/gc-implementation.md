@@ -455,12 +455,14 @@ policy.
 
 CI's `test-gc-verified` job runs the whole harness with
 `EU_GC_VERIFY=2`, `EU_GC_STRESS=1` (evacuate every unpinned block on every
-collection) and `EU_GC_POISON=1`. To reproduce it locally:
+collection), `EU_GC_POISON=1` and `EU_GC_INTRINSIC_COLLECT=7` (collect at every
+7th point where a `Rooted` built-in may be collected). It takes over half an
+hour. To reproduce it locally:
 
 ```sh
 cargo build --release
-EU_GC_VERIFY=2 EU_GC_STRESS=1 EU_GC_POISON=1 \
-  timeout 600 ./target/release/eu test --allow-io tests/harness
+EU_GC_VERIFY=2 EU_GC_STRESS=1 EU_GC_POISON=1 EU_GC_INTRINSIC_COLLECT=7 \
+  timeout 7200 ./target/release/eu test --allow-io tests/harness
 ```
 
 ### Benchmarks
