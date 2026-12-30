@@ -63,6 +63,7 @@ use crate::eval::{
         syntax::{Native, StgBuilder},
     },
     stg::parallel::roots::with_roots,
+    stg::support::boxed_value,
     stg::tags::DataConstructor,
 };
 
@@ -575,26 +576,22 @@ pub fn deserialise_value(
         TAG_FALSE => machine.data_value(view, DataConstructor::BoolFalse.tag(), &[]),
         TAG_NUM => {
             let n = decode_number(cur, smid)?;
-            let field = machine.native_value(view, Native::Num(n))?;
-            machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[field])
+            boxed_value(machine, view, Native::Num(n))
         }
         TAG_STR => {
             let s = read_str(cur, smid)?;
             let ptr = view.str(s.as_str())?.as_ptr();
-            let field = machine.native_value(view, Native::Str(ptr))?;
-            machine.data_value(view, DataConstructor::BoxedString.tag(), &[field])
+            boxed_value(machine, view, Native::Str(ptr))
         }
         TAG_SYM => {
             let s = read_str(cur, smid)?;
             let id = machine.symbol_pool_mut().intern(s.as_str());
-            let field = machine.native_value(view, Native::Sym(id))?;
-            machine.data_value(view, DataConstructor::BoxedSymbol.tag(), &[field])
+            boxed_value(machine, view, Native::Sym(id))
         }
         TAG_ZDT => {
             let s = read_str(cur, smid)?;
             let dt = DateTime::parse_from_rfc3339(&s).map_err(|_| corrupt(smid, "bad rfc3339"))?;
-            let field = machine.native_value(view, Native::Zdt(dt))?;
-            machine.data_value(view, DataConstructor::BoxedZdt.tag(), &[field])
+            boxed_value(machine, view, Native::Zdt(dt))
         }
         TAG_TYPEDATA => {
             let s = read_str(cur, smid)?;
