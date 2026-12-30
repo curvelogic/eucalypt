@@ -1,7 +1,6 @@
 //! Turn an expression into a genearalised lookup expression
 use crate::common::sourcemap::{HasSmid, Smid};
 use crate::core::binding::Var;
-use crate::core::error::CoreError;
 use crate::core::expr::*;
 use crate::core::transform::succ;
 use crate::syntax::rowan::lex as lexer;
@@ -11,7 +10,7 @@ use crate::syntax::rowan::lex as lexer;
 /// All free variables become (fallible) lookups against an implicit
 /// parameter with fallbacks to possibly in scope vars (which will be
 /// pruned later) if they are not in scope
-pub fn dynamise(expr: &RcExpr) -> Result<RcExpr, CoreError> {
+pub fn dynamise(expr: &RcExpr) -> RcExpr {
     Dynamiser::new(expr.smid()).dynamise(expr.smid(), expr)
 }
 
@@ -38,16 +37,6 @@ fn is_normal(n: &str) -> bool {
 }
 
 impl Dynamiser {
-    /// Enter a let or lambda scope increment depth
-    fn enter(&mut self) {
-        self.depth += 1;
-    }
-
-    /// Decrement depth
-    fn exit(&mut self) {
-        self.depth -= 1;
-    }
-
     /// Provide a possibly lookup-wrapped variation of the variable
     /// suitable for use in a lambda.
     fn wrap(&mut self, s: &Smid, var: &Var) -> RcExpr {
@@ -85,37 +74,25 @@ impl Dynamiser {
         }
     }
 
-    pub fn dynamise(&mut self, smid: Smid, expr: &RcExpr) -> Result<RcExpr, CoreError> {
-        let expr = self.process(expr)?;
+    pub fn dynamise(&mut self, smid: Smid, expr: &RcExpr) -> RcExpr {
+        let expr = self.process(expr);
 
         if self.wrap_lambda {
-            Ok(core::lam(
-                smid,
-                vec![self.param.clone()],
-                succ::succ(&expr)?,
-            ))
+            core::lam(smid, vec![self.param.clone()], succ::succ(&expr))
         } else {
-            Ok(expr)
+            expr
         }
     }
 
-    pub fn process(&mut self, expr: &RcExpr) -> Result<RcExpr, CoreError> {
-        match &*expr.inner {
-            Expr::Let(_, _, _) => {
-                self.enter();
-                let ret = expr.walk_safe(&mut |e| self.process(&e));
-                self.exit();
-                ret
-            }
-            Expr::Lam(_, _, _) => {
-                self.enter();
-                let ret = expr.walk_safe(&mut |e| self.process(&e));
-                self.exit();
-                ret
-            }
-            Expr::Var(s, v) => Ok(self.wrap(s, v)),
-            _ => expr.walk_safe(&mut |e| self.process(&e)),
+    pub fn process(&mut self, expr: &RcExpr) -> RcExpr {
+        if let Expr::Var(s, v) = &*expr.inner {
+            return self.wrap(s, v);
         }
+        let outside = self.depth;
+        self.depth = expr.inner.depth_inside(outside);
+        let ret = expr.walk(|e| self.process(e));
+        self.depth = outside;
+        ret
     }
 }
 
@@ -138,7 +115,7 @@ pub mod tests {
         );
 
         assert_eq!(
-            alpha_norm(bound(dynamise(&original).unwrap())),
+            alpha_norm(bound(dynamise(&original))),
             alpha_norm(bound(expected))
         );
     }
@@ -155,7 +132,7 @@ pub mod tests {
             let_(vec![(z.clone(), num(24))], var(x)),
         );
 
-        assert_eq!(dynamise(&original).unwrap(), original);
+        assert_eq!(dynamise(&original), original);
 
         if let Expr::Let(_, scope, _) = &*original.inner {
             let sublet = scope.body.clone();
@@ -174,7 +151,7 @@ pub mod tests {
                 ),
             );
             assert_eq!(
-                alpha_norm(bound(dynamise(&sublet).unwrap())),
+                alpha_norm(bound(dynamise(&sublet))),
                 alpha_norm(bound(expected))
             );
         }

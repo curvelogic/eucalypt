@@ -16,8 +16,8 @@
 
 use crate::core::binding::CoreBinding;
 use crate::core::binding::Scope;
+use crate::core::binding::Var;
 use crate::core::expr::{renumber_bound_vars, Expr, LetType, RcExpr};
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 /// Run the SCC splitting pass over an entire expression tree.
@@ -27,6 +27,12 @@ pub fn split_letrecs(expr: &RcExpr) -> RcExpr {
 
 /// Recursive walk: process children first (bottom-up), then split the
 /// current node if it is a splittable Let scope.
+///
+/// Every let is built anew, changed or not. The type checker, which runs over
+/// the result, knows a let by its address ([`Pass::ResolveTypeStrings`]), and
+/// before this pass one let may stand in two places.
+///
+/// [`Pass::ResolveTypeStrings`]: crate::core::transform::passes::Pass::ResolveTypeStrings
 fn walk(expr: &RcExpr) -> RcExpr {
     match &*expr.inner {
         Expr::Let(s, scope, let_type) => {
@@ -51,54 +57,7 @@ fn walk(expr: &RcExpr) -> RcExpr {
 
             split_scope(*s, new_scope)
         }
-        Expr::Lam(s, inl, scope) => {
-            let new_body = walk(&scope.body);
-            RcExpr::from(Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: new_body,
-                },
-            ))
-        }
-        Expr::App(s, f, args) => {
-            let new_f = walk(f);
-            let new_args: Vec<RcExpr> = args.iter().map(walk).collect();
-            RcExpr::from(Expr::App(*s, new_f, new_args))
-        }
-        Expr::Lookup(s, obj, key, fb) => {
-            let new_obj = walk(obj);
-            let new_fb = fb.as_ref().map(walk);
-            RcExpr::from(Expr::Lookup(*s, new_obj, key.clone(), new_fb))
-        }
-        Expr::List(s, xs) => {
-            let new_xs: Vec<RcExpr> = xs.iter().map(walk).collect();
-            RcExpr::from(Expr::List(*s, new_xs))
-        }
-        Expr::Block(s, bm) => {
-            let new_bm = bm.map_values(|v| Ok::<_, ()>(walk(&v))).unwrap();
-            RcExpr::from(Expr::Block(*s, new_bm))
-        }
-        Expr::Meta(s, e, m) => {
-            let new_e = walk(e);
-            let new_m = walk(m);
-            RcExpr::from(Expr::Meta(*s, new_e, new_m))
-        }
-        Expr::ArgTuple(s, xs) => {
-            let new_xs: Vec<RcExpr> = xs.iter().map(walk).collect();
-            RcExpr::from(Expr::ArgTuple(*s, new_xs))
-        }
-        Expr::Soup(s, xs, b) => {
-            let new_xs: Vec<RcExpr> = xs.iter().map(walk).collect();
-            RcExpr::from(Expr::Soup(*s, new_xs, *b))
-        }
-        Expr::Operator(s, f, p, e) => {
-            let new_e = walk(e);
-            RcExpr::from(Expr::Operator(*s, *f, *p, new_e))
-        }
-        // Leaf nodes — no recursion needed.
-        _ => expr.clone(),
+        _ => expr.walk(walk),
     }
 }
 
@@ -190,18 +149,18 @@ fn split_scope(
 /// The bindings of the directly enclosing scope that `expr` refers to, by
 /// position and in ascending order.
 fn siblings_used(expr: &RcExpr) -> Vec<usize> {
-    let used = RefCell::new(BTreeSet::new());
-    renumber_bound_vars(
-        &|scope, binder| {
-            if scope == 0 {
-                used.borrow_mut().insert(binder as usize);
+    fn collect(expr: &RcExpr, depth: u32, used: &mut BTreeSet<usize>) {
+        if let Expr::Var(_, Var::Bound(bv)) = &*expr.inner {
+            if bv.scope == depth {
+                used.insert(bv.binder as usize);
             }
-            (scope, binder)
-        },
-        0,
-        expr,
-    );
-    used.into_inner().into_iter().collect()
+        }
+        let depth = expr.inner.depth_inside(depth);
+        expr.inner.each_child(|e| collect(e, depth, used));
+    }
+    let mut used = BTreeSet::new();
+    collect(expr, 0, &mut used);
+    used.into_iter().collect()
 }
 
 // --- Tarjan's SCC algorithm ---

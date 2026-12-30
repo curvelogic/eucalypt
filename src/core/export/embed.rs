@@ -298,25 +298,12 @@ fn literal_string(s: &str) -> String {
     string_literal(s, false)
 }
 
-/// Collect the names of the free variables of `expr`.
-fn free_names(expr: &RcExpr, names: &mut HashSet<String>) {
-    if let Expr::Var(_, Var::Free(name)) = &*expr.inner {
-        names.insert(name.clone());
-    }
-    let _ = expr.try_walk_safe::<(), _>(&mut |child| {
-        free_names(child, names);
-        Ok(child.clone())
-    });
-}
-
 /// Represent `expr` as a tagged list, or say why it cannot be.
 fn embed_core(expr: &RcExpr) -> Result<rowan_ast::Soup, String> {
-    let mut in_use = HashSet::new();
-    free_names(expr, &mut in_use);
     let mut writer = CoreWriter {
         out: String::new(),
         scopes: vec![],
-        in_use,
+        in_use: free_vars(expr),
     };
     writer.expr(expr)?;
     let parsed = parse_expr(&writer.out);
@@ -512,8 +499,7 @@ pub mod tests {
         let contents = HashMap::new();
         let mut source_map = SourceMap::new();
         let mut desugarer = Desugarer::new(&contents, &mut source_map);
-        let mut free = HashSet::new();
-        free_names(expr, &mut free);
+        let free = free_vars(expr);
         desugarer.env_mut().push_keys(free);
         desugarer
             .translate_simple(0, &Embedded(soup.clone()))
@@ -620,9 +606,7 @@ pub mod tests {
                 _ => expr,
             };
             *next += 1;
-            renamed
-                .walk_safe::<(), _>(&mut |e| Ok(reuse_names(e, next)))
-                .unwrap()
+            renamed.walk(|e| reuse_names(e.clone(), next))
         }
 
         fn variable() -> impl Strategy<Value = String> {

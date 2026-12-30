@@ -35,7 +35,7 @@ use crate::{
         typecheck::{
             aliases::{AliasMap, AliasScopes, ScopeId, ScopedType, Undecided},
             error::{CallSite, TypeWarning, UncallableOperand},
-            names::{for_each_child, for_each_part},
+            names::for_each_part,
             parse,
             resolve_typedata::ResolvedTypeData,
             subtype::{is_abstract_hkt_app, is_arg_subtype, is_consistent, is_subtype},
@@ -5524,10 +5524,13 @@ impl Checker {
                         outer
                     }
                 };
-                for_each_child(expr, &mut |e| self.resolve_type_strings_in(e, resolved));
+                expr.inner
+                    .each_child(|e| self.resolve_type_strings_in(e, resolved));
                 self.aliases.enter(outer);
             }
-            _ => for_each_child(expr, &mut |e| self.resolve_type_strings_in(e, resolved)),
+            _ => expr
+                .inner
+                .each_child(|e| self.resolve_type_strings_in(e, resolved)),
         }
     }
 }
