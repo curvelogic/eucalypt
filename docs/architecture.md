@@ -24,10 +24,13 @@ again, except for the prelude, which is compiled when `eu` is built.
      ▼
   merge inputs    src/driver/
      │
+     ▼
+  cook            src/core/cook/
+     │
      ├──────────► type check          src/core/typecheck/
      │              (warnings only)
      ▼
-  cook, hoist, prune, verify, inline  src/core/
+  hoist, prune, verify, inline        src/core/
      │
      ▼
   analyse demand, compile to STG      src/core/analyse_demand.rs,
@@ -141,8 +144,10 @@ type checking and for building the prelude. For evaluation they are, in short:
 Inlining must not repeat work. If a function uses its parameter twice, copying
 the argument into both places would evaluate it twice, and in a recursive
 function that makes linear work exponential. So an argument is copied only if
-it is a variable, a literal or a built-in, or is used at most once. Otherwise
-it is bound to a new name around the body. The result keeps the location of
+it is a variable, a literal or a built-in, or is used at most once and not inside
+a lambda, which could run many times. (A lambda may be copied into another: it
+does no work until it is called.) Otherwise it is bound to a new name around the
+body. The result keeps the location of
 the *call*, so an error blames the caller and not the library function that was
 inlined.
 
@@ -340,4 +345,4 @@ compiles the prelude from source at each run, with the same results.
 - **Bytecode outside the heap.** The collector has less to scan, and the
   prelude can be stored ready to run.
 - **A prelude in eucalypt.** The language is exercised by its own library, and
-  the compiler treats library and user code alike.
+  the compiler needs no separate way to define library functions.

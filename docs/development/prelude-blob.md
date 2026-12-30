@@ -39,19 +39,24 @@ To check that a change leaves the blob's contents alone, build it before and
 after from the same `lib/prelude.eu` and compare all but the first 32 bytes,
 which hold the freshness hash (`cmp -i 32 before.blob after.blob`).
 
-## The two paths are equivalent
+## The two paths give the same results
 
 Both paths give the same results for the same program. A plain checkout with no
 blob works, only starting more slowly, because it compiles the prelude on every
 run.
 
-They also execute alike. On a naive Fibonacci, `fib(30)`, the two differ by two
-VM ticks in 88,853,753. `tests/tick_parity_test.rs` holds them to that: it
+On arithmetic recursion they also take the same work: on a naive Fibonacci,
+`fib(30)`, they differ by two VM ticks in 88,853,753. `tests/tick_parity_test.rs` holds them to that: it
 fails if the source path takes more than 6% more ticks than the blob path
 (6.5% with pre-decoded dispatch). It proves something only if the `eu` it runs
 embeds a blob, so the `tick-parity` CI job builds one first.
 
-They reach the same code by different routes, which matters when you change
+A program that leans on the prelude's list functions can take *more* ticks with
+the blob, by a few per cent on small programs and more on some
+(eu-oaz72.209). The prelude's own functions are not inlined into each other when
+the blob is built (eu-n8c5e).
+
+The two reach their code by different routes, which matters when you change
 the passes. With a blob, the prelude is never merged into the program, so
 `+` and `map` stay free variables until `BindPrelude`
 (`src/core/transform/passes.rs`) binds the blob's `inlinable_bindings` round the

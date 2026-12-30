@@ -176,7 +176,7 @@ base repeatedly, then dividing by those powers from the largest down, takes
 
 **A big number is one heap object:** its sign, its length, and its digits after
 them, 64 bits each. That is how a list key in a `dict` is held already. It meets
-the rule of ROADMAP §4.8: no Rust `Vec` or `BigInt` in the heap, and nothing to
+the rule of ROADMAP §3.8: no Rust `Vec` or `BigInt` in the heap, and nothing to
 free. The arithmetic itself uses the `num-bigint` crate, already a dependency.
 Operands are copied out, the result is copied in, and nothing of Rust's outlives
 the built-in.

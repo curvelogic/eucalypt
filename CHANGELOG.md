@@ -574,7 +574,7 @@ Each of these can make a program that succeeded under 0.13 fail.
 
 ### Changed
 
-- **The `stack trace:` note in errors is now `while evaluating (outermost first):`**, and an entry inside a shipped library is shown as `in 'nth' (prelude)`, without a line number. The JSON form of a diagnostic is unchanged.
+- **The `stack trace:` note in errors is now `while evaluating (outermost first):`**, and an entry inside a shipped library is shown as `in 'nth' (prelude)`, without a line number. The rename does not affect the JSON form.
 - **Errors that the libraries raise have no `panic:` prefix.** It marks only a `panic` in your own code.
 
 ### Added
@@ -584,7 +584,8 @@ Each of these can make a program that succeeded under 0.13 fail.
 - **Process parallelism (highly experimental, macOS and Linux only):** `par-map`, `par-sum`, `par-max`, `par-min` and `par-concat` give the results of their sequential forms and share the work between processes. On Windows they run in sequence. See `docs/guide/parallelism.md`.
 - **`reflect.type-str`** writes type-data as a type string.
 - **Type-data records whether a record is open.** The `to-data` form of a record type has a third element, so `s"{a: number}"` and `s"{a: number, ..}"` differ. A list written by hand without it is read as closed.
-- **A type error at run time also points at the arguments that the type checker had flagged** in the same call.
+- **A type error at run time also points at the arguments that the type checker had flagged** in the same call, as extra labels in the text and JSON forms.
+- **JSON diagnostics have a new kind of trace entry, `force`:** a place where a lazy value was needed, which did not cause the error. A program that handles every `trace[].kind` must allow for it.
 - **More errors have the code `EU-EVAL-TYPE`:** a function where a value was needed, and a value with no matching case, such as a `.field` lookup on a number.
 
 ### Fixed
