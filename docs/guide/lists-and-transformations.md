@@ -5,6 +5,7 @@ In this chapter you will learn:
 - How to create and deconstruct lists
 - The core list operations: `map`, `filter`, `foldl`, `foldr`
 - Other useful list functions from the prelude
+- How to sort and group lists
 - How to combine list operations into pipelines
 
 ## Creating Lists
@@ -385,6 +386,58 @@ eu -e '[5, 3, 1, 4, 2] qsort(<)'
 - 5
 ```
 
+```sh
+eu -e '["banana", "apple", "cherry"] qsort(<)'
+```
+
+```yaml
+- apple
+- banana
+- cherry
+```
+
+### Sorting by a derived key
+
+To sort by something calculated from each element, compare what is
+calculated, here the number of letters in each word:
+
+```eu
+` :suppress
+shorter(a, b): (a str.letters count) < (b str.letters count)
+
+words: ["one", "two", "three", "four", "five", "six"]
+by-length: words qsort(shorter)
+```
+
+```yaml
+words:
+  - one
+  - two
+  - three
+  - four
+  - five
+  - six
+by-length:
+  - one
+  - two
+  - six
+  - four
+  - five
+  - three
+```
+
+The prelude also provides `sort-by(key-fn, cmp)` as a convenience for
+this pattern. Here `str.letters ; count` is a forward composition (see
+[Functions and Combinators](functions-and-combinators.md)) that finds the
+number of letters:
+
+<!-- doctest setup
+words: ["one", "three"]
+-->
+```eu
+by-length: words sort-by(str.letters ; count, <)
+```
+
 ### `sort-nums`
 
 A convenience for sorting numbers in ascending order:
@@ -397,6 +450,41 @@ eu -e '[30, 10, 20] sort-nums'
 - 10
 - 20
 - 30
+```
+
+## Grouping
+
+### `group-by`
+
+Group list elements by a key function:
+
+```eu
+items: [
+  { type: "fruit" name: "apple" },
+  { type: "veg" name: "carrot" },
+  { type: "fruit" name: "banana" }
+]
+
+grouped: items group-by(.type)
+```
+
+```yaml
+items:
+  - type: fruit
+    name: apple
+  - type: veg
+    name: carrot
+  - type: fruit
+    name: banana
+grouped:
+  fruit:
+    - type: fruit
+      name: apple
+    - type: fruit
+      name: banana
+  veg:
+    - type: veg
+      name: carrot
 ```
 
 ## Putting It Together
@@ -440,4 +528,6 @@ top-scorers:
   lists
 - `all`, `any`, `all-true?`, and `any-true?` test list conditions
 - Lazy evaluation allows working with infinite lists via `repeat`
-- `qsort` sorts with a custom comparator; `sort-nums` sorts numbers
+- `qsort` sorts with a custom comparator; `sort-by` sorts by a derived
+  key; `sort-nums` sorts numbers
+- `group-by` collects the elements that share a key

@@ -183,6 +183,16 @@ importer), and the content of `build-meta.yaml`, which is loaded as the
 locally with `eu build.eu -t build-meta`, marks a local blob stale until
 `cargo xtask prelude-compile` is rerun (eu-j1vpq).
 
+## The type checker's summary of the prelude
+
+`eu check` and the language server do not check the prelude along with each
+file. They check it once per process, whole, and keep a summary of it: the
+types of its bindings, its type aliases and which of its functions branch
+(`src/driver/check.rs`). Each file is then checked by itself against that
+summary, so the language server does not read the prelude again after every
+edit. The summary is kept in memory, never on disk, and the results are
+the same as those of checking file and prelude together.
+
 ## What this means in practice
 
 - **Released binaries are unaffected.** `cargo xtask prelude-compile` runs

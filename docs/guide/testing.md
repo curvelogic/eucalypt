@@ -72,10 +72,16 @@ verdict from `result` as follows:
 Because the `RESULT` key takes precedence, a target that defines
 `RESULT` is judged solely on that value; its other bindings reach the
 verdict only through whatever computes `RESULT`. Computing `RESULT`
-from the checks keeps every check in the verdict — see
-`tests/harness/174_spec_validation.eu` (its `test-union-as-spec` target) and
-`tests/harness/182_typedata_alias_resolution.eu`, which gather their
-checks into a list and finish with `all-true? then(:PASS, :FAIL)`.
+from the checks keeps every check in the verdict: gather them into a list
+and finish with `all-true? then(:PASS, :FAIL)`.
+
+```eu
+` { target: :test-sums }
+sums: {
+  checks: [1 + 1 = 2, ([1, 2, 3] sum) = 6]
+  RESULT: checks all-true? then(:PASS, :FAIL)
+}
+```
 
 Regardless of `RESULT`, `default-expectation` also fails the target if
 `stderr` contains an `EXPECT FAILED` diagnostic (see
@@ -85,18 +91,7 @@ behind a `RESULT` that doesn't account for it, such as a hardcoded
 `RESULT: :PASS`. Tests that deliberately construct assertions expected
 to fail, to verify the assertion mechanism itself reports failure
 correctly, should use `unguarded-expectation` instead (a target-level
-`verify: ["unguarded-expectation"]`) — see
-`tests/harness/125_expectations.eu`, which checks that `//=` and `//!`
-correctly return `false` on mismatch and therefore genuinely triggers
-`EXPECT FAILED` diagnostics as part of passing.
-
-The verdict machinery itself — `compute-verdict`, the `EXPECT FAILED`
-check and the overall verdict over every target — is written in
-`lib/test.eu` against intrinsics only, through its `verdict-kernel`
-helpers, and calls no prelude function. The harness tests the prelude
-with this library, so a fault in a prelude function such as `all`,
-`all-true?` or `any` can make a target's own checks wrong, but cannot
-turn a failing verdict into a passing one.
+`verify: ["unguarded-expectation"]`).
 
 ## Inline assertions
 
@@ -126,9 +121,11 @@ is `false` (pass) and when `x` mismatches (fail). Hand-computing a
 `RESULT` with `all-true?` over such bindings therefore cannot
 distinguish pass from fail for expecting-`false` assertions. Use the
 raw predicate result instead (with `not()` where you want to assert
-absence), as `tests/harness/182_typedata_alias_resolution.eu` and
-`tests/harness/183_widen_type_def_literals.eu` do, rather than folding
-a `//=>`-wrapped expecting-`false` value into the aggregate.
+absence), rather than folding a `//=>`-wrapped expecting-`false` value
+into the aggregate.
+
+[Operators](operators.md#the-assertion-operators) describes `//=>` beside
+the other assertion operators, `//=` and `//!`.
 
 ## Test files
 
@@ -236,3 +233,37 @@ rejected(context):
 ` { target: :test-hex verify: [:rejected] }
 hex: "0x1f" num
 ```
+
+## Debug Tracing
+
+Use `▶` (U+25B6) to print any value to stderr and return it transparently:
+
+<!-- doctest setup
+x: 1
+y: 2
+data: [1, 2]
+f(n): n + 1
+-->
+```eu
+# Print y inline, and return it unchanged
+x + ▶y  # => 3
+
+# Print the function `head` in a pipeline
+data map(f) ▶head  # => 2
+```
+
+For labelled output or pipeline use, prefer `dbg`:
+
+<!-- doctest setup
+value: 42
+-->
+```eu
+value dbg{}                   # prints: ▶ <repr>
+value dbg{label: "here"}      # prints: ▶ here: <repr>
+```
+
+Both `▶` and `dbg` return the value unchanged, so they can be inserted
+anywhere without affecting the result.
+
+`▶` is intentionally prominent — the Unicode triangle is hard to overlook
+in a code review.

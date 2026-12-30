@@ -1,8 +1,20 @@
 # Monads and the monad() Utility
 
-Eucalypt has first-class support for monadic programming. Two built-in
-namespaces — `io` and `random` — are monads, and the `monad()` utility
-lets you build additional ones from just `bind` and `return`.
+Eucalypt has first-class support for monadic programming. This chapter
+explains the idea and the block syntax that goes with it, the list monad,
+and the `monad()` utility, which builds a monad from just `bind` and
+`return`.
+
+These monads come with eucalypt:
+
+| Block | Import | What it chains | Chapter |
+|-------|--------|----------------|---------|
+| `{ :io ... }` | none | Shell commands and other effects | [IO and Shell Commands](io.md) |
+| `{ :random ... }` | none | Random values, drawn from a stream | [Date, Time, and Random Numbers](date-time-random.md#random-numbers) |
+| `{ :for ... }` | none | The elements of lists | [below](#the-list-monad-list-comprehensions) |
+| `{ :let ... }` | none | Plain values, one step at a time | [below](#monadic-blocks-and-generalised-lookup) |
+| `{ :state ... }` | `state.eu` | Changes to a block | [The State Monad](state-monad.md) |
+| `{ :do ... }` | `do.eu` | IO, random values and state together | [Combining Effects](do-monad.md) |
 
 ## What is a monad in eucalypt?
 
@@ -220,294 +232,6 @@ my-ns: monad{bind: my-bind, return: my-return} {
 
 ---
 
-## The IO monad
-
-The `io` namespace is a monad built around effect execution. IO
-operations cause side effects (shell commands, reads, writes). The
-eucalypt runtime sequences them strictly.
-
-**IO operations require `--allow-io` / `-I` at the command line.**
-
-### Primitives
-
-<!-- doctest setup
-v: 1
-action: io.return(2)
-f(x): io.return(x + 1)
--->
-```eu,io
-io.return(v)             # wrap a pure value; no side effects
-io.bind(action, f)       # run action, pass result to f
-```
-
-### Practical example
-
-<!-- notest: its output depends on the repository it runs in -->
-```eu,notest
-{ :io
-  r: io.shell("git rev-parse HEAD")
-  _: io.check(r)
-}.(r.stdout)
-```
-
-### Extending the IO monad
-
-You can derive additional combinators or extend with domain-specific
-operations via catenation:
-
-```eu,io
-app-io: monad{bind: io.bind, return: io.return} {
-  read-file(path): io.shell("cat {path}")
-  write-line(text): io.shell("echo {text}")
-}
-
-app-io.write-line("hello") app-io.map(.stdout)  # => c"hello\n"
-```
-
-### IO combinators reference
-
-| Function | Description |
-|----------|-------------|
-| `io.return(a)` | Wrap a pure value in the IO monad |
-| `io.bind(action, f)` | Sequence two IO actions |
-| `io.map(f, action)` | Apply pure function `f` to the result of an IO action |
-| `io.check(result)` | Fail if `exit-code` is non-zero; otherwise return result |
-
-See [IO and Shell Commands](io.md) for practical usage and the
-[IO reference](../reference/prelude/io.md) for the full API.
-
----
-
-## The random state monad
-
-The `random` namespace implements a *state monad* over a PRNG stream.
-A random stream is provided at startup as `io.random` (seeded from
-the system or from `--seed`). Each random operation consumes part of
-the stream and returns a `{value, rest}` block — `value` is the
-result and `rest` is the remaining stream for subsequent operations.
-
-### The pitfall: forgetting to propagate the stream
-
-For a single random value, passing `io.random` directly is simple:
-
-```eu
-roll: random.int(6, io.random).value + 1
-```
-
-But when you need multiple random values, you must thread the `.rest`
-stream from each call into the next:
-
-```eu
-` :suppress
-r1: random.int(6, io.random)
-
-` :suppress
-r2: random.int(6, r1.rest)       # must use r1.rest, not io.random!
-
-total: r1.value + r2.value + 2
-```
-
-If you accidentally pass `io.random` to both calls, you get the
-*same* random value twice. This manual threading is error-prone and
-verbose — which is exactly what the random monad solves.
-
-### With the monad: automatic threading
-
-A `{ :random ... }` monadic block threads the stream automatically:
-
-```eu
-triple: { :random
-  d6: random.int(6)
-  d20: random.int(20)
-  d100: random.int(100)
-}.[d6, d20, d100]
-
-result: triple(io.random).value  # e.g. [3, 14, 57]
-```
-
-Each step receives the stream left over from the previous step —
-no manual `.rest` threading needed. The return expression
-(`.[d6, d20, d100]`) collects the results into a list.
-
-The monadic block produces an *action* — a function that takes a
-stream — so you run it by passing `io.random` and extracting
-`.value`.
-
-For common patterns, `sequence` and `map-m` are even more concise:
-
-```eu
-# Sequence a list of actions
-two-dice: random.sequence[random.int(6), random.int(6)]
-result: two-dice(io.random).value  # list of two rolls
-
-# Map an action over a list of die sizes
-dice: random.map-m(random.int, [4, 6, 8, 10, 20])
-rolls: dice(io.random).value   # e.g. [2, 4, 1, 7, 15]
-```
-
-**Important:** always extract `.value` before rendering — the `.rest`
-field is an infinite stream and will hang if you try to print it.
-
-### Deterministic seeds
-
-For reproducible output (useful in tests), pass `--seed` on the
-command line or create a stream from a fixed seed:
-
-```eu
-rolls: random.map-m(random.int, [6, 6])(random.stream(42)).value  # => [1, 1]
-```
-
-### How the state monad works
-
-Under the hood, `random.return` and `random.bind` are:
-
-```eu
-# return: wrap a pure value as a do-nothing action
-random-ret(v, stream): { value: v, rest: stream }
-
-# bind: run m, pass result to f, run f's action with remaining stream
-random-bind(m, f, stream): {
-  r: m(stream)
-  run: f(r.value)(r.rest)
-  value: run.value
-  rest: run.rest
-}
-```
-
-`random-bind(m, f)` is a 3-arg function; calling it with only two
-arguments returns an action (function of `stream`). This is the curried
-partial application pattern used throughout eucalypt.
-
-### Random combinators reference
-
-| Function | Description |
-|----------|-------------|
-| `random.bind(m, f)` | State monad bind |
-| `random.return(v)` | State monad return |
-| `random.run(action, stream)` | Run action on stream; returns value/rest block |
-| `random.eval(action, stream)` | Run action, return only the value |
-| `random.exec(action, stream)` | **Deprecated** — use `random.run(action, stream).rest`. Run action, return only the remaining stream |
-| `random.float` | Action: random float in [0,1) |
-| `random.int(n)` | Action: random integer in [0,n) |
-| `random.choice(list)` | Action: random element from list |
-| `random.shuffle(list)` | Action: shuffled copy of list |
-| `random.sample(n, list)` | Action: n elements sampled without replacement |
-
-Derived combinators (`map`, `then`, `join`, `sequence`, `map-m`,
-`filter-m`) are also available — see
-[Random Numbers reference](../reference/prelude/random.md).
-
----
-
-## The combined effect monad (`do`)
-
-The `io`, `state` and `random` monads each solve one problem in
-isolation, but a realistic pipeline often needs all three at once — a
-stateful, seeded computation that also runs shell commands. Threading a
-`(state, seed)` context by hand through every IO step is exactly the
-verbose plumbing the monads were meant to remove.
-
-The `do` monad (from `lib/do.eu`) combines them. It threads a
-`{ state, seed }` context alongside IO, so one `{ :do ... }` block can
-use every capability as a native `do.*` action. Import it with:
-
-```eu
-{ import: "do.eu" }
-```
-
-### A `do` action
-
-A `do` action is a function from a context to an IO action producing a
-`{ value, ctx }` pair, where `ctx` is `{ state: <block>, seed: <stream> }`.
-IO carries the context on its value channel, so `io.bind` handles the
-delicate effect sequencing and `do` only threads the context on top. It
-is a small, fixed state-and-seed layer over IO — not a general
-transformer stack.
-
-The only new code is `bind`/`return` plus three lift functions; every
-effect stays in `io`/`state`/`random`, and all derived combinators
-(`map`, `then`, `and-then`, `join`, `sequence`, `map-m`, `filter-m`)
-come from `monad(do)`.
-
-### Worked example
-
-```eu,io
-{ import: "do.eu" }
-
-gather: { :do
-  files: do.shell("ls")             # io capability
-  pick:  do.choice(files.stdout str.trim str.split-on(c"\n"))  # random capability
-  _:     do.modify(:seen, (+ 1))    # state capability
-}.(pick)
-
-` :main
-main: do.eval(gather, { state: { seen: 0 }, seed: random.stream(42) })
-```
-
-One block, one monad, all three capabilities threaded automatically —
-no hand-rolled `(state, seed)` plumbing and no mixed block metadata.
-
-### Running a `do` pipeline
-
-A `do` block evaluates to an action; run it with a runner and an initial
-context:
-
-| Runner | Result |
-|--------|--------|
-| `do.run(action, ctx0)` | `IO({value, ctx})` — value **and** final context |
-| `do.eval(action, ctx0)` | `IO(value)` — value only (the usual entry point) |
-
-The niche "final context only" result is `do.run` projected with `.ctx`.
-
-### Capability surface
-
-Each member lifts an existing `io`/`state`/`random` action into the
-`do` monad:
-
-| Member | Delegates to |
-|--------|--------------|
-| `do.shell(cmd)` / `do.shell-with(opts, cmd)` | `io.shell` / `io.shell-with` |
-| `do.exec(args)` / `do.exec-with(opts, args)` | `io.exec` / `io.exec-with` |
-| `do.get` / `do.put(k, v)` / `do.modify(k, f)` / `do.query(f)` | `state.*` |
-| `do.float` / `do.int(n)` / `do.choice(xs)` | `random.*` |
-| `do.pure(v)` | `do.return` — a pure value, no effect |
-| `do.st(action)` | lift **any** state action (terse) |
-| `do.rnd(action)` | lift **any** random action (terse) |
-| `do.lift-io(action)` | lift **any** IO action |
-
-### State lens operators inside `do`
-
-The state monad's lens operators `=!` (set) and `%!` (modify) produce
-state actions, so they work inside a `do` block through the terse lift —
-no new operators:
-
-```eu,io
-{ import: ["do.eu", "state.eu"] }
-
-tally: { :do
-  _: do.st(:count =! 0)
-  _: do.st(:total %! (+ 1))
-  state: do.get
-}.(state)
-
-` :main
-main: do.eval(tally, { state: { count: 5, total: 5 }, seed: random.stream(42) })
-```
-
-```yaml
-count: 0
-total: 6
-```
-
-### `:let` and `:for` compose by nesting
-
-A `do` block never carries foreign block metadata. For a pure
-intermediate value use `n: do.pure(expr)`; for pure comprehension embed
-an ordinary `{ :for ... }` block as a sub-expression; for effectful
-traversal use the derived `do.map-m(f, xs)` / `do.sequence(actions)`.
-
----
-
 ## The list monad (list comprehensions)
 
 The `for` namespace is a list monad — it turns `{ :for ... }` blocks
@@ -648,7 +372,7 @@ eu check file.eu          # reports type warnings in monadic blocks
 eu check file.eu --strict # treats type warnings as errors
 ```
 
-See [Type Checking — Monadic block binding types](type-checking.md#monadic-block-binding-types)
+See [Monadic block binding types](../reference/type-checking.md#monadic-block-binding-types)
 for examples and a full explanation.
 
 ---
@@ -661,16 +385,7 @@ for examples and a full explanation.
   operations — NOT `<<`
 - Monadic blocks (`{ :io ... }`, `{ :name ... }`) desugar into nested
   `bind` calls — names are bound **sequentially**, not declaratively
-- The `random` namespace is a state monad — actions are functions of a
-  stream, `bind` threads the stream automatically
-- When running random actions, always extract `.value` before
-  rendering; the `.rest` field is an infinite stream
-- The `state` namespace (from `lib/state.eu`) is a state monad over
-  blocks — see [The State Monad](state-monad.md) for details
 - The `for` namespace is a list monad — `{ :for ... }` blocks are
   list comprehensions with filtering via `[x] filter(pred?)`
 - The `let` namespace is the identity monad — `{ :let ... }` blocks
   give sequential bindings without block self-reference
-- The `do` namespace (from `lib/do.eu`) is the combined effect monad —
-  `{ :do ... }` blocks thread a `{ state, seed }` context over IO so
-  `io`, `state` and `random` capabilities compose in one block
