@@ -92,34 +92,35 @@ Combine with `EU_GC_VERIFY=2` for maximum coverage:
 EU_GC_STRESS=1 EU_GC_VERIFY=2 cargo test
 ```
 
-#### `EU_GC_SAFEPOINT_COLLECT=1`
+#### `EU_GC_INTRINSIC_COLLECT=N`
 
-Collect at every intrinsic *allocation safepoint*
-(`IntrinsicMachine::gc_alloc_safepoint`): a point between two
-allocations at which an intrinsic promises to hold every live handle in
-the machine's root set. Allocation does not collect on its own —
-collections happen only in the machine's drive loops — so without this
-knob a run of allocations inside an intrinsic is never interrupted by
-a collection, and a handle held only on the Rust stack across it goes
-unnoticed (eu-gd3d2). Each forced collection first retires the head and
-overflow blocks and afterwards sweeps every block, so whatever it did
-not reach is freed and reused at once.
+Collect at every `N`th point where a `Rooted` built-in may be collected:
+each allocation it makes through its context `Cx`, and each evaluation it
+asks for (see *Built-ins* in
+[Garbage Collection Implementation](gc-implementation.md)). `1` collects at
+every one; `0` is the same as leaving it unset. In an ordinary run a
+collection inside a built-in is rare, so a value the built-in failed to root
+goes unnoticed. Each of these collections first retires the head and overflow
+blocks and afterwards sweeps every block, so whatever it did not reach is
+freed and reused at once.
 
-Combine with `EU_GC_STRESS=1` and `EU_GC_POISON=1` so a stale handle
-crashes or trips the poison check:
+Combine with `EU_GC_STRESS=1`, which moves whatever can be moved, and
+`EU_GC_POISON=1`, so that a stale pointer crashes or trips the poison check:
 
 ```sh
-EU_GC_SAFEPOINT_COLLECT=1 EU_GC_STRESS=1 EU_GC_POISON=1 eu myfile.eu
+EU_GC_INTRINSIC_COLLECT=1 EU_GC_STRESS=1 EU_GC_POISON=1 eu myfile.eu
 ```
 
-The parallel driver's result-list build and its codec's value rebuild
-declare safepoints; `test_pp_gc_collects_while_building_result` gates
-them.
+`1` is slow for a built-in that does much work: each point costs a whole
+collection. Use a small input, or a larger `N` over a large one.
 
-A debug knob only: these forced collections skip the checks the drive
-loops make after a collection, so `--heap-limit-mib` is not enforced at a
-safepoint, and taking a fresh head block afterwards can grow the heap
-past the limit. Do not combine it with a heap-limit test.
+It also makes a builder, the part of a built-in that may not be collected,
+panic if it makes more than 1,024 allocations.
+
+A debug knob only: these collections skip the checks an ordinary one makes
+afterwards, so `--heap-limit-mib` is not enforced at them, and taking a fresh
+head block afterwards can grow the heap past the limit. Do not combine it with
+a heap-limit test.
 
 ### Runtime Diagnostics
 
@@ -292,6 +293,11 @@ eu dump ast myfile.eu
    eu dump stg myfile.eu --debug-format | less
    ```
 2. Compare desugared output with expected core expression
+3. Run it with a debug build (`cargo run -- myfile.eu`). After each pass that
+   rewrites the program, a debug build checks that every bound variable still
+   refers to the binding it names, and stops with `internal compiler error:
+   after <pass>, …` if one does not. The passes are in
+   `src/core/transform/passes.rs`
 
 ### Investigating an Error Message
 

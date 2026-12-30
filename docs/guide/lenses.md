@@ -183,6 +183,24 @@ records over(each ∘ at(:score), * 2)
 # => [{name: "alice", score: 20}, {name: "bob", score: 40}]
 ```
 
+A traversal can have a name, to be used more than once:
+
+```eu
+{ import: "lens.eu" }
+
+records: [{name: "a", score: 10}, {name: "b", score: 20}, {name: "c", score: 30}]
+
+all-scores: each ∘ at(:score)
+scores: records to-list-of(all-scores)      # => [10, 20, 30]
+boosted: records over(all-scores, * 2)
+# => [{name: "a", score: 20}, {name: "b", score: 40}, {name: "c", score: 60}]
+
+# Cap high scores only
+high-scores: filtered(_.score > 15) ∘ at(:score)
+capped: records over(high-scores, -> 15)
+# => [{name: "a", score: 10}, {name: "b", score: 15}, {name: "c", score: 15}]
+```
+
 ### The `filtered` Traversal
 
 `filtered(pred)` traverses only the list elements that satisfy the predicate.
@@ -251,6 +269,32 @@ data to-list-of(at(:x) ∘ filtered(_.y > 1) ∘ at(:y))
 # => [2, 3]
 ```
 
+## Setting Values with `->`
+
+`over` takes a function to apply to the focused value. When you
+want to *replace* rather than *transform*, use the `->` const
+operator — `-> value` ignores its argument and returns `value`:
+
+<!-- doctest setup
+{ import: "lens.eu" }
+config: { server: { db: { host: "localhost", port: 5432 } } }
+records: [{name: "a", score: 10}, {name: "b", score: 20}, {name: "c", score: 5}]
+-->
+```eu
+# Set db host to a fixed value (-> discards the old value)
+config over(‹:server :db :host›, -> "10.0.0.5")
+# => { server: { db: { host: "10.0.0.5", port: 5432 } } }
+
+# Clear all scores
+records over(each ∘ at(:score), -> 0) map(.score)
+# => [0, 0, 0]
+
+# Also useful with when — replace matching data entirely
+{status: "draft"} when(match?{status: "draft"}, -> {status: "published"})
+# => {status: "published"}
+```
+<!-- doctest setup none -->
+
 ## Operating on All Foci as a Group: `parts-of`
 
 Sometimes you want to treat all the traversal foci as a *single list*
@@ -285,7 +329,17 @@ data: {x: [{y: 1}, {y: 2}, {y: 3}]}
 
 data over(parts-of(at(:x) ∘ each ∘ at(:y)), reverse)
 # => {x: [{y: 3}, {y: 2}, {y: 1}]}
+
+# Sort the scores, leaving everything else where it is
+records: [{name: "a", score: 10}, {name: "b", score: 20}, {name: "c", score: 5}]
+records over(parts-of(each ∘ at(:score)), sort-nums)
+# => [{name: "a", score: 5}, {name: "b", score: 10}, {name: "c", score: 20}]
 ```
+
+`view(parts-of(traversal), data)` gives the same result as
+`to-list-of(traversal, data)`. The difference is that `parts-of` also
+supports `over`, which puts the changed list back into the original
+positions.
 
 ## Quick Reference
 
@@ -316,8 +370,8 @@ symbols to `at()` and numbers to `ix()`.
 
 The type checker understands `Lens(a, b)` and `Traversal(a, b)` as
 opaque types. Passing a traversal to `view` triggers a type warning —
-use `to-list-of` instead. Composing optics with incompatible inner and
-outer types also produces a warning.
+use `to-list-of` instead. The checker does not yet check that the two sides
+of a `∘` fit together.
 
 ```eu,fails
 { import: "lens.eu" }
@@ -337,8 +391,9 @@ warning: type mismatch calling 'view'
 ...
 ```
 
-See [Navigating Nested Data](navigating-nested-data.md) for a tutorial
-that combines lenses with `~` safe navigation and `match?` pattern
-matching, and the
+See [Lens and traversal types](../reference/type-checking.md#lens-and-traversal-types)
+for the types of these functions,
+[Navigating Nested Data](navigating-nested-data.md) for `~` safe
+navigation, `match?` and how to choose between them and lenses, and the
 [Agent Reference Section 11](../reference/agent-reference.md#11-lens-library-liblenseu)
 for a terse all-in-one summary.

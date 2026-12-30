@@ -1,0 +1,5 @@
+# The oracle for pp_collect_scalar_fixture.eu: ordinary `map` in place of `par-map`.
+
+f(x): x * 2
+xs: range(1, 25)
+r: xs map(f)

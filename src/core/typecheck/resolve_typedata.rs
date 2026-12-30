@@ -76,7 +76,7 @@ pub fn resolve_typedata_aliases(
                 )),
             }
         }
-        _ => expr.walk_safe(&mut |e| resolve_typedata_aliases(&e, resolved)),
+        _ => expr.try_walk(|e| resolve_typedata_aliases(e, resolved)),
     }
 }
 

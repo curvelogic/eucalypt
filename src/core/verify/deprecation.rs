@@ -80,29 +80,15 @@ fn check_expr(
                 warnings.push(make_warning(name, spec, *smid));
             }
         }
-        Expr::Let(_, scope, let_type) => {
+        Expr::Let(_, _, let_type) => {
             frames.push(Frame::Let(*let_type));
-            for b in &scope.pattern {
-                check_expr(&b.expr, deprecations, warnings, frames);
-            }
-            check_expr(&scope.body, deprecations, warnings, frames);
+            check_children(expr, deprecations, warnings, frames);
             frames.pop();
         }
-        Expr::Lam(_, _, scope) => {
+        Expr::Lam(..) => {
             frames.push(Frame::Lam);
-            check_expr(&scope.body, deprecations, warnings, frames);
+            check_children(expr, deprecations, warnings, frames);
             frames.pop();
-        }
-        Expr::App(_, f, args) => {
-            check_expr(f, deprecations, warnings, frames);
-            for a in args {
-                check_expr(a, deprecations, warnings, frames);
-            }
-        }
-        Expr::List(_, xs) => {
-            for x in xs {
-                check_expr(x, deprecations, warnings, frames);
-            }
         }
         Expr::Block(_, bm) => {
             for (key, v) in bm.iter() {
@@ -120,11 +106,7 @@ fn check_expr(
                 }
             }
         }
-        Expr::Meta(_, e, m) => {
-            check_expr(e, deprecations, warnings, frames);
-            check_expr(m, deprecations, warnings, frames);
-        }
-        Expr::Lookup(smid, e, key, fb) => {
+        Expr::Lookup(smid, e, key, _) => {
             // Namespace-member deprecation: `state.exec` where the `exec`
             // member of the `state` namespace carries deprecation metadata,
             // recorded under the dotted key `state.exec`.  Only a lookup whose
@@ -138,22 +120,20 @@ fn check_expr(
                     warnings.push(make_warning(&qualified, spec, *smid));
                 }
             }
-            check_expr(e, deprecations, warnings, frames);
-            if let Some(fallback) = fb {
-                check_expr(fallback, deprecations, warnings, frames);
-            }
+            check_children(expr, deprecations, warnings, frames);
         }
-        Expr::ArgTuple(_, xs) | Expr::Soup(_, xs, _) => {
-            for x in xs {
-                check_expr(x, deprecations, warnings, frames);
-            }
-        }
-        Expr::Operator(_, _, _, e) => {
-            check_expr(e, deprecations, warnings, frames);
-        }
-        // Literals, intrinsics, names, unit, error markers — no sub-expressions
-        _ => {}
+        _ => check_children(expr, deprecations, warnings, frames),
     }
+}
+
+fn check_children(
+    expr: &RcExpr,
+    deprecations: &HashMap<String, DeprecationSpec>,
+    warnings: &mut Vec<TypeWarning>,
+    frames: &mut Vec<Frame>,
+) {
+    expr.inner
+        .each_child(|e| check_expr(e, deprecations, warnings, frames));
 }
 
 /// Does a `Var::Bound` at de Bruijn `scope` resolve to a declaration at the

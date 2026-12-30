@@ -74,7 +74,7 @@ fn fold_tail_call(expr: &RcExpr) -> Option<RcExpr> {
 /// The walk is bottom-up: children are reduced first, then the node itself.
 pub fn fuse(expr: &RcExpr) -> Result<RcExpr, CoreError> {
     // Recursively reduce children first
-    let reduced = expr.try_walk_safe(&mut fuse)?;
+    let reduced = expr.try_walk(fuse)?;
 
     // Apply static folding rules to the (already reduced) node
     if let Some(folded) = fold_block_lookup(&reduced)

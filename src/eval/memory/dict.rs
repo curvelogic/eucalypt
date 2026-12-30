@@ -369,9 +369,8 @@ pub type Entry = (DictKey, BcValue);
 /// Tree operations over a mutator view and the symbol pool (symbol keys
 /// order by name).
 ///
-/// Collection runs only at the machine's safepoints, never inside an
-/// allocation call, so an operation may hold raw node pointers across its
-/// own allocations.
+/// A collection never runs inside an allocation, so an operation may hold raw
+/// node pointers across its own allocations.
 #[derive(Clone, Copy)]
 pub struct Dict<'a> {
     view: MutatorHeapView<'a>,

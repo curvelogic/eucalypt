@@ -17,7 +17,7 @@ fn is_user_identifier(name: &str) -> bool {
 }
 
 /// Scan the core expression for errors
-pub fn verify(expr: RcExpr) -> Result<Vec<CoreError>, CoreError> {
+pub fn verify(expr: &RcExpr) -> Vec<CoreError> {
     verify_with_globals(expr, &|_| false)
 }
 
@@ -30,16 +30,13 @@ pub fn verify(expr: RcExpr) -> Result<Vec<CoreError>, CoreError> {
 /// The caller passes the blob's global names here so that such a name is
 /// not mistaken for an undefined, user-written one — exactly as it is not
 /// in source-prelude mode, where it is a bound variable (eu-oaz72.134).
-pub fn verify_with_globals(
-    expr: RcExpr,
-    is_global: &dyn Fn(&str) -> bool,
-) -> Result<Vec<CoreError>, CoreError> {
+pub fn verify_with_globals(expr: &RcExpr, is_global: &dyn Fn(&str) -> bool) -> Vec<CoreError> {
     let mut verifier = Verifier {
         errors: vec![],
         is_global,
     };
-    verifier.verify(expr)?;
-    Ok(verifier.errors)
+    verifier.verify(expr);
+    verifier.errors
 }
 
 /// Return `true` if `f` is a reference to the `=` operator, whether it is
@@ -108,29 +105,24 @@ pub struct Verifier<'g> {
 }
 
 impl Verifier<'_> {
-    fn verify(&mut self, expr: RcExpr) -> Result<RcExpr, CoreError> {
+    fn verify(&mut self, expr: &RcExpr) {
         match &*expr.inner {
             Expr::ErrPseudoCall | Expr::ErrPseudoCat | Expr::ErrPseudoDot => {
                 self.errors.push(CoreError::UneliminatedPseudoOperators);
-                Ok(expr)
             }
             Expr::ErrEliminated => {
                 // self.errors.push(CoreError::UnprunedEliminations);
-                Ok(expr)
             }
             Expr::ErrUnresolved(s, n) => {
                 self.errors
                     .push(CoreError::UnresolvedVariable(*s, n.clone()));
-                Ok(expr)
             }
             Expr::ErrRedeclaration(s, n) => {
                 self.errors
                     .push(CoreError::RedeclaredVariable(*s, n.clone()));
-                Ok(expr)
             }
             Expr::Soup(s, _, _) => {
                 self.errors.push(CoreError::UneliminatedSoup(*s));
-                Ok(expr)
             }
             Expr::Let(_, scope, _) => {
                 // Check each binding value for trivial self-assignment before
@@ -143,7 +135,7 @@ impl Verifier<'_> {
                         ));
                     }
                 }
-                expr.walk_safe(&mut |x| self.verify(x))
+                expr.inner.each_child(|e| self.verify(e));
             }
             Expr::App(s, f, args) => {
                 // Detect assignment-style declarations: `name = value`.
@@ -171,9 +163,9 @@ impl Verifier<'_> {
                         }
                     }
                 }
-                expr.walk_safe(&mut |x| self.verify(x))
+                expr.inner.each_child(|e| self.verify(e));
             }
-            _ => expr.walk_safe(&mut |x| self.verify(x)),
+            _ => expr.inner.each_child(|e| self.verify(e)),
         }
     }
 }
@@ -186,26 +178,24 @@ pub mod tests {
     #[test]
     pub fn test_verify_pseudo_ops() {
         assert_eq!(
-            verify(soup(vec![var(free("x")), dot(), name("a")])).unwrap(),
+            verify(&soup(vec![var(free("x")), dot(), name("a")])),
             vec![CoreError::UneliminatedSoup(Smid::default())]
         );
         assert_eq!(
-            verify(app(
+            verify(&app(
                 var(free("f")),
                 vec![app(cat(), vec![var(free("x")), var(free("g"))])]
-            ))
-            .unwrap(),
+            )),
             vec![CoreError::UneliminatedPseudoOperators]
         );
         assert_eq!(
-            verify(app(
+            verify(&app(
                 var(free("f")),
                 vec![app(
                     call(),
                     vec![var(free("f")), arg_tuple(vec![var(free("g"))])]
                 )]
-            ))
-            .unwrap(),
+            )),
             vec![CoreError::UneliminatedPseudoOperators]
         );
     }
@@ -215,7 +205,7 @@ pub mod tests {
         // Simulates desugaring `{ x: x }`: after close_let_scope, the FreeVar("x")
         // in the binding value becomes BoundVar(scope=0, binder=0).
         let expr = let_(vec![("x".to_string(), var(free("x")))], block(vec![]));
-        let errors = verify(expr).unwrap();
+        let errors = verify(&expr);
         assert_eq!(errors.len(), 1, "expected 1 error, got {errors:?}");
         assert!(
             matches!(&errors[0], CoreError::TrivialSelfAssignment(_, n) if n == "x"),
@@ -231,7 +221,7 @@ pub mod tests {
             vec![("f".to_string(), app(var(free("f")), vec![num(1)]))],
             block(vec![]),
         );
-        let errors = verify(expr).unwrap();
+        let errors = verify(&expr);
         assert_eq!(errors.len(), 1, "expected 1 error, got {errors:?}");
         assert!(
             matches!(&errors[0], CoreError::TrivialSelfAssignment(_, n) if n == "f"),
@@ -248,7 +238,7 @@ pub mod tests {
             vec![("x".to_string(), meta(var(free("x")), sym("doc")))],
             block(vec![]),
         );
-        let errors = verify(expr).unwrap();
+        let errors = verify(&expr);
         assert_eq!(errors.len(), 1, "expected 1 error, got {errors:?}");
         assert!(
             matches!(&errors[0], CoreError::TrivialSelfAssignment(_, n) if n == "x"),
@@ -267,7 +257,7 @@ pub mod tests {
             )],
             block(vec![]),
         );
-        let errors = verify(expr).unwrap();
+        let errors = verify(&expr);
         assert!(
             errors
                 .iter()

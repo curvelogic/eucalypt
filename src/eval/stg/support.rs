@@ -182,7 +182,7 @@ fn native_arg<T>(
 
 /// Helper for intrinsics to access a numeric arg.
 pub fn num_arg(
-    machine: &mut dyn IntrinsicMachine,
+    machine: &dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<Number, ExecutionError> {
@@ -203,7 +203,7 @@ pub fn str_arg(
 }
 
 /// The heap string a str arg names.
-fn str_ptr_arg(
+pub(in crate::eval) fn str_ptr_arg(
     machine: &dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
     arg: &Ref,
@@ -268,11 +268,20 @@ pub fn sym_arg(
     view: MutatorHeapView<'_>,
     arg: &Ref,
 ) -> Result<String, ExecutionError> {
-    let id = native_arg(machine, view, arg, IntrinsicType::Symbol, |n| match n {
+    let id = sym_id_arg(machine, view, arg)?;
+    Ok(machine.symbol_pool().resolve(id).to_string())
+}
+
+/// The symbol a sym arg names.
+pub(in crate::eval) fn sym_id_arg(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    arg: &Ref,
+) -> Result<SymbolId, ExecutionError> {
+    native_arg(machine, view, arg, IntrinsicType::Symbol, |n| match n {
         Native::Sym(id) => Some(id),
         _ => None,
-    })?;
-    Ok(machine.symbol_pool().resolve(id).to_string())
+    })
 }
 
 /// Helper for intrinsics to access a zoned date time arg

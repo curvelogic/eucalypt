@@ -1,21 +1,14 @@
 # IO and Shell Commands
 
-As of version 0.5.0 Eucalypt can execute IO by invoking shell
-commands, via the *IO monad*. 
+Eucalypt can run shell commands and other programs, pass data to them and
+use what they print. It does so through the *IO monad*.
 
-Eucalypt is not a scripting language, it is a small, lazy, dynamically
-typed, pure functional language for transformation and templating of
-semi-structured data formats and that remains its sweet spot. Do not
-get too ambitious.
+Eucalypt is a small, lazy, pure functional language for transforming and
+templating semi-structured data, not a scripting language. Use IO to
+arrange where the data comes from and where it goes, and leave larger
+jobs to a script that calls `eu`.
 
-However, prior to the IO monad, arranging the sources of data in and
-out of the program was limited to what could be named or streamed in
-from the shell, and piped to pre-planned destinations. Allowing more
-direct control over IO within the process (while staying within the
-functional paradigm) allows much more flexibility.
-
-IO operations are sequenced strictly by the runtime and the monad
-idiom. 
+The runtime performs IO operations strictly in sequence.
 
 **All IO operations that run a command require the `--allow-io` / `-I`
 flag.** `io.fail` performs nothing, so it stops with its message with or
@@ -26,18 +19,14 @@ included, can read the environment variables that `eu` was started with.
 
 ## The IO monad
 
-This is not a monad tutorial. Suffice it to say than an IO action
-(which may have side effects) is represented by an object in Eucalypt.
-The monad and the runtime together, ensure that the action is run at the
-appropriate time and its output is safely incorporated into the
-computation without imperiling the referential transparency of non-IO
-code. 
+An IO action, which may have side effects, is a value in eucalypt like any
+other. Making one does nothing. The runtime performs it at the right time
+and hands its result to the steps that follow, so that code without IO
+stays pure.
 
-In initial versions of this functionality, the *only* IO capability
-available is running shell programs or binaries from eucalypt, and
-passing data in and out of them. Data passed into and out of the
-shelled program is not streamed incrementally, but buffered whole.
-This is not suitable for large data pipelines.
+An action runs a shell command or a program. Its input and output are not
+streamed but held whole in memory, so this does not suit large data
+pipelines.
 
 The monad provides several ways to create IO actions, and
 string them together. When you run a eucalypt program, if the value of
@@ -71,8 +60,8 @@ metadata, and there is no warning.
 The key monad functions `bind` and `return` are defined in the `io`
 namespace, along with several traditional monad combinators. This
 supports the use of `{ :io ... }` monadic blocks to combine several
-monad actions into one. [Monads and the monad() Utility](monads.md) explains Eucalypt's monad
-machinery in a little more detail.
+monad actions into one. [Monads and the monad() Utility](monads.md) explains
+eucalypt's monad machinery in more detail.
 
 A simple IO action that doesn't perform any IO at all but represents a
 constant value, can be created with `io.return`.  e.g.
@@ -312,6 +301,25 @@ greeting: "echo hello world" io.shell io.checked io.map(.stdout)
 
 ---
 
+## Extending the IO monad
+
+You can derive additional combinators or extend with domain-specific
+operations via catenation:
+
+```eu,io
+app-io: monad{bind: io.bind, return: io.return} {
+  read-file(path): io.exec["cat", path]
+  write-line(text): io.exec["echo", text]
+}
+
+app-io.write-line("hello") app-io.map(.stdout)  # => c"hello\n"
+```
+
+[Monads and the monad() Utility](monads.md#the-monad-utility) lists the
+combinators that `monad` adds.
+
+---
+
 ## Practical examples
 
 ### Git commit hash
@@ -397,6 +405,17 @@ hello...PASS
 ---
 
 ## Reference
+
+The functions used most:
+
+| Function | Description |
+|----------|-------------|
+| `io.return(a)` | Wrap a pure value in the IO monad |
+| `io.bind(action, f)` | Sequence two IO actions |
+| `io.map(f, action)` | Apply pure function `f` to the result of an IO action |
+| `io.check(result)` | Fail if `exit-code` is non-zero; otherwise return result |
+| `io.checked(action)` | Apply `io.check` to the result of an action |
+| `io.fail(message)` | Stop with an error message |
 
 For the full API table, see the
 [IO prelude reference](../reference/prelude/io.md).

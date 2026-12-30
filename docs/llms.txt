@@ -23,28 +23,39 @@ evaluation and purely functional semantics.
 
 - [Blocks and Declarations](https://eucalypt.curvelogic.info/docs/guide/blocks-and-declarations/): Blocks, property/function/operator declarations, units, comments, metadata annotations, scope, and visibility
 - [Expressions and Pipelines](https://eucalypt.curvelogic.info/docs/guide/expressions-and-pipelines/): Primitive types, catenation (pipeline style), currying, partial application, dot lookup, and generalised lookup
-- [Lists and Transformations](https://eucalypt.curvelogic.info/docs/guide/lists-and-transformations/): List creation, map, filter, foldl/foldr, take/drop, append, concat, sorting, and infinite lists
+- [Lists and Transformations](https://eucalypt.curvelogic.info/docs/guide/lists-and-transformations/): List creation, map, filter, foldl/foldr, take/drop, append, concat, sorting, grouping, and infinite lists
 - [Strings and Text](https://eucalypt.curvelogic.info/docs/guide/string-interpolation/): String literals (standard, raw, c-strings), interpolation, format specifiers, string anaphora, and the str namespace
 - [Functions and Combinators](https://eucalypt.curvelogic.info/docs/guide/functions-and-combinators/): Function definitions, first-class functions, currying, sections, and standard combinators (identity, const, compose, flip)
-- [Operators](https://eucalypt.curvelogic.info/docs/guide/operators/): Custom binary/prefix/postfix operators, precedence, associativity, assertion operators, metadata operator, deep merge, and functor map
 - [Anaphora (Implicit Parameters)](https://eucalypt.curvelogic.info/docs/guide/anaphora/): Expression anaphora, block anaphora, string anaphora, generalised lookup, sections, and pseudo-lambdas
 - [Block Manipulation](https://eucalypt.curvelogic.info/docs/guide/block-manipulation/): Block merge, deep merge, inspecting blocks, reconstructing blocks, transforming blocks, and modifying nested values
-- [Navigating Nested Data](https://eucalypt.curvelogic.info/docs/guide/navigating-nested-data/): Safe key access with `~`, shape checks with `match?`, and lenses/traversals for deep get/set operations
-- [Lenses](https://eucalypt.curvelogic.info/docs/guide/lenses/): What a lens and a traversal are, `view`/`over`/`to-list-of`/`parts-of`, and composing optics with `∘` and `‹›`
 - [Imports and Modules](https://eucalypt.curvelogic.info/docs/guide/imports-and-modules/): Basic imports, scoped imports, named imports, data file imports, git imports, and streaming imports
 - [Working with Data](https://eucalypt.curvelogic.info/docs/guide/working-with-data/): Processing JSON/YAML/TOML/CSV/XML, named inputs, combining sources, evaluands, collecting inputs, and output formats
+- [Testing with Eucalypt](https://eucalypt.curvelogic.info/docs/guide/testing/): Built-in test runner, simple tests, test files, test formats, custom validators, and debug tracing
+- [Type Checking](https://eucalypt.curvelogic.info/docs/guide/type-checking/): A short introduction to the gradual type checker: running it, what it does and does not catch, and annotating declarations
+
+## Further Topics
+
+- [Operators](https://eucalypt.curvelogic.info/docs/guide/operators/): Custom binary/prefix/postfix operators, precedence, associativity, assertion operators, metadata operator, deep merge, and functor map
+- [Metadata](https://eucalypt.curvelogic.info/docs/guide/metadata/): Attaching, reading and removing metadata, metadata on declarations, YAML tags, and version assertions
+- [Navigating Nested Data](https://eucalypt.curvelogic.info/docs/guide/navigating-nested-data/): Safe key access with `~`, type predicates, shape checks with `match?`, and searching at any depth with `deep-find` and `deep-query`
+- [Lenses](https://eucalypt.curvelogic.info/docs/guide/lenses/): What a lens and a traversal are, `view`/`over`/`to-list-of`/`parts-of`, and composing optics with `∘` and `‹›`
+- [Dicts](https://eucalypt.curvelogic.info/docs/guide/dicts/): The persistent dictionary ordered by key, and its use as a lookup table and priority queue
+- [Sets](https://eucalypt.curvelogic.info/docs/guide/sets/): Creating sets, membership, adding and removing, least and greatest elements, set algebra and its operators
+- [Date, Time, and Random Numbers](https://eucalypt.curvelogic.info/docs/guide/date-time-random/): ZDT literals, parsing/formatting dates, date arithmetic, the random stream, `{ :random ... }` blocks, and seeds
+- [Structural Contracts](https://eucalypt.curvelogic.info/docs/guide/contracts/): Checking imported data against a type with `validate` and `ensure` from `contract.eu`
+- [IO and Shell Commands](https://eucalypt.curvelogic.info/docs/guide/io/): The IO monad, `io.shell`/`io.exec`, `{ :io ... }` blocks, and the `--allow-io` safety gate
+- [Monads and the monad() Utility](https://eucalypt.curvelogic.info/docs/guide/monads/): Monadic blocks and bracket pairs, the list monad (`{ :for ... }`), and building custom monads with `monad()`
+- [The State Monad](https://eucalypt.curvelogic.info/docs/guide/state-monad/): Threading block-valued state through a sequence of operations with the optional `state.eu` library
+- [Combining Effects: the do Monad](https://eucalypt.curvelogic.info/docs/guide/do-monad/): IO, random values and state in one `{ :do ... }` block, with the optional `do.eu` library
+- [Parallel Evaluation](https://eucalypt.curvelogic.info/docs/guide/parallelism/): Experimental: `par-map` and related functions, which share work between processes on macOS and Linux
+- [Advent of Code](https://eucalypt.curvelogic.info/docs/guide/advent-of-code/): A cookbook for puzzle solving: per-day targets and tests, parsing input, grids, BFS and Dijkstra with a dict as priority queue, memoisation and dynamic programming, loops and cycle detection, intervals, debugging and performance
+
+## Tools
+
 - [The Command Line](https://eucalypt.curvelogic.info/docs/guide/command-line/): Command structure, subcommands, inputs/outputs, evaluands, targets, arguments, environment variables, formatter, and debugging
 - [Language Server Protocol](https://eucalypt.curvelogic.info/docs/guide/lsp/): Editor setup, diagnostics, hover, completion, go-to-definition, inlay hints, and code actions provided by `eu lsp`
 - [Eucalypt in the Browser (WASM)](https://eucalypt.curvelogic.info/docs/guide/wasm/): The WASM build's JavaScript API: `evaluate`, `evaluate_expr` and their `_with_options` forms, supplied files for imports, the step limit, and the result and error-location format
 - [YAML Embedding](https://eucalypt.curvelogic.info/docs/guide/yaml-embedding/): The eu, eu::suppress, and eu::fn YAML tags for embedding eucalypt expressions in YAML files
-- [Testing with Eucalypt](https://eucalypt.curvelogic.info/docs/guide/testing/): Built-in test runner, simple tests, test files, test formats, and custom validators
-- [Date, Time, and Random Numbers](https://eucalypt.curvelogic.info/docs/guide/date-time-random/): ZDT literals, parsing/formatting dates, date arithmetic, the random stream, and random generation functions
-- [IO and Shell Commands](https://eucalypt.curvelogic.info/docs/guide/io/): The IO monad, `io.shell`/`io.exec`, `{ :io ... }` blocks, and the `--allow-io` safety gate
-- [Monads and the monad() Utility](https://eucalypt.curvelogic.info/docs/guide/monads/): Built-in `io`/`random` monads, monadic blocks and bracket pairs, and building custom monads with `monad()`
-- [The State Monad](https://eucalypt.curvelogic.info/docs/guide/state-monad/): Threading block-valued state through a sequence of operations with the optional `state.eu` library
-- [Type Checking](https://eucalypt.curvelogic.info/docs/guide/type-checking/): The always-on gradual type checker, annotation syntax, `eu check`, `--strict`, and what it does and doesn't catch
-- [Advent of Code](https://eucalypt.curvelogic.info/docs/guide/advent-of-code/): A cookbook for puzzle solving: per-day targets and tests, parsing input, grids, BFS and Dijkstra with a dict as priority queue, memoisation and dynamic programming, loops and cycle detection, intervals, debugging and performance
-- [Advanced Topics](https://eucalypt.curvelogic.info/docs/guide/advanced-topics/): Metadata system, sets, deep find/query with wildcards, type predicates, sorting, grouping, format specifiers, and version assertions
 
 ## Reference
 
@@ -62,6 +73,7 @@ evaluation and purely functional semantics.
 - [Random Numbers](https://eucalypt.curvelogic.info/docs/reference/prelude/random/): 15 entries in the monadic random namespace — stream, int, float, choice, shuffle, sample, and derived combinators
 - [Metadata](https://eucalypt.curvelogic.info/docs/reference/prelude/metadata/): 5 metadata functions — with-meta, meta, raw-meta, without-meta, and merge-meta
 - [IO](https://eucalypt.curvelogic.info/docs/reference/prelude/io/): 80 IO bindings including io.env, io.args, io.random, eu.build, and eu.requires
+- [Type Checking Reference](https://eucalypt.curvelogic.info/docs/reference/type-checking/): The whole type language, and how the checker treats operators, IO, monadic blocks, lenses, aliases, narrowing and runtime type reflection
 - [CLI Reference](https://eucalypt.curvelogic.info/docs/reference/cli/): Complete command line reference including subcommands, inputs, outputs, evaluands, targets, formatting, LSP, and debugging
 - [Import Formats](https://eucalypt.curvelogic.info/docs/reference/import-formats/): Import scopes, simple and git imports, YAML features (anchors, merge keys, timestamps), and streaming imports
 - [Export Formats](https://eucalypt.curvelogic.info/docs/reference/export-formats/): Supported export formats (YAML, JSON, TOML, EDN, text) and output options

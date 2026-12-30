@@ -5,6 +5,7 @@
 //! (`crate::eval::bytecode`), the sole execution engine.
 
 pub mod crash;
+pub mod cx;
 pub mod env;
 pub mod interrupt;
 pub mod intrinsic;

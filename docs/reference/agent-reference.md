@@ -542,7 +542,8 @@ resolved type) and rename work on alias names written inside a plain
 `type: "…"` string with no escapes. They do not yet work inside `s"…"` or
 `c"…"` strings: after a rename, correct those references by hand.
 
-See [Type Checking](../guide/type-checking.md) for the full guide.
+See the [Type Checking Reference](type-checking.md) for the whole type
+language.
 
 ### 1.6 Function Application
 
@@ -2411,5 +2412,6 @@ opaque types. Using `view` on a traversal (instead of `to-list-of`)
 triggers a type warning. Composing incompatible optics does not: the
 mistake shows only when the lens is used.
 
-See [Navigating Nested Data](../guide/navigating-nested-data.md) for
-a complete tutorial including `~` safe navigation and `match?`.
+See [Lenses](../guide/lenses.md) for a complete tutorial, and
+[Navigating Nested Data](../guide/navigating-nested-data.md) for `~` safe
+navigation and `match?`.

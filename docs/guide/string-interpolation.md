@@ -186,6 +186,7 @@ pi: 3.14159
 n: 42
 formatted: "{pi:%.2f}"
 padded: "{n:%06d}"
+hex: "{n:%x}"
 ```
 
 ```yaml
@@ -193,6 +194,7 @@ pi: 3.14159
 n: 42
 formatted: "3.14"
 padded: "000042"
+hex: 2a
 ```
 
 A format is one conversion letter after a `%`, with flags, a width and a

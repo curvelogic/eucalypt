@@ -92,8 +92,8 @@ Pass `--strict` to promote type warnings to errors and abort:
 
 `--type-check` is a deprecated no-op kept for backwards compatibility —
 the checker already runs whether or not it is passed. See
-[Type Checking](../guide/type-checking.md) for the full guide to the
-checker.
+[Type Checking](../guide/type-checking.md) for an introduction to the
+checker, and the [Type Checking Reference](type-checking.md) for the rest.
 
 ## Error categories
 

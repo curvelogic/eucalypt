@@ -220,7 +220,7 @@ error even though that system has a solution, and their product must fit in
 
 ## The Assertion Operators
 
-Two special operators are provided for testing:
+Three special operators are provided for testing:
 
 ### `//=` (expect equals)
 
@@ -241,7 +241,16 @@ success:
 checked: 2 + 2 //=> 4   # checked: 4
 ```
 
-Both are useful for embedding tests and sanity checks in code.
+### `//!` (expect true)
+
+Expects the value on its left to be `true`, and returns `true` if it is.
+Otherwise it does as `//=` does:
+
+```eu
+result: (2 > 1) //!   # result: true
+```
+
+These are useful for embedding tests and sanity checks in code.
 
 ## The Metadata Operator `//`
 
@@ -261,7 +270,7 @@ note: meta(tagged).note
 note: the answer
 ```
 
-See [Advanced Topics](advanced-topics.md) for more on metadata.
+See [Metadata](metadata.md) for more.
 
 ## The Deep Merge Operator `<<`
 

@@ -20,6 +20,7 @@ use crate::eval::emit::{Emitter, NullEmitter};
 use crate::eval::error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION};
 use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::crash;
+use crate::eval::machine::cx::Root;
 use crate::eval::machine::interrupt::interrupted;
 use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, Omission, StgIntrinsic};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
@@ -385,6 +386,9 @@ pub struct BcMachineState {
     /// Closures/values stashed live across a nested `evaluate_to_whnf`
     /// sub-evaluation (and the io-run driver), kept as GC roots.
     pub stash: Vec<BcValue>,
+    /// The slots of the `Rooted` built-ins that are running, innermost last
+    /// (`machine/cx.rs`).
+    pub roots: Vec<Root>,
     /// Continuation stacks suspended during nested `evaluate_to_whnf` calls;
     /// their heap pointers must stay live for the sub-evaluation.
     pub suspended_stacks: Vec<Vec<BcContinuation>>,
@@ -454,6 +458,7 @@ impl BcMachineState {
             yielded_io: false,
             blackhole: 0,
             stash: Vec::new(),
+            roots: Vec::new(),
             suspended_stacks: Vec::new(),
             suspended_annotation_marks: Vec::new(),
             bif_frames: Vec::new(),
@@ -796,6 +801,7 @@ impl BcMachineState {
                 .map(Vec::capacity)
                 .sum::<usize>();
         frames * std::mem::size_of::<BcContinuation>()
+            + self.roots.capacity() * std::mem::size_of::<Root>()
     }
 
     /// Give back the memory of a continuation stack that has fallen to a
@@ -807,12 +813,13 @@ impl BcMachineState {
     pub fn shrink_continuations(&mut self) {
         shrink_stack(&mut self.stack);
         self.suspended_stacks.iter_mut().for_each(shrink_stack);
+        shrink_stack(&mut self.roots);
     }
 }
 
 /// One stack's part of [`BcMachineState::shrink_continuations`].
-fn shrink_stack(stack: &mut Vec<BcContinuation>) {
-    let frame = std::mem::size_of::<BcContinuation>();
+fn shrink_stack<T>(stack: &mut Vec<T>) {
+    let frame = std::mem::size_of::<T>();
     if stack.capacity() * frame > SHRINK_STACK_BYTES && stack.len() < stack.capacity() / 4 {
         stack.shrink_to(stack.len() * 2);
     }
@@ -938,18 +945,6 @@ fn collect_within_limit(
         return Err(ExecutionError::HeapLimitExceeded(held_mib, limit_mib));
     }
     Ok(())
-}
-
-/// Whether `EU_GC_SAFEPOINT_COLLECT=1` asked for a collection at every
-/// intrinsic allocation safepoint ([`IntrinsicMachine::gc_alloc_safepoint`]).
-///
-/// A debug knob, read once per process: it forces a collection into windows
-/// where an intrinsic allocates repeatedly, which the drive loops never
-/// collect in, so a test can show that every handle held there is rooted
-/// (eu-gd3d2). Combine with `EU_GC_STRESS=1` so each collection evacuates.
-fn safepoint_collect_enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var("EU_GC_SAFEPOINT_COLLECT").as_deref() == Ok("1"))
 }
 
 /// Start or end a `render-as` capture, as the last dispatch asks, and give the
@@ -1098,6 +1093,7 @@ impl GcScannable for BcMachineState {
             root_env,
             constants,
             stash,
+            roots,
             suspended_stacks,
             bif_frames,
             stripped_meta,
@@ -1148,6 +1144,10 @@ impl GcScannable for BcMachineState {
         for stashed in stash {
             out.push(ScanPtr::new(scope, stashed));
         }
+        // Values and dict keys the running built-ins hold.
+        for root in roots {
+            root.scan(scope, marker, out);
+        }
         // Continuation stacks suspended during nested evaluations.
         for suspended in suspended_stacks {
             for cont in suspended {
@@ -1177,6 +1177,7 @@ impl GcScannable for BcMachineState {
             root_env,
             constants,
             stash,
+            roots,
             suspended_stacks,
             bif_frames,
             stripped_meta,
@@ -1220,6 +1221,9 @@ impl GcScannable for BcMachineState {
         }
         for stashed in stash {
             stashed.scan_and_update(heap);
+        }
+        for root in roots {
+            root.scan_and_update(heap);
         }
         for suspended in suspended_stacks {
             for cont in suspended {
@@ -4352,8 +4356,8 @@ impl<'a> BytecodeMachine<'a> {
                 };
                 // SAFETY: see the `args_ptr` comment — the slice aliases the
                 // rooted frame, which is only read (never resized) during
-                // `execute`; GC updates it in place.
-                bif.execute(&mut ctx, view, emitter, unsafe { &*args_ptr })
+                // the call; GC updates it in place.
+                unsafe { bif.call(&mut ctx, view, emitter, args_ptr) }
             };
             self.heap.leave_call(call);
             if let Some(frame) = self.state.bif_frames.pop() {
@@ -5439,6 +5443,30 @@ struct BcBifContext<'ctx, 'a> {
 }
 
 impl BcBifContext<'_, '_> {
+    /// The work of [`IntrinsicMachine::alloc_poll`] when there is any.
+    ///
+    /// A collection holds the heap to its limit, so the running call's own
+    /// count of what it has allocated starts again after one.
+    #[cold]
+    fn alloc_poll_now(&mut self) -> Result<(), ExecutionError> {
+        if self.heap.intrinsic_collect_due() {
+            self.heap.retire_allocation_blocks();
+            gc_collect(self.state, self.heap, self.clock, self.dump_heap);
+            self.heap.reclaim_after_debug_collection();
+            self.clock.switch(ThreadOccupation::Mutator);
+        } else {
+            gc_poll(
+                self.state,
+                self.heap,
+                self.clock,
+                self.metrics,
+                self.dump_heap,
+            )?;
+        }
+        self.heap.note_alloc_poll();
+        Ok(())
+    }
+
     /// The env of the innermost active BIF dispatch — the frame this
     /// intrinsic's `Ref::L` operands index into. Read from the rooted
     /// `bif_frames` stack (not a cached copy) so a collection triggered by a
@@ -5810,9 +5838,9 @@ impl BcBifContext<'_, '_> {
             .expect("bif frame just pushed")
             .args
             .as_slice();
-        // SAFETY: the slice aliases the rooted frame, only read during execute.
         let call = self.heap.enter_call();
-        let result = bif.execute(self, view, emitter, unsafe { &*args_ptr });
+        // SAFETY: the slice aliases the rooted frame, only read during the call.
+        let result = unsafe { bif.call(self, view, emitter, args_ptr) };
         self.heap.leave_call(call);
         if let Some(frame) = self.state.bif_frames.pop() {
             recycle_bif_args(self.state, frame);
@@ -6134,34 +6162,52 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         }
     }
 
-    fn gc_root_len(&self) -> usize {
-        self.state.stash.len()
+    fn root_len(&self) -> usize {
+        self.state.roots.len()
     }
 
-    fn gc_root_push(&mut self, closure: AbiClosure) -> usize {
-        self.state.stash.push(closure.expect_byte());
-        self.state.stash.len() - 1
+    fn root_push(&mut self, root: Root) -> usize {
+        self.state.roots.push(root);
+        self.state.roots.len() - 1
     }
 
-    fn gc_root_get(&self, idx: usize) -> AbiClosure {
-        AbiClosure::Byte(self.state.stash[idx].clone())
+    fn root_get(&self, idx: usize) -> Root {
+        self.state.roots[idx].clone()
     }
 
-    fn gc_root_set(&mut self, idx: usize, closure: AbiClosure) {
-        self.state.stash[idx] = closure.expect_byte();
+    fn root_set(&mut self, idx: usize, root: Root) {
+        self.state.roots[idx] = root;
     }
 
-    fn gc_root_truncate(&mut self, len: usize) {
-        self.state.stash.truncate(len);
+    fn root_truncate(&mut self, len: usize) {
+        self.state.roots.truncate(len);
     }
 
-    fn gc_alloc_safepoint(&mut self) {
-        if safepoint_collect_enabled() {
-            self.heap.retire_allocation_blocks();
-            gc_collect(self.state, self.heap, self.clock, self.dump_heap);
-            self.heap.reclaim_after_debug_collection();
-            self.clock.switch(ThreadOccupation::Mutator);
+    #[inline]
+    fn alloc_poll(&mut self) -> Result<(), ExecutionError> {
+        if self.heap.alloc_poll_due() {
+            self.alloc_poll_now()
+        } else {
+            Ok(())
         }
+    }
+
+    fn forked(&mut self) {
+        self.heap.forked();
+    }
+
+    fn arg(&self, i: usize) -> Result<Ref, ExecutionError> {
+        self.state
+            .bif_frames
+            .last()
+            .and_then(|frame| frame.args.get(i))
+            .cloned()
+            .ok_or_else(|| {
+                ExecutionError::Panic(
+                    self.state.annotation,
+                    format!("bytecode: the built-in has no argument {i}"),
+                )
+            })
     }
 
     fn take_stripped_meta(&mut self) -> Option<AbiClosure> {
@@ -7154,6 +7200,8 @@ mod tests {
     use crate::eval::memory::heap::Heap;
     use crate::eval::stg::syntax::{dsl, LambdaForm, StgSyn};
     use std::rc::Rc;
+
+    mod cx;
 
     /// A machine with no intrinsics and a null emitter (self-contained
     /// programs).

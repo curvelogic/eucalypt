@@ -9,15 +9,14 @@
 //!
 //! [`force_and_serialise`] forces a value, deep-forces it (driving the machine
 //! to force nested thunks) and byte-encodes it; [`deserialise_value`] rebuilds
-//! an equivalent WHNF value on the parent's heap through the intrinsic
-//! ABI.
+//! an equivalent WHNF value on the parent's heap.
 //!
 //! Metadata travels with its value. Forcing a value *strips* any metadata
 //! nothing consumes (`return_meta`), so a copying boundary
 //! that ignored it would silently drop a `:suppress` or `:doc` annotation and
 //! change what the value renders as — `map` preserves it, and `par-map`
 //! promises to be identical to `map`. [`force_and_serialise`] recovers it
-//! through [`IntrinsicMachine::take_stripped_meta`] and encodes it ahead of
+//! through [`Cx::take_stripped_meta`] and encodes it ahead of
 //! the body, through the same path as any other value — including a
 //! `type: s"…"` field, which round-trips faithfully as `TAG_TYPEDATA` (see
 //! below) rather than raising. That matters because *whether* a Meta wrapper
@@ -31,9 +30,8 @@
 //! not depend on that, so `type:` metadata is treated as ordinary
 //! serialisable data rather than a special case to reject.
 //!
-//! Every handle held across a `force()` lives in the machine's root set (see
-//! [`super::roots`]) and is read back from there afterwards — the collector
-//! updates the root set, not the copy on the Rust stack.
+//! Everything held while something is evaluated or allocated is in a slot of
+//! the [`Cx`], which the collector keeps up to date.
 //!
 //! Wire format (little-endian, self-describing):
 //! ```text
@@ -48,8 +46,6 @@
 //!   0x0A type-data u32 length + UTF-8 bytes (the type-DSL text, e.g. "null")
 //! ```
 
-use std::ops::Range;
-
 use chrono::DateTime;
 use serde_json::Number;
 
@@ -57,13 +53,7 @@ use crate::common::depth::MAX_PARALLEL_DEPTH;
 use crate::common::sourcemap::Smid;
 use crate::eval::{
     error::ExecutionError,
-    machine::intrinsic::{AbiClosure, IntrinsicMachine},
-    memory::{
-        mutator::MutatorHeapView,
-        syntax::{Native, StgBuilder},
-    },
-    stg::parallel::roots::with_roots,
-    stg::support::boxed_value,
+    machine::cx::{Cx, Handle, PeekNative, Walked},
     stg::tags::DataConstructor,
 };
 
@@ -176,19 +166,21 @@ fn decode_number(cur: &mut &[u8], smid: Smid) -> Result<Number, ExecutionError> 
 /// caller, because forcing is what strips metadata, and the stripped metadata
 /// is only recoverable immediately afterwards (see the module header).
 ///
+/// The value's slot is reused as the value is taken apart, so it holds
+/// something else afterwards.
+///
 /// Errors with [`ExecutionError::NotSerialisable`] on a non-data value.
-pub fn force_and_serialise(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    value: AbiClosure,
+pub fn force_and_serialise<'f>(
+    cx: &mut Cx<'f, '_>,
+    value: Handle<'f>,
     combinator: &str,
     out: &mut Vec<u8>,
 ) -> Result<(), ExecutionError> {
     let nesting = Nesting {
         depth: 0,
-        smid: machine.annotation(),
+        smid: cx.annotation(),
     };
-    force_and_serialise_at(machine, view, value, combinator, nesting, out)
+    force_and_serialise_at(cx, value, combinator, nesting, out)
 }
 
 /// Where a value lies in the one being copied: how many lists, blocks and
@@ -221,35 +213,48 @@ impl Nesting {
     }
 }
 
-/// [`force_and_serialise`] for a value `nesting` levels in.
-fn force_and_serialise_at(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    value: AbiClosure,
+/// [`force_and_serialise`] for a value `nesting` levels in: force it, encode
+/// any metadata the force stripped, then the value itself.
+fn force_and_serialise_at<'f>(
+    cx: &mut Cx<'f, '_>,
+    value: Handle<'f>,
     combinator: &str,
     nesting: Nesting,
     out: &mut Vec<u8>,
 ) -> Result<(), ExecutionError> {
-    with_roots(machine, |machine| {
-        let slot = machine.gc_root_push(value);
-        force_slot_and_serialise(machine, view, slot, combinator, nesting, out)
-    })
+    cx.force_into(value, value)?;
+    serialise_with_meta(cx, value, combinator, nesting, out)
 }
 
-/// Force the handle in root slot `slot`, writing the forced value back into
-/// the slot; encode any metadata the force stripped, then the value itself.
-fn force_slot_and_serialise(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    slot: usize,
+/// [`force_and_serialise_at`] for field `i` of the data value `holder`, which
+/// something else may read later: what the field evaluates to is written back
+/// to it, so that a stream it holds is read once. Says whether there is such a
+/// field. `holder`'s slot holds the field's value afterwards.
+fn force_field_and_serialise_at<'f>(
+    cx: &mut Cx<'f, '_>,
+    holder: Handle<'f>,
+    i: usize,
+    combinator: &str,
+    nesting: Nesting,
+    out: &mut Vec<u8>,
+) -> Result<bool, ExecutionError> {
+    if !cx.force_field_into(holder, holder, i)? {
+        return Ok(false);
+    }
+    serialise_with_meta(cx, holder, combinator, nesting, out)?;
+    Ok(true)
+}
+
+/// Encode any metadata the evaluation of `value`, which has only just been
+/// made, took off it, then `value`.
+fn serialise_with_meta<'f>(
+    cx: &mut Cx<'f, '_>,
+    value: Handle<'f>,
     combinator: &str,
     nesting: Nesting,
     out: &mut Vec<u8>,
 ) -> Result<(), ExecutionError> {
-    let handle = machine.gc_root_get(slot);
-    let forced = machine.force(handle)?;
-    machine.gc_root_set(slot, forced);
-    if let Some(meta) = machine.take_stripped_meta() {
+    if let Some(meta) = cx.take_stripped_meta() {
         out.push(TAG_META);
         // The metadata is itself an unforced value, and may in principle carry
         // metadata of its own, so it goes through the same path. A prelude
@@ -262,453 +267,294 @@ fn force_slot_and_serialise(
         // discards the Meta wrapper before this code ever runs) or left it
         // as a genuine global forced here — an implementation detail the
         // boundary contract must not be sensitive to (eu-pkgoo).
-        force_and_serialise_at(
-            machine,
-            view,
-            meta,
-            combinator,
-            nesting.deeper(combinator)?,
-            out,
-        )?;
+        force_and_serialise_at(cx, meta, combinator, nesting.deeper(combinator)?, out)?;
     }
-    serialise_forced(machine, view, slot, combinator, nesting, out)
+    serialise_forced(cx, value, combinator, nesting, out)
 }
 
-/// Byte-encode the already-forced value in root slot `slot`.
-fn serialise_forced(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    slot: usize,
+/// Byte-encode the already-forced `value`.
+fn serialise_forced<'f>(
+    cx: &mut Cx<'f, '_>,
+    value: Handle<'f>,
     combinator: &str,
     nesting: Nesting,
     out: &mut Vec<u8>,
 ) -> Result<(), ExecutionError> {
-    let smid = machine.annotation();
-    let whnf = machine.gc_root_get(slot);
-    match machine.data_tag(view, &whnf) {
-        None => {
-            // A bare native atom.
-            let native = machine
-                .value_native(view, &whnf)
-                .ok_or_else(|| not_serialisable(smid, combinator, "function"))?;
-            encode_scalar(machine, view, &native, combinator, out)
+    let smid = cx.annotation();
+    let Some(constructor) = cx.constructor(value) else {
+        // A bare native atom, or something that is not data.
+        return encode_scalar(cx, value, combinator, "function", out);
+    };
+    match constructor {
+        DataConstructor::Unit => {
+            out.push(TAG_NULL);
+            Ok(())
         }
-        Some(tag) => {
-            match DataConstructor::try_from(tag) {
-                Ok(DataConstructor::Unit) => {
-                    out.push(TAG_NULL);
+        DataConstructor::BoolTrue => {
+            out.push(TAG_TRUE);
+            Ok(())
+        }
+        DataConstructor::BoolFalse => {
+            out.push(TAG_FALSE);
+            Ok(())
+        }
+        DataConstructor::BoxedNumber
+        | DataConstructor::BoxedString
+        | DataConstructor::BoxedSymbol
+        | DataConstructor::BoxedZdt => {
+            // A box's payload (field 0) may still be an unevaluated thunk
+            // even once the box constructor is at WHNF — force it before
+            // reading the scalar native.
+            if !cx.force_field_into(value, value, 0)? {
+                return Err(corrupt(smid, "boxed scalar payload"));
+            }
+            encode_scalar(cx, value, combinator, "opaque boxed value", out)
+        }
+        DataConstructor::ListNil | DataConstructor::ListCons => {
+            serialise_list(cx, value, combinator, nesting, out)
+        }
+        DataConstructor::Block => serialise_block(cx, value, combinator, nesting, out),
+        DataConstructor::BoxedTypeData => {
+            // A closed, statically-known shape (a single type-DSL string
+            // field: `s"…"` compiles to `BoxedTypeData(str)`), so it
+            // round-trips faithfully rather than raising — see the
+            // module doc (eu-pkgoo) for why treating it as an ordinary
+            // serialisable value, not a special-cased rejection, is what
+            // makes the boundary contract hold regardless of whether the
+            // compiler happened to inline the reference that produced it.
+            if !cx.force_field_into(value, value, 0)? {
+                return Err(corrupt(smid, "boxed type-data payload"));
+            }
+            match cx.native(value) {
+                Some(PeekNative::Str(text)) => {
+                    out.push(TAG_TYPEDATA);
+                    write_len_bytes(out, text.as_bytes());
                     Ok(())
                 }
-                Ok(DataConstructor::BoolTrue) => {
-                    out.push(TAG_TRUE);
-                    Ok(())
-                }
-                Ok(DataConstructor::BoolFalse) => {
-                    out.push(TAG_FALSE);
-                    Ok(())
-                }
-                Ok(
-                    DataConstructor::BoxedNumber
-                    | DataConstructor::BoxedString
-                    | DataConstructor::BoxedSymbol
-                    | DataConstructor::BoxedZdt,
-                ) => {
-                    // A box's payload (field 0) may still be an unevaluated thunk
-                    // even once the box constructor is at WHNF — force it before
-                    // reading the scalar native. Nothing else is held live across
-                    // that force.
-                    let field = machine
-                        .data_field(view, &whnf, 0)
-                        .ok_or_else(|| corrupt(smid, "boxed scalar payload"))?;
-                    let field = machine.force(field)?;
-                    let native = machine
-                        .value_native(view, &field)
-                        .ok_or_else(|| not_serialisable(smid, combinator, "opaque boxed value"))?;
-                    encode_scalar(machine, view, &native, combinator, out)
-                }
-                Ok(DataConstructor::ListNil) => {
-                    out.push(TAG_LIST);
-                    write_u32(out, 0);
-                    Ok(())
-                }
-                Ok(DataConstructor::ListCons) => {
-                    serialise_list(machine, view, slot, combinator, nesting, out)
-                }
-                Ok(DataConstructor::Block) => {
-                    serialise_block(machine, view, slot, combinator, nesting, out)
-                }
-                Ok(DataConstructor::BoxedTypeData) => {
-                    // A closed, statically-known shape (a single type-DSL string
-                    // field: `s"…"` compiles to `BoxedTypeData(str)`), so it
-                    // round-trips faithfully rather than raising — see the
-                    // module doc (eu-pkgoo) for why treating it as an ordinary
-                    // serialisable value, not a special-cased rejection, is what
-                    // makes the boundary contract hold regardless of whether the
-                    // compiler happened to inline the reference that produced it.
-                    let field = machine
-                        .data_field(view, &whnf, 0)
-                        .ok_or_else(|| corrupt(smid, "boxed type-data payload"))?;
-                    let field = machine.force(field)?;
-                    let native = machine
-                        .value_native(view, &field)
-                        .ok_or_else(|| not_serialisable(smid, combinator, "opaque boxed value"))?;
-                    match native {
-                        Native::Str(ptr) => {
-                            out.push(TAG_TYPEDATA);
-                            let scoped = view.scoped(ptr);
-                            write_len_bytes(out, (*scoped).as_str().as_bytes());
-                            Ok(())
-                        }
-                        _ => Err(not_serialisable(smid, combinator, "type-data value")),
-                    }
-                }
-                Ok(
-                    DataConstructor::IoReturn
-                    | DataConstructor::IoBind
-                    | DataConstructor::IoAction
-                    | DataConstructor::IoFail,
-                ) => Err(not_serialisable(smid, combinator, "IO action")),
-                Ok(DataConstructor::Clause) => {
-                    Err(not_serialisable(smid, combinator, "conditional clause"))
-                }
-                Ok(DataConstructor::BlockPair | DataConstructor::BlockKvList) => Err(
-                    not_serialisable(smid, combinator, "bare block-internal value"),
-                ),
-                Err(_) => Err(not_serialisable(smid, combinator, "unknown value")),
+                Some(_) => Err(not_serialisable(smid, combinator, "type-data value")),
+                None => Err(not_serialisable(smid, combinator, "opaque boxed value")),
             }
         }
-    }
-}
-
-fn encode_scalar(
-    machine: &dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    native: &Native,
-    combinator: &str,
-    out: &mut Vec<u8>,
-) -> Result<(), ExecutionError> {
-    let smid = machine.annotation();
-    match native {
-        Native::Num(n) => {
-            encode_number(out, n);
-            Ok(())
-        }
-        Native::Str(ptr) => {
-            out.push(TAG_STR);
-            let scoped = view.scoped(*ptr);
-            write_len_bytes(out, (*scoped).as_str().as_bytes());
-            Ok(())
-        }
-        Native::Sym(id) => {
-            out.push(TAG_SYM);
-            let name = machine.symbol_pool().resolve(*id).to_string();
-            write_len_bytes(out, name.as_bytes());
-            Ok(())
-        }
-        Native::Zdt(dt) => {
-            out.push(TAG_ZDT);
-            write_len_bytes(out, dt.to_rfc3339().as_bytes());
-            Ok(())
-        }
-        Native::Set(_) => Err(not_serialisable(smid, combinator, "set")),
-        Native::Dict(_) => Err(not_serialisable(smid, combinator, "dict")),
-        Native::NdArray(_) => Err(not_serialisable(smid, combinator, "array")),
-        Native::Vec(_) => Err(not_serialisable(smid, combinator, "vec")),
-        Native::Prng(_) => Err(not_serialisable(
+        DataConstructor::IoReturn
+        | DataConstructor::IoBind
+        | DataConstructor::IoAction
+        | DataConstructor::IoFail => Err(not_serialisable(smid, combinator, "IO action")),
+        DataConstructor::Clause => Err(not_serialisable(smid, combinator, "conditional clause")),
+        DataConstructor::BlockPair | DataConstructor::BlockKvList => Err(not_serialisable(
             smid,
             combinator,
-            "random number generator",
+            "bare block-internal value",
         )),
-        Native::Producer(_) => Err(not_serialisable(smid, combinator, "stream")),
     }
 }
 
-/// Walk a `ListCons` spine, deep-forcing and serialising each element.
-///
-/// The spine cursor is held in the root set, not on the Rust stack: every
-/// element serialisation forces, and a force can collect.
-fn serialise_list(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    slot: usize,
+/// Byte-encode the native `value`. `otherwise` is what to call it in the error
+/// if it is not one.
+fn encode_scalar(
+    cx: &Cx<'_, '_>,
+    value: Handle<'_>,
     combinator: &str,
-    nesting: Nesting,
+    otherwise: &str,
     out: &mut Vec<u8>,
 ) -> Result<(), ExecutionError> {
-    let smid = machine.annotation();
-    out.push(TAG_LIST);
-    let count_pos = out.len();
-    write_u32(out, 0); // placeholder, backpatched below
-    let count = with_roots(machine, |machine| {
-        let head_of_list = machine.gc_root_get(slot);
-        let cur_slot = machine.gc_root_push(head_of_list);
-        let mut count: u32 = 0;
-        loop {
-            let cur = machine.gc_root_get(cur_slot);
-            match machine
-                .data_tag(view, &cur)
-                .and_then(|t| DataConstructor::try_from(t).ok())
-            {
-                Some(DataConstructor::ListNil) => break,
-                Some(DataConstructor::ListCons) => {
-                    let head = machine
-                        .data_field(view, &cur, 0)
-                        .ok_or_else(|| corrupt(smid, "list head"))?;
-                    let tail = machine
-                        .data_field(view, &cur, 1)
-                        .ok_or_else(|| corrupt(smid, "list tail"))?;
-                    // Root the tail before serialising the head — serialising
-                    // forces, and an unrooted `tail` would not survive it.
-                    machine.gc_root_set(cur_slot, tail);
-                    force_and_serialise_at(
-                        machine,
-                        view,
-                        head,
-                        combinator,
-                        nesting.deeper(combinator)?,
-                        out,
-                    )?;
-                    count += 1;
-                    let tail = machine.gc_root_get(cur_slot);
-                    let tail = machine.force(tail)?;
-                    machine.gc_root_set(cur_slot, tail);
-                }
-                _ => return Err(not_serialisable(smid, combinator, "improper list")),
-            }
+    let kind = match cx.native(value) {
+        Some(PeekNative::Num(n)) => {
+            encode_number(out, &n);
+            return Ok(());
         }
-        Ok(count)
-    })?;
-    out[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
-    Ok(())
+        Some(PeekNative::Str(text)) => {
+            out.push(TAG_STR);
+            write_len_bytes(out, text.as_bytes());
+            return Ok(());
+        }
+        Some(PeekNative::Sym(id)) => {
+            out.push(TAG_SYM);
+            write_len_bytes(out, cx.symbols().resolve(id).as_bytes());
+            return Ok(());
+        }
+        Some(PeekNative::Zdt(dt)) => {
+            out.push(TAG_ZDT);
+            write_len_bytes(out, dt.to_rfc3339().as_bytes());
+            return Ok(());
+        }
+        Some(PeekNative::Set) => "set",
+        Some(PeekNative::Dict) => "dict",
+        Some(PeekNative::NdArray) => "array",
+        Some(PeekNative::Vec) => "vec",
+        Some(PeekNative::Prng) => "random number generator",
+        Some(PeekNative::Producer) => "stream",
+        None => otherwise,
+    };
+    Err(not_serialisable(cx.annotation(), combinator, kind))
 }
 
-/// Walk a `Block`'s key-value list, serialising each `(key, value)` pair.
-fn serialise_block(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    slot: usize,
+/// Encode the elements of `list` after `tag` and their number, each as
+/// `encode` does, given the cell that holds it. `list` is moved along as they are encoded.
+fn serialise_elements<'f>(
+    cx: &mut Cx<'f, '_>,
+    tag: u8,
+    list: Handle<'f>,
+    out: &mut Vec<u8>,
+    mut encode: impl for<'i> FnMut(
+        &mut Cx<'i, '_>,
+        Handle<'i>,
+        &mut Vec<u8>,
+    ) -> Result<(), ExecutionError>,
+) -> Result<Walked, ExecutionError> {
+    out.push(tag);
+    let count_pos = out.len();
+    write_u32(out, 0); // placeholder, backpatched below
+    let mut count: u32 = 0;
+    let walked = cx.each_cell(list, |cx, cell| {
+        encode(cx, cell, out)?;
+        count += 1;
+        Ok(())
+    })?;
+    out[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
+    Ok(walked)
+}
+
+/// Encode a list, deep-forcing each element.
+fn serialise_list<'f>(
+    cx: &mut Cx<'f, '_>,
+    list: Handle<'f>,
     combinator: &str,
     nesting: Nesting,
     out: &mut Vec<u8>,
 ) -> Result<(), ExecutionError> {
-    let smid = machine.annotation();
-    out.push(TAG_BLOCK);
-    let count_pos = out.len();
-    write_u32(out, 0);
-    let count = with_roots(machine, |machine| {
-        // Field 0 is the key-value cons list.
-        let block = machine.gc_root_get(slot);
-        let kvlist = machine
-            .data_field(view, &block, 0)
-            .ok_or_else(|| corrupt(smid, "block kv list"))?;
-        let cur_slot = machine.gc_root_push(kvlist);
-        let cur = machine.gc_root_get(cur_slot);
-        let cur = machine.force(cur)?;
-        machine.gc_root_set(cur_slot, cur);
-        let mut count: u32 = 0;
-        loop {
-            let cur = machine.gc_root_get(cur_slot);
-            match machine
-                .data_tag(view, &cur)
-                .and_then(|t| DataConstructor::try_from(t).ok())
-            {
-                Some(DataConstructor::ListNil) => break,
-                Some(DataConstructor::ListCons) => {
-                    let pair = machine
-                        .data_field(view, &cur, 0)
-                        .ok_or_else(|| corrupt(smid, "block pair"))?;
-                    let tail = machine
-                        .data_field(view, &cur, 1)
-                        .ok_or_else(|| corrupt(smid, "block kv tail"))?;
-                    machine.gc_root_set(cur_slot, tail);
-                    let pair = machine.force(pair)?;
-                    let pair_slot = machine.gc_root_push(pair);
-                    // Key: an unboxed symbol (or string) native in field 0.
-                    // Read and encoded with no intervening force — a
-                    // `Native::Str` carries a raw heap pointer.
-                    let pair = machine.gc_root_get(pair_slot);
-                    let key = machine.field_native(view, &pair, 0).ok_or_else(|| {
-                        not_serialisable(smid, combinator, "non-scalar block key")
-                    })?;
-                    encode_scalar(machine, view, &key, combinator, out)?;
-                    // Value: field 1, forced and recursively serialised — this
-                    // is where a `:suppress`/`:doc` annotation is recovered.
-                    let pair = machine.gc_root_get(pair_slot);
-                    let value = machine
-                        .data_field(view, &pair, 1)
-                        .ok_or_else(|| corrupt(smid, "block value"))?;
-                    force_and_serialise_at(
-                        machine,
-                        view,
-                        value,
-                        combinator,
-                        nesting.deeper(combinator)?,
-                        out,
-                    )?;
-                    machine.gc_root_truncate(pair_slot);
-                    count += 1;
-                    let tail = machine.gc_root_get(cur_slot);
-                    let tail = machine.force(tail)?;
-                    machine.gc_root_set(cur_slot, tail);
-                }
-                _ => return Err(not_serialisable(smid, combinator, "malformed block")),
-            }
+    let smid = cx.annotation();
+    let walked = serialise_elements(cx, TAG_LIST, list, out, |cx, cell, out| {
+        let nesting = nesting.deeper(combinator)?;
+        if force_field_and_serialise_at(cx, cell, 0, combinator, nesting, out)? {
+            Ok(())
+        } else {
+            Err(corrupt(smid, "list element"))
         }
-        Ok(count)
     })?;
-    out[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
-    Ok(())
+    match walked {
+        Walked::ToEnd => Ok(()),
+        Walked::ToNonList => Err(not_serialisable(smid, combinator, "improper list")),
+    }
+}
+
+/// Encode a block, deep-forcing each value.
+fn serialise_block<'f>(
+    cx: &mut Cx<'f, '_>,
+    block: Handle<'f>,
+    combinator: &str,
+    nesting: Nesting,
+    out: &mut Vec<u8>,
+) -> Result<(), ExecutionError> {
+    let smid = cx.annotation();
+    // Field 0 is the list of its pairs.
+    if !cx.force_field_into(block, block, 0)? {
+        return Err(corrupt(smid, "block kv list"));
+    }
+    let walked = serialise_elements(cx, TAG_BLOCK, block, out, |cx, pair, out| {
+        if !cx.force_field_into(pair, pair, 0)? {
+            return Err(corrupt(smid, "block pair"));
+        }
+        // Field 0 is an unboxed symbol (or string).
+        let key = cx
+            .field(pair, 0)
+            .filter(|key| cx.constructor(*key).is_none())
+            .ok_or_else(|| not_serialisable(smid, combinator, "non-scalar block key"))?;
+        encode_scalar(cx, key, combinator, "non-scalar block key", out)?;
+        // Field 1 is where a `:suppress`/`:doc` annotation is recovered.
+        let nesting = nesting.deeper(combinator)?;
+        if force_field_and_serialise_at(cx, pair, 1, combinator, nesting, out)? {
+            Ok(())
+        } else {
+            Err(corrupt(smid, "block value"))
+        }
+    })?;
+    match walked {
+        Walked::ToEnd => Ok(()),
+        Walked::ToNonList => Err(not_serialisable(smid, combinator, "malformed block")),
+    }
 }
 
 // ── deserialise / rebuild ───────────────────────────────────────────────
 
-/// Rebuild a WHNF value from `cur` (advancing it past the value's bytes)
-/// through the neutral ABI, so the value lives on the reading engine's heap.
-pub fn deserialise_value(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
+/// Rebuild a WHNF value from `cur`, advancing it past the value's bytes.
+pub fn deserialise_value<'f>(
+    cx: &mut Cx<'f, '_>,
     cur: &mut &[u8],
-) -> Result<AbiClosure, ExecutionError> {
-    let smid = machine.annotation();
+) -> Result<Handle<'f>, ExecutionError> {
+    let smid = cx.annotation();
     match read_u8(cur, smid)? {
-        TAG_NULL => machine.data_value(view, DataConstructor::Unit.tag(), &[]),
-        TAG_TRUE => machine.data_value(view, DataConstructor::BoolTrue.tag(), &[]),
-        TAG_FALSE => machine.data_value(view, DataConstructor::BoolFalse.tag(), &[]),
+        TAG_NULL => cx.alloc(|nc| nc.data(DataConstructor::Unit, &[])),
+        TAG_TRUE => cx.alloc(|nc| nc.data(DataConstructor::BoolTrue, &[])),
+        TAG_FALSE => cx.alloc(|nc| nc.data(DataConstructor::BoolFalse, &[])),
         TAG_NUM => {
             let n = decode_number(cur, smid)?;
-            boxed_value(machine, view, Native::Num(n))
+            cx.alloc(|nc| nc.boxed(nc.num(n)))
         }
         TAG_STR => {
             let s = read_str(cur, smid)?;
-            let ptr = view.str(s.as_str())?.as_ptr();
-            boxed_value(machine, view, Native::Str(ptr))
+            cx.alloc(|nc| nc.boxed(nc.str(&s)?))
         }
         TAG_SYM => {
-            let s = read_str(cur, smid)?;
-            let id = machine.symbol_pool_mut().intern(s.as_str());
-            boxed_value(machine, view, Native::Sym(id))
+            let id = cx.intern(&read_str(cur, smid)?);
+            cx.alloc(|nc| nc.boxed(nc.sym(id)))
         }
         TAG_ZDT => {
             let s = read_str(cur, smid)?;
             let dt = DateTime::parse_from_rfc3339(&s).map_err(|_| corrupt(smid, "bad rfc3339"))?;
-            boxed_value(machine, view, Native::Zdt(dt))
+            cx.alloc(|nc| nc.boxed(nc.zdt(dt)))
         }
         TAG_TYPEDATA => {
             let s = read_str(cur, smid)?;
-            let ptr = view.str(s.as_str())?.as_ptr();
-            let field = machine.native_value(view, Native::Str(ptr))?;
-            machine.data_value(view, DataConstructor::BoxedTypeData.tag(), &[field])
+            cx.alloc(|nc| nc.data(DataConstructor::BoxedTypeData, &[nc.str(&s)?]))
         }
-        // Compound values hold every already-rebuilt part in the root set
-        // while the next part is rebuilt: a nested list's `build_list_rooted`
-        // passes allocation safepoints, and a part left on the Rust stack
-        // across one would dangle if the allocator ever collected there
-        // (eu-gd3d2). A value this function returns is unrooted, so its
-        // caller roots it before reaching the next safepoint.
-        TAG_LIST => {
-            let count = read_u32(cur, smid)? as usize;
-            with_roots(machine, |machine| {
-                let base = machine.gc_root_len();
-                for _ in 0..count {
-                    let item = deserialise_value(machine, view, cur)?;
-                    machine.gc_root_push(item);
-                }
-                let list = build_list_rooted(machine, view, base..base + count)?;
-                Ok(machine.gc_root_get(list))
-            })
-        }
-        TAG_BLOCK => {
-            let count = read_u32(cur, smid)? as usize;
-            with_roots(machine, |machine| {
-                let base = machine.gc_root_len();
-                for _ in 0..count {
-                    // Key scalar → rebuild as an unboxed native, then value.
-                    // The key's slot is reused for the pair, so the pairs
-                    // stay contiguous for `build_list_rooted`.
-                    let key = deserialise_key_native(machine, view, cur)?;
-                    let slot = machine.gc_root_push(key);
-                    let value = deserialise_value(machine, view, cur)?;
-                    let key = machine.gc_root_get(slot);
-                    let pair = machine.data_value(
-                        view,
-                        DataConstructor::BlockPair.tag(),
-                        &[key, value],
-                    )?;
-                    machine.gc_root_set(slot, pair);
-                }
-                let kvlist = build_list_rooted(machine, view, base..base + count)?;
-                // Block(kvlist, no_index) — the no-index sentinel is boxed zero.
-                let no_index = machine.native_value(view, Native::Num(0.into()))?;
-                let kvlist = machine.gc_root_get(kvlist);
-                machine.data_value(view, DataConstructor::Block.tag(), &[kvlist, no_index])
-            })
-        }
-        TAG_META => {
-            // Metadata first, then the body it annotates — rebuilt as a `Meta`
-            // value so the reader sees the annotation `map` would have
-            // preserved. The metadata stays rooted while the body is rebuilt.
-            with_roots(machine, |machine| {
-                let meta = deserialise_value(machine, view, cur)?;
-                let meta_slot = machine.gc_root_push(meta);
-                let body = deserialise_value(machine, view, cur)?;
-                let meta = machine.gc_root_get(meta_slot);
-                machine.meta_value(view, meta, body)
-            })
-        }
+        TAG_LIST => cx.scope(|cx| {
+            let mut items = Vec::new();
+            for _ in 0..read_u32(cur, smid)? {
+                items.push(deserialise_value(cx, cur)?);
+            }
+            cx.list(&items)
+        }),
+        TAG_BLOCK => cx.scope(|cx| {
+            let mut pairs = Vec::new();
+            for _ in 0..read_u32(cur, smid)? {
+                pairs.push(cx.scope(|cx| {
+                    let key = deserialise_key(cx, cur)?;
+                    let value = deserialise_value(cx, cur)?;
+                    cx.alloc(|nc| {
+                        nc.data(DataConstructor::BlockPair, &[nc.peek(key), nc.peek(value)])
+                    })
+                })?);
+            }
+            let pairs = cx.list(&pairs)?;
+            // The second field says where the block's index is. Zero says that
+            // it has none.
+            cx.alloc(|nc| nc.data(DataConstructor::Block, &[nc.peek(pairs), nc.num(0.into())]))
+        }),
+        // Metadata first, then the body it annotates — rebuilt as a `Meta`
+        // value so the reader sees the annotation `map` would have preserved.
+        TAG_META => cx.scope(|cx| {
+            let meta = deserialise_value(cx, cur)?;
+            let body = deserialise_value(cx, cur)?;
+            cx.alloc(|nc| nc.meta(nc.peek(meta), nc.peek(body)))
+        }),
         other => Err(corrupt(smid, &format!("unknown value tag {other}"))),
     }
 }
 
-/// Rebuild a block key (encoded as a scalar) as an **unboxed** native value
-/// handle (block pairs hold an unboxed symbol/string, not a boxed cell).
-fn deserialise_key_native(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    cur: &mut &[u8],
-) -> Result<AbiClosure, ExecutionError> {
-    let smid = machine.annotation();
+/// Rebuild a block's key, which is an unboxed symbol or string.
+fn deserialise_key<'f>(cx: &mut Cx<'f, '_>, cur: &mut &[u8]) -> Result<Handle<'f>, ExecutionError> {
+    let smid = cx.annotation();
     match read_u8(cur, smid)? {
         TAG_SYM => {
-            let s = read_str(cur, smid)?;
-            let id = machine.symbol_pool_mut().intern(s.as_str());
-            machine.native_value(view, Native::Sym(id))
+            let id = cx.intern(&read_str(cur, smid)?);
+            Ok(cx.root(|nc| nc.sym(id)))
         }
         TAG_STR => {
             let s = read_str(cur, smid)?;
-            let ptr = view.str(s.as_str())?.as_ptr();
-            machine.native_value(view, Native::Str(ptr))
+            cx.alloc(|nc| nc.str(&s))
         }
         other => Err(corrupt(smid, &format!("bad block key tag {other}"))),
     }
-}
-
-/// Build a cons list (ListNil tail, ListCons cells) from the handles in root
-/// slots `items`, in slot order, and return the root slot that holds the list.
-///
-/// Every handle stays in the root set for the whole build: each cell's head
-/// and tail are read back from it immediately before the cell is allocated,
-/// and the list built so far is rooted between cells, where
-/// [`IntrinsicMachine::gc_alloc_safepoint`] marks that a collection could
-/// happen. So no handle the build depends on is ever only on the Rust stack
-/// across a point where the allocator might collect (eu-gd3d2). The caller
-/// reads the result from the returned slot and must not release the frame
-/// holding it before then.
-pub fn build_list_rooted(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    items: Range<usize>,
-) -> Result<usize, ExecutionError> {
-    let nil = machine.data_value(view, DataConstructor::ListNil.tag(), &[])?;
-    let acc = machine.gc_root_push(nil);
-    machine.gc_alloc_safepoint();
-    for slot in items.rev() {
-        let head = machine.gc_root_get(slot);
-        let tail = machine.gc_root_get(acc);
-        let cell = machine.data_value(view, DataConstructor::ListCons.tag(), &[head, tail])?;
-        machine.gc_root_set(acc, cell);
-        machine.gc_alloc_safepoint();
-    }
-    Ok(acc)
 }
 
 #[cfg(test)]
