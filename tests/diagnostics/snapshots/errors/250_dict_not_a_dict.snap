@@ -22,7 +22,7 @@ warning: argument type does not match function parameter
   ┌─ tests/harness/errors/250_dict_not_a_dict.eu:2:9
   │
 2 │ result: {a: 1} dict.get(:a)
-  │         ^^^^^^ expected dict(symbol, a), found {a: number, ..}
+  │         ^^^^^^ expected dict(:a, a), found {a: number, ..}
 
 error[EU-EVAL-TYPE]: type mismatch: expected dict, found block
   ┌─ tests/harness/errors/250_dict_not_a_dict.eu:2:16
@@ -30,7 +30,7 @@ error[EU-EVAL-TYPE]: type mismatch: expected dict, found block
 2 │ result: {a: 1} dict.get(:a)
   │         ------ ^^^^^^^^^^^^
   │         │
-  │         expected dict(symbol, a), found {a: number, ..}
+  │         expected dict(:a, a), found {a: number, ..}
   │
   = while evaluating (outermost first):
     - result at 250_dict_not_a_dict.eu:2:16
