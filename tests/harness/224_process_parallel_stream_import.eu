@@ -18,9 +18,9 @@
        RESULT is computed from every check, so a regression fails `cargo test`."
   import: ["jl=jsonl-stream@testdata/aux_import.jsonl",
            "txt=text-stream@testdata/aux_import.txt",
-           "returned=text-stream@testdata/aux_import.jsonl",
-           "inside=text-stream@testdata/aux_import.csv",
-           "rest=text-stream@testdata/aux_import.xml"] }
+           "returned=text-stream@testdata/pp_stream_returned.txt",
+           "inside=text-stream@testdata/pp_stream_inside.txt",
+           "rest=text-stream@testdata/pp_stream_rest.txt"] }
 
 dbl(x): x * 2
 pair(x): [x, x]

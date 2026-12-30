@@ -2194,7 +2194,7 @@ impl Heap {
 
     /// End the count [`Heap::enter_call`] started.
     ///
-    /// Nothing collects during a call, so if this one took the footprint past
+    /// Nothing collects during a call of a `Raw` built-in, so if this one took the footprint past
     /// the point at which the limit's policy collects, ask the machine to
     /// collect now rather than at its next poll: many calls fit between two
     /// polls, and each may leave garbage of nearly the limit's size.
@@ -2329,8 +2329,9 @@ impl Heap {
     ///
     /// - One object larger than the whole limit can never be within it, and
     ///   would have to be written before a collection could say so.
-    /// - Nothing is collected inside an intrinsic call, so the limit's own
-    ///   checks wait for its return, and a call that builds a long list could
+    /// - Nothing is collected inside a call of a `Raw` built-in, or a builder
+    ///   of a `Rooted` one, so the limit's own checks wait for its return, and
+    ///   a call that builds a long list could
     ///   take all the memory there is first. It stops once it has itself
     ///   allocated more than the limit *and* the heap holds more than twice
     ///   the limit. Garbage left by earlier calls therefore never stops one,
