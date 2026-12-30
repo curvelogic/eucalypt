@@ -111,7 +111,7 @@ note: "Due {due}"
 
 ```yaml
 due: 2024-03-15T14:30:00+00:00
-note: Due 2024-03-15T14:30:00+00:00
+note: "Due 2024-03-15T14:30:00+00:00"
 ```
 
 ## Nested Lookups in Interpolation
