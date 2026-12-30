@@ -8949,7 +8949,7 @@ The checker assigns precise types to list literals:
 | `[]`            | `List(Never)`         | Empty — `head` on this warns           |
 | `[42]`          | `Tuple([number])`     | 1–16 elements → Tuple with element types |
 | `[42, "hello"]` | `Tuple([number, string])` | Heterogeneous; `head` gives `number` |
-| `[e1..e17, ...]`| `[T1, ..., T16, T…]`  | >16 elements → the first 16 types, then that of the rest |
+| `[e1..e17, ...]`| `[T1, …, T16, T…]`    | >16 elements → the first 16, then the rest |
 
 `cons(h, t)` and `h ‖ t` both return a `NonEmpty` list, of the types of `h` and
 of the items of `t`.
@@ -8980,10 +8980,28 @@ discriminate: ...
 [42, "hello"] tail head  # type: string
 ```
 
+#### A list is a list and a tuple
+
+There is one kind of list at run time, and four ways to say what is in it. Each
+of these types is a subtype of the next:
+
+| Type                | Length    |
+|---------------------|-----------|
+| `(T, T)`            | exactly 2 |
+| `[T, T…]`           | 1 or more |
+| `NonEmpty([T])`     | 1 or more (another way to write `[T, T…]`) |
+| `[T]`               | any       |
+
 The type of a list, `[T]`, does not say how long the list is. So a list is
-accepted where a tuple is wanted if its items suit, and a wrong length is found
-only when the program runs. The type of a literal tells its length, so one of the
-wrong length warns:
+accepted where a tuple is wanted, in a call and in an annotation, if its items
+suit, and a wrong length is found only when the program runs. Items suit if each
+place takes one of the types that an item may have, and each of those types suits
+a place: a `[symbol | number]` may be a `(symbol, number)`, but a
+`[number | string]` is not taken for a `(number, number)`. An annotation is laxer
+about such items, as it is elsewhere: it takes a `[number | string]` for a
+`[number]`, and for a `(number, number)`.
+
+A length that is known, as that of a literal is, is checked:
 
 ```eu,notest
 ` { type: s"(number, number) -> number" }
@@ -8992,6 +9010,17 @@ gap(p): (p second) - (p first)
 [1, 5] map(inc) gap       # accepted: [number] may be a pair
 [1, 5, 9] gap             # warning: found (number, number, number)
 ["a", "b"] map(identity) gap   # warning: found ["a" | "b"]
+[] gap                    # warning: found [never]
+```
+
+A type variable that meets lists of different lengths stands for a list that may
+be any of them:
+
+```eu,notest
+` { type: s"a -> a -> a" }
+either(x, y): x
+
+either([1, 2], [1, 2, 3])   # type: [number, number, number…]
 ```
 
 The named pair accessors `first`/`key` (index 0) and `second`/`value` (index 1)
@@ -9019,7 +9048,7 @@ el: [:item, {}, [:a, {}], [:b, {}]]
 content: drop(2)
 el drop(2)   # type: ((:a, {..}), (:b, {..}))
 el content   # type: ((:a, {..}), (:b, {..}))
-el drop(9)   # type: [any]  (nothing left)
+el drop(9)   # type: [never], the type of []  (nothing left)
 ```
 
 A count that is not a literal falls back to `drop`'s own type, `[a]`.
@@ -9067,10 +9096,12 @@ normalising to `[tail]`). A named projection **past** the fixed prefix lands in
 the tail, which may be empty at runtime, so it synthesises as `T!` (`T |
 ExecutionError`) rather than bare `T`.
 
-An unstructured `[T]` list is **not** a subtype of a prefix-list with a
-non-empty prefix (it might be empty or too short), so a genuine list cannot be
-passed where a markup element is required — widen the annotation or use `any` if
-that is intended.
+A `[T]` list is not a subtype of a prefix-list, since it might be too short, but
+it is accepted where one is wanted if its items suit, as it is
+[for a tuple](#a-list-is-a-list-and-a-tuple). Each place in the prefix, and the
+tail, must take one of the types that an item may have: a
+`[symbol | block | string]` may be a markup element, and a `[string]` may not.
+An empty list, or a literal that is too short, warns.
 
 ### Records
 

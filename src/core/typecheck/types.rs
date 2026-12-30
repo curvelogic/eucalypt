@@ -706,6 +706,70 @@ impl Type {
     }
 }
 
+// ── Lists ─────────────────────────────────────────────────────────────────────
+
+/// What a list type says of a list: the types of its first items and, unless it
+/// ends there, the type of those that may follow.
+///
+/// The four list types are all of this form, so a rule for lists is written once
+/// for it, and not for each pair of them:
+///
+/// | Type              | `prefix` | `tail` |
+/// |-------------------|----------|--------|
+/// | `(A, B)`          | `A, B`   | none   |
+/// | `[A, B, C…]`      | `A, B`   | `C`    |
+/// | `NonEmpty([T])`   | `T`      | `T`    |
+/// | `[T]`             |          | `T`    |
+///
+/// Nothing is a `never`, so a tail of `never` is no tail: `[never]`, the type of
+/// `[]`, is the list of no items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListShape<'a> {
+    pub prefix: &'a [Type],
+    pub tail: Option<&'a Type>,
+}
+
+impl<'a> ListShape<'a> {
+    /// The shape of `ty`, if it is a list type.
+    pub fn of(ty: &'a Type) -> Option<Self> {
+        let (prefix, tail) = match ty {
+            Type::Tuple(items) => (items.as_slice(), None),
+            Type::PrefixList { prefix, tail } => (prefix.as_slice(), Some(tail.as_ref())),
+            _ => match ty.as_applied_single()? {
+                ("List", item) => ([].as_slice(), Some(item)),
+                ("NonEmpty", item) => (std::slice::from_ref(item), Some(item)),
+                _ => return None,
+            },
+        };
+        Some(ListShape {
+            prefix,
+            tail: tail.filter(|t| **t != Type::Never),
+        })
+    }
+
+    /// The type of any item of the list.
+    pub fn item(&self) -> Type {
+        Type::union(self.prefix.iter().chain(self.tail).cloned())
+    }
+}
+
+/// Add to `variants` the alternatives of `ty`: those of a union, and of a
+/// recursive type that stands for a union or for a type with a shape of its
+/// own. `depth` bounds the unfolding, which a type such as `μX. X` never ends.
+pub(super) fn variants_of(ty: &Type, depth: usize, variants: &mut Vec<Type>) {
+    match ty {
+        Type::Union(types) => {
+            for ty in types {
+                variants_of(ty, depth, variants);
+            }
+        }
+        Type::Mu(x, body) if depth > 0 => {
+            variants_of(&unfold_mu(x, body, ty), depth - 1, variants);
+        }
+        _ => variants.push(ty.clone()),
+    }
+}
+
 // ── Decomposition helpers ─────────────────────────────────────────────────────
 
 impl Type {
@@ -757,17 +821,6 @@ impl Type {
         self.as_applied_single()
             .filter(|(n, _)| *n == "NonEmpty")
             .map(|(_, t)| t)
-    }
-
-    /// A `PrefixList` as the `NonEmpty` list of its items; any other type
-    /// unchanged.
-    pub fn prefix_as_non_empty(self) -> Type {
-        match self {
-            Type::PrefixList { prefix, tail } => {
-                Type::non_empty(Type::union(prefix.into_iter().chain([*tail])))
-            }
-            other => other,
-        }
     }
 
     /// If `self` is a `PrefixList`, return `(prefix, tail)`.

@@ -10413,6 +10413,13 @@ pub fn test_typecheck_254_list_where_tuple_wanted() {
     run_typecheck_test("254_list_where_tuple_wanted.eu");
 }
 
+/// Test 256: calls and annotations take the same lists for tuples and prefix lists,
+/// and a type variable widens to take in lists of different lengths
+#[test]
+pub fn test_typecheck_256_list_lengths() {
+    run_typecheck_test("256_list_lengths.eu");
+}
+
 /// A number where a string function takes a string: an error that says so, with a code and a place.
 #[test]
 pub fn test_error_601_wrong_argument_string() {

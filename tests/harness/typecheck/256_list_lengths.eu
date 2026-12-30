@@ -1,0 +1,87 @@
+{ doc: "A list is a list and a tuple, and is checked as whichever is wanted: calls and annotations take the same lists, and only a length known to be wrong is a mistake (eu-mtppu)." }
+
+` { type: s"[number]" }
+row: [1, 2]
+
+` { type: s"[number | string]" }
+mixed: [1, "a"]
+
+` { type: s"[any]" }
+unknown: [1, 2]
+
+` { type: s"[number, number…]" }
+some: [1, 2]
+
+` { type: s"(number, number) → number" }
+pair(p): p foldl(+, 0)
+
+` { type: s"[number, number, number…] → number" }
+two-or-more(p): p foldl(+, 0)
+
+` { type: s"[number, string…] → number" }
+labelled(p): p head
+
+` { type: s"NonEmpty([number]) → number" }
+some-of(p): p foldl(+, 0)
+
+` { type: s"[number] → number" }
+total(p): p foldl(+, 0)
+
+` { type: s"a → a → a" }
+same(x, y): x
+
+` { type: s"[a] → [a] → [a]" }
+join(xs, ys): xs ++ ys
+
+` { type: s"{p: a} → {p: a} → a" }
+either(x, y): x.p
+
+` { type: s"(a → any) → a → a → a" }
+via(f, x, y): x
+
+accepted: [
+  pair(unknown),
+  two-or-more(row),
+  [row] map(two-or-more),
+  labelled(mixed),
+  pair(some),
+  some-of(some),
+  same([1, 2], [1, 2, 3]) total,
+  [1, 2] same([1, 2, 3]) total,
+  same([1], row) second,
+  same([], [1]) head inc,
+  join([[1]], [[1, 2]]) map(total),
+  either({p: [1]}, {p: [1, 2]}) total,
+  via(total, [1, 2], [1, 2, 3])
+]
+
+` { type: s"(number, number)" }
+annotated-list: row
+
+` { type: s"[number, number, number…]" }
+annotated-prefix: row
+
+` { type: s"(number, number)" }
+annotated-empty: []
+
+` { type: s"(number, number)" }
+annotated-tail: [1] tail
+
+# An annotation takes `[number | string]` for `[number]` too; a call does not.
+` { type: s"(number, number)" }
+annotated-mixed: mixed
+
+empty: two-or-more([])
+too-few: two-or-more([1])
+wrong-items: two-or-more(mixed)
+place-not-filled: labelled(row)
+too-many: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] pair
+one-of-many: ["a", 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] head inc
+widened-items: same([1, 2], ["a"])
+widened-pair: same([1, 2], [1, 2, "a"]) total
+not-widened: via(pair, [1, 2], [1, 2, 3])
+nested: join([["a"]], []) concat total
+
+` { type: s"a → (a → any) → a → a" }
+between(x, f, y): x
+not-widened-later: between([1, 2], pair, [1, 2, 3])
