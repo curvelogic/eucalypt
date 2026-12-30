@@ -39,57 +39,26 @@ To check that a change leaves the blob's contents alone, build it before and
 after from the same `lib/prelude.eu` and compare all but the first 32 bytes,
 which hold the freshness hash (`cmp -i 32 before.blob after.blob`).
 
-## The two paths are correctness-equivalent but not performance-equivalent
+## The two paths are equivalent
 
-Both paths produce identical results for identical eucalypt programs — the
-fallback exists precisely so a plain checkout without a generated blob
-still works correctly. But they are **not tick-equivalent** on
-arithmetic-dense, strictly-recursive code. On a naive Fibonacci
-(`fib(n): if(n <= 1, 1, fib(n - 1) + fib(n - 2))`, `fib(30)`):
+Both paths give the same results for the same program. A plain checkout with no
+blob works, only starting more slowly, because it compiles the prelude on every
+run.
 
-| Configuration | VM ticks |
-|---|---|
-| Blob embedded | 88,853,885 |
-| `--source-prelude` fallback | 98,277,770 (+10.6%) |
+They also execute alike. On a naive Fibonacci, `fib(30)`, the two differ by two
+VM ticks in 88,853,753. `tests/tick_parity_test.rs` holds them to that: it
+fails if the source path takes more than 6% more ticks than the blob path
+(6.5% with pre-decoded dispatch). It proves something only if the `eu` it runs
+embeds a blob, so the `tick-parity` CI job builds one first.
 
-### Why
-
-Root-caused in bead `eu-2sa6.5` (2026-07-13). It is **not** a gap in
-fused-primop codegen — `emit_fixtures_and_globals`
-(`src/eval/bytecode/encode.rs`) emits byte-identical fused `Op::FusedPrimop`
-encodings for the intrinsic global forms on both paths. The actual cause is
-that demand analysis infers different strictness for user-defined
-recursive functions on the two paths:
-
-- **Blob path**: the prelude is never merged into user code, so
-  references like `<=`, `+`, `-` remain `Var::Free` in the user's core
-  expression. `inject_prelude_inlinable_bindings`
-  (`src/core/transform/passes.rs`) injects the blob's pre-computed
-  `inlinable_bindings` set — a small, already-resolved subset of prelude
-  combinators and intrinsic aliases — as a flat `Let` immediately before
-  the general inline pass, matched by free-variable name. This exposes the
-  strict, `Case`-on-first-argument shape of the arithmetic/comparison
-  intrinsics to demand analysis, which can then infer that (e.g.) a naive
-  `fib`'s recursive argument is used strictly — no thunk is allocated for
-  `n - 1` before the recursive call.
-- **Source-prelude path**: the prelude *is* merged into user code
-  (`merge_units`), so by the time `cook()` runs every prelude reference
-  has already been resolved to `Var::Bound` inside one large merged
-  `letrec` — confirmed directly via `eu dump cooked --debug-format`, which
-  shows zero `Var::Free` nodes and thousands of `Var::Bound` ones on this
-  path. There is no free-variable name left for a
-  `inject_prelude_inlinable_bindings`-style injection to intercept, and the
-  general inline pass (`tag_combinators` + `reduce::inline_pass`) does not
-  perform the same fold — a sweep of 2 through 12 inline iterations left
-  ticks unchanged at 98,277,770, ruling out "just iterate further" as a
-  fix. `fib`'s recursive argument is inferred `Lazy`, so each call
-  allocates and later forces a thunk.
-
-Unifying the two paths — making the source-prelude fallback build the same
-in-memory global-slot / `Ref::G` structure the blob embeds, rather than
-merging prelude source directly — is a real fix, but a substantial one. It
-is tracked as a follow-on bead and deliberately deferred so it doesn't run
-ahead of the 0.13 lever-(a) predecoded-IR work.
+They reach the same code by different routes, which matters when you change
+the passes. With a blob, the prelude is never merged into the program, so
+`+` and `map` stay free variables until `BindPrelude`
+(`src/core/transform/passes.rs`) binds the blob's `inlinable_bindings` round the
+program for inlining. From source, the prelude is part of the program and its
+names are bound from the start, each inside the metadata of its documentation
+and type. A pass that looks for a free name works only with a blob, and one
+that does not look through metadata fails only from source.
 
 ## Demand signatures (eu-oaz72.77)
 
@@ -160,6 +129,11 @@ inlined into prelude code. Editing a hand-written wrapper (for example in
 falls back to the source prelude, with a warning, until `cargo xtask
 prelude-compile` is rerun (eu-ox7qz).
 
+It covers `BYTECODE_WIRE_FORMAT_VERSION` (`src/eval/stg/wire_format.rs`), the
+version of the encoded instructions, which is raised by hand when their layout
+changes. Adding or removing a built-in function needs no change to it, because
+the table of built-ins is hashed.
+
 It covers the parser and the core front end too (`FRONT_END_SOURCE_ROOTS`):
 `src/syntax/rowan/` and the input, import and span modules beside it, and
 the core passes that `prelude-compile` runs before STG compilation
@@ -185,23 +159,14 @@ locally with `eu build.eu -t build-meta`, marks a local blob stale until
 
 ## What this means in practice
 
-- **Released binaries are unaffected.** `cargo xtask prelude-compile` runs
-  before every release build (`.github/workflows/build-rust.yaml`,
-  `test-bytecode-blob` / release jobs), so shipped binaries always embed
-  the blob and never take the source-prelude tick handicap.
-- **A plain `cargo build`/`cargo test` on a fresh checkout** — where
-  `lib/prelude.blob` has not been generated — silently uses the
-  source-prelude fallback. This is correct but ~10% slower on
-  arithmetic-heavy workloads. Run `cargo xtask prelude-compile` locally if
-  you are taking performance measurements.
-- **`tests/tick_parity_test.rs`** is a tripwire, not a fix: it asserts the
-  source-prelude tick handicap on a small fused/strict-recursion fixture
-  stays within its documented bound (capped at 12%, with headroom over the
-  measured ~10.6%). It only has teeth when the `eu` binary it spawns
-  embeds a blob — see the `tick-parity` CI job, which generates one first.
-  If you are benchmarking anything performance-sensitive, always confirm
-  which path is active (`cargo xtask prelude-compile` beforehand, or check
-  for the `precompiled prelude not found` build warning).
+- **Released binaries embed the blob.** `cargo xtask prelude-compile` runs
+  before every release build (`.github/workflows/build-rust.yaml`).
+- **A plain `cargo build` or `cargo test` in a fresh checkout** has no blob and
+  compiles the prelude from source at each run. Run `cargo xtask
+  prelude-compile` and build again before you measure anything: startup time
+  differs.
+- **To see which path a build takes,** look for the build warning
+  `precompiled prelude not found`, or the one that says the blob is stale.
 
 ## Prelude mode in CI (eu-1tkk.7.43)
 

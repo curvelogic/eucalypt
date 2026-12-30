@@ -145,6 +145,35 @@ IO TRACE: exec "ls" ["-la"]
 IO TRACE: -> exit 0
 ```
 
+#### `EU_ENV_DEPTH_HISTOGRAM=1`
+
+At the end of a run, print to stderr how far through the chain of environment
+frames each lookup of a local value went, and how far through the globals.
+
+#### `EU_ENV_LAYOUT_HISTOGRAM=1`
+
+At the end of a run, print to stderr how the frames that lookups visit are laid
+out in memory.
+
+### Choosing What Runs
+
+#### `EU_PREDECODE=0`
+
+Run from the bytecode's bytes, not from the pre-decoded instructions. Results
+are the same. If a fault appears only one way, it is in decoding or dispatch.
+This path is due to be removed.
+
+#### `EU_SOURCE_PRELUDE=1`
+
+Compile the prelude from source, as `--source-prelude` does, in a binary that
+holds it compiled. If a fault appears only one way, look at how the prelude
+blob is built or used
+([The prelude blob](prelude-blob.md)).
+
+#### `EU_CACHE_HOME=<dir>`
+
+Keep the cache of git imports under `<dir>` instead of the home directory.
+
 ### Process Parallelism (`par-map` and friends)
 
 HIGHLY EXPERIMENTAL, macOS/Linux only (see
@@ -162,7 +191,7 @@ Report to stderr which path each `par-*` call took, and why:
 
 ```text
 par-map: 20000 elements — forked 13 workers
-par-sum: 12 elements — sequential (below threshold)
+par-sum: 1 elements — sequential (below threshold)
 par-max: 4096 elements — sequential (process is not a declared fork-safe host)
 par-map: 4096 elements — sequential (fork path declined)
 ```
@@ -175,8 +204,9 @@ there, which is the identical result.
 
 #### `EU_PP_THRESHOLD=<n>`
 
-Minimum element count before forking is considered (default 1024). Set to 1 to
-force the fork path on a small input.
+Fewest elements for which forking is considered (default 2). Set it above the
+length of the list to force the sequential path, for example to compare the
+two.
 
 #### `EU_PP_WORKERS=<n>`
 
@@ -237,8 +267,11 @@ tool** for investigating compiler and core expression issues.
 | `eu dump ast <file>` | Parsed syntax tree |
 | `eu dump desugared <file>` | Core expression after desugaring |
 | `eu dump cooked <file>` | After operator precedence resolution |
-| `eu dump inlined <file>` | After inlining |
+| `eu dump split <file>` | After splitting recursive `let`s into the smallest groups |
+| `eu dump inlined <file>` | After hoisting and inlining |
 | `eu dump pruned <file>` | After dead code elimination |
+| `eu dump demands <file>` | The pruned expression, with the demand found for each binding |
+| `eu dump reflatten <file>` | After nested `let` scopes are flattened again, ready to compile |
 | `eu dump stg <file>` | Compiled STG syntax |
 | `eu dump runtime <file>` | Runtime globals |
 
