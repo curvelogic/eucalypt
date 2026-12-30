@@ -33,11 +33,11 @@ use super::{
         ndarray_arg, num_arg, require_integer, with_article, wrong_type,
     },
     syntax::{
-        dsl::{app_bif, case, data, force, lambda, let_, local, lref, unbox_num, value},
+        dsl::{app_bif, case, force, lambda, local, lref, unbox_num},
         LambdaForm,
     },
     tags::DataConstructor,
-    wrap::{prepare_args, wrap_prepared, Prepare},
+    wrap::{wrap_prepared, Prepare},
 };
 
 // ---------------------------------------------------------------------------
@@ -153,13 +153,7 @@ impl StgIntrinsic for ArrayGet {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        prepare_args(2, &[(0, Prepare::NumList), (1, Prepare::Whnf)], |args| {
-            // The default wrapper boxes a number the same way.
-            let_(
-                vec![value(app_bif(self.bif_index(), args))],
-                data(DataConstructor::BoxedNumber.tag(), vec![lref(0)]),
-            )
-        })
+        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::Whnf)])
     }
 
     fn execute(

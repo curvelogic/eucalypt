@@ -11,9 +11,9 @@ code: -
 primary: user tests/harness/errors/592_format_fraction_as_integer.eu:1:8
 help-lines: 0
 note-lines: 0
-secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -22,4 +22,9 @@ error: bad value for a format: '%d' needs a whole number, and was given 1.5
   ┌─ tests/harness/errors/592_format_fraction_as_integer.eu:1:8
   │
 1 │ x: 1.5 str.format("%d")
-  │        ^^^
+  │        ^^^^^^^^^^^^^^^^
+  │        │
+  │        called from here
+  │
+  = while evaluating (outermost first):
+    - x at 592_format_fraction_as_integer.eu:1:8
