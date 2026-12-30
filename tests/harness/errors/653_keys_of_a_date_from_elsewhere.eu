@@ -1,0 +1,4 @@
+cfg: { when: t"2024-01-01" }
+
+` "the call that failed is blamed, not the literal its argument came from"
+r: cfg.when keys

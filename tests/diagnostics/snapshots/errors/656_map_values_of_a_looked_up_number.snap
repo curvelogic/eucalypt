@@ -1,0 +1,60 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/656_map_values_of_a_looked_up_number
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/656_map_values_of_a_looked_up_number.eu
+prelude-modes: divergent
+
+=== blob prelude ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:13
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:4
+  │
+4 │ r: cfg.port map-values(_ + 1)
+  │    ^^^ expected block(a), found number
+
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number
+  ┌─ tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:13
+  │
+4 │ r: cfg.port map-values(_ + 1)
+  │    ---      ^^^^^^^^^^^^^^^^^
+  │    │
+  │    expected block(a), found number
+
+=== --source-prelude ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:4
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:4
+  │
+4 │ r: cfg.port map-values(_ + 1)
+  │    ^^^ expected block(a), found number
+
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number
+  ┌─ tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:4
+  │
+4 │ r: cfg.port map-values(_ + 1)
+  │    ^^^

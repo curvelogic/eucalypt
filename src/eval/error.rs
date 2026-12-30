@@ -739,32 +739,40 @@ fn format_not_value(context: &str) -> String {
 /// under the diagnostic's primary label, or nothing when no source text is
 /// available. A hint that guesses at a cause is shown only when its
 /// evidence is present.
-struct Evidence<'a>(Option<LabelSource<'a>>);
+struct Evidence<'a> {
+    label: Option<LabelSource<'a>>,
+    /// The label is the error's own location, not one borrowed from a trace.
+    own_location: bool,
+}
 
 impl Evidence<'_> {
     /// The labelled line contains the operator `op`.
     fn line_has_operator(&self, op: &str) -> bool {
-        self.0.as_ref().is_some_and(|s| s.line_has_operator(op))
+        self.label.as_ref().is_some_and(|s| s.line_has_operator(op))
     }
 
     /// The labelled line contains `word` as a whole identifier.
     fn line_has_word(&self, word: &str) -> bool {
-        self.0.as_ref().is_some_and(|s| s.line_has_word(word))
+        self.label.as_ref().is_some_and(|s| s.line_has_word(word))
     }
 
     /// The labelled line uses `name` bare — as a name not followed by
     /// `.` — as in `str(x)`, `x str` or `x.str`, but not `str.of`.
     fn uses_bare(&self, name: &str) -> bool {
-        self.0
+        self.label
             .as_ref()
             .is_some_and(|s| evidence::uses_bare(s.line, name))
     }
 
-    /// The labelled value is looked up with '.': `x.name`, `"abc".upper`,
+    /// The value found is looked up with '.': `x.name`, `"abc".upper`,
     /// or `[1, 2]` followed by `.name` on a continuation line. A namespace
-    /// call elsewhere on the line, such as `str.of`, is not evidence.
+    /// call elsewhere on the line, such as `str.of`, is not evidence. Nor is
+    /// a lookup after a label borrowed from a trace: it follows a pending
+    /// call, not the value that failed.
     fn has_lookup(&self) -> bool {
-        self.0.as_ref().is_some_and(LabelSource::is_looked_up)
+        self.label
+            .as_ref()
+            .is_some_and(|s| s.holds_lookup() || (self.own_location && s.is_looked_up()))
     }
 }
 
@@ -832,12 +840,12 @@ fn not_callable_notes(actual_type: &str, ev: &Evidence) -> Vec<String> {
             "for the first element use 'list head'; for the rest use 'list tail'".to_string(),
         );
     }
-    let label = ev.0.as_ref().map_or("", |s| s.text().trim());
+    let label = ev.label.as_ref().map_or("", |s| s.text().trim());
     if evidence::is_operator(label) {
         notes.push(format!(
             "note: the value called here is the result of '{label}'"
         ));
-    } else if let Some(source) = ev.0.as_ref() {
+    } else if let Some(source) = ev.label.as_ref() {
         // A literal called because it follows another expression: `x 5`.
         if evidence::is_literal(label) && evidence::ends_with_value(source.before()) {
             notes.push(format!(
@@ -2191,7 +2199,10 @@ impl ExecutionError {
             diag = diag.with_notes(dump);
         }
 
-        let ev = Evidence(files.and_then(|f| LabelSource::of(&diag, f)));
+        let ev = Evidence {
+            label: files.and_then(|f| LabelSource::of(&diag, f)),
+            own_location: error_has_user_file,
+        };
         let catenation = files.and_then(|f| catenation_operand_note(inner, source_map, f));
         let lone_anaphor =
             files.and_then(|f| lone_anaphor_note(inner, primary_file_span, source_map, f));

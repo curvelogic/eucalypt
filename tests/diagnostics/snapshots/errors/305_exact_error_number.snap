@@ -12,8 +12,8 @@ primary: user tests/harness/errors/305_exact_error_number.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,3 +23,6 @@ error: modular arithmetic: modinv requires each argument to be in the 64-bit sig
   │
 2 │ x: modinv(9223372036854775808.0, 7)
   │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 305_exact_error_number.eu:2:4

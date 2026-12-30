@@ -1,0 +1,4 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*type mismatch: expected block, found number"
+stderr-absent: "operator performs key lookup"
+no-location: the source prelude blames the argument, the blob the call

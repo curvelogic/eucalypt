@@ -10578,6 +10578,80 @@ pub fn test_error_652_keys_of_a_set() {
     run_error_test(&error_opts("652_keys_of_a_set.eu"));
 }
 
+/// The error is at the call, not where its argument was written.
+#[test]
+pub fn test_error_653_keys_of_a_date_from_elsewhere() {
+    run_error_test(&error_opts("653_keys_of_a_date_from_elsewhere.eu"));
+}
+
+/// Nor where its argument was computed.
+#[test]
+pub fn test_error_654_values_of_a_computed_list() {
+    run_error_test(&error_opts("654_values_of_a_computed_list.eu"));
+}
+
+/// A `.` lookup that worked is not blamed in a note.
+#[test]
+pub fn test_error_655_elements_of_a_looked_up_number() {
+    run_error_test(&error_opts("655_elements_of_a_looked_up_number.eu"));
+}
+
+/// The same where the location is borrowed from the trace.
+#[test]
+pub fn test_error_656_map_values_of_a_looked_up_number() {
+    run_error_test(&error_opts("656_map_values_of_a_looked_up_number.eu"));
+}
+
+/// A `.` lookup that failed inside a section still is.
+#[test]
+pub fn test_error_657_section_lookup_on_a_number() {
+    run_error_test(&error_opts("657_section_lookup_on_a_number.eu"));
+}
+
+#[test]
+pub fn test_360_loop_state_retention() {
+    run_test(&opts("360_loop_state_retention.eu"));
+}
+
+/// eu-awt2c: the value a built-in returns keeps nothing of the call that made
+/// it, so a loop whose state it is needs no more heap than `state-add`, whose
+/// state was always flat. Before the fix every other loop peaked at between
+/// 1,690 and 7,675 blocks for 100,000 steps, against 1,033.
+#[test]
+pub fn test_360_loop_keeps_only_its_last_state() {
+    let file = "360_loop_state_retention.eu";
+    let peak = |shape: &str| stat(file, &format!("state-{shape}"), &[], "Peak Blocks");
+    let flat = peak("add");
+    for shape in [
+        "modulo",
+        "bit-and",
+        "array-get",
+        "upper",
+        "text",
+        "join",
+        "format",
+        "code-points",
+        "symbol",
+        "datetime",
+        "not",
+        "equal",
+    ] {
+        let blocks = peak(shape);
+        assert!(
+            blocks <= flat + 256,
+            "state-{shape}: the loop peaked at {blocks} blocks, and `state-add` \
+             at {flat}: each state keeps the one before it (eu-awt2c)"
+        );
+    }
+}
+
+/// `seq` forces the call of a built-in, not only the box round its result
+/// (eu-awt2c).
+#[test]
+pub fn test_error_650_seq_forces_a_remainder() {
+    run_error_test(&error_opts("650_seq_forces_a_remainder.eu"));
+}
+
 #[test]
 pub fn test_error_580_duplicate_key() {
     run_error_test(&error_opts("580_duplicate_key.eu"));
