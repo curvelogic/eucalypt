@@ -28,65 +28,7 @@ fn walk(expr: &RcExpr) -> RcExpr {
         Expr::Let(s, scope, LetType::OtherLet) => {
             RcExpr::from(Expr::Let(*s, merge_chain(scope), LetType::OtherLet))
         }
-        Expr::Let(s, scope, let_type) => {
-            let new_scope = Scope {
-                pattern: scope
-                    .pattern
-                    .iter()
-                    .map(|b| b.with_expr(walk(&b.expr)))
-                    .collect(),
-                body: walk(&scope.body),
-            };
-            RcExpr::from(Expr::Let(*s, new_scope, *let_type))
-        }
-        Expr::Lam(s, inl, scope) => {
-            let new_body = walk(&scope.body);
-            RcExpr::from(Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: new_body,
-                },
-            ))
-        }
-        Expr::App(s, f, args) => {
-            let new_f = walk(f);
-            let new_args: Vec<RcExpr> = args.iter().map(walk).collect();
-            RcExpr::from(Expr::App(*s, new_f, new_args))
-        }
-        Expr::Lookup(s, obj, key, fb) => {
-            let new_obj = walk(obj);
-            let new_fb = fb.as_ref().map(walk);
-            RcExpr::from(Expr::Lookup(*s, new_obj, key.clone(), new_fb))
-        }
-        Expr::List(s, xs) => {
-            let new_xs: Vec<RcExpr> = xs.iter().map(walk).collect();
-            RcExpr::from(Expr::List(*s, new_xs))
-        }
-        Expr::Block(s, bm) => {
-            let new_bm = bm.map_values(|v| Ok::<_, ()>(walk(&v))).unwrap();
-            RcExpr::from(Expr::Block(*s, new_bm))
-        }
-        Expr::Meta(s, e, m) => {
-            let new_e = walk(e);
-            let new_m = walk(m);
-            RcExpr::from(Expr::Meta(*s, new_e, new_m))
-        }
-        Expr::ArgTuple(s, xs) => {
-            let new_xs: Vec<RcExpr> = xs.iter().map(walk).collect();
-            RcExpr::from(Expr::ArgTuple(*s, new_xs))
-        }
-        Expr::Soup(s, xs, b) => {
-            let new_xs: Vec<RcExpr> = xs.iter().map(walk).collect();
-            RcExpr::from(Expr::Soup(*s, new_xs, *b))
-        }
-        Expr::Operator(s, f, p, e) => {
-            let new_e = walk(e);
-            RcExpr::from(Expr::Operator(*s, *f, *p, new_e))
-        }
-        // Leaf nodes — no recursion needed.
-        _ => expr.clone(),
+        _ => expr.walk(walk),
     }
 }
 

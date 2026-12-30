@@ -2345,7 +2345,7 @@ fn desugar_rowan_string_pattern(
         use crate::core::transform::succ;
         let binders = anaphora::to_binding_pattern(desugarer.pending_string_anaphora())?;
         desugarer.clear_pending_string_anaphora();
-        expr = core::lam(expr.smid(), binders, succ::succ(&expr)?);
+        expr = core::lam(expr.smid(), binders, succ::succ(&expr));
     }
 
     Ok(expr)
@@ -2548,7 +2548,7 @@ fn desugar_rowan_soup_inner(
 
                     // Feed into the generalised lookup handler
                     if lookup == PendingLookup::Dynamic {
-                        soup.push(dynamise::dynamise(&monadic_expr)?);
+                        soup.push(dynamise::dynamise(&monadic_expr));
                     } else if lookup == PendingLookup::Static {
                         soup.pop(); // remove dot
                         if let Some(dlet) = soup.pop() {
@@ -2688,7 +2688,7 @@ fn desugar_rowan_soup_inner(
             }
             _ => {
                 if lookup == PendingLookup::Dynamic {
-                    soup.push(dynamise::dynamise(&expr)?);
+                    soup.push(dynamise::dynamise(&expr));
                     lookup = PendingLookup::None;
                 } else if lookup == PendingLookup::Static {
                     soup.pop();
