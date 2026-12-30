@@ -199,6 +199,10 @@ jobs:
           EU_GC_VERIFY: "2"
           EU_GC_STRESS: "1"
           EU_GC_POISON: "1"
+          # Also collect at every 7th point where a `Rooted` built-in may be
+          # collected (docs/development/debugging.md). Every one is too slow
+          # for the whole harness: raise this if the job grows by 5 minutes.
+          EU_GC_INTRINSIC_COLLECT: "7"
 
   test-bytecode-blob:
     name: Bytecode + blob harness
