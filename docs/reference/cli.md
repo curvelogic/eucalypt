@@ -26,7 +26,7 @@ eu --help # lists command line options
 
 The `eu` command uses a subcommand structure for clarity and extensibility:
 
-```sh
+```text
 eu [GLOBAL_OPTIONS] [SUBCOMMAND] [SUBCOMMAND_OPTIONS] [FILES...]
 ```
 
@@ -49,9 +49,24 @@ eu [GLOBAL_OPTIONS] [SUBCOMMAND] [SUBCOMMAND_OPTIONS] [FILES...]
 
 When no subcommand is specified, `run` is used by default, so these are equivalent:
 
+<!-- doctest file=a.eu
+x: 1
+-->
+<!-- doctest file=a.yaml
+foo: bar
+-->
+<!-- doctest file=b.eu
+x: 42
+-->
+<!-- doctest file=a.txt
+a: 1
+-->
+<!-- doctest file=b.txt
+b: 1
+-->
 ```sh
-eu file.eu
-eu run file.eu
+eu a.eu
+eu run a.eu
 ```
 
 ## Inputs
@@ -104,7 +119,7 @@ overridden on an input by input basis using a `format@` prefix.
 For instance:
 
 ```sh
-eu yaml@a.txt json@- yaml@b.txt
+echo '{ "c": 1 }' | eu yaml@a.txt json@- yaml@b.txt
 ```
 
 ...will read YAML from `a.txt`, JSON from stdin and YAML from `b.txt`.
@@ -118,11 +133,11 @@ level.
 
 Suppose we have two inputs:
 
-```yaml
+```yaml,file=a.yaml
 foo: bar
 ```
 
-```eu
+```eu,file=b.eu
 x: 42
 ```
 
@@ -164,7 +179,7 @@ This can be useful for various reasons, particularly when:
 
 The full input syntax is therefore:
 
-```
+```text
 [name=][format@][URL/file]
 ```
 
@@ -199,16 +214,22 @@ that of the final input.
 So for instance:
 
 a.eu
-```eu
+```eu,file=a.eu
 x: 4
 y: 8
 ```
 
 b.eu
 
-```eu,notest
+<!-- doctest setup
+x: 4
+y: 8
+-->
+```eu,file=b.eu
 z: x + y
 ```
+
+<!-- doctest setup none -->
 
 ```sh
 eu a.eu b.eu
@@ -249,6 +270,14 @@ of sources files, typically specified by shell wildcards. To refer to
 this data we need to introduce a name for the collection of data.
 
 This is what the command line switch `--collect-as` / `-c` is for.
+Each input collected stands alone: it cannot use names from the others.
+Suppose `b.eu` is now:
+
+```eu,file=b.eu
+z: 12
+```
+
+then
 
 ```sh
 eu --collect-as inputs *.eu
@@ -307,10 +336,13 @@ names which contain `.`s.
 Output is rendered as YAML by default. Other formats can be specified
 using the `-x` command line option:
 
+<!-- doctest file=page.eu
+page: [:p, "hello"]
+-->
 ```sh
-eu -x json # for JSON
-eu -x text # for plain text
-eu -x html # for HTML
+eu -x json a.eu             # for JSON
+eu -x text a.eu             # for plain text
+eu -x html -e page page.eu  # for HTML
 ```
 
 JSON is such a common case that there is a shortcut: `-j`. See
@@ -329,6 +361,20 @@ potential export.
 To list the **targets** found in the specified inputs, use the
 `list-targets` subcommand.
 
+<!-- doctest file=file.eu
+` { doc: "A value" target: :my-target }
+x: 1
+-->
+<!-- doctest file=template.eu
+n: random.int(6, io.random).value
+-->
+<!-- doctest file=script.eu
+` :main
+main: { x: 1 }
+-->
+<!-- doctest file=lib/util.eu
+y: 1
+-->
 ```sh
 eu list-targets file.eu
 ```
@@ -337,7 +383,7 @@ eu list-targets file.eu
 together with `-e`, which is an error.
 
 ```sh
-eu -t my-target
+eu -t my-target file.eu
 ```
 
 If there is a **target** called "main" it will be used by default
@@ -362,7 +408,10 @@ $ aws s3api list-buckets | eu - -e 'Buckets map(lookup(:CreationDate)) head'
 
 ```console
 $ eu -e '{a: 1 b: 2 * 2}' -j
-{"a": 1, "b": 4}
+{
+  "a": 1,
+  "b": 4
+}
 ```
 
 ## Passing Arguments to Programs
@@ -380,7 +429,7 @@ $ eu -e 'io.args' -- foo bar baz
 
 This is useful for writing eucalypt scripts that accept parameters:
 
-```eu
+```eu,file=greet.eu
 # greet.eu
 name: io.args head-or("World")
 greeting: "Hello, {name}!"
@@ -389,12 +438,12 @@ greeting: "Hello, {name}!"
 ```console
 $ eu greet.eu -e greeting -- Alice
 ---
-Hello, Alice!
+"Hello, Alice!"
 ```
 
 Arguments are passed as strings. Use `num` to convert numeric arguments:
 
-```eu
+```eu,file=sum.eu
 # sum.eu
 total: io.args map(num) foldl((+), 0)
 ```
@@ -439,8 +488,13 @@ eu --allow-io script.eu
 Without this flag, any program that attempts to execute an IO action will fail
 with an error:
 
-```
-IO operations require the --allow-io (-I) flag
+```console,fails
+$ eu -e 'io.shell("echo hello")'
+error: IO operations are not permitted; use the --allow-io (-I) flag to enable
+  ┌─ 'io.shell("echo hello")':1:1
+  │
+1 │ io.shell("echo hello")
+  │ ^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ### Why this flag exists
@@ -505,7 +559,8 @@ stderr when the run ends (also when it fails or is interrupted):
 eu run --profile file.eu
 ```
 
-```
+<!-- notest: from a longer program than the one above -->
+```text,notest
 Profile: 920400 ticks, 160058 allocs, 32975520 bytes over 11 locations (top 5 by ticks)
          ticks      %       allocs      %          bytes      %  location
         220019  23.9%        20001  12.5%        8960704  27.2%  hot at prog.eu:1:19
@@ -852,7 +907,8 @@ The coverage report is informational: it exits 0 whatever the coverage.
 The `lsp` subcommand starts an LSP server for use with editors that
 support the Language Server Protocol (e.g., VS Code, Neovim):
 
-```sh
+<!-- notest: it runs until the editor stops it -->
+```sh,notest
 eu lsp
 ```
 
@@ -921,7 +977,7 @@ All existing command patterns continue to work unchanged:
 
 ```sh
 eu file.eu                   # Still works (uses run subcommand)
-eu -e "expression"           # Still works (uses run subcommand)
+eu -e "2 + 2"                # Still works (uses run subcommand)
 eu -j file.eu                # Still works (JSON output)
 eu -S -Q file.eu             # Still works (statistics, no prelude)
 ```

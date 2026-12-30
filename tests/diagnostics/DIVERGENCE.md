@@ -10,7 +10,7 @@ eu-9wq0s: the same program, the same mistake, two different answers.
 The full text of both renderings is in the fixture's `.snap` file under
 `tests/diagnostics/snapshots/`.
 
-**26 of 664 fixtures diverge.**
+**27 of 676 fixtures diverge.**
 
 | fixture | blob primary | source primary | blob trace | source trace |
 |---|---|---|---|---|
@@ -39,6 +39,7 @@ The full text of both renderings is in the fixture's `.snap` file under
 | `errors/619_random_int_bound_fraction` | user tests/harness/errors/619_random_int_bound_fraction.eu:2:4 | user tests/harness/errors/619_random_int_bound_fraction.eu:2:4 | 1 (1 user) | 1 (1 user) |
 | `errors/620_random_choice_empty` | user tests/harness/errors/620_random_choice_empty.eu:2:4 | user tests/harness/errors/620_random_choice_empty.eu:2:4 | 1 (1 user) | 1 (1 user) |
 | `errors/625_random_int_bound_too_large` | user tests/harness/errors/625_random_int_bound_too_large.eu:2:4 | user tests/harness/errors/625_random_int_bound_too_large.eu:2:4 | 1 (1 user) | 1 (1 user) |
+| `errors/656_map_values_of_a_looked_up_number` | user tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:13 | user tests/harness/errors/656_map_values_of_a_looked_up_number.eu:4:4 | 0 (0 user) | 0 (0 user) |
 | `errors/error_176` | user tests/harness/errors/error_176.eu:19:32 | user tests/harness/errors/error_176.eu:19:32 | 1 (1 user) | 0 (0 user) |
 
 ## Engine scope

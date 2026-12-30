@@ -31,6 +31,12 @@ eu version
 Pass a file in one format and specify the output format with `-x` or
 `-j`:
 
+<!-- doctest file=data.yaml
+a: 1
+-->
+<!-- doctest file=data.json
+{ "a": 1 }
+-->
 ```sh
 # YAML to JSON
 eu data.yaml -j
@@ -73,6 +79,9 @@ evaluate against the input data.
 
 Use `--` to separate `eu` flags from program arguments:
 
+<!-- doctest file=program.eu
+args: io.args
+-->
 ```sh
 eu program.eu -- arg1 arg2 arg3
 ```
@@ -246,9 +255,10 @@ age: data lookup-or(:age, 0) //=> 0
 
 Use `deep-find` for recursive key search:
 
-```eu,notest
+```eu
 # Finds all values for key "id" at any depth
-ids: data deep-find(:id)
+data: { id: 1 child: { id: 2 name: "x" } }
+ids: data deep-find(:id) //=> [1, 2]
 ```
 
 Use `lookup-path` for a known sequence of keys:
@@ -277,7 +287,7 @@ For sorting by a key, use `sort-by-str` or `sort-by-num`:
 ```eu
 people: [{ name: "Zoe" age: 25 }, { name: "Amy" age: 30 }]
 by-name: people sort-by-str(.name)
-youngest: (by-name head).name //=> "Amy"
+first: (by-name head).name //=> "Amy"
 ```
 
 ### How do I work with dates?
@@ -309,7 +319,7 @@ result: square(5) //=> 25
 Metadata can be a string (documentation) or a block with structured
 data:
 
-```eu,notest
+```eu
 ` { doc: "Custom operator" associates: :left precedence: 75 }
 (l <+> r): l + r
 ```
@@ -318,7 +328,10 @@ data:
 
 Imports are specified in declaration metadata using the `import` key:
 
-```eu,notest
+<!-- doctest file=helpers.eu
+helper-function(x): x + 1
+-->
+```eu
 { import: "helpers.eu" }
 
 result: helper-function(42)
@@ -326,7 +339,10 @@ result: helper-function(42)
 
 For named imports (scoped access):
 
-```eu,notest
+<!-- doctest file=config.eu
+host: "localhost"
+-->
+```eu
 { import: "cfg=config.eu" }
 
 host: cfg.host
@@ -358,10 +374,13 @@ check2: x //=? (> 0)
 Use `io.random` for a stream of random floats, or pass `--seed` for
 reproducible output:
 
-```eu,notest
+```eu
 die: random.int(6, io.random).value + 1
 ```
 
+<!-- doctest file=game.eu
+die: random.int(6, io.random).value + 1
+-->
 ```sh
 eu --seed 42 game.eu
 ```

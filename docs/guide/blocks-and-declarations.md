@@ -67,8 +67,13 @@ expressions.
 A block, or a file, declares each key once. A key (a property,
 function or operator) declared twice in one block is an error:
 
-```eu,notest
-{ a: 1 a: 2 }  # error: duplicate key in block: 'a'
+```eu,fails
+{ a: 1 a: 2 }
+```
+
+```text
+error: duplicate key in block: 'a'
+...
 ```
 
 To replace a key's value, merge another block over it
@@ -147,7 +152,7 @@ result: double(21)
 ```
 
 ```yaml
-message: Hello, World!
+message: "Hello, World!"
 result: 42
 ```
 
@@ -174,8 +179,8 @@ pair: 1 <+> 2
 
 ```yaml
 pair:
-- 1
-- 2
+  - 1
+  - 2
 ```
 
 Prefix and postfix unary operators are also possible:

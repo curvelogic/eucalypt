@@ -84,11 +84,12 @@ into a lambda.
 So an expression that refers `_0` and `_1` actually defines a function
 accepting two parameters:
 
-```eu,notest
+```eu
+f(x, y): x + 2 * y
 xs: zip-with(f, [1, 2, 3], [1, 2, 3]) //=> [3, 6, 9]
 
 # or more succinctly
-xs: zip-with(_0 + 2 * _1, [1, 2, 3], [1, 2, 3]) //=> [3, 6, 9]
+ys: zip-with(_0 + 2 * _1, [1, 2, 3], [1, 2, 3]) //=> [3, 6, 9]
 ```
 
 > **Warning:** Anaphora are intended for use in simple cases where
@@ -203,8 +204,13 @@ An attempt to define this using expression anaphora would fail. This
 is an error, because each `_` is alone as the value of a declaration inside
 the block, which is not a function of its own:
 
-```eu,notest
-f: {x: _ y: _ }   # error: anonymous function parameter ('_') is out of scope
+```eu,fails
+f: {x: _ y: _ }
+```
+
+```text
+error: anonymous function parameter ('_') is out of scope
+...
 ```
 
 Instead, you can use *block anaphora* which are scoped by the block

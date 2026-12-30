@@ -1,0 +1,33 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/654_values_of_a_computed_list
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/654_values_of_a_computed_list.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/654_values_of_a_computed_list.eu:3:22
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: type mismatch calling 'values'
+  ┌─ tests/harness/errors/654_values_of_a_computed_list.eu:3:11
+  │
+3 │ r: [1, 2] map(_ + 1) values
+  │           ^^^^^^^^^^ expected block(a), found [a]
+
+error[EU-EVAL-TYPE]: type mismatch: expected block, found list
+  ┌─ tests/harness/errors/654_values_of_a_computed_list.eu:3:22
+  │
+3 │ r: [1, 2] map(_ + 1) values
+  │           ---------- ^^^^^^
+  │           │
+  │           expected block(a), found [a]

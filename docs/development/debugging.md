@@ -4,6 +4,10 @@ This page documents the debugging and diagnostic tools available for
 eucalypt developers. These are primarily useful when investigating GC
 bugs, runtime errors, compiler issues, or performance problems.
 
+<!-- doctest file=myfile.eu
+x: 1
+-->
+
 ## Environment Variables
 
 ### GC Debugging
@@ -134,7 +138,7 @@ Trace all `io.shell` and `io.exec` commands to stderr before
 execution. Shows the command string and whether stdin is piped. Also
 traces exit codes on completion and errors on failure.
 
-```
+```text
 IO TRACE: shell "echo hello"
 IO TRACE: -> exit 0
 IO TRACE: exec "ls" ["-la"]
@@ -156,7 +160,7 @@ exist to tell them apart, and to force the fork path in tests.
 
 Report to stderr which path each `par-*` call took, and why:
 
-```
+```text
 par-map: 20000 elements — forked 13 workers
 par-sum: 12 elements — sequential (below threshold)
 par-max: 4096 elements — sequential (process is not a declared fork-safe host)
@@ -191,7 +195,7 @@ worker-side code untestable by comparing output, because a worker that crashes
 still yields the right result and exit code. `EU_PP_STRICT=1` removes the
 safety net so a test (or a person) can see the fault:
 
-```
+```text
 par-map: the parallel path failed (parallel worker 0 failed) and EU_PP_STRICT=1
 forbids the sequential fallback
 ```

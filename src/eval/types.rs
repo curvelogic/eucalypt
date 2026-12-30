@@ -23,6 +23,8 @@ pub enum IntrinsicType {
     Stream,
     /// A type written as data (`s"…"`).
     TypeData,
+    /// A clause of `cond`: `condition => result`.
+    Clause,
     List(Box<IntrinsicType>),
     Function(Box<IntrinsicType>, Box<IntrinsicType>),
     Record(HashMap<String, IntrinsicType>),
@@ -73,6 +75,7 @@ impl IntrinsicType {
             IntrinsicType::RandomStream => "random number stream",
             IntrinsicType::Stream => "stream",
             IntrinsicType::TypeData => "type data",
+            IntrinsicType::Clause => "clause",
             IntrinsicType::List(item) if **item == IntrinsicType::Any => "list",
             IntrinsicType::Record(fields) if fields.is_empty() => "block",
             _ => return None,

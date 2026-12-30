@@ -12,11 +12,55 @@ In this chapter you will learn:
 Import another eucalypt file using the `import` key in declaration
 metadata:
 
-```eu,notest
+<!-- doctest file=helpers.eu
+helper-function(x): x + 1
+helper(x): x + 1
+-->
+<!-- doctest file=config.eu
+host: "localhost"
+port: 80
+config-value: 41
+-->
+<!-- doctest file=math.eu
+advanced-calculation(x): x * x
+-->
+<!-- doctest file=production.yaml
+host: prod.example.com
+port: 443
+-->
+<!-- doctest file=records.yaml
+- id: 1
+- id: 2
+-->
+<!-- doctest file=records.txt
+- id: 1
+-->
+<!-- doctest file=a=b.csv
+x
+1
+-->
+<!-- doctest file=transactions.csv
+amount
+10
+20
+-->
+<!-- doctest file=local-config.eu
+local-setting: 1
+-->
+<!-- doctest file=events.jsonl
+{"id": 1}
+-->
+<!-- doctest file=data.yaml
+items: [1, 2]
+-->
+<!-- doctest file=transform.eu
+n: items count
+-->
+```eu
 { import: "helpers.eu" }
 
 # Names from helpers.eu are now available
-result: helper-function(42)
+result: helper-function(42)  # => 43
 ```
 
 When the metadata is at unit level (the first item in the file), the
@@ -27,7 +71,7 @@ imported names are available throughout the entire file.
 Imports can be scoped to a specific declaration, limiting where the
 imported names are visible:
 
-```eu,notest
+```eu
 ` { import: "math.eu" }
 calculations: {
   # Names from math.eu are available only within this block
@@ -41,7 +85,7 @@ calculations: {
 
 Give an import a name to access its contents under a namespace:
 
-```eu,notest
+```eu
 { import: "cfg=config.eu" }
 
 host: cfg.host
@@ -51,17 +95,18 @@ port: cfg.port
 This is especially useful when importing data files that might contain
 names which clash with your own:
 
-```eu,notest
+```eu
 { import: "prod=production.yaml" }
 
 url: "https://{prod.host}:{prod.port}"
+# => "https://prod.example.com:443"
 ```
 
 ## Importing Multiple Files
 
 Supply a list to import several files at once:
 
-```eu,notest
+```eu
 { import: ["helpers.eu", "config.eu"] }
 
 result: helper(config-value)
@@ -69,7 +114,7 @@ result: helper(config-value)
 
 Named and unnamed imports can be mixed:
 
-```eu,notest
+```eu
 { import: ["helpers.eu", "cfg=config.eu"] }
 
 result: helper(cfg.port)
@@ -80,22 +125,22 @@ result: helper(cfg.port)
 Eucalypt can import files in any supported format. The format is
 inferred from the file extension:
 
-```eu,notest
+```eu
 { import: "data=records.yaml" }
 
-first-record: data head
+first-record: data head  # => { id: 1 }
 ```
 
 You can override the format when the extension is misleading:
 
-```eu,notest
+```eu
 { import: "data=yaml@records.txt" }
 ```
 
 An `=` or `@` after a `/` belongs to the path. For a file in the same
 directory whose own name contains one, begin the path with `./`:
 
-```eu,notest
+```eu
 { import: "data=./a=b.csv" }
 ```
 
@@ -104,10 +149,10 @@ directory whose own name contains one, begin the path with `./`:
 Some formats (CSV, JSON Lines, text) produce lists rather than blocks.
 These **must** be given a name:
 
-```eu,notest
+```eu
 { import: "rows=transactions.csv" }
 
-total: rows map(.amount num) foldl(+, 0)
+total: rows map(.amount num) foldl(+, 0)  # => 30
 ```
 
 ## Only Metadata Imports
@@ -123,7 +168,7 @@ rule: { import: "goods" rate: 0.2 }
 
 Imports can be placed at any level of nesting:
 
-```eu,notest
+```eu
 deep: {
   nested: {
     ` { import: "local-config.eu" }
@@ -179,7 +224,7 @@ deep the chain goes.
 
 Suppose your project is laid out as follows:
 
-```
+```text
 project/
   main.eu
   lib/
@@ -190,16 +235,26 @@ project/
 
 `main.eu` can import `lib/utils.eu` using a path relative to itself:
 
-```eu,notest
+<!-- doctest file=lib/utils.eu
+{ import: "helpers/misc.eu" }
+util-function(x): misc-helper(x)
+-->
+<!-- doctest file=lib/helpers/misc.eu
+misc-helper(x): x * 2
+-->
+<!-- doctest file=helpers/misc.eu
+misc-helper(x): x * 2
+-->
+```eu
 { import: "lib/utils.eu" }
 
-result: util-function(42)
+result: util-function(42)  # => 84
 ```
 
 `lib/utils.eu` can import from `lib/helpers/misc.eu` using a path relative to
 *its own* location:
 
-```eu,notest
+```eu
 { import: "helpers/misc.eu" }
 
 util-function(x): misc-helper(x)
@@ -214,6 +269,7 @@ projects that rely on `-L` continue to work without modification.
 Import eucalypt code directly from a git repository. This is useful
 for sharing libraries without manually managing local copies:
 
+<!-- notest: needs the network -->
 ```eu,notest
 { import: { git: "https://github.com/user/eu-lib"
             commit: "abc123def456"
@@ -232,6 +288,7 @@ so a multi-file library works exactly as it would via a simple import.
 Like a simple import, a git import can be namespaced by prefixing the
 repository-relative path with `name=`:
 
+<!-- notest: needs the network -->
 ```eu,notest
 { import: { git: "https://github.com/user/eu-lib"
             commit: "abc123def456"
@@ -242,6 +299,7 @@ result: lib.lib-function(42)
 
 Multiple git imports can be listed alongside simple imports:
 
+<!-- notest: needs the network -->
 ```eu,notest
 { import: [
   "local.eu",
@@ -255,7 +313,7 @@ Multiple git imports can be listed alongside simple imports:
 
 For large files, streaming imports read data lazily:
 
-```eu,notest
+```eu
 { import: "events=jsonl-stream@events.jsonl" }
 
 recent: events take(100)
@@ -292,7 +350,7 @@ system.
 
 ## Practical Example: Configuration Layering
 
-```eu,notest
+```eu,file=base.eu
 # base.eu
 defaults: {
   host: "0.0.0.0"
@@ -301,7 +359,7 @@ defaults: {
 }
 ```
 
-```eu,notest
+```eu
 # deploy.eu
 { import: "base.eu" }
 
