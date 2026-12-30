@@ -484,7 +484,15 @@ polymorphically, so passing the wrong type triggers a warning:
 
 ```eu,warns
 my-for: monad({bind(m, f): m mapcat(f), return(v): [v]})
-bad(m): m my-for.map(true)   # warning: expected a → b, found bool
+bad(m): m my-for.map(true)
+```
+
+```text
+...
+2 │ bad(m): m my-for.map(true)
+...
+  │                      ^^^^ expected a → b, found bool
+...
 ```
 
 **Important**: write a type as an `s"…"` string. Braces in it are part of
@@ -512,7 +520,13 @@ as total:
 
 ```eu,warns
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number!
+result: [1, 2, 3] nth(0)
+```
+
+```text
+...
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number!
+...
 ```
 
 **Flow-sensitive narrowing**: when a type-predicate test (`number?`,
@@ -1878,6 +1892,11 @@ This most often bites function parameters:
 shell-spec(cmd): { :io-shell cmd: cmd, timeout: 30 }
 ```
 
+```text
+error: binding 'cmd' refers to itself — this will always diverge
+...
+```
+
 ```eu
 # CORRECT — use a different name so the parameter isn't shadowed
 shell-spec(c): { :io-shell cmd: c, timeout: 30 }
@@ -1894,6 +1913,11 @@ bindings, use a `:let` block:
 ```eu,fails
 # WRONG — 'let' is just a prelude value
 result: let x: 1 in x + 2
+```
+
+```text
+error: unresolved variable 'in'
+...
 ```
 
 ```eu
@@ -2075,13 +2099,30 @@ See the [Advent of Code cookbook](../guide/advent-of-code.md#loops-with-a-lazy-a
 
 ## 6. Quick CLI Reference
 
-<!-- notest: names files that stand for the reader's own -->
-```sh,notest
+<!-- doctest file=file.eu
+` :target
+target: { a: 1 }
+` { target: :test-target }
+test-target: { RESULT: :PASS }
+-->
+<!-- doctest file=data.yaml
+count: 2
+-->
+<!-- doctest file=transform.eu
+double: count * 2
+-->
+<!-- doctest file=data.json
+{ "port": 80 }
+-->
+<!-- doctest file=app.eu
+port: name.port
+-->
+```sh
 eu file.eu                  # Evaluate, output YAML
 eu -j file.eu               # Output JSON
 eu -x toml file.eu          # Output TOML
 eu -x text file.eu          # Output plain text
-eu -e 'expression'          # Evaluate inline expression
+eu -e '1 + 2'               # Evaluate inline expression
 eu data.yaml transform.eu   # Names in data.yaml are visible in transform.eu; renders transform.eu
 eu name=data.json app.eu    # Named input
 eu -t target file.eu        # Render specific target

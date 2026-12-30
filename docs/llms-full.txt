@@ -17009,7 +17009,15 @@ polymorphically, so passing the wrong type triggers a warning:
 
 ```eu,warns
 my-for: monad({bind(m, f): m mapcat(f), return(v): [v]})
-bad(m): m my-for.map(true)   # warning: expected a → b, found bool
+bad(m): m my-for.map(true)
+```
+
+```text
+...
+2 │ bad(m): m my-for.map(true)
+...
+  │                      ^^^^ expected a → b, found bool
+...
 ```
 
 **Important**: write a type as an `s"…"` string. Braces in it are part of
@@ -17036,7 +17044,13 @@ as total:
 
 ```eu,warns
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number!
+result: [1, 2, 3] nth(0)
+```
+
+```text
+...
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number!
+...
 ```
 
 **Flow-sensitive narrowing**: when a type-predicate test (`number?`,
@@ -18367,6 +18381,11 @@ This most often bites function parameters:
 shell-spec(cmd): { :io-shell cmd: cmd, timeout: 30 }
 ```
 
+```text
+error: binding 'cmd' refers to itself — this will always diverge
+...
+```
+
 ```eu
 # CORRECT — use a different name so the parameter isn't shadowed
 shell-spec(c): { :io-shell cmd: c, timeout: 30 }
@@ -18383,6 +18402,11 @@ bindings, use a `:let` block:
 ```eu,fails
 # WRONG — 'let' is just a prelude value
 result: let x: 1 in x + 2
+```
+
+```text
+error: unresolved variable 'in'
+...
 ```
 
 ```eu
@@ -18564,12 +18588,12 @@ See the [Advent of Code cookbook](../guide/advent-of-code.md#loops-with-a-lazy-a
 
 ## 6. Quick CLI Reference
 
-```sh,notest
+```sh
 eu file.eu                  # Evaluate, output YAML
 eu -j file.eu               # Output JSON
 eu -x toml file.eu          # Output TOML
 eu -x text file.eu          # Output plain text
-eu -e 'expression'          # Evaluate inline expression
+eu -e '1 + 2'               # Evaluate inline expression
 eu data.yaml transform.eu   # Names in data.yaml are visible in transform.eu; renders transform.eu
 eu name=data.json app.eu    # Named input
 eu -t target file.eu        # Render specific target
@@ -21721,14 +21745,14 @@ an error instead:
 ```console,fails
 $ eu -e '"{42}"'
 error: this partial application supplies 1 and leaves 42 of 43 arguments, but the limit is 16 of each
- = pass the remaining arguments in the same call, or take some of them together in a list or block
+...
 ```
 
 **Fixes**:
 
 ```eu
 # Literal braces — double them
-answer: "the answer is {{42}}"   
+answer: "the answer is {{42}}"
 
 # Interpolate the number 42 — bind it to a name first
 n: 42
@@ -21943,7 +21967,6 @@ block immediately to its left:
 
 # Parenthesised expression scoped over the block's bindings
 { x: 1, y: 2 }.(x + y)    # => 3
-
 ```
 
 The same syntax is used for the return expression of an IO monadic block:

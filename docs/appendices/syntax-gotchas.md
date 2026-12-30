@@ -317,14 +317,14 @@ an error instead:
 ```console,fails
 $ eu -e '"{42}"'
 error: this partial application supplies 1 and leaves 42 of 43 arguments, but the limit is 16 of each
- = pass the remaining arguments in the same call, or take some of them together in a list or block
+...
 ```
 
 **Fixes**:
 
 ```eu
 # Literal braces — double them
-answer: "the answer is {{42}}"   
+answer: "the answer is {{42}}"
 
 # Interpolate the number 42 — bind it to a name first
 n: 42
@@ -539,7 +539,6 @@ block immediately to its left:
 
 # Parenthesised expression scoped over the block's bindings
 { x: 1, y: 2 }.(x + y)    # => 3
-
 ```
 
 The same syntax is used for the return expression of an IO monadic block:
