@@ -21,6 +21,7 @@ use crate::{
             symbol::SymbolId,
             syntax::{Native, Ref},
         },
+        types::IntrinsicType,
     },
 };
 
@@ -30,6 +31,7 @@ use super::{
     panic::Panic,
     support::{
         call, data_list_arg, machine_return_bool, machine_return_symbol_block_pair_closure_list,
+        wrong_type,
     },
     syntax::{
         dsl::{self},
@@ -341,21 +343,36 @@ impl CustomWrapper for Elements {
             1, // [block]
             letrec_(
                 vec![map_list], // [map_list] [block]
-                // No fallback: the machine reports any other value as a type
-                // mismatch that says what was found.
-                switch(
+                case(
                     local(1),
                     vec![(
                         DataConstructor::Block.tag(), // [list index]  [map_list] [block]
                         app(lref(2), vec![lref(0), lref(2)]),
                     )],
+                    // Not a block: the intrinsic itself says what was found.
+                    app_bif(self.bif_index(), vec![lref(0)]),
                 ),
             ),
         )
     }
 }
 
-impl StgIntrinsic for Elements {}
+impl StgIntrinsic for Elements {
+    /// The wrapper takes a block apart itself, so this runs only for an
+    /// argument that is not one, and reports it. A failed `.` lookup never
+    /// comes here, so the error carries no advice about `.`.
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let value = machine.resolve_closure(view, &args[0])?;
+        let block = IntrinsicType::Record(Default::default());
+        Err(wrong_type(machine, view, &value, block))
+    }
+}
 
 impl CallGlobal1 for Elements {}
 

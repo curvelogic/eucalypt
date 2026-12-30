@@ -550,22 +550,6 @@ impl BcMachineState {
         }
     }
 
-    /// Go back to a `case` that has no branch for its value, before raising
-    /// the error that says so at `location`.
-    ///
-    /// [`Self::env_trace`] reads the environment of the current closure, which
-    /// is the value found. That environment says where the value was made; the
-    /// failure is in the code that looked at it. So where `location` is not in
-    /// a user's file, and the diagnostic must borrow one from the trace, the
-    /// trace is taken from the environment of the `case`, as it would be had a
-    /// fallback raised the error. The closure is never run, so its code is
-    /// `NO_BRANCH`.
-    fn enter_unmatched_case(&mut self, location: Smid, environment: RefPtr<BcEnvFrame>) {
-        if !self.is_user_location(location) {
-            self.current = BcValue::Closure(BcClosure::new(NO_BRANCH, environment));
-        }
-    }
-
     /// Collect the annotation trace of the environment chain currently in
     /// scope, for error diagnostics: the environment of the closure being
     /// evaluated. The current value is that closure while an op or BIF is executing; a
@@ -1683,7 +1667,6 @@ pub fn return_data(
                 } else {
                     state.annotation
                 };
-                state.enter_unmatched_case(ann, environment);
                 return Err(ExecutionError::NoBranchForDataTag(ann, tag, expected));
             }
         }
@@ -1718,7 +1701,6 @@ pub fn return_data(
                 } else {
                     state.annotation
                 };
-                state.enter_unmatched_case(ann, environment);
                 return Err(ExecutionError::NoBranchForDataTag(ann, tag, expected));
             }
         }
@@ -2029,7 +2011,6 @@ pub fn return_native(
                 } else {
                     state.annotation
                 };
-                state.enter_unmatched_case(ann, environment);
                 return Err(ExecutionError::NoBranchForNative(
                     ann,
                     Box::new((
@@ -2064,7 +2045,6 @@ pub fn return_native(
                 } else {
                     state.annotation
                 };
-                state.enter_unmatched_case(ann, environment);
                 return Err(ExecutionError::NoBranchForNative(
                     ann,
                     Box::new((
@@ -2232,7 +2212,6 @@ pub fn return_fun(
                 } else {
                     state.annotation
                 };
-                state.enter_unmatched_case(ann, environment);
                 // Carry the function's own location (eu-oaz72.151).
                 return Err(ExecutionError::CannotReturnFunToCase(
                     ann,
@@ -2263,7 +2242,6 @@ pub fn return_fun(
                 } else {
                     state.annotation
                 };
-                state.enter_unmatched_case(ann, environment);
                 // Carry the function's own location (eu-oaz72.151).
                 return Err(ExecutionError::CannotReturnFunToCase(
                     ann,

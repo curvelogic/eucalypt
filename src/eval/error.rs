@@ -272,33 +272,6 @@ fn type_mismatch_notes(
         (Array, List(_)) => vec!["to make an array from a list, use 'arr.of'".to_string()],
         (Vec, List(_)) => vec!["to make a vec from a list, use 'vec.of'".to_string()],
         (Set, List(_)) => vec!["to make a set from a list, use 'set.of'".to_string()],
-        // The '.' notes need a '.' lookup in the source (eu-oaz72.28).
-        (Record(_), _) if !ev.has_lookup() => vec![],
-        (Record(_), List(_)) => vec![
-            "the '.' operator performs key lookup on blocks, not lists".to_string(),
-            "for lists, use the index operator for indexing (e.g. xs index 0) or \
-             pipeline functions like 'head', 'nth'"
-                .to_string(),
-            "to extract a field from every item in a list of blocks, \
-             use 'map', e.g. 'records map(.name)' or 'map(.name, records)'"
-                .to_string(),
-        ],
-        (Record(_), Number) => vec![
-            "the '.' operator performs key lookup on blocks; \
-             numbers do not have fields"
-                .to_string(),
-            "to apply a function to a number, use pipeline catenation, \
-             e.g. 'x abs' or 'x negate' instead of 'x.abs'"
-                .to_string(),
-        ],
-        (Record(_), String) => vec![
-            "the '.' operator performs key lookup on blocks; \
-             strings do not have fields"
-                .to_string(),
-            "to apply string functions, use pipeline catenation, \
-             e.g. 'x str.to-upper' or 'str.to-lower(x)' instead of 'x.upper'"
-                .to_string(),
-        ],
         (Number, Record(_)) => vec![
             "blocks (structured values) cannot be used in arithmetic".to_string(),
             "did you mean to access a specific field? use 'block.field' to extract a value \
@@ -739,40 +712,32 @@ fn format_not_value(context: &str) -> String {
 /// under the diagnostic's primary label, or nothing when no source text is
 /// available. A hint that guesses at a cause is shown only when its
 /// evidence is present.
-struct Evidence<'a> {
-    label: Option<LabelSource<'a>>,
-    /// The label is the error's own location, not one borrowed from a trace.
-    own_location: bool,
-}
+struct Evidence<'a>(Option<LabelSource<'a>>);
 
 impl Evidence<'_> {
     /// The labelled line contains the operator `op`.
     fn line_has_operator(&self, op: &str) -> bool {
-        self.label.as_ref().is_some_and(|s| s.line_has_operator(op))
+        self.0.as_ref().is_some_and(|s| s.line_has_operator(op))
     }
 
     /// The labelled line contains `word` as a whole identifier.
     fn line_has_word(&self, word: &str) -> bool {
-        self.label.as_ref().is_some_and(|s| s.line_has_word(word))
+        self.0.as_ref().is_some_and(|s| s.line_has_word(word))
     }
 
     /// The labelled line uses `name` bare — as a name not followed by
     /// `.` — as in `str(x)`, `x str` or `x.str`, but not `str.of`.
     fn uses_bare(&self, name: &str) -> bool {
-        self.label
+        self.0
             .as_ref()
             .is_some_and(|s| evidence::uses_bare(s.line, name))
     }
 
-    /// The value found is looked up with '.': `x.name`, `"abc".upper`,
+    /// The labelled value is looked up with '.': `x.name`, `"abc".upper`,
     /// or `[1, 2]` followed by `.name` on a continuation line. A namespace
-    /// call elsewhere on the line, such as `str.of`, is not evidence. Nor is
-    /// a lookup after a label borrowed from a trace: it follows a pending
-    /// call, not the value that failed.
+    /// call elsewhere on the line, such as `str.of`, is not evidence.
     fn has_lookup(&self) -> bool {
-        self.label
-            .as_ref()
-            .is_some_and(|s| s.holds_lookup() || (self.own_location && s.is_looked_up()))
+        self.0.as_ref().is_some_and(LabelSource::is_looked_up)
     }
 }
 
@@ -840,12 +805,12 @@ fn not_callable_notes(actual_type: &str, ev: &Evidence) -> Vec<String> {
             "for the first element use 'list head'; for the rest use 'list tail'".to_string(),
         );
     }
-    let label = ev.label.as_ref().map_or("", |s| s.text().trim());
+    let label = ev.0.as_ref().map_or("", |s| s.text().trim());
     if evidence::is_operator(label) {
         notes.push(format!(
             "note: the value called here is the result of '{label}'"
         ));
-    } else if let Some(source) = ev.label.as_ref() {
+    } else if let Some(source) = ev.0.as_ref() {
         // A literal called because it follows another expression: `x 5`.
         if evidence::is_literal(label) && evidence::ends_with_value(source.before()) {
             notes.push(format!(
@@ -931,7 +896,7 @@ fn lone_anaphor_note(
         // kept even when the call spans lines, and comments are dropped.
         Some(crate::common::evidence::one_line(text))
     };
-    // A rejected dict key or set element is one argument only: keep the
+    // A rejected function, dict key or set element is one argument only: keep the
     // anaphor whose identity function is the rejected value, so another
     // argument that evaluated to a function is not blamed on an anaphor
     // (eu-fnhjw, eu-sskt1). Each such identity function carries an
@@ -940,6 +905,14 @@ fn lone_anaphor_note(
     let rejected = match inner {
         ExecutionError::BadDictKey(_, _, function) => *function,
         ExecutionError::InvalidElement(_, detail) => detail.2,
+        // The function's own location, which `blame_operand` has by now made
+        // the location of the error if it lies in a user file (eu-xind0.9):
+        // `(+ 1) map-keys(_)` fails for `(+ 1)`, not for the anaphor.
+        ExecutionError::UnexpectedFunction(location, _, operand) => Some(if operand.is_valid() {
+            *operand
+        } else {
+            *location
+        }),
         _ => None,
     };
     let lone: Vec<(usize, Smid)> = match rejected {
@@ -2199,10 +2172,7 @@ impl ExecutionError {
             diag = diag.with_notes(dump);
         }
 
-        let ev = Evidence {
-            label: files.and_then(|f| LabelSource::of(&diag, f)),
-            own_location: error_has_user_file,
-        };
+        let ev = Evidence(files.and_then(|f| LabelSource::of(&diag, f)));
         let catenation = files.and_then(|f| catenation_operand_note(inner, source_map, f));
         let lone_anaphor =
             files.and_then(|f| lone_anaphor_note(inner, primary_file_span, source_map, f));

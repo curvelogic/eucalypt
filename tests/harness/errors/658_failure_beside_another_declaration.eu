@@ -1,0 +1,5 @@
+ys: [5, 6] map(_ + 1)
+
+# The call that failed is blamed, not the declaration above.
+` :main
+r: [1, 2] map({x: 1})

@@ -10608,6 +10608,30 @@ pub fn test_error_657_section_lookup_on_a_number() {
     run_error_test(&error_opts("657_section_lookup_on_a_number.eu"));
 }
 
+/// An error in one declaration is not blamed on another.
+#[test]
+pub fn test_error_658_failure_beside_another_declaration() {
+    run_error_test(&error_opts("658_failure_beside_another_declaration.eu"));
+}
+
+/// A section that is never applied is not blamed in a note.
+#[test]
+pub fn test_error_659_map_values_with_a_section() {
+    run_error_test(&error_opts("659_map_values_with_a_section.eu"));
+}
+
+/// Nor is a `.` lookup of the result of the call that failed.
+#[test]
+pub fn test_error_660_elements_then_a_lookup() {
+    run_error_test(&error_opts("660_elements_then_a_lookup.eu"));
+}
+
+/// Nor is a lone anaphor, when another argument is the function at fault.
+#[test]
+pub fn test_error_661_function_beside_a_lone_anaphor() {
+    run_error_test(&error_opts("661_function_beside_a_lone_anaphor.eu"));
+}
+
 #[test]
 pub fn test_360_loop_state_retention() {
     run_test(&opts("360_loop_state_retention.eu"));

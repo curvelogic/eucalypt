@@ -84,33 +84,15 @@ impl<'a> LabelSource<'a> {
             .any(|&(k, t)| k == OPERATOR_IDENTIFIER && t == op)
     }
 
-    /// Whether the label holds the lookup with `.` that the error is about:
-    /// one that ends it (`x.name`, `{x.name}`) or a section (`map(.name)`).
-    /// Any other made an operand of the labelled call, as in `keys(x.name)`
-    /// or `x.name map-values(f)`.
-    pub fn holds_lookup(&self) -> bool {
-        let labelled = tokens(self.text());
-        let ends_at = match labelled.last() {
-            Some(&(CLOSE_BRACE, _)) => labelled.len() - 1,
-            _ => labelled.len(),
-        };
-        // A lookup inside the label needs something before its '.'.
-        labelled[..ends_at]
-            .windows(3)
-            .enumerate()
-            .any(|(at, triple)| {
-                is_lookup(&triple[1..])
-                    && (at + 3 == ends_at
-                        || matches!(triple[0].0, OPEN_PAREN | OPEN_PAREN_APPLY | COMMA))
-            })
-    }
-
-    /// Whether a lookup with `.` follows the label, on the same line or a
+    /// Whether the labelled value is looked up with `.`: the label holds
+    /// a lookup (`x.name`), or is followed by one, on the same line or a
     /// continuation line (`"abc".upper`, `[1, 2]` then `  .name`). A
     /// namespace call elsewhere on the line, such as `str.of`, is not
     /// a lookup on the labelled value.
     pub fn is_looked_up(&self) -> bool {
-        tokens(self.following).get(..2).is_some_and(is_lookup)
+        // A lookup inside the label needs a value before its '.'.
+        tokens(self.text()).windows(2).skip(1).any(is_lookup)
+            || tokens(self.following).get(..2).is_some_and(is_lookup)
     }
 }
 
@@ -334,26 +316,6 @@ mod tests {
         assert!(is_lookup(&tokens(".name")));
         assert!(!is_lookup(&tokens(".5")));
         assert!(!is_lookup(&tokens("{a: 1}")[..2]));
-    }
-
-    #[test]
-    fn lookups_held_by_a_label() {
-        let held = |text: &str| {
-            LabelSource {
-                line: text,
-                start: 0,
-                end: text.len(),
-                following: "",
-            }
-            .holds_lookup()
-        };
-        assert!(held("x.name"));
-        assert!(held("{x.name}"));
-        assert!(held("map(.name)"));
-        assert!(held("map(.inner.name)"));
-        assert!(!held("keys(x.name)"));
-        assert!(!held("x.name map-values(_ + 1)"));
-        assert!(!held(".name"));
     }
 
     #[test]
