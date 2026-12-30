@@ -1730,6 +1730,7 @@ pub fn return_data(
         }
         BcContinuation::ApplyTo {
             args: apply_args,
+            callable_meta,
             annotation,
         } => {
             // Block application: blocks are callable as functions, delegating
@@ -1737,12 +1738,34 @@ pub fn return_data(
             // semantics. Append the block (the callable, held in
             // `state.current`) as MERGE's final argument, re-push the ApplyTo,
             // and enter MERGE — it is then applied to [applied-args…, block].
+            // Any metadata taken off the block on the way here goes back on
+            // it, as what becomes of it is for MERGE to say.
             if tag == DataConstructor::Block.tag() {
-                let block_val = state.current.clone();
+                let mut block_val = state.current.clone();
+                // The first layer of the chain is the innermost, so goes back on
+                // first; the chain ends at the root frame, which is empty. Step
+                // from frame to frame, as `get(layer)` would walk the chain from
+                // its head for each layer.
+                let mut next = callable_meta;
+                while let Some(frame) = next {
+                    let frame = view.scoped(frame);
+                    let Some(meta) = frame.get(&view, 0) else {
+                        break;
+                    };
+                    let env = view.frame_from_values(
+                        [meta, block_val].into_iter(),
+                        2,
+                        state.root_env,
+                        annotation,
+                    )?;
+                    block_val = BcValue::Closure(BcClosure::new(prog.meta_template, env));
+                    next = frame.next_frame();
+                }
                 let mut merged: Vec<BcValue> = apply_args.as_slice().to_vec();
                 merged.push(block_val);
                 state.stack.push(BcContinuation::ApplyTo {
                     args: Array::from_slice(&view, &merged)?,
+                    callable_meta: None,
                     annotation,
                 });
                 // Restore the application-site annotation so any type-mismatch
@@ -2178,7 +2201,9 @@ pub fn return_fun(
     })?;
 
     match cont {
-        BcContinuation::ApplyTo { args, annotation } => {
+        BcContinuation::ApplyTo {
+            args, annotation, ..
+        } => {
             // Restore the application-site annotation before applying, as
             // `Branch` does on resuming its alternatives: evaluating the
             // callable (a thunk such as `arr.get`'s block lookup) may leave
@@ -2203,6 +2228,7 @@ pub fn return_fun(
                     state.current = BcValue::Closure(view.saturate(&fun, quorum)?);
                     state.stack.push(BcContinuation::ApplyTo {
                         args: Array::from_slice(&view, surplus)?,
+                        callable_meta: None,
                         annotation,
                     });
                 }
@@ -2435,7 +2461,24 @@ fn return_meta(
             let cur = state.current.clone();
             BcContinuation::update_slot(&mut bindings, index, cur)?;
         }
-        other => {
+        mut other => {
+            // An application keeps each layer of metadata, for a callable
+            // that turns out to be a block. A body that is already a
+            // function, as a documented one is, has no use for it.
+            if let BcContinuation::ApplyTo {
+                callable_meta,
+                annotation,
+                ..
+            } = &mut other
+            {
+                let body = resolve_ref(view, &state.constants, env, state.globals, body_ref)?;
+                let is_function = matches!(&body, BcValue::Closure(c) if c.arity() > 0);
+                if !is_function {
+                    let meta = resolve_ref(view, &state.constants, env, state.globals, meta_ref)?;
+                    let outer = callable_meta.unwrap_or(state.root_env);
+                    *callable_meta = Some(view.frame_from_value(meta, outer, *annotation)?);
+                }
+            }
             // Any other continuation is metadata-transparent: strip and
             // re-offer the body, restoring the continuation.
             //
@@ -3026,6 +3069,7 @@ pub fn handle_op(
             let args = make_arg_array(view, prog, env, state.root_env, &arg_offs, eager)?;
             state.stack.push(BcContinuation::ApplyTo {
                 args,
+                callable_meta: None,
                 annotation: state.annotation,
             });
             enter_callable(state, view, prog, decoded, env, callable)?;
@@ -3150,6 +3194,7 @@ pub fn handle_op(
             if c.update() {
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
+                    callable_meta: None,
                     annotation: state.annotation,
                 });
                 // Memoise the thunk callee. `callee_env` is the local frame for
@@ -3171,6 +3216,7 @@ pub fn handle_op(
                 // Arity mismatch: degrade to normal App semantics.
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
+                    callable_meta: None,
                     annotation: state.annotation,
                 });
                 state.current = callee;
@@ -3584,6 +3630,7 @@ pub fn handle_op_predecoded(
             let callable = instr.callable_ref();
             state.stack.push(BcContinuation::ApplyTo {
                 args,
+                callable_meta: None,
                 annotation: state.annotation,
             });
             enter_callable(state, view, prog, decoded, env, callable)?;
@@ -3682,6 +3729,7 @@ pub fn handle_op_predecoded(
             if c.update() {
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
+                    callable_meta: None,
                     annotation: state.annotation,
                 });
                 if let DecodedRef::Local(i) | DecodedRef::Global(i) = callable {
@@ -3694,6 +3742,7 @@ pub fn handle_op_predecoded(
             } else {
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
+                    callable_meta: None,
                     annotation: state.annotation,
                 });
                 state.current = callee;
@@ -6027,6 +6076,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
                 .collect::<Result<_, _>>()?;
             self.state.stack.push(BcContinuation::ApplyTo {
                 args: Array::from_slice(&view, &args)?,
+                callable_meta: None,
                 annotation: self.state.annotation,
             });
         }
@@ -7595,6 +7645,7 @@ mod tests {
         let arg = BcValue::Closure(BcClosure::new(55, root));
         state.stack.push(BcContinuation::ApplyTo {
             args: view.array(&[arg]).unwrap(),
+            callable_meta: None,
             annotation: Default::default(),
         });
 
@@ -7628,6 +7679,7 @@ mod tests {
         let b = BcValue::Closure(BcClosure::new(66, root));
         state.stack.push(BcContinuation::ApplyTo {
             args: view.array(&[a, b]).unwrap(),
+            callable_meta: None,
             annotation: Default::default(),
         });
 
@@ -9057,6 +9109,7 @@ mod tests {
         let args = MutatorHeapView::new(&m.heap).array(&[]).unwrap();
         m.state.stack.push(BcContinuation::ApplyTo {
             args,
+            callable_meta: None,
             annotation: caller_site,
         });
 
