@@ -1,0 +1,2 @@
+"The block a function with a pattern gives is still inside the outer block."
+f: { x: • g([a, b]): { y: • } }

@@ -6136,13 +6136,6 @@ pub fn test_typecheck_200_record_field_depth_subtyping_mismatch_warns() {
     run_typecheck_test("200_record_field_depth_subtyping_mismatch_warns.eu");
 }
 
-/// A key declared twice in one block warns at the ignored, later
-/// declaration, in a nested block and for a function too (eu-oaz72.201).
-#[test]
-pub fn test_typecheck_201_duplicate_key_warns() {
-    run_typecheck_test("201_duplicate_key_warns.eu");
-}
-
 /// An annotation nested too deeply is ignored with a warning; one exactly at
 /// the limit is still checked (eu-92f0m.11).
 #[test]
@@ -6320,32 +6313,64 @@ pub fn test_typecheck_202_block_merge_override_no_warning() {
     run_typecheck_test("202_block_merge_override_no_warning.eu");
 }
 
-/// A duplicate key in a library that two inputs both import is reported
-/// once, by `eu check` and by a run, as an ordinary type warning in that
-/// library is (eu-oaz72.201). Each input's desugarer records the
-/// library's duplicate under fresh Smids, so the warnings are
-/// de-duplicated on source position and key.
+/// A duplicate key in an imported file is an error at its place there, for
+/// `eu check` as for a run.
 #[test]
-pub fn test_duplicate_key_in_shared_import_warns_once() {
+pub fn test_duplicate_key_in_import() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("lib.eu"), "q: 1\nq: 2\n").unwrap();
-    std::fs::write(dir.path().join("in1.eu"), "{ import: \"lib.eu\" }\na: q\n").unwrap();
-    std::fs::write(dir.path().join("in2.eu"), "{ import: \"lib.eu\" }\nb: q\n").unwrap();
-    for args in [
-        &["check", "in1.eu", "in2.eu"][..],
-        &["in1.eu", "in2.eu"][..],
-    ] {
+    std::fs::write(dir.path().join("in.eu"), "{ import: \"lib.eu\" }\na: q\n").unwrap();
+    for args in [&["check", "in.eu"][..], &["in.eu"][..]] {
         let output = std::process::Command::new(eu_binary())
             .args(args)
             .current_dir(dir.path())
             .bounded_output();
         let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
         assert_eq!(
-            stderr.matches("duplicate key 'q' in block").count(),
+            stderr.matches("duplicate key").count(),
             1,
-            "`eu {}` should warn once about the library's duplicate key\nstderr:\n{stderr}",
-            args.join(" ")
+            "{args:?}: {stderr}"
         );
+        assert!(stderr.contains("lib.eu:2:1"), "{args:?}: {stderr}");
+    }
+}
+
+/// Of two values for one key in imported data the last wins, however it is
+/// read. EDN, TOML and XML forbid the repeat, so there it is an error.
+#[test]
+pub fn test_duplicate_keys_in_imported_data() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (input, text, accepted) in [
+        ("d=dup.yaml", "a: 1\nb: 2\na: 3\n", true),
+        ("d=dup.json", "{\"a\": 1, \"b\": 2, \"a\": 3}", true),
+        ("d=dup.jsonl", "{\"a\": 1, \"b\": 2, \"a\": 3}\n", true),
+        ("d=dup.csv", "a,b,a\n1,2,3\n", true),
+        ("d=dup.edn", "{:a 1 :b 2 :a 3}", false),
+        ("d=dup.toml", "a = 1\nb = 2\na = 3\n", false),
+        ("d=xml@dup.xml", "<r a='1' b='2' a='3'/>", false),
+    ] {
+        let name = input.rsplit(['=', '@']).next().unwrap();
+        std::fs::write(dir.path().join(name), text).unwrap();
+        // One value of `a` however it is read: looked up, listed or rendered.
+        let of_row = "{ r: if(d list?, d head, d) }.\
+                      [r.a str.of, r elements count, r render-as(:json) str.matches-of(\"3\") count]";
+        let output = std::process::Command::new(eu_binary())
+            .args([input, "-e", of_row, "-j"])
+            .current_dir(dir.path())
+            .bounded_output();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), accepted, "{input}: {stderr}");
+        if accepted {
+            let read: Vec<&str> = stdout.split_whitespace().collect();
+            assert_eq!(read.concat(), "[\"3\",2,1]", "{input}: {stderr}");
+        } else {
+            assert!(
+                stderr.to_lowercase().contains("duplicate"),
+                "{input}: {stderr}"
+            );
+        }
     }
 }
 
@@ -8641,10 +8666,9 @@ pub fn test_error_334_closed_binding_trace() {
 }
 
 /// Fixtures that had no test, or no sidecar, and so asserted nothing
-/// (eu-oxtcq M4). x018, x021 and x022 are not errors today; their sidecars
-/// pin that so a change in behaviour is seen (x022 now pins its
-/// duplicate-key warnings, eu-oaz72.201). x007 is now a located error
-/// (eu-oaz72.199).
+/// (eu-oxtcq M4). x018 and x021 are not errors today; their sidecars pin that
+/// so a change in behaviour is seen. x007 (eu-oaz72.199) and x022 (eu-xind0.4)
+/// are located errors.
 #[test]
 pub fn test_error_x007_bad_block_element() {
     run_error_test(&error_opts("x007_bad_block_element.eu"));
@@ -8837,13 +8861,6 @@ pub fn test_missing_prelude_path_is_an_error() {
 #[test]
 pub fn test_347_list_split_on() {
     run_test(&opts("347_list_split_on.eu"));
-}
-
-/// A duplicate key keeps its first definition and never evaluates the
-/// later one (eu-oaz72.201).
-#[test]
-pub fn test_348_duplicate_key_first_wins() {
-    run_test(&opts("348_duplicate_key_first_wins.eu"));
 }
 
 #[test]
@@ -10585,4 +10602,79 @@ pub fn test_360_loop_keeps_only_its_last_state() {
 #[test]
 pub fn test_error_650_seq_forces_a_remainder() {
     run_error_test(&error_opts("650_seq_forces_a_remainder.eu"));
+}
+
+#[test]
+pub fn test_error_580_duplicate_key() {
+    run_error_test(&error_opts("580_duplicate_key.eu"));
+}
+
+#[test]
+pub fn test_error_581_duplicate_function() {
+    run_error_test(&error_opts("581_duplicate_function.eu"));
+}
+
+#[test]
+pub fn test_error_582_duplicate_parameter() {
+    run_error_test(&error_opts("582_duplicate_parameter.eu"));
+}
+
+#[test]
+pub fn test_error_583_duplicate_parameter_in_pattern() {
+    run_error_test(&error_opts("583_duplicate_parameter_in_pattern.eu"));
+}
+
+#[test]
+pub fn test_error_584_duplicate_operand() {
+    run_error_test(&error_opts("584_duplicate_operand.eu"));
+}
+
+#[test]
+pub fn test_error_585_duplicate_bracket_parameter() {
+    run_error_test(&error_opts("585_duplicate_bracket_parameter.eu"));
+}
+
+#[test]
+pub fn test_error_586_duplicate_monadic_name() {
+    run_error_test(&error_opts("586_duplicate_monadic_name.eu"));
+}
+
+#[test]
+pub fn test_error_587_function_in_monadic_block() {
+    run_error_test(&error_opts("587_function_in_monadic_block.eu"));
+}
+
+#[test]
+pub fn test_error_588_monad_with_dotted_names() {
+    run_error_test(&error_opts("588_monad_with_dotted_names.eu"));
+}
+
+#[test]
+pub fn test_error_589_nested_block_anaphora() {
+    run_error_test(&error_opts("589_nested_block_anaphora.eu"));
+}
+
+#[test]
+pub fn test_error_590_nested_block_anaphora_first() {
+    run_error_test(&error_opts("590_nested_block_anaphora_first.eu"));
+}
+
+#[test]
+pub fn test_error_591_nested_block_anaphora_in_lookup() {
+    run_error_test(&error_opts("591_nested_block_anaphora_in_lookup.eu"));
+}
+
+#[test]
+pub fn test_error_628_block_key_calculated() {
+    run_error_test(&error_opts("628_block_key_calculated.eu"));
+}
+
+#[test]
+pub fn test_error_629_nested_block_anaphora_in_pattern() {
+    run_error_test(&error_opts("629_nested_block_anaphora_in_pattern.eu"));
+}
+
+#[test]
+pub fn test_359_one_of_each_name() {
+    run_test(&opts("359_one_of_each_name.eu"));
 }

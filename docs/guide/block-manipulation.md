@@ -323,14 +323,8 @@ Given a symbol key, `update-value`, `set-value` and `update-value-or`
 merge a single-key block into the target, so they cost about as much as
 a block merge such as `config { port: 9090 }`. An existing key keeps its
 position, a new key goes at the end, and the target's metadata is kept.
-A block that holds the same key more than once comes back with that key
-once, at its first position, and `update-value` passes the function the
-value `lookup` returns:
-
-```eu
-dup: [[:a, 1], [:b, 2], [:a, 3]] block
-r: dup update-value(:a, inc) //=> { a: 2, b: 2 }
-```
+A string is matched as the symbol with its text, though by a slower pass
+over every field, which drops the metadata.
 
 ### `alter` and `update` (nested)
 

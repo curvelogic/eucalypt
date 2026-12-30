@@ -10,7 +10,7 @@ use chrono::{DateTime, FixedOffset};
 use serde_json::Number;
 use std::{fmt, ptr::NonNull};
 
-use super::alloc::{ScopedPtr, StgObject};
+use super::alloc::ScopedPtr;
 use super::dict::DictNode;
 use super::ndarray::HeapNdArray;
 use super::set::HeapSet;
@@ -85,8 +85,6 @@ impl Native {
     }
 }
 
-impl StgObject for Native {}
-
 impl fmt::Display for Native {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -138,8 +136,6 @@ pub enum Reference<T: Clone> {
     /// Value
     V(T),
 }
-
-impl<T: Clone> StgObject for Reference<T> {}
 
 impl<T: Clone> Reference<T> {
     /// A local reference

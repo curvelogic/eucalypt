@@ -37,6 +37,7 @@ use crate::eval::stg::render_to_string::OwnedCaptureEmitter;
 use crate::eval::stg::support::{machine_return_str, native_type};
 use crate::eval::stg::tags::{DataConstructor, Tag};
 
+use super::closure::{scan_native, update_native};
 use super::program::{read_u16, read_u32, read_u8};
 use super::{
     decode_program, BcClosure, BcContinuation, BcEnvBuilder, BcEnvFrame, BcValue, BytecodeProgram,
@@ -716,9 +717,10 @@ fn attach_trace(
     )
 }
 
-/// Mark the heap pointers embedded in a prepared constant (`Ref::V(native)`).
-/// Mirrors `syntax::mark_ref_heap_pointers` for the bytecode constant pool,
-/// which is an off-heap root set rather than part of the code graph.
+/// Mark the heap pointer embedded in a prepared constant (`Ref::V(native)`),
+/// if it has one. The constant pool is an off-heap root set rather than part
+/// of the code graph.
+#[deny(clippy::wildcard_enum_match_arm)]
 fn scan_const<'a>(
     r: &'a Ref,
     scope: &'a dyn CollectorScope,
@@ -726,59 +728,20 @@ fn scan_const<'a>(
     out: &mut Vec<ScanPtr<'a>>,
 ) {
     match r {
-        Ref::V(Native::Str(ptr)) if marker.mark(*ptr) => {
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        Ref::V(Native::Set(ptr)) if marker.mark(*ptr) => {
-            // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        Ref::V(Native::Dict(Some(ptr))) if marker.mark(*ptr) => {
-            // Push the root node so `DictNode::scan` traces the whole tree.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        Ref::V(Native::NdArray(ptr)) if marker.mark(*ptr) => {
-            // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        Ref::V(Native::Vec(ptr)) if marker.mark(*ptr) => {
-            // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        _ => {}
+        Ref::V(native) => scan_native(native, scope, marker, out),
+        // Indices, not pointers.
+        Ref::L(_) | Ref::G(_) => {}
     }
 }
 
-/// Update forwarded heap pointers in a prepared constant (mirrors
-/// `syntax::update_ref_heap_pointers`).
+/// Rewrite the heap pointer embedded in a prepared constant, if it has one
+/// and its object moved: the update half of [`scan_const`].
+#[deny(clippy::wildcard_enum_match_arm)]
 fn update_const(r: &mut Ref, heap: &CollectorHeapView<'_>) {
     match r {
-        Ref::V(Native::Str(ptr)) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        Ref::V(Native::Set(ptr)) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        Ref::V(Native::Dict(Some(ptr))) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        Ref::V(Native::NdArray(ptr)) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        Ref::V(Native::Vec(ptr)) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        _ => {}
+        Ref::V(native) => update_native(native, heap),
+        // Indices, not pointers.
+        Ref::L(_) | Ref::G(_) => {}
     }
 }
 
@@ -1123,79 +1086,147 @@ impl GcScannable for BcMachineState {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        if marker.mark(self.globals) {
-            out.push(ScanPtr::from_non_null(scope, self.globals));
+        let BcMachineState {
+            current,
+            stack,
+            globals,
+            root_env,
+            constants,
+            stash,
+            suspended_stacks,
+            bif_frames,
+            stripped_meta,
+            // No heap pointer in any of these.
+            terminated: _,
+            annotation: _,
+            last_annotation: _,
+            last_user_annotation: _,
+            live_user_annotation: _,
+            user_annotation_depth: _,
+            user_annotation_floor: _,
+            user_locations: _,
+            pending_bif: _,
+            // Decoded refs: indices, a constant by its place in `constants`.
+            pending_bif_args: _,
+            capture_end_pending: _,
+            pending_capture_start: _,
+            yielded_io: _,
+            // An offset into the off-heap code.
+            blackhole: _,
+            suspended_annotation_marks: _,
+            // Pooled buffers are always empty.
+            bif_arg_pool: _,
+            allocs: _,
+            diagnostics: _,
+            profiler: _,
+        } = self;
+        if marker.mark(*globals) {
+            out.push(ScanPtr::from_non_null(scope, *globals));
         }
-        if marker.mark(self.root_env) {
-            out.push(ScanPtr::from_non_null(scope, self.root_env));
+        if marker.mark(*root_env) {
+            out.push(ScanPtr::from_non_null(scope, *root_env));
         }
         // The current value ranges over `BcValue` (a closure or native); its
         // `GcScannable` impl marks the env pointer / heap-backed native.
-        out.push(ScanPtr::new(scope, &self.current));
+        out.push(ScanPtr::new(scope, current));
         // Continuations live inline in the `Vec` (off the eucalypt heap); scan
         // their internal heap pointers directly.
-        for cont in &self.stack {
+        for cont in stack {
             cont.scan(scope, marker, out);
         }
         // The prepared constant pool is a root set of heap-backed natives.
-        for r in &self.constants {
+        for r in constants {
             scan_const(r, scope, marker, out);
         }
         // Values stashed across a nested evaluate_to_whnf / io-run.
-        for stashed in &self.stash {
+        for stashed in stash {
             out.push(ScanPtr::new(scope, stashed));
         }
         // Continuation stacks suspended during nested evaluations.
-        for suspended in &self.suspended_stacks {
+        for suspended in suspended_stacks {
             for cont in suspended {
                 cont.scan(scope, marker, out);
             }
         }
         // Active BIF dispatch frames — env + resolved arg refs (eu-zryh).
-        for frame in &self.bif_frames {
-            if marker.mark(frame.env) {
-                out.push(ScanPtr::from_non_null(scope, frame.env));
+        for BifFrame { env, args } in bif_frames {
+            if marker.mark(*env) {
+                out.push(ScanPtr::from_non_null(scope, *env));
             }
-            for r in &frame.args {
+            for r in args {
                 scan_const(r, scope, marker, out);
             }
         }
         // Metadata held for `take_stripped_meta` is live until collected.
-        if let Some(meta) = &self.stripped_meta {
+        if let Some(meta) = stripped_meta {
             out.push(ScanPtr::new(scope, meta));
         }
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
-        if let Some(new) = heap.forwarded_to(self.root_env) {
-            self.root_env = new;
+        let BcMachineState {
+            current,
+            stack,
+            globals,
+            root_env,
+            constants,
+            stash,
+            suspended_stacks,
+            bif_frames,
+            stripped_meta,
+            // No heap pointer in any of these.
+            terminated: _,
+            annotation: _,
+            last_annotation: _,
+            last_user_annotation: _,
+            live_user_annotation: _,
+            user_annotation_depth: _,
+            user_annotation_floor: _,
+            user_locations: _,
+            pending_bif: _,
+            // Decoded refs: indices, a constant by its place in `constants`.
+            pending_bif_args: _,
+            capture_end_pending: _,
+            pending_capture_start: _,
+            yielded_io: _,
+            // An offset into the off-heap code.
+            blackhole: _,
+            suspended_annotation_marks: _,
+            // Pooled buffers are always empty.
+            bif_arg_pool: _,
+            allocs: _,
+            diagnostics: _,
+            profiler: _,
+        } = self;
+        if let Some(new) = heap.forwarded_to(*root_env) {
+            *root_env = new;
         }
-        if let Some(new) = heap.forwarded_to(self.globals) {
-            self.globals = new;
+        if let Some(new) = heap.forwarded_to(*globals) {
+            *globals = new;
         }
-        self.current.scan_and_update(heap);
-        for cont in &mut self.stack {
+        current.scan_and_update(heap);
+        for cont in stack {
             cont.scan_and_update(heap);
         }
-        for r in &mut self.constants {
+        for r in constants {
             update_const(r, heap);
         }
-        for stashed in &mut self.stash {
+        for stashed in stash {
             stashed.scan_and_update(heap);
         }
-        for suspended in &mut self.suspended_stacks {
+        for suspended in suspended_stacks {
             for cont in suspended {
                 cont.scan_and_update(heap);
             }
         }
-        if let Some(meta) = &mut self.stripped_meta {
+        if let Some(meta) = stripped_meta {
             meta.scan_and_update(heap);
         }
-        for frame in &mut self.bif_frames {
-            if let Some(new) = heap.forwarded_to(frame.env) {
-                frame.env = new;
+        for BifFrame { env, args } in bif_frames {
+            if let Some(new) = heap.forwarded_to(*env) {
+                *env = new;
             }
-            for r in &mut frame.args {
+            for r in args {
                 update_const(r, heap);
             }
         }

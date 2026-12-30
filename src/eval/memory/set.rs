@@ -81,26 +81,45 @@ impl Primitive {
         }
     }
 
+    /// Whether the element points into the heap, and so needs tracing.
+    #[deny(clippy::wildcard_enum_match_arm)]
+    pub(crate) fn has_heap_pointer(&self) -> bool {
+        match self {
+            Primitive::Str(_) => true,
+            Primitive::Num(_) | Primitive::Sym(_) => false,
+        }
+    }
+
     /// Mark a string element's `HeapString` and queue it for scanning.
+    #[deny(clippy::wildcard_enum_match_arm)]
     pub(crate) fn scan<'a>(
         &self,
         scope: &'a dyn CollectorScope,
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        if let Primitive::Str(p) = self {
-            if marker.mark(*p) {
-                out.push(ScanPtr::from_non_null(scope, *p));
+        match self {
+            Primitive::Str(p) => {
+                if marker.mark(*p) {
+                    out.push(ScanPtr::from_non_null(scope, *p));
+                }
             }
+            // No heap pointer.
+            Primitive::Num(_) | Primitive::Sym(_) => {}
         }
     }
 
     /// Rewrite a string element's pointer if its `HeapString` moved.
+    #[deny(clippy::wildcard_enum_match_arm)]
     pub(crate) fn update(&mut self, heap: &CollectorHeapView<'_>) {
-        if let Primitive::Str(p) = self {
-            if let Some(new_ptr) = heap.forwarded_to(*p) {
-                *p = new_ptr;
+        match self {
+            Primitive::Str(p) => {
+                if let Some(new_ptr) = heap.forwarded_to(*p) {
+                    *p = new_ptr;
+                }
             }
+            // No heap pointer.
+            Primitive::Num(_) | Primitive::Sym(_) => {}
         }
     }
 }
@@ -164,16 +183,18 @@ impl GcScannable for HeapSet {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
+        let HeapSet { root } = self;
         // Push the root so `DictNode::scan` traces the whole tree.
-        if let Some(p) = self.root {
-            if marker.mark(p) {
-                out.push(ScanPtr::from_non_null(scope, p));
+        if let Some(p) = root {
+            if marker.mark(*p) {
+                out.push(ScanPtr::from_non_null(scope, *p));
             }
         }
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
-        if let Some(p) = &mut self.root {
+        let HeapSet { root } = self;
+        if let Some(p) = root {
             if let Some(new_ptr) = heap.forwarded_to(*p) {
                 *p = new_ptr;
             }

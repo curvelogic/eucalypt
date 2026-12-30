@@ -97,6 +97,30 @@ pub trait CollectorScope {}
 pub struct OpaqueHeapBytes;
 
 /// A heap object that scanned for references to other heap objects
+///
+/// Tracing fails closed: neither [`scan`](Self::scan) nor
+/// [`scan_and_update`](Self::scan_and_update) has a default, and an
+/// implementation names every field of its type and every variant of a type
+/// that may hold a heap pointer, with no `..` and no wildcard arm. So a new
+/// field or a new kind of pointer does not compile until someone decides how
+/// it is traced. Forgetting the update half, for instance, is an error:
+///
+/// ```compile_fail,E0046
+/// use eucalypt::eval::memory::collect::{
+///     CollectorHeapView, CollectorScope, GcScannable, ScanPtr,
+/// };
+///
+/// struct NeverUpdated;
+/// impl GcScannable for NeverUpdated {
+///     fn scan<'a>(
+///         &'a self,
+///         _scope: &'a dyn CollectorScope,
+///         _marker: &mut CollectorHeapView<'a>,
+///         _out: &mut Vec<ScanPtr<'a>>,
+///     ) {
+///     }
+/// }
+/// ```
 pub trait GcScannable {
     /// Scan this object for references to other heap objects.
     /// Pushes newly discovered grey objects to the provided buffer.
@@ -110,9 +134,9 @@ pub trait GcScannable {
     /// Update any forwarded pointers in this object in place.
     ///
     /// Called during the update phase of an evacuating collection.
-    /// Default implementation does nothing (for types with no
-    /// rewritable pointers).
-    fn scan_and_update(&mut self, _heap: &CollectorHeapView<'_>) {}
+    /// It has no default: a type with no pointers to rewrite says so with
+    /// an empty body.
+    fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>);
 
     /// Clear any weak reference whose target marking did not reach.
     ///
@@ -134,6 +158,10 @@ impl GcScannable for OpaqueHeapBytes {
     ) {
         // No sub-objects: element-level pointer updates are handled by the
         // parent object's scan_and_update.
+    }
+
+    fn scan_and_update(&mut self, _heap: &CollectorHeapView<'_>) {
+        // Nothing to rewrite here, for the same reason.
     }
 }
 
@@ -1644,6 +1672,8 @@ pub mod tests {
         ) {
             self.0.scan(scope, marker, out)
         }
+
+        fn scan_and_update(&mut self, _heap: &CollectorHeapView<'_>) {}
     }
 
     /// The forwarding checks pass a correct evacuating collection, and
