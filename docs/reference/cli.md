@@ -793,6 +793,7 @@ The `check` subcommand runs the type checker without evaluating:
 eu check file.eu             # report type annotation warnings
 eu check --strict file.eu    # treat warnings as errors (exit 1 if any)
 eu check a.eu b.eu           # check both in full, b.eu using a.eu's names
+eu check -L lib file.eu      # look for imports in lib too, as a run does
 ```
 
 Every declaration in the files named, and in the files of yours that they

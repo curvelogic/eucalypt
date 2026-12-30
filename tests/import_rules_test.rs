@@ -459,3 +459,25 @@ fn a_target_and_an_expression_together_are_an_error() {
     let output = eu(dir.path(), &["t.eu", "-t", "t", "-e", "x"], None);
     assert_fails(&output, 2, "cannot be used with");
 }
+
+#[test]
+fn the_keys_of_a_data_file_are_names() {
+    let dir = project(&[
+        ("c.toml", b"[database]\nport = 1\n"),
+        ("c.edn", b"{:database {:port 1}}"),
+        ("c.json", b"{\"database\": {\"port\": 1}}"),
+        ("from_toml.eu", b"{ import: \"c.toml\" }\nr: database.port"),
+        ("from_edn.eu", b"{ import: \"c.edn\" }\nr: database.port"),
+    ]);
+    for (input, expression) in [
+        ("c.toml", "database.port"),
+        ("c.edn", "database.port"),
+        ("c.json", "database.port"),
+        ("c=c.toml", "c.database.port"),
+        ("from_toml.eu", "r"),
+        ("from_edn.eu", "r"),
+    ] {
+        let args = [input, "-e", expression, "-x", "text"];
+        assert_prints(&eu(dir.path(), &args, None), "1");
+    }
+}

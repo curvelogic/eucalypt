@@ -106,3 +106,17 @@ test-rebound-name: {
   first: optic-name //= "a value of the same name"
   RESULT: [second, first] all-true? then(:PASS, :FAIL)
 }
+
+` "A name that means something else where the second import is"
+optic: { which: "mine" }
+
+` { doc: "One file under two names in two scopes is that file in each (eu-xind0.19)" target: :test-two-names-two-scopes }
+test-two-names-two-scopes: {
+  first: { { import: "optic=testdata/import_rules/one/h.eu" } name: optic.which }
+  second: { { import: "glass=testdata/import_rules/one/h.eu" } name: glass.which }
+  unshadowed-first: { { import: "lens-one=testdata/import_rules/two/h.eu" } name: lens-one.which }
+  unshadowed-second: { { import: "lens-two=testdata/import_rules/two/h.eu" } name: lens-two.which }
+  shadowed: [first.name, second.name] //= ["one", "one"]
+  unshadowed: [unshadowed-first.name, unshadowed-second.name] //= ["two", "two"]
+  RESULT: [shadowed, unshadowed] all-true? then(:PASS, :FAIL)
+}

@@ -12,4 +12,4 @@
 # reason as fixture 194. This file's expected location is in its
 # `.expect` sidecar, so keep the line count.
 ` { target: :main format: :toml import: "data=testdata/nullable.json" }
-main: data.absent
+main: { value: data.absent }

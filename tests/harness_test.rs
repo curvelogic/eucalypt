@@ -10091,6 +10091,16 @@ pub fn test_error_574_edn_integer_too_large() {
 }
 
 #[test]
+pub fn test_error_630_toml_list_at_top() {
+    run_error_test(&error_opts("630_toml_list_at_top.eu"));
+}
+
+#[test]
+pub fn test_error_631_jsonl_two_values() {
+    run_error_test(&error_opts("631_jsonl_two_values.eu"));
+}
+
+#[test]
 pub fn test_error_575_toml_integer_too_large() {
     run_error_test(&error_opts("575_toml_integer_too_large.eu"));
 }

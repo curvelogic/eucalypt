@@ -72,6 +72,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The operands of the prelude's operators are type checked** (see *Fixed*): `--strict` can fail on `1 + "a"`, on an operand that may fail, such as `nth(0, xs) + 1`, and on the result of an operator that is used as another type.
 - **The bodies of functions without annotations are type checked** (see *Fixed*): `--strict` can fail on a mistake in one that it passed over before.
 - **An open record type that does not end is an error**: `s"{a: number, .."` was accepted.
+- **TOML output of anything but a block is an error** (see *Fixed*): a list or a number was written bare, with exit code 0. `render-as(:toml)` follows the same rule.
+- **The keys of a TOML or EDN input or import with no name are names in scope** (see *Fixed*), as those of YAML and JSON are. One called `map`, for example, takes the place of the prelude's `map` in what reads it.
+- **A second value after a number, `true`, `false` or `null` on a line of JSON Lines is an error** (see *Fixed*): `1 2` was read as the string `1 2`.
 - **`eu` warns about mistakes in metadata and about an expression at the start of a file or block** (see *Fixed*): these passed in silence, so `eu check --strict` can fail on a file that it accepted.
 - **`deprecated: false` means not deprecated** (see *Fixed*): it marked the declaration as deprecated.
 - **An unknown `associates:` value is ignored, with a warning** (see *Fixed*): anything but `:left` was taken as `:right`.
@@ -169,6 +172,14 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An editor checks a file against its imports as they are on screen** — it read them from disk, so an unsaved change to an import went unseen, and saving the import did nothing. Files are now matched whatever way the import path is written, `../` included, and a file is checked again when an import that was missing or broken is put right.
 - **An editor's changes land where they were made** — a change past the end of a line went into the next one, and an answer about an older version of a file could replace that about a newer one.
 - **An internal error in the language server no longer ends the session** — the request that meets one gets an error, and the next is answered.
+- **Names in TOML and EDN files can be used** — `eu config.toml -e database.port`, and an import of `config.toml` with no name, gave an unresolved variable.
+- **TOML output is always TOML** — a list, a number or a string at the top was written as it is within a document. It is now an error that says a block is needed.
+- **A TOML offset of less than an hour keeps its sign** — `-00:30` was read, and written, as `+00:30`.
+- **TOML syntax errors point at the mistake** — the label was at the start of the file. TOML 1.1 is read, so an inline table may have line breaks and a time may leave out its seconds.
+- **An error in fetching a git import shows no place** — it pointed at the first character of an unrelated file.
+- **A line of JSON Lines holds one value** — a second one after a number, `true`, `false` or `null` was read as part of a string.
+- **`eu check` takes `-L`**, as `eu run` and `eu test` do.
+- **An editor does not show an error in an import at an unrelated place** — it was shown at the same line and column of the open file. It is now at the start of the file, and its message says where the mistake is.
 - **Code actions keep the meaning of the file** — "Wrap as namespace" on a plain value threw it away (`x: 42` became `x: { 42 }`, which is empty) and left the uses of `x` as they were, "Wrap selection into namespace" put the namespace before parameters and fields that only shared a name, "Promote metadata" broke a string that contained a quotation mark, and "Convert to let-block" was offered where the names would change their meaning. An action is no longer offered where its effect cannot be told.
 - **Editors stay responsive in a large file** — each request took time in the square of the file's length.
 - **Strings with unclosed interpolations do not slow the parser** — each one looked ahead through the rest of the file.

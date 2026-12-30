@@ -8,23 +8,21 @@ exit: 1
 errors: 1
 warnings: 0
 code: EU-RENDER-UNREPRESENTABLE
-primary: user tests/harness/errors/216_toml_null.eu:15:7
+primary: user tests/harness/errors/216_toml_null.eu:15:16
 help-lines: 0
 note-lines: 2
 secondary-labels: 0
-trace-frames: 1
-trace-user-frames: 1
+trace-frames: 0
+trace-user-frames: 0
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error[EU-RENDER-UNREPRESENTABLE]: cannot represent this value in TOML output: TOML has no null; every key must have a value
-   ┌─ tests/harness/errors/216_toml_null.eu:15:7
+   ┌─ tests/harness/errors/216_toml_null.eu:15:16
    │
-15 │ main: data.absent
-   │       ^^^^
+15 │ main: { value: data.absent }
+   │                ^^^^
    │
    = give the key a value the format can carry, or drop it from the block before rendering
    = 'yaml' and 'json' output both have a null, and 'edn' renders it as 'nil'
-   = while evaluating (outermost first):
-     - main at 216_toml_null.eu:15:7
