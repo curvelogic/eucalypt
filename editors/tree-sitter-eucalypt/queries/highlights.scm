@@ -89,8 +89,8 @@
     "transpose" "true" "trunc" "type-data?" "uncurry" "uniq" "unzip"
     "update" "update-first" "update-nth" "update-value" "update-value-or"
     "value" "values" "vec" "when" "window" "window-all" "with-keys"
-    "with-meta" "without-meta" "zero?" "zip" "zip-apply" "zip-kv"
-    "zip-with" "ℕ"))
+    "with-meta" "without-meta" "zero?" "zip" "zip-apply" "zip-kv" "zip-with"
+    "ℕ"))
 ; END GENERATED prelude-names
 
 ; Comments
