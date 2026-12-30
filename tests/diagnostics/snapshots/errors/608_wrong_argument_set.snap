@@ -12,8 +12,8 @@ primary: user tests/harness/errors/608_wrong_argument_set.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -31,3 +31,6 @@ error[EU-EVAL-TYPE]: type mismatch: expected set, found number 3
   │    ^^^^^^^^^^^
   │             │
   │             expected set, found number
+  │
+  = while evaluating (outermost first):
+    - r at 608_wrong_argument_set.eu:2:4

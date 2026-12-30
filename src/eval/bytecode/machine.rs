@@ -34,9 +34,10 @@ use crate::eval::memory::string::HeapString;
 use crate::eval::memory::symbol::{SymbolId, SymbolPool};
 use crate::eval::memory::syntax::{Native, Ref, RefPtr};
 use crate::eval::stg::render_to_string::OwnedCaptureEmitter;
-use crate::eval::stg::support::native_type;
+use crate::eval::stg::support::{machine_return_str, native_type};
 use crate::eval::stg::tags::{DataConstructor, Tag};
 
+use super::closure::{scan_native, update_native};
 use super::program::{read_u16, read_u32, read_u8};
 use super::{
     decode_program, BcClosure, BcContinuation, BcEnvBuilder, BcEnvFrame, BcValue, BytecodeProgram,
@@ -161,6 +162,7 @@ fn not_value_description(op: Option<Op>, code: &[u8], pc: &mut usize) -> &'stati
             Ok(DataConstructor::BoolFalse) => "a boolean (false)",
             Ok(DataConstructor::ListCons) | Ok(DataConstructor::ListNil) => "a list",
             Ok(DataConstructor::Block) => "a block",
+            Ok(DataConstructor::BoxedTypeData) => "type data",
             _ => "a data constructor",
         },
         Some(Op::App) | Some(Op::DirectApp) => NOT_VALUE_FUNCTION_APPLICATION,
@@ -716,9 +718,10 @@ fn attach_trace(
     )
 }
 
-/// Mark the heap pointers embedded in a prepared constant (`Ref::V(native)`).
-/// Mirrors `syntax::mark_ref_heap_pointers` for the bytecode constant pool,
-/// which is an off-heap root set rather than part of the code graph.
+/// Mark the heap pointer embedded in a prepared constant (`Ref::V(native)`),
+/// if it has one. The constant pool is an off-heap root set rather than part
+/// of the code graph.
+#[deny(clippy::wildcard_enum_match_arm)]
 fn scan_const<'a>(
     r: &'a Ref,
     scope: &'a dyn CollectorScope,
@@ -726,59 +729,20 @@ fn scan_const<'a>(
     out: &mut Vec<ScanPtr<'a>>,
 ) {
     match r {
-        Ref::V(Native::Str(ptr)) if marker.mark(*ptr) => {
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        Ref::V(Native::Set(ptr)) if marker.mark(*ptr) => {
-            // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        Ref::V(Native::Dict(Some(ptr))) if marker.mark(*ptr) => {
-            // Push the root node so `DictNode::scan` traces the whole tree.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        Ref::V(Native::NdArray(ptr)) if marker.mark(*ptr) => {
-            // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        Ref::V(Native::Vec(ptr)) if marker.mark(*ptr) => {
-            // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
-        }
-        _ => {}
+        Ref::V(native) => scan_native(native, scope, marker, out),
+        // Indices, not pointers.
+        Ref::L(_) | Ref::G(_) => {}
     }
 }
 
-/// Update forwarded heap pointers in a prepared constant (mirrors
-/// `syntax::update_ref_heap_pointers`).
+/// Rewrite the heap pointer embedded in a prepared constant, if it has one
+/// and its object moved: the update half of [`scan_const`].
+#[deny(clippy::wildcard_enum_match_arm)]
 fn update_const(r: &mut Ref, heap: &CollectorHeapView<'_>) {
     match r {
-        Ref::V(Native::Str(ptr)) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        Ref::V(Native::Set(ptr)) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        Ref::V(Native::Dict(Some(ptr))) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        Ref::V(Native::NdArray(ptr)) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        Ref::V(Native::Vec(ptr)) => {
-            if let Some(new) = heap.forwarded_to(*ptr) {
-                *ptr = new;
-            }
-        }
-        _ => {}
+        Ref::V(native) => update_native(native, heap),
+        // Indices, not pointers.
+        Ref::L(_) | Ref::G(_) => {}
     }
 }
 
@@ -984,6 +948,50 @@ fn safepoint_collect_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("EU_GC_SAFEPOINT_COLLECT").as_deref() == Ok("1"))
 }
 
+/// Start or end a `render-as` capture, as the last dispatch asks, and give the
+/// text of one that ended.
+///
+/// A `render-as` intrinsic sets `pending_capture_start`; the `CaptureEnd` it
+/// left on the stack sets `capture_end_pending`, whereupon the captured text is
+/// to become the machine's current value. `captures` holds the captures under
+/// way in the run whose stack that is, innermost last.
+///
+/// It runs after every step, so the usual answer, nothing to do, is inlined.
+#[inline(always)]
+fn step_captures(
+    state: &mut BcMachineState,
+    captures: &mut Vec<OwnedCaptureEmitter>,
+) -> Result<Option<String>, ExecutionError> {
+    if state.pending_capture_start.is_none() && !state.capture_end_pending {
+        return Ok(None);
+    }
+    change_captures(state, captures)
+}
+
+/// The work of [`step_captures`] when a capture starts or ends.
+#[cold]
+fn change_captures(
+    state: &mut BcMachineState,
+    captures: &mut Vec<OwnedCaptureEmitter>,
+) -> Result<Option<String>, ExecutionError> {
+    if let Some(format) = state.pending_capture_start.take() {
+        let mut capture = OwnedCaptureEmitter::new(&format, state.annotation)?;
+        capture.stream_start();
+        captures.push(capture);
+    }
+    if !std::mem::take(&mut state.capture_end_pending) {
+        return Ok(None);
+    }
+    let mut capture = captures.pop().ok_or_else(|| {
+        ExecutionError::Panic(
+            state.annotation,
+            "bytecode: no active capture emitter".to_string(),
+        )
+    })?;
+    capture.stream_end();
+    capture.into_string(state.annotation).map(Some)
+}
+
 /// Enter a WHNF sub-evaluation: suspend the caller's continuation stack and
 /// stash its `current` value (both become GC roots for the sub-run), seat
 /// `value` as the new `current`, and clear the termination / yield flags.
@@ -1079,79 +1087,147 @@ impl GcScannable for BcMachineState {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        if marker.mark(self.globals) {
-            out.push(ScanPtr::from_non_null(scope, self.globals));
+        let BcMachineState {
+            current,
+            stack,
+            globals,
+            root_env,
+            constants,
+            stash,
+            suspended_stacks,
+            bif_frames,
+            stripped_meta,
+            // No heap pointer in any of these.
+            terminated: _,
+            annotation: _,
+            last_annotation: _,
+            last_user_annotation: _,
+            live_user_annotation: _,
+            user_annotation_depth: _,
+            user_annotation_floor: _,
+            user_locations: _,
+            pending_bif: _,
+            // Decoded refs: indices, a constant by its place in `constants`.
+            pending_bif_args: _,
+            capture_end_pending: _,
+            pending_capture_start: _,
+            yielded_io: _,
+            // An offset into the off-heap code.
+            blackhole: _,
+            suspended_annotation_marks: _,
+            // Pooled buffers are always empty.
+            bif_arg_pool: _,
+            allocs: _,
+            diagnostics: _,
+            profiler: _,
+        } = self;
+        if marker.mark(*globals) {
+            out.push(ScanPtr::from_non_null(scope, *globals));
         }
-        if marker.mark(self.root_env) {
-            out.push(ScanPtr::from_non_null(scope, self.root_env));
+        if marker.mark(*root_env) {
+            out.push(ScanPtr::from_non_null(scope, *root_env));
         }
         // The current value ranges over `BcValue` (a closure or native); its
         // `GcScannable` impl marks the env pointer / heap-backed native.
-        out.push(ScanPtr::new(scope, &self.current));
+        out.push(ScanPtr::new(scope, current));
         // Continuations live inline in the `Vec` (off the eucalypt heap); scan
         // their internal heap pointers directly.
-        for cont in &self.stack {
+        for cont in stack {
             cont.scan(scope, marker, out);
         }
         // The prepared constant pool is a root set of heap-backed natives.
-        for r in &self.constants {
+        for r in constants {
             scan_const(r, scope, marker, out);
         }
         // Values stashed across a nested evaluate_to_whnf / io-run.
-        for stashed in &self.stash {
+        for stashed in stash {
             out.push(ScanPtr::new(scope, stashed));
         }
         // Continuation stacks suspended during nested evaluations.
-        for suspended in &self.suspended_stacks {
+        for suspended in suspended_stacks {
             for cont in suspended {
                 cont.scan(scope, marker, out);
             }
         }
         // Active BIF dispatch frames — env + resolved arg refs (eu-zryh).
-        for frame in &self.bif_frames {
-            if marker.mark(frame.env) {
-                out.push(ScanPtr::from_non_null(scope, frame.env));
+        for BifFrame { env, args } in bif_frames {
+            if marker.mark(*env) {
+                out.push(ScanPtr::from_non_null(scope, *env));
             }
-            for r in &frame.args {
+            for r in args {
                 scan_const(r, scope, marker, out);
             }
         }
         // Metadata held for `take_stripped_meta` is live until collected.
-        if let Some(meta) = &self.stripped_meta {
+        if let Some(meta) = stripped_meta {
             out.push(ScanPtr::new(scope, meta));
         }
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
-        if let Some(new) = heap.forwarded_to(self.root_env) {
-            self.root_env = new;
+        let BcMachineState {
+            current,
+            stack,
+            globals,
+            root_env,
+            constants,
+            stash,
+            suspended_stacks,
+            bif_frames,
+            stripped_meta,
+            // No heap pointer in any of these.
+            terminated: _,
+            annotation: _,
+            last_annotation: _,
+            last_user_annotation: _,
+            live_user_annotation: _,
+            user_annotation_depth: _,
+            user_annotation_floor: _,
+            user_locations: _,
+            pending_bif: _,
+            // Decoded refs: indices, a constant by its place in `constants`.
+            pending_bif_args: _,
+            capture_end_pending: _,
+            pending_capture_start: _,
+            yielded_io: _,
+            // An offset into the off-heap code.
+            blackhole: _,
+            suspended_annotation_marks: _,
+            // Pooled buffers are always empty.
+            bif_arg_pool: _,
+            allocs: _,
+            diagnostics: _,
+            profiler: _,
+        } = self;
+        if let Some(new) = heap.forwarded_to(*root_env) {
+            *root_env = new;
         }
-        if let Some(new) = heap.forwarded_to(self.globals) {
-            self.globals = new;
+        if let Some(new) = heap.forwarded_to(*globals) {
+            *globals = new;
         }
-        self.current.scan_and_update(heap);
-        for cont in &mut self.stack {
+        current.scan_and_update(heap);
+        for cont in stack {
             cont.scan_and_update(heap);
         }
-        for r in &mut self.constants {
+        for r in constants {
             update_const(r, heap);
         }
-        for stashed in &mut self.stash {
+        for stashed in stash {
             stashed.scan_and_update(heap);
         }
-        for suspended in &mut self.suspended_stacks {
+        for suspended in suspended_stacks {
             for cont in suspended {
                 cont.scan_and_update(heap);
             }
         }
-        if let Some(meta) = &mut self.stripped_meta {
+        if let Some(meta) = stripped_meta {
             meta.scan_and_update(heap);
         }
-        for frame in &mut self.bif_frames {
-            if let Some(new) = heap.forwarded_to(frame.env) {
-                frame.env = new;
+        for BifFrame { env, args } in bif_frames {
+            if let Some(new) = heap.forwarded_to(*env) {
+                *env = new;
             }
-            for r in &mut frame.args {
+            for r in args {
                 update_const(r, heap);
             }
         }
@@ -1541,6 +1617,16 @@ pub fn return_data(
         DataConstructor::try_from(tag).map_or(true, |c| c.arity() == args.len()),
         "constructor arity differs from the node's argument count (tag {tag})"
     );
+    // A constructor with no fields (`true`, `[]`) reads nothing from its
+    // environment, so it is closed over the root frame. Otherwise the frame it
+    // was reached in, and all that frame holds, would live as long as the
+    // value does: a loop whose state is a boolean would keep every step
+    // (eu-awt2c).
+    if args.is_empty() {
+        if let BcValue::Closure(c) = &mut state.current {
+            c.set_env(state.root_env);
+        }
+    }
     let Some(cont) = state.pop_continuation() else {
         state.terminated = true;
         if DataConstructor::is_io_constructor(tag) {
@@ -4197,27 +4283,15 @@ impl<'a> BytecodeMachine<'a> {
             }
         }
 
-        // Capture lifecycle. A `render-as` intrinsic sets
-        // `pending_capture_start`; `CaptureEnd` sets `capture_end_pending`,
-        // whereupon the captured string becomes the machine's current value.
-        if let Some(format) = self.state.pending_capture_start.take() {
-            let mut capture = OwnedCaptureEmitter::new(&format, self.state.annotation)?;
-            capture.stream_start();
-            self.capture_emitters.push(capture);
-        }
-        if self.state.capture_end_pending {
-            self.state.capture_end_pending = false;
-            let mut capture = self.capture_emitters.pop().ok_or_else(|| {
-                ExecutionError::Panic(
-                    self.state.annotation,
-                    "bytecode: no active capture emitter".to_string(),
-                )
-            })?;
-            capture.stream_end();
-            let result = capture.into_string(self.state.annotation)?;
+        if let Some(result) = step_captures(&mut self.state, &mut self.capture_emitters)? {
             let view = MutatorHeapView::new(&self.heap);
             let ptr = view.alloc(HeapString::from_str(&view, &result)?)?.as_ptr();
-            self.state.current = BcValue::Native(Native::Str(ptr));
+            // `RENDER_TO_STRING` returns here, not through its wrapper: box the
+            // string as `machine_return_str` does.
+            self.state.current = self.build_data(
+                DataConstructor::BoxedString.tag(),
+                &[BcValue::Native(Native::Str(ptr))],
+            )?;
         }
         Ok(())
     }
@@ -5539,7 +5613,9 @@ impl BcBifContext<'_, '_> {
     }
 
     fn drive_to_whnf_loop<const PROFILE: bool>(&mut self) -> Result<(), ExecutionError> {
-        let mut null = NullEmitter;
+        // The `render-as` calls under way in this sub-run. Each run has its own,
+        // as it has its own stack: the `CaptureEnd` that ends one is there.
+        let mut captures: Vec<OwnedCaptureEmitter> = Vec::new();
         let gc_check_freq: u32 = 500;
         let mut gc_countdown: u32 = if self.heap.take_poll_request() {
             1
@@ -5563,7 +5639,7 @@ impl BcBifContext<'_, '_> {
             // As in `run_loop`, a dispatch is profiled before its error
             // propagates, so a failing dispatch is still charged
             // (eu-oaz72.146).
-            let dispatched = self.subrun_dispatch(&mut null);
+            let dispatched = self.subrun_dispatch(&mut captures);
             if PROFILE {
                 profile_tick(self.state, self.heap);
             }
@@ -5577,7 +5653,13 @@ impl BcBifContext<'_, '_> {
 
     /// One dispatch of the `run_to_whnf` sub-run: a step, the intrinsic it
     /// left pending, and the capture lifecycle.
-    fn subrun_dispatch(&mut self, null: &mut NullEmitter) -> Result<(), ExecutionError> {
+    ///
+    /// What an intrinsic emits goes to the innermost of `captures`, and
+    /// nowhere when there is none.
+    fn subrun_dispatch(
+        &mut self,
+        captures: &mut Vec<OwnedCaptureEmitter>,
+    ) -> Result<(), ExecutionError> {
         {
             // SAFETY: the view borrows the heap for this scope only and is
             // dropped before any `&mut self.heap` use.
@@ -5595,28 +5677,15 @@ impl BcBifContext<'_, '_> {
             }
         }
         if let Some(idx) = self.state.pending_bif.take() {
-            self.dispatch_pending_bif(idx, null)?;
+            match captures.last_mut() {
+                Some(capture) => self.dispatch_pending_bif(idx, capture)?,
+                None => self.dispatch_pending_bif(idx, &mut NullEmitter)?,
+            }
         }
-        // Capture-emitter lifecycle inside the force sub-run (eu-fgl0).
-        // A `render-as` forced by an intrinsic sets `pending_capture_start`;
-        // consume it here (previously the sub-loop ignored it, letting it
-        // leak into the outer dispatch, which then pushed a spurious late
-        // capture emitter).
-        self.run_subrun_capture_lifecycle()
-    }
-
-    /// Consume any `pending_capture_start` that fired during a force sub-run:
-    /// BIF-internal forcing runs against a `NullEmitter`, so a nested
-    /// `render-as` is created only to validate its format and then discarded.
-    ///
-    /// `capture_end_pending` is deliberately left untouched, so it surfaces
-    /// in the outer dispatch. (Fully capturing a render-as forced inside a force
-    /// sub-run is a known limitation.)
-    fn run_subrun_capture_lifecycle(&mut self) -> Result<(), ExecutionError> {
-        if let Some(format) = self.state.pending_capture_start.take() {
-            let mut capture = OwnedCaptureEmitter::new(&format, self.state.annotation)?;
-            capture.stream_start();
-            drop(capture);
+        if let Some(result) = step_captures(self.state, captures)? {
+            // SAFETY: as above.
+            let view = unsafe { MutatorHeapView::from_raw_heap(self.heap as *const Heap) };
+            machine_return_str(self, view, result)?;
         }
         Ok(())
     }
@@ -8791,47 +8860,28 @@ mod tests {
         );
     }
 
+    /// eu-fgl0, eu-awt2c: a capture starts and ends in the list it is given, so
+    /// that of a force sub-run leaves nothing pending for the run around it.
     #[test]
-    fn drive_to_whnf_consumes_pending_capture_start() {
-        // eu-fgl0: a `render-as` forced inside a force sub-run sets
-        // `pending_capture_start`. The bytecode `drive_to_whnf` sub-loop must
-        // consume it (via `run_subrun_capture_lifecycle`): BIF-internal
-        // render-as runs against a NullEmitter and its capture is discarded, so
-        // nothing leaks into the outer dispatch to push a spurious late capture
-        // emitter.
-        //
-        // This locks in the helper's semantics (consume start, leave end):
-        // flip either behaviour and an assert below fails.
+    fn step_captures_starts_and_ends_a_capture() {
         let (prog, root, gforms) = encode(&dsl::atom(dsl::num(0)), &[]);
         let mut m = bare_machine(prog, root, &gforms);
-        m.state.pending_capture_start = Some("json".to_string());
+        let mut captures = Vec::new();
+
+        m.state.pending_capture_start = Some("text".to_string());
+        assert_eq!(step_captures(&mut m.state, &mut captures).unwrap(), None);
+        assert!(m.state.pending_capture_start.is_none());
+        assert_eq!(captures.len(), 1);
+
         m.state.capture_end_pending = true;
-        {
-            let mut ctx = BcBifContext {
-                state: &mut m.state,
-                program: &m.program,
-                symbol_pool: &mut m.symbol_pool,
-                rcache: &mut m.rcache,
-                test_mode: m.test_mode,
-                heap: &mut m.heap,
-                intrinsics: &m.intrinsics,
-                metrics: &mut m.metrics,
-                clock: &mut m.clock,
-                dump_heap: m.dump_heap,
-                predecode: m.predecode,
-                decoded: &m.decoded,
-            };
-            ctx.run_subrun_capture_lifecycle().unwrap();
-        }
-        assert!(
-            m.state.pending_capture_start.is_none(),
-            "the sub-loop must consume pending_capture_start (was leaking to the outer dispatch)"
-        );
-        // `capture_end_pending` is deliberately left for the outer dispatch.
-        assert!(
-            m.state.capture_end_pending,
-            "capture_end_pending must be left untouched"
-        );
+        let text = step_captures(&mut m.state, &mut captures).unwrap();
+        assert_eq!(text, Some(String::new()));
+        assert!(!m.state.capture_end_pending);
+        assert!(captures.is_empty());
+
+        // An end with no capture under way is an error, not a panic.
+        m.state.capture_end_pending = true;
+        assert!(step_captures(&mut m.state, &mut captures).is_err());
     }
 
     /// eu-oaz72.37: a profiled force sub-run (`BcBifContext::force` →

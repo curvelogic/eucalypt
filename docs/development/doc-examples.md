@@ -125,6 +125,5 @@ to the list.
 - `docs/reference/agent-reference.md`
 - `docs/reference/cli.md`
 - `docs/reference/error-messages.md`
-- `docs/reference/prelude/blocks.md`
 - `docs/reference/prelude/random.md`
 - `docs/reference/syntax.md`

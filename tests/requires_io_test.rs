@@ -89,14 +89,16 @@ fn requires_io_false_skips_nothing() {
     assert!(stdout.contains("t...PASS"), "{stdout}");
 }
 
-/// Nothing runs, so nothing else would find the mistake.
+/// Nothing runs, so nothing else would find the mistake. It fails its file, as
+/// a mistake in a file that does run would.
 #[test]
 fn a_skipped_test_that_does_not_parse_is_an_error() {
     let target = format!("{TARGET}y: )\n");
     let file = format!("{{ requires-io: true }}\n{PURE}y: )\n");
     for source in [target, file] {
         let (code, stdout) = eu_test(&source, &[]);
-        assert_eq!(code, Some(2), "{stdout}");
+        assert_eq!(code, Some(1), "{stdout}");
+        assert!(stdout.contains("...FAIL (not run"), "{stdout}");
         assert!(!stdout.contains("SKIP"), "{stdout}");
     }
 }

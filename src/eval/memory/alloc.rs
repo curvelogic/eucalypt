@@ -4,14 +4,46 @@
 
 use crate::eval::error::ExecutionError;
 
+use super::collect::GcScannable;
 use super::header::AllocHeader;
 use super::heap::HeapError;
 use std::ops::Deref;
 use std::ptr::NonNull;
 
-pub trait StgObject {}
-
-impl<T> StgObject for NonNull<T> {}
+/// A type that may be allocated as a heap object of its own.
+///
+/// The collector must know how to trace and update whatever it finds on the
+/// heap, so an object has to be [`GcScannable`]:
+///
+/// ```compile_fail,E0277
+/// use eucalypt::eval::memory::alloc::StgObject;
+///
+/// struct Untraced;
+/// impl StgObject for Untraced {}
+/// ```
+///
+/// With its tracing written, the same type is accepted:
+///
+/// ```
+/// use eucalypt::eval::memory::{
+///     alloc::StgObject,
+///     collect::{CollectorHeapView, CollectorScope, GcScannable, ScanPtr},
+/// };
+///
+/// struct Traced;
+/// impl StgObject for Traced {}
+/// impl GcScannable for Traced {
+///     fn scan<'a>(
+///         &'a self,
+///         _scope: &'a dyn CollectorScope,
+///         _marker: &mut CollectorHeapView<'a>,
+///         _out: &mut Vec<ScanPtr<'a>>,
+///     ) {
+///     }
+///     fn scan_and_update(&mut self, _heap: &CollectorHeapView<'_>) {}
+/// }
+/// ```
+pub trait StgObject: GcScannable {}
 
 /// Fundamental allocation trait
 ///

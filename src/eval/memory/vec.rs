@@ -33,11 +33,19 @@ impl GcScannable for HeapVec {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        scan_primitive_array(&self.elements, self.has_strings, scope, marker, out);
+        let HeapVec {
+            elements,
+            has_strings,
+        } = self;
+        scan_primitive_array(elements, *has_strings, scope, marker, out);
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
-        update_primitive_array(&mut self.elements, self.has_strings, heap);
+        let HeapVec {
+            elements,
+            has_strings,
+        } = self;
+        update_primitive_array(elements, *has_strings, heap);
     }
 }
 
@@ -49,7 +57,7 @@ impl HeapVec {
     ) -> Result<Self, ExecutionError> {
         Ok(HeapVec {
             elements: Array::from_slice(mem, elements)?,
-            has_strings: elements.iter().any(|p| matches!(p, Primitive::Str(_))),
+            has_strings: elements.iter().any(Primitive::has_heap_pointer),
         })
     }
 

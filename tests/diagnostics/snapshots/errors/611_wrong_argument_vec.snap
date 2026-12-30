@@ -12,8 +12,8 @@ primary: user tests/harness/errors/611_wrong_argument_vec.eu:2:4
 help-lines: 0
 note-lines: 1
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -33,3 +33,5 @@ error[EU-EVAL-TYPE]: type mismatch: expected vec, found list
   │            expected vec, found (number,)
   │
   = to make a vec from a list, use 'vec.of'
+  = while evaluating (outermost first):
+    - r at 611_wrong_argument_vec.eu:2:4

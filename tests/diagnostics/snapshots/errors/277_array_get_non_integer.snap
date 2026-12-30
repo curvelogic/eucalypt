@@ -12,8 +12,8 @@ primary: user tests/harness/errors/277_array_get_non_integer.eu:2:40
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,3 +23,6 @@ error: arr.get coordinate 0.5 must be an integer
   │
 2 │ r: arr.from-flat([2, 2], [1, 2, 3, 4]) arr.get([0, 0.5])
   │                                        ^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 277_array_get_non_integer.eu:2:40

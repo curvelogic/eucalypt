@@ -144,6 +144,7 @@ fn standard_intrinsics() -> Vec<Box<dyn StgIntrinsic>> {
     rt.add(Box::new(block::BlockPair));
     rt.add(Box::new(block::Merge));
     rt.add(Box::new(block::MergeFast));
+    rt.add(Box::new(block::DistinctEntries));
     rt.add(Box::new(block::MergeWith));
     rt.add(Box::new(block::DeepMerge));
     rt.add(Box::new(block::LookupOr(NativeVariant::Boxed)));
@@ -554,6 +555,69 @@ mod tests {
         assert!(
             counts.is_empty(),
             "not in the catalogue once and registered once: {counts:?}"
+        );
+    }
+
+    /// No wrapper boxes its intrinsic's result: a box made in a wrapper is
+    /// closed over the wrapper's frames, so it keeps the call's arguments for
+    /// as long as the result lives, and a loop whose state is such a result
+    /// keeps every step (eu-awt2c). The intrinsic makes the box itself
+    /// (`support::machine_return_str` and its like).
+    ///
+    /// Fault injection: boxing the call in `wrap::wrap`, or in the wrapper of
+    /// `STR`, `JOIN`, `FMT`, `FROM_CODE_POINTS` or `ARRAY.GET`, fails this
+    /// test.
+    #[test]
+    fn no_wrapper_returns_a_box_over_its_own_frames() {
+        use crate::common::sourcemap::Smid;
+        use syntax::{Ref, StgSyn};
+        use tags::DataConstructor;
+
+        /// Whether `syn` can return a boxed scalar whose content is in the
+        /// frames around it.
+        fn returns_local_box(syn: &StgSyn) -> bool {
+            match syn {
+                StgSyn::Cons { tag, args } => {
+                    matches!(
+                        DataConstructor::try_from(*tag),
+                        Ok(DataConstructor::BoxedNumber
+                            | DataConstructor::BoxedString
+                            | DataConstructor::BoxedSymbol
+                            | DataConstructor::BoxedZdt)
+                    ) && args.iter().any(|a| matches!(a, Ref::L(_)))
+                }
+                StgSyn::Case {
+                    branches, fallback, ..
+                } => {
+                    branches.iter().any(|(_, b)| returns_local_box(b))
+                        || fallback.as_deref().is_some_and(returns_local_box)
+                }
+                StgSyn::Let { body, .. }
+                | StgSyn::LetRec { body, .. }
+                | StgSyn::Ann { body, .. }
+                | StgSyn::Seq { body, .. } => returns_local_box(body),
+                StgSyn::DeMeta {
+                    handler, or_else, ..
+                } => returns_local_box(handler) || returns_local_box(or_else),
+                StgSyn::FusedPrimop { inner, .. } => returns_local_box(inner),
+                StgSyn::Atom { .. }
+                | StgSyn::App { .. }
+                | StgSyn::DirectApp { .. }
+                | StgSyn::Bif { .. }
+                | StgSyn::Meta { .. }
+                | StgSyn::LookupLit { .. }
+                | StgSyn::BlackHole => false,
+            }
+        }
+
+        let boxing: Vec<String> = standard_intrinsics()
+            .iter()
+            .filter(|i| returns_local_box(i.wrapper(Smid::fake(0)).body()))
+            .map(|i| i.name().to_string())
+            .collect();
+        assert!(
+            boxing.is_empty(),
+            "wrappers that box their result: {boxing:?}"
         );
     }
 

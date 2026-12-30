@@ -1,0 +1,3 @@
+exit: 1
+stderr: "a block with its own '•' cannot be inside another block with its own"
+location: 1:19

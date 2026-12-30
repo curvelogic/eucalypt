@@ -11,9 +11,9 @@ code: -
 primary: user tests/harness/errors/597_format_flag_without_meaning.eu:1:10
 help-lines: 1
 note-lines: 0
-secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+secondary-labels: 1
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,4 +23,9 @@ error: bad format string: '%05s' has the flag '0', but '%s' does not write a num
   ┌─ tests/harness/errors/597_format_flag_without_meaning.eu:1:10
   │
 1 │ x: "Ada" str.format("%05s")
-  │          ^^^
+  │          ^^^^^^^^^^^^^^^^^^
+  │          │
+  │          called from here
+  │
+  = while evaluating (outermost first):
+    - x at 597_format_flag_without_meaning.eu:1:10

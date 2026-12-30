@@ -1,0 +1,3 @@
+exit: 1
+stderr: "duplicate parameter 'a'"
+location: 1:24

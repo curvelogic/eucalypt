@@ -12,8 +12,8 @@ primary: user tests/harness/errors/425_array_dim_axis_out_of_bounds.eu:2:27
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,3 +23,6 @@ error: arr.dim axis 2 is out of bounds for an array of rank 2 (axes are 0 to 1)
   │
 2 │ r: arr.of[[1, 2], [3, 4]] arr.dim(2)
   │                           ^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 425_array_dim_axis_out_of_bounds.eu:2:27

@@ -1,0 +1,2 @@
+` "`seq` forces a remainder as it forces a quotient: an error in it surfaces though nothing uses the value."
+result: seq(1 % 0, 5)

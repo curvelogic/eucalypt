@@ -56,6 +56,11 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **The first file found is the one read** (see *Fixed*): one that is not UTF-8 text is an error, where the search went on to the next of that name.
 - **`eu x.xml` and an import of `x.xml` read XML** (see *Fixed*): without `xml@` the file was read as eucalypt.
 - **`:key =! value` adds a key that the state does not have** (see *Fixed*): it did nothing.
+- **A name given twice in one place is an error** (see *Fixed*): a key repeated in one block or file (`{ a: 1 a: 2 }`) was a warning, with the first used; a repeated parameter (`f(x, x)`, in patterns too) and a repeated step of a monadic block (`{ :let a: 1 a: 2 }`) were accepted. Repeated `_` parameters and steps are still accepted.
+- **The last of two values for one key wins** (see *Fixed*): `([[:a, 1], [:a, 2]] block).a` was 1, though the block was written out with 2. So reading any entry of a block made with `block` now calculates all of its keys: `[[:a, 1], [panic("x"), 2]] block` fails when `a` is read, and a key that depends on another entry of the same block is an infinite loop. Making the block still calculates nothing, and values are calculated only when they are used.
+- **`block` turns a string key into a symbol** (see *Fixed*), and so do `kv-block`, `zip-kv`, `with-keys`, `map-keys`, `map-elements`, `tongue` and `group-by`, which are built on it. `keys` and `elements` of such a block now give `:a` where they gave `"a"`, so code that compares those keys with strings, such as `by-key(= "a")` or `dissoc(["a"])`, no longer matches: compare with symbols, or turn each key into a string with `str.of`. A string and a symbol with the same text are one key. EDN output writes such a key as a keyword where it can: `:Rome`, not `"Rome"`. Metadata on the string is not kept. Numbers and other keys stay as they are.
+- **A block with its own `•` inside another with its own is an error** (see *Fixed*): the function it made depended on the order of the two. A `•` in the `.( … )` after a block counts as that block's own.
+- **A step of a monadic block with parameters is an error, and so is a `:monad` that names no monad** (see *Fixed*): `f(y): …` in the block, and `{ :monad bind: my.bind return: my.return }`.
 - **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it with a decimal point (`99999999999999999999.0`) to accept the rounding, or as a string to keep its digits. YAML output keeps the point of a float that large, so that it can be read back.
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
@@ -72,6 +77,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An unknown `associates:` value is ignored, with a warning** (see *Fixed*): anything but `:left` was taken as `:right`.
 - **`meta` does not show `associates:` and `verify:`** (see *Fixed*): `eu` uses them up when it reads the file, as it does `precedence:` and `target:`, which were hidden already. On a block they, and the other keys that `eu` reads only before a declaration, are your own, so `meta` now shows them there.
 - **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
+- **`seq` and the functions that use it find an error in any built-in** (see *Fixed*): `seq(1 % 0, 5)` was 5, and is now the error that `seq(1 / 0, 5)` already was. The type predicates do too: `number?(1 % 0)` was true and `list?(1 % 0)` false, and both are errors.
 
 ### Added
 
@@ -79,6 +85,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Fixed
 
+- **A loop keeps only its last state** — when the state came from `%`, `&`, `str.of`, `not`, `=` or most other built-ins that give a number, string, symbol, date-time or boolean, every state kept the one before it: about 1 GB for a million steps. The same built-ins now run as soon as their value is needed, so `seq`, `foldl-strict`, `scanl` and `iterate` report an error in one, as their documentation says; it was passed over if nothing used the value.
+- **A YAML tag is written on a calculated number** — on a sum it was dropped, and on the result of `%` and most other built-ins it stopped the run with an error: `(7 % 4) // { tag: "!foo" }` is `!foo 3`. One on a boolean, null, a set, an array or a vec is still dropped.
+- **`render-as` works inside `dbg` and `par-map`** — both failed with an internal error when `render-as` ran while they forced a value.
 - **Mistakes in metadata are reported** — `` ` :supress `` made a target called `supress`, and `precedence: :summ`, `trace: :srict` and `precedance: 60` did nothing, all in silence. `eu` now warns about a wrong value for a key that it reads, and about a key or symbol that is nearly one of its own. It says nothing about any other key of yours.
 - **An expression before the declarations gives a warning** — it is the metadata of the file or block, and `eu` reads only a single block, a string or a symbol there. So `count = 3` alone in a file gave `{}`, as did `[1, 2] map(inc)`, and of two blocks side by side neither was read, imports and all.
 - **`deprecated: false` is no longer taken as `deprecated: true`** — and `eu doc` marks a declaration that has only `replaced-by:` as deprecated, as `eu` does.
@@ -95,6 +104,12 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A chain of imports that share files loads each once** — a file reached by many routes was loaded again for each, which could take exponential time.
 - **`eu -e` reads piped input**, as the documentation said: `echo '{"a": 1}' | eu -e a` was an unresolved variable. Empty input counts as none.
 - **`-t` with `-e` is refused** — the expression was ignored.
+- **One rule for repeated names** — a block made from a list with `block` could give one value for a key when it was looked up and another when written out. The last value now wins everywhere, as it does in a merge and in imported JSON, YAML and CSV. A repeat inside one literal, where one of the two could never be seen, is an error that shows both places.
+- **A key made from a string can be looked up** — `([["a", 1]] block).a` was an error, as was a lookup of any key after it, and so was `items group-by(.type)` followed by `.fruit`. `update-value`, `alter-value`, `set-value` and `update-value-or` take a string key as the symbol too.
+- **Nested `•` is an error** — `{ a: { y: • } b: • }` and `{ b: • a: { y: • } }` made different functions, neither what was written. The message suggests a named function.
+- **Mistakes in a monadic block are reported** — a step with parameters lost them, and `:monad` with dotted names for `bind` and `return` was ignored, so that the block was an ordinary one.
+- **`eu check` shows where every error is** — for an error in how names or operators are used it gave the message alone, and nothing about the other files named. When one file has such an error, the errors in the others are shown too; type warnings about the files after the first wait until it is mended, as they can depend on it.
+- **A parse error, a repeated name or mixed anaphora in one file does not stop `eu test`** — it ended the run, without saying which file. That file now fails, with the mistake shown, and the others are tested. A name that is not defined, or an import that is missing, still ends the run.
 - **`eu check` checks every declaration in every file named** — `eu check a.eu b.eu` reported only what the last file used, and nothing in an imported file that its importer did not use. It now also fails, with or without `--strict`, when a file imported does not parse.
 - **`--suppress-type-warnings` hides warnings, not the verdict** — with `--strict`, a file with type warnings was run. It is now refused, with the number of warnings hidden. A check that could not be made also fails under `--strict`.
 - **Fewer false type warnings** — a type test inside a branch forgot what the tests around it had settled, as did each clause of a `cond` after the second; a file's own `head`, `drop`, `lookup` and such were given the types of the prelude's; and a list read from standard input was taken for a block. A type test also keeps the detail already known, so `[number]` stays so after `list?`.
@@ -187,6 +202,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **YAML output of a string such as `2024-03-15` or `0o17` reads back as a string** — it was written without quotes, so eucalypt and other readers took it for a date or a number.
 - **EDN output of a float of 2^63 or more reads back** — a whole one was written as digits alone, which EDN import refuses as an integer that is too large. It is now written as `1e20`.
 - **A wrong argument to a built-in function is an `EU-EVAL-TYPE` error that names both types** — a function given to a string function, a list given to `vec.len` and a string in the list given to `sort-nums` had no code, and a number given as a random number stream was `expected unknown, found unknown`. An index into a vec that is negative or a fraction is described as one into an array is.
+- **Type data where text is made is called type data** — the error for `s"number" str.of` said "a structured value (block or list)".
 - **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
 
 ## [0.16.4] - 2026-12-25

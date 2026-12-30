@@ -397,7 +397,6 @@ fn run_pipeline(
         docs: Vec::new(),
         deprecations: HashMap::new(),
         blame: HashMap::new(),
-        duplicate_keys: Vec::new(),
         warnings: Vec::new(),
     };
     let io_unit = TranslationUnit {
@@ -407,7 +406,6 @@ fn run_pipeline(
         docs: Vec::new(),
         deprecations: HashMap::new(),
         blame: HashMap::new(),
-        duplicate_keys: Vec::new(),
         warnings: Vec::new(),
     };
     let build_unit = TranslationUnit {
@@ -417,7 +415,6 @@ fn run_pipeline(
         docs: Vec::new(),
         deprecations: HashMap::new(),
         blame: HashMap::new(),
-        duplicate_keys: Vec::new(),
         warnings: Vec::new(),
     };
 

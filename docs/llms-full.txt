@@ -1185,11 +1185,39 @@ These declare names bound to values. The values can be any expression:
 numbers, strings, booleans, `null`, lists, blocks, or computed
 expressions.
 
-A block declares each key once. If the same key (a property, function
-or operator) is declared twice in one block, the first declaration is
-used and the later one is ignored, with a "duplicate key" warning at
-the later one; `--strict` makes the warning fail the run. To replace a
-key's value, merge another block over it (`base << { a: 3 }`) instead.
+A block, or a file, declares each key once. A key (a property,
+function or operator) declared twice in one block is an error:
+
+```eu,notest
+{ a: 1 a: 2 }  # error: duplicate key in block: 'a'
+```
+
+To replace a key's value, merge another block over it
+(`base << { a: 3 }`). Wherever a key gets two values other than in one
+literal, the last wins, however the block is then read: in a merge, in
+a block made from a list with `block`, and in imported JSON, YAML and
+CSV. EDN, TOML and XML forbid the repeat themselves, so importing one is
+an error. The key keeps its first place in the order.
+
+Two keys are the same if they are equal: `1` and `1.0`, or one instant in
+two time zones. Equality is settled for symbols, numbers, date-times,
+`true`, `false` and `null`; a key of any other kind, such as a list, is
+the same as no other.
+
+`block` turns a key that is a string into the symbol with its text, so a
+lookup finds it and `keys` and `elements` give the symbol. The functions
+that make their result with `block`, such as `zip-kv`, `map-keys` and
+`group-by`, do the same. The type checker expects symbols, so it still
+warns about a string written as a key. Metadata on the string is not kept.
+
+To know which value is the last, reading any entry of a block made with
+`block` calculates all of its keys, though not their values. A key cannot
+therefore depend on another entry of the same block.
+
+```eu
+from-list: ([[:a, 1], [:b, 2], [:a, 3]] block).a //=> 3
+from-strings: (["a b", "c"] group-by(str.split-on(" ") ; head)).a //=> ["a b"]
+```
 
 ### Commas are Optional
 
@@ -4172,7 +4200,17 @@ f: { x: • y: • }.(x + y)
 Indeed this does allow declaration of anonymous functions with named
 parameters and can occasionally be useful but it still falls short of
 a fully general lambda construction because it cannot (at least for
-now) be nested. It is to be regarded as a stylistic anti-pattern, use
+now) be nested: a block with its own `•` inside another block with its
+own is an error, as nothing would say which function each belongs to.
+A `•` in the `.( … )` after a block counts as that block's own.
+Name one of the two functions instead:
+
+```eu
+pair-with(x, y): x + y
+g: { x: • }.(pair-with(x))
+```
+
+It is to be regarded as a stylistic anti-pattern, use
 alternatives where available.
 
 ## String Anaphora
@@ -4520,14 +4558,8 @@ Given a symbol key, `update-value`, `set-value` and `update-value-or`
 merge a single-key block into the target, so they cost about as much as
 a block merge such as `config { port: 9090 }`. An existing key keeps its
 position, a new key goes at the end, and the target's metadata is kept.
-A block that holds the same key more than once comes back with that key
-once, at its first position, and `update-value` passes the function the
-value `lookup` returns:
-
-```eu
-dup: [[:a, 1], [:b, 2], [:a, 3]] block
-r: dup update-value(:a, inc) //=> { a: 2, b: 2 }
-```
+A string is matched as the symbol with its text, though by a slower pass
+over every field, which drops the metadata.
 
 ### `alter` and `update` (nested)
 
@@ -7872,6 +7904,12 @@ metadata:
 result: ⟦ x: some-action  y: other-action(x) ⟧.(x + y)
 ```
 
+**Names:** each step has a name of its own, or `_` if its result is not
+used; a repeated name is an error, and so is a step with parameters
+(`f(x): …`), which has no place in a chain of actions. In form 4 `bind`
+and `return` each give a single name: `bind: my.bind` is an error, and
+`{ :monad namespace: my }` is the way to say it.
+
 **Restrictions:** monad brackets cannot be empty (at least one
 declaration is required), and cannot contain block metadata — the monad
 tag goes on the outer block or in the bracket pair definition.
@@ -8668,10 +8706,6 @@ easy to make and hard to debug:
 - **Composing a number as a function.** `(-1)` is the number -1, not
   a section, so `(+ 1) ; (-1)` composes a number. The checker flags
   the operand and says how to write the section: `(- 1)` or `(_ - 1)`.
-- **A key declared twice in one block.** The first declaration is
-  used and the later one is ignored, so the checker warns at the later
-  one (not in a monadic block such as `{ :let … }`, where a later
-  binding is a new step).
 
 The checker works through inference — it does not require any
 annotations in your code. Annotated prelude functions (like `map`,
@@ -12811,7 +12845,7 @@ Repeated `!!` over the same list in a loop is quadratic.
 
 | Function | Description |
 |----------|-------------|
-| `group-by(k, xs)` | Group xs by key function returning block of key to subgroups, maintains order |
+| `group-by(k, xs)` | Group xs by key function returning block of key to subgroups, maintains order. A key that is a string becomes the symbol with its text |
 | `qsort(lt, xs)` | Sort `xs` using 'less-than' function `lt`. Elements that compare equal keep their order |
 | `sort-nums` | Sort list of numbers ascending (Rust-level intrinsic) |
 | `sort-strs(xs)` | Sort list of strings or symbols ascending |
@@ -12904,7 +12938,7 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 | `datetime?` | True if and only if `v` is a zoned datetime value |
 | `type-data?` | True if and only if v is a type-data literal produced by the s prefix |
 | `elements` | Expose list of elements of block `b` |
-| `block` | (re)construct block from list `kvs` of elements, each a block element or a `[key, value]` pair; any other list entry is an error |
+| `block` | (re)construct block from list `kvs` of elements, each a block element or a `[key, value]` pair; any other list entry is an error. The last of two values for one key wins, so reading any entry calculates every key. A string key becomes the symbol with its text |
 | `has(s, b)` | True if and only if block `b` has key (symbol) `s` |
 | `lookup(s, b)` | Look up symbol `s` in block `b`, error if not found |
 | `lookup-in(b, s)` | Look up symbol `s` in block `b`, error if not found |
@@ -12952,12 +12986,12 @@ large keyed tables, a set for membership, and a vec (`vec.of`) for indexed acces
 
 | Function | Description |
 |----------|-------------|
-| `alter-value(k, v, b)` | Alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`. Rebuilds every field without evaluating the old value; `b`'s metadata is dropped and every copy of a repeated key is altered |
-| `update-value(k, f, b)` | Update `b.k` to `f(b.k)`, leaving `b` unchanged if it has no key `k`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `f` receives the value `b lookup(k)` returns, which is evaluated to test for the key |
+| `alter-value(k, v, b)` | Alter `b.k` to value `v`, leaving `b` unchanged if it has no key `k`. Rebuilds every field without evaluating the old value; `b`'s metadata is dropped. A string `k` is taken as the symbol with its text |
+| `update-value(k, f, b)` | Update `b.k` to `f(b.k)`, leaving `b` unchanged if it has no key `k`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position and `b`'s metadata is kept. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata; a string is matched as the symbol with its text. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `f` receives the value `b lookup(k)` returns, which is evaluated to test for the key |
 | `alter(ks, v, b)` | In nested block `b` alter value to value `v` at path-of-keys `ks`. Each key but the last goes through `update-value`; the last goes through `alter-value`, so the value it replaces is never evaluated |
 | `update(ks, f, b)` | In nested block `b` apply `f` to value at path-of-keys `ks` |
-| `update-value-or(k, f, d, b)` | Set `b.k` to `f(v)` where `v` is its current value, otherwise add `k` at the end with default value `d`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `v` is the value `b lookup(k)` returns |
-| `set-value(k, v, b)` | Set `b.k` to `v`, adding `k` at the end if absent. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position, `b`'s metadata is kept, and if `b` has the key more than once the result has it once, at its first position. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata and keeping every copy of a repeated key. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error |
+| `update-value-or(k, f, d, b)` | Set `b.k` to `f(v)` where `v` is its current value, otherwise add `k` at the end with default value `d`. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position and `b`'s metadata is kept. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata; a string is matched as the symbol with its text. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error. For a symbol key, `v` is the value `b lookup(k)` returns |
+| `set-value(k, v, b)` | Set `b.k` to `v`, adding `k` at the end if absent. For a symbol key `k` it merges a single-key block into `b`: the key keeps its position and `b`'s metadata is kept. A key that is not a symbol takes a pass over every field instead, dropping `b`'s metadata; a string is matched as the symbol with its text. `merge` and `lookup-or` take symbol keys only, so a symbol key on a block that already holds a key that is not a symbol is an error |
 | `tongue(ks, v)` | Construct block with a single nested path-of-keys `ks` down to value `v` |
 | `merge-at(ks, v, b)` | Shallow merge block `v` into block value at path-of-keys `ks` |
 | `deep-merge-at(ks, v, b)` | Deep merge block `v` into block value at path-of-keys `ks` |
@@ -13009,7 +13043,7 @@ data: {
 hosts: data deep-query("config.host")  # ["us.example.com", "eu.example.com"]
 
 # Wildcard: any key at one level, then host
-hosts: data deep-query("*.config.host")
+any-hosts: data deep-query("*.config.host")
 ```
 
 ---
@@ -14864,7 +14898,7 @@ the session.
 | `eu run` and a bare `eu file.eu` | the output was written | an input could not be read or parsed, evaluation or output failed, or `--strict` found a warning | the `--statistics-file` could not be written |
 | `eu dump` | the dump was written; up to `demands`, eucalypt source that does not parse is dumped without the part that could not be parsed | an input could not be read or parsed, except as in the 0 column | |
 | `eu list-targets` | the listing was written | an input could not be read or parsed | |
-| `eu test` | every test passed or was skipped | a test failed | no tests were found, or a file could not be read or parsed |
+| `eu test` | every test passed or was skipped | a test failed, or a file does not parse, repeats a name or mixes anaphora | no tests were found, or a file could not be read or has another error |
 | `eu check` | the files were checked | a file could not be checked, or `--strict` found a warning | |
 | `eu fmt` | the files were formatted, or need no formatting | with `--check`, a file would be reformatted | a file could not be read, parsed or written |
 | `eu doc` | the documentation was written | no file was named | a file could not be read |
@@ -16705,8 +16739,9 @@ included: `map(_ inc str.of)` maps one function. Parentheses, a call
 argument or a list element end its scope; see
 [Anaphora](../guide/anaphora.md#the-scope-of-_).
 
-**Important:** anaphora cannot be nested. For complex cases, use named
-functions.
+**Important:** anaphora cannot be nested. A block with its own `•` inside
+another with its own (`{ x: • y: { z: • } }`) is an error. For complex
+cases, use named functions.
 
 ### 1.9 Imports
 
@@ -17707,7 +17742,8 @@ generalised lookup.
   argument or a list element ([the rule](../guide/anaphora.md#the-scope-of-_))
 - Block anaphora (`•`, `•0`) are scoped to the enclosing block
 - String anaphora (`{}`, `{0}`) are scoped to the enclosing string
-- None of the anaphora types can be nested
+- None of the anaphora types can be nested; a `•` block inside a block with
+  its own `•` is an error
 
 ### 5.11 Functions That Do NOT Exist
 
@@ -21347,6 +21383,29 @@ shell-spec(c): {:io-shell cmd: c, timeout: 30}
 **Rule**: Never write `{key: key}` expecting it to read an outer binding named
 `key`.  If you need a block field to hold a value from an outer scope, the outer
 name and the field name must differ.
+
+## A Name Is Given Once in Each Block, Parameter List and Monadic Block
+
+**Problem**: `{ a: 1 a: 2 }`, `f(x, x): x` and `{ :let a: 1 a: a + 1 }` are
+errors. A name in one literal stands for one value, so a repeat is a mistake
+that would hide one of them.
+
+**Solution**: merge to replace a value (`{ a: 1 } << { a: 2 }`), and give each
+step of a monadic block its own name. `_` may be repeated as a parameter, or as
+the name of a step whose result is not used:
+
+```eu
+second(_, x, _): x
+stepped: { :let a: 1 b: a + 1 _: b }.(a + b) //=> 3
+```
+
+A step of a monadic block cannot have parameters: define the function outside
+the block, or bind the name to a function value (`f: (_ + 1)`).
+
+**Reference**: [One value for each key](../guide/blocks-and-declarations.md) and
+[Monadic blocks](../guide/monads.md)
+
+---
 
 ## Sequential Bindings: Use `:let` Blocks, Not `let … in`
 

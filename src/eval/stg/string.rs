@@ -21,12 +21,12 @@ use super::{
     force::{SeqNumList, SeqStrList},
     printf::{self, PrintfError},
     support::{
-        collect_num_list, machine_return_bool, machine_return_num, machine_return_str,
-        machine_return_str_iter, machine_return_str_list, machine_return_str_list_of_lists,
-        machine_return_sym, num_arg, str_arg, str_arg_ref, str_list_arg,
+        collect_num_list, machine_return_bool, machine_return_native_str, machine_return_num,
+        machine_return_numbers, machine_return_str, machine_return_str_list_of_lists,
+        machine_return_strings, machine_return_sym, num_arg, str_arg, str_arg_ref, str_list_arg,
     },
     syntax::{
-        dsl::{atom, box_str, case, data, force, lambda, let_, local, lref, str, unbox_str, value},
+        dsl::{atom, box_str, case, force, lambda, local, lref, str, unbox_str, value},
         LambdaForm,
     },
     tags::DataConstructor,
@@ -88,33 +88,27 @@ impl StgIntrinsic for Str {
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+        // Every branch ends in the intrinsic, which boxes the text itself: a
+        // box made here would keep the argument (eu-awt2c).
+        let text_of_content = || force(local(0), call::bif::str(lref(0)));
         lambda(
             1,
-            let_(
-                vec![value(case(
-                    local(0),
-                    vec![
-                        (
-                            DataConstructor::BoxedNumber.tag(),
-                            force(local(0), call::bif::str(lref(0))),
-                        ),
-                        (
-                            DataConstructor::BoxedSymbol.tag(),
-                            force(local(0), call::bif::str(lref(0))),
-                        ),
-                        (
-                            DataConstructor::BoxedZdt.tag(),
-                            force(local(0), call::bif::str(lref(0))),
-                        ),
-                        (DataConstructor::BoxedString.tag(), local(0)),
-                        (DataConstructor::BoolFalse.tag(), atom(str("false"))),
-                        (DataConstructor::BoolTrue.tag(), atom(str("true"))),
-                        (DataConstructor::Unit.tag(), atom(str("null"))),
-                    ],
-                    // native atom fallback — from_closure puts native at local(0)
-                    call::bif::str(lref(0)),
-                ))],
-                data(DataConstructor::BoxedString.tag(), vec![lref(0)]),
+            case(
+                local(0),
+                vec![
+                    (DataConstructor::BoxedNumber.tag(), text_of_content()),
+                    (DataConstructor::BoxedSymbol.tag(), text_of_content()),
+                    (DataConstructor::BoxedZdt.tag(), text_of_content()),
+                    (DataConstructor::BoxedString.tag(), text_of_content()),
+                    (
+                        DataConstructor::BoolFalse.tag(),
+                        call::bif::str(str("false")),
+                    ),
+                    (DataConstructor::BoolTrue.tag(), call::bif::str(str("true"))),
+                    (DataConstructor::Unit.tag(), call::bif::str(str("null"))),
+                ],
+                // native atom fallback — from_closure puts native at local(0)
+                call::bif::str(lref(0)),
             ),
         )
     }
@@ -128,8 +122,9 @@ impl StgIntrinsic for Str {
     ) -> Result<(), ExecutionError> {
         let nat = machine.resolve_native(view, &args[0])?;
         let text = match nat {
+            // A string is its own text: box it again without copying it.
+            Native::Str(_) => return machine_return_native_str(machine, view, nat),
             Native::Sym(id) => machine.symbol_pool().resolve(id).to_string(),
-            Native::Str(s) => (*view.scoped(s)).as_str().to_string(),
             Native::Num(n) => format!("{n}"),
             // As `cal.format` and output write it.
             Native::Zdt(d) => d.to_rfc3339(),
@@ -170,10 +165,7 @@ impl StgIntrinsic for Join {
                     force(
                         local(0),
                         // [sep] [unbox-sep] [sl] [l] [s]
-                        let_(
-                            vec![value(call::bif::join(lref(2), lref(0)))],
-                            data(DataConstructor::BoxedString.tag(), vec![lref(0)]),
-                        ),
+                        call::bif::join(lref(2), lref(0)),
                     ),
                 ),
             ),
@@ -227,7 +219,7 @@ impl StgIntrinsic for Match {
         } else {
             vec![]
         };
-        machine_return_str_iter(machine, view, v.into_iter())
+        machine_return_strings(machine, view, v)
     }
 }
 
@@ -256,7 +248,7 @@ impl StgIntrinsic for Matches {
             .find_iter(&string)
             .map(|m| m.as_str().to_string())
             .collect();
-        machine_return_str_iter(machine, view, v.into_iter())
+        machine_return_strings(machine, view, v)
     }
 }
 
@@ -325,11 +317,11 @@ impl StgIntrinsic for Split {
         let regex = str_arg_ref(machine, view, &args[1])?;
 
         if regex.is_empty() {
-            machine_return_str_list(machine, view, vec![string.to_string()])
+            machine_return_strings(machine, view, [string.to_string()])
         } else {
             let re = cached_regex(machine, &*regex)?;
             let v: Vec<String> = re.split(&string).map(|it| it.to_string()).collect();
-            machine_return_str_iter(machine, view, v.into_iter())
+            machine_return_strings(machine, view, v)
         }
     }
 }
@@ -437,67 +429,64 @@ impl StgIntrinsic for Fmt {
 
         lambda(
             2, // [x fmtstring]
-            let_(
-                vec![value(case(
-                    local(0),
-                    vec![
-                        (
-                            DataConstructor::BoxedNumber.tag(),
-                            // [n] [x fmtstring]
-                            force(
-                                local(0),
-                                // [n'] [n] [x fmtstring]
-                                unbox_fmt_and_call(3, 0),
-                            ),
+            case(
+                local(0),
+                vec![
+                    (
+                        DataConstructor::BoxedNumber.tag(),
+                        // [n] [x fmtstring]
+                        force(
+                            local(0),
+                            // [n'] [n] [x fmtstring]
+                            unbox_fmt_and_call(3, 0),
                         ),
-                        (
-                            DataConstructor::BoxedSymbol.tag(),
-                            // [k] [x fmtstring]
-                            force(
-                                local(0),
-                                // [k'] [k] [x fmtstring]
-                                unbox_fmt_and_call(3, 0),
-                            ),
+                    ),
+                    (
+                        DataConstructor::BoxedSymbol.tag(),
+                        // [k] [x fmtstring]
+                        force(
+                            local(0),
+                            // [k'] [k] [x fmtstring]
+                            unbox_fmt_and_call(3, 0),
                         ),
-                        (
-                            DataConstructor::BoxedString.tag(),
-                            // [s] [x fmtstring]
-                            force(
-                                local(0),
-                                // [s'] [s] [x fmtstring]
-                                unbox_fmt_and_call(3, 0),
-                            ),
+                    ),
+                    (
+                        DataConstructor::BoxedString.tag(),
+                        // [s] [x fmtstring]
+                        force(
+                            local(0),
+                            // [s'] [s] [x fmtstring]
+                            unbox_fmt_and_call(3, 0),
                         ),
-                        (
-                            DataConstructor::BoxedZdt.tag(),
-                            // [t] [x fmtstring]
-                            force(
-                                local(0),
-                                // [t'] [t] [x fmtstring]
-                                unbox_fmt_and_call(3, 0),
-                            ),
+                    ),
+                    (
+                        DataConstructor::BoxedZdt.tag(),
+                        // [t] [x fmtstring]
+                        force(
+                            local(0),
+                            // [t'] [t] [x fmtstring]
+                            unbox_fmt_and_call(3, 0),
                         ),
-                        // These have no contents, so env is still
-                        // [x fmtstring]: their text is formatted.
-                        (
-                            DataConstructor::BoolFalse.tag(),
-                            force(atom(str("false")), unbox_fmt_and_call(2, 0)),
-                        ),
-                        (
-                            DataConstructor::BoolTrue.tag(),
-                            force(atom(str("true")), unbox_fmt_and_call(2, 0)),
-                        ),
-                        (
-                            DataConstructor::Unit.tag(),
-                            force(atom(str("null")), unbox_fmt_and_call(2, 0)),
-                        ),
-                    ],
-                    // Native x fallback: x is already a raw native value.
-                    // case puts it at local(0); env is [x_native] [x fmtstring]
-                    // so fmtstring is at local(2).
-                    unbox_fmt_and_call(2, 0),
-                ))],
-                data(DataConstructor::BoxedString.tag(), vec![lref(0)]),
+                    ),
+                    // These have no contents, so env is still
+                    // [x fmtstring]: their text is formatted.
+                    (
+                        DataConstructor::BoolFalse.tag(),
+                        force(atom(str("false")), unbox_fmt_and_call(2, 0)),
+                    ),
+                    (
+                        DataConstructor::BoolTrue.tag(),
+                        force(atom(str("true")), unbox_fmt_and_call(2, 0)),
+                    ),
+                    (
+                        DataConstructor::Unit.tag(),
+                        force(atom(str("null")), unbox_fmt_and_call(2, 0)),
+                    ),
+                ],
+                // Native x fallback: x is already a raw native value.
+                // case puts it at local(0); env is [x_native] [x fmtstring]
+                // so fmtstring is at local(2).
+                unbox_fmt_and_call(2, 0),
             ),
         )
     }
@@ -543,7 +532,7 @@ impl StgIntrinsic for Letters {
     ) -> Result<(), ExecutionError> {
         let string = str_arg_ref(machine, view, &args[0])?;
         let iter = string.chars().map(|c| c.to_string());
-        machine_return_str_iter(machine, view, iter)
+        machine_return_strings(machine, view, iter)
     }
 }
 
@@ -567,12 +556,8 @@ impl StgIntrinsic for CodePoints {
     ) -> Result<(), ExecutionError> {
         let string = str_arg_ref(machine, view, &args[0])?;
         // Integers, not floats: they must render as `97`, not `97.0`.
-        let mut items = Vec::with_capacity(string.len());
-        for c in string.chars() {
-            let native = machine.native_value(view, Native::Num(Number::from(u32::from(c))))?;
-            items.push(machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[native])?);
-        }
-        machine.return_closure_list(view, items)
+        let points = string.chars().map(|c| Number::from(u32::from(c)));
+        machine_return_numbers(machine, view, points)
     }
 }
 
@@ -612,10 +597,7 @@ impl StgIntrinsic for FromCodePoints {
             force(
                 SeqNumList.global(lref(0)),
                 // [seqlist] [list]
-                let_(
-                    vec![value(call::bif::from_code_points(lref(0)))],
-                    data(DataConstructor::BoxedString.tag(), vec![lref(0)]),
-                ),
+                call::bif::from_code_points(lref(0)),
             ),
         )
     }

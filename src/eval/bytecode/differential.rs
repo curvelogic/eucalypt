@@ -683,7 +683,7 @@ mod tests {
     #[test]
     fn agree_on_rendered_split_list() {
         // RENDER_DOC(__SPLIT("hi", "")) -> renders ["hi"]. Exercises the
-        // migrated list builder (machine_return_str_list -> return_closure_list
+        // migrated list builder (machine_return_strings -> return_closure_list
         // + data_value + native_value over templates) end-to-end on bytecode.
         let split = crate::eval::intrinsics::bif_index_of("SPLIT");
         let render_doc = crate::eval::intrinsics::index("RENDER_DOC").expect("RENDER_DOC");

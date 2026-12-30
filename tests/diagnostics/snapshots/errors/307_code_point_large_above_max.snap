@@ -12,8 +12,8 @@ primary: user tests/harness/errors/307_code_point_large_above_max.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,3 +23,6 @@ error: invalid code point: 9223372036854775808 is above the largest code point, 
   │
 2 │ r: str.from-code-points[2.0 ^ 63]
   │    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - r at 307_code_point_large_above_max.eu:2:4
