@@ -6,7 +6,7 @@
 
 | Function | Description |
 |----------|-------------|
-| `str.of` | Convert `e` to string |
+| `str.of` | Convert `e` to string: a number, symbol, string, boolean, null or datetime (as `cal.format` writes it) |
 | `str.split` | Split string `s` on separators matching regex `re` |
 | `str.split-on` | Split string `s` on separators matching regex `re` |
 | `str.join` | Join list of strings `l` by interposing string s |
