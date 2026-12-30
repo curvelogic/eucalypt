@@ -6,30 +6,17 @@ use crate::{
         sourcemap::SourceMap,
     },
     eval::{
-        emit::Emitter,
-        machine::intrinsic::{IntrinsicMachine, StgIntrinsic},
-        memory::{mutator::MutatorHeapView, syntax::Ref},
-        stg::{
-            arena::{ArenaLambdaForm, ArenaStgSyn, FormIdx, StgArena},
-            support::call,
-        },
+        machine::intrinsic::StgIntrinsic,
+        stg::arena::{ArenaLambdaForm, ArenaStgSyn, FormIdx, StgArena},
     },
 };
 
 use pretty::{DocAllocator, DocBuilder};
 
-use super::syntax::{
-    dsl::{self},
-    LambdaForm,
-};
-use crate::{
-    common::sourcemap::Smid,
-    eval::{error::ExecutionError, intrinsics},
-};
+use super::syntax::LambdaForm;
+use crate::{common::sourcemap::Smid, eval::intrinsics};
 
-/// The STG-machine can be run with different sets of intrinsics
-/// available (mainly for testing). A runtime packages together the
-/// intrinsics and their STG-syntax wrappers.
+/// A runtime packages together the intrinsics and their STG-syntax wrappers.
 pub trait Runtime: Sync {
     /// Initialise a runtime, registering source map info for any
     /// annotations
@@ -40,11 +27,6 @@ pub trait Runtime: Sync {
 
     /// Provide the (immutable) intrinsic implementations
     fn intrinsics(&self) -> Vec<&dyn StgIntrinsic>;
-}
-
-pub enum NativeVariant {
-    Boxed,
-    Unboxed,
 }
 
 pub struct StandardRuntime {
@@ -95,12 +77,8 @@ pub struct StandardRuntime {
 
 impl Default for StandardRuntime {
     fn default() -> Self {
-        let impls = intrinsics::catalogue()
-            .iter()
-            .map(|i| -> Box<dyn StgIntrinsic> { Box::new(Unimplemented::new(i.name())) })
-            .collect();
         StandardRuntime {
-            impls,
+            impls: intrinsics::implementations(),
             annotations: None,
             prelude_nodes: Vec::new(),
             prelude_forms_pool: Vec::new(),
@@ -137,7 +115,10 @@ impl StandardRuntime {
 }
 
 impl StandardRuntime {
-    pub fn add(&mut self, imp: Box<dyn StgIntrinsic>) {
+    /// Put `imp` in the slot of its row, in place of the implementation the
+    /// table gives.
+    #[cfg(test)]
+    pub fn replace(&mut self, imp: Box<dyn StgIntrinsic>) {
         let index = imp.index();
         self.impls[index] = imp;
     }
@@ -337,40 +318,6 @@ impl Runtime for StandardRuntime {
     /// Provide reference to intrinsic implementations for the machine
     fn intrinsics(&self) -> Vec<&dyn StgIntrinsic> {
         self.impls.iter().map(|b| b.as_ref()).collect()
-    }
-}
-
-#[derive(Clone)]
-pub struct Unimplemented {
-    name: &'static str,
-}
-
-impl Unimplemented {
-    fn new(name: &'static str) -> Self {
-        Unimplemented { name }
-    }
-}
-
-impl StgIntrinsic for Unimplemented {
-    fn name(&self) -> &str {
-        self.name
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        dsl::value(call::bif::panic(dsl::str(format!(
-            "unimplemented intrinsic wrapper {}",
-            self.name()
-        ))))
-    }
-
-    fn execute(
-        &self,
-        _machine: &mut dyn IntrinsicMachine,
-        _view: MutatorHeapView<'_>,
-        _emitter: &mut dyn Emitter,
-        _args: &[Ref],
-    ) -> Result<(), ExecutionError> {
-        panic!("executing unimplemented intrinsic {}", self.name())
     }
 }
 

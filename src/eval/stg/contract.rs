@@ -11,6 +11,7 @@
 //! is exactly what `validate` returns, and a caller who wants structure
 //! calls `validate` instead of `ensure`.
 
+use crate::eval::intrinsics::CustomWrapper;
 use crate::{
     common::sourcemap::Smid,
     eval::{
@@ -35,11 +36,7 @@ use super::{
 /// Always raises `ExecutionError::ContractViolation`.
 pub struct ContractFail;
 
-impl StgIntrinsic for ContractFail {
-    fn name(&self) -> &str {
-        "CONTRACT_FAIL"
-    }
-
+impl CustomWrapper for ContractFail {
     /// Force and unbox both arguments before entering `execute`.
     ///
     /// `SeqStrList` walks and unboxes the list spine — the established
@@ -60,7 +57,7 @@ impl StgIntrinsic for ContractFail {
     /// wrapper overwrites the machine's transient annotation with a synthetic
     /// Smid, and the `ensure` call site in the user's own file is precisely
     /// what this error wants to blame.
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2, // [headline lines]
             force(
@@ -78,7 +75,9 @@ impl StgIntrinsic for ContractFail {
             ),
         )
     }
+}
 
+impl StgIntrinsic for ContractFail {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

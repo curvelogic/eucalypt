@@ -5,10 +5,8 @@
 //! building blocks for the IO monad and are called from the eucalypt
 //! `io` prelude.
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::machine::intrinsic::{CallGlobal2, CallGlobal3, StgIntrinsic},
-};
+use crate::eval::intrinsics::CustomWrapper;
+use crate::eval::machine::intrinsic::{CallGlobal2, CallGlobal3, StgIntrinsic};
 
 use super::{
     syntax::{
@@ -24,18 +22,16 @@ use super::{
 /// through unchanged.
 pub struct IoReturn;
 
-impl StgIntrinsic for IoReturn {
-    fn name(&self) -> &str {
-        "IO_RETURN"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for IoReturn {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2, // [world value]
             data(DataConstructor::IoReturn.tag(), vec![lref(1), lref(0)]),
         )
     }
 }
+
+impl StgIntrinsic for IoReturn {}
 
 impl CallGlobal2 for IoReturn {}
 
@@ -46,12 +42,8 @@ impl CallGlobal2 for IoReturn {}
 /// constructor.
 pub struct IoBind;
 
-impl StgIntrinsic for IoBind {
-    fn name(&self) -> &str {
-        "IO_BIND"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for IoBind {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             3, // [world action continuation]
             data(
@@ -62,6 +54,8 @@ impl StgIntrinsic for IoBind {
     }
 }
 
+impl StgIntrinsic for IoBind {}
+
 impl CallGlobal3 for IoBind {}
 
 /// IO_ACTION(world, spec_block) → IoAction(world, spec_block)
@@ -71,12 +65,8 @@ impl CallGlobal3 for IoBind {}
 /// io-run driver to dispatch on.
 pub struct IoAction;
 
-impl StgIntrinsic for IoAction {
-    fn name(&self) -> &str {
-        "IO_ACTION"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for IoAction {
+    fn custom_wrapper(&self) -> LambdaForm {
         // Parameters: [spec_block=lref(0), world=lref(1)]
         //
         // The spec_block arrives as an unevaluated thunk (LetRec closure)
@@ -89,5 +79,7 @@ impl StgIntrinsic for IoAction {
         )
     }
 }
+
+impl StgIntrinsic for IoAction {}
 
 impl CallGlobal2 for IoAction {}

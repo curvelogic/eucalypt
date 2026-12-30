@@ -1,20 +1,18 @@
 //! String and regex intrinsics
 
 use crate::eval::error::display_f64;
-use crate::{
-    common::sourcemap::Smid,
-    eval::{
-        emit::Emitter,
-        error::ExecutionError,
-        machine::intrinsic::{
-            CallGlobal0, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, StgIntrinsic,
-        },
-        memory::{
-            mutator::MutatorHeapView,
-            syntax::{Native, Ref},
-        },
-        stg::support::call,
+use crate::eval::intrinsics::CustomWrapper;
+use crate::eval::{
+    emit::Emitter,
+    error::ExecutionError,
+    machine::intrinsic::{
+        CallGlobal0, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, StgIntrinsic,
     },
+    memory::{
+        mutator::MutatorHeapView,
+        syntax::{Native, Ref},
+    },
+    stg::support::call,
 };
 
 use super::{
@@ -61,10 +59,6 @@ fn cached_regex<T: AsRef<str>>(
 pub struct Sym;
 
 impl StgIntrinsic for Sym {
-    fn name(&self) -> &str {
-        "SYM"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -82,12 +76,8 @@ impl CallGlobal1 for Sym {}
 /// STR(x) to convert symbols and numbers to strings
 pub struct Str;
 
-impl StgIntrinsic for Str {
-    fn name(&self) -> &str {
-        "STR"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Str {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             let_(
@@ -114,7 +104,9 @@ impl StgIntrinsic for Str {
             ),
         )
     }
+}
 
+impl StgIntrinsic for Str {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -144,12 +136,8 @@ impl CallGlobal1 for Str {}
 /// JOIN(list, sep)
 pub struct Join;
 
-impl StgIntrinsic for Join {
-    fn name(&self) -> &str {
-        "JOIN"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Join {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2, // [list sep]
             force(
@@ -174,7 +162,9 @@ impl StgIntrinsic for Join {
             ),
         )
     }
+}
 
+impl StgIntrinsic for Join {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -197,10 +187,6 @@ impl CallGlobal2 for Join {}
 pub struct Match;
 
 impl StgIntrinsic for Match {
-    fn name(&self) -> &str {
-        "MATCH"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -232,10 +218,6 @@ impl StgIntrinsic for Match {
 pub struct Matches;
 
 impl StgIntrinsic for Matches {
-    fn name(&self) -> &str {
-        "MATCHES"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -265,10 +247,6 @@ impl CallGlobal2 for Matches {}
 pub struct MatchesWith;
 
 impl StgIntrinsic for MatchesWith {
-    fn name(&self) -> &str {
-        "MATCHES_WITH"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -305,10 +283,6 @@ impl CallGlobal2 for MatchesWith {}
 pub struct Split;
 
 impl StgIntrinsic for Split {
-    fn name(&self) -> &str {
-        "SPLIT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -335,10 +309,6 @@ impl CallGlobal2 for Split {}
 pub struct NumParse;
 
 impl StgIntrinsic for NumParse {
-    fn name(&self) -> &str {
-        "NUMPARSE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -391,12 +361,8 @@ fn strip_leading_zeros(s: &str) -> Cow<'_, str> {
 /// only supports number right now
 pub struct Fmt;
 
-impl StgIntrinsic for Fmt {
-    fn name(&self) -> &str {
-        "FMT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Fmt {
+    fn custom_wrapper(&self) -> LambdaForm {
         // Helper: given unboxed x at local(0) and fmtstring at an offset,
         // unbox the format string (handling both BoxedString and raw native)
         // then call the FMT BIF.
@@ -488,7 +454,9 @@ impl StgIntrinsic for Fmt {
             ),
         )
     }
+}
 
+impl StgIntrinsic for Fmt {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -517,10 +485,6 @@ impl CallGlobal2 for Fmt {}
 pub struct Letters;
 
 impl StgIntrinsic for Letters {
-    fn name(&self) -> &str {
-        "LETTERS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -541,10 +505,6 @@ impl CallGlobal1 for Letters {}
 pub struct CodePoints;
 
 impl StgIntrinsic for CodePoints {
-    fn name(&self) -> &str {
-        "CODE_POINTS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -584,12 +544,8 @@ fn scalar_value(value: f64) -> Result<char, String> {
 /// FROM_CODE_POINTS(list) - the string whose characters have the given code points
 pub struct FromCodePoints;
 
-impl StgIntrinsic for FromCodePoints {
-    fn name(&self) -> &str {
-        "FROM_CODE_POINTS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for FromCodePoints {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1, // [list]
             force(
@@ -602,7 +558,9 @@ impl StgIntrinsic for FromCodePoints {
             ),
         )
     }
+}
 
+impl StgIntrinsic for FromCodePoints {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -628,10 +586,6 @@ impl CallGlobal1 for FromCodePoints {}
 pub struct CodePoint;
 
 impl StgIntrinsic for CodePoint {
-    fn name(&self) -> &str {
-        "CODE_POINT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -662,10 +616,6 @@ impl CallGlobal1 for CodePoint {}
 pub struct OfCodePoint;
 
 impl StgIntrinsic for OfCodePoint {
-    fn name(&self) -> &str {
-        "OF_CODE_POINT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -686,15 +636,13 @@ impl CallGlobal1 for OfCodePoint {}
 /// __DQ - constant for the double quote character
 pub struct Dq;
 
-impl StgIntrinsic for Dq {
-    fn name(&self) -> &str {
-        "DQ"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Dq {
+    fn custom_wrapper(&self) -> LambdaForm {
         value(box_str("\""))
     }
 }
+
+impl StgIntrinsic for Dq {}
 
 impl CallGlobal0 for Dq {}
 
@@ -702,10 +650,6 @@ impl CallGlobal0 for Dq {}
 pub struct Upper;
 
 impl StgIntrinsic for Upper {
-    fn name(&self) -> &str {
-        "UPPER"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -722,10 +666,6 @@ impl StgIntrinsic for Upper {
 pub struct Lower;
 
 impl StgIntrinsic for Lower {
-    fn name(&self) -> &str {
-        "LOWER"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -742,10 +682,6 @@ impl StgIntrinsic for Lower {
 pub struct Replace;
 
 impl StgIntrinsic for Replace {
-    fn name(&self) -> &str {
-        "STR_REPLACE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -769,10 +705,6 @@ impl CallGlobal3 for Replace {}
 pub struct Contains;
 
 impl StgIntrinsic for Contains {
-    fn name(&self) -> &str {
-        "STR_CONTAINS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -795,10 +727,6 @@ impl CallGlobal2 for Contains {}
 pub struct Trim;
 
 impl StgIntrinsic for Trim {
-    fn name(&self) -> &str {
-        "STR_TRIM"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -819,16 +747,11 @@ mod tests {
     use crate::eval::{
         intrinsics,
         stg::tags::DataConstructor,
-        stg::{arith::Add, panic::Panic, runtime::Runtime, syntax::dsl::*, testing},
+        stg::{runtime::Runtime, syntax::dsl::*, testing},
     };
 
     fn runtime() -> Box<dyn Runtime> {
-        testing::runtime(vec![
-            Box::new(Str),
-            Box::new(Fmt),
-            Box::new(Add),
-            Box::new(Panic),
-        ])
+        testing::runtime()
     }
 
     // ── NUMPARSE leading zeros ────────────────────────────────────

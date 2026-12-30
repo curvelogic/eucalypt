@@ -37,10 +37,6 @@ use crate::{
 pub struct ParseString;
 
 impl StgIntrinsic for ParseString {
-    fn name(&self) -> &str {
-        "PARSE_STRING"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

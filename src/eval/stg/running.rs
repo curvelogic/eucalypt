@@ -1,20 +1,15 @@
 //! Running aggregate intrinsics: running-max, running-min, running-sum
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::{
-        emit::Emitter,
-        error::ExecutionError,
-        machine::intrinsic::{CallGlobal1, IntrinsicMachine, StgIntrinsic},
-        memory::{mutator::MutatorHeapView, number::ExactNum, syntax::Ref},
-    },
+use crate::eval::{
+    emit::Emitter,
+    error::ExecutionError,
+    machine::intrinsic::{CallGlobal1, IntrinsicMachine, StgIntrinsic},
+    memory::{mutator::MutatorHeapView, number::ExactNum, syntax::Ref},
 };
 
 use super::{
     arith::add_numbers,
     support::{collect_numbers, machine_return_numbers},
-    syntax::LambdaForm,
-    wrap::{wrap_prepared, Prepare},
 };
 
 /// `running-max(nums)` — running maximum over a number list.
@@ -22,14 +17,6 @@ use super::{
 pub struct RunningMax;
 
 impl StgIntrinsic for RunningMax {
-    fn name(&self) -> &str {
-        "RUNNING_MAX"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -54,14 +41,6 @@ impl CallGlobal1 for RunningMax {}
 pub struct RunningMin;
 
 impl StgIntrinsic for RunningMin {
-    fn name(&self) -> &str {
-        "RUNNING_MIN"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -86,14 +65,6 @@ impl CallGlobal1 for RunningMin {}
 pub struct RunningSum;
 
 impl StgIntrinsic for RunningSum {
-    fn name(&self) -> &str {
-        "RUNNING_SUM"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

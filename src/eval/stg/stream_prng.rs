@@ -93,10 +93,6 @@ fn machine_return_int_stream(
 pub struct StreamNew;
 
 impl StgIntrinsic for StreamNew {
-    fn name(&self) -> &str {
-        "STREAM_NEW"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -119,10 +115,6 @@ impl CallGlobal1 for StreamNew {}
 pub struct StreamValue;
 
 impl StgIntrinsic for StreamValue {
-    fn name(&self) -> &str {
-        "STREAM_VALUE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -152,10 +144,6 @@ impl CallGlobal1 for StreamValue {}
 pub struct StreamAdvance;
 
 impl StgIntrinsic for StreamAdvance {
-    fn name(&self) -> &str {
-        "STREAM_ADVANCE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -180,10 +168,6 @@ impl CallGlobal1 for StreamAdvance {}
 pub struct StreamFloat;
 
 impl StgIntrinsic for StreamFloat {
-    fn name(&self) -> &str {
-        "STREAM_FLOAT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -221,10 +205,6 @@ fn int_bound(n: &Number) -> Option<u64> {
 pub struct StreamInt;
 
 impl StgIntrinsic for StreamInt {
-    fn name(&self) -> &str {
-        "STREAM_INT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -253,10 +233,6 @@ impl CallGlobal2 for StreamInt {}
 pub struct StreamSplit;
 
 impl StgIntrinsic for StreamSplit {
-    fn name(&self) -> &str {
-        "STREAM_SPLIT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

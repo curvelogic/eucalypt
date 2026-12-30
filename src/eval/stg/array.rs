@@ -3,6 +3,7 @@
 //! Provides construction, access, query, and transformation operations
 //! on n-dimensional arrays backed by ndarray.
 
+use crate::eval::intrinsics::{CustomWrapper, TableRow};
 use ndarray::{ArrayView1, Axis};
 use serde_json::Number;
 
@@ -37,7 +38,7 @@ use super::{
         LambdaForm,
     },
     tags::DataConstructor,
-    wrap::{prepare_args, wrap_prepared, Prepare},
+    wrap::{prepare_args, Prepare},
 };
 
 // ---------------------------------------------------------------------------
@@ -48,14 +49,6 @@ use super::{
 pub struct ArrayZeros;
 
 impl StgIntrinsic for ArrayZeros {
-    fn name(&self) -> &str {
-        "ARRAY.ZEROS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -74,14 +67,6 @@ impl CallGlobal1 for ArrayZeros {}
 pub struct ArrayFill;
 
 impl StgIntrinsic for ArrayFill {
-    fn name(&self) -> &str {
-        "ARRAY.FILL"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::Number)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -101,14 +86,6 @@ impl CallGlobal2 for ArrayFill {}
 pub struct ArrayFromFlat;
 
 impl StgIntrinsic for ArrayFromFlat {
-    fn name(&self) -> &str {
-        "ARRAY.FROM_FLAT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -147,12 +124,8 @@ impl CallGlobal2 for ArrayFromFlat {}
 /// `my_array arr.get([0, 1])` = `ARRAY.GET([0, 1], my_array)`
 pub struct ArrayGet;
 
-impl StgIntrinsic for ArrayGet {
-    fn name(&self) -> &str {
-        "ARRAY.GET"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for ArrayGet {
+    fn custom_wrapper(&self) -> LambdaForm {
         prepare_args(2, &[(0, Prepare::NumList), (1, Prepare::Whnf)], |args| {
             // The default wrapper boxes a number the same way.
             let_(
@@ -161,7 +134,9 @@ impl StgIntrinsic for ArrayGet {
             )
         })
     }
+}
 
+impl StgIntrinsic for ArrayGet {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -185,21 +160,6 @@ impl CallGlobal2 for ArrayGet {}
 pub struct ArraySet;
 
 impl StgIntrinsic for ArraySet {
-    fn name(&self) -> &str {
-        "ARRAY.SET"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(
-            self,
-            &[
-                (0, Prepare::NumList),
-                (1, Prepare::Number),
-                (2, Prepare::Whnf),
-            ],
-        )
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -224,10 +184,6 @@ impl CallGlobal3 for ArraySet {}
 pub struct ArrayShape;
 
 impl StgIntrinsic for ArrayShape {
-    fn name(&self) -> &str {
-        "ARRAY.SHAPE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -247,10 +203,6 @@ impl CallGlobal1 for ArrayShape {}
 pub struct ArrayRank;
 
 impl StgIntrinsic for ArrayRank {
-    fn name(&self) -> &str {
-        "ARRAY.RANK"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -269,10 +221,6 @@ impl CallGlobal1 for ArrayRank {}
 pub struct ArrayLength;
 
 impl StgIntrinsic for ArrayLength {
-    fn name(&self) -> &str {
-        "ARRAY.LENGTH"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -291,10 +239,6 @@ impl CallGlobal1 for ArrayLength {}
 pub struct ArrayToList;
 
 impl StgIntrinsic for ArrayToList {
-    fn name(&self) -> &str {
-        "ARRAY.TO_LIST"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -315,10 +259,6 @@ impl CallGlobal1 for ArrayToList {}
 pub struct ArrayIsArray;
 
 impl StgIntrinsic for ArrayIsArray {
-    fn name(&self) -> &str {
-        "ARRAY.ISARRAY"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -346,10 +286,6 @@ impl CallGlobal1 for ArrayIsArray {}
 pub struct ArrayTranspose;
 
 impl StgIntrinsic for ArrayTranspose {
-    fn name(&self) -> &str {
-        "ARRAY.TRANSPOSE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -368,14 +304,6 @@ impl CallGlobal1 for ArrayTranspose {}
 pub struct ArrayReshape;
 
 impl StgIntrinsic for ArrayReshape {
-    fn name(&self) -> &str {
-        "ARRAY.RESHAPE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::Whnf)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -410,10 +338,6 @@ impl CallGlobal2 for ArrayReshape {}
 pub struct ArraySlice;
 
 impl StgIntrinsic for ArraySlice {
-    fn name(&self) -> &str {
-        "ARRAY.SLICE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -454,10 +378,6 @@ impl CallGlobal3 for ArraySlice {}
 pub struct ArrayAdd;
 
 impl StgIntrinsic for ArrayAdd {
-    fn name(&self) -> &str {
-        "ARRAY.ADD"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -475,10 +395,6 @@ impl CallGlobal2 for ArrayAdd {}
 pub struct ArraySub;
 
 impl StgIntrinsic for ArraySub {
-    fn name(&self) -> &str {
-        "ARRAY.SUB"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -496,10 +412,6 @@ impl CallGlobal2 for ArraySub {}
 pub struct ArrayMul;
 
 impl StgIntrinsic for ArrayMul {
-    fn name(&self) -> &str {
-        "ARRAY.MUL"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -517,10 +429,6 @@ impl CallGlobal2 for ArrayMul {}
 pub struct ArrayDiv;
 
 impl StgIntrinsic for ArrayDiv {
-    fn name(&self) -> &str {
-        "ARRAY.DIV"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -569,10 +477,6 @@ fn row_major_coordinates(shape: Vec<usize>) -> impl Iterator<Item = Vec<usize>> 
 pub struct ArrayIndices;
 
 impl StgIntrinsic for ArrayIndices {
-    fn name(&self) -> &str {
-        "ARRAY_INDICES"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -600,22 +504,6 @@ impl CallGlobal1 for ArrayIndices {}
 pub struct ArrayNeighbours;
 
 impl StgIntrinsic for ArrayNeighbours {
-    fn name(&self) -> &str {
-        "ARRAY_NEIGHBOURS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(
-            self,
-            &[
-                (0, Prepare::NumList),
-                (1, Prepare::NumList),
-                (2, Prepare::Number),
-                (3, Prepare::Whnf),
-            ],
-        )
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -657,14 +545,6 @@ impl StgIntrinsic for ArrayNeighbours {
 pub struct ArrayOf;
 
 impl StgIntrinsic for ArrayOf {
-    fn name(&self) -> &str {
-        "ARRAY.OF"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::Key)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -930,10 +810,6 @@ fn describe_value(
 pub struct ArrayEye;
 
 impl StgIntrinsic for ArrayEye {
-    fn name(&self) -> &str {
-        "ARRAY.EYE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -955,10 +831,6 @@ impl CallGlobal1 for ArrayEye {}
 pub struct ArrayPut;
 
 impl StgIntrinsic for ArrayPut {
-    fn name(&self) -> &str {
-        "ARRAY.PUT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1001,10 +873,6 @@ impl CallGlobal4 for ArrayPut {}
 pub struct ArraySwap;
 
 impl StgIntrinsic for ArraySwap {
-    fn name(&self) -> &str {
-        "ARRAY.SWAP"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1036,10 +904,6 @@ impl CallGlobal4 for ArraySwap {}
 pub struct ArrayDim;
 
 impl StgIntrinsic for ArrayDim {
-    fn name(&self) -> &str {
-        "ARRAY.DIM"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1062,10 +926,6 @@ impl CallGlobal2 for ArrayDim {}
 pub struct ArrayUnstack;
 
 impl StgIntrinsic for ArrayUnstack {
-    fn name(&self) -> &str {
-        "ARRAY.UNSTACK"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1097,15 +957,13 @@ impl CallGlobal2 for ArrayUnstack {}
 /// ARRAY.STACK(axis, arrays) — join equal-shape arrays along a new axis.
 pub struct ArrayStack;
 
-impl StgIntrinsic for ArrayStack {
-    fn name(&self) -> &str {
-        "ARRAY.STACK"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for ArrayStack {
+    fn custom_wrapper(&self) -> LambdaForm {
         join_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for ArrayStack {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1150,15 +1008,13 @@ impl CallGlobal2 for ArrayStack {}
 /// ARRAY.CONCAT(axis, arrays) — join arrays along an existing axis.
 pub struct ArrayConcat;
 
-impl StgIntrinsic for ArrayConcat {
-    fn name(&self) -> &str {
-        "ARRAY.CONCAT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for ArrayConcat {
+    fn custom_wrapper(&self) -> LambdaForm {
         join_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for ArrayConcat {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1769,15 +1625,11 @@ fn reduce_along_axis(
 }
 
 macro_rules! reduction_intrinsic {
-    ($(#[$doc:meta])* $ty:ident, $name:literal, $reduction:expr) => {
+    ($(#[$doc:meta])* $ty:ident, $reduction:expr) => {
         $(#[$doc])*
         pub struct $ty;
 
         impl StgIntrinsic for $ty {
-            fn name(&self) -> &str {
-                $name
-            }
-
             fn execute(
                 &self,
                 machine: &mut dyn IntrinsicMachine,
@@ -1796,31 +1648,26 @@ macro_rules! reduction_intrinsic {
 reduction_intrinsic!(
     /// ARRAY.SUM(axis, array) — sum along `axis`, dropping it
     ArraySum,
-    "ARRAY.SUM",
     Reduction::Sum
 );
 reduction_intrinsic!(
     /// ARRAY.MAX(axis, array) — maximum along `axis`, dropping it
     ArrayMax,
-    "ARRAY.MAX",
     Reduction::Max
 );
 reduction_intrinsic!(
     /// ARRAY.MIN(axis, array) — minimum along `axis`, dropping it
     ArrayMin,
-    "ARRAY.MIN",
     Reduction::Min
 );
 reduction_intrinsic!(
     /// ARRAY.ARGMAX(axis, array) — index of the first maximum along `axis`
     ArrayArgMax,
-    "ARRAY.ARGMAX",
     Reduction::ArgMax
 );
 reduction_intrinsic!(
     /// ARRAY.ARGMIN(axis, array) — index of the first minimum along `axis`
     ArrayArgMin,
-    "ARRAY.ARGMIN",
     Reduction::ArgMin
 );
 
@@ -1828,10 +1675,6 @@ reduction_intrinsic!(
 pub struct ArrayAbs;
 
 impl StgIntrinsic for ArrayAbs {
-    fn name(&self) -> &str {
-        "ARRAY.ABS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1850,10 +1693,6 @@ impl CallGlobal1 for ArrayAbs {}
 pub struct ArrayNeg;
 
 impl StgIntrinsic for ArrayNeg {
-    fn name(&self) -> &str {
-        "ARRAY.NEG"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1874,10 +1713,6 @@ impl CallGlobal1 for ArrayNeg {}
 pub struct ArrayDot;
 
 impl StgIntrinsic for ArrayDot {
-    fn name(&self) -> &str {
-        "ARRAY.DOT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1922,10 +1757,6 @@ impl CallGlobal2 for ArrayDot {}
 pub struct ArrayMatmul;
 
 impl StgIntrinsic for ArrayMatmul {
-    fn name(&self) -> &str {
-        "ARRAY.MATMUL"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1987,10 +1818,6 @@ impl CallGlobal2 for ArrayMatmul {}
 pub struct ArrayClose;
 
 impl StgIntrinsic for ArrayClose {
-    fn name(&self) -> &str {
-        "ARRAY.CLOSE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
