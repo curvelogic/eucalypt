@@ -163,6 +163,7 @@ fn not_value_description(op: Option<Op>, code: &[u8], pc: &mut usize) -> &'stati
             Ok(DataConstructor::BoolFalse) => "a boolean (false)",
             Ok(DataConstructor::ListCons) | Ok(DataConstructor::ListNil) => "a list",
             Ok(DataConstructor::Block) => "a block",
+            Ok(DataConstructor::BoxedTypeData) => "type data",
             _ => "a data constructor",
         },
         Some(Op::App) | Some(Op::DirectApp) => NOT_VALUE_FUNCTION_APPLICATION,

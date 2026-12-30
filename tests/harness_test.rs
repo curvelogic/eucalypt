@@ -10560,6 +10560,12 @@ pub fn test_error_627_wrong_argument_datetime_for_type_data() {
     run_error_test(&error_opts("627_wrong_argument_datetime_for_type_data.eu"));
 }
 
+/// Type data where text is made: an error that calls it type data.
+#[test]
+pub fn test_error_641_type_data_as_text() {
+    run_error_test(&error_opts("641_type_data_as_text.eu"));
+}
+
 #[test]
 pub fn test_error_580_duplicate_key() {
     run_error_test(&error_opts("580_duplicate_key.eu"));
