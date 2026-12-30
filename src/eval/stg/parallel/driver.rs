@@ -22,6 +22,7 @@
 //! `Rooted` built-in: what it holds is in slots of its [`Cx`], which the
 //! collector keeps up to date.
 
+#[cfg(unix)]
 use crate::common::sourcemap::Smid;
 use crate::eval::{
     error::ExecutionError,

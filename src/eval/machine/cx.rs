@@ -683,8 +683,12 @@ impl<'f> Cx<'f, '_> {
     // at a time, and writes each cell back (`force_field`). It leaves the
     // elements alone.
 
-    /// Call `body` with each element in turn, in a frame of its own. The rest
-    /// of the list is not evaluated until `body` has returned.
+    /// Call `body` with each element in turn, as it is, in a frame of its own.
+    /// The rest of the list is not evaluated until `body` has returned.
+    ///
+    /// If `body` evaluates the element, the result is not written back. To
+    /// evaluate the elements of a list that something else may read, use
+    /// [`Cx::each_cell`].
     ///
     /// `list` is moved along as the walk goes, so that the walk does not hold
     /// on to what it has passed. To use the list again, walk a
@@ -694,15 +698,28 @@ impl<'f> Cx<'f, '_> {
         list: Handle<'f>,
         mut body: impl for<'i> FnMut(&mut Cx<'i, '_>, Handle<'i>) -> Result<(), ExecutionError>,
     ) -> Result<Walked, ExecutionError> {
+        self.each_cell(list, |cx, cell| match cx.field(cell, 0) {
+            Some(element) => body(cx, element),
+            None => Err(cx.not_a_list(cell)),
+        })
+    }
+
+    /// [`Cx::each`], with `body` given the cell that holds the element, so that
+    /// it can evaluate the element with [`Cx::force_field`]: it is field 0.
+    pub fn each_cell(
+        &mut self,
+        list: Handle<'f>,
+        mut body: impl for<'i> FnMut(&mut Cx<'i, '_>, Handle<'i>) -> Result<(), ExecutionError>,
+    ) -> Result<Walked, ExecutionError> {
         loop {
             match self.constructor(list) {
                 Some(DataConstructor::ListNil) => return Ok(Walked::ToEnd),
                 Some(DataConstructor::ListCons) => {
-                    let element = self.frame(|cx| match cx.field(list, 0) {
-                        Some(element) => body(cx, element).map(Some),
-                        None => Ok(None),
+                    self.frame(|cx| {
+                        let cell = cx.copy(list);
+                        body(cx, cell)
                     })?;
-                    if element.is_none() || !self.force_field_into(list, list, 1)? {
+                    if !self.force_field_into(list, list, 1)? {
                         return Ok(Walked::ToNonList);
                     }
                 }

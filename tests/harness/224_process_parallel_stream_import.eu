@@ -19,7 +19,8 @@
   import: ["jl=jsonl-stream@testdata/aux_import.jsonl",
            "txt=text-stream@testdata/aux_import.txt",
            "returned=text-stream@testdata/aux_import.jsonl",
-           "inside=text-stream@testdata/aux_import.csv"] }
+           "inside=text-stream@testdata/aux_import.csv",
+           "rest=text-stream@testdata/aux_import.xml"] }
 
 dbl(x): x * 2
 pair(x): [x, x]
@@ -57,10 +58,17 @@ t-returned-again: (returned count) = 4
 t-inside: ([1] par-map(const({s: inside})) map(_.s count)) = [6]
 t-inside-again: (inside count) = 6
 
+# 6. So can part of a stream that a block holds unread: copying the block
+#    writes back what its value evaluates to.
+held: {lines: rest tail}
+t-held: ([1, 2] par-map(const(held)) map(_.lines count)) = [5, 5]
+t-held-again: (held.lines count) = 5
+
 checks: [t-map, t-sum, t-max, t-min, t-concat,
          t-partly-consumed-stream, t-map-after-partial,
          t-drained-stream, t-map-after-drain,
          t-map-over-stream,
-         t-returned, t-returned-again, t-inside, t-inside-again]
+         t-returned, t-returned-again, t-inside, t-inside-again,
+         t-held, t-held-again]
 
 RESULT: checks all-true? then(:PASS, :FAIL)

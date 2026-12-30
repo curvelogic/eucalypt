@@ -223,6 +223,37 @@ fn force_and_serialise_at<'f>(
     out: &mut Vec<u8>,
 ) -> Result<(), ExecutionError> {
     cx.force_into(value, value)?;
+    serialise_with_meta(cx, value, combinator, nesting, out)
+}
+
+/// [`force_and_serialise_at`] for field `i` of the data value `holder`, which
+/// something else may read later: what the field evaluates to is written back
+/// to it, so that a stream it holds is read once. Says whether there is such a
+/// field. `holder`'s slot holds the field's value afterwards.
+fn force_field_and_serialise_at<'f>(
+    cx: &mut Cx<'f, '_>,
+    holder: Handle<'f>,
+    i: usize,
+    combinator: &str,
+    nesting: Nesting,
+    out: &mut Vec<u8>,
+) -> Result<bool, ExecutionError> {
+    if !cx.force_field_into(holder, holder, i)? {
+        return Ok(false);
+    }
+    serialise_with_meta(cx, holder, combinator, nesting, out)?;
+    Ok(true)
+}
+
+/// Encode any metadata the evaluation of `value`, which has only just been
+/// made, took off it, then `value`.
+fn serialise_with_meta<'f>(
+    cx: &mut Cx<'f, '_>,
+    value: Handle<'f>,
+    combinator: &str,
+    nesting: Nesting,
+    out: &mut Vec<u8>,
+) -> Result<(), ExecutionError> {
     if let Some(meta) = cx.take_stripped_meta() {
         out.push(TAG_META);
         // The metadata is itself an unforced value, and may in principle carry
@@ -358,7 +389,7 @@ fn encode_scalar(
 }
 
 /// Encode the elements of `list` after `tag` and their number, each as
-/// `encode` does. `list` is moved along as they are encoded.
+/// `encode` does, given the cell that holds it. `list` is moved along as they are encoded.
 fn serialise_elements<'f>(
     cx: &mut Cx<'f, '_>,
     tag: u8,
@@ -374,8 +405,8 @@ fn serialise_elements<'f>(
     let count_pos = out.len();
     write_u32(out, 0); // placeholder, backpatched below
     let mut count: u32 = 0;
-    let walked = cx.each(list, |cx, element| {
-        encode(cx, element, out)?;
+    let walked = cx.each_cell(list, |cx, cell| {
+        encode(cx, cell, out)?;
         count += 1;
         Ok(())
     })?;
@@ -392,8 +423,13 @@ fn serialise_list<'f>(
     out: &mut Vec<u8>,
 ) -> Result<(), ExecutionError> {
     let smid = cx.annotation();
-    let walked = serialise_elements(cx, TAG_LIST, list, out, |cx, element, out| {
-        force_and_serialise_at(cx, element, combinator, nesting.deeper(combinator)?, out)
+    let walked = serialise_elements(cx, TAG_LIST, list, out, |cx, cell, out| {
+        let nesting = nesting.deeper(combinator)?;
+        if force_field_and_serialise_at(cx, cell, 0, combinator, nesting, out)? {
+            Ok(())
+        } else {
+            Err(corrupt(smid, "list element"))
+        }
     })?;
     match walked {
         Walked::ToEnd => Ok(()),
@@ -415,7 +451,9 @@ fn serialise_block<'f>(
         return Err(corrupt(smid, "block kv list"));
     }
     let walked = serialise_elements(cx, TAG_BLOCK, block, out, |cx, pair, out| {
-        cx.force_into(pair, pair)?;
+        if !cx.force_field_into(pair, pair, 0)? {
+            return Err(corrupt(smid, "block pair"));
+        }
         // Field 0 is an unboxed symbol (or string).
         let key = cx
             .field(pair, 0)
@@ -423,10 +461,12 @@ fn serialise_block<'f>(
             .ok_or_else(|| not_serialisable(smid, combinator, "non-scalar block key"))?;
         encode_scalar(cx, key, combinator, "non-scalar block key", out)?;
         // Field 1 is where a `:suppress`/`:doc` annotation is recovered.
-        let value = cx
-            .field(pair, 1)
-            .ok_or_else(|| corrupt(smid, "block value"))?;
-        force_and_serialise_at(cx, value, combinator, nesting.deeper(combinator)?, out)
+        let nesting = nesting.deeper(combinator)?;
+        if force_field_and_serialise_at(cx, pair, 1, combinator, nesting, out)? {
+            Ok(())
+        } else {
+            Err(corrupt(smid, "block value"))
+        }
     })?;
     match walked {
         Walked::ToEnd => Ok(()),
