@@ -19,8 +19,9 @@ use crate::eval::bytecode::machine::with_predecode_override;
 use crate::eval::bytecode::{encode, BytecodeMachine};
 use crate::eval::emit::NullEmitter;
 use crate::eval::machine::intrinsic::StgIntrinsic;
-use crate::eval::stg::runtime::{Runtime, StandardRuntime};
+use crate::eval::stg::runtime::Runtime;
 use crate::eval::stg::syntax::StgSyn;
+use crate::eval::stg::testing;
 
 /// Given the same case's result from both bytecode dispatch configurations,
 /// assert they are equal. Kept as a named function (rather than inlining
@@ -37,13 +38,12 @@ fn assert_two_way<T: PartialEq + Debug>(byte: T, predecode: T) -> T {
 /// Run `syntax` through both bytecode dispatch configurations with a runtime
 /// built from `bifs`, and assert the exit codes agree via [`assert_two_way`].
 /// Returns the (shared) exit code.
-fn assert_engines_agree(syntax: Rc<StgSyn>, bifs: Vec<Box<dyn StgIntrinsic>>) -> Option<u8> {
-    let mut rt = StandardRuntime::default();
-    for b in bifs {
-        rt.add(b);
-    }
-    rt.prepare(&mut SourceMap::default());
+fn assert_engines_agree(syntax: Rc<StgSyn>) -> Option<u8> {
+    assert_engines_agree_on(testing::runtime().as_ref(), syntax)
+}
 
+/// [`assert_engines_agree`] with the runtime given.
+fn assert_engines_agree_on(rt: &dyn Runtime, syntax: Rc<StgSyn>) -> Option<u8> {
     let globals = rt.globals();
     let (prog, root, gforms) = encode(&syntax, &globals);
 
@@ -147,7 +147,7 @@ fn assert_engines_render_agree(syntax: Rc<StgSyn>) -> String {
 /// key, its suggestions and the available keys via [`assert_two_way`].
 /// Regression guard for the `LOOKUP_FAIL` diagnostic path (eu-ter9): its key
 /// collection must go through the intrinsic ABI.
-fn assert_engines_lookup_fail_agree(syntax: Rc<StgSyn>, bifs: Vec<Box<dyn StgIntrinsic>>) {
+fn assert_engines_lookup_fail_agree(syntax: Rc<StgSyn>) {
     use crate::eval::error::ExecutionError;
 
     // The bytecode machine wraps raised errors in `Traced`; unwrap to
@@ -167,11 +167,7 @@ fn assert_engines_lookup_fail_agree(syntax: Rc<StgSyn>, bifs: Vec<Box<dyn StgInt
         }
     }
 
-    let mut rt = StandardRuntime::default();
-    for b in bifs {
-        rt.add(b);
-    }
-    rt.prepare(&mut SourceMap::default());
+    let rt = testing::runtime();
 
     let globals = rt.globals();
     let (prog, root, gforms) = encode(&syntax, &globals);
@@ -221,11 +217,7 @@ fn assert_engines_lookup_fail_agree(syntax: Rc<StgSyn>, bifs: Vec<Box<dyn StgInt
 /// bytecode `resolve_native` a real closure classification (a boolean, a
 /// block, …) instead of a garbled default, and the annotation must flow to
 /// the raised error identically across both dispatch configurations.
-fn assert_engines_not_value_agree(
-    syntax: Rc<StgSyn>,
-    bifs: Vec<Box<dyn StgIntrinsic>>,
-    expected_context: &str,
-) {
+fn assert_engines_not_value_agree(syntax: Rc<StgSyn>, expected_context: &str) {
     use crate::common::sourcemap::Smid;
     use crate::eval::error::ExecutionError;
 
@@ -243,11 +235,7 @@ fn assert_engines_not_value_agree(
         }
     }
 
-    let mut rt = StandardRuntime::default();
-    for b in bifs {
-        rt.add(b);
-    }
-    rt.prepare(&mut SourceMap::default());
+    let rt = testing::runtime();
 
     let globals = rt.globals();
     let (prog, root, gforms) = encode(&syntax, &globals);
@@ -304,10 +292,9 @@ fn assert_engines_not_value_agree(
 
 mod tests {
     use super::*;
-    use crate::eval::stg::arith::{Add, Lt};
-    use crate::eval::stg::boolean::{False, True};
+
     use crate::eval::stg::force::ForceWhnf;
-    use crate::eval::stg::list::IsList;
+
     use crate::eval::stg::syntax::dsl;
     use crate::eval::stg::tags::DataConstructor;
 
@@ -329,8 +316,6 @@ mod tests {
 
     #[test]
     fn agree_on_lookup_failure_suggestions() {
-        use crate::eval::stg::block::LookupFail;
-
         // A block `{ foo: 1, bar: 2 }`; look up the missing key `bax`. Both
         // paths must raise the same `LookupFailure`, with `bar` suggested
         // (edit distance 1). This exercises `collect_block_keys` (eu-ter9).
@@ -349,7 +334,7 @@ mod tests {
             ],
             dsl::app_bif(lookup_fail, vec![dsl::sym("bax"), dsl::lref(5)]),
         );
-        assert_engines_lookup_fail_agree(syn, vec![Box::new(LookupFail)]);
+        assert_engines_lookup_fail_agree(syn);
     }
 
     #[test]
@@ -359,14 +344,14 @@ mod tests {
             crate::eval::intrinsics::bif_index_of("ADD"),
             vec![dsl::num(2), dsl::num(3)],
         );
-        assert_eq!(assert_engines_agree(syn, vec![Box::new(Add)]), Some(5));
+        assert_eq!(assert_engines_agree(syn), Some(5));
     }
 
     #[test]
     fn agree_on_let() {
         // let x = 5 in x -> 5
         let syn = dsl::let_(vec![dsl::value(dsl::atom(dsl::num(5)))], dsl::local(0));
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(5));
+        assert_eq!(assert_engines_agree(syn), Some(5));
     }
 
     #[test]
@@ -377,7 +362,7 @@ mod tests {
         // native value") and carry the enclosing annotation `S` on the raised
         // NotValue. Regresses eu-v6c4 RC2 (resolve_native classification).
         use crate::common::sourcemap::Smid;
-        use crate::eval::stg::string::Str;
+
         let str_idx = crate::eval::intrinsics::bif_index_of("STR");
         let smid = Smid::from(4242);
         let syn = dsl::letrec_(
@@ -387,7 +372,7 @@ mod tests {
             ))],
             dsl::ann(smid, dsl::app_bif(str_idx, vec![dsl::lref(0)])),
         );
-        assert_engines_not_value_agree(syn, vec![Box::new(Str)], "a boolean (true)");
+        assert_engines_not_value_agree(syn, "a boolean (true)");
     }
 
     #[test]
@@ -395,7 +380,7 @@ mod tests {
         // Ann(S, __STR({})) — passing a block where a native is expected. Both
         // paths classify it as "a block" and agree on the annotation `S`.
         use crate::common::sourcemap::Smid;
-        use crate::eval::stg::string::Str;
+
         let str_idx = crate::eval::intrinsics::bif_index_of("STR");
         let smid = Smid::from(99);
         let syn = dsl::letrec_(
@@ -405,7 +390,7 @@ mod tests {
             ],
             dsl::ann(smid, dsl::app_bif(str_idx, vec![dsl::lref(1)])),
         );
-        assert_engines_not_value_agree(syn, vec![Box::new(Str)], "a block");
+        assert_engines_not_value_agree(syn, "a block");
     }
 
     #[test]
@@ -417,7 +402,7 @@ mod tests {
             vec![(nil_tag, dsl::atom(dsl::num(7)))],
             dsl::atom(dsl::num(0)),
         );
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(7));
+        assert_eq!(assert_engines_agree(syn), Some(7));
     }
 
     #[test]
@@ -427,7 +412,7 @@ mod tests {
             vec![dsl::lambda(1, dsl::local(0))],
             dsl::app(dsl::lref(0), vec![dsl::num(5)]),
         );
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(5));
+        assert_eq!(assert_engines_agree(syn), Some(5));
     }
 
     #[test]
@@ -442,7 +427,7 @@ mod tests {
             ],
             dsl::app(dsl::lref(1), vec![dsl::num(4)]),
         );
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(9));
+        assert_eq!(assert_engines_agree(syn), Some(9));
     }
 
     #[test]
@@ -459,10 +444,7 @@ mod tests {
             ],
             dsl::atom(dsl::num(0)),
         );
-        assert_eq!(
-            assert_engines_agree(syn, vec![Box::new(Lt), Box::new(True), Box::new(False)],),
-            Some(42)
-        );
+        assert_eq!(assert_engines_agree(syn), Some(42));
     }
 
     #[test]
@@ -474,7 +456,7 @@ mod tests {
             dsl::local(1),
             dsl::local(0),
         );
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(42));
+        assert_eq!(assert_engines_agree(syn), Some(42));
     }
 
     #[test]
@@ -482,7 +464,7 @@ mod tests {
         // demeta(7, handler=[meta,body]->body, or_else=[v]->v) -> 7.
         // A plain (non-Meta) value takes the or_else branch with the value.
         let syn = dsl::demeta(dsl::atom(dsl::num(7)), dsl::local(1), dsl::local(0));
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(7));
+        assert_eq!(assert_engines_agree(syn), Some(7));
     }
 
     #[test]
@@ -508,7 +490,7 @@ mod tests {
                 default: dsl::lref(1),
             }),
         );
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(42));
+        assert_eq!(assert_engines_agree(syn), Some(42));
     }
 
     #[test]
@@ -533,7 +515,7 @@ mod tests {
                 default: dsl::lref(1),
             }),
         );
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(7));
+        assert_eq!(assert_engines_agree(syn), Some(7));
     }
 
     #[test]
@@ -561,7 +543,7 @@ mod tests {
                 default: dsl::lref(1),
             }),
         );
-        assert_eq!(assert_engines_agree(syn, vec![]), Some(42));
+        assert_eq!(assert_engines_agree(syn), Some(42));
     }
 
     #[test]
@@ -630,10 +612,7 @@ mod tests {
         // __ISLIST(nil) -> true -> 1. Exercises the migrated list predicate
         // (resolve_closure + data_tag) on the bytecode path.
         let syn = islist_case(dsl::value(dsl::nil()));
-        assert_eq!(
-            assert_engines_agree(syn, vec![Box::new(IsList), Box::new(True), Box::new(False)]),
-            Some(1)
-        );
+        assert_eq!(assert_engines_agree(syn), Some(1));
     }
 
     #[test]
@@ -643,10 +622,7 @@ mod tests {
             DataConstructor::BoxedNumber.tag(),
             vec![dsl::num(42)],
         )));
-        assert_eq!(
-            assert_engines_agree(syn, vec![Box::new(IsList), Box::new(True), Box::new(False)]),
-            Some(0)
-        );
+        assert_eq!(assert_engines_agree(syn), Some(0));
     }
 
     #[test]
@@ -654,7 +630,7 @@ mod tests {
         // case __LIST.NTH(1, [boxed 10, boxed 20]) { BoxedNumber(x) -> x } -> 20.
         // Exercises the migrated data_list_arg (neutral Vec<AbiClosure>) + the
         // ListNth intrinsic on the bytecode path.
-        use crate::eval::stg::list::ListNth;
+
         let boxed = |n: i64| {
             dsl::value(dsl::data(
                 DataConstructor::BoxedNumber.tag(),
@@ -677,7 +653,7 @@ mod tests {
                 dsl::atom(dsl::num(0)),
             ),
         );
-        assert_eq!(assert_engines_agree(syn, vec![Box::new(ListNth)]), Some(20));
+        assert_eq!(assert_engines_agree(syn), Some(20));
     }
 
     #[test]
@@ -752,7 +728,7 @@ mod tests {
             dsl::app_bif(force, vec![dsl::lref(0)]),
         );
         assert_eq!(
-            assert_engines_agree(syn, vec![Box::new(Add), Box::new(ForceWhnf)]),
+            assert_engines_agree_on(testing::runtime_with(Box::new(ForceWhnf)).as_ref(), syn),
             Some(3)
         );
     }

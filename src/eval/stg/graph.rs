@@ -4,21 +4,14 @@
 //! precision is limited to 2^53. This is fine for typical use but
 //! would silently lose precision for very large graphs.
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::{
-        emit::Emitter,
-        error::ExecutionError,
-        machine::intrinsic::{CallGlobal2, IntrinsicMachine, StgIntrinsic},
-        memory::{mutator::MutatorHeapView, syntax::Ref},
-    },
+use crate::eval::{
+    emit::Emitter,
+    error::ExecutionError,
+    machine::intrinsic::{CallGlobal2, IntrinsicMachine, StgIntrinsic},
+    memory::{mutator::MutatorHeapView, syntax::Ref},
 };
 
-use super::{
-    support::{collect_num_list, machine_return_integers},
-    syntax::LambdaForm,
-    wrap::{wrap_prepared, Prepare},
-};
+use super::support::{collect_num_list, machine_return_integers};
 
 /// The most nodes a graph may have. The algorithms work in tables with a row
 /// for each node, which the heap limit does not count, and `n` is only a number
@@ -53,14 +46,6 @@ fn node_count(
 pub struct GraphUnionFind;
 
 impl StgIntrinsic for GraphUnionFind {
-    fn name(&self) -> &str {
-        "GRAPH_UNION_FIND"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -124,14 +109,6 @@ impl CallGlobal2 for GraphUnionFind {}
 pub struct GraphTopoSort;
 
 impl StgIntrinsic for GraphTopoSort {
-    fn name(&self) -> &str {
-        "GRAPH_TOPO_SORT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -190,14 +167,6 @@ impl CallGlobal2 for GraphTopoSort {}
 pub struct GraphKruskalEdges;
 
 impl StgIntrinsic for GraphKruskalEdges {
-    fn name(&self) -> &str {
-        "GRAPH_KRUSKAL_EDGES"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::NumList), (1, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

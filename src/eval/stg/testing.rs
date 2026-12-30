@@ -21,12 +21,18 @@ use super::{
     syntax::StgSyn,
 };
 
-/// Create a runtime from the specified intrinsics and a blank sourcemap
-pub fn runtime(mut bifs: Vec<Box<dyn StgIntrinsic>>) -> Box<dyn Runtime> {
+/// The standard runtime, with a blank source map
+pub fn runtime() -> Box<dyn Runtime> {
     let mut rt = runtime::StandardRuntime::default();
-    for bif in bifs.drain(..) {
-        rt.add(bif);
-    }
+    rt.prepare(&mut SourceMap::default());
+    Box::new(rt)
+}
+
+/// The standard runtime, with `imp` in place of the implementation in its
+/// row of the table
+pub fn runtime_with(imp: Box<dyn StgIntrinsic>) -> Box<dyn Runtime> {
+    let mut rt = runtime::StandardRuntime::default();
+    rt.replace(imp);
     rt.prepare(&mut SourceMap::default());
     Box::new(rt)
 }

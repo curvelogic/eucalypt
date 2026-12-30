@@ -501,16 +501,12 @@ static FUSIBLE_PRIMOPS: std::sync::LazyLock<[(&'static str, usize); 8]> =
 /// case(local(0), ...))`) before the encoder substitutes the fused body.
 ///
 /// This *gates* fusion rather than asserting it (a deliberate strengthening
-/// of §9.4's "panic loudly" mitigation): a mismatch — either a future
-/// `arith.rs` refactor that changes the wrapper's shape, or (routinely, in
-/// tests — see `differential.rs`'s `assert_engines_agree`, which builds a
-/// `StandardRuntime` with only a handful of intrinsics registered, leaving
-/// the rest as arity-0 `Unimplemented` stubs) an intrinsic that simply isn't
-/// wired up as the real `binary_wrapper` implementation at all — silently
-/// falls back to the ordinary `encode_node(lf.body())` path. This can only
-/// ever cost a missed fusion (a perf-only regression for that slot), never a
-/// wrong-shaped `Op::FusedPrimop`, so it is strictly safer than a hard panic
-/// while remaining just as effective at preventing silent miscompilation.
+/// of §9.4's "panic loudly" mitigation): a mismatch, from a future `arith.rs`
+/// refactor that changes the wrapper's shape, silently falls back to the
+/// ordinary `encode_node(lf.body())` path. This can only ever cost a missed
+/// fusion (a perf-only regression for that slot), never a wrong-shaped
+/// `Op::FusedPrimop`, so it is strictly safer than a hard panic while
+/// remaining just as effective at preventing silent miscompilation.
 fn is_fusible_shape(lf: &LambdaForm) -> bool {
     lf.arity() == 2 && crate::eval::stg::syntax::is_fusible_primop_body(lf.body())
 }

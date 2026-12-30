@@ -270,10 +270,6 @@ fn tag_from_arg(
 pub struct Emit0;
 
 impl StgIntrinsic for Emit0 {
-    fn name(&self) -> &str {
-        "EMIT0"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -294,10 +290,6 @@ impl CallGlobal0 for Emit0 {}
 pub struct EmitT;
 
 impl StgIntrinsic for EmitT {
-    fn name(&self) -> &str {
-        "EMITT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -323,10 +315,6 @@ impl CallGlobal0 for EmitT {}
 pub struct EmitF;
 
 impl StgIntrinsic for EmitF {
-    fn name(&self) -> &str {
-        "EMITF"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -352,10 +340,6 @@ impl CallGlobal0 for EmitF {}
 pub struct EmitNative;
 
 impl StgIntrinsic for EmitNative {
-    fn name(&self) -> &str {
-        "EMITx"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -417,10 +401,6 @@ impl CallGlobal1 for EmitNative {}
 pub struct EmitTagNative;
 
 impl StgIntrinsic for EmitTagNative {
-    fn name(&self) -> &str {
-        "EMITTAGx"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -485,10 +465,6 @@ impl CallGlobal2 for EmitTagNative {}
 pub struct EmitSeqStart;
 
 impl StgIntrinsic for EmitSeqStart {
-    fn name(&self) -> &str {
-        "EMIT["
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -513,10 +489,6 @@ impl CallGlobal0 for EmitSeqStart {}
 pub struct EmitTagSeqStart;
 
 impl StgIntrinsic for EmitTagSeqStart {
-    fn name(&self) -> &str {
-        "EMITTAG["
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -542,10 +514,6 @@ impl CallGlobal1 for EmitTagSeqStart {}
 pub struct EmitSeqEnd;
 
 impl StgIntrinsic for EmitSeqEnd {
-    fn name(&self) -> &str {
-        "EMIT]"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -566,10 +534,6 @@ impl CallGlobal0 for EmitSeqEnd {}
 pub struct EmitBlockStart;
 
 impl StgIntrinsic for EmitBlockStart {
-    fn name(&self) -> &str {
-        "EMIT{"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -594,10 +558,6 @@ impl CallGlobal0 for EmitBlockStart {}
 pub struct EmitTagBlockStart;
 
 impl StgIntrinsic for EmitTagBlockStart {
-    fn name(&self) -> &str {
-        "EMITTAG{"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -623,10 +583,6 @@ impl CallGlobal1 for EmitTagBlockStart {}
 pub struct EmitBlockEnd;
 
 impl StgIntrinsic for EmitBlockEnd {
-    fn name(&self) -> &str {
-        "EMIT}"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -647,10 +603,6 @@ impl CallGlobal0 for EmitBlockEnd {}
 pub struct EmitDocStart;
 
 impl StgIntrinsic for EmitDocStart {
-    fn name(&self) -> &str {
-        "EMIT<"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -671,10 +623,6 @@ impl CallGlobal0 for EmitDocStart {}
 pub struct EmitDocEnd;
 
 impl StgIntrinsic for EmitDocEnd {
-    fn name(&self) -> &str {
-        "EMIT>"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

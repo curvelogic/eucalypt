@@ -8035,16 +8035,13 @@ mod tests {
         use crate::common::sourcemap::SourceMap;
         use crate::eval::intrinsics;
         use crate::eval::stg::{
-            arith::Add,
             force::ForceWhnf,
             runtime::{Runtime, StandardRuntime},
         };
 
-        // A runtime with ADD + ForceWhnf registered at their catalogue
-        // indices (the rest remain unimplemented stubs, unused here).
+        // The standard runtime, with ForceWhnf in the slot it borrows.
         let mut rt = StandardRuntime::default();
-        rt.add(Box::new(Add) as Box<dyn StgIntrinsic>);
-        rt.add(Box::new(ForceWhnf));
+        rt.replace(Box::new(ForceWhnf));
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
         let add = intrinsics::bif_index_of("ADD");
@@ -8125,10 +8122,9 @@ mod tests {
         // the threshold.
         use crate::common::sourcemap::SourceMap;
         use crate::eval::intrinsics;
-        use crate::eval::stg::{arith::Add, runtime::Runtime, runtime::StandardRuntime};
+        use crate::eval::stg::{runtime::Runtime, runtime::StandardRuntime};
 
         let mut rt = StandardRuntime::default();
-        rt.add(Box::new(Add) as Box<dyn StgIntrinsic>);
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
         let add = intrinsics::bif_index_of("ADD");
@@ -8186,10 +8182,9 @@ mod tests {
         predecode: bool,
     ) -> (Option<u8>, u64) {
         use crate::common::sourcemap::SourceMap;
-        use crate::eval::stg::{arith::Add, runtime::Runtime, runtime::StandardRuntime};
+        use crate::eval::stg::{runtime::Runtime, runtime::StandardRuntime};
 
         let mut rt = StandardRuntime::default();
-        rt.add(Box::new(Add) as Box<dyn StgIntrinsic>);
         rt.prepare(&mut SourceMap::default());
         let intrinsics = rt.intrinsics();
         with_predecode_override(predecode, || {

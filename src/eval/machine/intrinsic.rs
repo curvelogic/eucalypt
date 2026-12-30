@@ -9,12 +9,11 @@ use serde_json::Number;
 
 use crate::{
     common::sourcemap::Smid,
-    eval::stg::wrap::wrap,
     eval::{
         bytecode::BcValue,
         emit::Emitter,
         error::ExecutionError,
-        intrinsics,
+        intrinsics::{self, TableRow},
         memory::{
             infotable::InfoTable,
             mutator::MutatorHeapView,
@@ -434,24 +433,18 @@ pub enum OmittedValue {
 }
 
 /// All intrinsics have an STG syntax wrapper
-pub trait StgIntrinsic: Sync {
+///
+/// Its name, type, strict arguments and wrapper are in its row of the table
+/// in `eval/intrinsics.rs`.
+pub trait StgIntrinsic: TableRow + Sync {
     /// The name of the intrinsic
-    fn name(&self) -> &str;
-
-    /// The STG wrapper for calling the intrinsic
-    fn wrapper(&self, annotation: Smid) -> crate::eval::stg::syntax::LambdaForm {
-        wrap(self.index(), self.info(), annotation)
+    fn name(&self) -> &'static str {
+        self.info().name()
     }
 
     /// Whether the compiler should inline the wrapper
     fn inlinable(&self) -> bool {
         true
-    }
-
-    /// Argument indices that are single-use (entered at most once).
-    /// Index of the intrinsic
-    fn index(&self) -> usize {
-        intrinsics::index(self.name()).unwrap()
     }
 
     /// The catalogue index as stored in STG and bytecode (`Bif` and
@@ -461,7 +454,7 @@ pub trait StgIntrinsic: Sync {
     }
 
     /// Type and arity information for the intrinsic
-    fn info(&self) -> &intrinsics::Intrinsic {
+    fn info(&self) -> &'static intrinsics::Intrinsic {
         intrinsics::intrinsic(self.index())
     }
 

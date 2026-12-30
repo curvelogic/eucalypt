@@ -1,26 +1,24 @@
 //! The top-level render intrinsics
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::{
-        emit::Emitter,
-        error::ExecutionError,
-        machine::intrinsic::{
-            AbiClosure, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, Omission,
-            OmittedValue, StgIntrinsic,
-        },
-        memory::{
-            mutator::MutatorHeapView,
-            syntax::{Native, Ref},
-        },
-        stg::{runtime::NativeVariant, support::call},
+use crate::eval::intrinsics::CustomWrapper;
+use crate::eval::{
+    emit::Emitter,
+    error::ExecutionError,
+    machine::intrinsic::{
+        AbiClosure, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, Omission,
+        OmittedValue, StgIntrinsic,
     },
+    memory::{
+        mutator::MutatorHeapView,
+        syntax::{Native, Ref},
+    },
+    stg::support::call,
 };
 
 use std::rc::Rc;
 
 use super::{
-    block::LookupOr,
+    block::LookupOrUnboxed,
     boolean::{And, Not, Or},
     dict::DictRenderView,
     emit::EmitNative,
@@ -35,13 +33,9 @@ use super::{
 /// using the emit intrinsics
 pub struct Render;
 
-impl StgIntrinsic for Render {
-    fn name(&self) -> &str {
-        "RENDER"
-    }
-
+impl CustomWrapper for Render {
     /// Evaluate inspect and recur
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+    fn custom_wrapper(&self) -> LambdaForm {
         let dict_render_view = DictRenderView.bif_index();
 
         let suppressed = lambda(
@@ -220,6 +214,8 @@ impl StgIntrinsic for Render {
     }
 }
 
+impl StgIntrinsic for Render {}
+
 impl CallGlobal1 for Render {}
 
 /// Render the block items at `lref(items)` as a mapping, tagged by the
@@ -247,12 +243,8 @@ fn render_mapping(items: usize, tag: usize) -> Rc<StgSyn> {
 /// Render as a document
 pub struct RenderDoc;
 
-impl StgIntrinsic for RenderDoc {
-    fn name(&self) -> &str {
-        "RENDER_DOC"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for RenderDoc {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1, // [renderee]
             force(
@@ -263,17 +255,15 @@ impl StgIntrinsic for RenderDoc {
     }
 }
 
+impl StgIntrinsic for RenderDoc {}
+
 impl CallGlobal1 for RenderDoc {}
 
 /// Sequentially render items from a list and return unit
 pub struct RenderItems;
 
-impl StgIntrinsic for RenderItems {
-    fn name(&self) -> &str {
-        "RENDER_ITEMS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for RenderItems {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1, // [cons]
             case(
@@ -300,17 +290,15 @@ impl StgIntrinsic for RenderItems {
     }
 }
 
+impl StgIntrinsic for RenderItems {}
+
 impl CallGlobal1 for RenderItems {}
 
 /// Sequentially render items from a list and return unit
 pub struct RenderBlockItems;
 
-impl StgIntrinsic for RenderBlockItems {
-    fn name(&self) -> &str {
-        "RENDER_BLOCK_ITEMS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for RenderBlockItems {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1, // [cons]
             case(
@@ -340,6 +328,8 @@ impl StgIntrinsic for RenderBlockItems {
     }
 }
 
+impl StgIntrinsic for RenderBlockItems {}
+
 impl CallGlobal1 for RenderBlockItems {}
 
 /// Test whether a reference is a saturated value (arity 0) rather
@@ -353,10 +343,6 @@ impl CallGlobal1 for RenderBlockItems {}
 pub struct Saturated;
 
 impl StgIntrinsic for Saturated {
-    fn name(&self) -> &str {
-        "SATURATED"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -374,12 +360,8 @@ impl CallGlobal1 for Saturated {}
 /// Determine whether the specified metadata suppresses render
 pub struct Suppresses;
 
-impl StgIntrinsic for Suppresses {
-    fn name(&self) -> &str {
-        "SUPPRESSES"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Suppresses {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             let_(
@@ -390,11 +372,7 @@ impl StgIntrinsic for Suppresses {
                         DataConstructor::Block.tag(),
                         // [xs index] [:normal] [arg]
                         unbox_sym(
-                            LookupOr(NativeVariant::Unboxed).global(
-                                sym("export"),
-                                lref(2),
-                                lref(3),
-                            ),
+                            LookupOrUnboxed.global(sym("export"), lref(2), lref(3)),
                             // [export_sym] [xs index] [:normal] [arg]
                             // Suppress if export is :suppress or :internal (M4).
                             let_(
@@ -414,17 +392,15 @@ impl StgIntrinsic for Suppresses {
     }
 }
 
+impl StgIntrinsic for Suppresses {}
+
 impl CallGlobal1 for Suppresses {}
 
 /// Determine whether the specified metadata suppresses render
 pub struct Tag;
 
-impl StgIntrinsic for Tag {
-    fn name(&self) -> &str {
-        "TAG"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Tag {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             let_(
@@ -434,7 +410,7 @@ impl StgIntrinsic for Tag {
                     vec![(
                         DataConstructor::Block.tag(),
                         // [xs index] [:""] [arg]
-                        LookupOr(NativeVariant::Unboxed).global(sym("tag"), lref(2), lref(3)),
+                        LookupOrUnboxed.global(sym("tag"), lref(2), lref(3)),
                     )],
                     // [arg] [:""] [arg]
                     local(1),
@@ -444,6 +420,8 @@ impl StgIntrinsic for Tag {
     }
 }
 
+impl StgIntrinsic for Tag {}
+
 impl CallGlobal1 for Tag {}
 
 /// Render a key and a value from the provided "pair", so long as
@@ -451,12 +429,8 @@ impl CallGlobal1 for Tag {}
 /// lambda).
 pub struct RenderKv;
 
-impl StgIntrinsic for RenderKv {
-    fn name(&self) -> &str {
-        "RENDER_KV"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for RenderKv {
+    fn custom_wrapper(&self) -> LambdaForm {
         let value_renderable = lambda(
             1,
             letrec_(
@@ -509,6 +483,8 @@ impl StgIntrinsic for RenderKv {
     }
 }
 
+impl StgIntrinsic for RenderKv {}
+
 impl CallGlobal1 for RenderKv {}
 
 /// RENDER_OMIT(kv, value): note a field that the output leaves out because
@@ -520,12 +496,8 @@ impl CallGlobal1 for RenderKv {}
 /// never needed it, so `MAY_SUPPRESS` does no evaluation that could fail.
 pub struct RenderOmit;
 
-impl StgIntrinsic for RenderOmit {
-    fn name(&self) -> &str {
-        "RENDER_OMIT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for RenderOmit {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2, // [kv v]
             demeta(
@@ -547,7 +519,9 @@ impl StgIntrinsic for RenderOmit {
             ),
         )
     }
+}
 
+impl StgIntrinsic for RenderOmit {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -640,10 +614,6 @@ fn known_export(
 }
 
 impl StgIntrinsic for MaySuppress {
-    fn name(&self) -> &str {
-        "MAY_SUPPRESS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -673,47 +643,11 @@ pub mod tests {
     use crate::eval::{
         emit::{Event, RenderMetadata},
         primitive::Primitive,
-        stg::{
-            block::{self, Kv},
-            boolean, emit, eq, panic,
-            runtime::{self, Runtime},
-            testing,
-        },
+        stg::{block::Kv, runtime::Runtime, testing},
     };
 
     pub fn runtime() -> Box<dyn Runtime> {
-        testing::runtime(vec![
-            Box::new(emit::Emit0),
-            Box::new(emit::EmitT),
-            Box::new(emit::EmitF),
-            Box::new(emit::EmitNative),
-            Box::new(emit::EmitTagNative),
-            Box::new(emit::EmitSeqStart),
-            Box::new(emit::EmitTagSeqStart),
-            Box::new(emit::EmitSeqEnd),
-            Box::new(emit::EmitBlockStart),
-            Box::new(emit::EmitTagBlockStart),
-            Box::new(emit::EmitBlockEnd),
-            Box::new(Render),
-            Box::new(RenderItems),
-            Box::new(RenderBlockItems),
-            Box::new(RenderKv),
-            Box::new(RenderOmit),
-            Box::new(MaySuppress),
-            Box::new(Saturated),
-            Box::new(Suppresses),
-            Box::new(block::Kv),
-            Box::new(block::LookupOr(runtime::NativeVariant::Unboxed)),
-            Box::new(block::MatchesKey),
-            Box::new(block::ExtractValue),
-            Box::new(eq::Eq),
-            Box::new(panic::Panic),
-            Box::new(boolean::And),
-            Box::new(boolean::Or),
-            Box::new(boolean::Not),
-            Box::new(boolean::True),
-            Box::new(boolean::False),
-        ])
+        testing::runtime()
     }
 
     #[test]

@@ -26,3 +26,4 @@ pub mod roots;
 pub mod serialise;
 
 pub use driver::par_map;
+pub use intrinsic::ParMap;

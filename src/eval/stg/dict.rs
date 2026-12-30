@@ -10,6 +10,7 @@
 //!
 //! See `docs/superpowers/plans/2026-11-12-dict-design.md`.
 
+use crate::eval::intrinsics::CustomWrapper;
 use std::collections::HashMap;
 
 use crate::{
@@ -38,7 +39,7 @@ use super::{
         dsl::{app, app_bif, data, force, lambda, let_, local, lref, no_index, thunk},
         LambdaForm,
     },
-    wrap::{prepare_args, wrap_prepared, Prepare},
+    wrap::{prepare_args, Prepare},
 };
 
 /// The deepest list-key nesting accepted: a list key is depth 1, a list
@@ -233,26 +234,11 @@ fn return_dict(
     machine.return_native(view, Native::Dict(tree))
 }
 
-/// A wrapper that prepares the key (argument 0) and evaluates the dict (the
-/// last argument), and passes every other argument through unevaluated.
-fn key_dict_wrapper(intrinsic: &dyn StgIntrinsic) -> LambdaForm {
-    let dict = intrinsic.info().arity() - 1;
-    wrap_prepared(intrinsic, &[(0, Prepare::Key), (dict, Prepare::Whnf)])
-}
-
 /// DICT.OF(pairs) — build a dict from `[key, value]` pairs. Equal keys:
 /// the integer form of the key (`1` over `1.0`) and the last value are kept.
 pub struct DictOf;
 
 impl StgIntrinsic for DictOf {
-    fn name(&self) -> &str {
-        "DICT.OF"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::DictPairs)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -301,10 +287,6 @@ impl CallGlobal1 for DictOf {}
 pub struct DictToList;
 
 impl StgIntrinsic for DictToList {
-    fn name(&self) -> &str {
-        "DICT.TO_LIST"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -339,14 +321,6 @@ impl CallGlobal1 for DictToList {}
 pub struct DictGet;
 
 impl StgIntrinsic for DictGet {
-    fn name(&self) -> &str {
-        "DICT.GET"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -379,14 +353,6 @@ impl CallGlobal2 for DictGet {}
 pub struct DictGetOr;
 
 impl StgIntrinsic for DictGetOr {
-    fn name(&self) -> &str {
-        "DICT.GET_OR"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -416,14 +382,6 @@ impl CallGlobal3 for DictGetOr {}
 pub struct DictAssoc;
 
 impl StgIntrinsic for DictAssoc {
-    fn name(&self) -> &str {
-        "DICT.ASSOC"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -449,14 +407,6 @@ impl CallGlobal3 for DictAssoc {}
 pub struct DictDissoc;
 
 impl StgIntrinsic for DictDissoc {
-    fn name(&self) -> &str {
-        "DICT.DISSOC"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -480,14 +430,6 @@ impl CallGlobal2 for DictDissoc {}
 pub struct DictContains;
 
 impl StgIntrinsic for DictContains {
-    fn name(&self) -> &str {
-        "DICT.CONTAINS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -513,10 +455,6 @@ impl CallGlobal2 for DictContains {}
 pub struct DictSize;
 
 impl StgIntrinsic for DictSize {
-    fn name(&self) -> &str {
-        "DICT.SIZE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -548,14 +486,6 @@ fn dict_value(
 pub struct DictKeys;
 
 impl StgIntrinsic for DictKeys {
-    fn name(&self) -> &str {
-        "DICT.KEYS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::Whnf)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -583,14 +513,6 @@ impl CallGlobal1 for DictKeys {}
 pub struct DictValues;
 
 impl StgIntrinsic for DictValues {
-    fn name(&self) -> &str {
-        "DICT.VALUES"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::Whnf)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -679,14 +601,6 @@ fn extremum(
 pub struct DictMin;
 
 impl StgIntrinsic for DictMin {
-    fn name(&self) -> &str {
-        "DICT.MIN"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::Whnf)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -704,14 +618,6 @@ impl CallGlobal1 for DictMin {}
 pub struct DictMax;
 
 impl StgIntrinsic for DictMax {
-    fn name(&self) -> &str {
-        "DICT.MAX"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::Whnf)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -730,14 +636,6 @@ impl CallGlobal1 for DictMax {}
 pub struct DictPopMin;
 
 impl StgIntrinsic for DictPopMin {
-    fn name(&self) -> &str {
-        "DICT.POP_MIN"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::Whnf)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -756,14 +654,6 @@ impl CallGlobal1 for DictPopMin {}
 pub struct DictPopMax;
 
 impl StgIntrinsic for DictPopMax {
-    fn name(&self) -> &str {
-        "DICT.POP_MAX"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::Whnf)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -782,17 +672,6 @@ impl CallGlobal1 for DictPopMax {}
 pub struct DictRange;
 
 impl StgIntrinsic for DictRange {
-    fn name(&self) -> &str {
-        "DICT.RANGE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(
-            self,
-            &[(0, Prepare::Key), (1, Prepare::Key), (2, Prepare::Whnf)],
-        )
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -821,14 +700,6 @@ impl CallGlobal3 for DictRange {}
 pub struct DictUpdate;
 
 impl StgIntrinsic for DictUpdate {
-    fn name(&self) -> &str {
-        "DICT.UPDATE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        key_dict_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -862,12 +733,8 @@ impl CallGlobal4 for DictUpdate {}
 /// does, with arguments `[forced key, value, forced dict]`.
 pub struct DictUpdateStrict;
 
-impl StgIntrinsic for DictUpdateStrict {
-    fn name(&self) -> &str {
-        "DICT.UPDATE_STRICT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for DictUpdateStrict {
+    fn custom_wrapper(&self) -> LambdaForm {
         let bif = self.bif_index();
         let get_or = DictGetOr.bif_index();
         lambda(
@@ -894,7 +761,9 @@ impl StgIntrinsic for DictUpdateStrict {
             ),
         )
     }
+}
 
+impl StgIntrinsic for DictUpdateStrict {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -915,14 +784,6 @@ impl CallGlobal4 for DictUpdateStrict {}
 pub struct DictMergeWith;
 
 impl StgIntrinsic for DictMergeWith {
-    fn name(&self) -> &str {
-        "DICT.MERGE_WITH"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(1, Prepare::Whnf), (2, Prepare::Whnf)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -969,12 +830,8 @@ impl CallGlobal3 for DictMergeWith {}
 /// evaluated ones; values only one side holds stay as they were.
 pub struct DictMergeWithStrict;
 
-impl StgIntrinsic for DictMergeWithStrict {
-    fn name(&self) -> &str {
-        "DICT.MERGE_WITH_STRICT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for DictMergeWithStrict {
+    fn custom_wrapper(&self) -> LambdaForm {
         let merge = DictMergeWith.bif_index();
         let shared = self.bif_index();
         lambda(
@@ -998,7 +855,9 @@ impl StgIntrinsic for DictMergeWithStrict {
             ),
         )
     }
+}
 
+impl StgIntrinsic for DictMergeWithStrict {
     /// Called by the wrapper with `[a, b, union]`: the union's values at
     /// the keys both `a` and `b` hold, in `b`'s key order.
     fn execute(
@@ -1146,12 +1005,8 @@ fn return_block_pairs(
 /// it as a block.
 pub struct DictToBlock;
 
-impl StgIntrinsic for DictToBlock {
-    fn name(&self) -> &str {
-        "DICT.TO_BLOCK"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for DictToBlock {
+    fn custom_wrapper(&self) -> LambdaForm {
         prepare_args(1, &[(0, Prepare::Whnf)], |args| {
             force(
                 app_bif(self.bif_index(), args),
@@ -1160,7 +1015,9 @@ impl StgIntrinsic for DictToBlock {
             )
         })
     }
+}
 
+impl StgIntrinsic for DictToBlock {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1185,10 +1042,6 @@ impl CallGlobal1 for DictToBlock {}
 pub struct DictRenderView;
 
 impl StgIntrinsic for DictRenderView {
-    fn name(&self) -> &str {
-        "DICT.RENDER_VIEW"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
