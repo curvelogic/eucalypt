@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/586_duplicate_monadic_name
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/586_duplicate_monadic_name.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/586_duplicate_monadic_name.eu:1:26
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: duplicate name in monadic block: 'x'
+  ┌─ tests/harness/errors/586_duplicate_monadic_name.eu:1:26
+  │
+1 │ r: { :let _: 1 x: 1 _: 2 x: x + 1 }.x
+  │                -         ^
+  │                │
+  │                first declared here
+  │
+  = give each step a name of its own, or `_` if its result is not used

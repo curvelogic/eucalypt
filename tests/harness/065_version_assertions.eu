@@ -1,12 +1,11 @@
 "Tests for eu.requires version assertion intrinsic."
 
-## Current version is 0.2.0 — these constraints should all pass
+## These constraints should all pass, whatever the current version
 ## eu.requires returns unit on success, so we use seq to discard
 ## the unit and return a test value.
-_ : eu.requires(">=0.1.0")
-_ : eu.requires(">=0.0.1")
-_ : eu.requires("^0.2")
-_ : eu.requires("0.2")
-_ : eu.requires(">=0.2.0, <1.0.0")
+from: eu.requires(">=0.1.0")
+from-patch: eu.requires(">=0.0.1")
+range: eu.requires(">=0.2.0, <1000.0.0")
+any: eu.requires("*")
 
 RESULT: :PASS
