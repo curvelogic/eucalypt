@@ -463,9 +463,8 @@ impl CallGlobal1 for SeqSpine {}
 /// calls back into the machine at runtime via `IntrinsicMachine::force`.
 ///
 /// This is a test-only intrinsic, so it has no catalogue entry of its own: it
-/// takes the slot of `SATURATED`, which the runtimes that use it do not
-/// otherwise contain, and brings its own wrapper, which leaves the argument
-/// unevaluated.
+/// takes the slot of `SATURATED`, replacing it in the runtimes that use it, and
+/// brings its own wrapper, which leaves the argument unevaluated.
 #[cfg(test)]
 pub struct ForceWhnf;
 

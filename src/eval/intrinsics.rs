@@ -334,8 +334,8 @@ intrinsics! {
     "NILP"                  (any) -> bool_                           [0]           Raw(list::NilP)                    Custom;
     // name_str -> args_list -> strict_bool -> body -> body
     "TRACE_ENTRY"           (str_, list, bool_, unk) -> unk          [0, 1, 2]     Raw(debug::TraceEntry)             Default;
-    // name_str -> value -> strict_bool -> value value (arg 1) is NOT strict
-    // — kept lazy so peek mode works
+    // name_str -> value -> strict_bool -> value
+    // The value (argument 1) is not strict: it stays lazy so that peek mode works.
     "TRACE_EXIT"            (str_, unk, bool_) -> unk                [0, 2]        Raw(debug::TraceExit)              Default;
     "TYPE_TO_DATA"          (any) -> any                             [0]           Raw(typedata::TypeToData)          Default;
     "TYPE_FROM_STRING"      (str_) -> any                            [0]           Raw(typedata::TypeFromString)      Default;

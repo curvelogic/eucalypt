@@ -304,8 +304,7 @@ fn the_freshness_hash_covers_the_real_inputs() {
 /// others are made, were not hashed, a wrapper edit would leave a stale blob
 /// reported fresh — blob mode silently running the old wrapper.
 ///
-/// Fault injection: drop `src/eval/stg` (or `src/eval/machine/intrinsic.rs`)
-/// from `STG_SOURCE_ROOTS` and this fails.
+/// Fault injection: drop `src/eval/stg` from `STG_SOURCE_ROOTS` and this fails.
 #[test]
 fn every_intrinsic_wrapper_source_is_hashed() {
     let hashed: Vec<String> = read_stg_sources(&root())
