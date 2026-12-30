@@ -80,7 +80,7 @@ one-of-many: ["a", 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] head 
 widened-items: same([1, 2], ["a"])
 widened-pair: same([1, 2], [1, 2, "a"]) total
 not-widened: via(pair, [1, 2], [1, 2, 3])
-nested: join([["a"]], []) concat total
+nested: join([[true]], []) concat total
 
 ` { type: s"a → (a → any) → a → a" }
 between(x, f, y): x
@@ -131,10 +131,6 @@ order-by: count
 direction(d): 1
 ` { type: s":asc | :desc" }
 declared: :asc
-` { type: s"(:asc | :desc) → symbol" }
-name-of(d): d
-` { type: s"(a → a) → a → a" }
-twice(f, x): x
 ` { type: s"[a] → a → bool" }
 has(xs, x): true
 
@@ -147,8 +143,9 @@ accepted-literals: [
   [[:asc, :desc]] map(reverse) concat order-by,
   [[:asc, :desc]] transpose map(order-by),
   [[:asc], [:desc]] mapcat(identity) order-by,
-  join-flat([:asc], [:desc]) order-by,
-  join-flat(["x", "y"], ["z"]),
+  if(true, [:asc], []) reverse order-by,
+  [[:asc, 1], [:desc, 2]] map(head) map(direction),
+  [["x"], [1]] concat str.join-on(","),
   join-inner([["x", "y"]], [["z"], ["x"]]),
   has([["x", "y"]] concat, "z"),
   between([[:asc]] concat, order-by, [:asc, :desc])
@@ -160,9 +157,27 @@ accepted-long: [
   between(many-numbers, count, [1])
 ]
 
-one-place-literal: same([:asc, :desc], [:other, 1])
-nested-literals: [[:asc, :up]] concat order-by
-joined-literals: join-flat([:asc], [:left]) order-by
+plus: max("a")
+` { type: s"a → block(a)" }
+tag(x): { k: x }
+accepted-text: [
+  "2020" max("2021"),
+  :x min(:y),
+  plus("b"),
+  [["b"]] map(join-flat(["a"])),
+  between("a", same("b"), "c"),
+  same(tag(:x), tag(:y)),
+  same(io.return(:x), io.return(:y)),
+  same(dict.of([[:a, 1]]), dict.of([[:b, 1]])),
+  same(const("a"), const("b")),
+  same([1, "a"], ["a", 1])
+]
+
+` { type: s"symbol" }
+any-symbol: :asc
 needed-literals: between(declared, direction, :down)
 needed-in-union: between-maybe(declared, direction, :below)
-returns-more: twice(name-of, :asc)
+needed-symbol: between(:asc, direction, any-symbol)
+needed-in-section: between(:asc, (_ direction), :down)
+folded: [] foldr(cons, [:a]) total
+accepted-widened: [:asc] mapcat(const([:asc])) order-by

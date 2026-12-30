@@ -13121,9 +13121,8 @@ where `pair` takes a `(number, number)`, a list of three warns. This is so even
 for a function that takes any list, such as `count`: give the variable an
 annotated list, of type `[number]`, if later ones may be of other lengths.
 
-A variable stands for the very strings and symbols that it is given, so
-`[[:asc], [:desc]] concat` is an `[:asc | :desc]`. It stands for `symbol` once it
-has to take something else of that type.
+The items of nested lists of strings or symbols are not looked at:
+`[[:asc], [:desc]] concat` is accepted as an `[:asc | :desc]` and as a `[symbol]`.
 
 The named pair accessors `first`/`key` (index 0) and `second`/`value` (index 1)
 are also precise on `Tuple` — the checker recognises their `head ∘ tail^n`
