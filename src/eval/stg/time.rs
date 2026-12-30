@@ -1,5 +1,6 @@
 //! Intrinsics for working with time and date
 
+use crate::eval::intrinsics::CustomWrapper;
 use std::convert::TryInto;
 
 use chrono::{
@@ -20,17 +21,14 @@ use crate::{
         },
         memory::{
             mutator::MutatorHeapView,
-            syntax::{Native, Ref, StgBuilder},
+            syntax::{Native, Ref},
         },
     },
 };
 
-use super::{
-    support::{
-        machine_return_block_pair_closure_list, machine_return_str, machine_return_zdt, num_arg,
-        str_arg, zdt_arg,
-    },
-    tags::DataConstructor,
+use super::support::{
+    boxed_text, boxed_value, machine_return_block_pair_closure_list, machine_return_str,
+    machine_return_zdt, num_arg, str_arg, zdt_arg,
 };
 
 /// The offset a TZ representation stands for at a given local time.
@@ -114,10 +112,6 @@ fn seconds_and_nanos(sec: &Number) -> Option<(u32, u32)> {
 pub struct Zdt;
 
 impl StgIntrinsic for Zdt {
-    fn name(&self) -> &str {
-        "ZDT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -187,29 +181,6 @@ impl StgIntrinsic for Zdt {
 
 impl CallGlobal7 for Zdt {}
 
-/// Build a `BoxedNumber` value handle via the neutral ABI.
-fn boxed_num(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    n: Number,
-) -> Result<AbiClosure, ExecutionError> {
-    let nv = machine.native_value(view, Native::Num(n))?;
-    machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[nv])
-}
-
-/// Build a `BoxedString` value handle via the neutral ABI.
-fn boxed_str(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    s: String,
-) -> Result<AbiClosure, ExecutionError> {
-    let Ref::V(native) = view.str_ref(s)? else {
-        unreachable!("str_ref yields a value ref")
-    };
-    let sv = machine.native_value(view, native)?;
-    machine.data_value(view, DataConstructor::BoxedString.tag(), &[sv])
-}
-
 /// ZDT.FIELDS - convert ZDT to (sym, val) pairs (which can be
 /// converted to block)
 ///
@@ -217,10 +188,6 @@ fn boxed_str(
 pub struct ZdtFields;
 
 impl StgIntrinsic for ZdtFields {
-    fn name(&self) -> &str {
-        "ZDT.FIELDS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -239,27 +206,22 @@ impl StgIntrinsic for ZdtFields {
         let sec = nanos as f64 / 1e9;
         let tz = dt.offset().to_string().replace(':', "");
 
+        let numbers = [
+            ("y", Number::from(y)),
+            ("m", Number::from(m)),
+            ("d", Number::from(d)),
+            ("H", Number::from(hour)),
+            ("M", Number::from(min)),
+            ("S", Number::from_f64(sec).expect("seconds must be finite")),
+        ];
         let mut fields: IndexMap<String, AbiClosure> = IndexMap::new();
-        fields.insert("y".to_string(), boxed_num(machine, view, Number::from(y))?);
-        fields.insert("m".to_string(), boxed_num(machine, view, Number::from(m))?);
-        fields.insert("d".to_string(), boxed_num(machine, view, Number::from(d))?);
-        fields.insert(
-            "H".to_string(),
-            boxed_num(machine, view, Number::from(hour))?,
-        );
-        fields.insert(
-            "M".to_string(),
-            boxed_num(machine, view, Number::from(min))?,
-        );
-        fields.insert(
-            "S".to_string(),
-            boxed_num(
-                machine,
-                view,
-                Number::from_f64(sec).expect("seconds must be finite"),
-            )?,
-        );
-        fields.insert("Z".to_string(), boxed_str(machine, view, tz)?);
+        for (name, n) in numbers {
+            fields.insert(
+                name.to_string(),
+                boxed_value(machine, view, Native::Num(n))?,
+            );
+        }
+        fields.insert("Z".to_string(), boxed_text(machine, view, tz)?);
 
         machine_return_block_pair_closure_list(machine, view, fields)
     }
@@ -271,10 +233,6 @@ impl CallGlobal1 for ZdtFields {}
 pub struct ZdtFromEpoch;
 
 impl StgIntrinsic for ZdtFromEpoch {
-    fn name(&self) -> &str {
-        "ZDT.FROM_EPOCH"
-    }
-
     /// Simply compose ZDT.FROM_EPOCH and ZDT.FIELDS
     fn execute(
         &self,
@@ -301,13 +259,9 @@ impl CallGlobal1 for ZdtFromEpoch {}
 /// IFIELDS - compatibility with old API - epoch to fields
 pub struct ZdtIFields;
 
-impl StgIntrinsic for ZdtIFields {
-    fn name(&self) -> &str {
-        "IFIELDS"
-    }
-
+impl CustomWrapper for ZdtIFields {
     /// The STG wrapper for calling the intrinsic
-    fn wrapper(&self, _annotation: Smid) -> super::syntax::LambdaForm {
+    fn custom_wrapper(&self) -> super::syntax::LambdaForm {
         use super::syntax::dsl::*;
         lambda(
             1,
@@ -315,6 +269,8 @@ impl StgIntrinsic for ZdtIFields {
         )
     }
 }
+
+impl StgIntrinsic for ZdtIFields {}
 
 impl CallGlobal1 for ZdtIFields {}
 
@@ -360,10 +316,6 @@ fn zdt_from_str(repr: &str) -> Option<DateTime<FixedOffset>> {
 }
 
 impl StgIntrinsic for ZdtParse8601 {
-    fn name(&self) -> &str {
-        "ZDT.PARSE"
-    }
-
     /// Simply compose ZDT.FROM_EPOCH and ZDT.FIELDS
     fn execute(
         &self,
@@ -388,10 +340,6 @@ impl CallGlobal1 for ZdtParse8601 {}
 pub struct ZdtFormat8601;
 
 impl StgIntrinsic for ZdtFormat8601 {
-    fn name(&self) -> &str {
-        "ZDT.FORMAT"
-    }
-
     /// Simply compose ZDT.FROM_EPOCH and ZDT.FIELDS
     fn execute(
         &self,

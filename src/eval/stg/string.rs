@@ -1,32 +1,30 @@
 //! String and regex intrinsics
 
 use crate::eval::error::display_f64;
-use crate::{
-    common::sourcemap::Smid,
-    eval::{
-        emit::Emitter,
-        error::ExecutionError,
-        machine::intrinsic::{
-            CallGlobal0, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, StgIntrinsic,
-        },
-        memory::{
-            mutator::MutatorHeapView,
-            syntax::{Native, Ref},
-        },
-        stg::support::call,
+use crate::eval::intrinsics::CustomWrapper;
+use crate::eval::{
+    emit::Emitter,
+    error::ExecutionError,
+    machine::intrinsic::{
+        CallGlobal0, CallGlobal1, CallGlobal2, CallGlobal3, IntrinsicMachine, StgIntrinsic,
     },
+    memory::{
+        mutator::MutatorHeapView,
+        syntax::{Native, Ref},
+    },
+    stg::support::call,
 };
 
 use super::{
     force::{SeqNumList, SeqStrList},
     printf::{self, PrintfError},
     support::{
-        collect_num_list, machine_return_bool, machine_return_num, machine_return_str,
-        machine_return_str_iter, machine_return_str_list, machine_return_str_list_of_lists,
-        machine_return_sym, num_arg, str_arg, str_arg_ref, str_list_arg,
+        collect_num_list, machine_return_bool, machine_return_native_str, machine_return_num,
+        machine_return_numbers, machine_return_str, machine_return_str_list_of_lists,
+        machine_return_strings, machine_return_sym, num_arg, str_arg, str_arg_ref, str_list_arg,
     },
     syntax::{
-        dsl::{atom, box_str, case, data, force, lambda, let_, local, lref, str, unbox_str, value},
+        dsl::{atom, box_str, case, force, lambda, local, lref, str, unbox_str, value},
         LambdaForm,
     },
     tags::DataConstructor,
@@ -61,10 +59,6 @@ fn cached_regex<T: AsRef<str>>(
 pub struct Sym;
 
 impl StgIntrinsic for Sym {
-    fn name(&self) -> &str {
-        "SYM"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -82,39 +76,34 @@ impl CallGlobal1 for Sym {}
 /// STR(x) to convert symbols and numbers to strings
 pub struct Str;
 
-impl StgIntrinsic for Str {
-    fn name(&self) -> &str {
-        "STR"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Str {
+    fn custom_wrapper(&self) -> LambdaForm {
+        // Every branch ends in the intrinsic, which boxes the text itself: a
+        // box made here would keep the argument (eu-awt2c).
+        let text_of_content = || force(local(0), call::bif::str(lref(0)));
         lambda(
             1,
-            let_(
-                vec![value(case(
-                    local(0),
-                    vec![
-                        (
-                            DataConstructor::BoxedNumber.tag(),
-                            force(local(0), call::bif::str(lref(0))),
-                        ),
-                        (
-                            DataConstructor::BoxedSymbol.tag(),
-                            force(local(0), call::bif::str(lref(0))),
-                        ),
-                        (DataConstructor::BoxedString.tag(), local(0)),
-                        (DataConstructor::BoolFalse.tag(), atom(str("false"))),
-                        (DataConstructor::BoolTrue.tag(), atom(str("true"))),
-                        (DataConstructor::Unit.tag(), atom(str("null"))),
-                    ],
-                    // native atom fallback — from_closure puts native at local(0)
-                    call::bif::str(lref(0)),
-                ))],
-                data(DataConstructor::BoxedString.tag(), vec![lref(0)]),
+            case(
+                local(0),
+                vec![
+                    (DataConstructor::BoxedNumber.tag(), text_of_content()),
+                    (DataConstructor::BoxedSymbol.tag(), text_of_content()),
+                    (DataConstructor::BoxedString.tag(), text_of_content()),
+                    (
+                        DataConstructor::BoolFalse.tag(),
+                        call::bif::str(str("false")),
+                    ),
+                    (DataConstructor::BoolTrue.tag(), call::bif::str(str("true"))),
+                    (DataConstructor::Unit.tag(), call::bif::str(str("null"))),
+                ],
+                // native atom fallback — from_closure puts native at local(0)
+                call::bif::str(lref(0)),
             ),
         )
     }
+}
 
+impl StgIntrinsic for Str {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -124,8 +113,9 @@ impl StgIntrinsic for Str {
     ) -> Result<(), ExecutionError> {
         let nat = machine.resolve_native(view, &args[0])?;
         let text = match nat {
+            // A string is its own text: box it again without copying it.
+            Native::Str(_) => return machine_return_native_str(machine, view, nat),
             Native::Sym(id) => machine.symbol_pool().resolve(id).to_string(),
-            Native::Str(s) => (*view.scoped(s)).as_str().to_string(),
             Native::Num(n) => format!("{n}"),
             Native::Zdt(d) => format!("{d}"),
             Native::Set(_) => "<set>".to_string(),
@@ -144,12 +134,8 @@ impl CallGlobal1 for Str {}
 /// JOIN(list, sep)
 pub struct Join;
 
-impl StgIntrinsic for Join {
-    fn name(&self) -> &str {
-        "JOIN"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Join {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2, // [list sep]
             force(
@@ -165,16 +151,15 @@ impl StgIntrinsic for Join {
                     force(
                         local(0),
                         // [sep] [unbox-sep] [sl] [l] [s]
-                        let_(
-                            vec![value(call::bif::join(lref(2), lref(0)))],
-                            data(DataConstructor::BoxedString.tag(), vec![lref(0)]),
-                        ),
+                        call::bif::join(lref(2), lref(0)),
                     ),
                 ),
             ),
         )
     }
+}
 
+impl StgIntrinsic for Join {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -197,10 +182,6 @@ impl CallGlobal2 for Join {}
 pub struct Match;
 
 impl StgIntrinsic for Match {
-    fn name(&self) -> &str {
-        "MATCH"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -222,7 +203,7 @@ impl StgIntrinsic for Match {
         } else {
             vec![]
         };
-        machine_return_str_iter(machine, view, v.into_iter())
+        machine_return_strings(machine, view, v)
     }
 }
 
@@ -232,10 +213,6 @@ impl StgIntrinsic for Match {
 pub struct Matches;
 
 impl StgIntrinsic for Matches {
-    fn name(&self) -> &str {
-        "MATCHES"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -251,7 +228,7 @@ impl StgIntrinsic for Matches {
             .find_iter(&string)
             .map(|m| m.as_str().to_string())
             .collect();
-        machine_return_str_iter(machine, view, v.into_iter())
+        machine_return_strings(machine, view, v)
     }
 }
 
@@ -265,10 +242,6 @@ impl CallGlobal2 for Matches {}
 pub struct MatchesWith;
 
 impl StgIntrinsic for MatchesWith {
-    fn name(&self) -> &str {
-        "MATCHES_WITH"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -305,10 +278,6 @@ impl CallGlobal2 for MatchesWith {}
 pub struct Split;
 
 impl StgIntrinsic for Split {
-    fn name(&self) -> &str {
-        "SPLIT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -320,11 +289,11 @@ impl StgIntrinsic for Split {
         let regex = str_arg_ref(machine, view, &args[1])?;
 
         if regex.is_empty() {
-            machine_return_str_list(machine, view, vec![string.to_string()])
+            machine_return_strings(machine, view, [string.to_string()])
         } else {
             let re = cached_regex(machine, &*regex)?;
             let v: Vec<String> = re.split(&string).map(|it| it.to_string()).collect();
-            machine_return_str_iter(machine, view, v.into_iter())
+            machine_return_strings(machine, view, v)
         }
     }
 }
@@ -335,10 +304,6 @@ impl CallGlobal2 for Split {}
 pub struct NumParse;
 
 impl StgIntrinsic for NumParse {
-    fn name(&self) -> &str {
-        "NUMPARSE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -391,12 +356,8 @@ fn strip_leading_zeros(s: &str) -> Cow<'_, str> {
 /// only supports number right now
 pub struct Fmt;
 
-impl StgIntrinsic for Fmt {
-    fn name(&self) -> &str {
-        "FMT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Fmt {
+    fn custom_wrapper(&self) -> LambdaForm {
         // Helper: given unboxed x at local(0) and fmtstring at an offset,
         // unbox the format string (handling both BoxedString and raw native)
         // then call the FMT BIF.
@@ -433,62 +394,61 @@ impl StgIntrinsic for Fmt {
 
         lambda(
             2, // [x fmtstring]
-            let_(
-                vec![value(case(
-                    local(0),
-                    vec![
-                        (
-                            DataConstructor::BoxedNumber.tag(),
-                            // [n] [x fmtstring]
-                            force(
-                                local(0),
-                                // [n'] [n] [x fmtstring]
-                                unbox_fmt_and_call(3, 0),
-                            ),
+            case(
+                local(0),
+                vec![
+                    (
+                        DataConstructor::BoxedNumber.tag(),
+                        // [n] [x fmtstring]
+                        force(
+                            local(0),
+                            // [n'] [n] [x fmtstring]
+                            unbox_fmt_and_call(3, 0),
                         ),
-                        (
-                            DataConstructor::BoxedSymbol.tag(),
-                            // [k] [x fmtstring]
-                            force(
-                                local(0),
-                                // [k'] [k] [x fmtstring]
-                                unbox_fmt_and_call(3, 0),
-                            ),
+                    ),
+                    (
+                        DataConstructor::BoxedSymbol.tag(),
+                        // [k] [x fmtstring]
+                        force(
+                            local(0),
+                            // [k'] [k] [x fmtstring]
+                            unbox_fmt_and_call(3, 0),
                         ),
-                        (
-                            DataConstructor::BoxedString.tag(),
-                            // [s] [x fmtstring]
-                            force(
-                                local(0),
-                                // [s'] [s] [x fmtstring]
-                                unbox_fmt_and_call(3, 0),
-                            ),
+                    ),
+                    (
+                        DataConstructor::BoxedString.tag(),
+                        // [s] [x fmtstring]
+                        force(
+                            local(0),
+                            // [s'] [s] [x fmtstring]
+                            unbox_fmt_and_call(3, 0),
                         ),
-                        // These have no contents, so env is still
-                        // [x fmtstring]: their text is formatted.
-                        (
-                            DataConstructor::BoolFalse.tag(),
-                            force(atom(str("false")), unbox_fmt_and_call(2, 0)),
-                        ),
-                        (
-                            DataConstructor::BoolTrue.tag(),
-                            force(atom(str("true")), unbox_fmt_and_call(2, 0)),
-                        ),
-                        (
-                            DataConstructor::Unit.tag(),
-                            force(atom(str("null")), unbox_fmt_and_call(2, 0)),
-                        ),
-                    ],
-                    // Native x fallback: x is already a raw native value.
-                    // case puts it at local(0); env is [x_native] [x fmtstring]
-                    // so fmtstring is at local(2).
-                    unbox_fmt_and_call(2, 0),
-                ))],
-                data(DataConstructor::BoxedString.tag(), vec![lref(0)]),
+                    ),
+                    // These have no contents, so env is still
+                    // [x fmtstring]: their text is formatted.
+                    (
+                        DataConstructor::BoolFalse.tag(),
+                        force(atom(str("false")), unbox_fmt_and_call(2, 0)),
+                    ),
+                    (
+                        DataConstructor::BoolTrue.tag(),
+                        force(atom(str("true")), unbox_fmt_and_call(2, 0)),
+                    ),
+                    (
+                        DataConstructor::Unit.tag(),
+                        force(atom(str("null")), unbox_fmt_and_call(2, 0)),
+                    ),
+                ],
+                // Native x fallback: x is already a raw native value.
+                // case puts it at local(0); env is [x_native] [x fmtstring]
+                // so fmtstring is at local(2).
+                unbox_fmt_and_call(2, 0),
             ),
         )
     }
+}
 
+impl StgIntrinsic for Fmt {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -517,10 +477,6 @@ impl CallGlobal2 for Fmt {}
 pub struct Letters;
 
 impl StgIntrinsic for Letters {
-    fn name(&self) -> &str {
-        "LETTERS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -530,7 +486,7 @@ impl StgIntrinsic for Letters {
     ) -> Result<(), ExecutionError> {
         let string = str_arg_ref(machine, view, &args[0])?;
         let iter = string.chars().map(|c| c.to_string());
-        machine_return_str_iter(machine, view, iter)
+        machine_return_strings(machine, view, iter)
     }
 }
 
@@ -541,10 +497,6 @@ impl CallGlobal1 for Letters {}
 pub struct CodePoints;
 
 impl StgIntrinsic for CodePoints {
-    fn name(&self) -> &str {
-        "CODE_POINTS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -554,12 +506,8 @@ impl StgIntrinsic for CodePoints {
     ) -> Result<(), ExecutionError> {
         let string = str_arg_ref(machine, view, &args[0])?;
         // Integers, not floats: they must render as `97`, not `97.0`.
-        let mut items = Vec::with_capacity(string.len());
-        for c in string.chars() {
-            let native = machine.native_value(view, Native::Num(Number::from(u32::from(c))))?;
-            items.push(machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[native])?);
-        }
-        machine.return_closure_list(view, items)
+        let points = string.chars().map(|c| Number::from(u32::from(c)));
+        machine_return_numbers(machine, view, points)
     }
 }
 
@@ -588,25 +536,20 @@ fn scalar_value(value: f64) -> Result<char, String> {
 /// FROM_CODE_POINTS(list) - the string whose characters have the given code points
 pub struct FromCodePoints;
 
-impl StgIntrinsic for FromCodePoints {
-    fn name(&self) -> &str {
-        "FROM_CODE_POINTS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for FromCodePoints {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1, // [list]
             force(
                 SeqNumList.global(lref(0)),
                 // [seqlist] [list]
-                let_(
-                    vec![value(call::bif::from_code_points(lref(0)))],
-                    data(DataConstructor::BoxedString.tag(), vec![lref(0)]),
-                ),
+                call::bif::from_code_points(lref(0)),
             ),
         )
     }
+}
 
+impl StgIntrinsic for FromCodePoints {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -632,10 +575,6 @@ impl CallGlobal1 for FromCodePoints {}
 pub struct CodePoint;
 
 impl StgIntrinsic for CodePoint {
-    fn name(&self) -> &str {
-        "CODE_POINT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -666,10 +605,6 @@ impl CallGlobal1 for CodePoint {}
 pub struct OfCodePoint;
 
 impl StgIntrinsic for OfCodePoint {
-    fn name(&self) -> &str {
-        "OF_CODE_POINT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -690,15 +625,13 @@ impl CallGlobal1 for OfCodePoint {}
 /// __DQ - constant for the double quote character
 pub struct Dq;
 
-impl StgIntrinsic for Dq {
-    fn name(&self) -> &str {
-        "DQ"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Dq {
+    fn custom_wrapper(&self) -> LambdaForm {
         value(box_str("\""))
     }
 }
+
+impl StgIntrinsic for Dq {}
 
 impl CallGlobal0 for Dq {}
 
@@ -706,10 +639,6 @@ impl CallGlobal0 for Dq {}
 pub struct Upper;
 
 impl StgIntrinsic for Upper {
-    fn name(&self) -> &str {
-        "UPPER"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -726,10 +655,6 @@ impl StgIntrinsic for Upper {
 pub struct Lower;
 
 impl StgIntrinsic for Lower {
-    fn name(&self) -> &str {
-        "LOWER"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -746,10 +671,6 @@ impl StgIntrinsic for Lower {
 pub struct Replace;
 
 impl StgIntrinsic for Replace {
-    fn name(&self) -> &str {
-        "STR_REPLACE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -773,10 +694,6 @@ impl CallGlobal3 for Replace {}
 pub struct Contains;
 
 impl StgIntrinsic for Contains {
-    fn name(&self) -> &str {
-        "STR_CONTAINS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -799,10 +716,6 @@ impl CallGlobal2 for Contains {}
 pub struct Trim;
 
 impl StgIntrinsic for Trim {
-    fn name(&self) -> &str {
-        "STR_TRIM"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -823,16 +736,11 @@ mod tests {
     use crate::eval::{
         intrinsics,
         stg::tags::DataConstructor,
-        stg::{arith::Add, panic::Panic, runtime::Runtime, syntax::dsl::*, testing},
+        stg::{runtime::Runtime, syntax::dsl::*, testing},
     };
 
     fn runtime() -> Box<dyn Runtime> {
-        testing::runtime(vec![
-            Box::new(Str),
-            Box::new(Fmt),
-            Box::new(Add),
-            Box::new(Panic),
-        ])
+        testing::runtime()
     }
 
     // ── NUMPARSE leading zeros ────────────────────────────────────

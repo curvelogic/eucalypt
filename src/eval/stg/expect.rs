@@ -58,10 +58,6 @@ fn resolve_bool(machine: &dyn IntrinsicMachine, view: MutatorHeapView<'_>, r: &R
 pub struct Expect;
 
 impl StgIntrinsic for Expect {
-    fn name(&self) -> &str {
-        "EXPECT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

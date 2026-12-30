@@ -10575,6 +10575,56 @@ pub fn test_error_627_wrong_argument_datetime_for_type_data() {
     run_error_test(&error_opts("627_wrong_argument_datetime_for_type_data.eu"));
 }
 
+/// Type data where text is made: an error that calls it type data.
+#[test]
+pub fn test_error_641_type_data_as_text() {
+    run_error_test(&error_opts("641_type_data_as_text.eu"));
+}
+
+#[test]
+pub fn test_360_loop_state_retention() {
+    run_test(&opts("360_loop_state_retention.eu"));
+}
+
+/// eu-awt2c: the value a built-in returns keeps nothing of the call that made
+/// it, so a loop whose state it is needs no more heap than `state-add`, whose
+/// state was always flat. Before the fix every other loop peaked at between
+/// 1,690 and 7,675 blocks for 100,000 steps, against 1,033.
+#[test]
+pub fn test_360_loop_keeps_only_its_last_state() {
+    let file = "360_loop_state_retention.eu";
+    let peak = |shape: &str| stat(file, &format!("state-{shape}"), &[], "Peak Blocks");
+    let flat = peak("add");
+    for shape in [
+        "modulo",
+        "bit-and",
+        "array-get",
+        "upper",
+        "text",
+        "join",
+        "format",
+        "code-points",
+        "symbol",
+        "datetime",
+        "not",
+        "equal",
+    ] {
+        let blocks = peak(shape);
+        assert!(
+            blocks <= flat + 256,
+            "state-{shape}: the loop peaked at {blocks} blocks, and `state-add` \
+             at {flat}: each state keeps the one before it (eu-awt2c)"
+        );
+    }
+}
+
+/// `seq` forces the call of a built-in, not only the box round its result
+/// (eu-awt2c).
+#[test]
+pub fn test_error_650_seq_forces_a_remainder() {
+    run_error_test(&error_opts("650_seq_forces_a_remainder.eu"));
+}
+
 #[test]
 pub fn test_error_580_duplicate_key() {
     run_error_test(&error_opts("580_duplicate_key.eu"));

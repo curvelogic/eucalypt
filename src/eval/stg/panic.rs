@@ -12,10 +12,6 @@ use super::support::str_arg;
 pub struct Panic;
 
 impl StgIntrinsic for Panic {
-    fn name(&self) -> &str {
-        "PANIC"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

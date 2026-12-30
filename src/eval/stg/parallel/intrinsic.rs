@@ -5,7 +5,7 @@
 //! reducer, so they need no dedicated intrinsic and are byte-for-byte identical
 //! to their sequential forms by construction.
 
-use crate::common::sourcemap::Smid;
+use crate::eval::intrinsics::CustomWrapper;
 use crate::eval::{
     error::ExecutionError,
     machine::intrinsic::{CallGlobal1, CallGlobal3, IntrinsicMachine, StgIntrinsic},
@@ -32,17 +32,13 @@ use crate::eval::emit::Emitter;
 ///
 /// `name` (arg 0) and `xs` (arg 2) are strict, so the wrapper forces the
 /// symbol and `xs`'s SPINE to WHNF before the intrinsic runs — the custom
-/// `wrapper()` below, not the default arg-strictness wrapper `wrap()`
+/// [`CustomWrapper`] below, not the default arg-strictness wrapper `wrap()`
 /// would generate, because `xs` needs its whole spine walked (via
 /// [`SeqSpine`]), not just its head cons cell, for the reasons documented on
 /// `SeqSpine` itself.
 pub struct ParMap;
 
-impl StgIntrinsic for ParMap {
-    fn name(&self) -> &str {
-        "PARMAP"
-    }
-
+impl CustomWrapper for ParMap {
     /// Hand-written in place of the default `wrap()`-generated wrapper
     /// (which only forces `xs` to WHNF at its head cons cell) so that
     /// `xs`'s entire spine is forced via the compile-time `force`/`Case`
@@ -60,7 +56,7 @@ impl StgIntrinsic for ParMap {
     /// (now fully forced in place by `SeqSpine`'s side effect, not a fresh
     /// value bound by the force) — `f` (arg 1) is untouched, per its
     /// non-strict declaration.
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             3,
             unbox_sym(
@@ -78,7 +74,9 @@ impl StgIntrinsic for ParMap {
             ),
         )
     }
+}
 
+impl StgIntrinsic for ParMap {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

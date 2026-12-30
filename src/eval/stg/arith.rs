@@ -1,5 +1,6 @@
 //! Intrinsics for arithmetic functions
 
+use crate::eval::intrinsics::{CustomWrapper, TableRow};
 use std::rc::Rc;
 
 use num_bigint::BigUint;
@@ -131,54 +132,155 @@ fn num_from_floored(val: f64) -> Option<Number> {
     Number::from_f64(val)
 }
 
-/// The sum of two numbers: exact for integers, which may not leave their
-/// range (see [`exact_int`]), and an f64 when either is a float.
-pub(super) fn add_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
-    let total = if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-        l.checked_add(r).map(Number::from)
+/// The result of an operation on two numbers: `small` for two i64s, `wide`
+/// for two integers of which one is above the i64 range, and `float` when
+/// either is a float (see [`exact_int`]). `None` from any of them is a numeric
+/// range error.
+fn combine(
+    smid: Smid,
+    x: &Number,
+    y: &Number,
+    small: impl Fn(i64, i64) -> Option<i64>,
+    wide: impl Fn(i128, i128) -> Option<i128>,
+    float: impl Fn(f64, f64) -> Option<Number>,
+) -> Result<Number, ExecutionError> {
+    let result = if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
+        small(l, r).map(Number::from)
     } else if let (Some(l), Some(r)) = (exact_int(x), exact_int(y)) {
-        l.checked_add(r).and_then(int_number)
+        wide(l, r).and_then(int_number)
     } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-        Number::from_f64(l + r)
+        float(l, r)
     } else {
         None
     };
-    total.ok_or_else(|| ExecutionError::NumericRangeError(smid, x.clone(), y.clone()))
+    result.ok_or_else(|| ExecutionError::NumericRangeError(smid, x.clone(), y.clone()))
+}
+
+/// The sum of two numbers.
+pub(super) fn add_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    combine(smid, x, y, i64::checked_add, i128::checked_add, |l, r| {
+        Number::from_f64(l + r)
+    })
+}
+
+/// The difference of two numbers.
+fn sub_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    combine(smid, x, y, i64::checked_sub, i128::checked_sub, |l, r| {
+        Number::from_f64(l - r)
+    })
+}
+
+/// The product of two numbers.
+fn mul_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    combine(smid, x, y, i64::checked_mul, i128::checked_mul, |l, r| {
+        Number::from_f64(l * r)
+    })
+}
+
+/// Refuse a zero divisor for `operation`.
+fn nonzero_divisor(smid: Smid, y: &Number, operation: &str) -> Result<(), ExecutionError> {
+    if is_zero(y) {
+        return Err(ExecutionError::DivisionByZero(smid, operation.to_string()));
+    }
+    Ok(())
+}
+
+/// The floor of the quotient of two numbers.
+fn div_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    nonzero_divisor(smid, y, "floor division (/)")?;
+    combine(smid, x, y, floor_div_i64, floor_div_i128, |l, r| {
+        num_from_floored((l / r).floor())
+    })
+}
+
+/// The floor modulus of two numbers.
+fn mod_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    nonzero_divisor(smid, y, "modulo (%)")?;
+    // The remainder of integers always fits: it is smaller than the divisor.
+    combine(smid, x, y, floor_mod_i64, floor_mod_i128, |l, r| {
+        // The remainder of f64s is exact, where a quotient is not.
+        let rem = l % r;
+        Number::from_f64(if rem == 0.0 {
+            0.0
+        } else if (rem < 0.0) != (r < 0.0) {
+            rem + r
+        } else {
+            rem
+        })
+    })
+}
+
+/// The quotient of two numbers, rounded toward zero.
+fn quot_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    nonzero_divisor(smid, y, "truncation division (quot)")?;
+    combine(smid, x, y, i64::checked_div, i128::checked_div, |l, r| {
+        num_from_floored((l / r).trunc())
+    })
+}
+
+/// The quotient of two numbers, as a float.
+fn pdiv_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    nonzero_divisor(smid, y, "precise division (\u{00f7})")?;
+    x.as_f64()
+        .zip(y.as_f64())
+        .and_then(|(l, r)| Number::from_f64(l / r))
+        .ok_or_else(|| ExecutionError::NumericRangeError(smid, x.clone(), y.clone()))
+}
+
+/// How two numbers are combined, or refused at a source location.
+type NumberOp = fn(Smid, &Number, &Number) -> Result<Number, ExecutionError>;
+
+/// Run an operation on two number arguments.
+fn number_binop(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    args: &[Ref],
+    numbers: NumberOp,
+) -> Result<(), ExecutionError> {
+    let x = num_arg(machine, view, &args[0])?;
+    let y = num_arg(machine, view, &args[1])?;
+    let result = numbers(machine.annotation(), &x, &y)?;
+    machine_return_num(machine, view, result)
+}
+
+/// Run an operation on two arguments that are numbers or arrays: element by
+/// element with `elements` if either is an array.
+fn array_or_number_binop(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    args: &[Ref],
+    elements: impl Fn(f64, f64) -> f64,
+    numbers: NumberOp,
+) -> Result<(), ExecutionError> {
+    let a = machine.resolve_native(view, &args[0]);
+    let b = machine.resolve_native(view, &args[1]);
+    if matches!(
+        (&a, &b),
+        (Ok(Native::NdArray(_)), Ok(_)) | (Ok(_), Ok(Native::NdArray(_)))
+    ) {
+        return array_binop(machine, view, &args[0], &args[1], elements);
+    }
+    number_binop(machine, view, args, numbers)
 }
 
 /// ADD(l, r) - add l to r
 pub struct Add;
 
-impl StgIntrinsic for Add {
-    fn name(&self) -> &str {
-        "ADD"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Add {
+    fn custom_wrapper(&self) -> LambdaForm {
         arithmetic_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Add {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        // Dispatch to array arithmetic if either operand is an NdArray
-        let a_native = machine.resolve_native(view, &args[0]);
-        let b_native = machine.resolve_native(view, &args[1]);
-        if let (Ok(ref a), Ok(ref b)) = (&a_native, &b_native) {
-            if matches!(a, Native::NdArray(_)) || matches!(b, Native::NdArray(_)) {
-                return array_binop(machine, view, &args[0], &args[1], |a, b| a + b);
-            }
-        }
-
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        let total = add_numbers(machine.annotation(), &x, &y)?;
-        machine_return_num(machine, view, total)
+    ) -> Result<(), ExecutionError> {
+        array_or_number_binop(machine, view, args, |a, b| a + b, add_numbers)
     }
 }
 
@@ -187,126 +289,44 @@ impl CallGlobal2 for Add {}
 /// SUB(l, r) - sub r from l
 pub struct Sub;
 
-impl StgIntrinsic for Sub {
-    fn name(&self) -> &str {
-        "SUB"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Sub {
+    fn custom_wrapper(&self) -> LambdaForm {
         arithmetic_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Sub {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        // Dispatch to array arithmetic if either operand is an NdArray
-        let a_native = machine.resolve_native(view, &args[0]);
-        let b_native = machine.resolve_native(view, &args[1]);
-        if let (Ok(ref a), Ok(ref b)) = (&a_native, &b_native) {
-            if matches!(a, Native::NdArray(_)) || matches!(b, Native::NdArray(_)) {
-                return array_binop(machine, view, &args[0], &args[1], |a, b| a - b);
-            }
-        }
-
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = l
-                .checked_sub(r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result = l
-                .checked_sub(r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, result)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            if let Some(ret) = Number::from_f64(l - r) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+    ) -> Result<(), ExecutionError> {
+        array_or_number_binop(machine, view, args, |a, b| a - b, sub_numbers)
     }
 }
 
 impl CallGlobal2 for Sub {}
 
-/// MUL(l, r) - mul r from l
+/// MUL(l, r) - multiply l by r
 pub struct Mul;
 
-impl StgIntrinsic for Mul {
-    fn name(&self) -> &str {
-        "MUL"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Mul {
+    fn custom_wrapper(&self) -> LambdaForm {
         arithmetic_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Mul {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        // Dispatch to array arithmetic if either operand is an NdArray
-        let a_native = machine.resolve_native(view, &args[0]);
-        let b_native = machine.resolve_native(view, &args[1]);
-        if let (Ok(ref a), Ok(ref b)) = (&a_native, &b_native) {
-            if matches!(a, Native::NdArray(_)) || matches!(b, Native::NdArray(_)) {
-                return array_binop(machine, view, &args[0], &args[1], |a, b| a * b);
-            }
-        }
-
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let product = l
-                .checked_mul(r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(product))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let product = l
-                .checked_mul(r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, product)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            if let Some(ret) = Number::from_f64(l * r) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+    ) -> Result<(), ExecutionError> {
+        array_or_number_binop(machine, view, args, |a, b| a * b, mul_numbers)
     }
 }
 
@@ -315,68 +335,21 @@ impl CallGlobal2 for Mul {}
 /// DIV(l, r) - floor division (rounds toward negative infinity, always integer)
 pub struct Div;
 
-impl StgIntrinsic for Div {
-    fn name(&self) -> &str {
-        "DIV"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Div {
+    fn custom_wrapper(&self) -> LambdaForm {
         arithmetic_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Div {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        // Dispatch to array arithmetic if either operand is an NdArray
-        let a_native = machine.resolve_native(view, &args[0]);
-        let b_native = machine.resolve_native(view, &args[1]);
-        if let (Ok(ref a), Ok(ref b)) = (&a_native, &b_native) {
-            if matches!(a, Native::NdArray(_)) || matches!(b, Native::NdArray(_)) {
-                return array_binop(machine, view, &args[0], &args[1], |a, b| a / b);
-            }
-        }
-
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if is_zero(&y) {
-            return Err(ExecutionError::DivisionByZero(
-                machine.annotation(),
-                "floor division (/)".to_string(),
-            ));
-        }
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = floor_div_i64(l, r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result = floor_div_i128(l, r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, result)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            let result = (l / r).floor();
-            if let Some(n) = num_from_floored(result) {
-                machine_return_num(machine, view, n)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+    ) -> Result<(), ExecutionError> {
+        array_or_number_binop(machine, view, args, |a, b| a / b, div_numbers)
     }
 }
 
@@ -386,64 +359,14 @@ impl CallGlobal2 for Div {}
 pub struct Mod;
 
 impl StgIntrinsic for Mod {
-    fn name(&self) -> &str {
-        "MOD"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if is_zero(&y) {
-            return Err(ExecutionError::DivisionByZero(
-                machine.annotation(),
-                "modulo (%)".to_string(),
-            ));
-        }
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = floor_mod_i64(l, r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            // Unreachable error: a remainder of operands in the i64/u64
-            // range is smaller than the divisor, so it always fits.
-            let result = floor_mod_i128(l, r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, result)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            // The remainder of f64s is exact, where a quotient is not.
-            let rem = l % r;
-            let result = if rem == 0.0 {
-                0.0
-            } else if (rem < 0.0) != (r < 0.0) {
-                rem + r
-            } else {
-                rem
-            };
-            if let Some(ret) = Number::from_f64(result) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+    ) -> Result<(), ExecutionError> {
+        number_binop(machine, view, args, mod_numbers)
     }
 }
 
@@ -617,15 +540,13 @@ fn ordered_cmp(
 /// GT(l, r) l > r
 pub struct Gt;
 
-impl StgIntrinsic for Gt {
-    fn name(&self) -> &str {
-        "GT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Gt {
+    fn custom_wrapper(&self) -> LambdaForm {
         comparison_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Gt {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -643,15 +564,13 @@ impl CallGlobal2 for Gt {}
 /// GTE(l, r) l >= r
 pub struct Gte;
 
-impl StgIntrinsic for Gte {
-    fn name(&self) -> &str {
-        "GTE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Gte {
+    fn custom_wrapper(&self) -> LambdaForm {
         comparison_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Gte {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -669,15 +588,13 @@ impl CallGlobal2 for Gte {}
 /// LT(l, r) l < r
 pub struct Lt;
 
-impl StgIntrinsic for Lt {
-    fn name(&self) -> &str {
-        "LT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Lt {
+    fn custom_wrapper(&self) -> LambdaForm {
         comparison_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Lt {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -695,15 +612,13 @@ impl CallGlobal2 for Lt {}
 /// LTE(l, r) l <= r
 pub struct Lte;
 
-impl StgIntrinsic for Lte {
-    fn name(&self) -> &str {
-        "LTE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Lte {
+    fn custom_wrapper(&self) -> LambdaForm {
         comparison_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Lte {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -722,10 +637,6 @@ impl CallGlobal2 for Lte {}
 pub struct Ceil;
 
 impl StgIntrinsic for Ceil {
-    fn name(&self) -> &str {
-        "CEILING"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -743,10 +654,6 @@ impl CallGlobal1 for Ceil {}
 pub struct Floor;
 
 impl StgIntrinsic for Floor {
-    fn name(&self) -> &str {
-        "FLOOR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -790,10 +697,6 @@ fn round_with(
 pub struct Round;
 
 impl StgIntrinsic for Round {
-    fn name(&self) -> &str {
-        "ROUND"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -812,10 +715,6 @@ impl CallGlobal1 for Round {}
 pub struct Trunc;
 
 impl StgIntrinsic for Trunc {
-    fn name(&self) -> &str {
-        "TRUNC"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -839,10 +738,6 @@ impl CallGlobal1 for Trunc {}
 pub struct Pow;
 
 impl StgIntrinsic for Pow {
-    fn name(&self) -> &str {
-        "POW"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -928,10 +823,6 @@ impl CallGlobal2 for Pow {}
 pub struct PreciseDiv;
 
 impl StgIntrinsic for PreciseDiv {
-    fn name(&self) -> &str {
-        "PDIV"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -939,33 +830,7 @@ impl StgIntrinsic for PreciseDiv {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if is_zero(&y) {
-            return Err(ExecutionError::DivisionByZero(
-                machine.annotation(),
-                "precise division (\u{00f7})".to_string(),
-            ));
-        }
-
-        if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            if let Some(ret) = Number::from_f64(l / r) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+        number_binop(machine, view, args, pdiv_numbers)
     }
 }
 
@@ -975,10 +840,6 @@ impl CallGlobal2 for PreciseDiv {}
 pub struct Quot;
 
 impl StgIntrinsic for Quot {
-    fn name(&self) -> &str {
-        "QUOT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -986,45 +847,7 @@ impl StgIntrinsic for Quot {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if is_zero(&y) {
-            return Err(ExecutionError::DivisionByZero(
-                machine.annotation(),
-                "truncation division (quot)".to_string(),
-            ));
-        }
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = l
-                .checked_div(r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result = l
-                .checked_div(r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, result)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            let result = (l / r).trunc();
-            if let Some(n) = num_from_floored(result) {
-                machine_return_num(machine, view, n)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+        number_binop(machine, view, args, quot_numbers)
     }
 }
 
@@ -1034,10 +857,6 @@ impl CallGlobal2 for Quot {}
 pub struct Rem;
 
 impl StgIntrinsic for Rem {
-    fn name(&self) -> &str {
-        "REM"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1220,10 +1039,6 @@ fn return_residue(
 pub struct MulMod;
 
 impl StgIntrinsic for MulMod {
-    fn name(&self) -> &str {
-        "MULMOD"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1245,10 +1060,6 @@ impl CallGlobal3 for MulMod {}
 pub struct PowMod;
 
 impl StgIntrinsic for PowMod {
-    fn name(&self) -> &str {
-        "POWMOD"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1279,10 +1090,6 @@ impl CallGlobal3 for PowMod {}
 pub struct ModInv;
 
 impl StgIntrinsic for ModInv {
-    fn name(&self) -> &str {
-        "MODINV"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1357,10 +1164,6 @@ fn log_argument(
 pub struct Ln;
 
 impl StgIntrinsic for Ln {
-    fn name(&self) -> &str {
-        "LN"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1379,10 +1182,6 @@ impl CallGlobal1 for Ln {}
 pub struct Log2;
 
 impl StgIntrinsic for Log2 {
-    fn name(&self) -> &str {
-        "LOG2"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1401,10 +1200,6 @@ impl CallGlobal1 for Log2 {}
 pub struct Log10;
 
 impl StgIntrinsic for Log10 {
-    fn name(&self) -> &str {
-        "LOG10"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1424,10 +1219,6 @@ impl CallGlobal1 for Log10 {}
 pub struct Exp;
 
 impl StgIntrinsic for Exp {
-    fn name(&self) -> &str {
-        "EXP"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1457,10 +1248,6 @@ impl CallGlobal1 for Exp {}
 pub struct Sqrt;
 
 impl StgIntrinsic for Sqrt {
-    fn name(&self) -> &str {
-        "SQRT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1565,10 +1352,6 @@ fn ilog_operand(
 pub struct ILog;
 
 impl StgIntrinsic for ILog {
-    fn name(&self) -> &str {
-        "ILOG"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1613,10 +1396,6 @@ fn require_i64(n: &Number, smid: crate::common::sourcemap::Smid) -> Result<i64, 
 pub struct BitAnd;
 
 impl StgIntrinsic for BitAnd {
-    fn name(&self) -> &str {
-        "BITAND"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1638,10 +1417,6 @@ impl CallGlobal2 for BitAnd {}
 pub struct BitOr;
 
 impl StgIntrinsic for BitOr {
-    fn name(&self) -> &str {
-        "BITOR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1663,10 +1438,6 @@ impl CallGlobal2 for BitOr {}
 pub struct BitXor;
 
 impl StgIntrinsic for BitXor {
-    fn name(&self) -> &str {
-        "BITXOR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1688,10 +1459,6 @@ impl CallGlobal2 for BitXor {}
 pub struct BitNot;
 
 impl StgIntrinsic for BitNot {
-    fn name(&self) -> &str {
-        "BITNOT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1713,10 +1480,6 @@ impl CallGlobal1 for BitNot {}
 pub struct Shl;
 
 impl StgIntrinsic for Shl {
-    fn name(&self) -> &str {
-        "SHL"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1746,10 +1509,6 @@ impl CallGlobal2 for Shl {}
 pub struct Shr;
 
 impl StgIntrinsic for Shr {
-    fn name(&self) -> &str {
-        "SHR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1776,10 +1535,6 @@ impl CallGlobal2 for Shr {}
 pub struct PopCount;
 
 impl StgIntrinsic for PopCount {
-    fn name(&self) -> &str {
-        "POPCOUNT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1800,10 +1555,6 @@ impl CallGlobal1 for PopCount {}
 pub struct Ctz;
 
 impl StgIntrinsic for Ctz {
-    fn name(&self) -> &str {
-        "CTZ"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1824,10 +1575,6 @@ impl CallGlobal1 for Ctz {}
 pub struct Clz;
 
 impl StgIntrinsic for Clz {
-    fn name(&self) -> &str {
-        "CLZ"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1851,11 +1598,11 @@ pub mod tests {
     use crate::eval::{
         intrinsics,
         memory::syntax::Native,
-        stg::{panic::Panic, runtime::Runtime, syntax::dsl::*, testing},
+        stg::{runtime::Runtime, syntax::dsl::*, testing},
     };
 
     pub fn runtime() -> Box<dyn Runtime> {
-        testing::runtime(vec![Box::new(Add), Box::new(Pow), Box::new(Panic)])
+        testing::runtime()
     }
 
     #[test]

@@ -177,10 +177,6 @@ fn type_to_rcexpr(ty: &Type) -> RcExpr {
 pub struct TypeToData;
 
 impl StgIntrinsic for TypeToData {
-    fn name(&self) -> &str {
-        "TYPE_TO_DATA"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -226,10 +222,6 @@ impl CallGlobal1 for TypeToData {}
 pub struct TypeFromString;
 
 impl StgIntrinsic for TypeFromString {
-    fn name(&self) -> &str {
-        "TYPE_FROM_STRING"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

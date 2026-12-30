@@ -27,8 +27,7 @@ use crate::{
 
 use super::{
     prng::{seed_to_u64, splitmix64},
-    support::{machine_return_num, num_arg, prng_arg},
-    tags::DataConstructor,
+    support::{boxed_value, machine_return_num, num_arg, prng_arg},
 };
 
 /// Return a `Native::Prng(state)` atom as the machine result.
@@ -66,8 +65,7 @@ fn machine_return_float_stream(
     let n = Number::from_f64(float_val).ok_or_else(|| {
         ExecutionError::Panic(Smid::default(), "STREAM produced invalid float".to_string())
     })?;
-    let num = machine.native_value(view, Native::Num(n))?;
-    let boxed = machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[num])?;
+    let boxed = boxed_value(machine, view, Native::Num(n))?;
     let stream = machine.native_value(view, Native::Prng(stream_state))?;
     machine.return_closure_list(view, vec![boxed, stream])
 }
@@ -81,8 +79,7 @@ fn machine_return_int_stream(
     int_val: u64,
     stream_state: u64,
 ) -> Result<(), ExecutionError> {
-    let num = machine.native_value(view, Native::Num(Number::from(int_val)))?;
-    let boxed = machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[num])?;
+    let boxed = boxed_value(machine, view, Native::Num(Number::from(int_val)))?;
     let stream = machine.native_value(view, Native::Prng(stream_state))?;
     machine.return_closure_list(view, vec![boxed, stream])
 }
@@ -96,10 +93,6 @@ fn machine_return_int_stream(
 pub struct StreamNew;
 
 impl StgIntrinsic for StreamNew {
-    fn name(&self) -> &str {
-        "STREAM_NEW"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -122,10 +115,6 @@ impl CallGlobal1 for StreamNew {}
 pub struct StreamValue;
 
 impl StgIntrinsic for StreamValue {
-    fn name(&self) -> &str {
-        "STREAM_VALUE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -155,10 +144,6 @@ impl CallGlobal1 for StreamValue {}
 pub struct StreamAdvance;
 
 impl StgIntrinsic for StreamAdvance {
-    fn name(&self) -> &str {
-        "STREAM_ADVANCE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -183,10 +168,6 @@ impl CallGlobal1 for StreamAdvance {}
 pub struct StreamFloat;
 
 impl StgIntrinsic for StreamFloat {
-    fn name(&self) -> &str {
-        "STREAM_FLOAT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -224,10 +205,6 @@ fn int_bound(n: &Number) -> Option<u64> {
 pub struct StreamInt;
 
 impl StgIntrinsic for StreamInt {
-    fn name(&self) -> &str {
-        "STREAM_INT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -256,10 +233,6 @@ impl CallGlobal2 for StreamInt {}
 pub struct StreamSplit;
 
 impl StgIntrinsic for StreamSplit {
-    fn name(&self) -> &str {
-        "STREAM_SPLIT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

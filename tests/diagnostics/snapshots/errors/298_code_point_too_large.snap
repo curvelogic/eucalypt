@@ -12,8 +12,8 @@ primary: user tests/harness/errors/298_code_point_too_large.eu:2:18
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,3 +23,6 @@ error: invalid code point: 1114112 is above the largest code point, U+10FFFF (11
   │
 2 │ x: [97, 1114112] str.from-code-points
   │                  ^^^
+  │
+  = while evaluating (outermost first):
+    - x at 298_code_point_too_large.eu:2:18

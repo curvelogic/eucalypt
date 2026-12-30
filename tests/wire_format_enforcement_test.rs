@@ -300,22 +300,24 @@ fn the_freshness_hash_covers_the_real_inputs() {
 
 /// Every hand-written intrinsic wrapper is a blob input (eu-ox7qz): the blob
 /// bakes in the encoded wrapper globals and the wrapper bodies inlined into
-/// prelude code, so a file that defines `StgIntrinsic::wrapper` and is not
-/// under a hashed STG root would let a wrapper edit leave a stale blob
+/// prelude code. If a file that defines one, or the table that says how the
+/// others are made, were not hashed, a wrapper edit would leave a stale blob
 /// reported fresh — blob mode silently running the old wrapper.
 ///
-/// Fault injection: drop `src/eval/stg` (or `src/eval/machine/intrinsic.rs`)
-/// from `STG_SOURCE_ROOTS` and this fails.
+/// Fault injection: drop `src/eval/stg` from `STG_SOURCE_ROOTS` and this fails.
 #[test]
 fn every_intrinsic_wrapper_source_is_hashed() {
     let hashed: Vec<String> = read_stg_sources(&root())
         .expect("STG sources")
         .into_iter()
         .map(|(path, _)| path)
+        .chain([INTRINSIC_TABLE_PATH.to_string()])
         .collect();
+    let defines_a_wrapper =
+        |text: &str| text.contains("fn wrapper(") || text.contains("fn custom_wrapper(");
     let wrappers: Vec<String> = all_rust_sources()
         .into_iter()
-        .filter(|(path, text)| path.starts_with("src/") && text.contains("fn wrapper("))
+        .filter(|(path, text)| path.starts_with("src/") && defines_a_wrapper(text))
         .map(|(path, _)| path)
         .collect();
     assert!(

@@ -47,7 +47,7 @@ pub mod string;
 pub mod support;
 pub mod syntax;
 pub mod tags;
-mod testing;
+pub(crate) mod testing;
 pub mod time;
 pub mod typedata;
 pub mod vec;
@@ -65,15 +65,9 @@ pub mod wrap;
 
 use std::{collections::HashMap, fmt, rc::Rc, str::FromStr};
 
-use crate::{
-    common::sourcemap::SourceMap, core::expr::RcExpr, eval::machine::intrinsic::StgIntrinsic,
-};
+use crate::{common::sourcemap::SourceMap, core::expr::RcExpr};
 
-use self::{
-    compiler::CompileError,
-    runtime::{NativeVariant, Runtime},
-    syntax::StgSyn,
-};
+use self::{compiler::CompileError, runtime::Runtime, syntax::StgSyn};
 
 /// Build the standard runtime: every intrinsic's implementation, prepared
 /// against `source_map`.
@@ -96,283 +90,8 @@ fn build_standard_runtime(
 ) -> Result<Box<runtime::StandardRuntime>, crate::eval::error::ExecutionError> {
     crate::eval::intrinsics::check_catalogue_size(catalogue_len)?;
     let mut rt = runtime::StandardRuntime::default();
-    for intrinsic in standard_intrinsics() {
-        rt.add(intrinsic);
-    }
     rt.prepare(source_map);
     Ok(Box::new(rt))
-}
-
-/// The implementation of every entry in the intrinsic catalogue, once each.
-fn standard_intrinsics() -> Vec<Box<dyn StgIntrinsic>> {
-    let mut rt = Registrations(vec![]);
-    rt.add(Box::new(arith::Add));
-    rt.add(Box::new(arith::Sub));
-    rt.add(Box::new(arith::Mul));
-    rt.add(Box::new(arith::Div));
-    rt.add(Box::new(arith::Mod));
-    rt.add(Box::new(arith::Gt));
-    rt.add(Box::new(arith::Lt));
-    rt.add(Box::new(arith::Gte));
-    rt.add(Box::new(arith::Lte));
-    rt.add(Box::new(arith::Floor));
-    rt.add(Box::new(arith::Ceil));
-    rt.add(Box::new(arith::Pow));
-    rt.add(Box::new(arith::PreciseDiv));
-    rt.add(Box::new(arith::Quot));
-    rt.add(Box::new(arith::Rem));
-    rt.add(Box::new(eq::Eq));
-    rt.add(Box::new(boolean::True));
-    rt.add(Box::new(boolean::False));
-    rt.add(Box::new(boolean::And));
-    rt.add(Box::new(boolean::Or));
-    rt.add(Box::new(boolean::Not));
-    rt.add(Box::new(boolean::If));
-    rt.add(Box::new(force::Seq));
-    rt.add(Box::new(boolean::Cond));
-    rt.add(Box::new(boolean::Clause));
-    rt.add(Box::new(panic::Panic));
-    rt.add(Box::new(contract::ContractFail));
-    rt.add(Box::new(block::Block));
-    rt.add(Box::new(block::Kv));
-    rt.add(Box::new(block::Dekv));
-    rt.add(Box::new(block::Elements));
-    rt.add(Box::new(block::MatchesKey));
-    rt.add(Box::new(block::ExtractValue));
-    rt.add(Box::new(block::ExtractKey));
-    rt.add(Box::new(block::PackPair));
-    rt.add(Box::new(block::BlockPair));
-    rt.add(Box::new(block::Merge));
-    rt.add(Box::new(block::MergeFast));
-    rt.add(Box::new(block::DistinctEntries));
-    rt.add(Box::new(block::MergeWith));
-    rt.add(Box::new(block::DeepMerge));
-    rt.add(Box::new(block::LookupOr(NativeVariant::Boxed)));
-    rt.add(Box::new(block::LookupOr(NativeVariant::Unboxed)));
-    rt.add(Box::new(block::SafeLookup(NativeVariant::Boxed)));
-    rt.add(Box::new(block::Lookup));
-    rt.add(Box::new(emit::Emit0));
-    rt.add(Box::new(emit::EmitT));
-    rt.add(Box::new(emit::EmitF));
-    rt.add(Box::new(emit::EmitNative));
-    rt.add(Box::new(emit::EmitTagNative));
-    rt.add(Box::new(emit::EmitSeqStart));
-    rt.add(Box::new(emit::EmitTagSeqStart));
-    rt.add(Box::new(emit::EmitSeqEnd));
-    rt.add(Box::new(emit::EmitBlockStart));
-    rt.add(Box::new(emit::EmitTagBlockStart));
-    rt.add(Box::new(emit::EmitBlockEnd));
-    rt.add(Box::new(emit::EmitDocStart));
-    rt.add(Box::new(emit::EmitDocEnd));
-    rt.add(Box::new(render::Render));
-    rt.add(Box::new(render::RenderItems));
-    rt.add(Box::new(render::RenderBlockItems));
-    rt.add(Box::new(render::RenderKv));
-    rt.add(Box::new(render::RenderDoc));
-    rt.add(Box::new(render::Saturated));
-    rt.add(Box::new(render::Suppresses));
-    rt.add(Box::new(render::Tag));
-    rt.add(Box::new(null::Null));
-    rt.add(Box::new(list::Cons));
-    rt.add(Box::new(list::Tail));
-    rt.add(Box::new(list::Head));
-    rt.add(Box::new(list::Nil));
-    rt.add(Box::new(list::HeadEmptyErr));
-    rt.add(Box::new(list::TailEmptyErr));
-    rt.add(Box::new(list::NilP));
-    rt.add(Box::new(string::Sym));
-    rt.add(Box::new(string::Str));
-    rt.add(Box::new(string::Join));
-    rt.add(Box::new(string::Match));
-    rt.add(Box::new(string::Matches));
-    rt.add(Box::new(string::MatchesWith));
-    rt.add(Box::new(string::Split));
-    rt.add(Box::new(string::NumParse));
-    rt.add(Box::new(string::Fmt));
-    rt.add(Box::new(string::Letters));
-    rt.add(Box::new(string::Dq));
-    rt.add(Box::new(string::Upper));
-    rt.add(Box::new(string::Lower));
-    rt.add(Box::new(string::Replace));
-    rt.add(Box::new(string::Contains));
-    rt.add(Box::new(string::Trim));
-    rt.add(Box::new(force::SeqStrList));
-    rt.add(Box::new(meta::Meta));
-    rt.add(Box::new(meta::RawMeta));
-    rt.add(Box::new(meta::WithMeta));
-    rt.add(Box::new(time::Zdt));
-    rt.add(Box::new(time::ZdtFromEpoch));
-    rt.add(Box::new(time::ZdtFields));
-    rt.add(Box::new(time::ZdtIFields));
-    rt.add(Box::new(time::ZdtParse8601));
-    rt.add(Box::new(time::ZdtFormat8601));
-    rt.add(Box::new(constant::KEmptyList));
-    rt.add(Box::new(constant::KEmptyBlock));
-    rt.add(Box::new(version::Requires));
-    rt.add(Box::new(encoding::Base64Encode));
-    rt.add(Box::new(encoding::Base64Decode));
-    rt.add(Box::new(encoding::Sha256Hash));
-    rt.add(Box::new(encoding::Md5Hash));
-    rt.add(Box::new(string::CodePoints));
-    rt.add(Box::new(string::FromCodePoints));
-    rt.add(Box::new(string::CodePoint));
-    rt.add(Box::new(string::OfCodePoint));
-    rt.add(Box::new(set::SetEmpty));
-    rt.add(Box::new(set::SetOf));
-    rt.add(Box::new(set::SetToList));
-    rt.add(Box::new(set::SetAdd));
-    rt.add(Box::new(set::SetRemove));
-    rt.add(Box::new(set::SetContains));
-    rt.add(Box::new(set::SetSize));
-    rt.add(Box::new(set::SetUnion));
-    rt.add(Box::new(set::SetIntersect));
-    rt.add(Box::new(set::SetDiff));
-    rt.add(Box::new(block::IsBlock));
-    rt.add(Box::new(list::IsList));
-    rt.add(Box::new(stream_intrinsic::ProducerNext));
-    rt.add(Box::new(stream_prng::StreamNew));
-    rt.add(Box::new(stream_prng::StreamValue));
-    rt.add(Box::new(stream_prng::StreamAdvance));
-    rt.add(Box::new(stream_prng::StreamFloat));
-    rt.add(Box::new(stream_prng::StreamInt));
-    rt.add(Box::new(stream_prng::StreamSplit));
-    rt.add(Box::new(block::LookupFail));
-    rt.add(Box::new(force::SeqNumList));
-    rt.add(Box::new(force::SeqList));
-    rt.add(Box::new(list::SortNumList));
-    rt.add(Box::new(graph::GraphUnionFind));
-    rt.add(Box::new(graph::GraphTopoSort));
-    rt.add(Box::new(graph::GraphKruskalEdges));
-    rt.add(Box::new(arith::BitAnd));
-    rt.add(Box::new(arith::BitOr));
-    rt.add(Box::new(arith::BitXor));
-    rt.add(Box::new(arith::BitNot));
-    rt.add(Box::new(arith::Shl));
-    rt.add(Box::new(arith::Shr));
-    rt.add(Box::new(arith::PopCount));
-    rt.add(Box::new(arith::Ctz));
-    rt.add(Box::new(arith::Clz));
-    rt.add(Box::new(running::RunningMax));
-    rt.add(Box::new(running::RunningMin));
-    rt.add(Box::new(running::RunningSum));
-    rt.add(Box::new(list::ListNth));
-    rt.add(Box::new(list::ListDrop));
-    rt.add(Box::new(array::ArrayZeros));
-    rt.add(Box::new(array::ArrayFill));
-    rt.add(Box::new(array::ArrayFromFlat));
-    rt.add(Box::new(array::ArrayGet));
-    rt.add(Box::new(array::ArraySet));
-    rt.add(Box::new(array::ArrayShape));
-    rt.add(Box::new(array::ArrayRank));
-    rt.add(Box::new(array::ArrayLength));
-    rt.add(Box::new(array::ArrayToList));
-    rt.add(Box::new(array::ArrayIsArray));
-    rt.add(Box::new(array::ArrayTranspose));
-    rt.add(Box::new(array::ArrayReshape));
-    rt.add(Box::new(array::ArraySlice));
-    rt.add(Box::new(array::ArrayAdd));
-    rt.add(Box::new(array::ArraySub));
-    rt.add(Box::new(array::ArrayMul));
-    rt.add(Box::new(array::ArrayDiv));
-    rt.add(Box::new(array::ArrayIndices));
-    rt.add(Box::new(array::ArrayNeighbours));
-    rt.add(Box::new(io::IoReturn));
-    rt.add(Box::new(io::IoBind));
-    rt.add(Box::new(io::IoAction));
-    rt.add(Box::new(render_to_string::RenderToString));
-    rt.add(Box::new(parse_string::ParseString));
-    rt.add(Box::new(debug::DbgRepr));
-    rt.add(Box::new(expect::Expect));
-    rt.add(Box::new(debug::Dbg));
-    rt.add(Box::new(debug::TraceEntry));
-    rt.add(Box::new(debug::TraceExit));
-    rt.add(Box::new(list::IsNumber));
-    rt.add(Box::new(list::IsString));
-    rt.add(Box::new(list::IsSymbol));
-    rt.add(Box::new(list::IsBool));
-    rt.add(Box::new(list::IsTypeData));
-    rt.add(Box::new(list::IsZdt));
-    rt.add(Box::new(vec::VecOf));
-    rt.add(Box::new(vec::VecLen));
-    rt.add(Box::new(vec::VecNth));
-    rt.add(Box::new(vec::VecSlice));
-    rt.add(Box::new(vec::VecSample));
-    rt.add(Box::new(vec::VecShuffle));
-    rt.add(Box::new(vec::VecToList));
-    rt.add(Box::new(platform::Os));
-    rt.add(Box::new(platform::Arch));
-    rt.add(Box::new(set::SetSample));
-    rt.add(Box::new(typedata::TypeToData));
-    rt.add(Box::new(typedata::TypeFromString));
-    rt.add(Box::new(parallel::intrinsic::ParMap));
-    rt.add(Box::new(force::SeqSpine));
-    rt.add(Box::new(force::SeqKey));
-    rt.add(Box::new(force::SeqDictPairs));
-    rt.add(Box::new(dict::DictOf));
-    rt.add(Box::new(dict::DictToList));
-    rt.add(Box::new(dict::DictGet));
-    rt.add(Box::new(dict::DictGetOr));
-    rt.add(Box::new(dict::DictAssoc));
-    rt.add(Box::new(dict::DictDissoc));
-    rt.add(Box::new(dict::DictContains));
-    rt.add(Box::new(dict::DictSize));
-    rt.add(Box::new(dict::DictKeys));
-    rt.add(Box::new(dict::DictValues));
-    rt.add(Box::new(dict::DictMin));
-    rt.add(Box::new(dict::DictMax));
-    rt.add(Box::new(dict::DictPopMin));
-    rt.add(Box::new(dict::DictPopMax));
-    rt.add(Box::new(dict::DictRange));
-    rt.add(Box::new(dict::DictUpdate));
-    rt.add(Box::new(dict::DictUpdateStrict));
-    rt.add(Box::new(dict::DictMergeWith));
-    rt.add(Box::new(dict::DictToBlock));
-    rt.add(Box::new(dict::DictRenderView));
-    rt.add(Box::new(arith::MulMod));
-    rt.add(Box::new(arith::PowMod));
-    rt.add(Box::new(arith::ModInv));
-    rt.add(Box::new(dict::DictMergeWithStrict));
-    rt.add(Box::new(force::SeqListThen));
-    rt.add(Box::new(arith::Ln));
-    rt.add(Box::new(arith::Log2));
-    rt.add(Box::new(arith::Log10));
-    rt.add(Box::new(arith::Exp));
-    rt.add(Box::new(arith::Sqrt));
-    rt.add(Box::new(arith::ILog));
-    rt.add(Box::new(set::SetMin));
-    rt.add(Box::new(set::SetMax));
-    rt.add(Box::new(set::SetPopMin));
-    rt.add(Box::new(set::SetPopMax));
-    rt.add(Box::new(array::ArrayOf));
-    rt.add(Box::new(array::ArrayPut));
-    rt.add(Box::new(array::ArraySwap));
-    rt.add(Box::new(array::ArrayDim));
-    rt.add(Box::new(array::ArrayUnstack));
-    rt.add(Box::new(array::ArrayStack));
-    rt.add(Box::new(array::ArrayConcat));
-    rt.add(Box::new(array::ArrayEye));
-    rt.add(Box::new(arith::Round));
-    rt.add(Box::new(arith::Trunc));
-    rt.add(Box::new(array::ArraySum));
-    rt.add(Box::new(array::ArrayMax));
-    rt.add(Box::new(array::ArrayMin));
-    rt.add(Box::new(array::ArrayArgMax));
-    rt.add(Box::new(array::ArrayArgMin));
-    rt.add(Box::new(array::ArrayAbs));
-    rt.add(Box::new(array::ArrayNeg));
-    rt.add(Box::new(array::ArrayDot));
-    rt.add(Box::new(array::ArrayMatmul));
-    rt.add(Box::new(array::ArrayClose));
-    rt.0
-}
-
-/// The intrinsics registered so far, in the order they were added.
-struct Registrations(Vec<Box<dyn StgIntrinsic>>);
-
-impl Registrations {
-    fn add(&mut self, intrinsic: Box<dyn StgIntrinsic>) {
-        self.0.push(intrinsic);
-    }
 }
 
 /// What type of render-wrapping to apply to the compiled code
@@ -513,7 +232,8 @@ pub fn compile_named(
 mod tests {
     use super::*;
     use crate::eval::error::ExecutionError;
-    use crate::eval::intrinsics::{catalogue, INTRINSIC_INDEX_LIMIT};
+    use crate::eval::intrinsics::{catalogue, implementations, INTRINSIC_INDEX_LIMIT};
+    use std::collections::HashSet;
 
     /// eu-4verz: building a runtime checks the catalogue size first, so a
     /// catalogue too large for `IntrinsicIndex` is an error, not a panic in
@@ -535,26 +255,84 @@ mod tests {
         }
     }
 
-    /// Every catalogue entry has a name of its own and exactly one
-    /// implementation: none is left to `Unimplemented`, and none is replaced
-    /// by a second registration (eu-xind0.9).
+    /// Every row of the table has a name of its own, and its implementation
+    /// knows which row it is (eu-xind0.9). A row cannot lack an
+    /// implementation, and no two rows can share one.
     ///
-    /// Fault injection: removing or repeating an `rt.add` line of
-    /// `standard_intrinsics`, repeating a catalogue entry, or adding one that
-    /// is not registered, fails this test.
+    /// Fault injection: repeating a name in the table, or numbering the rows
+    /// from 1 in `Position`, fails this test.
     #[test]
-    fn every_catalogue_entry_is_registered_exactly_once() {
-        let mut counts: HashMap<String, (usize, usize)> = HashMap::new();
-        for entry in catalogue() {
-            counts.entry(entry.name().to_string()).or_default().0 += 1;
+    fn every_row_has_a_name_and_knows_its_place() {
+        let mut names = HashSet::new();
+        for (position, implementation) in implementations().iter().enumerate() {
+            let name = catalogue()[position].name();
+            assert_eq!(implementation.index(), position, "{name}");
+            assert_eq!(implementation.name(), name);
+            assert!(names.insert(name), "{name} is in the table twice");
         }
-        for intrinsic in standard_intrinsics() {
-            counts.entry(intrinsic.name().to_string()).or_default().1 += 1;
+        assert_eq!(names.len(), catalogue().len());
+    }
+
+    /// No wrapper boxes its intrinsic's result: a box made in a wrapper is
+    /// closed over the wrapper's frames, so it keeps the call's arguments for
+    /// as long as the result lives, and a loop whose state is such a result
+    /// keeps every step (eu-awt2c). The intrinsic makes the box itself
+    /// (`support::machine_return_str` and its like).
+    ///
+    /// Fault injection: boxing the call in `wrap::wrap`, or in the wrapper of
+    /// `STR`, `JOIN`, `FMT`, `FROM_CODE_POINTS` or `ARRAY.GET`, fails this
+    /// test.
+    #[test]
+    fn no_wrapper_returns_a_box_over_its_own_frames() {
+        use crate::common::sourcemap::Smid;
+        use syntax::{Ref, StgSyn};
+        use tags::DataConstructor;
+
+        /// Whether `syn` can return a boxed scalar whose content is in the
+        /// frames around it.
+        fn returns_local_box(syn: &StgSyn) -> bool {
+            match syn {
+                StgSyn::Cons { tag, args } => {
+                    matches!(
+                        DataConstructor::try_from(*tag),
+                        Ok(DataConstructor::BoxedNumber
+                            | DataConstructor::BoxedString
+                            | DataConstructor::BoxedSymbol
+                            | DataConstructor::BoxedZdt)
+                    ) && args.iter().any(|a| matches!(a, Ref::L(_)))
+                }
+                StgSyn::Case {
+                    branches, fallback, ..
+                } => {
+                    branches.iter().any(|(_, b)| returns_local_box(b))
+                        || fallback.as_deref().is_some_and(returns_local_box)
+                }
+                StgSyn::Let { body, .. }
+                | StgSyn::LetRec { body, .. }
+                | StgSyn::Ann { body, .. }
+                | StgSyn::Seq { body, .. } => returns_local_box(body),
+                StgSyn::DeMeta {
+                    handler, or_else, ..
+                } => returns_local_box(handler) || returns_local_box(or_else),
+                StgSyn::FusedPrimop { inner, .. } => returns_local_box(inner),
+                StgSyn::Atom { .. }
+                | StgSyn::App { .. }
+                | StgSyn::DirectApp { .. }
+                | StgSyn::Bif { .. }
+                | StgSyn::Meta { .. }
+                | StgSyn::LookupLit { .. }
+                | StgSyn::BlackHole => false,
+            }
         }
-        counts.retain(|_, entries_and_registrations| *entries_and_registrations != (1, 1));
+
+        let boxing: Vec<String> = crate::eval::intrinsics::implementations()
+            .iter()
+            .filter(|i| returns_local_box(i.wrapper(Smid::fake(0)).body()))
+            .map(|i| i.name().to_string())
+            .collect();
         assert!(
-            counts.is_empty(),
-            "not in the catalogue once and registered once: {counts:?}"
+            boxing.is_empty(),
+            "wrappers that box their result: {boxing:?}"
         );
     }
 

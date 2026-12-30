@@ -1,9 +1,7 @@
 //! Boolean constants and functions
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::machine::intrinsic::{CallGlobal1, CallGlobal2, CallGlobal3, Const, StgIntrinsic},
-};
+use crate::eval::intrinsics::{CustomWrapper, TableRow};
+use crate::eval::machine::intrinsic::{CallGlobal1, CallGlobal2, CallGlobal3, Const, StgIntrinsic};
 
 use super::{
     syntax::{dsl, dsl::*, LambdaForm},
@@ -13,42 +11,34 @@ use super::{
 /// A constant for TRUE
 pub struct True;
 
-impl StgIntrinsic for True {
-    fn name(&self) -> &str {
-        "TRUE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for True {
+    fn custom_wrapper(&self) -> LambdaForm {
         value(t())
     }
 }
+
+impl StgIntrinsic for True {}
 
 impl Const for True {}
 
 /// A constant for FALSE
 pub struct False;
 
-impl StgIntrinsic for False {
-    fn name(&self) -> &str {
-        "FALSE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for False {
+    fn custom_wrapper(&self) -> LambdaForm {
         value(f())
     }
 }
+
+impl StgIntrinsic for False {}
 
 impl Const for False {}
 
 /// A constant for NOT
 pub struct Not;
 
-impl StgIntrinsic for Not {
-    fn name(&self) -> &str {
-        "NOT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Not {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             switch(
@@ -62,17 +52,15 @@ impl StgIntrinsic for Not {
     }
 }
 
+impl StgIntrinsic for Not {}
+
 impl CallGlobal1 for Not {}
 
 /// Boolean AND
 pub struct And;
 
-impl StgIntrinsic for And {
-    fn name(&self) -> &str {
-        "AND"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for And {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2,
             switch(
@@ -95,17 +83,15 @@ impl StgIntrinsic for And {
     }
 }
 
+impl StgIntrinsic for And {}
+
 impl CallGlobal2 for And {}
 
 /// Boolean OR
 pub struct Or;
 
-impl StgIntrinsic for Or {
-    fn name(&self) -> &str {
-        "OR"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Or {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2,
             switch(
@@ -128,17 +114,15 @@ impl StgIntrinsic for Or {
     }
 }
 
+impl StgIntrinsic for Or {}
+
 impl CallGlobal2 for Or {}
 
 /// Boolean IF
 pub struct If;
 
-impl StgIntrinsic for If {
-    fn name(&self) -> &str {
-        "IF"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for If {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             3,
             dsl::switch(
@@ -152,23 +136,23 @@ impl StgIntrinsic for If {
     }
 }
 
+impl StgIntrinsic for If {}
+
 impl CallGlobal3 for If {}
 
 /// `CLAUSE(c, r)` — build a cond clause (condition, result) pair.
 pub struct Clause;
 
-impl StgIntrinsic for Clause {
-    fn name(&self) -> &str {
-        "CLAUSE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Clause {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2,
             data(DataConstructor::Clause.tag(), vec![lref(0), lref(1)]),
         )
     }
 }
+
+impl StgIntrinsic for Clause {}
 
 impl CallGlobal2 for Clause {}
 
@@ -194,12 +178,8 @@ impl CallGlobal2 for Clause {}
 /// ```
 pub struct Cond;
 
-impl StgIntrinsic for Cond {
-    fn name(&self) -> &str {
-        "COND"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Cond {
+    fn custom_wrapper(&self) -> LambdaForm {
         let self_idx = self.index();
         lambda(
             1,
@@ -242,5 +222,7 @@ impl StgIntrinsic for Cond {
         )
     }
 }
+
+impl StgIntrinsic for Cond {}
 
 impl CallGlobal1 for Cond {}
