@@ -22,19 +22,19 @@ loops — see the [Advent of Code cookbook](../guide/advent-of-code.md).
 
 ## Blocks
 
-```eu,notest
+```eu
 # Property declaration
-name: expression
+name: "Alice"
 
 # Function declaration
-f(x, y): expression
+f(x, y): x + y
 
 # Operator declaration (binary)
-(l ++ r): expression
+(l <+> r): l + r
 
 # Operator declaration (prefix / postfix)
-(! x): expression
-(x ******): expression
+(!! x): x * x
+(x ******): "maybe {x}"
 
 # Block literal
 { a: 1 b: 2 c: 3 }
@@ -50,7 +50,7 @@ f(x, y): expression
 
 ## Lists
 
-```eu,notest
+```eu
 # List literal
 [1, 2, 3]
 
@@ -63,18 +63,21 @@ f(x, y): expression
 
 ## String Interpolation
 
-```eu,notest
+<!-- doctest setup
+name: "Alice"
+-->
+```eu
 # Insert expressions with {braces}
-"Hello, {name}!"
+"Hello, {name}!"  # => "Hello, Alice!"
 
 # String anaphora (defines a function)
-"#{}"           # one-parameter function
-"{0} and {1}"   # two-parameter function
+7 "#{}"                   # => "#7"
+"{0} and {1}"("a", "b")   # => "a and b"
 ```
 
 ## Comments
 
-```eu,notest
+```eu
 # Line comment (to end of line)
 x: 42 # inline comment
 ```
@@ -96,7 +99,7 @@ x: 42 # inline comment
 
 ## Declaration Visibility
 
-```eu,notest
+```eu
 # Suppress from output (still visible to importers)
 ` :suppress
 secret: 42
@@ -115,12 +118,12 @@ also-private: "hidden"
 Idiot brackets allow custom Unicode bracket pairs that collect their
 content items into a list and pass it to a function.
 
-```eu,notest
+```eu
 # Declare a bracket pair function (xs receives a list)
 ⟦ xs ⟧: xs map(_ * 2)
 
 # Items are collected as a list: ⟦ a b c ⟧ = ⟦⟧([a, b, c])
-result: ⟦ 3 4 5 ⟧  # [6, 8, 10]
+result: ⟦ 3 4 5 ⟧  # => [6, 8, 10]
 ```
 
 Any matching Unicode bracket pair works, e.g. `⟦⟧`, `⟨⟩`, `⟪⟫`, `⌈⌉`, `⌊⌋`, `‹›`, `⦃⦄`, `⦇⦈`, `⦉⦊`, `«»`,
@@ -128,11 +131,11 @@ Any matching Unicode bracket pair works, e.g. `⟦⟧`, `⟨⟩`, `⟪⟫`, `⌈
 
 The prelude defines `⌈⌉` and `⌊⌋` for ceiling and floor:
 
-```eu,notest
-⌈3.2⌉    # 4
-⌊3.8⌋    # 3
-⌈-1.5⌉   # -1
-⌊-1.5⌋   # -2
+```eu
+⌈3.2⌉    # => 4
+⌊3.8⌋    # => 3
+⌈-1.5⌉   # => -1
+⌊-1.5⌋   # => -2
 ```
 
 ## Monadic Blocks
@@ -141,16 +144,23 @@ Monadic sequencing (like `do`-notation) is supported via bracket pairs or block
 metadata.  A bracket block or annotated block followed by `.expr` desugars to a
 bind chain.
 
-```eu,notest
+<!-- doctest setup
+my-bind(m, f): f(m)
+my-return(v): v
+my-monad: { bind: my-bind return: my-return }
+ma: 1
+mb: 2
+-->
+```eu
 # Bracket pair definition — explicit functions
 ⟦{}⟧: { :monad bind: my-bind  return: my-return }
 
 # Bracket pair definition — namespace reference
-⟦{}⟧: { :monad namespace: my-monad }
+⦃{}⦄: { :monad namespace: my-monad }
 
 # ⟦ a: ma  b: mb ⟧.return_expr
 # desugars to: bind(ma, (a): bind(mb, (b): return(return_expr)))
-result: ⟦ a: ma  b: mb ⟧.(a + b)
+result: ⟦ a: ma  b: mb ⟧.(a + b)  # => 3
 ```
 
 All declarations are bind steps whose names are in scope for later declarations
@@ -170,7 +180,7 @@ declaration required) and **cannot contain block metadata**.
 | `:let` | Identity (sequential bindings) | any | same |
 | `:for` | List (comprehensions) | `[a]` | `a` |
 
-```eu,notest
+```eu
 # List comprehension: cartesian product with filter
 { :for x: [1, 2, 3], _: [x] filter(> 1) }.(x * 10)
 # => [20, 30]
@@ -178,17 +188,19 @@ declaration required) and **cannot contain block metadata**.
 
 ## Metadata Annotations
 
-```eu,notest
+```eu
 # Declaration metadata (backtick prefix)
 ` "Documentation string"
-name: value
+greeting: "hello"
 
 # Structured metadata
 ` { doc: "description" associates: :left precedence: 50 }
-(l op r): expr
+(l <+> r): l + r
+```
 
+```eu
 # Unit-level metadata (first expression in file)
-{ :doc "Unit description" }
+{ doc: "Unit description" }
 a: 1
 ```
 
@@ -203,19 +215,19 @@ importable), `:suppress` (hidden from output, still importable),
 
 Mark a declaration as deprecated to emit a warning whenever it is used:
 
-```eu,notest
+```eu
 # Bare deprecation (simplest form)
 ` :deprecated
 old-fn(x): x
 
 # With a message
 ` { deprecated: "use new-fn instead" }
-old-fn(x): x
+older-fn(x): x
 
 # With message and replacement hint (drop-in only: same signature and argument order)
 ` { deprecated: "use new-fn instead"
     replaced-by: "new-fn" }
-old-fn(x): x
+oldest-fn(x): x
 ```
 
 Deprecation warnings appear on stderr during evaluation and in LSP diagnostics.
@@ -231,16 +243,25 @@ your own sharing a deprecated library namespace's name.
 
 ## Function Application
 
-```eu,notest
+<!-- doctest setup
+x: 1
+y: 2
+f(a, b): a + b
+g(a): a + 1
+h(a): a * 2
+add(a, b): a + b
+-->
+```eu
 # Parenthesised application (no whitespace before paren)
-f(x, y)
+f(x, y)          # => 3
 
 # Catenation (pipeline style, single argument)
-x f              # equivalent to f(x)
-x f g h          # equivalent to h(g(f(x)))
+x g              # => g(x)
+x g h            # => h(g(x))
 
 # Partial application (curried)
 add(1)           # returns a function adding 1
+2 add(1)         # => 3
 
 # Sections (operator with gaps)
 (+ 1)            # function: add 1
@@ -251,14 +272,17 @@ add(1)           # returns a function adding 1
 
 ## Lookup and Generalised Lookup
 
-```eu,notest
+<!-- doctest setup
+block: { key: 1 }
+-->
+```eu
 # Simple lookup
 block.key
 
 # Generalised lookup (evaluate RHS in block's scope)
-{ a: 3 b: 4 }.(a + b)        # 7
-{ a: 3 b: 4 }.[a, b]         # [3, 4]
-{ a: 3 b: 4 }."{a} and {b}"  # "3 and 4"
+{ a: 3 b: 4 }.(a + b)        # => 7
+{ a: 3 b: 4 }.[a, b]         # => [3, 4]
+{ a: 3 b: 4 }."{a} and {b}"  # => "3 and 4"
 ```
 
 ## Anaphora (Implicit Parameters)
@@ -269,16 +293,16 @@ block.key
 | Block | `•0`, `•1`, `•2` | `•` (each use = new param) | Block |
 | String | `{0}`, `{1}`, `{2}` | `{}` (each use = new param) | String |
 
-```eu,notest
+```eu
 # Expression anaphora
-map(_0 * _0)        # square each element
-map(_ + 1)          # increment (each _ is a new param)
+[1, 2] map(_0 * _0)       # => [1, 4]
+[1, 2] map(_ + 1)         # => [2, 3]
 
 # Block anaphora (bullet = Option-8 on Mac)
 { x: •0 y: •1 }    # two-parameter block function
 
 # String anaphora
-map("item: {}")     # format each element
+[1, 2] map("item: {}")    # => ["item: 1", "item: 2"]
 ```
 
 ## Operator Precedence Table
@@ -323,18 +347,33 @@ Set custom values via metadata: `` ` { precedence: 75 associates: :right } ``
 
 ## Block Merge
 
-```eu,notest
+```eu
 # Catenation of blocks performs a shallow merge
-{ a: 1 } { b: 2 }       # { a: 1 b: 2 }
-{ a: 1 } { a: 2 }       # { a: 2 }
+{ a: 1 } { b: 2 }       # => { a: 1 b: 2 }
+{ a: 1 } { a: 2 }       # => { a: 2 }
 
 # Deep merge operator
-{ a: { x: 1 } } << { a: { y: 2 } }  # { a: { x: 1 y: 2 } }
+{ a: { x: 1 } } << { a: { y: 2 } }  # => { a: { x: 1 y: 2 } }
 ```
 
 ## Imports
 
-```eu,notest
+<!-- doctest file=lib.eu
+a: 1
+-->
+<!-- doctest file=config.eu
+a: 1
+-->
+<!-- doctest file=dep-a.eu
+a: 1
+-->
+<!-- doctest file=dep-b.eu
+b: 1
+-->
+<!-- doctest file=data.txt
+a: 1
+-->
+```eu
 # Unit-level import
 { import: "lib.eu" }
 
@@ -508,20 +547,20 @@ Set a value with `over` and the `->` const operator: `data over(lens, -> newval)
 
 **Composition:** `∘` composes right-to-left; `‹›` is bracket shorthand.
 
-```eu,notest
+```eu
 { import: "lens.eu" }
 
 config: { server: { db: { host: "localhost", port: 5432 } } }
 
 # Bracket shorthand — symbols become at(), numbers become ix()
-config view(‹:server :db :host›)              # "localhost"
+config view(‹:server :db :host›)              # => "localhost"
 config over(‹:server :db :port›, + 1)         # whole config with port 5433
 
 # Traversal — operate across all list elements
 records: [{name: "a", score: 10}, {name: "b", score: 20}]
-records to-list-of(each ∘ at(:score))         # [10, 20]
+records to-list-of(each ∘ at(:score))         # => [10, 20]
 records over(each ∘ at(:score), * 2)          # scores doubled
-[3, 1, 2] over(parts-of(each), sort-nums)     # [1, 2, 3]
+[3, 1, 2] over(parts-of(each), sort-nums)     # => [1, 2, 3]
 ```
 
 ### Dicts (`dict` namespace)
@@ -649,11 +688,27 @@ either operand is an array. Scalar broadcasting is supported.
 
 ## Command Line Quick Reference
 
+<!-- doctest file=file.eu
+` :target
+target: { x: 1 }
+-->
+<!-- doctest file=a.yaml
+a: 1
+-->
+<!-- doctest file=b.yaml
+b: 1
+-->
+<!-- doctest file=a.eu
+a: 1
+-->
+<!-- doctest file=b.eu
+b: 1
+-->
 ```sh
 eu file.eu                  # Evaluate file, output YAML
 eu -j file.eu               # Output JSON
 eu -x text file.eu          # Output plain text
-eu -e 'expression'          # Evaluate expression
+eu -e '2 + 2'               # Evaluate expression
 eu a.yaml b.eu              # Names in a.yaml are visible in b.eu; renders b.eu
 eu a=a.yaml b=b.yaml -e 'a << b'  # Merge inputs
 eu -t target file.eu        # Render specific target
@@ -662,7 +717,7 @@ eu --seed 42 file.eu        # Deterministic random
 eu -Q file.eu               # Suppress prelude
 eu fmt file.eu              # Format source
 eu dump stg file.eu         # Dump STG syntax
-eu -- arg1 arg2             # Pass arguments (io.args)
+eu a.eu -- arg1 arg2        # Pass arguments (io.args)
 eu check a.eu b.eu          # Type-check only, every file in full
 eu check --strict file.eu   # Treat type warnings as errors
 eu file.eu --strict         # Evaluate, abort first if type warnings
@@ -681,7 +736,7 @@ All annotations are optional — unannotated code is treated as `any`.
 
 Write a type as an `s"…"` string: braces in it need no escaping.
 
-```eu,notest
+```eu
 ` { doc: "`double(x)` - double a number."
     type: s"number -> number" }
 double(x): x * 2
@@ -696,7 +751,7 @@ double(x): x * 2
 
 ### Type aliases
 
-```eu,notest
+```eu
 # In unit metadata
 { types: { Person: s"{name: string, age: number, ..}" } }
 

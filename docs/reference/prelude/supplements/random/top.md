@@ -16,6 +16,9 @@ Because `io.random` is seeded from the system clock by default, it
 produces different values on each run. Use `--seed` for reproducible
 results:
 
+<!-- doctest file=example.eu
+roll: random.int(6, io.random).value
+-->
 ```sh
 eu --seed 42 example.eu
 ```

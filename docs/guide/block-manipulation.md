@@ -317,8 +317,8 @@ eu -e '{ a: 1 b: 2 } map-kv("{}: {}")'
 ```
 
 ```yaml
-- 'a: 1'
-- 'b: 2'
+- "a: 1"
+- "b: 2"
 ```
 
 To produce a new block, combine with `block`:

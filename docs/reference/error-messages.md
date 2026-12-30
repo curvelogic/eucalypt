@@ -20,7 +20,11 @@ source span.
 
 A typical diagnostic has four parts:
 
-```text
+<!-- doctest file=example.eu
+total: subtotal + tax
+-->
+```console,fails
+$ eu example.eu
 error: unresolved variable 'subtotal'
   ┌─ example.eu:1:8
   │
@@ -57,13 +61,17 @@ non-zero exit code.
 A type warning that does not correspond to a real runtime fault leaves the
 program running normally:
 
-```text
+<!-- doctest file=example.eu
+` { type: s"number" }
+first-score: [10, 20, 30] nth(0)
+-->
+```console
 $ eu example.eu
 warning: expression type does not match annotation
   ┌─ example.eu:2:1
   │
 2 │ first-score: [10, 20, 30] nth(0)
-  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number?
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number!
 
 ---
 first-score: 10
@@ -101,11 +109,15 @@ parser gave up; for an unterminated bracket the span often spills onto the
 following line, because that is where the missing close-delimiter was
 expected:
 
-```text
+<!-- doctest file=example.eu
+greeting: { name: "Alice"
+-->
+```console,fails
+$ eu example.eu
 error: unterminated block (missing '}')
   ┌─ example.eu:1:11
   │
-1 │ ╭ greeting: { name: "Alice"
+1 │   greeting: { name: "Alice"
   │ ╭───────────^
 2 │ │
   │ ╰^
@@ -142,7 +154,11 @@ that the message is `type too large`.
 Once the syntax is valid, eucalypt resolves every name to a binding. A
 name with no binding in scope is the single most common error:
 
-```text
+<!-- doctest file=example.eu
+total: subtotal + tax
+-->
+```console,fails
+$ eu example.eu
 error: unresolved variable 'subtotal'
   ┌─ example.eu:1:8
   │
@@ -160,7 +176,11 @@ A binding whose right-hand side refers to itself (rather than to an outer
 value of the same name — a frequent surprise, since a block key shadows any
 outer binding of that name) is caught before it can diverge:
 
-```text
+<!-- doctest file=example.eu
+loop: loop
+-->
+```console,fails
+$ eu example.eu
 error: binding 'loop' refers to itself — this will always diverge
   ┌─ example.eu:1:7
   │
@@ -174,7 +194,11 @@ error: binding 'loop' refers to itself — this will always diverge
 Declarations use `:` , not `=`; the assignment form is caught with a
 targeted hint:
 
-```text
+<!-- doctest file=example.eu
+total = 3
+-->
+```console,fails
+$ eu example.eu
 error: assignment-style syntax: 'total = ...' is not a valid eucalypt declaration
   ┌─ example.eu:1:7
   │
@@ -188,7 +212,11 @@ The hint appears when the name is not defined. `count = 3` at the top of a
 file is a warning instead, because `count` is a prelude function and the
 comparison is legal: it is read as the file's metadata.
 
-```text
+<!-- doctest file=example.eu
+count = 3
+-->
+```console
+$ eu example.eu
 warning: the expression at the start of this file is taken as metadata, not as content
   ┌─ example.eu:1:1
   │
@@ -197,6 +225,9 @@ warning: the expression at the start of this file is taken as metadata, not as c
   │
   = '=' compares; to declare 'count', write 'count: …'
   = this file has no declarations, so its value is {}; to give it content, name the value, as in 'result: …'
+
+---
+{}
 ```
 
 ### Type warnings
@@ -204,13 +235,13 @@ warning: the expression at the start of this file is taken as metadata, not as c
 The type checker reports mismatches as warnings. A mismatch at a call site
 names the function and points at the offending argument:
 
-```eu,notest
+```eu,warns,file=example.eu
 ` { type: s"number -> string" }
 describe(n): "value: {n}"
 result: describe("hello")
 ```
 
-```text
+```console
 $ eu example.eu
 warning: type mismatch calling 'describe'
   ┌─ example.eu:3:18
@@ -234,7 +265,13 @@ end of a list, taking the `head` of an empty list, an explicit `panic`, a
 failed `requires:` constraint, and so on. These carry help text and,
 importantly, a **`while evaluating (outermost first):`** note:
 
-```text
+<!-- doctest file=example.eu
+x: 1
+f(n): n + 0
+result: x f(1) + 1
+-->
+```console,fails
+$ eu example.eu
 error: tried to call the number 2 as a function
   help: only functions and blocks can be called with arguments
   ┌─ example.eu:3:16
@@ -242,6 +279,7 @@ error: tried to call the number 2 as a function
 3 │ result: x f(1) + 1
   │                ^
   │
+  = note: 'x f(1) + 1' was read as 'x (f(1) + 1)'; parenthesise the pipeline: '(x f(1)) + 1'
   = note: the value called here is the result of '+'
   = while evaluating (outermost first):
     - result at example.eu:3:16
@@ -265,7 +303,7 @@ named combinator boundaries, and laziness means the order need not match
 the call nesting you wrote — see [Error Traces](cli.md#error-traces) for
 the full explanation and `--debug-trace` for the raw form. Consider:
 
-```eu,notest
+```eu,fails,file=example.eu
 first-elem(xs): xs head
 process(xs): first-elem(xs)
 main: process([])
@@ -275,20 +313,22 @@ Running it:
 
 ```text
 error: head of empty list
-  ┌─ example.eu:1:20
+  ┌─ example.eu:2:14
   │
-1 │ first-elem(xs): xs head
-  │                    ^^^^
+2 │ process(xs): first-elem(xs)
+  │              ^^^^^^^^^^^^^^
   │
   = guard against empty lists with 'nil?', e.g. 'if(xs nil?, default, xs head)'
-  = 'head' and 'tail' are only defined on non-empty lists; use 'nth(0, xs)' or pattern matching if the list may be empty
+  = 'head' and 'tail' are only defined on non-empty lists
   = while evaluating (outermost first):
-    - first-elem at example.eu:1:20
+    - main at example.eu:3:7
+    - process at example.eu:2:14
 ```
 
-The pointer and the trace both land on `xs head` inside `first-elem` — the
-actual failure site — rather than on `main`, which merely started the
-chain. Each trace entry is `function at file:line:column` for a
+The pointer lands on the call that was given the empty list, and the trace
+runs from `main`, which started the chain, to `process`. `first-elem` is not
+in it, because a helper as short as that is inlined into its caller. Each
+trace entry is `function at file:line:column` for a
 user-file frame, or `function (library-name)` — no coordinate — for a
 frame resolving into bundled library source such as the prelude, since
 that coordinate is not something you can act on. Note that the trace
@@ -304,15 +344,28 @@ about. For a call that means the callee *and* its arguments — an
 under-applied call underlines all of it, because the incomplete call, not
 the function's name, is the thing that went wrong:
 
-```text
-error: type mismatch: expected number, found a function
+<!-- doctest file=example.eu
+xs: [1, 2]
+n: xs foldl(+, 0) + 1
+-->
+```console,fails
+$ eu example.eu
+warning: type mismatch calling '+': no matching overload
+  ┌─ example.eu:2:7
+  │
+2 │ n: xs foldl(+, 0) + 1
+  │       ^^^^^^^^^^^ expected number | array, found [a] → number
+
+error[EU-EVAL-TYPE]: type mismatch: expected number, found a function
   ┌─ example.eu:2:7
   │
 2 │ n: xs foldl(+, 0) + 1
   │       ^^^^^^^^^^^ - called from here
   │
-  = a function value cannot be used directly here; it must first be
-    called with all of its remaining arguments
+  = note: 'xs foldl(+, 0) + 1' was read as 'xs (foldl(+, 0) + 1)'; parenthesise the pipeline: '(xs foldl(+, 0)) + 1'
+  = a function value cannot be used directly here; it must first be called with all of its remaining arguments
+  = while evaluating (outermost first):
+    - n at example.eu:2:19
 ```
 
 The extent follows the *parse*, not the layout: `a.b(x)` underlines from

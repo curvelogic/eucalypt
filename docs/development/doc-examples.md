@@ -98,32 +98,8 @@ be closed. Nothing else is enforced. `--problems` shows what is left to do.
 Take a page off the list when it has none; the script says when. Don't add
 to the list.
 
-- `docs/appendices/cheat-sheet.md`
-- `docs/appendices/syntax-gotchas.md`
-- `docs/architecture.md`
-- `docs/development/debugging.md`
-- `docs/development/embed-format.md`
-- `docs/development/gc-implementation.md`
 - `docs/development/gc-verification-spec.md`
 - `docs/development/gradual-typing-spec.md`
 - `docs/development/type-alias-shorthand-spec.md`
 - `docs/development/type-system-evolution.md`
 - `docs/development/unified-streams-spec.md`
-- `docs/eucalypt-style.md`
-- `docs/faq.md`
-- `docs/guide/advanced-topics.md`
-- `docs/guide/anaphora.md`
-- `docs/guide/block-manipulation.md`
-- `docs/guide/blocks-and-declarations.md`
-- `docs/guide/command-line.md`
-- `docs/guide/contracts.md`
-- `docs/guide/imports-and-modules.md`
-- `docs/guide/monads.md`
-- `docs/guide/string-interpolation.md`
-- `docs/guide/type-checking.md`
-- `docs/guide/wasm.md`
-- `docs/reference/agent-reference.md`
-- `docs/reference/cli.md`
-- `docs/reference/error-messages.md`
-- `docs/reference/prelude/random.md`
-- `docs/reference/syntax.md`
