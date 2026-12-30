@@ -697,6 +697,18 @@ fn is_consistent_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
             elems.iter().all(|e| is_consistent_co(u, e, assumed))
         }
 
+        // PrefixList ~ NonEmpty([U]) in both directions, as for `List`.
+        (Type::PrefixList { prefix, tail }, _) if s_is_app_con(t, "NonEmpty") => {
+            let u = t.as_non_empty().unwrap();
+            prefix.iter().all(|e| is_consistent_co(e, u, assumed))
+                && is_consistent_co(tail, u, assumed)
+        }
+        (_, Type::PrefixList { prefix, tail }) if s_is_app_con(s, "NonEmpty") => {
+            let u = s.as_non_empty().unwrap();
+            prefix.iter().all(|e| is_consistent_co(u, e, assumed))
+                && is_consistent_co(u, tail, assumed)
+        }
+
         // ── Prefix-list (gradual consistency, §4.4) ────────────────────────────
         // Element-wise up to the shorter prefix length; each side's overflow
         // prefix must be consistent with the other's tail; and the tails must be

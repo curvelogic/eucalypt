@@ -66,3 +66,25 @@ iterate-first(f, xs): iterate(f, xs nth(0))
 
 ` { type: s"(a → b) → [a] → b" }
 apply-first-piped(f, xs): xs nth(0) applied(f)
+
+# Nor when the failing value comes before the function.
+` { type: s"a → (a → b) → b" }
+apply-to(x, f): f(x)
+
+` { type: s"(a → b) → [a] → b" }
+first-then(f, xs): apply-to(xs nth(0), f)
+
+` { type: s"(a → bool) → [a] → any" }
+first-passes(p, xs): xs nth(0) //=? p
+
+` { type: s"(a → b) → [a] → [b]" }
+map-from-first(f, xs): cons(xs nth(0), xs) map(f)
+
+` { type: s"(a → b) → [number] → b" }
+first-number(f, xs): apply-to(xs nth(0), f)
+
+` { type: s"a! → (a! → b) → b" }
+apply-if-any(x, f): f(x)
+
+` { type: s"(a! → b) → a → [a] → [b]" }
+fine-if-given(f, x, xs): [apply-if-any(x, f), apply-to(x, f), apply-to(xs nth(0), f), apply-to(nth(0, xs), const(f(x)))]

@@ -636,19 +636,35 @@ fn unify_items(
         if let Err(mismatch) = unify_co(elem, item, &mut trial, assumed) {
             trial = before;
             let elem = apply_subst(elem, &trial);
-            if !members.iter().any(|member| is_arg_subtype(member, &elem)) {
+            if !members.iter().any(|m| suits(&elem, m, &trial, assumed)) {
                 return Err(mismatch);
             }
         }
     }
     let elems: Vec<Type> = elems.iter().map(|elem| apply_subst(elem, &trial)).collect();
-    match members
-        .iter()
-        .find(|member| !elems.iter().any(|elem| is_arg_subtype(member, elem)))
-    {
+    match members.iter().find(|member| {
+        !elems
+            .iter()
+            .any(|elem| suits(elem, member, &trial, assumed))
+    }) {
         Some(member) => Err(UnifyError::Mismatch(Type::Tuple(elems), member.clone())),
         None => Ok(trial),
     }
+}
+
+/// Whether a call takes an item of type `member` for an element of type `elem` of
+/// a tuple: the two unify, as when each is a list and a tuple in turn, or it is a
+/// subtype.
+fn suits(
+    elem: &Type,
+    member: &Type,
+    subst: &Substitution,
+    assumed: &mut Vec<(Type, Type)>,
+) -> bool {
+    let mark = assumed.len();
+    let is_unified = unify_co(elem, member, &mut subst.clone(), assumed).is_ok();
+    assumed.truncate(mark);
+    is_unified || is_arg_subtype(member, elem)
 }
 
 /// Bind `id` (with expected kind `kind`) to `rhs`, after an occurs check and

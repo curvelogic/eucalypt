@@ -2380,25 +2380,21 @@ impl Checker {
 
                 let unified = unify(&param_applied, &arg_type, subst);
                 keep_given(&self.given_vars, subst);
-                match unified {
-                    Ok(()) => apply_subst(&result_type, subst),
-                    Err(_) => {
-                        // Fall back to subtyping (e.g. Lens <: Traversal, or
-                        // a block literal whose field types are subtypes of
-                        // the parameter's, eu-lrybm).
-                        if !takes_argument(&param_applied, &arg_type) {
-                            let message = build_arg_mismatch_message(func_name);
-                            self.emit_arg_mismatch(
-                                arg,
-                                call_site,
-                                &param_applied,
-                                &arg_type,
-                                (func_name, &message),
-                            );
-                        }
-                        apply_subst(&result_type, subst)
-                    }
+                // Fall back to subtyping (e.g. Lens <: Traversal, or a block
+                // literal whose field types are subtypes of the parameter's,
+                // eu-lrybm).
+                let is_taken = unified.is_ok() || takes_argument(&param_applied, &arg_type);
+                if !is_taken || self.fails_where_given(&param_applied, &arg_type, subst) {
+                    let message = build_arg_mismatch_message(func_name);
+                    self.emit_arg_mismatch(
+                        arg,
+                        call_site,
+                        &param_applied,
+                        &arg_type,
+                        (func_name, &message),
+                    );
                 }
+                apply_subst(&result_type, subst)
             }
 
             // Union-typed function — try each overload variant.
@@ -3039,6 +3035,29 @@ impl Checker {
     fn fails_where_total(&self, found: &Type, wanted: &Type) -> bool {
         let is_unsolved = matches!(wanted, Type::Var(id, _) if !self.given_vars.contains(id));
         is_partial_type(found) && !is_partial_type(wanted) && !is_unsolved
+    }
+
+    /// Whether an argument of type `arg` suits a parameter of type `param` only
+    /// if a type that the caller chooses ([`Self::given_vars`]) may fail.
+    ///
+    /// In the body of an `(a → b) → [a] → b`, `f` takes an `a`, so it is not the
+    /// `a! → b` that `apply-to(xs nth(0), f)` wants.  Comparing types takes a
+    /// variable for `any`, and so passes over this: each variable is here a type
+    /// of its own, or the one that `subst` has it stand for.
+    fn fails_where_given(&self, param: &Type, arg: &Type, subst: &Substitution) -> bool {
+        let mut total = Substitution::new();
+        let mut fallible = Substitution::new();
+        for var in &self.given_vars {
+            let own = Type::Con(format!("'{var}"));
+            let ty = match subst.get(var).map(|ty| apply_subst(ty, subst)) {
+                Some(ty) if is_partial_type(&ty) => without_failure(ty),
+                _ => own,
+            };
+            fallible.insert(var.clone(), Type::union([ty.clone(), Type::ExecutionError]));
+            total.insert(var.clone(), ty);
+        }
+        let takes = |given| takes_argument(&apply_subst(param, given), &apply_subst(arg, given));
+        !total.is_empty() && takes(&fallible) && !takes(&total)
     }
 
     /// Check a lambda body against an expected function type.
@@ -5245,6 +5264,19 @@ fn is_partial_type(ty: &Type) -> bool {
             .iter()
             .any(|t| *t == Type::ExecutionError || is_partial_type(t)),
         _ => false,
+    }
+}
+
+/// `T` for a `T!`, and any other type unchanged.
+fn without_failure(ty: Type) -> Type {
+    match ty {
+        Type::Union(variants) => Type::union(
+            variants
+                .into_iter()
+                .filter(|t| *t != Type::ExecutionError)
+                .map(without_failure),
+        ),
+        other => other,
     }
 }
 
