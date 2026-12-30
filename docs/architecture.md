@@ -835,7 +835,7 @@ eu dump runtime              # Dump intrinsic definitions
 *Implementation*: `src/export/`
 
 Emitters for each format implement the `Emitter` trait:
-- **YAML** (`yaml.rs`) - Uses `yaml_rust`, supports tags from metadata
+- **YAML** (`yaml.rs`, `yaml_writer.rs`) - Supports tags from metadata
 - **JSON** (`json.rs`) - Uses `serde_json`
 - **TOML** (`toml.rs`) - Structured output
 - **Text** (`text.rs`) - Plain text
