@@ -1065,6 +1065,7 @@ pub fn test_harness_127_merge_retention() {
         "merge-chain-meta",
         "merge-chain-rmeta",
         "merge-chain-both-meta",
+        "merge-chain-fresh-meta",
         "deep-merge-chain",
         "deep-merge-chain-meta",
         "deep-merge-chain-rmeta",
@@ -1092,6 +1093,20 @@ pub fn test_harness_127_merge_retention() {
              caller's frame, pinning every earlier version (eu-mjbfu)"
         );
     }
+}
+
+/// Merging onto a block with 80,000 layers of metadata takes time in
+/// proportion to the layers. With a walk along the layers for each one, it
+/// takes minutes.
+#[test]
+pub fn test_harness_127_merge_many_layers() {
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args(["-t", "merge-many-layers"]);
+    cmd.arg("tests/harness/127_merge_metadata.eu");
+    let deadline = std::time::Duration::from_secs(60);
+    let output = run_with_deadline(cmd, deadline)
+        .unwrap_or_else(|| panic!("merge-many-layers did not complete within {deadline:?}"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("ok: true"));
 }
 
 /// A one-field override costs within twice a fresh construction (eu-5ehp6).

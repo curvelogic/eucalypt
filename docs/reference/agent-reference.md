@@ -1535,6 +1535,10 @@ the LHS bindings:
   replace those in `a`
 - `deep-merge(a, b)` / `a << b` — recursively merges nested blocks,
   but lists are still replaced entirely
+- Both, and catenation (`a b`), combine all the metadata of `a` and `b`, doc
+  strings and `:suppress` included, key by key; `b` wins. Metadata that is
+  not a block cannot be combined: then that of `b` stands alone, or that of
+  `a` if `b` has none
 
 ### 5.7 has Takes a Symbol, Not a String
 
@@ -1869,7 +1873,7 @@ All functions verified against `lib/prelude.eu`:
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `str.of` | `of(e)` | Convert any value to string |
+| `str.of` | `of(e)` | Convert a number, symbol, string, boolean, null or datetime to string; a datetime as `cal.format` writes it |
 | `str.split` | `split(s, re)` | Split string `s` on regex `re` |
 | `str.split-on` | `split-on(re, s)` | Split `s` on regex `re` (pipeline-friendly) |
 | `str.join` | `join(l, sep)` | Join list `l` with separator `sep` |

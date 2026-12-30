@@ -232,10 +232,10 @@ Expects the left side to equal the right side at runtime, returning
 result: 2 + 2 //= 4   # result: true
 ```
 
-### `//=>` (assert equals with metadata)
+### `//=>` (assert equals and return the value)
 
 Like `//=` but returns the asserted *value* (not a boolean) on
-success, and also attaches the assertion as metadata:
+success:
 
 ```eu
 checked: 2 + 2 //=> 4   # checked: 4

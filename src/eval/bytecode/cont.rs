@@ -94,6 +94,11 @@ pub enum BcContinuation {
     /// Once callable is evaluated, apply to args.
     ApplyTo {
         args: Array<BcValue>,
+        /// The metadata met on the way to the callable: a chain of frames
+        /// with one layer each, the innermost first (a pointer keeps
+        /// continuations small). A function has no use for it; a block,
+        /// whose application is a merge, gets it back as the right operand.
+        callable_meta: Option<RefPtr<BcEnvFrame>>,
         annotation: Smid,
     },
     /// Catch metadata and pass it (with body) to handler.
@@ -232,11 +237,17 @@ impl GcScannable for BcContinuation {
             }
             BcContinuation::ApplyTo {
                 args,
+                callable_meta,
                 annotation: _,
             } => {
                 if marker.scan_backing(args, scope, out) {
                     for arg in args.iter() {
                         out.push(ScanPtr::new(scope, arg));
+                    }
+                }
+                if let Some(frame) = callable_meta {
+                    if marker.mark(*frame) {
+                        out.push(ScanPtr::from_non_null(scope, *frame));
                     }
                 }
             }
@@ -341,11 +352,15 @@ impl GcScannable for BcContinuation {
             }
             BcContinuation::ApplyTo {
                 args,
+                callable_meta,
                 annotation: _,
             } => {
                 heap.update_backing(args);
                 for closure in args.iter_mut() {
                     closure.scan_and_update(heap);
+                }
+                if let Some(new) = callable_meta.and_then(|frame| heap.forwarded_to(frame)) {
+                    *callable_meta = Some(new);
                 }
             }
             BcContinuation::DeMeta {
