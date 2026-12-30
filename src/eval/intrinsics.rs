@@ -277,7 +277,7 @@ intrinsics! {
     "ARRAY.ZEROS"           (list) -> unk                            [0]           Raw(array::ArrayZeros)             Steps[0: NumList];
     "ARRAY.FILL"            (list, num) -> unk                       [0, 1]        Raw(array::ArrayFill)              Steps[0: NumList, 1: Number];
     "ARRAY.FROM_FLAT"       (list, list) -> unk                      [0, 1]        Raw(array::ArrayFromFlat)          Steps[0: NumList, 1: NumList];
-    "ARRAY.GET"             (unk, list) -> num                       [0, 1]        Raw(array::ArrayGet)               Custom;
+    "ARRAY.GET"             (unk, list) -> num                       [0, 1]        Raw(array::ArrayGet)               Steps[0: NumList, 1: Whnf];
     "ARRAY.SET"             (unk, list, num) -> unk                  [0, 1, 2]     Raw(array::ArraySet)               Steps[0: NumList, 1: Number, 2: Whnf];
     "ARRAY.SHAPE"           (unk) -> list                            [0]           Raw(array::ArrayShape)             Default;
     "ARRAY.RANK"            (unk) -> num                             [0]           Raw(array::ArrayRank)              Default;

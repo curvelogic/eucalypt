@@ -243,10 +243,8 @@ impl CallGlobal1 for IsNumber {}
 
 /// ISSTRING(value)
 ///
-/// Return true if the value is a string, false otherwise. Strings are
-/// normally boxed by their intrinsic's wrapper; the bare `Native::Str`
-/// form is accepted too, for any intrinsic that returns through
-/// `machine_return_str` without a boxing wrapper.
+/// Return true if the value is a string, false otherwise. Boxed and bare
+/// native strings both count.
 pub struct IsString;
 
 impl StgIntrinsic for IsString {

@@ -411,14 +411,16 @@ impl StgIntrinsic for EmitTagNative {
         let tag = tag_from_arg(&args[0], machine, view);
         let native = machine.resolve_native(view, &args[1])?;
         match native {
+            // The tag of a collection is not written: in a list, the YAML
+            // emitter would write it in a form that cannot be read (eu-t4tc5).
             memory::syntax::Native::Set(ptr) => {
-                emit_set(machine, view, emitter, ptr, &RenderMetadata::new(tag))?;
+                emit_set(machine, view, emitter, ptr, &RenderMetadata::empty())?;
             }
             memory::syntax::Native::NdArray(ptr) => {
-                emit_ndarray(machine, view, emitter, ptr, &RenderMetadata::new(tag))?;
+                emit_ndarray(machine, view, emitter, ptr, &RenderMetadata::empty())?;
             }
             memory::syntax::Native::Vec(ptr) => {
-                emit_vec(machine, view, emitter, ptr, &RenderMetadata::new(tag))?;
+                emit_vec(machine, view, emitter, ptr, &RenderMetadata::empty())?;
             }
             memory::syntax::Native::Sym(id) => {
                 let primitive = Primitive::Sym(machine.symbol_pool().resolve(id).to_string());

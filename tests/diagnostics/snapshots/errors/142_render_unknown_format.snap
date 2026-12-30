@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: none
+primary: user tests/harness/errors/142_render_unknown_format.eu:3:17
 help-lines: 1
 note-lines: 0
 secondary-labels: 0
@@ -20,3 +20,7 @@ rust-panic: no
 --- stderr ---
 error: unknown render format 'badformat'
   help: supported formats for render-as are: :yaml, :json, :toml, :text, :edn, :html
+  ┌─ tests/harness/errors/142_render_unknown_format.eu:3:17
+  │
+3 │ result: "hello" render-as(:badformat)
+  │                 ^^^^^^^^^^^^^^^^^^^^^

@@ -370,7 +370,12 @@ pub fn machine_return_unit(
     machine.return_unit(view)
 }
 
-/// Return number from intrinsic
+/// Return a number from an intrinsic, as a bare native.
+///
+/// Every consumer of a number accepts it bare or boxed, so nothing boxes it.
+/// A wrapper must not box it: a box made in a wrapper is closed over the
+/// wrapper's frames, and so keeps the call's arguments for as long as the
+/// result lives (eu-awt2c).
 pub fn machine_return_num(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
@@ -379,7 +384,22 @@ pub fn machine_return_num(
     machine.return_native(view, Native::Num(n))
 }
 
-/// Return string from intrinsic
+/// Return `native` from an intrinsic in its box.
+///
+/// The box is closed over a frame of its own, which holds only its content. A
+/// box made in the intrinsic's wrapper would be closed over the wrapper's
+/// frames, and so keep the call's arguments for as long as the result lives:
+/// a loop whose state is such a result would keep every step (eu-awt2c).
+fn return_boxed(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView,
+    native: Native,
+) -> Result<(), ExecutionError> {
+    let boxed = boxed_value(machine, view, native)?;
+    machine.set_result(boxed)
+}
+
+/// Return a string from an intrinsic, boxed.
 pub fn machine_return_str(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
@@ -389,10 +409,20 @@ pub fn machine_return_str(
         Ref::V(n) => n,
         _ => unreachable!("str_ref always yields a V ref"),
     };
-    machine.return_native(view, native)
+    machine_return_native_str(machine, view, native)
 }
 
-/// Return symbol from intrinsic
+/// Return a string already on the heap from an intrinsic, boxed.
+pub fn machine_return_native_str(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView,
+    native: Native,
+) -> Result<(), ExecutionError> {
+    debug_assert!(matches!(native, Native::Str(_)));
+    return_boxed(machine, view, native)
+}
+
+/// Return a symbol from an intrinsic, boxed.
 pub fn machine_return_sym(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
@@ -402,27 +432,20 @@ pub fn machine_return_sym(
         Ref::V(n) => n,
         _ => unreachable!("sym_ref always yields a V ref"),
     };
-    machine.return_native(view, native)
+    return_boxed(machine, view, native)
 }
 
-/// Return zoned date time from intrinsic
+/// Return a zoned date time from an intrinsic, boxed.
 pub fn machine_return_zdt(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
     zdt: DateTime<FixedOffset>,
 ) -> Result<(), ExecutionError> {
-    machine.return_native(view, Native::Zdt(zdt))
+    return_boxed(machine, view, Native::Zdt(zdt))
 }
 
-/// Return a boxed number from an intrinsic whose wrapper does not auto-box
-/// the result.
-///
-/// The default wrapper for `num -> num -> num` intrinsics wraps the result
-/// in a `BoxedNumber` data constructor automatically via a `let_` step. When
-/// an intrinsic overrides `wrapper` with a custom form (e.g.
-/// `arithmetic_wrapper`) that does not include that boxing step, the `execute`
-/// method must call this function so that the pipeline receives a proper
-/// `BoxedNumber` constructor.
+/// Return a number from an intrinsic, boxed, for one whose result may also be
+/// something other than a number (`ARRAY.DOT`, say).
 pub fn machine_return_boxed_num(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
