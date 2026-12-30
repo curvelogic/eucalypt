@@ -181,3 +181,8 @@ needed-symbol: between(:asc, direction, any-symbol)
 needed-in-section: between(:asc, (_ direction), :down)
 folded: [] foldr(cons, [:a]) total
 accepted-widened: [:asc] mapcat(const([:asc])) order-by
+` { type: s"a → a → a" }
+last-of(x, y): y
+chosen: if(true, [:asc], [])
+joined-with-other: last-of(chosen, [:sideways]) order-by
+joined-with-declared: last-of(chosen, [any-symbol]) order-by

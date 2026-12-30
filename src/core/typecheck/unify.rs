@@ -861,8 +861,13 @@ fn join_lists(
         if let Some(joined) = join_lists(a, b, subst, assumed) {
             return Some(joined);
         }
-        let agrees = unify_co(a, b, subst, assumed).is_ok() || is_arg_subtype(b, a);
-        agrees.then(|| a.clone())
+        if is_arg_subtype(b, a) {
+            let _ = unify_co(a, b, subst, assumed);
+            return Some(a.clone());
+        }
+        // `:asc` and `symbol` agree, but only as a `symbol`.
+        unify_co(a, b, subst, assumed).ok()?;
+        Some(if is_arg_subtype(a, b) { b } else { a }.clone())
     };
     let shared = a.prefix.len().min(b.prefix.len());
     let mut prefix = Vec::with_capacity(shared);
