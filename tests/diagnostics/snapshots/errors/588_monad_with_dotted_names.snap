@@ -1,0 +1,28 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/588_monad_with_dotted_names
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/588_monad_with_dotted_names.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/588_monad_with_dotted_names.eu:1:6
+help-lines: 0
+note-lines: 2
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: no monad is named here: 'bind' and 'return' must each be a single name
+  ┌─ tests/harness/errors/588_monad_with_dotted_names.eu:1:6
+  │
+1 │ r: { { :monad bind: for.bind return: for.return } x: [1, 2] }.(x + 1)
+  │      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = for a monad in a namespace, write `{ :monad namespace: for }`, or just `:for`
+  = otherwise declare the functions first, and name them: `{ :monad bind: my-bind return: my-return }`

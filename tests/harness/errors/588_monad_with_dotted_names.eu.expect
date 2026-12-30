@@ -1,0 +1,3 @@
+exit: 1
+stderr: "no monad is named here: 'bind' and 'return' must each be a single name"
+location: 1:6

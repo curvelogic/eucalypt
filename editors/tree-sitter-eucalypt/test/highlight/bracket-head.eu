@@ -19,7 +19,7 @@
 ⟨ x ⟩: x
 #   ^ parameter
 
-(⟦ [{n}] ⟧): n
+(⦃ [{n}] ⦄): n
 #      ^ parameter
 
 ⟨ 'q' ⟩: q

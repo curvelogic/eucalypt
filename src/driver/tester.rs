@@ -62,19 +62,29 @@ pub fn test(opt: &EucalyptOptions) -> Result<i32, EucalyptError> {
     let mut seen = HashSet::new();
     files.retain(|(path, format, _)| seen.insert((path.clone(), format.clone())));
 
-    let mut plans = files
-        .iter()
-        .map(|(path, format, file_opts)| {
-            load_plan(file_opts, &run_id, path).map(|plan| plan.with_input_format(format))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut plans = vec![];
+    let mut unreadable = false;
+    for (path, format, file_opts) in &files {
+        match load_plan(file_opts, &run_id, path)? {
+            Some(plan) => plans.push(plan.with_input_format(format)),
+            None => {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                writeln!(progress, "{name}...{NOT_RUN}")?;
+                unreadable = true;
+            }
+        }
+    }
 
     if plans.is_empty() {
+        if unreadable {
+            return Ok(1);
+        }
         return Err(EucalyptError::NoTestsFound(searched.join(", ")));
     }
 
     disambiguate_titles(&mut plans);
-    run_plans(opt, plans.as_slice(), &mut progress)
+    let exit = run_plans(opt, plans.as_slice(), &mut progress)?;
+    Ok(if unreadable { exit.max(1) } else { exit })
 }
 
 /// Give plans that would share a title (`x.eu` and `x.yaml`, both titled
@@ -513,12 +523,18 @@ pub fn resolve_input(opt: &EucalyptOptions, input: &Input) -> Result<PathBuf, Eu
     }
 }
 
-/// Load the test subject file to analyse and extra a test plan
+/// The verdict on a file with a mistake that stops it from being run.
+const NOT_RUN: &str = "FAIL (not run: it has an error)";
+
+/// Load the test subject file to analyse and extract a test plan
+///
+/// `None` if there is a mistake in the file, which is then reported: the other
+/// files of the suite can still be tested.
 fn load_plan(
     opt: &EucalyptOptions,
     run_id: &str,
     filename: &Path,
-) -> Result<TestPlan, EucalyptError> {
+) -> Result<Option<TestPlan>, EucalyptError> {
     let mut timings = Timings::default();
 
     let mut analysis_lib_path = opt.lib_path().to_vec();
@@ -532,11 +548,18 @@ fn load_plan(
     let mut loader = SourceLoader::new(analysis_lib_path);
 
     // desugar to parse out targets and docstrings
-    prepare::prepare(opt, &mut loader, &mut timings)?;
+    match prepare::prepare(opt, &mut loader, &mut timings) {
+        Err(e @ EucalyptError::Core(_)) => {
+            let diag = e.to_diagnostic_with_source(loader.source_map(), loader.files());
+            loader.diagnose_to_stderr(&diag);
+            return Ok(None);
+        }
+        other => other?,
+    };
 
     // analyse into test plan
     let test_plan = TestPlan::analyse(run_id, filename, loader.core())?;
-    Ok(test_plan)
+    Ok(Some(test_plan))
 }
 
 /// Run the specified plans and generate report
@@ -574,16 +597,22 @@ pub fn run_plans(
         // Failing here would incorrectly penalise CI environments that do
         // not enable shell execution by default.
         if test.requires_io() && !opt.allow_io() {
-            check_parses(&input, &lib_path)?;
-            writeln!(stdout, "{}...SKIP (requires --allow-io)", test.title())?;
+            if parses(&input, &lib_path)? {
+                writeln!(stdout, "{}...SKIP (requires --allow-io)", test.title())?;
+            } else {
+                writeln!(stdout, "{}...{NOT_RUN}", test.title())?;
+                exit = 1;
+            }
             continue;
         }
         let test = &if opt.allow_io() {
             test.clone()
         } else {
             let (test, skipped) = test.clone().without_io_targets();
-            if !skipped.is_empty() {
-                check_parses(&input, &lib_path)?;
+            if !skipped.is_empty() && !parses(&input, &lib_path)? {
+                writeln!(stdout, "{}...{NOT_RUN}", test.title())?;
+                exit = 1;
+                continue;
             }
             for target in &skipped {
                 writeln!(
@@ -598,8 +627,6 @@ pub fn run_plans(
         // A target whose checks never run fails in the report too, so the file
         // is in it even if every target that would run is skipped.
         if !test.targets().is_empty() || !test.unrun_checked_targets().is_empty() {
-            ran.push(test.clone());
-
             test.prepare_directory()?;
 
             write!(stdout, "{}...", test.title())?;
@@ -608,8 +635,19 @@ pub fn run_plans(
             if !test.is_error_test() {
                 execution_opts = execution_opts.with_test_mode();
             }
-            tester.run(test, &execution_opts)?;
-            tester.validate(test)?;
+            let result = tester
+                .run(test, &execution_opts)
+                .and_then(|()| tester.validate(test));
+            match result {
+                // A mistake in one file, already shown, does not stop the others.
+                Err(EucalyptError::Core(_) | EucalyptError::Parser(_)) => {
+                    writeln!(stdout, "{NOT_RUN}")?;
+                    exit = 1;
+                    continue;
+                }
+                other => other?,
+            }
+            ran.push(test.clone());
             let summary = tester.summary(test)?.to_string();
             write!(stdout, "{summary}")?;
 
@@ -631,7 +669,9 @@ pub fn run_plans(
     }
 
     if ran.is_empty() && !tests.is_empty() {
-        writeln!(stdout, "Every test was skipped, so there is no report")?;
+        if exit == 0 {
+            writeln!(stdout, "Every test was skipped, so there is no report")?;
+        }
         return Ok(exit);
     }
 
@@ -647,17 +687,13 @@ pub fn run_plans(
     Ok(exit)
 }
 
-/// An error if `input`, or a file it imports, does not parse. A run finds that
-/// for itself, but the plan is made without what is wrong, so a test that is
-/// skipped must look.
-fn check_parses(input: &Input, lib_path: &[PathBuf]) -> Result<(), EucalyptError> {
+/// Whether `input`, and every file it imports, parses. A run finds that for
+/// itself, but the plan is made without what is wrong, so a test that is
+/// skipped must look. What is wrong was shown when the plan was made.
+fn parses(input: &Input, lib_path: &[PathBuf]) -> Result<bool, EucalyptError> {
     let mut loader = SourceLoader::new(lib_path.to_vec());
     loader.load(input)?;
-    loader
-        .drain_parse_errors()
-        .into_iter()
-        .next()
-        .map_or(Ok(()), Err)
+    Ok(loader.drain_parse_errors().is_empty())
 }
 
 /// Discover all test files in a directory, in name order, each with the
@@ -1241,6 +1277,12 @@ impl Tester for InProcessTester {
                             statistics,
                         });
                         continue;
+                    }
+                    // Show where the mistake is while the source map is here.
+                    // The parse errors were shown when the plan was made.
+                    if matches!(e, EucalyptError::Core(_)) {
+                        let diag = e.to_diagnostic_with_source(loader.source_map(), loader.files());
+                        loader.diagnose_to_stderr(&diag);
                     }
                     return Err(e);
                 }
