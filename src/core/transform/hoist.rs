@@ -149,50 +149,11 @@ fn collect_all_hoistable_rec(expr: &RcExpr, result: &mut Vec<Hoistable>) {
             // Recurse into the body too.
             collect_all_hoistable_rec(&scope.body, result);
         }
-        Expr::Let(_, scope, _) => {
-            for b in &scope.pattern {
-                collect_all_hoistable_rec(&b.expr, result);
-            }
-            collect_all_hoistable_rec(&scope.body, result);
-        }
-        Expr::Lam(_, _, scope) => {
-            collect_all_hoistable_rec(&scope.body, result);
-        }
-        Expr::Lookup(_, target, _, fallback) => {
-            collect_all_hoistable_rec(target, result);
-            if let Some(fb) = fallback {
-                collect_all_hoistable_rec(fb, result);
-            }
-        }
-        Expr::App(_, f, xs) => {
-            collect_all_hoistable_rec(f, result);
-            for x in xs {
-                collect_all_hoistable_rec(x, result);
-            }
-        }
-        Expr::List(_, xs) | Expr::ArgTuple(_, xs) => {
-            for x in xs {
-                collect_all_hoistable_rec(x, result);
-            }
-        }
-        Expr::Block(_, bm) => {
-            for (_, v) in bm.iter() {
-                collect_all_hoistable_rec(v, result);
-            }
-        }
-        Expr::Meta(_, e, m) => {
-            // Walk through metadata wrappers — namespace bindings in the
-            // prelude are wrapped as `Meta(smid, DefaultBlockLet, doc)`.
-            collect_all_hoistable_rec(e, result);
-            collect_all_hoistable_rec(m, result);
-        }
-        Expr::Soup(_, xs, _) => {
-            for x in xs {
-                collect_all_hoistable_rec(x, result);
-            }
-        }
-        // Leaves — nothing to recurse into.
-        _ => {}
+        // Namespace bindings in the prelude are wrapped in metadata, which this
+        // goes through as through anything else.
+        _ => expr
+            .inner
+            .each_child(|e| collect_all_hoistable_rec(e, result)),
     }
 }
 
@@ -221,9 +182,9 @@ fn rewrite_lookups(
                 }
             }
             // Recurse — target may itself be a complex expression.
-            expr.try_walk_safe(&mut |e| rewrite_lookups(e, hoisted))
+            expr.try_walk(|e| rewrite_lookups(e, hoisted))
         }
-        _ => expr.try_walk_safe(&mut |e| rewrite_lookups(e, hoisted)),
+        _ => expr.try_walk(|e| rewrite_lookups(e, hoisted)),
     }
 }
 

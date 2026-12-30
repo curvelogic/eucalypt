@@ -146,40 +146,7 @@ fn count_free_names<'t>(
 /// Call `f` on `expr` and on every expression in it, metadata included.
 pub(super) fn for_each_part<'e>(expr: &'e RcExpr, f: &mut dyn FnMut(&'e RcExpr)) {
     f(expr);
-    for_each_child(expr, &mut |child| for_each_part(child, f));
-}
-
-/// Call `f` on each expression directly inside `expr`, metadata included.
-pub(super) fn for_each_child<'e>(expr: &'e RcExpr, f: &mut dyn FnMut(&'e RcExpr)) {
-    match &*expr.inner {
-        Expr::Let(_, scope, _) => {
-            for b in &scope.pattern {
-                f(&b.expr);
-            }
-            f(&scope.body);
-        }
-        Expr::Lookup(_, object, _, fallback) => {
-            f(object);
-            if let Some(fallback) = fallback {
-                f(fallback);
-            }
-        }
-        Expr::List(_, items) | Expr::ArgTuple(_, items) | Expr::Soup(_, items, _) => {
-            items.iter().for_each(f);
-        }
-        Expr::Block(_, entries) => entries.values().for_each(f),
-        Expr::Meta(_, inner, meta) => {
-            f(inner);
-            f(meta);
-        }
-        Expr::Lam(_, _, scope) => f(&scope.body),
-        Expr::App(_, function, args) => {
-            f(function);
-            args.iter().for_each(f);
-        }
-        Expr::Operator(_, _, _, body) => f(body),
-        _ => {}
-    }
+    expr.inner.each_child(|child| for_each_part(child, f));
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@ impl<'e> Frame<'e> {
                 .map(|b| operator_callable(&b.expr).unwrap_or(&b.expr))
                 .chain([&scope.body])
                 .collect(),
-            _ => expr.children(),
+            _ => expr.inner.children(),
         };
         children.reverse();
         Frame {
