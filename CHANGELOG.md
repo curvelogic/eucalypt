@@ -67,6 +67,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **An integer that does not fit in 64 bits is an error** (see *Fixed*), in source and in JSON, JSON Lines and YAML. It was rounded to a float: `99999999999999999999` became `1e+20`. Write it with a decimal point (`99999999999999999999.0`) to accept the rounding, or as a string to keep its digits. YAML output keeps the point of a float that large, so that it can be read back.
 - **`eu check` checks every file it is given** (see *Fixed*): `eu check --strict *.eu` can fail on a mistake in a file other than the last, or in a declaration that nothing uses, that it passed over before.
 - **`--strict` with `--suppress-type-warnings` fails when there are type warnings** (see *Fixed*): the second option turned the first off.
+- **Some malformed YAML is read differently** (see *Changed*): text with a value at the margin under its key, a quoted string whose later lines are not indented, or a `#` directly after a `]`, `}` or closing quote is now an error.
 - **YAML output has some tags in new places** (see *Fixed*): the contents of a tagged list or block in a list start on the line after the tag, and the tag of a set, a vec or an array is written.
 - **YAML output quotes strings that read as dates or numbers** (see *Fixed*): `2024-03-15`, `0o17`, `0b11` and `1_000`, as values and as keys, were written bare.
 - **`eu test` skips what has `requires-io: true` when it is run without `--allow-io`** (see *Fixed*): it was run.
@@ -88,6 +89,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Changed
 
+- **YAML and JSON are read by `yaml-rust2`** — it is maintained, and follows YAML 1.2 more closely than the library before it. JSON that begins with a tab was read as a string, and JSON that ends with one was refused: both are now read. Some malformed YAML that was accepted is an error: `x:` with its value at the margin of the next line, a quoted string that goes on at the margin, and a comment with no space before its `#`.
 - **A merge combines the metadata of both blocks** — `left right`, `left << right`, `merge(left, right)` and `deep-merge(left, right)` give the result all the metadata of both, key by key, and the right's wins, as its values do. When both blocks had metadata, `left right` kept only that of the left and the others only that of the right; when only the right had any, `left right` dropped it. Every layer counts: a doc string on a declaration no longer displaces a `//` on its value. Metadata that is not a block cannot be combined, so then the right's stands alone, or the left's if the right has none. `e //<< m` merges `m` into the metadata of `e`, so that metadata now has any metadata that `m` itself has, as with `e // m`. Combining evaluates the metadata, though not the values in it. So merging two blocks whose metadata refers back to themselves, such as `a: { x: 1 } // b` and `b: { y: 1 } // a`, never finishes. A loop that merges in a block with metadata written out at each step, such as `st ({ a: 1 } // { step: i })`, can use memory that grows, as it already could with `<<` and `merge`.
 
 ### Fixed

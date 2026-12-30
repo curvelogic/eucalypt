@@ -16,8 +16,8 @@ use std::{
     collections::{HashMap, HashSet},
     iter,
 };
-use yaml_rust::parser::{Event, MarkedEventReceiver, Parser};
-use yaml_rust::scanner::{Marker, Scanner, TScalarStyle, TokenType};
+use yaml_rust2::parser::{Event, MarkedEventReceiver, Parser, Tag as ParsedTag};
+use yaml_rust2::scanner::{Marker, TScalarStyle};
 
 /// Read the YAML into a core expression
 ///
@@ -50,13 +50,12 @@ pub fn read_yaml_part<'smap>(
     let offsets = Offsets::new(text);
     let mut receiver = Receiver::new(files, source_map, file_id, &offsets, data_only);
     receiver.aliased = *aliased;
-    receiver.suppressed = suppressed_collections(text, &offsets);
     let mut parser = Parser::new(text.chars());
     let mut documents = 0;
     // Take events one by one, as `Parser::load` recurses for each level of
     // nesting.
     loop {
-        let (event, marker) = parser.next().map_err(|scan_error| {
+        let (event, marker) = parser.next_token().map_err(|scan_error| {
             let i = offsets.byte_index(*scan_error.marker());
             let message = match scan_error.to_string() {
                 m if m.starts_with(RECURSION_LIMIT) => format!(
@@ -87,6 +86,17 @@ pub fn read_yaml_part<'smap>(
             }
             break;
         }
+        let event = match event {
+            Event::Scalar(value, style, anchor_id, tag)
+                if matches!(style, TScalarStyle::Literal | TScalarStyle::Folded)
+                    && reaches_end(&mut parser, &offsets) =>
+            {
+                let start = offsets.byte_index(marker).to_usize();
+                let value = without_added_break(value, text, start, marker.col());
+                Event::Scalar(value, style, anchor_id, tag)
+            }
+            event => event,
+        };
         receiver.on_event(event, marker);
     }
     *aliased = receiver.aliased;
@@ -99,39 +109,61 @@ pub fn read_yaml_part<'smap>(
     Ok(receiver.core())
 }
 
+/// Whether nothing but comments and blank lines follows the event just read.
+fn reaches_end(parser: &mut Parser<std::str::Chars>, offsets: &Offsets) -> bool {
+    parser
+        .peek()
+        .is_ok_and(|(_, next)| offsets.byte_index(*next).to_usize() >= offsets.text.len())
+}
+
+/// `value`, a `|` or `>` scalar that is the last value of `text`, without the
+/// line break that the parser adds to one that runs to the end of the text.
+///
+/// `start` and `column` are where its content begins, or its indicator if it
+/// has no content.
+fn without_added_break(mut value: String, text: &str, start: usize, column: usize) -> String {
+    if !value.ends_with('\n') {
+        return value;
+    }
+    let content = value.trim_end_matches('\n');
+    if content.is_empty() {
+        // With no content, the break after the indicator is not part of the
+        // value, and those after it are only for `|+`.
+        let header = &text[start..];
+        if header.starts_with(['|', '>']) {
+            let (indicator, lines) = header.split_once(['\n', '\r']).unwrap_or((header, ""));
+            let lines = match header[indicator.len()..].starts_with("\r\n") {
+                true => &lines[1..],
+                false => lines,
+            };
+            let kept = indicator.chars().take(3).any(|c| c == '+');
+            if !kept || !lines.contains(['\n', '\r']) {
+                value.clear();
+            }
+        }
+        return value;
+    }
+    let last_line = text.rsplit(['\n', '\r']).next().unwrap_or_default();
+    let line = last_line.trim_start_matches(' ');
+    let indent = last_line.len() - line.len();
+    let added = if !line.is_empty() {
+        // The last line of the content, and not a comment or `...` after it
+        indent >= column && content.ends_with(line) && last_line != "..."
+    } else if indent > column {
+        // Spaces that are content
+        content.ends_with(&last_line[column..])
+    } else {
+        // The indentation of a line that has nothing else
+        indent == column.max(1) && value.ends_with("\n\n")
+    };
+    if added {
+        value.pop();
+    }
+    value
+}
+
 /// The tag that keeps a value out of the output.
 const SUPPRESS: &str = "eu::suppress";
-
-/// Where the mappings and lists tagged `!eu::suppress` start.
-///
-/// The parser drops the tag of a mapping or a list, so this reads the tokens
-/// of a text that has the tag.
-fn suppressed_collections(text: &str, offsets: &Offsets) -> HashSet<ByteIndex> {
-    let mut found = HashSet::new();
-    if !text.contains(SUPPRESS) {
-        return found;
-    }
-    let mut tagged = false;
-    for token in Scanner::new(text.chars()) {
-        tagged = match token.1 {
-            TokenType::Tag(_, suffix) => suffix == SUPPRESS,
-            TokenType::Anchor(_) => tagged,
-            // A list at the indentation of its key begins with an entry
-            TokenType::BlockMappingStart
-            | TokenType::FlowMappingStart
-            | TokenType::BlockSequenceStart
-            | TokenType::FlowSequenceStart
-            | TokenType::BlockEntry => {
-                if tagged {
-                    found.insert(offsets.byte_index(token.0));
-                }
-                false
-            }
-            _ => false,
-        };
-    }
-    found
-}
 
 /// Annotate `expr` so that it is left out of the output.
 fn suppress(smid: Smid, expr: RcExpr) -> RcExpr {
@@ -301,6 +333,14 @@ impl<'smap> Receiver<'smap> {
             self.stack.push(accumulation);
             self.depths.push(0);
             self.sizes.push(1);
+        }
+    }
+
+    /// Note a list or block that starts at `marker` if its tag keeps it out of
+    /// the output.
+    fn note_suppressed(&mut self, tag: Option<ParsedTag>, marker: Marker) {
+        if tag.is_some_and(|t| t.suffix == SUPPRESS) {
+            self.suppressed.insert(self.offsets.byte_index(marker));
         }
     }
 
@@ -578,20 +618,18 @@ impl<'smap> Receiver<'smap> {
         text: String,
         style: TScalarStyle,
         _anchor_id: usize,
-        token_type: Option<TokenType>,
+        tag: Option<ParsedTag>,
     ) -> Result<RcExpr, SourceError> {
         let span = Span::new(byte_index, byte_index);
         let smid = self.new_smid(span);
 
-        let tag = token_type
-            .and_then(Tag::from_token_type)
-            .unwrap_or_else(|| {
-                if let TScalarStyle::Plain = style {
-                    infer_tag_for_plain_scalar(&text)
-                } else {
-                    Tag::Str
-                }
-            });
+        let tag = tag.and_then(Tag::from_parsed).unwrap_or_else(|| {
+            if let TScalarStyle::Plain = style {
+                infer_tag_for_plain_scalar(&text)
+            } else {
+                Tag::Str
+            }
+        });
 
         match tag {
             Tag::Null => Ok(core::null(smid)),
@@ -846,12 +884,18 @@ impl MarkedEventReceiver for Receiver<'_> {
                     ));
                 }
             }
-            Event::Scalar(text, style, anchor_id, token_type) => {
+            Event::Scalar(text, style, anchor_id, tag) => {
                 if matches!(
                     self.stack.last(),
                     Some(Expectation::EvenBlockAccumulation(..))
                 ) {
-                    match self.convert_key_scalar(self.offsets.byte_index(marker), text) {
+                    // A key left out, as in `: 1`, is a null
+                    let left_out = text.is_empty()
+                        && style == TScalarStyle::Plain
+                        && anchor_id == 0
+                        && tag.is_none();
+                    let key = if left_out { "~".to_string() } else { text };
+                    match self.convert_key_scalar(self.offsets.byte_index(marker), key) {
                         Ok(key) => self.feed(key),
                         Err(err) => {
                             self.error = Some(err);
@@ -863,11 +907,11 @@ impl MarkedEventReceiver for Receiver<'_> {
                         text,
                         style,
                         anchor_id,
-                        token_type,
+                        tag,
                     ) {
                         Ok(value) => {
                             // Store in anchors map if this scalar was anchored.
-                            // yaml-rust uses anchor_id > 0 to indicate an anchored element; 0 means not anchored.
+                            // The parser uses anchor_id > 0 to indicate an anchored element; 0 means not anchored.
                             if anchor_id > 0 {
                                 let anchor = Anchor {
                                     expr: value.clone(),
@@ -884,8 +928,9 @@ impl MarkedEventReceiver for Receiver<'_> {
                     }
                 }
             }
-            Event::SequenceStart(anchor_id) => {
-                // anchor_id > 0 indicates an anchored element (yaml-rust convention)
+            Event::SequenceStart(anchor_id, tag) => {
+                self.note_suppressed(tag, marker);
+                // anchor_id > 0 indicates an anchored element
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
                 self.open(
                     Expectation::new_list(self.offsets.byte_index(marker), anchor),
@@ -895,8 +940,9 @@ impl MarkedEventReceiver for Receiver<'_> {
             Event::SequenceEnd => {
                 self.complete_list(self.offsets.byte_index(marker));
             }
-            Event::MappingStart(anchor_id) => {
-                // anchor_id > 0 indicates an anchored element (yaml-rust convention)
+            Event::MappingStart(anchor_id, tag) => {
+                self.note_suppressed(tag, marker);
+                // anchor_id > 0 indicates an anchored element
                 let anchor = if anchor_id > 0 { Some(anchor_id) } else { None };
                 self.open(
                     Expectation::new_block(self.offsets.byte_index(marker), anchor),
@@ -923,23 +969,19 @@ pub enum Tag {
 }
 
 impl Tag {
-    /// When rust_yaml passes token type we'll use it
-    fn from_token_type(token_type: TokenType) -> Option<Self> {
-        if let TokenType::Tag(handle, content) = token_type {
-            if handle == "!!" {
-                match content.as_ref() {
-                    "null" => Some(Tag::Null),
-                    "bool" => Some(Tag::Bool),
-                    "int" => Some(Tag::Int),
-                    "float" => Some(Tag::Float),
-                    "str" => Some(Tag::Str),
-                    _ => None,
-                }
-            } else {
-                Some(Tag::General(handle, content))
-            }
-        } else {
-            None
+    /// The tag that the parser gives a scalar, unless it is one of YAML's own
+    /// with no special reading here.
+    fn from_parsed(tag: ParsedTag) -> Option<Self> {
+        if tag.handle != "tag:yaml.org,2002:" {
+            return Some(Tag::General(tag.handle, tag.suffix));
+        }
+        match tag.suffix.as_ref() {
+            "null" => Some(Tag::Null),
+            "bool" => Some(Tag::Bool),
+            "int" => Some(Tag::Int),
+            "float" => Some(Tag::Float),
+            "str" => Some(Tag::Str),
+            _ => None,
         }
     }
 }
@@ -1310,6 +1352,67 @@ z: !!int 1234232353
 ";
 
     #[test]
+    fn a_block_scalar_at_the_end_of_the_text_has_only_its_own_line_breaks() {
+        for (text, value) in [
+            ("|\n  x", "x"),
+            ("|\n  x\n", "x\n"),
+            ("|\r\n  x", "x"),
+            ("|+\n  x", "x"),
+            ("|+\n  x\n\n", "x\n\n"),
+            ("|-\n  x\n", "x"),
+            (">\n  x\n  y", "x y"),
+            ("|2\n    x\n  é", "  x\né"),
+            // Spaces at the end
+            ("|\n  x\n  ", "x\n"),
+            ("|\n  x\n ", "x\n"),
+            ("|\n  x\n   ", "x\n "),
+            ("|\n  x\n\n  ", "x\n"),
+            // A comment or `...` after the scalar, or in it
+            ("|\n  x\n# x", "x\n"),
+            ("|\n  x\n # x", "x\n"),
+            ("|\n  # x", "# x"),
+            ("|\n  x\n...", "x\n"),
+            ("|\n  ...", "..."),
+            // No content
+            ("|", ""),
+            ("|\n", ""),
+            ("|\r\n", ""),
+            ("|\n\n\n", ""),
+            ("|\n  ", ""),
+            ("|+\n", ""),
+            ("|+\r\n", ""),
+            ("|+\n\n", "\n"),
+            (">+\r\n\r\n", "\n"),
+        ] {
+            assert_eq!(parse(text), acore::str(value), "{text:?}");
+        }
+        let nested = acore::list(vec![acore::list(vec![acore::str("x\ny")])]);
+        assert_eq!(parse("- - |\n    x\n    y"), nested);
+        // One that is not the last value
+        for text in ["- |\n  - x\n- x", "- |\n  - x\n  \n- x"] {
+            let expected = acore::list(vec![acore::str("- x\n"), acore::str("x")]);
+            assert_eq!(parse(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn json_may_be_indented_with_tabs() {
+        let expected = parse("[1, {\"a\": [2]}]");
+        for text in [
+            "\t[1, {\"a\": [2]}]",
+            "[\n\t1,\n\t{\n\t\t\"a\": [\n\t\t\t2\n\t\t]\n\t}\n]\n\t",
+        ] {
+            assert_eq!(parse(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_key_left_out_is_a_null() {
+        assert_eq!(parse(": 1"), parse("\"~\": 1"));
+        assert_ne!(parse("\"\": 1"), parse("\"~\": 1"));
+    }
+
+    #[test]
     pub fn test_sample() {
         let parsed = parse(SAMPLE1);
         let expected = acore::default_let(vec![
@@ -1600,7 +1703,7 @@ z: !!int 1234232353
         let err = result.unwrap_err();
         match err {
             SourceError::InvalidYaml(msg, _, _) => {
-                // yaml-rust reports "unknown anchor" for undefined aliases
+                // The parser reports "unknown anchor" for undefined aliases
                 assert!(
                     msg.contains("unknown anchor") || msg.contains("undefined alias"),
                     "Expected 'unknown anchor' or 'undefined alias' in error message, got: {msg}"

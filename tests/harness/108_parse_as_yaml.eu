@@ -18,6 +18,10 @@ tests: {
   hex: a-of("a: 0x1F") //= "31"
   quoted-stays-string: (c"a: \"07\"" parse-as(:yaml)).a //= "07"
   bare-point: a-of("a: .5") //= "0.5"
+  text-to-the-end: a-of(c"a: |\n  x\n  y") //= c"x\ny"
+  text-with-last-break: a-of(c"a: |\n  x\n") //= c"x\n"
+  empty-text-at-end: a-of(c"a: |\n") //= ""
+  tabs-in-json: (c"\t[\n\t1\n]" parse-as(:yaml)) //= [1]
   # eu-xind0.1: written without its point, this would be too large an integer
   large-float: ({ a: 10.0 ^ 20 } render-as(:yaml) parse-as(:yaml)).a //= 10.0 ^ 20
 }

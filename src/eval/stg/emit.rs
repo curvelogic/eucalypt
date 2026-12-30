@@ -661,7 +661,7 @@ impl CallGlobal0 for EmitDocEnd {}
 #[cfg(test)]
 mod tests {
     use super::is_yaml_tag;
-    use yaml_rust::scanner::{Scanner, TokenType};
+    use yaml_rust2::scanner::{Scanner, TokenType};
 
     #[test]
     fn a_yaml_tag_can_be_read_before_a_list() {

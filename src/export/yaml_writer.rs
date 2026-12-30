@@ -350,8 +350,10 @@ t: !T
         use super::*;
         use proptest::collection::vec;
         use proptest::prelude::*;
-        use yaml_rust::parser::{Event, Parser};
-        use yaml_rust::scanner::{Scanner, TScalarStyle, TokenType};
+        use yaml_rust2::parser::{Event, Parser};
+        use yaml_rust2::scanner::TScalarStyle;
+
+        type Tags = Vec<(String, bool)>;
 
         #[derive(Clone, Debug)]
         struct Value(Option<String>, Kind);
@@ -413,7 +415,7 @@ t: !T
 
         /// The events that reading `value` should give, and its tags, each
         /// with whether it is that of a scalar.
-        fn expect(value: &Value, events: &mut Vec<String>, tags: &mut Vec<(String, bool)>) {
+        fn expect(value: &Value, events: &mut Vec<String>, tags: &mut Tags) {
             let Value(tag, kind) = value;
             let is_scalar = !matches!(kind, Kind::List(_) | Kind::Block(_));
             tags.extend(tag.iter().map(|t| (t.clone(), is_scalar)));
@@ -447,38 +449,31 @@ t: !T
             }
         }
 
-        fn read_events(text: &str) -> Result<Vec<String>, String> {
+        /// The events of `text`, and its tags, each with whether it is that of
+        /// a scalar.
+        fn read(text: &str) -> Result<(Vec<String>, Tags), String> {
             let mut parser = Parser::new(text.chars());
-            let mut events = vec![];
+            let (mut events, mut tags) = (vec![], vec![]);
             loop {
-                match parser.next().map_err(|e| e.to_string())?.0 {
-                    Event::Scalar(s, TScalarStyle::Plain, ..) => events.push(format!("plain {s}")),
-                    Event::Scalar(s, ..) => events.push(format!("quoted {s}")),
-                    Event::SequenceStart(_) => events.push("[".to_string()),
-                    Event::SequenceEnd => events.push("]".to_string()),
-                    Event::MappingStart(_) => events.push("{".to_string()),
-                    Event::MappingEnd => events.push("}".to_string()),
-                    Event::StreamEnd => return Ok(events),
-                    _ => {}
-                }
-            }
-        }
-
-        /// The tags, from the tokens, as the parser drops that of a
-        /// collection.
-        fn read_tags(text: &str) -> Vec<(String, bool)> {
-            let mut tags = vec![];
-            let mut tag = None;
-            for token in Scanner::new(text.chars()) {
-                match token.1 {
-                    TokenType::Tag(handle, suffix) => tag = Some(format!("{handle}{suffix}")),
-                    next => {
-                        let is_scalar = matches!(next, TokenType::Scalar(..));
-                        tags.extend(tag.take().map(|t| (t, is_scalar)));
+                let event = parser.next_token().map_err(|e| e.to_string())?.0;
+                let (event, tag, is_scalar) = match event {
+                    Event::Scalar(s, TScalarStyle::Plain, _, tag) => {
+                        (format!("plain {s}"), tag, true)
                     }
-                }
+                    Event::Scalar(s, _, _, tag) => (format!("quoted {s}"), tag, true),
+                    Event::SequenceStart(_, tag) => ("[".to_string(), tag, false),
+                    Event::MappingStart(_, tag) => ("{".to_string(), tag, false),
+                    Event::SequenceEnd => ("]".to_string(), None, false),
+                    Event::MappingEnd => ("}".to_string(), None, false),
+                    Event::StreamEnd => return Ok((events, tags)),
+                    _ => continue,
+                };
+                events.push(event);
+                tags.extend(tag.map(|t| {
+                    let handle = t.handle.replace("tag:yaml.org,2002:", "!!");
+                    (format!("{handle}{}", t.suffix), is_scalar)
+                }));
             }
-            tags
         }
 
         proptest! {
@@ -487,10 +482,9 @@ t: !T
                 let text = to_yaml(&value).document();
                 let (mut events, mut tags) = (vec![], vec![]);
                 expect(&value, &mut events, &mut tags);
-                let read = read_events(&text)
+                let read = read(&text)
                     .map_err(|e| TestCaseError::fail(format!("{e}\n{text}")))?;
-                prop_assert_eq!(read, events, "{}", text);
-                prop_assert_eq!(read_tags(&text), tags, "{}", text);
+                prop_assert_eq!(read, (events, tags), "{}", text);
             }
         }
     }
