@@ -53,3 +53,16 @@ first-of(xs): xs nth(0)
 
 ` { type: s"(a → b) → [a] → b" }
 apply-to-first(f, xs): f(xs nth(0))
+
+# Nor is it one in a call that takes another variable of that type first.
+` { type: s"(a → b) → a → b" }
+applied(f, x): f(x)
+
+` { type: s"(a → b) → [a] → b" }
+apply-first(f, xs): applied(f, xs nth(0))
+
+` { type: s"(a → a) → [a] → [a]" }
+iterate-first(f, xs): iterate(f, xs nth(0))
+
+` { type: s"(a → b) → [a] → b" }
+apply-first-piped(f, xs): xs nth(0) applied(f)

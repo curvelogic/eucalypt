@@ -8864,7 +8864,7 @@ The checker assigns precise types to list literals:
 | `[]`            | `List(Never)`         | Empty — `head` on this warns           |
 | `[42]`          | `Tuple([number])`     | 1–16 elements → Tuple with element types |
 | `[42, "hello"]` | `Tuple([number, string])` | Heterogeneous; `head` gives `number` |
-| `[e1..e17, ...]`| `NonEmpty([T])`       | >16 elements → non-empty homogeneous   |
+| `[e1..e17, ...]`| `[T1, ..., T16, T…]`  | >16 elements → the first 16 types, then that of the rest |
 
 `cons(h, t)` and `h ‖ t` both return a `NonEmpty` list, of the types of `h` and
 of the items of `t`.
@@ -8897,7 +8897,8 @@ discriminate: ...
 
 The type of a list, `[T]`, does not say how long the list is. So a list is
 accepted where a tuple is wanted if its items suit, and a wrong length is found
-only when the program runs. A literal, whose length is known, is checked in full:
+only when the program runs. The type of a literal tells its length, so one of the
+wrong length warns:
 
 ```eu,notest
 ` { type: s"(number, number) -> number" }
@@ -9393,6 +9394,8 @@ next: xs nth(0) inc        # warning: expected number, found number!
 
 In the body of your own function, a type variable of its annotation stands for a
 type that the caller chooses, so `xs nth(0)` as the body of an `[a] → a` warns.
+A `T!` inside a list is not looked for: `cons(xs nth(0), xs)` as the body of an
+`[a] → [a]` does not warn.
 
 `xs !! 0` does not warn: the type of `!!` leaves out that it may fail.
 

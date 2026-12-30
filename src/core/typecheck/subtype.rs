@@ -331,6 +331,11 @@ fn is_subtype_co(s: &Type, t: &Type, assumed: &mut SubCtx) -> bool {
             let u = t.as_list().unwrap();
             prefix.iter().all(|e| is_subtype_co(e, u, assumed)) && is_subtype_co(tail, u, assumed)
         }
+        // PrefixList <: NonEmpty([U]) — its prefix is never empty.
+        (Type::PrefixList { prefix, tail }, _) if s_is_app_con(t, "NonEmpty") => {
+            let u = t.as_non_empty().unwrap();
+            prefix.iter().all(|e| is_subtype_co(e, u, assumed)) && is_subtype_co(tail, u, assumed)
+        }
         // NonEmpty([U]) <: PrefixList — sound only when the single guaranteed
         // element covers a length-1 prefix (§4.3); `len(p) ≥ 2` is unsatisfiable.
         (_, Type::PrefixList { prefix, tail }) if s_is_app_con(s, "NonEmpty") => {
