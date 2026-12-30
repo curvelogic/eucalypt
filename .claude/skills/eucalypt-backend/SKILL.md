@@ -36,6 +36,10 @@ description: Working on eucalypt's backend — the STG compiler, the bytecode en
   (`cargo build --release`, then
   `EU_GC_VERIFY=2 EU_GC_STRESS=1 timeout 600 ./target/release/eu test --allow-io tests/harness`),
   as CI's GC-verification job does.
+- Write every new built-in as `Rooted`, against `Cx`: read *Built-ins* in
+  `docs/development/gc-implementation.md` first. A `Raw` one may not hold a
+  heap pointer across anything it evaluates. Run a `Rooted` one under
+  `EU_GC_INTRINSIC_COLLECT=1` as well.
 - A bug fix touching GC, memory or the engine shows the `tests/harness/errors/`
   corpus unchanged in **both** prelude modes (source, and blob via
   `cargo xtask prelude-compile` / `scripts/blob-mode-tests.sh`).
