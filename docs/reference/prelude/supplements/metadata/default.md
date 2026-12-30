@@ -55,6 +55,45 @@ raw-tag: spec raw-meta  # :only
 RESULT: (tag = :only) ∧ (raw-tag = :only)
 ```
 
+### Removing Metadata
+
+`without-meta` returns a value with every layer of its metadata removed,
+those of its declaration included. An empty `// {}` does not do that: it
+adds a layer, and leaves the others beneath it.
+
+```eu
+` { doc: "documented" }
+timeout: 7 // { unit: :seconds }
+
+bare: timeout without-meta meta     # {}
+covered: (timeout // {}) meta       # { unit: :seconds, doc: "documented" }
+
+RESULT: bare = {} ∧ (covered.unit = :seconds)
+```
+
+So a copy of a `:suppress` declaration is written out, and one of a tagged
+value has no tag:
+
+```eu
+` :suppress
+base: { host: "localhost" port: 80 // { tag: "!Port" } }
+
+shown: base without-meta
+port: base.port without-meta
+```
+
+```yaml
+shown:
+  host: localhost
+  port: !Port 80
+port: 80
+```
+
+As `shown` has it, metadata on the values inside a block or list belongs to
+those values, and stays.
+
+### Monadic Tags
+
 Note that the built-in monadic tags (`:io`, `:for`, `:let`, `:random`,
 `:state`) never reach the runtime this way — the desugarer consumes
 them and rewrites the block into a bind chain, so the resulting value

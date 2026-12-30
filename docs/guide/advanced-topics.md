@@ -60,6 +60,21 @@ result:
   b: 2
 ```
 
+### Removing Metadata
+
+`without-meta` gives a value with none of its metadata, however many layers
+it has:
+
+```eu
+x: 1 // { a: 1 } // { b: 2 }
+result: x without-meta meta
+```
+
+```yaml
+x: 1
+result: {}
+```
+
 ### Declaration Metadata
 
 Declaration metadata (written with the backtick syntax) is separate

@@ -85,6 +85,10 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`random.int` refuses a bound that is not a whole number above 0 and below 2^64** (see *Fixed*): 0, a negative number and a fraction were taken as 1, so the result was always 0. `random.choice` of an empty list gives the same error.
 - **`seq` and the functions that use it find an error in any built-in** (see *Fixed*): `seq(1 % 0, 5)` was 5, and is now the error that `seq(1 / 0, 5)` already was. The type predicates do too: `number?(1 % 0)` was true and `list?(1 % 0)` false, and both are errors.
 
+### Added
+
+- **`without-meta(e)`** — `e` with every layer of its metadata removed: doc string, `:suppress`, YAML tag and any other. `e // {}` only adds a layer, and leaves the rest for `meta`, a merge and output to find. It takes any value, and metadata on the values inside a block or list stays.
+
 ### Changed
 
 - **A merge combines the metadata of both blocks** — `left right`, `left << right`, `merge(left, right)` and `deep-merge(left, right)` give the result all the metadata of both, key by key, and the right's wins, as its values do. When both blocks had metadata, `left right` kept only that of the left and the others only that of the right; when only the right had any, `left right` dropped it. Every layer counts: a doc string on a declaration no longer displaces a `//` on its value. Metadata that is not a block cannot be combined, so then the right's stands alone, or the left's if the right has none. `e //<< m` merges `m` into the metadata of `e`, so that metadata now has any metadata that `m` itself has, as with `e // m`. Combining evaluates the metadata, though not the values in it. So merging two blocks whose metadata refers back to themselves, such as `a: { x: 1 } // b` and `b: { y: 1 } // a`, never finishes. A loop that merges in a block with metadata written out at each step, such as `st ({ a: 1 } // { step: i })`, can use memory that grows, as it already could with `<<` and `merge`.

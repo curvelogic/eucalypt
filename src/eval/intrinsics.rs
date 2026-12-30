@@ -438,6 +438,7 @@ intrinsics! {
     // key.
     "DISTINCT_ENTRIES"      (list) -> list                           []            Raw(block::DistinctEntries)        Default;
     "RENDER_OMIT"           (any, any) -> unit                       []            Raw(render::RenderOmit)            Custom;
+    "WITHOUTMETA"           (any) -> any                             [0]           Raw(meta::WithoutMeta)             Custom;
     "MAY_SUPPRESS"          (any) -> bool_                           []            Raw(render::MaySuppress)           Default;
 }
 
