@@ -9179,8 +9179,13 @@ either([1, 2], [1, 2, 3])  # => [1, 2]
 
 Here `a` is `[number, number, number…]`. A variable that a function must be given
 does not change once the function has been seen: after `pair` for an `a -> any`,
-where `pair` takes a `(number, number)`, a list of three warns. So a function is
-best put before the values that it is to take.
+where `pair` takes a `(number, number)`, a list of three warns. This is so even
+for a function that takes any list, such as `count`: give the variable an
+annotated list, of type `[number]`, if later ones may be of other lengths.
+
+A variable stands for the very strings and symbols that it is given, so
+`[[:asc], [:desc]] concat` is an `[:asc | :desc]`. It stands for `symbol` once it
+has to take something else of that type.
 
 The named pair accessors `first`/`key` (index 0) and `second`/`value` (index 1)
 are also precise on `Tuple` — the checker recognises their `head ∘ tail^n`

@@ -124,3 +124,45 @@ in-block: between-block([1, 2], { f: pair }, [1, 2, 3])
 
 rest: one tail
 accepted-in-branch: rest nil? then(0, rest pair)
+
+` { type: s"[:asc | :desc] → number" }
+order-by: count
+` { type: s"(:asc | :desc) → number" }
+direction(d): 1
+` { type: s":asc | :desc" }
+declared: :asc
+` { type: s"(:asc | :desc) → symbol" }
+name-of(d): d
+` { type: s"(a → a) → a → a" }
+twice(f, x): x
+` { type: s"[a] → a → bool" }
+has(xs, x): true
+
+many-first: ["s", 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+many-numbers: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+
+accepted-literals: [
+  [[:asc, :desc]] concat order-by,
+  [[:asc], [:desc]] concat order-by,
+  [[:asc, :desc]] map(reverse) concat order-by,
+  [[:asc, :desc]] transpose map(order-by),
+  [[:asc], [:desc]] mapcat(identity) order-by,
+  join-flat([:asc], [:desc]) order-by,
+  join-flat(["x", "y"], ["z"]),
+  join-inner([["x", "y"]], [["z"], ["x"]]),
+  has([["x", "y"]] concat, "z"),
+  between([[:asc]] concat, order-by, [:asc, :desc])
+]
+accepted-long: [
+  same(many-first, many-numbers),
+  same([many-first], [string-second]),
+  has([many-first], many-numbers),
+  between(many-numbers, count, [1])
+]
+
+one-place-literal: same([:asc, :desc], [:other, 1])
+nested-literals: [[:asc, :up]] concat order-by
+joined-literals: join-flat([:asc], [:left]) order-by
+needed-literals: between(declared, direction, :down)
+needed-in-union: between-maybe(declared, direction, :below)
+returns-more: twice(name-of, :asc)

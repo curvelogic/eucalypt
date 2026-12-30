@@ -2384,12 +2384,17 @@ impl Checker {
                     return *result_type;
                 }
 
+                let before = subst.clone();
                 let unified = unify(&param_type, &arg_type, subst);
                 keep_given(&self.given_vars, subst);
                 // Fall back to subtyping (e.g. Lens <: Traversal, or a block
                 // literal whose field types are subtypes of the parameter's,
                 // eu-lrybm).
-                let is_taken = unified.is_ok() || takes_argument(&param_applied, &arg_type);
+                let mut is_taken = unified.is_ok() || takes_argument(&param_applied, &arg_type);
+                if is_taken && !subst.keep_taking(&param_type, &arg_type) && unified.is_ok() {
+                    *subst = before;
+                    is_taken = false;
+                }
                 if !is_taken || self.fails_where_given(&param_applied, &arg_type, subst) {
                     let message = build_arg_mismatch_message(func_name);
                     self.emit_arg_mismatch(
