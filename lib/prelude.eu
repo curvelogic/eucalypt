@@ -1155,7 +1155,7 @@ __regex-group(re): {
 ` "String processing functions"
 str: {
 
-  ` { doc: "of(e) - convert `e` to string."
+  ` { doc: "of(e) - convert `e` to string: a number, symbol, string, boolean, null or datetime (as `cal.format` writes it)."
       type: s"any → string" }
   of: __STR
 

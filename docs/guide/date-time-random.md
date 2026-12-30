@@ -39,6 +39,9 @@ d: cal.parse("2024-03-15T14:30:00Z")
 label: t"2024-03-15" cal.format  # => "2024-03-15T00:00:00+00:00"
 ```
 
+`str.of` and [string interpolation](string-interpolation.md) write a
+date-time in the same form.
+
 ### Date-Time Arithmetic
 
 ZDT values support comparison operators:
