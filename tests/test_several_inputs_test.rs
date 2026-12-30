@@ -55,6 +55,50 @@ fn ran(stdout: &str, title: &str) -> bool {
         .any(|l| l.starts_with(&format!("{title}...")))
 }
 
+/// A file with a mistake fails with the mistake shown, and the others run:
+/// a repeated name is found before the plan is made, mixed anaphora when the
+/// test runs, and a parse error in both.
+#[test]
+fn a_file_with_an_error_does_not_stop_the_others() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let first = fixture(dir.path(), "first.eu", PASSING);
+    let last = fixture(dir.path(), "last.eu", PASSING);
+    for (name, text, message) in [
+        ("repeat.eu", "a: 1\na: 2\n", "duplicate key in block: 'a'"),
+        ("mixed.eu", "test-a: _0 + _\n", "mixed anaphora"),
+        (
+            "parse.eu",
+            "test-a: (1\n",
+            "invalid parenthesised expression",
+        ),
+    ] {
+        let bad = fixture(dir.path(), name, text);
+        let output = Command::new(env!("CARGO_BIN_EXE_eu"))
+            .current_dir(dir.path())
+            .args([
+                "test",
+                "-L",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/lib"),
+                "-o",
+            ])
+            .arg(dir.path().join("report"))
+            .args([&first, &bad, &last])
+            .bounded_output();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stdout}\n{stderr}");
+        assert!(stdout.contains("first...PASS"), "{name}: {stdout}");
+        assert!(stdout.contains("last...PASS"), "{name}: {stdout}");
+        assert!(stdout.contains("...FAIL (not run"), "{name}: {stdout}");
+        assert!(stderr.contains(message), "{name}: {stderr}");
+        assert!(stderr.contains(&format!("{name}:")), "{name}: {stderr}");
+
+        let (code, stdout) = eu_test(dir.path(), &[&bad]);
+        assert_eq!(code, Some(1), "{name} alone: {stdout}");
+        std::fs::remove_file(bad).expect("remove");
+    }
+}
+
 #[test]
 fn a_failing_file_named_first_fails_the_run() {
     let dir = tempfile::tempdir().expect("temp dir");

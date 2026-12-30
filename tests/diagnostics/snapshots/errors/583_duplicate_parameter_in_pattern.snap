@@ -1,0 +1,29 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/583_duplicate_parameter_in_pattern
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/583_duplicate_parameter_in_pattern.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/583_duplicate_parameter_in_pattern.eu:1:24
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: duplicate parameter 'a'
+  ┌─ tests/harness/errors/583_duplicate_parameter_in_pattern.eu:1:24
+  │
+1 │ f({x: a}, [b, {c: [d : a]}]): a
+  │       -                ^
+  │       │
+  │       first declared here
+  │
+  = give each parameter a name of its own, or `_` if it is not used

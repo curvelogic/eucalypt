@@ -125,6 +125,7 @@ impl DictKey {
 
     /// Mark the key's heap object (string or key list) and queue it for
     /// scanning.
+    #[deny(clippy::wildcard_enum_match_arm)]
     pub(crate) fn scan<'a>(
         &self,
         scope: &'a dyn CollectorScope,
@@ -133,19 +134,25 @@ impl DictKey {
     ) {
         match self {
             // Push so HeapString::scan marks the backing bytes.
-            DictKey::Str(p) if marker.mark(*p) => {
-                out.push(ScanPtr::from_non_null(scope, *p));
+            DictKey::Str(p) => {
+                if marker.mark(*p) {
+                    out.push(ScanPtr::from_non_null(scope, *p));
+                }
             }
             // A key list is variable-size: mark every line its allocation
             // spans (the header records its length).
-            DictKey::List(p) if marker.mark_raw_bytes(p.cast()) => {
-                out.push(ScanPtr::from_non_null(scope, *p));
+            DictKey::List(p) => {
+                if marker.mark_raw_bytes(p.cast()) {
+                    out.push(ScanPtr::from_non_null(scope, *p));
+                }
             }
-            _ => {}
+            // No heap pointer.
+            DictKey::Num(_) | DictKey::Sym(_) => {}
         }
     }
 
     /// Rewrite the key's heap pointer if its object moved.
+    #[deny(clippy::wildcard_enum_match_arm)]
     pub(crate) fn update(&mut self, heap: &CollectorHeapView<'_>) {
         match self {
             DictKey::Str(p) => {
@@ -158,7 +165,8 @@ impl DictKey {
                     *p = new_ptr;
                 }
             }
-            _ => {}
+            // No heap pointer.
+            DictKey::Num(_) | DictKey::Sym(_) => {}
         }
     }
 }
@@ -252,12 +260,15 @@ impl GcScannable for DictKeyList {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
+        // The keys follow the header inline.
+        let DictKeyList { len: _ } = self;
         for key in self.elements() {
             key.scan(scope, marker, out);
         }
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
+        let DictKeyList { len: _ } = self;
         for key in self.elements_mut() {
             key.update(heap);
         }
@@ -311,23 +322,37 @@ impl GcScannable for DictNode {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        for child in [self.left, self.right].into_iter().flatten() {
-            if marker.mark(child) {
-                out.push(ScanPtr::from_non_null(scope, child));
+        let DictNode {
+            size: _,
+            left,
+            right,
+            key,
+            value,
+        } = self;
+        for child in [left, right].into_iter().flatten() {
+            if marker.mark(*child) {
+                out.push(ScanPtr::from_non_null(scope, *child));
             }
         }
-        self.key.scan(scope, marker, out);
-        self.value.scan(scope, marker, out);
+        key.scan(scope, marker, out);
+        value.scan(scope, marker, out);
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
-        for p in [&mut self.left, &mut self.right].into_iter().flatten() {
+        let DictNode {
+            size: _,
+            left,
+            right,
+            key,
+            value,
+        } = self;
+        for p in [left, right].into_iter().flatten() {
             if let Some(new_ptr) = heap.forwarded_to(*p) {
                 *p = new_ptr;
             }
         }
-        self.key.update(heap);
-        self.value.scan_and_update(heap);
+        key.update(heap);
+        value.scan_and_update(heap);
     }
 }
 

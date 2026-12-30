@@ -6,9 +6,9 @@
 # lazy in the old value. Each check pins one property: key order,
 # missing-key behaviour, metadata, duplicate keys, a stored value equal
 # to the internal presence sentinel, laziness, and keys that are not
-# symbols (which `merge` and `lookup-or` do not take). On a block with a
-# duplicate key the result has one entry for it, at its first position,
-# and `f` sees the first value (the one `lookup` returns).
+# symbols (which `merge` and `lookup-or` do not take). A block made from
+# a list with a key twice has one entry for it, with the later value in the
+# place of the first.
 
 base: { a: 1, b: 2, c: 3 }
 tagged: { a: 1, b: 2 } with-meta({ tag: :t })
@@ -20,6 +20,7 @@ dup: [[:a, 1], [:b, 2], [:a, 3]] block
 untyped(x): x
 
 numkeyed: [[1, :a], [2, :c]] untyped block
+mixed: [[1, :x], ["a", 2]] untyped block
 by-one(x): (x = 1) then(:one, x)
 
 # A block whose field refers to the altered result.
@@ -37,7 +38,7 @@ test: {
   uv-missing: (base update-value(:z, inc)) = base
   uv-missing-keys: (base update-value(:z, inc) keys) = [:a, :b, :c]
   uv-meta: (tagged update-value(:a, inc) meta) = { tag: :t }
-  uv-dup: (dup update-value(:a, inc) elements) = [[:a, 2], [:b, 2]]
+  uv-dup: (dup update-value(:a, inc) elements) = [[:a, 4], [:b, 2]]
   uv-sentinel: ({ a: :__eu-block-absent } update-value(:a, const(0))) = { a: 0 }
   uv-recheck: ({ a: :__eu-block-absent-recheck } update-value(:a, const(0))) = { a: 0 }
 
@@ -63,7 +64,7 @@ test: {
   uvo-present: (base update-value-or(:b, inc, 0) elements) = [[:a, 1], [:b, 3], [:c, 3]]
   uvo-missing: (base update-value-or(:z, inc, 0) elements) = [[:a, 1], [:b, 2], [:c, 3], [:z, 0]]
   uvo-meta: (tagged update-value-or(:a, inc, 0) meta) = { tag: :t }
-  uvo-dup: (dup update-value-or(:a, inc, 0) elements) = [[:a, 2], [:b, 2]]
+  uvo-dup: (dup update-value-or(:a, inc, 0) elements) = [[:a, 4], [:b, 2]]
   uvo-sentinel: ({ a: :__eu-block-absent } update-value-or(:a, const(1), 2)) = { a: 1 }
   uvo-recheck: ({ a: :__eu-block-absent-recheck } update-value-or(:a, const(1), 2)) = { a: 1 }
   uvo-lazy: ({ a: panic("not forced"), b: 1 } update-value-or(:a, const(0), 0)).b = 1
@@ -75,6 +76,19 @@ test: {
   nk-or: (numkeyed update-value-or(2 untyped, const(:e), :f) elements) = [[1, :a], [2, :e]]
   nk-group: ([1, 2, 3, 4] group-by(_ % 2) elements) = [[1, [1, 3]], [0, [2, 4]]]
   nk-group-mixed: ([2, 1, 3] group-by(by-one) elements) = [[2, [2]], [:one, [1]], [3, [3]]]
+
+  # ── a string key matches the symbol with its text, by the pass ────────────────────
+  sk-update: (tagged update-value("a" untyped, inc)) = { a: 2, b: 2 }
+  sk-update-missing: (base update-value("z" untyped, inc)) = base
+  sk-mixed-update: (mixed update-value("a" untyped, inc) elements) = [[1, :x], [:a, 3]]
+  sk-mixed-set: (numkeyed set-value("a" untyped, 2) elements) = [[1, :a], [2, :c], [:a, 2]]
+  sk-mixed-or: (mixed update-value-or("a" untyped, inc, 0) elements) = [[1, :x], [:a, 3]]
+  sk-alter: (base alter-value("b" untyped, 0)) = { a: 1, b: 0, c: 3 }
+  sk-set: (base set-value("a" untyped, 0) elements) = [[:a, 0], [:b, 2], [:c, 3]]
+  sk-set-missing: (base set-value("z" untyped, 0)).z = 0
+  sk-or: (base update-value-or("c" untyped, inc, 0)) = { a: 1, b: 2, c: 4 }
+  sk-or-missing: (base update-value-or("z" untyped, inc, 0)).z = 0
+  sk-path: ({ x: { y: 1 } } update(["x", "y"] untyped, inc)) = { x: { y: 2 } }
 
   # ── functions built on them ─────────────────────────────────────────────
   nested-update: ({ x: { y: 1, z: 2 } } update([:x, :y], inc)) = { x: { y: 2, z: 2 } }
@@ -89,6 +103,9 @@ test: {
            sv-present, sv-missing, sv-meta, sv-dup, sv-lazy,
            uvo-present, uvo-missing, uvo-meta, uvo-dup, uvo-sentinel, uvo-recheck, uvo-lazy,
            nk-update, nk-update-missing, nk-set, nk-or, nk-group, nk-group-mixed,
+           sk-update, sk-update-missing, sk-mixed-update, sk-mixed-set, sk-mixed-or,
+           sk-alter, sk-set, sk-set-missing,
+           sk-or, sk-or-missing, sk-path,
            nested-update, nested-alter, merge-at-new, merge-at-old]
     all-true? then(:PASS, :FAIL)
 }

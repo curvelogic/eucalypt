@@ -13,7 +13,7 @@ use crate::{
         metadata::{BlameSpec, DeprecationSpec},
         target::*,
         typecheck::error::TypeWarning,
-        unit::{DuplicateKey, TranslationUnit},
+        unit::TranslationUnit,
     },
     syntax::{import::ResolvedImports, input::*},
 };
@@ -142,9 +142,6 @@ pub struct Desugarer<'smap> {
     /// exists (metadata's `blame` key is stripped before it could survive
     /// as runtime `Expr::Meta`).
     blame: HashMap<String, BlameSpec>,
-    /// Declarations whose key an earlier declaration of the same block
-    /// already binds (eu-oaz72.201). See `TranslationUnit::duplicate_keys`.
-    duplicate_keys: Vec<DuplicateKey>,
     /// Warnings found on the way. See `TranslationUnit::warnings`.
     warnings: Vec<TypeWarning>,
     /// Stack of names
@@ -209,7 +206,6 @@ impl<'smap> Desugarer<'smap> {
             docs: Vec::new(),
             deprecations: HashMap::new(),
             blame: HashMap::new(),
-            duplicate_keys: Vec::new(),
             warnings: Vec::new(),
             stack: vec![],
             contents,
@@ -357,7 +353,6 @@ impl<'smap> Desugarer<'smap> {
                 docs: self.docs.clone(),
                 deprecations: self.deprecations.clone(),
                 blame: self.blame.clone(),
-                duplicate_keys: self.duplicate_keys.clone(),
                 warnings: self.warnings.clone(),
             };
             self.file.pop();
@@ -857,12 +852,6 @@ impl<'smap> Desugarer<'smap> {
     /// `Expr::Meta`.
     pub fn record_blame(&mut self, name: &str, spec: BlameSpec) {
         self.blame.insert(name.to_string(), spec);
-    }
-
-    /// Record a declaration whose key an earlier declaration of the same
-    /// block already binds (eu-oaz72.201).
-    pub fn record_duplicate_key(&mut self, duplicate: DuplicateKey) {
-        self.duplicate_keys.push(duplicate);
     }
 
     /// Record warnings to be shown with those of the type checker.
