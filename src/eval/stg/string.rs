@@ -22,9 +22,8 @@ use super::{
     printf::{self, PrintfError},
     support::{
         collect_num_list, machine_return_bool, machine_return_native_str, machine_return_num,
-        machine_return_str, machine_return_str_iter, machine_return_str_list,
-        machine_return_str_list_of_lists, machine_return_sym, num_arg, str_arg, str_arg_ref,
-        str_list_arg,
+        machine_return_numbers, machine_return_str, machine_return_str_list_of_lists,
+        machine_return_strings, machine_return_sym, num_arg, str_arg, str_arg_ref, str_list_arg,
     },
     syntax::{
         dsl::{atom, box_str, case, force, lambda, local, lref, str, unbox_str, value},
@@ -218,7 +217,7 @@ impl StgIntrinsic for Match {
         } else {
             vec![]
         };
-        machine_return_str_iter(machine, view, v.into_iter())
+        machine_return_strings(machine, view, v)
     }
 }
 
@@ -247,7 +246,7 @@ impl StgIntrinsic for Matches {
             .find_iter(&string)
             .map(|m| m.as_str().to_string())
             .collect();
-        machine_return_str_iter(machine, view, v.into_iter())
+        machine_return_strings(machine, view, v)
     }
 }
 
@@ -316,11 +315,11 @@ impl StgIntrinsic for Split {
         let regex = str_arg_ref(machine, view, &args[1])?;
 
         if regex.is_empty() {
-            machine_return_str_list(machine, view, vec![string.to_string()])
+            machine_return_strings(machine, view, [string.to_string()])
         } else {
             let re = cached_regex(machine, &*regex)?;
             let v: Vec<String> = re.split(&string).map(|it| it.to_string()).collect();
-            machine_return_str_iter(machine, view, v.into_iter())
+            machine_return_strings(machine, view, v)
         }
     }
 }
@@ -523,7 +522,7 @@ impl StgIntrinsic for Letters {
     ) -> Result<(), ExecutionError> {
         let string = str_arg_ref(machine, view, &args[0])?;
         let iter = string.chars().map(|c| c.to_string());
-        machine_return_str_iter(machine, view, iter)
+        machine_return_strings(machine, view, iter)
     }
 }
 
@@ -547,12 +546,8 @@ impl StgIntrinsic for CodePoints {
     ) -> Result<(), ExecutionError> {
         let string = str_arg_ref(machine, view, &args[0])?;
         // Integers, not floats: they must render as `97`, not `97.0`.
-        let mut items = Vec::with_capacity(string.len());
-        for c in string.chars() {
-            let native = machine.native_value(view, Native::Num(Number::from(u32::from(c))))?;
-            items.push(machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[native])?);
-        }
-        machine.return_closure_list(view, items)
+        let points = string.chars().map(|c| Number::from(u32::from(c)));
+        machine_return_numbers(machine, view, points)
     }
 }
 

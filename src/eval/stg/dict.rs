@@ -33,7 +33,7 @@ use crate::{
 
 use super::{
     force::{SeqKey, SeqListThen},
-    support::{dict_arg, machine_return_bool, machine_return_num},
+    support::{boxed_value, dict_arg, machine_return_bool, machine_return_num},
     syntax::{
         dsl::{app, app_bif, data, force, lambda, let_, local, lref, no_index, thunk},
         LambdaForm,
@@ -202,15 +202,15 @@ pub(crate) fn key_value(
     view: MutatorHeapView<'_>,
     key: &DictKey,
 ) -> Result<AbiClosure, ExecutionError> {
-    let (tag, native) = match key {
+    let native = match key {
         DictKey::Num(_) => {
             let n = key.to_number().ok_or_else(|| {
                 ExecutionError::Panic(machine.annotation(), "NaN dict key".to_string())
             })?;
-            (DataConstructor::BoxedNumber.tag(), Native::Num(n))
+            Native::Num(n)
         }
-        DictKey::Str(p) => (DataConstructor::BoxedString.tag(), Native::Str(*p)),
-        DictKey::Sym(id) => (DataConstructor::BoxedSymbol.tag(), Native::Sym(*id)),
+        DictKey::Str(p) => Native::Str(*p),
+        DictKey::Sym(id) => Native::Sym(*id),
         DictKey::List(_) => {
             let elements = key.list_in(&view).unwrap_or_default();
             let mut acc = machine.data_value(view, DataConstructor::ListNil.tag(), &[])?;
@@ -221,8 +221,7 @@ pub(crate) fn key_value(
             return Ok(acc);
         }
     };
-    let boxed = machine.native_value(view, native)?;
-    machine.data_value(view, tag, &[boxed])
+    boxed_value(machine, view, native)
 }
 
 /// Return a dict.

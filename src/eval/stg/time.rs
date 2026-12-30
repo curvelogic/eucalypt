@@ -20,17 +20,14 @@ use crate::{
         },
         memory::{
             mutator::MutatorHeapView,
-            syntax::{Native, Ref, StgBuilder},
+            syntax::{Native, Ref},
         },
     },
 };
 
-use super::{
-    support::{
-        machine_return_block_pair_closure_list, machine_return_str, machine_return_zdt, num_arg,
-        str_arg, zdt_arg,
-    },
-    tags::DataConstructor,
+use super::support::{
+    boxed_text, boxed_value, machine_return_block_pair_closure_list, machine_return_str,
+    machine_return_zdt, num_arg, str_arg, zdt_arg,
 };
 
 /// The offset a TZ representation stands for at a given local time.
@@ -187,29 +184,6 @@ impl StgIntrinsic for Zdt {
 
 impl CallGlobal7 for Zdt {}
 
-/// Build a `BoxedNumber` value handle via the neutral ABI.
-fn boxed_num(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    n: Number,
-) -> Result<AbiClosure, ExecutionError> {
-    let nv = machine.native_value(view, Native::Num(n))?;
-    machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[nv])
-}
-
-/// Build a `BoxedString` value handle via the neutral ABI.
-fn boxed_str(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView<'_>,
-    s: String,
-) -> Result<AbiClosure, ExecutionError> {
-    let Ref::V(native) = view.str_ref(s)? else {
-        unreachable!("str_ref yields a value ref")
-    };
-    let sv = machine.native_value(view, native)?;
-    machine.data_value(view, DataConstructor::BoxedString.tag(), &[sv])
-}
-
 /// ZDT.FIELDS - convert ZDT to (sym, val) pairs (which can be
 /// converted to block)
 ///
@@ -239,27 +213,22 @@ impl StgIntrinsic for ZdtFields {
         let sec = nanos as f64 / 1e9;
         let tz = dt.offset().to_string().replace(':', "");
 
+        let numbers = [
+            ("y", Number::from(y)),
+            ("m", Number::from(m)),
+            ("d", Number::from(d)),
+            ("H", Number::from(hour)),
+            ("M", Number::from(min)),
+            ("S", Number::from_f64(sec).expect("seconds must be finite")),
+        ];
         let mut fields: IndexMap<String, AbiClosure> = IndexMap::new();
-        fields.insert("y".to_string(), boxed_num(machine, view, Number::from(y))?);
-        fields.insert("m".to_string(), boxed_num(machine, view, Number::from(m))?);
-        fields.insert("d".to_string(), boxed_num(machine, view, Number::from(d))?);
-        fields.insert(
-            "H".to_string(),
-            boxed_num(machine, view, Number::from(hour))?,
-        );
-        fields.insert(
-            "M".to_string(),
-            boxed_num(machine, view, Number::from(min))?,
-        );
-        fields.insert(
-            "S".to_string(),
-            boxed_num(
-                machine,
-                view,
-                Number::from_f64(sec).expect("seconds must be finite"),
-            )?,
-        );
-        fields.insert("Z".to_string(), boxed_str(machine, view, tz)?);
+        for (name, n) in numbers {
+            fields.insert(
+                name.to_string(),
+                boxed_value(machine, view, Native::Num(n))?,
+            );
+        }
+        fields.insert("Z".to_string(), boxed_text(machine, view, tz)?);
 
         machine_return_block_pair_closure_list(machine, view, fields)
     }

@@ -384,7 +384,7 @@ pub fn machine_return_num(
     machine.return_native(view, Native::Num(n))
 }
 
-/// Return `native` from an intrinsic in the box that `tag` names.
+/// Return `native` from an intrinsic in its box.
 ///
 /// The box is closed over a frame of its own, which holds only its content. A
 /// box made in the intrinsic's wrapper would be closed over the wrapper's
@@ -393,11 +393,9 @@ pub fn machine_return_num(
 fn return_boxed(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
-    tag: DataConstructor,
     native: Native,
 ) -> Result<(), ExecutionError> {
-    let content = machine.native_value(view, native)?;
-    let boxed = machine.data_value(view, tag.tag(), &[content])?;
+    let boxed = boxed_value(machine, view, native)?;
     machine.set_result(boxed)
 }
 
@@ -421,7 +419,7 @@ pub fn machine_return_native_str(
     native: Native,
 ) -> Result<(), ExecutionError> {
     debug_assert!(matches!(native, Native::Str(_)));
-    return_boxed(machine, view, DataConstructor::BoxedString, native)
+    return_boxed(machine, view, native)
 }
 
 /// Return a symbol from an intrinsic, boxed.
@@ -434,7 +432,7 @@ pub fn machine_return_sym(
         Ref::V(n) => n,
         _ => unreachable!("sym_ref always yields a V ref"),
     };
-    return_boxed(machine, view, DataConstructor::BoxedSymbol, native)
+    return_boxed(machine, view, native)
 }
 
 /// Return a zoned date time from an intrinsic, boxed.
@@ -443,7 +441,7 @@ pub fn machine_return_zdt(
     view: MutatorHeapView,
     zdt: DateTime<FixedOffset>,
 ) -> Result<(), ExecutionError> {
-    return_boxed(machine, view, DataConstructor::BoxedZdt, Native::Zdt(zdt))
+    return_boxed(machine, view, Native::Zdt(zdt))
 }
 
 /// Return a number from an intrinsic, boxed, for one whose result may also be
@@ -501,6 +499,38 @@ pub fn closure_native_unboxing(
             .ok_or_else(|| ExecutionError::Panic(Smid::default(), "empty boxed value".to_string())),
         _ => Err(wrong_type(machine, view, closure, IntrinsicType::TypeData)),
     }
+}
+
+/// The value handle a program sees for a number, string, symbol or datetime:
+/// its native in a box.
+pub fn boxed_value(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    native: Native,
+) -> Result<AbiClosure, ExecutionError> {
+    let tag = match native {
+        Native::Num(_) => DataConstructor::BoxedNumber,
+        Native::Str(_) => DataConstructor::BoxedString,
+        Native::Sym(_) => DataConstructor::BoxedSymbol,
+        Native::Zdt(_) => DataConstructor::BoxedZdt,
+        // Every other native goes unboxed.
+        _ => return machine.native_value(view, native),
+    }
+    .tag();
+    let content = machine.native_value(view, native)?;
+    machine.data_value(view, tag, &[content])
+}
+
+/// Allocate `text` on the heap and box it, as [`boxed_value`] does.
+pub fn boxed_text(
+    machine: &dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    text: String,
+) -> Result<AbiClosure, ExecutionError> {
+    let Ref::V(native) = view.str_ref(text)? else {
+        unreachable!("str_ref yields a value ref")
+    };
+    boxed_value(machine, view, native)
 }
 
 /// Build a cons-list value handle from item handles.
@@ -847,18 +877,16 @@ pub fn machine_return_integer_lists(
     // the heap limit may stop the build long before the last one.
     let mut outer = Vec::new();
     for inner in lists {
-        let mut items = Vec::with_capacity(inner.len());
-        for x in inner {
-            let native = machine.native_value(view, Native::Num(Number::from(x)))?;
-            items.push(machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[native])?);
-        }
+        let items = inner
+            .into_iter()
+            .map(|x| boxed_value(machine, view, Native::Num(Number::from(x))))
+            .collect::<Result<_, _>>()?;
         outer.push(list_value(machine, view, items)?);
     }
     machine.return_closure_list(view, outer)
 }
 
-/// Return a number list from intrinsic, following the same pattern
-/// as `machine_return_str_list` but for boxed numbers.
+/// Return a list of floats from an intrinsic.
 pub fn machine_return_num_list(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
@@ -866,8 +894,7 @@ pub fn machine_return_num_list(
 ) -> Result<(), ExecutionError> {
     let numbers = list
         .into_iter()
-        .map(|x| Number::from_f64(x).unwrap_or_else(|| Number::from(0)))
-        .collect();
+        .map(|x| Number::from_f64(x).unwrap_or_else(|| Number::from(0)));
     machine_return_numbers(machine, view, numbers)
 }
 
@@ -877,44 +904,33 @@ pub fn machine_return_integers(
     view: MutatorHeapView,
     list: Vec<usize>,
 ) -> Result<(), ExecutionError> {
-    machine_return_numbers(machine, view, list.into_iter().map(Number::from).collect())
+    machine_return_numbers(machine, view, list.into_iter().map(Number::from))
 }
 
 /// Return a list of numbers from an intrinsic, integers as integers.
 pub fn machine_return_numbers(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
-    list: Vec<Number>,
+    list: impl IntoIterator<Item = Number>,
 ) -> Result<(), ExecutionError> {
-    let mut items = Vec::new();
-    for n in list {
-        let native = machine.native_value(view, Native::Num(n))?;
-        items.push(machine.data_value(view, DataConstructor::BoxedNumber.tag(), &[native])?);
-    }
+    let items = list
+        .into_iter()
+        .map(|n| boxed_value(machine, view, Native::Num(n)))
+        .collect::<Result<_, _>>()?;
     machine.return_closure_list(view, items)
 }
 
-/// Return a string list from an iterator, streaming strings directly
-/// to the heap without an intermediate `Vec<String>`.
-///
-/// Each string from the iterator is allocated on the heap immediately,
-/// producing a small `Ref` pointer. The cons list is then built in
-/// reverse from these refs, the same as `machine_return_str_list`.
-pub fn machine_return_str_iter(
+/// Return a list of strings from an intrinsic. Each is allocated on the heap
+/// as it comes, so an iterator needs no `Vec` of them all.
+pub fn machine_return_strings(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView,
-    iter: impl Iterator<Item = String>,
+    list: impl IntoIterator<Item = String>,
 ) -> Result<(), ExecutionError> {
-    // Box each string as a value handle, then build the cons-list over those
-    // handles.
-    let mut items = Vec::new();
-    for s in iter {
-        let Ref::V(native) = view.str_ref(s)? else {
-            unreachable!("str_ref yields a value ref")
-        };
-        let boxed = machine.native_value(view, native)?;
-        items.push(machine.data_value(view, DataConstructor::BoxedString.tag(), &[boxed])?);
-    }
+    let items = list
+        .into_iter()
+        .map(|s| boxed_text(machine, view, s))
+        .collect::<Result<_, _>>()?;
     machine.return_closure_list(view, items)
 }
 
@@ -928,35 +944,13 @@ pub fn machine_return_str_list_of_lists(
 ) -> Result<(), ExecutionError> {
     let mut outer = Vec::with_capacity(lists.len());
     for inner in lists {
-        let mut items = Vec::with_capacity(inner.len());
-        for item in inner {
-            let Ref::V(native) = view.str_ref(item)? else {
-                unreachable!("str_ref yields a value ref")
-            };
-            let boxed = machine.native_value(view, native)?;
-            items.push(machine.data_value(view, DataConstructor::BoxedString.tag(), &[boxed])?);
-        }
+        let items = inner
+            .into_iter()
+            .map(|s| boxed_text(machine, view, s))
+            .collect::<Result<_, _>>()?;
         outer.push(list_value(machine, view, items)?);
     }
     machine.return_closure_list(view, outer)
-}
-
-/// Return a string list from intrinsic
-pub fn machine_return_str_list(
-    machine: &mut dyn IntrinsicMachine,
-    view: MutatorHeapView,
-    list: Vec<String>,
-) -> Result<(), ExecutionError> {
-    let mut items = Vec::with_capacity(list.len());
-    for item in list {
-        // Match `view.str_ref`: intern/allocate the string as a native.
-        let Ref::V(native) = view.str_ref(item)? else {
-            unreachable!("str_ref yields a value ref")
-        };
-        let boxed = machine.native_value(view, native)?;
-        items.push(machine.data_value(view, DataConstructor::BoxedString.tag(), &[boxed])?);
-    }
-    machine.return_closure_list(view, items)
 }
 
 /// Return a block's kv-list (a cons-list of `BlockPair(sym, value)`) from an
