@@ -451,7 +451,7 @@ pub fn fmt(
         },
         Native::Sym(id) => format_value(format, &spec, &Value::Text(pool.resolve(*id))),
         Native::Str(s) => format_value(format, &spec, &Value::Text(view.scoped(*s).as_str())),
-        Native::Zdt(dt) => format_value(format, &spec, &Value::Text(&dt.to_string())),
+        Native::Zdt(dt) => format_value(format, &spec, &Value::Text(&dt.to_rfc3339())),
         Native::Set(_) => unsuitable("a set"),
         Native::Dict(_) => unsuitable("a dict"),
         Native::NdArray(_) => unsuitable("an array"),
