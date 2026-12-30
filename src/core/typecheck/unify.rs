@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::core::typecheck::subtype::is_subtype;
+use crate::core::typecheck::subtype::{is_arg_subtype, is_subtype};
 use crate::core::typecheck::types::{
     kind_of, unfold_mu, Constraint, FieldPresence, Kind, Type, TypeScheme, TypeVarId,
 };
@@ -323,6 +323,23 @@ fn unify_co(
             Ok(())
         }
 
+        // A list where a tuple is wanted: nothing says how long the list is, so
+        // it may be the tuple if its items suit.  An empty one, a list of
+        // `never`, is not.  Deliberately one-sided: a tuple where a list is
+        // wanted is widened by the caller, or is a subtype of it.
+        (Type::Tuple(elems), Type::App(_, _)) if matches!(item_type(&t2), Some(item) if *item != Type::Never) =>
+        {
+            let item = item_type(&t2).unwrap();
+            let trial = unify_items(elems, item, subst, assumed)?;
+            *subst = trial;
+            Ok(())
+        }
+
+        // A prefix list where a list is wanted is a list of all its items.
+        (Type::App(_, _), Type::PrefixList { .. }) if item_type(&t1).is_some() => {
+            unify_co(&t1, &t2.clone().prefix_as_non_empty(), subst, assumed)
+        }
+
         // Structural: prefix-list types — unify prefixes pointwise (same length)
         // and the tails.
         (
@@ -571,6 +588,85 @@ fn unify_co(
     }
 }
 
+/// Turn round each variable of `given` that `subst` has made stand for another
+/// variable, so that the other stands for it.
+///
+/// A variable that the caller of a function chooses is then still seen as one,
+/// not as a variable that a call in its body has yet to solve.
+pub fn keep_given(given: &[TypeVarId], subst: &mut Substitution) {
+    for var in given {
+        let Some(bound) = subst.get(var) else {
+            continue;
+        };
+        if let Type::Var(other, kind) = apply_subst(bound, subst) {
+            if other != *var && !given.contains(&other) {
+                subst.remove(var);
+                subst.insert(other, Type::Var(var.clone(), kind));
+            }
+        }
+    }
+}
+
+/// The type of the items of a list, `[a]` or `NonEmpty([a])`.
+fn item_type(list: &Type) -> Option<&Type> {
+    list.as_list().or_else(|| list.as_non_empty())
+}
+
+/// Unify each of the types `elems` of a tuple with the type `item` of the items
+/// of a list, and give the substitution that does it.
+///
+/// Items may be of several types.  Each element must then take one of them, as a
+/// call argument, and each of them must suit an element, so `[symbol | number]` may be a
+/// `(symbol, number)`, but `[number | string]` is no more a `(number, number)`
+/// than it is a `[number]`.
+fn unify_items(
+    elems: &[Type],
+    item: &Type,
+    subst: &Substitution,
+    assumed: &mut Vec<(Type, Type)>,
+) -> Result<Substitution, UnifyError> {
+    let only = std::slice::from_ref(item);
+    let members = match item {
+        Type::Union(members) => members.as_slice(),
+        _ => only,
+    };
+    let mut trial = subst.clone();
+    for elem in elems {
+        let before = trial.clone();
+        if let Err(mismatch) = unify_co(elem, item, &mut trial, assumed) {
+            trial = before;
+            let elem = apply_subst(elem, &trial);
+            if !members.iter().any(|m| suits(&elem, m, &trial, assumed)) {
+                return Err(mismatch);
+            }
+        }
+    }
+    let elems: Vec<Type> = elems.iter().map(|elem| apply_subst(elem, &trial)).collect();
+    match members.iter().find(|member| {
+        !elems
+            .iter()
+            .any(|elem| suits(elem, member, &trial, assumed))
+    }) {
+        Some(member) => Err(UnifyError::Mismatch(Type::Tuple(elems), member.clone())),
+        None => Ok(trial),
+    }
+}
+
+/// Whether a call takes an item of type `member` for an element of type `elem` of
+/// a tuple: the two unify, as when each is a list and a tuple in turn, or it is a
+/// subtype.
+fn suits(
+    elem: &Type,
+    member: &Type,
+    subst: &Substitution,
+    assumed: &mut Vec<(Type, Type)>,
+) -> bool {
+    let mark = assumed.len();
+    let is_unified = unify_co(elem, member, &mut subst.clone(), assumed).is_ok();
+    assumed.truncate(mark);
+    is_unified || is_arg_subtype(member, elem)
+}
+
 /// Bind `id` (with expected kind `kind`) to `rhs`, after an occurs check and
 /// kind check.
 fn bind_var(
@@ -594,6 +690,8 @@ fn bind_var(
             Type::LiteralString(_) => Type::String,
             Type::LiteralSymbol(_) => Type::Symbol,
             Type::Tuple(ts) => Type::Tuple(ts.into_iter().map(widen_bound).collect()),
+            // Two long lists need not have the same first items to be of one type.
+            Type::PrefixList { .. } => widen_bound(t.prefix_as_non_empty()),
             other => other,
         }
     }

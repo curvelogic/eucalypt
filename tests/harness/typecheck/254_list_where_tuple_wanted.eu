@@ -1,0 +1,84 @@
+{ doc: "The type of a list does not say how long it is, so an argument that is a list is accepted for a tuple when its items suit, and only then (eu-xind0.27)." }
+
+` { type: s"[[number]]" }
+rows: [[1, 2], [3, 4]]
+
+` { type: s"[number]" }
+row: [1, 2]
+
+` { type: s"[number | string]" }
+mixed: [1, "a"]
+
+` { type: s"(number, number) → number" }
+sum-pair(p): p foldl(+, 0)
+
+` { type: s"(number, string) → any" }
+labelled(p): p
+
+accepted: [
+  rows map(sort-nums) uncurry(zip-with(-)),
+  uncurry(zip-with(-), rows),
+  sum-pair(row),
+  rows map(sum-pair),
+  labelled(mixed),
+  if(row nil?, 0, sum-pair(row)),
+  rows dict.of
+]
+
+wrong-items: labelled(row)
+wrong-items-within: rows map(labelled)
+empty-pair: dict.of[[1, 2], []]
+wrong-length: sum-pair([1, 2, 3])
+wrong-among-items: sum-pair(mixed)
+
+` { type: s"([number], [number]) → any" }
+both-numbers(p): p
+
+` { type: s"({x: number}, {x: number}) → any" }
+both-points(p): p
+
+` { type: s"[[number | string]]" }
+mixed-rows: [[1, "a"]]
+
+` { type: s"[{x: number | string}]" }
+mixed-points: [{ x: "a" }]
+
+` { type: s"[top]" }
+unknown: [1, "a"]
+
+wrong-within-items: both-numbers(mixed-rows)
+wrong-within-records: both-points(mixed-points)
+wrong-unknown: sum-pair(unknown)
+
+# A long literal has a length too, in a name as well.
+seventeen: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+wrong-long: sum-pair([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17])
+wrong-long-named: sum-pair(seventeen)
+
+fine-long: [seventeen foldl(+, 0), seventeen map(inc), seventeen head inc, seventeen last inc, [seventeen, [1]] map(count)]
+
+` { type: s"([number], [number | string]) → any" }
+second-mixed(p): p
+
+` { type: s"[[number] | [number | string]]" }
+either-row: [[1], [1, "a"]]
+
+wrong-for-first: second-mixed(mixed-rows)
+wrong-for-both: both-numbers(either-row)
+
+# The items of a long literal inside a list still give their type.
+long-items: [seventeen, seventeen] concat head str.to-upper
+
+` { type: s"((number, number), (number, number)) → any" }
+two-pairs(p): p
+
+` { type: s"((number, number), string) → any" }
+named-pair(p): p
+
+` { type: s"[[number] | string]" }
+row-and-name: [[1, 2], "a"]
+
+` { type: s"NonEmpty([{r: number}])" }
+long-annotated: [{ r: 1 }, { r: 2 }, { r: 3 }, { r: 4 }, { r: 5 }, { r: 6 }, { r: 7 }, { r: 8 }, { r: 9 }, { r: 10 }, { r: 11 }, { r: 12 }, { r: 13 }, { r: 14 }, { r: 15 }, { r: 16 }, { r: 17 }]
+
+fine-within: [two-pairs(rows), named-pair(row-and-name), two-pairs([row, row])]

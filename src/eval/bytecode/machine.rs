@@ -9,6 +9,7 @@
 use std::cmp::Ordering;
 use std::num::NonZeroUsize;
 
+use indexmap::IndexSet;
 use lru::LruCache;
 use regex::Regex;
 use serde_json::Number;
@@ -20,7 +21,7 @@ use crate::eval::error::{ExecutionError, NOT_VALUE_FUNCTION_APPLICATION};
 use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::crash;
 use crate::eval::machine::interrupt::interrupted;
-use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, StgIntrinsic};
+use crate::eval::machine::intrinsic::{AbiClosure, IntrinsicMachine, Omission, StgIntrinsic};
 use crate::eval::machine::metrics::{Clock, Metrics, ThreadOccupation};
 use crate::eval::memory::alloc::ScopedAllocator;
 use crate::eval::memory::array::Array;
@@ -412,6 +413,8 @@ pub struct BcMachineState {
     /// Diagnostic messages recorded during this run (e.g. `EXPECT FAILED`
     /// from `__EXPECT`).
     pub diagnostics: Vec<String>,
+    /// The fields that the output left out, in order.
+    pub omissions: IndexSet<Omission>,
     /// Metadata stripped by the most recent top-of-stack `Meta` return.
     /// A live heap handle, so it is scanned and pointer-updated with the other roots.
     pub stripped_meta: Option<BcValue>,
@@ -457,6 +460,7 @@ impl BcMachineState {
             bif_arg_pool: Vec::new(),
             allocs: 0,
             diagnostics: Vec::new(),
+            omissions: IndexSet::new(),
             stripped_meta: None,
             profiler: None,
         }
@@ -1119,6 +1123,7 @@ impl GcScannable for BcMachineState {
             bif_arg_pool: _,
             allocs: _,
             diagnostics: _,
+            omissions: _,
             profiler: _,
         } = self;
         if marker.mark(*globals) {
@@ -1197,6 +1202,7 @@ impl GcScannable for BcMachineState {
             bif_arg_pool: _,
             allocs: _,
             diagnostics: _,
+            omissions: _,
             profiler: _,
         } = self;
         if let Some(new) = heap.forwarded_to(*root_env) {
@@ -1438,6 +1444,16 @@ fn decode_cons(
     if c.arity() > 0 {
         return None;
     }
+    decode_cons_body(prog, decoded, c)
+}
+
+/// The constructor node that `c` holds or, if `c` is a function, that its
+/// body is.
+fn decode_cons_body(
+    prog: &BytecodeProgram,
+    decoded: &DecodedProgram,
+    c: &BcClosure,
+) -> Option<(Tag, ArgOffsets)> {
     let code = prog.code.as_slice();
     let mut pc = peek_pc(decoded, c);
     if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Cons) {
@@ -1714,6 +1730,7 @@ pub fn return_data(
         }
         BcContinuation::ApplyTo {
             args: apply_args,
+            callable_meta,
             annotation,
         } => {
             // Block application: blocks are callable as functions, delegating
@@ -1721,12 +1738,34 @@ pub fn return_data(
             // semantics. Append the block (the callable, held in
             // `state.current`) as MERGE's final argument, re-push the ApplyTo,
             // and enter MERGE — it is then applied to [applied-args…, block].
+            // Any metadata taken off the block on the way here goes back on
+            // it, as what becomes of it is for MERGE to say.
             if tag == DataConstructor::Block.tag() {
-                let block_val = state.current.clone();
+                let mut block_val = state.current.clone();
+                // The first layer of the chain is the innermost, so goes back on
+                // first; the chain ends at the root frame, which is empty. Step
+                // from frame to frame, as `get(layer)` would walk the chain from
+                // its head for each layer.
+                let mut next = callable_meta;
+                while let Some(frame) = next {
+                    let frame = view.scoped(frame);
+                    let Some(meta) = frame.get(&view, 0) else {
+                        break;
+                    };
+                    let env = view.frame_from_values(
+                        [meta, block_val].into_iter(),
+                        2,
+                        state.root_env,
+                        annotation,
+                    )?;
+                    block_val = BcValue::Closure(BcClosure::new(prog.meta_template, env));
+                    next = frame.next_frame();
+                }
                 let mut merged: Vec<BcValue> = apply_args.as_slice().to_vec();
                 merged.push(block_val);
                 state.stack.push(BcContinuation::ApplyTo {
                     args: Array::from_slice(&view, &merged)?,
+                    callable_meta: None,
                     annotation,
                 });
                 // Restore the application-site annotation so any type-mismatch
@@ -2162,7 +2201,9 @@ pub fn return_fun(
     })?;
 
     match cont {
-        BcContinuation::ApplyTo { args, annotation } => {
+        BcContinuation::ApplyTo {
+            args, annotation, ..
+        } => {
             // Restore the application-site annotation before applying, as
             // `Branch` does on resuming its alternatives: evaluating the
             // callable (a thunk such as `arr.get`'s block lookup) may leave
@@ -2187,6 +2228,7 @@ pub fn return_fun(
                     state.current = BcValue::Closure(view.saturate(&fun, quorum)?);
                     state.stack.push(BcContinuation::ApplyTo {
                         args: Array::from_slice(&view, surplus)?,
+                        callable_meta: None,
                         annotation,
                     });
                 }
@@ -2419,7 +2461,24 @@ fn return_meta(
             let cur = state.current.clone();
             BcContinuation::update_slot(&mut bindings, index, cur)?;
         }
-        other => {
+        mut other => {
+            // An application keeps each layer of metadata, for a callable
+            // that turns out to be a block. A body that is already a
+            // function, as a documented one is, has no use for it.
+            if let BcContinuation::ApplyTo {
+                callable_meta,
+                annotation,
+                ..
+            } = &mut other
+            {
+                let body = resolve_ref(view, &state.constants, env, state.globals, body_ref)?;
+                let is_function = matches!(&body, BcValue::Closure(c) if c.arity() > 0);
+                if !is_function {
+                    let meta = resolve_ref(view, &state.constants, env, state.globals, meta_ref)?;
+                    let outer = callable_meta.unwrap_or(state.root_env);
+                    *callable_meta = Some(view.frame_from_value(meta, outer, *annotation)?);
+                }
+            }
             // Any other continuation is metadata-transparent: strip and
             // re-offer the body, restoring the continuation.
             //
@@ -2497,6 +2556,26 @@ pub fn partially_apply(
         env,
         fun.annotation(),
     ))
+}
+
+/// The function that `closure` applies to too few arguments, if it is what
+/// [`partially_apply`] builds.
+fn partially_applied(
+    view: MutatorHeapView<'_>,
+    prog: &BytecodeProgram,
+    closure: &BcClosure,
+) -> Option<BcClosure> {
+    let pending = closure.arity() as usize;
+    if pending == 0 {
+        return None;
+    }
+    (1..)
+        .map_while(|supplied| prog.pap_offset(supplied, pending))
+        .find(|template| *template == closure.code())?;
+    match view.scoped(closure.env()).get(&view, 0) {
+        Some(BcValue::Closure(function)) => Some(function),
+        _ => None,
+    }
 }
 
 /// Decode the field ref of an arg atom-offset (skip the `OP_ATOM` byte and
@@ -2990,6 +3069,7 @@ pub fn handle_op(
             let args = make_arg_array(view, prog, env, state.root_env, &arg_offs, eager)?;
             state.stack.push(BcContinuation::ApplyTo {
                 args,
+                callable_meta: None,
                 annotation: state.annotation,
             });
             enter_callable(state, view, prog, decoded, env, callable)?;
@@ -3114,6 +3194,7 @@ pub fn handle_op(
             if c.update() {
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
+                    callable_meta: None,
                     annotation: state.annotation,
                 });
                 // Memoise the thunk callee. `callee_env` is the local frame for
@@ -3135,6 +3216,7 @@ pub fn handle_op(
                 // Arity mismatch: degrade to normal App semantics.
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
+                    callable_meta: None,
                     annotation: state.annotation,
                 });
                 state.current = callee;
@@ -3548,6 +3630,7 @@ pub fn handle_op_predecoded(
             let callable = instr.callable_ref();
             state.stack.push(BcContinuation::ApplyTo {
                 args,
+                callable_meta: None,
                 annotation: state.annotation,
             });
             enter_callable(state, view, prog, decoded, env, callable)?;
@@ -3646,6 +3729,7 @@ pub fn handle_op_predecoded(
             if c.update() {
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
+                    callable_meta: None,
                     annotation: state.annotation,
                 });
                 if let DecodedRef::Local(i) | DecodedRef::Global(i) = callable {
@@ -3658,6 +3742,7 @@ pub fn handle_op_predecoded(
             } else {
                 state.stack.push(BcContinuation::ApplyTo {
                     args,
+                    callable_meta: None,
                     annotation: state.annotation,
                 });
                 state.current = callee;
@@ -4363,6 +4448,11 @@ impl BytecodeMachine<'_> {
     /// next run.
     pub fn take_diagnostics(&mut self) -> Vec<String> {
         std::mem::take(&mut self.state.diagnostics)
+    }
+
+    /// Drain the fields that the output left out.
+    pub fn take_omissions(&mut self) -> IndexSet<Omission> {
+        std::mem::take(&mut self.state.omissions)
     }
 
     /// The current source annotation (stamped onto IO errors).
@@ -5885,6 +5975,10 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         self.state.diagnostics.push(msg);
     }
 
+    fn record_omission(&mut self, omission: Omission) {
+        self.state.omissions.insert(omission);
+    }
+
     // ── Emitter capture lifecycle (spec §6; render-as) ──────────────
 
     fn start_capture(&mut self, format: &str) -> Result<(), ExecutionError> {
@@ -5982,6 +6076,7 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
                 .collect::<Result<_, _>>()?;
             self.state.stack.push(BcContinuation::ApplyTo {
                 args: Array::from_slice(&view, &args)?,
+                callable_meta: None,
                 annotation: self.state.annotation,
             });
         }
@@ -6106,6 +6201,77 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
 
     fn data_tag(&self, _view: MutatorHeapView<'_>, closure: &AbiClosure) -> Option<Tag> {
         self.cons_of(closure).map(|(tag, _, _)| tag)
+    }
+
+    fn named_value(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> AbiClosure {
+        let AbiClosure::Byte(value) = closure;
+        let mut value = value.clone();
+        for _ in 0..ATOM_HOP_LIMIT {
+            value = match self.follow_aliases(view, value.clone(), true) {
+                Ok(named) => named,
+                Err(_) => break,
+            };
+            match self.under_metadata(view, &value) {
+                Some(body) => value = body,
+                None => break,
+            }
+        }
+        AbiClosure::Byte(value)
+    }
+
+    fn only_builds_data(&self, closure: &AbiClosure) -> bool {
+        let AbiClosure::Byte(BcValue::Closure(c)) = closure else {
+            return false;
+        };
+        if c.arity() > 0 {
+            return false;
+        }
+        let code = self.program.code.as_slice();
+        let mut pc = peek_pc(self.decoded, c);
+        // A node comes after its body in the code, so this ends.
+        loop {
+            match Op::from_u8(read_u8(code, &mut pc)) {
+                Some(Op::Cons) => return true,
+                Some(Op::Let | Op::LetRec) => {
+                    for _ in 0..read_u32(code, &mut pc) {
+                        read_form_header(code, &mut pc);
+                    }
+                }
+                Some(Op::Ann) => {
+                    read_u32(code, &mut pc);
+                }
+                _ => return false,
+            }
+            pc = read_u32(code, &mut pc) as usize;
+        }
+    }
+
+    fn written_at(&self, closure: &AbiClosure) -> Smid {
+        match closure {
+            AbiClosure::Byte(BcValue::Closure(c)) => self
+                .program
+                .value_sites
+                .get(&(peek_pc(self.decoded, c) as CodeRef))
+                .copied()
+                .unwrap_or_default(),
+            AbiClosure::Byte(BcValue::Native(_)) => Smid::default(),
+        }
+    }
+
+    fn is_unperformed_io(&self, view: MutatorHeapView<'_>, closure: &AbiClosure) -> bool {
+        let AbiClosure::Byte(BcValue::Closure(mut function)) = closure.clone() else {
+            return false;
+        };
+        if function.arity() != 1 {
+            return false;
+        }
+        // The function that was applied to all but the world. Each step finds
+        // one of more parameters, so this ends.
+        while let Some(applied) = partially_applied(view, self.program, &function) {
+            function = applied;
+        }
+        decode_cons_body(self.program, self.decoded, &function)
+            .is_some_and(|(tag, _)| DataConstructor::is_io_constructor(tag))
     }
 
     fn data_field(
@@ -6922,6 +7088,25 @@ impl BcBifContext<'_, '_> {
         })))
     }
 
+    /// The value that an `OP_META` closure gives metadata to, if it is one.
+    fn under_metadata(&self, view: MutatorHeapView<'_>, value: &BcValue) -> Option<BcValue> {
+        let BcValue::Closure(c) = value else {
+            return None;
+        };
+        if c.arity() > 0 {
+            return None;
+        }
+        let code = self.program.code.as_slice();
+        let mut pc = peek_pc(self.decoded, c);
+        if Op::from_u8(read_u8(code, &mut pc)) != Some(Op::Meta) {
+            return None;
+        }
+        read_u32(code, &mut pc);
+        let body = arg_ref(code, read_u32(code, &mut pc)).ok()?;
+        let (constants, globals) = (&self.state.constants, self.state.globals);
+        resolve_ref(view, constants, c.env(), globals, body).ok()
+    }
+
     /// Follow `OP_ATOM` alias closures to the value they name (at most a
     /// bounded number of hops; a longer chain is returned where it stops).
     /// An updatable alias (a thunk) is followed only if `through_thunks`:
@@ -7460,6 +7645,7 @@ mod tests {
         let arg = BcValue::Closure(BcClosure::new(55, root));
         state.stack.push(BcContinuation::ApplyTo {
             args: view.array(&[arg]).unwrap(),
+            callable_meta: None,
             annotation: Default::default(),
         });
 
@@ -7493,6 +7679,7 @@ mod tests {
         let b = BcValue::Closure(BcClosure::new(66, root));
         state.stack.push(BcContinuation::ApplyTo {
             args: view.array(&[a, b]).unwrap(),
+            callable_meta: None,
             annotation: Default::default(),
         });
 
@@ -8922,6 +9109,7 @@ mod tests {
         let args = MutatorHeapView::new(&m.heap).array(&[]).unwrap();
         m.state.stack.push(BcContinuation::ApplyTo {
             args,
+            callable_meta: None,
             annotation: caller_site,
         });
 

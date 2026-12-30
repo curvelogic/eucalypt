@@ -193,6 +193,21 @@ fn substs_depth_in(
                 },
             )))
         }
+        // A field that names a lambda and says where that is written stays a
+        // name. There is no call to reduce, and a copy of the lambda has the
+        // location of its definition, not of the field's value.
+        Expr::Block(..) if capture == Capture::Avoid => expr.try_walk_safe(&mut |e| {
+            let names_lambda = matches!(&*e.inner, Expr::Var(s, Var::Free(name))
+            if s.is_valid()
+                && substs.iter().any(|m| {
+                    m.name == name && matches!(&*m.replacement.inner, Expr::Lam(..))
+                }));
+            if names_lambda {
+                Ok(e.clone())
+            } else {
+                substs_depth_in(e, substs, depth, capture)
+            }
+        }),
         _ => {
             // Non-binding nodes: walk children at the same depth.
             expr.try_walk_safe(&mut |e| substs_depth_in(e, substs, depth, capture))

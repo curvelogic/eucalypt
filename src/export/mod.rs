@@ -177,15 +177,18 @@ mod write_failure_tests {
     /// separately: it needs a hiccup document to produce any output at all.
     const DOCUMENT_FORMATS: [&str; 6] = ["yaml", "json", "toml", "edn", "text", "eu"];
 
-    /// Drive a minimal single-scalar document through `format`, returning
-    /// the first error any step produced.
-    fn render_scalar_to(format: &str, kind: ErrorKind) -> Option<error::RenderError> {
+    /// Drive a document of one key and value through `format` (a TOML document
+    /// needs a block), returning the first error any step produced.
+    fn render_block_to(format: &str, kind: ErrorKind) -> Option<error::RenderError> {
         let mut writer = FailingWriter { kind };
         let mut emitter = create_emitter(format, &mut writer).expect("known format");
         let events = [
             Event::OutputStreamStart,
             Event::OutputDocumentStart,
+            Event::OutputBlockStart(RenderMetadata::empty()),
+            Event::OutputScalar(RenderMetadata::empty(), Primitive::Sym("k".to_string())),
             Event::OutputScalar(RenderMetadata::empty(), Primitive::Str("x".to_string())),
+            Event::OutputBlockEnd,
             Event::OutputDocumentEnd,
             Event::OutputStreamEnd,
         ];
@@ -203,7 +206,7 @@ mod write_failure_tests {
     #[test]
     fn every_format_reports_a_broken_pipe() {
         for format in DOCUMENT_FORMATS {
-            let error = render_scalar_to(format, ErrorKind::BrokenPipe)
+            let error = render_block_to(format, ErrorKind::BrokenPipe)
                 .unwrap_or_else(|| panic!("{format}: expected a write error, got none"));
             assert!(
                 error.is_broken_pipe(),
@@ -224,7 +227,7 @@ mod write_failure_tests {
             ErrorKind::WriteZero,
         ] {
             for format in DOCUMENT_FORMATS {
-                let error = render_scalar_to(format, kind)
+                let error = render_block_to(format, kind)
                     .unwrap_or_else(|| panic!("{format}/{kind:?}: expected a write error"));
                 assert!(
                     !error.is_broken_pipe(),

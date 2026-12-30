@@ -1,0 +1,4 @@
+{ doc: "TOML output of anything but a block is an error (eu-qbs01)." }
+
+` { target: :main format: :toml }
+main: [1, 2] map(inc)

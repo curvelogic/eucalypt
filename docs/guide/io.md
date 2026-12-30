@@ -45,7 +45,28 @@ the named target (or `:main` target) is an IO action, that is run.
 
 Just embedding an IO action in a data structure is not sufficient to
 have it execute. It must either be the value of the top-level target
-of a program, or invoked in some way by that action.
+of a program, or invoked in some way by that action. Output leaves out a
+field whose value is an action that nothing performed, with a warning that
+names the field and shows where it is written:
+
+```eu,warns,file=f.eu
+version: 3
+commit: io.shell("git rev-parse HEAD")
+```
+
+```yaml
+version: 3
+```
+
+```text
+warning: the IO action 'commit' was not performed, so the output leaves it out
+  ┌─ f.eu:2:9
+...
+```
+
+To use its result, bind it in an `:io` block, as below, and return a block that
+holds it. Give a field that you mean to keep out of the output `:suppress`
+metadata, and there is no warning.
 
 The key monad functions `bind` and `return` are defined in the `io`
 namespace, along with several traditional monad combinators. This
@@ -356,7 +377,7 @@ target metadata. The test runner (`eu test`) skips these tests
 gracefully when `--allow-io` is not set, and runs the file's other targets.
 In the metadata of the file itself, `requires-io: true` skips the whole file:
 
-```eu,io,file=hello.eu
+```eu,io,warns,file=hello.eu
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec(["echo", "hello"]) }.(

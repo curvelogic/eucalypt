@@ -1065,6 +1065,7 @@ pub fn test_harness_127_merge_retention() {
         "merge-chain-meta",
         "merge-chain-rmeta",
         "merge-chain-both-meta",
+        "merge-chain-fresh-meta",
         "deep-merge-chain",
         "deep-merge-chain-meta",
         "deep-merge-chain-rmeta",
@@ -1092,6 +1093,20 @@ pub fn test_harness_127_merge_retention() {
              caller's frame, pinning every earlier version (eu-mjbfu)"
         );
     }
+}
+
+/// Merging onto a block with 80,000 layers of metadata takes time in
+/// proportion to the layers. With a walk along the layers for each one, it
+/// takes minutes.
+#[test]
+pub fn test_harness_127_merge_many_layers() {
+    let mut cmd = std::process::Command::new(eu_binary());
+    cmd.args(["-t", "merge-many-layers"]);
+    cmd.arg("tests/harness/127_merge_metadata.eu");
+    let deadline = std::time::Duration::from_secs(60);
+    let output = run_with_deadline(cmd, deadline)
+        .unwrap_or_else(|| panic!("merge-many-layers did not complete within {deadline:?}"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("ok: true"));
 }
 
 /// A one-field override costs within twice a fresh construction (eu-5ehp6).
@@ -10091,6 +10106,16 @@ pub fn test_error_574_edn_integer_too_large() {
 }
 
 #[test]
+pub fn test_error_630_toml_list_at_top() {
+    run_error_test(&error_opts("630_toml_list_at_top.eu"));
+}
+
+#[test]
+pub fn test_error_631_jsonl_two_values() {
+    run_error_test(&error_opts("631_jsonl_two_values.eu"));
+}
+
+#[test]
 pub fn test_error_575_toml_integer_too_large() {
     run_error_test(&error_opts("575_toml_integer_too_large.eu"));
 }
@@ -10395,6 +10420,12 @@ pub fn test_doc_and_check_agree_on_deprecation() {
 #[test]
 pub fn test_typecheck_253_metadata_in_parentheses() {
     run_typecheck_test("253_metadata_in_parentheses.eu");
+}
+
+/// Test 254: a list, whose length its type does not say, given for a tuple
+#[test]
+pub fn test_typecheck_254_list_where_tuple_wanted() {
+    run_typecheck_test("254_list_where_tuple_wanted.eu");
 }
 
 /// A number where a string function takes a string: an error that says so, with a code and a place.

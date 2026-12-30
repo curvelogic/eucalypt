@@ -29,10 +29,7 @@ use super::constant::KEmptyList;
 use super::{
     eq::Eq,
     panic::Panic,
-    support::{
-        call, data_list_arg, machine_return_bool, machine_return_symbol_block_pair_closure_list,
-        wrong_type,
-    },
+    support::{call, data_list_arg, machine_return_bool, wrong_type},
     syntax::{
         dsl::{self},
         LambdaForm, StgSyn,
@@ -1089,6 +1086,164 @@ fn closed_with_meta(meta: usize, body: usize) -> Rc<StgSyn> {
     )
 }
 
+/// The one rule by which two pieces of metadata combine, for slots `inner`
+/// and `outer` (counted from the current frame). It serves two layers on one
+/// value ([`Meta`](super::meta::Meta)) and the two operands of a merge, whose
+/// right operand is the `outer`:
+///
+/// - **both are blocks**: they merge key by key, and `outer` wins;
+/// - **either is not a block**: it cannot be merged, so `outer` stands alone.
+pub(super) fn combine_metadata(inner: usize, outer: usize) -> Rc<StgSyn> {
+    use dsl::*;
+    case(
+        local(outer),
+        vec![(
+            DataConstructor::Block.tag(), // [kvs idx] [...]
+            case(
+                local(inner + 2),
+                vec![(
+                    DataConstructor::Block.tag(), // [kvs' idx'] [kvs idx] [...]
+                    Merge.global(lref(inner + 4), lref(outer + 4)),
+                )],
+                // [inner'] [kvs idx] [...]
+                local(outer + 3),
+            ),
+        )],
+        // [outer'] [...]
+        local(outer + 1),
+    )
+}
+
+/// `peel(meta, body, peel)`: `body` under `meta`, with every further layer of
+/// metadata on `body` taken off it and combined into the one it returns. The
+/// body returned is evaluated, and so is metadata combined from several
+/// layers; the metadata of a value that has only one is left as it is.
+///
+/// Closed, and passed itself to recurse, so that nothing it builds holds the
+/// frames of the merge (see [`closed_block`]). It works on one copy of each
+/// layer, so evaluates each body once.
+fn peel_metadata() -> LambdaForm {
+    use dsl::*;
+    lambda(
+        3, // [meta body peel]
+        demeta(
+            local(1),
+            // another layer: [m b] [meta body peel]
+            demeta(
+                app(lref(4), vec![lref(0), lref(1), lref(4)]),
+                // [inner bare] [m b] [meta body peel]
+                let_(
+                    vec![thunk(combine_metadata(0, 4))],
+                    // [both] [inner bare] [m b] [meta body peel]
+                    // Forced, and passed on as its evaluated slot: a thunk
+                    // would hold this frame, and so the layers
+                    force(
+                        local(0),
+                        // [_] [both] [inner bare] [m b] [meta body peel]
+                        closed_with_meta(1, 3),
+                    ),
+                ),
+                // never taken, as `peel` always returns metadata
+                local(0),
+            ),
+            // no more layers: [bare] [meta body peel]
+            closed_with_meta(1, 0),
+        ),
+    )
+}
+
+/// The wrapper of a merge: `core(l, r)`, which merges two values that carry
+/// no metadata, with all the metadata of both operands on the result.
+///
+/// Every layer on each operand counts, and the right operand's wins
+/// ([`combine_metadata`]). If only one operand has metadata, the result has
+/// that. The combined metadata is evaluated here rather than left as a
+/// thunk, so that a block threaded through a loop of merges does not hold
+/// the metadata of every earlier version.
+///
+/// Operands without metadata, the common case, pay only for the two `demeta`s
+/// that find that out.
+fn merge_with_metadata(core: LambdaForm) -> LambdaForm {
+    use dsl::*;
+
+    // Use plain lambda so the call-site annotation set by the Ann node
+    // emitted by the compiler at application sites is not overwritten
+    // when the intrinsic wrapper is entered.
+    lambda(
+        2, // [l r]
+        let_(
+            vec![core],
+            // [core l r]
+            demeta(
+                local(1),
+                // l has metadata: [lm lb] [core l r]
+                let_(
+                    vec![peel_metadata()],
+                    // [peel] [lm lb] [core l r]
+                    demeta(
+                        app(lref(0), vec![lref(1), lref(2), lref(0)]),
+                        // [lmeta lbare] [peel] [lm lb] [core l r]
+                        demeta(
+                            local(7),
+                            // both have: [rm rb] [lmeta lbare] [peel] [lm lb] [core l r]
+                            demeta(
+                                app(lref(4), vec![lref(0), lref(1), lref(4)]),
+                                // [rmeta rbare] [rm rb] [lmeta lbare] [peel] [lm lb] [core l r]
+                                force(
+                                    app(lref(9), vec![lref(5), lref(1)]),
+                                    // [merged] [rmeta rbare] [rm rb] [lmeta lbare] ...
+                                    let_(
+                                        vec![thunk(combine_metadata(5, 1))],
+                                        // [both] [merged] ...
+                                        // forced and passed on as in `peel`
+                                        force(
+                                            local(0),
+                                            // [_] [both] [merged] ...
+                                            closed_with_meta(1, 2),
+                                        ),
+                                    ),
+                                ),
+                                // never taken, as `peel` always returns metadata
+                                local(0),
+                            ),
+                            // only l has: [r'] [lmeta lbare] [peel] [lm lb] [core l r]
+                            force(
+                                app(lref(6), vec![lref(2), lref(0)]),
+                                // [merged] [r'] [lmeta lbare] ...
+                                closed_with_meta(2, 0),
+                            ),
+                        ),
+                        // never taken, as `peel` always returns metadata
+                        local(0),
+                    ),
+                ),
+                // l has none: [l'] [core l r]
+                demeta(
+                    local(3),
+                    // only r has: [rm rb] [l'] [core l r]
+                    let_(
+                        vec![peel_metadata()],
+                        // [peel] [rm rb] [l'] [core l r]
+                        demeta(
+                            app(lref(0), vec![lref(1), lref(2), lref(0)]),
+                            // [rmeta rbare] [peel] [rm rb] [l'] [core l r]
+                            force(
+                                app(lref(6), vec![lref(5), lref(1)]),
+                                // [merged] [rmeta rbare] ...
+                                closed_with_meta(1, 0),
+                            ),
+                            // never taken, as `peel` always returns metadata
+                            local(0),
+                        ),
+                    ),
+                    // neither has: [r'] [l'] [core l r]
+                    app(lref(2), vec![lref(1), lref(0)]),
+                ),
+            ),
+        ),
+    )
+}
+
 /// PACK_PAIR for the entries given to `block`, whose keys can be of any kind:
 /// the box of a string, number or date-time can hold a value still to be
 /// calculated. An entry whose key is a string becomes one whose key is the
@@ -1226,12 +1381,8 @@ fn deconstruct(
 }
 
 impl CustomWrapper for Merge {
-    /// Expose the two lists to the intrinsic, preserving metadata.
-    ///
-    /// Uses `demeta` to capture metadata from both operands before
-    /// pattern-matching blocks, then re-attaches the correct metadata
-    /// to the merged result. For shallow merge, RHS metadata wins when
-    /// both operands carry metadata.
+    /// Expose the two lists to the intrinsic. The result carries the
+    /// metadata of both operands ([`merge_with_metadata`]).
     fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
@@ -1286,48 +1437,7 @@ impl CustomWrapper for Merge {
             ),
         );
 
-        // Use plain lambda so the call-site annotation set by the Ann node
-        // emitted by the compiler at application sites is not overwritten
-        // when the intrinsic wrapper is entered.
-        lambda(
-            2, // [l, r]
-            let_(
-                vec![merge_core],
-                // [merge_core, l, r]
-                demeta(
-                    local(1), // examine l
-                    // l has meta → [l_meta, l_body, merge_core, l, r]
-                    demeta(
-                        local(4), // examine r
-                        // both have meta → [r_meta, r_body, l_meta, l_body, merge_core, l, r]
-                        // shallow merge: RHS metadata wins
-                        force(
-                            app(lref(4), vec![lref(3), lref(1)]), // merge_core(l_body, r_body)
-                            // [merged, r_meta, r_body, l_meta, l_body, merge_core, l, r]
-                            closed_with_meta(1, 0), // r_meta wins
-                        ),
-                        // only l has meta → [r_whnf, l_meta, l_body, merge_core, l, r]
-                        force(
-                            app(lref(3), vec![lref(2), lref(0)]), // merge_core(l_body, r_whnf)
-                            // [merged, r_whnf, l_meta, l_body, merge_core, l, r]
-                            closed_with_meta(2, 0), // l_meta
-                        ),
-                    ),
-                    // l has no meta → [l_whnf, merge_core, l, r]
-                    demeta(
-                        local(3), // examine r
-                        // only r has meta → [r_meta, r_body, l_whnf, merge_core, l, r]
-                        force(
-                            app(lref(3), vec![lref(2), lref(1)]), // merge_core(l_whnf, r_body)
-                            // [merged, r_meta, r_body, l_whnf, merge_core, l, r]
-                            closed_with_meta(1, 0), // r_meta
-                        ),
-                        // neither has meta → [r_whnf, l_whnf, merge_core, l, r]
-                        app(lref(2), vec![lref(1), lref(0)]), // merge_core(l_whnf, r_whnf)
-                    ),
-                ),
-            ),
-        )
+        merge_with_metadata(merge_core)
     }
 }
 
@@ -1582,24 +1692,30 @@ impl StgIntrinsic for MergeWith {
         // fixed-shape `App(L0,[L1, L2])`). Its block pair's slot memoises it,
         // so a field combined `n` times over a loop is evaluated once per
         // combination, not once per read (eu-282w4).
-        let mut merge: IndexMap<SymbolId, AbiClosure> = IndexMap::new();
+        //
+        // A field that is not combined keeps its own pair, which knows where
+        // the value is written (`IntrinsicMachine::written_at`).
+        let mut merge: IndexMap<SymbolId, (AbiClosure, AbiClosure)> = IndexMap::new();
 
         for item in &l {
             let (key, value) = deconstruct(machine, view, item)?;
-            merge.insert(key, value);
+            merge.insert(key, (item.clone(), value));
         }
 
         for item in &r {
             let (key, nv) = deconstruct(machine, view, item)?;
-            if let Some(ov) = merge.get_mut(&key) {
-                let combined = machine.apply2_thunk(view, f.clone(), ov.clone(), nv)?;
-                *ov = combined;
+            if let Some(entry) = merge.get_mut(&key) {
+                let combined = machine.apply2_thunk(view, f.clone(), entry.1.clone(), nv)?;
+                let symbol = machine.native_value(view, Native::Sym(key))?;
+                let fields = [symbol, combined.clone()];
+                let pair = machine.data_value(view, DataConstructor::BlockPair.tag(), &fields)?;
+                *entry = (pair, combined);
             } else {
-                merge.insert(key, nv);
+                merge.insert(key, (item.clone(), nv));
             }
         }
 
-        machine_return_symbol_block_pair_closure_list(machine, view, merge)
+        machine.return_closure_list(view, merge.into_values().map(|(pair, _)| pair).collect())
     }
 }
 
@@ -1614,11 +1730,9 @@ impl CallGlobal3 for MergeWith {}
 pub struct DeepMerge;
 
 impl CustomWrapper for DeepMerge {
-    /// Deep merge operation, preserving metadata from both operands.
-    ///
-    /// Uses `demeta` to capture metadata from both operands before
-    /// pattern-matching blocks. RHS metadata wins when both carry metadata.
-    /// Sub-block values are still recursively deep-merged (via MergeWith).
+    /// Deep merge operation. The result carries the metadata of both
+    /// operands ([`merge_with_metadata`]). Values with the same key are
+    /// deep-merged in turn (via MergeWith), so the same goes for theirs.
     fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
@@ -1645,49 +1759,7 @@ impl CustomWrapper for DeepMerge {
             ),
         );
 
-        // Use plain lambda so the call-site annotation set by the Ann node
-        // emitted by the compiler at application sites is not overwritten
-        // when the intrinsic wrapper is entered.
-
-        lambda(
-            2, // [l, r]
-            let_(
-                vec![merge_deep_core],
-                // [merge_deep_core, l, r]
-                demeta(
-                    local(1), // examine l
-                    // l has meta → [l_meta, l_body, merge_deep_core, l, r]
-                    demeta(
-                        local(4), // examine r
-                        // both have meta → [r_meta, r_body, l_meta, l_body, merge_deep_core, l, r]
-                        // RHS metadata wins
-                        force(
-                            app(lref(4), vec![lref(3), lref(1)]), // merge_deep_core(l_body, r_body)
-                            // [merged, r_meta, r_body, l_meta, l_body, merge_deep_core, l, r]
-                            closed_with_meta(1, 0), // r_meta wins
-                        ),
-                        // only l has meta → [r_whnf, l_meta, l_body, merge_deep_core, l, r]
-                        force(
-                            app(lref(3), vec![lref(2), lref(0)]), // merge_deep_core(l_body, r_whnf)
-                            // [merged, r_whnf, l_meta, l_body, merge_deep_core, l, r]
-                            closed_with_meta(2, 0), // l_meta
-                        ),
-                    ),
-                    // l has no meta → [l_whnf, merge_deep_core, l, r]
-                    demeta(
-                        local(3), // examine r
-                        // only r has meta → [r_meta, r_body, l_whnf, merge_deep_core, l, r]
-                        force(
-                            app(lref(3), vec![lref(2), lref(1)]), // merge_deep_core(l_whnf, r_body)
-                            // [merged, r_meta, r_body, l_whnf, merge_deep_core, l, r]
-                            closed_with_meta(1, 0), // r_meta
-                        ),
-                        // neither has meta → [r_whnf, l_whnf, merge_deep_core, l, r]
-                        app(lref(2), vec![lref(1), lref(0)]), // merge_deep_core(l_whnf, r_whnf)
-                    ),
-                ),
-            ),
-        )
+        merge_with_metadata(merge_deep_core)
     }
 }
 

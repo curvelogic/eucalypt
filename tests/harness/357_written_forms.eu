@@ -129,13 +129,20 @@ test-strings-like-dates: {
     then(:PASS, :FAIL)
 }
 
-` { target: :test-large-floats-in-edn
-    doc: "a whole float past 64 bits is written so that it reads back" }
-test-large-floats-in-edn: {
+` { target: :test-floats
+    doc: "a whole float is written so that it reads back as one, however large" }
+test-floats: {
   floats: ["1e20", "-1e20", "1.5e300"] map(num)
   t-text: (floats render-as(:edn)) = c"[1e20 -1e20 1.5e300]\n"
   t-read: (floats render-as(:edn) parse-as(:edn)) = floats
-  t-small: ([1.0, 1.5, 9999999999999999999] render-as(:edn))
-    = c"[1 1.5 9999999999999999999N]\n"
-  RESULT: [t-text, t-read, t-small] all-true? then(:PASS, :FAIL)
+  mixed: [1.0, 1, -2.0, 1.5]
+  json: mixed render-as(:json)
+  t-edn: (mixed render-as(:edn)) = c"[1.0 1 -2.0 1.5]\n"
+  t-yaml: (mixed render-as(:yaml)) = c"---\n- 1.0\n- 1\n- -2.0\n- 1.5\n"
+  t-read-edn: (mixed render-as(:edn) parse-as(:edn) render-as(:json)) = json
+  t-read-yaml: (mixed render-as(:yaml) parse-as(:yaml) render-as(:json)) = json
+  t-integer: ([9999999999999999999] render-as(:edn)) = c"[9999999999999999999N]\n"
+  RESULT: [t-text, t-read, t-edn, t-yaml, t-read-edn, t-read-yaml, t-integer]
+    all-true?
+    then(:PASS, :FAIL)
 }

@@ -130,6 +130,26 @@ fn is_array_of_tables(value: &Value) -> bool {
         .is_some_and(|items| !items.is_empty() && items.iter().all(Value::is_table))
 }
 
+/// Write a string between double quotes, on one line. The `toml` crate picks
+/// one of four forms by what the string holds.
+fn push_string(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            c if c.is_ascii_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
 /// Write a key, quoting it unless it is a valid bare key.
 fn push_key(out: &mut String, key: &str) {
     let bare = !key.is_empty()
@@ -139,7 +159,7 @@ fn push_key(out: &mut String, key: &str) {
     if bare {
         out.push_str(key);
     } else {
-        out.push_str(&Value::String(key.to_string()).to_string());
+        push_string(out, key);
     }
 }
 
@@ -176,6 +196,7 @@ fn push_inline(out: &mut String, value: &Value) {
             });
             out.push_str(" }");
         }
+        Value::String(s) => push_string(out, s),
         scalar => out.push_str(&scalar.to_string()),
     }
 }
@@ -199,7 +220,7 @@ fn push_header(out: &mut String, spaced: bool, path: &[&str], open: &str, close:
 /// Write the contents of the section at `path`: first the entries that fit
 /// after an `=`, since a section header would claim any that followed it,
 /// then the arrays of tables, then the tables. A blank line separates each
-/// section from an earlier entry of the same table, as in the `toml` crate.
+/// section from an earlier entry of the same table.
 fn push_section<'a>(out: &mut String, path: &mut Vec<&'a str>, table: &'a Table) {
     let mut spaced = false;
     for (key, value) in table {
@@ -240,18 +261,15 @@ fn push_section<'a>(out: &mut String, path: &mut Vec<&'a str>, table: &'a Table)
     }
 }
 
-/// Render `value` as TOML.
+/// Render `table` as TOML.
 ///
-/// The `toml` crate's own serialiser has no inline tables, so a list holding
-/// a block beside anything else made it panic or write text that is not TOML
-/// (eu-agmfe). Everything it writes correctly comes out the same here.
-fn render_toml(value: &Value) -> String {
+/// The `toml` crate's own serialiser is not used: version 0.5 had no inline
+/// tables, so it panicked or wrote text that is not TOML for a list holding a
+/// block beside anything else (eu-agmfe), and later versions choose other
+/// string forms and another layout, which would change existing output.
+fn render_toml(table: &Table) -> String {
     let mut out = String::new();
-    match value {
-        Value::Table(table) => push_section(&mut out, &mut vec![], table),
-        // Not a document, but the text a value has within one.
-        other => push_inline(&mut out, other),
-    }
+    push_section(&mut out, &mut vec![], table);
     out
 }
 
@@ -268,6 +286,34 @@ impl<'a> TomlEmitter<'a> {
             out,
         }
     }
+
+    /// Refuse anything but a block at the top: a TOML document is a table.
+    fn not_a_document(&self, event: &Event) -> Option<Rejection> {
+        if self.accum.depth() > 0 {
+            return None;
+        }
+        let found = match event {
+            Event::OutputSequenceStart(_) => "a list",
+            Event::OutputScalar(_, primitive) => match primitive {
+                Primitive::Null => "null",
+                Primitive::Bool(_) => "a boolean",
+                Primitive::Sym(_) => "a symbol",
+                Primitive::Str(_) => "a string",
+                Primitive::Num(_) => "a number",
+                Primitive::ZonedDateTime(_) => "a date-time",
+            },
+            _ => return None,
+        };
+        Some(
+            Rejection::new(format!(
+                "a TOML document needs a block at the top, not {found}"
+            ))
+            .with_notes([
+                "give the value a name, as in '{ value: … }'",
+                "every other format but 'html' can write it as it is",
+            ]),
+        )
+    }
 }
 
 impl Emitter for TomlEmitter<'_> {
@@ -276,18 +322,24 @@ impl Emitter for TomlEmitter<'_> {
     }
 
     fn unacceptable(&self, event: &Event) -> Option<Rejection> {
-        super::unrepresentable_key("TOML", self.accum.expecting_key(), event)
+        self.not_a_document(event)
+            .or_else(|| super::unrepresentable_key("TOML", self.accum.expecting_key(), event))
             .or_else(|| super::nested_too_deeply(self.accum.depth(), event))
     }
 
     fn unrepresentable(&self, primitive: &Primitive) -> Option<Rejection> {
+        // `unacceptable` refuses any scalar at the top.
+        if self.accum.depth() == 0 {
+            return None;
+        }
         toml_unrepresentable(primitive)
     }
 
     fn emit(&mut self, event: Event) -> Result<(), RenderError> {
         self.accum.consume(event);
-        if let Some(result) = self.accum.result() {
-            writeln!(self.out, "{}", render_toml(result))?;
+        // `unacceptable` has refused any other value.
+        if let Some(Value::Table(table)) = self.accum.result() {
+            writeln!(self.out, "{}", render_toml(table))?;
         }
         Ok(())
     }
@@ -303,16 +355,20 @@ mod tests {
             any::<bool>().prop_map(Value::Boolean),
             any::<i64>().prop_map(Value::Integer),
             (-1.0e9..1.0e9).prop_map(Value::Float),
-            "[a-z\"\\\\\n\t é]{0,6}".prop_map(Value::String),
+            "[a-z'\"\\\\\n\t\r\u{0}\u{1f}\u{7f}\u{85} é]{0,6}".prop_map(Value::String),
             Just(Value::Datetime(
                 Datetime::from_str("2026-01-02T03:04:05+01:00").expect("a TOML datetime"),
             )),
         ]
     }
 
-    fn table(inner: impl Strategy<Value = Value>) -> impl Strategy<Value = Value> {
+    fn entries(inner: impl Strategy<Value = Value>) -> impl Strategy<Value = Table> {
         prop::collection::vec(("[a-c .\"]{0,2}", inner), 0..4)
-            .prop_map(|pairs| Value::Table(pairs.into_iter().collect()))
+            .prop_map(|pairs| pairs.into_iter().collect())
+    }
+
+    fn table(inner: impl Strategy<Value = Value>) -> impl Strategy<Value = Value> {
+        entries(inner).prop_map(Value::Table)
     }
 
     /// Any value: lists mix blocks, lists and scalars freely.
@@ -325,31 +381,55 @@ mod tests {
         })
     }
 
-    /// A list is all scalars, all lists of those, or all blocks: the values
-    /// the `toml` crate writes correctly.
-    fn plain_value() -> impl Strategy<Value = Value> {
-        let flat = prop::collection::vec(scalar(), 0..4).prop_map(Value::Array);
-        let nested = prop::collection::vec(flat.clone(), 0..3).prop_map(Value::Array);
-        prop_oneof![scalar(), flat, nested].prop_recursive(4, 24, 4, |inner| {
-            prop_oneof![
-                table(inner.clone()),
-                prop::collection::vec(table(inner), 1..3).prop_map(Value::Array),
-            ]
-        })
+    /// What `value` is refused as at the top of a document, if it is.
+    fn refused(value: Event) -> Option<String> {
+        let mut out = Vec::new();
+        let mut emitter = TomlEmitter::new(&mut out);
+        emitter.stream_start().expect("written to memory");
+        emitter.doc_start().expect("written to memory");
+        if let Event::OutputScalar(_, primitive) = &value {
+            assert_eq!(emitter.unrepresentable(primitive), None);
+        }
+        emitter.unacceptable(&value).map(|r| r.reason)
+    }
+
+    #[test]
+    fn only_a_block_is_a_document() {
+        let scalar = |p| Event::OutputScalar(RenderMetadata::empty(), p);
+        let when = chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z").expect("a time");
+        for (value, found) in [
+            (scalar(Primitive::Null), "null"),
+            (scalar(Primitive::Bool(true)), "a boolean"),
+            (scalar(Primitive::Sym("a".into())), "a symbol"),
+            (scalar(Primitive::Str("a".into())), "a string"),
+            (scalar(Primitive::Num(1.into())), "a number"),
+            (scalar(Primitive::Num(u64::MAX.into())), "a number"),
+            (scalar(Primitive::ZonedDateTime(when)), "a date-time"),
+            (
+                Event::OutputSequenceStart(RenderMetadata::empty()),
+                "a list",
+            ),
+        ] {
+            assert_eq!(
+                refused(value),
+                Some(format!(
+                    "a TOML document needs a block at the top, not {found}"
+                ))
+            );
+        }
+        assert_eq!(
+            refused(Event::OutputBlockStart(RenderMetadata::empty())),
+            None
+        );
     }
 
     proptest! {
         #[test]
-        fn every_block_reads_back(value in table(any_value())) {
+        fn every_block_reads_back(value in entries(any_value())) {
             let text = render_toml(&value);
-            let read: Value = toml::from_str(&text)
+            let read: Table = toml::from_str(&text)
                 .map_err(|e| TestCaseError::fail(format!("{e}\n{text}")))?;
             prop_assert_eq!(read, value, "{}", text);
-        }
-
-        #[test]
-        fn plain_blocks_render_as_the_crate_does(value in table(plain_value())) {
-            prop_assert_eq!(render_toml(&value), value.to_string());
         }
     }
 }

@@ -1,13 +1,13 @@
 "Metadata preservation through merge operations."
 
-# Shallow merge (catenation) metadata tests
+# Shallow merge (`merge`) metadata tests
 shallow-merge: {
   left: {x: 1} // {tag: :left}
   right: {y: 2} // {tag: :right}
   plain-l: {x: 1}
   plain-r: {y: 2}
 
-  # RHS metadata wins when both have meta
+  # RHS metadata wins where both have the same key
   both: merge(left, right)
   both-meta-tag: both meta lookup-or(:tag, :none) //= :right
 
@@ -40,7 +40,7 @@ deep-merge: {
   plain-l: {x: {a: 1}}
   plain-r: {x: {b: 2}}
 
-  # RHS metadata wins for deep merge when both have non-block meta
+  # RHS metadata wins where both have the same key
   both: left << right
   both-meta-tag: both meta lookup-or(:tag, :none) //= :deep-right
 
@@ -62,6 +62,97 @@ deep-merge: {
 
   pass: [both-meta-tag, left-meta-tag, right-meta-tag, neither-meta,
          both-a, both-b] all-true?
+}
+
+` "Catenating blocks (`left right`) treats metadata as `merge(left, right)` and `left << right` do"
+catenation: {
+  left: {x: 1} // {tag: :left}
+  right: {y: 2} // {tag: :right}
+  plain: {z: 3}
+  layered: right // {tag: :outer}
+  ` "a doc string is an outer layer over the `//`; a merge keeps both"
+  documented: {y: 2} // {tag: :inner}
+  ` "a block with metadata that takes a calculation to reach"
+  calculated(n): (n > 0) then(right, plain)
+  ` "`f` applied to `x`, where `f` may be a function or a block"
+  apply(f, x): f(x)
+
+  tags: [left right, left plain, plain right, plain plain,
+         left calculated(1), left calculated(0),
+         left layered, left right plain, left plain right, right left,
+         apply(right, left), {} right, left documented]
+    map(tag)
+  expected: [:right, :left, :right, :none,
+             :right, :left,
+             :outer, :right, :right, :left,
+             :right, :right, :inner]
+
+  ` "`right` is used many times above, and keeps its own metadata and contents"
+  unchanged: (right tag) = :right ∧ (right keys) = [:y]
+  values: (left layered).x = 1 ∧ (left layered).y = 2
+
+  ` "metadata on a function is no concern of its application"
+  add-two: (+ 2) // {tag: :function}
+  applied: 3 add-two
+
+  ` "metadata made for one merge is held while a long calculation reaches the block it is on"
+  long: {
+    items: range(0, 20000) count
+    result: (items = 20000) then(plain, left)
+  }.result
+  noted(m): long // m
+  merge-noted(l, n): l noted({ tag: "outer {n}" })
+  held: tag(merge-noted({x: 1}, 1)) = "outer 1"
+
+  pass: held ∧ tags = expected ∧ unchanged ∧ values ∧ applied = 5
+}
+
+` "A merge combines all the metadata of both blocks, key by key, and the right wins. The blocks below have no doc strings where those would add to the metadata checked: `three` has three layers, which share `k`, and the metadata of `opaque` is not a block"
+combined: {
+  three: {a: 1} // {l1: 1 k: 1} // {l2: 2 k: 2} // {l3: 3 k: 3}
+  ` "a doc string over a `//`"
+  documented: {a: 2} // {tag: :inner}
+  ` :suppress
+  hidden: {b: 1} // {tag: :todo}
+  plain: {c: 1}
+  empty: {c: 1} // {}
+  opaque: {d: 1} // :opaque
+  ` "`three`, but only after a calculation"
+  calculated(n): (n > 0) then(three, plain)
+
+  ` "each way to merge `l` and `r`; `apply` reaches a block passed as a function"
+  apply(f, x): f(x)
+  ways(l, r): [l r, merge(l, r), l << r, deep-merge(l, r), apply(r, l)]
+  ` "whether every way to merge `l` and `r` gives metadata `m`, in one layer"
+  one-layer?(m, v): (v meta) = m ∧ (v raw-meta) = m
+  gives?(l, r, m): ways(l, r) all(one-layer?(m))
+
+  all-three: {l1: 1 k: 3 l2: 2 l3: 3}
+
+  pass: [
+    gives?(three, plain, all-three),
+    gives?(plain, three, all-three),
+    gives?(plain, calculated(1), all-three),
+    gives?(calculated(1), {k: 0} // {k: 4 z: 5}, all-three {k: 4 z: 5}),
+    gives?({k: 0} // {z: 5 k: 4}, three, {z: 5} {k: 3 l1: 1 l2: 2 l3: 3}),
+    gives?(hidden, plain, {tag: :todo export: :suppress}),
+    gives?(plain, hidden, {tag: :todo export: :suppress}),
+    gives?(hidden, plain // {export: :normal}, {tag: :todo export: :normal}),
+    gives?(three, empty, all-three),
+    gives?(empty, three, all-three),
+    gives?(three, opaque, :opaque),
+    gives?(opaque, three, all-three),
+    gives?(opaque, plain, :opaque),
+    gives?(plain, opaque, :opaque),
+    gives?(opaque, empty, {}),
+    ways(hidden, documented) all(tag ; (= :inner)),
+    ways(hidden, documented) all(meta ; has(:export)),
+    ways(hidden, documented) all(meta ; has(:doc))
+  ] all-true?
+
+  ` "a deep merge does the same for the blocks inside, and for a value that replaces another"
+  nested: {v: {w: 1} // {i: 1 k: 1} n: 1 // {i: 1}} << {v: {z: 1} // {j: 1 k: 2} n: 2 // {j: 1}}
+  nested-pass: (nested.v meta) = {i: 1 k: 2 j: 1} ∧ (nested.n meta) = {i: 1 j: 1} ∧ nested.n = 2
 }
 
 #
@@ -136,6 +227,36 @@ merge-chain-both-meta: {
   ` :suppress
   b: chain(set-a-tagged, 0, start // {tag: :l})
   ok: b.a = 1 ∧ (b keys) = [:a, :b, :c, :d] ∧ (b tag) = :r
+}
+
+` "a block with metadata made from the argument, which holds nothing else"
+stepped(i): {a: 1} // {step: i tag: i}
+
+` "thread `st` through `chain-n` merges with a block whose metadata is made afresh each time, on the right or the left"
+chain-fresh(i, st): (i = chain-n ∨ (st.a) < 0) then(st, chain-fresh(i + 1, st stepped(i)))
+
+` { doc: "The combined metadata is evaluated at each merge; left as a thunk, it would hold every earlier version"
+    target: :merge-chain-fresh-meta
+    verify: [:passes] }
+merge-chain-fresh-meta: {
+  ` :suppress
+  b: chain-fresh(0, start)
+  ok: b.a = 1 ∧ (b tag) = chain-n - 1 ∧ (b meta lookup(:step)) = chain-n - 1
+}
+
+` "the number of layers of metadata in `many-layers`"
+layers-n: 80000
+
+` "`v` under `n` layers of metadata"
+layered-over(n, v): (n = 0) then(v, layered-over(n - 1, v // {k: n}))
+
+` { doc: "The time to merge onto a block with many layers of metadata grows with their number, not its square"
+    target: :merge-many-layers
+    verify: [:passes] }
+merge-many-layers: {
+  many-layers: layered-over(layers-n, {a: 1})
+  b: {b: 2} many-layers
+  ok: b.a = 1 ∧ (b meta lookup(:k)) = 1
 }
 
 ` { target: :deep-merge-chain
@@ -270,4 +391,9 @@ override-kv-cost: {
   ok: b.a = cost-n - 1 ∧ b.d = 3 ∧ (b keys) = [:a, :b, :c, :d]
 }
 
-RESULT: if(shallow-merge.pass ∧ deep-merge.pass, :PASS, :FAIL)
+` { doc: "What metadata a merge gives its result, by each way to write one"
+    target: :merge-metadata
+    verify: [:passes] }
+merge-metadata: {
+  ok: shallow-merge.pass ∧ deep-merge.pass ∧ catenation.pass ∧ combined.pass ∧ combined.nested-pass
+}

@@ -1,0 +1,3 @@
+exit: 1
+stderr: "a TOML document needs a block at the top, not a list"
+no-location: the value at the top is rendered by no call in the program

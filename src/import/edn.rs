@@ -2,7 +2,7 @@
 
 use std::{cell::Cell, iter};
 
-use super::{error::SourceError, nesting};
+use super::{error::SourceError, names_in_scope, nesting};
 use crate::{
     common::sourcemap::SourceMap,
     core::expr::{acore, RcExpr},
@@ -54,7 +54,7 @@ pub fn read_edn<'smap>(
         Err(e) => return Err(SourceError::InvalidEdn(Box::new(e), file_id)),
     };
     match forms.as_slice() {
-        [form] => value_to_core(form, file_id, data_only),
+        [form] => value_to_core(form, file_id, data_only).map(names_in_scope),
         forms => forms
             .iter()
             .map(|form| value_to_core(form, file_id, data_only))
@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(read("+18446744073709551615").unwrap(), acore::num(u64::MAX));
         assert_eq!(
             read("{:big 9999999999999999999, :small 1}").unwrap(),
-            acore::block([
+            acore::default_let(vec![
                 ("big".to_string(), acore::num(9_999_999_999_999_999_999u64)),
                 ("small".to_string(), acore::num(1)),
             ])

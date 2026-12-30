@@ -1,0 +1,25 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/631_jsonl_two_values
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/631_jsonl_two_values.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/testdata/two_values.jsonl:2:3
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: invalid jsonl: more than one value on line 2
+  ┌─ tests/harness/errors/testdata/two_values.jsonl:2:3
+  │
+2 │ 1 2
+  │   ^

@@ -20,6 +20,7 @@ use crate::{
     },
     eval::{
         error::{curate_trace_with_env, ExecutionError, TRACE_BUDGET},
+        machine::intrinsic::{Omission, OmittedValue},
         stg::{self, make_standard_runtime, runtime::Runtime, RenderType, StgSettings},
     },
     export,
@@ -65,10 +66,11 @@ pub fn maybe_load_prelude_blob(
     None
 }
 use codespan_reporting::{
-    diagnostic::Diagnostic,
+    diagnostic::{Diagnostic, Label},
     files::{Files, SimpleFiles},
     term::{self, termcolor::NoColor},
 };
+use indexmap::IndexSet;
 
 use std::{io::Write, time::Instant};
 
@@ -323,6 +325,9 @@ pub struct Executor<'a> {
     /// coordinates before the check pass's own `SourceMap` was dropped
     /// (eu-1tkk.7.40).  Empty unless the caller ran the checker.
     type_findings: TypeWarningLinks,
+
+    /// The fields that the run's output left out.
+    omissions: IndexSet<Omission>,
 }
 
 impl From<SourceLoader> for Executor<'_> {
@@ -355,6 +360,7 @@ impl<'a> Executor<'a> {
             args: Vec::new(),
             seed: None,
             type_findings: TypeWarningLinks::default(),
+            omissions: IndexSet::new(),
         }
     }
 
@@ -439,6 +445,7 @@ impl<'a> Executor<'a> {
         format: String,
     ) -> Result<Option<u8>, ExecutionError> {
         let result = self.try_execute(opt, stats, format);
+        self.warn_of_omissions(opt.error_format());
         self.diagnose(result, opt.error_format(), opt.debug_trace())
     }
 
@@ -757,6 +764,7 @@ impl<'a> Executor<'a> {
                 // available.
                 collect_bytecode_stats(&m, stats);
 
+                self.omissions = m.take_omissions();
                 let mut diagnostics = m.take_diagnostics();
                 // Outside test mode a recorded message is always followed by
                 // the assertion error that says the same, so the JSON form
@@ -795,6 +803,53 @@ impl<'a> Executor<'a> {
                 Self::flush_diagnostics(&mut self.err, diagnostics);
 
                 result
+            }
+        }
+    }
+
+    /// Warn of each field that the output left out and that its author meant
+    /// to see: an IO action that nothing performed, and a function that a YAML
+    /// file gives with an `!eu` tag. Other functions are left out silently.
+    fn warn_of_omissions(&mut self, error_format: &ErrorFormat) {
+        for Omission { key, smid, value } in std::mem::take(&mut self.omissions) {
+            let (message, help) = match value {
+                OmittedValue::IoAction => (
+                    format!("the IO action '{key}' was not performed, so the output leaves it out"),
+                    "eu performs only the action that a program, a target or '-e' gives: evaluate \
+                     this one with '-e', or use its result in an ':io' block",
+                ),
+                OmittedValue::Function if self.source_map.is_embedded(smid) => (
+                    format!("the '!eu' value '{key}' is a function, so the output leaves it out"),
+                    "apply it to its arguments, or define it with '!eu::fn' for other values \
+                     to use",
+                ),
+                OmittedValue::Function => continue,
+            };
+            let labels = self
+                .source_map
+                .source_info_for_smid(smid)
+                .and_then(|info| info.file.zip(info.span))
+                .map(|(file, span)| {
+                    // The span of a declaration's value takes in the space
+                    // before it.
+                    let (start, end) = (span.start().to_usize(), span.end().to_usize());
+                    let text = self.files.source(file).ok().and_then(|t| t.get(start..end));
+                    let space = text.map_or(0, |t| t.len() - t.trim_start().len());
+                    Label::primary(file, start + space..end)
+                })
+                .into_iter()
+                .collect();
+            let diagnostic = Diagnostic::warning()
+                .with_message(message)
+                .with_labels(labels)
+                .with_notes(vec![format!("help: {help}")]);
+            match error_format {
+                ErrorFormat::Human => self.diagnose_to_stderr(&diagnostic),
+                ErrorFormat::Json => {
+                    let json =
+                        JsonDiagnostic::from_diagnostic(&diagnostic, &self.files, &self.source_map);
+                    self.write_json_to_stderr(&json);
+                }
             }
         }
     }

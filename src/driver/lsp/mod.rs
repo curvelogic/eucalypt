@@ -1165,41 +1165,66 @@ fn start_pipeline(job: PipelineJob) {
     }
 }
 
+/// Convert a `EucalyptError` into a `PipelineError`, with its place in the
+/// open document, `document`. An error in another file, such as an import, has
+/// no place there: the message gives the file, and the line and the column if
+/// they are known.
+fn make_pipeline_error(
+    loader: &crate::driver::source::SourceLoader,
+    document: &crate::syntax::input::Locator,
+    e: &crate::driver::error::EucalyptError,
+) -> PipelineError {
+    use codespan_reporting::files::Files;
+    let files = loader.files();
+    let diag = e.to_diagnostic(loader.source_map());
+    let label = diag.labels.first().and_then(|label| {
+        let start = files.location(label.file_id, label.range.start).ok()?;
+        let end = files.location(label.file_id, label.range.end).ok()?;
+        Some((label.file_id, start, end))
+    });
+    match label {
+        Some((file, start, end)) if loader.file_id_for(document) == Some(file) => {
+            let position = |at: codespan_reporting::files::Location| lsp_types::Position {
+                line: (at.line_number - 1) as u32,
+                character: (at.column_number - 1) as u32,
+            };
+            PipelineError {
+                message: format!("{e}"),
+                range: Some(lsp_types::Range {
+                    start: position(start),
+                    end: position(end),
+                }),
+            }
+        }
+        Some((file, start, _)) => {
+            // An error that does not know its place has an empty span at the
+            // start of the file.
+            let placed = diag.labels.first().is_some_and(|l| l.range != (0..0));
+            let place = match files.name(file) {
+                Ok(name) if placed => {
+                    format!("{name}:{}:{}: ", start.line_number, start.column_number)
+                }
+                Ok(name) => format!("{name}: "),
+                Err(_) => String::new(),
+            };
+            PipelineError {
+                message: format!("{place}{e}"),
+                range: None,
+            }
+        }
+        None => PipelineError {
+            message: format!("{e}"),
+            range: None,
+        },
+    }
+}
+
 /// Run the full SourceLoader pipeline on the given document text.
 ///
 /// Uses `Locator::Buffer` for the primary document so that unsaved
 /// editor content is type-checked without requiring a save to disk.
 /// Returns extracted data (type env, warnings, source map) since
 /// `SourceLoader` is not `Send`.
-/// Convert a `EucalyptError` into a `PipelineError` with source location
-/// extracted from the loader's source map and file store.
-fn make_pipeline_error(
-    loader: &crate::driver::source::SourceLoader,
-    e: &crate::driver::error::EucalyptError,
-) -> PipelineError {
-    use codespan_reporting::files::Files;
-    let diag = e.to_diagnostic(loader.source_map());
-    let range = diag.labels.first().and_then(|label| {
-        let files = loader.files();
-        let start = files.location(label.file_id, label.range.start).ok()?;
-        let end = files.location(label.file_id, label.range.end).ok()?;
-        Some(lsp_types::Range {
-            start: lsp_types::Position {
-                line: (start.line_number - 1) as u32,
-                character: (start.column_number - 1) as u32,
-            },
-            end: lsp_types::Position {
-                line: (end.line_number - 1) as u32,
-                character: (end.column_number - 1) as u32,
-            },
-        })
-    });
-    PipelineError {
-        message: format!("{e}"),
-        range,
-    }
-}
-
 fn run_pipeline(
     text: &str,
     path: Option<&std::path::Path>,
@@ -1225,6 +1250,7 @@ fn run_pipeline(
         Input::new(Locator::Literal(text.to_string()), None, "eu")
     };
 
+    let document = doc_input.locator().clone();
     let mut inputs = vec![prelude, doc_input];
     let new_loader = || {
         let open = open.iter().map(|(k, (_, text))| (k.clone(), text.clone()));
@@ -1252,7 +1278,7 @@ fn run_pipeline(
     let mut prelude_error = None;
     if let Err(e) = loader.detect_and_load_prelude_override(&[detect_input]) {
         // Keep the reason, so it is published as a diagnostic below.
-        prelude_error = Some(make_pipeline_error(&loader, &e));
+        prelude_error = Some(make_pipeline_error(&loader, &document, &e));
         // An override that cannot be loaded (e.g. a relative path that does
         // not resolve from the server's working directory) must not cost
         // the document all its diagnostics: discard the half-set override
@@ -1266,7 +1292,7 @@ fn run_pipeline(
                     doc_file_id = Some(id);
                 }
             }
-            Err(e) => return Err(make_pipeline_error(&loader, &e)),
+            Err(e) => return Err(make_pipeline_error(&loader, &document, &e)),
         }
     }
     // Honour a `prelude:` unit-metadata override found while loading, as
@@ -1280,16 +1306,16 @@ fn run_pipeline(
     );
     for input in &inputs {
         if let Err(e) = loader.translate(input) {
-            return Err(make_pipeline_error(&loader, &e));
+            return Err(make_pipeline_error(&loader, &document, &e));
         }
     }
 
     if let Err(e) = loader.merge_units(&inputs) {
-        return Err(make_pipeline_error(&loader, &e));
+        return Err(make_pipeline_error(&loader, &document, &e));
     }
 
     if let Err(e) = loader.cook() {
-        return Err(make_pipeline_error(&loader, &e));
+        return Err(make_pipeline_error(&loader, &document, &e));
     }
 
     // Extract all binding names BEFORE dead-code elimination so that
@@ -1306,7 +1332,7 @@ fn run_pipeline(
 
     loader.extract_type_names();
     if let Err(e) = loader.eliminate() {
-        return Err(make_pipeline_error(&loader, &e));
+        return Err(make_pipeline_error(&loader, &document, &e));
     }
 
     // Deprecation and type warnings through the shared helper `eu check`
@@ -1483,6 +1509,68 @@ mod tests {
             "import-located deprecation leaked: {:?}",
             session.pipeline_warnings()
         );
+    }
+
+    /// An error inside an import has no place in the open document: it is shown
+    /// at the start, with the import's own file, line and column. One in the
+    /// document is shown where it is (eu-xind0.20).
+    #[test]
+    fn an_error_in_an_import_is_not_placed_in_the_document() {
+        let dir = std::env::temp_dir().join(format!("eu_lsp_err_import_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lib.json"), "{\n  \"a\": [1, 2\n}\n").unwrap();
+        let main = dir.join("main.eu");
+        let mut session = testing::LspTestSession::new();
+        session.set_uri(&format!("file://{}", main.display()));
+        session.run_pipeline("{ import: \"lib.json\" }\nresult: a\nother: 1\n");
+        let diagnostic = |session: &testing::LspTestSession| {
+            session
+                .diagnostics()
+                .into_iter()
+                .find(|d| d.source.as_deref() == Some("eucalypt-pipeline"))
+                .expect("the pipeline fails")
+        };
+        let in_import = diagnostic(&session);
+        session.run_pipeline("result: 1\nother: ⟦ a: 1 ⟧\n");
+        let in_document = diagnostic(&session);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(in_document.range.start.line, 1, "{in_document:?}");
+        assert!(!in_document.message.contains("main.eu"), "{in_document:?}");
+        assert_eq!(in_import.range, lsp_types::Range::default());
+        assert!(
+            in_import.message.contains("lib.json:3:1: "),
+            "{}",
+            in_import.message
+        );
+    }
+
+    /// The message gives no more of an import error's place than is known: a TOML
+    /// file with a `nan` has no line, and a git import not fetched no file.
+    #[test]
+    fn an_import_error_without_a_place_does_not_invent_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("nan.toml"), "a = 1\nb = nan\n").unwrap();
+        let main = Url::from_file_path(dir.path().join("main.eu")).unwrap();
+        let mut session = testing::LspTestSession::new();
+        session.set_uri(main.as_str());
+        let mut message = |text: &str| {
+            session.run_pipeline(text);
+            session
+                .diagnostics()
+                .into_iter()
+                .find(|d| d.source.as_deref() == Some("eucalypt-pipeline"))
+                .expect("the pipeline fails")
+                .message
+        };
+        let in_toml = message("{ import: \"nan.toml\" }\nx: 1\n");
+        assert!(in_toml.contains("nan.toml: "), "{in_toml}");
+        assert!(!in_toml.contains("nan.toml:1"), "{in_toml}");
+        let commit = "0123456789012345678901234567890123456789";
+        let of_git = message(&format!(
+            "{{ import: {{ git: \"https://example.invalid/r\" commit: \"{commit}\" import: \"a.eu\" }} }}\nx: 1\n"
+        ));
+        assert!(of_git.contains("has not been fetched"), "{of_git}");
+        assert!(!of_git.contains("prelude"), "{of_git}");
     }
 
     /// A type warning located in an imported file must not be published on

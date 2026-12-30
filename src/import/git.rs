@@ -48,7 +48,7 @@ pub(crate) fn cache_base() -> Result<PathBuf, SourceError> {
     let home = dirs::home_dir().ok_or_else(|| {
         SourceError::InvalidSource(
             "cannot determine home directory for the cache".to_string(),
-            0,
+            None,
         )
     })?;
     Ok(home.join(".eu").join("cache"))
@@ -92,7 +92,7 @@ pub fn is_fetched(url: &str, commit: &str, path: &str) -> bool {
 ///   no `..`, and not the cached clone, `bare`.
 /// - `path` must stay inside the repository, and so inside the cache.
 fn check_git_import(url: &str, commit: &str, path: &str) -> Result<(), SourceError> {
-    let invalid = |message: String| Err(SourceError::InvalidSource(message, 0));
+    let invalid = |message: String| Err(SourceError::InvalidSource(message, None));
 
     if url.starts_with('-') {
         return invalid(format!("invalid git repository URL: {url:?}"));
@@ -159,7 +159,7 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
     // Clone the bare repository if needed.
     if !bare_dir.exists() {
         std::fs::create_dir_all(&bare_dir).map_err(|e| {
-            SourceError::InvalidSource(format!("cannot create git cache directory: {e}"), 0)
+            SourceError::InvalidSource(format!("cannot create git cache directory: {e}"), None)
         })?;
 
         let output = Command::new("git")
@@ -174,7 +174,7 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
             .current_dir(&bare_dir)
             .output()
             .map_err(|e| {
-                SourceError::InvalidSource(format!("failed to run git clone for {url}: {e}"), 0)
+                SourceError::InvalidSource(format!("failed to run git clone for {url}: {e}"), None)
             })?;
 
         if !output.status.success() {
@@ -185,7 +185,7 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
                     "git clone failed for {url}: {}",
                     String::from_utf8_lossy(&output.stderr).trim()
                 ),
-                0,
+                None,
             ));
         }
     }
@@ -196,7 +196,7 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
         .args(["show", &ref_arg])
         .current_dir(&bare_dir)
         .output()
-        .map_err(|e| SourceError::InvalidSource(format!("failed to run git show: {e}"), 0))?;
+        .map_err(|e| SourceError::InvalidSource(format!("failed to run git show: {e}"), None))?;
 
     if !output.status.success() {
         return Err(SourceError::InvalidSource(
@@ -204,19 +204,22 @@ pub fn resolve_git_import(url: &str, commit: &str, path: &str) -> Result<PathBuf
                 "path {path:?} not found in {url} at commit {commit}: {}",
                 String::from_utf8_lossy(&output.stderr).trim()
             ),
-            0,
+            None,
         ));
     }
 
     // Write the extracted content to the cache.
     if let Some(parent) = target_file.parent() {
         std::fs::create_dir_all(parent).map_err(|e| {
-            SourceError::InvalidSource(format!("cannot create cache directory for {path}: {e}"), 0)
+            SourceError::InvalidSource(
+                format!("cannot create cache directory for {path}: {e}"),
+                None,
+            )
         })?;
     }
 
     std::fs::write(&target_file, &output.stdout).map_err(|e| {
-        SourceError::InvalidSource(format!("cannot write cached file for {path}: {e}"), 0)
+        SourceError::InvalidSource(format!("cannot write cached file for {path}: {e}"), None)
     })?;
 
     Ok(target_file)

@@ -3796,10 +3796,10 @@ Expects the left side to equal the right side at runtime, returning
 result: 2 + 2 //= 4   # result: true
 ```
 
-### `//=>` (assert equals with metadata)
+### `//=>` (assert equals and return the value)
 
 Like `//=` but returns the asserted *value* (not a boolean) on
-success, and also attaches the assertion as metadata:
+success:
 
 ```eu
 checked: 2 + 2 //=> 4   # checked: 4
@@ -4291,6 +4291,66 @@ config:
 ```
 
 Note that `<<` merges nested blocks but replaces lists entirely.
+
+## Metadata in a Merge
+
+A block can carry metadata of its own. `left right`, `merge(left, right)` and
+`left << right` all combine the metadata of the two blocks, key by key. The
+right-hand block's wins where both have the same key:
+
+```eu
+left: { a: 1 } // { note: "left" size: :small }
+right: { b: 2 } // { note: "right" }
+both: meta(left right)
+deep: meta(left << right)
+one: meta(left { b: 2 })
+```
+
+```yaml
+left:
+  a: 1
+right:
+  b: 2
+both:
+  note: right
+  size: small
+deep:
+  note: right
+  size: small
+one:
+  note: left
+  size: small
+```
+
+All of a block's metadata counts, the doc string and other metadata of its
+declaration as well as a `//` on its value. So a merge with a block declared
+`:suppress`, on either side, is itself left out of the output. To show it,
+declare the result with `{ export: :normal }`:
+
+```eu
+` :suppress
+base: { a: 1 }
+
+hidden: { b: 2 } base
+
+` { export: :normal }
+shown: { b: 2 } base
+```
+
+```yaml
+shown:
+  b: 2
+  a: 1
+```
+
+Metadata that is not a block, such as the symbol in `{ a: 1 } // :draft`,
+cannot be combined. If both blocks have metadata and either's is not a block,
+the result has the right-hand block's alone. So if `base` is `:suppress`,
+`base { :draft b: 2 }` is written out, with the contents of `base`, because the
+symbol at the start of a block is metadata of that kind.
+
+The metadata of the values inside a block goes with each value. `<<` merges
+the values that both blocks have, so it combines their metadata too.
 
 ## Inspecting Blocks
 
@@ -5992,7 +6052,7 @@ Control the output format:
 | (default) | YAML |
 | `-j` | JSON |
 | `-x json` | JSON |
-| `-x toml` | TOML |
+| `-x toml` | TOML (of a block only) |
 | `-x edn` | EDN |
 | `-x text` | Plain text |
 
@@ -6830,6 +6890,36 @@ eu example.yaml
 result: hello world!
 ```
 
+A function is not data, so the output has no `greet`, with or without
+`!eu::suppress` on what holds it. An `!eu` expression that turns out to be a
+function is usually a mistake, such as a missing argument, so that gives a
+warning:
+
+```yaml,file=f.yaml
+x: 2
+double: !eu "(_ * x)"
+four: !eu double(2)
+```
+
+```sh,warns
+eu f.yaml
+```
+
+...will render as:
+
+```yaml
+x: 2
+four: 4
+```
+
+...with this on standard error:
+
+```text
+warning: the '!eu' value 'double' is a function, so the output leaves it out
+  ┌─ f.yaml:2:13
+...
+```
+
 ## The escape hatch
 
 Larger chunks of eucalypt syntax can be embedded using YAML's support
@@ -7299,7 +7389,28 @@ the named target (or `:main` target) is an IO action, that is run.
 
 Just embedding an IO action in a data structure is not sufficient to
 have it execute. It must either be the value of the top-level target
-of a program, or invoked in some way by that action.
+of a program, or invoked in some way by that action. Output leaves out a
+field whose value is an action that nothing performed, with a warning that
+names the field and shows where it is written:
+
+```eu,warns,file=f.eu
+version: 3
+commit: io.shell("git rev-parse HEAD")
+```
+
+```yaml
+version: 3
+```
+
+```text
+warning: the IO action 'commit' was not performed, so the output leaves it out
+  ┌─ f.eu:2:9
+...
+```
+
+To use its result, bind it in an `:io` block, as below, and return a block that
+holds it. Give a field that you mean to keep out of the output `:suppress`
+metadata, and there is no warning.
 
 The key monad functions `bind` and `return` are defined in the `io`
 namespace, along with several traditional monad combinators. This
@@ -7603,7 +7714,7 @@ target metadata. The test runner (`eu test`) skips these tests
 gracefully when `--allow-io` is not set, and runs the file's other targets.
 In the metadata of the file itself, `requires-io: true` skips the whole file:
 
-```eu,io,file=hello.eu
+```eu,io,warns,file=hello.eu
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec(["echo", "hello"]) }.(
@@ -8898,7 +9009,7 @@ The checker assigns precise types to list literals:
 | `[]`            | `List(Never)`         | Empty — `head` on this warns           |
 | `[42]`          | `Tuple([number])`     | 1–16 elements → Tuple with element types |
 | `[42, "hello"]` | `Tuple([number, string])` | Heterogeneous; `head` gives `number` |
-| `[e1..e17, ...]`| `NonEmpty([T])`       | >16 elements → non-empty homogeneous   |
+| `[e1..e17, ...]`| `[T1, ..., T16, T…]`  | >16 elements → the first 16 types, then that of the rest |
 
 `cons(h, t)` and `h ‖ t` both return a `NonEmpty` list, of the types of `h` and
 of the items of `t`.
@@ -8927,6 +9038,20 @@ discriminate: ...
 ```eu,notest
 [42, "hello"] head       # type: number
 [42, "hello"] tail head  # type: string
+```
+
+The type of a list, `[T]`, does not say how long the list is. So a list is
+accepted where a tuple is wanted if its items suit, and a wrong length is found
+only when the program runs. The type of a literal tells its length, so one of the
+wrong length warns:
+
+```eu,notest
+` { type: s"(number, number) -> number" }
+gap(p): (p second) - (p first)
+
+[1, 5] map(inc) gap       # accepted: [number] may be a pair
+[1, 5, 9] gap             # warning: found (number, number, number)
+["a", "b"] map(identity) gap   # warning: found ["a" | "b"]
 ```
 
 The named pair accessors `first`/`key` (index 0) and `second`/`value` (index 1)
@@ -9401,6 +9526,23 @@ annotated as total:
 ` { type: s"number" }
 result: [1, 2, 3] nth(0)   # warning: expected number, found number!
 ```
+
+The prelude is annotated, so a parameter such as the `number` of `inc` is such a
+position. A type variable is not: in a call it stands for any type, `T!`
+included, and the result is then a `T!` too.
+
+```eu,notest
+xs: [1, 2, 3]
+same: xs nth(0) identity   # no warning: identity is a → a, so this is a number!
+next: xs nth(0) inc        # warning: expected number, found number!
+```
+
+In the body of your own function, a type variable of its annotation stands for a
+type that the caller chooses, so `xs nth(0)` as the body of an `[a] → a` warns.
+A `T!` inside a list is found where a call wants, say, a `[number]`, but not under an
+annotation: `cons(xs nth(0), xs)` as the body of an `[a] → [a]` does not warn.
+
+`xs !! 0` does not warn: the type of `!!` leaves out that it may fail.
 
 Functions that A6 made total by input refinement (`head`/`tail` require
 `NonEmpty([a])`) are **not** partial — they keep their total types.
@@ -10333,9 +10475,6 @@ specs and deliberately differs on closed ones.
 
 # Advent of Code
 
-<!-- The examples marked `warns` print false or doubtful type warnings:
-unmark them once eu-xind0.27 is settled. -->
-
 This chapter is a cookbook for solving [Advent of Code](https://adventofcode.com)
 puzzles in eucalypt: how to lay out a day, parse the input, work with grids,
 search, memoise, iterate, and find out why a solution is slow. Each recipe
@@ -10364,7 +10503,7 @@ Write the solution as functions of that list, then give each part a target
 that imports the real input, and add a `test` target that checks the
 worked example:
 
-```eu,warns,file=day01.eu
+```eu,file=day01.eu
 ` "the two columns of numbers in `lines`"
 columns(lines): lines map(str.matches-of("\d+") ; map(num)) transpose
 
@@ -10383,7 +10522,7 @@ test: {
 answer-1: input part-1
 ```
 
-```sh,warns
+```sh
 eu test day01.eu            # check the worked example
 eu day01.eu -t part-1       # solve part 1 with your input
 eu check day01.eu           # type-check without running
@@ -10405,7 +10544,7 @@ eu input=inputs/day01.txt -e 'input map(str.len) max-of'
 The same check, with the example inline rather than in a file, looks like
 this:
 
-```eu,warns
+```eu
 ` "the two columns of numbers in `lines`"
 columns(lines): lines map(str.matches-of("\d+") ; map(num)) transpose
 
@@ -10761,7 +10900,7 @@ than building up unevaluated sums. These stones split when they have an
 even number of digits; after 75 steps there are 65 trillion of them, but
 only 54 distinct numbers:
 
-```eu,warns
+```eu
 ` "the stones that stone `x` becomes in one step"
 blink-stone(x): {
   s: str.of(x)
@@ -10787,7 +10926,7 @@ blink(counts): counts dict.to-list foldl(add-children, dict.empty)
 one(x): [x, 1]
 
 ` "the number of stones after `n` steps from the list `xs`"
-stones(n, xs): iterate(blink, xs map(one) dict.of) nth(n) dict.values sum
+stones(n, xs): (iterate(blink, xs map(one) dict.of) !! n) dict.values sum
 
 short: stones(25, [125, 17]) //=> 55312
 long: stones(75, [125, 17]) //=> 65601038650482
@@ -10927,7 +11066,7 @@ final: times(+ 3, 100000, 0) //=> 300000
 Or skip the hand-written loop: `iterate` evaluates each element as its cell
 is reached, so `iterate(f, x) nth(n)` runs in constant stack too:
 
-```eu,warns
+```eu
 final: iterate(+ 3, 0) nth(100000) //=> 300000
 ```
 
@@ -11253,12 +11392,11 @@ diagnostic to stderr on failure:
 result: 2 + 2 //= 4  # returns true; on failure, returns false and prints to stderr
 ```
 
-The `//=>` operator asserts equality and panics on failure, also storing the
-assertion as metadata:
+The `//=>` operator asserts equality and panics on failure, and otherwise
+returns the value it checked:
 
 ```eu
 checked: 2 + 2 //=> 4
-m: meta(checked)  # contains the assertion
 ```
 
 The `//!` operator tests that a value is `true`, returning a boolean and
@@ -14793,6 +14931,7 @@ The `check` subcommand runs the type checker without evaluating:
 eu check file.eu             # report type annotation warnings
 eu check --strict file.eu    # treat warnings as errors (exit 1 if any)
 eu check a.eu b.eu           # check both in full, b.eu using a.eu's names
+eu check -L lib file.eu      # look for imports in lib too, as a run does
 ```
 
 Every declaration in the files named, and in the files of yours that they
@@ -15389,6 +15528,9 @@ date_label: "2023-01-15"
 
 ## TOML and EDN import features
 
+- The keys of a TOML table and of an EDN map are names in scope, as those of
+  YAML and JSON are: with `config.toml` as an input, `database.port` is the
+  `port` in its `[database]`.
 - TOML dates and date-times become ZDT expressions, as YAML timestamps do. A
   time with no date, such as `07:32:00`, is a string.
 - An EDN `#inst` becomes a ZDT expression.
@@ -15458,9 +15600,25 @@ Every format writes the keys of a block in the order the block has them, except
 that TOML puts a block's plain values first, then its lists of blocks, then its
 blocks.
 
+A TOML document is a table, so TOML output needs a block at the top: a list, a
+number or any other value is an error, also in `render-as(:toml)`. Give it a
+name, as in `{ value: … }`.
+
 A date-time is written in ISO 8601 form, such as `2024-03-15T14:30:00+01:00`:
 as a date-time where the format has one (YAML, TOML, EDN and eucalypt), and
 as text in JSON, HTML and plain text.
+
+Every format writes a float with a decimal point or an exponent, `1.0` for a
+whole one, so that it reads back as a float. An integer has neither.
+
+Output leaves out a field whose value is a function. If the value is an IO
+action that nothing performed, or a YAML file gives it with an `!eu` tag, a
+warning on standard error names the field and shows where it is written.
+There is no warning if the field's metadata has `export: :suppress`. Nor is
+there if `eu` would have to evaluate the metadata to find out: if it is the
+result of a function or a merge, for example. If a deep merge (`<<`) combines
+two values of the field, the warning shows no place, and there is none for an
+`!eu` function.
 
 EDN output writes a symbol as a keyword (`:name`), or as a string if that
 could not be read back. A keyword cannot hold a space, for example. EDN
@@ -17690,6 +17848,10 @@ the LHS bindings:
   replace those in `a`
 - `deep-merge(a, b)` / `a << b` — recursively merges nested blocks,
   but lists are still replaced entirely
+- Both, and catenation (`a b`), combine all the metadata of `a` and `b`, doc
+  strings and `:suppress` included, key by key; `b` wins. Metadata that is
+  not a block cannot be combined: then that of `b` stands alone, or that of
+  `a` if `b` has none
 
 ### 5.7 has Takes a Symbol, Not a String
 
