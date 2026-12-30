@@ -2,7 +2,7 @@
 
 In this chapter you will learn:
 
-- How to attach metadata to a value and read it back
+- How to attach metadata to a value, read it back and remove it
 - What metadata on a declaration does
 - How to write YAML tags
 - How to state the version of `eu` that a file needs
@@ -55,6 +55,21 @@ y: 1
 result:
   a: 1
   b: 2
+```
+
+## Removing Metadata
+
+`without-meta` gives a value with none of its metadata, however many layers
+it has:
+
+```eu
+x: 1 // { a: 1 } // { b: 2 }
+result: x without-meta meta
+```
+
+```yaml
+x: 1
+result: {}
 ```
 
 ## Declaration Metadata
@@ -118,7 +133,8 @@ info: {
 ## Key Concepts
 
 - `//` attaches hidden information to a value, and `meta` retrieves it
-- `//<<` deep-merges more metadata onto what is there
+- `//<<` deep-merges more metadata onto what is there, and
+  `without-meta` removes it all
 - Metadata before a declaration, after a backtick, tells eucalypt how to
   treat it
 - A `tag` key renders as a YAML tag

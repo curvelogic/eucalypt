@@ -3832,6 +3832,9 @@ shown:
   a: 1
 ```
 
+To merge the contents of `base` with none of its metadata, use
+`without-meta`: `{ b: 2 } (base without-meta)`.
+
 Metadata that is not a block, such as the symbol in `{ a: 1 } // :draft`,
 cannot be combined. If both blocks have metadata and either's is not a block,
 the result has the right-hand block's alone. So if `base` is `:suppress`,
@@ -5706,7 +5709,7 @@ details on bracket pair definitions with `:monad` metadata.
 
 In this chapter you will learn:
 
-- How to attach metadata to a value and read it back
+- How to attach metadata to a value, read it back and remove it
 - What metadata on a declaration does
 - How to write YAML tags
 - How to state the version of `eu` that a file needs
@@ -5759,6 +5762,21 @@ y: 1
 result:
   a: 1
   b: 2
+```
+
+## Removing Metadata
+
+`without-meta` gives a value with none of its metadata, however many layers
+it has:
+
+```eu
+x: 1 // { a: 1 } // { b: 2 }
+result: x without-meta meta
+```
+
+```yaml
+x: 1
+result: {}
 ```
 
 ## Declaration Metadata
@@ -5822,7 +5840,8 @@ info: {
 ## Key Concepts
 
 - `//` attaches hidden information to a value, and `meta` retrieves it
-- `//<<` deep-merges more metadata onto what is there
+- `//<<` deep-merges more metadata onto what is there, and
+  `without-meta` removes it all
 - Metadata before a declaration, after a backtick, tells eucalypt how to
   treat it
 - A `tag` key renders as a YAML tag
@@ -11455,10 +11474,10 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
-- [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
+- [Metadata](metadata.md) -- metadata and assertion functions (5 entries)
 - [IO](io.md) -- environment, time, argument access, and monad utility (36 entries)
 
-*468 documented entries in total.*
+*469 documented entries in total.*
 
 ## Standard Libraries
 
@@ -12616,6 +12635,7 @@ import declarations, operator definitions, and testing assertions.
 | `with-meta` | Add metadata block `m` to expression `e` |
 | `meta` | Retrieve expression metadata for `e`, combining every stacked metadata layer. Block layers merge, outer winning; a non-block layer is opaque and stands alone |
 | `raw-meta` | Retrieve the outermost metadata layer of e alone, without recursing into inner layers and so without merging |
+| `without-meta` | Return `e` with every layer of its metadata removed. Metadata on the values inside a block or list stays |
 | `merge-meta(m, e)` | Merge block `m` into `e`'s metadata |
 
 ## Documentation Metadata
@@ -12679,6 +12699,43 @@ Note that the built-in monadic tags (`:io`, `:for`, `:let`, `:random`,
 `:state`) never reach the runtime this way — the desugarer consumes
 them and rewrites the block into a bind chain, so the resulting value
 has no metadata at all.
+
+### Removing Metadata
+
+`without-meta` returns a value with every layer of its metadata removed,
+those of its declaration included. An empty `// {}` does not do that: it
+adds a layer, and leaves the others beneath it.
+
+```eu
+` { doc: "documented" }
+timeout: 7 // { unit: :seconds }
+
+bare: timeout without-meta meta     # {}
+covered: (timeout // {}) meta       # { unit: :seconds, doc: "documented" }
+
+RESULT: bare = {} ∧ (covered.unit = :seconds)
+```
+
+So a copy of a `:suppress` declaration is written out, and one of a tagged
+value has no tag:
+
+```eu
+` :suppress
+base: { host: "localhost" port: 80 // { tag: "!Port" } }
+
+shown: base without-meta
+port: base.port without-meta
+```
+
+```yaml
+shown:
+  host: localhost
+  port: !Port 80
+port: 80
+```
+
+As `shown` has it, metadata on the values inside a block or list belongs to
+those values, and stays.
 
 ### Common Metadata Keys
 
@@ -18508,6 +18565,11 @@ expected and actual values.
 |----------|-------------|
 | `e // m` | Attach metadata block `m` to value `e` |
 | `e //<< m` | Merge `m` into existing metadata of `e` |
+
+`meta(e)` gives all the metadata of `e`. `without-meta(e)` gives `e` with
+every layer removed, so a copy of a `:suppress` declaration is written out
+and one of a tagged value has no tag; `e // {}` removes nothing. Metadata on
+the values inside `e` stays.
 
 **Debug intrinsics** (low-level BIFs for diagnostics and test infrastructure):
 

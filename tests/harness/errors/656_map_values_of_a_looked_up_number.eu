@@ -1,0 +1,4 @@
+cfg: { port: 42 }
+
+` "the same through a prelude function, where the location is borrowed from the trace"
+r: cfg.port map-values(_ + 1)

@@ -2220,6 +2220,11 @@ expected and actual values.
 | `e // m` | Attach metadata block `m` to value `e` |
 | `e //<< m` | Merge `m` into existing metadata of `e` |
 
+`meta(e)` gives all the metadata of `e`. `without-meta(e)` gives `e` with
+every layer removed, so a copy of a `:suppress` declaration is written out
+and one of a tagged value has no tag; `e // {}` removes nothing. Metadata on
+the values inside `e` stays.
+
 **Debug intrinsics** (low-level BIFs for diagnostics and test infrastructure):
 
 | BIF | Signature | Description |

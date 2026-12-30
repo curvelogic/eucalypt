@@ -1,0 +1,4 @@
+cfg: { port: 42 }
+
+` "the lookup in the argument worked, so no note blames its dot"
+r: elements(cfg.port)

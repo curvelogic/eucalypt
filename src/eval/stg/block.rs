@@ -21,6 +21,7 @@ use crate::{
             symbol::SymbolId,
             syntax::{Native, Ref},
         },
+        types::IntrinsicType,
     },
 };
 
@@ -28,7 +29,7 @@ use super::constant::KEmptyList;
 use super::{
     eq::Eq,
     panic::Panic,
-    support::{call, data_list_arg, machine_return_bool},
+    support::{call, data_list_arg, machine_return_bool, wrong_type},
     syntax::{
         dsl::{self},
         LambdaForm, StgSyn,
@@ -345,14 +346,30 @@ impl CustomWrapper for Elements {
                         DataConstructor::Block.tag(), // [list index]  [map_list] [block]
                         app(lref(2), vec![lref(0), lref(2)]),
                     )],
-                    call::bif::panic(str("elements called on non-block")),
+                    // Not a block: the intrinsic itself says what was found.
+                    app_bif(self.bif_index(), vec![lref(0)]),
                 ),
             ),
         )
     }
 }
 
-impl StgIntrinsic for Elements {}
+impl StgIntrinsic for Elements {
+    /// The wrapper takes a block apart itself, so this runs only for an
+    /// argument that is not one, and reports it. A failed `.` lookup never
+    /// comes here, so the error carries no advice about `.`.
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        let value = machine.resolve_closure(view, &args[0])?;
+        let block = IntrinsicType::Record(Default::default());
+        Err(wrong_type(machine, view, &value, block))
+    }
+}
 
 impl CallGlobal1 for Elements {}
 

@@ -36,7 +36,7 @@ evaluation and purely functional semantics.
 ## Further Topics
 
 - [Operators](https://eucalypt.curvelogic.info/docs/guide/operators/): Custom binary/prefix/postfix operators, precedence, associativity, assertion operators, metadata operator, deep merge, and functor map
-- [Metadata](https://eucalypt.curvelogic.info/docs/guide/metadata/): Attaching and reading metadata, metadata on declarations, YAML tags, and version assertions
+- [Metadata](https://eucalypt.curvelogic.info/docs/guide/metadata/): Attaching, reading and removing metadata, metadata on declarations, YAML tags, and version assertions
 - [Navigating Nested Data](https://eucalypt.curvelogic.info/docs/guide/navigating-nested-data/): Safe key access with `~`, type predicates, shape checks with `match?`, and searching at any depth with `deep-find` and `deep-query`
 - [Lenses](https://eucalypt.curvelogic.info/docs/guide/lenses/): What a lens and a traversal are, `view`/`over`/`to-list-of`/`parts-of`, and composing optics with `∘` and `‹›`
 - [Dicts](https://eucalypt.curvelogic.info/docs/guide/dicts/): The persistent dictionary ordered by key, and its use as a lookup table and priority queue
@@ -71,7 +71,7 @@ evaluation and purely functional semantics.
 - [Calendar](https://eucalypt.curvelogic.info/docs/reference/prelude/calendar/): 8 date-time functions for creating, parsing, formatting, and decomposing ZDT values
 - [Sets](https://eucalypt.curvelogic.info/docs/reference/prelude/sets/): 21 set operations including from-list, to-list, add, remove, contains, union, intersect, diff and subset?, with the operators ∪, ∩, ∖, ⊆ and ⊇
 - [Random Numbers](https://eucalypt.curvelogic.info/docs/reference/prelude/random/): 15 entries in the monadic random namespace — stream, int, float, choice, shuffle, sample, and derived combinators
-- [Metadata](https://eucalypt.curvelogic.info/docs/reference/prelude/metadata/): 4 metadata functions — with-meta, meta, raw-meta, and merge-meta
+- [Metadata](https://eucalypt.curvelogic.info/docs/reference/prelude/metadata/): 5 metadata functions — with-meta, meta, raw-meta, without-meta, and merge-meta
 - [IO](https://eucalypt.curvelogic.info/docs/reference/prelude/io/): 80 IO bindings including io.env, io.args, io.random, eu.build, and eu.requires
 - [Type Checking Reference](https://eucalypt.curvelogic.info/docs/reference/type-checking/): The whole type language, and how the checker treats operators, IO, monadic blocks, lenses, aliases, narrowing and runtime type reflection
 - [CLI Reference](https://eucalypt.curvelogic.info/docs/reference/cli/): Complete command line reference including subcommands, inputs, outputs, evaluands, targets, formatting, LSP, and debugging
