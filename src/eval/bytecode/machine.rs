@@ -6096,6 +6096,10 @@ impl IntrinsicMachine for BcBifContext<'_, '_> {
         }
     }
 
+    fn forked(&mut self) {
+        self.heap.forked();
+    }
+
     fn arg(&self, i: usize) -> Result<Ref, ExecutionError> {
         self.state
             .bif_frames

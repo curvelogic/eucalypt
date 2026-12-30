@@ -326,8 +326,7 @@ fn walks_meet_an_improper_list() {
 /// `force_field` evaluates a field once and roots the result, collecting
 /// first where the mode says so.
 ///
-/// Fault injection: `forced_field` not polling, or reading the value before
-/// it polls, fails this test.
+/// Fault injection: `forced_field` not polling fails this test.
 #[test]
 fn force_field_collects_and_roots() {
     let (mut m, cell) = cons_over_thunk(dsl::atom(dsl::str("head")));
@@ -351,8 +350,7 @@ fn force_field_collects_and_roots() {
 /// `force` evaluates what `field` read without writing it back, and collects
 /// first where the mode says so.
 ///
-/// Fault injection: `forced` not polling, or reading the value before it
-/// polls, fails this test.
+/// Fault injection: `forced` not polling fails this test.
 #[test]
 fn force_collects_and_roots() {
     let (mut m, cell) = cons_over_thunk(dsl::atom(dsl::str("head")));
@@ -441,8 +439,7 @@ fn allocate_past_the_limit(keep: bool) -> (BytecodeMachine<'static>, Result<(), 
 /// and may make many times the heap limit of it.
 ///
 /// Fault injection: `alloc_poll` doing nothing fails this test (the call is
-/// refused its next allocation at the limit), and so does `note_alloc_poll`
-/// leaving the call's own count as it was.
+/// refused its next allocation at the limit).
 #[test]
 fn a_call_may_make_more_garbage_than_the_limit() {
     let (m, result) = allocate_past_the_limit(false);

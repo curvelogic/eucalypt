@@ -457,6 +457,10 @@ costs two comparisons unless the volume allocated has moved since the last
 poll, about once in 32 KiB, and then it asks the ordinary collection policy
 and heap limit.
 
+A `par-map` worker is a forked process that shares the parent's memory until
+it writes to it, and a collection writes to all of it. So a worker counts
+towards its first collection only what it allocates itself (`Heap::forked`).
+
 Test a `Rooted` built-in with `EU_GC_INTRINSIC_COLLECT=1`, which collects at
 every such point (`docs/development/debugging.md`): give each module a fixture
 run in that mode that also asserts how many collections there were, as

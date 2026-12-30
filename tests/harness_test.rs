@@ -5382,11 +5382,10 @@ pub fn test_pp_gc_collects_during_par_map() {
 /// bare numbers it can be worked out, so a driver that stopped collecting at
 /// any one of its points fails.
 ///
-/// Fault injection, each fault failing this test: `NoCollect::peek` reading a
-/// copy of the slot that the collector does not update; `Root` not traced, or
-/// not updated; no poll in `Cx::alloc`, `Cx::force` or `Cx::force_field`; a
-/// builder in `deserialise_value` given a pointer read before the last
-/// allocation.
+/// Fault injection, each fault failing this test: no poll in `Cx::alloc_into`,
+/// `Cx::force` or `Cx::force_field`; `Cx::force` or `Cx::force_field` reading
+/// the value before it polls; a builder in `deserialise_value` given a pointer
+/// read before the last allocation.
 #[test]
 pub fn test_pp_gc_collects_while_building_result() {
     let fixture = "tests/harness/testdata/pp_collect_fixture.eu";

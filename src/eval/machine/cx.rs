@@ -532,6 +532,11 @@ impl<'f> Cx<'f, '_> {
         self.machine.annotation()
     }
 
+    /// Say that this process has just been forked, to do part of the work.
+    pub fn forked(&mut self) {
+        self.machine.forked();
+    }
+
     // ── Rooting ─────────────────────────────────────────────────────
 
     /// Root something read out of the heap.

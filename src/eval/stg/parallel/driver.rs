@@ -278,6 +278,7 @@ fn try_parallel(
         // sequential re-run in the parent, which consumes the producer
         // correctly — so `par-*` stays a transparent advisory.
         crate::eval::stg::stream::enter_parallel_worker();
+        cx.forked();
         let (start, end) = chunk_bounds(n, w, wi);
         let mut writer = arena.writer(wi);
         let mut buf = Vec::new();

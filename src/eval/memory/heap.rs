@@ -2494,6 +2494,18 @@ impl Heap {
                 && self.footprint_blocks() > self.footprint_trigger_blocks.get())
     }
 
+    /// Start counting towards the next collection again, in a process forked
+    /// to do part of the work. What the parent had allocated by then is in
+    /// memory the two share. A collection here would write to all of it, and
+    /// so copy it, to free garbage that costs the child nothing. The checks
+    /// under a limit are unchanged.
+    pub fn forked(&self) {
+        // SAFETY: Read-only access to heap state. Single-threaded, Heap owns state.
+        let since = unsafe { (*self.state.get()).blocks_since_gc() };
+        self.gc_trigger_blocks
+            .set(self.gc_trigger_blocks.get().saturating_add(since));
+    }
+
     /// Blocks the heap holds from the system (see
     /// [`HeapState::blocks_held`]).
     pub fn blocks_held(&self) -> usize {
@@ -4055,6 +4067,22 @@ pub mod tests {
         }
     }
 
+    /// A forked process collects once it has itself allocated the volume that
+    /// brings on a collection, however near to it the parent was.
+    ///
+    /// Fault injection: `forked` doing nothing fails this test.
+    #[test]
+    fn a_forked_process_counts_its_own_allocation() {
+        let heap = Heap::new();
+        let trigger = heap.gc_trigger_blocks();
+        grow_to(&heap, trigger - 1).unwrap();
+        heap.forked();
+        grow_to(&heap, 2 * trigger - 2).unwrap();
+        assert!(!heap.policy_requires_collection());
+        grow_to(&heap, 2 * trigger).unwrap();
+        assert!(heap.policy_requires_collection());
+    }
+
     /// eu-oaz72.4: large objects count towards allocation volume.
     #[test]
     fn test_large_objects_count_towards_volume() {
@@ -4234,6 +4262,23 @@ pub mod tests {
         let suspended = heap.suspend_call();
         heap.record_collection();
         heap.resume_call(suspended);
+        grow_to(&heap, 90).unwrap();
+        assert!(grow_to(&heap, 100).is_err());
+        heap.leave_call(call);
+    }
+
+    /// The volume allocated starts again at a collection, so a call that began
+    /// with a good deal allocated would otherwise be let off that much.
+    ///
+    /// Fault injection: `note_alloc_poll` leaving `call_start_lines` alone
+    /// fails this test.
+    #[test]
+    fn a_collection_restarts_the_count_of_a_call_that_polls() {
+        let heap = Heap::with_limit(1); // 32 blocks
+        grow_to(&heap, 60).unwrap();
+        let call = heap.enter_call();
+        heap.record_collection();
+        heap.note_alloc_poll();
         grow_to(&heap, 90).unwrap();
         assert!(grow_to(&heap, 100).is_err());
         heap.leave_call(call);

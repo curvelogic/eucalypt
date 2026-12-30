@@ -339,6 +339,10 @@ pub trait IntrinsicMachine {
     /// `EU_GC_INTRINSIC_COLLECT=N` set, every Nth call collects.
     fn alloc_poll(&mut self) -> Result<(), ExecutionError>;
 
+    /// Tell the heap that this process has just been forked from another
+    /// ([`Heap::forked`](crate::eval::memory::heap::Heap::forked)).
+    fn forked(&mut self);
+
     /// Argument `i` of the running built-in, as the last collection left it.
     fn arg(&self, i: usize) -> Result<Ref, ExecutionError>;
 
