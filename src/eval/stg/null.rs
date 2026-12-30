@@ -1,9 +1,7 @@
 //! The NULL built-in for exporting null
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::machine::intrinsic::{Const, StgIntrinsic},
-};
+use crate::eval::intrinsics::CustomWrapper;
+use crate::eval::machine::intrinsic::{Const, StgIntrinsic};
 
 use super::syntax::{
     dsl::{unit, value},
@@ -13,14 +11,12 @@ use super::syntax::{
 /// A constant for NULL
 pub struct Null;
 
-impl StgIntrinsic for Null {
-    fn name(&self) -> &str {
-        "NULL"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Null {
+    fn custom_wrapper(&self) -> LambdaForm {
         value(unit())
     }
 }
+
+impl StgIntrinsic for Null {}
 
 impl Const for Null {}

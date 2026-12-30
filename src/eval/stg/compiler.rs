@@ -19,7 +19,7 @@ use codespan_reporting::files::SimpleFiles;
 use thiserror::Error;
 
 use super::{
-    block::{lookup_fail, LookupOr},
+    block::{lookup_fail, LookupOrUnboxed},
     constant::KEmptyList,
     optimiser,
     render::{Render, RenderDoc},
@@ -31,7 +31,6 @@ use super::{
 };
 use crate::eval::intrinsics::IntrinsicIndex;
 use crate::eval::machine::intrinsic::CallGlobal3;
-use crate::eval::stg::runtime::NativeVariant;
 
 /// The most parameters a function may have, and the most arguments one call
 /// may pass: the engine holds both counts in a byte.
@@ -2223,8 +2222,7 @@ impl<'rt> Compiler<'rt> {
         // LookupOr fallback path builds an OrdMap index lazily on
         // first miss, amortising the cost over subsequent lookups on
         // the same block.
-        let lookup_or_stg =
-            LookupOr(NativeVariant::Unboxed).global(dsl::sym(key), dft, obj.clone());
+        let lookup_or_stg = LookupOrUnboxed.global(dsl::sym(key), dft, obj.clone());
         let ann_stg = if self.generate_annotations() && annotation.is_valid() {
             dsl::ann(annotation, lookup_or_stg)
         } else {

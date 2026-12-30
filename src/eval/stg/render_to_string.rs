@@ -152,10 +152,6 @@ impl Emitter for OwnedCaptureEmitter {
 pub struct RenderToString;
 
 impl StgIntrinsic for RenderToString {
-    fn name(&self) -> &str {
-        "RENDER_TO_STRING"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

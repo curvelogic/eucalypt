@@ -1,5 +1,6 @@
 //! Intrinsics for arithmetic functions
 
+use crate::eval::intrinsics::{CustomWrapper, TableRow};
 use std::rc::Rc;
 
 use num_bigint::BigUint;
@@ -265,15 +266,13 @@ fn array_or_number_binop(
 /// ADD(l, r) - add l to r
 pub struct Add;
 
-impl StgIntrinsic for Add {
-    fn name(&self) -> &str {
-        "ADD"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Add {
+    fn custom_wrapper(&self) -> LambdaForm {
         arithmetic_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Add {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -290,15 +289,13 @@ impl CallGlobal2 for Add {}
 /// SUB(l, r) - sub r from l
 pub struct Sub;
 
-impl StgIntrinsic for Sub {
-    fn name(&self) -> &str {
-        "SUB"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Sub {
+    fn custom_wrapper(&self) -> LambdaForm {
         arithmetic_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Sub {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -315,15 +312,13 @@ impl CallGlobal2 for Sub {}
 /// MUL(l, r) - multiply l by r
 pub struct Mul;
 
-impl StgIntrinsic for Mul {
-    fn name(&self) -> &str {
-        "MUL"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Mul {
+    fn custom_wrapper(&self) -> LambdaForm {
         arithmetic_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Mul {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -340,15 +335,13 @@ impl CallGlobal2 for Mul {}
 /// DIV(l, r) - floor division (rounds toward negative infinity, always integer)
 pub struct Div;
 
-impl StgIntrinsic for Div {
-    fn name(&self) -> &str {
-        "DIV"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Div {
+    fn custom_wrapper(&self) -> LambdaForm {
         arithmetic_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Div {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -366,10 +359,6 @@ impl CallGlobal2 for Div {}
 pub struct Mod;
 
 impl StgIntrinsic for Mod {
-    fn name(&self) -> &str {
-        "MOD"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -551,15 +540,13 @@ fn ordered_cmp(
 /// GT(l, r) l > r
 pub struct Gt;
 
-impl StgIntrinsic for Gt {
-    fn name(&self) -> &str {
-        "GT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Gt {
+    fn custom_wrapper(&self) -> LambdaForm {
         comparison_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Gt {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -577,15 +564,13 @@ impl CallGlobal2 for Gt {}
 /// GTE(l, r) l >= r
 pub struct Gte;
 
-impl StgIntrinsic for Gte {
-    fn name(&self) -> &str {
-        "GTE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Gte {
+    fn custom_wrapper(&self) -> LambdaForm {
         comparison_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Gte {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -603,15 +588,13 @@ impl CallGlobal2 for Gte {}
 /// LT(l, r) l < r
 pub struct Lt;
 
-impl StgIntrinsic for Lt {
-    fn name(&self) -> &str {
-        "LT"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Lt {
+    fn custom_wrapper(&self) -> LambdaForm {
         comparison_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Lt {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -629,15 +612,13 @@ impl CallGlobal2 for Lt {}
 /// LTE(l, r) l <= r
 pub struct Lte;
 
-impl StgIntrinsic for Lte {
-    fn name(&self) -> &str {
-        "LTE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Lte {
+    fn custom_wrapper(&self) -> LambdaForm {
         comparison_wrapper(self.index())
     }
+}
 
+impl StgIntrinsic for Lte {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -656,10 +637,6 @@ impl CallGlobal2 for Lte {}
 pub struct Ceil;
 
 impl StgIntrinsic for Ceil {
-    fn name(&self) -> &str {
-        "CEILING"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -677,10 +654,6 @@ impl CallGlobal1 for Ceil {}
 pub struct Floor;
 
 impl StgIntrinsic for Floor {
-    fn name(&self) -> &str {
-        "FLOOR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -724,10 +697,6 @@ fn round_with(
 pub struct Round;
 
 impl StgIntrinsic for Round {
-    fn name(&self) -> &str {
-        "ROUND"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -746,10 +715,6 @@ impl CallGlobal1 for Round {}
 pub struct Trunc;
 
 impl StgIntrinsic for Trunc {
-    fn name(&self) -> &str {
-        "TRUNC"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -773,10 +738,6 @@ impl CallGlobal1 for Trunc {}
 pub struct Pow;
 
 impl StgIntrinsic for Pow {
-    fn name(&self) -> &str {
-        "POW"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -862,10 +823,6 @@ impl CallGlobal2 for Pow {}
 pub struct PreciseDiv;
 
 impl StgIntrinsic for PreciseDiv {
-    fn name(&self) -> &str {
-        "PDIV"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -883,10 +840,6 @@ impl CallGlobal2 for PreciseDiv {}
 pub struct Quot;
 
 impl StgIntrinsic for Quot {
-    fn name(&self) -> &str {
-        "QUOT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -904,10 +857,6 @@ impl CallGlobal2 for Quot {}
 pub struct Rem;
 
 impl StgIntrinsic for Rem {
-    fn name(&self) -> &str {
-        "REM"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1090,10 +1039,6 @@ fn return_residue(
 pub struct MulMod;
 
 impl StgIntrinsic for MulMod {
-    fn name(&self) -> &str {
-        "MULMOD"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1115,10 +1060,6 @@ impl CallGlobal3 for MulMod {}
 pub struct PowMod;
 
 impl StgIntrinsic for PowMod {
-    fn name(&self) -> &str {
-        "POWMOD"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1149,10 +1090,6 @@ impl CallGlobal3 for PowMod {}
 pub struct ModInv;
 
 impl StgIntrinsic for ModInv {
-    fn name(&self) -> &str {
-        "MODINV"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1227,10 +1164,6 @@ fn log_argument(
 pub struct Ln;
 
 impl StgIntrinsic for Ln {
-    fn name(&self) -> &str {
-        "LN"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1249,10 +1182,6 @@ impl CallGlobal1 for Ln {}
 pub struct Log2;
 
 impl StgIntrinsic for Log2 {
-    fn name(&self) -> &str {
-        "LOG2"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1271,10 +1200,6 @@ impl CallGlobal1 for Log2 {}
 pub struct Log10;
 
 impl StgIntrinsic for Log10 {
-    fn name(&self) -> &str {
-        "LOG10"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1294,10 +1219,6 @@ impl CallGlobal1 for Log10 {}
 pub struct Exp;
 
 impl StgIntrinsic for Exp {
-    fn name(&self) -> &str {
-        "EXP"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1327,10 +1248,6 @@ impl CallGlobal1 for Exp {}
 pub struct Sqrt;
 
 impl StgIntrinsic for Sqrt {
-    fn name(&self) -> &str {
-        "SQRT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1435,10 +1352,6 @@ fn ilog_operand(
 pub struct ILog;
 
 impl StgIntrinsic for ILog {
-    fn name(&self) -> &str {
-        "ILOG"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1483,10 +1396,6 @@ fn require_i64(n: &Number, smid: crate::common::sourcemap::Smid) -> Result<i64, 
 pub struct BitAnd;
 
 impl StgIntrinsic for BitAnd {
-    fn name(&self) -> &str {
-        "BITAND"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1508,10 +1417,6 @@ impl CallGlobal2 for BitAnd {}
 pub struct BitOr;
 
 impl StgIntrinsic for BitOr {
-    fn name(&self) -> &str {
-        "BITOR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1533,10 +1438,6 @@ impl CallGlobal2 for BitOr {}
 pub struct BitXor;
 
 impl StgIntrinsic for BitXor {
-    fn name(&self) -> &str {
-        "BITXOR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1558,10 +1459,6 @@ impl CallGlobal2 for BitXor {}
 pub struct BitNot;
 
 impl StgIntrinsic for BitNot {
-    fn name(&self) -> &str {
-        "BITNOT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1583,10 +1480,6 @@ impl CallGlobal1 for BitNot {}
 pub struct Shl;
 
 impl StgIntrinsic for Shl {
-    fn name(&self) -> &str {
-        "SHL"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1616,10 +1509,6 @@ impl CallGlobal2 for Shl {}
 pub struct Shr;
 
 impl StgIntrinsic for Shr {
-    fn name(&self) -> &str {
-        "SHR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1646,10 +1535,6 @@ impl CallGlobal2 for Shr {}
 pub struct PopCount;
 
 impl StgIntrinsic for PopCount {
-    fn name(&self) -> &str {
-        "POPCOUNT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1670,10 +1555,6 @@ impl CallGlobal1 for PopCount {}
 pub struct Ctz;
 
 impl StgIntrinsic for Ctz {
-    fn name(&self) -> &str {
-        "CTZ"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1694,10 +1575,6 @@ impl CallGlobal1 for Ctz {}
 pub struct Clz;
 
 impl StgIntrinsic for Clz {
-    fn name(&self) -> &str {
-        "CLZ"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1721,11 +1598,11 @@ pub mod tests {
     use crate::eval::{
         intrinsics,
         memory::syntax::Native,
-        stg::{panic::Panic, runtime::Runtime, syntax::dsl::*, testing},
+        stg::{runtime::Runtime, syntax::dsl::*, testing},
     };
 
     pub fn runtime() -> Box<dyn Runtime> {
-        testing::runtime(vec![Box::new(Add), Box::new(Pow), Box::new(Panic)])
+        testing::runtime()
     }
 
     #[test]

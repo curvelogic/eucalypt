@@ -662,7 +662,13 @@ See `gc-implementation.md` for detailed analysis.
 
 *Implementation*: `src/eval/intrinsics.rs`, `src/eval/stg/`
 
-Built-in functions are implemented in Rust and indexed by position:
+Built-in functions are implemented in Rust and indexed by position. Each has
+one row in the table in `src/eval/intrinsics.rs`: its name, type, strict
+arguments, implementation, and how its wrapper prepares the arguments. The
+compiler's catalogue and the runtime's implementations both come from the
+table. To add one, write the implementation in `src/eval/stg/` and add its row
+at the end; the build fails for an implementation with no row, or a row with
+no implementation.
 
 **Categories:**
 - **Control flow**: `__IF`, `__PANIC`, `__TRUE`, `__FALSE`, `__NULL`

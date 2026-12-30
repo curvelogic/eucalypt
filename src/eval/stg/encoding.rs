@@ -22,10 +22,6 @@ fn hex_lower(bytes: &[u8]) -> String {
 pub struct Base64Encode;
 
 impl StgIntrinsic for Base64Encode {
-    fn name(&self) -> &str {
-        "BASE64_ENCODE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -45,10 +41,6 @@ impl CallGlobal1 for Base64Encode {}
 pub struct Base64Decode;
 
 impl StgIntrinsic for Base64Decode {
-    fn name(&self) -> &str {
-        "BASE64_DECODE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -104,10 +96,6 @@ impl CallGlobal1 for Base64Decode {}
 pub struct Sha256Hash;
 
 impl StgIntrinsic for Sha256Hash {
-    fn name(&self) -> &str {
-        "SHA256"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -127,10 +115,6 @@ impl CallGlobal1 for Sha256Hash {}
 pub struct Md5Hash;
 
 impl StgIntrinsic for Md5Hash {
-    fn name(&self) -> &str {
-        "MD5"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

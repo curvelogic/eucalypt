@@ -1,9 +1,7 @@
 //! Metadata intrinsics
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::machine::intrinsic::{CallGlobal1, CallGlobal2, Const, StgIntrinsic},
-};
+use crate::eval::intrinsics::CustomWrapper;
+use crate::eval::machine::intrinsic::{CallGlobal1, CallGlobal2, Const, StgIntrinsic};
 
 use super::{
     block::Merge,
@@ -39,12 +37,8 @@ use super::{
 /// only a different answer when every layer involved is a block.
 pub struct Meta;
 
-impl StgIntrinsic for Meta {
-    fn name(&self) -> &str {
-        "META"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Meta {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             demeta(
@@ -89,6 +83,8 @@ impl StgIntrinsic for Meta {
     }
 }
 
+impl StgIntrinsic for Meta {}
+
 impl CallGlobal1 for Meta {}
 
 /// RAWMETA(obj) - return immediate metadata of object without recursing
@@ -98,12 +94,8 @@ impl CallGlobal1 for Meta {}
 /// metadata values themselves carry metadata.
 pub struct RawMeta;
 
-impl StgIntrinsic for RawMeta {
-    fn name(&self) -> &str {
-        "RAWMETA"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for RawMeta {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             demeta(
@@ -117,19 +109,19 @@ impl StgIntrinsic for RawMeta {
     }
 }
 
+impl StgIntrinsic for RawMeta {}
+
 impl CallGlobal1 for RawMeta {}
 
 /// WITHMETA(meta, obj) - add meta to obj
 pub struct WithMeta;
 
-impl StgIntrinsic for WithMeta {
-    fn name(&self) -> &str {
-        "WITHMETA"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for WithMeta {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(2, with_meta(lref(0), lref(1)))
     }
 }
+
+impl StgIntrinsic for WithMeta {}
 
 impl CallGlobal2 for WithMeta {}

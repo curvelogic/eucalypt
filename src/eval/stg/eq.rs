@@ -1,24 +1,20 @@
 //! EQ intrinsic
 
+use crate::eval::intrinsics::{CustomWrapper, TableRow};
 use std::rc::Rc;
 
 use serde_json::Number;
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::{
-        emit::Emitter,
-        error::ExecutionError,
-        machine::intrinsic::{
-            AbiClosure, CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic,
-        },
-        memory::{
-            dict::{Dict, Tree},
-            mutator::MutatorHeapView,
-            number::ExactNum,
-            string::HeapString,
-            syntax::{Native, Ref, RefPtr},
-        },
+use crate::eval::{
+    emit::Emitter,
+    error::ExecutionError,
+    machine::intrinsic::{AbiClosure, CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic},
+    memory::{
+        dict::{Dict, Tree},
+        mutator::MutatorHeapView,
+        number::ExactNum,
+        string::HeapString,
+        syntax::{Native, Ref, RefPtr},
     },
 };
 
@@ -123,14 +119,10 @@ fn dict_values_eq(
         .map(Some)
 }
 
-impl StgIntrinsic for Eq {
-    fn name(&self) -> &str {
-        "EQ"
-    }
-
+impl CustomWrapper for Eq {
     /// Switch on data type and recur or fallback to intrinsic for
     /// natives.
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2,
             case(
@@ -282,7 +274,9 @@ impl StgIntrinsic for Eq {
             ),
         )
     }
+}
 
+impl StgIntrinsic for Eq {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -330,22 +324,10 @@ pub mod tests {
     use serde_json::Number;
 
     use super::*;
-    use crate::eval::stg::{
-        boolean::{And, False, True},
-        eq::Eq,
-        panic::Panic,
-        runtime::Runtime,
-        testing,
-    };
+    use crate::eval::stg::{eq::Eq, runtime::Runtime, testing};
 
     pub fn runtime() -> Box<dyn Runtime> {
-        testing::runtime(vec![
-            Box::new(Eq),
-            Box::new(And),
-            Box::new(Panic),
-            Box::new(True),
-            Box::new(False),
-        ])
+        testing::runtime()
     }
 
     #[test]

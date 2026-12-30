@@ -1,5 +1,6 @@
 //! Intrinsics for working with time and date
 
+use crate::eval::intrinsics::CustomWrapper;
 use std::convert::TryInto;
 
 use chrono::{
@@ -111,10 +112,6 @@ fn seconds_and_nanos(sec: &Number) -> Option<(u32, u32)> {
 pub struct Zdt;
 
 impl StgIntrinsic for Zdt {
-    fn name(&self) -> &str {
-        "ZDT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -191,10 +188,6 @@ impl CallGlobal7 for Zdt {}
 pub struct ZdtFields;
 
 impl StgIntrinsic for ZdtFields {
-    fn name(&self) -> &str {
-        "ZDT.FIELDS"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -240,10 +233,6 @@ impl CallGlobal1 for ZdtFields {}
 pub struct ZdtFromEpoch;
 
 impl StgIntrinsic for ZdtFromEpoch {
-    fn name(&self) -> &str {
-        "ZDT.FROM_EPOCH"
-    }
-
     /// Simply compose ZDT.FROM_EPOCH and ZDT.FIELDS
     fn execute(
         &self,
@@ -270,13 +259,9 @@ impl CallGlobal1 for ZdtFromEpoch {}
 /// IFIELDS - compatibility with old API - epoch to fields
 pub struct ZdtIFields;
 
-impl StgIntrinsic for ZdtIFields {
-    fn name(&self) -> &str {
-        "IFIELDS"
-    }
-
+impl CustomWrapper for ZdtIFields {
     /// The STG wrapper for calling the intrinsic
-    fn wrapper(&self, _annotation: Smid) -> super::syntax::LambdaForm {
+    fn custom_wrapper(&self) -> super::syntax::LambdaForm {
         use super::syntax::dsl::*;
         lambda(
             1,
@@ -284,6 +269,8 @@ impl StgIntrinsic for ZdtIFields {
         )
     }
 }
+
+impl StgIntrinsic for ZdtIFields {}
 
 impl CallGlobal1 for ZdtIFields {}
 
@@ -329,10 +316,6 @@ fn zdt_from_str(repr: &str) -> Option<DateTime<FixedOffset>> {
 }
 
 impl StgIntrinsic for ZdtParse8601 {
-    fn name(&self) -> &str {
-        "ZDT.PARSE"
-    }
-
     /// Simply compose ZDT.FROM_EPOCH and ZDT.FIELDS
     fn execute(
         &self,
@@ -357,10 +340,6 @@ impl CallGlobal1 for ZdtParse8601 {}
 pub struct ZdtFormat8601;
 
 impl StgIntrinsic for ZdtFormat8601 {
-    fn name(&self) -> &str {
-        "ZDT.FORMAT"
-    }
-
     /// Simply compose ZDT.FROM_EPOCH and ZDT.FIELDS
     fn execute(
         &self,
