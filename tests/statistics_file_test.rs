@@ -1,5 +1,6 @@
 //! `--statistics-file` must not fail silently (eu-oaz72.208), and only
-//! `eu run` accepts it or `-S` (eu-85smg).
+//! `eu run` accepts it or `-S` (eu-85smg). What it says must be true of a run
+//! that fails too (eu-xind0.8).
 //!
 //! A statistics file the user asked for that cannot be written used to be
 //! reported on stderr while `eu` still exited 0, so scripts that rely on the
@@ -173,5 +174,31 @@ fn run_subcommand_writes_statistics_file() {
     assert!(out.status.success(), "stderr: {stderr}");
     let json = std::fs::read_to_string(&path).expect("statistics file was not written");
     serde_json::from_str::<serde_json::Value>(&json).expect("statistics file is not JSON");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The statistics of a run that fails are those of the work it did, and name
+/// each stage for what it is. They were all zero, the final verification was
+/// timed as `eliminate`, and the type check was not timed at all (eu-xind0.8).
+#[test]
+fn a_failing_run_has_its_statistics() {
+    let dir = scratch_dir("failing-statistics");
+    let path = dir.join("stats.json");
+    let mut cmd = eu();
+    cmd.arg("--statistics-file")
+        .arg(&path)
+        .args(["-e", "head([])"]);
+    let out = run_with_deadline(cmd, Duration::from_secs(60)).expect("eu did not finish");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
+
+    let json = std::fs::read_to_string(&path).expect("statistics file was not written");
+    let stats: serde_json::Value = serde_json::from_str(&json).expect("not JSON");
+    assert!(stats["machine_ticks"].as_u64() > Some(0), "{json}");
+    let timings = stats["timings"].as_object().expect("no timings");
+    for stage in ["verify", "type-check", "stg-compile"] {
+        assert!(timings.contains_key(stage), "no time for {stage}: {json}");
+    }
+    assert!(!timings.contains_key("eliminate"), "{json}");
     let _ = std::fs::remove_dir_all(&dir);
 }

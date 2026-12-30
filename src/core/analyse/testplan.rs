@@ -295,8 +295,6 @@ pub struct TestPlan {
     title: String,
     /// Test targets to run (and their validations) and formats for each
     targets: Vec<(Target, Vec<String>)>,
-    /// Error test expectations from `.expect` sidecar (if any)
-    error_expectation: Option<ErrorExpectation>,
     /// Whether this test requires `--allow-io` to run
     requires_io: bool,
     /// Targets declared in the file whose bodies carry checks but which
@@ -382,16 +380,6 @@ impl TestPlan {
     /// Test targets to run
     pub fn targets(&self) -> &Vec<(Target, Vec<String>)> {
         &self.targets
-    }
-
-    /// Error test expectations from `.expect` sidecar
-    pub fn error_expectation(&self) -> Option<&ErrorExpectation> {
-        self.error_expectation.as_ref()
-    }
-
-    /// Whether this is an error test with sidecar expectations
-    pub fn is_error_test(&self) -> bool {
-        self.error_expectation.is_some()
     }
 
     /// Whether this test requires `--allow-io` to run.
@@ -536,74 +524,10 @@ impl TestPlan {
                 })
                 .unwrap_or_else(|| "untitled".to_string()),
             targets,
-            error_expectation: None,
             requires_io: header.requires_io,
             unrun_checked_targets,
             input_format: None,
         })
-    }
-
-    /// Create a test plan for an error test file.
-    ///
-    /// Error tests use a single default target and validate against an
-    /// `.expect` sidecar rather than in-file RESULT assertions.
-    ///
-    /// Pass `target_name = Some("name")` to evaluate a specific named target
-    /// rather than the whole document.  Useful when the error is triggered only
-    /// when evaluating a particular target (e.g. an IO action).
-    pub fn for_error_test(
-        run_id: &str,
-        filename: &Path,
-        expectation: ErrorExpectation,
-        target_name: Option<&str>,
-    ) -> Self {
-        let title = filename
-            .file_stem()
-            .map(|os| os.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "untitled".to_string());
-
-        let target = match target_name {
-            Some(name) if !name.is_empty() => Target::new(
-                name.to_string(),
-                String::new(),
-                None,
-                vec![name.to_string()],
-                vec![],
-            ),
-            _ => Target::default(),
-        };
-
-        TestPlan {
-            run_id: run_id.to_string(),
-            file: filename.to_path_buf(),
-            title,
-            targets: vec![(target, vec!["yaml".to_string()])],
-            error_expectation: Some(expectation),
-            requires_io: false,
-            unrun_checked_targets: vec![],
-            input_format: None,
-            default_title: true,
-        }
-    }
-
-    /// Create a test plan for an unvalidated error test (no sidecar).
-    pub fn for_unvalidated_error_test(run_id: &str, filename: &Path) -> Self {
-        let title = filename
-            .file_stem()
-            .map(|os| os.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "untitled".to_string());
-
-        TestPlan {
-            run_id: run_id.to_string(),
-            file: filename.to_path_buf(),
-            title,
-            targets: vec![(Target::default(), vec!["yaml".to_string()])],
-            error_expectation: None,
-            requires_io: false,
-            unrun_checked_targets: vec![],
-            input_format: None,
-            default_title: true,
-        }
     }
 }
 

@@ -2,6 +2,7 @@
 use crate::common::pipe::{ignore_broken_pipe, is_broken_pipe};
 use crate::core::analyse::testplan::{ErrorExpectation, TestPlan};
 use crate::core::target::Target;
+use crate::core::transform::passes;
 use crate::driver::error::EucalyptError;
 use crate::driver::eval;
 use crate::driver::options::EucalyptOptions;
@@ -631,10 +632,7 @@ pub fn run_plans(
 
             write!(stdout, "{}...", test.title())?;
 
-            let mut execution_opts = test_opts.clone();
-            if !test.is_error_test() {
-                execution_opts = execution_opts.with_test_mode();
-            }
+            let execution_opts = test_opts.clone().with_test_mode();
             let result = tester
                 .run(test, &execution_opts)
                 .and_then(|()| tester.validate(test));
@@ -979,8 +977,7 @@ impl InProcessTester {
     /// the test subject, which may define validators, the names of the tests
     /// that `tests_that_check_exit` finds, and the library.
     ///
-    /// Error tests are handled separately (`validate_error_test`), so a
-    /// subject that does not load is a test failure.
+    /// A subject that does not load is a test failure.
     fn verification_inputs(plan: &TestPlan, exit_checked: &[String]) -> Vec<Input> {
         vec![
             Input::new(
@@ -1059,169 +1056,12 @@ impl InProcessTester {
         Ok(names)
     }
 
-    /// Validate an error test by checking exit code and stderr against
-    /// the `.expect` sidecar expectations.
-    ///
-    /// Reads the evidence.yaml to extract actual exit code and stderr,
-    /// then writes a result YAML with overall PASS/FAIL.
-    fn validate_error_test(&self, plan: &TestPlan) -> Result<(), EucalyptError> {
-        let expectation = plan
-            .error_expectation()
-            .expect("validate_error_test called on non-error test");
-
-        // Read the evidence YAML to get actual exit code and stderr
-        let evidence_text = fs::read_to_string(plan.evidence_file_name())?;
-        let (actual_exit, actual_stderr) = Self::extract_error_evidence(&evidence_text);
-
-        let (overall, reason) = match expectation.validate(actual_exit, &actual_stderr) {
-            Ok(()) => ("PASS".to_string(), String::new()),
-            Err(reason) => ("FAIL".to_string(), reason),
-        };
-
-        // Write a result YAML compatible with the summary reader and
-        // report generator. The report generator (lib/test.eu) expects
-        // each test entry to have stdout, stderr, validation, and stats
-        // keys.
-        let escaped_reason = reason
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\n', "\\n");
-        let escaped_stderr = actual_stderr
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\n', "\\n");
-        let result_yaml = format!(
-            r#"overall: {overall}
-title: {title}
-tests:
-  error-test:
-    exit: {actual_exit}
-    stdout: []
-    stderr:
-      - "{escaped_stderr}"
-    stats:
-      ticks: 0
-      allocs: 0
-      max-stack: 0
-    validation:
-      - name: error-expectation
-        result: {overall}
-        reason: "{escaped_reason}"
-"#,
-            title = plan.title(),
-        );
-        fs::write(plan.result_file_name(), result_yaml)?;
-
-        Ok(())
-    }
-
     /// Print benchmark stats to stderr for a benchmark target.
     fn report_bench_stats(target_name: &str, format: &str, stats: &Statistics) {
         eprintln!("\nBENCH {target_name} ({format})");
         eprintln!("  ticks:     {:>10}", stats.ticks());
         eprintln!("  allocs:    {:>10}", stats.allocs());
         eprintln!("  max-stack: {:>10}", stats.max_stack());
-    }
-
-    /// Extract exit code and stderr from evidence YAML text.
-    ///
-    /// The evidence format has a `tests` block with entries like:
-    /// ```yaml
-    /// tests:
-    ///   default-yaml:
-    ///     exit: 1
-    ///     stderr: ...
-    /// ```
-    /// We extract the first test entry's exit and stderr values.
-    fn extract_error_evidence(evidence_text: &str) -> (i32, String) {
-        let mut exit_code = 1i32;
-        let mut stderr_lines = Vec::new();
-        let mut in_stderr = false;
-
-        for line in evidence_text.lines() {
-            let trimmed = line.trim();
-
-            // Look for "exit: N" lines
-            if let Some(val) = trimmed.strip_prefix("exit:") {
-                if let Ok(code) = val.trim().parse::<i32>() {
-                    exit_code = code;
-                }
-            }
-
-            // stderr in evidence.yaml is stored as a list of strings
-            if trimmed == "stderr:" {
-                in_stderr = true;
-                continue;
-            }
-
-            if in_stderr {
-                if let Some(item) = trimmed.strip_prefix("- ") {
-                    // Strip surrounding double quotes and unescape YAML
-                    // double-quoted string escape sequences so that the
-                    // extracted text matches the original stderr content.
-                    let item = if let Some(inner) =
-                        item.strip_prefix('"').and_then(|v| v.strip_suffix('"'))
-                    {
-                        Self::unescape_yaml_dq_string(inner)
-                    } else if let Some(inner) =
-                        item.strip_prefix('\'').and_then(|v| v.strip_suffix('\''))
-                    {
-                        inner.to_string()
-                    } else {
-                        item.to_string()
-                    };
-                    stderr_lines.push(item);
-                } else if !trimmed.starts_with('-') {
-                    in_stderr = false;
-                }
-            }
-        }
-
-        (exit_code, stderr_lines.join("\n"))
-    }
-
-    /// Unescape YAML double-quoted string escape sequences.
-    ///
-    /// Handles the common sequences produced by the eucalypt YAML exporter:
-    /// `\\` → `\`, `\"` → `"`, `\n` → newline, `\t` → tab,
-    /// `\uXXXX` → UTF-8 character.
-    fn unescape_yaml_dq_string(s: &str) -> String {
-        let mut result = String::with_capacity(s.len());
-        let mut chars = s.chars().peekable();
-        while let Some(ch) = chars.next() {
-            if ch != '\\' {
-                result.push(ch);
-                continue;
-            }
-            match chars.next() {
-                Some('"') => result.push('"'),
-                Some('\\') => result.push('\\'),
-                Some('n') => result.push('\n'),
-                Some('r') => result.push('\r'),
-                Some('t') => result.push('\t'),
-                Some('u') => {
-                    // \uXXXX — collect 4 hex digits
-                    let hex: String = (0..4).filter_map(|_| chars.next()).collect();
-                    if let Ok(code_point) = u32::from_str_radix(&hex, 16) {
-                        if let Some(c) = char::from_u32(code_point) {
-                            result.push(c);
-                        } else {
-                            result.push_str("\\u");
-                            result.push_str(&hex);
-                        }
-                    } else {
-                        result.push_str("\\u");
-                        result.push_str(&hex);
-                    }
-                }
-                Some(other) => {
-                    result.push('\\');
-                    result.push(other);
-                }
-                None => result.push('\\'),
-            }
-        }
-        result
     }
 }
 
@@ -1257,27 +1097,10 @@ impl Tester for InProcessTester {
 
                 let mut statistics = Statistics::default();
 
-                // For error tests, catch preparation failures gracefully
-                // since the error itself is what we're testing
                 let prep_result =
                     prepare::prepare(&test_opts, &mut loader, statistics.timings_mut());
 
                 if let Err(e) = prep_result {
-                    if plan.is_error_test() {
-                        // Use None for exit_code so that create_evidence_yaml does
-                        // not attempt to parse the empty stdout as YAML output.
-                        // extract_error_evidence uses unwrap_or(1) so the exit
-                        // code recorded in the evidence is still 1.
-                        results.push(TestResult {
-                            target: t,
-                            format: f.to_string(),
-                            exit_code: None,
-                            stdout: String::new(),
-                            stderr: format!("{e}"),
-                            statistics,
-                        });
-                        continue;
-                    }
                     // Show where the mistake is while the source map is here.
                     // The parse errors were shown when the plan was made.
                     if matches!(e, EucalyptError::Core(_)) {
@@ -1323,31 +1146,10 @@ impl Tester for InProcessTester {
                 let mut errbuf = rendered.clone();
                 let type_findings = findings.clone();
 
-                // Resolve type aliases inside TypeData primitives using
-                // the pre-pruning aliases collected during prepare().
-                {
-                    let resolved = loader.resolved_typedata();
-                    if !resolved.is_empty() {
-                        let core_expr = loader.core().expr.clone();
-                        match crate::core::typecheck::resolve_typedata::resolve_typedata_aliases(
-                            &core_expr, resolved,
-                        ) {
-                            Ok(resolved) => loader.set_core_expr(resolved),
-                            Err(e) if plan.is_error_test() => {
-                                results.push(TestResult {
-                                    target: t,
-                                    format: f.to_string(),
-                                    exit_code: None,
-                                    stdout: String::new(),
-                                    stderr: format!("{e}"),
-                                    statistics,
-                                });
-                                continue;
-                            }
-                            Err(e) => return Err(e.into()),
-                        }
-                    }
-                }
+                loader.run(
+                    passes::AFTER_EVALUATE_CHECK.iter().copied(),
+                    Some(statistics.timings_mut()),
+                )?;
 
                 let mut outbuf = Vec::new();
 
@@ -1389,10 +1191,6 @@ impl Tester for InProcessTester {
     /// Validates the evidence.yaml which was written during the run stage
     /// and writes the results file.
     fn validate(&self, plan: &TestPlan) -> Result<(), EucalyptError> {
-        if plan.is_error_test() {
-            return self.validate_error_test(plan);
-        }
-
         let inputs = Self::verification_inputs(plan, &self.tests_that_check_exit(plan)?);
         let lib_path = Self::lib_path(plan);
         let validate_opts = EucalyptOptions::default()

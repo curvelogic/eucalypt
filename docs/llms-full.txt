@@ -4366,6 +4366,9 @@ shown:
   a: 1
 ```
 
+To merge the contents of `base` with none of its metadata, use
+`without-meta`: `{ b: 2 } (base without-meta)`.
+
 Metadata that is not a block, such as the symbol in `{ a: 1 } // :draft`,
 cannot be combined. If both blocks have metadata and either's is not a block,
 the result has the right-hand block's alone. So if `base` is `:suppress`,
@@ -6688,6 +6691,8 @@ JSON string (the *result*, described below), so parse it with `JSON.parse`.
 | `evaluate_with_options(source, format, options)` | a unit, with options |
 | `evaluate_expr_with_options(source, format, options)` | an expression, with options |
 | `formats()` | nothing: returns the output formats as a JSON array |
+
+A unit with a `main` target renders that target, as `eu file.eu` does.
 
 `format` is one of the names `formats()` returns: `yaml`, `json`, `toml`,
 `text`, `edn` or `html`.
@@ -11581,6 +11586,21 @@ result:
   b: 2
 ```
 
+### Removing Metadata
+
+`without-meta` gives a value with none of its metadata, however many layers
+it has:
+
+```eu
+x: 1 // { a: 1 } // { b: 2 }
+result: x without-meta meta
+```
+
+```yaml
+x: 1
+result: {}
+```
+
 ### Declaration Metadata
 
 Declaration metadata (written with the backtick syntax) is separate
@@ -11616,6 +11636,19 @@ ref: :my-resource // { tag: "!Ref" }
 
 ```yaml
 ref: !Ref my-resource
+```
+
+Lists, blocks, sets, vecs and arrays can have a tag as well. In a list, the
+contents of a tagged item start on the next line:
+
+```eu
+rules: [{ name: "a" } // { tag: "!Rule" }]
+```
+
+```yaml
+rules:
+  - !Rule
+    name: a
 ```
 
 This is useful for generating CloudFormation, Kubernetes, and other
@@ -13052,10 +13085,10 @@ The eucalypt **prelude** is a standard library of functions, operators, and cons
 - [Graph Algorithms](graphs.md) -- union-find, topological sort, Kruskal (3 entries)
 - [Bitwise Operations](bits.md) -- bitwise and, or, xor, shifts, bit counts (9 entries)
 - [Process Parallelism](parallel.md) -- experimental par-* combinators (5 entries)
-- [Metadata](metadata.md) -- metadata and assertion functions (4 entries)
+- [Metadata](metadata.md) -- metadata and assertion functions (5 entries)
 - [IO](io.md) -- environment, time, argument access, and monad utility (36 entries)
 
-*468 documented entries in total.*
+*469 documented entries in total.*
 
 ## Standard Libraries
 
@@ -14213,6 +14246,7 @@ import declarations, operator definitions, and testing assertions.
 | `with-meta` | Add metadata block `m` to expression `e` |
 | `meta` | Retrieve expression metadata for `e`, combining every stacked metadata layer. Block layers merge, outer winning; a non-block layer is opaque and stands alone |
 | `raw-meta` | Retrieve the outermost metadata layer of e alone, without recursing into inner layers and so without merging |
+| `without-meta` | Return `e` with every layer of its metadata removed. Metadata on the values inside a block or list stays |
 | `merge-meta(m, e)` | Merge block `m` into `e`'s metadata |
 
 ## Documentation Metadata
@@ -14276,6 +14310,43 @@ Note that the built-in monadic tags (`:io`, `:for`, `:let`, `:random`,
 `:state`) never reach the runtime this way — the desugarer consumes
 them and rewrites the block into a bind chain, so the resulting value
 has no metadata at all.
+
+### Removing Metadata
+
+`without-meta` returns a value with every layer of its metadata removed,
+those of its declaration included. An empty `// {}` does not do that: it
+adds a layer, and leaves the others beneath it.
+
+```eu
+` { doc: "documented" }
+timeout: 7 // { unit: :seconds }
+
+bare: timeout without-meta meta     # {}
+covered: (timeout // {}) meta       # { unit: :seconds, doc: "documented" }
+
+RESULT: bare = {} ∧ (covered.unit = :seconds)
+```
+
+So a copy of a `:suppress` declaration is written out, and one of a tagged
+value has no tag:
+
+```eu
+` :suppress
+base: { host: "localhost" port: 80 // { tag: "!Port" } }
+
+shown: base without-meta
+port: base.port without-meta
+```
+
+```yaml
+shown:
+  host: localhost
+  port: !Port 80
+port: 80
+```
+
+As `shown` has it, metadata on the values inside a block or list belongs to
+those values, and stays.
 
 ### Common Metadata Keys
 
@@ -18725,6 +18796,11 @@ expected and actual values.
 | `e // m` | Attach metadata block `m` to value `e` |
 | `e //<< m` | Merge `m` into existing metadata of `e` |
 
+`meta(e)` gives all the metadata of `e`. `without-meta(e)` gives `e` with
+every layer removed, so a copy of a `:suppress` declaration is written out
+and one of a tagged value has no tag; `e // {}` removes nothing. Metadata on
+the values inside `e` stays.
+
 **Debug intrinsics** (low-level BIFs for diagnostics and test infrastructure):
 
 | BIF | Signature | Description |
@@ -19856,7 +19932,7 @@ documentation is the authoritative anatomy; the load-bearing sections are:
 | `operators` | Operator fixity/precedence extracted pre-`cook` | Seeds the cooker's operator distributor |
 | `desugared_unit_cores` | Each prelude-side unit's post-translate (desugared) core, exactly as `SourceLoader::translate` produced it | Eval-path merged type check |
 | `inlinable_bindings` | Pre-expanded, `Ref::G`-linked combinator bodies tagged for inlining | Pre-inline injection into user code |
-| `monad_specs` / `type_summary` | Monad namespace specs and type schemes/aliases | Desugarer seeding, LSP, type checker |
+| `monad_specs` | Monad namespace specs | Desugarer seeding, LSP, type checker |
 
 A naming convention keeps these honest: the word *core* is reserved for
 fields that are a faithful snapshot of a named pipeline stage at a named
@@ -19929,7 +20005,7 @@ eu dump runtime              # Dump intrinsic definitions
 *Implementation*: `src/export/`
 
 Emitters for each format implement the `Emitter` trait:
-- **YAML** (`yaml.rs`) - Uses `yaml_rust`, supports tags from metadata
+- **YAML** (`yaml.rs`, `yaml_writer.rs`) - Supports tags from metadata
 - **JSON** (`json.rs`) - Uses `serde_json`
 - **TOML** (`toml.rs`) - Structured output
 - **Text** (`text.rs`) - Plain text

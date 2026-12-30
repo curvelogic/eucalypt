@@ -231,6 +231,8 @@ mod tests {
     #[test]
     fn debug_simple_lookup_failure() {
         use crate::core::export::embed::quote_embed_core_unit;
+        use crate::core::transform::passes::Pass;
+        use crate::driver::error::EucalyptError;
         use crate::driver::source::SourceLoader;
         use crate::syntax::input::{Input, Locator};
 
@@ -255,7 +257,7 @@ mod tests {
 
         // Run through the pipeline
         loader.merge_units(&[input_obj]).unwrap();
-        loader.cook().unwrap();
+        loader.run([Pass::Cook], None).unwrap();
         println!("\n--- After cooking ---");
         println!(
             "{}",
@@ -263,13 +265,16 @@ mod tests {
         );
 
         // Try to run inline
-        match loader.inline() {
+        match loader
+            .run([Pass::Inline], None)
+            .map_err(EucalyptError::from)
+        {
             Ok(_) => println!("\n--- After inline: OK ---"),
             Err(e) => println!("\n--- After inline: ERROR: {e} ---"),
         }
 
         // Try to run eliminate
-        match loader.eliminate() {
+        match loader.run([Pass::Prune], None).map_err(EucalyptError::from) {
             Ok(_) => println!("\n--- After eliminate: OK ---"),
             Err(e) => println!("\n--- After eliminate: ERROR: {e} ---"),
         }
@@ -284,6 +289,8 @@ mod tests {
 
     #[test]
     fn debug_rowan_stg_generation() {
+        use crate::core::transform::passes::Pass;
+        use crate::driver::error::EucalyptError;
         use crate::driver::source::SourceLoader;
         use crate::eval::stg::{compiler::Compiler, RenderType};
         use crate::syntax::input::{Input, Locator};
@@ -297,17 +304,20 @@ mod tests {
         loader.load(&input_obj).unwrap();
         loader.translate(&input_obj).unwrap();
         loader.merge_units(&[input_obj]).unwrap();
-        loader.cook().unwrap();
+        loader.run([Pass::Cook], None).unwrap();
 
         // Try each pipeline step
         println!("\n--- After inline ---");
-        match loader.inline() {
+        match loader
+            .run([Pass::Inline], None)
+            .map_err(EucalyptError::from)
+        {
             Ok(_) => println!("OK"),
             Err(e) => println!("ERROR: {e}"),
         }
 
         println!("\n--- After eliminate ---");
-        match loader.eliminate() {
+        match loader.run([Pass::Prune], None).map_err(EucalyptError::from) {
             Ok(_) => {
                 println!("OK");
 
@@ -341,6 +351,7 @@ mod tests {
     #[test]
     fn debug_rowan_core_expression() {
         use crate::core::export::embed::quote_embed_core_unit;
+        use crate::core::transform::passes::Pass;
         use crate::driver::source::SourceLoader;
         use crate::syntax::input::{Input, Locator};
 
@@ -358,7 +369,7 @@ mod tests {
 
         // Also run cooking to see what happens
         loader.merge_units(&[input_obj]).unwrap();
-        loader.cook().unwrap();
+        loader.run([Pass::Cook], None).unwrap();
         let cooked = loader.core();
 
         println!("\n--- After cooking ---");

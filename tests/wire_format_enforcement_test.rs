@@ -609,6 +609,8 @@ fn the_embedded_blob_carries_arities() {
 #[cfg(prelude_blob_ok)]
 fn every_blob_signature_matches_the_source_analysis() {
     use eucalypt::core::analyse_demand::derive_top_level_signatures;
+    use eucalypt::core::transform::passes;
+    use eucalypt::driver::error::EucalyptError;
     use eucalypt::driver::source::SourceLoader;
     use eucalypt::eval::stg::blob::PreludeBlob;
     use eucalypt::syntax::input::{Input, Locator};
@@ -640,11 +642,10 @@ fn every_blob_signature_matches_the_source_analysis() {
         loader.translate(input).expect("translate");
     }
     loader.merge_units(&inputs).expect("merge_units");
-    loader.extract_operators();
-    loader.extract_visibility();
-    loader.cook().expect("cook");
-    loader.hoist_namespaces().expect("hoist_namespaces");
-    loader.fuse_destructure().expect("fuse_destructure");
+    loader
+        .run(passes::PRELUDE.iter().copied(), None)
+        .map_err(EucalyptError::from)
+        .expect("the prelude's passes");
     let derived = derive_top_level_signatures(&loader.core().expr);
 
     let blob = PreludeBlob::from_bytes(eucalypt::driver::resources::PRELUDE_BLOB_BYTES)

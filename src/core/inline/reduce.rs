@@ -266,10 +266,9 @@ fn inlinable(expr: &RcExpr) -> bool {
 /// from `distribute`'s inline-collection step entirely (eu-rb5n sub-problem
 /// 1 — this is the actual mechanism of the source-vs-blob fusion divergence:
 /// the blob path never hits this because the blob build peels `Meta` before storing
-/// `inlinable_bindings`). Peeling here is safe: the pre-inline type check
-/// (eu-rb5n Q1, `prepare.rs`) has already run and captured any
-/// type-annotation warnings on the *unpeeled* core before this pass ever
-/// runs, so peeling here affects only the inline/fusion machinery, never
+/// `inlinable_bindings`). Peeling here is safe: the type check (eu-rb5n Q1,
+/// `driver/check.rs`) runs over its own, *unpeeled* copy of the core, which
+/// is never inlined, so peeling here affects only the inline/fusion machinery, never
 /// diagnostics — harness 104 (`104_suppress_type_warnings_ok.eu`) is the
 /// type-safety tripwire for this claim.
 fn peel_meta(expr: &RcExpr) -> RcExpr {
