@@ -10,7 +10,7 @@
 //! 3. Operator table — rediscovered from the merged tree at cook time
 //! 4. Type schemes — `PreludeSummary` / `with_seed` in the type checker
 //!
-//! `UnitInterface` unifies the last three into a single struct that is
+//! `UnitInterface` unifies the second and third into a single struct that is
 //! built incrementally as each pipeline phase completes and seeded into
 //! the next compilation unit.
 //!
@@ -20,7 +20,6 @@
 //! |---|---|
 //! | translate / desugar | `monad_specs`, `monad_type_hints` |
 //! | cook | `operators` |
-//! | typecheck | `type_summary` |
 
 use std::collections::HashMap;
 
@@ -32,7 +31,6 @@ use crate::{
         demand::Demand,
         desugar::desugarer::MonadSpec,
         expr::{has_internal_export, Expr, Fixity, Precedence, Primitive, RcExpr},
-        typecheck::check::PreludeSummary,
     },
 };
 
@@ -83,7 +81,7 @@ pub enum Visibility {
 /// that the four cross-unit mechanisms share a single data structure.
 ///
 /// Fields that are not yet populated for a given phase are left at their
-/// `Default` values (empty maps / default `PreludeSummary`).
+/// `Default` values (empty maps).
 #[derive(Debug, Clone, Default)]
 pub struct UnitInterface {
     /// Monad namespace specs (bind/return shapes), keyed by namespace name
@@ -106,13 +104,6 @@ pub struct UnitInterface {
     /// wrappers.  Consumed by the type checker for operator constraint
     /// discharge.
     pub operators: HashMap<String, OperatorInfo>,
-
-    /// Type schemes, aliases, and branch shapes from the prelude (or a
-    /// compiled dependency unit).
-    ///
-    /// Populated after typecheck.  Seeded into the next `Checker` via
-    /// `Checker::with_seed`.
-    pub type_summary: PreludeSummary,
 
     /// Declaration visibility, keyed by binding name.
     ///

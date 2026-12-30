@@ -39,6 +39,8 @@ JSON string (the *result*, described below), so parse it with `JSON.parse`.
 | `evaluate_expr_with_options(source, format, options)` | an expression, with options |
 | `formats()` | nothing: returns the output formats as a JSON array |
 
+A unit with a `main` target renders that target, as `eu file.eu` does.
+
 `format` is one of the names `formats()` returns: `yaml`, `json`, `toml`,
 `text`, `edn` or `html`.
 

@@ -5430,19 +5430,6 @@ pub fn type_check_for_prelude(expr: &RcExpr) -> (Vec<TypeWarning>, PreludeSummar
     (warnings, summary)
 }
 
-/// Check `expr` seeded with a cached prelude summary.
-///
-/// The summary's bindings populate the outermost scope frame and its
-/// aliases seed the alias map, so `Var::Free` references to prelude
-/// names resolve correctly without re-checking the prelude.
-///
-/// Returns only the warnings for the user expression (not the prelude).
-pub fn type_check_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> Vec<TypeWarning> {
-    let mut checker = Checker::with_seed(summary);
-    checker.check_expr(expr);
-    checker.into_warnings()
-}
-
 /// What each type string (`s"…"`) in `expr` that uses a type alias stands for,
 /// with the aliases in scope where it is written.
 ///

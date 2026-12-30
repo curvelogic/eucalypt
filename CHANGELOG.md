@@ -223,6 +223,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **A wrong argument to a built-in function is an `EU-EVAL-TYPE` error that names both types** — a function given to a string function, a list given to `vec.len` and a string in the list given to `sort-nums` had no code, and a number given as a random number stream was `expected unknown, found unknown`. An index into a vec that is negative or a fraction is described as one into an array is.
 - **Type data where text is made is called type data** — the error for `s"number" str.of` said "a structured value (block or list)".
 - **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
+- **`eu -S` and `--statistics-file` report a run that fails**: the ticks, allocations and heap use of such a run were all given as 0. The timings now include the type check, and the final verification is called `verify`; it was called `eliminate`.
+- **The browser build compiles a program as `eu` does**: it left out several steps. Some `:for`, `:let` and other monad blocks gave a wrong value or an error, a `main` target was ignored, a type string such as `s"Shape"` did not see the type it names, and `x: x` ran until it failed where `eu` reports it at once.
+- **`eu dump ast` shows files in the order they are read**: with several files, the order was different on each run.
 
 ### Added
 

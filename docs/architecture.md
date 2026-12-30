@@ -762,7 +762,7 @@ documentation is the authoritative anatomy; the load-bearing sections are:
 | `operators` | Operator fixity/precedence extracted pre-`cook` | Seeds the cooker's operator distributor |
 | `desugared_unit_cores` | Each prelude-side unit's post-translate (desugared) core, exactly as `SourceLoader::translate` produced it | Eval-path merged type check |
 | `inlinable_bindings` | Pre-expanded, `Ref::G`-linked combinator bodies tagged for inlining | Pre-inline injection into user code |
-| `monad_specs` / `type_summary` | Monad namespace specs and type schemes/aliases | Desugarer seeding, LSP, type checker |
+| `monad_specs` | Monad namespace specs | Desugarer seeding, LSP, type checker |
 
 A naming convention keeps these honest: the word *core* is reserved for
 fields that are a faithful snapshot of a named pipeline stage at a named

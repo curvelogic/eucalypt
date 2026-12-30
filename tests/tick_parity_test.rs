@@ -21,8 +21,8 @@
 //! - **Blob path**: the prelude source is never merged into the user's
 //!   core expression (`prepare.rs` filters it out of `inputs` once
 //!   `has_prelude_blob()` is true). References like `<=`/`+`/`-` in user
-//!   code stay `Var::Free` until `Loader::inject_prelude_inlinable_bindings`
-//!   (`src/driver/source.rs`) injects the blob's pre-resolved
+//!   code stay `Var::Free` until `inject_prelude_inlinable_bindings`
+//!   (`src/core/transform/passes.rs`) injects the blob's pre-resolved
 //!   `inlinable_bindings` set as a flat `Let`, matched purely by
 //!   free-variable name, immediately before the general inline pass. That
 //!   exposed the strict `Case`-on-`L(0)` shape of the arithmetic/comparison

@@ -1,6 +1,7 @@
 //! Overall high-level error type for eucalypt
 use crate::common::sourcemap::SourceMap;
 use crate::core::error::CoreError;
+use crate::core::transform::passes::CoreErrors;
 use crate::eval::error::ExecutionError;
 use crate::import::error::SourceError;
 use crate::syntax::error::ParserError;
@@ -116,5 +117,13 @@ impl EucalyptError {
             EucalyptError::Execution(e) => e.to_diagnostic_with_source(source_map, files),
             e => e.to_diagnostic(source_map),
         }
+    }
+}
+
+/// The first of the errors. Whoever wants the others shown takes them from
+/// the [`CoreErrors`] itself.
+impl From<CoreErrors> for EucalyptError {
+    fn from(errors: CoreErrors) -> Self {
+        errors.into_first().into()
     }
 }
