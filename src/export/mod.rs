@@ -8,6 +8,7 @@ pub mod table;
 pub mod text;
 pub mod toml;
 pub mod yaml;
+mod yaml_writer;
 
 use self::html::HtmlMarkupSerialiser;
 

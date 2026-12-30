@@ -2,11 +2,13 @@ extern crate eucalypt;
 
 use std::process;
 use std::thread;
+use std::time::Instant;
 
 use std::io::{IsTerminal, Write};
 
 use eucalypt::common::depth::stack_size;
 use eucalypt::common::diagnostic_json::JsonLevel;
+use eucalypt::core::transform::passes;
 use eucalypt::driver::check;
 use eucalypt::driver::doc;
 use eucalypt::driver::error::EucalyptError;
@@ -188,43 +190,32 @@ fn run() -> i32 {
         let mut writer = codespan_reporting::term::termcolor::StandardStream::stderr(
             codespan_reporting::term::termcolor::ColorChoice::Auto,
         );
+        let start = Instant::now();
         let verdict = check::eval_path_type_check(&opt, &loader, &mut writer);
+        statistics
+            .timings_mut()
+            .record("type-check", start.elapsed());
         match verdict {
             check::EvalPathCheck::Proceed(findings) => findings,
             check::EvalPathCheck::StrictFailure => return exit_code(&opt, 1, &statistics),
         }
     };
 
-    // Resolve type aliases inside TypeData primitives using the pre-pruning
-    // aliases (which include definitions removed by DCE).
-    {
-        let core_expr = loader.core().expr.clone();
-        let resolved = loader.resolved_typedata();
-        if !resolved.is_empty() {
-            match eucalypt::core::typecheck::resolve_typedata::resolve_typedata_aliases(
-                &core_expr, resolved,
-            ) {
-                Ok(resolved) => loader.set_core_expr(resolved),
-                Err(e) => {
-                    let diag = EucalyptError::from(e)
-                        .to_diagnostic_with_source(loader.source_map(), loader.files());
-                    loader.diagnose_to_stderr(&diag);
-                    return exit_code(&opt, 1, &statistics);
-                }
-            }
-        }
+    if let Err(e) = loader.run(
+        passes::AFTER_EVALUATE_CHECK.iter().copied(),
+        Some(statistics.timings_mut()),
+    ) {
+        let diag =
+            EucalyptError::from(e).to_diagnostic_with_source(loader.source_map(), loader.files());
+        loader.diagnose_to_stderr(&diag);
+        return exit_code(&opt, 1, &statistics);
     }
 
     if opt.run() || opt.dump_stg() || opt.dump_runtime() || opt.dump_reflatten() {
         // run manages error reporting
-        match eval::run_with_type_findings(&opt, loader, type_findings) {
-            Ok(result) => {
-                statistics.merge(result.stats);
-                let code = result.exit_code.map_or(0, |c| c as i32);
-                return exit_code(&opt, code, &statistics);
-            }
-            _ => return exit_code(&opt, 1, &statistics),
-        }
+        let result = eval::run_with_type_findings(&opt, loader, type_findings, &mut statistics);
+        let code = result.map_or(1, |code| code.map_or(0, i32::from));
+        return exit_code(&opt, code, &statistics);
     }
 
     exit_code(&opt, 0, &statistics)

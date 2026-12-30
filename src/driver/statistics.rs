@@ -21,6 +21,11 @@ impl Timings {
         self.timings.insert(name.as_ref().to_string(), elapsed);
     }
 
+    /// Add to the time taken by something done more than once.
+    pub fn add(&mut self, name: &str, elapsed: Duration) {
+        *self.timings.entry(name.to_string()).or_default() += elapsed;
+    }
+
     pub fn merge(&mut self, other: Timings) {
         self.timings.extend(other.timings);
     }

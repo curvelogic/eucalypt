@@ -5816,6 +5816,19 @@ ref: :my-resource // { tag: "!Ref" }
 ref: !Ref my-resource
 ```
 
+Lists, blocks, sets, vecs and arrays can have a tag as well. In a list, the
+contents of a tagged item start on the next line:
+
+```eu
+rules: [{ name: "a" } // { tag: "!Rule" }]
+```
+
+```yaml
+rules:
+  - !Rule
+    name: a
+```
+
 This is useful for generating CloudFormation, Kubernetes, and other
 tagged YAML formats.
 
@@ -10294,6 +10307,8 @@ JSON string (the *result*, described below), so parse it with `JSON.parse`.
 | `evaluate_with_options(source, format, options)` | a unit, with options |
 | `evaluate_expr_with_options(source, format, options)` | an expression, with options |
 | `formats()` | nothing: returns the output formats as a JSON array |
+
+A unit with a `main` target renders that target, as `eu file.eu` does.
 
 `format` is one of the names `formats()` returns: `yaml`, `json`, `toml`,
 `text`, `edn` or `html`.
@@ -19703,7 +19718,7 @@ documentation is the authoritative anatomy; the load-bearing sections are:
 | `operators` | Operator fixity/precedence extracted pre-`cook` | Seeds the cooker's operator distributor |
 | `desugared_unit_cores` | Each prelude-side unit's post-translate (desugared) core, exactly as `SourceLoader::translate` produced it | Eval-path merged type check |
 | `inlinable_bindings` | Pre-expanded, `Ref::G`-linked combinator bodies tagged for inlining | Pre-inline injection into user code |
-| `monad_specs` / `type_summary` | Monad namespace specs and type schemes/aliases | Desugarer seeding, LSP, type checker |
+| `monad_specs` | Monad namespace specs | Desugarer seeding, LSP, type checker |
 
 A naming convention keeps these honest: the word *core* is reserved for
 fields that are a faithful snapshot of a named pipeline stage at a named
@@ -19776,7 +19791,7 @@ eu dump runtime              # Dump intrinsic definitions
 *Implementation*: `src/export/`
 
 Emitters for each format implement the `Emitter` trait:
-- **YAML** (`yaml.rs`) - Uses `yaml_rust`, supports tags from metadata
+- **YAML** (`yaml.rs`, `yaml_writer.rs`) - Supports tags from metadata
 - **JSON** (`json.rs`) - Uses `serde_json`
 - **TOML** (`toml.rs`) - Structured output
 - **Text** (`text.rs`) - Plain text

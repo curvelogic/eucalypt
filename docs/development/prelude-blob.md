@@ -63,8 +63,8 @@ recursive functions on the two paths:
 
 - **Blob path**: the prelude is never merged into user code, so
   references like `<=`, `+`, `-` remain `Var::Free` in the user's core
-  expression. `Loader::inject_prelude_inlinable_bindings`
-  (`src/driver/source.rs`) injects the blob's pre-computed
+  expression. `inject_prelude_inlinable_bindings`
+  (`src/core/transform/passes.rs`) injects the blob's pre-computed
   `inlinable_bindings` set — a small, already-resolved subset of prelude
   combinators and intrinsic aliases — as a flat `Let` immediately before
   the general inline pass, matched by free-variable name. This exposes the
@@ -182,16 +182,6 @@ importer), and the content of `build-meta.yaml`, which is loaded as the
 `__build` unit. Editing any of them, or regenerating `build-meta.yaml`
 locally with `eu build.eu -t build-meta`, marks a local blob stale until
 `cargo xtask prelude-compile` is rerun (eu-j1vpq).
-
-## The type checker's summary of the prelude
-
-`eu check` and the language server do not check the prelude along with each
-file. They check it once per process, whole, and keep a summary of it: the
-types of its bindings, its type aliases and which of its functions branch
-(`src/driver/check.rs`). Each file is then checked by itself against that
-summary, so the language server does not read the prelude again after every
-edit. The summary is kept in memory, never on disk, and the results are
-the same as those of checking file and prelude together.
 
 ## What this means in practice
 
