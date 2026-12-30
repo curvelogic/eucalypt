@@ -6,7 +6,7 @@
 # the Rust stack is invisible to the collector, so if the driver kept them
 # there, a collection during the map would move the objects out from under it
 # and leave it dereferencing freed or relocated memory. They live in the
-# machine's root set instead (`IntrinsicMachine::gc_root_push`).
+# machine's root set instead (`machine/cx.rs`).
 #
 # `EU_GC_VERIFY=2` cannot see that class of bug — it verifies reachability
 # *from roots*, and the whole point is that these handles were not roots. What

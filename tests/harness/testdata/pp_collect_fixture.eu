@@ -1,0 +1,16 @@
+# Fixture for test_pp_gc_collects_while_building_result in harness_test.rs,
+# which runs it with EU_GC_INTRINSIC_COLLECT=1: the parallel driver collects at
+# every point where it allocates or evaluates something, and frees what it did
+# not root. Each result holds a nested list, a string and a value with metadata,
+# so the codec takes apart and rebuilds each kind of compound value. There are
+# few elements because each collection takes tens of milliseconds.
+
+f(x): {
+  n: x
+  l: [x, x + 1, [x * 2]]
+  s: "v{x}"
+  ` :suppress
+  hidden: [x]
+}
+xs: range(1, 5)
+r: xs par-map(f)

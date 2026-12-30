@@ -100,6 +100,16 @@ impl<'guard> MutatorHeapView<'guard> {
         Ok(array)
     }
 
+    /// Whether `EU_GC_INTRINSIC_COLLECT` is set.
+    pub fn intrinsic_collect(&self) -> bool {
+        self.heap_ref().intrinsic_collect()
+    }
+
+    /// Allocations made since the heap was created.
+    pub fn allocations(&self) -> u64 {
+        self.heap_ref().allocations()
+    }
+
     /// Pin the block containing `ptr`, preventing evacuation.
     pub fn pin<T>(&self, ptr: std::ptr::NonNull<T>) -> PinGuard {
         self.heap_ref().pin_block(ptr);

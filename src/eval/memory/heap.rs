@@ -445,7 +445,7 @@ impl HeapState {
     /// service, so the next collection treats them like every other block
     /// and its deferred sweep reclaims their unmarked lines.
     ///
-    /// Debug support for `EU_GC_SAFEPOINT_COLLECT` (eu-gd3d2) only: see
+    /// Debug support for `EU_GC_INTRINSIC_COLLECT` only: see
     /// [`Heap::retire_allocation_blocks`].
     pub fn retire_allocation_blocks(&mut self) {
         if let Some(block) = self.head.take() {
@@ -1305,6 +1305,17 @@ pub struct Heap {
     /// Whether a returning call asked for a collection poll. See
     /// [`Heap::leave_call`].
     poll_requested: std::cell::Cell<bool>,
+    /// The allocation volume when [`Heap::note_alloc_poll`] last looked.
+    polled_lines: std::cell::Cell<usize>,
+    /// Allocations made since the heap was created, for the check that a
+    /// builder makes few (`machine/cx.rs`).
+    allocations: std::cell::Cell<u64>,
+    /// `EU_GC_INTRINSIC_COLLECT=N`: collect at every Nth point at which a
+    /// `Rooted` built-in may collect. 0 when unset.
+    intrinsic_collect: u64,
+    /// How many such points have been passed, counted while
+    /// `intrinsic_collect` is set.
+    intrinsic_collect_points: std::cell::Cell<u64>,
 }
 
 /// What [`Heap::enter_call`] found, for [`Heap::leave_call`].
@@ -1972,6 +1983,10 @@ impl Heap {
             call_start_lines: std::cell::Cell::new(None),
             limit_checked_lines: std::cell::Cell::new(0),
             poll_requested: std::cell::Cell::new(false),
+            polled_lines: std::cell::Cell::new(0),
+            allocations: std::cell::Cell::new(0),
+            intrinsic_collect: super::gc_debug::intrinsic_collect(),
+            intrinsic_collect_points: std::cell::Cell::new(0),
         }
     }
 
@@ -2007,6 +2022,10 @@ impl Heap {
             call_start_lines: std::cell::Cell::new(None),
             limit_checked_lines: std::cell::Cell::new(0),
             poll_requested: std::cell::Cell::new(false),
+            polled_lines: std::cell::Cell::new(0),
+            allocations: std::cell::Cell::new(0),
+            intrinsic_collect: super::gc_debug::intrinsic_collect(),
+            intrinsic_collect_points: std::cell::Cell::new(0),
         }
     }
 
@@ -2234,6 +2253,66 @@ impl Heap {
     /// the request.
     pub fn take_poll_request(&self) -> bool {
         self.poll_requested.replace(false)
+    }
+
+    /// Whether a `Rooted` built-in that may collect here has anything to do:
+    /// a collection the debug mode asks for ([`Heap::intrinsic_collect_due`]),
+    /// or a poll, because the volume allocated has moved since the last one.
+    /// The volume moves only when a block is put into service or a large
+    /// object is made, so the usual answer costs two compares.
+    #[inline]
+    pub fn alloc_poll_due(&self) -> bool {
+        if self.intrinsic_collect != 0 {
+            let points = self.intrinsic_collect_points.get() + 1;
+            self.intrinsic_collect_points.set(points);
+            if self.intrinsic_collect_due() {
+                return true;
+            }
+        }
+        self.lines_since_gc() != self.polled_lines.get()
+    }
+
+    /// Whether the debug mode collects at the point reached:
+    /// `EU_GC_INTRINSIC_COLLECT=N` collects at every Nth.
+    pub fn intrinsic_collect_due(&self) -> bool {
+        self.intrinsic_collect != 0
+            && self
+                .intrinsic_collect_points
+                .get()
+                .is_multiple_of(self.intrinsic_collect)
+    }
+
+    /// Whether `EU_GC_INTRINSIC_COLLECT` is set.
+    pub fn intrinsic_collect(&self) -> bool {
+        self.intrinsic_collect != 0
+    }
+
+    /// Set `EU_GC_INTRINSIC_COLLECT` for this heap, whatever the environment
+    /// says (test-only).
+    #[cfg(test)]
+    pub fn set_intrinsic_collect(&mut self, every: u64) {
+        self.intrinsic_collect = every;
+        self.intrinsic_collect_points.set(0);
+    }
+
+    /// Allocations made since the heap was created.
+    pub fn allocations(&self) -> u64 {
+        self.allocations.get()
+    }
+
+    /// Finish what [`Heap::alloc_poll_due`] asked for. If a collection has
+    /// run, it held what the running call had built to the limit, so the
+    /// call's own count ([`Heap::enter_call`]) starts again.
+    pub fn note_alloc_poll(&self) {
+        let lines = self.lines_since_gc();
+        if self
+            .call_start_lines
+            .get()
+            .is_some_and(|start| start > lines)
+        {
+            self.call_start_lines.set(Some(lines));
+        }
+        self.polled_lines.set(lines);
     }
 
     fn lines_since_gc(&self) -> usize {
@@ -2549,10 +2628,12 @@ impl Heap {
         }
     }
 
-    /// Count an allocation of `size_bytes` bytes in [`Heap::bytes_allocated`].
+    /// Count an allocation of `size_bytes` bytes in [`Heap::bytes_allocated`]
+    /// and [`Heap::allocations`].
     fn note_allocation(&self, size_bytes: usize) {
         self.bytes_allocated
             .set(self.bytes_allocated.get() + size_bytes as u64);
+        self.allocations.set(self.allocations.get() + 1);
     }
 }
 
@@ -3055,8 +3136,8 @@ impl Heap {
     /// Retire the head and overflow blocks before a debug collection.
     ///
     /// Together with [`Heap::reclaim_after_debug_collection`], this is how
-    /// `EU_GC_SAFEPOINT_COLLECT=1` (eu-gd3d2) makes a collection at an
-    /// intrinsic allocation safepoint *reclaim* what it did not mark. An
+    /// `EU_GC_INTRINSIC_COLLECT` makes a collection inside a built-in
+    /// *reclaim* what it did not mark. An
     /// ordinary collection leaves the head and overflow blocks in service
     /// and unswept, so a recently allocated object an intrinsic held only on
     /// the Rust stack would stay readable after the collection and a stale

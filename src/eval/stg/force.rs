@@ -9,7 +9,7 @@ use crate::common::sourcemap::Smid;
 use crate::eval::{
     emit::Emitter,
     error::ExecutionError,
-    intrinsics::TableRow,
+    intrinsics::{Body, TableRow},
     machine::intrinsic::IntrinsicMachine,
     memory::{mutator::MutatorHeapView, syntax::Ref},
 };
@@ -476,6 +476,21 @@ impl TableRow for ForceWhnf {
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         lambda(1, app_bif(self.bif_index(), vec![lref(0)]))
+    }
+
+    fn body(&self) -> Body {
+        Body::Raw
+    }
+
+    unsafe fn call(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        emitter: &mut dyn Emitter,
+        args: *const [Ref],
+    ) -> Result<(), ExecutionError> {
+        // SAFETY: the caller promises it.
+        self.execute(machine, view, emitter, unsafe { &*args })
     }
 }
 

@@ -5368,44 +5368,39 @@ pub fn test_pp_gc_collects_during_par_map() {
     }
 }
 
-/// eu-gd3d2 (PP): the driver's results stay rooted while the result list is
-/// built, so a collection between those allocations cannot free them.
+/// The parallel driver and its codec root everything they hold: a collection
+/// at any point where they allocate or evaluate something changes nothing
+/// (eu-gd3d2, eu-xind0.24).
 ///
-/// After mapping, the driver rebuilds each result from the codec and builds
-/// the result list: a run of allocations with no `force()` in it. The drive
-/// loops never collect there, so `test_pp_gc_collects_during_par_map` cannot
-/// open this window, and code that held the results on the Rust stack across
-/// it was safe only because allocation does not collect — an unstated
-/// coupling to the allocator's policy that a "collect on allocation
-/// pressure" change would silently break. `EU_GC_VERIFY` cannot see it
-/// either: the handles were never roots.
+/// `EU_GC_INTRINSIC_COLLECT=1` collects at every such point, freeing whatever
+/// it does not reach; `EU_GC_STRESS=1` makes each collection evacuate and
+/// `EU_GC_POISON=1` poisons the freed lines, so a stale pointer crashes or
+/// trips the poison check rather than reading memory that merely has not been
+/// reused yet. The output is compared with the `map` oracle.
 ///
-/// `EU_GC_SAFEPOINT_COLLECT=1` forces a collection at every allocation
-/// safepoint in that window (`IntrinsicMachine::gc_alloc_safepoint`), freeing
-/// whatever it does not reach; `EU_GC_STRESS=1` makes each collection
-/// evacuate and `EU_GC_POISON=1` poisons the freed lines, so a stale handle
-/// crashes or trips the poison check rather than reading memory that merely
-/// has not been reused yet. The rendered output is compared with the `map`
-/// oracle. A scalar-result run, whose codec rebuild passes no safepoint,
-/// must collect at least once per result-list cell, so the count shows the
-/// driver's window itself was opened, not only the codec's.
+/// The number of collections shows that they happened. With results that are
+/// bare numbers it can be worked out, so a driver that stopped collecting at
+/// any one of its points fails.
 ///
-/// Fault-injection verified: master's shape (results read out of the root
-/// set, the list built with plain allocations and no safepoint) fails the
-/// scalar run's collection count; the same with a safepoint before each
-/// allocation SIGSEGVs; holding a nested list's items, or a value's
-/// metadata, on the Rust stack in the codec trips the poison check.
-/// Restoring the rooting passes.
+/// Fault injection, each fault failing this test: `NoCollect::peek` reading a
+/// copy of the slot that the collector does not update; `Root` not traced, or
+/// not updated; no poll in `Cx::alloc`, `Cx::force` or `Cx::force_field`; a
+/// builder in `deserialise_value` given a pointer read before the last
+/// allocation.
 #[test]
 pub fn test_pp_gc_collects_while_building_result() {
-    let fixture = "tests/harness/testdata/pp_safepoint_fixture.eu";
-    let oracle_fixture = "tests/harness/testdata/pp_safepoint_oracle.eu";
-    let scalar_fixture = "tests/harness/testdata/pp_safepoint_scalar_fixture.eu";
-    let scalar_oracle_fixture = "tests/harness/testdata/pp_safepoint_scalar_oracle.eu";
-    // Both fixtures map 24 elements, so the driver's result-list build
-    // allocates 25 cells (24 conses and the nil tail) and passes a safepoint
-    // after each.
-    const RESULT_LIST_SAFEPOINTS: usize = 25;
+    let fixture = "tests/harness/testdata/pp_collect_fixture.eu";
+    let oracle_fixture = "tests/harness/testdata/pp_collect_oracle.eu";
+    let scalar_fixture = "tests/harness/testdata/pp_collect_scalar_fixture.eu";
+    let scalar_oracle_fixture = "tests/harness/testdata/pp_collect_scalar_oracle.eu";
+    // Mapping 24 elements to numbers, in points where the driver may collect.
+    // Taking the list apart: evaluating it, then each of its 24 tails.
+    const ELEMENTS: usize = 1 + 24;
+    // Making the calls `f(x)` and evaluating them, which the workers do on the
+    // fork path, where their collections are not counted.
+    const CALLS: usize = 24 + 24;
+    // Rebuilding the results, then the list of them: 24 cells and its end.
+    const RESULTS: usize = 24 + 25;
 
     // Runs `eu -S` and returns (stdout, stderr, collections).
     let run = |file: &str, env: &[(&str, &str)]| -> (String, String, usize) {
@@ -5424,8 +5419,8 @@ pub fn test_pp_gc_collects_while_building_result() {
         let stderr = String::from_utf8_lossy(&out.stderr).to_string();
         assert!(
             out.status.success(),
-            "eu exited {:?} for {file} with env {env:?} — a result handle that was \
-             not rooted while the result list was built looks exactly like this \
+            "eu exited {:?} for {file} with env {env:?} — a value the driver held \
+             without rooting it looks exactly like this \
              (SIGSEGV or a GC POISON panic):\n{stderr}",
             out.status.code()
         );
@@ -5450,16 +5445,16 @@ pub fn test_pp_gc_collects_while_building_result() {
 
     let (oracle, _, _) = run(oracle_fixture, &[]);
     let (scalar_oracle, _, scalar_oracle_collections) = run(scalar_oracle_fixture, &[]);
-    // Without the knob these fixtures never collect, so every collection the
-    // runs below report was forced at a safepoint.
+    // Left alone these fixtures never collect, so every collection the runs
+    // below report was forced inside the driver.
     assert_eq!(
         scalar_oracle_collections, 0,
-        "the scalar oracle collected on its own; the count assertions below \
-         would no longer isolate the safepoints"
+        "the scalar oracle collected on its own, so the counts below would no \
+         longer be the driver's"
     );
 
     let knob = [
-        ("EU_GC_SAFEPOINT_COLLECT", "1"),
+        ("EU_GC_INTRINSIC_COLLECT", "1"),
         ("EU_GC_STRESS", "1"),
         ("EU_GC_POISON", "1"),
         ("EU_PP_TRACE", "1"),
@@ -5496,56 +5491,35 @@ pub fn test_pp_gc_collects_while_building_result() {
     for (path, env) in configs {
         // `EU_PP_TRACE` only reports on unix, where there is a fork path to
         // tell apart from; elsewhere every run is sequential.
-        let expect_trace = match path {
-            "fork" => "forked 4 workers",
-            _ => "sequential",
+        let (expect_trace, expected) = match path {
+            "fork" if cfg!(unix) => ("forked 4 workers", ELEMENTS + RESULTS),
+            _ => ("sequential", ELEMENTS + CALLS + RESULTS),
         };
 
-        // Scalar results: the codec rebuilds a number without passing a
-        // safepoint, so every collection here comes from the driver's
-        // result-list build. Counting them is what proves that window was
-        // opened: a build that stopped passing its safepoints (master's
-        // shape, which read the results out of the root set and built the
-        // list with no safepoint) collects zero times and fails here.
-        let (out, stderr, collections) = run(scalar_fixture, env);
-        if cfg!(unix) {
+        for (file, oracle, at_least) in [
+            (scalar_fixture, &scalar_oracle, expected),
+            // Taking apart and rebuilding a compound result has many more
+            // points of its own.
+            (fixture, &oracle, 100),
+        ] {
+            let (out, stderr, collections) = run(file, env);
+            if cfg!(unix) {
+                assert!(
+                    stderr.contains(expect_trace),
+                    "expected the {path} path for {file} ({env:?}):\n{stderr}"
+                );
+            }
+            assert_eq!(
+                &out, oracle,
+                "par-map ({path} path, {env:?}) diverged from map on {file} with \
+                 collections forced inside the driver"
+            );
             assert!(
-                stderr.contains(expect_trace),
-                "expected the {path} path ({env:?}):\n{stderr}"
+                collections >= at_least,
+                "{path} path ({env:?}): {collections} collections for {file}, expected \
+                 at least {at_least}: somewhere the driver no longer collects"
             );
         }
-        assert_eq!(
-            out, scalar_oracle,
-            "par-map ({path} path, {env:?}) diverged from map on scalar results with \
-             collections forced while the result list was built"
-        );
-        assert!(
-            collections >= RESULT_LIST_SAFEPOINTS,
-            "{path} path ({env:?}): EU_GC_SAFEPOINT_COLLECT=1 collected {collections} \
-             times on scalar results, where only the result-list build passes \
-             safepoints; expected at least {RESULT_LIST_SAFEPOINTS}, one per cell, or \
-             the window this test exists for was never opened"
-        );
-
-        // Compound results: the codec's list, block and metadata rebuild
-        // pass safepoints too, while earlier parts are held.
-        let (out, stderr, collections) = run(fixture, env);
-        if cfg!(unix) {
-            assert!(
-                stderr.contains(expect_trace),
-                "expected the {path} path ({env:?}):\n{stderr}"
-            );
-        }
-        assert_eq!(
-            out, oracle,
-            "par-map ({path} path, {env:?}) diverged from map with collections forced \
-             while results were rebuilt and the result list was built"
-        );
-        assert!(
-            collections > RESULT_LIST_SAFEPOINTS,
-            "{path} path ({env:?}): only {collections} collections on compound results; \
-             the codec's rebuild should pass safepoints beyond the result list's"
-        );
     }
 }
 

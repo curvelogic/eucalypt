@@ -17,7 +17,9 @@
 
        RESULT is computed from every check, so a regression fails `cargo test`."
   import: ["jl=jsonl-stream@testdata/aux_import.jsonl",
-           "txt=text-stream@testdata/aux_import.txt"] }
+           "txt=text-stream@testdata/aux_import.txt",
+           "returned=text-stream@testdata/aux_import.jsonl",
+           "inside=text-stream@testdata/aux_import.csv"] }
 
 dbl(x): x * 2
 pair(x): [x, x]
@@ -45,9 +47,20 @@ t-map-after-drain: ([5, 6] par-map(dbl)) = [10, 12]
 # 4. `par-map` over the stream's own contents equals the sequential map.
 t-map-over-stream: (jl par-map(_.name)) = (jl map(_.name))
 
+# 5. A stream that `f` returns, whole or inside a block, can still be read
+#    afterwards: copying the result evaluates each cell once and writes it back
+#    (eu-xind0.24). It used to consume the stream and leave its next reader one
+#    element. Each has a file of its own: two imports of one file share a
+#    stream, which the checks above have already read.
+t-returned: ([1] par-map(const(returned)) map(count)) = [4]
+t-returned-again: (returned count) = 4
+t-inside: ([1] par-map(const({s: inside})) map(_.s count)) = [6]
+t-inside-again: (inside count) = 6
+
 checks: [t-map, t-sum, t-max, t-min, t-concat,
          t-partly-consumed-stream, t-map-after-partial,
          t-drained-stream, t-map-after-drain,
-         t-map-over-stream]
+         t-map-over-stream,
+         t-returned, t-returned-again, t-inside, t-inside-again]
 
 RESULT: checks all-true? then(:PASS, :FAIL)
