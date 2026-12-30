@@ -567,15 +567,16 @@ impl StgIntrinsic for RenderOmit {
 impl CallGlobal2 for RenderOmit {}
 
 /// MAY_SUPPRESS(meta): whether metadata asks for its value to be left out of
-/// the output, or could if it were evaluated. It evaluates no more than a
-/// block literal, whose values it leaves alone, so it cannot fail.
+/// the output, or could if it were evaluated. It evaluates only code that
+/// builds a block or a list: the metadata, and its `export` value. It leaves
+/// alone what they hold otherwise, so it cannot fail.
 pub struct MaySuppress;
 
 /// The most entries of a metadata block that [`MaySuppress`] looks at.
 const METADATA_ENTRY_LIMIT: usize = 1000;
 
-/// The data that a closure stands for, unless finding it takes evaluation that
-/// could fail or not end.
+/// The data or function that a closure stands for, unless finding it takes
+/// evaluation that could fail or not end.
 fn known_data(
     machine: &mut dyn IntrinsicMachine,
     view: MutatorHeapView<'_>,
@@ -585,8 +586,9 @@ fn known_data(
     if machine.only_builds_data(&data) {
         data = machine.force(data).ok()?;
     }
-    let known =
-        machine.data_tag(view, &data).is_some() || machine.value_native(view, &data).is_some();
+    let known = data.arity() > 0
+        || machine.data_tag(view, &data).is_some()
+        || machine.value_native(view, &data).is_some();
     known.then_some(data)
 }
 
@@ -600,7 +602,7 @@ fn known_export(
 ) -> Option<Option<Native>> {
     let meta = known_data(machine, view, meta)?;
     if machine.data_tag(view, &meta) != Some(DataConstructor::Block.tag()) {
-        // Metadata that is a list or a scalar exports nothing.
+        // Metadata that is a list, a scalar or a function exports nothing.
         return Some(None);
     }
     let mut entries = machine.named_value(view, &machine.data_field(view, &meta, 0)?);

@@ -238,13 +238,17 @@ fn metadata_that_is_written_out_and_exports_nothing_gives_a_warning() {
         // Metadata of the metadata has no effect on the output.
         "documented",
         "hidden",
+        // A function is not metadata that means anything.
+        "f",
+        "{ export: f }",
+        "identity",
     ] {
         let program = format!(
-            "named: {{ t: 1 }}\n` \"doc\"\ndocumented: {{ t: 1 }}\n` :suppress\nhidden: [1]\n\
+            "named: {{ t: 1 }}\n` \"doc\"\ndocumented: {{ t: 1 }}\n` :suppress\nhidden: [1]\nf(y): y\n\
              x: io.return(1) // {metadata}\n"
         );
         let (_, warnings) = rendered("f.eu", &program, &[]);
-        assert_eq!(warnings, [unperformed("x", "f.eu:6:4")], "{metadata}");
+        assert_eq!(warnings, [unperformed("x", "f.eu:7:4")], "{metadata}");
     }
 }
 
