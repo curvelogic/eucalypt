@@ -85,7 +85,7 @@ impl DataConstructor {
             DataConstructor::BoxedString => 1,
             DataConstructor::ListNil => 0,
             DataConstructor::ListCons => 2,
-            DataConstructor::Block => 2,
+            DataConstructor::Block => 1,
             DataConstructor::BlockPair => 2,
             DataConstructor::BlockKvList => 1,
             DataConstructor::BoxedZdt => 1,

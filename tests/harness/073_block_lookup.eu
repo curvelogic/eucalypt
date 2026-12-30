@@ -1,0 +1,63 @@
+{ doc: "Finding, merging and comparing the entries of blocks, whatever their size and however they were made." }
+
+large: {
+  a01: 1   a02: 2   a03: 3   a04: 4   a05: 5
+  a06: 6   a07: 7   a08: 8   a09: 9   a10: 10
+  a11: 11  a12: 12  a13: 13  a14: 14  a15: 15
+  a16: 16  a17: 17  a18: 18  a19: 19  a20: 20
+}
+
+` "The entries of `large`, made into a block as it runs."
+built: large elements block
+
+` { target: :test-lookup
+    doc: "Each kind of lookup finds the first, a middle and the last entry, and knows when there is none." }
+test-lookup: {
+  dot: [large.a01, large.a13, large.a20] //= [1, 13, 20]
+  by-key: [:a01, :a13, :a20] map(lookup-in(large)) //= [1, 13, 20]
+  built-by-key: [:a01, :a13, :a20] map(lookup-in(built)) //= [1, 13, 20]
+  with-default: [large lookup-or(:a01, :none), built lookup-or(:a20, :none), large lookup-or(:missing, :none)]
+                //= [1, 20, :none]
+  safe: [large ~ :a01, large ~ :a20, built ~ :a13] //= [1, 20, 13]
+  safe-missing: large ~ :missing //= null
+  safe-not-a-block: null ~ :a01 //= null
+  empty: {} lookup-or(:a01, :none) //= :none
+
+  RESULT: [dot, by-key, built-by-key, with-default, safe, safe-missing, safe-not-a-block, empty]
+    all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-merge
+    doc: "A merged block has the entries of both, whether merged at the top only or deeply." }
+test-merge: {
+  left: { x: 1 y: { p: 1 q: 2 } }
+  right: { y: { q: 3 } z: 4 }
+
+  merged: merge(left, right) //= { x: 1 y: { q: 3 } z: 4 }
+  from-built: (merge(built, { a20: 0 }) values last) //= 0
+  deep: (left << right) //= { x: 1 y: { p: 1 q: 3 } z: 4 }
+  deep-not-a-block: ({ a: { b: 1 } } << { a: 2 }) //= { a: 2 }
+
+  RESULT: [merged, from-built, deep, deep-not-a-block]
+    all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-equality
+    doc: "Blocks are equal when their entries are, however they were made." }
+test-equality: {
+  same: built = large //= true
+  different-value: { a: 1 } = { a: 2 } //= false
+  different-size: { a: 1 } = {} //= false
+  not-a-block: { a: 1 } = [[:a, 1]] //= false
+
+  RESULT: [same, different-value, different-size, not-a-block]
+    all-true? then(:PASS, :FAIL)
+}
+
+` { target: :test-metadata
+    doc: "The metadata blocks of two merged blocks are merged." }
+test-metadata: {
+  both: merge({ a: 1 } // { m: 1 n: 1 }, { b: 2 } // { n: 2 }) meta //= { m: 1 n: 2 }
+
+  RESULT: both then(:PASS, :FAIL)
+}

@@ -36,7 +36,6 @@ pub enum ParsedAst {
 /// `SourceLoader::resolve_import` looks up the importing file's cache path in
 /// `SourceLoader::git_context` and, if found, makes a relative import a git
 /// import of the same repository and commit.
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
 struct GitContext {
     url: String,
@@ -272,17 +271,14 @@ pub struct SourceLoader {
     /// Stored here so it can be used in two phases without double-loading:
     /// 1. `cook()` seeds the `Distributor` with `blob.operators`.
     /// 2. `take_prelude_blob()` hands it to the `Executor` for runtime loading.
-    #[cfg(not(target_arch = "wasm32"))]
     prelude_blob: Option<crate::eval::stg::blob::PreludeBlob>,
     /// What the passes have found of the types that the core declares.
     declared_types: DeclaredTypes,
     /// Git repository/commit context for cached files, keyed by their
     /// absolute cache path — see [`GitContext`].
-    #[cfg(not(target_arch = "wasm32"))]
     git_context: HashMap<PathBuf, GitContext>,
     /// Whether a git import may be fetched, rather than only read from the
     /// cache: see [`Self::without_git_fetch`].
-    #[cfg(not(target_arch = "wasm32"))]
     fetch_git_imports: bool,
     /// The files to be type checked in full, whatever uses their declarations
     /// ([`Self::check_in_full`]).
@@ -325,12 +321,9 @@ impl Default for SourceLoader {
             prelude_override: None,
             unit_interface: UnitInterface::default(),
             pending_parse_errors: Vec::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
             declared_types: DeclaredTypes::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
             checked_files: Vec::new(),
             real_paths: HashMap::new(),
@@ -366,13 +359,10 @@ impl SourceLoader {
             deterministic_io: false,
             prelude_override: None,
             unit_interface: UnitInterface::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
             pending_parse_errors: Vec::new(),
             declared_types: DeclaredTypes::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
             fetch_git_imports: true,
             checked_files: Vec::new(),
             real_paths: HashMap::new(),
@@ -405,7 +395,6 @@ impl SourceLoader {
     /// Read git imports from the cache only, and make one that is not there an
     /// error rather than fetch it. For a caller such as the language server,
     /// which loads a file because it was opened, not because it was run.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn without_git_fetch(mut self) -> Self {
         self.fetch_git_imports = false;
         self
@@ -517,7 +506,6 @@ impl SourceLoader {
     pub fn load(&mut self, input: &Input) -> Result<usize, EucalyptError> {
         // Resolve an explicit git import (`{ git: ..., commit: ..., import: ...
         // }`) to a local cached path before any other dispatch.
-        #[cfg(not(target_arch = "wasm32"))]
         if let Locator::Git { url, commit, path } = input.locator() {
             return self.load_from_git(url, commit, path, input);
         }
@@ -536,7 +524,6 @@ impl SourceLoader {
     /// Fetch `path` from `url`@`commit` via the git cache, record its
     /// [`GitContext`] for the imports in it, and load it as `input`, the git
     /// import that names it.
-    #[cfg(not(target_arch = "wasm32"))]
     fn load_from_git(
         &mut self,
         url: &str,
@@ -771,11 +758,6 @@ impl SourceLoader {
     ///
     /// If found, sets the prelude override and eagerly loads the alternative
     /// prelude so it is ready for translate/merge.
-    ///
-    /// On WASM the prelude is always bundled as a resource; filesystem-based
-    /// prelude overrides are not supported.  This method is a no-op stub on
-    /// that target.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn detect_and_load_prelude_override(
         &mut self,
         inputs: &[Input],
@@ -843,16 +825,6 @@ impl SourceLoader {
             self.load(&prelude_input)?;
             return Ok(());
         }
-        Ok(())
-    }
-
-    /// WASM stub: prelude overrides require filesystem access which is
-    /// unavailable on WASM.  Always returns `Ok(())`.
-    #[cfg(target_arch = "wasm32")]
-    pub fn detect_and_load_prelude_override(
-        &mut self,
-        _inputs: &[Input],
-    ) -> Result<(), EucalyptError> {
         Ok(())
     }
 
@@ -984,7 +956,6 @@ impl SourceLoader {
         if is_library {
             self.source_map.mark_resource_file(id);
         } else if let Locator::Fs(path) = locator {
-            // On WASM there is no such path.
             let path = self.resolve_fs_path(path).ok();
             if let Some(real) = path.and_then(|p| Path::new(&p).canonicalize().ok()) {
                 self.real_paths.insert(id, real);
@@ -1110,7 +1081,6 @@ impl SourceLoader {
     /// the same index here. That is only possible before this map mints
     /// anything, so a loader that already has is refused rather than
     /// silently left open to aliasing.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn set_prelude_blob(
         &mut self,
         blob: crate::eval::stg::blob::PreludeBlob,
@@ -1159,7 +1129,6 @@ impl SourceLoader {
     }
 
     /// Check whether a prelude blob is stored (i.e. the blob path is active).
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn has_prelude_blob(&self) -> bool {
         self.prelude_blob.is_some()
     }
@@ -1169,7 +1138,6 @@ impl SourceLoader {
     /// Used by `bin/eu.rs` to decode `desugared_unit_cores` for the eval-path
     /// merged type check (eu-rb5n) — this runs before `take_prelude_blob()`
     /// hands the blob to the `Executor`, so the blob must still be present.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn prelude_blob(&self) -> Option<&crate::eval::stg::blob::PreludeBlob> {
         self.prelude_blob.as_ref()
     }
@@ -1178,7 +1146,6 @@ impl SourceLoader {
     ///
     /// Called by `eval::run()` to pass the blob to the `Executor` without
     /// cloning it — the loader is consumed by `Executor::from(loader)` anyway.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn take_prelude_blob(&mut self) -> Option<crate::eval::stg::blob::PreludeBlob> {
         self.prelude_blob.take()
     }
@@ -1561,7 +1528,6 @@ impl SourceLoader {
 /// Returns the raw string value (symbol name or file path) if found.
 /// Only inspects `ParsedAst::Unit` — CLI Soup expressions cannot specify
 /// a prelude override.
-#[cfg(not(target_arch = "wasm32"))]
 fn read_prelude_from_ast(ast: &ParsedAst) -> Option<String> {
     use crate::syntax::rowan::ast::{AstToken, DeclarationKind, Element, HasSoup};
 
@@ -1608,7 +1574,6 @@ fn read_prelude_from_ast(ast: &ParsedAst) -> Option<String> {
 ///
 /// - If the string is a valid filesystem path (contains `/` or ends with `.eu`), use `Locator::Fs`.
 /// - Otherwise treat it as a resource name, using `Locator::Resource`.
-#[cfg(not(target_arch = "wasm32"))]
 fn prelude_ref_to_input(prelude_ref: &str) -> Input {
     use std::path::PathBuf;
 
@@ -1658,7 +1623,6 @@ pub mod tests {
     /// index baked into the blob resolves to no location here rather than
     /// to whatever this loader's own source occupies at that index
     /// (eu-cq9ne).
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn set_prelude_blob_reserves_the_blob_smid_range() {
         let mut blob = crate::eval::stg::blob::tests::minimal_blob();
@@ -1675,7 +1639,6 @@ pub mod tests {
 
     /// A blob handed to a loader that has already recorded locations is
     /// refused with an error, not a panic, and is not activated (eu-cq9ne).
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn set_prelude_blob_after_minting_is_refused() {
         let mut blob = crate::eval::stg::blob::tests::minimal_blob();

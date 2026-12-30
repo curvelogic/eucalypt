@@ -1557,9 +1557,7 @@ fn share_unevaluated(value: BcValue, atom: CodeRef, env: RefPtr<BcEnvFrame>) -> 
 }
 
 /// Literal-key lookup on a forced block (`DataConstructor::Block`). Linear
-/// scan of the entry list of `BlockPair`s (the perf index is skipped — a
-/// linear scan yields the identical result). `None` on miss / non-block.
-/// Translated from `block::lookup_lit_in_block` + `linear_scan_for_key`.
+/// scan of the entry list of `BlockPair`s. `None` on miss / non-block.
 fn bc_lookup_in_block(
     prog: &BytecodeProgram,
     decoded: &DecodedProgram,
@@ -1572,7 +1570,7 @@ fn bc_lookup_in_block(
     if tag != DataConstructor::Block.tag() {
         return None;
     }
-    // Block args are [entry-list, index]; ignore the index and scan the list.
+    // A block's one field is its list of entries.
     let list_ref = arg_ref(prog.code.as_slice(), *offsets.first()?).ok()?;
     let mut current =
         resolve_ref(view, &state.constants, block.env(), state.globals, list_ref).ok()?;
@@ -5018,9 +5016,7 @@ impl BytecodeMachine<'_> {
         let c1 = self.build_data(DataConstructor::ListCons.tag(), &[pair1, c2])?;
         let c0 = self.build_data(DataConstructor::ListCons.tag(), &[pair0, c1])?;
 
-        // Block { entry-list, no-index } — the index arg is ignored on lookup.
-        let no_index = BcValue::Native(Native::Num(Number::from(0)));
-        self.build_data(DataConstructor::Block.tag(), &[c0, no_index])
+        self.build_data(DataConstructor::Block.tag(), &[c0])
     }
 
     /// Build `IoReturn(world, value)` to resume the io-run loop.

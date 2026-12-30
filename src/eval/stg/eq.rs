@@ -132,16 +132,16 @@ impl CustomWrapper for Eq {
                     nullary_branch(DataConstructor::BoolTrue.tag()),
                     nullary_branch(DataConstructor::BoolFalse.tag()),
                     nullary_branch(DataConstructor::ListNil.tag()),
-                    // block: compare list fields only, ignore index
+                    // block: compare the lists of entries
                     (
                         DataConstructor::Block.tag(),
-                        // [x-list x-index] [x y]
+                        // [x-list] [x y]
                         case(
-                            local(3),
+                            local(2),
                             vec![(
                                 DataConstructor::Block.tag(),
-                                // [y-list y-index] [x-list x-index] [x y]
-                                Eq.global(lref(2), lref(0)),
+                                // [y-list] [x-list] [x y]
+                                Eq.global(lref(1), lref(0)),
                             )],
                             f(),
                         ),
