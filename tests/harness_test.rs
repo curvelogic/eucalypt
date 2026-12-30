@@ -10663,6 +10663,12 @@ pub fn test_error_661_function_beside_a_lone_anaphor() {
     run_error_test(&error_opts("661_function_beside_a_lone_anaphor.eu"));
 }
 
+/// A clause, which has no type of its own, is named too.
+#[test]
+pub fn test_error_662_keys_of_a_clause() {
+    run_error_test(&error_opts("662_keys_of_a_clause.eu"));
+}
+
 #[test]
 pub fn test_360_loop_state_retention() {
     run_test(&opts("360_loop_state_retention.eu"));
