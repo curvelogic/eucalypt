@@ -7,7 +7,7 @@ prelude-modes: identical
 exit: 1
 errors: 1
 warnings: 0
-code: -
+code: EU-EVAL-TYPE
 primary: user tests/harness/errors/194_library_blame.eu:12:22
 help-lines: 0
 note-lines: 0
@@ -18,7 +18,7 @@ trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
-error: elements called on non-block
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number 42
    ┌─ tests/harness/errors/194_library_blame.eu:12:22
    │
 12 │ bad: [:t-record, 42] from-data

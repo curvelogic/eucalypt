@@ -1,0 +1,33 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/659_map_values_with_a_section
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/659_map_values_with_a_section.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 1
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/659_map_values_with_a_section.eu:2:7
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+warning: argument type does not match function parameter
+  ┌─ tests/harness/errors/659_map_values_with_a_section.eu:2:4
+  │
+2 │ r: 42 map-values(.foo)
+  │    ^^ expected block(a), found number
+
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number 42
+  ┌─ tests/harness/errors/659_map_values_with_a_section.eu:2:7
+  │
+2 │ r: 42 map-values(.foo)
+  │    -- ^^^^^^^^^^^^^^^^
+  │    │
+  │    expected block(a), found number

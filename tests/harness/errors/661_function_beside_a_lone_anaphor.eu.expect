@@ -1,0 +1,4 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*type mismatch: expected block, found a function"
+stderr-absent: "is the identity function"
+location: 2:10
