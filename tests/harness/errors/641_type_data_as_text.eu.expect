@@ -1,0 +1,4 @@
+exit: 1
+stderr: "EU-EVAL-TYPE.*expected a primitive value but found type data"
+stderr-absent: "structured value"
+location: 2:14

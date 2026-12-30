@@ -131,19 +131,135 @@ fn num_from_floored(val: f64) -> Option<Number> {
     Number::from_f64(val)
 }
 
-/// The sum of two numbers: exact for integers, which may not leave their
-/// range (see [`exact_int`]), and an f64 when either is a float.
-pub(super) fn add_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
-    let total = if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-        l.checked_add(r).map(Number::from)
+/// The result of an operation on two numbers: `small` for two i64s, `wide`
+/// for two integers of which one is above the i64 range, and `float` when
+/// either is a float (see [`exact_int`]). `None` from any of them is a numeric
+/// range error.
+fn combine(
+    smid: Smid,
+    x: &Number,
+    y: &Number,
+    small: impl Fn(i64, i64) -> Option<i64>,
+    wide: impl Fn(i128, i128) -> Option<i128>,
+    float: impl Fn(f64, f64) -> Option<Number>,
+) -> Result<Number, ExecutionError> {
+    let result = if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
+        small(l, r).map(Number::from)
     } else if let (Some(l), Some(r)) = (exact_int(x), exact_int(y)) {
-        l.checked_add(r).and_then(int_number)
+        wide(l, r).and_then(int_number)
     } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-        Number::from_f64(l + r)
+        float(l, r)
     } else {
         None
     };
-    total.ok_or_else(|| ExecutionError::NumericRangeError(smid, x.clone(), y.clone()))
+    result.ok_or_else(|| ExecutionError::NumericRangeError(smid, x.clone(), y.clone()))
+}
+
+/// The sum of two numbers.
+pub(super) fn add_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    combine(smid, x, y, i64::checked_add, i128::checked_add, |l, r| {
+        Number::from_f64(l + r)
+    })
+}
+
+/// The difference of two numbers.
+fn sub_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    combine(smid, x, y, i64::checked_sub, i128::checked_sub, |l, r| {
+        Number::from_f64(l - r)
+    })
+}
+
+/// The product of two numbers.
+fn mul_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    combine(smid, x, y, i64::checked_mul, i128::checked_mul, |l, r| {
+        Number::from_f64(l * r)
+    })
+}
+
+/// Refuse a zero divisor for `operation`.
+fn nonzero_divisor(smid: Smid, y: &Number, operation: &str) -> Result<(), ExecutionError> {
+    if is_zero(y) {
+        return Err(ExecutionError::DivisionByZero(smid, operation.to_string()));
+    }
+    Ok(())
+}
+
+/// The floor of the quotient of two numbers.
+fn div_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    nonzero_divisor(smid, y, "floor division (/)")?;
+    combine(smid, x, y, floor_div_i64, floor_div_i128, |l, r| {
+        num_from_floored((l / r).floor())
+    })
+}
+
+/// The floor modulus of two numbers.
+fn mod_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    nonzero_divisor(smid, y, "modulo (%)")?;
+    // The remainder of integers always fits: it is smaller than the divisor.
+    combine(smid, x, y, floor_mod_i64, floor_mod_i128, |l, r| {
+        // The remainder of f64s is exact, where a quotient is not.
+        let rem = l % r;
+        Number::from_f64(if rem == 0.0 {
+            0.0
+        } else if (rem < 0.0) != (r < 0.0) {
+            rem + r
+        } else {
+            rem
+        })
+    })
+}
+
+/// The quotient of two numbers, rounded toward zero.
+fn quot_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    nonzero_divisor(smid, y, "truncation division (quot)")?;
+    combine(smid, x, y, i64::checked_div, i128::checked_div, |l, r| {
+        num_from_floored((l / r).trunc())
+    })
+}
+
+/// The quotient of two numbers, as a float.
+fn pdiv_numbers(smid: Smid, x: &Number, y: &Number) -> Result<Number, ExecutionError> {
+    nonzero_divisor(smid, y, "precise division (\u{00f7})")?;
+    x.as_f64()
+        .zip(y.as_f64())
+        .and_then(|(l, r)| Number::from_f64(l / r))
+        .ok_or_else(|| ExecutionError::NumericRangeError(smid, x.clone(), y.clone()))
+}
+
+/// How two numbers are combined, or refused at a source location.
+type NumberOp = fn(Smid, &Number, &Number) -> Result<Number, ExecutionError>;
+
+/// Run an operation on two number arguments.
+fn number_binop(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    args: &[Ref],
+    numbers: NumberOp,
+) -> Result<(), ExecutionError> {
+    let x = num_arg(machine, view, &args[0])?;
+    let y = num_arg(machine, view, &args[1])?;
+    let result = numbers(machine.annotation(), &x, &y)?;
+    machine_return_num(machine, view, result)
+}
+
+/// Run an operation on two arguments that are numbers or arrays: element by
+/// element with `elements` if either is an array.
+fn array_or_number_binop(
+    machine: &mut dyn IntrinsicMachine,
+    view: MutatorHeapView<'_>,
+    args: &[Ref],
+    elements: impl Fn(f64, f64) -> f64,
+    numbers: NumberOp,
+) -> Result<(), ExecutionError> {
+    let a = machine.resolve_native(view, &args[0]);
+    let b = machine.resolve_native(view, &args[1]);
+    if matches!(
+        (&a, &b),
+        (Ok(Native::NdArray(_)), Ok(_)) | (Ok(_), Ok(Native::NdArray(_)))
+    ) {
+        return array_binop(machine, view, &args[0], &args[1], elements);
+    }
+    number_binop(machine, view, args, numbers)
 }
 
 /// ADD(l, r) - add l to r
@@ -164,21 +280,8 @@ impl StgIntrinsic for Add {
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        // Dispatch to array arithmetic if either operand is an NdArray
-        let a_native = machine.resolve_native(view, &args[0]);
-        let b_native = machine.resolve_native(view, &args[1]);
-        if let (Ok(ref a), Ok(ref b)) = (&a_native, &b_native) {
-            if matches!(a, Native::NdArray(_)) || matches!(b, Native::NdArray(_)) {
-                return array_binop(machine, view, &args[0], &args[1], |a, b| a + b);
-            }
-        }
-
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        let total = add_numbers(machine.annotation(), &x, &y)?;
-        machine_return_num(machine, view, total)
+    ) -> Result<(), ExecutionError> {
+        array_or_number_binop(machine, view, args, |a, b| a + b, add_numbers)
     }
 }
 
@@ -202,53 +305,14 @@ impl StgIntrinsic for Sub {
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        // Dispatch to array arithmetic if either operand is an NdArray
-        let a_native = machine.resolve_native(view, &args[0]);
-        let b_native = machine.resolve_native(view, &args[1]);
-        if let (Ok(ref a), Ok(ref b)) = (&a_native, &b_native) {
-            if matches!(a, Native::NdArray(_)) || matches!(b, Native::NdArray(_)) {
-                return array_binop(machine, view, &args[0], &args[1], |a, b| a - b);
-            }
-        }
-
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = l
-                .checked_sub(r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result = l
-                .checked_sub(r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, result)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            if let Some(ret) = Number::from_f64(l - r) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+    ) -> Result<(), ExecutionError> {
+        array_or_number_binop(machine, view, args, |a, b| a - b, sub_numbers)
     }
 }
 
 impl CallGlobal2 for Sub {}
 
-/// MUL(l, r) - mul r from l
+/// MUL(l, r) - multiply l by r
 pub struct Mul;
 
 impl StgIntrinsic for Mul {
@@ -266,47 +330,8 @@ impl StgIntrinsic for Mul {
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        // Dispatch to array arithmetic if either operand is an NdArray
-        let a_native = machine.resolve_native(view, &args[0]);
-        let b_native = machine.resolve_native(view, &args[1]);
-        if let (Ok(ref a), Ok(ref b)) = (&a_native, &b_native) {
-            if matches!(a, Native::NdArray(_)) || matches!(b, Native::NdArray(_)) {
-                return array_binop(machine, view, &args[0], &args[1], |a, b| a * b);
-            }
-        }
-
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let product = l
-                .checked_mul(r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(product))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let product = l
-                .checked_mul(r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, product)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            if let Some(ret) = Number::from_f64(l * r) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+    ) -> Result<(), ExecutionError> {
+        array_or_number_binop(machine, view, args, |a, b| a * b, mul_numbers)
     }
 }
 
@@ -330,53 +355,8 @@ impl StgIntrinsic for Div {
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        // Dispatch to array arithmetic if either operand is an NdArray
-        let a_native = machine.resolve_native(view, &args[0]);
-        let b_native = machine.resolve_native(view, &args[1]);
-        if let (Ok(ref a), Ok(ref b)) = (&a_native, &b_native) {
-            if matches!(a, Native::NdArray(_)) || matches!(b, Native::NdArray(_)) {
-                return array_binop(machine, view, &args[0], &args[1], |a, b| a / b);
-            }
-        }
-
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if is_zero(&y) {
-            return Err(ExecutionError::DivisionByZero(
-                machine.annotation(),
-                "floor division (/)".to_string(),
-            ));
-        }
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = floor_div_i64(l, r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result = floor_div_i128(l, r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, result)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            let result = (l / r).floor();
-            if let Some(n) = num_from_floored(result) {
-                machine_return_num(machine, view, n)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+    ) -> Result<(), ExecutionError> {
+        array_or_number_binop(machine, view, args, |a, b| a / b, div_numbers)
     }
 }
 
@@ -396,54 +376,8 @@ impl StgIntrinsic for Mod {
         view: MutatorHeapView<'_>,
         _emitter: &mut dyn Emitter,
         args: &[Ref],
-    ) -> Result<(), crate::eval::error::ExecutionError> {
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if is_zero(&y) {
-            return Err(ExecutionError::DivisionByZero(
-                machine.annotation(),
-                "modulo (%)".to_string(),
-            ));
-        }
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = floor_mod_i64(l, r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            // Unreachable error: a remainder of operands in the i64/u64
-            // range is smaller than the divisor, so it always fits.
-            let result = floor_mod_i128(l, r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, result)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            // The remainder of f64s is exact, where a quotient is not.
-            let rem = l % r;
-            let result = if rem == 0.0 {
-                0.0
-            } else if (rem < 0.0) != (r < 0.0) {
-                rem + r
-            } else {
-                rem
-            };
-            if let Some(ret) = Number::from_f64(result) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+    ) -> Result<(), ExecutionError> {
+        number_binop(machine, view, args, mod_numbers)
     }
 }
 
@@ -939,33 +873,7 @@ impl StgIntrinsic for PreciseDiv {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if is_zero(&y) {
-            return Err(ExecutionError::DivisionByZero(
-                machine.annotation(),
-                "precise division (\u{00f7})".to_string(),
-            ));
-        }
-
-        if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            if let Some(ret) = Number::from_f64(l / r) {
-                machine_return_num(machine, view, ret)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+        number_binop(machine, view, args, pdiv_numbers)
     }
 }
 
@@ -986,45 +894,7 @@ impl StgIntrinsic for Quot {
         _emitter: &mut dyn Emitter,
         args: &[Ref],
     ) -> Result<(), ExecutionError> {
-        let x = num_arg(machine, view, &args[0])?;
-        let y = num_arg(machine, view, &args[1])?;
-
-        if is_zero(&y) {
-            return Err(ExecutionError::DivisionByZero(
-                machine.annotation(),
-                "truncation division (quot)".to_string(),
-            ));
-        }
-
-        if let (Some(l), Some(r)) = (x.as_i64(), y.as_i64()) {
-            let result = l
-                .checked_div(r)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, Number::from(result))
-        } else if let (Some(l), Some(r)) = (exact_int(&x), exact_int(&y)) {
-            let result = l
-                .checked_div(r)
-                .and_then(int_number)
-                .ok_or_else(|| ExecutionError::NumericRangeError(machine.annotation(), x, y))?;
-            machine_return_num(machine, view, result)
-        } else if let (Some(l), Some(r)) = (x.as_f64(), y.as_f64()) {
-            let result = (l / r).trunc();
-            if let Some(n) = num_from_floored(result) {
-                machine_return_num(machine, view, n)
-            } else {
-                Err(ExecutionError::NumericRangeError(
-                    machine.annotation(),
-                    x,
-                    y,
-                ))
-            }
-        } else {
-            Err(ExecutionError::NumericRangeError(
-                machine.annotation(),
-                x,
-                y,
-            ))
-        }
+        number_binop(machine, view, args, quot_numbers)
     }
 }
 
