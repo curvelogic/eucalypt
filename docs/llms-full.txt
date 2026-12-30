@@ -5238,10 +5238,11 @@ total: foldl(+, 0)
 | `A \| B` | Either an `A` or a `B` |
 | `T?` | A `T`, or null |
 
-A lowercase name that is not one of the types above, such as `a`, is a
-**type variable**: it stands for any type, but the same one wherever it
-appears. `[a] -> a` takes a list of anything and returns one of its
-elements.
+A single lowercase letter, such as `a`, is a **type variable**: it stands
+for any type, but the same one wherever it appears. `[a] -> a` takes a list
+of anything and returns one of its elements.
+[Type variables](../reference/type-checking.md#type-variables) has the rest
+of the rules.
 
 Prefer the open form, `{name: string, ..}`, for a parameter: most functions
 use some of a block's fields and don't mind what else it holds.
@@ -7969,8 +7970,8 @@ operations via catenation:
 
 ```eu,io
 app-io: monad{bind: io.bind, return: io.return} {
-  read-file(path): io.shell("cat {path}")
-  write-line(text): io.shell("echo {text}")
+  read-file(path): io.exec["cat", path]
+  write-line(text): io.exec["echo", text]
 }
 
 app-io.write-line("hello") app-io.map(.stdout)  # => c"hello\n"

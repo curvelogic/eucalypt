@@ -121,10 +121,11 @@ total: foldl(+, 0)
 | `A \| B` | Either an `A` or a `B` |
 | `T?` | A `T`, or null |
 
-A lowercase name that is not one of the types above, such as `a`, is a
-**type variable**: it stands for any type, but the same one wherever it
-appears. `[a] -> a` takes a list of anything and returns one of its
-elements.
+A single lowercase letter, such as `a`, is a **type variable**: it stands
+for any type, but the same one wherever it appears. `[a] -> a` takes a list
+of anything and returns one of its elements.
+[Type variables](../reference/type-checking.md#type-variables) has the rest
+of the rules.
 
 Prefer the open form, `{name: string, ..}`, for a parameter: most functions
 use some of a block's fields and don't mind what else it holds.

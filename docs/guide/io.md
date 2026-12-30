@@ -306,8 +306,8 @@ operations via catenation:
 
 ```eu,io
 app-io: monad{bind: io.bind, return: io.return} {
-  read-file(path): io.shell("cat {path}")
-  write-line(text): io.shell("echo {text}")
+  read-file(path): io.exec["cat", path]
+  write-line(text): io.exec["echo", text]
 }
 
 app-io.write-line("hello") app-io.map(.stdout)  # => c"hello\n"
