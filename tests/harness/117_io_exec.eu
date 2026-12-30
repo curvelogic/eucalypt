@@ -15,6 +15,17 @@ test-built-args:
     RESULT: r.stdout str.matches?("hello A B c.*") then(:PASS, :FAIL)
   })
 
+` { doc: "A datetime, from a literal and from a calculation, is passed as `cal.format` writes it (eu-y31ph)."
+    export: :suppress }
+date-args: exec-args ++ [t"2024-03-15", cal.zdt(2024, 3, 15, 1, 2, 3, "+0100")]
+
+` { target: :test-date-args requires-io: true }
+test-date-args:
+  { :io r: io.exec(date-args) }.({
+    RESULT: r.stdout str.contains?("hello 2024-03-15T00:00:00[+]00:00 2024-03-15T01:02:03[+]01:00")
+      then(:PASS, :FAIL)
+  })
+
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec(exec-args) }.(

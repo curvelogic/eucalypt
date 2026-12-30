@@ -36,6 +36,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`graph.topo-sort`, `graph.union-find`, `graph.kruskal-edges`, `arr.shape` and `arr.indices` give integers** (see *Fixed*): node numbers and sizes were floats, so `[0.0, 1.0]` in JSON.
 - **`cal.zdt` with a named zone uses the offset at the time given** (see *Fixed*): it used the zone's offset on 1 January 2000, so summer times were an hour out. A time that the clocks skip is an error.
 - **`transpose` of rows with different lengths is an error** (see *Fixed*) when the column where one ends is read: when the first row was the shortest, the rest of the others was dropped.
+- **A datetime given to a command is written as output writes it**, as an argument, as `stdin` or as the message of `io.fail`: `2024-03-15T00:00:00+00:00`, where it was `2024-03-15 00:00:00 +00:00`.
 - **`str.starts-with?` and `str.ends-with?` anchor the whole pattern** (see *Fixed*): `"xb" str.starts-with?("a|b")` was true.
 - **`=` and `!=` compare sets and dicts by contents** (see *Fixed*): two built separately were never equal, and now are if they hold the same.
 - **`floor`, `ceiling`, `⌊n⌋` and `⌈n⌉` give an integer** (see *Fixed*): `floor(2.7)` was `2.0` in JSON.

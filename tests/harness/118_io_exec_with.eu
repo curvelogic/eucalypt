@@ -3,6 +3,17 @@
 ` :suppress
 exec-args: if(eu.os = "windows", ["cmd.exe", "/C", "echo", "hello"], ["echo", "hello"])
 
+` { doc: "A datetime given as `stdin` is written as `cal.format` writes it (eu-y31ph). `sort` copies one line, on Windows too."
+    export: :suppress }
+stdin-date: t"2024-03-15T14:30:00+01:00"
+
+` { target: :test-stdin-date requires-io: true }
+test-stdin-date:
+  { :io r: io.exec-with({stdin: stdin-date timeout: 120}, ["sort"]) }.({
+    RESULT: ((r.stdout str.trim) = "2024-03-15T14:30:00+01:00")
+      then(:PASS, :FAIL)
+  })
+
 ` { target: :test requires-io: true }
 test:
   { :io r: io.exec-with({timeout: 120}, exec-args) }.(
