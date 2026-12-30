@@ -20,7 +20,6 @@ use codespan_reporting::files::Files;
 use codespan_reporting::files::SimpleFiles;
 
 use crate::common::sourcemap::{Smid, SourceMap};
-use crate::core::analyse_demand::DemandAnalyser;
 use crate::core::desugar::desugarable::Desugarable;
 use crate::core::desugar::{Content, Desugarer};
 use crate::core::transform::passes::{self, DeclaredTypes, Program};
@@ -459,7 +458,8 @@ fn run_pipeline(
             &source_map,
         ))
     })?;
-    let expr = passes::annotate(&expr, Some(DemandAnalyser::new()), None);
+    // No demand analysis: all it would change is how many steps a run takes.
+    let expr = passes::annotate(&expr, None, None);
 
     // 9. Compile to STG.
     //
