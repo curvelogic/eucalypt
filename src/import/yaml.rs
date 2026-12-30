@@ -48,7 +48,8 @@ pub fn read_yaml_part<'smap>(
     let options = granit_parser::options! {
         block_scalar_eof_without_line_feed: true,
         flow_nesting_limit: PARSER_NESTING_LIMIT,
-        block_nesting_limit: PARSER_NESTING_LIMIT,
+        // The receiver has the limit for these
+        block_nesting_limit: usize::MAX,
     };
     let mut documents = 0;
     // Take events one by one, as `Parser::load` recurses for each level of
@@ -110,8 +111,8 @@ fn suppress(smid: Smid, expr: RcExpr) -> RcExpr {
     core::meta(smid, expr, acore::block(metadata))
 }
 
-/// The most levels that the parser reads: lower than [`nesting::LIMIT`],
-/// which aliases can still pass.
+/// The most levels of `[…]` and `{…}` that the parser reads. Other lists and
+/// blocks may nest up to [`nesting::LIMIT`].
 const PARSER_NESTING_LIMIT: usize = 255;
 
 /// The most values a file's aliases and merges may stand for. An alias costs what
@@ -1943,6 +1944,22 @@ z: !!int 1234232353
             .push(Expectation::new_list(ByteIndex(0), None));
         receiver.complete_block(ByteIndex(1));
         assert!(matches!(receiver.error, Some(SourceError::InvalidYaml(..))));
+    }
+
+    /// The parser's own limit is for brackets alone.
+    #[test]
+    fn indented_lists_and_blocks_may_nest_deeper_than_those_in_brackets() {
+        let depth = PARSER_NESTING_LIMIT + 1;
+        let blocks: String = (0..depth)
+            .map(|i| format!("{}a:\n", " ".repeat(i)))
+            .collect();
+        for text in [format!("{}x", "- ".repeat(depth)), blocks] {
+            assert!(try_parse(&text).is_ok(), "{text:.20}");
+        }
+        let brackets = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+        assert!(try_parse(&brackets(depth - 1)).is_ok());
+        let err = try_parse(&brackets(depth)).unwrap_err().to_string();
+        assert!(err.contains("allows 255 levels"), "{err}");
     }
 
     /// eu-szq54: an alias nests what its anchor names, however shallow the
