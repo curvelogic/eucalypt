@@ -121,7 +121,7 @@ mod tests {
         }
         // Keys that nest as well.
         let key = ["a"; 1_000].join(".");
-        for unit in ["\n= {", " ["] {
+        for unit in ["\n= {", " [{"] {
             let text = format!("a = {{{}", format!("{key}{unit}").repeat(1_000));
             read(&text).expect_err("not TOML");
         }

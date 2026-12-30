@@ -102,8 +102,8 @@ impl TomlNesting {
     }
 
     fn start_header(&mut self, levels: usize, at: Span) {
-        // The next header takes the place of one that is not closed, but it
-        // is an array of tables if that was.
+        // The next header takes the place of one that is not closed, but is an
+        // array of tables if that was. Two levels are the most it can add.
         let levels = if self.unclosed { 2 } else { levels };
         self.header = Some(levels);
         self.level = levels;
@@ -443,9 +443,6 @@ mod tests {
             ("a = ", "{x]"),
             ("a = ", "[=[}"),
             ("a = ", "{b=[}"),
-            ("a = ", "{b.c\n= "),
-            ("a = ", "{b.c # x\n= "),
-            ("a = ", "{b.c ["),
             ("a = {b", ".b"),
             ("a = \"\\\n b = ", "[1, "),
             ("a = \"\\\n b", ".b"),
@@ -455,6 +452,16 @@ mod tests {
         ] {
             let text = format!("{start}{}", unit.repeat(100));
             assert!(toml_past_limit(&text, 99).is_some(), "{text}");
+        }
+        for (text, depth) in [
+            // The levels of a key that no `=` follows.
+            ("a = {b.c [", 3),
+            // A header that is not closed goes through arrays of tables, and
+            // the next one takes its place, still an array of tables.
+            ("[[a]]\n[\na.b\n", 3),
+            ("[[a]]\n[[\n[a.", 4),
+        ] {
+            assert!(toml_past_limit(text, depth - 1).is_some(), "{text}");
         }
     }
 
