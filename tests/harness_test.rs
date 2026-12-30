@@ -9326,7 +9326,8 @@ pub fn test_string_over_heap_limit_is_an_error() {
 /// `par-map` results that do not fit the parent's heap limit are reported as
 /// that, not as a damaged arena, and the map is not run again (eu-tdelk).
 /// The parent collects as it rebuilds them, so it stops at the limit rather than
-/// at twice it (eu-xind0.24).
+/// at twice it (eu-xind0.24). How much is live then differs with and without a
+/// prelude blob.
 /// `EU_PP_STRICT` makes any fault in the parallel path an error of its own.
 #[cfg(unix)]
 #[test]
@@ -9337,7 +9338,7 @@ pub fn test_par_map_result_over_heap_limit_says_so() {
     let (code, _, stderr) = run_with_heap_limit(16, source, &[], &envs);
     assert_eq!(code, Some(1), "{stderr}");
     assert!(
-        stderr.contains("heap limit exceeded: 16 MiB is needed after garbage collection"),
+        stderr.contains("MiB is needed after garbage collection, against a heap limit of 16 MiB"),
         "{stderr}"
     );
 }
