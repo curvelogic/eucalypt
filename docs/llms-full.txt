@@ -9479,8 +9479,8 @@ next: xs nth(0) inc        # warning: expected number, found number!
 
 In the body of your own function, a type variable of its annotation stands for a
 type that the caller chooses, so `xs nth(0)` as the body of an `[a] → a` warns.
-A `T!` inside a list is not looked for: `cons(xs nth(0), xs)` as the body of an
-`[a] → [a]` does not warn.
+A `T!` inside a list is found where a call wants, say, a `[number]`, but not under an
+annotation: `cons(xs nth(0), xs)` as the body of an `[a] → [a]` does not warn.
 
 `xs !! 0` does not warn: the type of `!!` leaves out that it may fail.
 

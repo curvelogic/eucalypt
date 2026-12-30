@@ -68,3 +68,17 @@ wrong-for-both: both-numbers(either-row)
 
 # The items of a long literal inside a list still give their type.
 long-items: [seventeen, seventeen] concat head str.to-upper
+
+` { type: s"((number, number), (number, number)) → any" }
+two-pairs(p): p
+
+` { type: s"((number, number), string) → any" }
+named-pair(p): p
+
+` { type: s"[[number] | string]" }
+row-and-name: [[1, 2], "a"]
+
+` { type: s"NonEmpty([{r: number}])" }
+long-annotated: [{ r: 1 }, { r: 2 }, { r: 3 }, { r: 4 }, { r: 5 }, { r: 6 }, { r: 7 }, { r: 8 }, { r: 9 }, { r: 10 }, { r: 11 }, { r: 12 }, { r: 13 }, { r: 14 }, { r: 15 }, { r: 16 }, { r: 17 }]
+
+fine-within: [two-pairs(rows), named-pair(row-and-name), two-pairs([row, row])]
