@@ -194,6 +194,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **YAML output of a string such as `2024-03-15` or `0o17` reads back as a string** — it was written without quotes, so eucalypt and other readers took it for a date or a number.
 - **EDN output of a float of 2^63 or more reads back** — a whole one was written as digits alone, which EDN import refuses as an integer that is too large. It is now written as `1e20`.
 - **A wrong argument to a built-in function is an `EU-EVAL-TYPE` error that names both types** — a function given to a string function, a list given to `vec.len` and a string in the list given to `sort-nums` had no code, and a number given as a random number stream was `expected unknown, found unknown`. An index into a vec that is negative or a fraction is described as one into an array is.
+- **`elements`, `keys`, `values` and the other functions that take a block apart give an `EU-EVAL-TYPE` error for anything else** — `42 keys` was `elements called on non-block`, with no code, and is now `type mismatch: expected block, found number`.
 - **Type data where text is made is called type data** — the error for `s"number" str.of` said "a structured value (block or list)".
 - **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
 

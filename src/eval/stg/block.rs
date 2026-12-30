@@ -355,13 +355,14 @@ impl StgIntrinsic for Elements {
             1, // [block]
             letrec_(
                 vec![map_list], // [map_list] [block]
-                case(
+                // No fallback: the machine reports any other value as a type
+                // mismatch that says what was found.
+                switch(
                     local(1),
                     vec![(
                         DataConstructor::Block.tag(), // [list index]  [map_list] [block]
                         app(lref(2), vec![lref(0), lref(2)]),
                     )],
-                    call::bif::panic(str("elements called on non-block")),
                 ),
             ),
         )

@@ -10566,6 +10566,18 @@ pub fn test_error_641_type_data_as_text() {
     run_error_test(&error_opts("641_type_data_as_text.eu"));
 }
 
+/// `elements` of something that is not a block names both types.
+#[test]
+pub fn test_error_651_elements_of_a_list() {
+    run_error_test(&error_opts("651_elements_of_a_list.eu"));
+}
+
+/// So does a function built on `elements`, given a native value.
+#[test]
+pub fn test_error_652_keys_of_a_set() {
+    run_error_test(&error_opts("652_keys_of_a_set.eu"));
+}
+
 #[test]
 pub fn test_error_580_duplicate_key() {
     run_error_test(&error_opts("580_duplicate_key.eu"));
