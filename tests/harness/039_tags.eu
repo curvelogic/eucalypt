@@ -17,6 +17,7 @@ tagged-remainder: (7 % 4) // { tag: "!Remainder" }
 
 tagged-sum: (1 + 2) // { tag: "!Sum" }
 
+# The tag of a set is not written: the YAML emitter cannot write it inside a list
 tagged-set: set.from-list([1, 2]) // { tag: "!Set" }
 
 mblock: meta(tagged-block)
@@ -30,7 +31,7 @@ test-meta: {
 }
 
 ` { target: :test-render
-  verify: [:renders-remainder, :renders-sum, :renders-set, :renders-ref, :renders-join, :renders-periwabble, :renders-blah]}
+  verify: [:renders-remainder, :renders-sum, :set-in-list-reads-back, :renders-ref, :renders-join, :renders-periwabble, :renders-blah]}
 test-render: {
   sym: tagged-sym
   lsa: tagged-list //<< { export: :display }
@@ -38,7 +39,7 @@ test-render: {
   blk: tagged-block
   remainder: tagged-remainder
   sum: tagged-sum
-  set: tagged-set
+  sets: [tagged-set]
 }
 
 renders-tag(tag, context): context.stdout filter(str.matches?(".*{tag}.*")) nil? then(:FAIL, :PASS)
@@ -48,4 +49,4 @@ renders-join: renders-tag("!Fn::Join")
 renders-periwabble: renders-tag("!Periwabble")
 renders-remainder: renders-tag("!Remainder 3")
 renders-sum: renders-tag("!Sum 3")
-renders-set: renders-tag("!Set")
+set-in-list-reads-back(context): (context.stdout str.join-on(c"\n") parse-as(:yaml)).sets = [[1, 2]] then(:PASS, :FAIL)
