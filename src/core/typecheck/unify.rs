@@ -135,6 +135,9 @@ pub struct Substitution {
     /// `(a → b) → [a] → [b]`, is not among them: widening it would pass a triple
     /// to a function of pairs.
     found: HashSet<TypeVarId>,
+    /// The variables that a function argument has to be given, which never join
+    /// `found`: the function may come before any value is found for one.
+    given: HashSet<TypeVarId>,
 }
 
 impl Substitution {
@@ -157,13 +160,20 @@ impl Substitution {
     /// Bind `id` to `ty` for good.
     pub fn insert(&mut self, id: TypeVarId, ty: Type) {
         self.found.remove(&id);
+        if let Type::Var(other, _) = &ty {
+            if self.given.contains(&id) {
+                self.keep_as_bound(other);
+            }
+        }
         self.types.insert(id, ty);
     }
 
     /// Bind `id` to the type `ty` of a value found for it.
     fn insert_found(&mut self, id: TypeVarId, ty: Type) {
-        self.found.insert(id.clone());
-        self.types.insert(id, ty);
+        self.insert(id.clone(), ty);
+        if !self.given.contains(&id) {
+            self.found.insert(id);
+        }
     }
 
     fn remove(&mut self, id: &TypeVarId) {
@@ -183,16 +193,32 @@ impl Substitution {
         }
     }
 
-    /// Keep each variable in `ty` as it is bound.
-    fn settle(&mut self, ty: &Type) {
-        if self.found.is_empty() {
-            return;
+    /// Never widen `id`, or the variable at the end of those that it stands for.
+    fn keep_as_bound(&mut self, id: &TypeVarId) {
+        let mut id = id;
+        while let Some(Type::Var(next, _)) = self.types.get(id) {
+            id = next;
         }
-        ty.for_each_name(&mut |id| {
-            if let Some(bound) = self.bound_variable(id).cloned() {
-                self.found.remove(&bound);
+        let id = id.clone();
+        self.found.remove(&id);
+        self.given.insert(id);
+    }
+
+    /// Never widen the variables of a parameter's type `param` that stand for
+    /// what a function in the argument is given, such as the `a` of `a → b`,
+    /// `[a → b]` or `(a → b) | null`.
+    pub fn keep_what_functions_take(&mut self, param: &Type) {
+        fn visit(ty: &Type, is_taken: bool, subst: &mut Substitution) {
+            match ty {
+                Type::Function(taken, result) => {
+                    visit(taken, !is_taken, subst);
+                    visit(result, is_taken, subst);
+                }
+                Type::Var(id, _) if is_taken => subst.keep_as_bound(id),
+                _ => ty.for_each_child(&mut |child| visit(child, is_taken, subst)),
             }
-        });
+        }
+        visit(param, false, self);
     }
 }
 
@@ -200,7 +226,7 @@ impl FromIterator<(TypeVarId, Type)> for Substitution {
     fn from_iter<I: IntoIterator<Item = (TypeVarId, Type)>>(bindings: I) -> Self {
         Substitution {
             types: bindings.into_iter().collect(),
-            found: HashSet::new(),
+            ..Substitution::default()
         }
     }
 }
@@ -258,10 +284,6 @@ fn unify_co(
             return Ok(());
         }
     }
-    // What is found may be a parameter of a function that is wanted, which has
-    // to be given what its variables stand for now.
-    subst.settle(t2);
-
     let t1 = resolve(t1, subst);
     let t2 = resolve(t2, subst);
 
@@ -549,7 +571,7 @@ fn unify_co(
         ) if matches!(block_head.as_ref(), Type::Con(n) if n == "block") && rows.is_empty() => {
             let t = t.clone();
             let fields = fields.clone();
-            let value_union = Type::union(fields.values().map(|fp| fp.ty().clone()));
+            let value_union = Type::union(fields.values().map(|fp| apply_subst(fp.ty(), subst)));
             unify_co(&t, &value_union, subst, assumed)
         }
         (
@@ -562,7 +584,7 @@ fn unify_co(
         ) if matches!(block_head.as_ref(), Type::Con(n) if n == "block") && rows.is_empty() => {
             let t = t.clone();
             let fields = fields.clone();
-            let value_union = Type::union(fields.values().map(|fp| fp.ty().clone()));
+            let value_union = Type::union(fields.values().map(|fp| apply_subst(fp.ty(), subst)));
             unify_co(&value_union, &t, subst, assumed)
         }
         // block unified with an open/row-variable record: bind to `any`.
@@ -691,10 +713,20 @@ fn unify_lists(
         let Some(place) = wanted.tail else {
             return Ok(true);
         };
-        let rest = found.prefix[needed..].iter().chain(found.tail);
-        let rest = Type::union(rest.map(|item| apply_subst(item, subst)));
+        // A variable is not to stand for the very strings and symbols of a literal.
+        let is_unsolved = matches!(resolve(place, subst), Type::Var(..));
+        let named = found.prefix[needed..].iter().map(|item| {
+            let item = apply_subst(item, subst);
+            if is_unsolved {
+                widen_bound(item)
+            } else {
+                item
+            }
+        });
+        let rest = found.tail.map(|item| apply_subst(item, subst));
+        let rest = Type::union(named.chain(rest));
         // Any items will do in a list that has no more.
-        if rest == Type::Never && !matches!(resolve(place, subst), Type::Var(..)) {
+        if rest == Type::Never && !is_unsolved {
             return Ok(true);
         }
         return unify_co(place, &rest, subst, assumed).map(|()| true);
@@ -759,10 +791,16 @@ fn widen_to_take(
         return false;
     }
     let mut trial = subst.clone();
-    let Some(joined) = join_lists(&bound, &found, &mut trial, assumed) else {
-        return false;
+    let joined = match join_lists(&bound, &found, &mut trial, assumed) {
+        Some(joined) => {
+            *subst = trial;
+            joined
+        }
+        None => match join_items_in_any_order(&bound, &found) {
+            Some(joined) => joined,
+            None => return false,
+        },
     };
-    *subst = trial;
     subst.insert_found(id, joined);
     true
 }
@@ -813,6 +851,21 @@ fn join_lists(
         (x, y) => rest.extend(x.or(y).cloned()),
     }
     Some(list_of(prefix, Type::union(rest)))
+}
+
+/// The list type that takes in the lists `a` and `b` if their items are of the
+/// same types, though not in the same places: `["s", 1]` and `[1, "s"]` are both
+/// lists of numbers and strings.
+fn join_items_in_any_order(a: &Type, b: &Type) -> Option<Type> {
+    let (a, b) = (as_one_list(a)?, as_one_list(b)?);
+    let (a, b) = (ListShape::of(&a)?, ListShape::of(&b)?);
+    let (x, y) = (a.item(), b.item());
+    let is_same = is_subtype(&x, &y) && is_subtype(&y, &x);
+    let is_empty = a.prefix.is_empty() || b.prefix.is_empty();
+    is_same.then(|| match is_empty {
+        true => Type::list(x),
+        false => Type::non_empty(x),
+    })
 }
 
 /// The list type of `prefix` and then any number of `tail`.

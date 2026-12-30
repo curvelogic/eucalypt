@@ -85,3 +85,42 @@ nested: join([["a"]], []) concat total
 ` { type: s"a → (a → any) → a → a" }
 between(x, f, y): x
 not-widened-later: between([1, 2], pair, [1, 2, 3])
+
+` { type: s"[[a]] → [[a]] → [a]" }
+join-inner(xs, ys): xs head
+
+` { type: s"[a] → [a] → [a]" }
+join-flat(xs, ys): xs
+
+` { type: s"a → b → {x: a, y: b} → a" }
+first-field(x, y, r): x
+
+` { type: s"block(number)" }
+numbers: { x: 1, y: 2 }
+
+one: [1]
+string-first: ["s", 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+string-second: [1, "s", 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+
+accepted-too: [
+  join-inner([["x", "y"]], [["z"]]),
+  join-flat([["x", "y"]] concat, ["z"]),
+  first-field(1, 2, numbers),
+  same(string-first, string-second),
+  one tail nil? then(0, one tail head),
+  one tail nil? then(0, one drop(1) head)
+]
+
+` { type: s"a → ((a → any) | null) → a → a" }
+between-maybe(x, f, y): x
+
+` { type: s"a → block(a → any) → a → a" }
+between-block(x, fs, y): x
+
+section-between: between([1, 2], (_ pair), [1, 2, 3])
+section-first: via((_ pair), [1, 2], [1, 2, 3])
+in-union: between-maybe([1, 2], pair, [1, 2, 3])
+in-block: between-block([1, 2], { f: pair }, [1, 2, 3])
+
+rest: one tail
+accepted-in-branch: rest nil? then(0, rest pair)

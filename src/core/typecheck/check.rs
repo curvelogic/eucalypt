@@ -1972,6 +1972,11 @@ impl Checker {
                 // the call site annotation is `any`.  Return `Any` so that
                 // downstream checks can continue without cascading errors.
                 if arg_type.as_list().is_some_and(|e| matches!(e, Type::Never)) {
+                    // A `nil?` test narrows only a name, so the `xs tail` here
+                    // may well be under one.
+                    if self.is_rest_of_list(spine_args[0]) {
+                        return Type::Any;
+                    }
                     let proj_name = match proj {
                         SpecialFn::Tail => "tail",
                         _ => "head",
@@ -2310,6 +2315,7 @@ impl Checker {
 
         match func_type {
             Type::Function(param_type, result_type) => {
+                subst.keep_what_functions_take(&param_type);
                 let param_applied = apply_subst(&param_type, subst);
 
                 // When the parameter is a Tuple and the argument is a list
@@ -2938,10 +2944,14 @@ impl Checker {
         let mut positive = NarrowFrame::new();
         let mut negative = NarrowFrame::new();
 
-        if is_informative(&positive_ty) && !matches!(positive_ty, Type::Any) {
+        // A list known to be empty is `never` where it is not `nil?`.
+        let is_nil_test = matches!(pred, PredicateKind::Nil | PredicateKind::NonNil);
+        let narrows = |ty: &Type| is_informative(ty) || (is_nil_test && *ty == Type::Never);
+
+        if narrows(&positive_ty) {
             positive.entries.insert(key.clone(), positive_ty);
         }
-        if is_informative(&negative_ty) && !matches!(negative_ty, Type::Any) {
+        if narrows(&negative_ty) {
             negative.entries.insert(key, negative_ty);
         }
 
@@ -3455,6 +3465,16 @@ impl Checker {
     fn special_fn(&self, expr: &RcExpr) -> Option<SpecialFn> {
         let len = self.scope_stack.len();
         self.special_fn_at(expr, len, len)
+    }
+
+    /// Whether `expr` is a call of `tail` or `drop`.
+    fn is_rest_of_list(&self, expr: &RcExpr) -> bool {
+        let (func, args) = flatten_app_spine(peel_meta(expr));
+        match self.special_fn(func) {
+            Some(SpecialFn::Tail) => args.len() == 1,
+            Some(SpecialFn::Drop) => args.len() == 2,
+            _ => false,
+        }
     }
 
     /// [`Self::special_fn`] for an expression inside a definition being
@@ -4449,12 +4469,13 @@ fn classify_predicate(func: &RcExpr) -> Option<PredicateKind> {
 /// Narrow a list type to its non-empty refinement (§A6.4).
 ///
 /// `List(a)` → `NonEmpty(a)`.  Any other type (including `NonEmpty`, `Tuple`,
-/// and `any`) is returned unchanged — the gradual boundary is preserved.
+/// and `any`) is returned unchanged — the gradual boundary is preserved.  The
+/// type of `[]` has no such refinement: code that would see one never runs.
 fn narrow_to_nonempty(ty: &Type) -> Type {
-    if let Some(elem) = ty.as_list() {
-        Type::non_empty(elem.clone())
-    } else {
-        ty.clone()
+    match ty.as_list() {
+        Some(Type::Never) => Type::Never,
+        Some(elem) => Type::non_empty(elem.clone()),
+        None => ty.clone(),
     }
 }
 
