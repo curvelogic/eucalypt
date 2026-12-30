@@ -1,0 +1,25 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/658_failure_beside_another_declaration
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/658_failure_beside_another_declaration.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: EU-EVAL-TYPE
+primary: user tests/harness/errors/658_failure_beside_another_declaration.eu:5:11
+help-lines: 0
+note-lines: 0
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error[EU-EVAL-TYPE]: type mismatch: expected block, found number
+  ┌─ tests/harness/errors/658_failure_beside_another_declaration.eu:5:11
+  │
+5 │ r: [1, 2] map({x: 1})
+  │           ^^^^^^^^^^^

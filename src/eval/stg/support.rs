@@ -150,6 +150,7 @@ pub fn wrong_type(
         Ok(DataConstructor::BoolTrue | DataConstructor::BoolFalse) => IntrinsicType::Bool,
         Ok(DataConstructor::Unit) => IntrinsicType::Unit,
         Ok(DataConstructor::BoxedTypeData) => IntrinsicType::TypeData,
+        Ok(DataConstructor::Clause) => IntrinsicType::Clause,
         // Forced only to its box, a scalar's inner value may still be a thunk.
         Ok(DataConstructor::BoxedNumber) => IntrinsicType::Number,
         Ok(DataConstructor::BoxedString) => IntrinsicType::String,

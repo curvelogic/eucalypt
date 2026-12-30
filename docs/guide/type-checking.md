@@ -6,6 +6,9 @@ code from running by default — all existing code continues to work
 exactly as before. Think of it as a second pair of eyes that can catch
 common mistakes before they become confusing runtime errors.
 
+<!-- doctest file=file.eu
+x: 1
+-->
 ```sh
 eu check file.eu              # check-only: report warnings, don't evaluate
 eu check file.eu --strict     # treat type warnings as errors (exit 1)
@@ -46,15 +49,16 @@ easy to make and hard to debug:
 - **Annotating a function as something else.** `f(x)` cannot be a
   `number`, and `f(x, y)` cannot be a `number -> number`.
 - **Passing an IO action where a plain value is expected.** `io.shell`
-  returns an `IO({..})`, not a block. Accessing `.stdout` on the action
-  itself is a common mistake the checker flags immediately.
+  returns an `IO({..})`, not a block. Passing the action itself to a
+  function that wants a block or a string warns. Looking up `.stdout` on it
+  with a dot does not warn yet: that is an error when the program runs.
 - **Accessing a missing or misspelled field on a block.** If you have
   a block typed as `{name: string, age: number}`, accessing `.naem` is
   a warning.
 - **Type mismatches in pipelines.** Piping a `string` into a function
   expecting `number` produces a clear warning with a source location.
-- **Wrong lens composition.** `Lens(a, b)` composed with
-  `Lens(c, d)` requires `b = c`; the checker catches the mismatch.
+- **Using a lens on the wrong data.** `view(ix(0), { a: 1 })` warns,
+  because `ix(0)` looks into a list.
 - **Composing a number as a function.** `(-1)` is the number -1, not
   a section, so `(+ 1) ; (-1)` composes a number. The checker flags
   the operand and says how to write the section: `(- 1)` or `(_ - 1)`.
@@ -83,7 +87,7 @@ your pipelines automatically.
 
 Annotations live in declaration metadata alongside doc strings:
 
-```eu,notest
+```eu
 ` { doc: "`double(x)` - double a number."
     type: s"number -> number" }
 double(x): x * 2
@@ -102,7 +106,7 @@ is not a type: it is ignored, with a warning that says so.
 
 ### Simple annotations
 
-```eu,notest
+```eu
 ` { type: s"number -> number" }
 square(x): x * x
 
@@ -117,7 +121,7 @@ total: foldl(+, 0)
 
 Operators use the same metadata syntax:
 
-```eu,notest
+```eu
 ` { doc: "`x |> f` - pipe x into f."
     type: s"a -> (a -> b) -> b"
     associates: :left
@@ -131,7 +135,11 @@ An operator you define is checked as a function is: its body against its
 The prelude's operators are checked in the same way, wherever they
 appear: `5 + "a"`, `xs map(+ "a")` and `str.of ; (+ 1)` all warn.
 
-```
+<!-- doctest file=m.eu
+x: 5 + "a"
+-->
+```console
+$ eu check m.eu
 warning: type mismatch calling '+': no matching overload
   ┌─ m.eu:1:8
   │
@@ -153,7 +161,20 @@ remembered. `inc ; 5` warns, since `;` composes two functions, and when
 the value is later called, the runtime error names it and points back at
 the operand it came from, however far away the call is:
 
-```
+<!-- doctest file=m.eu
+f: (+ 1) ; (-1)
+x: f(2)
+-->
+```console,fails
+$ eu m.eu
+warning: type mismatch calling ';': no matching overload
+  ┌─ m.eu:1:13
+  │
+1 │ f: (+ 1) ; (-1)
+  │             ^^ expected a → b | Lens(c, a) | Traversal(c, a), found number
+  │
+  = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
+
 error: tried to call the number -1 as a function
   help: only functions and blocks can be called with arguments
   ┌─ m.eu:2:4
@@ -164,6 +185,8 @@ error: tried to call the number -1 as a function
   │    ^^^^
   │
   = hint: (-1) is the number -1; for the section write (- 1) or (_ - 1)
+  = while evaluating (outermost first):
+    - x at m.eu:2:4
 ```
 
 ---
@@ -195,7 +218,7 @@ subtypes of their corresponding primitive:
 Literal types are most useful in **discriminated unions** — type aliases
 where a tag field distinguishes variants:
 
-```eu,notest
+```eu
 { types: { Shape: c"\{type: \"circle\", radius: number, ..\} | \{type: \"rect\", w: number, h: number, ..\}" } }
 ```
 
@@ -221,20 +244,23 @@ tighter, so a union in *argument* position needs brackets.
 (see *Unions* below); the one-argument reading is
 `("circle" | "rect") -> bool`.
 
-```eu,notest
+```eu
 # Literal string union as an argument: c-string escapes, bracketed union.
 ` { type: c"(\"circle\" | \"rect\") -> bool" }
-is-shape-name(s): s = "circle" or s = "rect"
+shape-name?(s): s = "circle" ∨ s = "rect"
 
 # Literal symbol union: no escaping needed, still bracketed.
 ` { type: s"(:ok | :err) -> bool" }
 ok?(status): status = :ok
+
+"rect" shape-name?  # => true
+:err ok?            # => false
 ```
 
 Most often you name the union in a `types:` alias, which avoids the
 bracketing at the use site — the alias name is a single token:
 
-```eu,notest
+```eu
 { types: { Status: c"\"ok\" | \"err\"" } }
 
 ` { type: s"Status -> bool" }
@@ -245,7 +271,7 @@ ok?(s): s = "ok"
 
 `[T]` is a homogeneous list of `T`:
 
-```eu,notest
+```eu
 ` { type: s"[number] -> [string]" }
 to-strings: map(str.of)
 
@@ -283,15 +309,17 @@ Tuples use parentheses with commas:
 Tuples appear naturally in lens element types and in functions like
 `discriminate` that return pairs:
 
-```eu,notest
+```eu
 ` { type: s"(a -> bool) -> [a] -> ([a], [a])" }
-discriminate: ...
+split-by(p, xs): [xs filter(p), xs remove(p)]
+
+[1, 2, 3] split-by(> 1)  # => [[2, 3], [1]]
 ```
 
 `head` on a `Tuple([A, B, ...])` returns the precise first-element type `A`
 (not `A | B | ...`). `tail` returns `Tuple([B, ...])`:
 
-```eu,notest
+```eu
 [42, "hello"] head       # type: number
 [42, "hello"] tail head  # type: string
 ```
@@ -301,20 +329,28 @@ accepted where a tuple is wanted if its items suit, and a wrong length is found
 only when the program runs. The type of a literal tells its length, so one of the
 wrong length warns:
 
-```eu,notest
+```eu,warns
 ` { type: s"(number, number) -> number" }
 gap(p): (p second) - (p first)
 
-[1, 5] map(inc) gap       # accepted: [number] may be a pair
-[1, 5, 9] gap             # warning: found (number, number, number)
-["a", "b"] map(identity) gap   # warning: found ["a" | "b"]
+[1, 5] map(inc) gap  # => 4
+[1, 5, 9] gap        # warns: three numbers are not a pair
 ```
+
+```text
+warning: type mismatch calling 'gap'
+...
+```
+
+The first call is accepted, because a `[number]` may be a pair. A list of the
+wrong items, such as `["a", "b"] map(identity) gap`, warns too: its type is
+`["a" | "b"]`.
 
 The named pair accessors `first`/`key` (index 0) and `second`/`value` (index 1)
 are also precise on `Tuple` — the checker recognises their `head ∘ tail^n`
 composition as a **projection** and returns the exact element type:
 
-```eu,notest
+```eu
 pair: ["alice", 42]
 pair key    # type: string  (index 0)
 pair value  # type: number  (index 1)
@@ -330,7 +366,7 @@ filtered after its tag and attributes are dropped. A binding that is
 just `drop(n)` for a literal `n` (or an alias of one) is treated the same
 way:
 
-```eu,notest
+```eu
 el: [:item, {}, [:a, {}], [:b, {}]]
 content: drop(2)
 el drop(2)   # type: ((:a, {..}), (:b, {..}))
@@ -359,7 +395,7 @@ type **without** a trailing ellipsis is an error — fixed tuples remain `(A, B)
 
 The canonical use is the hiccup/markup element shape `[tag, attrs, …content]`:
 
-```eu,notest
+```eu
 { types: { Element: s"[symbol, block, (string | Element)…]" } }
 
 ` { type: s"Element → symbol" }
@@ -400,7 +436,7 @@ Records describe the shape of blocks:
 | `{..r, ..s}`     | row concatenation — union of row `r` and row `s`    |
 | `block`          | any block (no known shape)                          |
 
-```eu,notest
+```eu
 ` { type: s"{name: string, age: number, ..} -> string" }
 greet-person(p): "Hello, {p.name}!"
 ```
@@ -413,12 +449,17 @@ argument and inside a list or another record. `validate` applies the same rule
 to data when the program runs ([Structural Contracts](contracts.md)). Write `..`
 when more fields are welcome:
 
-```eu,notest
+```eu,warns
 ` { type: s"{host: string}" }
 closed: { host: "a", port: 80 }   # warning: expected {host: string}
 
 ` { type: s"{host: string, ..}" }
 open: { host: "a", port: 80 }     # accepted
+```
+
+```text
+warning: expression type does not match annotation
+...
 ```
 
 The checker warns about fields it knows of. A value whose type is itself open,
@@ -430,13 +471,18 @@ have no other field.
 When `lookup(:key, block)` is called with a **literal symbol** key, the checker
 resolves the field type precisely:
 
-```eu,notest
+```eu,fails
 ` { type: "!{{name: string, age: number}}" }
 person: { name: "Alice", age: 30 }
 
 lookup(:name, person)   # type: string  (precise)
 lookup(:age, person)    # type: number  (precise)
-lookup(:naem, person)   # warning: unknown record key :naem (key typo in closed record)
+lookup(:naem, person)   # a key typo in a closed record
+```
+
+```text
+warning: unknown record key :naem
+...
 ```
 
 - **Closed record + known key** → exact field type.
@@ -451,7 +497,7 @@ lookup(:naem, person)   # warning: unknown record key :naem (key typo in closed 
 the same type `T`. Use this when you know what the values are but not what
 the keys are:
 
-```eu,notest
+```eu
 ` { type: s"block(number)" }
 scores: { alice: 95 bob: 87 carol: 92 }
 ```
@@ -485,9 +531,11 @@ type `k` and values of type `v`. It is a different type from the block type
 so `dict(k, v)` is covariant in both parameters: a `dict(number, never)` is
 a `dict(number, string)`.
 
-```eu,notest
-` { type: s"dict([number], number)" }
+```eu
+` { type: s"dict([number], number)" export: :suppress }
 dist: dict.of[[[0, 0], 0]]
+
+dist dict.get([0, 0])  # => 0
 ```
 
 The `dict` functions carry these types, for example:
@@ -539,7 +587,7 @@ third: "eucalypt" str.letters vec.of letter-at(2) //=> "c"
 **Named row variables** allow functions that preserve the shape of records
 they do not inspect. The `merge` function is annotated:
 
-```eu,notest
+```eu
 ` { type: s"{..r} -> {..s} -> {..r, ..s}" }
 merge: __MERGE
 ```
@@ -552,7 +600,7 @@ with a named row in its type is applied to a concrete record, the
 checker unifies the known fields and binds the row variable to the
 remaining fields.
 
-#### Inference for unannotated block combinators (B9)
+#### Inference for unannotated block combinators
 
 When a lambda parameter is **used as a block** — projected (`.field`),
 merged (the prelude's `merge`), or passed to a block-typed function — the
@@ -561,7 +609,7 @@ without an explicit `type:` annotation. A function of your own named
 `merge` is not the prelude's, so its arguments acquire no block
 requirement.
 
-```eu,notest
+```eu
 # No annotation needed — f infers {..r} -> {..s} -> {..r, ..s}
 f(a, b): a merge(b)
 
@@ -582,7 +630,7 @@ second under `x block? not`), the second argument of `and(x block?, …)`,
 or the second argument of `or(x block? not, …)`. `cond` clauses are not
 recognised:
 
-```eu,notest
+```eu
 h(x): x block? then(x.a, 0)
 h(3)           # no warning: x.a only runs for a block
 ```
@@ -594,7 +642,7 @@ the guarded branch, still counts.
 
 Arrow `->` is right-associative. Multi-argument functions are curried:
 
-```eu,notest
+```eu
 # a -> b -> c  means  a -> (b -> c)
 ` { type: s"a -> b -> a" }
 const(k, _): k
@@ -604,13 +652,18 @@ const(k, _): k
 
 `|` expresses "either type". Useful for overloaded functions:
 
-```eu,notest
+```eu
 ` { type: s"number -> number | string -> string" }
-to-upper-or-double: ...
+to-upper-or-double(x): if(x number?, x * 2, x str.to-upper)
+
+to-upper-or-double(4)    # => 8
+to-upper-or-double("a")  # => "A"
 ```
 
 Overloaded operators use union types:
-```
+
+<!-- notest: the types of two operators -->
+```text,notest
 +   : number -> number -> number | array -> array -> array
       | array -> number -> array | number -> array -> array
 <   : number -> number -> bool | string -> string -> bool | symbol -> symbol -> bool
@@ -623,12 +676,17 @@ When an argument may be of several types, each must suit an overload. So must
 the arguments after it, whichever type it is, and the result may be that of any
 of those overloads:
 
-```eu,notest
+```eu,warns
 ` { type: s"(number | string) → bool" }
 f(x): x < 1       # warns: a string cannot be compared with 1
 
 ` { type: s"(number | array) → (number | array)" }
 g(x): x + 1       # a number or an array
+```
+
+```text
+warning: type mismatch calling '<': no matching overload
+...
 ```
 
 ### Recursive types
@@ -638,11 +696,11 @@ The type checker resolves it to an equirecursive `μ`-type automatically —
 no special syntax is needed. Define recursive aliases with the `types:`
 metadata key:
 
-```eu,notest
+```eu
 { types: { Json: s"number | string | bool | null | [Json] | block(Json)" } }
 
 ` { type: s"Json → string" }
-describe: str.from
+describe: str.of
 ```
 
 `Json` unfolds to `number | string | bool | null | [Json] | block(Json)`,
@@ -655,7 +713,7 @@ the natural place for type aliases shared across a whole file. Declaration
 metadata (with `` ` ``) can also carry a `types:` block to scope aliases
 to a single binding:
 
-```eu,notest
+```eu
 ` { types: { Tree: s"{value: number, children: [Tree]}" } }
 root: { value: 1, children: [] }
 ```
@@ -668,9 +726,9 @@ the first alias expanded in an annotation becomes the outer `μ` binder.
 Lowercase identifiers are type variables, universally quantified at
 the declaration level:
 
-```eu,notest
+```eu
 ` { type: s"(a -> b) -> [a] -> [b]" }
-map: ...
+my-map(f, xs): if(xs nil?, [], cons(f(xs head), my-map(f, xs tail)))
 ```
 
 At call sites, type variables are instantiated from the argument types.
@@ -698,9 +756,9 @@ of a type constructor:
 
 Declare a constructor variable with a kind annotation using `::`:
 
-```eu,notest
+```eu
 ` { type: s"forall (m :: * -> *) a. m a -> m a" }
-hk-id: ...
+hk-id(x): x
 ```
 
 Without a kind annotation, type variables default to kind `*` (ordinary
@@ -733,7 +791,7 @@ and `State` all have kind `* -> *`.  `Lens` and `Traversal` have kind
 
 `T?` is short for `T | null`, and a warning writes that union as `T?`:
 
-```eu,notest
+```eu,warns
 ` { type: s"number → string?" }
 name(n): (n = 1) then("one", null)
 
@@ -741,6 +799,11 @@ name(n): (n = 1) then("one", null)
 size(s): s str.letters count
 
 result: size(name(1))   # warning: expected string, found string?
+```
+
+```text
+warning: type mismatch calling 'size'
+...
 ```
 
 An optional field is something else: in `{port?: number}` the key may be absent,
@@ -756,7 +819,7 @@ functions**.
 
 Their type signatures end in `!`:
 
-```
+```text
 nth      : number → [a] → a!         # may raise an error if index out of range
 parse-as : symbol → string → any!    # may raise an error if string is not valid
 lookup   : symbol → block(a) → a!     # may raise an error if key not found
@@ -765,7 +828,7 @@ lookup   : symbol → block(a) → a!     # may raise an error if key not found
 `T!` is short for `T | ExecutionError`.  The two forms are
 completely interchangeable in type annotations:
 
-```eu,notest
+```eu
 ` { type: s"number → [a] → a!" }
 safe-nth(n, l): l nth(n)       # explicitly partial
 
@@ -778,19 +841,32 @@ also-safe-nth(n, l): l nth(n)  # identical — same type, different spelling
 only when a partial result is used in a position that has been explicitly
 annotated as total:
 
-```eu,notest
+```eu,warns
 ` { type: s"number" }
-result: [1, 2, 3] nth(0)   # warning: expected number, found number!
+result: [1, 2, 3] nth(0)
+```
+
+```text
+warning: expression type does not match annotation
+  ┌─ example.eu:2:1
+  │
+2 │ result: [1, 2, 3] nth(0)
+  │ ^^^^^^^^^^^^^^^^^^^^^^^^ expected number, found number!
 ```
 
 The prelude is annotated, so a parameter such as the `number` of `inc` is such a
 position. A type variable is not: in a call it stands for any type, `T!`
 included, and the result is then a `T!` too.
 
-```eu,notest
+```eu,warns
 xs: [1, 2, 3]
 same: xs nth(0) identity   # no warning: identity is a → a, so this is a number!
 next: xs nth(0) inc        # warning: expected number, found number!
+```
+
+```text
+warning: type mismatch calling 'inc'
+...
 ```
 
 In the body of your own function, a type variable of its annotation stands for a
@@ -800,7 +876,7 @@ annotation: `cons(xs nth(0), xs)` as the body of an `[a] → [a]` does not warn.
 
 `xs !! 0` does not warn: the type of `!!` leaves out that it may fail.
 
-Functions that A6 made total by input refinement (`head`/`tail` require
+Functions that are total by input refinement (`head`/`tail` require
 `NonEmpty([a])`) are **not** partial — they keep their total types.
 `T!` documents the *residual* partiality that refinement cannot remove.
 
@@ -819,13 +895,23 @@ genuinely distinct from the values they produce.
 This is the type checker's most valuable capability: catching the
 common mistake of treating an IO action as its result:
 
-```eu,notest
-# WRONG: io.shell returns IO(block), not block
-result: io.shell("echo hello")
-name: result.stdout              # warning: IO(block) has no field .stdout
+```eu,fails
+# WRONG: io.shell returns an IO({..}), not a block
+name: io.shell("echo hello") lookup(:stdout)
+```
 
+```text
+warning: type mismatch calling 'lookup'
+  ┌─ example.eu:2:7
+  │
+2 │ name: io.shell("echo hello") lookup(:stdout)
+  │       ^^^^^^^^^^^^^^^^^^^^^^ expected {..}, found IO({..})
+...
+```
+
+```eu,io
 # RIGHT: extract fields inside the monad
-name: io.shell("echo hello") io.map(_.stdout)  # IO(string) ✓
+io.shell("echo hello") io.map(_.stdout)  # => c"hello\n"
 ```
 
 The prelude IO functions are typed:
@@ -854,17 +940,27 @@ monad layer and gives the bound name the result type.
 ### The list monad: `{ :for ... }`
 
 The `for` namespace is the list monad. Binding a name draws elements
-from a list, so the bound variable gets the list's element type:
+from a list, so the bound variable gets the list's element type. Here `x` is
+a number and `s` a string:
 
-```eu,notest
-{ :for x: [1, 2, 3] }.(x * 2)   # x : number  ✓
-{ :for s: ["a", "b"] }.(s)       # s : string  ✓
+```eu
+{ :for x: [1, 2, 3] }.(x * 2)   # => [2, 4, 6]
+{ :for s: ["a", "b"] }.(s)       # => ["a", "b"]
 ```
 
 If you bind a non-list, `eu check` warns:
 
-```eu,notest
-{ :for x: 42 }.(x)   # warning: binding in :for block must be [a], got number
+```eu,fails
+{ :for x: 42 }.(x)
+```
+
+```text
+warning: expression type does not match annotation
+  ┌─ '{ :for x: 42 }.(x)':1:8
+  │
+1 │ { :for x: 42 }.(x)
+  │        ^ expected [a], found number
+...
 ```
 
 ### The IO monad: `{ :io ... }`
@@ -872,7 +968,7 @@ If you bind a non-list, `eu check` warns:
 The `io` namespace is typed with `IO(a)`. Each binding must be an IO
 action; the bound variable gets the inner type:
 
-```eu,notest
+```eu,io
 { :io
   r: io.shell("echo hello")   # r : block  (IO(block) unwrapped)
   _: io.check(r)
@@ -882,10 +978,18 @@ action; the bound variable gets the inner type:
 The most common mistake the checker catches is binding a plain value
 instead of an IO action:
 
-```eu,notest
+```eu,io,fails
 { :io
-  cmd: 42                     # warning: expected IO(a), got number
+  cmd: 42
 }.(cmd)
+```
+
+```text
+warning: expression type does not match annotation
+...
+2 │   cmd: 42
+  │   ^^^ expected IO(a), found number
+...
 ```
 
 ### The state monad: `{ :random ... }` and `{ :state ... }`
@@ -894,8 +998,8 @@ State monads wrap actions as functions of a state value. The checker
 validates that each binding is a valid monadic action for that namespace.
 Bound variables receive the result type (the `value` component):
 
-```eu,notest
-{ :random
+```eu
+roll: { :random
   d6:  random.int(6)     # d6  : number
   d20: random.int(20)    # d20 : number
 }.[d6, d20]
@@ -906,7 +1010,7 @@ Bound variables receive the result type (the `value` component):
 `{ :let ... }` blocks use the identity monad — every binding is a plain
 value, so bound variables keep their inferred types directly:
 
-```eu,notest
+```eu
 { :let
   x: 1 + 1               # x : number
   s: str.of(x)           # s : string
@@ -926,7 +1030,7 @@ cannot work out `m` from the call itself. It takes `m` from the
 binding's `monad:` metadata instead, which names the monad's wrapper
 type with `a` as the element:
 
-```eu,notest
+```eu
 ` { monad: s"[a]" }
 my-for: monad({bind(m, f): m mapcat(f), return(v): [v]})
 ```
@@ -934,11 +1038,21 @@ my-for: monad({bind(m, f): m mapcat(f), return(v): [v]})
 Here `m` is the list constructor, so `my-for.map` is checked as
 `(a → b) → [a] → [b]` and misuse warns:
 
-```eu,notest
-my-for.map(inc, 41)          # warning: expected [number], found number
-io.map(inc, 41)              # warning: expected IO(number), found number
-random.map(inc, 41)          # warning: expected any → {rest: any, value: number}, found number
+```eu,continues,fails
+my-for.map(inc, 41)
 ```
+
+```text
+warning: argument type does not match function parameter
+  ┌─ 'my-for.map(inc, 41)':1:17
+  │
+1 │ my-for.map(inc, 41)
+  │                 ^^ expected [number], found number
+...
+```
+
+The monads of the prelude are checked in the same way: `io.map(inc, 41)`
+warns that an `IO(number)` is expected.
 
 Other type variables in the metadata, such as `stream` in the random
 monad's `stream → {value: a, rest: stream}`, are not fixed by it and
@@ -989,32 +1103,34 @@ The lens library is typed with two opaque type constructors:
 
 `Lens(a, b)` is a subtype of `Traversal(a, b)`.
 
-```eu,notest
-` { type: s"symbol -> Lens(block, any)" }
-at(key, k): ...
-
-` { type: s"number -> Lens([a], a)" }
-ix(n, k): ...
-
-` { type: s"Lens(a, b) -> a -> b" }
-view(lens, data): ...
-
-` { type: s"Lens(a, b) | Traversal(a, b) -> (b -> b) -> a -> a" }
-over(lens, fn, data): ...
-```
+| Function | Type |
+|---|---|
+| `at(key)` | `symbol -> Lens(block, any)` |
+| `ix(n)` | `number -> Lens([a], a)` |
+| `view(lens, data)` | `Lens(a, b) -> a -> b` |
+| `over(lens, fn, data)` | `Lens(a, b) \| Traversal(a, b) -> (b -> b) -> a -> a` |
 
 Composition of lenses via `∘` chains optic types:
 - `Lens(a, b) ∘ Lens(b, c)` → `Lens(a, c)`
 - `Lens(a, b) ∘ Traversal(b, c)` → `Traversal(a, c)`
 
-The checker catches broken compositions:
+The checker warns when a lens is used on data of another type. It does not
+yet check that the two sides of a `∘` fit together:
 
-```eu,notest
-# Works: a block → string → number (hypothetical)
-path: at(:name) ∘ at(:length)
+```eu,fails
+{ import: "lens.eu" }
 
-# Warning: Lens(block, any) ∘ ix(0) — ix expects [a], not any
-bad-path: at(:name) ∘ ix(0)
+host: at(:server) ∘ at(:host)
+wrong: { a: 1 } view(ix(0))
+```
+
+```text
+warning: argument type does not match function parameter
+  ┌─ example.eu:4:8
+  │
+4 │ wrong: { a: 1 } view(ix(0))
+  │        ^^^^^^^^ expected [a], found {a: number, ..}
+...
 ```
 
 ---
@@ -1024,7 +1140,10 @@ bad-path: at(:name) ∘ ix(0)
 For complex or repeated types, define aliases at the top of your file
 using unit metadata:
 
-```eu,notest
+<!-- doctest file=data.eu
+people: []
+-->
+```eu
 { import: "data.eu"
   types: { Person: s"{name: string, age: number, email: string | null, ..}"
            Response: s"{status: number, body: string | null}" } }
@@ -1039,7 +1158,7 @@ success?(r): r.status < 400
 Alternatively, use `type-def:` on a declaration to name the type of
 a canonical value:
 
-```eu,notest
+```eu
 ` { type-def: "Point" }
 origin: { x: 0, y: 0 }
 # Defines: Point = {x: number, y: number, ..}
@@ -1056,7 +1175,7 @@ the outer one means.
 
 Combine `type:` and `type-def:` to override inference:
 
-```eu,notest
+```eu
 ` { type-def: "Person"
     type: s"{name: string, age: number, email: string | null, ..}" }
 nobody: { name: "", age: 0, email: null }
@@ -1068,7 +1187,7 @@ nobody: { name: "", age: 0, email: null }
 
 Consider a small data processing pipeline with type annotations:
 
-```eu,notest
+```eu
 { types: { Record: s"{id: number, name: string, active: bool, ..}" } }
 
 ` { type: s"[Record] -> [Record]" }
@@ -1084,12 +1203,21 @@ summary(r): "[{r.id}] {r.name}"
 With these annotations in place, the checker can verify downstream
 code:
 
-```eu,notest
-# Warning: filter expects (a -> bool), but str.of has type any -> string
-bad: records filter(str.of)
+```eu,continues
+records: [{ id: 1 name: "a" active: true }, { id: 2 name: "b" active: false }]
 
 # Fine: map over active records, produce strings
-ok: records active-records map(summary)
+ok: records active-records map(summary)  # => ["[1] a"]
+```
+
+```eu,fails,continues
+# Wrong: filter expects (a -> bool), but str.of has type any -> string
+bad: records filter(str.of)
+```
+
+```text
+warning: type mismatch calling 'filter'
+...
 ```
 
 ---
@@ -1103,7 +1231,7 @@ key".
 In practice, open records are more useful because eucalypt blocks
 typically have variable shapes:
 
-```eu,notest
+```eu
 # Open: works with any block that has a .name field
 ` { type: s"{name: string, ..} -> string" }
 get-name(b): b.name
@@ -1124,7 +1252,7 @@ consistent types, but a field the annotation does not name is reported.
 This holds for a block on its own and for blocks inside a
 list literal, which check against a list of records element by element:
 
-```eu,notest
+```eu
 ` { type: s"number -> [{ r: number }]" }
 rows(d): [{ r: d }, { r: 0 }]
 ```
@@ -1143,18 +1271,20 @@ optional in the block's type and so may be absent.
 Functions within namespace blocks (`str`, `arr`, `set`, etc.) are
 annotated in the same way:
 
-```eu,notest
-str: {
+```eu
+text: {
   ` { type: s"any -> string" }
-  of: __STR
+  show: str.of
 
   ` { type: s"string -> number" }
-  len: __STR_LEN
+  len(s): s str.letters count
 }
+
+"abc" text.len  # => 3
 ```
 
 The checker synthesises the block's record type from its members, so
-`str.len` resolves to `string -> number` via standard record field
+`text.len` resolves to `string -> number` via standard record field
 lookup.
 
 ---
@@ -1164,12 +1294,12 @@ lookup.
 After a recognised branch on a type predicate, the checker narrows the
 tested variable's type within each branch:
 
-```eu,notest
+```eu
 # x : number | string | null
 # In the true branch, x is narrowed to `null`.
 # In the false branch, x is narrowed to `number | string` (null subtracted).
 ` { type: s"(number | string | null) -> string" }
-describe(x): if(x null?, "nothing", if(x string?, x, str(x)))
+describe(x): if(x null?, "nothing", if(x string?, x, str.of(x)))
 ```
 
 Recognised predicates: `number?`, `string?`, `symbol?`, `bool?`, `list?`,
@@ -1189,7 +1319,7 @@ prelude's `nil?` and `complement`) narrows as the prelude's does.
 `nil?` narrows a `[T]` to `NonEmpty([T])` in the **false** branch (the
 list is non-empty), enabling `head` without a type warning:
 
-```eu,notest
+```eu
 ` { type: s"[number] -> number" }
 safe-head(xs): if(xs nil?, 0, xs head)   # no warning — xs is NonEmpty([number]) in false branch
 ```
@@ -1205,11 +1335,11 @@ not a local rebinding.
 first result whose condition is true. A trailing bare expression is the
 default:
 
-```eu,notest
+```eu
 classify(n): cond[n < 0 => "negative", n > 100 => "huge", "normal"]
 ```
 
-The `=>` operator (precedence 15, right-associative) builds a clause pair.
+The `=>` operator (precedence 15, left-associative) builds a clause pair.
 The Unicode alias `⇒` is equivalent. Both forms are recognised by the
 checker for flow-sensitive narrowing through each clause.
 
@@ -1249,7 +1379,7 @@ The type annotations discussed so far are consumed by the checker at
 predicate that validates data. The `reflect.eu` library provides that
 bridge. Import it the same way as any other library:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 ```
 
@@ -1260,10 +1390,13 @@ type language used in `type:` annotations — into a first-class
 **type-data** value. A type-data value renders as its canonical string
 form:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 t: s"{ name: string, age: number }"
-# t => "{age: number, name: string}"
+```
+
+```yaml
+t: "{age: number, name: string}"
 ```
 
 ### `to-data` and `from-data`
@@ -1273,13 +1406,13 @@ you can traverse with ordinary list and block functions. Each node is a
 list whose head is a `:t-*` symbol tag (`:t-prim`, `:t-list`, `:t-fn`,
 `:t-union`, `:t-record`, `:t-field`, `:t-tuple`, `:t-partial` for `T?`, `:t-fallible` for `T!`, and so on):
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 a: s"[number]" to-data
-# a => [:t-list, [:t-prim, :number]]
+# => [:t-list, [:t-prim, :number]]
 
 b: s"{ name: string }" to-data
-# b => [:t-record, { name: [:t-field, :required, [:t-prim, :string]] }, false]
+# => [:t-record, { name: [:t-field, :required, [:t-prim, :string]] }, false]
 ```
 
 The third element of a `:t-record` node is the record's **closedness**:
@@ -1295,14 +1428,17 @@ hand-written two-element `[:t-record, {…}]` remains valid and is read as
 `from-data(td)` is the inverse — it rebuilds a type-data value from such
 a tagged list, so the two round-trip:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 r: s"{ name: string, age: number }" to-data from-data
-# r => "{age: number, name: string}"
 
 # Constructing type-data by hand from tags:
 h: [:t-list, [:t-prim, :string]] from-data
-# h => "[string]"
+```
+
+```yaml
+r: "{age: number, name: string}"
+h: "[string]"
 ```
 
 `to-data` passes non-type-data values through unchanged, so it is safe to
@@ -1315,10 +1451,10 @@ string, without wrapping the result as a type-data value. Reach for it when
 you are already walking the tagged list and want to *name* the type you are
 looking at — for instance to tell a user what a value was expected to be:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 s: s"{ name: string, .. }" to-data type-str
-# s => "{name: string, ..}"
+# => "{{name: string, ..}}"
 ```
 
 `type-str` is total: a tag it does not recognise renders as `"any"` rather
@@ -1332,7 +1468,7 @@ pattern** — a predicate you can test data against at runtime. This is the
 most directly useful reflection operation: it turns a type into a schema
 check.
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 schema: s"{ name: string, age: number }" as-spec
 
@@ -1351,24 +1487,19 @@ named fields are checked. The mapping covers the common type forms:
 | `{ k: T, … }` record | each named field present and matching (open — extra keys ignored) |
 | `(A, B, …)` tuple | a list of exactly that length, element-wise |
 | `[A, B, C…]` prefix-list | `list?` of length ≥ the prefix, prefix element-wise, remainder matches the tail |
+| `T \| U` union | either `T` or `U` |
 | `T?` nullable | `null?` or `T` |
 | `T!` fallible | `T` |
 | `A → B` function | is a function (not yet saturated) |
 
 Nested forms compose as you would expect:
 
-```eu,notest
+```eu
 { import: "reflect.eu" }
 spec: s"{ tags: [string] }" as-spec
 a: { tags: ["x", "y"] } match?(spec)   # => true
 b: { tags: [1, 2] }     match?(spec)   # => false
 ```
-
-> **Known limitation**: `as-spec` on a **union** type
-> (`s"number | string"`) currently produces a predicate that never
-> matches — a known defect. Until it is fixed, build a
-> union validator directly, e.g. `v number? or v string?`, rather than via
-> `as-spec`.
 
 ## Summary
 

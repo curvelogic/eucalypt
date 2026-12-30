@@ -1434,6 +1434,10 @@ meta: __META
 ` "`raw-meta(e)` - retrieve the outermost metadata layer of e alone, without recursing into inner layers and so without merging."
 raw-meta: __RAWMETA
 
+` { doc: "`without-meta(e)` - return `e` with every layer of its metadata removed. Metadata on the values inside a block or list stays."
+    type: s"a → a" }
+without-meta: __WITHOUTMETA
+
 ` { doc: "`merge-meta(m, e)` - merge block `m` into `e`'s metadata."
     type: s"{..} → a → a" }
 merge-meta(m, e): e // (meta(e) m)

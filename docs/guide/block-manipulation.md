@@ -120,6 +120,9 @@ shown:
   a: 1
 ```
 
+To merge the contents of `base` with none of its metadata, use
+`without-meta`: `{ b: 2 } (base without-meta)`.
+
 Metadata that is not a block, such as the symbol in `{ a: 1 } // :draft`,
 cannot be combined. If both blocks have metadata and either's is not a block,
 the result has the right-hand block's alone. So if `base` is `:suppress`,
@@ -314,8 +317,8 @@ eu -e '{ a: 1 b: 2 } map-kv("{}: {}")'
 ```
 
 ```yaml
-- 'a: 1'
-- 'b: 2'
+- "a: 1"
+- "b: 2"
 ```
 
 To produce a new block, combine with `block`:
