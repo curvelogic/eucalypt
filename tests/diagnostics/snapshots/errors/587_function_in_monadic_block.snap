@@ -1,0 +1,27 @@
+# eucalypt diagnostic snapshot v1
+fixture: errors/587_function_in_monadic_block
+argv: run -L tests/harness/errors --heap-limit-mib 2048 tests/harness/errors/587_function_in_monadic_block.eu
+prelude-modes: identical
+
+=== both prelude modes ===
+exit: 1
+errors: 1
+warnings: 0
+code: -
+primary: user tests/harness/errors/587_function_in_monadic_block.eu:1:16
+help-lines: 0
+note-lines: 1
+secondary-labels: 0
+trace-frames: 0
+trace-user-frames: 0
+trace-prelude-frames: 0
+prelude-excerpt-lines: 0
+rust-panic: no
+--- stderr ---
+error: 'f' has parameters, but a monadic block holds only 'name: action' steps
+  ┌─ tests/harness/errors/587_function_in_monadic_block.eu:1:16
+  │
+1 │ r: { :let x: 1 f(y): y + x }.(f(1))
+  │                ^^^^
+  │
+  = declare 'f' outside the block

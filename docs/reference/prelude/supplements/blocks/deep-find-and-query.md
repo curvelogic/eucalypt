@@ -33,5 +33,5 @@ data: {
 hosts: data deep-query("config.host")  # ["us.example.com", "eu.example.com"]
 
 # Wildcard: any key at one level, then host
-hosts: data deep-query("*.config.host")
+any-hosts: data deep-query("*.config.host")
 ```

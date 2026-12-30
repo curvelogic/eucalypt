@@ -245,7 +245,17 @@ f: { x: • y: • }.(x + y)
 Indeed this does allow declaration of anonymous functions with named
 parameters and can occasionally be useful but it still falls short of
 a fully general lambda construction because it cannot (at least for
-now) be nested. It is to be regarded as a stylistic anti-pattern, use
+now) be nested: a block with its own `•` inside another block with its
+own is an error, as nothing would say which function each belongs to.
+A `•` in the `.( … )` after a block counts as that block's own.
+Name one of the two functions instead:
+
+```eu
+pair-with(x, y): x + y
+g: { x: • }.(pair-with(x))
+```
+
+It is to be regarded as a stylistic anti-pattern, use
 alternatives where available.
 
 ## String Anaphora

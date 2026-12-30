@@ -72,10 +72,10 @@ tests: {
     RESULT: if(ok, :PASS, :FAIL)
   }
 
-  ` ":let monad — sequential redefinition with .expr"
+  ` ":let monad — each step sees the ones before it, and a name can be that of an outer one"
   let-explicit: {
     x: 2
-    result: { :let x: x + 2  x: x * 10 }.x
+    result: { :let y: x + 2  x: y * 10 }.x
     RESULT: if(result = 40, :PASS, :FAIL)
   }
 
@@ -86,10 +86,10 @@ tests: {
     RESULT: if(a.a = b.a && a.b = b.b, :PASS, :FAIL)
   }
 
-  ` ":let with shadowing and implicit return"
+  ` ":let whose second step uses the first, with implicit return"
   let-shadow-implicit: {
-    result: { :let a: 1  a: a * 2 }
-    RESULT: if(result.a = 2, :PASS, :FAIL)
+    result: { :let a: 1  b: a * 2 }
+    RESULT: if(result.b = 2, :PASS, :FAIL)
   }
 
   ` "Block without monad: true falls through to normal block desugaring"

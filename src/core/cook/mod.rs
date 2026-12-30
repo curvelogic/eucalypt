@@ -44,6 +44,14 @@ pub fn cook_with_prelude(
     Cooker::new(source_map).cook_(prepped)
 }
 
+/// The block anaphora in one block: the first of its own, and the first in a
+/// block inside it. It is an error to have both.
+#[derive(Default)]
+struct BlockAnaphora {
+    own: Option<Smid>,
+    nested: Option<Smid>,
+}
+
 /// Cook state
 ///
 /// Needs to track whether we are within the scope of an
@@ -87,6 +95,8 @@ pub struct Cooker<'smap> {
     /// While in the scope of anaphoric lambda, collect all the
     /// anaphora for processing at the boundary of the scope
     pending_block_anaphora: HashMap<Anaphor<Smid, i32>, String>,
+    /// The block anaphora met so far in each block around this point
+    blocks: Vec<BlockAnaphora>,
     /// The map holding the spans the expression's `Smid`s refer to.
     ///
     /// Cook is otherwise a pure tree rewrite, but the shunting yard is the
@@ -187,6 +197,7 @@ impl<'smap> Cooker<'smap> {
             in_expr_anaphor_scope: false,
             pending_expr_anaphora: HashMap::new(),
             pending_block_anaphora: HashMap::new(),
+            blocks: vec![],
             source_map,
             height: 0,
             tallest_at: Smid::default(),
@@ -300,6 +311,9 @@ impl<'smap> Cooker<'smap> {
 
     /// Record the anaphor and substitute a Var
     fn cook_block_anaphor(&mut self, s: Smid, anaphor: &Anaphor<Smid, i32>) -> RcExpr {
+        if let Some(block) = self.blocks.last_mut() {
+            block.own.get_or_insert(s);
+        }
         let var = self
             .pending_block_anaphora
             .entry(*anaphor)
@@ -449,12 +463,31 @@ impl<'smap> Cooker<'smap> {
     /// Uses optimized try_walk_safe to avoid unnecessary allocations.
     fn cook_let(&mut self, expr: &RcExpr, on_spine: bool) -> Result<RcExpr, CoreError> {
         let inside_anaphoric_block = !self.pending_block_anaphora.is_empty();
+        // The let made for a parameter that is a pattern is no block, so what
+        // is in it belongs to the block around it.
+        let is_block = matches!(
+            &*expr.inner,
+            Expr::Let(_, _, LetType::DefaultBlockLet | LetType::OtherLet)
+        );
+        if is_block {
+            self.blocks.push(BlockAnaphora::default());
+        }
 
         let let_ = expr.try_walk_safe(&mut |e| {
             self.on_spine = on_spine
                 && matches!(&*expr.inner, Expr::Let(_, scope, _) if std::ptr::eq(e, &scope.body));
             self.cook_(e.clone())
         })?;
+
+        if is_block {
+            let block = self.blocks.pop().unwrap_or_default();
+            if let (Some(own), Some(nested)) = (block.own, block.nested) {
+                return Err(CoreError::NestedBlockAnaphora(nested, own));
+            }
+            if let Some(outer) = self.blocks.last_mut() {
+                outer.nested = outer.nested.or(block.own).or(block.nested);
+            }
+        }
 
         let is_anaphoric_block = !self.pending_block_anaphora.is_empty();
 

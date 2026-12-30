@@ -314,7 +314,7 @@ mod wasm_tests {
     /// blocks nest, and functions defined in blocks.
     #[wasm_bindgen_test]
     fn test_nested_blocks_of_many_levels_are_an_error_not_a_trap() {
-        let binds = "a: 1 ".repeat(MAX_EXPRESSION_DEPTH / 2 - 10);
+        let binds = "_: 1 ".repeat(MAX_EXPRESSION_DEPTH / 2 - 10);
         let monadic = format!("{{ :let {binds} z: ");
         let returned = format!("{{ :let {binds} }}.(");
         let implicit = format!("{{ :m {binds} z: ");

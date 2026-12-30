@@ -569,8 +569,9 @@ included: `map(_ inc str.of)` maps one function. Parentheses, a call
 argument or a list element end its scope; see
 [Anaphora](../guide/anaphora.md#the-scope-of-_).
 
-**Important:** anaphora cannot be nested. For complex cases, use named
-functions.
+**Important:** anaphora cannot be nested. A block with its own `•` inside
+another with its own (`{ x: • y: { z: • } }`) is an error. For complex
+cases, use named functions.
 
 ### 1.9 Imports
 
@@ -1575,7 +1576,8 @@ generalised lookup.
   argument or a list element ([the rule](../guide/anaphora.md#the-scope-of-_))
 - Block anaphora (`•`, `•0`) are scoped to the enclosing block
 - String anaphora (`{}`, `{0}`) are scoped to the enclosing string
-- None of the anaphora types can be nested
+- None of the anaphora types can be nested; a `•` block inside a block with
+  its own `•` is an error
 
 ### 5.11 Functions That Do NOT Exist
 

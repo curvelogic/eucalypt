@@ -172,8 +172,9 @@ class DocExamples(unittest.TestCase):
                    "cannot be checked")
 
     def test_warning(self):
-        code = ["x: { a: 1 a: 2 }"]
-        self.fails(fence("eu", *code), "unexpected warning", "duplicate key")
+        code = ["x: [[1, 2]] block"]
+        self.fails(fence("eu", *code), "unexpected warning",
+                   "type mismatch calling 'block'")
         self.passes(fence("eu,warns", *code))
         self.fails(fence("eu,warns", "x: 1"), "there is no warning")
 
@@ -347,7 +348,7 @@ class DocExamples(unittest.TestCase):
         self.fails(fence("sh", "printf '\\377'"), "not UTF-8")
 
     def test_shell_warning_sent_to_the_output(self):
-        page = fence("sh", "eu -e '{ a: 1 a: 2 }' 2>&1")
+        page = fence("sh", "eu -e '[[1, 2]] block' 2>&1")
         self.fails(page, "unexpected warning")
         self.passes(page.replace("```sh", "```sh,warns"))
         page = fence("sh,fails", "eu -e missing 2>&1") + fence(
@@ -356,12 +357,12 @@ class DocExamples(unittest.TestCase):
         self.fails(page.replace("'missing'", "'other'"), "differs")
 
     def test_warning_in_an_expression(self):
-        page = fence("eu", "x: 1", "{ a: 1 a: 2 }.a  # => 1")
+        page = fence("eu", "x: 1", "[[1, 2]] block elements count  # => 1")
         self.fails(page, "unexpected warning")
         page = page.replace("```eu", "```eu,warns") + fence(
-            "text", "warning: duplicate key 'a' in block", "...")
+            "text", "warning: type mismatch calling 'block'", "...")
         self.passes(page, "1 outputs tested")
-        self.fails(page.replace("'a' in", "'b' in"), "message differs")
+        self.fails(page.replace("'block'", "'blob'"), "message differs")
 
     def test_string_over_several_lines(self):
         page = fence("eu", '"a', "", 'b"  # => c"a\\n\\nb"')
