@@ -1,2 +1,3 @@
-` "the call that failed is blamed, not the one that made its argument"
+# The call that failed is blamed, not the one that made its argument.
+` :main
 r: [1, 2] map(_ + 1) values

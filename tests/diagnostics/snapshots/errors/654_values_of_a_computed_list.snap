@@ -8,29 +8,26 @@ exit: 1
 errors: 1
 warnings: 1
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/654_values_of_a_computed_list.eu:2:22
+primary: user tests/harness/errors/654_values_of_a_computed_list.eu:3:22
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 1
-trace-user-frames: 1
+trace-frames: 0
+trace-user-frames: 0
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 warning: type mismatch calling 'values'
-  ┌─ tests/harness/errors/654_values_of_a_computed_list.eu:2:11
+  ┌─ tests/harness/errors/654_values_of_a_computed_list.eu:3:11
   │
-2 │ r: [1, 2] map(_ + 1) values
+3 │ r: [1, 2] map(_ + 1) values
   │           ^^^^^^^^^^ expected block(a), found [a]
 
 error[EU-EVAL-TYPE]: type mismatch: expected block, found list
-  ┌─ tests/harness/errors/654_values_of_a_computed_list.eu:2:22
+  ┌─ tests/harness/errors/654_values_of_a_computed_list.eu:3:22
   │
-2 │ r: [1, 2] map(_ + 1) values
+3 │ r: [1, 2] map(_ + 1) values
   │           ---------- ^^^^^^
   │           │
   │           expected block(a), found [a]
-  │
-  = while evaluating (outermost first):
-    - r at 654_values_of_a_computed_list.eu:2:22

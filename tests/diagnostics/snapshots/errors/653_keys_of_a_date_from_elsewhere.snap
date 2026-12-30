@@ -8,21 +8,18 @@ exit: 1
 errors: 1
 warnings: 0
 code: EU-EVAL-TYPE
-primary: user tests/harness/errors/653_keys_of_a_date_from_elsewhere.eu:4:13
+primary: user tests/harness/errors/653_keys_of_a_date_from_elsewhere.eu:5:13
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 1
-trace-user-frames: 1
+trace-frames: 0
+trace-user-frames: 0
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error[EU-EVAL-TYPE]: type mismatch: expected block, found datetime
-  ┌─ tests/harness/errors/653_keys_of_a_date_from_elsewhere.eu:4:13
+  ┌─ tests/harness/errors/653_keys_of_a_date_from_elsewhere.eu:5:13
   │
-4 │ r: cfg.when keys
+5 │ r: cfg.when keys
   │             ^^^^
-  │
-  = while evaluating (outermost first):
-    - r at 653_keys_of_a_date_from_elsewhere.eu:4:13
