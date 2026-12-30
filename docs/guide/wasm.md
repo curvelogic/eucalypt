@@ -48,14 +48,16 @@ A unit with a `main` target renders that target, as `eu file.eu` does.
 
 On success, `output` holds the rendered text:
 
-```json
+<!-- notest: what the JavaScript function returns -->
+```json,notest
 { "success": true, "output": "---\ngreeting: \"hello, world\"\n" }
 ```
 
 On failure, `error` holds the message, the location when there is one, and
 any notes:
 
-```json
+<!-- notest: what the JavaScript function returns -->
+```json,notest
 {
   "success": false,
   "error": {
@@ -80,7 +82,8 @@ out when there is nothing to report.
 The `_with_options` functions take a third argument, a JSON string. Every key
 is optional, and an empty string means the defaults:
 
-```json
+<!-- notest: an argument of the JavaScript function -->
+```json,notest
 {
   "files": { "helpers.eu": "double(x): x * 2", "data/numbers.txt": "1\n2\n3\n" },
   "max_steps": 5000000

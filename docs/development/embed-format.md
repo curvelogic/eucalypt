@@ -21,11 +21,15 @@ Embedding works in two directions:
 A parse-embed block is a eucalypt declaration block with a `parse-embed`
 metadata key indicating the target representation:
 
-```
+```eu
 { parse-embed: :CORE }
 
 ` { embedding: :core }
-CORE: [:c-app, [:c-bif, :HEAD], [[:c-var, "x"]]]
+CORE: [:c-app, [:c-bif, :HEAD], [[:c-list, [:c-lit, 42], [:c-lit, 43]]]]
+```
+
+```yaml
+42
 ```
 
 The `parse-embed` metadata value determines the interpreter:
@@ -208,11 +212,22 @@ Variables in `c-var` are resolved against the enclosing eucalypt scope.
 This allows embedded core to reference variables defined in surrounding
 eucalypt code:
 
-```
-x: 42
+```eu
+x: [42, 43]
 
-` { parse-embed: :CORE }
-result: [:c-app, [:c-bif, :HEAD], [[:c-var, "x"]]]
+result: {
+  { parse-embed: :CORE }
+
+  ` { embedding: :core }
+  CORE: [:c-app, [:c-bif, :HEAD], [[:c-var, "x"]]]
+}
+```
+
+```yaml
+x:
+  - 42
+  - 43
+result: 42
 ```
 
 The `c-var "x"` reference will be resolved to the `x` binding in the
@@ -221,8 +236,15 @@ enclosing scope.
 For `c-let` and `c-lam`, the bound variable names are added to the
 scope for the duration of their body:
 
+```eu
+{ parse-embed: :CORE }
+
+` { embedding: :core }
+CORE: [:c-let, {y: [:c-lit, 10]}, [:c-var, "y"]]
 ```
-[:c-let, {y: [:c-lit, 10]}, [:c-var, "y"]]
+
+```yaml
+10
 ```
 
 ### STG Embed Scoping

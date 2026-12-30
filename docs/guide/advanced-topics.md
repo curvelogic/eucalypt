@@ -127,14 +127,26 @@ result: (2 > 1) //!  # returns true; on failure, returns false and prints to std
 
 Use `▶` (U+25B6) to print any value to stderr and return it transparently:
 
-```eu,notest
-x + ▶y                    # debug y inline, return y unchanged
-data map(f) ▶head         # debug head in a pipeline
+<!-- doctest setup
+x: 1
+y: 2
+data: [1, 2]
+f(n): n + 1
+-->
+```eu
+# Print y inline, and return it unchanged
+x + ▶y  # => 3
+
+# Print the function `head` in a pipeline
+data map(f) ▶head  # => 2
 ```
 
 For labelled output or pipeline use, prefer `dbg`:
 
-```eu,notest
+<!-- doctest setup
+value: 42
+-->
+```eu
 value dbg{}                   # prints: ▶ <repr>
 value dbg{label: "here"}      # prints: ▶ here: <repr>
 ```
@@ -301,9 +313,9 @@ result: [3, 1, 2] set.of drain
 
 ```yaml
 result:
-- 1
-- 2
-- 3
+  - 1
+  - 2
+  - 3
 ```
 
 ### Set Algebra
@@ -311,43 +323,25 @@ result:
 **Union:**
 
 ```eu
-a: [1, 2] set.from-list
-b: [2, 3] set.from-list
-result: a set.union(b) set.to-list
-```
-
-```yaml
-result:
-- 1
-- 2
-- 3
+a: [1, 2] set.of
+b: [2, 3] set.of
+a set.union(b) set.to-list  # => [1, 2, 3]
 ```
 
 **Intersection:**
 
 ```eu
-a: [1, 2, 3] set.from-list
-b: [2, 3, 4] set.from-list
-result: a set.intersect(b) set.to-list
-```
-
-```yaml
-result:
-- 2
-- 3
+a: [1, 2, 3] set.of
+b: [2, 3, 4] set.of
+a set.intersect(b) set.to-list  # => [2, 3]
 ```
 
 **Difference:**
 
 ```eu
-a: [1, 2, 3] set.from-list
-b: [2, 3] set.from-list
-result: a set.diff(b) set.to-list
-```
-
-```yaml
-result:
-- 1
+a: [1, 2, 3] set.of
+b: [2, 3] set.of
+a set.diff(b) set.to-list  # => [1]
 ```
 
 **Operators:** `∪`, `∩` and `∖` are operator forms of union,
@@ -359,18 +353,8 @@ as in mathematics, and all three bind tighter than the comparisons:
 a: [1, 2, 3] set.from-list
 b: [2, 3, 4] set.from-list
 c: [3, 4, 5] set.from-list
-union: (a ∪ b ∩ c) set.to-list
-difference: (a ∖ b) set.to-list
-```
-
-```yaml
-union:
-- 1
-- 2
-- 3
-- 4
-difference:
-- 1
+(a ∪ b ∩ c) set.to-list  # => [1, 2, 3, 4]
+(a ∖ b) set.to-list  # => [1]
 ```
 
 **Subset and superset:** `a ⊆ b` is true when every element of `a` is
@@ -381,15 +365,9 @@ form is `set.subset?`, which takes its subject last, so
 ```eu
 a: [1, 2] set.from-list
 b: [1, 2, 3] set.from-list
-sub: a ⊆ b
-super: a ⊇ b
-piped: a set.subset?(b)
-```
-
-```yaml
-sub: true
-super: false
-piped: true
+a ⊆ b  # => true
+a ⊇ b  # => false
+a set.subset?(b)  # => true
 ```
 
 ## Deep Find
@@ -550,25 +528,28 @@ by-length: words qsort(shorter)
 
 ```yaml
 words:
-- one
-- two
-- three
-- four
-- five
-- six
+  - one
+  - two
+  - three
+  - four
+  - five
+  - six
 by-length:
-- one
-- two
-- six
-- four
-- five
-- three
+  - one
+  - two
+  - six
+  - four
+  - five
+  - three
 ```
 
 The prelude also provides `sort-by(key-fn, cmp)` as a convenience for
 this pattern:
 
-```eu,notest
+<!-- doctest setup
+words: ["one", "three"]
+-->
+```eu
 by-length: words sort-by(str.letters ; count, <)
 ```
 
@@ -604,21 +585,21 @@ grouped: items group-by(.type)
 
 ```yaml
 items:
-- type: fruit
-  name: apple
-- type: veg
-  name: carrot
-- type: fruit
-  name: banana
-grouped:
-  fruit:
   - type: fruit
     name: apple
-  - type: fruit
-    name: banana
-  veg:
   - type: veg
     name: carrot
+  - type: fruit
+    name: banana
+grouped:
+  fruit:
+    - type: fruit
+      name: apple
+    - type: fruit
+      name: banana
+  veg:
+    - type: veg
+      name: carrot
 ```
 
 ## Format Specifiers
@@ -639,8 +620,11 @@ results: {
 
 ```yaml
 results:
-  padded: '000042'
-  float: '3.14'
+  n: 42
+  padded: "000042"
+  pi: 3.14159
+  float: "3.14"
+  h: 255
   hex: ff
 ```
 

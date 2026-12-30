@@ -24,7 +24,7 @@ The GC uses a block-based allocation strategy with the following hierarchy:
   the block's line map
 - **Objects**: Variable-sized objects with 16-byte headers
 
-```
+```text
 Block (32KB)
 ├── Line 0 (128B) ┐
 ├── Line 1 (128B) │ 256 lines per block
@@ -457,7 +457,7 @@ CI's `test-gc-verified` job runs the whole harness with
 `EU_GC_VERIFY=2`, `EU_GC_STRESS=1` (evacuate every unpinned block on every
 collection) and `EU_GC_POISON=1`. To reproduce it locally:
 
-```bash
+```sh
 cargo build --release
 EU_GC_VERIFY=2 EU_GC_STRESS=1 EU_GC_POISON=1 \
   timeout 600 ./target/release/eu test --allow-io tests/harness
@@ -514,7 +514,7 @@ builds.
 
 The GC implementation spans several modules:
 
-```
+```text
 src/eval/memory/
 ├── mod.rs              # Module declarations
 ├── heap.rs             # Heap, block lists, allocation, trigger and strategy
