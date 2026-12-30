@@ -129,7 +129,8 @@ impl FsInput {
 
 /// Whether the file at `path` is standard input under another name, such as
 /// `/dev/stdin`. A regular file that standard input is redirected from is not:
-/// it can be read as well as standard input.
+/// it can be read as well as standard input, except through a descriptor that
+/// shares its position.
 #[cfg(unix)]
 fn is_stdin(path: &Path) -> bool {
     use std::os::fd::AsFd;
@@ -143,12 +144,30 @@ fn is_stdin(path: &Path) -> bool {
         let stdin = io::stdin().as_fd().try_clone_to_owned()?;
         std::fs::File::from(stdin).metadata()
     };
-    match (path.metadata(), stdin()) {
+    let duplicates = opening_duplicates_descriptor(path);
+    let file = if duplicates {
+        std::fs::File::open(path).and_then(|file| file.metadata())
+    } else {
+        path.metadata()
+    };
+    match (file, stdin()) {
         (Ok(file), Ok(stdin)) => {
-            !file.is_file() && (file.dev(), file.ino()) == (stdin.dev(), stdin.ino())
+            (duplicates || !file.is_file())
+                && (file.dev(), file.ino()) == (stdin.dev(), stdin.ino())
         }
         _ => false,
     }
+}
+
+/// Whether opening `path` duplicates an open descriptor, as `/dev/fd/7` does on
+/// macOS and the BSDs. The metadata of such a path is not that of the pipe
+/// behind it, but the metadata of the file opened from it is. On Linux it is a
+/// link to the file itself, and to open a named pipe there can block.
+#[cfg(unix)]
+fn opening_duplicates_descriptor(path: &Path) -> bool {
+    let in_dev_fd = |path: &Path| path.starts_with("/dev/fd");
+    cfg!(not(target_os = "linux"))
+        && (in_dev_fd(path) || path.canonicalize().is_ok_and(|path| in_dev_fd(&path)))
 }
 
 #[cfg(not(unix))]

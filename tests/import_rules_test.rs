@@ -265,6 +265,36 @@ fn an_expression_leaves_standard_input_to_an_import_that_names_its_path() {
     }
 }
 
+/// On macOS `/dev/fd/7` shares its position in the file with standard input.
+#[cfg(unix)]
+#[test]
+fn an_expression_leaves_a_redirected_file_to_an_import_of_its_descriptor() {
+    let dir = project(&[("in", b"a: 1\nb: 2\n")]);
+    let script = r#"exec 7<&0; exec "$0" -x text -e "$1""#;
+    let expression = "{ { import: \"s=yaml@/dev/fd/7\" } v: s.b }.v";
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", script, env!("CARGO_BIN_EXE_eu"), expression])
+        .current_dir(dir.path())
+        .stdin(fs::File::open(dir.path().join("in")).expect("open the input"));
+    let output = run_with_deadline(command, HANG_DEADLINE).expect("eu does not hang");
+    assert_prints(&output, "2");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_expression_reads_standard_input_as_well_as_another_pipe() {
+    let dir = project(&[("in", b"a: 1\n"), ("other", b"b: 2\n")]);
+    let script = r#"cat other | { exec 7<&0; cat in | exec "$0" -x text -e "$1"; }"#;
+    let expression = "{ { import: \"s=yaml@/dev/fd/7\" } v: a + s.b }.v";
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", script, env!("CARGO_BIN_EXE_eu"), expression])
+        .current_dir(dir.path());
+    let output = run_with_deadline(command, HANG_DEADLINE).expect("eu does not hang");
+    assert_prints(&output, "3");
+}
+
 #[cfg(unix)]
 #[test]
 fn an_expression_leaves_standard_input_to_source_from_a_pipe() {
