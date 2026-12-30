@@ -178,16 +178,13 @@ enum PredicateKind {
 
 // ── Prelude summary ──────────────────────────────────────────────────────────
 
-/// Cached result of type-checking the prelude once per process.
+/// The types of the prelude: what [`type_check_for_prelude`] finds in it once
+/// it is cooked, with nothing pruned.
 ///
-/// Produced by running the prelude through the full pipeline
-/// (load → translate → cook, **no eliminate**), then running
-/// `type_check_for_prelude` which preserves the root scope after checking.
-///
-/// Seeded into fresh `Checker` instances via `Checker::with_seed` when
-/// checking user files, avoiding a full re-walk of the ~2 200-line
-/// prelude on every check.  User files still go through the full
-/// pipeline with all their imports — only the prelude is cached.
+/// With a compiled prelude, which is not part of the program's core, this
+/// seeds the checker ([`Checker::with_seed`]) that works out what the type
+/// strings in the program stand for ([`resolve_type_strings`]). The check that
+/// warns the user has the prelude's core to walk, and is not seeded.
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct PreludeSummary {
     /// Exported binding name → its type scheme.
@@ -428,8 +425,8 @@ impl Checker {
     /// alias map, and seeds `seed_branch_shapes` for `Var::Free`
     /// recognition of prelude combinators.
     ///
-    /// Used when checking a user file with the prelude cache — the
-    /// user file's own Let frame is pushed on top during normal
+    /// Used where the prelude is not part of the program's core — the
+    /// program's own Let frame is pushed on top during normal
     /// synthesis, and `Var::Free` references to prelude names resolve
     /// via the `lookup_bound` → `lookup_name` fallback.
     pub fn with_seed(summary: &PreludeSummary) -> Self {
@@ -5428,19 +5425,6 @@ pub fn type_check_for_prelude(expr: &RcExpr) -> (Vec<TypeWarning>, PreludeSummar
     let summary = checker.extract_prelude_summary();
     let warnings = checker.into_warnings();
     (warnings, summary)
-}
-
-/// Check `expr` seeded with a cached prelude summary.
-///
-/// The summary's bindings populate the outermost scope frame and its
-/// aliases seed the alias map, so `Var::Free` references to prelude
-/// names resolve correctly without re-checking the prelude.
-///
-/// Returns only the warnings for the user expression (not the prelude).
-pub fn type_check_with_seed(expr: &RcExpr, summary: &PreludeSummary) -> Vec<TypeWarning> {
-    let mut checker = Checker::with_seed(summary);
-    checker.check_expr(expr);
-    checker.into_warnings()
 }
 
 /// What each type string (`s"…"`) in `expr` that uses a type alias stands for,

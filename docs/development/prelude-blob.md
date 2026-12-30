@@ -63,8 +63,8 @@ recursive functions on the two paths:
 
 - **Blob path**: the prelude is never merged into user code, so
   references like `<=`, `+`, `-` remain `Var::Free` in the user's core
-  expression. `Loader::inject_prelude_inlinable_bindings`
-  (`src/driver/source.rs`) injects the blob's pre-computed
+  expression. `inject_prelude_inlinable_bindings`
+  (`src/core/transform/passes.rs`) injects the blob's pre-computed
   `inlinable_bindings` set — a small, already-resolved subset of prelude
   combinators and intrinsic aliases — as a flat `Let` immediately before
   the general inline pass, matched by free-variable name. This exposes the

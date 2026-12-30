@@ -1,8 +1,8 @@
 //! `eu doc` — documentation and schema extraction from eucalypt source files.
 //!
-//! Runs the front-end pipeline (parse → desugar → cook → eliminate →
-//! type-check) and extracts documentation, type annotations, deprecation
-//! notices and visibility from backtick metadata.
+//! Parses each file, and extracts documentation, type annotations, deprecation
+//! notices and visibility from the backtick metadata in its syntax tree. No
+//! later stage of the compiler runs.
 //!
 //! Outputs:
 //! - Markdown documentation (`--format md`, default)

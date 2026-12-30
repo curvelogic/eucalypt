@@ -20,15 +20,13 @@ use codespan_reporting::files::Files;
 use codespan_reporting::files::SimpleFiles;
 
 use crate::common::sourcemap::{Smid, SourceMap};
-use crate::core::cook;
 use crate::core::desugar::desugarable::Desugarable;
 use crate::core::desugar::{Content, Desugarer};
-use crate::core::inline::{reduce, tag};
-use crate::core::simplify::{compress, prune};
-use crate::core::transform::fuse;
+use crate::core::transform::passes::{self, DeclaredTypes, Program};
 use crate::core::unit::TranslationUnit;
 use crate::driver::io::{create_args_pseudoblock, create_io_pseudoblock};
 use crate::driver::resources::Resources;
+use crate::driver::unit_interface::UnitInterface;
 use crate::eval::bytecode::{encode, BytecodeMachine};
 use crate::eval::stg::{self, make_standard_runtime, runtime::Runtime, RenderType, StgSettings};
 use crate::export;
@@ -353,6 +351,10 @@ fn run_pipeline(
         })
         .map_err(with_parse_notes)?;
 
+    // What one unit tells the next: here, the monads that the prelude defines,
+    // for the source to use in blocks such as `{ :let x: 1 }`.
+    let mut interface = UnitInterface::default();
+
     // 4. Desugar prelude
     let prelude_input = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
     let prelude_unit = {
@@ -362,8 +364,9 @@ fn run_pipeline(
             Content::new(prelude_file_id, &prelude_ast),
         );
         let mut d = Desugarer::new(&contents, &mut source_map);
-        d.translate_unit(&prelude_input)
-            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?
+        let unit = d.translate_unit(&prelude_input);
+        interface.drain_desugarer_monad_registries(&mut d);
+        unit.map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?
     };
 
     // 5. Desugar user source, with the libraries it imports
@@ -381,6 +384,7 @@ fn run_pipeline(
         }
         let mut d =
             Desugarer::new(&contents, &mut source_map).with_resolved_imports(&libraries.resolved);
+        interface.seed_desugarer_monad_registries(&mut d);
         d.translate_unit(&source_input)
             .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?
     };
@@ -419,36 +423,45 @@ fn run_pipeline(
     };
 
     // 7. Merge all units
-    let merged = TranslationUnit::merge(
+    let mut merged = TranslationUnit::merge(
         [args_unit, io_unit, build_unit, prelude_unit, source_unit].into_iter(),
     )
     .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
 
+    // A unit with a `main` target renders that, as `eu file.eu` does.
+    if matches!(mode, ParseMode::Unit) && merged.has_target("main") {
+        merged = merged
+            .retarget("main")
+            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
+    }
     let mut expr = merged.expr;
 
-    // 8. Cook — operator precedence and expression anaphora
-    let cooked = cook::cook(expr, &mut source_map);
-    expr = cooked.map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
-
-    // 9. Inline (2 passes)
-    for _ in 0..2 {
-        expr = tag::tag_combinators(&expr)
-            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
-        expr = reduce::inline_pass(&expr)
-            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
+    // 8. Run the passes that `eu` runs. The type checker is not run here, so
+    // none come between the two lists.
+    let ran = Program {
+        expr: &mut expr,
+        source_map: &mut source_map,
+        interface: &mut interface,
+        types: &mut DeclaredTypes::default(),
+        prelude: None,
+        prelude_types: &|| None,
+        kept_files: &[],
     }
+    .run(
+        [passes::EVALUATE, passes::AFTER_EVALUATE_CHECK].concat(),
+        None,
+    );
+    ran.map_err(|e| {
+        with_parse_notes(core_error_to_pipeline_error(
+            e.into_first(),
+            &files,
+            &source_map,
+        ))
+    })?;
+    // No demand analysis: all it would change is how many steps a run takes.
+    let expr = passes::annotate(&expr, None, None);
 
-    // 10. Fuse destructure patterns
-    expr = fuse::fuse(&expr).map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
-
-    // 11. Prune unused bindings (2 passes)
-    for _ in 0..2 {
-        expr = prune::prune(&expr);
-        expr = compress::compress(&expr)
-            .map_err(|e| core_error_to_pipeline_error(e, &files, &source_map))?;
-    }
-
-    // 12. Compile to STG.
+    // 9. Compile to STG.
     //
     // Use RenderDoc directly (not Headless) since WASM does not support IO
     // monads, so we skip the headless->world-injection->RenderDoc dance that
@@ -466,16 +479,14 @@ fn run_pipeline(
     let syn = stg::compile(&stg_settings, expr, rt.as_ref()).map_err(|e| {
         // Include any parse errors as notes so the caller sees the full
         // diagnostic picture when an ErrEliminated node survives to here.
-        let mut pe = execution_error_to_pipeline_error(e.into(), &files, &source_map);
-        if !parse_notes.is_empty() {
-            pe.notes
-                .get_or_insert_with(Vec::new)
-                .extend(parse_notes.iter().cloned());
-        }
-        pe
+        with_parse_notes(execution_error_to_pipeline_error(
+            e.into(),
+            &files,
+            &source_map,
+        ))
     })?;
 
-    // 13. Run the machine, capturing output via SharedWriter.
+    // 10. Run the machine, capturing output via SharedWriter.
     let output_buf: Rc<RefCell<Vec<u8>>> = Rc::new(RefCell::new(Vec::new()));
     let mut writer = SharedWriter(output_buf.clone());
     let mut emitter = export::create_emitter(format, &mut writer).ok_or_else(|| PipelineError {
@@ -993,6 +1004,28 @@ fn parse_error_range(error: &rowan::ParseError) -> Option<::rowan::TextRange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A unit goes through the passes that `eu` runs (eu-xind0.8): it renders
+    /// its `main` target, `:for` and `:let` blocks bind, and what is certain to
+    /// fail is found before it runs.
+    #[test]
+    fn a_unit_is_compiled_as_eu_compiles_it() {
+        let main = "` { target: :main }\nshown: 1\nother: 2\n";
+        assert_eq!(evaluate_unit(main, "json").unwrap().trim(), "1");
+
+        // As a plain block, the first is `{ a: [1, 2] }` and `y` is 11.
+        let monads = "r: { :for a: [1, 2] }\na: 1\nb: { a: 2 }.{ :let y: a + 10 }.y\n";
+        assert_eq!(
+            evaluate_unit(monads, "json")
+                .unwrap()
+                .replace(char::is_whitespace, ""),
+            r#"{"r":[{"a":1},{"a":2}],"a":1,"b":12}"#
+        );
+
+        let error = evaluate_unit("x: x\n", "json").unwrap_err();
+        assert!(!error.message.contains("infinite loop"), "{error}");
+        assert_eq!(error.location.map(|l| l.line), Some(1));
+    }
 
     /// eu-oaz72.202: WASM always compiles the prelude from source, so an
     /// error raised in prelude code (here `head` inside `++`) must still

@@ -7,9 +7,7 @@
 //!    type grammar.  This is fast and requires no pipeline processing.
 //!
 //! 2. **Bidirectional type check** — load files through the pipeline, then
-//!    run the type checker.  The prelude is checked once per process and the
-//!    result cached; user files are seeded with the cached prelude types,
-//!    avoiding redundant prelude re-checking on every file.
+//!    run the type checker over them and the prelude together.
 //!
 //! Type issues are always warnings unless `--strict` is passed. Genuine
 //! parse errors and content-verifier errors (e.g. always-divergent
@@ -24,12 +22,16 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::common::input;
+use crate::common::sourcemap::Smid;
+use crate::core::desugar::desugarer::MonadSpec;
 use crate::core::error::CoreError;
 use crate::core::expr::{Expr, RcExpr};
+use crate::core::metadata::DeprecationSpec;
+use crate::core::transform::passes::{self, CoreErrors};
 use crate::core::typecheck::{
     check::{
         parse_operator_overloads, type_check, type_check_for_prelude, type_check_full,
-        type_check_with_operator_overloads, type_check_with_seed, PreludeSummary, TypeCheckResult,
+        type_check_with_operator_overloads, PreludeSummary, TypeCheckResult,
     },
     names::unknown_type_names,
     parse,
@@ -39,110 +41,27 @@ use crate::core::verify::deprecation::check_deprecated_references;
 use crate::driver::error::EucalyptError;
 use crate::driver::options::EucalyptOptions;
 use crate::driver::source::SourceLoader;
-use crate::driver::unit_interface::UnitInterface;
+use crate::eval::stg::blob::PreludeBlob;
 use crate::syntax::input::{Input, Locator};
 use crate::syntax::rowan::ast::{self, Block, Declaration, Element, HasSoup};
 use crate::syntax::rowan::parse_unit;
 use rowan::ast::AstNode;
 
-// ── Prelude interface cache (§B7) ────────────────────────────────────────────
+// ── The compiled prelude's types ─────────────────────────────────────────────
 
-/// In-memory cache for compiled `UnitInterface`s, keyed by prelude identifier.
-///
-/// The key is the prelude resource name (e.g. `"prelude"`) or file path.
-/// Multiple entries allow different preludes to coexist without cache corruption
-/// when files in the same invocation select different preludes.
-static PRELUDE_CACHE: Mutex<Option<HashMap<String, UnitInterface>>> = Mutex::new(None);
+/// Cook the merged prelude in `loader`, and summarise its types: those of its
+/// bindings and operators, and its aliases and branch shapes.
+fn summarise_merged_prelude(loader: &mut SourceLoader) -> Result<PreludeSummary, EucalyptError> {
+    // Nothing is pruned: every one of the prelude's bindings is wanted.
+    loader.run(passes::COOK.iter().copied(), None)?;
 
-/// Return a cached (or freshly built) `UnitInterface` for the given prelude key.
-///
-/// Runs the prelude through load → translate → cook (no eliminate) once per key,
-/// then calls `type_check_for_prelude` to capture the root scope.
-/// Subsequent calls with the same key return the cached value immediately.
-fn get_or_build_prelude_interface_for(prelude_key: &str) -> Option<UnitInterface> {
-    {
-        let guard = PRELUDE_CACHE.lock().ok()?;
-        if let Some(ref map) = *guard {
-            if let Some(ui) = map.get(prelude_key) {
-                return Some(ui.clone());
-            }
-        }
-    }
-
-    let ui = build_prelude_interface_for(prelude_key).ok()?;
-    let mut guard = PRELUDE_CACHE.lock().ok()?;
-    let map = guard.get_or_insert_with(HashMap::new);
-    map.entry(prelude_key.to_string())
-        .or_insert(ui)
-        .clone()
-        .into()
-}
-
-/// Build the `UnitInterface` for a given prelude key.
-///
-/// `prelude_key` is a resource name (e.g. `"prelude"`) or a filesystem path.
-/// Loads the prelude, translates, merges, extracts operators (once, before
-/// cook), and cooks it (no eliminate step — every prelude binding must be
-/// retained for caching), then runs `type_check_for_prelude` to capture
-/// binding type schemes, aliases, and branch shapes.
-fn build_prelude_interface_for(prelude_key: &str) -> Result<UnitInterface, EucalyptError> {
-    use std::path::PathBuf;
-    let locator = if prelude_key.contains('/') || prelude_key.ends_with(".eu") {
-        Locator::Fs(PathBuf::from(prelude_key))
-    } else {
-        Locator::Resource(prelude_key.to_string())
-    };
-    let prelude = Input::new(locator, None, "eu");
-    let inputs = vec![prelude];
-
-    let mut loader = SourceLoader::new(vec![]);
-
-    for input in &inputs {
-        loader.load(input)?;
-    }
-    for input in &inputs {
-        loader.translate(input)?;
-    }
-    loader.merge_units(&inputs)?;
-    summarise_merged_prelude(loader)
-}
-
-/// Cook the merged prelude in `loader` and capture its `UnitInterface`,
-/// with a type summary of binding type schemes, aliases, branch shapes and
-/// operator overloads.
-///
-/// Shared by [`build_prelude_interface_for`] (prelude source) and
-/// [`build_blob_prelude_summary`] (the blob's baked prelude core), so both
-/// summarise the prelude the same way.
-fn summarise_merged_prelude(mut loader: SourceLoader) -> Result<UnitInterface, EucalyptError> {
-    // Extract operator metadata and visibility BEFORE cook strips the
-    // library operators' Meta wrappers.
-    loader.extract_operators();
-    loader.extract_visibility();
-
-    loader.cook()?;
-    // Deliberately NO eliminate — every prelude binding must be retained for
-    // caching so that type information is not lost.
-
-    let core_expr = loader.core().expr.clone();
-    let (_, mut summary) = type_check_for_prelude(&core_expr);
-
-    // Populate operator_overloads in the type summary from the pre-cook
-    // operator info stored in unit_interface.
-    //
-    // Any operator-annotation parse-error warnings are discarded here, same
-    // as the primary `type_check_for_prelude` warnings above — the prelude
-    // is expected to stay warning-free (verified by `cargo xtask
-    // prelude-compile` and the full test suite), so there is nothing for a
-    // per-invocation cache build to usefully report.
-    let operator_type_strings = loader.unit_interface().operator_type_strings();
-    let (operator_overloads, _operator_annotation_warnings) =
-        parse_operator_overloads(&operator_type_strings);
+    // The warnings, here and for the operators, are not the user's concern:
+    // `cargo xtask prelude-compile` and the tests see that there are none.
+    let (_, mut summary) = type_check_for_prelude(&loader.core().expr);
+    let (operator_overloads, _) =
+        parse_operator_overloads(&loader.unit_interface().operator_type_strings());
     summary.operator_overloads = operator_overloads;
-
-    let mut ui = loader.unit_interface().clone();
-    ui.type_summary = summary;
-    Ok(ui)
+    Ok(summary)
 }
 
 /// The blob prelude type summary cache: the summary for the blob whose
@@ -154,14 +73,12 @@ static BLOB_PRELUDE_SUMMARY: Mutex<Option<([u8; 32], PreludeSummary)>> = Mutex::
 ///
 /// On the blob path the prelude is not part of the program's core, so a
 /// check of that core alone sees every prelude function and operator as
-/// free (`any`). `prepare()` seeds the pre-prune alias check with this
-/// summary so that inferred `type-def` / `result-def` aliases get the same
+/// free (`any`). [`SourceLoader::run`] seeds the pre-prune alias check with
+/// this summary so that inferred `type-def` / `result-def` aliases get the same
 /// field types as in source mode, where the prelude is merged in
 /// (eu-porum). Returns `None` when the blob carries no baked cores or they
 /// fail to build; the caller then falls back to the unseeded check.
-pub(crate) fn blob_prelude_summary(
-    blob: &crate::eval::stg::blob::PreludeBlob,
-) -> Option<PreludeSummary> {
+pub(crate) fn blob_prelude_summary(blob: &PreludeBlob) -> Option<PreludeSummary> {
     // The cached value is only ever replaced whole, so a poisoned lock
     // still guards a consistent value.
     let lock = || {
@@ -177,8 +94,8 @@ pub(crate) fn blob_prelude_summary(
 
     // A blob without baked cores (a format from before they existed) has
     // nothing to summarise; the eval-path check falls back for it too.
-    let units = blob.decode_desugared_unit_cores()?;
-    let summary = match build_blob_prelude_summary(&units, blob.foreign_smid_ceiling) {
+    let baked = BakedPrelude::from_blob(blob)?;
+    let summary = match summarise_baked_prelude(&baked) {
         Ok(summary) => summary?,
         Err(e) => {
             // The blob's own prelude failed to cook: the blob build checks
@@ -191,85 +108,92 @@ pub(crate) fn blob_prelude_summary(
     Some(summary)
 }
 
-/// Build the type summary of the prelude whose baked desugared cores are
-/// `units` (`None` if they hold no prelude core): inject its core in place of loading and translating prelude
-/// source, as [`run_type_checker_from_blob_core`] does, then summarise it
-/// as [`build_prelude_interface_for`] does.
-fn build_blob_prelude_summary(
-    units: &[(String, RcExpr)],
-    foreign_smid_ceiling: u32,
-) -> Result<Option<PreludeSummary>, EucalyptError> {
-    let mut loader = SourceLoader::new(vec![]);
-    reserve_blob_smid_range(&mut loader, units, foreign_smid_ceiling);
-
+/// The type summary of `baked`, or `None` if it holds no prelude core.
+fn summarise_baked_prelude(baked: &BakedPrelude) -> Result<Option<PreludeSummary>, EucalyptError> {
     let prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
-    if !inject_blob_unit(&mut loader, &prelude, units, &Default::default()) {
+    let inputs = [prelude];
+    let mut loader = SourceLoader::new(vec![]);
+    baked.put_into(&mut loader, &inputs);
+    if !loader.is_translated(&inputs[0]) {
         return Ok(None);
     }
-    loader.merge_units(&[prelude])?;
-
-    Ok(Some(summarise_merged_prelude(loader)?.type_summary))
+    loader.merge_units(&inputs)?;
+    summarise_merged_prelude(&mut loader).map(Some)
 }
 
-/// Reserve the index range the blob's baked cores' foreign `Smid`s occupy,
-/// before `loader` mints a `Smid` of its own (eu-r4647).
+/// The prelude-side units (`__build`, `__io`, `__args` and the prelude) as a
+/// blob keeps them for the type checker: desugared, and nothing more.
 ///
-/// Done over *all* the supplied units, not just the ones a caller goes on
-/// to inject, so the reservation cannot depend on which inputs happen to
-/// match — under-reserving is what reintroduces the aliasing. The blob's
-/// recorded `foreign_smid_ceiling` (eu-cq9ne) covers every map the blob
-/// build minted into; `max_smid` over the units is kept alongside it so a
-/// caller that supplies cores without a ceiling (a test, or a ceiling of
-/// 0) is still covered.
-fn reserve_blob_smid_range(
-    loader: &mut SourceLoader,
-    units: &[(String, RcExpr)],
+/// Put into a loader ([`Self::put_into`]), they stand for the prelude's source
+/// without the time it takes to load and translate it (eu-rb5n). Whatever
+/// translating them would have told the loader has to be put in with them.
+struct BakedPrelude<'a> {
+    /// Each unit's tag ([`tag_for_prelude_side_input`]) and core.
+    units: Vec<(String, RcExpr)>,
+    /// The monads they define, so that `:for` and `:io` metadata in the user's
+    /// own file is recognised (eu-rqwh).
+    monad_specs: &'a HashMap<String, MonadSpec>,
+    monad_type_hints: &'a HashMap<String, String>,
+    /// What they deprecate, all together (eu-1tkk.2).
+    deprecations: &'a HashMap<String, DeprecationSpec>,
+    /// The highest `Smid` that the build of the blob minted (eu-cq9ne).
     foreign_smid_ceiling: u32,
-) {
-    let highest_foreign = units
-        .iter()
-        .map(|(_, expr)| expr.max_smid())
-        .max()
-        .unwrap_or_default()
-        .max(crate::common::sourcemap::Smid::from(foreign_smid_ceiling));
-    loader.reserve_foreign_smid_range(highest_foreign);
 }
 
-/// Inject the blob's baked core for the prelude-side `input`, if `units`
-/// has one, in place of loading and translating it. Returns whether it
-/// was injected.
-///
-/// The blob carries one merged deprecation table for all four prelude-side
-/// units, so it hangs on the prelude unit itself rather than on each;
-/// `TranslationUnit` merge unions these.
-fn inject_blob_unit(
-    loader: &mut SourceLoader,
-    input: &Input,
-    units: &[(String, RcExpr)],
-    deprecations: &HashMap<String, crate::core::metadata::DeprecationSpec>,
-) -> bool {
-    let Some(tag) = tag_for_prelude_side_input(input) else {
-        return false;
-    };
-    let Some((_, expr)) = units.iter().find(|(t, _)| t == tag) else {
-        return false;
-    };
-    let unit_deprecations = if tag == "prelude" {
-        deprecations.clone()
-    } else {
-        Default::default()
-    };
-    let unit = TranslationUnit {
-        expr: expr.clone(),
-        targets: Default::default(),
-        own_targets: Default::default(),
-        docs: Vec::new(),
-        deprecations: unit_deprecations,
-        blame: Default::default(),
-        warnings: Vec::new(),
-    };
-    loader.inject_prelude_units(vec![(input.clone(), unit)]);
-    true
+impl<'a> BakedPrelude<'a> {
+    /// The units in `blob`, if it has them.
+    fn from_blob(blob: &'a PreludeBlob) -> Option<Self> {
+        Some(BakedPrelude {
+            units: blob.decode_desugared_unit_cores()?,
+            monad_specs: &blob.monad_specs,
+            monad_type_hints: &blob.monad_type_hints,
+            deprecations: &blob.deprecations,
+            foreign_smid_ceiling: blob.foreign_smid_ceiling,
+        })
+    }
+
+    /// Give `loader`, which must be new, those of `inputs` that are units of
+    /// the prelude, already translated. One that is missing here is left for
+    /// `loader` to load as usual, which takes longer and gives the same.
+    ///
+    /// The units' `Smid`s are indices into the blob build's own `SourceMap`,
+    /// and mean nothing in the loader's. So all the indices they might have
+    /// are reserved first: they then have no location, where otherwise one
+    /// would take that of whichever of the user's declarations came to have
+    /// the same index (eu-r4647). `max_smid` covers units that come without a
+    /// ceiling. Gated by
+    /// `tests::in_prelude_smid_cannot_alias_user_code_in_a_large_source_map`.
+    fn put_into(&self, loader: &mut SourceLoader, inputs: &[Input]) {
+        let highest = self
+            .units
+            .iter()
+            .map(|(_, expr)| expr.max_smid())
+            .max()
+            .unwrap_or_default()
+            .max(Smid::from(self.foreign_smid_ceiling));
+        loader.reserve_foreign_smid_range(highest);
+        loader.seed_monad_registries(self.monad_specs, self.monad_type_hints);
+
+        for input in inputs {
+            let Some(tag) = tag_for_prelude_side_input(input) else {
+                continue;
+            };
+            let Some((_, expr)) = self.units.iter().find(|(t, _)| t == tag) else {
+                continue;
+            };
+            let unit = TranslationUnit {
+                expr: expr.clone(),
+                // Merging joins the units' tables, so one can carry it all.
+                deprecations: if tag == "prelude" {
+                    self.deprecations.clone()
+                } else {
+                    HashMap::new()
+                },
+                ..TranslationUnit::default()
+            };
+            loader.inject_prelude_units(vec![(input.clone(), unit)]);
+        }
+    }
 }
 
 // ── Phase 1: Annotation syntax check ────────────────────────────────────────
@@ -447,213 +371,14 @@ impl CheckReport {
     }
 }
 
-/// Run the type checker on a single eucalypt source file, loading the prelude
-/// automatically.
-///
-/// Returns all `TypeWarning`s found.  Returns an empty `Vec` if the pipeline
-/// fails (parse error, import error, etc.) — the caller is responsible for
-/// deciding how to surface those errors separately.
-///
-/// This function is used by the LSP server to run the checker on document
-/// open/change events.
-pub fn type_check_path(path: &Path) -> Vec<crate::core::typecheck::error::TypeWarning> {
-    type_check_path_full(path).warnings
-}
-
-/// Annotation syntax errors (Phase 1 only) — exposed for LSP use.
-pub fn annotation_syntax_errors(source: &str) -> Vec<(usize, String, String)> {
-    let parse_result = parse_unit(source);
-    let unit = parse_result.tree();
-    let annotations = collect_annotations_from_unit(&unit, source);
-    let mut errors = vec![];
-    for ann in annotations {
-        if let Err(e) = ann.check_syntax() {
-            errors.push((ann.source_offset, ann.decl_name.clone(), e.to_string()));
-        }
-    }
-    errors
-}
-
-/// Result of running the type checker via the pipeline: warnings, inferred
-/// types, and the source map for resolving warning locations.
-pub struct PathCheckResult {
-    /// Type warnings (mismatches, missing fields, etc.).
-    pub warnings: Vec<crate::core::typecheck::error::TypeWarning>,
-    /// Flattened type environment mapping binding names to their inferred types.
-    pub types: std::collections::HashMap<String, crate::core::typecheck::types::Type>,
-    /// Source map for resolving Smids to source locations.
-    pub source_map: crate::common::sourcemap::SourceMap,
-}
-
-/// Run the type checker on a single eucalypt source file, returning both
-/// warnings and the inferred type environment.
-///
-/// Uses the prelude-cached pipeline: the prelude is checked once per
-/// process and cached; user files are checked seeded with the cached
-/// prelude types.  User-file imports are still resolved normally — only
-/// the prelude is cached.  Falls back to the merged pipeline if the
-/// prelude cache cannot be built.
-///
-/// If the pipeline fails at any stage, returns a single warning
-/// explaining which stage failed rather than silently producing no
-/// results.
-pub fn type_check_path_full(path: &Path) -> PathCheckResult {
-    use crate::core::typecheck::error::TypeWarning;
-
-    let pipeline_error = |stage: &str, err: &dyn std::fmt::Display| PathCheckResult {
-        warnings: vec![TypeWarning::new(format!(
-            "type checking unavailable: {stage} failed: {err}"
-        ))],
-        types: std::collections::HashMap::new(),
-        source_map: crate::common::sourcemap::SourceMap::new(),
-    };
-
-    // Detect any prelude: override declared in the file so that the correct
-    // prelude interface is used for seeding — AC5.
-    let prelude_key = detect_prelude_key(path).unwrap_or_else(|| "prelude".to_string());
-
-    // ── Attempt prelude-cached check (fast path) ──────────────────────────
-    if let Some(ui) = get_or_build_prelude_interface_for(&prelude_key) {
-        return type_check_path_with_seed(path, &ui, pipeline_error);
-    }
-
-    // ── Fallback: merged pipeline (prelude cache could not be built) ───────
-    type_check_path_merged(path, pipeline_error)
-}
-
-/// Read a eucalypt source file and return the value of its `prelude:` metadata
-/// key, if present.  Returns `None` if the file cannot be read, has no unit
-/// metadata, or carries no `prelude:` key.
-fn detect_prelude_key(path: &Path) -> Option<String> {
-    use crate::syntax::rowan::ast::{AstToken, DeclarationKind, HasSoup};
-
-    let source = input::read_file(path).ok()?;
-    let parse_result = parse_unit(&source);
-    let unit = parse_result.tree();
-
-    let meta = unit.meta()?;
-    let soup = meta.soup()?;
-
-    for element in soup.elements() {
-        if let Element::Block(block) = element {
-            for decl in block.declarations() {
-                let head = decl.head()?;
-                if let DeclarationKind::Property(prop) = head.classify_declaration() {
-                    if prop.text() == "prelude" {
-                        if let Some(body) = decl.body() {
-                            if let Some(body_soup) = body.soup() {
-                                for body_elem in body_soup.elements() {
-                                    if let Element::Lit(lit) = body_elem {
-                                        if let Some(val) = lit.value() {
-                                            if let Some(s) = val.string_value() {
-                                                return Some(s.to_string());
-                                            }
-                                            if let Some(s) = val.symbol_name() {
-                                                return Some(s.to_string());
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Check a single user file seeded with a cached prelude interface (§B7 fast path).
-fn type_check_path_with_seed(
-    path: &Path,
-    ui: &UnitInterface,
-    pipeline_error: impl Fn(&str, &dyn std::fmt::Display) -> PathCheckResult,
-) -> PathCheckResult {
-    let file = Input::new(Locator::Fs(path.to_path_buf()), None, "eu");
-    let inputs = vec![file];
-
-    let mut loader = SourceLoader::new(vec![]);
-
-    if let Err(e) = loader.load(&inputs[0]) {
-        return pipeline_error("load", &e);
-    }
-    if let Err(e) = loader.translate(&inputs[0]) {
-        return pipeline_error("desugar", &e);
-    }
-    if let Err(e) = loader.merge_units(&inputs) {
-        return pipeline_error("merge", &e);
-    }
-    if let Err(e) = loader.cook() {
-        return pipeline_error("cook", &e);
-    }
-    loader.extract_type_names();
-    if let Err(e) = loader.eliminate() {
-        return pipeline_error("eliminate", &e);
-    }
-
-    let result = type_check_loaded_core(&loader, CoreCheckMode::Seeded(&ui.type_summary));
-    let (_, source_map, _, _, _) = loader.complete();
-    PathCheckResult {
-        warnings: result.warnings,
-        types: std::collections::HashMap::new(),
-        source_map,
-    }
-}
-
-/// Check a file using the original merged pipeline (fallback when the
-/// prelude cache is unavailable).
-pub(crate) fn type_check_path_merged(
-    path: &Path,
-    pipeline_error: impl Fn(&str, &dyn std::fmt::Display) -> PathCheckResult,
-) -> PathCheckResult {
-    let prelude = Input::new(Locator::Resource("prelude".to_string()), None, "eu");
-    let file = Input::new(Locator::Fs(path.to_path_buf()), None, "eu");
-    let inputs = vec![prelude, file];
-
-    let mut loader = SourceLoader::new(vec![]);
-
-    for input in &inputs {
-        if let Err(e) = loader.load(input) {
-            return pipeline_error("load", &e);
-        }
-    }
-    for input in &inputs {
-        if let Err(e) = loader.translate(input) {
-            return pipeline_error("desugar", &e);
-        }
-    }
-    if let Err(e) = loader.merge_units(&inputs) {
-        return pipeline_error("merge", &e);
-    }
-    if let Err(e) = loader.cook() {
-        return pipeline_error("cook", &e);
-    }
-    loader.extract_type_names();
-    if let Err(e) = loader.eliminate() {
-        return pipeline_error("eliminate", &e);
-    }
-
-    let result = type_check_loaded_core(&loader, CoreCheckMode::Full);
-    let (_, source_map, _, _, _) = loader.complete();
-    PathCheckResult {
-        warnings: result.warnings,
-        types: result.types,
-        source_map,
-    }
-}
-
 /// Which checker [`type_check_loaded_core`] runs over the loaded core.
-pub(crate) enum CoreCheckMode<'a> {
-    /// An unseeded checker that also returns inferred types, lambda
-    /// parameter types and aliases (the LSP and the merged path fallback).
+pub(crate) enum CoreCheckMode {
+    /// A checker that also returns inferred types, lambda parameter types and
+    /// aliases (the LSP).
     Full,
-    /// A checker seeded with a cached prelude summary (warnings only).
-    Seeded(&'a PreludeSummary),
-    /// An unseeded checker given the operator overloads parsed from the
-    /// loader's pre-cook operator interface (warnings only). Requires
-    /// `extract_operators` to have run before cook; annotation warnings
-    /// from parsing the overloads are reported after the type warnings.
+    /// A checker given the operator overloads parsed from the loader's
+    /// pre-cook operator interface (warnings only). Annotation warnings from
+    /// parsing the overloads are reported after the type warnings.
     Operators,
 }
 
@@ -679,13 +404,8 @@ pub(crate) fn type_check_loaded_core(
         lambda_params: HashMap::new(),
         aliases: HashMap::new(),
     };
-    let mut declared = loader.declared_type_names().clone();
-    if let CoreCheckMode::Seeded(summary) = &mode {
-        declared.extend(summary.aliases.keys().cloned());
-    }
     let mut result = match mode {
         CoreCheckMode::Full => type_check_full(core_expr),
-        CoreCheckMode::Seeded(summary) => warnings_only(type_check_with_seed(core_expr, summary)),
         CoreCheckMode::Operators => {
             let operator_type_strings = loader.unit_interface().operator_type_strings();
             // The checker reads the annotation of an operator in a user's file
@@ -710,9 +430,10 @@ pub(crate) fn type_check_loaded_core(
         }
     };
     add_negative_literal_hints(&mut result.warnings, loader);
-    result
-        .warnings
-        .extend(unknown_type_names(core_expr, &declared));
+    result.warnings.extend(unknown_type_names(
+        core_expr,
+        &loader.declared_types().names,
+    ));
     result.warnings.extend(deprecation_warnings);
     result.warnings.extend(desugar_warnings(loader));
     result
@@ -876,37 +597,14 @@ pub fn eval_path_type_check(
         return EvalPathCheck::Proceed(TypeWarningLinks::default());
     }
 
-    // eu-rqwh: carry the blob's own monad registries alongside the decoded
-    // prelude_units, so `run_type_checker_from_blob_core` can seed them into
-    // its fresh `SourceLoader` — that loader injects the prelude-side units
-    // directly (skipping `translate()`, the step that would otherwise
-    // populate these registries), so without this the user's own
-    // `:for`/`:io` monadic-binding metadata is never recognised on this
-    // (blob) path.
-    //
-    // eu-1tkk.2: the blob's deprecation table rides along for the same
-    // reason — `deprecated` metadata is desugar-phase only, so skipping
-    // translate() also skips the step that would have collected it, and a
-    // `deprecated` declaration in `lib/prelude.eu` would be inert on this
-    // (shipped default) path while working under `eu check`.
-    let blob_check_seed = loader
+    let baked = loader
         .prelude_blob()
         // A `prelude:` unit-metadata override replaces the prelude the blob
         // baked, so the blob's cores would check the user's file against the
         // wrong prelude (eu-oaz72.177): take the source path, which honours
         // the override as `eu check` does.
         .filter(|_| loader.prelude_override().is_none())
-        .and_then(|b| {
-            b.decode_desugared_unit_cores().map(|units| {
-                (
-                    units,
-                    &b.monad_specs,
-                    &b.monad_type_hints,
-                    &b.deprecations,
-                    b.foreign_smid_ceiling,
-                )
-            })
-        });
+        .and_then(BakedPrelude::from_blob);
 
     let note = |sink: &mut dyn codespan_reporting::term::termcolor::WriteColor, text: &str| {
         let _ = if json {
@@ -919,18 +617,8 @@ pub fn eval_path_type_check(
         };
     };
 
-    let check_result = match &blob_check_seed {
-        Some((prelude_units, monad_specs, monad_type_hints, deprecations, ceiling)) => {
-            run_type_checker_from_blob_core(
-                opt,
-                Some(loader),
-                prelude_units,
-                monad_specs,
-                monad_type_hints,
-                deprecations,
-                *ceiling,
-            )
-        }
+    let check_result = match &baked {
+        Some(baked) => run_type_checker_from_blob_core(opt, Some(loader), baked),
         None => run_type_checker(opt, Some(loader), CheckScope::Reached),
     };
 
@@ -1004,47 +692,73 @@ pub fn run_type_checker(
     evaluating: Option<&SourceLoader>,
     scope: CheckScope,
 ) -> Result<PipelineCheckResult, EucalyptError> {
-    let mut loader = SourceLoader::new(opt.lib_path().to_vec());
-    if let Some(evaluating) = evaluating {
-        loader.share_stdin(evaluating);
-    }
+    let mut loader = check_loader(opt, evaluating);
 
     // Detect a `prelude:` override in the explicit inputs before loading,
     // as `prepare()` does.
     loader.detect_and_load_prelude_override(opt.explicit_inputs())?;
 
-    match run_type_checker_in(&mut loader, opt, scope) {
+    check_with(loader, opt, scope)
+}
+
+/// Run the bidirectional type checker as [`run_type_checker`] does, for a
+/// program that is being evaluated, with the prelude `baked` into a blob in
+/// place of its source.
+///
+/// The only step this saves is loading and translating the prelude: the
+/// warnings must be those that [`run_type_checker`] gives (eu-rb5n).
+fn run_type_checker_from_blob_core(
+    opt: &EucalyptOptions,
+    evaluating: Option<&SourceLoader>,
+    baked: &BakedPrelude,
+) -> Result<PipelineCheckResult, EucalyptError> {
+    let mut loader = check_loader(opt, evaluating);
+    baked.put_into(&mut loader, &opt.inputs());
+    check_with(loader, opt, CheckScope::Reached)
+}
+
+/// A new loader for a check, which may be part of a run: see
+/// [`run_type_checker`] for `evaluating`.
+fn check_loader(opt: &EucalyptOptions, evaluating: Option<&SourceLoader>) -> SourceLoader {
+    let mut loader = SourceLoader::new(opt.lib_path().to_vec());
+    if let Some(evaluating) = evaluating {
+        loader.share_stdin(evaluating);
+    }
+    loader
+}
+
+/// Check the inputs with `loader`, in which the prelude is settled.
+fn check_with(
+    mut loader: SourceLoader,
+    opt: &EucalyptOptions,
+    scope: CheckScope,
+) -> Result<PipelineCheckResult, EucalyptError> {
+    let (checked, stopped) = match check_inputs(&mut loader, opt, scope) {
         // The files are not wholly checked, but the source map knows where
         // the mistake is, so `check` can show it as it does the others.
         Err(EucalyptError::Core(error)) if scope != CheckScope::Reached => {
-            let (files, source_map, _, _, _) = loader.complete();
-            Ok(PipelineCheckResult {
-                checked_files: vec![],
-                parse_error_count: 0,
-                warnings: vec![],
+            let checked = Checked {
                 core_errors: vec![error],
-                stopped: true,
-                files,
-                source_map,
-            })
+                ..Checked::default()
+            };
+            (checked, true)
         }
-        Err(error) => Err(error),
-        Ok(progress) => {
-            let (files, source_map, _, _, _) = loader.complete();
-            Ok(PipelineCheckResult {
-                checked_files: progress.checked_files,
-                parse_error_count: progress.parse_error_count,
-                warnings: progress.warnings,
-                core_errors: progress.core_errors,
-                stopped: false,
-                files,
-                source_map,
-            })
-        }
-    }
+        result => (result?, false),
+    };
+    let (files, source_map, _, _, _) = loader.complete();
+    Ok(PipelineCheckResult {
+        checked_files: checked.checked_files,
+        parse_error_count: checked.parse_error_count,
+        warnings: checked.warnings,
+        core_errors: checked.core_errors,
+        stopped,
+        files,
+        source_map,
+    })
 }
 
-/// What [`run_type_checker_in`] finds.
+/// What [`check_inputs`] finds.
+#[derive(Default)]
 struct Checked {
     checked_files: Vec<usize>,
     parse_error_count: usize,
@@ -1052,18 +766,20 @@ struct Checked {
     core_errors: Vec<CoreError>,
 }
 
-/// The work of [`run_type_checker`], after the prelude is settled.
-fn run_type_checker_in(
+/// The work of [`check_with`].
+fn check_inputs(
     loader: &mut SourceLoader,
     opt: &EucalyptOptions,
     scope: CheckScope,
 ) -> Result<Checked, EucalyptError> {
     // Load all inputs (prelude + user files).
-    let loaded: Vec<_> = opt
-        .inputs()
-        .iter()
-        .map(|input| loader.load(input))
-        .collect();
+    let inputs = opt.inputs();
+    let mut loaded = vec![];
+    for input in &inputs {
+        if !loader.is_translated(input) {
+            loaded.push(loader.load(input));
+        }
+    }
     let parse_error_count = report_parse_errors(loader, scope != CheckScope::OneOfNamedFiles);
     loaded.into_iter().collect::<Result<Vec<_>, _>>()?;
 
@@ -1072,40 +788,18 @@ fn run_type_checker_in(
     // prelude, or prepend it under `--no-prelude`.  Without this, `check`
     // merged the standard prelude and the override's bindings were unknown.
     let inputs = crate::driver::prepare::substitute_prelude_override(
-        &opt.inputs(),
+        &inputs,
         loader.prelude_override(),
         true,
     );
 
-    // Translate each input to core, and merge into a single expression.
-    for input in &inputs {
-        loader.translate(input)?;
-    }
+    loader.translate_and_merge(&inputs)?;
     if scope != CheckScope::Reached {
         loader.check_in_full(opt.explicit_inputs())?;
     }
-    loader.merge_units(&inputs)?;
 
-    // Extract operator metadata BEFORE cook strips Meta wrappers.
-    //
-    // The `distribute_fixities` step in cook removes `Meta` wrappers from
-    // operator definitions (e.g. `(l < r): ...`) to move fixity info to call
-    // sites.  This erases the `type:` annotation from operators.  We capture
-    // them here, before cook, so that constraint discharge can verify that
-    // e.g. `<(a, a) => a → a → a` is satisfiable for the argument types.
-    loader.extract_operators();
-    loader.extract_visibility();
-
-    // Cook (resolve operator precedence).
-    loader.cook()?;
-
-    // Eliminate dead bindings, but not the names of the types they declare.
-    loader.extract_type_names();
-    loader.eliminate()?;
-
-    // Extract demand annotations AFTER eliminate so the prune pass has had a
-    // chance to populate `CoreBinding::demand` with cardinality information.
-    loader.extract_demands();
+    loader.run(passes::COOK.iter().copied(), None)?;
+    loader.run(passes::BEFORE_TYPE_CHECK.iter().copied(), None)?;
 
     // Run the deprecation reference checker and the type checker, seeded
     // with the pre-cook operator overloads.
@@ -1114,8 +808,10 @@ fn run_type_checker_in(
         remove_repeated_warnings(&mut warnings, loader);
     }
 
-    // Run content verifier to catch static errors (e.g. trivial self-assignment).
-    let core_errors = loader.verify()?;
+    // Find what is certain to fail (e.g. trivial self-assignment).
+    let core_errors = loader
+        .run(passes::AFTER_TYPE_CHECK.iter().copied(), None)
+        .map_or_else(CoreErrors::into_vec, |()| vec![]);
 
     Ok(Checked {
         checked_files: loader.checked_files().to_vec(),
@@ -1185,160 +881,6 @@ fn tag_for_prelude_side_input(input: &Input) -> Option<&'static str> {
         (Locator::Resource(name), None) if name == "prelude" => Some("prelude"),
         _ => None,
     }
-}
-
-/// Run the bidirectional type checker using the prelude blob's baked
-/// desugared, per-unit cores instead of loading and translating prelude
-/// source (eu-rb5n).
-///
-/// Mirrors [`run_type_checker`] exactly — same `merge_units` →
-/// `extract_operators`/`extract_visibility` → `cook` → `eliminate` →
-/// `extract_demands` → `check_deprecated_references` →
-/// `type_check`/`type_check_with_operator_overloads` → `verify` pipeline —
-/// except that the four prelude-side inputs (`__build`, `__io`, `__args`,
-/// the prelude itself) are injected from `prelude_units` (as decoded via
-/// [`crate::eval::stg::blob::PreludeBlob::decode_desugared_unit_cores`])
-/// rather than loaded and translated from source. This is the only step
-/// skipped; the resulting warning set must be byte-equal to
-/// `run_type_checker`'s for the same inputs (verified by the eu-rb5n test
-/// matrix).
-///
-/// `prelude_units` entries missing a recognised tag are silently not
-/// injected — the corresponding input falls through to a normal load +
-/// translate, degrading to `run_type_checker`'s cost for that unit only
-/// (e.g. a partial or stale blob still produces a correct, if slower,
-/// result).
-///
-/// `monad_specs`/`monad_type_hints` are the blob's own registries (eu-rqwh).
-/// Injecting `prelude_units` skips `translate()` for the prelude-side
-/// inputs, which is the step that normally populates a fresh
-/// `SourceLoader`'s monad registries (see the "Build order" table on
-/// [`crate::driver::unit_interface::UnitInterface`]). Without seeding them
-/// here directly, `:for`/`:io` monadic-binding metadata in the user's own
-/// file would never be recognised when *it* is translated, so the type
-/// checker's monadic-bind pre-pass would never see the hint it looks for —
-/// the warning would silently fail to fire only on this (blob) path. See
-/// `SourceLoader::seed_monad_registries` for the shared seeding logic.
-///
-/// ## `Smid` cross-process scoping (eu-rb5n / eu-r4647)
-///
-/// The injected `prelude_units` cores carry `Smid` values minted by the
-/// offline `cargo xtask prelude-compile` process's own `SourceMap`. `Smid`
-/// (`src/common/sourcemap.rs`) is a bare index into a process-local `Vec`,
-/// so these indices are foreign to this call's fresh `SourceLoader`/
-/// `SourceMap`.
-///
-/// Left alone, that aliases. A warning sited inside an injected prelude
-/// core carries a foreign index; once this call's own `SourceMap` grows
-/// past it — which takes a few thousand user declarations, well inside
-/// the size of a real project file — the index resolves against
-/// whichever *unrelated user declaration* happens to occupy that slot, and
-/// the diagnostic renders a primary label pointing at innocent user code.
-/// (The eu-rb5n review reasoned this was safe because a small check
-/// invocation's `SourceMap` never approaches the thousands of indices the
-/// offline compile mints. That reasoning is unsound: it holds only for
-/// small inputs. The same reasoning, on the eval path, is what let
-/// `xs nth(99)` blame three arbitrary lines of a 2000-declaration file —
-/// eu-7x0r defect 2.)
-///
-/// So before loading anything of our own, this function reserves the whole
-/// foreign index range in the loader's `SourceMap`
-/// ([`crate::common::sourcemap::SourceMap::reserve_foreign_range`], sized
-/// by the higher of `foreign_smid_ceiling` — the blob's
-/// `PreludeBlob::foreign_smid_ceiling`, eu-cq9ne — and [`RcExpr::max_smid`]
-/// over the injected units). Foreign indices then
-/// resolve to `None` — a diagnostic keeps its message and simply has no
-/// location label, which is the only truthful answer since the
-/// pre-compiled prelude's source is not registered in this map at all —
-/// and every `Smid` this call goes on to mint lands above the reserved
-/// range, so no user location can ever be aliased. Gated by
-/// `tests::in_prelude_smid_cannot_alias_user_code_in_a_large_source_map`.
-///
-/// `deprecations` is the blob's baked `PreludeBlob::deprecations` — the union
-/// of what the prelude-side units declared. It has to be supplied the same way
-/// the cores are: `deprecated` metadata is consumed by the desugarer and does
-/// not survive as runtime `Expr::Meta`, so skipping translate() also skips the
-/// only step that would have populated it. Leaving it empty here is what made
-/// `lib/prelude.eu`'s deprecations inert on this path while `eu check` (source
-/// prelude) reported them — the eval-path/blob-path coverage hole eu-vbctt
-/// tracks in general (eu-1tkk.2).
-///
-/// `evaluating` is as for [`run_type_checker`].
-pub fn run_type_checker_from_blob_core(
-    opt: &EucalyptOptions,
-    evaluating: Option<&SourceLoader>,
-    prelude_units: &[(String, RcExpr)],
-    monad_specs: &HashMap<String, crate::core::desugar::desugarer::MonadSpec>,
-    monad_type_hints: &HashMap<String, String>,
-    deprecations: &HashMap<String, crate::core::metadata::DeprecationSpec>,
-    foreign_smid_ceiling: u32,
-) -> Result<PipelineCheckResult, EucalyptError> {
-    let mut loader = SourceLoader::new(opt.lib_path().to_vec());
-    if let Some(evaluating) = evaluating {
-        loader.share_stdin(evaluating);
-    }
-    // eu-rqwh: seed the monad registries the injected prelude_units' skipped
-    // translate() would otherwise have populated, so :for/:io metadata in
-    // the user's own file (translated below) is recognised as monadic.
-    loader.seed_monad_registries(monad_specs, monad_type_hints);
-    let inputs = opt.inputs();
-
-    // eu-r4647: reserve the index range the baked cores' foreign `Smid`s
-    // occupy, before the loader mints a single `Smid` of its own. See the
-    // "`Smid` cross-process scoping" section above.
-    reserve_blob_smid_range(&mut loader, prelude_units, foreign_smid_ceiling);
-
-    // Inject the prelude-side units the blob supplied a baked core for, and
-    // record which inputs that covers so the load loop below can skip them.
-    let mut injected: std::collections::HashSet<&Input> = std::collections::HashSet::new();
-    for input in &inputs {
-        if inject_blob_unit(&mut loader, input, prelude_units, deprecations) {
-            injected.insert(input);
-        }
-    }
-
-    // Load every input that wasn't just injected (the user's files, plus any
-    // prelude-side input the blob didn't cover).
-    for input in &inputs {
-        if injected.contains(input) {
-            continue;
-        }
-        loader.load(input)?;
-    }
-
-    let parse_error_count = report_parse_errors(&mut loader, true);
-
-    // Translate every input — injected prelude-side units short-circuit
-    // immediately (see `translate()`'s existing-key check), so this only
-    // does real work for the user's files.
-    for input in &inputs {
-        loader.translate(input)?;
-    }
-
-    loader.merge_units(&inputs)?;
-
-    loader.extract_operators();
-    loader.extract_visibility();
-
-    loader.cook()?;
-    loader.extract_type_names();
-    loader.eliminate()?;
-    loader.extract_demands();
-
-    let warnings = type_check_loaded_core(&loader, CoreCheckMode::Operators).warnings;
-
-    let core_errors = loader.verify()?;
-
-    let (files, source_map, _, _, _) = loader.complete();
-    Ok(PipelineCheckResult {
-        checked_files: Vec::new(),
-        parse_error_count,
-        warnings,
-        core_errors,
-        stopped: false,
-        files,
-        source_map,
-    })
 }
 
 // ── Annotation syntax check helpers ─────────────────────────────────────────
@@ -1774,17 +1316,15 @@ bad(x): x
         let mut opt = EucalyptOptions::from(cli);
         opt.process_defaults().expect("process_defaults");
 
-        let prelude_units = vec![("prelude".to_string(), synthetic_prelude)];
-        run_type_checker_from_blob_core(
-            &opt,
-            None,
-            &prelude_units,
-            &HashMap::new(),
-            &HashMap::new(),
-            &HashMap::new(),
+        let baked = BakedPrelude {
+            units: vec![("prelude".to_string(), synthetic_prelude)],
+            monad_specs: &HashMap::new(),
+            monad_type_hints: &HashMap::new(),
+            deprecations: &HashMap::new(),
             foreign_smid_ceiling,
-        )
-        .expect("run_type_checker_from_blob_core")
+        };
+        run_type_checker_from_blob_core(&opt, None, &baked)
+            .expect("run_type_checker_from_blob_core")
     }
 
     /// The blob's recorded `foreign_smid_ceiling` is reserved even when it

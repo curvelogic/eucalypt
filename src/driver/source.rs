@@ -2,25 +2,15 @@ use crate::common::diagnostic_json::JsonDiagnostic;
 use crate::common::input;
 use crate::common::pipe::emit_to_stderr;
 use crate::common::sourcemap::*;
-use crate::core::binding::CoreBinding;
-use crate::core::binding::Scope;
-use crate::core::cook;
 use crate::core::desugar::desugarable::Desugarable;
 use crate::core::desugar::{Content, Desugarer};
-use crate::core::error::CoreError;
-use crate::core::expr::{Expr, LetType, RcExpr};
-use crate::core::inline::reduce;
-use crate::core::inline::tag;
-use crate::core::simplify::compress;
-use crate::core::simplify::prune;
-use crate::core::transform::fuse;
-use crate::core::transform::hoist;
-use crate::core::typecheck::resolve_typedata::ResolvedTypeData;
+use crate::core::expr::RcExpr;
+use crate::core::transform::passes::{CompiledPrelude, CoreErrors, DeclaredTypes, Pass, Program};
 use crate::core::unit::TranslationUnit;
 use crate::core::verify::closed::verify_prelude_closed;
-use crate::core::verify::content;
 use crate::driver::error::EucalyptError;
 use crate::driver::resources::Resources;
+use crate::driver::statistics::Timings;
 use crate::import::read_to_core;
 use crate::syntax::rowan::ast::{Soup, Unit};
 
@@ -284,17 +274,8 @@ pub struct SourceLoader {
     /// 2. `take_prelude_blob()` hands it to the `Executor` for runtime loading.
     #[cfg(not(target_arch = "wasm32"))]
     prelude_blob: Option<crate::eval::stg::blob::PreludeBlob>,
-    /// What the type strings that use a type alias stand for.
-    ///
-    /// Target pruning may remove bindings that carry `type-def:` or
-    /// `types:` metadata, so this is worked out before the first dead-code
-    /// elimination pass.  Callers that need TypeData resolution (the `eu`
-    /// binary, the tester) retrieve it via `resolved_typedata()` after
-    /// `prepare()` completes.
-    resolved_typedata: ResolvedTypeData,
-    /// The names of the type aliases that the full (unpruned) expression
-    /// declares.
-    declared_type_names: HashSet<String>,
+    /// What the passes have found of the types that the core declares.
+    declared_types: DeclaredTypes,
     /// Git repository/commit context for cached files, keyed by their
     /// absolute cache path — see [`GitContext`].
     #[cfg(not(target_arch = "wasm32"))]
@@ -346,8 +327,7 @@ impl Default for SourceLoader {
             pending_parse_errors: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
-            resolved_typedata: ResolvedTypeData::new(),
-            declared_type_names: HashSet::new(),
+            declared_types: DeclaredTypes::default(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -389,8 +369,7 @@ impl SourceLoader {
             #[cfg(not(target_arch = "wasm32"))]
             prelude_blob: None,
             pending_parse_errors: Vec::new(),
-            resolved_typedata: ResolvedTypeData::new(),
-            declared_type_names: HashSet::new(),
+            declared_types: DeclaredTypes::default(),
             #[cfg(not(target_arch = "wasm32"))]
             git_context: HashMap::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -466,11 +445,16 @@ impl SourceLoader {
         self
     }
 
-    /// Return refs to all parsed ASTs by locator,
+    /// The parsed files, in the order they were loaded.
     pub fn asts(&self) -> Vec<(&Locator, &ParsedAst)> {
-        self.locators
+        let mut asts: Vec<_> = self
+            .locators
             .iter()
-            .filter_map(|(k, v)| self.asts.get(v).map(|value| (k, value)))
+            .filter_map(|(locator, id)| Some((id, locator, self.asts.get(id)?)))
+            .collect();
+        asts.sort_by_key(|(id, _, _)| **id);
+        asts.into_iter()
+            .map(|(_, locator, ast)| (locator, ast))
             .collect()
     }
 
@@ -1099,88 +1083,15 @@ impl SourceLoader {
         }
     }
 
+    /// Whether `input` has been translated, or injected already translated.
+    pub fn is_translated(&self, input: &Input) -> bool {
+        self.translation_units.contains_key(input)
+    }
+
     /// Set the body of the core expression to the specified target
     /// and return the target's format if specified
     pub fn retarget(&mut self, target: &str) -> Result<(), EucalyptError> {
         self.core = self.core.retarget(target)?;
-        Ok(())
-    }
-
-    /// Cook the translated core to organise soup into proper
-    /// application tree and to handle expression anaphora.
-    ///
-    /// When the pre-compiled prelude blob is active (set via `set_prelude_blob`),
-    /// the cook `Distributor` is seeded with the blob's operator metadata so that
-    /// infix uses of prelude functions in user code resolve correctly even though
-    /// the prelude source is not present in the merged expression.
-    pub fn cook(&mut self) -> Result<(), EucalyptError> {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref blob) = self.prelude_blob {
-            let cooked = cook::cook_with_prelude(
-                self.core.expr.clone(),
-                &blob.operators,
-                &mut self.source_map,
-            )?;
-            self.core.expr = cooked;
-            return Ok(());
-        }
-        let cooked = cook::cook(self.core.expr.clone(), &mut self.source_map)?;
-        self.core.expr = cooked;
-        Ok(())
-    }
-
-    /// Take the typing metadata off library operators, once the type checker
-    /// has read it.
-    pub fn drop_library_operator_types(&mut self) {
-        self.core.expr =
-            cook::fixity::drop_library_operator_types(&self.core.expr, &self.source_map);
-    }
-
-    /// Split `LetRec` scopes into minimal `Let`/`LetRec` via SCC
-    /// decomposition.
-    ///
-    /// Builds a dependency graph for each non-block `OtherLet` scope,
-    /// computes strongly connected components (Tarjan's algorithm),
-    /// topologically sorts them, and re-emits the scope as a chain of
-    /// nested `Let` scopes — one per SCC.  `DefaultBlockLet` scopes
-    /// are not split.
-    pub fn split_letrecs(&mut self) {
-        self.core.expr = crate::core::dependency::split_letrecs(&self.core.expr);
-    }
-
-    /// Re-flatten nested Let/LetRec scopes after demand analysis.
-    ///
-    /// Merges chains of directly nested `Let`/`LetRec` scopes back
-    /// into a single scope while preserving per-binding demand
-    /// annotations.  This reverses the nesting introduced by SCC
-    /// splitting so the STG compiler sees flat scopes (single
-    /// `EnvFrame` at runtime) but with accurate demand information.
-    pub fn reflatten_lets(&mut self) {
-        self.core.expr = crate::core::reflatten::reflatten(&self.core.expr);
-    }
-
-    /// Run the namespace lambda hoisting pass.
-    ///
-    /// Hoists inlinable members of namespace `DefaultBlockLet` bindings (such
-    /// as `str`, `cal`, `vec`) to top-level `OtherLet` bindings named
-    /// `__<namespace>_<member>` and rewrites `Lookup(Var(ns), member)` to
-    /// `Var(__<namespace>_<member>)`.  This lets the inline pass work directly
-    /// on individual functions without distributing the namespace block.
-    ///
-    /// When the prelude blob is active the namespace blocks are not present in
-    /// the user-code expression.  In that case `hoist_with_blob_globals` is
-    /// used instead: it seeds the rewrite map from the blob's `name_to_slot`
-    /// so that `Lookup(Var("str"), "upper")` is still rewritten to
-    /// `Var(Free("__str_upper"))`, which the compiler resolves to `Ref::G`.
-    ///
-    /// The pass is a no-op when no hoistable members are found.
-    pub fn hoist_namespaces(&mut self) -> Result<(), EucalyptError> {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref blob) = self.prelude_blob {
-            self.core.expr = hoist::hoist_with_blob_globals(&self.core.expr, &blob.name_to_slot)?;
-            return Ok(());
-        }
-        self.core.expr = hoist::hoist(&self.core.expr)?;
         Ok(())
     }
 
@@ -1272,100 +1183,49 @@ impl SourceLoader {
         self.prelude_blob.take()
     }
 
-    /// Inject inlinable prelude bindings from the blob as Let bindings wrapping
-    /// the current core expression.
+    /// Run `passes` over the merged core, adding the time each takes to
+    /// `timings`.
     ///
-    /// When the prelude blob is active, prelude source is not loaded, so prelude
-    /// function names appear as `Var::Free` in user code after cooking.  By
-    /// injecting the blob's combinator lambdas as a Let scope immediately before
-    /// the inline pass, the existing `distribute` and `beta_reduce` steps can
-    /// distribute them to call sites and fold `+(x, 1)` → `__ADD(x, 1)`.
-    ///
-    /// The injected Let uses `OtherLet` so the prune pass treats its bindings
-    /// as regular let-bindings; after inlining, any that are no longer referenced
-    /// are removed by the subsequent eliminate pass.
-    ///
-    /// No-op when no blob is present or when `inlinable_bindings` is empty.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn inject_prelude_inlinable_bindings(&mut self) {
-        let Some(ref blob) = self.prelude_blob else {
-            return;
-        };
-        if blob.inlinable_bindings.is_empty() {
-            return;
-        }
-        let bindings: Vec<CoreBinding<RcExpr>> = blob
-            .inlinable_bindings
-            .iter()
-            .map(|(name, expr)| CoreBinding::new(name.clone(), expr.clone()))
-            .collect();
-        self.core.expr = RcExpr::from(Expr::Let(
-            Smid::default(),
-            Scope {
-                pattern: bindings,
-                body: self.core.expr.clone(),
+    /// If the prelude is a compiled one ([`Self::set_prelude_blob`]) it is not
+    /// part of the core, so the passes are told what they need to know of it.
+    pub fn run(
+        &mut self,
+        passes: impl IntoIterator<Item = Pass>,
+        timings: Option<&mut Timings>,
+    ) -> Result<(), CoreErrors> {
+        let blob = self.prelude_blob.as_ref();
+        // One that replaces the usual prelude is merged into the core.
+        let replaced = self.prelude_override.is_some();
+        Program {
+            expr: &mut self.core.expr,
+            source_map: &mut self.source_map,
+            interface: &mut self.unit_interface,
+            types: &mut self.declared_types,
+            prelude: blob.map(|blob| CompiledPrelude {
+                operators: &blob.operators,
+                globals: &blob.name_to_slot,
+                inlinable: &blob.inlinable_bindings,
+            }),
+            prelude_types: &|| {
+                blob.filter(|_| !replaced)
+                    .and_then(crate::driver::check::blob_prelude_summary)
             },
-            LetType::OtherLet,
-        ));
-    }
-
-    /// Run inliner
-    pub fn inline(&mut self) -> Result<(), EucalyptError> {
-        self.core.expr = tag::tag_combinators(&self.core.expr)?;
-        self.core.expr = reduce::inline_pass(&self.core.expr)?;
-        Ok(())
-    }
-
-    /// Run the destructure fusion pass.
-    ///
-    /// This folds static patterns that arise after the inline pass
-    /// distributes destructuring lambdas to their call sites:
-    /// - `Lookup(Block{...}, "key")` → the corresponding value
-    /// - `HEAD(List[v0, ...])` → `v0`
-    /// - `TAIL(List[v0, v1, ...])` → `List[v1, ...]`
-    ///
-    /// Running this pass after `inline` completes the fusion of block and
-    /// list destructuring parameter patterns, eliminating intermediate
-    /// allocations.
-    pub fn fuse_destructure(&mut self) -> Result<(), EucalyptError> {
-        self.core.expr = fuse::fuse(&self.core.expr)?;
-        Ok(())
-    }
-
-    /// Prune definitions of any unused bindings prior to run.
-    ///
-    /// The single `prune` pass handles both binding-level DCE and
-    /// block-level DCE (filtering unreferenced members from
-    /// `DefaultBlockLet` bindings that are only accessed via static
-    /// Lookup patterns).
-    ///
-    /// The definitions in [`Self::checked_files`] are all kept.
-    pub fn eliminate(&mut self) -> Result<(), EucalyptError> {
-        let checked = |smid| {
-            self.source_map
-                .source_info_for_smid(smid)
-                .and_then(|info| info.file)
-                .is_some_and(|file| self.checked_files.contains(&file))
-        };
-        self.core.expr = prune::prune_keeping(&self.core.expr, &checked);
-        self.core.expr = compress::compress(&self.core.expr)?;
-        Ok(())
-    }
-
-    /// Final verification of core expression prior to run
-    pub fn verify(&mut self) -> Result<Vec<CoreError>, EucalyptError> {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(ref blob) = self.prelude_blob {
-            let is_global = |n: &str| blob.name_to_slot.contains_key(n);
-            return content::verify_with_globals(self.core.expr.clone(), &is_global)
-                .map_err(EucalyptError::from);
+            kept_files: &self.checked_files,
         }
-        content::verify(self.core.expr.clone()).map_err(EucalyptError::from)
+        .run(passes, timings)
     }
 
     /// The core syntax translation units currently in play
     pub fn units(&self) -> Vec<&TranslationUnit> {
         self.translation_units.values().collect()
+    }
+
+    /// Translate the loaded `inputs` to core and merge them.
+    pub fn translate_and_merge(&mut self, inputs: &[Input]) -> Result<(), EucalyptError> {
+        for input in inputs {
+            self.translate(input)?;
+        }
+        self.merge_units(inputs)
     }
 
     /// Merge all units into a single core expression
@@ -1500,72 +1360,14 @@ impl SourceLoader {
             .collect()
     }
 
-    /// Replace the core expression (e.g. after post-check alias resolution).
-    pub fn set_core_expr(&mut self, expr: RcExpr) {
-        self.core.expr = expr;
-    }
-
-    /// Store what the type strings of the unpruned expression stand for.
-    pub fn set_resolved_typedata(&mut self, resolved: ResolvedTypeData) {
-        self.resolved_typedata = resolved;
-    }
-
-    /// What the type strings of the unpruned expression stand for.
-    pub fn resolved_typedata(&self) -> &ResolvedTypeData {
-        &self.resolved_typedata
+    /// What the passes have found of the types that the core declares.
+    pub fn declared_types(&self) -> &DeclaredTypes {
+        &self.declared_types
     }
 
     /// Return a reference to the cross-unit interface.
     pub fn unit_interface(&self) -> &UnitInterface {
         &self.unit_interface
-    }
-
-    /// Extract operator metadata from the current merged core expression into
-    /// `unit_interface.operators`.
-    ///
-    /// Must be called BEFORE `cook()` — cook's `distribute_fixities` strips the
-    /// `Meta` wrappers that carry `type:` annotations from operator definitions.
-    pub fn extract_operators(&mut self) {
-        let expr = self.core.expr.clone();
-        self.unit_interface.extract_operators_from_expr(&expr);
-    }
-
-    /// Extract declaration visibility from the current merged core expression into
-    /// `unit_interface.visibility`.
-    ///
-    /// Must be called BEFORE `cook()` while `Meta` wrappers are still present.
-    /// Typically called alongside `extract_operators`.
-    pub fn extract_visibility(&mut self) {
-        let expr = self.core.expr.clone();
-        self.unit_interface.extract_visibility_from_expr(&expr);
-    }
-
-    /// Record the names of the type aliases that the merged core expression
-    /// declares, for [`Self::declared_type_names`].
-    ///
-    /// Must be called BEFORE `eliminate()`, which removes a declaration that
-    /// only annotations refer to.
-    pub fn extract_type_names(&mut self) {
-        self.declared_type_names =
-            crate::core::typecheck::names::declared_type_names(&self.core.expr);
-    }
-
-    /// The type aliases found by [`Self::extract_type_names`].
-    pub fn declared_type_names(&self) -> &HashSet<String> {
-        &self.declared_type_names
-    }
-
-    /// Extract demand (cardinality/strictness) annotations for exported bindings
-    /// into `unit_interface.demands`.
-    ///
-    /// Must be called AFTER the prune pass (`eliminate()`) — the prune pass
-    /// populates `CoreBinding::demand` with `Cardinality::AtMostOnce` for
-    /// single-use bindings.  Calling this before prune would always yield
-    /// `Demand::default()` (all `Unknown`) because the cardinality information
-    /// has not yet been written.
-    pub fn extract_demands(&mut self) {
-        let expr = self.core.expr.clone();
-        self.unit_interface.extract_demands_from_expr(&expr);
     }
 
     /// Return the source text for a file by its locator.
@@ -1952,7 +1754,10 @@ pub mod tests {
         translate_prelude_with("` { doc: \"ok\" }\ndoc-probe: __NULL\n")
             .expect("a well-formed doc string is accepted");
         match translate_prelude_with("` { doc: \"say \\\"hi\\\" now\" }\ndoc-probe: __NULL\n") {
-            Err(EucalyptError::Core(CoreError::UnresolvedVariable(_, name))) => {
+            Err(EucalyptError::Core(crate::core::error::CoreError::UnresolvedVariable(
+                _,
+                name,
+            ))) => {
                 assert_eq!(name, "hi")
             }
             other => panic!("expected an unresolved variable error, got {other:?}"),

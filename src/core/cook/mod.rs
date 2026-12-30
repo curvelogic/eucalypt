@@ -30,7 +30,6 @@ pub fn cook(expr: RcExpr, source_map: &mut SourceMap) -> Result<RcExpr, CoreErro
 /// Used on the blob path: the prelude source is not present in `expr`, but its
 /// operator definitions must be visible so that infix uses (e.g. `a + b`) cook
 /// correctly without the prelude Let-nest.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn cook_with_prelude(
     expr: RcExpr,
     prelude_operators: &std::collections::HashMap<
