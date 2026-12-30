@@ -119,44 +119,62 @@ impl BcValue {
     }
 }
 
-/// Mark the heap pointers embedded in a native value (mirrors
-/// `syntax::mark_ref_heap_pointers`). Only `Str`/`Set`/`Vec`/`NdArray`
-/// carry GC-managed pointers; scalars and opaque handles are inert.
-fn scan_native<'a>(
+/// Mark the heap pointer embedded in a native value, if it has one, and
+/// queue its object. Every kind is named, so that a new one does not compile
+/// until its tracing is decided, here and in [`update_native`].
+#[deny(clippy::wildcard_enum_match_arm)]
+pub(super) fn scan_native<'a>(
     native: &'a Native,
     scope: &'a dyn CollectorScope,
     marker: &mut CollectorHeapView<'a>,
     out: &mut Vec<ScanPtr<'a>>,
 ) {
     match native {
-        Native::Str(ptr) if marker.mark(*ptr) => {
+        Native::Str(ptr) => {
             // Push so HeapString::scan marks the backing bytes.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
+            if marker.mark(*ptr) {
+                out.push(ScanPtr::from_non_null(scope, *ptr));
+            }
         }
-        Native::Set(ptr) if marker.mark(*ptr) => {
+        Native::Set(ptr) => {
             // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
+            if marker.mark(*ptr) {
+                out.push(ScanPtr::from_non_null(scope, *ptr));
+            }
         }
-        Native::Dict(Some(ptr)) if marker.mark(*ptr) => {
+        Native::Dict(Some(ptr)) => {
             // Push the root node so `DictNode::scan` traces the whole tree:
             // children, key strings and lists, and values.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
+            if marker.mark(*ptr) {
+                out.push(ScanPtr::from_non_null(scope, *ptr));
+            }
         }
-        Native::NdArray(ptr) if marker.mark(*ptr) => {
+        Native::NdArray(ptr) => {
             // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
+            if marker.mark(*ptr) {
+                out.push(ScanPtr::from_non_null(scope, *ptr));
+            }
         }
-        Native::Vec(ptr) if marker.mark(*ptr) => {
+        Native::Vec(ptr) => {
             // Push so the container scans (and evacuates) its heap storage.
-            out.push(ScanPtr::from_non_null(scope, *ptr));
+            if marker.mark(*ptr) {
+                out.push(ScanPtr::from_non_null(scope, *ptr));
+            }
         }
-        _ => {}
+        // No heap pointer.
+        Native::Dict(None)
+        | Native::Sym(_)
+        | Native::Num(_)
+        | Native::Zdt(_)
+        | Native::Prng(_)
+        | Native::Producer(_) => {}
     }
 }
 
-/// Update forwarded heap pointers in a native value (mirrors
-/// `syntax::update_ref_heap_pointers`).
-fn update_native(native: &mut Native, heap: &CollectorHeapView<'_>) {
+/// Rewrite the heap pointer embedded in a native value, if it has one and
+/// its object moved: the update half of [`scan_native`].
+#[deny(clippy::wildcard_enum_match_arm)]
+pub(super) fn update_native(native: &mut Native, heap: &CollectorHeapView<'_>) {
     match native {
         Native::Str(ptr) => {
             if let Some(new_ptr) = heap.forwarded_to(*ptr) {
@@ -183,7 +201,13 @@ fn update_native(native: &mut Native, heap: &CollectorHeapView<'_>) {
                 *ptr = new_ptr;
             }
         }
-        _ => {}
+        // No heap pointer.
+        Native::Dict(None)
+        | Native::Sym(_)
+        | Native::Num(_)
+        | Native::Zdt(_)
+        | Native::Prng(_)
+        | Native::Producer(_) => {}
     }
 }
 
@@ -194,20 +218,23 @@ impl GcScannable for BcClosure {
         marker: &mut CollectorHeapView<'a>,
         out: &mut Vec<ScanPtr<'a>>,
     ) {
-        // The code field is a `u32` offset into the non-GC arena — inert.
-        let env = self.env();
-        if marker.mark(env) {
-            out.push(ScanPtr::from_non_null(scope, env));
+        // The code field of `info` is a `u32` offset into the non-GC arena —
+        // inert.
+        let BcClosure { info: _, env } = self;
+        if marker.mark(*env) {
+            out.push(ScanPtr::from_non_null(scope, *env));
         }
     }
 
     fn scan_and_update(&mut self, heap: &CollectorHeapView<'_>) {
-        if let Some(new_env) = heap.forwarded_to(self.env()) {
-            self.set_env(new_env);
+        let BcClosure { info: _, env } = self;
+        if let Some(new_env) = heap.forwarded_to(*env) {
+            *env = new_env;
         }
     }
 }
 
+#[deny(clippy::wildcard_enum_match_arm)]
 impl GcScannable for BcValue {
     fn scan<'a>(
         &'a self,
