@@ -27,8 +27,8 @@ and expressions (from the *expression DSL*) appear in declarations
 Comments can be interspersed throughout. Eucalypt only has line level
 comments.
 
-```eu,notest
-foo: bar # Line comments start with '#' and run till the end of the line
+```eu
+foo: "bar" # Line comments start with '#' and run till the end of the line
 ```
 
 > **Note:** If you feel you need a block comment, you can use an
@@ -49,14 +49,14 @@ See [Operator Precedence Table](operators-and-identifiers.md) for more.
 
 A **block** is surrounded by curly braces:
 
-```eu
+```text
 ... { ... }
 ```
 
 ...and contains declarations...
 
-```eu,notest
-... {
+```eu
+block: {
   a: 1
   b: 2
   c: 3
@@ -65,8 +65,8 @@ A **block** is surrounded by curly braces:
 
 ...which may themselves have blocks as values...
 
-```eu,notest
-... {
+```eu
+block: {
   foo: {
     bar: {
       baz: "hello world"
@@ -89,7 +89,8 @@ which constitutes **block metadata**. This is optional.
 So the block pattern is braces (except for the unit level) containing,
 optionally metadata, then any number of declarations.
 
-```
+<!-- notest: the shape of a block, not an example -->
+```text,notest
 { «metadata expression»?  [«declaration»]* }
 ```
 
@@ -148,12 +149,16 @@ Juxtaposed call syntax passes a block or list literal as a single
 argument without parentheses. No space between the function name and
 the opening bracket:
 
-```eu,notest
+<!-- doctest setup
+sum-xy({x y}): x + y
+add-pair[a, b]: a + b
+-->
+```eu
 # f{...} is sugar for f({...})
-sum-xy{x: 10 y: 20}
+sum-xy{x: 10 y: 20}  # => 30
 
 # f[...] is sugar for f([...])
-add-pair[1, 2]
+add-pair[1, 2]  # => 3
 ```
 
 Combined with block destructuring, this gives named arguments:
@@ -232,7 +237,7 @@ bracket overloading mechanism.
 
 Once declared, items inside the brackets are collected as a list:
 
-```eu,notest
+```eu,continues
 doubled: ⌈ 3 4 5 ⌉       # => [6, 8, 10]
 total:   ⌊ 10 20 30 ⌋    # => 60
 single:  ⌈ 7 ⌉            # => [14]
@@ -279,12 +284,17 @@ A bracket pair gains a **monad spec** when declared with an empty block `{}`
 as its parameter and a body marked with `:monad` metadata, supplying `bind`
 and `return` function names:
 
-```eu,notest
+<!-- doctest setup
+my-bind(m, f): f(m)
+my-return(v): v
+my-monad: { bind: my-bind return: my-return }
+-->
+```eu
 # Explicit bind/return functions
 ⟦{}⟧: { :monad bind: my-bind  return: my-return }
 
 # Namespace reference — delegates to a block with bind and return members
-⟦{}⟧: { :monad namespace: my-monad }
+⦃{}⦄: { :monad namespace: my-monad }
 ```
 
 A bracket pair declared with an empty block `{}` as its parameter (e.g.
@@ -293,8 +303,10 @@ its content is parsed as a sequence of `name: monadic-action` declarations
 (a **bracket block**).  The closing bracket may be followed by `.return_expr`
 for an explicit return:
 
-```eu,notest
-result: ⟦ a: ma  b: mb ⟧.return_expr
+```eu
+⟦{}⟧: { :monad bind(m, f): f(m)  return(v): v }
+
+result: ⟦ a: 1  b: 2 ⟧.(a + b)  # => 3
 ```
 
 The parser determines the parse mode from the bracket content itself using a
@@ -331,12 +343,12 @@ For namespace forms, the named value must be a block in scope with `bind` and
 **Implicit return with `monad: true`:**  To allow `{ :name decls }` without
 `.expr`, declare `name` with `monad: true` metadata:
 
-```eu,notest
+```eu
 ` { monad: true }
-io: { ... }
+id: { bind(m, f): f(m)  return(a): a }
 
-result: { :io r: io.shell("echo hello") }
-# result == { r: "hello\n" }  (all bound names collected into return block)
+# All the bound names are collected into the block returned
+result: { :id a: 10  b: a + 1 }  # => { a: 10, b: 11 }
 ```
 
 Bound names starting with `_` are excluded from the implicit return block,
@@ -346,7 +358,7 @@ allowing intermediate computations to be suppressed.
 
 All monadic block forms desugar to a right-to-left bind chain:
 
-```
+```text
 bind(ma, (a): bind(mb, (b): return(return_expr)))
 ```
 
@@ -393,7 +405,7 @@ nothing: { :maybe x: []   y: [2] }.(x + y)   # => []
 ` { monad: true }
 maybe: { bind(ma, f): if(ma = [], [], f(ma head))  return(a): [a] }
 
-result: { :maybe x: [1]  y: [2] }   # => { x: 1, y: 2 }
+result: { :maybe x: [1]  y: [2] }   # => [{ x: 1, y: 2 }]
 ```
 
 **Example — maybe monad (bracket pair with namespace reference):**
@@ -602,7 +614,10 @@ result: 2 increment
 to define simple functions without the song and dance of a function
 declaration:
 
-```eu,notest
+<!-- doctest setup
+tuesday?: false
+-->
+```eu
 f: if(tuesday?, (_ * 32 / 12), (99 / _))
 result: f(3)
 ```

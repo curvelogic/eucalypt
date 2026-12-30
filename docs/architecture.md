@@ -10,7 +10,7 @@ Eucalypt is a functional programming language and tool for generating, templatin
 
 ### High-Level Pipeline
 
-```
+```text
 Source Code (*.eu files)
         │
         ▼
@@ -42,7 +42,7 @@ Source Code (*.eu files)
 
 ### Module Structure
 
-```
+```text
 eucalypt/
 ├── src/
 │   ├── bin/eu.rs           # CLI entry point
@@ -245,7 +245,7 @@ pub enum Primitive {
 
 The core pipeline transforms expressions through several phases:
 
-```
+```text
 AST → Desugar → Cook → Simplify → Inline → Verify → STG
 ```
 
@@ -270,7 +270,7 @@ Resolves operator precedence and anaphora:
 4. **Anaphor processing** - Wrap lambda abstractions around anaphoric expressions
 
 Example transformation:
-```
+```text
 (+ 10)        →  (λ _ . (_ + 10))
 a + b * c     →  (+ a (* b c))      // with standard precedence
 ```
@@ -584,7 +584,7 @@ Eucalypt uses an Immix-inspired memory layout with mark-and-sweep collection.
 
 *Implementation*: `src/eval/memory/heap.rs`, `src/eval/memory/bump.rs`
 
-```
+```text
 Block (32KB)
 ├── Line 0 (128B) ┐
 ├── Line 1 (128B) │ 256 lines per block
@@ -802,7 +802,12 @@ enum Commands {
 ### Modes of Operation
 
 **Run (default):**
-```bash
+<!-- doctest file=file.eu
+expression: 1
+` :target
+target: { x: 1 }
+-->
+```sh
 eu file.eu                    # Implicit run
 eu -e "expression" file.eu    # With evaluand
 eu -x json file.eu            # JSON output
@@ -810,20 +815,28 @@ eu -t target file.eu          # Select target
 ```
 
 **Test:**
-```bash
+<!-- doctest file=tests/sum.eu
+` { target: :test-specific }
+specific: { RESULT: (1 + 1 = 2) then(:PASS, :FAIL) }
+-->
+<!-- doctest file=file.eu
+` { target: :test-specific }
+specific: { RESULT: (1 + 1 = 2) then(:PASS, :FAIL) }
+-->
+```sh
 eu test tests/              # Run all tests in directory
-eu test -t specific file.eu  # Run specific test target
+eu test -t test-specific file.eu  # Run specific test target
 ```
 
 **Format:**
-```bash
+```sh
 eu fmt file.eu              # Print formatted to stdout
 eu fmt --write file.eu      # Modify in place
 eu fmt --check file.eu      # Check formatting (exit 1 if needs format)
 ```
 
 **Dump:**
-```bash
+```sh
 eu dump ast file.eu          # Dump AST
 eu dump desugared file.eu    # Dump after desugaring
 eu dump stg file.eu          # Dump STG syntax

@@ -35,7 +35,7 @@ calls automatically.
 
 The most common form tags the block with `:io`:
 
-```eu,notest
+```eu,io
 { :io
   r: io.shell("echo hello")
   _: io.check(r)
@@ -45,7 +45,8 @@ The most common form tags the block with `:io`:
 This desugars to (pseudocode — `λ` is not real eucalypt syntax;
 eucalypt has no lambda expressions):
 
-```eu,notest
+<!-- notest: eucalypt has no lambda expressions -->
+```text,notest
 io.bind(io.shell("echo hello"),
   λr. io.bind(io.check(r),
     λ_. io.return(r.stdout)))
@@ -64,18 +65,25 @@ blocks are sequential — each step can only see what came before it,
 because the desugaring nests each continuation inside the previous
 one.
 
-```eu,notest
+```eu,fails,io
 # WRONG — b is not yet bound when a is evaluated
 { :io
-  a: io.map(inc, b)
+  a: io.return(b.stdout)
   b: io.shell("echo 1")
 }.(a)
+```
 
+```text
+error: unresolved variable 'b'
+...
+```
+
+```eu,io
 # RIGHT — b is bound before a uses it
 { :io
   b: io.shell("echo 1")
-  a: io.map(inc, b)
-}.(a)
+  a: io.return(b.stdout)
+}.(a str.trim)  # => "1"
 ```
 
 ### Block metadata forms
@@ -98,10 +106,16 @@ automatically.
 You can define bracket pairs for monadic notation using the `:monad`
 metadata:
 
-```eu,notest
+<!-- doctest setup
+my-bind(m, f): f(m)
+my-return(v): v
+some-action: 1
+other-action(x): x + 1
+-->
+```eu
 ⟦{}⟧: { :monad bind: my-bind  return: my-return }
 
-result: ⟦ x: some-action  y: other-action(x) ⟧.(x + y)
+result: ⟦ x: some-action  y: other-action(x) ⟧.(x + y)  # => 3
 ```
 
 **Names:** each step has a name of its own, or `_` if its result is not
@@ -122,19 +136,18 @@ bracket pair definitions.
 A monadic block can appear as the RHS of a generalised lookup,
 inheriting bindings from the LHS:
 
-```eu,notest
-{ x: 1, y: 2 }.{ :let z: x + y }
-# z sees x and y from the LHS block
-# implicit return: { z: 3 }
+```eu
+# z sees x and y from the block on the left
+{ x: 1, y: 2 }.{ :let z: x + y }  # => { z: 3 }
 ```
 
 In lookup position, the monadic block **always uses implicit return**.
 Any `.` after it is a separate lookup on the result — not a return
 expression:
 
-```eu,notest
-{ x: 1 }.{ :let y: x + 10 }.y      # => 11 (simple lookup on result)
-{ x: 1 }.{ :let y: x + 10 }.(y)    # => 11 (gen lookup on result)
+```eu
+{ x: 1 }.{ :let y: x + 10 }.y      # => 11
+{ x: 1 }.{ :let y: x + 10 }.(y)    # => 11
 ```
 
 This follows from left-associativity: `A.B.C` is always `(A.B).C`.
@@ -142,7 +155,7 @@ This follows from left-associativity: `A.B.C` is always `(A.B).C`.
 To use an explicit return with a monadic block in lookup position,
 wrap in parentheses:
 
-```eu,notest
+```eu
 { x: 1 }.(({ :let y: x + 10 }.(y + 100)))   # => 111
 ```
 
@@ -153,7 +166,12 @@ wrap in parentheses:
 `monad(m)` takes a block with `bind` and `return` fields and returns a
 block of derived combinators:
 
-```eu,notest
+<!-- doctest setup
+my-bind(m, f): f(m)
+my-return(v): v
+my-efficient-map(f, action): f(action)
+-->
+```eu
 my-monad: monad{bind: my-bind, return: my-return}
 ```
 
@@ -176,9 +194,9 @@ The typical pattern is to use `monad()` to produce the derived
 operations and then **catenate** (merge) domain-specific operations on
 top:
 
-```eu,notest
+```eu
 my-ns: monad{bind: my-bind, return: my-return} {
-  some-extra-op(x): ...
+  twice(f, m): m my-bind(f) my-bind(f)
 }
 ```
 
@@ -193,7 +211,7 @@ derived combinators are not nested blocks.
 **Overriding a derived combinator** — put the specialised
 implementation in the right-hand block; it shadows the derived one:
 
-```eu,notest
+```eu
 my-ns: monad{bind: my-bind, return: my-return} {
   # override map with a more efficient implementation
   map(f, action): my-efficient-map(f, action)
@@ -212,15 +230,21 @@ eucalypt runtime sequences them strictly.
 
 ### Primitives
 
-```eu,notest
+<!-- doctest setup
+v: 1
+action: io.return(2)
+f(x): io.return(x + 1)
+-->
+```eu,io
 io.return(v)             # wrap a pure value; no side effects
 io.bind(action, f)       # run action, pass result to f
 ```
 
 ### Practical example
 
+<!-- notest: its output depends on the repository it runs in -->
 ```eu,notest
-result: { :io
+{ :io
   r: io.shell("git rev-parse HEAD")
   _: io.check(r)
 }.(r.stdout)
@@ -231,11 +255,13 @@ result: { :io
 You can derive additional combinators or extend with domain-specific
 operations via catenation:
 
-```eu,notest
+```eu,io
 app-io: monad{bind: io.bind, return: io.return} {
   read-file(path): io.shell("cat {path}")
-  git-hash: io.shell("git rev-parse HEAD")
+  write-line(text): io.shell("echo {text}")
 }
+
+app-io.write-line("hello") app-io.map(.stdout)  # => c"hello\n"
 ```
 
 ### IO combinators reference
@@ -264,16 +290,20 @@ result and `rest` is the remaining stream for subsequent operations.
 
 For a single random value, passing `io.random` directly is simple:
 
-```eu,notest
+```eu
 roll: random.int(6, io.random).value + 1
 ```
 
 But when you need multiple random values, you must thread the `.rest`
 stream from each call into the next:
 
-```eu,notest
+```eu
+` :suppress
 r1: random.int(6, io.random)
+
+` :suppress
 r2: random.int(6, r1.rest)       # must use r1.rest, not io.random!
+
 total: r1.value + r2.value + 2
 ```
 
@@ -285,7 +315,7 @@ verbose — which is exactly what the random monad solves.
 
 A `{ :random ... }` monadic block threads the stream automatically:
 
-```eu,notest
+```eu
 triple: { :random
   d6: random.int(6)
   d20: random.int(20)
@@ -305,7 +335,7 @@ stream — so you run it by passing `io.random` and extracting
 
 For common patterns, `sequence` and `map-m` are even more concise:
 
-```eu,notest
+```eu
 # Sequence a list of actions
 two-dice: random.sequence[random.int(6), random.int(6)]
 result: two-dice(io.random).value  # list of two rolls
@@ -323,16 +353,15 @@ field is an infinite stream and will hang if you try to print it.
 For reproducible output (useful in tests), pass `--seed` on the
 command line or create a stream from a fixed seed:
 
-```eu,notest
-rolls: random.map-m(random.int, [6, 6])(random.stream(42)).value
-# always produces the same result for seed 42
+```eu
+rolls: random.map-m(random.int, [6, 6])(random.stream(42)).value  # => [1, 1]
 ```
 
 ### How the state monad works
 
 Under the hood, `random.return` and `random.bind` are:
 
-```eu,notest
+```eu
 # return: wrap a pure value as a do-nothing action
 random-ret(v, stream): { value: v, rest: stream }
 
@@ -382,7 +411,7 @@ The `do` monad (from `lib/do.eu`) combines them. It threads a
 `{ state, seed }` context alongside IO, so one `{ :do ... }` block can
 use every capability as a native `do.*` action. Import it with:
 
-```eu,notest
+```eu
 { import: "do.eu" }
 ```
 
@@ -402,7 +431,7 @@ come from `monad(do)`.
 
 ### Worked example
 
-```eu,notest
+```eu,io
 { import: "do.eu" }
 
 gather: { :do
@@ -452,11 +481,22 @@ The state monad's lens operators `=!` (set) and `%!` (modify) produce
 state actions, so they work inside a `do` block through the terse lift —
 no new operators:
 
-```eu,notest
-{ :do
+```eu,io
+{ import: ["do.eu", "state.eu"] }
+
+tally: { :do
   _: do.st(:count =! 0)
   _: do.st(:total %! (+ 1))
-}
+  state: do.get
+}.(state)
+
+` :main
+main: do.eval(tally, { state: { count: 5, total: 5 }, seed: random.stream(42) })
+```
+
+```yaml
+count: 0
+total: 6
 ```
 
 ### `:let` and `:for` compose by nesting
@@ -479,7 +519,7 @@ flat list of all the combinations.
 
 The simplest use — apply an expression to each element of a list:
 
-```eu,notest
+```eu
 { :for x: [1, 2, 3] }.(x * 2)    # => [2, 4, 6]
 ```
 
@@ -490,7 +530,7 @@ form scales better when the transformation involves multiple steps.
 
 Multiple bindings produce all combinations:
 
-```eu,notest
+```eu
 { :for x: [1, 2], y: [10, 20] }.(x + y)
 # => [11, 21, 12, 22]
 ```
@@ -499,7 +539,7 @@ Multiple bindings produce all combinations:
 
 Later bindings can depend on earlier ones:
 
-```eu,notest
+```eu
 { :for x: [1, 2, 3], y: [x, x * 10] }.(y)
 # => [1, 10, 2, 20, 3, 30]
 ```
@@ -510,14 +550,14 @@ Bind to a filtered singleton list — `[x] filter(pred?)` returns
 `[x]` when the predicate holds (continue) or `[]` when it doesn't
 (eliminate that branch):
 
-```eu,notest
+```eu
 { :for x: [1, 2, 3, 4, 5], _: [x] filter(> 3) }.(x)
 # => [4, 5]
 ```
 
 Filter and rebind in one step:
 
-```eu,notest
+```eu
 { :for x: [1, "two", 3], n: [x] filter(number?) }.(n * 10)
 # => [10, 30]
 ```
@@ -527,7 +567,7 @@ Filter and rebind in one step:
 Without an explicit return expression, the block synthesises a list
 of blocks from the non-underscore bindings:
 
-```eu,notest
+```eu
 { :for x: [:a, :b], y: [1, 2] }
 # => [{x: :a, y: 1}, {x: :a, y: 2}, {x: :b, y: 1}, {x: :b, y: 2}]
 ```
@@ -537,14 +577,15 @@ of blocks from the non-underscore bindings:
 The list monad's `bind` is `mapcat` (flatMap) and `return` wraps a
 value in a singleton list:
 
-```eu,notest
+<!-- notest: definitions from the prelude, for reference -->
+```text,notest
 for.bind(m, f): m mapcat(f)
 for.return(v): [v]
 ```
 
 `for.sequence` produces cartesian products of lists:
 
-```eu,notest
+```eu
 for.sequence[[1, 2], [3, 4]]
 # => [[1, 3], [1, 4], [2, 3], [2, 4]]
 ```
@@ -573,7 +614,7 @@ example: id-monad.map-m(inc, [1, 2, 3])
 A more useful example — a "maybe" monad where `null` short-circuits
 the computation:
 
-```eu,notest
+```eu
 ` :suppress
 maybe-return(v): v
 
@@ -586,7 +627,7 @@ maybe: monad{bind: maybe-bind, return: maybe-return}
 safe-head(xs): if(xs nil?, null, xs head)
 
 # Chain operations that may return null — short-circuits on first null
-result: maybe.bind(safe-head([]), inc)   # => null (list was empty)
+result: maybe.bind(safe-head([]), inc)   # => null
 ok:     maybe.bind(safe-head([42]), inc) # => 43
 ```
 
@@ -599,6 +640,9 @@ element type (e.g. `io` uses `IO(a)`, `for` uses `[a]`), the checker
 infers the types of bound variables automatically and warns if a binding
 RHS has the wrong type.
 
+<!-- doctest file=file.eu
+a: 1
+-->
 ```sh
 eu check file.eu          # reports type warnings in monadic blocks
 eu check file.eu --strict # treats type warnings as errors
