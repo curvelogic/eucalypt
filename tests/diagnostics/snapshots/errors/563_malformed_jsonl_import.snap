@@ -8,7 +8,7 @@ exit: 1
 errors: 1
 warnings: 0
 code: -
-primary: user tests/harness/errors/testdata/malformed_line.jsonl:3:10
+primary: user tests/harness/errors/testdata/malformed_line.jsonl:3:9
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
@@ -19,7 +19,7 @@ prelude-excerpt-lines: 0
 rust-panic: no
 --- stderr ---
 error: invalid jsonl: invalid JSON on line 3
-  ┌─ tests/harness/errors/testdata/malformed_line.jsonl:3:10
+  ┌─ tests/harness/errors/testdata/malformed_line.jsonl:3:9
   │
 3 │   {"é": [}
-  │          ^
+  │         ^

@@ -348,10 +348,9 @@ t: !T
     #[cfg(not(target_arch = "wasm32"))] // proptest is not built for WASM
     mod round_trip {
         use super::*;
+        use granit_parser::{Event, Parser, ScalarStyle};
         use proptest::collection::vec;
         use proptest::prelude::*;
-        use yaml_rust2::parser::{Event, Parser};
-        use yaml_rust2::scanner::TScalarStyle;
 
         type Tags = Vec<(String, bool)>;
 
@@ -452,28 +451,29 @@ t: !T
         /// The events of `text`, and its tags, each with whether it is that of
         /// a scalar.
         fn read(text: &str) -> Result<(Vec<String>, Tags), String> {
-            let mut parser = Parser::new(text.chars());
             let (mut events, mut tags) = (vec![], vec![]);
-            loop {
-                let event = parser.next_token().map_err(|e| e.to_string())?.0;
+            for event in Parser::new_from_str(text) {
+                let event = event.map_err(|e| e.to_string())?.0;
                 let (event, tag, is_scalar) = match event {
-                    Event::Scalar(s, TScalarStyle::Plain, _, tag) => {
-                        (format!("plain {s}"), tag, true)
-                    }
-                    Event::Scalar(s, _, _, tag) => (format!("quoted {s}"), tag, true),
-                    Event::SequenceStart(_, tag) => ("[".to_string(), tag, false),
-                    Event::MappingStart(_, tag) => ("{".to_string(), tag, false),
-                    Event::SequenceEnd => ("]".to_string(), None, false),
-                    Event::MappingEnd => ("}".to_string(), None, false),
-                    Event::StreamEnd => return Ok((events, tags)),
+                    Event::Scalar {
+                        value, style, tag, ..
+                    } => match style {
+                        ScalarStyle::Plain { .. } => (format!("plain {value}"), tag, true),
+                        _ => (format!("quoted {value}"), tag, true),
+                    },
+                    Event::SequenceStart { tag, .. } => ("[".to_string(), tag, false),
+                    Event::MappingStart { tag, .. } => ("{".to_string(), tag, false),
+                    Event::SequenceEnd { .. } => ("]".to_string(), None, false),
+                    Event::MappingEnd { .. } => ("}".to_string(), None, false),
                     _ => continue,
                 };
                 events.push(event);
                 tags.extend(tag.map(|t| {
-                    let handle = t.handle.replace("tag:yaml.org,2002:", "!!");
-                    (format!("{handle}{}", t.suffix), is_scalar)
+                    let handle = t.handle().replace("tag:yaml.org,2002:", "!!");
+                    (format!("{handle}{}", t.suffix()), is_scalar)
                 }));
             }
+            Ok((events, tags))
         }
 
         proptest! {

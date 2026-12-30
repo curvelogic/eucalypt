@@ -664,7 +664,7 @@ impl CallGlobal0 for EmitDocEnd {}
 #[cfg(test)]
 mod tests {
     use super::is_yaml_tag;
-    use yaml_rust2::scanner::{Scanner, TokenType};
+    use granit_parser::{Event, Parser};
 
     #[test]
     fn a_yaml_tag_can_be_read_before_a_list() {
@@ -679,11 +679,10 @@ mod tests {
         ] {
             assert!(is_yaml_tag(tag), "{tag}");
             let text = format!("- {tag}\n  - 1\n");
-            let mut scanner = Scanner::new(text.chars());
-            let tokens: Vec<_> = scanner.by_ref().map(|t| t.1).collect();
-            assert!(scanner.get_error().is_none(), "{tag}: {tokens:?}");
-            let starts = |t: &&TokenType| matches!(t, TokenType::BlockSequenceStart);
-            assert_eq!(tokens.iter().filter(starts).count(), 2, "{tag}: {tokens:?}");
+            let events: Result<Vec<_>, _> = Parser::new_from_str(&text).collect();
+            let events = events.unwrap_or_else(|e| panic!("{tag}: {e}"));
+            let starts = |e: &&(Event, _)| matches!(e.0, Event::SequenceStart { .. });
+            assert_eq!(events.iter().filter(starts).count(), 2, "{tag}: {events:?}");
         }
     }
 

@@ -39,7 +39,7 @@ regex = "1.6.0"
 codespan = "0.11.1"
 codespan-reporting = "0.11.1"
 serde_json = { version = "1.0.129", features = ["float_roundtrip", "preserve_order"] }
-yaml-rust2 = { version = "0.13", default-features = false }
+granit-parser = { version = "3.1", default-features = false, features = ["error_messages"] }
 unicode-general-category = "1"
 unicode-bidi-mirroring = "0.4.0"
 unicode-width = "0.2"

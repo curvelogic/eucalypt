@@ -22,6 +22,9 @@ tests: {
   text-with-last-break: a-of(c"a: |\n  x\n") //= c"x\n"
   empty-text-at-end: a-of(c"a: |\n") //= ""
   tabs-in-json: (c"\t[\n\t1\n]" parse-as(:yaml)) //= [1]
+  tab-before-value: (c"\{\"a\":\t7\}" parse-as(:yaml)).a //= 7
+  quoted-in-brackets: (c"a:\n  b: [\n    '1'\n  ]\n" parse-as(:yaml)).a.b //= ["1"]
+  escape-pair: (c"\{\"a\": \"\\ud83d\\ude00\"\}" parse-as(:json)).a //= "😀"
   # eu-xind0.1: written without its point, this would be too large an integer
   large-float: ({ a: 10.0 ^ 20 } render-as(:yaml) parse-as(:yaml)).a //= 10.0 ^ 20
 }
