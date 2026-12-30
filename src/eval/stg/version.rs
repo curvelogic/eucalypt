@@ -14,10 +14,6 @@ use super::support::{machine_return_unit, str_arg};
 pub struct Requires;
 
 impl StgIntrinsic for Requires {
-    fn name(&self) -> &str {
-        "REQUIRES"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

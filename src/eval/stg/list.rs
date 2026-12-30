@@ -1,5 +1,6 @@
 //! List intrinsics
 
+use crate::eval::intrinsics::CustomWrapper;
 use crate::eval::machine::intrinsic::AbiClosure;
 use crate::{
     common::sourcemap::Smid,
@@ -18,13 +19,12 @@ use crate::{
 };
 
 use super::{
-    force::SeqNumList,
     support::{
         collect_numbers, list_of_any, machine_return_bool, machine_return_numbers, num_arg,
         wrong_type,
     },
     syntax::{
-        dsl::{app_bif, case, data, f, force, lambda, local, lref, t, value},
+        dsl::{app_bif, case, data, f, lambda, local, lref, t, value},
         LambdaForm,
     },
     tags::DataConstructor,
@@ -33,12 +33,8 @@ use super::{
 /// A constant for CONS
 pub struct Cons;
 
-impl StgIntrinsic for Cons {
-    fn name(&self) -> &str {
-        "CONS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Cons {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2, // [h t]
             data(DataConstructor::ListCons.tag(), vec![lref(0), lref(1)]),
@@ -46,32 +42,28 @@ impl StgIntrinsic for Cons {
     }
 }
 
+impl StgIntrinsic for Cons {}
+
 impl CallGlobal2 for Cons {}
 
 /// A constant for NIL
 pub struct Nil;
 
-impl StgIntrinsic for Nil {
-    fn name(&self) -> &str {
-        "NIL"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Nil {
+    fn custom_wrapper(&self) -> LambdaForm {
         value(data(DataConstructor::ListNil.tag(), vec![]))
     }
 }
+
+impl StgIntrinsic for Nil {}
 
 impl Const for Nil {}
 
 /// (Unsafe) list TAIL
 pub struct Tail;
 
-impl StgIntrinsic for Tail {
-    fn name(&self) -> &str {
-        "TAIL"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Tail {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             case(
@@ -85,7 +77,9 @@ impl StgIntrinsic for Tail {
             ),
         )
     }
+}
 
+impl StgIntrinsic for Tail {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -103,12 +97,8 @@ impl CallGlobal1 for Tail {}
 /// (Unsafe) list HEAD
 pub struct Head;
 
-impl StgIntrinsic for Head {
-    fn name(&self) -> &str {
-        "HEAD"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Head {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             case(
@@ -122,7 +112,9 @@ impl StgIntrinsic for Head {
             ),
         )
     }
+}
 
+impl StgIntrinsic for Head {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -145,10 +137,6 @@ impl CallGlobal1 for Head {}
 pub struct HeadEmptyErr;
 
 impl StgIntrinsic for HeadEmptyErr {
-    fn name(&self) -> &str {
-        "HEAD_EMPTY_ERR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -166,10 +154,6 @@ impl StgIntrinsic for HeadEmptyErr {
 pub struct TailEmptyErr;
 
 impl StgIntrinsic for TailEmptyErr {
-    fn name(&self) -> &str {
-        "TAIL_EMPTY_ERR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -192,18 +176,16 @@ impl CallGlobal0 for TailEmptyErr {}
 ///   `case xs of Nil → True | _ → False`
 pub struct NilP;
 
-impl StgIntrinsic for NilP {
-    fn name(&self) -> &str {
-        "NILP"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for NilP {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             case(local(0), vec![(DataConstructor::ListNil.tag(), t())], f()),
         )
     }
 }
+
+impl StgIntrinsic for NilP {}
 
 impl CallGlobal1 for NilP {}
 
@@ -213,10 +195,6 @@ impl CallGlobal1 for NilP {}
 pub struct IsList;
 
 impl StgIntrinsic for IsList {
-    fn name(&self) -> &str {
-        "ISLIST"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -245,10 +223,6 @@ impl CallGlobal1 for IsList {}
 pub struct IsNumber;
 
 impl StgIntrinsic for IsNumber {
-    fn name(&self) -> &str {
-        "ISNUMBER"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -274,10 +248,6 @@ impl CallGlobal1 for IsNumber {}
 pub struct IsString;
 
 impl StgIntrinsic for IsString {
-    fn name(&self) -> &str {
-        "ISSTRING"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -303,10 +273,6 @@ impl CallGlobal1 for IsString {}
 pub struct IsSymbol;
 
 impl StgIntrinsic for IsSymbol {
-    fn name(&self) -> &str {
-        "ISSYMBOL"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -331,10 +297,6 @@ impl CallGlobal1 for IsSymbol {}
 pub struct IsBool;
 
 impl StgIntrinsic for IsBool {
-    fn name(&self) -> &str {
-        "ISBOOL"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -361,10 +323,6 @@ impl CallGlobal1 for IsBool {}
 pub struct IsTypeData;
 
 impl StgIntrinsic for IsTypeData {
-    fn name(&self) -> &str {
-        "ISTYPEDATA"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -390,10 +348,6 @@ impl CallGlobal1 for IsTypeData {}
 pub struct IsZdt;
 
 impl StgIntrinsic for IsZdt {
-    fn name(&self) -> &str {
-        "ISZDT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -420,22 +374,6 @@ impl CallGlobal1 for IsZdt {}
 pub struct SortNumList;
 
 impl StgIntrinsic for SortNumList {
-    fn name(&self) -> &str {
-        "SORT_NUM_LIST"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        let bif_index = self.bif_index();
-        lambda(
-            1, // [xs]
-            force(
-                SeqNumList.global(lref(0)),
-                // [concrete_list] [xs]
-                app_bif(bif_index, vec![lref(0)]),
-            ),
-        )
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -460,10 +398,6 @@ impl CallGlobal1 for SortNumList {}
 pub struct ListNth;
 
 impl StgIntrinsic for ListNth {
-    fn name(&self) -> &str {
-        "LIST.NTH"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -540,10 +474,6 @@ pub(crate) fn nth_cell(
 pub struct ListDrop;
 
 impl StgIntrinsic for ListDrop {
-    fn name(&self) -> &str {
-        "LIST.DROP"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -586,7 +516,6 @@ impl CallGlobal2 for ListDrop {}
 pub mod tests {
     use super::*;
     use crate::eval::stg::{
-        boolean::{False, True},
         runtime::Runtime,
         syntax::{dsl::*, StgSyn},
         testing,
@@ -595,14 +524,7 @@ pub mod tests {
     use std::rc::Rc;
 
     fn runtime() -> Box<dyn Runtime> {
-        testing::runtime(vec![
-            Box::new(IsNumber),
-            Box::new(IsString),
-            Box::new(IsSymbol),
-            Box::new(IsZdt),
-            Box::new(True),
-            Box::new(False),
-        ])
+        testing::runtime()
     }
 
     fn eval_bool(syntax: Rc<StgSyn>) -> Option<bool> {

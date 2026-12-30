@@ -13,28 +13,16 @@ use crate::eval::{
     types::IntrinsicType,
 };
 
-use super::{
-    support::{
-        boxed_value, closure_to_element, collect_num_list, data_list_arg, index_value,
-        machine_return_heap_vec, machine_return_num, machine_return_vec, num_arg,
-        set_primitive_to_native, vec_arg,
-    },
-    syntax::LambdaForm,
-    wrap::{wrap_prepared, Prepare},
+use super::support::{
+    boxed_value, closure_to_element, collect_num_list, data_list_arg, index_value,
+    machine_return_heap_vec, machine_return_num, machine_return_vec, num_arg,
+    set_primitive_to_native, vec_arg,
 };
 
 /// VEC.OF — convert a list of primitives to a vec.
 pub struct VecOf;
 
 impl StgIntrinsic for VecOf {
-    fn name(&self) -> &str {
-        "VEC.OF"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::List)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -65,10 +53,6 @@ impl CallGlobal1 for VecOf {}
 pub struct VecLen;
 
 impl StgIntrinsic for VecLen {
-    fn name(&self) -> &str {
-        "VEC.LEN"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -91,10 +75,6 @@ impl CallGlobal1 for VecLen {}
 pub struct VecNth;
 
 impl StgIntrinsic for VecNth {
-    fn name(&self) -> &str {
-        "VEC.NTH"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -132,10 +112,6 @@ impl CallGlobal2 for VecNth {}
 pub struct VecSlice;
 
 impl StgIntrinsic for VecSlice {
-    fn name(&self) -> &str {
-        "VEC.SLICE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -169,14 +145,6 @@ impl CallGlobal3 for VecSlice {}
 pub struct VecSample;
 
 impl StgIntrinsic for VecSample {
-    fn name(&self) -> &str {
-        "VEC.SAMPLE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(1, Prepare::Whnf), (0, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -210,14 +178,6 @@ impl CallGlobal2 for VecSample {}
 pub struct VecShuffle;
 
 impl StgIntrinsic for VecShuffle {
-    fn name(&self) -> &str {
-        "VEC.SHUFFLE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(1, Prepare::Whnf), (0, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -257,10 +217,6 @@ impl CallGlobal2 for VecShuffle {}
 pub struct VecToList;
 
 impl StgIntrinsic for VecToList {
-    fn name(&self) -> &str {
-        "VEC.TO_LIST"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

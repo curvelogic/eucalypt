@@ -1,5 +1,6 @@
 //! Block intrinsics
 
+use crate::eval::intrinsics::{CustomWrapper, IntrinsicIndex};
 use std::rc::Rc;
 
 use chrono::{DateTime, FixedOffset};
@@ -27,7 +28,6 @@ use super::constant::KEmptyList;
 use super::{
     eq::Eq,
     panic::Panic,
-    runtime::NativeVariant,
     support::{
         call, data_list_arg, machine_return_bool, machine_return_symbol_block_pair_closure_list,
     },
@@ -51,12 +51,8 @@ use super::{
 /// making the block calculates nothing.
 pub struct Block;
 
-impl StgIntrinsic for Block {
-    fn name(&self) -> &str {
-        "BLOCK"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Block {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         let kv_items = lambda(
@@ -111,6 +107,8 @@ impl StgIntrinsic for Block {
     }
 }
 
+impl StgIntrinsic for Block {}
+
 impl CallGlobal1 for Block {}
 
 /// DISTINCT_ENTRIES(packed)
@@ -158,10 +156,6 @@ impl EntryKey {
 }
 
 impl StgIntrinsic for DistinctEntries {
-    fn name(&self) -> &str {
-        "DISTINCT_ENTRIES"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -211,12 +205,8 @@ impl StgIntrinsic for DistinctEntries {
 /// BLOCK_PAIR or wrapping a list in a BLOCK_KV_LIST
 pub struct Kv;
 
-impl StgIntrinsic for Kv {
-    fn name(&self) -> &str {
-        "KV"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Kv {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         // Any list entry that is not exactly [key, value]: empty, one
@@ -268,6 +258,8 @@ impl StgIntrinsic for Kv {
     }
 }
 
+impl StgIntrinsic for Kv {}
+
 impl CallGlobal1 for Kv {}
 
 /// DEKV
@@ -275,12 +267,8 @@ impl CallGlobal1 for Kv {}
 /// Takes a block KV element and converts it to a [k, v] list
 pub struct Dekv;
 
-impl StgIntrinsic for Dekv {
-    fn name(&self) -> &str {
-        "DEKV"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Dekv {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         lambda(
@@ -314,6 +302,8 @@ impl StgIntrinsic for Dekv {
     }
 }
 
+impl StgIntrinsic for Dekv {}
+
 impl CallGlobal1 for Dekv {}
 
 /// ELEMENTS(block)
@@ -321,12 +311,8 @@ impl CallGlobal1 for Dekv {}
 /// Return block as list of [k, v] lists
 pub struct Elements;
 
-impl StgIntrinsic for Elements {
-    fn name(&self) -> &str {
-        "ELEMENTS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Elements {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         let map_list = lambda(
@@ -369,6 +355,8 @@ impl StgIntrinsic for Elements {
     }
 }
 
+impl StgIntrinsic for Elements {}
+
 impl CallGlobal1 for Elements {}
 
 /// MATCHES_KEY(pair, unboxed_sym)
@@ -376,12 +364,8 @@ impl CallGlobal1 for Elements {}
 /// Return true iff the key-value pair matches the provided key symbol
 pub struct MatchesKey;
 
-impl StgIntrinsic for MatchesKey {
-    fn name(&self) -> &str {
-        "MATCHES_KEY"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for MatchesKey {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
         lambda(
             2, // [pair unboxsym]
@@ -413,6 +397,8 @@ impl StgIntrinsic for MatchesKey {
     }
 }
 
+impl StgIntrinsic for MatchesKey {}
+
 impl CallGlobal2 for MatchesKey {}
 
 /// EXTRACT_VALUE
@@ -420,12 +406,8 @@ impl CallGlobal2 for MatchesKey {}
 /// If the argument is a block key value form, return the value.
 pub struct ExtractValue;
 
-impl StgIntrinsic for ExtractValue {
-    fn name(&self) -> &str {
-        "EXTRACT_VALUE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for ExtractValue {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
         lambda(
             1, // [pair]
@@ -459,6 +441,8 @@ impl StgIntrinsic for ExtractValue {
     }
 }
 
+impl StgIntrinsic for ExtractValue {}
+
 impl CallGlobal1 for ExtractValue {}
 
 /// EXTRACT_KEY(kv)
@@ -466,12 +450,8 @@ impl CallGlobal1 for ExtractValue {}
 /// If the argument is a block key value form, return the unboxed key symbol.
 pub struct ExtractKey;
 
-impl StgIntrinsic for ExtractKey {
-    fn name(&self) -> &str {
-        "EXTRACT_KEY"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for ExtractKey {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
         lambda(
             1, // [pair]
@@ -515,6 +495,8 @@ impl StgIntrinsic for ExtractKey {
     }
 }
 
+impl StgIntrinsic for ExtractKey {}
+
 impl CallGlobal1 for ExtractKey {}
 
 /// PACK_PAIR(kv)
@@ -523,12 +505,8 @@ impl CallGlobal1 for ExtractKey {}
 /// merge (so that the kv can be exposed again in the new block)
 pub struct PackPair;
 
-impl StgIntrinsic for PackPair {
-    fn name(&self) -> &str {
-        "PACK_PAIR"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for PackPair {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
         lambda(
             1, // [kv]
@@ -540,6 +518,8 @@ impl StgIntrinsic for PackPair {
     }
 }
 
+impl StgIntrinsic for PackPair {}
+
 impl CallGlobal1 for PackPair {}
 
 /// BLOCK_PAIR(kv)
@@ -547,12 +527,8 @@ impl CallGlobal1 for PackPair {}
 /// Force a KV into a block pair representation
 pub struct BlockPair;
 
-impl StgIntrinsic for BlockPair {
-    fn name(&self) -> &str {
-        "BLOCK_PAIR"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for BlockPair {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
         lambda(
             1, // [kv]
@@ -601,134 +577,28 @@ impl StgIntrinsic for BlockPair {
     }
 }
 
+impl StgIntrinsic for BlockPair {}
+
 impl CallGlobal1 for BlockPair {}
+
+/// Whether the key a lookup wrapper is given is boxed.
+enum NativeVariant {
+    Boxed,
+    Unboxed,
+}
 
 /// LOOKUPOR(key, default, obj) is lookup with default
 ///
 /// Delegates to a linear STG find loop.
-pub struct LookupOr(pub NativeVariant);
+pub struct LookupOr;
+
+impl CustomWrapper for LookupOr {
+    fn custom_wrapper(&self) -> LambdaForm {
+        lookup_or_wrapper(self.bif_index(), NativeVariant::Boxed)
+    }
+}
 
 impl StgIntrinsic for LookupOr {
-    fn name(&self) -> &str {
-        match self.0 {
-            NativeVariant::Boxed => "LOOKUPOR",
-            NativeVariant::Unboxed => "LOOKUPOR#",
-        }
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        use dsl::*;
-
-        let bif_index = self.bif_index();
-
-        let find = lambda(
-            4, // [list k d find]
-            case(
-                local(0),
-                vec![
-                    (
-                        DataConstructor::ListCons.tag(), // [h t] [list k d find]
-                        switch(
-                            MatchesKey.global(lref(0), lref(3)),
-                            vec![
-                                (
-                                    DataConstructor::BoolTrue.tag(),
-                                    // [h t] [list k d find]
-                                    ExtractValue.global(lref(0)),
-                                ),
-                                (
-                                    DataConstructor::BoolFalse.tag(),
-                                    app(lref(5), vec![lref(1), lref(3), lref(4), lref(5)]),
-                                ),
-                            ],
-                        ),
-                    ),
-                    (
-                        DataConstructor::ListNil.tag(), // [list k d] [find]
-                        local(2),
-                    ),
-                ],
-                call::bif::panic(str("bad block content")),
-            ),
-        );
-
-        // Use plain lambda (no annotation) so that the call-site annotation
-        // set by the Ann node wrapping LookupOr at compile time is preserved
-        // in self.annotation when the inner switch fires. This allows
-        // NoBranchForDataTag (raised when obj is not a block) to carry the
-        // user's source location rather than the synthetic LOOKUPOR# label.
-
-        lambda(
-            3, // [k d block]
-            switch(
-                local(2),
-                vec![(
-                    DataConstructor::Block.tag(),
-                    // [blocklist blockindex] [k d block]
-                    letrec_(
-                        vec![find], // [find] [blocklist blockindex] [k d block]
-                        match self.0 {
-                            NativeVariant::Unboxed => {
-                                // Try index lookup via BIF first
-                                // env: [find] [blocklist blockindex] [k d block]
-                                // BIF args: sym=L(3)=k, blocklist=L(1), blockindex=L(2), block=L(5)
-                                case(
-                                    app_bif(bif_index, vec![lref(3), lref(1), lref(2), lref(5)]),
-                                    vec![
-                                        (
-                                            DataConstructor::ListCons.tag(),
-                                            // [value _] [find] [blocklist blockindex] [k d block]
-                                            local(0),
-                                        ),
-                                        (
-                                            DataConstructor::ListNil.tag(),
-                                            // [] [find] [blocklist blockindex] [k d block]
-                                            app(lref(0), vec![lref(1), lref(3), lref(4), lref(0)]),
-                                        ),
-                                    ],
-                                    // fallback (native return — shouldn't happen)
-                                    // [native] [find] [blocklist blockindex] [k d block]
-                                    app(lref(1), vec![lref(2), lref(4), lref(5), lref(1)]),
-                                )
-                            }
-                            NativeVariant::Boxed => {
-                                unbox_sym(
-                                    local(3),
-                                    // [sym] [find] [blocklist blockindex] [k d block]
-                                    // BIF args: sym=L(0), blocklist=L(2), blockindex=L(3), block=L(6)
-                                    case(
-                                        app_bif(
-                                            bif_index,
-                                            vec![lref(0), lref(2), lref(3), lref(6)],
-                                        ),
-                                        vec![
-                                            (
-                                                DataConstructor::ListCons.tag(),
-                                                // [value _] [sym] [find] [blocklist blockindex] [k d block]
-                                                local(0),
-                                            ),
-                                            (
-                                                DataConstructor::ListNil.tag(),
-                                                // [] [sym] [find] [blocklist blockindex] [k d block]
-                                                app(
-                                                    lref(1),
-                                                    vec![lref(2), lref(0), lref(5), lref(1)],
-                                                ),
-                                            ),
-                                        ],
-                                        // fallback (native return — shouldn't happen)
-                                        // [native] [sym] [find] [blocklist blockindex] [k d block]
-                                        app(lref(2), vec![lref(3), lref(1), lref(6), lref(2)]),
-                                    ),
-                                )
-                            }
-                        },
-                    ),
-                )],
-            ),
-        )
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -745,6 +615,139 @@ impl StgIntrinsic for LookupOr {
 
 impl CallGlobal3 for LookupOr {}
 
+/// LOOKUPOR#(key, default, obj): [`LookupOr`] for a key that is not boxed.
+pub struct LookupOrUnboxed;
+
+impl CustomWrapper for LookupOrUnboxed {
+    fn custom_wrapper(&self) -> LambdaForm {
+        lookup_or_wrapper(self.bif_index(), NativeVariant::Unboxed)
+    }
+}
+
+impl StgIntrinsic for LookupOrUnboxed {
+    fn execute(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        _emitter: &mut dyn Emitter,
+        _args: &[Ref],
+    ) -> Result<(), ExecutionError> {
+        // args: [sym_key, blocklist, blockindex, block]
+        //
+        // There is no block index, so always signal "use the find loop".
+        machine.return_closure_list(view, vec![])
+    }
+}
+
+impl CallGlobal3 for LookupOrUnboxed {}
+
+/// The wrapper of [`LookupOr`] and [`LookupOrUnboxed`], whose key comes as
+/// `key` says.
+fn lookup_or_wrapper(bif_index: IntrinsicIndex, key: NativeVariant) -> LambdaForm {
+    use dsl::*;
+
+    let find = lambda(
+        4, // [list k d find]
+        case(
+            local(0),
+            vec![
+                (
+                    DataConstructor::ListCons.tag(), // [h t] [list k d find]
+                    switch(
+                        MatchesKey.global(lref(0), lref(3)),
+                        vec![
+                            (
+                                DataConstructor::BoolTrue.tag(),
+                                // [h t] [list k d find]
+                                ExtractValue.global(lref(0)),
+                            ),
+                            (
+                                DataConstructor::BoolFalse.tag(),
+                                app(lref(5), vec![lref(1), lref(3), lref(4), lref(5)]),
+                            ),
+                        ],
+                    ),
+                ),
+                (
+                    DataConstructor::ListNil.tag(), // [list k d] [find]
+                    local(2),
+                ),
+            ],
+            call::bif::panic(str("bad block content")),
+        ),
+    );
+
+    // Use plain lambda (no annotation) so that the call-site annotation
+    // set by the Ann node wrapping LookupOr at compile time is preserved
+    // in self.annotation when the inner switch fires. This allows
+    // NoBranchForDataTag (raised when obj is not a block) to carry the
+    // user's source location rather than the synthetic LOOKUPOR# label.
+
+    lambda(
+        3, // [k d block]
+        switch(
+            local(2),
+            vec![(
+                DataConstructor::Block.tag(),
+                // [blocklist blockindex] [k d block]
+                letrec_(
+                    vec![find], // [find] [blocklist blockindex] [k d block]
+                    match key {
+                        NativeVariant::Unboxed => {
+                            // Try index lookup via BIF first
+                            // env: [find] [blocklist blockindex] [k d block]
+                            // BIF args: sym=L(3)=k, blocklist=L(1), blockindex=L(2), block=L(5)
+                            case(
+                                app_bif(bif_index, vec![lref(3), lref(1), lref(2), lref(5)]),
+                                vec![
+                                    (
+                                        DataConstructor::ListCons.tag(),
+                                        // [value _] [find] [blocklist blockindex] [k d block]
+                                        local(0),
+                                    ),
+                                    (
+                                        DataConstructor::ListNil.tag(),
+                                        // [] [find] [blocklist blockindex] [k d block]
+                                        app(lref(0), vec![lref(1), lref(3), lref(4), lref(0)]),
+                                    ),
+                                ],
+                                // fallback (native return — shouldn't happen)
+                                // [native] [find] [blocklist blockindex] [k d block]
+                                app(lref(1), vec![lref(2), lref(4), lref(5), lref(1)]),
+                            )
+                        }
+                        NativeVariant::Boxed => {
+                            unbox_sym(
+                                local(3),
+                                // [sym] [find] [blocklist blockindex] [k d block]
+                                // BIF args: sym=L(0), blocklist=L(2), blockindex=L(3), block=L(6)
+                                case(
+                                    app_bif(bif_index, vec![lref(0), lref(2), lref(3), lref(6)]),
+                                    vec![
+                                        (
+                                            DataConstructor::ListCons.tag(),
+                                            // [value _] [sym] [find] [blocklist blockindex] [k d block]
+                                            local(0),
+                                        ),
+                                        (
+                                            DataConstructor::ListNil.tag(),
+                                            // [] [sym] [find] [blocklist blockindex] [k d block]
+                                            app(lref(1), vec![lref(2), lref(0), lref(5), lref(1)]),
+                                        ),
+                                    ],
+                                    // fallback (native return — shouldn't happen)
+                                    // [native] [sym] [find] [blocklist blockindex] [k d block]
+                                    app(lref(2), vec![lref(3), lref(1), lref(6), lref(2)]),
+                                ),
+                            )
+                        }
+                    },
+                ),
+            )],
+        ),
+    )
+}
+
 /// SAFE_LOOKUP(obj, k) — safe key lookup with null propagation.
 ///
 /// Returns the value at key `k` if `obj` is a block containing `k`,
@@ -752,14 +755,10 @@ impl CallGlobal3 for LookupOr {}
 /// `null` or any non-block value, returns `null` rather than erroring.
 ///
 /// Delegates to the STG-level find loop, same as `LookupOr`.
-pub struct SafeLookup(pub NativeVariant);
+pub struct SafeLookup;
 
-impl StgIntrinsic for SafeLookup {
-    fn name(&self) -> &str {
-        "SAFE_LOOKUP"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for SafeLookup {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         let bif_index = self.bif_index();
@@ -810,69 +809,41 @@ impl StgIntrinsic for SafeLookup {
                     letrec_(
                         vec![find], // [find] [blocklist blockindex] [obj k]
                         // L(0)=find, L(1)=blocklist, L(2)=blockindex, L(3)=obj, L(4)=k
-                        match self.0 {
-                            NativeVariant::Unboxed => {
-                                // k is already an unboxed sym (L(4))
-                                // BIF args: sym=L(4), blocklist=L(1), blockindex=L(2), block=L(3)
-                                case(
-                                    app_bif(bif_index, vec![lref(4), lref(1), lref(2), lref(3)]),
-                                    vec![
-                                        (
-                                            DataConstructor::ListCons.tag(),
-                                            // [value _] [find] [blocklist blockindex] [obj k]
-                                            local(0),
-                                        ),
-                                        (
-                                            DataConstructor::ListNil.tag(),
-                                            // [] [find] [blocklist blockindex] [obj k]
-                                            // call find(blocklist, k, find)
-                                            app(lref(0), vec![lref(1), lref(4), lref(0)]),
-                                        ),
-                                    ],
-                                    // fallback (native return — shouldn't happen)
-                                    // [native] [find] [blocklist blockindex] [obj k]
-                                    app(lref(1), vec![lref(2), lref(5), lref(1)]),
-                                )
-                            }
-                            NativeVariant::Boxed => {
-                                // k is a boxed sym at L(4); unbox it first
-                                unbox_sym(
-                                    local(4),
-                                    // [sym] [find] [blocklist blockindex] [obj k]
-                                    // L(0)=sym, L(1)=find, L(2)=blocklist, L(3)=blockindex, L(4)=obj, L(5)=k
-                                    // BIF args: sym=L(0), blocklist=L(2), blockindex=L(3), block=L(4)
-                                    case(
-                                        app_bif(
-                                            bif_index,
-                                            vec![lref(0), lref(2), lref(3), lref(4)],
-                                        ),
-                                        vec![
-                                            (
-                                                DataConstructor::ListCons.tag(),
-                                                // [value _] [sym] [find] [blocklist blockindex] [obj k]
-                                                local(0),
-                                            ),
-                                            (
-                                                DataConstructor::ListNil.tag(),
-                                                // [] [sym] [find] [blocklist blockindex] [obj k]
-                                                // call find(blocklist, sym, find)
-                                                app(lref(1), vec![lref(2), lref(0), lref(1)]),
-                                            ),
-                                        ],
-                                        // fallback (native return — shouldn't happen)
-                                        // [native] [sym] [find] [blocklist blockindex] [obj k]
-                                        app(lref(2), vec![lref(3), lref(1), lref(2)]),
+                        // k is a boxed sym at L(4); unbox it first
+                        unbox_sym(
+                            local(4),
+                            // [sym] [find] [blocklist blockindex] [obj k]
+                            // L(0)=sym, L(1)=find, L(2)=blocklist, L(3)=blockindex, L(4)=obj, L(5)=k
+                            // BIF args: sym=L(0), blocklist=L(2), blockindex=L(3), block=L(4)
+                            case(
+                                app_bif(bif_index, vec![lref(0), lref(2), lref(3), lref(4)]),
+                                vec![
+                                    (
+                                        DataConstructor::ListCons.tag(),
+                                        // [value _] [sym] [find] [blocklist blockindex] [obj k]
+                                        local(0),
                                     ),
-                                )
-                            }
-                        },
+                                    (
+                                        DataConstructor::ListNil.tag(),
+                                        // [] [sym] [find] [blocklist blockindex] [obj k]
+                                        // call find(blocklist, sym, find)
+                                        app(lref(1), vec![lref(2), lref(0), lref(1)]),
+                                    ),
+                                ],
+                                // fallback (native return — shouldn't happen)
+                                // [native] [sym] [find] [blocklist blockindex] [obj k]
+                                app(lref(2), vec![lref(3), lref(1), lref(2)]),
+                            ),
+                        ),
                     ),
                 )],
                 unit(), // non-block (including null): return null
             ),
         )
     }
+}
 
+impl StgIntrinsic for SafeLookup {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -893,12 +864,8 @@ impl CallGlobal2 for SafeLookup {}
 /// LOOKUP(k, block)
 pub struct Lookup;
 
-impl StgIntrinsic for Lookup {
-    fn name(&self) -> &str {
-        "LOOKUP"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Lookup {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         lambda(
@@ -909,12 +876,14 @@ impl StgIntrinsic for Lookup {
                 let_(
                     vec![thunk(LookupFail.global(lref(0), lref(2)))],
                     // [fail] [sym] [k block]
-                    LookupOr(NativeVariant::Unboxed).global(lref(1), lref(0), lref(3)),
+                    LookupOrUnboxed.global(lref(1), lref(0), lref(3)),
                 ),
             ),
         )
     }
 }
+
+impl StgIntrinsic for Lookup {}
 
 impl CallGlobal2 for Lookup {}
 
@@ -924,12 +893,8 @@ impl CallGlobal2 for Lookup {}
 /// suggestions based on edit distance from the block's actual keys.
 pub struct LookupFail;
 
-impl StgIntrinsic for LookupFail {
-    fn name(&self) -> &str {
-        "LOOKUP_FAIL"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for LookupFail {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         // Use plain lambda (no annotation) so the call-site annotation
@@ -946,7 +911,9 @@ impl StgIntrinsic for LookupFail {
             ),
         )
     }
+}
 
+impl StgIntrinsic for LookupFail {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1241,18 +1208,14 @@ fn deconstruct(
     Ok((sym, value))
 }
 
-impl StgIntrinsic for Merge {
-    fn name(&self) -> &str {
-        "MERGE"
-    }
-
+impl CustomWrapper for Merge {
     /// Expose the two lists to the intrinsic, preserving metadata.
     ///
     /// Uses `demeta` to capture metadata from both operands before
     /// pattern-matching blocks, then re-attaches the correct metadata
     /// to the merged result. For shallow merge, RHS metadata wins when
     /// both operands carry metadata.
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         // merge_core: lambda(2, [l_blk, r_blk]) — merges two bare blocks
@@ -1349,7 +1312,9 @@ impl StgIntrinsic for Merge {
             ),
         )
     }
+}
 
+impl StgIntrinsic for Merge {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1395,10 +1360,6 @@ impl CallGlobal2 for Merge {}
 pub struct MergeFast;
 
 impl StgIntrinsic for MergeFast {
-    fn name(&self) -> &str {
-        "MERGE_FAST"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1522,13 +1483,9 @@ fn evaluated_entry_key(
 /// from r combined with those in l via fn(l, r)
 pub struct MergeWith;
 
-impl StgIntrinsic for MergeWith {
-    fn name(&self) -> &str {
-        "MERGEWITH"
-    }
-
+impl CustomWrapper for MergeWith {
     /// Expose the two lists to the intrinsic
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         let pair_items = lambda(
@@ -1589,7 +1546,9 @@ impl StgIntrinsic for MergeWith {
             ),
         )
     }
+}
 
+impl StgIntrinsic for MergeWith {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1637,17 +1596,13 @@ impl CallGlobal3 for MergeWith {}
 /// semantics ("`r` over `l`").
 pub struct DeepMerge;
 
-impl StgIntrinsic for DeepMerge {
-    fn name(&self) -> &str {
-        "DEEPMERGE"
-    }
-
+impl CustomWrapper for DeepMerge {
     /// Deep merge operation, preserving metadata from both operands.
     ///
     /// Uses `demeta` to capture metadata from both operands before
     /// pattern-matching blocks. RHS metadata wins when both carry metadata.
     /// Sub-block values are still recursively deep-merged (via MergeWith).
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+    fn custom_wrapper(&self) -> LambdaForm {
         use dsl::*;
 
         // merge_deep_core: lambda(2, [l_blk, r_blk]) — deep-merges two bare
@@ -1662,7 +1617,7 @@ impl StgIntrinsic for DeepMerge {
                         local(3), // r_blk in [lcons lindex l_blk r_blk]
                         vec![(
                             DataConstructor::Block.tag(), // [rcons rindex lcons lindex l_blk r_blk]
-                            MergeWith.global(lref(4), lref(5), gref(self.index())),
+                            MergeWith.global(lref(4), lref(5), self.gref()),
                         )],
                         // r not block: return r_whnf
                         local(0),
@@ -1719,6 +1674,8 @@ impl StgIntrinsic for DeepMerge {
     }
 }
 
+impl StgIntrinsic for DeepMerge {}
+
 impl CallGlobal3 for DeepMerge {}
 
 /// ISBLOCK(value)
@@ -1727,10 +1684,6 @@ impl CallGlobal3 for DeepMerge {}
 pub struct IsBlock;
 
 impl StgIntrinsic for IsBlock {
-    fn name(&self) -> &str {
-        "ISBLOCK"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -1778,30 +1731,10 @@ pub fn panic_key_not_found(key: &str) -> Rc<StgSyn> {
 pub mod tests {
 
     use super::*;
-    use crate::eval::stg::{
-        boolean::{False, True},
-        constant::KEmptyList,
-        eq::Eq,
-        panic::Panic,
-        runtime::Runtime,
-        syntax::dsl::*,
-        testing,
-    };
+    use crate::eval::stg::{constant::KEmptyList, runtime::Runtime, syntax::dsl::*, testing};
 
     pub fn runtime() -> Box<dyn Runtime> {
-        testing::runtime(vec![
-            Box::new(Block),
-            Box::new(Kv),
-            Box::new(MatchesKey),
-            Box::new(ExtractValue),
-            Box::new(LookupOr(NativeVariant::Boxed)),
-            Box::new(LookupOr(NativeVariant::Unboxed)),
-            Box::new(Panic),
-            Box::new(Eq),
-            Box::new(KEmptyList),
-            Box::new(True),
-            Box::new(False),
-        ])
+        testing::runtime()
     }
 
     #[test]
@@ -1930,7 +1863,7 @@ pub mod tests {
         let default_idx = bindings.len();
         bindings.push(value(box_str("fail")));
         let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr(NativeVariant::Boxed).global(
+        bindings.push(value(LookupOr.global(
             lref(key_idx),
             lref(default_idx),
             lref(block_idx),
@@ -1962,7 +1895,7 @@ pub mod tests {
         let default_idx = bindings.len();
         bindings.push(value(box_str("fail")));
         let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr(NativeVariant::Boxed).global(
+        bindings.push(value(LookupOr.global(
             lref(key_idx),
             lref(default_idx),
             lref(block_idx),
@@ -1994,7 +1927,7 @@ pub mod tests {
         let default_idx = bindings.len();
         bindings.push(value(box_str("fail")));
         let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr(NativeVariant::Boxed).global(
+        bindings.push(value(LookupOr.global(
             lref(key_idx),
             lref(default_idx),
             lref(block_idx),
@@ -2025,7 +1958,7 @@ pub mod tests {
         let default_idx = bindings.len();
         bindings.push(value(box_str("default-value")));
         let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr(NativeVariant::Boxed).global(
+        bindings.push(value(LookupOr.global(
             lref(key_idx),
             lref(default_idx),
             lref(block_idx),
@@ -2056,7 +1989,7 @@ pub mod tests {
         let default_idx = bindings.len();
         bindings.push(value(box_str("default-value")));
         let lookup_idx = bindings.len();
-        bindings.push(value(LookupOr(NativeVariant::Boxed).global(
+        bindings.push(value(LookupOr.global(
             lref(key_idx),
             lref(default_idx),
             lref(block_idx),
@@ -2107,7 +2040,7 @@ pub mod tests {
                 )),
                 value(box_sym("k1")),
                 value(box_str("fail")),
-                value(LookupOr(NativeVariant::Boxed).global(lref(9), lref(10), lref(8))),
+                value(LookupOr.global(lref(9), lref(10), lref(8))),
             ],
             case(
                 local(11),

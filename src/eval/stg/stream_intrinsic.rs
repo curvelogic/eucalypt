@@ -32,10 +32,6 @@ use super::{
 pub struct ProducerNext;
 
 impl StgIntrinsic for ProducerNext {
-    fn name(&self) -> &str {
-        "PRODUCER_NEXT"
-    }
-
     /// Disable wrapper inlining — the side-effecting nature of producer
     /// advancement means the Bif node must not be duplicated by the
     /// compiler's `ProtoInline` substitution.

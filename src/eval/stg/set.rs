@@ -10,22 +10,19 @@
 
 use std::collections::HashMap;
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::{
-        emit::Emitter,
-        error::ExecutionError,
-        machine::intrinsic::{
-            AbiClosure, CallGlobal0, CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic,
-        },
-        memory::{
-            dict::{Dict, DictKey, DictKeyList, Tree},
-            mutator::MutatorHeapView,
-            set::{set_unit, HeapSet},
-            syntax::Ref,
-        },
-        types::IntrinsicType,
+use crate::eval::{
+    emit::Emitter,
+    error::ExecutionError,
+    machine::intrinsic::{
+        AbiClosure, CallGlobal0, CallGlobal1, CallGlobal2, IntrinsicMachine, StgIntrinsic,
     },
+    memory::{
+        dict::{Dict, DictKey, DictKeyList, Tree},
+        mutator::MutatorHeapView,
+        set::{set_unit, HeapSet},
+        syntax::Ref,
+    },
+    types::IntrinsicType,
 };
 
 use super::{
@@ -34,19 +31,7 @@ use super::{
         closure_to_element, data_list_arg, machine_return_bool, machine_return_num,
         machine_return_set, native_to_element, set_arg, set_value,
     },
-    syntax::LambdaForm,
-    wrap::{wrap_prepared, Prepare},
 };
-
-/// Create a wrapper for a 2-arg set intrinsic that forces arg 1 (the set)
-/// and deep-forces arg 0 (the element) with `seqKey`, the dict's key
-/// forcing: a boxed scalar comes back forced and unboxed, and a list is
-/// rebuilt with every element deep-forced, so a list element (design note
-/// OPEN 8) reaches `execute` fully evaluated. Anything else arrives at
-/// WHNF, for `execute` to reject.
-fn element_set_wrapper(intrinsic: &dyn StgIntrinsic) -> LambdaForm {
-    wrap_prepared(intrinsic, &[(1, Prepare::Whnf), (0, Prepare::Key)])
-}
 
 /// The deepest nesting accepted in a list element, as for dict keys.
 const MAX_ELEMENT_DEPTH: usize = MAX_KEY_DEPTH;
@@ -126,10 +111,6 @@ fn arg_to_set_key(
 pub struct SetEmpty;
 
 impl StgIntrinsic for SetEmpty {
-    fn name(&self) -> &str {
-        "SET.EMPTY"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -147,14 +128,6 @@ impl CallGlobal0 for SetEmpty {}
 pub struct SetOf;
 
 impl StgIntrinsic for SetOf {
-    fn name(&self) -> &str {
-        "SET.OF"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(0, Prepare::Key)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -182,10 +155,6 @@ impl CallGlobal1 for SetOf {}
 pub struct SetToList;
 
 impl StgIntrinsic for SetToList {
-    fn name(&self) -> &str {
-        "SET.TO_LIST"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -215,14 +184,6 @@ impl CallGlobal1 for SetToList {}
 pub struct SetAdd;
 
 impl StgIntrinsic for SetAdd {
-    fn name(&self) -> &str {
-        "SET.ADD"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        element_set_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -244,14 +205,6 @@ impl CallGlobal2 for SetAdd {}
 pub struct SetRemove;
 
 impl StgIntrinsic for SetRemove {
-    fn name(&self) -> &str {
-        "SET.REMOVE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        element_set_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -277,14 +230,6 @@ impl CallGlobal2 for SetRemove {}
 pub struct SetContains;
 
 impl StgIntrinsic for SetContains {
-    fn name(&self) -> &str {
-        "SET.CONTAINS"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        element_set_wrapper(self)
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -316,10 +261,6 @@ impl CallGlobal2 for SetContains {}
 pub struct SetSize;
 
 impl StgIntrinsic for SetSize {
-    fn name(&self) -> &str {
-        "SET.SIZE"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -339,10 +280,6 @@ impl CallGlobal1 for SetSize {}
 pub struct SetUnion;
 
 impl StgIntrinsic for SetUnion {
-    fn name(&self) -> &str {
-        "SET.UNION"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -368,10 +305,6 @@ impl CallGlobal2 for SetUnion {}
 pub struct SetIntersect;
 
 impl StgIntrinsic for SetIntersect {
-    fn name(&self) -> &str {
-        "SET.INTERSECT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -394,10 +327,6 @@ impl CallGlobal2 for SetIntersect {}
 pub struct SetDiff;
 
 impl StgIntrinsic for SetDiff {
-    fn name(&self) -> &str {
-        "SET.DIFF"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -425,14 +354,6 @@ impl CallGlobal2 for SetDiff {}
 pub struct SetSample;
 
 impl StgIntrinsic for SetSample {
-    fn name(&self) -> &str {
-        "SET.SAMPLE"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
-        wrap_prepared(self, &[(1, Prepare::Whnf), (0, Prepare::NumList)])
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -516,10 +437,6 @@ fn extremum(
 pub struct SetMin;
 
 impl StgIntrinsic for SetMin {
-    fn name(&self) -> &str {
-        "SET.MIN"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -537,10 +454,6 @@ impl CallGlobal1 for SetMin {}
 pub struct SetMax;
 
 impl StgIntrinsic for SetMax {
-    fn name(&self) -> &str {
-        "SET.MAX"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -559,10 +472,6 @@ impl CallGlobal1 for SetMax {}
 pub struct SetPopMin;
 
 impl StgIntrinsic for SetPopMin {
-    fn name(&self) -> &str {
-        "SET.POP_MIN"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -581,10 +490,6 @@ impl CallGlobal1 for SetPopMin {}
 pub struct SetPopMax;
 
 impl StgIntrinsic for SetPopMax {
-    fn name(&self) -> &str {
-        "SET.POP_MAX"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,

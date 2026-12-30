@@ -1,20 +1,21 @@
 //! Utility globals for forcing / evaluating / sequencing
 
-use crate::{
-    common::sourcemap::Smid,
-    eval::machine::intrinsic::{CallGlobal1, CallGlobal2, StgIntrinsic},
-};
+use crate::eval::intrinsics::CustomWrapper;
+use crate::eval::machine::intrinsic::{CallGlobal1, CallGlobal2, StgIntrinsic};
 
+#[cfg(test)]
+use crate::common::sourcemap::Smid;
 #[cfg(test)]
 use crate::eval::{
     emit::Emitter,
     error::ExecutionError,
+    intrinsics::TableRow,
     machine::intrinsic::IntrinsicMachine,
     memory::{mutator::MutatorHeapView, syntax::Ref},
 };
 
 #[cfg(test)]
-use super::syntax::dsl::app_bif;
+use super::{render::Saturated, syntax::dsl::app_bif};
 use super::{
     syntax::{
         dsl::{case, data, force, lambda, let_, local, lref, switch, unbox_num, unbox_str, value},
@@ -29,17 +30,15 @@ use super::{
 /// recursion through `b` runs in constant stack.
 pub struct Seq;
 
-impl StgIntrinsic for Seq {
-    fn name(&self) -> &str {
-        "SEQ"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for Seq {
+    fn custom_wrapper(&self) -> LambdaForm {
         // args: a = local(0), b = local(1); after the force the forced
         // value is local(0), so a = local(1), b = local(2).
         lambda(2, force(local(0), local(2)))
     }
 }
+
+impl StgIntrinsic for Seq {}
 
 impl CallGlobal2 for Seq {}
 
@@ -51,12 +50,8 @@ impl CallGlobal2 for Seq {}
 /// `DICT.MERGE_WITH_STRICT` to evaluate the combined values it stored.
 pub struct SeqListThen;
 
-impl StgIntrinsic for SeqListThen {
-    fn name(&self) -> &str {
-        "seqListThen"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for SeqListThen {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             2, // [xs r]
             switch(
@@ -77,17 +72,15 @@ impl StgIntrinsic for SeqListThen {
     }
 }
 
+impl StgIntrinsic for SeqListThen {}
+
 impl CallGlobal2 for SeqListThen {}
 
 /// seqStrList to evaluate and unbox lists of strings
 pub struct SeqStrList;
 
-impl StgIntrinsic for SeqStrList {
-    fn name(&self) -> &str {
-        "seqStrList"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for SeqStrList {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             switch(
@@ -116,17 +109,15 @@ impl StgIntrinsic for SeqStrList {
     }
 }
 
+impl StgIntrinsic for SeqStrList {}
+
 impl CallGlobal1 for SeqStrList {}
 
 /// seqNumList to evaluate and unbox lists of numbers
 pub struct SeqNumList;
 
-impl StgIntrinsic for SeqNumList {
-    fn name(&self) -> &str {
-        "seqNumList"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for SeqNumList {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             switch(
@@ -155,6 +146,8 @@ impl StgIntrinsic for SeqNumList {
     }
 }
 
+impl StgIntrinsic for SeqNumList {}
+
 impl CallGlobal1 for SeqNumList {}
 
 /// SeqList — deep-force a list of primitives, evaluating each element
@@ -171,12 +164,8 @@ impl CallGlobal1 for SeqNumList {}
 /// rather than just one.
 pub struct SeqList;
 
-impl StgIntrinsic for SeqList {
-    fn name(&self) -> &str {
-        "seqList"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for SeqList {
+    fn custom_wrapper(&self) -> LambdaForm {
         // Exactly mirrors SeqNumList/SeqStrList but handles all box types.
         //
         // For each cons cell [h, t]:
@@ -241,6 +230,8 @@ impl StgIntrinsic for SeqList {
     }
 }
 
+impl StgIntrinsic for SeqList {}
+
 impl CallGlobal1 for SeqList {}
 
 /// SeqKey — deep-force a dict key (eu-oaz72.21).
@@ -252,12 +243,8 @@ impl CallGlobal1 for SeqList {}
 /// forces anything but the key.
 pub struct SeqKey;
 
-impl StgIntrinsic for SeqKey {
-    fn name(&self) -> &str {
-        "seqKey"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for SeqKey {
+    fn custom_wrapper(&self) -> LambdaForm {
         // In a box branch: [inner] [x] → force inner → [forced] [inner] [x].
         let force_inner = force(local(0), local(0));
         lambda(
@@ -288,6 +275,8 @@ impl StgIntrinsic for SeqKey {
     }
 }
 
+impl StgIntrinsic for SeqKey {}
+
 impl CallGlobal1 for SeqKey {}
 
 /// SeqDictPairs — prepare `dict.of`'s list of `[key, value]` pairs
@@ -301,12 +290,8 @@ impl CallGlobal1 for SeqKey {}
 /// the intrinsic to reject with a `BadDictPair` error describing it.
 pub struct SeqDictPairs;
 
-impl StgIntrinsic for SeqDictPairs {
-    fn name(&self) -> &str {
-        "seqDictPairs"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for SeqDictPairs {
+    fn custom_wrapper(&self) -> LambdaForm {
         // A malformed element: rebuild `ListCons(element, rest)` where the
         // element is at `p` and the original tail at `t` (both env indices
         // before the recursive force pushes its result).
@@ -415,6 +400,8 @@ impl StgIntrinsic for SeqDictPairs {
     }
 }
 
+impl StgIntrinsic for SeqDictPairs {}
+
 impl CallGlobal1 for SeqDictPairs {}
 
 /// SeqSpine — force the SPINE of a list to its end (every `ListCons` cell's
@@ -444,12 +431,8 @@ impl CallGlobal1 for SeqDictPairs {}
 /// there is nothing to reconstruct.
 pub struct SeqSpine;
 
-impl StgIntrinsic for SeqSpine {
-    fn name(&self) -> &str {
-        "seqSpine"
-    }
-
-    fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+impl CustomWrapper for SeqSpine {
+    fn custom_wrapper(&self) -> LambdaForm {
         lambda(
             1,
             switch(
@@ -469,6 +452,8 @@ impl StgIntrinsic for SeqSpine {
     }
 }
 
+impl StgIntrinsic for SeqSpine {}
+
 impl CallGlobal1 for SeqSpine {}
 
 /// Force a thunk to weak head normal form from within an intrinsic.
@@ -478,22 +463,24 @@ impl CallGlobal1 for SeqSpine {}
 /// calls back into the machine at runtime via `IntrinsicMachine::force`.
 ///
 /// This is a test-only intrinsic, so it has no catalogue entry of its own: it
-/// takes the slot of `SATURATED`, which the runtimes that use it do not
-/// otherwise contain, and brings its own wrapper, which leaves the argument
-/// unevaluated.
+/// takes the slot of `SATURATED`, replacing it in the runtimes that use it, and
+/// brings its own wrapper, which leaves the argument unevaluated.
 #[cfg(test)]
 pub struct ForceWhnf;
 
 #[cfg(test)]
-impl StgIntrinsic for ForceWhnf {
-    fn name(&self) -> &str {
-        "SATURATED"
+impl TableRow for ForceWhnf {
+    fn index(&self) -> usize {
+        Saturated.index()
     }
 
     fn wrapper(&self, _annotation: Smid) -> LambdaForm {
         lambda(1, app_bif(self.bif_index(), vec![lref(0)]))
     }
+}
 
+#[cfg(test)]
+impl StgIntrinsic for ForceWhnf {
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -538,8 +525,7 @@ mod tests {
     /// this test.
     #[test]
     fn test_force_whnf_forces_arithmetic_thunk() {
-        use crate::eval::stg::arith::Add;
-        let rt = testing::runtime(vec![Box::new(ForceWhnf), Box::new(Add)]);
+        let rt = testing::runtime_with(Box::new(ForceWhnf));
 
         // letrec [
         //   add_thunk = ADD(num(3), num(4))  -- unevaluated arithmetic

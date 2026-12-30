@@ -1,7 +1,13 @@
-//! Intrinsic info
+//! The table of built-in functions, and what the compiler reads from it
 use crate::common::sourcemap::Smid;
 use crate::core::expr::{acore, core, RcExpr};
 use crate::eval::error::ExecutionError;
+use crate::eval::machine::intrinsic::StgIntrinsic;
+use crate::eval::stg::{
+    self,
+    syntax::LambdaForm,
+    wrap::{wrap, wrap_prepared, Prepare},
+};
 use crate::eval::types::*;
 
 pub struct Intrinsic {
@@ -45,1335 +51,395 @@ impl Intrinsic {
     }
 }
 
-lazy_static! {
-    static ref INTRINSICS: Vec<Intrinsic> = vec![
-        Intrinsic {
-            name: "LOOKUP", // allows str or sym?
-            ty: function(vec![block(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-        },
-        Intrinsic {
-            name: "LOOKUPOR", // boxed sym
-            ty: function(vec![block(), unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-        },
-        Intrinsic {
-            name: "RENDER",
-            ty: arrow(any(), unit()),
-            strict: vec![0],
-        },
-        Intrinsic {
-            name: "EMIT0",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "EMITT",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "EMITF",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "EMITx",
-            ty: function(vec![any(), unit()]).unwrap(),
-            strict: vec![0],
-        },
-        Intrinsic {
-            name: "IF",
-            ty: function(vec![bool_(), any(), any(), any()]).unwrap(),
-            strict: vec![0],
-            // The then- and else-branch (args 1 and 2) are each
-            // evaluated at most once — only the chosen branch is
-            // entered — so they don't benefit from Update
-            // continuations.  Marking them single-use prevents
-            // O(N) Update-continuation accumulation in tail-
-            // recursive conditionals.
-        },
-        Intrinsic {
-            name: "EQ",
-            ty: function(vec![any(), any(), bool_()]).unwrap(),
-            strict: vec![0, 1],
-        },
-    Intrinsic {
-            name: "NULL",
-            ty: unit(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "ADD",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "SUB",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "MUL",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "DIV",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "PANIC",
-            ty: function(vec![str_(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "BLOCK",
-            ty: function(vec![list(), block()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "KV", // KV can take block KV or list and return block KV
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "MATCHES_KEY",
-            ty: function(vec![unk(), sym(), bool_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "EXTRACT_VALUE", // can take any key-value form
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "AND",
-            ty: function(vec![bool_(), bool_(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "OR",
-            ty: function(vec![bool_(), bool_(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "NOT",
-            ty: function(vec![bool_(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "TRUE",
-            ty: bool_(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "FALSE",
-            ty: bool_(),
-            strict: vec![],
-    },
-        Intrinsic {
-            name: "RENDER_ITEMS",
-            ty: arrow(any(), unit()),
-            strict: vec![0],
-        },
-        Intrinsic {
-            name: "RENDER_BLOCK_ITEMS",
-            ty: arrow(any(), unit()),
-            strict: vec![0],
-        },
-        Intrinsic {
-            name: "RENDER_KV",
-            ty: arrow(any(), unit()),
-            strict: vec![0],
-         },
-        Intrinsic {
-            name: "EMIT[",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "EMIT]",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "EMIT{",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "EMIT}",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "SATURATED",
-            ty: arrow(any(), bool_()),
-            strict: vec![0],
-        },
-        Intrinsic {
-            name: "RENDER_DOC",
-            ty: arrow(any(), unit()),
-            strict: vec![0],
-        },
-        Intrinsic {
-            name: "EMIT<",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "EMIT>",
-            ty: unit(),
-            strict: vec![],
-        },
-        Intrinsic {
-            name: "LOOKUPOR#",
-            ty: function(vec![block(), unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-        },
-        Intrinsic {
-            name: "CONS",
-            ty: function(vec![any(), list(), list()]).unwrap(),
-            strict: vec![],
-        },
-    Intrinsic {
-            name: "NIL",
-            ty: list(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "HEAD",
-            ty: function(vec![list(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "TAIL",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "MERGE",
-            ty: function(vec![record(), record(), record()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "ELEMENTS",
-            ty: function(vec![record(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "META",
-            ty: function(vec![any(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "WITHMETA",
-            ty: function(vec![any(), any(), unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "LT",
-            ty: function(vec![num(), num(), bool_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "GT",
-            ty: function(vec![num(), num(), bool_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "LTE",
-            ty: function(vec![num(), num(), bool_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "GTE",
-            ty: function(vec![num(), num(), bool_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "MOD",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "FLOOR",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "CEILING",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "STR",
-            ty: function(vec![any(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SPLIT",
-            ty: function(vec![str_(), str_(), list()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "MATCH",
-            ty: function(vec![str_(), str_(), list()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "MATCHES",
-            ty: function(vec![str_(), str_(), list()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "JOIN",
-            ty: function(vec![list(), str_(), str_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "LETTERS",
-            ty: function(vec![str_(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "FMT",
-            ty: function(vec![any(), str_(), str_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "UPPER",
-            ty: function(vec![str_(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "LOWER",
-            ty: function(vec![str_(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SYM",
-            ty: function(vec![str_(), sym()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "seqStrList",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DEKV",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "EXTRACT_KEY", // can take any key-value form
-            ty: function(vec![unk(), sym()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "PACK_PAIR", // can take any key-value form
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "BLOCK_PAIR", // can take any key-value form
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "MERGEWITH",
-            ty: function(vec![record(), record(), unk(), record()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "DEEPMERGE",
-            ty: function(vec![any(), any(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "NUMPARSE",
-            ty: function(vec![str_(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ZDT",
-            ty: function(vec![num(), num(), num(), num(), num(), num(), str_(), zdt()]).unwrap(),
-            strict: vec![0, 1, 2, 3, 4, 5, 6],
-    },
-    Intrinsic {
-            name: "ZDT.FROM_EPOCH",
-            ty: function(vec![num(), zdt()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ZDT.FIELDS",
-            ty: function(vec![zdt(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "IFIELDS",
-            ty: function(vec![num(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ZDT.PARSE",
-            ty: function(vec![str_(), zdt()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ZDT.FORMAT",
-            ty: function(vec![zdt(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SUPPRESSES",
-            ty: function(vec![record(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "K[]",
-            ty: list(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "K{}",
-            ty: record(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "DQ",
-            ty: str_(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "EMITTAGx",
-            ty: function(vec![str_(), any(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "EMITTAG[",
-            ty: function(vec![str_(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "EMITTAG{",
-            ty: function(vec![str_(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "TAG",
-            ty: function(vec![record(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "REQUIRES",
-            ty: function(vec![str_(), unit()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "BASE64_ENCODE",
-            ty: function(vec![str_(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "BASE64_DECODE",
-            ty: function(vec![str_(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SHA256",
-            ty: function(vec![str_(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SET.EMPTY",
-            ty: unk(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "SET.OF",
-            ty: function(vec![list(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SET.TO_LIST",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SET.ADD",
-            ty: function(vec![unk(), any(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "SET.REMOVE",
-            ty: function(vec![unk(), any(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "SET.CONTAINS",
-            ty: function(vec![unk(), any(), bool_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "SET.SIZE",
-            ty: function(vec![unk(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SET.UNION",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "SET.INTERSECT",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "SET.DIFF",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ISBLOCK",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ISLIST",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "RAWMETA",
-            ty: function(vec![any(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "PRODUCER_NEXT",
-            ty: function(vec![num(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "LOOKUP_FAIL",
-            ty: function(vec![sym(), block(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "POW",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "PDIV",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "QUOT",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "REM",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "seqNumList",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SORT_NUM_LIST",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "GRAPH_UNION_FIND",
-            ty: function(vec![list(), num(), list()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "GRAPH_TOPO_SORT",
-            ty: function(vec![list(), num(), list()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "GRAPH_KRUSKAL_EDGES",
-            ty: function(vec![list(), num(), list()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "RUNNING_MAX",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "RUNNING_MIN",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "RUNNING_SUM",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "BITAND",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "BITOR",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "BITXOR",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "BITNOT",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SHL",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "SHR",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "POPCOUNT",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "CTZ",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "CLZ",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "LIST.NTH",
-            ty: function(vec![list(), num(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "LIST.DROP",
-            ty: function(vec![num(), list(), list()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.ZEROS",
-            ty: function(vec![list(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.FILL",
-            ty: function(vec![list(), num(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.FROM_FLAT",
-            ty: function(vec![list(), list(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.GET",
-            ty: function(vec![unk(), list(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.SET",
-            ty: function(vec![unk(), list(), num(), unk()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "ARRAY.SHAPE",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.RANK",
-            ty: function(vec![unk(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.LENGTH",
-            ty: function(vec![unk(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.TO_LIST",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.ISARRAY",
-            ty: function(vec![unk(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.TRANSPOSE",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.RESHAPE",
-            ty: function(vec![unk(), list(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.SLICE",
-            ty: function(vec![unk(), num(), num(), unk()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "ARRAY.ADD",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.SUB",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.MUL",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.DIV",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY_INDICES",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY_NEIGHBOURS",
-            ty: function(vec![list(), list(), num(), unk(), list()]).unwrap(),
-            strict: vec![0, 1, 2, 3],
-    },
-    Intrinsic {
-            name: "IO_RETURN",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "IO_BIND",
-            ty: function(vec![unk(), unk(), unk(), unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "IO_ACTION",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "RENDER_TO_STRING",
-            ty: function(vec![any(), sym(), str_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "PARSE_STRING",
-            ty: function(vec![sym(), str_(), any()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "STR_REPLACE",
-            ty: function(vec![str_(), str_(), str_(), str_()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "STR_CONTAINS",
-            ty: function(vec![str_(), str_(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "STR_TRIM",
-            ty: function(vec![str_(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DBG_REPR",
-            ty: function(vec![unk(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "EXPECT",
-            ty: function(vec![unk(), str_(), bool_(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "DBG",
-            ty: function(vec![str_(), str_(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "ISNUMBER",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ISSTRING",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ISSYMBOL",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ISBOOL",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ISTYPEDATA",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "VEC.OF",
-            ty: function(vec![list(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "VEC.LEN",
-            ty: function(vec![unk(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "VEC.NTH",
-            ty: function(vec![num(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "VEC.SLICE",
-            ty: function(vec![num(), num(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "VEC.SAMPLE",
-            ty: function(vec![list(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "VEC.SHUFFLE",
-            ty: function(vec![list(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "VEC.TO_LIST",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "OS",
-            ty: str_(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "ARCH",
-            ty: str_(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "SET.SAMPLE",
-            ty: function(vec![list(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "seqList",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SAFE_LOOKUP",
-            ty: function(vec![any(), any(), any()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "STREAM_NEW",
-            ty: function(vec![num(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "STREAM_VALUE",
-            ty: function(vec![unk(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "STREAM_ADVANCE",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "STREAM_FLOAT",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "STREAM_INT",
-            ty: function(vec![num(), unk(), list()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "STREAM_SPLIT",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "HEAD_EMPTY_ERR",
-            ty: function(vec![unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "TAIL_EMPTY_ERR",
-            ty: function(vec![unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "COND",
-            ty: function(vec![list(), any()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "CLAUSE",
-            ty: function(vec![any(), any(), any()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "NILP",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "TRACE_ENTRY",
-            // name_str -> args_list -> strict_bool -> body -> body
-            ty: function(vec![str_(), list(), bool_(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "TRACE_EXIT",
-            // name_str -> value -> strict_bool -> value
-            // value (arg 1) is NOT strict — kept lazy so peek mode works
-            ty: function(vec![str_(), unk(), bool_(), unk()]).unwrap(),
-            strict: vec![0, 2],
-    },
-    Intrinsic {
-            name: "TYPE_TO_DATA",
-            ty: function(vec![any(), any()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "TYPE_FROM_STRING",
-            ty: function(vec![str_(), any()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ISZDT",
-            ty: function(vec![any(), bool_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "CONTRACT_FAIL",
-            ty: function(vec![str_(), list(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            // par-map: sym -> (a -> b) -> [a] -> [b]. The leading symbol names
-            // the surface combinator (`:par-map`, `:par-sum`, ...) so a boundary
-            // error reports the one the user actually wrote — the reductions are
-            // prelude wrappers over this same primitive. Args 0 (the name) and 2
-            // (xs) are strict, so the wrapper forces the name and the spine head
-            // before the parallel driver runs.
-            name: "PARMAP",
-            ty: function(vec![sym(), any(), list(), list()]).unwrap(),
-            strict: vec![0, 2],
-    },
-    Intrinsic {
-            // Spine-only forcing sibling of seqList: walks a list to its end
-            // via the compile-time force DSL, without touching/unboxing
-            // element heads and without rebuilding. Used by PARMAP's own
-            // wrapper() to force xs's spine ahead of the parallel driver.
-            name: "seqSpine",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "seqKey",
-            ty: function(vec![any(), any()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "seqDictPairs",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.OF",
-            ty: function(vec![list(), dict_type()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.TO_LIST",
-            ty: function(vec![dict_type(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.GET",
-            ty: function(vec![any(), dict_type(), any()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "DICT.GET_OR",
-            ty: function(vec![any(), any(), dict_type(), any()]).unwrap(),
-            strict: vec![0, 2],
-    },
-    Intrinsic {
-            name: "DICT.ASSOC",
-            ty: function(vec![any(), any(), dict_type(), dict_type()]).unwrap(),
-            strict: vec![0, 2],
-    },
-    Intrinsic {
-            name: "DICT.DISSOC",
-            ty: function(vec![any(), dict_type(), dict_type()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "DICT.CONTAINS",
-            ty: function(vec![any(), dict_type(), bool_()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "DICT.SIZE",
-            ty: function(vec![dict_type(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.KEYS",
-            ty: function(vec![dict_type(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.VALUES",
-            ty: function(vec![dict_type(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.MIN",
-            ty: function(vec![dict_type(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.MAX",
-            ty: function(vec![dict_type(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.POP_MIN",
-            ty: function(vec![dict_type(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.POP_MAX",
-            ty: function(vec![dict_type(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.RANGE",
-            ty: function(vec![any(), any(), dict_type(), dict_type()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "DICT.UPDATE",
-            ty: function(vec![any(), any(), any(), dict_type(), dict_type()]).unwrap(),
-            strict: vec![0, 3],
-    },
-    Intrinsic {
-            name: "DICT.UPDATE_STRICT",
-            ty: function(vec![any(), any(), any(), dict_type(), dict_type()]).unwrap(),
-            strict: vec![0, 3],
-    },
-    Intrinsic {
-            name: "DICT.MERGE_WITH",
-            ty: function(vec![any(), dict_type(), dict_type(), dict_type()]).unwrap(),
-            strict: vec![1, 2],
-    },
-    Intrinsic {
-            name: "DICT.TO_BLOCK",
-            ty: function(vec![dict_type(), block()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "DICT.RENDER_VIEW",
-            ty: function(vec![any(), any()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "MULMOD",
-            ty: function(vec![num(), num(), num(), num()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "POWMOD",
-            ty: function(vec![num(), num(), num(), num()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic {
-            name: "MODINV",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "MD5",
-            ty: function(vec![str_(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "CODE_POINTS",
-            ty: function(vec![str_(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "FROM_CODE_POINTS",
-            ty: function(vec![list(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "CODE_POINT",
-            ty: function(vec![str_(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "OF_CODE_POINT",
-            ty: function(vec![num(), str_()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            // SEQ(a, b): force `a` to weak head normal form, return `b`.
-            // Strict in arg 0 only; `b` is entered in tail position, so
-            // it is demanded lazily-once (see analyse_demand).
-            name: "SEQ",
-            ty: function(vec![any(), any(), any()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            // MATCHES_WITH(s, re): all matches of `re` in `s` in one pass,
-            // each as [whole, g1, ...].
-            name: "MATCHES_WITH",
-            ty: function(vec![str_(), str_(), list()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            // DICT.MERGE_WITH_STRICT(f, a, b): as DICT.MERGE_WITH, with
-            // each combined value evaluated before the dict is returned.
-            name: "DICT.MERGE_WITH_STRICT",
-            ty: function(vec![any(), dict_type(), dict_type(), dict_type()]).unwrap(),
-            strict: vec![1, 2],
-    },
-    Intrinsic {
-            // seqListThen(xs, r): force each element of xs, then return r.
-            name: "seqListThen",
-            ty: function(vec![list(), any(), any()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "LN",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "LOG2",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "LOG10",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "EXP",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SQRT",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            // ILOG(b, n): exact integer floor logarithm.
-            name: "ILOG",
-            ty: function(vec![num(), num(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            // MERGE_FAST(lcons, rcons): internal fast path tried first by
-            // MERGE's wrapper (eu-5ehp6). Returns the merged entry list
-            // when both entry lists can be read without forcing anything,
-            // or Unit to send MERGE down its ordinary path. Never forces
-            // its arguments.
-            name: "MERGE_FAST",
-            ty: function(vec![list(), list(), unk()]).unwrap(),
-            strict: vec![],
-    },
-    Intrinsic {
-            name: "SET.MIN",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SET.MAX",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SET.POP_MIN",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "SET.POP_MAX",
-            ty: function(vec![unk(), list()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.OF",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.PUT",
-            ty: function(vec![num(), num(), unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1, 2, 3],
-    },
-    Intrinsic {
-            name: "ARRAY.SWAP",
-            ty: function(vec![num(), num(), num(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1, 2, 3],
-    },
-    Intrinsic {
-            name: "ARRAY.DIM",
-            ty: function(vec![num(), unk(), num()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.UNSTACK",
-            ty: function(vec![num(), unk(), list()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.STACK",
-            ty: function(vec![num(), list(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.CONCAT",
-            ty: function(vec![num(), list(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.EYE",
-            ty: function(vec![num(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            // ROUND(x): nearest integer, halves away from zero.
-            name: "ROUND",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            // TRUNC(x): integer part, truncating towards zero.
-            name: "TRUNC",
-            ty: function(vec![num(), num()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.SUM",
-            ty: function(vec![num(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.MAX",
-            ty: function(vec![num(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.MIN",
-            ty: function(vec![num(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.ARGMAX",
-            ty: function(vec![num(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.ARGMIN",
-            ty: function(vec![num(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.ABS",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.NEG",
-            ty: function(vec![unk(), unk()]).unwrap(),
-            strict: vec![0],
-    },
-    Intrinsic {
-            name: "ARRAY.DOT",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.MATMUL",
-            ty: function(vec![unk(), unk(), unk()]).unwrap(),
-            strict: vec![0, 1],
-    },
-    Intrinsic {
-            name: "ARRAY.CLOSE",
-            ty: function(vec![num(), unk(), unk(), bool_()]).unwrap(),
-            strict: vec![0, 1, 2],
-    },
-    Intrinsic { // 263
-            // DISTINCT_ENTRIES(packed): internal, for BLOCK's wrapper. The
-            // entries of a list packed with their keys, the later of any two
-            // with the same key.
-            name: "DISTINCT_ENTRIES",
-            ty: function(vec![list(), list()]).unwrap(),
-            strict: vec![],
-    },
-    ];
+/// What the table says of the built-in an implementation is for.
+///
+/// The [`intrinsics!`] table implements this for each implementation it
+/// lists, so one that is left out of the table does not compile.
+pub trait TableRow {
+    /// The position of its row, which is its global slot.
+    fn index(&self) -> usize;
+
+    /// The STG wrapper that prepares the arguments and calls it.
+    fn wrapper(&self, annotation: Smid) -> LambdaForm;
 }
 
-/// Find the index of the intrinisc with the specified name
+/// A wrapper written by hand, for a built-in the table marks `Custom`.
+pub trait CustomWrapper: StgIntrinsic {
+    fn custom_wrapper(&self) -> LambdaForm;
+}
+
+/// The wrapper the last column of the table asks for.
+macro_rules! row_wrapper {
+    ($imp:expr, $annotation:expr, Default) => {
+        wrap($imp.index(), $imp.info(), $annotation)
+    };
+    ($imp:expr, $annotation:expr, Custom) => {
+        $imp.custom_wrapper()
+    };
+    ($imp:expr, $annotation:expr, Steps [$($arg:literal: $prepare:ident),+]) => {
+        wrap_prepared($imp, &[$(($arg, Prepare::$prepare)),+])
+    };
+}
+
+/// Define the built-in functions, one row for each. From left to right:
+///
+/// - the name, which the prelude calls with `__` in front;
+/// - the type, whose number of arguments is the built-in's arity;
+/// - the positions of the arguments it is strict in, which demand analysis
+///   starts from;
+/// - the implementation. `Raw` marks one whose body, `execute`, handles
+///   unrooted heap pointers, so nothing may be collected while it runs. Every
+///   implementation is `Raw` for now;
+/// - how the wrapper prepares the arguments: `Default` evaluates and unboxes
+///   the strict ones as their types say ([`wrap`]), `Steps` takes the steps
+///   given, in that order ([`Prepare`]), and `Custom` is written by hand
+///   ([`CustomWrapper`]).
+///
+/// Both the catalogue and the runtime's implementations come from these rows,
+/// so neither can have an entry the other lacks. A row's position is its
+/// global slot, which the prelude blob bakes in: add new rows at the end.
+macro_rules! intrinsics {
+    ($(
+        $name:literal
+        ($($arg:ident),*) -> $ret:ident
+        [$($strict:literal),*]
+        Raw($module:ident::$imp:ident)
+        $wrapper:ident $([$($steps:tt)+])?;
+    )+) => {
+        lazy_static! {
+            static ref INTRINSICS: Vec<Intrinsic> = vec![$(
+                Intrinsic {
+                    name: $name,
+                    ty: function([$($arg(),)* $ret()]).unwrap(),
+                    strict: vec![$($strict),*],
+                },
+            )+];
+        }
+
+        /// The implementation of every row, in the order of the table.
+        pub(crate) fn implementations() -> Vec<Box<dyn StgIntrinsic>> {
+            vec![$(Box::new(stg::$module::$imp)),+]
+        }
+
+        /// The position of each implementation's row.
+        enum Position {
+            $($imp),+
+        }
+
+        $(
+            impl TableRow for stg::$module::$imp {
+                fn index(&self) -> usize {
+                    Position::$imp as usize
+                }
+
+                fn wrapper(&self, _annotation: Smid) -> LambdaForm {
+                    row_wrapper!(self, _annotation, $wrapper $([$($steps)+])?)
+                }
+            }
+        )+
+    };
+}
+
+intrinsics! {
+    // allows str or sym?
+    "LOOKUP"                (block, unk) -> unk                      [0, 1]        Raw(block::Lookup)                 Custom;
+    // boxed sym
+    "LOOKUPOR"              (block, unk, unk) -> unk                 [0, 1]        Raw(block::LookupOr)               Custom;
+    "RENDER"                (any) -> unit                            [0]           Raw(render::Render)                Custom;
+    "EMIT0"                 () -> unit                               []            Raw(emit::Emit0)                   Default;
+    "EMITT"                 () -> unit                               []            Raw(emit::EmitT)                   Default;
+    "EMITF"                 () -> unit                               []            Raw(emit::EmitF)                   Default;
+    "EMITx"                 (any) -> unit                            [0]           Raw(emit::EmitNative)              Default;
+    // Only the branch chosen (argument 1 or 2) is entered.
+    "IF"                    (bool_, any, any) -> any                 [0]           Raw(boolean::If)                   Custom;
+    "EQ"                    (any, any) -> bool_                      [0, 1]        Raw(eq::Eq)                        Custom;
+    "NULL"                  () -> unit                               []            Raw(null::Null)                    Custom;
+    "ADD"                   (num, num) -> num                        [0, 1]        Raw(arith::Add)                    Custom;
+    "SUB"                   (num, num) -> num                        [0, 1]        Raw(arith::Sub)                    Custom;
+    "MUL"                   (num, num) -> num                        [0, 1]        Raw(arith::Mul)                    Custom;
+    "DIV"                   (num, num) -> num                        [0, 1]        Raw(arith::Div)                    Custom;
+    "PANIC"                 (str_) -> unk                            [0]           Raw(panic::Panic)                  Default;
+    "BLOCK"                 (list) -> block                          []            Raw(block::Block)                  Custom;
+    // KV can take block KV or list and return block KV
+    "KV"                    (unk) -> unk                             []            Raw(block::Kv)                     Custom;
+    "MATCHES_KEY"           (unk, sym) -> bool_                      [0, 1]        Raw(block::MatchesKey)             Custom;
+    // can take any key-value form
+    "EXTRACT_VALUE"         (unk) -> unk                             [0]           Raw(block::ExtractValue)           Custom;
+    "AND"                   (bool_, bool_) -> bool_                  [0]           Raw(boolean::And)                  Custom;
+    "OR"                    (bool_, bool_) -> bool_                  [0]           Raw(boolean::Or)                   Custom;
+    "NOT"                   (bool_) -> bool_                         [0]           Raw(boolean::Not)                  Custom;
+    "TRUE"                  () -> bool_                              []            Raw(boolean::True)                 Custom;
+    "FALSE"                 () -> bool_                              []            Raw(boolean::False)                Custom;
+    "RENDER_ITEMS"          (any) -> unit                            [0]           Raw(render::RenderItems)           Custom;
+    "RENDER_BLOCK_ITEMS"    (any) -> unit                            [0]           Raw(render::RenderBlockItems)      Custom;
+    "RENDER_KV"             (any) -> unit                            [0]           Raw(render::RenderKv)              Custom;
+    "EMIT["                 () -> unit                               []            Raw(emit::EmitSeqStart)            Default;
+    "EMIT]"                 () -> unit                               []            Raw(emit::EmitSeqEnd)              Default;
+    "EMIT{"                 () -> unit                               []            Raw(emit::EmitBlockStart)          Default;
+    "EMIT}"                 () -> unit                               []            Raw(emit::EmitBlockEnd)            Default;
+    "SATURATED"             (any) -> bool_                           [0]           Raw(render::Saturated)             Default;
+    "RENDER_DOC"            (any) -> unit                            [0]           Raw(render::RenderDoc)             Custom;
+    "EMIT<"                 () -> unit                               []            Raw(emit::EmitDocStart)            Default;
+    "EMIT>"                 () -> unit                               []            Raw(emit::EmitDocEnd)              Default;
+    "LOOKUPOR#"             (block, unk, unk) -> unk                 [0, 1]        Raw(block::LookupOrUnboxed)        Custom;
+    "CONS"                  (any, list) -> list                      []            Raw(list::Cons)                    Custom;
+    "NIL"                   () -> list                               []            Raw(list::Nil)                     Custom;
+    "HEAD"                  (list) -> unk                            [0]           Raw(list::Head)                    Custom;
+    "TAIL"                  (list) -> list                           [0]           Raw(list::Tail)                    Custom;
+    "MERGE"                 (record, record) -> record               []            Raw(block::Merge)                  Custom;
+    "ELEMENTS"              (record) -> list                         [0]           Raw(block::Elements)               Custom;
+    "META"                  (any) -> unk                             [0]           Raw(meta::Meta)                    Custom;
+    "WITHMETA"              (any, any) -> unk                        []            Raw(meta::WithMeta)                Custom;
+    "LT"                    (num, num) -> bool_                      [0, 1]        Raw(arith::Lt)                     Custom;
+    "GT"                    (num, num) -> bool_                      [0, 1]        Raw(arith::Gt)                     Custom;
+    "LTE"                   (num, num) -> bool_                      [0, 1]        Raw(arith::Lte)                    Custom;
+    "GTE"                   (num, num) -> bool_                      [0, 1]        Raw(arith::Gte)                    Custom;
+    "MOD"                   (num, num) -> num                        [0, 1]        Raw(arith::Mod)                    Default;
+    "FLOOR"                 (num) -> num                             [0]           Raw(arith::Floor)                  Default;
+    "CEILING"               (num) -> num                             [0]           Raw(arith::Ceil)                   Default;
+    "STR"                   (any) -> str_                            [0]           Raw(string::Str)                   Custom;
+    "SPLIT"                 (str_, str_) -> list                     [0, 1]        Raw(string::Split)                 Default;
+    "MATCH"                 (str_, str_) -> list                     [0, 1]        Raw(string::Match)                 Default;
+    "MATCHES"               (str_, str_) -> list                     [0, 1]        Raw(string::Matches)               Default;
+    "JOIN"                  (list, str_) -> str_                     [0, 1]        Raw(string::Join)                  Custom;
+    "LETTERS"               (str_) -> list                           [0]           Raw(string::Letters)               Default;
+    "FMT"                   (any, str_) -> str_                      [0, 1]        Raw(string::Fmt)                   Custom;
+    "UPPER"                 (str_) -> str_                           [0]           Raw(string::Upper)                 Default;
+    "LOWER"                 (str_) -> str_                           [0]           Raw(string::Lower)                 Default;
+    "SYM"                   (str_) -> sym                            [0]           Raw(string::Sym)                   Default;
+    "seqStrList"            (list) -> list                           [0]           Raw(force::SeqStrList)             Custom;
+    "DEKV"                  (unk) -> list                            [0]           Raw(block::Dekv)                   Custom;
+    // can take any key-value form
+    "EXTRACT_KEY"           (unk) -> sym                             [0]           Raw(block::ExtractKey)             Custom;
+    // can take any key-value form
+    "PACK_PAIR"             (unk) -> unk                             [0]           Raw(block::PackPair)               Custom;
+    // can take any key-value form
+    "BLOCK_PAIR"            (unk) -> unk                             [0]           Raw(block::BlockPair)              Custom;
+    "MERGEWITH"             (record, record, unk) -> record          [0, 1]        Raw(block::MergeWith)              Custom;
+    "DEEPMERGE"             (any, any) -> unk                        [0, 1]        Raw(block::DeepMerge)              Custom;
+    "NUMPARSE"              (str_) -> num                            [0]           Raw(string::NumParse)              Default;
+    "ZDT"                   (num, num, num, num, num, num, str_) -> zdt [0, 1, 2, 3, 4, 5, 6] Raw(time::Zdt)                     Default;
+    "ZDT.FROM_EPOCH"        (num) -> zdt                             [0]           Raw(time::ZdtFromEpoch)            Default;
+    "ZDT.FIELDS"            (zdt) -> unk                             [0]           Raw(time::ZdtFields)               Default;
+    "IFIELDS"               (num) -> unk                             [0]           Raw(time::ZdtIFields)              Custom;
+    "ZDT.PARSE"             (str_) -> zdt                            [0]           Raw(time::ZdtParse8601)            Default;
+    "ZDT.FORMAT"            (zdt) -> str_                            [0]           Raw(time::ZdtFormat8601)           Default;
+    "SUPPRESSES"            (record) -> bool_                        [0]           Raw(render::Suppresses)            Custom;
+    "K[]"                   () -> list                               []            Raw(constant::KEmptyList)          Custom;
+    "K{}"                   () -> record                             []            Raw(constant::KEmptyBlock)         Custom;
+    "DQ"                    () -> str_                               []            Raw(string::Dq)                    Custom;
+    "EMITTAGx"              (str_, any) -> unk                       [0, 1]        Raw(emit::EmitTagNative)           Default;
+    "EMITTAG["              (str_) -> unk                            [0]           Raw(emit::EmitTagSeqStart)         Default;
+    "EMITTAG{"              (str_) -> unk                            [0]           Raw(emit::EmitTagBlockStart)       Default;
+    "TAG"                   (record) -> str_                         [0]           Raw(render::Tag)                   Custom;
+    "REQUIRES"              (str_) -> unit                           [0]           Raw(version::Requires)             Default;
+    "BASE64_ENCODE"         (str_) -> str_                           [0]           Raw(encoding::Base64Encode)        Default;
+    "BASE64_DECODE"         (str_) -> str_                           [0]           Raw(encoding::Base64Decode)        Default;
+    "SHA256"                (str_) -> str_                           [0]           Raw(encoding::Sha256Hash)          Default;
+    "SET.EMPTY"             () -> unk                                []            Raw(set::SetEmpty)                 Default;
+    "SET.OF"                (list) -> unk                            [0]           Raw(set::SetOf)                    Steps[0: Key];
+    "SET.TO_LIST"           (unk) -> list                            [0]           Raw(set::SetToList)                Default;
+    "SET.ADD"               (unk, any) -> unk                        [0, 1]        Raw(set::SetAdd)                   Steps[1: Whnf, 0: Key];
+    "SET.REMOVE"            (unk, any) -> unk                        [0, 1]        Raw(set::SetRemove)                Steps[1: Whnf, 0: Key];
+    "SET.CONTAINS"          (unk, any) -> bool_                      [0, 1]        Raw(set::SetContains)              Steps[1: Whnf, 0: Key];
+    "SET.SIZE"              (unk) -> num                             [0]           Raw(set::SetSize)                  Default;
+    "SET.UNION"             (unk, unk) -> unk                        [0, 1]        Raw(set::SetUnion)                 Default;
+    "SET.INTERSECT"         (unk, unk) -> unk                        [0, 1]        Raw(set::SetIntersect)             Default;
+    "SET.DIFF"              (unk, unk) -> unk                        [0, 1]        Raw(set::SetDiff)                  Default;
+    "ISBLOCK"               (any) -> bool_                           [0]           Raw(block::IsBlock)                Default;
+    "ISLIST"                (any) -> bool_                           [0]           Raw(list::IsList)                  Default;
+    "RAWMETA"               (any) -> unk                             [0]           Raw(meta::RawMeta)                 Custom;
+    "PRODUCER_NEXT"         (num) -> unk                             [0]           Raw(stream_intrinsic::ProducerNext) Default;
+    "LOOKUP_FAIL"           (sym, block) -> unk                      [0, 1]        Raw(block::LookupFail)             Custom;
+    "POW"                   (num, num) -> num                        [0, 1]        Raw(arith::Pow)                    Default;
+    "PDIV"                  (num, num) -> num                        [0, 1]        Raw(arith::PreciseDiv)             Default;
+    "QUOT"                  (num, num) -> num                        [0, 1]        Raw(arith::Quot)                   Default;
+    "REM"                   (num, num) -> num                        [0, 1]        Raw(arith::Rem)                    Default;
+    "seqNumList"            (list) -> list                           [0]           Raw(force::SeqNumList)             Custom;
+    "SORT_NUM_LIST"         (list) -> list                           [0]           Raw(list::SortNumList)             Steps[0: NumList];
+    "GRAPH_UNION_FIND"      (list, num) -> list                      []            Raw(graph::GraphUnionFind)         Steps[0: NumList, 1: NumList];
+    "GRAPH_TOPO_SORT"       (list, num) -> list                      []            Raw(graph::GraphTopoSort)          Steps[0: NumList, 1: NumList];
+    "GRAPH_KRUSKAL_EDGES"   (list, num) -> list                      []            Raw(graph::GraphKruskalEdges)      Steps[0: NumList, 1: NumList];
+    "RUNNING_MAX"           (list) -> list                           []            Raw(running::RunningMax)           Steps[0: NumList];
+    "RUNNING_MIN"           (list) -> list                           []            Raw(running::RunningMin)           Steps[0: NumList];
+    "RUNNING_SUM"           (list) -> list                           []            Raw(running::RunningSum)           Steps[0: NumList];
+    "BITAND"                (num, num) -> num                        [0, 1]        Raw(arith::BitAnd)                 Default;
+    "BITOR"                 (num, num) -> num                        [0, 1]        Raw(arith::BitOr)                  Default;
+    "BITXOR"                (num, num) -> num                        [0, 1]        Raw(arith::BitXor)                 Default;
+    "BITNOT"                (num) -> num                             [0]           Raw(arith::BitNot)                 Default;
+    "SHL"                   (num, num) -> num                        [0, 1]        Raw(arith::Shl)                    Default;
+    "SHR"                   (num, num) -> num                        [0, 1]        Raw(arith::Shr)                    Default;
+    "POPCOUNT"              (num) -> num                             [0]           Raw(arith::PopCount)               Default;
+    "CTZ"                   (num) -> num                             [0]           Raw(arith::Ctz)                    Default;
+    "CLZ"                   (num) -> num                             [0]           Raw(arith::Clz)                    Default;
+    "LIST.NTH"              (list, num) -> unk                       [0, 1]        Raw(list::ListNth)                 Default;
+    "LIST.DROP"             (num, list) -> list                      [0, 1]        Raw(list::ListDrop)                Default;
+    "ARRAY.ZEROS"           (list) -> unk                            [0]           Raw(array::ArrayZeros)             Steps[0: NumList];
+    "ARRAY.FILL"            (list, num) -> unk                       [0, 1]        Raw(array::ArrayFill)              Steps[0: NumList, 1: Number];
+    "ARRAY.FROM_FLAT"       (list, list) -> unk                      [0, 1]        Raw(array::ArrayFromFlat)          Steps[0: NumList, 1: NumList];
+    "ARRAY.GET"             (unk, list) -> num                       [0, 1]        Raw(array::ArrayGet)               Steps[0: NumList, 1: Whnf];
+    "ARRAY.SET"             (unk, list, num) -> unk                  [0, 1, 2]     Raw(array::ArraySet)               Steps[0: NumList, 1: Number, 2: Whnf];
+    "ARRAY.SHAPE"           (unk) -> list                            [0]           Raw(array::ArrayShape)             Default;
+    "ARRAY.RANK"            (unk) -> num                             [0]           Raw(array::ArrayRank)              Default;
+    "ARRAY.LENGTH"          (unk) -> num                             [0]           Raw(array::ArrayLength)            Default;
+    "ARRAY.TO_LIST"         (unk) -> list                            [0]           Raw(array::ArrayToList)            Default;
+    "ARRAY.ISARRAY"         (unk) -> bool_                           [0]           Raw(array::ArrayIsArray)           Default;
+    "ARRAY.TRANSPOSE"       (unk) -> unk                             [0]           Raw(array::ArrayTranspose)         Default;
+    "ARRAY.RESHAPE"         (unk, list) -> unk                       [0, 1]        Raw(array::ArrayReshape)           Steps[0: NumList, 1: Whnf];
+    "ARRAY.SLICE"           (unk, num, num) -> unk                   [0, 1, 2]     Raw(array::ArraySlice)             Default;
+    "ARRAY.ADD"             (unk, unk) -> unk                        [0, 1]        Raw(array::ArrayAdd)               Default;
+    "ARRAY.SUB"             (unk, unk) -> unk                        [0, 1]        Raw(array::ArraySub)               Default;
+    "ARRAY.MUL"             (unk, unk) -> unk                        [0, 1]        Raw(array::ArrayMul)               Default;
+    "ARRAY.DIV"             (unk, unk) -> unk                        [0, 1]        Raw(array::ArrayDiv)               Default;
+    "ARRAY_INDICES"         (unk) -> list                            [0]           Raw(array::ArrayIndices)           Default;
+    "ARRAY_NEIGHBOURS"      (list, list, num, unk) -> list           [0, 1, 2, 3]  Raw(array::ArrayNeighbours)        Steps[0: NumList, 1: NumList, 2: Number, 3: Whnf];
+    "IO_RETURN"             (unk, unk) -> unk                        []            Raw(io::IoReturn)                  Custom;
+    "IO_BIND"               (unk, unk, unk) -> unk                   []            Raw(io::IoBind)                    Custom;
+    "IO_ACTION"             (unk, unk) -> unk                        []            Raw(io::IoAction)                  Custom;
+    "RENDER_TO_STRING"      (any, sym) -> str_                       [0, 1]        Raw(render_to_string::RenderToString) Default;
+    "PARSE_STRING"          (sym, str_) -> any                       [0, 1]        Raw(parse_string::ParseString)     Default;
+    "STR_REPLACE"           (str_, str_, str_) -> str_               [0, 1, 2]     Raw(string::Replace)               Default;
+    "STR_CONTAINS"          (str_, str_) -> unk                      [0, 1]        Raw(string::Contains)              Default;
+    "STR_TRIM"              (str_) -> str_                           [0]           Raw(string::Trim)                  Default;
+    "DBG_REPR"              (unk) -> str_                            [0]           Raw(debug::DbgRepr)                Default;
+    "EXPECT"                (unk, str_, bool_, unk) -> unk           [0, 1, 2]     Raw(expect::Expect)                Default;
+    "DBG"                   (str_, str_, unk) -> unk                 [0, 1, 2]     Raw(debug::Dbg)                    Default;
+    "ISNUMBER"              (any) -> bool_                           [0]           Raw(list::IsNumber)                Default;
+    "ISSTRING"              (any) -> bool_                           [0]           Raw(list::IsString)                Default;
+    "ISSYMBOL"              (any) -> bool_                           [0]           Raw(list::IsSymbol)                Default;
+    "ISBOOL"                (any) -> bool_                           [0]           Raw(list::IsBool)                  Default;
+    "ISTYPEDATA"            (any) -> bool_                           [0]           Raw(list::IsTypeData)              Default;
+    "VEC.OF"                (list) -> unk                            [0]           Raw(vec::VecOf)                    Steps[0: List];
+    "VEC.LEN"               (unk) -> num                             [0]           Raw(vec::VecLen)                   Default;
+    "VEC.NTH"               (num, unk) -> unk                        [0, 1]        Raw(vec::VecNth)                   Default;
+    "VEC.SLICE"             (num, num, unk) -> unk                   [0, 1, 2]     Raw(vec::VecSlice)                 Default;
+    "VEC.SAMPLE"            (list, unk) -> unk                       [0, 1]        Raw(vec::VecSample)                Steps[1: Whnf, 0: NumList];
+    "VEC.SHUFFLE"           (list, unk) -> unk                       [0, 1]        Raw(vec::VecShuffle)               Steps[1: Whnf, 0: NumList];
+    "VEC.TO_LIST"           (unk) -> list                            [0]           Raw(vec::VecToList)                Default;
+    "OS"                    () -> str_                               []            Raw(platform::Os)                  Custom;
+    "ARCH"                  () -> str_                               []            Raw(platform::Arch)                Custom;
+    "SET.SAMPLE"            (list, unk) -> unk                       [0, 1]        Raw(set::SetSample)                Steps[1: Whnf, 0: NumList];
+    "seqList"               (list) -> list                           [0]           Raw(force::SeqList)                Custom;
+    "SAFE_LOOKUP"           (any, any) -> any                        [0, 1]        Raw(block::SafeLookup)             Custom;
+    "STREAM_NEW"            (num) -> unk                             [0]           Raw(stream_prng::StreamNew)        Default;
+    "STREAM_VALUE"          (unk) -> num                             [0]           Raw(stream_prng::StreamValue)      Default;
+    "STREAM_ADVANCE"        (unk) -> unk                             [0]           Raw(stream_prng::StreamAdvance)    Default;
+    "STREAM_FLOAT"          (unk) -> list                            [0]           Raw(stream_prng::StreamFloat)      Default;
+    "STREAM_INT"            (num, unk) -> list                       [0, 1]        Raw(stream_prng::StreamInt)        Default;
+    "STREAM_SPLIT"          (unk) -> list                            [0]           Raw(stream_prng::StreamSplit)      Default;
+    "HEAD_EMPTY_ERR"        () -> unk                                []            Raw(list::HeadEmptyErr)            Default;
+    "TAIL_EMPTY_ERR"        () -> unk                                []            Raw(list::TailEmptyErr)            Default;
+    "COND"                  (list) -> any                            []            Raw(boolean::Cond)                 Custom;
+    "CLAUSE"                (any, any) -> any                        []            Raw(boolean::Clause)               Custom;
+    "NILP"                  (any) -> bool_                           [0]           Raw(list::NilP)                    Custom;
+    // name_str -> args_list -> strict_bool -> body -> body
+    "TRACE_ENTRY"           (str_, list, bool_, unk) -> unk          [0, 1, 2]     Raw(debug::TraceEntry)             Default;
+    // name_str -> value -> strict_bool -> value
+    // The value (argument 1) is not strict: it stays lazy so that peek mode works.
+    "TRACE_EXIT"            (str_, unk, bool_) -> unk                [0, 2]        Raw(debug::TraceExit)              Default;
+    "TYPE_TO_DATA"          (any) -> any                             [0]           Raw(typedata::TypeToData)          Default;
+    "TYPE_FROM_STRING"      (str_) -> any                            [0]           Raw(typedata::TypeFromString)      Default;
+    "ISZDT"                 (any) -> bool_                           [0]           Raw(list::IsZdt)                   Default;
+    "CONTRACT_FAIL"         (str_, list) -> unk                      [0, 1]        Raw(contract::ContractFail)        Custom;
+    // par-map: sym -> (a -> b) -> [a] -> [b]. The leading symbol names the
+    // surface combinator (`:par-map`, `:par-sum`, ...) so a boundary error
+    // reports the one the user actually wrote — the reductions are prelude
+    // wrappers over this same primitive. Args 0 (the name) and 2 (xs) are
+    // strict, so the wrapper forces the name and the spine head before the
+    // parallel driver runs.
+    "PARMAP"                (sym, any, list) -> list                 [0, 2]        Raw(parallel::ParMap)              Custom;
+    // Spine-only forcing sibling of seqList: walks a list to its end via
+    // the compile-time force DSL, without touching/unboxing element heads
+    // and without rebuilding. Used by PARMAP's own wrapper to force xs's
+    // spine ahead of the parallel driver.
+    "seqSpine"              (list) -> list                           [0]           Raw(force::SeqSpine)               Custom;
+    "seqKey"                (any) -> any                             [0]           Raw(force::SeqKey)                 Custom;
+    "seqDictPairs"          (list) -> list                           [0]           Raw(force::SeqDictPairs)           Custom;
+    "DICT.OF"               (list) -> dict_type                      [0]           Raw(dict::DictOf)                  Steps[0: DictPairs];
+    "DICT.TO_LIST"          (dict_type) -> list                      [0]           Raw(dict::DictToList)              Default;
+    "DICT.GET"              (any, dict_type) -> any                  [0, 1]        Raw(dict::DictGet)                 Steps[0: Key, 1: Whnf];
+    "DICT.GET_OR"           (any, any, dict_type) -> any             [0, 2]        Raw(dict::DictGetOr)               Steps[0: Key, 2: Whnf];
+    "DICT.ASSOC"            (any, any, dict_type) -> dict_type       [0, 2]        Raw(dict::DictAssoc)               Steps[0: Key, 2: Whnf];
+    "DICT.DISSOC"           (any, dict_type) -> dict_type            [0, 1]        Raw(dict::DictDissoc)              Steps[0: Key, 1: Whnf];
+    "DICT.CONTAINS"         (any, dict_type) -> bool_                [0, 1]        Raw(dict::DictContains)            Steps[0: Key, 1: Whnf];
+    "DICT.SIZE"             (dict_type) -> num                       [0]           Raw(dict::DictSize)                Default;
+    "DICT.KEYS"             (dict_type) -> list                      [0]           Raw(dict::DictKeys)                Steps[0: Whnf];
+    "DICT.VALUES"           (dict_type) -> list                      [0]           Raw(dict::DictValues)              Steps[0: Whnf];
+    "DICT.MIN"              (dict_type) -> list                      [0]           Raw(dict::DictMin)                 Steps[0: Whnf];
+    "DICT.MAX"              (dict_type) -> list                      [0]           Raw(dict::DictMax)                 Steps[0: Whnf];
+    "DICT.POP_MIN"          (dict_type) -> list                      [0]           Raw(dict::DictPopMin)              Steps[0: Whnf];
+    "DICT.POP_MAX"          (dict_type) -> list                      [0]           Raw(dict::DictPopMax)              Steps[0: Whnf];
+    "DICT.RANGE"            (any, any, dict_type) -> dict_type       [0, 1, 2]     Raw(dict::DictRange)               Steps[0: Key, 1: Key, 2: Whnf];
+    "DICT.UPDATE"           (any, any, any, dict_type) -> dict_type  [0, 3]        Raw(dict::DictUpdate)              Steps[0: Key, 3: Whnf];
+    "DICT.UPDATE_STRICT"    (any, any, any, dict_type) -> dict_type  [0, 3]        Raw(dict::DictUpdateStrict)        Custom;
+    "DICT.MERGE_WITH"       (any, dict_type, dict_type) -> dict_type [1, 2]        Raw(dict::DictMergeWith)           Steps[1: Whnf, 2: Whnf];
+    "DICT.TO_BLOCK"         (dict_type) -> block                     [0]           Raw(dict::DictToBlock)             Custom;
+    "DICT.RENDER_VIEW"      (any) -> any                             [0]           Raw(dict::DictRenderView)          Default;
+    "MULMOD"                (num, num, num) -> num                   [0, 1, 2]     Raw(arith::MulMod)                 Default;
+    "POWMOD"                (num, num, num) -> num                   [0, 1, 2]     Raw(arith::PowMod)                 Default;
+    "MODINV"                (num, num) -> num                        [0, 1]        Raw(arith::ModInv)                 Default;
+    "MD5"                   (str_) -> str_                           [0]           Raw(encoding::Md5Hash)             Default;
+    "CODE_POINTS"           (str_) -> list                           [0]           Raw(string::CodePoints)            Default;
+    "FROM_CODE_POINTS"      (list) -> str_                           [0]           Raw(string::FromCodePoints)        Custom;
+    "CODE_POINT"            (str_) -> num                            [0]           Raw(string::CodePoint)             Default;
+    "OF_CODE_POINT"         (num) -> str_                            [0]           Raw(string::OfCodePoint)           Default;
+    // SEQ(a, b): force `a` to weak head normal form, return `b`. Strict in
+    // arg 0 only; `b` is entered in tail position, so it is demanded
+    // lazily-once (see analyse_demand).
+    "SEQ"                   (any, any) -> any                        [0]           Raw(force::Seq)                    Custom;
+    // MATCHES_WITH(s, re): all matches of `re` in `s` in one pass, each as
+    // [whole, g1, ...].
+    "MATCHES_WITH"          (str_, str_) -> list                     [0, 1]        Raw(string::MatchesWith)           Default;
+    // DICT.MERGE_WITH_STRICT(f, a, b): as DICT.MERGE_WITH, with each
+    // combined value evaluated before the dict is returned.
+    "DICT.MERGE_WITH_STRICT" (any, dict_type, dict_type) -> dict_type [1, 2]        Raw(dict::DictMergeWithStrict)     Custom;
+    // seqListThen(xs, r): force each element of xs, then return r.
+    "seqListThen"           (list, any) -> any                       [0]           Raw(force::SeqListThen)            Custom;
+    "LN"                    (num) -> num                             [0]           Raw(arith::Ln)                     Default;
+    "LOG2"                  (num) -> num                             [0]           Raw(arith::Log2)                   Default;
+    "LOG10"                 (num) -> num                             [0]           Raw(arith::Log10)                  Default;
+    "EXP"                   (num) -> num                             [0]           Raw(arith::Exp)                    Default;
+    "SQRT"                  (num) -> num                             [0]           Raw(arith::Sqrt)                   Default;
+    // ILOG(b, n): exact integer floor logarithm.
+    "ILOG"                  (num, num) -> num                        [0, 1]        Raw(arith::ILog)                   Default;
+    // MERGE_FAST(lcons, rcons): internal fast path tried first by MERGE's
+    // wrapper (eu-5ehp6). Returns the merged entry list when both entry
+    // lists can be read without forcing anything, or Unit to send MERGE
+    // down its ordinary path. Never forces its arguments.
+    "MERGE_FAST"            (list, list) -> unk                      []            Raw(block::MergeFast)              Default;
+    "SET.MIN"               (unk) -> unk                             [0]           Raw(set::SetMin)                   Default;
+    "SET.MAX"               (unk) -> unk                             [0]           Raw(set::SetMax)                   Default;
+    "SET.POP_MIN"           (unk) -> list                            [0]           Raw(set::SetPopMin)                Default;
+    "SET.POP_MAX"           (unk) -> list                            [0]           Raw(set::SetPopMax)                Default;
+    "ARRAY.OF"              (unk) -> unk                             [0]           Raw(array::ArrayOf)                Steps[0: Key];
+    "ARRAY.PUT"             (num, num, unk, unk) -> unk              [0, 1, 2, 3]  Raw(array::ArrayPut)               Default;
+    "ARRAY.SWAP"            (num, num, num, unk) -> unk              [0, 1, 2, 3]  Raw(array::ArraySwap)              Default;
+    "ARRAY.DIM"             (num, unk) -> num                        [0, 1]        Raw(array::ArrayDim)               Default;
+    "ARRAY.UNSTACK"         (num, unk) -> list                       [0, 1]        Raw(array::ArrayUnstack)           Default;
+    "ARRAY.STACK"           (num, list) -> unk                       [0, 1]        Raw(array::ArrayStack)             Custom;
+    "ARRAY.CONCAT"          (num, list) -> unk                       [0, 1]        Raw(array::ArrayConcat)            Custom;
+    "ARRAY.EYE"             (num) -> unk                             [0]           Raw(array::ArrayEye)               Default;
+    // ROUND(x): nearest integer, halves away from zero.
+    "ROUND"                 (num) -> num                             [0]           Raw(arith::Round)                  Default;
+    // TRUNC(x): integer part, truncating towards zero.
+    "TRUNC"                 (num) -> num                             [0]           Raw(arith::Trunc)                  Default;
+    "ARRAY.SUM"             (num, unk) -> unk                        [0, 1]        Raw(array::ArraySum)               Default;
+    "ARRAY.MAX"             (num, unk) -> unk                        [0, 1]        Raw(array::ArrayMax)               Default;
+    "ARRAY.MIN"             (num, unk) -> unk                        [0, 1]        Raw(array::ArrayMin)               Default;
+    "ARRAY.ARGMAX"          (num, unk) -> unk                        [0, 1]        Raw(array::ArrayArgMax)            Default;
+    "ARRAY.ARGMIN"          (num, unk) -> unk                        [0, 1]        Raw(array::ArrayArgMin)            Default;
+    "ARRAY.ABS"             (unk) -> unk                             [0]           Raw(array::ArrayAbs)               Default;
+    "ARRAY.NEG"             (unk) -> unk                             [0]           Raw(array::ArrayNeg)               Default;
+    "ARRAY.DOT"             (unk, unk) -> unk                        [0, 1]        Raw(array::ArrayDot)               Default;
+    "ARRAY.MATMUL"          (unk, unk) -> unk                        [0, 1]        Raw(array::ArrayMatmul)            Default;
+    "ARRAY.CLOSE"           (num, unk, unk) -> bool_                 [0, 1, 2]     Raw(array::ArrayClose)             Default;
+    // DISTINCT_ENTRIES(packed): internal, for BLOCK's wrapper. The entries
+    // of a list packed with their keys, the later of any two with the same
+    // key.
+    "DISTINCT_ENTRIES"      (list) -> list                           []            Raw(block::DistinctEntries)        Default;
+}
+
+/// Find the index of the intrinsic with the specified name
 pub fn index(name: &str) -> Option<usize> {
     INTRINSICS.iter().position(|i| i.name == name)
 }

@@ -248,10 +248,6 @@ pub fn peek_debug_repr(
 pub struct DbgRepr;
 
 impl StgIntrinsic for DbgRepr {
-    fn name(&self) -> &str {
-        "DBG_REPR"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -284,10 +280,6 @@ impl CallGlobal1 for DbgRepr {}
 pub struct Dbg;
 
 impl StgIntrinsic for Dbg {
-    fn name(&self) -> &str {
-        "DBG"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -441,10 +433,6 @@ fn count_list_elements(
 pub struct TraceEntry;
 
 impl StgIntrinsic for TraceEntry {
-    fn name(&self) -> &str {
-        "TRACE_ENTRY"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
@@ -515,10 +503,6 @@ impl CallGlobal4 for TraceEntry {}
 pub struct TraceExit;
 
 impl StgIntrinsic for TraceExit {
-    fn name(&self) -> &str {
-        "TRACE_EXIT"
-    }
-
     fn execute(
         &self,
         machine: &mut dyn IntrinsicMachine,
