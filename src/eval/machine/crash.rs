@@ -178,8 +178,8 @@ pub fn record_gc_end(heap: &HeapStats) {
 }
 
 /// The tick given to an event is the last recorded. A collection normally
-/// follows a poll, which has just recorded it; one forced at an allocation
-/// safepoint (`EU_GC_SAFEPOINT_COLLECT`) does not, so its tick may be a poll
+/// follows a poll, which has just recorded it; one `EU_GC_INTRINSIC_COLLECT` forces
+/// inside a built-in does not, so its tick may be a poll
 /// interval old, and before the first poll its events are not reported.
 fn record_gc_event(kind: GcEventKind, detail: usize) {
     let d = &DIAGNOSTICS;

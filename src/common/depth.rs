@@ -80,8 +80,9 @@ pub const MAX_OUTPUT_DEPTH: usize = limit(10_000, 1_500, 1_500);
 /// to or from a parallel worker, or by the sequential form of `par-map`.
 ///
 /// Copying takes more stack for a level than rendering does. Under Node.js, a
-/// release WASM build overflowed between 900 and 950 levels of lists, and an
-/// unoptimised one between 150 and 200.
+/// release WASM build overflows at about 1,550 levels of lists, 1,030 of
+/// blocks and 620 of metadata. An unoptimised one, last measured when copying
+/// took more stack, overflowed between 150 and 200 levels of lists.
 pub const MAX_PARALLEL_DEPTH: usize = limit(10_000, 400, 50);
 
 /// Stack size for a thread that parses and compiles eucalypt source

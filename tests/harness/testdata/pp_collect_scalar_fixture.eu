@@ -1,0 +1,6 @@
+# The same with results that are bare numbers, for which the number of
+# collections can be worked out exactly. See pp_collect_fixture.eu.
+
+f(x): x * 2
+xs: range(1, 25)
+r: xs par-map(f)
