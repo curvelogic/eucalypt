@@ -88,3 +88,10 @@ apply-if-any(x, f): f(x)
 
 ` { type: s"(a! → b) → a → [a] → [b]" }
 fine-if-given(f, x, xs): [apply-if-any(x, f), apply-to(x, f), apply-to(xs nth(0), f), apply-to(nth(0, xs), const(f(x)))]
+
+# Nor when the function takes a tuple and the value is a list.
+` { type: s"((a, a) → bool) → [a] → bool" }
+first-pair(f, xs): apply-to(cons(xs nth(0), xs), f)
+
+` { type: s"((a, a) → bool) → [a] → bool" }
+fine-pair(f, xs): apply-to(xs, f)

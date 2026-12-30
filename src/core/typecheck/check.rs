@@ -3056,7 +3056,11 @@ impl Checker {
             fallible.insert(var.clone(), Type::union([ty.clone(), Type::ExecutionError]));
             total.insert(var.clone(), ty);
         }
-        let takes = |given| takes_argument(&apply_subst(param, given), &apply_subst(arg, given));
+        let takes = |given| {
+            let (param, arg) = (apply_subst(param, given), apply_subst(arg, given));
+            // Unifying takes a list for a tuple, which comparing does not.
+            unify(&param, &arg, &mut Substitution::new()).is_ok() || takes_argument(&param, &arg)
+        };
         !total.is_empty() && takes(&fallible) && !takes(&total)
     }
 
