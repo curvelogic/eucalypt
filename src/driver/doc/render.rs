@@ -1,6 +1,7 @@
 //! Rendering documentation entries as Markdown, JSON Schema, and coverage reports.
 
-use super::extract::{DocEntry, DocKind, DocVisibility};
+use super::extract::{DocEntry, DocKind};
+use super::signature::{description, mismatch, usage};
 use crate::core::typecheck::{parse::parse_type, types::Type};
 
 // ── Markdown rendering ────────────────────────────────────────────────────────
@@ -21,9 +22,7 @@ pub fn render_markdown(entries: &[DocEntry], title: &str, unit_doc: Option<&str>
     let mut current_section: Option<String> = None;
 
     for entry in entries {
-        // Only render public entries, and namespaces whose members are
-        // published (see `publishes_members`).
-        if !entry.is_public() && !publishes_members(entry) {
+        if !entry.is_public() {
             continue;
         }
 
@@ -51,14 +50,6 @@ pub fn render_markdown(entries: &[DocEntry], title: &str, unit_doc: Option<&str>
     out
 }
 
-/// Whether `entry` is a top-level namespace whose members are documented
-/// although the namespace itself is not public. `export: :suppress` keeps a
-/// block out of rendered output, but its members are still importable, so
-/// they are documented; `:internal` hides the namespace and its members.
-fn publishes_members(entry: &DocEntry) -> bool {
-    entry.visibility == DocVisibility::Suppress && !entry.children.is_empty()
-}
-
 /// Render namespace members; a member that is itself a namespace block is
 /// rendered with its own members nested one heading level deeper. `depth`
 /// is the heading level these members would take. Markdown has six heading
@@ -76,20 +67,13 @@ fn render_children_markdown(children: &[DocEntry], out: &mut String, depth: usiz
 }
 
 fn render_entry_markdown(entry: &DocEntry, out: &mut String, heading: &str, qualified: bool) {
-    let name = if qualified {
-        entry.qualified_name()
-    } else {
-        entry.name.clone()
-    };
-    // Function signature with params, or bare name
-    let signature = match &entry.kind {
-        DocKind::Function { params } if !params.is_empty() => {
-            format!("`{}({})`", name, params.join(", "))
-        }
-        _ => format!("`{name}`"),
+    let form = match (&entry.kind, &entry.namespace) {
+        (DocKind::Operator(op), _) => op.form.clone(),
+        (_, Some(namespace)) if qualified => format!("{namespace}.{}", usage(entry)),
+        _ => usage(entry),
     };
 
-    out.push_str(&format!("{heading} {signature}\n\n"));
+    out.push_str(&format!("{heading} `{form}`\n\n"));
 
     // Type annotation
     if let Some(ref ty) = entry.type_annotation {
@@ -99,7 +83,7 @@ fn render_entry_markdown(entry: &DocEntry, out: &mut String, heading: &str, qual
     }
 
     // Doc string
-    if let Some(ref doc) = entry.doc {
+    if let Some(doc) = description(entry) {
         out.push_str(&format!("{doc}\n\n"));
     }
 
@@ -163,11 +147,6 @@ pub fn render_json_schema(entries: &[DocEntry], title: &str) -> String {
 
     for entry in entries {
         if !entry.is_public() {
-            // A top-level `export: :suppress` namespace's members are
-            // documented, as in Markdown; the block itself is not.
-            if publishes_members(entry) {
-                collect_child_schemas(&entry.children, &mut properties);
-            }
             continue;
         }
         if let Some(ref ty_str) = entry.type_annotation {
@@ -329,68 +308,43 @@ fn json_str(s: &str) -> String {
 /// Coverage report for a set of doc entries.
 pub struct Coverage {
     pub documented: usize,
-    pub undocumented: usize,
     pub total: usize,
     pub undocumented_names: Vec<String>,
+    /// Doc strings whose signature disagrees with the definition
+    pub mismatches: Vec<String>,
 }
 
 /// Compute coverage: how many public bindings have doc strings.
+///
+/// This counts what is rendered: every binding at any depth that is not
+/// `:internal`, nor inside one that is.
 pub fn compute_coverage(entries: &[DocEntry]) -> Coverage {
-    let mut documented = 0;
-    let mut undocumented = 0;
-    let mut undocumented_names = Vec::new();
-
-    // Coverage counts public bindings at every depth that is rendered. A
-    // non-public namespace member is not rendered, nor is anything inside
-    // it, so neither is counted. At the top level, the members of a
-    // namespace marked `export: :suppress` are rendered and so counted;
-    // an `:internal` namespace hides its members.
-    fn check(
-        entry: &DocEntry,
-        documented: &mut usize,
-        undocumented: &mut usize,
-        names: &mut Vec<String>,
-    ) {
-        if !entry.is_public() {
-            return;
-        }
-        if entry.doc.is_some() {
-            *documented += 1;
-        } else {
-            *undocumented += 1;
-            names.push(entry.qualified_name());
-        }
-        for child in &entry.children {
-            check(child, documented, undocumented, names);
-        }
-    }
-
-    for entry in entries {
-        if entry.is_public() {
-            check(
-                entry,
-                &mut documented,
-                &mut undocumented,
-                &mut undocumented_names,
-            );
-        } else if publishes_members(entry) {
-            for child in &entry.children {
-                check(
-                    child,
-                    &mut documented,
-                    &mut undocumented,
-                    &mut undocumented_names,
-                );
+    fn check(entries: &[DocEntry], coverage: &mut Coverage) {
+        for entry in entries.iter().filter(|entry| entry.is_public()) {
+            coverage.total += 1;
+            if entry.doc.is_some() {
+                coverage.documented += 1;
+            } else {
+                coverage.undocumented_names.push(entry.qualified_name());
             }
+            if let Some(fault) = mismatch(entry) {
+                let name = entry.qualified_name();
+                coverage
+                    .mismatches
+                    .push(format!("{name}: the doc string says {fault}"));
+            }
+            check(&entry.children, coverage);
         }
     }
 
-    Coverage {
-        documented,
-        undocumented,
-        total: documented + undocumented,
-        undocumented_names,
-    }
+    let mut coverage = Coverage {
+        documented: 0,
+        total: 0,
+        undocumented_names: Vec::new(),
+        mismatches: Vec::new(),
+    };
+    check(entries, &mut coverage);
+    coverage
 }
 
 #[cfg(test)]
@@ -496,8 +450,29 @@ mod tests {
         assert!(md.contains("### `s(x)`\n\nSup member"), "{md}");
         assert!(!md.contains("int") && !md.contains("Int"), "{md}");
         let cov = compute_coverage(&entries);
-        assert_eq!((cov.total, cov.documented), (2, 1));
+        assert_eq!((cov.total, cov.documented), (3, 2));
         assert_eq!(cov.undocumented_names, vec!["sup.bare".to_string()]);
+    }
+
+    #[test]
+    fn suppressed_declarations_are_listed_and_counted() {
+        let src = "` { doc: \"Sup\" export: :suppress }\nf(x): x\n\n` :suppress\n(x <+> y): x\n\n` :internal\ng(x): x\n";
+        let entries = extract_doc_entries(&parse_unit(src).tree());
+        let md = render_markdown(&entries, "t", None);
+        assert!(md.contains("### `f(x)`\n\nSup"), "{md}");
+        assert!(md.contains("### `x <+> y`"), "{md}");
+        assert!(!md.contains("g(x)"), "{md}");
+        let cov = compute_coverage(&entries);
+        assert_eq!((cov.total, cov.documented), (2, 1));
+        assert_eq!(cov.undocumented_names, vec!["<+>".to_string()]);
+    }
+
+    #[test]
+    fn a_signature_that_repeats_the_heading_is_shown_once() {
+        let src = "` \"`f(x)` - give `x`.\"\nf(x): x\n\n` \"`g(a)` - wrong.\"\ng(x): x\n";
+        let md = render_markdown(&extract_doc_entries(&parse_unit(src).tree()), "t", None);
+        assert!(md.contains("### `f(x)`\n\nGive `x`.\n"), "{md}");
+        assert!(md.contains("`g(a)` - wrong."), "{md}");
     }
 
     #[test]

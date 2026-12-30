@@ -62,6 +62,7 @@ evaluation and purely functional semantics.
 - [Language Syntax Reference](https://eucalypt.curvelogic.info/docs/reference/syntax/): Complete syntax reference for the block DSL and expression DSL, including primitives, declarations, operators, and anaphora
 - [Operators and Identifiers](https://eucalypt.curvelogic.info/docs/reference/operators-and-identifiers/): Normal and operator identifiers, scope rules, single-quote identifiers, and prefix operators
 - [Prelude Reference](https://eucalypt.curvelogic.info/docs/reference/prelude/): Index of all 370 prelude functions across 11 categories
+- [Operator Precedence Table](https://eucalypt.curvelogic.info/docs/reference/prelude/operators/): Every operator of the prelude with its precedence, associativity and description, and the named precedence levels
 - [Lists](https://eucalypt.curvelogic.info/docs/reference/prelude/lists/): 91 list functions including construction, transformation, combining, splitting, folding, predicates, and sorting
 - [Blocks](https://eucalypt.curvelogic.info/docs/reference/prelude/blocks/): 66 block functions including construction, merging, lookup, transformation, alteration, and deep find/query
 - [Strings](https://eucalypt.curvelogic.info/docs/reference/prelude/strings/): 36 string functions including splitting, joining, regex, case conversion, base64, and SHA-256

@@ -307,43 +307,17 @@ block.key
 
 ## Operator Precedence Table
 
-From highest to lowest binding:
-
-| Prec | Name | Assoc | Operators | Description |
-|------|------|-------|-----------|-------------|
-| 95 | -- | prefix | `↑` | Tight prefix (head) |
-| 90 | lookup | left | `.` | Field access / lookup |
-| 90 | lookup | left | `~` | Safe key lookup (null-propagating) |
-| 88 | bool-unary | prefix | `!`, `¬` | Boolean negation |
-| 88 | bool-unary | postfix | `✓` | Not-null check (true if not null) |
-| 88 | -- | right/left | `∘`, `;` | Composition (right-to-left, left-to-right) |
-| 85 | exp | right | `^` | Power |
-| 85 | exp | left | `!!` | Indexing (`xs !! 0`, arrays use list: `a !! [r,c]`) |
-| 80 | prod | left | `*`, `/`, `÷`, `%` | Multiplication, floor division, precise division, floor modulo |
-| 80 | prod | left | `∩` | Set intersection |
-| 75 | sum | left | `+`, `-` | Addition, subtraction |
-| 75 | sum | left | `∪`, `∖` | Set union, set difference (`∖` is U+2216, not `\`) |
-| 55 | -- | right | `‖` | List cons (prepend element) |
-| 50 | cmp | left | `<`, `>`, `<=`, `>=` | Comparison |
-| 50 | cmp | left | `⊆`, `⊇` | Subset, superset |
-| 45 | append | left | `++`, `<<` | List append, deep merge |
-| 42 | map | left | `<$>` | Functor map |
-| 40 | eq | left | `=`, `!=` | Equality |
-| 40 | eq | left | `∣`, `∤` | Divides, does not divide: `3 ∣ 12` is `m % n = 0`; `∣` is U+2223, not `\|` |
-| 40 | eq | left | `∈`, `∉` | Set membership, non-membership |
-| 35 | bool-prod | left | `&&`, `∧` | Logical AND |
-| 30 | bool-sum | left | `\|\|`, `∨` | Logical OR |
-| 20 | cat | left | *(catenation)* | Juxtaposition / pipeline |
-| 15 | clause | left | `=>`, `⇒` | Cond clause builder (`condition => result`) |
-| 10 | apply | left | `@` | Function application |
-| 5 | meta | left | `//`, `//<<`, `//=`, `//=>`, `//=?`, `//=?>`, `//!` | Metadata / assertions |
+The [Operator Precedence Table](../reference/prelude/operators.md) lists
+every operator. From the tightest binding to the loosest, in short: `.` and
+calls, `^` and `!!`, `*` `/`, `+` `-`, comparison, `++` and `<<`, equality,
+`&&`, `||`, catenation, `=>`, `@`, metadata and assertions.
 
 **User-defined operators** default to left-associative, precedence 50.
 Set custom values via metadata: `` ` { precedence: 75 associates: :right } ``
 
-**Named precedence levels** for use in metadata: `lookup`, `call`,
-`bool-unary`, `exp`, `prod`, `sum`, `shift`, `bitwise`, `cmp`,
-`append`, `map`, `eq`, `bool-prod`, `bool-sum`, `cat`, `apply`, `meta`.
+A precedence can also be a
+[named level](../reference/prelude/operators.md#precedence-levels), such as
+`:sum`.
 
 ## Block Merge
 
@@ -724,7 +698,7 @@ eu file.eu --strict         # Evaluate, abort first if type warnings
 eu file.eu --suppress-type-warnings  # Evaluate, silence warnings
 eu doc file.eu              # Extract documentation (Markdown)
 eu doc --format json file.eu # Extract as JSON Schema
-eu doc --check file.eu      # Report documentation coverage
+eu doc --check file.eu      # Check coverage and signatures
 ```
 
 ## Type Checking
