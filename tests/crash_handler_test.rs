@@ -54,6 +54,8 @@ impl GcScannable for FaultingRoot {
     ) {
         wild_read();
     }
+
+    fn scan_and_update(&mut self, _heap: &CollectorHeapView<'_>) {}
 }
 
 /// Collect, in place or evacuating one block, from a root that faults.
