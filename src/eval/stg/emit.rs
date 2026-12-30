@@ -266,13 +266,16 @@ fn tag_from_arg(
     }
 }
 
-/// Metadata for a set, vec or array with `tag`, which is left out if it is not
-/// a tag in YAML: `- important` before the items would make them part of a
-/// string.
+/// Metadata for a set, vec or array with `tag`, which is left out unless it is
+/// sure to be read as a tag: `- important` before the items would make them
+/// part of a string. So a few unusual YAML tags are left out too, such as one
+/// with a character escaped as several bytes (`!caf%C3%A9`), which `eu` itself
+/// may refuse.
 fn collection_metadata(tag: Option<String>) -> RenderMetadata {
     RenderMetadata::new(tag.filter(|t| is_yaml_tag(t)))
 }
 
+/// Whether `tag` is a tag in YAML that readers agree on.
 fn is_yaml_tag(tag: &str) -> bool {
     static TAG: OnceLock<Regex> = OnceLock::new();
     TAG.get_or_init(|| {
