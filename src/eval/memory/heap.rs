@@ -3219,16 +3219,38 @@ impl Heap {
 
 #[cfg(test)]
 pub mod tests {
-    use crate::eval::memory::{alloc::ScopedAllocator, mutator::MutatorHeapView, syntax::Ref};
+    use crate::eval::memory::{
+        alloc::{ScopedAllocator, StgObject},
+        collect::{CollectorHeapView, CollectorScope, GcScannable, ScanPtr},
+        mutator::MutatorHeapView,
+        syntax::Ref,
+    };
 
     use super::*;
+
+    /// A small heap object of the size of a `Ref`. A `Ref` itself is only
+    /// ever embedded in another object, so it cannot be allocated alone.
+    #[derive(Debug, PartialEq)]
+    #[repr(transparent)]
+    struct TestCell(Ref);
+    impl StgObject for TestCell {}
+    impl GcScannable for TestCell {
+        fn scan<'a>(
+            &'a self,
+            _scope: &'a dyn CollectorScope,
+            _marker: &mut CollectorHeapView<'a>,
+            _out: &mut Vec<ScanPtr<'a>>,
+        ) {
+        }
+        fn scan_and_update(&mut self, _heap: &CollectorHeapView<'_>) {}
+    }
 
     #[test]
     pub fn test_simple_allocations() {
         let heap = Heap::new();
 
-        let ptr = heap.alloc(Ref::num(99)).unwrap();
-        unsafe { assert_eq!(*ptr.as_ref(), Ref::num(99)) };
+        let ptr = heap.alloc(TestCell(Ref::num(99))).unwrap();
+        unsafe { assert_eq!(*ptr.as_ref(), TestCell(Ref::num(99))) };
 
         let header_ptr = heap.get_header(ptr);
         let difference = ptr.as_ptr() as usize - header_ptr.as_ptr() as usize;
@@ -3243,12 +3265,14 @@ pub mod tests {
     pub fn test_several_blocks() {
         const N: i64 = 32000;
         let heap = Heap::new();
-        let ptrs: Vec<_> = (0..N).map(|i| heap.alloc(Ref::num(i)).unwrap()).collect();
+        let ptrs: Vec<_> = (0..N)
+            .map(|i| heap.alloc(TestCell(Ref::num(i))).unwrap())
+            .collect();
 
         // Read back only once all are allocated, so that an allocation that
         // overlaps an earlier one is seen.
         for (i, ptr) in ptrs.iter().enumerate() {
-            unsafe { assert_eq!(*ptr.as_ref(), Ref::num(i as i64)) };
+            unsafe { assert_eq!(*ptr.as_ref(), TestCell(Ref::num(i as i64))) };
         }
         let bytes = N as usize * Heap::alloc_size_of(size_of::<AllocHeader>() + size_of::<Ref>());
         assert_eq!(heap.blocks_held(), bytes.div_ceil(BLOCK_SIZE_BYTES));
@@ -3271,7 +3295,17 @@ pub mod tests {
     struct LargeTestObject {
         _bytes: [u8; 2 * BLOCK_SIZE_BYTES],
     }
-    impl crate::eval::memory::alloc::StgObject for LargeTestObject {}
+    impl StgObject for LargeTestObject {}
+    impl GcScannable for LargeTestObject {
+        fn scan<'a>(
+            &'a self,
+            _scope: &'a dyn CollectorScope,
+            _marker: &mut CollectorHeapView<'a>,
+            _out: &mut Vec<ScanPtr<'a>>,
+        ) {
+        }
+        fn scan_and_update(&mut self, _heap: &CollectorHeapView<'_>) {}
+    }
 
     /// eu-oaz72.61: `mark_line` on an object whose type alone makes it a
     /// large object leaves line maps alone. A large object has none, so a
@@ -3552,7 +3586,7 @@ pub mod tests {
         );
 
         let heap = Heap::new();
-        let ptr = heap.alloc(Ref::num(42)).unwrap();
+        let ptr = heap.alloc(TestCell(Ref::num(42))).unwrap();
 
         // Get the header and verify it's aligned
         let header = heap.get_header(ptr);
@@ -3608,13 +3642,13 @@ pub mod tests {
         // A live object in the (fresh, never-marked) head block, below
         // the top line, which `find_hole` always withholds.
         for i in 0..64 {
-            heap.alloc(Ref::num(i)).unwrap();
+            heap.alloc(TestCell(Ref::num(i))).unwrap();
         }
-        let sentinel = heap.alloc(Ref::num(4242)).unwrap();
+        let sentinel = heap.alloc(TestCell(Ref::num(4242))).unwrap();
         let sentinel_block = bump::block_base_of(sentinel);
-        // Compare raw bytes: an overwritten `Ref` is not safe to inspect.
-        let sentinel_bytes = |p: NonNull<Ref>| unsafe {
-            std::ptr::read(p.as_ptr() as *const [u8; size_of::<Ref>()])
+        // Compare raw bytes: an overwritten cell is not safe to inspect.
+        let sentinel_bytes = |p: NonNull<TestCell>| unsafe {
+            std::ptr::read(p.as_ptr() as *const [u8; size_of::<TestCell>()])
         };
         let original = sentinel_bytes(sentinel);
 
@@ -3640,7 +3674,7 @@ pub mod tests {
         // Allocate well over a block's worth: nothing may land on the
         // sentinel.
         for i in 0..(4 * BLOCK_SIZE_BYTES / 32) {
-            heap.alloc(Ref::num(i as i64)).unwrap();
+            heap.alloc(TestCell(Ref::num(i as i64))).unwrap();
         }
         assert_eq!(
             sentinel_bytes(sentinel),
@@ -3924,7 +3958,7 @@ pub mod tests {
             let view = MutatorHeapView::new(&heap);
             let mut n = 0usize;
             while !heap.policy_requires_collection() {
-                view.alloc(Ref::num(n as i64)).unwrap();
+                view.alloc(TestCell(Ref::num(n as i64))).unwrap();
                 n += 1;
                 assert!(
                     n < 64 * 1_048_576 / 16,
@@ -4053,7 +4087,7 @@ pub mod tests {
     /// Allocate small objects until `blocks` blocks are held.
     fn grow_to(heap: &Heap, blocks: usize) -> Result<(), HeapError> {
         while heap.blocks_held() < blocks {
-            heap.alloc(Ref::num(0))?;
+            heap.alloc(TestCell(Ref::num(0)))?;
         }
         Ok(())
     }
@@ -4142,7 +4176,7 @@ pub mod tests {
     pub fn test_pin_and_unpin_block() {
         let heap = Heap::new();
         let view = MutatorHeapView::new(&heap);
-        let ptr = view.alloc(Ref::L(0)).unwrap().as_ptr();
+        let ptr = view.alloc(TestCell(Ref::L(0))).unwrap().as_ptr();
         let base = crate::eval::memory::bump::block_base_of(ptr);
         assert!(!heap.is_block_pinned(base));
         let guard = view.pin(ptr);
@@ -4155,7 +4189,7 @@ pub mod tests {
     pub fn test_pin_ref_counting() {
         let heap = Heap::new();
         let view = MutatorHeapView::new(&heap);
-        let ptr = view.alloc(Ref::L(0)).unwrap().as_ptr();
+        let ptr = view.alloc(TestCell(Ref::L(0))).unwrap().as_ptr();
         let base = crate::eval::memory::bump::block_base_of(ptr);
         let guard1 = view.pin(ptr);
         let guard2 = view.pin(ptr);

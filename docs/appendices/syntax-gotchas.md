@@ -541,6 +541,29 @@ shell-spec(c): {:io-shell cmd: c, timeout: 30}
 `key`.  If you need a block field to hold a value from an outer scope, the outer
 name and the field name must differ.
 
+## A Name Is Given Once in Each Block, Parameter List and Monadic Block
+
+**Problem**: `{ a: 1 a: 2 }`, `f(x, x): x` and `{ :let a: 1 a: a + 1 }` are
+errors. A name in one literal stands for one value, so a repeat is a mistake
+that would hide one of them.
+
+**Solution**: merge to replace a value (`{ a: 1 } << { a: 2 }`), and give each
+step of a monadic block its own name. `_` may be repeated as a parameter, or as
+the name of a step whose result is not used:
+
+```eu
+second(_, x, _): x
+stepped: { :let a: 1 b: a + 1 _: b }.(a + b) //=> 3
+```
+
+A step of a monadic block cannot have parameters: define the function outside
+the block, or bind the name to a function value (`f: (_ + 1)`).
+
+**Reference**: [One value for each key](../guide/blocks-and-declarations.md) and
+[Monadic blocks](../guide/monads.md)
+
+---
+
 ## Sequential Bindings: Use `:let` Blocks, Not `let … in`
 
 Eucalypt has no `let … in` expression syntax (as in Haskell or Standard ML).

@@ -4,7 +4,8 @@ use crate::common::sourcemap::SourceMap;
 use crate::common::sourcemap::{HasSmid, Smid};
 use crate::core::anaphora::MAX_ANAPHOR_NUMBER;
 use crate::syntax::input::Input;
-use codespan_reporting::diagnostic::Diagnostic;
+use codespan_reporting::diagnostic::{Diagnostic, Label};
+use std::fmt;
 use thiserror::Error;
 
 #[derive(Eq, PartialEq, Debug, Clone, Error)]
@@ -49,6 +50,21 @@ pub enum CoreError {
     UnresolvedVariable(Smid, String),
     #[error("variable redeclared: {1}")]
     RedeclaredVariable(Smid, String),
+    /// A name declared a second time in one block, parameter list or monadic
+    /// block: the later one, the first one and the name.
+    #[error("{3} '{2}'")]
+    RepeatedName(Smid, Smid, String, RepeatedIn),
+    /// Each declaration in a monadic block is a step, not a definition.
+    #[error("'{1}' has parameters, but a monadic block holds only 'name: action' steps")]
+    FunctionInMonadicBlock(Smid, String),
+    /// `{ :monad … }` before a block, without a namespace or a bind and a
+    /// return that are plain names.
+    #[error("no monad is named here: 'bind' and 'return' must each be a single name")]
+    MonadNotNamed(Smid),
+    /// A block with a block anaphor of its own in another with its own: the
+    /// inner anaphor and one of the outer block's.
+    #[error("a block with its own '•' cannot be inside another block with its own")]
+    NestedBlockAnaphora(Smid, Smid),
     #[error("empty merge")]
     EmptyMerge(),
     #[error("merge base was not valid for merge")]
@@ -134,6 +150,10 @@ impl HasSmid for CoreError {
             AnaphorNumberOutOfRange(s, _) => s,
             UnresolvedVariable(s, _) => s,
             RedeclaredVariable(s, _) => s,
+            RepeatedName(s, _, _, _) => s,
+            FunctionInMonadicBlock(s, _) => s,
+            MonadNotNamed(s) => s,
+            NestedBlockAnaphora(s, _) => s,
             NoMonadSpec(_, s) => s,
             SoupContentInMonadBracket(_, s) => s,
             EmptyMonadicBlock(s) => s,
@@ -152,6 +172,42 @@ impl HasSmid for CoreError {
     }
 }
 
+/// Where a name is repeated, for [`CoreError::RepeatedName`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatedIn {
+    /// A block or a file
+    Block,
+    Parameters,
+    MonadicBlock,
+}
+
+impl fmt::Display for RepeatedIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            RepeatedIn::Block => "duplicate key in block:",
+            RepeatedIn::Parameters => "duplicate parameter",
+            RepeatedIn::MonadicBlock => "duplicate name in monadic block:",
+        })
+    }
+}
+
+/// Add a label for a second place that an error is about.
+fn with_related(
+    mut diagnostic: Diagnostic<usize>,
+    source_map: &SourceMap,
+    smid: Smid,
+    message: &str,
+) -> Diagnostic<usize> {
+    if let Some((file, span)) = source_map
+        .source_info_for_smid(smid)
+        .and_then(|info| info.file.zip(info.span))
+    {
+        let label = Label::secondary(file, span).with_message(message);
+        diagnostic.labels.push(label);
+    }
+    diagnostic
+}
+
 impl CoreError {
     pub fn to_diagnostic(&self, source_map: &SourceMap) -> Diagnostic<usize> {
         match self {
@@ -162,6 +218,36 @@ impl CoreError {
                     .to_string(),
                 "use one kind consistently: e.g. `_0 > _1` not `_0 > _`".to_string(),
             ]),
+            CoreError::RepeatedName(_, first, _, place) => {
+                let note = match place {
+                    RepeatedIn::Block => "remove or rename one of the declarations; to override a key, merge a second block: `{ x: 1 } << { x: 2 }`",
+                    RepeatedIn::Parameters => "give each parameter a name of its own, or `_` if it is not used",
+                    RepeatedIn::MonadicBlock => "give each step a name of its own, or `_` if its result is not used",
+                };
+                let diagnostic = source_map.diagnostic(self).with_notes(vec![note.to_string()]);
+                with_related(diagnostic, source_map, *first, "first declared here")
+            }
+            CoreError::FunctionInMonadicBlock(_, name) => {
+                source_map.diagnostic(self).with_notes(vec![format!(
+                    "declare '{name}' outside the block"
+                )])
+            }
+            CoreError::MonadNotNamed(_) => source_map.diagnostic(self).with_notes(vec![
+                "for a monad in a namespace, write `{ :monad namespace: for }`, or just `:for`"
+                    .to_string(),
+                "otherwise declare the functions first, and name them: \
+                 `{ :monad bind: my-bind return: my-return }`"
+                    .to_string(),
+            ]),
+            CoreError::NestedBlockAnaphora(_, outer) => {
+                let diagnostic = source_map.diagnostic(self).with_notes(vec![
+                    "each `•` makes a function of the block it is in, and which block that is \
+                     would not be clear"
+                        .to_string(),
+                    "write one of the blocks as a named function: `f(y): { y: y }`".to_string(),
+                ]);
+                with_related(diagnostic, source_map, *outer, "the outer block's own")
+            }
             CoreError::AnaphorNumberOutOfRange(..) => source_map.diagnostic(self).with_notes(vec![
                 "a numbered anaphor makes a function with a parameter for every number up to \
                  its own, so `_2` alone makes a function of three parameters"

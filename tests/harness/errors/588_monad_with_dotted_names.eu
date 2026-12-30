@@ -1,0 +1,1 @@
+r: { { :monad bind: for.bind return: for.return } x: [1, 2] }.(x + 1)

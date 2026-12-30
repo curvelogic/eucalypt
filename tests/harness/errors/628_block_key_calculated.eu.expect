@@ -1,0 +1,3 @@
+exit: 1
+stderr: "this key is calculated"
+location: 2:19
