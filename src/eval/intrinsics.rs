@@ -1,8 +1,13 @@
 //! The table of built-in functions, and what the compiler reads from it
 use crate::common::sourcemap::Smid;
 use crate::core::expr::{acore, core, RcExpr};
+use crate::eval::emit::Emitter;
 use crate::eval::error::ExecutionError;
-use crate::eval::machine::intrinsic::StgIntrinsic;
+use crate::eval::machine::{
+    cx,
+    intrinsic::{IntrinsicMachine, Rooted, StgIntrinsic},
+};
+use crate::eval::memory::{mutator::MutatorHeapView, syntax::Ref};
 use crate::eval::stg::{
     self,
     syntax::LambdaForm,
@@ -51,6 +56,17 @@ impl Intrinsic {
     }
 }
 
+/// How the body of a built-in holds what it reads out of the heap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Body {
+    /// As raw pointers, so nothing may be collected when it allocates
+    /// ([`StgIntrinsic::execute`]).
+    Raw,
+    /// As handles the collector updates, so a collection may run whenever it
+    /// allocates ([`Rooted::run`]).
+    Rooted,
+}
+
 /// What the table says of the built-in an implementation is for.
 ///
 /// The [`intrinsics!`] table implements this for each implementation it
@@ -61,6 +77,24 @@ pub trait TableRow {
 
     /// The STG wrapper that prepares the arguments and calls it.
     fn wrapper(&self, annotation: Smid) -> LambdaForm;
+
+    /// What the row says of its body.
+    fn body(&self) -> Body;
+
+    /// Run its body on the arguments of the innermost call.
+    ///
+    /// # Safety
+    ///
+    /// `args` must point at the arguments the machine has recorded for that
+    /// call, and nothing but a collection may write to them until this
+    /// returns.
+    unsafe fn call(
+        &self,
+        machine: &mut dyn IntrinsicMachine,
+        view: MutatorHeapView<'_>,
+        emitter: &mut dyn Emitter,
+        args: *const [Ref],
+    ) -> Result<(), ExecutionError>;
 }
 
 /// A wrapper written by hand, for a built-in the table marks `Custom`.
@@ -81,15 +115,30 @@ macro_rules! row_wrapper {
     };
 }
 
+/// The call to a body the table marks `Raw` or `Rooted`.
+macro_rules! row_call {
+    ($imp:expr, $machine:expr, $view:expr, $emitter:expr, $args:expr, Raw) => {
+        // SAFETY: the caller of `TableRow::call` promises it. The slice stays
+        // where it is while the body runs: a collection rewrites the pointers
+        // in it, and the body reads each argument from it afresh.
+        $imp.execute($machine, $view, $emitter, unsafe { &*$args })
+    };
+    ($imp:expr, $machine:expr, $view:expr, $emitter:expr, $args:expr, Rooted) => {
+        cx::enter($machine, $view, $args.len(), |cx, args| {
+            Rooted::run($imp, cx, $emitter, args)
+        })
+    };
+}
+
 /// Define the built-in functions, one row for each. From left to right:
 ///
 /// - the name, which the prelude calls with `__` in front;
 /// - the type, whose number of arguments is the built-in's arity;
 /// - the positions of the arguments it is strict in, which demand analysis
 ///   starts from;
-/// - the implementation. `Raw` marks one whose body, `execute`, handles
-///   unrooted heap pointers, so nothing may be collected while it runs. Every
-///   implementation is `Raw` for now;
+/// - the implementation, and how its body holds what it reads out of the heap
+///   ([`Body`]): `Raw` for one that has an `execute`, and `Rooted` for one that
+///   has a [`Rooted::run`]. Every new one is `Rooted`;
 /// - how the wrapper prepares the arguments: `Default` evaluates and unboxes
 ///   the strict ones as their types say ([`wrap`]), `Steps` takes the steps
 ///   given, in that order ([`Prepare`]), and `Custom` is written by hand
@@ -103,7 +152,7 @@ macro_rules! intrinsics {
         $name:literal
         ($($arg:ident),*) -> $ret:ident
         [$($strict:literal),*]
-        Raw($module:ident::$imp:ident)
+        $body:ident($module:ident::$imp:ident)
         $wrapper:ident $([$($steps:tt)+])?;
     )+) => {
         lazy_static! {
@@ -134,6 +183,20 @@ macro_rules! intrinsics {
 
                 fn wrapper(&self, _annotation: Smid) -> LambdaForm {
                     row_wrapper!(self, _annotation, $wrapper $([$($steps)+])?)
+                }
+
+                fn body(&self) -> Body {
+                    Body::$body
+                }
+
+                unsafe fn call(
+                    &self,
+                    machine: &mut dyn IntrinsicMachine,
+                    view: MutatorHeapView<'_>,
+                    emitter: &mut dyn Emitter,
+                    args: *const [Ref],
+                ) -> Result<(), ExecutionError> {
+                    row_call!(self, machine, view, emitter, args, $body)
                 }
             }
         )+
@@ -347,7 +410,7 @@ intrinsics! {
     // wrappers over this same primitive. Args 0 (the name) and 2 (xs) are
     // strict, so the wrapper forces the name and the spine head before the
     // parallel driver runs.
-    "PARMAP"                (sym, any, list) -> list                 [0, 2]        Raw(parallel::ParMap)              Custom;
+    "PARMAP"                (sym, any, list) -> list                 [0, 2]        Rooted(parallel::ParMap)           Custom;
     // Spine-only forcing sibling of seqList: walks a list to its end via
     // the compile-time force DSL, without touching/unboxing element heads
     // and without rebuilding. Used by PARMAP's own wrapper to force xs's
@@ -556,5 +619,33 @@ mod tests {
             }
             other => panic!("expected IntrinsicCatalogueTooLarge, found {other:?}"),
         }
+    }
+
+    /// eu-xind0.24: the built-ins that still hold raw pointers are the ones
+    /// `raw_intrinsics.txt` lists. The list only shrinks: a new built-in is
+    /// `Rooted`, and one that is converted comes off it.
+    ///
+    /// Fault injection: marking PARMAP `Raw`, or taking a name off the list
+    /// without converting it, fails this test.
+    #[test]
+    fn no_new_built_in_holds_raw_pointers() {
+        let listed: Vec<&str> = include_str!("raw_intrinsics.txt").lines().collect();
+        let mut raw: Vec<&str> = implementations()
+            .iter()
+            .filter(|b| b.body() == Body::Raw)
+            .map(|b| b.name())
+            .collect();
+        raw.sort_unstable();
+        let added: Vec<_> = raw.iter().filter(|n| !listed.contains(n)).collect();
+        let converted: Vec<_> = listed.iter().filter(|n| !raw.contains(n)).collect();
+        assert!(
+            added.is_empty(),
+            "write these as `Rooted` (docs/development/gc-implementation.md): {added:?}"
+        );
+        assert!(
+            converted.is_empty(),
+            "take these off raw_intrinsics.txt, now that they are not `Raw`: {converted:?}"
+        );
+        assert_eq!(raw, listed, "the list is sorted, and names each once");
     }
 }

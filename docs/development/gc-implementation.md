@@ -127,7 +127,8 @@ Each one rounds header plus payload up to 16 bytes, finds space with
   16 recycled blocks (the first recycled block if none scores above
   zero), or a fresh block only if `recycled` is still empty
 
-An allocation never collects. It fails with an error when the heap limit
+The allocator itself never collects: a built-in may be collected just before
+it allocates (see *Built-ins* below). An allocation fails with an error when the heap limit
 refuses it, when the system allocator refuses a large object, or when the
 size is too large for the 32-bit size in an object's header. A system
 allocation failure for a fresh bump block aborts the process
@@ -189,11 +190,12 @@ be had. Large objects are never evacuated.
 
 ### Pinning
 
-Code that holds a raw pointer into the heap across an allocation pins its
-block: `MutatorHeapView::pin` returns a `PinGuard` that unpins on drop.
-Pins are counted per block, and pinned blocks are never evacuation
-candidates. For example, `src/eval/stg/support.rs` pins a string while an
-intrinsic reads it.
+`MutatorHeapView::pin` pins an object's block and returns a `PinGuard` that
+unpins it on drop. Pins are counted per block, and pinned blocks are never
+evacuation candidates. A pin only stops an object moving: it does not keep it
+alive, since the collector does not treat it as a root. So it is no way to
+hold a value in a built-in. New code uses a handle (see *Built-ins* below);
+the pins in `src/eval/stg/support.rs` predate handles.
 
 *Implementation*: `Heap::pin_block`, `Heap::unpin_block` and
 `Heap::is_block_pinned` in `src/eval/memory/heap.rs`; `PinGuard` in
@@ -408,6 +410,65 @@ The compiler cannot tell a wrong decision from a right one, nor whether
 *Implementation*: `GcScannable` and `ScanPtr` in
 `src/eval/memory/collect.rs`.
 
+## Built-ins
+
+A built-in is Rust code that holds values from the heap in local variables,
+which the collector cannot see. The table in `src/eval/intrinsics.rs` marks
+each with how it deals with that:
+
+- **`Raw`** holds raw pointers. Nothing is collected while it allocates, so
+  all the garbage it makes stays until it returns. It is collected only while
+  it has something evaluated (`IntrinsicMachine::force`), and any pointer it
+  holds across that is stale afterwards.
+- **`Rooted`** holds handles, which name slots in the machine's root set. The
+  collector traces and updates the slots, so a collection may run whenever the
+  built-in allocates.
+
+**Every new built-in is `Rooted`.** The `Raw` ones left are listed in
+`src/eval/raw_intrinsics.txt`, which a test holds to: take a name out when you
+convert it, and never add one.
+
+A `Rooted` built-in implements `Rooted::run` and is given a context, `Cx`
+(`src/eval/machine/cx.rs`, whose documentation has examples). The borrow
+checker enforces the rules, because anything that may collect takes the
+context mutably:
+
+- `cx.peek(h)`, `cx.native(h)` and the like read a slot. What they return
+  borrows the context, so it cannot be kept across an allocation or an
+  evaluation; keep the handle and read it again.
+- `cx.alloc(|nc| …)` may collect first, then runs the builder, which can read
+  and allocate but not collect, and roots the result. A builder does a bounded
+  amount of work: at most 1,024 allocations, for example the few dozen nodes a
+  tree insertion makes.
+- `cx.force(h)` evaluates a value. `cx.force_field(h, i)` evaluates a field
+  and writes the result back, as ordinary evaluation does; use it, or the
+  walks `cx.each`, `cx.elements` and `cx.nth`, to go along a list. Evaluating
+  a field without writing it back reads a stream twice.
+- `cx.scope` and `cx.frame` open a nested frame, which lets go of all it
+  rooted when it ends. Use one for each step of a loop or a recursion, so that
+  the root set stays small.
+
+What the checker cannot see is a pointer taken out through `NoCollect::machine`
+or `NoCollect::view`, the doors to helpers that `Raw` built-ins share. Convert
+the helper rather than add a use of them.
+
+`alloc` and the evaluating calls poll (`IntrinsicMachine::alloc_poll`). That
+costs two comparisons unless the volume allocated has moved since the last
+poll, about once in 32 KiB, and then it asks the ordinary collection policy
+and heap limit.
+
+A `par-map` worker is a forked process that shares the parent's memory until
+it writes to it, and a collection writes to all of it. So a worker counts
+towards its first collection only what it allocates itself (`Heap::forked`).
+
+Test a `Rooted` built-in with `EU_GC_INTRINSIC_COLLECT=1`, which collects at
+every such point (`docs/development/debugging.md`): give each module a fixture
+run in that mode that also asserts how many collections there were, as
+`test_pp_gc_collects_while_building_result` does.
+
+*Implementation*: `Cx` in `src/eval/machine/cx.rs`; the root set is
+`BcMachineState::roots`.
+
 ## Performance Characteristics
 
 ### Allocation Performance
@@ -455,12 +516,14 @@ policy.
 
 CI's `test-gc-verified` job runs the whole harness with
 `EU_GC_VERIFY=2`, `EU_GC_STRESS=1` (evacuate every unpinned block on every
-collection) and `EU_GC_POISON=1`. To reproduce it locally:
+collection), `EU_GC_POISON=1` and `EU_GC_INTRINSIC_COLLECT=7` (collect at every
+7th point where a `Rooted` built-in may be collected). It takes over half an
+hour. To reproduce it locally:
 
 ```sh
 cargo build --release
-EU_GC_VERIFY=2 EU_GC_STRESS=1 EU_GC_POISON=1 \
-  timeout 600 ./target/release/eu test --allow-io tests/harness
+EU_GC_VERIFY=2 EU_GC_STRESS=1 EU_GC_POISON=1 EU_GC_INTRINSIC_COLLECT=7 \
+  timeout 7200 ./target/release/eu test --allow-io tests/harness
 ```
 
 ### Benchmarks
@@ -485,8 +548,10 @@ builds.
   advice, and the kernel reclaims them when memory is short. One wholly
   free chunk is kept mapped so that a heap at a chunk boundary does not
   map and unmap every cycle. A continuation stack that falls to a quarter
-  of a capacity over 1 MiB is shrunk at the next GC poll. No poll comes
-  while an intrinsic runs, so every allocation goes through
+  of a capacity over 1 MiB is shrunk at the next GC poll. A `Rooted`
+  built-in polls as it allocates (see *Built-ins*), and so is held to the
+  limit like the rest of the program. No poll comes while a `Raw` one
+  runs, or inside a builder, so every allocation also goes through
   `Heap::check_limit`. It refuses one object larger than the limit, and
   stops an intrinsic call that has itself allocated more than the limit
   once the heap holds twice the limit. What earlier calls left, and what
@@ -541,7 +606,10 @@ src/eval/memory/
 ### Collection Triggering
 - Collection occurs after an allocation volume set from the live volume,
   or under a heap limit once the blocks held pass a footprint threshold
-- Allocation itself never collects; one that fails is reported as an error
+- The machine polls for one as it runs, and so does a `Rooted` built-in just
+  before it allocates or evaluates something
+- The allocator itself never collects; an allocation that fails is reported as
+  an error
 
 ### Memory Layout Optimisation
 - Allocations are aligned to 16-byte boundaries
@@ -560,7 +628,7 @@ GC-related options:
 - `-S, --statistics`: Print execution metrics including GC stats
 
 GC-related environment variables (`EU_GC_POISON`, `EU_GC_VERIFY`,
-`EU_GC_STRESS`) are described above, and `EU_GC_SAFEPOINT_COLLECT`
-(collect at every intrinsic allocation safepoint) in
+`EU_GC_STRESS`) are described above, and `EU_GC_INTRINSIC_COLLECT`
+(collect as a built-in allocates) in
 `docs/development/debugging.md`; `CLAUDE.md` also covers
 `EU_GC_POISON` and `EU_GC_VERIFY`.

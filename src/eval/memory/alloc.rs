@@ -94,6 +94,11 @@ impl<'guard, T: Sized> ScopedPtr<'guard, T> {
         ScopedPtr::new(guard, unsafe { &*ptr.as_ptr() })
     }
 
+    /// The object itself, for as long as the scope lasts.
+    pub fn into_ref(self) -> &'guard T {
+        self.value
+    }
+
     pub fn as_ptr(&self) -> NonNull<T> {
         // SAFETY: The conversion is valid because:
         // - `self.value` is a valid reference to heap-allocated memory

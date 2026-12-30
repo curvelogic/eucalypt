@@ -1,0 +1,11 @@
+# The oracle for pp_collect_fixture.eu: ordinary `map` in place of `par-map`.
+
+f(x): {
+  n: x
+  l: [x, x + 1, [x * 2]]
+  s: "v{x}"
+  ` :suppress
+  hidden: [x]
+}
+xs: range(1, 5)
+r: xs map(f)

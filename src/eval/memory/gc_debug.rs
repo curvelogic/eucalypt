@@ -84,6 +84,16 @@ pub fn verify_level() -> u8 {
     GC_VERIFY_LEVEL.load(Ordering::Relaxed)
 }
 
+/// `EU_GC_INTRINSIC_COLLECT=N`: collect at every Nth point at which a
+/// `Rooted` built-in may collect. 0 when it is off. Set to something that is
+/// not a number, it counts as 1, so that a slip does not turn it off.
+pub fn intrinsic_collect() -> u64 {
+    static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *EVERY.get_or_init(|| {
+        std::env::var("EU_GC_INTRINSIC_COLLECT").map_or(0, |value| value.parse().unwrap_or(1))
+    })
+}
+
 /// Fill a memory region with the poison pattern.
 ///
 /// # Safety

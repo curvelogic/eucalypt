@@ -8,11 +8,12 @@
 use crate::eval::intrinsics::CustomWrapper;
 use crate::eval::{
     error::ExecutionError,
-    machine::intrinsic::{CallGlobal1, CallGlobal3, IntrinsicMachine, StgIntrinsic},
-    memory::{mutator::MutatorHeapView, syntax::Ref},
+    machine::{
+        cx::{Args, Cx},
+        intrinsic::{CallGlobal1, CallGlobal3, Rooted, StgIntrinsic},
+    },
     stg::{
         force::SeqSpine,
-        support::sym_arg,
         syntax::{
             dsl::{app_bif, force, lambda, local, lref, unbox_sym},
             LambdaForm,
@@ -76,17 +77,18 @@ impl CustomWrapper for ParMap {
     }
 }
 
-impl StgIntrinsic for ParMap {
-    fn execute(
+impl StgIntrinsic for ParMap {}
+
+impl Rooted for ParMap {
+    fn run<'f>(
         &self,
-        machine: &mut dyn IntrinsicMachine,
-        view: MutatorHeapView<'_>,
+        cx: &mut Cx<'f, '_>,
         _emitter: &mut dyn Emitter,
-        args: &[Ref],
+        _args: Args,
     ) -> Result<(), ExecutionError> {
-        // args = [name, f, xs]
-        let combinator = sym_arg(machine, view, &args[0])?;
-        super::par_map(machine, view, &args[1], &args[2], &combinator)
+        // The arguments are [name, f, xs].
+        let combinator = cx.symbols().resolve(cx.sym(0)?).to_string();
+        super::par_map(cx, 1, 2, &combinator)
     }
 }
 
