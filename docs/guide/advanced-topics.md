@@ -112,6 +112,19 @@ ref: :my-resource // { tag: "!Ref" }
 ref: !Ref my-resource
 ```
 
+Lists, blocks, sets, vecs and arrays can have a tag as well. In a list, the
+contents of a tagged item start on the next line:
+
+```eu
+rules: [{ name: "a" } // { tag: "!Rule" }]
+```
+
+```yaml
+rules:
+  - !Rule
+    name: a
+```
+
 This is useful for generating CloudFormation, Kubernetes, and other
 tagged YAML formats.
 

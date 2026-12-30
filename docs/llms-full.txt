@@ -11603,6 +11603,19 @@ ref: :my-resource // { tag: "!Ref" }
 ref: !Ref my-resource
 ```
 
+Lists, blocks, sets, vecs and arrays can have a tag as well. In a list, the
+contents of a tagged item start on the next line:
+
+```eu
+rules: [{ name: "a" } // { tag: "!Rule" }]
+```
+
+```yaml
+rules:
+  - !Rule
+    name: a
+```
+
 This is useful for generating CloudFormation, Kubernetes, and other
 tagged YAML formats.
 
@@ -19957,7 +19970,7 @@ eu dump runtime              # Dump intrinsic definitions
 *Implementation*: `src/export/`
 
 Emitters for each format implement the `Emitter` trait:
-- **YAML** (`yaml.rs`) - Uses `yaml_rust`, supports tags from metadata
+- **YAML** (`yaml.rs`, `yaml_writer.rs`) - Supports tags from metadata
 - **JSON** (`json.rs`) - Uses `serde_json`
 - **TOML** (`toml.rs`) - Structured output
 - **Text** (`text.rs`) - Plain text

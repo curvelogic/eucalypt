@@ -17,8 +17,11 @@ tagged-remainder: (7 % 4) // { tag: "!Remainder" }
 
 tagged-sum: (1 + 2) // { tag: "!Sum" }
 
-# The tag of a set is not written: the YAML emitter cannot write it inside a list
-tagged-set: set.from-list([1, 2]) // { tag: "!Set" }
+tagged-set: set.from-list[1, 2] // { tag: "!Set" }
+
+tagged-vec: vec.of[1, 2] // { tag: "!Vec" }
+
+tagged-array: arr.from-flat([2, 2], [1, 2, 3, 4]) // { tag: "!Array" }
 
 mblock: meta(tagged-block)
 
@@ -31,7 +34,7 @@ test-meta: {
 }
 
 ` { target: :test-render
-  verify: [:renders-remainder, :renders-sum, :set-in-list-reads-back, :renders-ref, :renders-join, :renders-periwabble, :renders-blah]}
+  verify: [:renders-remainder, :renders-sum, :set-in-list-reads-back, :renders-ref, :renders-join, :renders-periwabble, :renders-blah, :collections-in-list-read-back, :renders-tags-in-list, :malformed-tags-left-out]}
 test-render: {
   sym: tagged-sym
   lsa: tagged-list //<< { export: :display }
@@ -40,6 +43,19 @@ test-render: {
   remainder: tagged-remainder
   sum: tagged-sum
   sets: [tagged-set]
+  malformed-tags: [
+    set.from-list[1, 2] // { tag: "important" },
+    vec.of[1, 2] // { tag: "" },
+    arr.from-flat([2], [1, 2]) // { tag: "!a b" },
+  ]
+  nested: [
+    [1, 2] // { tag: "!List" },
+    { a: 1 b: 2 } // { tag: "!Block" },
+    tagged-vec,
+    tagged-array,
+    [[3] // { tag: "!Inner" }] // { tag: "!Outer" },
+    [] // { tag: "!Empty" }
+  ]
 }
 
 renders-tag(tag, context): context.stdout filter(str.matches?(".*{tag}.*")) nil? then(:FAIL, :PASS)
@@ -49,4 +65,11 @@ renders-join: renders-tag("!Fn::Join")
 renders-periwabble: renders-tag("!Periwabble")
 renders-remainder: renders-tag("!Remainder 3")
 renders-sum: renders-tag("!Sum 3")
-set-in-list-reads-back(context): (context.stdout str.join-on(c"\n") parse-as(:yaml)).sets = [[1, 2]] then(:PASS, :FAIL)
+read-back(context): context.stdout str.join-on(c"\n") parse-as(:yaml)
+set-in-list-reads-back(context): (context read-back).sets = [[1, 2]] then(:PASS, :FAIL)
+collections-in-list-read-back(context): (context read-back).nested = [[1, 2], { a: 1 b: 2 }, [1, 2], [[1.0, 2.0], [3.0, 4.0]], [[3]], []] then(:PASS, :FAIL)
+
+` "Whether an item of a list in `lines` has `tag`, alone on its first line, so that the tag is not that of the item's first key"
+heads-item?(lines, tag): lines any(str.matches?("^ *- {tag}$"))
+renders-tags-in-list(context): ["!Set", "!List", "!Block", "!Vec", "!Array", "!Outer", "!Inner"] all(heads-item?(context.stdout)) then(:PASS, :FAIL)
+malformed-tags-left-out(context): (context read-back).malformed-tags = [[1, 2], [1, 2], [1.0, 2.0]] then(:PASS, :FAIL)
