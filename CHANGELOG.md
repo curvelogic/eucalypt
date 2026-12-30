@@ -93,6 +93,7 @@ Each of these can change, or fail, something that worked under 0.16.4.
 
 ### Fixed
 
+- **`lookup-or` evaluates its default only when it is needed** — a recursive function that passed the default along evaluated it first, so a default that was an error, or did not end, stopped the run even when the block had the key.
 - **A loop keeps only its last state** — when the state came from `%`, `&`, `str.of`, `not`, `=` or most other built-ins that give a number, string, symbol, date-time or boolean, every state kept the one before it: about 1 GB for a million steps. The same built-ins now run as soon as their value is needed, so `seq`, `foldl-strict`, `scanl` and `iterate` report an error in one, as their documentation says; it was passed over if nothing used the value.
 - **A YAML tag is written on a calculated number** — on a sum it was dropped, and on the result of `%` and most other built-ins it stopped the run with an error: `(7 % 4) // { tag: "!foo" }` is `!foo 3`. One on a boolean or null is still dropped.
 - **A YAML tag is written on a set, a vec or an array** — it was dropped. One that is not a tag in YAML, such as `important` for `!important`, still is, and so are a few unusual ones, such as `!caf%C3%A9`.

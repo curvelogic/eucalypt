@@ -14,6 +14,8 @@ built: large elements block
     doc: "Each kind of lookup finds the first, a middle and the last entry, and knows when there is none." }
 test-lookup: {
   dot: [large.a01, large.a13, large.a20] //= [1, 13, 20]
+  dot-built: [built.a01, built.a13, built.a20] //= [1, 13, 20]
+  dot-merged: [merge(large, { b: 0 }).a20, merge(built, { b: 0 }).b] //= [20, 0]
   by-key: [:a01, :a13, :a20] map(lookup-in(large)) //= [1, 13, 20]
   built-by-key: [:a01, :a13, :a20] map(lookup-in(built)) //= [1, 13, 20]
   with-default: [large lookup-or(:a01, :none), built lookup-or(:a20, :none), large lookup-or(:missing, :none)]
@@ -23,7 +25,7 @@ test-lookup: {
   safe-not-a-block: null ~ :a01 //= null
   empty: {} lookup-or(:a01, :none) //= :none
 
-  RESULT: [dot, by-key, built-by-key, with-default, safe, safe-missing, safe-not-a-block, empty]
+  RESULT: [dot, dot-built, dot-merged, by-key, built-by-key, with-default, safe, safe-missing, safe-not-a-block, empty]
     all-true? then(:PASS, :FAIL)
 }
 
