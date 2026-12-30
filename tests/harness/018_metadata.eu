@@ -21,4 +21,55 @@ tags: {
 
 test: (1 + 1) //=> 2
 
-RESULT: if(checks.trues all-true?, :PASS, :FAIL)
+` "`without-meta` takes every layer of metadata off a value, and leaves the values inside as they are"
+without: {
+  one: { a: 1 // { note: "inner" } } // { l1: 1 }
+  ` "a doc string over two layers of `//`"
+  three: { a: 1 // { note: "inner" } } // { l1: 1 } // { l2: 2 }
+  ` :suppress
+  hidden: { a: 1 }
+  tagged: 9 // { tag: "!Ref" }
+  add-two: (+ 2) // { l1: 1 } // { l2: 2 }
+
+  ` "the text of a block that holds only `v`"
+  written(v): { value: v } render-as(:yaml)
+
+  ` "`v` under `n` layers"
+  layered(n, v): (n = 0) then(v, layered(n - 1, v // { k: n }))
+
+  ` "whether `v`, under one, two and many layers, comes back as it was, with no metadata"
+  restored?(v): [v, v // { a: 1 }, v // { a: 1 } // { b: 2 }, v // :symbol, layered(1000, v)]
+    map(without-meta)
+    all(bare?(v))
+  bare?(v, w): w = v ∧ (w meta) = {}
+
+  trues: [
+    [{ a: 1 }, {}, [1, [2]], [], "text", :symbol, 3, 1.5, true, false, null, t"2024-03-15"] all(restored?),
+    [one, three, hidden] all(without-meta ; meta ; (= {})),
+    [one, three] all(without-meta ; lookup(:a) ; note ; (= "inner")),
+    (([1 // { note: "inner" }] // { l1: 1 }) without-meta head note) = "inner",
+
+    # a function still works
+    (add-two without-meta meta) = {},
+    (3 add-two without-meta) = 5,
+
+    # the value given keeps its own
+    (three without-meta) = { a: 1 } ∧ (three meta lookup(:l1)) = 1,
+
+    # a merge finds none of what was removed, nor does `//<<`
+    (meta({ b: 2 } (three without-meta))) = {},
+    (meta((three without-meta) ({ b: 2 } // { r: 1 }))) = { r: 1 },
+    (meta((three without-meta) << { b: 2 })) = {},
+    (meta((three without-meta) //<< { new: 1 })) = { new: 1 },
+
+    # output does not hide the value, or write its tag
+    written(hidden without-meta) = written({ a: 1 }),
+    written(tagged without-meta) = written(9),
+    written(tagged) ≠ written(9),
+
+    # the metadata is not evaluated
+    ((1 // { x: panic("evaluated") } // panic("evaluated")) without-meta) = 1
+  ]
+}
+
+RESULT: (checks.trues ++ without.trues) all-true? then(:PASS, :FAIL)
