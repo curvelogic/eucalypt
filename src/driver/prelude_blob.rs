@@ -56,8 +56,7 @@ use crate::{
             tag::{all_free_vars_in_set_with_self, tag_combinators_named},
         },
         metadata::BlameSpec,
-        reflatten::reflatten,
-        transform::fuse,
+        transform::{fuse, passes},
         typecheck::check::type_check,
         verify::closed::verify_prelude_closed,
     },
@@ -210,7 +209,7 @@ pub fn build_prelude_blob(
 
     // Count hoisted namespace members: names matching `__<ns>_<member>` where
     // `<ns>` is a non-empty lowercase segment and `<member>` is non-empty.
-    // These are the new globals produced by the `hoist_namespaces` step above.
+    // These are the new globals that `Pass::Hoist` made in the front end.
     let hoisted_count = binding_bodies
         .iter()
         .filter(|(n, _)| {
@@ -298,14 +297,13 @@ pub fn build_prelude_blob(
         // Analysed as a nested value: source mode analyses a prelude body
         // inside the prelude block, never as the rendered root unit, so the
         // members of a namespace block must stay lazy.
-        let (annotated, _signatures) = DemandAnalyser::new()
+        let analyser = DemandAnalyser::new()
             .with_prelude(Some(PreludeSignatures {
                 name_to_slot: &name_to_slot,
                 sigs: &demand_signatures,
             }))
-            .as_nested_value()
-            .analyse(body);
-        let annotated = reflatten(&annotated);
+            .as_nested_value();
+        let annotated = passes::annotate(body, Some(analyser), None);
         // Compile with the binding's own name as the self-recursion context
         // (eu-e3c3i). After peeling, a binding's recursive self-reference is
         // `Var::Free(<own name>)` — invisible to demand analysis, which can
@@ -617,9 +615,10 @@ fn run_front_end(
     }
     loader.merge_units(&all_inputs).stage(|| "merge_units")?;
 
-    // Extract operators and visibility BEFORE cook strips Meta wrappers.
-    loader.extract_operators();
-    loader.extract_visibility();
+    loader
+        .run(passes::PRELUDE.iter().copied(), None)
+        .map_err(EucalyptError::from)
+        .stage(|| "running the core passes")?;
 
     let operators = loader.unit_interface().operators.clone();
 
@@ -627,32 +626,6 @@ fn run_front_end(
     let monad_specs = loader.unit_interface().monad_specs.clone();
     let monad_type_hints = loader.unit_interface().monad_type_hints.clone();
     progress(&format!("monad specs: {}", monad_specs.len()));
-
-    // Cook (resolve operator precedence).
-    loader.cook().stage(|| "cook")?;
-    loader.drop_library_operator_types();
-
-    // Hoist namespace members to top-level bindings.
-    //
-    // This lifts inlinable members of namespace blocks (e.g. `str`, `cal`,
-    // `vec`) to individual `OtherLet` bindings named `__<ns>_<member>`.
-    // After hoisting, the peel step produces one `binding_body` entry per
-    // hoisted member, giving each its own global slot in the blob.  The
-    // `inlinable_bindings` fixed-point then picks up hoisted intrinsics (e.g.
-    // `__str_to-upper`) exactly like other prelude combinators.
-    loader.hoist_namespaces().stage(|| "hoist_namespaces")?;
-
-    // Run destructure fusion only.
-    // NOTE: We skip `inline()` deliberately: the inline pass aggressively
-    // folds internal Let bindings into their single call site, reducing the
-    // ~295 prelude top-level bindings to only a handful in the compiled STG.
-    // Preserving all Let bindings here ensures the blob has one LambdaForm
-    // per prelude name, which Phase 5 loads into global slots INTRINSIC_COUNT+i.
-    // Intrinsic aliases are inlined into each binding body on its own
-    // instead, just before its STG compile (`inline_intrinsic_aliases`,
-    // eu-oaz72.47).
-    loader.fuse_destructure().stage(|| "fuse_destructure")?;
-    // No eliminate — every prelude binding must be retained in the blob.
 
     Ok(FrontEnd {
         loader,
@@ -784,7 +757,7 @@ fn peel_meta(expr: &RcExpr) -> &RcExpr {
 ///
 /// The aliases are bound in a `Let` around the body, which `inline_pass`
 /// distributes to call sites; `fuse` then folds the static destructures this
-/// exposes, as source mode's `fuse_destructure` does. The `Let` is then
+/// exposes, as `Pass::Fuse` does in source mode. The `Let` is then
 /// opened again so the body no longer refers to it; an alias in a value
 /// position has by then been replaced by the bare intrinsic.
 fn inline_intrinsic_aliases(

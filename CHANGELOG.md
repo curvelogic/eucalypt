@@ -224,6 +224,9 @@ Each of these can change, or fail, something that worked under 0.16.4.
 - **`elements`, `keys`, `values` and the other functions that take a block apart give an `EU-EVAL-TYPE` error for anything else** — `42 keys` was `elements called on non-block`, with no code, and is now `type mismatch: expected block, found number 42`.
 - **Type data where text is made is called type data** — the error for `s"number" str.of` said "a structured value (block or list)".
 - **`random.int` does not take a wrong bound as 1** — 0, a negative number or a fraction gave 0 every time.
+- **`eu -S` and `--statistics-file` report a run that fails**: the ticks, allocations and heap use of such a run were all given as 0. The timings now include the type check, and the final verification is called `verify`; it was called `eliminate`.
+- **The browser build compiles a program as `eu` does**: it left out several steps. Some `:for`, `:let` and other monad blocks gave a wrong value or an error, a `main` target was ignored, a type string such as `s"Shape"` did not see the type it names, and `x: x` ran until it failed where `eu` reports it at once.
+- **`eu dump ast` shows files in the order they are read**: with several files, the order was different on each run.
 
 ### Added
 

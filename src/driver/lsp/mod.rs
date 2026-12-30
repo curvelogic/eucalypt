@@ -1230,6 +1230,7 @@ fn run_pipeline(
     path: Option<&std::path::Path>,
     open: &OpenFiles,
 ) -> Result<CheckedDocument, PipelineError> {
+    use crate::core::transform::passes;
     use crate::driver::source::{canonical_path, SourceLoader};
     use crate::syntax::input::{Input, Locator};
 
@@ -1304,18 +1305,11 @@ fn run_pipeline(
         loader.prelude_override(),
         true,
     );
-    for input in &inputs {
-        if let Err(e) = loader.translate(input) {
-            return Err(make_pipeline_error(&loader, &document, &e));
-        }
-    }
-
-    if let Err(e) = loader.merge_units(&inputs) {
+    if let Err(e) = loader.translate_and_merge(&inputs) {
         return Err(make_pipeline_error(&loader, &document, &e));
     }
-
-    if let Err(e) = loader.cook() {
-        return Err(make_pipeline_error(&loader, &document, &e));
+    if let Err(e) = loader.run(passes::COOK.iter().copied(), None) {
+        return Err(make_pipeline_error(&loader, &document, &e.into()));
     }
 
     // Extract all binding names BEFORE dead-code elimination so that
@@ -1330,9 +1324,8 @@ fn run_pipeline(
     // would otherwise be lost before the type checker runs on the pruned expr.
     let alias_types_pre = crate::core::typecheck::check::extract_aliases(&loader.core().expr);
 
-    loader.extract_type_names();
-    if let Err(e) = loader.eliminate() {
-        return Err(make_pipeline_error(&loader, &document, &e));
+    if let Err(e) = loader.run(passes::BEFORE_TYPE_CHECK.iter().copied(), None) {
+        return Err(make_pipeline_error(&loader, &document, &e.into()));
     }
 
     // Deprecation and type warnings through the shared helper `eu check`

@@ -1,8 +1,8 @@
 //! Prepare core expression for evaluation
 use crate::core::expr::RcExpr;
 use crate::core::target::Target;
-use crate::core::typecheck::check::resolve_type_strings;
-use crate::core::typecheck::resolve_typedata::{resolve_typedata_aliases, ResolvedTypeData};
+use crate::core::transform::passes::{self, Pass};
+use crate::core::typecheck::resolve_typedata::resolve_typedata_aliases;
 use crate::driver::error::EucalyptError;
 use crate::driver::options::EucalyptOptions;
 use crate::driver::source::ParsedAst;
@@ -26,37 +26,29 @@ pub enum Command {
     Exit,
 }
 
-/// Work out what each s-string `TypeData` that uses a type alias stands for,
-/// from the pre-prune core expression.
-///
-/// In source mode the expression contains the prelude, so an unseeded check
-/// sees its types. On the blob path the prelude is not merged in, so the
-/// check is seeded with the blob's prelude type summary: otherwise every
-/// prelude function and operator is free and an inferred `type-def` /
-/// `result-def` alias records `any` for each field computed by one
-/// (eu-porum). A `prelude:` override is merged in as source, so it takes
-/// the unseeded check. A program without a `TypeData` literal needs neither.
-fn resolve_typedata(loader: &SourceLoader, core_expr: &RcExpr) -> ResolvedTypeData {
-    if !contains_typedata(core_expr) {
-        return ResolvedTypeData::new();
-    }
-
-    if loader.prelude_override().is_none() {
-        if let Some(blob) = loader.prelude_blob() {
-            if let Some(summary) = crate::driver::check::blob_prelude_summary(blob) {
-                return resolve_type_strings(core_expr, Some(&summary));
-            }
-        }
-    }
-
-    resolve_type_strings(core_expr, None)
-}
-
-/// Whether `expr` contains a `TypeData` literal (an s-string).
-fn contains_typedata(expr: &RcExpr) -> bool {
-    use crate::core::expr::{Expr, Primitive};
-
-    expr.any_node(|e| matches!(e, Expr::Literal(_, Primitive::TypeData(_))))
+/// The passes that `opt` has a program go through before it is evaluated. For
+/// an `eu dump` that shows the core, they end with the one it shows.
+fn evaluation_passes(opt: &EucalyptOptions) -> impl Iterator<Item = Pass> {
+    let last = if opt.dump_cooked() {
+        Some(Pass::Cook)
+    } else if opt.dump_split() {
+        Some(Pass::SplitLetRecs)
+    } else if opt.dump_inlined() {
+        Some(Pass::Fuse)
+    } else if opt.dump_pruned() || opt.dump_demands() {
+        Some(Pass::ReadDemands)
+    } else {
+        None
+    };
+    let passes = match last {
+        Some(last) => passes::up_to(passes::EVALUATE, last),
+        None => passes::EVALUATE,
+    };
+    let prune = !opt.no_dce();
+    passes
+        .iter()
+        .copied()
+        .filter(move |pass| prune || !matches!(pass, Pass::Prune | Pass::PruneInlined))
 }
 
 /// Use the loader to process the inputs according to the options
@@ -251,158 +243,19 @@ pub fn prepare(
         return Ok(Command::Continue);
     }
 
-    // Cook soup
-    {
-        let t = Instant::now();
-
-        loader.cook()?;
-
-        stats.record("cook", t.elapsed());
+    if let Err(errors) = loader.run(evaluation_passes(opt), Some(stats)) {
+        // To go on would only fail again, saying less: an `x: x` that is
+        // reported here would be an "infinite loop detected".
+        let errors: Vec<EucalyptError> = errors
+            .into_vec()
+            .into_iter()
+            .map(EucalyptError::Core)
+            .collect();
+        diagnose_additional(loader, &errors);
+        return Err(errors.into_iter().next().unwrap());
     }
 
-    if opt.dump_cooked() {
-        let c = loader.core();
-        dump_core(&c.expr, loader, opt)?;
-        return Ok(Command::Exit);
-    }
-
-    // Split LetRec scopes into minimal Let/LetRec via SCC decomposition.
-    // This runs after cook (operator precedence resolution) so free
-    // variable analysis is accurate, and before hoist/inline so that
-    // downstream passes benefit from smaller, non-recursive scopes.
-    {
-        let t = Instant::now();
-
-        loader.split_letrecs();
-
-        stats.record("split-letrecs", t.elapsed());
-    }
-
-    if opt.dump_split() {
-        let c = loader.core();
-        dump_core(&c.expr, loader, opt)?;
-        return Ok(Command::Exit);
-    }
-
-    // Resolve the aliases in s-strings from the full (unpruned) expression.
-    //
-    // Target pruning removes bindings whose `type-def:` / `result-def:`
-    // metadata defines aliases used by s-string TypeData values.  Because
-    // s-strings reference types by name (opaque to DCE), the aliases must
-    // be read before any elimination pass runs.
-    //
-    // They are also read before namespace hoisting, so the checker sees
-    // `str.of` as a lookup in the `str` namespace, as `eu check` and the
-    // eval-path check do. On the blob path hoisting rewrites it to the blob
-    // global `__str_of`, which no prelude type summary names (eu-porum).
-    {
-        let core_expr = loader.core().expr.clone();
-        let resolved = resolve_typedata(loader, &core_expr);
-        loader.set_resolved_typedata(resolved);
-    }
-
-    // Nothing after this reads the types of the library's operators.
-    loader.drop_library_operator_types();
-
-    // Hoist inlinable namespace members to top-level bindings.
-    //
-    // This pass lifts `Lam(_, true, _)` and `Intrinsic` members of namespace
-    // `DefaultBlockLet` bindings (e.g. `str.upper`) to named top-level bindings
-    // (`__str_upper`) and rewrites `Lookup(Var(ns), member)` to direct `Var`
-    // references.  The inliner can then work on individual functions without
-    // distributing the whole namespace block.
-    {
-        let t = Instant::now();
-
-        loader.hoist_namespaces()?;
-
-        stats.record("hoist", t.elapsed());
-    }
-
-    // Prune unused bindings to reduce inline overhead
-    if !opt.no_dce() {
-        let t = Instant::now();
-
-        loader.eliminate()?;
-
-        stats.record("eliminate-1", t.elapsed());
-    }
-
-    // Check for assignment-style declarations (e.g. `result = 42`) before injecting
-    // the blob's inline cores.  The verifier looks for `App(=, [Var::Free(name),
-    // ...])` with `=` either free (blob path) or bound to the prelude's `=`
-    // (source path), and treats a blob prelude global as defined, so both
-    // prelude modes agree (eu-oaz72.134).  After injection the `=` combinator
-    // is distributed and replaced, so on the blob path the pattern is only
-    // visible here; the final verify below still catches it on the source path.
-    {
-        let errors = loader.verify()?;
-        if !errors.is_empty() {
-            let eu_errors: Vec<EucalyptError> =
-                errors.into_iter().map(EucalyptError::Core).collect();
-            diagnose_additional(loader, &eu_errors);
-            return Err(eu_errors.into_iter().next().unwrap());
-        }
-    }
-
-    // Eval-path type warnings are computed separately by `bin/eu.rs`, after
-    // `prepare()` returns: the blob path calls
-    // `run_type_checker_from_blob_core` (merged check against the blob's
-    // baked prelude-side cores, no prelude source load); non-blob configs
-    // call `run_type_checker` (eu-rb5n). An interim version of this check ran
-    // here, seeded only with the blob's prelude type *summary* rather than
-    // its definitions — that missed record-membership constraints that need
-    // the actual prelude bindings (harness 065), so it was replaced.
-
-    // Inject inlinable prelude combinators from blob before inline pass.
-    // In the blob path the prelude is not loaded, so prelude function names
-    // appear as Var::Free in user code.  Injecting the combinator lambdas as
-    // a Let scope gives the inline pass visible definitions to distribute.
-    // No-op when EU_SOURCE_PRELUDE=1 or no blob is active.
-    loader.inject_prelude_inlinable_bindings();
-
-    // Run inline pass
-    {
-        let t = Instant::now();
-
-        for _ in 0..2 {
-            loader.inline()?;
-        }
-
-        stats.record("inline", t.elapsed());
-    }
-
-    // Run destructure fusion pass: fold static Lookup(Block{...}, key) and
-    // HEAD/TAIL(List[...]) patterns that arise after the inline pass
-    // distributes destructuring lambdas to their call sites.
-    {
-        let t = Instant::now();
-        loader.fuse_destructure()?;
-        stats.record("fuse-destructure", t.elapsed());
-    }
-
-    if opt.dump_inlined() {
-        let c = loader.core();
-        dump_core(&c.expr, loader, opt)?;
-        return Ok(Command::Exit);
-    }
-
-    // Prune unused bindings
-    if !opt.no_dce() {
-        let t = Instant::now();
-
-        loader.eliminate()?;
-
-        stats.record("eliminate-2", t.elapsed());
-    }
-
-    // Extract demand annotations AFTER the final eliminate pass so the
-    // prune pass has populated CoreBinding::demand with cardinality
-    // information.  This populates UnitInterface.demands for cross-unit
-    // strictness signatures (W9 §3.7).
-    loader.extract_demands();
-
-    if opt.dump_pruned() {
+    if opt.dump_cooked() || opt.dump_split() || opt.dump_inlined() || opt.dump_pruned() {
         let c = loader.core();
         dump_core(&c.expr, loader, opt)?;
         return Ok(Command::Exit);
@@ -439,27 +292,6 @@ pub fn prepare(
             writeln!(out, "  {:016x}: [{}]", key, demands.join(", "))?;
         }
         return Ok(Command::Exit);
-    }
-
-    // Verify
-    let errors = {
-        let t = Instant::now();
-
-        let errors = loader.verify()?;
-
-        stats.record("eliminate", t.elapsed());
-
-        errors
-    };
-
-    if !errors.is_empty() {
-        // Content verifier errors (e.g. always-divergent self-assignments) are
-        // fatal: continuing to evaluate would only produce a second, less
-        // informative runtime error (e.g. "infinite loop detected") for the
-        // same underlying problem.  Report all errors and stop.
-        let eu_errors: Vec<EucalyptError> = errors.into_iter().map(EucalyptError::Core).collect();
-        diagnose_additional(loader, &eu_errors);
-        return Err(eu_errors.into_iter().next().unwrap());
     }
 
     Ok(Command::Continue)
@@ -533,7 +365,7 @@ fn dump_core(
     if opt.quote_embed() {
         // The definition of a type that `expr` names may have been pruned, so
         // write what the name stands for, as evaluation would use it.
-        let expr = resolve_typedata_aliases(expr, loader.resolved_typedata())?;
+        let expr = resolve_typedata_aliases(expr, &loader.declared_types().strings)?;
         let quoted = export::quote_embed_core_unit(&expr).map_err(|reason| {
             io::Error::other(format!(
                 "this core expression cannot be written with --embed: {reason}"

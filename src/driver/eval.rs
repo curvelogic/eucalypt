@@ -9,7 +9,11 @@ use crate::{
         prettify,
         sourcemap::*,
     },
-    core::expr::*,
+    core::{
+        analyse_demand::{DemandAnalyser, PreludeSignatures},
+        expr::*,
+        transform::passes,
+    },
     driver::{
         bytecode_io_run::{inject_world_and_run, io_run_and_render, render_headless_result},
         error::EucalyptError,
@@ -208,34 +212,34 @@ fn collect_bytecode_stats(
     stats.set_total_sweep_time(machine.clock().duration(ThreadOccupation::CollectorSweep));
 }
 
-/// Run the prepared core expression and output to selected emitter
-/// Run result: statistics and an optional process exit code override.
+/// Run the prepared core expression and output to selected emitter.
 ///
-/// The exit code is `Some(130)` when the program was interrupted by
-/// SIGINT and `None` for normal completion.
-pub struct RunResult {
-    pub stats: Statistics,
-    pub exit_code: Option<u8>,
-}
-
-pub fn run(opt: &EucalyptOptions, loader: SourceLoader) -> Result<RunResult, EucalyptError> {
-    run_with_type_findings(opt, loader, TypeWarningLinks::default())
+/// The result is an exit code, if it is not to be 0: 130 when the program was
+/// interrupted by SIGINT.
+pub fn run(opt: &EucalyptOptions, loader: SourceLoader) -> Result<Option<u8>, EucalyptError> {
+    run_with_type_findings(
+        opt,
+        loader,
+        TypeWarningLinks::default(),
+        &mut Statistics::default(),
+    )
 }
 
 /// Run the prepared core expression, carrying the type checker's
 /// argument-level findings so that a runtime error blamed on a call the
 /// checker already flagged can show which argument was wrong (eu-1tkk.7.40).
+/// `stats` is given the statistics of the run, whether or not it succeeds.
 ///
 /// [`run`] is this with no findings — the right thing for every caller that
-/// does not run the type checker first (the test harness, the WASM entry
-/// point), which then get exactly the diagnostics they got before.
+/// does not run the type checker first (the test harness's own scripts), which
+/// then get exactly the diagnostics they got before.
 pub fn run_with_type_findings(
     opt: &EucalyptOptions,
     mut loader: SourceLoader,
     type_findings: TypeWarningLinks,
-) -> Result<RunResult, EucalyptError> {
+    stats: &mut Statistics,
+) -> Result<Option<u8>, EucalyptError> {
     let format = determine_format(opt, &loader);
-    let mut stats = Statistics::default();
     // Extract the blob before the loader is consumed by Executor::from().
     // The blob was loaded once in bin/eu.rs and is passed through without
     // a second deserialisation.
@@ -251,10 +255,9 @@ pub fn run_with_type_findings(
     executor.source_map.extend_blame_table(blame_table);
     executor.type_findings = type_findings;
     executor.set_prelude_blob(blob);
-    let exit_code = executor
-        .execute(opt, &mut stats, format)
-        .map_err(|e| EucalyptError::Execution(Box::new(e)))?;
-    Ok(RunResult { stats, exit_code })
+    executor
+        .execute(opt, stats, format)
+        .map_err(|e| EucalyptError::Execution(Box::new(e)))
 }
 
 /// Determine the output format from options and targets
@@ -605,37 +608,18 @@ impl<'a> Executor<'a> {
                 stg_settings.prelude_arities = self.prelude_arities.clone();
             }
 
-            // Run demand analysis on the core expression before STG compile.
             // In blob mode the program's calls of prelude globals take the
             // signatures derived for them, as source mode's analysis of
             // prelude and program together sees them (eu-oaz72.92).
-            if !stg_settings.suppress_demand_analysis {
-                let t = Instant::now();
-                let prelude = self.prelude_blob.as_ref().map(|b| {
-                    crate::core::analyse_demand::PreludeSignatures {
+            let analyser = (!stg_settings.suppress_demand_analysis).then(|| {
+                DemandAnalyser::new().with_prelude(self.prelude_blob.as_ref().map(|b| {
+                    PreludeSignatures {
                         name_to_slot: &b.name_to_slot,
                         sigs: &self.prelude_demand_sigs,
                     }
-                });
-                let (annotated, _signatures) =
-                    crate::core::analyse_demand::analyse_demands_with_prelude(
-                        &self.evaluand,
-                        prelude,
-                    );
-                self.evaluand = annotated;
-                stats.timings_mut().record("demand-analysis", t.elapsed());
-            }
-
-            // Re-flatten nested Let/LetRec scopes after demand analysis.
-            // SCC splitting decomposes LetRec into chains of nested scopes
-            // for precise demand analysis; this pass merges them back into
-            // single scopes (single EnvFrame at runtime) while preserving
-            // the per-binding demand annotations.
-            {
-                let t = Instant::now();
-                self.evaluand = crate::core::reflatten::reflatten(&self.evaluand);
-                stats.timings_mut().record("reflatten", t.elapsed());
-            }
+                }))
+            });
+            self.evaluand = passes::annotate(&self.evaluand, analyser, Some(stats.timings_mut()));
 
             if opt.dump_reflatten() {
                 if opt.quote_debug() {
