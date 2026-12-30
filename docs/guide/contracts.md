@@ -191,20 +191,11 @@ error[EU-EVAL-CONTRACT]: contract violation: 2 violations against {name: string,
     - config at deploy.eu:7:52
 ```
 
-Two locators, doing two different jobs. The **source location** is meant to
-be the `ensure` call site — it answers "which contract failed" — while the
+Two locators, doing two different jobs. The **source location** is the
+`ensure` call site — it answers "which contract failed" — while the
 **paths in the notes** answer "which field to fix". Pointing at a line in
 the data file itself is a separate matter, discussed under *What is not
 covered* below.
-
-The source location is the `ensure` call site under both prelude modes.
-It briefly was not: a shipped library imported by filename was
-misclassified as user code, so a frame inside `lib/contract.eu` could win
-the "blame user code" ranking and become the primary label under the
-pre-compiled prelude. That defect was not specific to contracts, and it
-is fixed. `tests/harness/errors/201_contract_violation.eu`
-anchors the primary label on the `ensure` call site so a regression fails
-the build.
 
 `ensure` on conforming data costs exactly one `validate` — the failure
 branch is lazy, so nothing is rendered when there is nothing to report.
@@ -306,15 +297,15 @@ error: validate: not a type spec
 ...
 ```
 
-That is a different error from a contract violation, distinguishable both
-on stderr and in an error test's `.expect` sidecar.
+That is a different error from a contract violation, and does not carry the
+`EU-EVAL-CONTRACT` code.
 
 An unrecognised *tag inside a well-formed spec* is not malformed — it is
 valid type data this version cannot check, so it accepts.
 
 A misspelt type name, as in `s"{port: nubmer}"`, also accepts anything when
 the program runs. The type checker reports it, as `unknown type 'nubmer'`
-([Type variables](type-checking.md#type-variables)).
+([Type variables](../reference/type-checking.md#type-variables)).
 
 ## Contracts and `as-spec`
 
@@ -343,21 +334,17 @@ specs and deliberately differs on closed ones.
 ## What is not covered
 
 - **`block(T)`, `NonEmpty([T])` and recursive types are accepted without
-  checking**, matching `as-spec`, so the two agree about what conforms for
-  these. Extending them is future work, and will extend both together.
+  checking**, as they are by `as-spec`.
 - **Data-file blame** — reporting `config.yaml:12` rather than the `ensure`
-  call site — needs every importer to carry per-value source provenance.
-  Today only the YAML reader (which also serves JSON) does; offering it for
-  those two alone would make the quality of an error message depend on the
-  file extension. The `path` in the report is the locator that works
-  everywhere.
+  call site — is not available. The `path` in the report locates the
+  value instead, whatever the format of the file.
 - **Default-fill** — a spec supplying a value for an absent optional field
   — is a *transformer*, not a check, so it is not folded into `ensure`.
 
 ## Reference
 
-- [Type Checking](type-checking.md) — the type language the specs are
-  written in, and `to-data` / `from-data` / `type-str`
+- [Type Checking Reference](../reference/type-checking.md) — the type
+  language the specs are written in, and `to-data` / `from-data` / `type-str`
 - [Navigating Nested Data](navigating-nested-data.md) — `match?` and safe
   navigation
 - [Error Codes](../reference/error-codes.md) — `EU-EVAL-CONTRACT`

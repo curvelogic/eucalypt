@@ -860,7 +860,7 @@ Type annotations in eucalypt are gradual — the checker only reports issues
 where annotations are present and their constraints are violated. Use `check`
 in CI to enforce annotation coverage across a codebase.
 
-See the [type checking guide](../guide/type-checking.md) for full syntax and
+See the [Type Checking Reference](type-checking.md) for full syntax and
 examples.
 
 ## Documentation Extraction

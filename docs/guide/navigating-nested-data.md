@@ -4,7 +4,8 @@ In this chapter you will learn:
 
 - How to safely access keys that may not exist using `~`
 - How to check data shape with `match?`
-- How to use lenses and traversals for deep get/set operations
+- How to search a structure at any depth with `deep-find` and `deep-query`
+- How to change a value deep inside a structure
 - When to use each approach
 
 ## The Problem
@@ -98,6 +99,26 @@ config ~ :cache ~ :host       # => null
 If `~` returns `null` and you then use `.` on it, you get an error
 — `.` is not safe. Use `~` for the entire uncertain portion of the
 path.
+
+## Type Predicates
+
+Test the type of a value:
+
+```sh
+eu -e '{ a: 1 } block?'
+```
+
+```yaml
+true
+```
+
+```sh
+eu -e '[1, 2] list?'
+```
+
+```yaml
+true
+```
 
 ## Structural Matching with `match?`
 
@@ -227,25 +248,119 @@ services: {
 services find-endpoints map(.host)  # => ["10.0.0.1", "10.0.0.2"]
 ```
 
-## Lenses and Traversals
+## Deep Find
 
-With `~` and `.` you can *read* nested data easily. But what if you
-need to *update* a value deep inside a structure and get the whole
-structure back? Dot-lookup gives you the value but loses the
-surrounding context. To change the title of the second item in a
-list nested three levels deep, you'd have to manually reconstruct
-every layer of the structure around the changed value.
+`deep-find` recursively searches a nested block structure for all
+values of a given key, which is a symbol:
 
-Lenses solve this. A lens is a reusable description of a position
-within a data structure. Once defined, the same lens can *get*
-the value at that position, *set* it to a new value, or *modify*
-it with a function — always returning the complete updated structure.
-
-```eu
-{ import: "lens.eu" }
+```sh
+eu -e 'deep-find(:host, { server: { host: "10.0.0.1" db: { host: "10.0.0.2" } } })'
 ```
 
-### Define Once, Use for Get and Set
+```yaml
+- 10.0.0.1
+- 10.0.0.2
+```
+
+### `deep-find-first`
+
+Return just the first match, or a default:
+
+```sh
+eu -e 'deep-find-first(:host, "unknown", { server: { host: "10.0.0.1" } })'
+```
+
+```yaml
+10.0.0.1
+```
+
+### `deep-find-paths`
+
+Return the key paths to each match:
+
+```sh
+eu -e 'deep-find-paths(:host, { server: { host: "a" db: { host: "b" } } })'
+```
+
+```yaml
+- - server
+  - host
+- - server
+  - db
+  - host
+```
+
+## Deep Query
+
+`deep-query` provides a more powerful pattern-based search using
+dot-separated patterns with wildcards. The pattern is a string, where
+`deep-find` takes a symbol. It searches nested blocks only, not lists.
+
+### Bare Key (Recursive Search)
+
+A bare key name searches recursively (equivalent to `**.key`):
+
+```sh
+eu -e 'deep-query("port", { web: { port: 80 } db: { port: 5432 } })'
+```
+
+```yaml
+- 80
+- 5432
+```
+
+### Dotted Path
+
+A dotted path matches those keys one inside the other. It need not start at
+the top: a pattern that does not begin with `**` matches at any depth, as if
+it did:
+
+```sh
+eu -e 'deep-query("server.host", { server: { host: "10.0.0.1" port: 80 } })'
+```
+
+```yaml
+- 10.0.0.1
+```
+
+### Wildcard `*`
+
+`*` matches exactly one level, whatever its key:
+
+```sh
+eu -e 'deep-query("*.port", { web: { port: 80 } db: { port: 5432 } name: "app" })'
+```
+
+```yaml
+- 80
+- 5432
+```
+
+### Double Wildcard `**`
+
+`**` matches any depth:
+
+```sh
+eu -e 'deep-query("config.**.port", { config: { port: 9090 nested: { deep: { port: 3000 } } } })'
+```
+
+```yaml
+- 9090
+- 3000
+```
+
+### Variants
+
+- `deep-query-first(pattern, default, block)` -- first match or
+  default
+- `deep-query-paths(pattern, block)` -- key paths of matches
+
+## Changing Nested Data
+
+`~` and `.` *read* nested data. To *change* a value deep inside a structure
+and get the whole structure back, use a lens. A lens describes a position
+once, and the same lens reads the value there, replaces it or applies a
+function to it:
 
 ```eu
 { import: "lens.eu" }
@@ -264,134 +379,8 @@ migrated: config over(db-host, -> "10.0.0.5")
 # => { server: { db: { host: "10.0.0.5", port: 5432 }, cache: { host: "redis" } } }
 ```
 
-The key insight: `db-host` is defined once and describes the path
-`:server` → `:db` → `:host`. You can use it with `view` to read or
-`over` to modify. The surrounding structure (`:port`, `:cache`, etc.)
-is preserved automatically.
-
-### Lens Constructors
-
-`at(key)` focuses on a block key; `ix(n)` focuses on a list index.
-Compose with `∘` (read right to left) or use the `‹›` bracket
-shorthand:
-
-```eu
-{ import: "lens.eu" }
-
-# These are equivalent:
-at(:server) ∘ at(:db) ∘ at(:host)
-‹:server :db :host›
-
-# Mix keys and indices:
-‹:items 0 :meta :title›    # items[0].meta.title
-```
-
-### Traversals
-
-Traversals extend lenses to focus on *multiple* positions. `each`
-targets all list elements; `filtered(pred)` targets only matching
-ones. Crucially, they compose with lenses — so you can target a
-specific field across every element:
-
-```eu
-{ import: "lens.eu" }
-
-records: [{name: "a", score: 10}, {name: "b", score: 20}, {name: "c", score: 30}]
-
-# Define a traversal: the score of every record
-all-scores: each ∘ at(:score)
-
-# Collect all scores
-scores: records to-list-of(all-scores)
-# => [10, 20, 30]
-
-# Double all scores (returns the whole list with scores updated)
-boosted: records over(all-scores, * 2)
-# => [{name: "a", score: 20}, {name: "b", score: 40}, {name: "c", score: 60}]
-
-# Cap high scores only
-high-scores: filtered(_.score > 15) ∘ at(:score)
-capped: records over(high-scores, -> 15)
-# => [{name: "a", score: 10}, {name: "b", score: 15}, {name: "c", score: 15}]
-```
-
-Again, the traversal is defined once and reused. The surrounding
-structure (`:name` fields, list positions, non-matching elements)
-is preserved through every transformation.
-
-### Tip: `->` for Setting Values
-
-`over` takes a function to apply to the focused value. When you
-want to *replace* rather than *transform*, use the `->` const
-operator — `-> value` ignores its argument and returns `value`:
-
-<!-- doctest setup
-{ import: "lens.eu" }
-config: { server: { db: { host: "localhost", port: 5432 } } }
-records: [{name: "a", score: 10}, {name: "b", score: 20}, {name: "c", score: 5}]
--->
-```eu
-# Set db host to a fixed value (-> discards the old value)
-config over(‹:server :db :host›, -> "10.0.0.5")
-# => { server: { db: { host: "10.0.0.5", port: 5432 } } }
-
-# Clear all scores
-records over(each ∘ at(:score), -> 0) map(.score)
-# => [0, 0, 0]
-
-# Also useful with when — replace matching data entirely
-{status: "draft"} when(match?{status: "draft"}, -> {status: "published"})
-# => {status: "published"}
-```
-
-### Working with All Foci as a List
-
-Sometimes you want to operate on all the traversed values *as a
-group* rather than individually — sorting them, reversing them, or
-replacing them with a specific list. `parts-of(traversal)` turns a
-traversal into a lens that focuses on the list of all foci:
-
-```eu
-# Sort all scores (the list [10, 20, 5] is sorted, then distributed back)
-records over(parts-of(each ∘ at(:score)), sort-nums) map(.score)
-# => [5, 10, 20]
-
-# Reverse the y values in a deep structure
-data: {x: [{y: 1}, {y: 2}, {y: 3}]}
-data over(parts-of(at(:x) ∘ each ∘ at(:y)), reverse)
-# => {x: [{y: 3}, {y: 2}, {y: 1}]}
-
-# Only reverse filtered positions — non-matching elements stay put
-[1, 4, 2, 5, 3] over(parts-of(filtered(> 2)), reverse)
-# => [1, 3, 2, 5, 4]
-```
-
-`view(parts-of(traversal), data)` gives the same result as
-`to-list-of(traversal, data)`. The difference is that `parts-of`
-also supports `over` — the transformed list is distributed back into
-the original positions.
-
-### Lens Consumers
-
-| Function | Description |
-|----------|-------------|
-| `view(lens, data)` | Extract the focused value (single-focus lenses only) |
-| `over(lens, fn, data)` | Apply `fn` at each focus, return whole structure |
-| `to-list-of(traversal, data)` | Collect all foci into a list |
-| `parts-of(traversal)` | Turn a traversal into a lens on the list of foci |
-
-### Lens and Traversal Constructors
-
-| Constructor | Description |
-|-------------|-------------|
-| `at(key)` | Focus on block value at symbol key |
-| `ix(n)` | Focus on list element at index n |
-| `item(pred)` | Focus on first list element matching predicate |
-| `element(pred)` | Focus on first `[key, value]` pair matching predicate |
-| `each` | Traverse all list elements |
-| `filtered(pred)` | Traverse list elements matching predicate |
-| `_value` | Focus on value of a `[key, value]` pair |
-| `_key` | Focus on key of a `[key, value]` pair |
+A *traversal* does the same for several positions at once, such as one
+field of every element of a list. [Lenses](lenses.md) explains both.
 
 ## Choosing the Right Tool
 
@@ -403,6 +392,7 @@ the original positions.
 | Filter by shape | `match?` + `filter` | `items filter(match?{host: any?})` |
 | Conditional transform | `match?` + `when` | `data when(match?{host: any?}, f)` |
 | Find by key at any depth | `deep-find` | `data deep-find(:host)` |
+| Find by a path pattern | `deep-query` | `data deep-query("server.*.port")` |
 | Get a value deep in a known structure | `view` + lens | `data view(‹:server :host›)` |
 | Modify a value deep in a structure | `over` + lens | `data over(‹:server :port›, + 1)` |
 | Transform all elements | `over` + `each` | `items over(each ∘ at(:name), str.to-upper)` |
@@ -416,5 +406,5 @@ the original positions.
 - Use `match?` when you need to check shape before acting.
 - Use lenses when you need to *modify* values deep inside a
   structure and get the whole structure back.
-- Use `deep-find` / `deep-fold` when you need to search at
+- Use `deep-find`, `deep-query` or `deep-fold` when you need to search at
   arbitrary depth.

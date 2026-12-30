@@ -754,7 +754,7 @@ side actually is.
 should not) infer — for example a **closed** record shape so that
 `lookup(:key, …)` resolves precisely, where the inferred open shape would
 not warn on a key typo. This is the `!{{…}}` you may see in the
-[Type Checking](../guide/type-checking.md) guide.
+[Type Checking Reference](../reference/type-checking.md).
 
 An `s"…"` string rejects the `!`, so an asserted type is written in a plain
 string, with record braces doubled:

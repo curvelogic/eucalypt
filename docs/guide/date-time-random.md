@@ -85,7 +85,8 @@ now: io.epoch-time
 ## Random Numbers
 
 Eucalypt provides pseudo-random number generation via the `random`
-namespace, which is a state monad over a PRNG stream.
+namespace, which is a state [monad](monads.md) over a stream of
+pseudo-random numbers.
 
 ### The random stream
 
@@ -131,22 +132,44 @@ r2: random.int(6, r1.rest)
 total: r1.value + r2.value + 2
 ```
 
-This manual threading is error-prone. The `random` monad can ease the
-overhead somewhat — use a `{ :random ... }` monadic block or
-combinators like `sequence` and `map-m`:
+This manual threading is error-prone. The `random` monad does it for you.
+
+### With the monad: automatic threading
+
+A `{ :random ... }` monadic block threads the stream automatically:
 
 ```eu
-# Monadic block — stream threads automatically
-dice: { :random
+triple: { :random
   d6: random.int(6)
   d20: random.int(20)
-}.[d6, d20]
+  d100: random.int(100)
+}.[d6, d20, d100]
 
-result: dice(io.random).value  # e.g. [3, 14]
-
-# Or use sequence for a list of actions
-two-dice: random.sequence([random.int(6), random.int(6)], io.random).value
+result: triple(io.random).value  # e.g. [3, 14, 57]
 ```
+
+Each step receives the stream left over from the previous step —
+no manual `.rest` threading needed. The return expression
+(`.[d6, d20, d100]`) collects the results into a list.
+
+The monadic block produces an *action* — a function that takes a
+stream — so you run it by passing `io.random` and extracting
+`.value`.
+
+For common patterns, `sequence` and `map-m` are even more concise:
+
+```eu
+# Sequence a list of actions
+two-dice: random.sequence[random.int(6), random.int(6)]
+result: two-dice(io.random).value  # list of two rolls
+
+# Map an action over a list of die sizes
+dice: random.map-m(random.int, [4, 6, 8, 10, 20])
+rolls: dice(io.random).value   # e.g. [2, 4, 1, 7, 15]
+```
+
+**Important:** always extract `.value` before rendering — the `.rest`
+field is an infinite stream and will hang if you try to print it.
 
 ### Other operations
 
@@ -155,6 +178,51 @@ shuffled: random.shuffle(["a", "b", "c", "d"], io.random).value
 picked: random.sample(3, range(1, 50), io.random).value
 ```
 
-See the [Random Numbers reference](../reference/prelude/random.md) for
-the full API and the [Monads guide](monads.md) for details on the
-state monad pattern.
+### Deterministic seeds
+
+For reproducible output (useful in tests), pass `--seed` on the
+command line or create a stream from a fixed seed:
+
+```eu
+rolls: random.map-m(random.int, [6, 6])(random.stream(42)).value  # => [1, 1]
+```
+
+### How the random monad works
+
+Under the hood, `random.return` and `random.bind` are:
+
+```eu
+# return: wrap a pure value as a do-nothing action
+random-ret(v, stream): { value: v, rest: stream }
+
+# bind: run m, pass result to f, run f's action with remaining stream
+random-bind(m, f, stream): {
+  r: m(stream)
+  run: f(r.value)(r.rest)
+  value: run.value
+  rest: run.rest
+}
+```
+
+`random-bind(m, f)` is a 3-arg function; calling it with only two
+arguments returns an action (function of `stream`). This is the curried
+partial application pattern used throughout eucalypt.
+
+### Random combinators reference
+
+| Function | Description |
+|----------|-------------|
+| `random.bind(m, f)` | State monad bind |
+| `random.return(v)` | State monad return |
+| `random.run(action, stream)` | Run action on stream; returns value/rest block |
+| `random.eval(action, stream)` | Run action, return only the value |
+| `random.exec(action, stream)` | **Deprecated** — use `random.run(action, stream).rest`. Run action, return only the remaining stream |
+| `random.float` | Action: random float in [0,1) |
+| `random.int(n)` | Action: random integer in [0,n) |
+| `random.choice(list)` | Action: random element from list |
+| `random.shuffle(list)` | Action: shuffled copy of list |
+| `random.sample(n, list)` | Action: n elements sampled without replacement |
+
+Derived combinators (`map`, `then`, `join`, `sequence`, `map-m`,
+`filter-m`) are also available — see
+[Random Numbers reference](../reference/prelude/random.md).
