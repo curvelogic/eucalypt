@@ -52,7 +52,7 @@ pub fn tag_combinators_named(expr: &RcExpr, self_name: Option<&str>) -> Result<R
                 )))
             } else {
                 // Recurse into the lambda body even if not itself inlinable
-                expr.walk_safe(&mut |e| tag_combinators_named(&e, None))
+                expr.try_walk(|e| tag_combinators_named(e, None))
             }
         }
         Expr::Meta(s, inner, m) => {
@@ -81,7 +81,7 @@ pub fn tag_combinators_named(expr: &RcExpr, self_name: Option<&str>) -> Result<R
                 *lt,
             )))
         }
-        _ => expr.walk_safe(&mut |e| tag_combinators_named(&e, None)),
+        _ => expr.try_walk(|e| tag_combinators_named(e, None)),
     }
 }
 
@@ -96,58 +96,17 @@ fn recursive_combinator(self_name: &str, scope: &LamScope<RcExpr>) -> bool {
         && node_count(&scope.body) <= MAX_COPY_BODY_NODES
 }
 
-/// Direct sub-expressions of a core node, for read-only structural traversal.
-fn child_exprs(expr: &RcExpr) -> Vec<&RcExpr> {
-    match &*expr.inner {
-        Expr::Let(_, scope, _) => {
-            let mut v: Vec<&RcExpr> = scope.pattern.iter().map(|b| &b.expr).collect();
-            v.push(&scope.body);
-            v
-        }
-        Expr::Lam(_, _, scope) => vec![&scope.body],
-        Expr::App(_, f, xs) => {
-            let mut v = vec![f];
-            v.extend(xs.iter());
-            v
-        }
-        Expr::Lookup(_, t, _, fallback) => {
-            let mut v = vec![t];
-            if let Some(f) = fallback {
-                v.push(f);
-            }
-            v
-        }
-        Expr::Meta(_, e, m) => vec![e, m],
-        Expr::List(_, xs) | Expr::ArgTuple(_, xs) | Expr::Soup(_, xs, _) => xs.iter().collect(),
-        Expr::Block(_, m) => m.values().collect(),
-        Expr::Operator(_, _, _, e) => vec![e],
-        _ => vec![],
-    }
-}
-
 /// True if `expr` applies, in function-head position, a parameter of the lambda
 /// whose body sits `depth` binding-scopes above (0 = that lambda's own body). A
 /// parameter reference of the target lambda is `Var::Bound { scope == depth }`;
 /// `Lam`/`Let` each add one scope as we descend.
 fn applies_own_param(expr: &RcExpr, depth: u32) -> bool {
     match &*expr.inner {
-        Expr::Lam(_, _, scope) => applies_own_param(&scope.body, depth + 1),
-        Expr::Let(_, scope, _) => {
-            scope
-                .pattern
-                .iter()
-                .any(|b| applies_own_param(&b.expr, depth + 1))
-                || applies_own_param(&scope.body, depth + 1)
+        Expr::App(_, f, _) if head_is_param_at(f, depth) => true,
+        _ => {
+            let depth = expr.inner.depth_inside(depth);
+            expr.inner.any_child(|e| applies_own_param(e, depth))
         }
-        Expr::App(_, f, xs) => {
-            head_is_param_at(f, depth)
-                || applies_own_param(f, depth)
-                || xs.iter().any(|x| applies_own_param(x, depth))
-        }
-        // Non-binding nodes: children are at the same depth.
-        _ => child_exprs(expr)
-            .iter()
-            .any(|c| applies_own_param(c, depth)),
     }
 }
 
@@ -169,16 +128,15 @@ fn references_name(expr: &RcExpr, name: &str) -> bool {
     match &*expr.inner {
         Expr::Var(_, Var::Free(n)) => n == name,
         Expr::Var(_, Var::Bound(bv)) => bv.name.as_deref() == Some(name),
-        _ => child_exprs(expr).iter().any(|c| references_name(c, name)),
+        _ => expr.inner.any_child(|e| references_name(e, name)),
     }
 }
 
 /// Total core-expr node count (this node plus all descendants).
 fn node_count(expr: &RcExpr) -> usize {
-    1 + child_exprs(expr)
-        .iter()
-        .map(|c| node_count(c))
-        .sum::<usize>()
+    let mut nodes = 1;
+    expr.inner.each_child(|e| nodes += node_count(e));
+    nodes
 }
 
 /// A lambda body is a closed expression if every node is one of:
@@ -262,9 +220,9 @@ fn all_free_vars_resolvable(expr: &RcExpr, set: &HashSet<String>, self_name: Opt
         // suffices to check that every free variable among the children is in
         // the set. This admits recursive combinators with `Let`/`Block` bodies
         // (e.g. `scanr`) to `inlinable_bindings`, completing the qualifying set.
-        _ => child_exprs(expr)
-            .iter()
-            .all(|c| all_free_vars_resolvable(c, set, self_name)),
+        _ => !expr
+            .inner
+            .any_child(|e| !all_free_vars_resolvable(e, set, self_name)),
     }
 }
 

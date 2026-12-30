@@ -20,7 +20,7 @@ use crate::core::transform::{fuse, hoist};
 use crate::core::typecheck::check::{resolve_type_strings, PreludeSummary};
 use crate::core::typecheck::names::declared_type_names;
 use crate::core::typecheck::resolve_typedata::{resolve_typedata_aliases, ResolvedTypeData};
-use crate::core::verify::content;
+use crate::core::verify::{binding, content};
 use crate::core::{cook, dependency, reflatten};
 use crate::driver::statistics::Timings;
 use crate::driver::unit_interface::{OperatorInfo, UnitInterface};
@@ -220,7 +220,9 @@ pub struct Program<'a> {
 impl Program<'_> {
     /// Run `passes` in order, adding the time each takes to `timings`.
     ///
-    /// This stops at a pass that finds an error.
+    /// This stops at a pass that finds an error. In a debug build, which the
+    /// tests are, that includes a pass that leaves a variable bound to
+    /// something else than it was.
     pub fn run(
         &mut self,
         passes: impl IntoIterator<Item = Pass>,
@@ -254,7 +256,7 @@ impl Program<'_> {
             Pass::Verify => {
                 let globals = self.prelude.map(|prelude| prelude.globals);
                 let is_global = |name: &str| globals.is_some_and(|g| g.contains_key(name));
-                let errors = content::verify_with_globals(self.expr.clone(), &is_global)?;
+                let errors = content::verify_with_globals(self.expr, &is_global);
                 let mut errors = errors.into_iter();
                 return match errors.next() {
                     None => Ok(()),
@@ -285,7 +287,7 @@ impl Program<'_> {
                         .and_then(|info| info.file)
                         .is_some_and(|file| self.kept_files.contains(&file))
                 };
-                compress::compress(&prune::prune_keeping(self.expr, &kept))?
+                compress::compress(&prune::prune_keeping(self.expr, &kept))
             }
             Pass::BindPrelude => match self.prelude {
                 Some(prelude) if !prelude.inlinable.is_empty() => {
@@ -303,6 +305,7 @@ impl Program<'_> {
             }
         };
         *self.expr = expr;
+        check_bindings(self.expr, pass.name())?;
         Ok(())
     }
 
@@ -338,6 +341,20 @@ fn inject_prelude_inlinable_bindings(bindings: &[(String, RcExpr)], body: RcExpr
     ))
 }
 
+/// In a debug build, check that every bound variable in `expr`, which `pass` has
+/// just made, refers to the binding it names.
+fn check_bindings(expr: &RcExpr, pass: &str) -> Result<(), CoreError> {
+    if !cfg!(debug_assertions) {
+        return Ok(());
+    }
+    binding::verify(expr).map_err(|e| match e {
+        CoreError::InternalCompilerError(smid, message) => {
+            CoreError::InternalCompilerError(smid, format!("after {pass}, {message}"))
+        }
+        e => e,
+    })
+}
+
 /// Make a verified expression ready for the STG compiler: say which bindings
 /// are sure to be used, with `analyser` if there is one, and join the scopes
 /// that [`Pass::SplitLetRecs`] split, so that each is one frame at run time.
@@ -351,7 +368,9 @@ pub fn annotate(
         None => expr.clone(),
     };
     time(&mut timings, "reflatten", || {
-        reflatten::reflatten(&annotated)
+        let joined = reflatten::reflatten(&annotated);
+        debug_assert_eq!(binding::verify(&joined), Ok(()), "after reflatten");
+        joined
     })
 }
 
@@ -366,4 +385,58 @@ fn time<T>(timings: &mut Option<&mut Timings>, name: &str, work: impl FnOnce() -
     let result = work();
     timings.add(name, start.elapsed());
     result
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+    use crate::core::binding::{BoundVar, Var};
+    use crate::core::expr::{acore::*, free};
+
+    /// The error that running `pass` over `expr` gives.
+    fn error_after(pass: Pass, mut expr: RcExpr) -> Option<String> {
+        Program {
+            expr: &mut expr,
+            source_map: &mut SourceMap::new(),
+            interface: &mut UnitInterface::default(),
+            types: &mut DeclaredTypes::default(),
+            prelude: None,
+            prelude_types: &|| None,
+            kept_files: &[],
+        }
+        .run([pass], None)
+        .err()
+        .map(|e| e.into_first().to_string())
+    }
+
+    #[test]
+    fn a_misplaced_variable_is_found_after_inlining_and_pruning() {
+        let program = |binder| {
+            let name = Some("y".to_string());
+            let y = Var::Bound(BoundVar {
+                scope: 0,
+                binder,
+                name,
+            });
+            let y = RcExpr::from(Expr::Var(Smid::fake(1), y));
+            let used = |name: &str| var(free(name));
+            let_(
+                vec![(free("x"), num(1)), (free("y"), num(2))],
+                list(vec![used("x"), used("y"), used("here")]),
+            )
+            .substs(&[(free("here"), y)])
+        };
+        for (pass, name) in [
+            (Pass::Inline, "inline"),
+            (Pass::PruneInlined, "eliminate-2"),
+        ] {
+            assert_eq!(error_after(pass, program(1)), None);
+            let error = error_after(pass, program(0)).unwrap_or_default();
+            let expected = format!(
+                "internal compiler error: after {name}, 'y' refers to binding 0 of scope 0, \
+                 which is 'x'"
+            );
+            assert_eq!(error, expected);
+        }
+    }
 }

@@ -94,7 +94,7 @@ pub type MarkExpr = Expr<RcMarkExpr>;
 impl From<&RcExpr> for RcMarkExpr {
     fn from(expr: &RcExpr) -> RcMarkExpr {
         RcMarkExpr {
-            inner: Rc::new(fmap(&expr.inner)),
+            inner: Rc::new(expr.inner.map_children(From::from)),
             data: Tracker::default(),
         }
     }
@@ -103,7 +103,7 @@ impl From<&RcExpr> for RcMarkExpr {
 impl From<&RcMarkExpr> for RcExpr {
     fn from(marked_expr: &RcMarkExpr) -> RcExpr {
         RcExpr {
-            inner: Rc::new(fmap(&marked_expr.inner)),
+            inner: Rc::new(marked_expr.inner.map_children(From::from)),
         }
     }
 }
@@ -434,16 +434,6 @@ impl<'expr> ScopeTracker<'expr> {
                     }
                 }
             }
-            Expr::List(_, xs) => {
-                for x in xs {
-                    self.traverse(x);
-                }
-            }
-            Expr::Block(_, block_map) => {
-                for (_, v) in block_map.iter() {
-                    self.traverse(v);
-                }
-            }
             Expr::Meta(_, e, m) => {
                 self.depend(e, m);
                 if self.reachable || m.state() == SeenState::Seen {
@@ -452,26 +442,7 @@ impl<'expr> ScopeTracker<'expr> {
                 self.traverse(e);
                 self.traverse(m);
             }
-            Expr::ArgTuple(_, xs) => {
-                for x in xs {
-                    self.traverse(x);
-                }
-            }
-            Expr::App(_, g, xs) => {
-                self.traverse(g);
-                for x in xs {
-                    self.traverse(x);
-                }
-            }
-            Expr::Soup(_, xs, _) => {
-                for x in xs {
-                    self.traverse(x);
-                }
-            }
-            Expr::Operator(_, _, _, e) => {
-                self.traverse(e);
-            }
-            _ => {}
+            _ => expr.inner.each_child(|e| self.traverse(e)),
         }
 
         if at_reachable_boundary {
@@ -537,42 +508,7 @@ impl<'expr> ScopeTracker<'expr> {
                 },
                 *t,
             ),
-            Expr::Lam(s, inl, scope) => Expr::Lam(
-                *s,
-                *inl,
-                Scope {
-                    pattern: scope.pattern.clone(),
-                    body: self.blank_unseen(&scope.body),
-                },
-            ),
-            Expr::Lookup(s, e, n, fb) => Expr::Lookup(
-                *s,
-                self.blank_unseen(e),
-                n.clone(),
-                fb.as_ref().map(|fb| self.blank_unseen(fb)),
-            ),
-            Expr::List(s, xs) => Expr::List(*s, xs.iter().map(|x| self.blank_unseen(x)).collect()),
-            Expr::Block(s, block_map) => Expr::Block(
-                *s,
-                block_map
-                    .iter()
-                    .map(|(k, v)| (k.clone(), self.blank_unseen(v)))
-                    .collect(),
-            ),
-            Expr::Meta(s, e, m) => Expr::Meta(*s, self.blank_unseen(e), self.blank_unseen(m)),
-            Expr::ArgTuple(s, xs) => {
-                Expr::ArgTuple(*s, xs.iter().map(|x| self.blank_unseen(x)).collect())
-            }
-            Expr::App(s, f, xs) => Expr::App(
-                *s,
-                self.blank_unseen(f),
-                xs.iter().map(|x| self.blank_unseen(x)).collect(),
-            ),
-            Expr::Soup(s, xs, bk) => {
-                Expr::Soup(*s, xs.iter().map(|x| self.blank_unseen(x)).collect(), *bk)
-            }
-            Expr::Operator(s, fx, p, e) => Expr::Operator(*s, *fx, *p, self.blank_unseen(e)),
-            _ => fmap(&*expr.inner),
+            _ => expr.inner.map_children(|e| self.blank_unseen(e)),
         })
     }
 

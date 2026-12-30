@@ -296,7 +296,7 @@ impl Distributor {
                     Ok(expr)
                 }
             }
-            _ => expr.walk_safe(&mut |x| self.dist(x)),
+            _ => expr.try_walk(|x| self.dist(x.clone())),
         }
     }
 }

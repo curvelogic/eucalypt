@@ -326,6 +326,11 @@ eu dump ast myfile.eu
    eu dump stg myfile.eu --debug-format | less
    ```
 2. Compare desugared output with expected core expression
+3. Run it with a debug build (`cargo run -- myfile.eu`). After each pass that
+   rewrites the program, a debug build checks that every bound variable still
+   refers to the binding it names, and stops with `internal compiler error:
+   after <pass>, …` if one does not. The passes are in
+   `src/core/transform/passes.rs`
 
 ### Investigating an Error Message
 
