@@ -19,6 +19,8 @@ use crate::eval::{
 use crate::export::error::RenderError;
 
 use super::support::machine_return_unit;
+use regex::Regex;
+use std::sync::OnceLock;
 
 /// Emit a scalar, first checking the active emitter can represent it.
 ///
@@ -264,6 +266,27 @@ fn tag_from_arg(
     }
 }
 
+/// Metadata for a set, vec or array with `tag`, which is left out if it is not
+/// a tag in YAML: `- important` before the items would make them part of a
+/// string.
+fn collection_metadata(tag: Option<String>) -> RenderMetadata {
+    RenderMetadata::new(tag.filter(|t| is_yaml_tag(t)))
+}
+
+fn is_yaml_tag(tag: &str) -> bool {
+    static TAG: OnceLock<Regex> = OnceLock::new();
+    TAG.get_or_init(|| {
+        Regex::new(
+            r"(?x)^!(?:
+                !? (?: [-A-Za-z0-9;/?:@&=+$_.~*'()] | %[2-7][0-9A-Fa-f] )+    # !T, !!set
+              | < (?: [-A-Za-z0-9;/?:@&=+$_.~*'(),!] | %[2-7][0-9A-Fa-f] )+ >  # !<tag:a,b>
+            )?$",
+        )
+        .expect("the pattern compiles")
+    })
+    .is_match(tag)
+}
+
 /// EMIT0
 ///
 /// Emit a "null"
@@ -412,13 +435,13 @@ impl StgIntrinsic for EmitTagNative {
         let native = machine.resolve_native(view, &args[1])?;
         match native {
             memory::syntax::Native::Set(ptr) => {
-                emit_set(machine, view, emitter, ptr, &RenderMetadata::new(tag))?;
+                emit_set(machine, view, emitter, ptr, &collection_metadata(tag))?;
             }
             memory::syntax::Native::NdArray(ptr) => {
-                emit_ndarray(machine, view, emitter, ptr, &RenderMetadata::new(tag))?;
+                emit_ndarray(machine, view, emitter, ptr, &collection_metadata(tag))?;
             }
             memory::syntax::Native::Vec(ptr) => {
-                emit_vec(machine, view, emitter, ptr, &RenderMetadata::new(tag))?;
+                emit_vec(machine, view, emitter, ptr, &collection_metadata(tag))?;
             }
             memory::syntax::Native::Sym(id) => {
                 let primitive = Primitive::Sym(machine.symbol_pool().resolve(id).to_string());
@@ -634,3 +657,40 @@ impl StgIntrinsic for EmitDocEnd {
 }
 
 impl CallGlobal0 for EmitDocEnd {}
+
+#[cfg(test)]
+mod tests {
+    use super::is_yaml_tag;
+    use yaml_rust::scanner::{Scanner, TokenType};
+
+    #[test]
+    fn a_yaml_tag_can_be_read_before_a_list() {
+        for tag in [
+            "!",
+            "!T",
+            "!Fn::Join",
+            "!a/b-c.d_e",
+            "!!set",
+            "!a%20b",
+            "!<tag:a,b>",
+        ] {
+            assert!(is_yaml_tag(tag), "{tag}");
+            let text = format!("- {tag}\n  - 1\n");
+            let mut scanner = Scanner::new(text.chars());
+            let tokens: Vec<_> = scanner.by_ref().map(|t| t.1).collect();
+            assert!(scanner.get_error().is_none(), "{tag}: {tokens:?}");
+            let starts = |t: &&TokenType| matches!(t, TokenType::BlockSequenceStart);
+            assert_eq!(tokens.iter().filter(starts).count(), 2, "{tag}: {tokens:?}");
+        }
+    }
+
+    #[test]
+    fn other_text_is_not_a_yaml_tag() {
+        for tag in [
+            "", "T", "&a", "!a b", "! ", "!a!b", "!!", "!a,b", "![a]", "!{a}", "!a#", "!é",
+            "!a\nb", "!a\n", "!a%zz", "!<a b>", "!<a", "!<>", " !a",
+        ] {
+            assert!(!is_yaml_tag(tag), "{tag:?}");
+        }
+    }
+}

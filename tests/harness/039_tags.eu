@@ -34,7 +34,7 @@ test-meta: {
 }
 
 ` { target: :test-render
-  verify: [:renders-remainder, :renders-sum, :set-in-list-reads-back, :renders-ref, :renders-join, :renders-periwabble, :renders-blah, :collections-in-list-read-back, :renders-tags-in-list]}
+  verify: [:renders-remainder, :renders-sum, :set-in-list-reads-back, :renders-ref, :renders-join, :renders-periwabble, :renders-blah, :collections-in-list-read-back, :renders-tags-in-list, :malformed-tags-left-out]}
 test-render: {
   sym: tagged-sym
   lsa: tagged-list //<< { export: :display }
@@ -43,6 +43,11 @@ test-render: {
   remainder: tagged-remainder
   sum: tagged-sum
   sets: [tagged-set]
+  malformed-tags: [
+    set.from-list([1, 2]) // { tag: "important" },
+    vec.of([1, 2]) // { tag: "" },
+    arr.from-flat([2], [1, 2]) // { tag: "!a b" },
+  ]
   nested: [
     [1, 2] // { tag: "!List" },
     { a: 1 b: 2 } // { tag: "!Block" },
@@ -67,3 +72,4 @@ collections-in-list-read-back(context): (context read-back).nested = [[1, 2], { 
 ` "Whether an item of a list in `lines` has `tag`, alone on its first line, so that the tag is not that of the item's first key"
 heads-item?(lines, tag): lines any(str.matches?("^ *- {tag}$"))
 renders-tags-in-list(context): ["!Set", "!List", "!Block", "!Vec", "!Array", "!Outer", "!Inner"] all(heads-item?(context.stdout)) then(:PASS, :FAIL)
+malformed-tags-left-out(context): (context read-back).malformed-tags = [[1, 2], [1, 2], [1.0, 2.0]] then(:PASS, :FAIL)

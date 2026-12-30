@@ -343,7 +343,8 @@ t: !T
         assert_eq!(doc.document(), "---\nb: y\na: z");
     }
 
-    /// Any document is read back with the same shape, text and tags.
+    /// Any document whose tags are valid is read back with the same shape,
+    /// text and tags.
     #[cfg(not(target_arch = "wasm32"))] // proptest is not built for WASM
     mod round_trip {
         use super::*;
