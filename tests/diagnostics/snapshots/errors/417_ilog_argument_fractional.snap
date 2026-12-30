@@ -12,8 +12,8 @@ primary: user tests/harness/errors/417_ilog_argument_fractional.eu:2:4
 help-lines: 0
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -23,3 +23,6 @@ error: ilog requires the argument to be an integer of at least 1, but the argume
   │
 2 │ x: ilog(10, 1.5)
   │    ^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 417_ilog_argument_fractional.eu:2:4

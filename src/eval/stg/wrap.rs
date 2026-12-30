@@ -16,12 +16,10 @@ use super::{
     force::{SeqDictPairs, SeqKey, SeqList, SeqNumList},
     syntax::{
         dsl::{
-            app_bif, data, force, lambda, let_, local, lref, unbox_num, unbox_str, unbox_sym,
-            unbox_zdt, value,
+            app_bif, force, lambda, local, lref, unbox_num, unbox_str, unbox_sym, unbox_zdt, value,
         },
         LambdaForm, Ref, StgSyn,
     },
-    tags::DataConstructor,
 };
 
 /// How a wrapper prepares an argument before the intrinsic runs.
@@ -165,14 +163,6 @@ pub fn wrap(index: usize, info: &intrinsics::Intrinsic, annotation: Smid) -> Lam
         })
         .collect();
 
-    let result_box = match ty.ret(arity - 1) {
-        Some(IntrinsicType::Number) => Some(DataConstructor::BoxedNumber),
-        Some(IntrinsicType::String) => Some(DataConstructor::BoxedString),
-        Some(IntrinsicType::Symbol) => Some(DataConstructor::BoxedSymbol),
-        Some(IntrinsicType::ZonedDateTime) => Some(DataConstructor::BoxedZdt),
-        _ => None,
-    };
-
     // Use plain lambda (no annotation) so that the call-site annotation
     // set by the Ann node emitted by the compiler at application sites
     // is not overwritten when the intrinsic wrapper is entered.
@@ -180,19 +170,22 @@ pub fn wrap(index: usize, info: &intrinsics::Intrinsic, annotation: Smid) -> Lam
     // helpers (str_arg, num_arg, etc.) to carry the user's source location
     // via machine.annotation() rather than the synthetic intrinsic label.
     let _ = annotation;
+    //
+    // The call is the whole body: the intrinsic boxes its own result where a
+    // box is needed (`machine_return_str` and its like). A box made here
+    // would keep this wrapper's frames, and so the arguments (eu-awt2c).
     prepare_args(arity, &steps, |args| {
-        let call = app_bif(intrinsics::bif_index(index), args);
-        match result_box {
-            Some(boxed) => let_(vec![value(call)], data(boxed.tag(), vec![lref(0)])),
-            None => call,
-        }
+        app_bif(intrinsics::bif_index(index), args)
     })
 }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::{common::sourcemap::Smid, eval::intrinsics};
+    use crate::{
+        common::sourcemap::Smid,
+        eval::{intrinsics, stg::syntax::dsl::data},
+    };
 
     #[test]
     pub fn test_wrapper() {
@@ -211,13 +204,7 @@ pub mod tests {
                     local(0),
                     unbox_num(
                         local(3),
-                        force(
-                            local(0),
-                            let_(
-                                vec![value(app_bif(idx, vec![lref(2), lref(0)]))],
-                                data(DataConstructor::BoxedNumber.tag(), vec![lref(0)]),
-                            ),
-                        ),
+                        force(local(0), app_bif(idx, vec![lref(2), lref(0)])),
                     ),
                 ),
             ),
@@ -230,8 +217,7 @@ pub mod tests {
     pub fn test_wrapper_unboxes_unk_strict_args() {
         // ARRAY.MUL's operands are typed `unk` (an array or a scalar). Each
         // is unboxed as a number before it is forced, so a literal scalar,
-        // which arrives boxed, reaches the intrinsic native (eu-z6kvh). The
-        // result is `unk`, so it is not reboxed.
+        // which arrives boxed, reaches the intrinsic native (eu-z6kvh).
         let index = intrinsics::index("ARRAY.MUL").expect("ARRAY.MUL must be registered");
         let info = intrinsics::intrinsic(index);
         let wrapper = wrap(index, info, Smid::fake(0));

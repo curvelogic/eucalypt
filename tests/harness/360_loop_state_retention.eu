@@ -1,0 +1,105 @@
+{
+  title: "360 a loop keeps only its last state"
+  doc: "eu-awt2c: a number, string, symbol, date-time or boolean that a
+        built-in returned was closed over the frames of the call that
+        made it, which held the call's arguments. When a loop's state came
+        from such a call, each state kept the one before it, about 1 GB for a
+        million steps. Each target runs one built-in in a loop that forces its
+        state, and is peak-heap gated in `tests/harness_test.rs` against
+        `state-add`, whose state never kept anything. `test-values` checks
+        the results, in the forms the built-ins take them."
+}
+
+` "`loop(f, n, x)` - `f` applied `n` times to `x`, each state forced before the next step."
+loop(f, n, x): (n = 0) then(x, seq(x, loop(f, n - 1, f(x))))
+
+steps: 100000
+
+result-is(k, context): (context.result = k) then(:PASS, :FAIL)
+
+` { target: :state-add verify: [:add-ok] }
+state-add: loop(_ + 3, steps, 1)
+add-ok: result-is(300001)
+
+` { target: :state-modulo verify: [:modulo-ok] }
+state-modulo: loop({x: •}.((x + 3) % 1003), steps, 1)
+modulo-ok: result-is(300001 % 1003)
+
+` { target: :state-bit-and verify: [:bit-and-ok] }
+state-bit-and: loop(& 255, steps, 300)
+bit-and-ok: result-is(44)
+
+` { target: :state-array-get verify: [:array-get-ok] }
+state-array-get: loop({x: •}.(origin arr.get([x])), steps, 0)
+array-get-ok: result-is(0)
+origin: arr.from-flat([1], [0])
+
+` { target: :state-upper verify: [:upper-ok] }
+state-upper: loop(str.to-upper, steps, "abc")
+upper-ok: result-is("ABC")
+
+` { target: :state-text verify: [:text-ok] }
+state-text: loop(str.of, steps, "abc")
+text-ok: result-is("abc")
+
+` { target: :state-join verify: [:join-ok] }
+state-join: loop({x: •}.([x] str.join-on(",")), steps, "abc")
+join-ok: result-is("abc")
+
+` { target: :state-format verify: [:format-ok] }
+state-format: loop({x: •}.(x str.format("%s")), steps, "abc")
+format-ok: result-is("abc")
+
+` { target: :state-code-points verify: [:code-points-ok] }
+state-code-points: loop({x: •}.(str.from-code-points[x ch.code-point]), steps, "a")
+code-points-ok: result-is("a")
+
+` { target: :state-symbol verify: [:symbol-ok] }
+state-symbol: loop(sym ∘ str.of, steps, :abc)
+symbol-ok: result-is("abc")
+
+` { target: :state-datetime verify: [:datetime-ok] }
+state-datetime: loop(cal.parse ∘ cal.format, steps, cal.zdt(2020, 1, 2, 3, 4, 5, "Z")) cal.format
+datetime-ok: result-is("2020-01-02T03:04:05+00:00")
+
+` { target: :state-not verify: [:true-ok] }
+state-not: loop(not, steps, true)
+
+` { target: :state-equal verify: [:true-ok] }
+state-equal: loop(= true, steps, true)
+true-ok: result-is(true)
+
+` { target: :test-values }
+values: {
+  modulo: ([7, -7, 7.5] map(% 2)) = [1, 1, 1.5]
+  of-string: ("abc" str.of) = "abc"
+  of-number: ((1 + 2) str.of) = "3"
+  of-boxed-number: (12 str.of) = "12"
+  of-symbol: (:abc str.of) = "abc"
+  of-booleans: ([true, false] map(str.of)) = ["true", "false"]
+  of-null: (null str.of) = "null"
+  of-text-of-text: (12 str.of str.of str.to-upper) = "12"
+  interpolated: { x: 7 % 4 b: x = 3 }.("{x} {b} {x:%03d}" = "3 true 003")
+  formatted: ([1, :a, "b", true, null] map({v: •}.(v str.format("%s")))) = ["1", "a", "b", "true", "null"]
+  computed-format: (5 str.format(["%0", 3 str.of, "d"] str.join-on(""))) = "005"
+  symbol-key: ({ a: 1 } lookup("A" str.to-lower sym)) = 1
+  element: (arr.from-flat([2], [1.5, 2.5]) arr.get([1])) = 2.5
+  kinds: [7 % 4 number?, 3 str.of string?, "a" sym symbol?] all-true?
+
+  ` "`str.of` of a string with metadata gives the text alone, as it does for any value"
+  no-metadata: (("abc" // { k: 1 }) str.of meta) = {}
+
+  ` "text that `render-as` gives reaches the built-ins that evaluate an element themselves"
+  rendered: (["a" render-as(:text)] par-map(str.trim)) = ["a"]
+  rendered-in-worker: ([1, 2] par-map({n: •}.([n] render-as(:edn) str.trim))) = ["[1]", "[2]"]
+  rendered-result: ([1, 2] par-map(render-as(:text)) map(str.trim)) = ["1", "2"]
+  rendered-debug: dbg{}([1] render-as(:edn) str.trim) = "[1]"
+
+  ` "a result that nothing uses is not computed"
+  lazy: const(1, panic("used") % 2) = 1
+  lazy-element: ([1 % 0, 2] tail) = [2]
+
+  RESULT: [modulo, of-string, of-number, of-boxed-number, of-symbol, of-booleans, of-null,
+           of-text-of-text, interpolated, formatted, computed-format, symbol-key, element,
+           kinds, no-metadata, rendered, rendered-in-worker, rendered-result, rendered-debug, lazy, lazy-element] all-true? then(:PASS, :FAIL)
+}

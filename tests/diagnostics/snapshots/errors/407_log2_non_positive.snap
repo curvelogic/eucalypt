@@ -12,8 +12,8 @@ primary: user tests/harness/errors/407_log2_non_positive.eu:2:4
 help-lines: 1
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -24,3 +24,6 @@ error: log2 requires a positive argument, but the argument is -1
   │
 2 │ x: log2(-1)
   │    ^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 407_log2_non_positive.eu:2:4

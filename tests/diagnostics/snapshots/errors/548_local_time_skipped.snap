@@ -12,8 +12,8 @@ primary: user tests/harness/errors/548_local_time_skipped.eu:2:9
 help-lines: 1
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -24,3 +24,6 @@ error: the time 2024-03-31 01:30:00 does not exist in Europe/London: the clocks 
   │
 2 │ result: cal.zdt(2024, 3, 31, 1, 30, 0, "Europe/London")
   │         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - result at 548_local_time_skipped.eu:2:9

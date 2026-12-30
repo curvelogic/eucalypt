@@ -387,7 +387,7 @@ mod catalogue_tests {
     /// Arguments the catalogue calls strict though their wrapper can return
     /// without evaluating them. A caller may evaluate one early, which shows
     /// only when that argument is itself an error.
-    const EVALUATED_ON_DEMAND: [(&str, usize); 10] = [
+    const EVALUATED_ON_DEMAND: [(&str, usize); 7] = [
         // The key, which an empty block is not searched for.
         ("LOOKUP", 1),
         ("LOOKUPOR", 1),
@@ -396,10 +396,6 @@ mod catalogue_tests {
         ("MATCHES_KEY", 1),
         // The right-hand side, when the left is not a block.
         ("DEEPMERGE", 1),
-        // Evaluated when the string these return is.
-        ("STR", 0),
-        ("FMT", 0),
-        ("FMT", 1),
         // Evaluated by a function local to the wrapper, which `forces` does
         // not follow.
         ("RENDER", 0),

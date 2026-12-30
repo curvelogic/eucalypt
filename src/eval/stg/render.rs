@@ -167,7 +167,8 @@ impl StgIntrinsic for Render {
                     ],
                     // [x] [tagfn tag] [x]: any other value. A dict renders
                     // as a mapping of its entries in key order (design note
-                    // §8); everything else is emitted as a native.
+                    // §8). Everything else is emitted as a native, with its
+                    // tag: a bare number, as a built-in returns, comes here.
                     force(
                         app_bif(dict_render_view, vec![lref(0)]),
                         // [view] [x] [tagfn tag] [x]
@@ -184,7 +185,16 @@ impl StgIntrinsic for Render {
                                 ),
                             ],
                             // [()] [view] [x] [tagfn tag] [x]
-                            EmitNative.global(lref(2)),
+                            case(
+                                local(4),
+                                vec![(
+                                    // [tagstr] [()] [view] [x] [tagfn tag] [x]
+                                    DataConstructor::BoxedString.tag(),
+                                    call::bif::emit_tag_native(lref(0), lref(3)),
+                                )],
+                                // [()] [()] [view] [x] [tagfn tag] [x]
+                                EmitNative.global(lref(3)),
+                            ),
                         ),
                     ),
                 ),

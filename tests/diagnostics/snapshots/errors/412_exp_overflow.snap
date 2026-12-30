@@ -12,8 +12,8 @@ primary: user tests/harness/errors/412_exp_overflow.eu:2:4
 help-lines: 1
 note-lines: 0
 secondary-labels: 0
-trace-frames: 0
-trace-user-frames: 0
+trace-frames: 1
+trace-user-frames: 1
 trace-prelude-frames: 0
 prelude-excerpt-lines: 0
 rust-panic: no
@@ -24,3 +24,6 @@ error: numeric overflow: result of exp(1000) is out of range
   │
 2 │ x: exp(1000)
   │    ^^^^^^^^^
+  │
+  = while evaluating (outermost first):
+    - x at 412_exp_overflow.eu:2:4
