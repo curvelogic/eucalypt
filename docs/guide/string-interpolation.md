@@ -68,7 +68,7 @@ braces: c"\{n\} is {n}"
 
 ```yaml
 n: 3
-braces: '{n} is 3'
+braces: "{n} is 3"
 ```
 
 ## Basic Interpolation
@@ -82,7 +82,7 @@ greeting: "Hello, {name}!"
 
 ```yaml
 name: World
-greeting: Hello, World!
+greeting: "Hello, World!"
 ```
 
 Interpolation braces accept names and dotted lookups. To use a
@@ -127,7 +127,7 @@ label: "{data.foo.bar}"
 data:
   foo:
     bar: 99
-label: '99'
+label: "99"
 ```
 
 > **Note:** Interpolation braces accept names and dotted lookups, but
@@ -153,7 +153,7 @@ example: "Use {{braces}} for interpolation"
 ```
 
 ```yaml
-example: Use {braces} for interpolation
+example: "Use {braces} for interpolation"
 ```
 
 The same holds straight after an interpolation: the interpolation's own
@@ -191,8 +191,8 @@ padded: "{n:%06d}"
 ```yaml
 pi: 3.14159
 n: 42
-formatted: '3.14'
-padded: '000042'
+formatted: "3.14"
+padded: "000042"
 ```
 
 A format is one conversion letter after a `%`, with flags, a width and a
@@ -247,9 +247,9 @@ eu -e '["a", "b", "c"] map("item: {}")'
 ```
 
 ```yaml
-- 'item: a'
-- 'item: b'
-- 'item: c'
+- "item: a"
+- "item: b"
+- "item: c"
 ```
 
 Numbered anaphora control argument order:
@@ -260,7 +260,7 @@ result: reverse-pair(:a, :b)
 ```
 
 ```yaml
-result: b,a
+result: "b,a"
 ```
 
 You can mix named references and anaphora:
@@ -287,7 +287,7 @@ eu -e '42 str.of'
 ```
 
 ```yaml
-'42'
+"42"
 ```
 
 ### Case Conversion
@@ -329,7 +329,7 @@ eu -e '["a", "b", "c"] str.join-on(", ")'
 ```
 
 ```yaml
-a, b, c
+"a, b, c"
 ```
 
 ### Prefix and Suffix
@@ -393,10 +393,10 @@ eu -e '"192.168.0.1" str.match-with("(\d+)[.](\d+)[.](\d+)[.](\d+)") tail'
 ```
 
 ```yaml
-- '192'
-- '168'
-- '0'
-- '1'
+- "192"
+- "168"
+- "0"
+- "1"
 ```
 
 `str.matches-of` returns all occurrences of a pattern:
@@ -406,10 +406,10 @@ eu -e '"192.168.0.1" str.matches-of("\d+")'
 ```
 
 ```yaml
-- '192'
-- '168'
-- '0'
-- '1'
+- "192"
+- "168"
+- "0"
+- "1"
 ```
 
 ### Base64 and SHA-256
@@ -440,11 +440,11 @@ endpoints: ["users", "posts", "comments"] map("{base}/{}")
 ```
 
 ```yaml
-base: https://api.example.com
+base: "https://api.example.com"
 endpoints:
-- https://api.example.com/users
-- https://api.example.com/posts
-- https://api.example.com/comments
+  - "https://api.example.com/users"
+  - "https://api.example.com/posts"
+  - "https://api.example.com/comments"
 ```
 
 ### Formatting a Table
